@@ -66,10 +66,21 @@ struct ProfileView: View {
     @State private var followsMe: Bool = false
     @State private var followersCount: Int? = nil
     @State private var followerPubkeys = Set<String>()
+    /// created_at of the kind 0 and kind 3 now shown. Each relay answers with
+    /// its own copy and the answers arrive in any order, so an older copy from
+    /// a slow relay must not replace a newer one already on screen.
+    @State private var shownMetadataAt: Int64 = 0
+    @State private var shownContactsAt: Int64 = 0
 
     // Note streaming
     @State private var profileNotes: [FeedNote] = []
     @State private var isLoadingNotes = false
+    /// Bumped by each opening load, so the fallback timer of an earlier load
+    /// cannot end a later one early.
+    @State private var notesLoadToken = 0
+    /// Pull to refresh, as drawn on the banner: the system spinner sits
+    /// behind it and can't be seen.
+    @State private var refreshPhase: PullRefreshPhase = .idle
     @State private var profileClients: [WebSocketClient] = []
     @State private var profileCancellables = Set<AnyCancellable>()
     @State private var seenNoteIds = Set<String>()
@@ -341,7 +352,11 @@ struct ProfileView: View {
         .hiddenTopScrollEdge()
         .if(isOwnProfile) { view in
             view.refreshable {
-                await refreshProfile()
+                // Its own task: SwiftUI cancels the refresh task when this
+                // page redraws mid-refresh, which cut every wait inside short
+                // and dropped the spinner at once. Awaiting a separate task
+                // holds the pull open until the load is actually done.
+                await Task { await refreshProfile() }.value
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -698,6 +713,7 @@ struct ProfileView: View {
             pubkey: pubkey,
             height: bannerHeight,
             topInset: topInset,
+            refreshPhase: isOwnProfile ? refreshPhase : nil,
             onTap: { url in showingMediaUrl = IdentifiableURL(url: url) }
         )
         .overlay(alignment: .top) {
@@ -1715,36 +1731,51 @@ struct ProfileView: View {
 
     // MARK: - Refresh
 
+    /// Pull to refresh. Reloads in place: everything on screen stays until
+    /// something newer replaces it, so the page never blanks and refills. New
+    /// posts are added at the top, counts change only when a new number
+    /// arrives, and the header, Shop and the extra tabs are fetched again.
+    /// The spinner stays until a relay has answered the new load.
     private func refreshProfile() async {
-        nostrService.fetchMissingProfiles(for: [pubkey])
+        refreshPhase = .refreshing
+        defer {
+            // The check stays while the page springs back; going idle at once
+            // would flash the pull arrow on the way up.
+            Task {
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                if refreshPhase == .done { refreshPhase = .idle }
+            }
+        }
+        let started = Date()
+        nostrService.fetchMissingProfiles(for: [pubkey], force: true)
+        shop.load(pubkey: pubkey, force: true)
+        extras.load(pubkey: pubkey, relays: extrasRelays, force: true)
 
+        // A page of older notes in flight dies with its connection; let the
+        // next scroll to the bottom ask again.
         disconnectClients()
-        profileNotes.removeAll()
-        seenNoteIds.removeAll()
         isLoadingNotes = false
         isLoadingOlderNotes = false
-        hasMoreNotes = true
         olderPageSubId = nil
-        quietOlderPages = 0
-        autoPagedInARow = 0
-        taggedNotes.removeAll()
-        seenTaggedIds.removeAll()
         isLoadingOlderTaggedNotes = false
-        hasMoreTaggedNotes = true
         olderTaggedSubId = nil
-        quietOlderTaggedPages = 0
-        autoPagedTaggedInARow = 0
-        followingCount = nil
-        followsMe = false
-        followersCount = nil
-        followerPubkeys.removeAll()
-        totalNoteCount = nil
-        totalMediaCount = nil
 
         fetchAuthorNotes()
         fetchLocalRelayCounts()
 
-        try? await Task.sleep(nanoseconds: 500_000_000)
+        // Until the first relay has sent everything it has (EOSE), and long
+        // enough that the spinner reads as having done something.
+        while isLoadingNotes, Date().timeIntervalSince(started) < 8 {
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
+        let shown = Date().timeIntervalSince(started)
+        if shown < 0.6 {
+            try? await Task.sleep(nanoseconds: UInt64((0.6 - shown) * 1_000_000_000))
+        }
+        // A beat of "done" while the page is still held open, so the check is
+        // seen before everything settles back.
+        withAnimation(Motion.pop) { refreshPhase = .done }
+        try? await Task.sleep(nanoseconds: 450_000_000)
     }
 
     // MARK: - Local relay counts (own profile)
@@ -1881,8 +1912,10 @@ struct ProfileView: View {
             client.connect(url: url)
         }
 
+        notesLoadToken += 1
+        let token = notesLoadToken
         DispatchQueue.main.asyncAfter(deadline: .now() + 8) {
-            isLoadingNotes = false
+            if token == notesLoadToken { isLoadingNotes = false }
         }
     }
 
@@ -1898,6 +1931,8 @@ struct ProfileView: View {
 
             // Handle kind 0 (profile metadata) from the target user
             if event.kind == 0, event.pubkey == pubkey {
+                guard event.created_at >= shownMetadataAt else { return }
+                shownMetadataAt = event.created_at
                 if let contentData = event.content.data(using: .utf8),
                    let metadata = try? JSONSerialization.jsonObject(with: contentData) as? [String: Any] {
                     var prof = nostrService.profiles[pubkey] ?? FeedProfile(pubkey: pubkey)
@@ -1918,6 +1953,8 @@ struct ProfileView: View {
             if event.kind == 3 {
                 let pTags = event.tags.filter { $0.count >= 2 && $0[0] == "p" }
                 if event.pubkey == pubkey {
+                    guard event.created_at >= shownContactsAt else { return }
+                    shownContactsAt = event.created_at
                     // This user's own contact list → extract following count and followsMe.
                     // followsMe is true if they follow ANY of our accounts (owner or
                     // whitelisted) so the badge is consistent across account switches.
@@ -2726,10 +2763,15 @@ final class ProfileExtrasLoader: ObservableObject {
     @Published private(set) var tracks: [WavlakeTrack] = []
     private var loadedPubkey: String?
 
-    func load(pubkey: String, relays: [URL]) {
-        guard loadedPubkey != pubkey else { return }
+    /// `force` fetches again for the person already shown, keeping their
+    /// tabs on screen until the new answers replace them.
+    func load(pubkey: String, relays: [URL], force: Bool = false) {
+        if loadedPubkey == pubkey {
+            guard force else { return }
+        } else {
+            articles = []; reels = []; tracks = []
+        }
         loadedPubkey = pubkey
-        articles = []; reels = []; tracks = []
         Task { await loadEvents(pubkey: pubkey, relays: relays) }
         Task { await loadMusic(pubkey: pubkey) }
     }
@@ -2741,6 +2783,9 @@ final class ProfileExtrasLoader: ObservableObject {
         ]
         let events = await ZapHistoryService.query(filters: filters, relays: relays, timeout: 8)
         guard loadedPubkey == pubkey else { return }
+        // No answer at all on a refresh is a failed fetch, not proof the tabs
+        // are empty; keep what is shown.
+        if events.isEmpty, !(articles.isEmpty && reels.isEmpty) { return }
         let notes: [FeedNote] = events.compactMap { event in
             guard let id = event["id"] as? String, (event["pubkey"] as? String) == pubkey,
                   let kind = event["kind"] as? Int, let tags = event["tags"] as? [[String]],
@@ -2772,12 +2817,63 @@ final class ProfileExtrasLoader: ObservableObject {
 /// navigation bar, stretches when pulled down, and fades into the page at the
 /// bottom. Until the banner arrives, or when there is none, a wash tinted from
 /// the profile picture stands in so the header never jumps or sits empty.
+enum PullRefreshPhase: Equatable {
+    case idle, refreshing, done
+}
+
+/// The pull-to-refresh mark drawn over a banner: a ring that fills as the
+/// page is pulled, a spinner while it loads, a check when it is done.
+private struct PullRefreshBadge: View {
+    static let size: CGFloat = 34
+    /// About where the system starts the refresh.
+    private static let trigger: CGFloat = 110
+
+    let pull: CGFloat
+    let phase: PullRefreshPhase
+
+    var body: some View {
+        let progress = min(1, pull / Self.trigger)
+        ZStack {
+            switch phase {
+            case .idle:
+                Circle()
+                    .trim(from: 0, to: progress)
+                    .stroke(.white.opacity(0.9), style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                    .padding(5)
+                Image(systemName: "arrow.down")
+                    .font(.system(size: 13, weight: .bold))
+                    .rotationEffect(.degrees(progress >= 1 ? 180 : 0))
+                    .animation(Motion.pick, value: progress >= 1)
+            case .refreshing:
+                ProgressView()
+                    .controlSize(.small)
+                    .tint(.white)
+            case .done:
+                Image(systemName: "checkmark")
+                    .font(.system(size: 14, weight: .bold))
+                    .transition(.scale.combined(with: .opacity))
+            }
+        }
+        .foregroundStyle(.white)
+        .frame(width: Self.size, height: Self.size)
+        .background(.black.opacity(0.35), in: Circle())
+        .background(.ultraThinMaterial, in: Circle())
+        .opacity(phase == .idle ? min(1, pull / 40) : 1)
+        .sensoryFeedback(.success, trigger: phase == .done)
+        .accessibilityHidden(true)
+    }
+}
+
 private struct ProfileBannerView: View {
     let bannerURL: URL?
     let avatarURL: URL?
     let pubkey: String
     let height: CGFloat
     let topInset: CGFloat
+    /// Pull-to-refresh state when this page can be refreshed; nil when it
+    /// can't, and no pull indicator is drawn.
+    var refreshPhase: PullRefreshPhase? = nil
     let onTap: (URL) -> Void
 
     @State private var image: PlatformImage?
@@ -2810,6 +2906,14 @@ private struct ProfileBannerView: View {
                     .frame(height: height * 0.45)
             }
             .offset(y: -reach)
+            .overlay(alignment: .top) {
+                if let refreshPhase {
+                    // Centered in the gap the pull opens above the banner.
+                    let pull = max(0, geo.frame(in: .scrollView(axis: .vertical)).minY)
+                    PullRefreshBadge(pull: pull, phase: refreshPhase)
+                        .offset(y: -pull / 2 - PullRefreshBadge.size / 2)
+                }
+            }
         }
         .frame(height: height)
         .contentShape(Rectangle())
