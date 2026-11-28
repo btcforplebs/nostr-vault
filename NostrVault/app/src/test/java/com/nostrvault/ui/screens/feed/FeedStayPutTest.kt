@@ -17,6 +17,30 @@ class FeedStayPutTest {
         assertFalse("not over a tapped post", FeedStayPut.autoLoads(enabled = true, waiting = 3, isLoading = false, postOpen = true))
     }
 
+    @Test fun `new posts pill - top and scrolled, auto-load on and off`() {
+        fun pill(autoLoad: Boolean, atTop: Boolean, postShown: Boolean) =
+            FeedStayPut.showsNewPostsPill(pillSetting = true, autoLoad = autoLoad, waiting = 3, isAtTop = atTop, postShown = postShown)
+        // top + on: never, even over a tapped post; they just land.
+        assertFalse(pill(autoLoad = true, atTop = true, postShown = false))
+        assertFalse(pill(autoLoad = true, atTop = true, postShown = true))
+        // top + off: as today.
+        assertTrue(pill(autoLoad = false, atTop = true, postShown = false))
+        // scrolled + on: as today, only while a tapped post holds them.
+        assertFalse(pill(autoLoad = true, atTop = false, postShown = false))
+        assertTrue(pill(autoLoad = true, atTop = false, postShown = true))
+        // scrolled + off: as today.
+        assertTrue(pill(autoLoad = false, atTop = false, postShown = false))
+        // Nothing waiting, or the setting off: no pill.
+        assertFalse(FeedStayPut.showsNewPostsPill(true, false, 0, isAtTop = false, postShown = false))
+        assertFalse(FeedStayPut.showsNewPostsPill(false, false, 3, isAtTop = false, postShown = false))
+    }
+
+    @Test fun `a tapped post holds new posts only below the top`() {
+        assertFalse(FeedStayPut.holdsForOpenPost(postShown = true, isAtTop = true))
+        assertTrue(FeedStayPut.holdsForOpenPost(postShown = true, isAtTop = false))
+        assertFalse(FeedStayPut.holdsForOpenPost(postShown = false, isAtTop = false))
+    }
+
     @Test fun `below the top the row being read is held`() {
         assertFalse(FeedStayPut.keepsReading(isAtTop = true))
         assertTrue(FeedStayPut.keepsReading(isAtTop = false))
