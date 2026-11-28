@@ -32,7 +32,7 @@ import { RecipeCompose } from "./compose/RecipeCompose.jsx"
 import { DivineCompose } from "./compose/DivineCompose.jsx"
 import { PollCompose } from "./compose/PollCompose.jsx"
 import { EmojiPicker } from "../components/ReactionButton.jsx"
-import { ComposeEmoji } from "./lazy-screens.js"
+import { ComposeEmoji, ComposeVaultPicker } from "./lazy-screens.js"
 import { nappletsOn } from "../napplet/flag.js"
 import { emojiTags } from "../napplet/emoji-intent.js"
 import { HighlightCompose } from "./compose/HighlightCompose.jsx"
@@ -40,6 +40,7 @@ import { ListingCompose } from "./compose/ListingCompose.jsx"
 import { SEND_ACTIONS, countdownText, sendAction, sendDelaySeconds, startCountdown } from "../net/send-delay.js"
 import { EMPTY_DRAFT, addPhotos, hasSomethingToPost, photoToken, placeBody, removePhoto as dropPhoto, updatePhoto, withoutTokens } from "./compose/draft-model.js"
 import { ComposeAttachments } from "./compose/ComposeAttachments.jsx"
+import { attachmentOf } from "./compose/vault-attachment.js"
 import { ComposePreview } from "./compose/ComposePreview.jsx"
 import { isMedia, isVideo } from "./compose/media-kind.js"
 import { useKeyboardFrame } from "../components/keyboard-frame.js"
@@ -297,6 +298,22 @@ function NoteCompose({ ctx, fixed = null, inline = false }) {
       return next
     })
   }
+  // Picked from the Vault (compose/VaultMediaPicker.jsx): already on your media servers, so each goes in as its link,
+  // done, at the cursor as a picked file would, with nothing to upload.
+  const [vaultOpen, setVaultOpen] = useState(false)
+  const addFromVault = blobs => {
+    setVaultOpen(false)
+    if (!blobs.length) return
+    setErr("")
+    const el = box.current
+    setDraft(d => {
+      const added = blobs.slice(0, Math.max(0, MAX_PHOTOS - d.photos.length)).map(b => attachmentOf(b, ++nextPhoto))
+      let next = addPhotos(d, added.map(p => ({ ...p, url: undefined })), el?.selectionStart, el?.selectionEnd)
+      for (const p of added) next = updatePhoto(next, p.id, p)
+      if (added.length && next.text !== d.text) caretAfter(added[added.length - 1].url)
+      return next
+    })
+  }
   const removePhoto = id => {
     stops.current.get(id)?.abort(); stops.current.delete(id)
     const p = photos.find(x => x.id === id)
@@ -447,11 +464,13 @@ function NoteCompose({ ctx, fixed = null, inline = false }) {
         )}
         {photos.filter(p => p.status === "failed").map(p => <p key={p.id} class="error small compose-photo-error">{p.error}</p>)}
         <div class="compose-tools">
-          <button type="button" class="small compose-add-photo" disabled={photos.length >= MAX_PHOTOS || !!pending || busy} onClick={() => picker.current.click()}
+          <button type="button" class="small compose-add-photo" disabled={photos.length >= MAX_PHOTOS || !!pending || busy} onClick={() => setVaultOpen(true)}
             aria-label="Photo or video" title="Photo or video">
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.5" /><circle cx="9" cy="10" r="1.6" /><path d="M21 16l-5-5-8 8" /></svg>
             <span class="compose-add-photo-label">Photo or video</span>
           </button>
+          {vaultOpen && <ComposeVaultPicker ctx={ctx} room={MAX_PHOTOS - photos.length} onPick={addFromVault}
+            onDevice={() => { setVaultOpen(false); picker.current.click() }} onClose={() => { setVaultOpen(false); box.current?.focus() }} />}
           <input ref={picker} type="file" accept="image/*,video/*" multiple hidden onChange={e => { addFiles(e.currentTarget.files); e.currentTarget.value = "" }} />
           <button type="button" class="small compose-add-emoji" disabled={!!pending || busy} onClick={() => setEmojiOpen(true)} aria-label="Emoji" title="Emoji">
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M8.5 14.5a4.5 4.5 0 0 0 7 0" /><path d="M9 9.5h.01M15 9.5h.01" /></svg>
