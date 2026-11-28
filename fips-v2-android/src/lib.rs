@@ -18,6 +18,7 @@ mod lan_addrs;
 pub mod own_devices;
 pub mod relay_link;
 pub mod strangers;
+mod sessions;
 pub mod udp_port;
 pub use udp_port::BOX_UDP_PORT;
 #[cfg(test)]
@@ -118,6 +119,10 @@ struct Status {
     uptime_s: u64,
     exported: Vec<u16>,
     peers: Vec<String>,
+    /// Npubs with an established end-to-end session, direct or through
+    /// another node (a public seed). One here and not in `peers` is reached
+    /// only through the seed.
+    sessions: Vec<String>,
     /// Friends' vaults open for reading, each on a loopback port.
     reading: Vec<Reading>,
     counters: CountersOut,
@@ -205,6 +210,8 @@ struct Running {
     node_thread: std::thread::JoinHandle<()>,
     /// The node's peers as last read by `peer_watch`; status reads this.
     peers: Arc<std::sync::Mutex<Vec<String>>>,
+    /// Established sessions as last read by `peer_watch`.
+    sessions: Arc<std::sync::Mutex<Vec<String>>>,
     peer_watch: Option<PeerWatch>,
 }
 
@@ -222,6 +229,7 @@ impl PeerWatch {
     fn start(
         control: tokio::sync::mpsc::Sender<fips::control::ControlMessage>,
         peers: Arc<std::sync::Mutex<Vec<String>>>,
+        sessions: Arc<std::sync::Mutex<Vec<String>>>,
     ) -> Option<Self> {
         let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let flag = stop.clone();
@@ -234,6 +242,9 @@ impl PeerWatch {
                     match mesh_peers(&control) {
                         Ok(now) => *peers.lock().unwrap_or_else(|e| e.into_inner()) = now,
                         Err(e) => tracing::debug!("mesh peers unread: {e:#}"),
+                    }
+                    if let Ok(now) = sessions::mesh_sessions(&control) {
+                        *sessions.lock().unwrap_or_else(|e| e.into_inner()) = now;
                     }
                     let end = Instant::now() + PEER_WATCH_EVERY;
                     while Instant::now() < end && !flag.load(Ordering::Relaxed) {
@@ -487,7 +498,8 @@ pub fn start(nsec: &str, opts: &StartOptions) -> Result<()> {
         }
     };
     let peers = Arc::new(std::sync::Mutex::new(Vec::new()));
-    let peer_watch = PeerWatch::start(control.clone(), peers.clone());
+    let sessions = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let peer_watch = PeerWatch::start(control.clone(), peers.clone(), sessions.clone());
     *state = Some(Running {
         npub,
         address,
@@ -505,6 +517,7 @@ pub fn start(nsec: &str, opts: &StartOptions) -> Result<()> {
         stop: stop_tx,
         node_thread,
         peers,
+        sessions,
         peer_watch,
     });
     Ok(())
@@ -813,6 +826,7 @@ fn status_of(state: Option<&Running>) -> String {
             uptime_s: 0,
             exported: Vec::new(),
             peers: Vec::new(),
+            sessions: Vec::new(),
             reading: Vec::new(),
             counters: CountersOut::default(),
             cap_reached: false,
@@ -827,6 +841,7 @@ fn status_of(state: Option<&Running>) -> String {
             uptime_s: run.started.elapsed().as_secs(),
             exported: run.exported.filter(|_| !run.cap_reached()).into_iter().collect(),
             peers: run.peers.lock().map(|p| p.clone()).unwrap_or_default(),
+            sessions: run.sessions.lock().map(|p| p.clone()).unwrap_or_default(),
             reading: run.reading.iter().map(|r| Reading { npub: r.npub.clone(), port: r.port, via_mesh: r.via_mesh }).collect(),
             counters: CountersOut::from(&run.ctl.counters),
             cap_reached: run.cap_reached(),
