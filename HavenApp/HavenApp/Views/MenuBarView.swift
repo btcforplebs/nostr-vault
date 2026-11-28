@@ -226,6 +226,7 @@ struct MenuBarView: View {
         .onDisappear {
             #if os(macOS)
             MacWindow.isMainWindowMounted = false
+            MacWindow.keepTab(selectedTab)
             // The pills went with the window: file the ones still up.
             RelayActivityNotificationManager.shared.hostLost()
             // Run in background: let the window's services go with it.

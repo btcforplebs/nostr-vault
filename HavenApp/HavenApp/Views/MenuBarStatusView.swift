@@ -212,6 +212,7 @@ enum MacWindow {
     /// Falls back to fronting an existing window when no action was captured.
     @MainActor
     static func openMainFromAppKit() {
+        NotificationCenter.default.post(name: willShowMain, object: nil)
         if let openWindowAction {
             openMain(using: openWindowAction)
         } else {
@@ -239,6 +240,7 @@ enum MacWindow {
     ///   touches exactly one window. Callers outside the panel pass `nil`.
     @MainActor
     static func openMain(using openWindow: OpenWindowAction, dismissPanel: DismissAction? = nil) {
+        NotificationCenter.default.post(name: willShowMain, object: nil)
         openWindow(id: mainWindowID)
 
         // The NSWindow backing a freshly-opened SwiftUI scene is not in
