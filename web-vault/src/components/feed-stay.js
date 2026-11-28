@@ -7,6 +7,16 @@ const PIN_MS = 5000 // held this long at most while the cards above draw (images
 /** Above this many pixels down, the reader is at the top: new notes just go in (the list grows upward). */
 export const AT_TOP_PX = 80
 
+/**
+ * Do new notes wait behind the "New Posts" pill, or go straight in? (Logen 2026-11-28: at the top with Auto-load on, the
+ * pill never shows; new posts just land at the top.) `autoLoad`: the Auto-load switch (always on for the feeds that
+ * have none). `scrollTop`: how far the Feed is scrolled. `postOpen`: a post is open in place (feed-tap.js).
+ * Auto-load off: always the pill. Auto-load on and at the top: never. Auto-load on and scrolled down: only while a post
+ * is open in place, so the open post never moves (as before).
+ */
+export const holdBehindPill = ({ autoLoad, scrollTop, postOpen }) =>
+  !autoLoad || (scrollTop >= AT_TOP_PX && !!postOpen)
+
 const NOTE = "data-note-id"
 const idOf = (el, attr) => el.getAttribute?.(attr) ?? (attr === NOTE ? el.dataset?.noteId : undefined) ?? null
 

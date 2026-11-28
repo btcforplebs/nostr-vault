@@ -6,7 +6,7 @@ import { FeedRows, rootFetcher } from "../components/FeedRows.jsx"
 import { MediaGrid } from "../components/MediaGrid.jsx"
 import { feedPostOpen, savedFeedSpot, useFeedSpot } from "../components/feed-tap.js"
 import { useCardSizes } from "../components/card-sizes.js"
-import { AT_TOP_PX, holdSpot, readingSpot, rebasePins } from "../components/feed-stay.js"
+import { AT_TOP_PX, holdBehindPill, holdSpot, readingSpot, rebasePins } from "../components/feed-stay.js"
 import { MAX_NOTES, DRAW_NOTES, GROW_PX, capNotes, capOlder, readLimit, drawNotes, nextDraw, freshNotes, insertNotes, mergeReload } from "../net/feed-window.js"
 import { FeedModeMenu, FeedToolbar } from "../components/FeedPickerMenu.jsx"
 import { EditFeeds } from "../components/EditFeeds.jsx"
@@ -304,8 +304,8 @@ export function FeedScreen({ ctx }) {
       // are not dropping in", Logen 2026-11-10). The watermark still guards the page a reload reads back.
       const fresh = freshNotes({ read, live: batch, seenTop: seenTop.current })
       if (!fresh.length) return
-      if (filtersNow.current.autoLoad && !feedPostOpen()) {
-        const pane = feedScroller(screen.current)
+      const pane = feedScroller(screen.current)
+      if (!holdBehindPill({ autoLoad: filtersNow.current.autoLoad, scrollTop: scrollTopOf(pane), postOpen: feedPostOpen() })) {
         stay.current = scrollTopOf(pane) < AT_TOP_PX ? null : readingSpot(screen.current, pane)
         setNotes(prev => insertNotes(prev, fresh, { protect: stay.current?.id }))
       } else setPending(prev => insertNotes(prev, fresh))
@@ -320,8 +320,9 @@ export function FeedScreen({ ctx }) {
     return () => { close(); globalThis.removeEventListener?.("online", catchUp) }
   }, [following, follows.length])
   // New notes go in on their own with Auto-load on, as in other Nostr clients (Logen 2026-11-04). Below the top the
-  // post being read is held at its height (components/feed-stay.js). While a post is open in place they wait, and go in
-  // once it closes: the open post never moves (the iPhone holds auto-load the same way). Auto-load off leaves them
+  // post being read is held at its height (components/feed-stay.js). Scrolled down with a post open in place they wait,
+  // and go in once it closes or the reader is back at the top: at the top the pill never shows with Auto-load on
+  // (Logen 2026-11-28, holdBehindPill). Auto-load off leaves them
   // behind the pill until it is tapped (Logen 2026-11-10). The other feeds' live notes always go in (putIn above).
   const putIn = (fresh, set) => {
     const pane = feedScroller(screen.current)
@@ -332,8 +333,10 @@ export function FeedScreen({ ctx }) {
     if (!pending.length && !strangePending.length) return
     let timer = null
     const tryIn = () => {
-      if (following && !filtersNow.current.autoLoad) return // the pill holds them
-      if (feedPostOpen()) { timer = setTimeout(tryIn, OPEN_RETRY_MS); return }
+      const autoLoad = !following || filtersNow.current.autoLoad
+      if (!autoLoad) return // the pill holds them
+      // Scrolled down with a post open in place: wait (and look again). At the top they go in (Logen 2026-11-28).
+      if (holdBehindPill({ autoLoad, scrollTop: scrollTopOf(feedScroller(screen.current)), postOpen: feedPostOpen() })) { timer = setTimeout(tryIn, OPEN_RETRY_MS); return }
       if (following && pending.length) putIn(pending, fresh => { setNotes(prev => insertNotes(prev, fresh, { protect: stay.current?.id })); setPending([]) })
       else if (!following && strangePending.length) putIn(strangePending, () => showStrangePending())
     }
