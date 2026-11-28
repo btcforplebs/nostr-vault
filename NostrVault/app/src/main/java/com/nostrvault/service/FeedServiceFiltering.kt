@@ -66,6 +66,7 @@ import kotlinx.serialization.json.*
         loosePubkeys = _wotLoosePubkeys.value,
         reach = currentFeedReach(),
         ownPubkeys = deviceAccountHexes(),
+        whitelist = feedWhitelist(),
         discovery = discoveryReach.admitted,
         mutes = config.muteRulesForActiveAccount(),
     )

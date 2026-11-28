@@ -97,6 +97,12 @@ object FeedFilterEngine {
         reach: WebGate.Reach = WebGate.Reach.WEB,
         /** This device's accounts: always inside the gate. */
         ownPubkeys: Set<String> = emptySet(),
+        /**
+         * Whitelisted people who are not one of this device's accounts: the
+         * gate lets them in after its public-key check (iOS `Web.whitelist`),
+         * so they are taken out of [ownPubkeys] there.
+         */
+        whitelist: Set<String> = emptySet(),
         /** Who the Discovery reach bar lets in (Underrated and Discover only, [DiscoveryReach]). */
         discovery: DiscoveryReach.Admitted = DiscoveryReach.Admitted.NONE,
         /** The account's muted words, hashtags and threads; never your own notes. */
@@ -105,7 +111,10 @@ object FeedFilterEngine {
         val (ranked, rankedLoose) = if (mode in DiscoveryReach.modes) DiscoveryReach.gateSets(discovery) else emptySet<String>() to emptySet()
         // Built only for a feed that reads it (Underrated, Discover's ranked people): it scans the web and the loose set.
         val gateWeb by lazy {
-            WebGate.Web(own = ownPubkeys, web = wotPubkeys, loose = loosePubkeys, ranked = ranked, rankedLoose = rankedLoose)
+            WebGate.Web(
+                own = if (whitelist.isEmpty()) ownPubkeys else ownPubkeys - whitelist,
+                web = wotPubkeys, loose = loosePubkeys, ranked = ranked, rankedLoose = rankedLoose, whitelist = whitelist,
+            )
         }
         fun verdict(note: FeedNote): WebGate.Verdict = WebGate.judge(note.repostedBy ?: note.pubkey, gateWeb, reach)
         // Articles and Recipes: Following keeps to follows; Global follows
@@ -194,9 +203,10 @@ object FeedFilterEngine {
             }
         }
 
-        // Sort: the local DVM feeds by score (Catch Up's is created_at), everything else chronological
+        // Sort: the local DVM feeds by score (Catch Up's is created_at), newest
+        // first on an equal score (iOS FeedFilterEngine), everything else chronological
         filtered = if (mode.isLocalDvm && popularNoteScores.isNotEmpty()) {
-            filtered.sortedByDescending { popularNoteScores[it.id] ?: 0.0 }
+            filtered.sortedWith(compareByDescending<FeedNote> { popularNoteScores[it.id] ?: 0.0 }.thenByDescending { it.createdAt })
         } else {
             filtered.sortedByDescending { it.createdAt }
         }

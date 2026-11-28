@@ -293,7 +293,7 @@ internal fun EmptyFeedPlaceholder(
                     FeedMode.GLOBAL -> "No Global Notes Yet"
                     FeedMode.POPULAR -> "No Popular Notes Found"
                     FeedMode.CATCH_UP -> "All Caught Up"
-                    FeedMode.UNDERRATED -> "No Underrated Notes Found"
+                    FeedMode.UNDERRATED -> com.nostrvault.service.UnderratedEmptyState.NOTHING_TITLE
                     FeedMode.MEDIA -> "No Media Found"
                     FeedMode.ARTICLES -> "No Articles Yet"
                     FeedMode.RECIPES -> "No Recipes Yet"
@@ -317,7 +317,7 @@ internal fun EmptyFeedPlaceholder(
                     FeedMode.GLOBAL -> "Waiting for notes from your feed relays"
                     FeedMode.POPULAR -> "Not enough engagement data from relays.\nCheck back later or try refreshing."
                     FeedMode.CATCH_UP -> "Nobody you follow has posted in the last two weeks"
-                    FeedMode.UNDERRATED -> "Underrated shows people your follows follow and you don't.\nCheck back later or try refreshing."
+                    FeedMode.UNDERRATED -> com.nostrvault.service.UnderratedEmptyState.NOTHING_SUBTITLE
                     FeedMode.MEDIA -> "Photos and videos from your feed show up here"
                     FeedMode.ARTICLES -> "Long-form posts in your vault show up here"
                     FeedMode.RECIPES -> "Recipes from zap.cooking show up here"
@@ -370,7 +370,7 @@ internal fun EmptyFeedPlaceholder(
 }
 
 /**
- * Underrated's empty screen (UnderratedEmptyState, iOS UnderratedEmptyAction): today's words and Refresh Feed, or for
+ * Underrated's empty screen (UnderratedEmptyState, iOS UnderratedEmptyAction): iOS's "Nothing underrated yet" and Refresh Feed, or for
  * a follows-only web "Underrated needs your wider web" and Build your wider network, which runs the Vault's
  * wider_network job and shows it running.
  */
@@ -383,8 +383,12 @@ internal fun UnderratedEmptyPlaceholder(
 ) {
     val state = com.nostrvault.service.UnderratedEmptyState.of(reason, building)
     when (state.action) {
-        com.nostrvault.service.UnderratedEmptyState.Action.REFRESH_FEED ->
-            EmptyFeedPlaceholder(FeedMode.UNDERRATED, onRefresh = onRefresh)
+        com.nostrvault.service.UnderratedEmptyState.Action.REFRESH_FEED -> EmptyFeedPlaceholder(
+            FeedMode.UNDERRATED,
+            onRefresh = onRefresh,
+            titleOverride = state.title,
+            subtitleOverride = state.subtitle,
+        )
         com.nostrvault.service.UnderratedEmptyState.Action.BUILD_WIDER_NETWORK -> EmptyFeedPlaceholder(
             FeedMode.UNDERRATED,
             onRefresh = onBuildWiderNetwork,

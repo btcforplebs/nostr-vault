@@ -29,6 +29,18 @@ private fun FeedService.accountLooseRaw(saved: Set<String>, links: File, depth: 
     return WebGate.loose(saved, follows, counts, depth, deviceAccountHexes(), minFollowers)
 }
 
+/**
+ * The open account's whitelist for the gate ([WebGate.Web.whitelist]), hex,
+ * without this device's accounts: those are the gate's own and stay inside
+ * first. iOS `feedGate`'s `whitelistedHexPubkeys`.
+ */
+internal fun FeedService.feedWhitelist(): Set<String> {
+    val npubs = configStore.config.value.whitelistedNpubs.orEmpty()
+    if (npubs.isEmpty()) return emptySet()
+    val own = ownAccountHexes()
+    return npubs.mapNotNullTo(HashSet()) { com.nostrvault.relay.HavenBridge.decodeNpub(it.trim()) } - own
+}
+
 /** How far [mode] reaches: Everyone for a Global list with the shield off, else its Reach setting. */
 internal fun FeedService.feedReach(mode: FeedMode, globalLike: Boolean): WebGate.Reach {
     val config = configStore.config.value

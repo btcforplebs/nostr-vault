@@ -23,6 +23,7 @@ import com.nostrvault.service.LiveFeedService
 import com.nostrvault.service.MarketplaceFeedService
 import com.nostrvault.service.ReelsFeedService
 import com.nostrvault.service.FeedService
+import com.nostrvault.service.dvmHasMore
 import com.nostrvault.service.NostrService
 import com.nostrvault.service.deleteNote
 import com.nostrvault.service.ScrollPosition
@@ -743,6 +744,9 @@ class FeedViewModel @Inject constructor(
     }
 
     fun loadMore() = feedService.loadOlderNotes()
+
+    /** Underrated has another page of its list to show (its end-of-list footer waits for the last). */
+    fun dvmHasMore(): Boolean = feedService.dvmHasMore()
 
     /** Underrated's 10-minute refresh while on screen: no pull spinner, the list stays up. */
     fun refreshLocalDvmFeed() = feedService.refreshLocalDvmFeed()

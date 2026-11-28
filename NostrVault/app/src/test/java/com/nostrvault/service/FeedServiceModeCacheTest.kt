@@ -172,4 +172,33 @@ class FeedServiceModeCacheTest {
         feed.clearInMemoryFeedState()
         assertNull(feed.restoreModeCache(FeedMode.FOLLOWING))
     }
+
+    // Underrated parity (iOS storeDvmResult / showingOld).
+
+    @Test
+    fun `a local DVM result that lands after you left is filed for the next visit`() {
+        val ranked = listOf(note("u1", 1), note("u2", 2))
+        val scores = ranked.associate { it.id to 1.0 }
+        feed.storeDvmResult(FeedMode.UNDERRATED, ranked, scores)
+        assertNotNull(feed.restoreModeCache(FeedMode.UNDERRATED))
+        assertEquals(ranked.map { it.id }, feed._notes.value.map { it.id })
+        assertEquals(scores, feed._popularNoteScores.value)
+        // An empty one files nothing.
+        feed.storeDvmResult(FeedMode.POPULAR, emptyList(), emptyMap())
+        assertNull(feed.restoreModeCache(FeedMode.POPULAR))
+    }
+
+    @Test
+    fun `only a feed's own restored list counts as showing, so an empty answer keeps just that one`() {
+        feed.storeDvmResult(FeedMode.UNDERRATED, listOf(note("u1", 1)), mapOf("u1".padEnd(64, '0') to 1.0))
+        feed.restoreModeCache(FeedMode.UNDERRATED)
+        assertEquals(feed.modeCacheKey(FeedMode.UNDERRATED), feed.dvmShownKey)
+        // Popular with no cache: the list left on screen is Underrated's, not Popular's.
+        assertNull(feed.restoreModeCache(FeedMode.POPULAR))
+        assertNull(feed.dvmShownKey)
+        // Another account's key never matches.
+        feed.restoreModeCache(FeedMode.UNDERRATED)
+        account = "bob"
+        assertEquals(false, feed.dvmShownKey == feed.modeCacheKey(FeedMode.UNDERRATED))
+    }
 }

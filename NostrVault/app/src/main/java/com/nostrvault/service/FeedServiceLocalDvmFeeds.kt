@@ -8,6 +8,7 @@ import com.nostrvault.data.model.isLocalDvm
 import com.nostrvault.relay.HavenBridge
 import com.nostrvault.service.FeedService.Companion.TAG
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -69,6 +70,36 @@ internal object LocalDvmFeeds {
     fun shownCount(total: Int, revealed: Int, pageSize: Int?): Int =
         if (pageSize == null) total else minOf(total, maxOf(revealed, pageSize))
 
+    /** Popular and Underrated wait for the trust graph (the relay withholds them until it is built); Catch Up reads only your follows. iOS LocalDvmFeed.needsTrustGraph. */
+    fun needsTrustGraph(mode: FeedMode): Boolean = mode == FeedMode.POPULAR || mode == FeedMode.UNDERRATED
+
+    /**
+     * A finished compute replaces what is on screen, except that an empty
+     * answer never wipes this feed's own result already showing. iOS
+     * FeedSpeedPolicy.popularReplacesShown.
+     */
+    fun replacesShown(resultCount: Int, showingOld: Boolean): Boolean = resultCount > 0 || !showingOld
+
+    /** Ask again once the trust graph is built: the feed came back empty only because the relay is still building it. iOS loadLocalDvmFeed → pollForCuratedGraph. */
+    fun reasksForGraph(mode: FeedMode, notesShown: Boolean, graphReady: Boolean): Boolean =
+        !notesShown && needsTrustGraph(mode) && !graphReady
+
+    /** How often, and how many times (~5 minutes), the graph is looked for. iOS pollForCuratedGraph. */
+    const val GRAPH_POLL_MS = 3_000L
+    const val GRAPH_POLL_ATTEMPTS = 100
+
+    /** Shown under the last note of a fixed set (iOS LocalDvmFeed.endOfListStatus + " Pull to refresh."). */
+    fun endOfListStatus(mode: FeedMode): String? = when (mode) {
+        FeedMode.POPULAR -> "That's what's popular from the last day."
+        FeedMode.CATCH_UP -> "You're caught up on everyone you follow from the last two weeks."
+        FeedMode.UNDERRATED -> "That's the underrated list from the last two days."
+        else -> null
+    }?.let { "$it Pull to refresh." }
+
+    /** The end-of-list footer shows on a local DVM feed with notes, not loading, and nothing more to reveal. iOS LocalDvmFeed.showsEndOfList. */
+    fun showsEndOfList(mode: FeedMode, hasNotes: Boolean, isLoading: Boolean, hasMore: Boolean): Boolean =
+        mode.isLocalDvm && hasNotes && !isLoading && !hasMore
+
     /** What reaching the end asks for: one more page, or null when nothing more is left (or the feed is not paged). */
     fun nextRevealed(total: Int, revealed: Int, pageSize: Int?): Int? {
         if (pageSize == null) return null
@@ -118,11 +149,15 @@ data class UnderratedEmptyState(val title: String?, val subtitle: String?, val a
         const val BUILDING_TITLE = "Building your wider network\u2026"
         const val REFRESH_TITLE = "Refresh Feed"
 
+        /** Nothing cleared the bar yet (iOS UnderratedEmptyState.of's default). */
+        const val NOTHING_TITLE = "Nothing underrated yet"
+        const val NOTHING_SUBTITLE = "Underrated shows people your follows follow and you don't, once a few people in your web like, repost or zap them. Check back later."
+
         fun of(reason: UnderratedEmptyReason?, building: Boolean): UnderratedEmptyState = when {
             building -> UnderratedEmptyState(WIDER_WEB_TITLE, WIDER_WEB_SUBTITLE, Action.BUILDING_WIDER_NETWORK)
             reason == UnderratedEmptyReason.WEB_INCOMPLETE ->
                 UnderratedEmptyState(WIDER_WEB_TITLE, WIDER_WEB_SUBTITLE, Action.BUILD_WIDER_NETWORK)
-            else -> UnderratedEmptyState(null, null, Action.REFRESH_FEED)
+            else -> UnderratedEmptyState(NOTHING_TITLE, NOTHING_SUBTITLE, Action.REFRESH_FEED)
         }
     }
 }
@@ -154,6 +189,8 @@ internal fun FeedService.loadLocalDvmFeed(mode: FeedMode) {
     val account = nostrService.activeHexPubkey
     // Read on the calling thread: the active account's follows now.
     val follows = if (mode == FeedMode.CATCH_UP) LocalDvmFeeds.followsJson(_followedPubkeys.value) else ""
+    // This feed's own result already on screen: an empty answer keeps it (iOS showingOld).
+    val showingOld = _notes.value.isNotEmpty() && dvmShownKey == modeCacheKey(mode)
 
     scope.launch(Dispatchers.Default) {
         val loaded: Pair<List<FeedNote>, Map<String, Double>>? = try {
@@ -187,10 +224,16 @@ internal fun FeedService.loadLocalDvmFeed(mode: FeedMode) {
         withContext(Dispatchers.Main.immediate) {
             localDvmLoading.remove(mode)
             if (mode == FeedMode.POPULAR) _isLoadingPopular.value = false
-            // A result that lands after you left this feed, or changed
-            // account, belongs to no feed on screen: writing it would
-            // replace the feed you are looking at.
-            if (_feedMode.value != mode || nostrService.activeHexPubkey != account) {
+            // Another account's answer belongs to nobody here.
+            if (nostrService.activeHexPubkey != account) {
+                if (!FeedModeCaches.usesNotePipeline(_feedMode.value)) _isLoadingFeed.value = false
+                return@withContext
+            }
+            // A result that lands after you left this feed is filed in its
+            // cache for the next visit (iOS storeDvmResult); written to the
+            // screen it would replace the feed you are looking at.
+            if (_feedMode.value != mode) {
+                if (loaded != null) storeDvmResult(mode, loaded.first, loaded.second)
                 // A feed with no note subscription never clears the
                 // spinner itself; one that subscribes owns it now.
                 if (!FeedModeCaches.usesNotePipeline(_feedMode.value)) _isLoadingFeed.value = false
@@ -203,14 +246,62 @@ internal fun FeedService.loadLocalDvmFeed(mode: FeedMode) {
             }
             val (notes, scores) = loaded
             if (mode == FeedMode.UNDERRATED && notes.isNotEmpty()) _underratedEmptyReason.value = null
-            _notes.value = notes
-            _popularNoteScores.value = scores
-            _connectionStatus.value = if (notes.isNotEmpty()) {
+            // An empty answer doesn't wipe this feed's result already showing.
+            if (LocalDvmFeeds.replacesShown(notes.size, showingOld)) {
+                _notes.value = notes
+                _popularNoteScores.value = scores
+                dvmShownKey = if (notes.isNotEmpty()) modeCacheKey(mode) else null
+            }
+            val shown = _notes.value.isNotEmpty()
+            val graphReady = _wotPubkeys.value.isNotEmpty()
+            _connectionStatus.value = if (shown) {
                 mode.displayName
             } else {
-                LocalDvmFeeds.emptyStatus(mode, graphReady = _wotPubkeys.value.isNotEmpty(), followsNobody = _followedPubkeys.value.isEmpty())
+                LocalDvmFeeds.emptyStatus(mode, graphReady = graphReady, followsNobody = _followedPubkeys.value.isEmpty())
             }
+            if (LocalDvmFeeds.reasksForGraph(mode, shown, graphReady)) pollForCuratedGraph(mode)
             recomputeFilteredNotes()
+            // A landed result is kept (memory and disk) for the next visit and a cold launch (iOS captureModeCache).
+            if (notes.isNotEmpty()) captureModeCache(mode)
+        }
+    }
+}
+
+/** The paged local DVM feed has more filtered notes than it shows (Underrated's next 50). */
+internal fun FeedService.dvmHasMore(): Boolean =
+    LocalDvmFeeds.nextRevealed(dvmFilteredTotal, dvmRevealed, LocalDvmFeeds.pageSize(_feedMode.value)) != null
+
+/**
+ * [mode]'s answer that finished after you left it, filed as its cache (memory
+ * and disk) so the next visit shows it at once. iOS storeDvmResult.
+ */
+internal fun FeedService.storeDvmResult(mode: FeedMode, notes: List<FeedNote>, scores: Map<String, Double>) {
+    val key = modeCacheKey(mode)
+    val cache = modeCaches.put(key = key, notes = notes, noteStats = emptyMap(), scores = scores) ?: return
+    if (mode in FeedModeCacheDisk.MODES) saveModeCacheToDisk(key, cache)
+}
+
+/**
+ * Re-reads the trust graph every [LocalDvmFeeds.GRAPH_POLL_MS] until the relay
+ * has written one, then asks for [mode] again: the relay withholds Popular and
+ * Underrated until the graph exists, so re-filtering an empty list would sit
+ * on "Building…" for good. Stops after ~5 minutes, on leaving the feed or on
+ * an account switch. iOS pollForCuratedGraph.
+ */
+internal fun FeedService.pollForCuratedGraph(mode: FeedMode) {
+    curatedGraphPoll?.cancel()
+    curatedGraphPoll = null
+    if (!LocalDvmFeeds.needsTrustGraph(mode) || _wotPubkeys.value.isNotEmpty()) return
+    val account = nostrService.activeHexPubkey
+    curatedGraphPoll = scope.launch {
+        repeat(LocalDvmFeeds.GRAPH_POLL_ATTEMPTS) {
+            delay(LocalDvmFeeds.GRAPH_POLL_MS)
+            if (_feedMode.value != mode || nostrService.activeHexPubkey != account) return@launch
+            if (_wotPubkeys.value.isNotEmpty()) {
+                loadLocalDvmFeed(mode)
+                return@launch
+            }
+            loadWotPubkeys()
         }
     }
 }
