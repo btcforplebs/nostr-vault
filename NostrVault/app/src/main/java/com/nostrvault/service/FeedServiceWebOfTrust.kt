@@ -7,7 +7,6 @@ import kotlinx.coroutines.flow.*
 import kotlinx.serialization.json.*
 import com.nostrvault.service.FeedService.Companion.WOT_CACHE_FILE
 import android.util.Log
-import com.nostrvault.BuildConfig
 import com.nostrvault.service.FeedService.Companion.TAG
 import java.io.File
 import com.nostrvault.relay.reachAccountNpub
@@ -100,7 +99,12 @@ import com.nostrvault.relay.reachFor
                     val loaded = accountWeb(parsed.pubkeys, files.links, parsed.depth, minFollowers)
                     val loose = accountLoose(parsed.pubkeys, loaded, files.links, parsed.depth, minFollowers)
                     val vouches = parsed.vouches
-                    if (BuildConfig.DEBUG) Log.d(TAG, "WoT loaded: ${loaded.size} pubkeys (${if (files.perAccount) "account" else "pooled"})")
+                    // Release too, once per change: which AccountWeb case a phone is in (Underrated spam, 2026-11-28).
+                    if (loaded != _wotPubkeys.value || loose != _wotLoosePubkeys.value) {
+                        Log.i(TAG, "WoT web: ${loaded.size} inside, ${loose.size} one hop out, of ${parsed.pubkeys.size} saved " +
+                            "(${if (files.perAccount) "account" else "pooled"} depth=${parsed.depth} links=${files.links.exists()} " +
+                            "follows=${followedPubkeySet().size} bar=${AccountWeb.bar(minFollowers)})")
+                    }
                     withContext(Dispatchers.Main.immediate) {
                         // An unreadable pooled file keeps the last one; never the open account's own web.
                         (pooled ?: parsed.takeUnless { files.perAccount })?.let { _pooledWotPubkeys.value = it.pubkeys }

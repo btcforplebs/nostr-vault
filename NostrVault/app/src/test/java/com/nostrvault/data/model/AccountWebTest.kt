@@ -81,8 +81,18 @@ class AccountWebTest {
         assertEquals(1, AccountWeb.bar(1))
     }
 
-    @Test fun `an account following fewer people than the bar keeps the saved web`() {
-        assertEquals(saved, narrow(setOf(f1, f2)))
+    @Test fun `an account following fewer people than the bar gets its most-vouched, not the saved web`() {
+        // friend has f1+f2, g1 has f1: both widened in (under the 1000 cap);
+        // the spammer, vouched only by the other account's follows, is not.
+        assertEquals(setOf(me, other, f1, f2, friend, g1), narrow(setOf(f1, f2)))
+    }
+
+    @Test fun `a new account's widened web stops at the relay's cap`() {
+        val people = (0 until WebGate.NEW_ACCOUNT_WEB_CAP + 5).associate { "p%063d".format(it) to listOf(f1) }
+        val text = links(pooledFollows, people + (friend to listOf(f1, f2)))
+        val web = narrow(setOf(f1, f2), text = text)
+        assertEquals(WebGate.NEW_ACCOUNT_WEB_CAP + 4, web.size) // me, other, f1, f2 + the cap
+        assertEquals(true, friend in web) // two vouchers ranks first
     }
 
     @Test fun `depth 2 is follows and own accounts only`() {
@@ -91,13 +101,13 @@ class AccountWebTest {
         assertEquals(setOf(me, other, f1, f2, f3), narrow(setOf(f1, f2, f3), depth = 2))
     }
 
-    @Test fun `depth 3 with no links file keeps the saved web, as an older relay`() {
-        assertEquals(saved, narrow(setOf(f1, f2, f3), text = null))
+    @Test fun `depth 3 with no links file is follows and own accounts, not the saved web`() {
+        assertEquals(setOf(me, other, f1, f2, f3), narrow(setOf(f1, f2, f3), text = null))
     }
 
-    @Test fun `other or unknown depths keep the saved web`() {
-        assertEquals(saved, narrow(setOf(f1, f2, f3), depth = 4))
-        assertEquals(saved, narrow(setOf(f1, f2, f3), depth = null))
+    @Test fun `other or unknown depths are follows and own accounts, not the saved web`() {
+        assertEquals(setOf(me, other, f1, f2, f3), narrow(setOf(f1, f2, f3), depth = 4))
+        assertEquals(setOf(me, other, f1, f2, f3), narrow(setOf(f1, f2, f3), depth = null))
     }
 
     @Test fun `a repeated voucher counts once`() {
@@ -105,14 +115,33 @@ class AccountWebTest {
         assertEquals(false, spammer in narrow(setOf(f1, f2, f3), text = text))
     }
 
-    @Test fun `follows not loaded yet keep the saved web`() {
-        assertEquals(saved, narrow(emptySet()))
+    @Test fun `follows not loaded yet are nobody, not the saved web`() {
+        assertEquals(emptySet<String>(), narrow(emptySet()))
     }
 
-    @Test fun `an unreadable links file keeps the saved web`() {
-        assertEquals(saved, narrow(setOf(f1), text = "{\"links\":{}}", min = 1))
-        assertEquals(saved, narrow(setOf(f1), text = "not json", min = 1))
-        assertEquals(saved, narrow(setOf(f1), text = "{\"follows\":[\"$f1\"],\"links\":{\"$friend\":[0", min = 1))
+    @Test fun `an unreadable links file is follows and own accounts, not the saved web`() {
+        val mine = setOf(me, other, f1)
+        assertEquals(mine, narrow(setOf(f1), text = "{\"links\":{}}", min = 1))
+        assertEquals(mine, narrow(setOf(f1), text = "not json", min = 1))
+        assertEquals(mine, narrow(setOf(f1), text = "{\"follows\":[\"$f1\"],\"links\":{\"$friend\":[0", min = 1))
+    }
+
+    /**
+     * Underrated spam (Logen 2026-11-28): in every fallback the pooled rest
+     * leaves the web for the hop past it, where Underrated rations it
+     * (WebGate.capLoose), instead of passing as INSIDE.
+     */
+    @Test fun `in every fallback the spammer is one hop out, not inside`() {
+        val follows = setOf(f1, f2, f3)
+        val cases = listOf<Pair<String?, Int?>>(null to 3, file to 2, file to 4, file to null, "not json" to 3)
+        for ((text, depth) in cases) {
+            val web = narrow(follows, text = text, depth = depth)
+            assertEquals("depth=$depth links=${text != null}", false, spammer in web)
+            val loose = WebGate.loose(saved, follows, null, depth, setOf(me, other), 3)
+            assertEquals("depth=$depth links=${text != null}", true, spammer in WebGate.cleanLoose(loose, web))
+            val gate = WebGate.Web(own = setOf(me), web = web, loose = WebGate.cleanLoose(loose, web))
+            assertEquals(WebGate.Verdict.LOOSE, WebGate.judge(spammer, gate, WebGate.Reach.WEB_AND_LOOSE, isPublic = { false }))
+        }
     }
 
     @Test fun `vouched reads empty lists, unknown keys and whitespace`() {

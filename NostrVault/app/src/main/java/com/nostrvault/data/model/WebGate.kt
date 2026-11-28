@@ -149,8 +149,7 @@ object WebGate {
         if (follows.size < bar) {
             // A new account's web is widened like the relay's newAccountWeb:
             // its top NEW_ACCOUNT_WEB_CAP are the web, the rest one hop out.
-            val ranked = outside.entries.sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
-            return ranked.drop(NEW_ACCOUNT_WEB_CAP).mapTo(HashSet()) { it.key }
+            return AccountWeb.widened(outside).drop(NEW_ACCOUNT_WEB_CAP).toHashSet()
         }
         return outside.filterValues { it < bar }.keys
     }

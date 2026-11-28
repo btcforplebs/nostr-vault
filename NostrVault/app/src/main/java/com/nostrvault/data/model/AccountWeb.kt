@@ -22,17 +22,22 @@ object AccountWeb {
 
     /**
      * The saved web narrowed to the open account, by the iPhone/Mac rules
-     * (`AccountWeb.web`, PR 2011).
+     * (`WebGate.layers`, the web half).
      *
      * [depth] is the Follow Distance the relay built the graph at
-     * (`wot_cache.json` "depth"). At 2 the web is you, this device's accounts
-     * ([keep]) and the open account's follows. At 3 it adds anyone at least
-     * Min Followers of those follows follow, counted from [links]. Anything
-     * else keeps [saved] as it is: no links file (an older relay) or one that
-     * can't be read, an account following fewer people than the bar (the
-     * relay widens a new account's web on purpose, newAccountWeb), any other
-     * depth, or empty [follows] (the list hasn't loaded yet, e.g. a switch,
-     * rather than emptying Global for a second).
+     * (`wot_cache.json` "depth"). At 3 the web is you, this device's accounts
+     * ([keep]), the open account's follows, and anyone at least Min Followers
+     * of those follows follow, counted from [links]. An account following
+     * fewer people than the bar gets the most-vouched [NEW_ACCOUNT_WEB_CAP]
+     * too, as the relay widens a new account's web (newAccountWeb).
+     *
+     * Every other case is [follows] + [keep] alone, never the pooled [saved]
+     * web: depth 2 or any other depth, no links file (an older relay) or one
+     * that can't be read. Empty [follows] (the list hasn't loaded yet) is
+     * nobody, as an empty [saved] is.
+     * The rest of [saved] is one hop out ([WebGate.loose]), where Underrated
+     * rations it, rather than inside the web past the Min Followers bar
+     * (Logen 2026-11-28, Underrated spam).
      */
     fun narrow(
         saved: Set<String>,
@@ -42,18 +47,24 @@ object AccountWeb {
         keep: Set<String>,
         minFollowers: Int,
     ): Set<String> {
-        if (saved.isEmpty() || follows.isEmpty()) return saved
+        // No follow list yet (a switch, a cold start): nobody, as with no graph,
+        // so Global asks again once it arrives (graphArrivalReasksGlobal).
+        if (saved.isEmpty() || follows.isEmpty()) return emptySet()
         val mine = HashSet<String>(follows).apply { addAll(keep) }
-        return when (depth) {
-            2 -> mine
-            3 -> {
-                if (links == null || follows.size < bar(minFollowers)) return saved
-                val vouched = vouched(links, follows, minFollowers) ?: return saved
-                mine.apply { addAll(vouched) }
-            }
-            else -> saved
+        if (depth != 3 || links == null) return mine
+        val counts = vouchCounts(links, follows) ?: return mine
+        val bar = bar(minFollowers)
+        if (follows.size < bar) {
+            mine += widened(counts.filterKeys { it !in mine }).take(WebGate.NEW_ACCOUNT_WEB_CAP)
+            return mine
         }
+        counts.forEach { (person, count) -> if (count >= bar) mine += person }
+        return mine
     }
+
+    /** Most-vouched first, then by key: iOS `AccountWeb.widened`, the order [WebGate.loose] drops the web from. */
+    fun widened(counts: Map<String, Int>): List<String> =
+        counts.entries.sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key }).map { it.key }
 
     /** How many of the account's follows must follow someone: Min Followers, 0 and 1 both meaning one, as the relay counts. */
     fun bar(minFollowers: Int): Int = maxOf(minFollowers, 1)
