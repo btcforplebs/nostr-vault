@@ -74,71 +74,26 @@ extension MediaGalleryView {
         return MediaDateSection.sections(for: items)
     }
 
-    /// Pinned heading for a dated run. Renders nothing for the untitled
-    /// single-section case, so no empty bar appears under a non-date sort.
-    @ViewBuilder
-    func mediaSectionHeader(_ title: String) -> some View {
-        if title.isEmpty {
-            EmptyView()
-        } else {
-            HStack(spacing: 6) {
-                Text(title)
-                    .font(.appSystem(size: 13, weight: .bold, design: .rounded))
-                    .tracking(0.3)
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 6)
-            .padding(.vertical, 8)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(.ultraThinMaterial)
-        }
-    }
-
     // MARK: - Media Grid / List Layout
 
     var mediaGrid: some View {
         Group {
             if mediaLayoutMode == .grid {
-                #if os(macOS)
-                let columnCount = 4
-                let spacing: CGFloat = 8
-                #else
-                // Three across on a phone; the iPad's wider pane gets more
-                // tiles instead of three stretched ones.
-                let spacing: CGFloat = 6
-                let columnCount = AdaptiveGridLayout.columnCount(
-                    forWidth: Double(AdaptiveLayout.layoutWidth(gridWidth)), ideal: 180,
-                    spacing: Double(spacing), minimum: 3, maximum: 6)
-                #endif
-                let columnWidth = CGFloat(MediaMosaicLayout.columnWidth(
-                    forWidth: Double(gridWidth), columns: columnCount, spacing: Double(spacing)))
-
-                // A mosaic: each photo keeps its own shape (MediaMosaicColumns).
-                LazyVStack(spacing: 8, pinnedViews: [.sectionHeaders]) {
-                    ForEach(mediaSections) { section in
-                        Section {
-                            MediaMosaicColumns(items: section.items, columns: columnCount,
-                                               columnWidth: columnWidth, spacing: spacing,
-                                               rowSpacing: 8) { item, aspect in
-                                MediaGridItem(
-                                    item: item,
-                                    aspect: aspect,
-                                    onDeleteFromMirrors: { deleteMediaFromMirrors(item: $0) },
-                                    onDeleteEverywhere: { deleteMediaEverywhere(item: $0) },
-                                    onDeleteHere: { deleteMediaHere(item: $0) },
-                                    onMirrorComplete: { loadLocalMedia(force: true) }
-                                ) {
-                                    withAnimation(Motion.pick) { selectedMedia = item }
-                                }
-                                .equatable()
-                            }
-                            .equatable()
-                        } header: {
-                            mediaSectionHeader(section.title)
-                        }
+                // A mosaic: each photo keeps its own shape (MediaMosaicSections,
+                // shared with the compose media picker).
+                MediaMosaicSections(sections: mediaSections, gridWidth: $gridWidth) { item, aspect in
+                    MediaGridItem(
+                        item: item,
+                        aspect: aspect,
+                        onDeleteFromMirrors: { deleteMediaFromMirrors(item: $0) },
+                        onDeleteEverywhere: { deleteMediaEverywhere(item: $0) },
+                        onDeleteHere: { deleteMediaHere(item: $0) },
+                        onMirrorComplete: { loadLocalMedia(force: true) }
+                    ) {
+                        withAnimation(Motion.pick) { selectedMedia = item }
                     }
+                    .equatable()
                 }
-                .measureWidth { gridWidth = $0 }
                 .padding(.horizontal, 8)
             } else {
                 LazyVStack(spacing: 8, pinnedViews: [.sectionHeaders]) {
@@ -156,7 +111,7 @@ extension MediaGalleryView {
                                 }
                             }
                         } header: {
-                            mediaSectionHeader(section.title)
+                            MediaSectionHeader(title: section.title)
                         }
                     }
                 }
