@@ -1387,6 +1387,7 @@
 		8554512043129BA9F169F86B /* MediaShareLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = 70378B160E275AD7443C4260 /* MediaShareLink.swift */; };
 		85723D46DE22947240AA83C0 /* HighlightShareTags.swift in Sources */ = {isa = PBXBuildFile; fileRef = 528B9719C945A3B291448ED2 /* HighlightShareTags.swift */; };
 		85A5074C622A9E4CD0FF2CD0 /* ProfileSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = F58012CD7192B288A68542B7 /* ProfileSection.swift */; };
+		85BF0371029AA99DAD27DC3B /* PublicListAsk.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74228F1818DAF3C68C0AC5D6 /* PublicListAsk.swift */; };
 		86393CF56CA6335AE1C306ED /* NVShareQueue.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D2F05918004A38757D569C7 /* NVShareQueue.swift */; };
 		8669D5E967AF7E8F56DAB283 /* BunkerURI.swift in Sources */ = {isa = PBXBuildFile; fileRef = 702B73F5AC3EE620877BDAB0 /* BunkerURI.swift */; };
 		869E22799F9A0329D1D7C56A /* NVWidgetSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DCBFE5F177EF3E08A2B49DF /* NVWidgetSnapshot.swift */; };
@@ -1675,6 +1676,7 @@
 		A0D8D9ED7C42C9933AB4888F /* ZapInvoiceCheck.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5D2CE6DFCDE4E46DC7C6BB3 /* ZapInvoiceCheck.swift */; };
 		A1692EAF2AD8BD03C1191EE3 /* PrivateCopyReviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 579A1C5EC941EABED1012F88 /* PrivateCopyReviewView.swift */; };
 		A1C7DEA58EB254B294CB8794 /* MediaServersDraft.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEAE224EF3A8A96C61DF7CC0 /* MediaServersDraft.swift */; };
+		A1DDACE0283532B7A91FA06D /* PublicListAsk.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74228F1818DAF3C68C0AC5D6 /* PublicListAsk.swift */; };
 		A1DE68FF6B114399BBFDC05C /* MediaServersModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 335E411FA83EA30FA9DA19C5 /* MediaServersModel.swift */; };
 		A21CA5E3A0EB08CB22BA52D5 /* ProfileOutsideFold.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D26D283556AAFBAD61780B0 /* ProfileOutsideFold.swift */; };
 		A23830E08BFDAE516043A625 /* StartupSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F93CB9AC3A12C978695F2627 /* StartupSettingsView.swift */; };
@@ -3329,6 +3331,7 @@
 		7365F550F494F44F0C9A4FF5 /* PreviewThrottle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreviewThrottle.swift; sourceTree = "<group>"; };
 		737C297DFD1BEAF9966EB868 /* AccountWeb.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountWeb.swift; sourceTree = "<group>"; };
 		73E44B69C6E3B33929DAA817 /* DesktopVaultListedSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesktopVaultListedSection.swift; sourceTree = "<group>"; };
+		74228F1818DAF3C68C0AC5D6 /* PublicListAsk.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PublicListAsk.swift; sourceTree = "<group>"; };
 		748EA787C2818A0B63087A25 /* NuclearUnfollowService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NuclearUnfollowService.swift; sourceTree = "<group>"; };
 		7507E56424A5CF8EA46857DA /* SettingsHelp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsHelp.swift; sourceTree = "<group>"; };
 		75ABEDE255E82775CCD37559 /* NIP49Service.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NIP49Service.swift; sourceTree = "<group>"; };
@@ -5433,6 +5436,7 @@
 				49A6C4FCCA4B883C7014E92F /* ProfileShareLink.swift */,
 				C511A09C35088E157D6599AB /* ProfileWriteBatch.swift */,
 				CD810C2E912881022A5DD25A /* PublicKeyRegistry.swift */,
+				74228F1818DAF3C68C0AC5D6 /* PublicListAsk.swift */,
 				34A3EE75F17D363C0E2C9E44 /* PublishTargets.swift */,
 				E02263EA7B83AAC9AB47B12A /* PullDownToCloseRule.swift */,
 				A1AF63C93CE13871F10954F1 /* PulledInjection.swift */,
@@ -7332,6 +7336,7 @@
 				484242402584BDA11F3FC4B5 /* ProofOfWorkSettingsView.swift in Sources */,
 				89749D278E489AD49445CC0E /* PublicKeyRegistry.swift in Sources */,
 				2801A580ADD018D57A01F042 /* PublicKeyWarning.swift in Sources */,
+				A1DDACE0283532B7A91FA06D /* PublicListAsk.swift in Sources */,
 				04902D99502ECA26DE3C0C13 /* PublicOnWebSettingsView.swift in Sources */,
 				FD819DD8DD0F76DF6CAEF815 /* PublishTargets.swift in Sources */,
 				402C9DDE13F31D1BE6B424EC /* PullDownToClose.swift in Sources */,
@@ -8656,6 +8661,7 @@
 				7A308820A6095AF7E150647B /* ProofOfWorkSettingsView.swift in Sources */,
 				30E12A573FF1C91A56D820CE /* PublicKeyRegistry.swift in Sources */,
 				C814A1992D797B76957D9FE7 /* PublicKeyWarning.swift in Sources */,
+				85BF0371029AA99DAD27DC3B /* PublicListAsk.swift in Sources */,
 				1AA0201FCC0AF635FD0468D1 /* PublicOnWebSettingsView.swift in Sources */,
 				08264D7FC961E256630D1F08 /* PublishTargets.swift in Sources */,
 				FD29733B400C52203B785137 /* PullDownToClose.swift in Sources */,
