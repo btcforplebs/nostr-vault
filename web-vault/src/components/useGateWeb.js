@@ -44,10 +44,11 @@ export function useGateWeb(ctx, blocked) {
   // While a new follow list or block list rebuilds the layers, the account's last ones stand rather than the narrow
   // follows-only web, so the feed doesn't fold and unfold around a block.
   const layers = latest.key === key || latest.key.startsWith(`${me}:`) ? latest.layers : null
-  return useMemo(() => gateWeb({
+  // `ready`: the follows' lists are in (or there are none to wait for), so "outside" is final, not fail-closed.
+  return useMemo(() => Object.assign(gateWeb({
     own: ownKeys(me),
     web: layers?.web ?? follows,
     loose: layers?.loose ?? [],
     blocked,
-  }), [me, layers, blocked, key])
+  }), { ready: !!layers || !follows.length }), [me, layers, blocked, key])
 }

@@ -4,7 +4,8 @@
 import { useEffect, useMemo, useState } from "preact/hooks"
 import { ProfileHeader } from "../components/ProfileHeader.jsx"
 import { webKeysOf } from "../net/followers.js"
-import { OutsideWeb, profileOutside } from "../components/outside-web.js"
+import { OutsideWeb, profileOutside, profileVeil } from "../components/outside-web.js"
+import { OutsideWebBanner } from "../components/OutsideWebBanner.jsx"
 import { ProfileTabs, useNoteStream } from "./ProfileTabs.jsx"
 import { ZapButton, useWallet } from "../components/ZapButton.jsx"
 import { MoreMenu, UnblockDialog } from "../components/Moderation.jsx"
@@ -45,6 +46,9 @@ export function PersonScreen({ ctx, pubkey }) {
   const webKeys = useMemo(() => webKeysOf(web.gate), [web.gate])
   const outside = useMemo(() => profileOutside(web.inside, pubkey), [web.gate, pubkey])
   const isBlocked = blocked.has(pubkey)
+  // Someone outside your web: their notes wait behind a banner until Show anyway (audit item 7); per profile.
+  const [shownFor, setShownFor] = useState(null)
+  const veil = profileVeil({ blocked: isBlocked, inside: web.inside(pubkey), ready: !!web.gate.ready, shown: shownFor === pubkey })
   const p = useProfile(pubkey)
   const wallet = useWallet()
   const name = p?.display_name || p?.name || npubEncode(pubkey).slice(0, 12) + "…"
@@ -166,8 +170,10 @@ export function PersonScreen({ ctx, pubkey }) {
         </div>
       )}
       {toast && <div class="person-toast" role="status">{toast}</div>}
-            {status && !isBlocked && <div class="status-line">{status}</div>}
-      {!isBlocked && <ProfileTabs notes={notes} tagged={tagged} articles={articles} shop={shop} pubkey={pubkey} blocked={blocked} inside={web.inside} />}
+      {veil === "banner" && <OutsideWebBanner name={name} onShow={() => setShownFor(pubkey)} />}
+      {veil === "checking" && <div class="status-line">Checking your web…</div>}
+      {status && veil === "tabs" && <div class="status-line">{status}</div>}
+      {veil === "tabs" && <ProfileTabs notes={notes} tagged={tagged} articles={articles} shop={shop} pubkey={pubkey} blocked={blocked} inside={web.inside} />}
     </main>
     </OutsideWeb.Provider>
   )
