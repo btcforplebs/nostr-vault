@@ -669,6 +669,7 @@
 		4106C6045599C6DAD5BE65A4 /* PersonProfileView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 70F880615FDC71BDC17B8A74 /* PersonProfileView.swift */; };
 		413047517810F195DEFE4310 /* PeopleTopicChips.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6733C4BC4E3AA98AD65E4A6C /* PeopleTopicChips.swift */; };
 		4138860007014EACC05BE78D /* UserStatusPublisher.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C7A2A3CB521D10A7E697FAB /* UserStatusPublisher.swift */; };
+		414D02596BD1EB7A3A744A95 /* MacWindowOpenGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = F5A0A501DC5DD489609D3530 /* MacWindowOpenGate.swift */; };
 		414F04660066494AFC030C40 /* HavenConfig+ThisMacVault.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8920C1FE4F23188BF487448B /* HavenConfig+ThisMacVault.swift */; };
 		4154AB9BB343944BBCCF0E57 /* MeshSiteRetry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8AC0483F9DFD12CDCE049B7B /* MeshSiteRetry.swift */; };
 		417A107EDCE8ED4BB06C8C3D /* DMCatchUp.swift in Sources */ = {isa = PBXBuildFile; fileRef = D49413971796142180D204C0 /* DMCatchUp.swift */; };
@@ -1907,6 +1908,7 @@
 		B6C1BC4BEE911125A7DDD8DB /* GlobeChain.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC3BAE9627F788A5FA3D30DE /* GlobeChain.swift */; };
 		B6D5A27E81C3E4922D42E0AA /* VideoPlayerControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = D7A4FD3654AE750DE84204DB /* VideoPlayerControls.swift */; };
 		B71C04C69B53BE45EF3C06F2 /* MutedWordsSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D0EC3D31E47F334543D163D /* MutedWordsSettingsView.swift */; };
+		B720F896D1FC32CE9E8900B2 /* MacWindowOpenGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = F5A0A501DC5DD489609D3530 /* MacWindowOpenGate.swift */; };
 		B7622AE4CFF8F61AEBB4CA98 /* TapLandingLine.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC4C2DFE093087D6AA0047DC /* TapLandingLine.swift */; };
 		B764BF0A8BA3B90BCBD9B52E /* Chime.mp3 in Resources */ = {isa = PBXBuildFile; fileRef = D5F84F499115E83DCA24A989 /* Chime.mp3 */; };
 		B7811ECBF01EB1F70F68D644 /* DesktopVaultStatusCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7825A2FC618BD35BD964AE78 /* DesktopVaultStatusCard.swift */; };
@@ -4025,6 +4027,7 @@
 		F5274A812424C7D0CF407E92 /* ComposeView+RelayMedia.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ComposeView+RelayMedia.swift"; sourceTree = "<group>"; };
 		F549D5CB0BB14D293FEDFA2B /* FeedScreenWatch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedScreenWatch.swift; sourceTree = "<group>"; };
 		F58012CD7192B288A68542B7 /* ProfileSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileSection.swift; sourceTree = "<group>"; };
+		F5A0A501DC5DD489609D3530 /* MacWindowOpenGate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacWindowOpenGate.swift; sourceTree = "<group>"; };
 		F5C28F31699E930265306429 /* MenuBarView+Sidebar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MenuBarView+Sidebar.swift"; sourceTree = "<group>"; };
 		F609DCBDF0176790C50B1531 /* UploadDeleteRule.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UploadDeleteRule.swift; sourceTree = "<group>"; };
 		F617E98161059333EE55B4C5 /* DeviceRemovedHashes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceRemovedHashes.swift; sourceTree = "<group>"; };
@@ -5934,6 +5937,7 @@
 			isa = PBXGroup;
 			children = (
 				51A268D91B72FDA154162360 /* AccountSwitcherView.swift */,
+				F5A0A501DC5DD489609D3530 /* MacWindowOpenGate.swift */,
 				1B050F745FF2F61061BF7D55 /* MenuBarView+MacShell.swift */,
 				E6994FBE1A1A518CB8E69AF9 /* MenuBarView+Overlays.swift */,
 				F5C28F31699E930265306429 /* MenuBarView+Sidebar.swift */,
@@ -6983,6 +6987,7 @@
 				31B5C902C0FD752DABBCACD4 /* MacVaultLockBanner.swift in Sources */,
 				3FF8C19074EA8BD4468BF343 /* MacVaultStatusCard.swift in Sources */,
 				D3B77C56EC565671BAFBCEF5 /* MacWebcamScanner.swift in Sources */,
+				414D02596BD1EB7A3A744A95 /* MacWindowOpenGate.swift in Sources */,
 				64D2AF480E978EDB43455605 /* MarkdownBodyView.swift in Sources */,
 				F4DE1594633DA412BFEADFFE /* MarketListing.swift in Sources */,
 				75B917CF28D1115CEC3225F6 /* MarketScopeGate.swift in Sources */,
@@ -8327,6 +8332,7 @@
 				3E87EEC2B0B45C4B4CAE2F25 /* MacVaultLockBanner.swift in Sources */,
 				2DD2D178B5ED9A19B92FFE4A /* MacVaultStatusCard.swift in Sources */,
 				6DA2E5B10A1631F8EE72122C /* MacWebcamScanner.swift in Sources */,
+				B720F896D1FC32CE9E8900B2 /* MacWindowOpenGate.swift in Sources */,
 				EDE74CB342AEFD9F004D4EEA /* MarkdownBodyView.swift in Sources */,
 				3B221FE87F958B072139054D /* MarketListing.swift in Sources */,
 				5AAF45FB129F70A80CDEF3CC /* MarketScopeGate.swift in Sources */,

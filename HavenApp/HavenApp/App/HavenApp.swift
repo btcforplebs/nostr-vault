@@ -67,7 +67,9 @@ struct HavenApp: App {
         }
 
         Window("Nostr Vault", id: "viewer-window") {
-            MenuBarView(configService: configService, relayManager: relayManager, isPoppedOut: true)
+            MacWindowOpenGate {
+                MenuBarView(configService: configService, relayManager: relayManager, isPoppedOut: true)
+            }
                 // The notification prompt comes with the main window, not before it.
                 .onAppear { PushNotificationService.shared.askWhenIn() }
                 // Accounts a later copy or catch-up brought over: asked, never added unasked.
