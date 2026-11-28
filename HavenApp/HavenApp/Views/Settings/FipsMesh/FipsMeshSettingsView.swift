@@ -58,12 +58,13 @@ struct FipsMeshSettingsView: View {
 
     private var statusLine: some View {
         let running = mesh.status?.running == true
-        let inReach = MeshDevicesLogic.inReachCount(devices, peers: Set(mesh.status?.peers ?? []))
+        let inReach = MeshDevicesLogic.inReachCount(devices, peers: mesh.reachedNpubs)
         return HStack(spacing: 6) {
             Circle()
                 .fill(!enabled ? Color.gray : running ? Color.havenOnline : Color.yellow)
                 .frame(width: 8, height: 8)
-            Text(MeshDevicesLogic.statusLine(enabled: enabled, running: running, inReach: inReach, total: devices.count))
+            Text(MeshDevicesLogic.statusLine(enabled: enabled, running: running, inReach: inReach, total: devices.count,
+                                             blocked: mesh.meshBlocked))
                 .font(.appCaption)
                 .foregroundColor(.secondary)
         }

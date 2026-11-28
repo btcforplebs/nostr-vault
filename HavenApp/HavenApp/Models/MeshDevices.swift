@@ -226,10 +226,12 @@ enum MeshDevicesLogic {
     }
 
     /// The one status line under the Mesh switch.
-    static func statusLine(enabled: Bool, running: Bool, inReach: Int, total: Int) -> String {
+    static func statusLine(enabled: Bool, running: Bool, inReach: Int, total: Int, blocked: Bool = false) -> String {
         guard enabled else { return "Off" }
         guard running else { return "On · starts when needed" }
         guard total > 0 else { return "On · no devices yet" }
+        // As Android: the phone's own network, not the devices, is the problem.
+        if blocked { return "On · your network blocks the mesh (UDP)" }
         return "On · \(inReach) of \(total) devices in reach"
     }
 

@@ -32,6 +32,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nostrvault.data.local.ConfigStore
 import com.nostrvault.fips.FipsMeshManager
+import com.nostrvault.fips.MeshReach
 import com.nostrvault.fips.MyDevice
 import com.nostrvault.fips.MyDevicesRules
 import com.nostrvault.ui.theme.PrimaryText
@@ -89,7 +90,7 @@ internal fun YourDevicesCard(
 
 @Composable
 private fun DeviceRow(device: MyDevice, title: String, onClick: () -> Unit) {
-    val reach = if (device.inReach) "On the mesh" else "Not on the mesh"
+    val reach = MeshReach.cardLine(device)
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -100,7 +101,7 @@ private fun DeviceRow(device: MyDevice, title: String, onClick: () -> Unit) {
             .padding(horizontal = 14.dp, vertical = 11.dp),
     ) {
         Box(Modifier.size(26.dp), contentAlignment = Alignment.Center) {
-            Box(Modifier.size(10.dp).background(if (device.inReach) SuccessGreen else SecondaryText.copy(alpha = 0.5f), CircleShape))
+            Box(Modifier.size(10.dp).background(if (device.reached) SuccessGreen else SecondaryText.copy(alpha = 0.5f), CircleShape))
         }
         Column(Modifier.weight(1f)) {
             Text(title, color = PrimaryText, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -117,7 +118,7 @@ class YourDevicesViewModel @Inject constructor(
     configStore: ConfigStore,
 ) : ViewModel() {
     val devices = combine(configStore.config, mesh.status) { cfg, st ->
-        MyDevicesRules.list(cfg.fipsPeers, cfg.homeVaultNpub, cfg.fipsMesh.devices, st.peers, cfg.ownerNpub)
+        MeshReach.devices(cfg, st)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     suspend fun refresh() = mesh.refresh()

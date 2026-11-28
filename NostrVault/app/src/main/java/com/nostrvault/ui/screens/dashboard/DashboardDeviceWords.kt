@@ -20,7 +20,7 @@ internal object DashboardDeviceWords {
 
     /** "3 of 3 on the mesh": the mesh link, not whether a desktop's Vault answers (the status card says that). */
     fun meshCount(devices: List<MyDevice>): String? =
-        if (devices.isEmpty()) null else "${devices.count { it.inReach }} of ${devices.size} on the mesh"
+        if (devices.isEmpty()) null else "${devices.count { it.reached }} of ${devices.size} on the mesh"
 
     /**
      * Why the status card has nothing newer, from the engine's status error code (haven-go copyv2_status_client.go),

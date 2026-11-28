@@ -72,7 +72,14 @@ data class MyDevice(
     val name: String,
     val inReach: Boolean,
     val lastSeen: Long,
+    /** No direct link, but reached through a public seed ([MeshReach.viaSeed]). */
+    val viaSeed: Boolean = false,
+    /** This phone's network blocks the mesh ([MeshReach.blocked]). */
+    val blocked: Boolean = false,
 ) {
+    /** On the mesh: directly or through a seed. */
+    val reached: Boolean get() = inReach || viaSeed
+
     /** Its name, or its role when it has none (iOS MeshDevice.title). */
     val title: String get() = name.trim().ifBlank { role.label }
 }
@@ -86,6 +93,7 @@ object MyDevicesRules {
     /** The list: allowed peers, plus a home vault that is not among them yet, with names and roles from [labels]. */
     fun list(
         peers: List<String>, homeVault: String?, labels: List<FipsDevice>, connected: List<String>, ownerNpub: String = "",
+        sessions: List<String> = emptyList(), blocked: Boolean = false,
     ): List<MyDevice> {
         val byNpub = labels.associateBy { it.npub }
         return (peers + listOfNotNull(homeVault)).distinct().map { npub ->
@@ -99,6 +107,8 @@ object MyDevicesRules {
                 name = label?.name.orEmpty(),
                 inReach = npub in connected,
                 lastSeen = label?.lastSeen ?: 0,
+                viaSeed = MeshReach.viaSeed(npub, connected, sessions),
+                blocked = blocked,
             )
         }
     }
@@ -107,7 +117,8 @@ object MyDevicesRules {
     fun statusLine(running: Boolean, devices: List<MyDevice>): String = when {
         !running -> "Off"
         devices.isEmpty() -> "On · no devices yet"
-        else -> "On · ${devices.count { it.inReach }} of ${devices.size} ${if (devices.size == 1) "device" else "devices"} in reach"
+        devices.any { it.blocked } -> "On · " + MeshReach.BLOCKED_LINE.replaceFirstChar { it.lowercase() }
+        else -> "On · ${devices.count { it.reached }} of ${devices.size} ${if (devices.size == 1) "device" else "devices"} in reach"
     }
 
     /**
@@ -171,6 +182,14 @@ object MyDevicesRules {
     const val MESH_HEADER = "Devices on your mesh share your posts and media with people who can reach them."
     /** A device that is on the mesh (iOS MyDevicesStatus.sharingLine). */
     const val SHARING_LINE = "On the mesh · sharing your posts and media"
+
+    /** A My Devices row, with the seed route and a blocked network said instead of a plain Offline. */
+    fun rowText(d: MyDevice, now: Long): String = when {
+        d.inReach -> SHARING_LINE
+        d.viaSeed -> MeshReach.VIA_SEED_LINE
+        d.blocked -> MeshReach.BLOCKED_LINE
+        else -> rowText(false, d.lastSeen, now)
+    }
 
     /** A My Devices row: on the mesh, or offline and when it last shared ("Offline · last shared 3 d ago"). */
     fun rowText(inReach: Boolean, lastSeen: Long, now: Long): String = when {

@@ -89,12 +89,12 @@ object MacSync {
         val running = state == "running" && !stale
 
         val headline = when {
-            checkRequested -> "Checking with your Mac…"
-            current == null || state == null -> "Full copy from your Mac hasn't run yet"
-            state == "running" -> if (stale) "Copy was interrupted" else "Copying your full history from the Mac…"
-            state == "done" -> if ((current.missing ?: 0) < 0) "Copied (this Mac can't be checked)" else "Everything copied · 0 missing"
+            checkRequested -> "Checking with your desktop vault…"
+            current == null || state == null -> "Full copy from your desktop vault hasn't run yet"
+            state == "running" -> if (stale) "Copy was interrupted" else "Copying your full history from your desktop vault…"
+            state == "done" -> if ((current.missing ?: 0) < 0) "Copied (this vault can't be checked)" else "Everything copied · 0 missing"
             state == "incomplete" -> (current.missing ?: 0).let { if (it > 0) "$it still missing" else "Copy didn't finish" }
-            state == "failed" -> "Couldn't copy from your Mac"
+            state == "failed" -> "Couldn't copy from your desktop vault"
             else -> state
         }
 
@@ -111,7 +111,7 @@ object MacSync {
                     parts.add("It tries again next time the app starts.")
                 }
                 if ((current.missing ?: 0) < 0) {
-                    parts.add("Your Mac's relay is too old to compare lists, so it was copied page by page.")
+                    parts.add("Your desktop vault's relay is too old to compare lists, so it was copied page by page.")
                 }
                 parts.joinToString(" ")
             }

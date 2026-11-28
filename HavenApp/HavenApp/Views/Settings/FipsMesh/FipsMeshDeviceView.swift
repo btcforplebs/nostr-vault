@@ -34,7 +34,8 @@ struct FipsMeshDeviceView: View {
         Section {
             FipsMeshDeviceRow(
                 device: device,
-                inReach: mesh.status?.running == true ? mesh.status?.peers?.contains(device.npub) == true : nil
+                inReach: mesh.status?.running == true ? mesh.status?.peers?.contains(device.npub) == true : nil,
+                reach: mesh.reach(device.npub)
             )
             Text(device.role.job)
                 .font(.appCaption)

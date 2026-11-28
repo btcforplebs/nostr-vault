@@ -142,8 +142,8 @@ private fun DevicesSection(
             val action = YourDevicesRules.syncAction(d.role)
             DeviceCard(
                 device = d,
-                status = MyDevicesRules.rowText(d.inReach, d.lastSeen, now),
-                on = d.inReach && running,
+                status = MyDevicesRules.rowText(d, now),
+                on = d.reached && running,
                 detail = when (action) {
                     SyncAction.DESKTOP_SYNC_CHECK -> macView.headline.takeIf { configuredMac.isNotEmpty() }
                     SyncAction.MOBILE_VAULT_SEND -> homeVaultLine(home)

@@ -113,12 +113,12 @@ struct MacRelaySyncStatusView: View {
                 ? "Restarting the relay to use this Mac address…"
                 : "This Mac address applies when the relay next starts"
         }
-        if checkRequested { return "Checking with your Mac…" }
+        if checkRequested { return "Checking with your desktop vault…" }
         guard isForCurrentMac, let status, let state = status.state else {
-            return "Full copy from your Mac hasn't run yet"
+            return "Full copy from your desktop vault hasn't run yet"
         }
         if state == "running" {
-            return isStale ? "Copy was interrupted" : "Copying your full history from the Mac…"
+            return isStale ? "Copy was interrupted" : "Copying your full history from your desktop vault…"
         }
         return summary(status).headline
     }

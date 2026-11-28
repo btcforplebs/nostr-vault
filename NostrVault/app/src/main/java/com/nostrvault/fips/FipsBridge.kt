@@ -206,6 +206,8 @@ data class FipsStatus(
     val exported: List<Int> = emptyList(),
     /** Npubs of peers currently connected. */
     val peers: List<String> = emptyList(),
+    /** Npubs with an established session, direct or through a public seed ([MeshReach.viaSeed]). */
+    val sessions: List<String> = emptyList(),
     /** Friends' vaults opened with [FipsBridge.ingress], and their loopback ports (no tokens). */
     val reading: List<FipsReading> = emptyList(),
     val counters: FipsCounters = FipsCounters(),

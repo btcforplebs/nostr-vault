@@ -40,6 +40,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import com.nostrvault.fips.MeshReach
 import com.nostrvault.fips.MyDevicesRules
 import com.nostrvault.ui.theme.ErrorRed
 import com.nostrvault.ui.theme.LocalNostrVaultColors
@@ -98,12 +99,12 @@ fun FipsMeshDeviceScreen(npub: String, onBack: () -> Unit, viewModel: FipsMeshVi
                         Text(d.title, color = PrimaryText, fontSize = 16.sp, maxLines = 1)
                         Text(d.role.label, color = SecondaryText, fontSize = 13.sp)
                     }
-                    StatusDot(if (d.inReach) "In reach" else "Not in reach", d.inReach && status.running)
+                    StatusDot(MeshReach.deviceLine(d), d.reached && status.running)
                 }
                 MeshDivider()
                 Text(d.role.blurb, color = SecondaryText, fontSize = 13.sp, modifier = Modifier.padding(vertical = 12.dp))
                 MeshDivider()
-                MeshValueRow("Last seen", MyDevicesRules.lastSeenText(d.lastSeen, d.inReach && status.running, System.currentTimeMillis() / 1000))
+                MeshValueRow("Last seen", MyDevicesRules.lastSeenText(d.lastSeen, d.reached && status.running, System.currentTimeMillis() / 1000))
             }
             OutlinedTextField(value = name, onValueChange = { name = it; nameLoaded = true }, singleLine = true, label = { Text("Name") },
                 modifier = Modifier.fillMaxWidth().padding(top = 16.dp))

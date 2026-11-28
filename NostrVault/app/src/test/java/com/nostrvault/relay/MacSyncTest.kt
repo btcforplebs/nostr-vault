@@ -34,13 +34,13 @@ class MacSyncTest {
         assertEquals("done", v.outcome)
 
         assertEquals("3 still missing", MacSync.view(done.copy(state = "incomplete", missing = 3), mac, false, 1_000).headline)
-        assertEquals("Copied (this Mac can't be checked)", MacSync.view(done.copy(missing = -1), mac, false, 1_000).headline)
-        assertEquals("Checking with your Mac…", MacSync.view(done, mac, true, 1_000).headline)
+        assertEquals("Copied (this vault can't be checked)", MacSync.view(done.copy(missing = -1), mac, false, 1_000).headline)
+        assertEquals("Checking with your desktop vault…", MacSync.view(done, mac, true, 1_000).headline)
     }
 
     @Test fun aResultForAnotherMacDoesNotCount() {
         val v = MacSync.view(MacSyncStatus(macURL = "wss://old.example.com", state = "done"), mac, false, 1_000)
-        assertEquals("Full copy from your Mac hasn't run yet", v.headline)
+        assertEquals("Full copy from your desktop vault hasn't run yet", v.headline)
         assertNull(v.outcome)
     }
 

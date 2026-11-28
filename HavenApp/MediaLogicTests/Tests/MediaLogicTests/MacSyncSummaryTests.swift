@@ -40,7 +40,7 @@ final class MacSyncSummaryTests: XCTestCase {
 
     func testFailedGivesTheReason() {
         let s = RelayConfiguration.macSyncSummary(status("failed", error: "posts: connection refused"), checked: nil)
-        XCTAssertEqual(s.headline, "Couldn't copy from your Mac")
+        XCTAssertEqual(s.headline, "Couldn't copy from your desktop vault")
         XCTAssertEqual(s.detail, "Reason: posts: connection refused. It tries again next time the app starts.")
         let unknown = RelayConfiguration.macSyncSummary(status("failed"), checked: nil)
         XCTAssertTrue(unknown.detail.hasPrefix("Reason: none was recorded."), unknown.detail)

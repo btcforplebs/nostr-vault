@@ -289,7 +289,8 @@
                 <h2 id="offline">If your phone shows the box Offline</h2>
                 <p>Linked, but your phone shows the box <span class="ui">Offline</span> or <span class="ui">Not in reach</span>?
                     The mesh runs on <strong>UDP</strong>, and a firewall on the box that blocks UDP stops it, even though linking
-                    worked. For now the app says Offline for a blocked network too. The box listens on UDP port
+                    worked. (From 3.3.1 the phone says <span class="ui">On the mesh through a public seed · slower</span> when it still
+                    reaches the box that way.) The box listens on UDP port
                     <strong>47821</strong> (from 3.3.1), so open it:</p>
                 <ol class="steps">
                     <li><code>sudo ufw allow 47821/udp</code> on Ubuntu, Zorin and Mint, or
