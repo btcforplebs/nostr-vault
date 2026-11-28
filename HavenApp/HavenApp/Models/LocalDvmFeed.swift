@@ -48,6 +48,16 @@ enum LocalDvmFeed: String, CaseIterable {
         mode != nil && hasNotes && !isLoading && !hasMore
     }
 
+    /// A row of the relay's answer that is shown: spam and noise are dropped
+    /// with the same rule the Following feed uses (FeedService+NoteBatching),
+    /// a bare repost and long-form posts kept. Logen 2026-11-28 "hide them on
+    /// both": Android already drops them here (FeedServiceLocalDvmFeeds.kt
+    /// `isNoiseOrSpam`), and iOS showed them.
+    static func shows(_ note: FeedNote) -> Bool {
+        let isBareRepost = note.kind == 6 && note.content.isEmpty && note.repostedEventId != nil
+        return isBareRepost || !FeedNote.isFeedNoise(kind: note.kind, content: note.content, tags: note.tags)
+    }
+
     // MARK: - Underrated: fresh and more (Logen 2026-11-15)
 
     /// Underrated is worked out again on every open, pull and return to the
