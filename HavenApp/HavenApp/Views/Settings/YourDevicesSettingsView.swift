@@ -100,7 +100,7 @@ struct YourDevicesSettingsView: View {
 
     private var peers: Set<String>? {
         guard mesh.status?.running == true else { return nil }
-        return Set(mesh.status?.peers ?? [])
+        return mesh.reachedNpubs
     }
 
     /// The mobile vault this phone sends to, for the account in use.

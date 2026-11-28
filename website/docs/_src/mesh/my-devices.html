@@ -8,10 +8,12 @@
   "checked": "Nostr Vault 3.2.2",
   "labels": {
     "ios": ["Your Devices", "Connect a computer or phone", "Mesh", "Mesh settings", "This Device", "Mesh address", "Link a device", "Add a device", "Show my code", "Scan a code", "Paste instead",
-            "They match", "Add", "Done", "Start again", "My Devices", "Not in reach", "Desktop vault · full history", "Copy", "Remove from My Devices", "Offline"],
+            "They match", "Add", "Done", "Start again", "My Devices", "Not in reach", "Desktop vault · full history", "Copy", "Remove from My Devices", "Offline",
+                "On the mesh through a public seed · slower", "Your network blocks the mesh (UDP)"],
     "android": ["Mesh", "Mesh settings", "This Device", "Link a device", "Add a device", "Scan its code", "Show this phone's code instead",
                 "Add it", "Do these words match?", "They match", "They don't match", "Done", "Start again", "My Devices", "In reach", "Not in reach",
-                "Desktop vault · full history", "Copy address", "Remove from My Devices", "Last seen", "Offline"],
+                "Desktop vault · full history", "Copy address", "Remove from My Devices", "Last seen", "Offline",
+                "On the mesh through a public seed · slower", "Your network blocks the mesh (UDP)"],
     "mac": ["Your Vault", "Your Devices", "Connect a phone", "Mesh settings", "This Device", "My Devices", "Link a device", "Show my code", "Scan a code", "Paste instead", "Copy mesh address"],
     "web": ["Mesh settings", "Show my code", "Scan a code", "They match", "Show this browser's code instead"]
   }
@@ -114,8 +116,15 @@
 <h2 id="offline">If your device shows Offline</h2>
 <p>A device that is linked but shows <span class="ui">Offline</span> or <span class="ui">Not in reach</span> under
     Your Devices may simply be off, or Nostr Vault may be closed on it. If it is on and running, the usual cause is a
-    <strong>firewall blocking the mesh</strong>. For now the app says Offline for both, so check the network before
-    anything else.</p>
+    <strong>firewall blocking the mesh</strong>. From 3.3.1 the phone says more than Offline:</p>
+<ul>
+    <li><span class="ui">On the mesh through a public seed · slower</span>: the device is reached, through a public
+        seed, because the direct link between the two is blocked, usually by a firewall on the vault's side. It works;
+        opening the port below makes it direct and faster.</li>
+    <li><span class="ui">Your network blocks the mesh (UDP)</span>: the network your phone is on lets nothing through
+        to the mesh, not even the public seeds. Try another Wi-Fi or mobile data.</li>
+</ul>
+<p>A plain Offline means neither path works, so check the network on both sides:</p>
 <ul>
     <li><strong>The mesh runs on UDP.</strong> Your phone and the vault send UDP to each other, directly on the same
         Wi-Fi, and through your router when you're out. A firewall that lets web pages through but blocks UDP stops

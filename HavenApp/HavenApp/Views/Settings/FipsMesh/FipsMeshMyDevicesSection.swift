@@ -25,7 +25,7 @@ struct FipsMeshMyDevicesSection: View {
                 NavigationLink {
                     FipsMeshDeviceView(npub: device.npub)
                 } label: {
-                    FipsMeshDeviceRow(device: device, inReach: isInReach(device), status: status(device))
+                    FipsMeshDeviceRow(device: device, inReach: isInReach(device), status: status(device), reach: mesh.reach(device.npub))
                 }
             }
             Button {
@@ -66,6 +66,8 @@ struct FipsMeshDeviceRow: View {
     let device: MeshDevice
     let inReach: Bool?
     var status = MyDevicesStatus.Status(state: .unchecked, lastSeen: nil)
+    /// Through a public seed, or a blocked network: said instead of Offline.
+    var reach: MeshReach?
 
     var body: some View {
         HStack(spacing: 12) {
@@ -83,7 +85,7 @@ struct FipsMeshDeviceRow: View {
                     .font(.appCaption)
                     .foregroundColor(.secondary)
                 // Under the role: the sharing line is too long for the row's end.
-                if let row = MyDevicesStatus.settingsRow(inReach: inReach, status: status) {
+                if let row = reach?.rowLine ?? MyDevicesStatus.settingsRow(inReach: inReach, status: status) {
                     HStack(spacing: 5) {
                         Circle()
                             .fill(row.on ? Color.havenOnline : Color.gray)

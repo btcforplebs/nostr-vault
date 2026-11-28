@@ -39,6 +39,7 @@ import com.nostrvault.data.model.VaultStatusText
 import com.nostrvault.fips.DeviceRole
 import com.nostrvault.fips.FipsMeshManager
 import com.nostrvault.fips.MeshCopyStarter
+import com.nostrvault.fips.MeshReach
 import com.nostrvault.fips.MeshSyncState
 import com.nostrvault.fips.MyDevicesRules
 import com.nostrvault.service.DiscoveryReachStore
@@ -87,7 +88,7 @@ class MyWebDesktopVaultViewModel @Inject constructor(
 ) : ViewModel() {
     /** The picked desktop's npub, and "Found by <name>" when more than one desktop is paired (plan §6.1). */
     private val picked: StateFlow<Pair<String, String?>?> = combine(configStore.config, mesh.status, copies.sync) { cfg, st, sync ->
-        val desktops = MyDevicesRules.list(cfg.fipsPeers, cfg.homeVaultNpub, cfg.fipsMesh.devices, st.peers, cfg.ownerNpub)
+        val desktops = MeshReach.devices(cfg, st)
             .filter { it.role == DeviceRole.MAC }
         DesktopVaultPick.desktop(desktops, { it.npub }, sync.lastAt)?.let { it.npub to DesktopVaultPick.foundBy(it.name, desktops.size) }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)

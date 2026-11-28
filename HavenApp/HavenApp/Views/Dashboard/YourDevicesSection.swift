@@ -81,8 +81,7 @@ struct YourDevicesSection: View {
     /// peers, so there the dot only says the device is linked.
     private func connected(_ device: MeshDevice) -> Bool? {
         #if os(iOS)
-        guard mesh.status?.running == true else { return nil }
-        return mesh.status?.peers?.contains(device.npub) == true
+        return mesh.reach(device.npub)?.reached
         #else
         return nil
         #endif

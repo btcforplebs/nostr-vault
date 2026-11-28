@@ -8,6 +8,7 @@ import com.nostrvault.fips.FipsDevice
 import com.nostrvault.fips.FipsMeshManager
 import com.nostrvault.fips.FipsMeshSettings
 import com.nostrvault.fips.HomeVaultSender
+import com.nostrvault.fips.MeshReach
 import com.nostrvault.fips.MyDevicesRules
 import com.nostrvault.service.NostrService
 import com.nostrvault.ui.screens.settings.YourDevicesRules
@@ -60,7 +61,7 @@ class FipsMeshViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.Eagerly, configStore.config.value.fipsMesh)
 
     val devices = combine(configStore.config, mesh.status) { cfg, st ->
-        MyDevicesRules.list(cfg.fipsPeers, cfg.homeVaultNpub, cfg.fipsMesh.devices, st.peers, cfg.ownerNpub)
+        MeshReach.devices(cfg, st)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     init {
@@ -79,7 +80,9 @@ class FipsMeshViewModel @Inject constructor(
         mesh.refresh()
         val cfg = configStore.config.value
         val all = (cfg.fipsPeers + listOfNotNull(cfg.homeVaultNpub)).distinct()
-        val reached = all.filter { it in mesh.status.value.peers }.toSet()
+        val st = mesh.status.value
+        // A seed route counts: the device is on the mesh, just not directly.
+        val reached = all.filter { it in st.peers || it in st.sessions }.toSet()
         val now = System.currentTimeMillis() / 1000
         if (reached == reachedBefore && (reached.isEmpty() || now - seenWrittenAt < SEEN_WRITE_EVERY_S)) return
         reachedBefore = reached

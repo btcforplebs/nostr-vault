@@ -175,7 +175,7 @@ private fun MyDevicesSection(devices: List<MyDevice>, running: Boolean, onOpen: 
                 Column(Modifier.weight(1f)) {
                     Text(d.title, color = PrimaryText, fontSize = 16.sp, maxLines = 1)
                     Text(d.role.label, color = SecondaryText, fontSize = 13.sp)
-                    StatusDot(MyDevicesRules.rowText(d.inReach, d.lastSeen, now), d.inReach && running)
+                    StatusDot(MyDevicesRules.rowText(d, now), d.reached && running)
                 }
                 Icon(NostrVaultIcons.Navigate, contentDescription = null, tint = SecondaryText, modifier = Modifier.size(20.dp))
             }

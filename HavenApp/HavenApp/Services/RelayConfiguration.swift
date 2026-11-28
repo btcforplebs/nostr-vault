@@ -161,15 +161,15 @@ enum RelayConfiguration {
             : nil
         switch status.state {
         case "running":
-            return "Copying from your Mac now."
+            return "Copying from your desktop vault now."
         case "done":
-            return when.map { "Copied from your Mac \($0)." } ?? "Set up. Not synced yet."
+            return when.map { "Copied from your desktop vault \($0)." } ?? "Set up. Not synced yet."
         case "incomplete":
             return when.map { "Last copy didn't finish (\($0)). It tries again next time the app starts." }
                 ?? "Last copy didn't finish. It tries again next time the app starts."
         case "failed":
-            return when.map { "Couldn't reach your Mac (\($0)). It tries again next time the app starts." }
-                ?? "Couldn't reach your Mac. It tries again next time the app starts."
+            return when.map { "Couldn't reach your desktop vault (\($0)). It tries again next time the app starts." }
+                ?? "Couldn't reach your desktop vault. It tries again next time the app starts."
         default:
             return "Set up. Not synced yet."
         }
@@ -188,7 +188,7 @@ enum RelayConfiguration {
         let headline: String
         switch status.state {
         case "done":
-            headline = missing < 0 ? "Done (this Mac can't be checked)" : "Done · nothing missing"
+            headline = missing < 0 ? "Done (this vault can't be checked)" : "Done · nothing missing"
         case "incomplete" where reason.isEmpty && missing > 0:
             // Finished cleanly, but a few events the phone won't store remain.
             headline = "Done · \(missing.formatted()) couldn't be copied"
@@ -198,13 +198,13 @@ enum RelayConfiguration {
             if !reason.isEmpty { parts.append("Reason: \(reason).") }
             parts.append("It tries again next time the app starts.")
         case "failed":
-            headline = "Couldn't copy from your Mac"
+            headline = "Couldn't copy from your desktop vault"
             parts = ["Reason: \(reason.isEmpty ? "none was recorded" : reason).", "It tries again next time the app starts."]
         default:
             headline = status.state ?? "Unknown"
         }
         if missing < 0 {
-            parts.append("Your Mac's relay is too old to compare lists, so it was copied page by page.")
+            parts.append("Your desktop vault's relay is too old to compare lists, so it was copied page by page.")
         }
         if let checked { parts.append("Checked \(checked).") }
         return (headline, parts.joined(separator: " "))

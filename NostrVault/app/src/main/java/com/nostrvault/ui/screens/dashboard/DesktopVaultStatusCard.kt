@@ -29,6 +29,7 @@ import com.nostrvault.data.model.VaultStatusText
 import com.nostrvault.fips.DeviceRole
 import com.nostrvault.fips.FipsMeshManager
 import com.nostrvault.fips.MeshCopyStarter
+import com.nostrvault.fips.MeshReach
 import com.nostrvault.fips.MyDevice
 import com.nostrvault.fips.MyDevicesRules
 import com.nostrvault.relay.HavenBridge
@@ -143,7 +144,7 @@ class DesktopVaultStatusViewModel @Inject constructor(
     val shown: StateFlow<Shown> = _shown.asStateFlow()
 
     private val devices = combine(configStore.config, mesh.status) { cfg, st ->
-        MyDevicesRules.list(cfg.fipsPeers, cfg.homeVaultNpub, cfg.fipsMesh.devices, st.peers, cfg.ownerNpub)
+        MeshReach.devices(cfg, st)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val desktop: StateFlow<MyDevice?> = combine(devices, copies.sync) { list, sync ->

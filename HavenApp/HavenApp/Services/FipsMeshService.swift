@@ -26,6 +26,10 @@ final class FipsMeshService: ObservableObject {
         var relay_link: Bool?
         /// Npubs the engine is connected to now: My Devices' in-reach dots.
         var peers: [String]?
+        /// Npubs with an established session, direct or through a public
+        /// seed (MeshReach).
+        var sessions: [String]?
+        var uptime_s: UInt64?
         /// This phone's mesh IP.
         var address: String?
 
