@@ -22,7 +22,7 @@ rustPlatform.buildRustPackage {
     lockFile = ../../linux/mesh/Cargo.lock;
     outputHashes = {
       # btcforplebs/fips at 4ed343e0 (fips#4: embedded sessions command): the same rev fips-v2-android and web-relay-vault pin.
-      "fips-mesh-0.5.3" = "sha256-Xozfidnm3rpQwJg4E6Pwl4Ptb7/JAwAIYHSSA//XYjQ=";
+      "fips-mesh-0.5.3" = "sha256-crlhTcgvThoaMBZ8o8eQyu482QN3NV6NPsCqvuv8eEA=";
     };
   };
 

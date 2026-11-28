@@ -48,6 +48,9 @@ struct Settings {
     relay_port: u16,
     door_port: u16,
     udp_port: u16,
+    /// NV_MESH_UDP_STRICT=1: a taken `udp_port` stops the mesh instead of
+    /// falling back to random (nix sets it when it opens the port).
+    udp_strict: bool,
     relays: Vec<String>,
     /// NV_MESH_LAN_ADDR: the LAN address(es) own devices are offered instead
     /// of this machine's interfaces (a box behind a container bridge, StartOS).
@@ -87,6 +90,11 @@ fn settings() -> Result<Settings, String> {
     // One fixed port, so the owner can open it (Start9 uses the same); 0 lets
     // the OS pick. A taken port falls back to random in the engine.
     let udp_port = port_env("NV_MESH_UDP_PORT", nvfips::BOX_UDP_PORT)?;
+    let udp_strict = match std::env::var("NV_MESH_UDP_STRICT").unwrap_or_default().trim() {
+        "" | "0" => false,
+        "1" => true,
+        v => return Err(format!("NV_MESH_UDP_STRICT={v:?} must be 0 or 1")),
+    };
     if relay_port == 0 || door_port == 0 || door_port == relay_port {
         return Err("NV_PORT and NV_MESH_DOOR_PORT must be two different ports".into());
     }
@@ -106,7 +114,7 @@ fn settings() -> Result<Settings, String> {
         .map(PathBuf::from)
         .unwrap_or_else(|| Path::new(&data).join("mesh-devices.json"));
     let lan_addrs = lan_addrs_env()?;
-    Ok(Settings { dir: Path::new(&data).join("mesh"), devices, relay_port, door_port, udp_port, relays, lan_addrs })
+    Ok(Settings { dir: Path::new(&data).join("mesh"), devices, relay_port, door_port, udp_port, udp_strict, relays, lan_addrs })
 }
 
 /// Write `contents` to `path` through a temp file and rename, so a reader
@@ -263,6 +271,7 @@ fn options(devices: &[String], s: &Settings) -> StartOptions {
         lan: true,
         lan_addrs: s.lan_addrs.clone(),
         udp_port: s.udp_port,
+        udp_port_strict: s.udp_strict,
         ..StartOptions::default()
     }
 }

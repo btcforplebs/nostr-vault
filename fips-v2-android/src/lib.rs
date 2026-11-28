@@ -51,6 +51,10 @@ pub struct StartOptions {
     /// Local UDP port; 0 lets the OS choose. A taken port falls back to 0
     /// ([`udp_port::fallback`]).
     pub udp_port: u16,
+    /// With a non-zero `udp_port`: a port still taken after the retries fails
+    /// `start` instead of falling back to random. For a box whose firewall
+    /// opens exactly this port (nix `openFirewall`).
+    pub udp_port_strict: bool,
     /// Offer private LAN addresses to peers (same-network testing only).
     pub lan: bool,
     /// With `lan`: offer these addresses instead of this machine's interfaces.
@@ -421,7 +425,7 @@ pub fn start(nsec: &str, opts: &StartOptions) -> Result<()> {
     if state.is_some() {
         return Ok(());
     }
-    let fallback = udp_port::fallback(opts);
+    let fallback = udp_port::fallback(opts)?;
     let opts = fallback.as_ref().unwrap_or(opts);
     let yaml = config_yaml(nsec, opts)?;
     let own = own_devices::OwnDevices::parse_for(&opts.own_devices, opts.read_anyone)?;
