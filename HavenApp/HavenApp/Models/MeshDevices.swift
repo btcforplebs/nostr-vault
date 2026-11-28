@@ -271,6 +271,23 @@ enum MeshDevicesLogic {
         ]
     }
 
+    /// The Mac's mesh UDP port: 47821, the one a Linux box or Start9 uses
+    /// (fips-v2-android BOX_UDP_PORT), so the owner can open or forward one
+    /// port. `override` is the `meshUdpPort` default (`defaults write
+    /// <bundle id> meshUdpPort <port>`; 0 lets the OS pick); anything that is
+    /// not a port keeps 47821. A taken port falls back to random in the engine.
+    static let macUdpPort = 47821
+
+    static func withMacUdpPort(_ options: [String: Any], override: Any?) -> [String: Any] {
+        var options = options
+        if let n = override as? Int, (0...Int(UInt16.max)).contains(n) {
+            options["udp_port"] = n
+        } else {
+            options["udp_port"] = macUdpPort
+        }
+        return options
+    }
+
     /// Start options for an iPhone sharing as a kiosk (home vault): the same
     /// own-devices engine as the Mac. Only My Devices get answers to their
     /// offers, so the home's addresses go to no one else, and are dialed at

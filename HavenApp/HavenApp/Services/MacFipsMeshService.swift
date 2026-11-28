@@ -99,6 +99,7 @@ final class MacFipsMeshService: ObservableObject {
         let options = enabled
             ? MeshDevicesLogic.macEngineOptions(devices: config.meshDevices, ownNpub: ownNpub, relays: [],
                                                 meshDoorPort: config.meshPlainPort)
+                .map { MeshDevicesLogic.withMacUdpPort($0, override: UserDefaults.standard.object(forKey: "meshUdpPort")) }
             : nil
         guard let options, let port = UInt16(exactly: config.relayPort),
               let data = try? JSONSerialization.data(withJSONObject: options, options: .sortedKeys),

@@ -167,8 +167,8 @@ in
       };
       udpPort = mkOption {
         type = types.port;
-        default = 0;
-        description = "The mesh UDP port (NV_MESH_UDP_PORT); 0 lets the OS pick.";
+        default = 47821;
+        description = "The mesh UDP port (NV_MESH_UDP_PORT), the same one Start9 uses; 0 lets the OS pick. A taken port falls back to random, except with openFirewall: then the mesh stops with an error rather than leave the opened port to another program.";
       };
     };
   };
@@ -289,6 +289,8 @@ in
         common
         // {
           NV_MESH_UDP_PORT = toString cfg.mesh.udpPort;
+          # The firewall opens exactly this port: never fall back to another.
+          NV_MESH_UDP_STRICT = if cfg.openFirewall then "1" else "0";
         }
         // cfg.mesh.settings;
       serviceConfig = hardening // {
