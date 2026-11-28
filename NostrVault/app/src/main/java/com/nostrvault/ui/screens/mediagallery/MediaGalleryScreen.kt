@@ -14,10 +14,6 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
-import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
-import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
-import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
-import androidx.compose.foundation.lazy.staggeredgrid.itemsIndexed as staggeredItemsIndexed
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -215,22 +211,8 @@ fun MediaGalleryScreen(
     val sections = remember(filteredItems, sortOption) {
         MediaDateGrouping.sections(filteredItems, sortOption)
     }
-    // The mosaic (MediaMosaic.kt): shapes learned before this visit, read once, so nothing on screen moves; local
-    // photos' shapes read from their headers off the main thread before their tiles show.
-    val mosaicSizes = remember { MediaMosaicSizes.of(context) }
-    val shapes = remember { HashMap(mosaicSizes.snapshot()) }
-    val shapedSections by produceState<List<MediaDateSection>?>(initialValue = null, sections) {
-        val unread = sections.flatMap { it.items }.filter { it.localFile != null && it.isImage && it.sha256 !in shapes }
-        if (unread.isNotEmpty()) {
-            val read = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                unread.mapNotNull { item -> item.localFile?.let(MediaMosaicLayout::imageFileAspect)?.let { item.sha256 to it } }
-            }
-            for ((sha, aspect) in read) {
-                if (shapes.putIfAbsent(sha, aspect) == null) mosaicSizes.learn(sha, aspect, 1f)
-            }
-        }
-        value = sections
-    }
+    // The mosaic (MediaMosaicGrid.kt), shared with the compose media picker.
+    val mosaic = rememberMediaMosaicShapes(sections)
 
     GlassScaffold(
         toolbar = {
@@ -432,77 +414,48 @@ fun MediaGalleryScreen(
                 }
             } else if (layoutMode == MediaLayoutMode.GRID) {
                 // Grid view: a mosaic, each tile its media's own shape, in the shortest column.
-                BoxWithConstraints(Modifier.fillMaxSize()) {
-                LazyVerticalStaggeredGrid(
+                MediaMosaicGrid(
                     state = gridState,
-                    columns = StaggeredGridCells.Fixed(MediaMosaicLayout.columnsFor(maxWidth.value)),
+                        mosaic = mosaic,
                     contentPadding = PaddingValues(
                         top = padding.calculateTopPadding() + 2.dp,
                         start = 2.dp,
                         end = 2.dp,
                         bottom = padding.calculateBottomPadding() + 88.dp,
                     ),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                    verticalItemSpacing = 2.dp,
+                    pinnedTop = padding.calculateTopPadding() + 2.dp,
                     modifier = Modifier.fillMaxSize(),
-                ) {
-                    for (section in shapedSections.orEmpty()) {
-                        if (section.title.isNotEmpty()) {
-                            item(
-                                key = gridHeaderKey(section.title),
-                                span = StaggeredGridItemSpan.FullLine,
-                                contentType = "header",
-                            ) {
-                                MediaSectionHeader(section.title)
-                            }
-                        }
-                        staggeredItemsIndexed(
-                            items = section.items,
-                            key = { _, item -> item.sha256 },
-                            contentType = { _, _ -> "media" },
-                        ) { offset, item ->
-                            val index = section.startIndex + offset
-                            MediaGridCell(
-                                item = item,
-                                tileAspect = MediaMosaicLayout.clampedAspect(shapes[item.sha256]),
-                                onFrameSize = { size -> mosaicSizes.learn(item.sha256, size.width, size.height) },
-                                backup = BackupBadgeState(
-                                    summary = viewModel.backupSummary(item.sha256, mirrorPresence),
-                                    mirrorCount = blossomMirrors.size,
-                                    isLocal = item.isLocal,
-                                    busy = busySha == item.sha256,
-                                    onMirror = { viewModel.mirrorMissing(item) },
-                                    onSaveToVault = { viewModel.saveToVault(item) },
-                                ),
-                                menuOpen = isMenuTarget(contextMenuTarget, item),
-                                noteId = noteIdByHash[item.sha256.lowercase()],
-                                onNoteClick = onNoteClick,
-                                onTap = {
-                                    MediaGalleryBridge.currentItems = filteredItems
-                                    onMediaClick(index)
-                                },
-                                onLongPress = { contextMenuTarget = item.sha256 },
-                                onDismissMenu = { contextMenuTarget = null },
-                                mediaCacheService = mediaCacheService,
-                                clipboardManager = clipboardManager,
-                                shareLink = publicBlossomLink(item, blossomMirrors),
-                                onSaveToPhotos = { mediaActions.saveToGallery(item) },
-                                onDelete = { scope -> pendingDelete = item to scope },
-                                moderationTarget = viewModel.moderationTarget(item.sha256, authorByHash),
-                                onReport = { reportTarget = it },
-                                onBlock = { blockTarget = it },
-                            )
-                        }
-                    }
+                ) { index, item ->
+                    MediaGridCell(
+                        item = item,
+                        mosaic = mosaic,
+                        backup = BackupBadgeState(
+                            summary = viewModel.backupSummary(item.sha256, mirrorPresence),
+                            mirrorCount = blossomMirrors.size,
+                            isLocal = item.isLocal,
+                            busy = busySha == item.sha256,
+                            onMirror = { viewModel.mirrorMissing(item) },
+                            onSaveToVault = { viewModel.saveToVault(item) },
+                        ),
+                        menuOpen = isMenuTarget(contextMenuTarget, item),
+                        noteId = noteIdByHash[item.sha256.lowercase()],
+                        onNoteClick = onNoteClick,
+                        onTap = {
+                            MediaGalleryBridge.currentItems = filteredItems
+                            onMediaClick(index)
+                        },
+                        onLongPress = { contextMenuTarget = item.sha256 },
+                        onDismissMenu = { contextMenuTarget = null },
+                        mediaCacheService = mediaCacheService,
+                        clipboardManager = clipboardManager,
+                        shareLink = publicBlossomLink(item, blossomMirrors),
+                        onSaveToPhotos = { mediaActions.saveToGallery(item) },
+                        onDelete = { scope -> pendingDelete = item to scope },
+                        moderationTarget = viewModel.moderationTarget(item.sha256, authorByHash),
+                        onReport = { reportTarget = it },
+                        onBlock = { blockTarget = it },
+                    )
                 }
-                }
-                // The grid's headings stay pinned at the top, as iOS's
-                // LazyVGrid(pinnedViews: .sectionHeaders) and the list do.
-                PinnedGridHeader(
-                    state = gridState,
-                    sections = shapedSections.orEmpty(),
-                    top = padding.calculateTopPadding() + 2.dp,
-                )
             } else {
                 // List view
                 LazyColumn(

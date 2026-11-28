@@ -90,10 +90,8 @@ internal fun vaultGridImageRequest(
 @Composable
 internal fun MediaGridCell(
     item: BlossomMediaItem,
-    /** Tile width ÷ height: the media's known shape (MediaMosaic.kt), set before the picture loads. */
-    tileAspect: Float,
-    /** The loaded picture's or video frame's size, kept for the next visit's tile. */
-    onFrameSize: (androidx.compose.ui.geometry.Size) -> Unit,
+    /** The tile's known shape, and where the loaded picture's shape is kept ([MediaMosaicGrid]). */
+    mosaic: MediaMosaicShapes,
     backup: BackupBadgeState,
     /** This file's long-press menu is open (held by sha, not position). */
     menuOpen: Boolean,
@@ -111,41 +109,13 @@ internal fun MediaGridCell(
     onReport: (String) -> Unit,
     onBlock: (String) -> Unit,
 ) {
-    val context = LocalContext.current
-
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier
-            .aspectRatio(tileAspect)
-            .clip(RoundedCornerShape(2.dp))
-            .videoTileBackground(item.isVideo)
-            .combinedClickable(
-                onClick = onTap,
-                onLongClick = onLongPress,
-            ),
+    MediaMosaicTile(
+        item = item,
+        mosaic = mosaic,
+        moderationTarget = moderationTarget,
+        onTap = onTap,
+        onLongPress = onLongPress,
     ) {
-        if (item.isAudio) {
-            AudioThumbnail(iconSize = 36.dp)
-        } else {
-            AsyncImage(
-                model = vaultGridImageRequest(context, item, moderationTarget, FipsMediaRouter.ownerHex()),
-                contentDescription = null,
-                contentScale = mediaTileContentScale(item.isVideo),
-                onSuccess = { onFrameSize(it.painter.intrinsicSize) },
-                modifier = Modifier.fillMaxSize(),
-            )
-            MeshMediaStatusOverlay(url = item.displayUrl, compact = true, modifier = Modifier.matchParentSize())
-        }
-
-        if (item.isVideo) {
-            Icon(
-                imageVector = NostrVaultIcons.PlayCircle,
-                contentDescription = "Video",
-                tint = Color.White.copy(alpha = 0.85f),
-                modifier = Modifier.size(32.dp),
-            )
-        }
-
         // Context menu
         MediaItemContextMenu(
             expanded = menuOpen,
