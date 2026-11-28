@@ -251,28 +251,24 @@
                 </ul>
 
                 <h3>Linux box (Ubuntu, Zorin, Debian, Fedora and others)</h3>
-                <p>The box picks a different UDP port each time it starts, so first give it a fixed one, then open that port.
-                    We use <strong>47821</strong>, the same port the Start9 package uses.</p>
-                <ol class="steps">
-                    <li>Add this line to <code>/etc/nostr-vault/vault.env</code> (for example with
-                        <code>sudo nano /etc/nostr-vault/vault.env</code>). <code>nostr-vault-setup</code> keeps it when you change
-                        other settings.
-                <pre><code>NV_MESH_UDP_PORT=47821</code></pre></li>
-                    <li>Restart the mesh: <code>sudo systemctl restart nostr-vault-mesh</code></li>
-                    <li>Open the port in your firewall.
-                        <ul>
-                            <li><strong>ufw</strong> (Ubuntu, Zorin, Linux Mint):
-                                <code>sudo ufw allow 47821/udp</code></li>
-                            <li><strong>firewalld</strong> (Fedora, CentOS, openSUSE):
-                                <code>sudo firewall-cmd --permanent --add-port=47821/udp</code> then
-                                <code>sudo firewall-cmd --reload</code></li>
-                        </ul></li>
-                </ol>
-                <p>On NixOS set <code>services.nostr-vault.mesh.udpPort = 47821;</code> and, with <code>openFirewall = true;</code>, the module opens it for you. On
-                    Start9 the port is already fixed at 47821. On Umbrel there is no firewall to change.</p>
+                <p>The box listens on UDP port <strong>47821</strong>, the same port the Start9 package uses, so open that port in
+                    your firewall. (Before 3.3.1 it picked a new port each start: update first.)</p>
+                <ul>
+                    <li><strong>ufw</strong> (Ubuntu, Zorin, Linux Mint):
+                        <code>sudo ufw allow 47821/udp</code></li>
+                    <li><strong>firewalld</strong> (Fedora, CentOS, openSUSE):
+                        <code>sudo firewall-cmd --permanent --add-port=47821/udp</code> then
+                        <code>sudo firewall-cmd --reload</code></li>
+                </ul>
+                <p>To use another port, add <code>NV_MESH_UDP_PORT=</code> and the port to <code>/etc/nostr-vault/vault.env</code>
+                    (<code>nostr-vault-setup</code> keeps it), then run <code>sudo systemctl restart nostr-vault-mesh</code>. If another
+                    program already holds 47821, the box uses a random port instead and says so in
+                    <code>journalctl -u nostr-vault-mesh</code>.</p>
+                <p>On NixOS, <code>openFirewall = true;</code> opens 47821 for you (<code>services.nostr-vault.mesh.udpPort</code>
+                    changes it). Start9 uses 47821 too. On Umbrel there is no firewall to change.</p>
 
                 <h3>Mac</h3>
-                <p>The Mac firewall works per app, not per port. Open <span class="path">System Settings &rarr; Network &rarr;
+                <p>The Mac listens on UDP port 47821 too. Its firewall works per app, not per port. Open <span class="path">System Settings &rarr; Network &rarr;
                     Firewall &rarr; Options</span>, make sure <strong>Block all incoming connections</strong> is off, and set Nostr
                     Vault to <strong>Allow incoming connections</strong> (add it with <strong>+</strong> if it isn't listed). Another
                     firewall app, such as Little Snitch or Lulu, needs Nostr Vault allowed for UDP too.</p>

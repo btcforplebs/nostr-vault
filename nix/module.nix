@@ -167,8 +167,8 @@ in
       };
       udpPort = mkOption {
         type = types.port;
-        default = 0;
-        description = "The mesh UDP port (NV_MESH_UDP_PORT); 0 lets the OS pick.";
+        default = 47821;
+        description = "The mesh UDP port (NV_MESH_UDP_PORT), the same one Start9 uses; 0 lets the OS pick. A taken port falls back to random.";
       };
     };
   };

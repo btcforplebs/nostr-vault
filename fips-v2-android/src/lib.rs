@@ -18,6 +18,8 @@ mod lan_addrs;
 pub mod own_devices;
 pub mod relay_link;
 pub mod strangers;
+pub mod udp_port;
+pub use udp_port::BOX_UDP_PORT;
 #[cfg(test)]
 mod reserve_tests;
 pub use relay_link::relay_push;
@@ -37,7 +39,7 @@ use zeroize::Zeroizing;
 pub const MESH_PORT: u16 = 80;
 
 /// What the app passes to `start`, as JSON. Every field is optional.
-#[derive(Deserialize, Default)]
+#[derive(Deserialize, Default, Clone)]
 #[serde(default)]
 pub struct StartOptions {
     /// Npubs dialed at start. Anyone can reach this device; `ingress` adds
@@ -45,7 +47,8 @@ pub struct StartOptions {
     pub peers: Vec<String>,
     /// Advert and signaling relays. Empty keeps upstream's defaults.
     pub relays: Vec<String>,
-    /// Local UDP port; 0 lets the OS choose.
+    /// Local UDP port; 0 lets the OS choose. A taken port falls back to 0
+    /// ([`udp_port::fallback`]).
     pub udp_port: u16,
     /// Offer private LAN addresses to peers (same-network testing only).
     pub lan: bool,
@@ -407,6 +410,8 @@ pub fn start(nsec: &str, opts: &StartOptions) -> Result<()> {
     if state.is_some() {
         return Ok(());
     }
+    let fallback = udp_port::fallback(opts);
+    let opts = fallback.as_ref().unwrap_or(opts);
     let yaml = config_yaml(nsec, opts)?;
     let own = own_devices::OwnDevices::parse_for(&opts.own_devices, opts.read_anyone)?;
     let relay_socket = relay_link::socket_path(&opts.relay_socket)?;

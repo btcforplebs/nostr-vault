@@ -84,7 +84,9 @@ fn settings() -> Result<Settings, String> {
     let relay_port = port_env("NV_PORT", 8080)?;
     // Mac: meshPlainPort = relayPort + 1.
     let door_port = port_env("NV_MESH_DOOR_PORT", relay_port.checked_add(1).ok_or("NV_PORT too high")?)?;
-    let udp_port = port_env("NV_MESH_UDP_PORT", 0)?;
+    // One fixed port, so the owner can open it (Start9 uses the same); 0 lets
+    // the OS pick. A taken port falls back to random in the engine.
+    let udp_port = port_env("NV_MESH_UDP_PORT", nvfips::BOX_UDP_PORT)?;
     if relay_port == 0 || door_port == 0 || door_port == relay_port {
         return Err("NV_PORT and NV_MESH_DOOR_PORT must be two different ports".into());
     }

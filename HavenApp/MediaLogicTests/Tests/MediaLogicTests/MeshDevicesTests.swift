@@ -209,6 +209,16 @@ final class MeshDevicesTests: XCTestCase {
         XCTAssertNil(MeshDevicesLogic.macEngineOptions(devices: devices, ownNpub: mac, relays: [], meshDoorPort: 0))
     }
 
+    func testTheMacListensOnTheBoxUdpPortUnlessOverridden() {
+        let base: [String: Any] = ["lan": true]
+        XCTAssertEqual(MeshDevicesLogic.withMacUdpPort(base, override: nil)["udp_port"] as? Int, 47821)
+        XCTAssertEqual(MeshDevicesLogic.withMacUdpPort(base, override: 0)["udp_port"] as? Int, 0, "0 lets the OS pick")
+        XCTAssertEqual(MeshDevicesLogic.withMacUdpPort(base, override: 40000)["udp_port"] as? Int, 40000)
+        XCTAssertEqual(MeshDevicesLogic.withMacUdpPort(base, override: 70000)["udp_port"] as? Int, 47821, "not a port")
+        XCTAssertEqual(MeshDevicesLogic.withMacUdpPort(base, override: "x")["udp_port"] as? Int, 47821)
+        XCTAssertEqual(MeshDevicesLogic.withMacUdpPort(base, override: nil)["lan"] as? Bool, true, "the rest is kept")
+    }
+
     // MARK: kioskEngineOptions
 
     /// The iPhone kiosk (home vault) answers My Devices only, so the home IP
