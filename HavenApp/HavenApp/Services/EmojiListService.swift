@@ -69,8 +69,11 @@ final class EmojiListService: ObservableObject {
         lastRefresh = Date()
         generation &+= 1
         let ticket = generation
+        // Public relays at most once a day (PublicListAsk); after this
+        // device changed the list (`refreshNow`), every time.
+        let askPublic = maxAge == 0 || PublicListAsk.isDue("emojiList", account: owner)
         refreshing = Task { [weak self] in
-            let loaded = await Self.load(owner: owner, nostrService: nostrService)
+            let loaded = await Self.load(owner: owner, nostrService: nostrService, askPublic: askPublic)
             guard let self, self.generation == ticket else { return }
             self.refreshing = nil
             guard nostrService.activeHexPubkey == owner else { return }
@@ -100,9 +103,13 @@ final class EmojiListService: ObservableObject {
         let events: [String: NostrEvent]
     }
 
-    private static func load(owner: String, nostrService: NostrService) async -> Loaded? {
-        let ask = Array(Set(ConfigService.shared.config.readRelays + MuteListStore.extraRelays))
+    private static func load(owner: String, nostrService: NostrService, askPublic: Bool) async -> Loaded? {
+        let ask = Array(Set(ConfigService.shared.config.readRelays + (askPublic ? MuteListStore.extraRelays : [])))
         let lookup = await nostrService.lookupNewestReplaceable(kind: 10030, for: owner, alsoAsk: ask)
+        if askPublic {
+            PublicListAsk.noteAnswered("emojiList", account: owner, answeredBy: lookup.answeredBy,
+                                       publicRelays: MuteListStore.extraRelays)
+        }
         guard let list = lookup.event else { return nil }
         let parsed = EmojiListParse.list(list.tags)
         let addresses = Array(parsed.setAddresses.prefix(maxSets))

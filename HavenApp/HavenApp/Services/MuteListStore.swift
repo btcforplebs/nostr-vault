@@ -123,8 +123,15 @@ final class MuteListStore {
         Task {
             await open(hex: hex)
             let config = ConfigService.shared.config
+            // Public relays at most once a day (PublicListAsk).
+            let askPublic = PublicListAsk.isDue("muteList", account: hex)
+            let ask = config.readRelays + (askPublic ? Self.extraRelays : [])
             let lookup = await NostrService.shared.lookupNewestReplaceable(
-                kind: 10000, for: hex, alsoAsk: Array(Set(config.readRelays + Self.extraRelays)))
+                kind: 10000, for: hex, alsoAsk: Array(Set(ask)))
+            if askPublic {
+                PublicListAsk.noteAnswered("muteList", account: hex, answeredBy: lookup.answeredBy,
+                                           publicRelays: Self.extraRelays)
+            }
             if let event = lookup.event { NostrService.shared.applyOwnMuteList(event) }
             markAsked(hex)
             await MainActor.run { NotificationCenter.default.post(name: Self.settled, object: nil) }
