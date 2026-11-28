@@ -139,7 +139,9 @@ internal fun TrustWebViewGlobe(
             focusBridges = cardPath?.all.orEmpty(),
             onEmptyTap = onEmptyTap,
             live = live,
-            keepsDrifting = isWOTTab,
+            // No keepsDrifting: the WOT tab's globe drifts, then sleeps 20 s
+            // after the last touch like every globe, so a tab left open
+            // doesn't redraw at 30 fps (iOS #2186, Logen 11/18).
             onNeedProfiles = { feedService.nostrService.fetchMissingProfiles(it) },
             showsOuterRings = isWOTTab && centerKey == me,
         )
