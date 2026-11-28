@@ -11,8 +11,7 @@ import com.nostrvault.ui.theme.NostrVaultIcons
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -61,6 +60,7 @@ internal fun BlossomMediaPickerSheet(
         sortOption.sorted(blossomMedia.filter { MediaTypeSelection.matches(typeSelection, it) })
     }
     val sections = remember(shownMedia, sortOption) { MediaDateGrouping.sections(shownMedia, sortOption) }
+    val mosaic = rememberMediaMosaicShapes(sections)
 
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) {
@@ -178,66 +178,27 @@ internal fun BlossomMediaPickerSheet(
                     )
                 }
             } else {
-                // The Media tab's date headings, pinned while their run
-                // scrolls, with iOS's 6 between cells, 8 between rows and 8 at
-                // the edges. A grid has no pinned headers in this Compose
-                // version, so rows of three go in a list.
-                LazyColumn(
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    contentPadding = PaddingValues(start = 8.dp, end = 8.dp, bottom = 8.dp),
+                // The Vault › Media mosaic itself (MediaMosaicGrid.kt): the same
+                // tile shapes, video frames, spacing and pinned date headings.
+                MediaMosaicGrid(
+                    state = rememberLazyStaggeredGridState(),
+                    mosaic = mosaic,
+                    contentPadding = PaddingValues(start = 2.dp, end = 2.dp, bottom = 8.dp),
+                    pinnedTop = 0.dp,
                     // The rest of the sheet, which opens full height as on iPhone.
-                    modifier = Modifier.weight(1f)
-                ) {
-                    for (section in sections) {
-                        if (section.title.isNotEmpty()) {
-                            stickyHeader(key = "header:${section.title}") { MediaSectionHeader(section.title) }
-                        }
-                        items(section.items.chunked(3), key = { row -> row.first().sha256 }) { row ->
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                row.forEach { item ->
-                                    Box(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .aspectRatio(1f)
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .videoTileBackground(item.isVideo)
-                                            .combinedClickable(
-                                                onClick = { onSelect(item) },
-                                                onLongClick = {
-                                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                                    clipboard.setPrimaryClip(ClipData.newPlainText("Blossom URL", item.displayUrl))
-                                                    lane.showFeedback("Link copied", NostrVaultIcons.LinkIcon)
-                                                }
-                                            )
-                                    ) {
-                                        if (item.isAudio) {
-                                            AudioThumbnail(iconSize = 28.dp)
-                                        } else {
-                                            AsyncImage(
-                                                model = item.localFile ?: item.displayUrl,
-                                                contentDescription = null,
-                                                modifier = Modifier.fillMaxSize(),
-                                                contentScale = mediaTileContentScale(item.isVideo)
-                                            )
-                                        }
-
-                                        if (item.isVideo) {
-                                            Icon(
-                                                imageVector = Icons.Default.PlayArrow,
-                                                contentDescription = "Video",
-                                                tint = Color.White,
-                                                modifier = Modifier
-                                                    .align(Alignment.Center)
-                                                    .size(32.dp)
-                                            )
-                                        }
-                                    }
-                                }
-                                // A short last row keeps its cells the same size.
-                                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
-                            }
-                        }
-                    }
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                ) { _, item ->
+                    MediaMosaicTile(
+                        item = item,
+                        mosaic = mosaic,
+                        moderationTarget = null,
+                        onTap = { onSelect(item) },
+                        onLongPress = {
+                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            clipboard.setPrimaryClip(ClipData.newPlainText("Blossom URL", item.displayUrl))
+                            lane.showFeedback("Link copied", NostrVaultIcons.LinkIcon)
+                        },
+                    )
                 }
             }
 
