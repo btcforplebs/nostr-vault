@@ -17,16 +17,9 @@ struct BlossomMediaPickerSheet: View {
     private var typeFilter: Set<MediaTypeFilter> { MediaTypeFilter.selection(from: typeFilterRaw) }
     private var sortOption: MediaSortOption { MediaSortOption(rawValue: sortOptionRaw) ?? .newestFirst }
 
-    #if os(macOS)
-    private let columns = Array(repeating: GridItem(.flexible(), spacing: 8), count: 4)
-    #else
-    /// Width of the grid, which on iPad is the form sheet's width rather than
-    /// the window's. Zero until measured, which reads as the phone count.
+    /// The grid's width, which on iPad is the form sheet's width rather than
+    /// the window's. Zero until measured.
     @State private var gridWidth: CGFloat = 0
-    private var columns: [GridItem] {
-        AdaptiveLayout.columns(width: gridWidth, ideal: 150, spacing: 6, minimum: 3, maximum: 6)
-    }
-    #endif
 
     /// Every item here is on the relay by construction, so "On relay first"
     /// reduces to its date tiebreak.
@@ -91,21 +84,17 @@ struct BlossomMediaPickerSheet: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     ScrollView {
-                        LazyVGrid(columns: columns, spacing: 8, pinnedViews: [.sectionHeaders]) {
-                            ForEach(sections) { section in
-                                Section {
-                                    ForEach(section.items) { item in
-                                        BlossomPickerGridItem(item: item)
-                                            .onTapGesture { onSelect(item) }
-                                    }
-                                } header: {
-                                    sectionHeader(section.title)
-                                }
-                            }
+                        // The Media tab's own grid and tiles (Logen 379f41c9).
+                        MediaMosaicSections(sections: sections, gridWidth: $gridWidth) { item, aspect in
+                            Color.clear
+                                .aspectRatio(aspect, contentMode: .fit)
+                                .overlay(MediaTileFace(item: item))
+                                .background(Color.black.opacity(0.1))
+                                .clipShape(RoundedRectangle(cornerRadius: 8))
+                                .contentShape(Rectangle())
+                                .onTapGesture { onSelect(item) }
+                                .accessibilityAddTraits(.isButton)
                         }
-                        #if os(iOS)
-                        .measureWidth { gridWidth = $0 }
-                        #endif
                         .padding(.horizontal, 8)
                         .padding(.bottom, 8)
                     }
@@ -128,7 +117,11 @@ struct BlossomMediaPickerSheet: View {
                 }
             }
         }
-        .onAppear { onAppearLoad() }
+        .onAppear {
+            // Shapes learned since the last grid was drawn are picked up.
+            MediaMosaicShown.shared.forget()
+            onAppearLoad()
+        }
     }
 
     /// The Media tab's type row: All, Photo, Video, GIF.
@@ -199,53 +192,5 @@ struct BlossomMediaPickerSheet: View {
         .menuIndicator(.hidden)
         .help("Sort")
         #endif
-    }
-
-    /// Pinned date heading, styled like the Media tab's. Nothing for the
-    /// untitled single section a non-date sort produces.
-    @ViewBuilder
-    private func sectionHeader(_ title: String) -> some View {
-        if !title.isEmpty {
-            HStack(spacing: 6) {
-                Text(title)
-                    .font(.appSystem(size: 13, weight: .bold, design: .rounded))
-                    .tracking(0.3)
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 6)
-            .padding(.vertical, 8)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(.ultraThinMaterial)
-        }
-    }
-}
-
-private struct BlossomPickerGridItem: View {
-    let item: MediaItem
-
-    var body: some View {
-        Color.clear
-            .aspectRatio(1.0, contentMode: .fit)
-            .overlay(
-                Group {
-                    if item.type == .video {
-                        VideoThumbnailView(url: item.url, mimeType: item.mimeType)
-                    } else if item.type == .audio {
-                        ZStack {
-                            Color(red: 0.1, green: 0.1, blue: 0.14)
-                            Image(systemName: "waveform")
-                                .font(.appSystem(size: 28))
-                                .foregroundColor(.accentText)
-                        }
-                    } else if item.isAnimatedGIF {
-                        AnimatedThumbnail(url: item.url)
-                    } else {
-                        RetryableAsyncImage(url: item.url, contentMode: .fill, targetSize: CGSize(width: 200, height: 200))
-                    }
-                }
-            )
-            .background(Color.black.opacity(0.1))
-            .clipShape(RoundedRectangle(cornerRadius: 8))
-            .contentShape(Rectangle())
     }
 }
