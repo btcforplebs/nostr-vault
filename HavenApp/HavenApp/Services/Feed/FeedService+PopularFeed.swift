@@ -99,6 +99,7 @@ extension FeedService {
                     kind: pn.kind,
                     repostedBy: nil
                 )
+                guard LocalDvmFeed.shows(note) else { continue }
                 feedNotes.append(note)
                 scores[pn.id] = pn.score
             }

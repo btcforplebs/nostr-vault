@@ -104,3 +104,27 @@ final class LocalDvmFeedTests: XCTestCase {
         XCTAssertEqual(UnderratedEmptyState.of(reason: nil, building: true).action, .buildingWiderNetwork)
     }
 }
+
+/// Logen 2026-11-28 "hide them on both": spam and noise in the relay's
+/// Popular / Catch Up / Underrated answer is dropped, as Android does.
+final class LocalDvmFeedNoiseTests: XCTestCase {
+    private func note(_ content: String, kind: Int = 1, tags: [[String]] = []) -> FeedNote {
+        FeedNote(id: UUID().uuidString, pubkey: String(repeating: "c", count: 64), content: content,
+                 createdAt: Date(), tags: tags, kind: kind, repostedBy: nil)
+    }
+
+    func testSpamAndNoiseRowsAreDropped() {
+        XCTAssertFalse(LocalDvmFeed.shows(note("Join our WhatsApp group for free bitcoin")))
+        XCTAssertFalse(LocalDvmFeed.shows(note("{\"method\":\"pay_invoice\"}")))
+        XCTAssertFalse(LocalDvmFeed.shows(note(String(repeating: "🚀", count: 25))))
+        XCTAssertFalse(LocalDvmFeed.shows(note("   ")))
+        let stuffed = (0..<8).map { ["t", "tag\($0)"] }
+        XCTAssertFalse(LocalDvmFeed.shows(note("#a #b", tags: stuffed)))
+    }
+
+    func testOrdinaryNotesBareRepostsAndArticlesStay() {
+        XCTAssertTrue(LocalDvmFeed.shows(note("A quiet note worth a read")))
+        XCTAssertTrue(LocalDvmFeed.shows(note("", kind: 6, tags: [["e", String(repeating: "d", count: 64)]])))
+        XCTAssertTrue(LocalDvmFeed.shows(note(String(repeating: "\n", count: 25) + "-----", kind: 30023)))
+    }
+}
