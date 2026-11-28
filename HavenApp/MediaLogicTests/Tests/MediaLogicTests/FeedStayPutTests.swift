@@ -25,4 +25,21 @@ final class FeedStayPutTests: XCTestCase {
         XCTAssertTrue(FeedStayPut.dropsIn(isAtTop: true))
         XCTAssertFalse(FeedStayPut.dropsIn(isAtTop: false), "scrolled down: today's behaviour, nothing moves")
     }
+
+    /// Logen 2026-11-28: at the top with Auto-load on, no pill; new posts land at the top.
+    func testNewPostsPillFourCases() {
+        XCTAssertFalse(FeedStayPut.showsNewPostsPill(pillSetting: true, waiting: 3, autoLoad: true, isAtTop: true),
+                       "top + auto-load on: never a pill")
+        XCTAssertTrue(FeedStayPut.showsNewPostsPill(pillSetting: true, waiting: 3, autoLoad: false, isAtTop: true),
+                      "top + auto-load off: pill as today")
+        XCTAssertTrue(FeedStayPut.showsNewPostsPill(pillSetting: true, waiting: 3, autoLoad: true, isAtTop: false),
+                      "scrolled + auto-load on: pill as today")
+        XCTAssertTrue(FeedStayPut.showsNewPostsPill(pillSetting: true, waiting: 3, autoLoad: false, isAtTop: false),
+                      "scrolled + auto-load off: pill as today")
+    }
+
+    func testNewPostsPillNeedsWaitingPostsAndTheSetting() {
+        XCTAssertFalse(FeedStayPut.showsNewPostsPill(pillSetting: true, waiting: 0, autoLoad: false, isAtTop: false))
+        XCTAssertFalse(FeedStayPut.showsNewPostsPill(pillSetting: false, waiting: 3, autoLoad: false, isAtTop: false))
+    }
 }
