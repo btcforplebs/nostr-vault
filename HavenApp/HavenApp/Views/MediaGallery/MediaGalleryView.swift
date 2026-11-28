@@ -108,8 +108,6 @@ struct MediaGalleryView: View {
     @State var activeUploadTasks: [Task<Void, Never>] = []
 
 
-    @State var maxDisplayedItems: Int = 50
-
     // Debounce mechanism for updateDisplayData
     @State var updateTask: Task<Void, Never>?
     @State var updateGeneration: Int = 0
@@ -280,12 +278,7 @@ struct MediaGalleryView: View {
                     listContent
 
                     if !displayMedia.isEmpty {
-                        Color.clear
-                            .frame(height: 1)
-                            .padding(.bottom, 20)
-                            .onAppear {
-                                loadMoreItems()
-                            }
+                        Color.clear.frame(height: 1).padding(.bottom, 20)
                     }
                 }
                 .tabBarBottomPadding()
@@ -411,12 +404,7 @@ struct MediaGalleryView: View {
                     listContent
 
                     if !displayMedia.isEmpty {
-                        Color.clear
-                            .frame(height: 1)
-                            .padding(.bottom, 20)
-                            .onAppear {
-                                loadMoreItems()
-                            }
+                        Color.clear.frame(height: 1).padding(.bottom, 20)
                     }
                 }
                 .tabBarBottomPadding()

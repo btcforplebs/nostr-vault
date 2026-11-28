@@ -131,11 +131,6 @@ extension MediaGalleryView {
                                     withAnimation(Motion.pick) { selectedMedia = item }
                                 }
                                 .equatable()
-                                .onAppear {
-                                    if item.id == displayMedia.last?.id {
-                                        loadMoreItems()
-                                    }
-                                }
                             }
                             .equatable()
                         } header: {
@@ -158,11 +153,6 @@ extension MediaGalleryView {
                                     onMirrorComplete: { loadLocalMedia(force: true) }
                                 ) {
                                     withAnimation(Motion.pick) { selectedMedia = item }
-                                }
-                                .onAppear {
-                                    if item.id == displayMedia.last?.id {
-                                        loadMoreItems()
-                                    }
                                 }
                             }
                         } header: {
