@@ -13,9 +13,9 @@ import java.io.File
 
 /**
  * One hop past the open account's web ([WebGate.loose]), from the same saved
- * graph and links file as [accountWeb]. Fails closed: no follow list yet, or
- * a links file it cannot read, is nobody (depth 3) or the pooled rest (other
- * depths, as iOS).
+ * graph and links file as [accountWeb]. No follow list yet is nobody; a
+ * depth other than 3, or a links file it cannot read, is the pooled rest past
+ * the follows, rationed by Underrated (iOS `WebGate.layers`).
  */
 internal fun FeedService.accountLoose(saved: Set<String>, web: Set<String>, links: File, depth: Int?, minFollowers: Int): Set<String> =
     WebGate.cleanLoose(accountLooseRaw(saved, links, depth, minFollowers), web)
@@ -26,7 +26,6 @@ private fun FeedService.accountLooseRaw(saved: Set<String>, links: File, depth: 
     val counts = if (depth == 3 && links.exists()) {
         runCatching { links.bufferedReader().use { AccountWeb.vouchCounts(it, follows) } }.getOrNull()
     } else null
-    if (depth == 3 && counts == null) return emptySet()
     return WebGate.loose(saved, follows, counts, depth, deviceAccountHexes(), minFollowers)
 }
 
