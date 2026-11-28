@@ -23,7 +23,7 @@ class BlossomPickerFullHeightTest {
     fun `the sheet fills the height and the grid takes what is left`() {
         val column = src.substringAfter("ModalBottomSheet(").substringAfter("Column(").substringBefore(") {")
         assertTrue(column, column.contains(".fillMaxHeight()"))
-        val grid = src.substringAfter("LazyColumn(").substringBefore(") {")
+        val grid = src.substringAfter("MediaMosaicGrid(").substringBefore(") { _, item ->")
         assertTrue(grid, grid.contains("Modifier.weight(1f)"))
     }
 
