@@ -296,7 +296,11 @@ extension MediaGalleryView {
             guard await MainActor.run(body: { gen == self.updateGeneration }) else { return }
 
             await MainActor.run {
-                self.displayMedia = Array(finalResult.prefix(self.maxDisplayedItems))
+                // All of it: every item is already in memory, and the lazy columns
+                // draw only what is on screen. A 50-item page that grew at its
+                // last tile made the scroll indicator snap back up mid-drag
+                // (Logen a430c9a5).
+                self.displayMedia = finalResult
                 self.mediaTotalCount = totalCount
                 self.mediaHasLoadedOnce = true
             }
@@ -480,13 +484,5 @@ extension MediaGalleryView {
             loadLocalMedia(force: true)
             scheduleUpdateDisplayData()
         }
-    }
-
-    // MARK: - Pagination
-
-    /// Increments the visible item cap by 50 and triggers a display data recomputation.
-    func loadMoreItems() {
-        maxDisplayedItems += 50
-        scheduleUpdateDisplayData()
     }
 }

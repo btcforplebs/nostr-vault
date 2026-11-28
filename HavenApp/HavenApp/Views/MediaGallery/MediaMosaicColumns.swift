@@ -33,8 +33,20 @@ struct MediaMosaicColumns<Cell: View>: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .top)
+                // The column's whole height, known before any tile is drawn:
+                // the scroll view's length doesn't change as tiles come in,
+                // so the scroll indicator can be dragged to any point.
+                .frame(height: columnWidth > 0 ? Self.height(of: buckets[index], columnWidth: columnWidth,
+                                                              rowSpacing: rowSpacing) : nil,
+                       alignment: .top)
             }
         }
+    }
+
+    static func height(of column: [Tile], columnWidth: CGFloat, rowSpacing: CGFloat) -> CGFloat {
+        guard !column.isEmpty else { return 0 }
+        let tiles = column.reduce(0.0) { $0 + MediaMosaicLayout.tileHeight(columnWidth: Double(columnWidth), aspect: $1.aspect) }
+        return CGFloat(tiles) + rowSpacing * CGFloat(column.count - 1)
     }
 
     /// The media's shape as far as it is known before loading: the shape the
@@ -62,7 +74,7 @@ struct MediaMosaicColumns<Cell: View>: View {
         return found
     }
 
-    private struct Tile: Identifiable {
+    struct Tile: Identifiable {
         let item: MediaItem
         let aspect: Double
         var id: UUID { item.id }
