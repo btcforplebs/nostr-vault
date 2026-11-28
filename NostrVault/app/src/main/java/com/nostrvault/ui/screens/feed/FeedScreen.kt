@@ -296,7 +296,7 @@ fun FeedScreen(
         viewModel,
         listState,
         pendingCount = { pendingCount },
-        autoLoad = { autoLoad && !openRowShown },
+        autoLoad = { autoLoad && !FeedStayPut.holdsForOpenPost(openRowShown, isAtTop) },
         isLoading = { isLoadingFeed },
         isAtTop = { isAtTop },
         rowKeys = rowKeys,
@@ -380,8 +380,8 @@ fun FeedScreen(
     )
     val noteListMode = feedMode !in setOf(FeedMode.REELS, FeedMode.LIVE, FeedMode.MARKETPLACE, FeedMode.MUSIC, FeedMode.HASHTAGS)
     // With Auto-load on, waiting posts go in by themselves wherever the reader
-    // is; the pill offers them only while a tapped post holds them back.
-    val showNewPosts = showNewPostsPill && pendingCount > 0 && (!autoLoad || openRowShown) && noteListMode
+    // is; below the top the pill offers them while a tapped post holds them back.
+    val showNewPosts = FeedStayPut.showsNewPostsPill(showNewPostsPill, autoLoad, pendingCount, isAtTop, openRowShown) && noteListMode
     // Otherwise, what went in above the reader: tap to go up to it.
     val showAbove = showNewPostsPill && !showNewPosts && newAbove > 0 && noteListMode
     val goUpToNew: () -> Unit = { scope.launch { listState.animateScrollToItem(0) } }

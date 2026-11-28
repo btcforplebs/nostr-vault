@@ -15,6 +15,21 @@ internal object FeedStayPut {
     fun autoLoads(enabled: Boolean, waiting: Int, isLoading: Boolean, postOpen: Boolean): Boolean =
         enabled && waiting > 0 && !isLoading && !postOpen
 
+    /**
+     * Whether a tapped post on screen holds new posts back. Only below the
+     * top: at the top with Auto-load on, new posts always just land there
+     * (Logen 2026-11-28).
+     */
+    fun holdsForOpenPost(postShown: Boolean, isAtTop: Boolean): Boolean = postShown && !isAtTop
+
+    /**
+     * Whether the "N New Posts" pill shows. Never at the top with Auto-load
+     * on: the posts go in there by themselves. Below the top with Auto-load
+     * on, only while a tapped post holds them back; with Auto-load off, always.
+     */
+    fun showsNewPostsPill(pillSetting: Boolean, autoLoad: Boolean, waiting: Int, isAtTop: Boolean, postShown: Boolean): Boolean =
+        pillSetting && waiting > 0 && (!autoLoad || holdsForOpenPost(postShown, isAtTop))
+
     /** Below the top, the row being read is held in place while posts go in above it. */
     fun keepsReading(isAtTop: Boolean): Boolean = !isAtTop
 
