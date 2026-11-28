@@ -23,4 +23,14 @@ enum FeedStayPut {
     /// feed down (Logen 2026-11-05). Below the top they go in without moving,
     /// so the post being read stays still.
     static func dropsIn(isAtTop: Bool) -> Bool { isAtTop }
+
+    /// The floating "New Posts" pill (Logen 2026-11-28): IF the reader is at
+    /// the top AND Auto-load is on, THEN it never shows; new posts just land
+    /// at the top. That holds even while a tapped post is open: the posts
+    /// wait without a pill and go in when it closes. Scrolled down or
+    /// Auto-load off, it shows as before whenever posts are waiting, unless
+    /// it is switched off in Appearance settings.
+    static func showsNewPostsPill(pillSetting: Bool, waiting: Int, autoLoad: Bool, isAtTop: Bool) -> Bool {
+        pillSetting && waiting > 0 && !(autoLoad && isAtTop)
+    }
 }
