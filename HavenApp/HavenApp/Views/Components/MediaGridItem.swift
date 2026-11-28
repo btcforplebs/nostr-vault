@@ -143,26 +143,39 @@ struct MediaGridItem: View {
                 }
             }
         }
-        .confirmMediaDelete($pendingDelete, hash: hash) { scope in
-            switch scope {
-            case .mirrors: onDeleteFromMirrors?(item)
-            case .everywhere: onDeleteEverywhere?(item)
+        // The asks (delete, block, report) are only attached while one is
+        // open. On every tile all the time they were about an eighth of the
+        // scroll's main-thread time: each frame resolved every tile's dialog
+        // (MakeConfirmationDialog, 11-28 sim trace).
+        .background {
+            if isAsking {
+                Color.clear
+                    .confirmMediaDelete($pendingDelete, hash: hash) { scope in
+                        switch scope {
+                        case .mirrors: onDeleteFromMirrors?(item)
+                        case .everywhere: onDeleteEverywhere?(item)
+                        }
+                    }
+                    .confirmDeleteHere($confirmDeleteHere) { onDeleteHere?(item) }
+                    .confirmBlockUser(isPresented: $showingBlockConfirm) {
+                        guard let pubkey = item.pubkey,
+                              let data = Bech32.hexToData(pubkey),
+                              let npub = Bech32.encode(hrp: "npub", data: data) else { return }
+                        configService.blockProfile(npub)
+                    }
+                    .sheet(isPresented: $showingReportDialog) {
+                        UGCReportingDialog(eventId: nil, pubkey: item.pubkey ?? "", onDismiss: { showingReportDialog = false }) {
+                            nostrService.objectWillChange.send()
+                        }
+                        .environmentObject(nostrService)
+                        .environmentObject(configService)
+                    }
             }
         }
-        .confirmDeleteHere($confirmDeleteHere) { onDeleteHere?(item) }
-        .confirmBlockUser(isPresented: $showingBlockConfirm) {
-            guard let pubkey = item.pubkey,
-                  let data = Bech32.hexToData(pubkey),
-                  let npub = Bech32.encode(hrp: "npub", data: data) else { return }
-            configService.blockProfile(npub)
-        }
-        .sheet(isPresented: $showingReportDialog) {
-            UGCReportingDialog(eventId: nil, pubkey: item.pubkey ?? "", onDismiss: { showingReportDialog = false }) {
-                nostrService.objectWillChange.send()
-            }
-            .environmentObject(nostrService)
-            .environmentObject(configService)
-        }
+    }
+
+    private var isAsking: Bool {
+        pendingDelete != nil || confirmDeleteHere || showingBlockConfirm || showingReportDialog
     }
 
     private var hash: String? { MediaCacheService.blossomHash(in: item.url) }
