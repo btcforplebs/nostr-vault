@@ -10,6 +10,8 @@ import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.testTag
+import androidx.compose.foundation.background
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
@@ -62,6 +64,8 @@ internal fun FeedNoteList(
     onCompose: () -> Unit,
 ) {
     val feedThreads by feedThreadsState
+    val feedMode by viewModel.feedMode.collectAsState()
+    val isLoadingFeed by viewModel.isLoadingFeed.collectAsState()
     val unavailableNoteIds by unavailableNoteIdsState
     var expandedNoteId by expandedNote
     var zapNoteId by sheets::zapNoteId
@@ -207,6 +211,15 @@ internal fun FeedNoteList(
             }
         }
 
+        // Popular, Catch Up and Underrated are fixed sets: say the list
+        // ended rather than stop on the background (iOS LocalDvmEndOfListFooter).
+        if (com.nostrvault.service.LocalDvmFeeds.showsEndOfList(feedMode, hasNotes = notes.isNotEmpty(),
+                isLoading = isLoadingFeed || isLoadingMore, hasMore = viewModel.dvmHasMore())) {
+            item(key = "dvm_end_of_list", contentType = "dvm_end_of_list") {
+                LocalDvmEndOfListFooter(feedMode)
+            }
+        }
+
         // While a post is open, room under the last rows so they can reach
         // the tap line too, until the reader scrolls back up past it. After the loading row, so the end of
         // the feed never shows a screen of blank before "Loading...".
@@ -226,4 +239,34 @@ internal fun feedRowContentType(note: com.nostrvault.data.model.FeedNote): Strin
     note.kind == 6 || note.kind == 16 -> "repost"
     note.mediaURLs.isNotEmpty() -> "media"
     else -> "note"
+}
+
+/**
+ * The end of a Popular, Catch Up or Underrated list: the set is fixed, so the
+ * list stopping is its end, not a stall. Says so, and how to get a new one.
+ * iOS LocalDvmEndOfListFooter (iPhone wording).
+ */
+@Composable
+internal fun LocalDvmEndOfListFooter(mode: com.nostrvault.data.model.FeedMode) {
+    val text = com.nostrvault.service.LocalDvmFeeds.endOfListStatus(mode) ?: return
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 32.dp, vertical = 28.dp)
+            .testTag("feed.endOfList"),
+    ) {
+        Box(
+            Modifier
+                .size(width = 36.dp, height = 3.dp)
+                .background(SecondaryText.copy(alpha = 0.3f), androidx.compose.foundation.shape.CircleShape),
+        )
+        Spacer(Modifier.height(10.dp))
+        Text(
+            text = text,
+            color = SecondaryText,
+            fontSize = 13.sp,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        )
+    }
 }

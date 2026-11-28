@@ -153,8 +153,10 @@ internal fun FeedService.restoreModeCache(mode: FeedMode): Long? {
     val (cache, age) = modeCaches.take(modeCacheKey(mode)) ?: run {
         // The list left on screen is the previous feed's.
         forgetFeedNotesKey()
+        dvmShownKey = null
         return null
     }
+    dvmShownKey = if (mode.isLocalDvm) modeCacheKey(mode) else null
     feedNotesKey = cache.feedKey
     feedNotesRelays.clear()
     if (cache.feedKey != null) feedNotesRelays.addAll(cache.feedRelays)

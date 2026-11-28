@@ -99,8 +99,15 @@ class LocalDvmFeedsTest {
         assertEquals(UnderratedEmptyState.Action.BUILD_WIDER_NETWORK, incomplete.action)
         for (reason in listOf(UnderratedEmptyReason.NOTHING_QUALIFIED, UnderratedEmptyReason.WEB_NOT_READY, null)) {
             val state = UnderratedEmptyState.of(reason, building = false)
-            // Today's words and Refresh Feed: no overrides.
-            assertEquals(UnderratedEmptyState(null, null, UnderratedEmptyState.Action.REFRESH_FEED), state)
+            // iOS's words (LocalDvmFeed.swift UnderratedEmptyState.of) and Refresh Feed.
+            assertEquals(
+                UnderratedEmptyState(
+                    "Nothing underrated yet",
+                    "Underrated shows people your follows follow and you don't, once a few people in your web like, repost or zap them. Check back later.",
+                    UnderratedEmptyState.Action.REFRESH_FEED,
+                ),
+                state,
+            )
         }
         assertEquals(UnderratedEmptyState.Action.BUILDING_WIDER_NETWORK, UnderratedEmptyState.of(UnderratedEmptyReason.WEB_INCOMPLETE, building = true).action)
         assertEquals(UnderratedEmptyState.Action.BUILDING_WIDER_NETWORK, UnderratedEmptyState.of(null, building = true).action)

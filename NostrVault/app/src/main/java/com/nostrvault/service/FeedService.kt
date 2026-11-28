@@ -366,6 +366,18 @@ class FeedService @Inject constructor(
     internal val localDvmLoading: MutableSet<FeedMode> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
     /**
+     * [modeCacheKey] of the local DVM feed whose own result is on screen
+     * (landed, or put back from its cache); null when the list is another
+     * feed's. Android leaves the previous feed's notes up while a compute
+     * runs, so only this says an empty answer would wipe a real result
+     * (iOS popularReplacesShown's `showingOld`).
+     */
+    @Volatile internal var dvmShownKey: String? = null
+
+    /** The re-ask while the trust graph is built (iOS pollForCuratedGraph); one at a time. */
+    internal var curatedGraphPoll: kotlinx.coroutines.Job? = null
+
+    /**
      * Underrated shows its list 50 at a time ([LocalDvmFeeds.pageSize]): how
      * many have been asked for (0 = the first page) and how many the filtered
      * list holds. Reset on a feed or account switch.
