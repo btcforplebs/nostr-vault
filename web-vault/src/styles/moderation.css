@@ -45,3 +45,8 @@
 .mod-row button { min-height: 44px; padding: 0 18px; }
 button.danger-fill { background: var(--danger); border-color: transparent; color: #fff; font-weight: 700; }
 button.danger-fill:disabled { background: var(--s3); color: var(--text-3); }
+
+/* A profile of someone outside your web (OutsideWebBanner.jsx): the blocked banner's shape, neutral rather than red. */
+.outside-banner { display: flex; align-items: center; gap: 12px; margin: 0 var(--gutter) 12px; padding: 12px 14px;
+  border-radius: var(--radius); background: var(--s1); border: 1px solid var(--strong); font: var(--t-sub); }
+.outside-banner span { flex: 1; min-width: 0; }

@@ -21,3 +21,12 @@ export const OUTSIDE_TEXT = {
   quote: "Quote from someone outside your web",
   reply: "someone outside your web",
 }
+
+/**
+ * What a profile of someone else draws under its header (audit item 7, Logen 2026-11-28): their notes when they are
+ * inside your web; a "outside your web" banner with Show anyway when they are not, until it is tapped; and while the
+ * web is still loading (fail closed) a short "Checking" line rather than notes that might then go.
+ * -> "tabs" | "banner" | "checking" | "none" (blocked: the blocked banner speaks instead).
+ */
+export const profileVeil = ({ blocked = false, inside = false, ready = true, shown = false } = {}) =>
+  blocked ? "none" : inside || shown ? "tabs" : ready ? "banner" : "checking"
