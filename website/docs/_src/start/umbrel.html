@@ -44,7 +44,9 @@
 <ul>
     <li>At home your phone links to the box over your network. Away from home it reaches the box over the mesh, with
         no router ports opened.</li>
-    <li>The app uses host networking so the mesh can offer your phone the Umbrel's real network address.</li>
+    <li>The app uses host networking so the mesh can offer your phone the Umbrel's real network address. Since
+        3.3.1 the mesh uses UDP port 47821; if another app holds it, it falls back to a random port. If your phone
+        shows Offline, see <a href="/docs/mesh/my-devices/#offline">If your device shows Offline</a>.</li>
 </ul>
 
 <h2 id="update">Updates</h2>

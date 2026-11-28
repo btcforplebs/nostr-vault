@@ -7,7 +7,7 @@
   "eyebrow": "Help",
   "h1": "What's new in <span>Nostr Vault</span>",
   "lede": "The release notes for iPhone, iPad, Mac, Android, the web and Linux, newest first. Where a change is on only some of the apps, it says which.",
-  "description": "Nostr Vault release notes for iPhone, iPad, Mac, Android, the web and Linux: 3.3.0 with Desktop Vaults, a trust rank out to six hops, Hop 3 to 5 on the globe and the first stable Linux release, 3.2.3 with private block, nuclear unfollow, one web-of-trust gate, zaps and messages you can count on, light mode and the Linux beta, 3.2.2 with the in-app browser, Your Devices and encrypted drafts, 3.2.0 with two-scan device linking and vault copy, 3.1.0, 3.0.0 with the mesh, and the earlier 2.7.2 builds.",
+  "description": "Nostr Vault release notes for iPhone, iPad, Mac, Android, the web and Linux: 3.3.1 with muted words, profiles that keep to your web, post media from your Vault and a lighter globe, 3.3.0 with Desktop Vaults, a trust rank out to six hops, Hop 3 to 5 on the globe and the first stable Linux release, 3.2.3 with private block, nuclear unfollow, one web-of-trust gate, zaps and messages you can count on, light mode and the Linux beta, 3.2.2 with the in-app browser, Your Devices and encrypted drafts, 3.2.0 with two-scan device linking and vault copy, 3.1.0, 3.0.0 with the mesh, and the earlier 2.7.2 builds.",
   "labels": {
     "ios": ["Leave the mesh?", "Open Links in Nostr Vault", "Your Devices", "Back to your web", "Build your wider network", "Show message text", "Save", "Link a device", "Copy from my other vault", "Look up and back up my lists", "Catch Up", "Underrated", "Import media", "Attach photo or video", "Live now", "On this day", "Your space", "Edit rail", "Picture in Picture", "Delete Account", "Leave Nostr Forever", "Bookmark", "Bookmarks", "Requests", "Hide Nostr Vault logo on posts", "Save for later", "Send privately", "Create an account", "Bring an account", "Add a comment (optional)", "Plebs vs Zombies", "Preview", "Edit", "Mesh", "Desktop vault · full history", "Sync now", "Open in Fanfares", "Already unlocked?", "Save", "Delete from media servers", "Delete everywhere", "Share as a note", "No signing key", "Private block", "Block Someone", "Block privately", "Public", "Private", "Nuclear unfollow", "Show list", "Are you sure?", "Backup saved ✓", "Zapped", "Sending…", "Not sent", "Try again", "Dark", "Light", "Accent", "In your vault", "Relay details", "Photo not found", "Outside your web", "Blocked", "Reach", "Your web", "Your web + a few one hop out", "Sent, waiting for your wallet", "Zap…", "Remove", "New Message", "Your old sets", "Find emoji sets", "Add Genmoji", "Make Genmoji", "Copy", "Share", "Appearance", "Mesh settings", "Desktop Vaults", "Pull", "Why?", "Only you", "1 hop", "2 hops", "Show a code for another device", "Who told you about Nostr Vault?", "Pay in wallet app", "Audio"],
     "mac": ["Open Nostr Vault", "New Note", "Open Links in Nostr Vault", "Show message text", "Your Devices", "Mesh", "Desktop vault · full history", "Open in Fanfares", "Already unlocked?", "Private block", "Block Someone", "Block privately", "Public", "Private", "Nuclear unfollow", "Show list", "Are you sure?", "Backup saved ✓", "Zapped", "Sending…", "Not sent", "Try again", "Dark", "Light", "Accent", "In your vault", "Relay details", "Photo not found", "Outside your web", "Blocked", "Reach", "Your web", "Your web + a few one hop out", "Sent, waiting for your wallet", "Zap…", "Remove", "Appearance", "Mesh settings", "Desktop Vaults", "Run in background", "Pay in wallet app"],
@@ -16,6 +16,74 @@
   }
 }
 -->
+
+<section id="v3-3-1">
+<p class="eyebrow">iPhone, iPad and Mac &middot; Android &middot; the web &middot; Linux, Umbrel and Start9</p>
+<h2>3.3.1</h2>
+<p>3.3.1 keeps strangers off profiles, lets you mute words, picks post media straight from your Vault, and makes
+    Messages, Media and the globe lighter on your device.</p>
+<ul>
+    <li><strong>No New Posts pill at the top.</strong> With Auto-load on and the feed at the top, new posts just
+        land at the top; the pill shows only once you've scrolled down, or with Auto-load off. (All apps.) See
+        <a class="inline" href="/docs/feeds/#new-posts">New posts</a>.</li>
+    <li><strong>Spam stays out of Popular, Catch Up and Underrated.</strong> Spam and noise are dropped from these
+        feeds on iPhone, iPad and Mac as they already were on Android, and Android's Underrated keeps strangers
+        out even while your web is still loading.</li>
+    <li><strong>Profiles keep to your web.</strong> Reposts, quotes, replies and tagged notes from people outside your
+        web are folded or named, not drawn, and Following and Followers count only people in your web, on your own
+        profile and on everyone else's. On the web, a profile of someone outside your web hides their notes and
+        media behind a banner until you tap <strong>Show anyway</strong>. See
+        <a class="inline" href="/docs/web-of-trust/#reach">What your web decides</a>.</li>
+    <li><strong>Pick post media from your Vault.</strong> Adding a photo or video to a post opens your Vault's
+        Media as the same dated mosaic as the Media tab, and a tap attaches it with no new upload. On the web the
+        browser's file chooser is the second option. (All apps.) See
+        <a class="inline" href="/docs/media/#media-tab">The Media tab</a>.</li>
+    <li><strong>Faster Messages and Media.</strong> Messages open with up to 1,000 messages on the web and do less
+        work on iPhone, iPad, Mac and Android. Media grids load small thumbnails, and video tiles show a still frame
+        without loading the video. Photos and videos you upload from the web publish a thumbnail and a poster for
+        other apps' grids. On iPhone, iPad and Mac you can drag Media's scroll indicator to any month.</li>
+    <li><strong>The globe sleeps.</strong> On Android the WoT tab's globe now rests 20 seconds after your last
+        touch, as on iPhone, iPad and Mac, and wakes when you touch it or someone new arrives. A closed Mac window
+        stops drawing. A web tab you've hidden puts its relay connections down and picks them up when you come
+        back.</li>
+    <li><strong>Mesh health in My Devices.</strong> Instead of a plain Offline, a device can show
+        <strong>On the mesh through a public seed &middot; slower</strong> or <strong>Your network blocks the mesh
+        (UDP)</strong>. Macs, Linux boxes, Umbrel and Start9 now use UDP port 47821 for the mesh, and fall back to a
+        random port if it is taken. See <a class="inline" href="/docs/mesh/my-devices/#offline">If your device shows
+        Offline</a>.</li>
+    <li><strong>Muted words and Clean mode.</strong> Mute words as well as people: a muted word hides notes, and a
+        whole message conversation, that use it. New muted words are private unless you make them public.
+        <strong>Clean mode</strong> shows swear words as <code>f***</code> on this device only. (All apps:
+        Settings &rarr; Blocked on iPhone, iPad and Mac, Settings &rarr; Muted words on Android, Settings &rarr;
+        Muted Words on the web.) See <a class="inline" href="/docs/feeds/#spam">Spam and blocking</a>.</li>
+    <li><strong>Media list and sizes.</strong> Media sorts by <strong>Largest</strong> and
+        <strong>Smallest</strong>, and shows each file's size. The web has a Grid/List switch. On iPhone, iPad, Mac
+        and Android, <strong>Delete from this device</strong> frees space but only after a media server proves it
+        still holds the same file. See <a class="inline" href="/docs/media/#delete">Deleting a photo</a>.</li>
+    <li><strong>Profile tabs.</strong> Notes, Media and Replies are three icon tabs, and <strong>More</strong> holds
+        Reposts, Tagged, Articles and the rest. (All apps.)</li>
+    <li><strong>Search that finds people.</strong> One people ranker for Search, Find someone, mentions and the New
+        Message "To" box: typed-name matches first, then your web. Vault search has a Notes / My notes switch, and
+        hashtags come back in a useful order. (All apps.)</li>
+    <li><strong>Minimize a video.</strong> A full-screen video minimises to the mini player, like a live stream.
+        (All apps.)</li>
+    <li><strong>New accounts follow five first.</strong> A brand-new account fills its feed with five follows before
+        it can leave Fill Your Feed, and a follow that can't go out says why.</li>
+    <li><strong>Marketplace.</strong> Conduit listings get <strong>Buy on Conduit</strong>. (All apps.)</li>
+    <li><strong>Nostr Vault for Linux 3.3.1.</strong> New packages for every Linux format, with the window more
+        robust when a page never answers. See <a class="inline" href="/docs/start/linux/">Get started on
+        Linux</a>.</li>
+</ul>
+<h3>Fixes</h3>
+<ul>
+    <li>A quoted note whose relay is gone is fetched from its author's own write relays.</li>
+    <li>The composer preview keeps up while you type, and a reply previews as a reply.</li>
+    <li>A comment (kind 1111) on the web shows the note it answers.</li>
+    <li>Android's Vault search no longer crashes on its first search.</li>
+    <li>Checking that a follow went out counts only the relays that connect, so a dead relay no longer puts a follow back.</li>
+    <li>iPhone, iPad and Mac ask purplepag.es, Damus and Primal for your own lists once a day, not on every launch.</li>
+</ul>
+</section>
 
 <section id="v3-3-0">
 <p class="eyebrow">iPhone, iPad and Mac &middot; Android &middot; the web &middot; Linux, now stable</p>
