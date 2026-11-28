@@ -134,3 +134,17 @@ body:has(.compose-sheet) .tabbar { display: none; }
 .compose-ring circle:last-child { transition: stroke-dashoffset .2s linear; }
 @keyframes compose-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .compose-ring.spinning { animation: none; } }
+/* "Photo or video": pick from your Vault (compose/VaultMediaPicker.jsx), Vault › Media's mosaic in a wide sheet. */
+.mod-dialog.compose-vault-picker { width: min(860px, calc(100vw - 24px)); height: min(760px, calc(100dvh - 48px)); }
+.compose-vault-picker .mod-body { display: flex; flex-direction: column; gap: 8px; height: 100%; box-sizing: border-box; }
+.compose-vault-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.compose-vault-head h3 { margin: 0; font: var(--t-head, 600 17px var(--font)); }
+.compose-vault-device { align-self: flex-start; }
+.compose-vault-room { margin: 0; }
+.compose-vault-grid { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.compose-vault-grid .blossom-tile { padding: 0; border: 0; cursor: pointer; }
+.compose-vault-grid .blossom-tile:disabled { opacity: .45; cursor: default; }
+.compose-vault-grid .blossom-tile.picked { outline: 3px solid var(--accent); outline-offset: -3px; }
+.compose-vault-check { position: absolute; right: 5px; top: 5px; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center;
+  border: 2px solid #fff; background: rgb(0 0 0 / .3); color: var(--on-accent, #fff); font: 700 12px var(--font); box-sizing: border-box; }
+.picked .compose-vault-check { background: var(--accent); border-color: var(--accent); }

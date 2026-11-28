@@ -73,6 +73,11 @@ const shown = new Map() // pubkey -> { servers, found, at }
 export const MEDIA_FRESH_MS = 5 * 60_000
 /** Whether opening Media asks the servers: no list kept this visit, or the kept one is old. */
 export const needsAsking = (kept, now = Date.now()) => !kept || !(now - (kept.at ?? 0) < MEDIA_FRESH_MS)
+/** The list Media last drew for `pubkey` this visit ({ servers, found, at }), or undefined: Compose's Vault picker
+ *  (screens/compose/VaultMediaPicker.jsx) draws it at once instead of asking the servers again. */
+export const keptMedia = pubkey => shown.get(pubkey)
+/** Remember a full list for `pubkey` (the picker's own ask), so Media opens on it too. */
+export const keepMedia = (pubkey, kept) => shown.set(pubkey, kept)
 
 export function BlossomGallery({ ctx, filter = "all", refreshes = 0 }) {
   const me = ctx.session.pubkey
@@ -196,7 +201,7 @@ export function BlossomGallery({ ctx, filter = "all", refreshes = 0 }) {
 
 /** One section as a mosaic: `columns` columns, each tile as tall as its file's known shape (square when unknown, or
  *  for a file that isn't a picture or video), so a tile never changes size when its picture loads. */
-function Mosaic({ blobs, columns, shapes, tile }) {
+export function Mosaic({ blobs, columns, shapes, tile }) {
   const aspectOf = b => (b.kind === "other" || b.kind === "audio" ? 1 : shapeOf(b, shapes))
   return (
     <div class="vault-grid mosaic">

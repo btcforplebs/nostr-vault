@@ -22,6 +22,8 @@ export const WotScreen = lazyScreen("WotScreen", () => import("./WotScreen.jsx")
 export const BookmarksScreen = lazyScreen("BookmarksScreen", () => import("./BookmarksScreen.jsx"))
 export const EmojiScreen = lazyScreen("EmojiScreen", () => import("./emoji/EmojiScreen.jsx"))
 // A sheet over the screen, not a screen: nothing in its place while it loads, as before.
+// Compose's "pick from your Vault" sheet (compose/VaultMediaPicker.jsx): Media's grid, loaded when it is opened.
+export const ComposeVaultPicker = lazyScreen("VaultMediaPicker", () => import("./compose/VaultMediaPicker.jsx"), { fallback: () => null, failed: () => null })
 export const VaultDashboard = lazyScreen("VaultDashboard", () => import("./VaultDashboard.jsx"), { fallback: () => null, failed: () => null })
 // The desktop layout too: it drags the desktop space's own screens (LiveVault, MessagesPeek) with it, which a phone
 // never shows. Its chunk lands while the boot splash (main.jsx, until Haven starts) still covers the page, and on a
