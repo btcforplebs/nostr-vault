@@ -23,7 +23,10 @@ extension NostrService {
         let lists = rl.event.map { ProfileRepository.parseRelayListTags($0.tags) }
         let read = lists?.inbox ?? relayLists[owner] ?? []
         let write = lists?.write ?? outboxRelays[owner] ?? []
-        let dms = dl.event.map { ProfileRepository.parseDMRelayListTags($0.tags) } ?? []
+        // No 10050 found: the last copy seen, like the 10002 above. Never an
+        // empty list standing in for "unknown" (A2): that took DMs off every
+        // Yours row and the next Save wrote it to this device.
+        let dms = dl.event.map { ProfileRepository.parseDMRelayListTags($0.tags) } ?? dmRelayLists[owner] ?? []
         #if DEBUG
         print("NostrService: relay lists looked up: 10002 \(rl.answered)/\(rl.asked) found=\(rl.event != nil), 10050 \(dl.answered)/\(dl.asked) found=\(dl.event != nil)")
         #endif
@@ -38,7 +41,10 @@ extension NostrService {
         #if os(iOS)
         let vaults = config.desktopVaultsInEffect
         #else
-        let vaults: [DesktopVault] = []
+        // A Mac carries the other Macs' entries too (A1): they are pinned, so
+        // they have no row, and Save used to drop them. This Mac's own
+        // address stays a normal entry (`ownRelays` in the plan).
+        let vaults = RelayDraft.otherVaults(config.desktopVaultsInEffect, ownRelays: config.ownPublicRelays)
         #endif
         let vaultRelays = DesktopVaultsEditing.splitting(rl.event?.tags ?? [], in: .relays, vaults: vaults).vault
             .filter { $0[0] == "r" }

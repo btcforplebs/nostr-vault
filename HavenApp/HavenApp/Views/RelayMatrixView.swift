@@ -128,14 +128,7 @@ struct RelayMatrixView: View {
 
     private func commit(_ state: RelayDraft.State, plan: RelayDraft.Plan) {
         let new = state.draft
-        configService.config.feedRelays = new.read
-        configService.config.blastrRelays = new.write
-        // Edited here: kept until a newer relay list is published elsewhere.
-        if new.read != state.start.read || new.write != state.start.write {
-            configService.config.relayListUpdatedAt = Int64(Date().timeIntervalSince1970)
-        }
-        configService.config.dmRelays = new.dms
-        configService.config.importSeedRelays = new.importing
+        RelayDraft.write(state, into: &configService.config, now: Int64(Date().timeIntervalSince1970))
         if new.search != SearchRelaySettings.relays {
             SearchRelaySettings.relays = new.search
         }

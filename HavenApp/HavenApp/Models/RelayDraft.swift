@@ -54,6 +54,14 @@ enum RelayDraft {
         !HavenConfig.publicRelayListTags(ownRelays: [url], read: [], write: []).isEmpty
     }
 
+    /// The Desktop Vaults whose entries a Mac's Save carries through as
+    /// published: every Vault in effect except this Mac itself, whose own
+    /// address is an ordinary entry of the list (A1).
+    static func otherVaults(_ vaults: [DesktopVault], ownRelays: [String]) -> [DesktopVault] {
+        let own = Set(ownRelays.filter { !$0.isEmpty }.map(RelayMatrix.key))
+        return vaults.filter { vault in !DesktopVaultsLogic.wssURLs([vault]).contains { own.contains(RelayMatrix.key($0)) } }
+    }
+
     /// The relays that index every account's lists; a "none" counts only when both answered.
     static let settlingIndexers = ["wss://purplepag.es", "wss://user.kindpag.es"]
 
@@ -108,11 +116,16 @@ enum RelayDraft {
         // On their relays, Read, Write and DMs are what they published: a
         // default job the app also gave one of them would otherwise go out
         // with their list at the next Save.
-        let publishedJobs: [(Job, Set<String>)] = [
-            (.read, Set(published.read.map(RelayMatrix.key))),
-            (.write, Set(published.write.map(RelayMatrix.key))),
-            (.dms, Set(published.dms.map(RelayMatrix.key))),
-        ]
+        // Only a list that is known, or was found, sets its jobs: an empty
+        // list from a lookup that didn't settle means "unknown", and turning
+        // the job off on every row would strip this device's relays at the
+        // next Save without the sheet saying so (A2).
+        let relayListSays = published.relayListKnown || !(published.read + published.write).isEmpty
+        let dmListSays = published.dmListKnown || !published.dms.isEmpty
+        let publishedJobs: [(Job, Set<String>)] =
+            (relayListSays ? [(.read, Set(published.read.map(RelayMatrix.key))),
+                              (.write, Set(published.write.map(RelayMatrix.key)))] : [])
+            + (dmListSays ? [(.dms, Set(published.dms.map(RelayMatrix.key)))] : [])
         let draft = RelayMatrix.rows(joined, pinned: pinned).filter { theirs.contains($0.id) }.reduce(joined) { acc, row in
             publishedJobs.reduce(acc) { inner, pair in
                 RelayMatrix.setting(pair.0, pair.1.contains(row.id), for: row.url, in: inner)
@@ -333,6 +346,20 @@ enum RelayDraft {
             guard same(opened.dms, fresh.dms), opened.vaultInboxes == fresh.vaultInboxes else { return .changed }
         }
         return .ok
+    }
+
+    /// Writes the draft's device lists into `config` (Search is the view's).
+    /// A Read/Write or DM edit is stamped as this device's newest change, so
+    /// an older published copy isn't adopted over it at the next launch;
+    /// before A5 only Read/Write was stamped and a kept DM edit was undone.
+    static func write(_ state: State, into config: inout HavenConfig, now: Int64) {
+        let new = state.draft
+        config.feedRelays = new.read
+        config.blastrRelays = new.write
+        if new.read != state.start.read || new.write != state.start.write { config.relayListUpdatedAt = now }
+        config.dmRelays = new.dms
+        if new.dms != state.start.dms { config.dmRelaysUpdatedAt = now }
+        config.importSeedRelays = new.importing
     }
 
     static func saved(_ state: State, plan: Plan) -> State {
