@@ -12,6 +12,7 @@ import { FeedModeMenu, FeedToolbar } from "../components/FeedPickerMenu.jsx"
 import { EditFeeds } from "../components/EditFeeds.jsx"
 import { FeedDashboard } from "../components/FeedDashboard.jsx"
 import { readFeed, syncFeed, FEED_KINDS } from "../net/sync.js"
+import { followingRelays, planFor, sharedFollowingPlan } from "../net/feed-outbox-plan.js"
 import { watchFollowing, watchLive } from "../net/feed-live.js"
 import { pool, DEFAULT_RELAYS, uniq } from "../net/pool.js"
 import { fetchProfiles } from "../net/profiles.js"
@@ -62,6 +63,9 @@ export function FeedScreen({ ctx }) {
   const follows = account.follows
   const me = ctx.session?.pubkey
   const relays = uniq([...account.relays.read, ...DEFAULT_RELAYS])
+  // Following reads your relays and each follow's own outboxes (W-O1), not the defaults on top (feed-outbox-plan.js).
+  const followRelays = followingRelays(account)
+  const outboxes = () => sharedFollowingPlan({ me, vault, follows, relays: followRelays })
   const [notes, setNotes] = useState(null)
   // How many of the notes to draw (Spec 2): the list in memory is capped at MAX_NOTES and the DOM at this window, which
   // grows in DRAW_NOTES steps as the reader nears the bottom (feed-window.js).
@@ -225,7 +229,7 @@ export function FeedScreen({ ctx }) {
       }
       // A first sign-in opens on the first page while its fill carries on: draw from that one, don't start another.
       const fill = backgroundFill()
-      const n = await (fill ? fill.join(onProgress) : syncFeed(vault, follows, relays, { onProgress }))
+      const n = await (fill ? fill.join(onProgress) : syncFeed(vault, follows, followRelays, { onProgress, outboxes: outboxes() }))
       await shown
       await reload()
       markSynced(me, follows)
@@ -248,8 +252,10 @@ export function FeedScreen({ ctx }) {
     let more = await readFeed(vault, follows, { limit: page, until })
     if (more.length < page / 2 && navigator.onLine) {
       for (let i = 0; i < follows.length; i += 250) {
-        const evs = await pool.querySync(relays, { kinds: FEED_KINDS, authors: follows.slice(i, i + 250), until, limit: 200 }, { maxWait: 8000 })
-        for (const ev of evs) await vault.feed.event(ev)
+        const part = follows.slice(i, i + 250)
+        const asks = [pool.querySync(followRelays, { kinds: FEED_KINDS, authors: part, until, limit: 200 }, { maxWait: 8000 }),
+          ...planFor(await outboxes(), part).map(([url, authors]) => pool.querySync([url], { kinds: FEED_KINDS, authors, until, limit: 200 }, { maxWait: 8000 }).catch(() => []))]
+        for (const ev of (await Promise.all(asks)).flat()) await vault.feed.event(ev)
       }
       more = await readFeed(vault, follows, { limit: page, until })
     }
@@ -312,9 +318,9 @@ export function FeedScreen({ ctx }) {
     }
     const catchUp = async () => {
       if (!navigator.onLine) return
-      try { await syncFeed(vault, follows, relays, {}); markSynced(me, follows); await show() } catch {}
+      try { await syncFeed(vault, follows, followRelays, { outboxes: outboxes() }); markSynced(me, follows); await show() } catch {}
     }
-    const close = watchFollowing({ vault, follows, relays, since: Math.floor(Date.now() / 1000) - LIVE_SINCE_S,
+    const close = watchFollowing({ vault, follows, relays: followRelays, outboxes: outboxes(), since: Math.floor(Date.now() / 1000) - LIVE_SINCE_S,
       onNotes: (evs, o) => show(evs, o).catch(() => {}), onReopen: catchUp })
     globalThis.addEventListener?.("online", catchUp)
     return () => { close(); globalThis.removeEventListener?.("online", catchUp) }

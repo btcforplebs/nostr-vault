@@ -8,6 +8,7 @@ import { readFeed, refreshAccount, syncFeed, syncOwn } from "./sync.js"
 import { fetchProfiles, namesIn } from "./profiles.js"
 import { noteAuthors } from "./feeds.js"
 import { DEFAULT_RELAYS, PROFILE_RELAYS, uniq } from "./pool.js"
+import { followingRelays, sharedFollowingPlan } from "./feed-outbox-plan.js"
 import { ownPostRelays } from "./own-relays.js"
 import { markRan } from "./vault-history.js"
 
@@ -120,7 +121,9 @@ export async function prepareVault({ vault, pubkey, local, early, log = () => {}
   let firstPage
   const firstStored = new Promise(r => { firstPage = r })
   const joined = new Set()
-  const feedWork = syncFeed(vault, follows, readRelays, {
+  // Following reads your relays and each follow's own outboxes, not the defaults (feed-outbox-plan.js, W-O1).
+  const feedWork = syncFeed(vault, follows, followingRelays(account), {
+    outboxes: sharedFollowingPlan({ me: pubkey, vault, follows, relays: followingRelays(account) }),
     onFirstPage: () => firstPage(),
     onProgress: p => {
       if (p.stored >= FIRST_PAGE) firstPage()
