@@ -298,7 +298,7 @@ struct DockHoldMenuOverlay: View {
     private var list: some View {
         VStack(alignment: .leading, spacing: 2) {
             ForEach(menu.entries.reversed()) { entry in
-                row(entry)
+                DockHoldMenuRow(entry: entry, hovered: menu.hovered == entry.id)
                 if entry.dividerBelow {
                     Divider()
                         .frame(width: 190)
@@ -311,59 +311,5 @@ struct DockHoldMenuOverlay: View {
         .fixedSize()
         .applyGlassRect(cornerRadius: 22)
         .shadow(color: Color.shade.opacity(0.35), radius: 18, y: 6)
-    }
-
-    private func row(_ entry: DockHoldEntry) -> some View {
-        let hovered = menu.hovered == entry.id
-        return Button {
-            menu.pick(entry.id)
-        } label: {
-            HStack(spacing: 10) {
-                icon(entry)
-                    .frame(width: 24)
-                    .overlay(alignment: .topTrailing) {
-                        NewsDot(isShown: entry.hasNews, size: 8)
-                            .offset(x: 2, y: -2)
-                    }
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(entry.title)
-                        .font(.appSystem(size: 16, weight: entry.isCurrent ? .bold : .medium))
-                        .lineLimit(1)
-                    if let subtitle = entry.subtitle {
-                        Text(subtitle)
-                            .font(.appSystem(size: 12))
-                            .opacity(0.7)
-                            .lineLimit(1)
-                    }
-                }
-                Spacer(minLength: 16)
-                if entry.isCurrent {
-                    Image(systemName: "checkmark")
-                        .font(.appSystem(size: 13, weight: .bold))
-                }
-            }
-            .foregroundStyle(hovered ? Color.onAccent : (entry.isCurrent ? Color.accentText : Color.primary))
-            .padding(.horizontal, 14)
-            .frame(width: 210, height: entry.subtitle == nil ? 42 : 50)
-            .background(
-                RoundedRectangle(cornerRadius: 14)
-                    .fill(hovered ? Color.havenPurple : Color.clear)
-            )
-            .scaleEffect(hovered ? 1.04 : 1, anchor: .center)
-            .animation(.spring(response: 0.16, dampingFraction: 0.7), value: hovered)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityValue(entry.hasNews ? "New activity" : "")
-        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { menu.rowFrames[entry.id] = $0 }
-    }
-
-    @ViewBuilder private func icon(_ entry: DockHoldEntry) -> some View {
-        if let hex = entry.avatarHex {
-            AvatarView(url: entry.avatarURL, pubkey: hex, size: 24)
-        } else {
-            Image(systemName: entry.symbol)
-                .font(.appSystem(size: 16, weight: .semibold))
-        }
     }
 }

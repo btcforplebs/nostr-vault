@@ -1865,6 +1865,7 @@
 		B1F6F0E3CE9D99C29B2DD9DB /* EmojiSetBrowser.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA838F6714983E9410C458B7 /* EmojiSetBrowser.swift */; };
 		B1FB09DF1783A4326584D426 /* ComposeView+Chrome.swift in Sources */ = {isa = PBXBuildFile; fileRef = C6EE10E9C93BC7D32CD6D065 /* ComposeView+Chrome.swift */; };
 		B214FDD53C7C0AD906BCEC1B /* MacModeComposeButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = FDC471CDEB623A380FC45C62 /* MacModeComposeButton.swift */; };
+		B2205E2281C35A3C72370D71 /* DockHoldMenuRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D5B74B2DD177A91F3E18F3B /* DockHoldMenuRow.swift */; };
 		B2473820C7E6731993675705 /* NowPlayingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 118DA8971CC8566F3783F1EE /* NowPlayingView.swift */; };
 		B2522A1EDA5A8634D440D10D /* DMBlockedNotice.swift in Sources */ = {isa = PBXBuildFile; fileRef = 63656F79DB488FE9FB6ACC67 /* DMBlockedNotice.swift */; };
 		B2560F4961E6746935CE3E8E /* TutorialContent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 451C1EC5891AAECA7401505F /* TutorialContent.swift */; };
@@ -2973,6 +2974,7 @@
 		2D33A7EA59CE0BA21608B1A2 /* AutoMirrorOnOpen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutoMirrorOnOpen.swift; sourceTree = "<group>"; };
 		2D3A3A057633F264653666C6 /* FeedNoteRow+Reactions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "FeedNoteRow+Reactions.swift"; sourceTree = "<group>"; };
 		2D4A5E0A00149D7F14271708 /* FreshAccountKeys.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FreshAccountKeys.swift; sourceTree = "<group>"; };
+		2D5B74B2DD177A91F3E18F3B /* DockHoldMenuRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DockHoldMenuRow.swift; sourceTree = "<group>"; };
 		2D72FDD1119ACE2C1EADE758 /* FeedHighlight.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedHighlight.swift; sourceTree = "<group>"; };
 		2DC3CF62D154BEFC6898E6F7 /* ComposeView+Uploads.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ComposeView+Uploads.swift"; sourceTree = "<group>"; };
 		2DCD804A581AEDBA816CC307 /* GenmojiAddSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GenmojiAddSheet.swift; sourceTree = "<group>"; };
@@ -5129,6 +5131,7 @@
 				177631ABDA7A587B84D0EF59 /* AccountTabHoldItem.swift */,
 				27BB588F35E19129A12047AE /* BottomTabBar.swift */,
 				0E2F2C826126F954B17978AE /* DockHoldMenu.swift */,
+				2D5B74B2DD177A91F3E18F3B /* DockHoldMenuRow.swift */,
 				061506DF0D2E98B60D8A9DD9 /* DockSafeAreaInset.swift */,
 				AA19CF4BA8AA51AF4C023B04 /* FeedHoldPicker.swift */,
 				8467D80FB6D0127F0F02C82C /* iPhoneTabView.swift */,
@@ -6661,6 +6664,7 @@
 				04A3F321E28FCCB4CC224283 /* DivineComposeView.swift in Sources */,
 				9DE20CBAB1CAEB1EBD083BCA /* DockClearance.swift in Sources */,
 				56306706B175F8D4376071C5 /* DockHoldMenu.swift in Sources */,
+				B2205E2281C35A3C72370D71 /* DockHoldMenuRow.swift in Sources */,
 				8C6567E64873C61D0FF6E801 /* DockInset.swift in Sources */,
 				CDF7CFA6912E6CE991DD11BA /* DockSafeAreaInset.swift in Sources */,
 				D011C900BD5C603F5C1C89CF /* DraftEnvelope.swift in Sources */,
