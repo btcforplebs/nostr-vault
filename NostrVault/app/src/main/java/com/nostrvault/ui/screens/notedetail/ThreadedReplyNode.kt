@@ -1,5 +1,8 @@
 package com.nostrvault.ui.screens
 
+import com.nostrvault.ui.components.drawPostDivider
+import com.nostrvault.ui.components.isUncarded
+import com.nostrvault.ui.components.postRow
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -51,12 +54,16 @@ internal fun CondensedThreadCard(content: @Composable ColumnScope.() -> Unit) {
         verticalArrangement = Arrangement.spacedBy(2.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 10.dp, vertical = 4.dp)
-            .background(SecondaryGroupedBg, RoundedCornerShape(12.dp))
-            .border(
-                width = if (isOled) 1.dp else 0.5.dp,
-                color = themeColor.copy(alpha = if (isOled) 0.30f else 0.15f),
-                shape = RoundedCornerShape(12.dp),
+            .then(
+                if (isUncarded) Modifier.postRow(horizontal = 0.dp, vertical = 0.dp).padding(horizontal = 10.dp)
+                else Modifier
+                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                    .background(SecondaryGroupedBg, RoundedCornerShape(12.dp))
+                    .border(
+                        width = if (isOled) 1.dp else 0.5.dp,
+                        color = themeColor.copy(alpha = if (isOled) 0.30f else 0.15f),
+                        shape = RoundedCornerShape(12.dp),
+                    ),
             )
             .padding(vertical = 8.dp, horizontal = 6.dp),
         content = content,
@@ -136,13 +143,20 @@ internal fun CondensedThreadCardRow(segment: CardSegment, content: @Composable C
     )
     val borderColor = themeColor.copy(alpha = if (isOled) 0.30f else 0.15f)
     val borderWidth = if (isOled) 1.dp else 0.5.dp
+    val uncarded = isUncarded
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 10.dp)
-            .padding(top = if (top) 4.dp else 0.dp, bottom = if (bottom) 4.dp else 0.dp)
-            .background(SecondaryGroupedBg, shape)
-            .drawBehind {
+            .then(
+                // Uncarded: no card; the last slice carries the line under the thread.
+                if (uncarded) {
+                    if (bottom) Modifier.postRow(horizontal = 0.dp, vertical = 0.dp) else Modifier
+                } else Modifier
+                    .padding(horizontal = 10.dp)
+                    .padding(top = if (top) 4.dp else 0.dp, bottom = if (bottom) 4.dp else 0.dp)
+                    .background(SecondaryGroupedBg, shape),
+            )
+            .then(if (uncarded) Modifier.padding(horizontal = 10.dp) else Modifier.drawBehind {
                 // The whole card's outline, run past the open edges and
                 // clipped to this slice: no seam lines between lines.
                 val stroke = borderWidth.toPx()
@@ -158,7 +172,7 @@ internal fun CondensedThreadCardRow(segment: CardSegment, content: @Composable C
                         style = Stroke(width = stroke),
                     )
                 }
-            }
+            })
             .padding(horizontal = 6.dp)
             .padding(top = if (top) 8.dp else 0.dp, bottom = if (bottom) 8.dp else 2.dp),
         content = content,
@@ -215,6 +229,7 @@ internal fun ThreadReplyRowItem(
         else -> 8.dp
     }
 
+    val uncarded = isUncarded
     Column(
         modifier = modifier
             .drawBehind {
@@ -232,6 +247,8 @@ internal fun ThreadReplyRowItem(
                         size = Size(1.5.dp.toPx(), (bottom - top).coerceAtLeast(0f)),
                     )
                 }
+                // Uncarded: the glowing line sits in the gap where the cards parted.
+                if (uncarded && gap > 0.dp) drawPostDivider(themeColor, size.height - gap.toPx() / 2)
             }
             .padding(start = (16 * (row.depth - 1)).dp, bottom = gap)
             .animateContentSize(animationSpec = Motion.panel()),

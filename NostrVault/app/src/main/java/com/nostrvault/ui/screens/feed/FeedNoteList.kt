@@ -1,5 +1,6 @@
 package com.nostrvault.ui.screens.feed
 
+import com.nostrvault.ui.components.postRow
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -82,7 +83,9 @@ internal fun FeedNoteList(
     // The tap line (TapAnchor) is where a row's card starts: the content's
     // top plus the row's own top padding. The first post sits on it at rest,
     // and a tapped post glides to it.
-    val listTop = padding.calculateTopPadding() + TapAnchor.BELOW_TOOLBAR - FeedRowGap
+    // Uncarded rows carry no top padding (postRow), so there is nothing to take back.
+    val rowTop = if (com.nostrvault.ui.components.isUncarded) 0.dp else FeedRowGap
+    val listTop = padding.calculateTopPadding() + TapAnchor.BELOW_TOOLBAR - rowTop
     val listBottom = padding.calculateBottomPadding() + 88.dp + meterLift
     // A tap always lands under the buttons, so folded bars come back with it.
     val onTapOpen = { ScrollChrome.expand(scope) }
@@ -100,7 +103,7 @@ internal fun FeedNoteList(
         modifier = Modifier
             .fillMaxSize()
             .onGloballyPositioned {
-                threadLineAnchor.viewportTop = it.positionInRoot().y + with(density) { (listTop + FeedRowGap).toPx() }
+                threadLineAnchor.viewportTop = it.positionInRoot().y + with(density) { (listTop + rowTop).toPx() }
                 viewportHeight = with(density) { it.size.height.toDp() }
             },
     ) {
@@ -130,7 +133,7 @@ internal fun FeedNoteList(
                     quotesFor = { note -> rememberCondensedQuotes(note, viewModel.quotedNotesCache, viewModel::quotedNoteFor) },
                     quoteActions = quoteActions,
                     // iOS: 12pt sides in threaded mode, 12pt between rows.
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = FeedRowGap),
+                    modifier = Modifier.postRow(horizontal = 12.dp, vertical = FeedRowGap),
                     expandedRow = { note, _ ->
                         FeedFullNoteRow(
                             note = note,
@@ -179,7 +182,7 @@ internal fun FeedNoteList(
                 onDelete = { id -> deleteNoteId = id },
                 onLongPressLike = { id -> emojiPickerNoteId = id },
                 // iOS: 16pt sides, 12pt between rows.
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = FeedRowGap),
+                modifier = Modifier.postRow(horizontal = 16.dp, vertical = FeedRowGap),
             )
         }
         }

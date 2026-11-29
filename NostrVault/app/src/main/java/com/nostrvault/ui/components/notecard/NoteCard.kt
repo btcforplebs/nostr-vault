@@ -1,5 +1,6 @@
 package com.nostrvault.ui.components
 
+import com.nostrvault.ui.components.isUncarded
 import com.nostrvault.util.NoteInvoices
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -193,13 +194,15 @@ fun NoteCard(
     // FeedView.feedNoteRowContent, 6pt gap).
     Column(modifier = modifier.fillMaxWidth()) {
     popularRank?.let { PopularRankLine(it) }
+    // Uncarded (Appearance → Posts): no card either; the list draws the line between posts.
+    val flat = suppressCardStyling || isUncarded
     Surface(
-        shape = if (suppressCardStyling) RectangleShape else RoundedCornerShape(12.dp),
-        color = if (suppressCardStyling) Color.Transparent else SecondaryGroupedBg.copy(alpha = 0.85f),
+        shape = if (flat) RectangleShape else RoundedCornerShape(12.dp),
+        color = if (flat) Color.Transparent else SecondaryGroupedBg.copy(alpha = 0.85f),
         // The accent outline iOS draws (FeedNoteRow.fullLayout): faint on a
         // grey card, 30% (40% on a reply) in OLED mode where the card has no
         // fill to separate it from the black; full strength when focused.
-        border = if (suppressCardStyling) null else BorderStroke(
+        border = if (flat) null else BorderStroke(
             when {
                 isFocused -> 2.dp
                 isOled -> 1.5.dp

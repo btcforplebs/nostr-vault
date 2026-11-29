@@ -11,6 +11,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import com.nostrvault.ui.components.EmojiPickerSheet
+import com.nostrvault.ui.components.PostStyle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -138,6 +139,14 @@ class AppearanceViewModel @Inject constructor(
         .map { it.postButtons }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), configStore.config.value.postButtons)
 
+    val postStyle = configStore.config
+        .map { PostStyle.from(it.postStyle) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), PostStyle.from(configStore.config.value.postStyle))
+
+    fun setPostStyle(style: PostStyle) {
+        configStore.update { it.copy(postStyle = style.key) }
+    }
+
     fun setPostButtons(value: String) {
         configStore.update { it.copy(postButtons = value) }
     }
@@ -208,6 +217,7 @@ fun AppearanceSettingsScreen(
     val sendDelaySeconds by viewModel.sendDelaySeconds.collectAsState()
     val appearanceMode by viewModel.appearanceMode.collectAsState()
     val accent by viewModel.accent.collectAsState()
+    val postStyle by viewModel.postStyle.collectAsState()
 
     Scaffold(
         topBar = {
@@ -239,6 +249,8 @@ fun AppearanceSettingsScreen(
             AccentPresetRow(accent, viewModel::setAccent)
             Spacer(Modifier.height(16.dp))
             IconFollowsAccentRow(accent)
+            Spacer(Modifier.height(32.dp))
+            PostStyleRow(postStyle, viewModel::setPostStyle)
             Spacer(Modifier.height(32.dp))
 
             // Text size

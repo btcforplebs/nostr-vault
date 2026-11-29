@@ -1,5 +1,6 @@
 package com.nostrvault.ui.screens.dashboard
 
+import com.nostrvault.ui.components.postRow
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -123,7 +124,7 @@ internal fun NotesContent(
                     onReport = if (showsMenu) ({ reason, description -> onReportNote(note, reason, description) }) else null,
                     onBlock = if (showsMenu) ({ onBlockAuthor(note.pubkey) }) else null,
                     modifier = Modifier
-                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                        .postRow(horizontal = 16.dp, vertical = 6.dp)
                         .relayFocusOutline(note.id == focusedEventId),
                 )
             }

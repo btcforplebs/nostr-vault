@@ -1,5 +1,6 @@
 package com.nostrvault.ui.screens
 
+import com.nostrvault.ui.components.postRow
 import com.nostrvault.ui.navigation.FloatingButtonRow.floatingRowButton
 import com.nostrvault.data.model.SearchFilter
 import androidx.compose.foundation.layout.*
@@ -131,8 +132,9 @@ fun SearchScreen(
             onZap = { viewModel.zapNote(note.effectiveEventId, note.effectiveAuthor) },
             onLongPressZap = { zapTarget = com.nostrvault.ui.components.NoteZapTarget(note.effectiveEventId, note.effectiveAuthor) },
             onTrustWeb = if (viewModel.isOwnNote(note.effectiveAuthor)) null else ({ author: String -> trustWebAuthor = author }),
+            // Carded: a real card with the feed's gap; Uncarded: flat with the accent line.
+            modifier = Modifier.postRow(horizontal = 16.dp, vertical = 6.dp),
         )
-        HorizontalDivider(color = SeparatorColor, thickness = 0.5.dp)
     }
 
 

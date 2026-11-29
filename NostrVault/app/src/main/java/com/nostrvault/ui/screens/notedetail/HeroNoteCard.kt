@@ -1,5 +1,6 @@
 package com.nostrvault.ui.screens
 
+import com.nostrvault.ui.components.postRow
 import com.nostrvault.util.NoteInvoices
 import com.nostrvault.ui.components.LightningInvoiceCard
 import com.nostrvault.ui.notification.LocalNotificationManager
@@ -79,18 +80,25 @@ internal fun HeroNoteCard(
     // a 2pt accent border and an accent-tinted glow (opacity 0.35, radius 8),
     // 16pt in from the screen edges. The glow is the accent, not a grey
     // elevation shadow, and the surface is opaque so it does not show through.
+    // Uncarded (Appearance → Posts): flat and edge to edge, keeping only the
+    // accent tint, with the glowing line under it.
+    val uncarded = com.nostrvault.ui.components.isUncarded
     Surface(
-        color = SecondaryGroupedBg,
-        shape = cardShape,
-        border = androidx.compose.foundation.BorderStroke(2.dp, themeColor),
+        color = if (uncarded) androidx.compose.ui.graphics.Color.Transparent else SecondaryGroupedBg,
+        shape = if (uncarded) androidx.compose.ui.graphics.RectangleShape else cardShape,
+        border = if (uncarded) null else androidx.compose.foundation.BorderStroke(2.dp, themeColor),
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = HeroCardGap)
-            .shadow(
-                elevation = 8.dp,
-                shape = cardShape,
-                ambientColor = themeColor.copy(alpha = 0.35f),
-                spotColor = themeColor.copy(alpha = 0.35f),
+            .then(
+                if (uncarded) Modifier.postRow(horizontal = 0.dp, vertical = 0.dp)
+                else Modifier
+                    .padding(horizontal = 16.dp, vertical = HeroCardGap)
+                    .shadow(
+                        elevation = 8.dp,
+                        shape = cardShape,
+                        ambientColor = themeColor.copy(alpha = 0.35f),
+                        spotColor = themeColor.copy(alpha = 0.35f),
+                    ),
             ),
     ) {
         Column(

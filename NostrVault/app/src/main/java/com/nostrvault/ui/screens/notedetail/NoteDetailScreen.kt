@@ -1,5 +1,7 @@
 package com.nostrvault.ui.screens
 
+import com.nostrvault.ui.components.isUncarded
+import com.nostrvault.ui.components.postRow
 import androidx.compose.foundation.layout.PaddingValues
 import com.nostrvault.ui.navigation.FloatingNavBarInset
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -548,16 +550,16 @@ fun NoteDetailScreen(
                                     )
                                 }
                             },
-                            modifier = Modifier.padding(horizontal = ThreadSideInset),
+                            modifier = Modifier.postRow(horizontal = ThreadSideInset, vertical = 0.dp),
                         )
-                        // iOS stacks parent cards 12pt apart, no connector line.
-                        Spacer(Modifier.height(12.dp))
+                        // iOS stacks parent cards 12pt apart, no connector line; uncarded posts touch.
+                        Spacer(Modifier.height(if (isUncarded) 0.dp else 12.dp))
                     }
                 }
 
                 // ── Hero note ───────────────────────────────────
                 if (showsBlockedPlaceholder) item(key = "hero_blocked") {
-                    BlockedNotePlaceholder(modifier = Modifier.padding(horizontal = ThreadSideInset))
+                    BlockedNotePlaceholder(modifier = Modifier.postRow(horizontal = ThreadSideInset, vertical = 0.dp))
                 } else item(key = "hero_${focusedNote!!.id}") {
                     HeroNoteCard(
                         note = focusedNote!!,
@@ -679,7 +681,7 @@ fun NoteDetailScreen(
                         },
                         onLongPressLikeNote = { emojiTargetNote = it },
                         onEngagementClick = { kind, id -> engagementSheet = EngagementSheetTarget(kind, id) },
-                        modifier = Modifier.padding(horizontal = ThreadSideInset),
+                        modifier = Modifier.padding(horizontal = if (isUncarded) 0.dp else ThreadSideInset),
                     )
                 }
 

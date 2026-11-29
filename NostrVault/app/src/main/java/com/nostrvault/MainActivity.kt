@@ -267,6 +267,7 @@ class MainActivity : FragmentActivity() {
                     LocalNotificationManager provides notificationManager,
                     com.nostrvault.ui.components.LocalShowZapButton provides com.nostrvault.relay.HavenConfig.postButtonsShowZap(config.postButtons),
                     com.nostrvault.ui.components.LocalHideNostrVaultBadge provides config.hideNostrVaultBadge,
+                    com.nostrvault.ui.components.LocalPostStyle provides com.nostrvault.ui.components.PostStyle.from(config.postStyle),
                 ) {
                     Surface(
                         modifier = Modifier.fillMaxSize(),

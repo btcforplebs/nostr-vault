@@ -1,5 +1,6 @@
 package com.nostrvault.ui.screens.dashboard
 
+import com.nostrvault.ui.components.postRow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -138,7 +139,7 @@ internal fun LikesContent(
                     onReport = if (showsMenu) ({ reason, description -> onReportNote(note, reason, description) }) else null,
                     onBlock = if (showsMenu) ({ onBlockAuthor(note.pubkey) }) else null,
                     modifier = Modifier
-                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                        .postRow(horizontal = 16.dp, vertical = 6.dp)
                         .relayFocusOutline(note.id == focusedEventId),
                 )
             }
