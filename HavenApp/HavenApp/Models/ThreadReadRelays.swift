@@ -11,15 +11,18 @@ enum ThreadReadRelays {
     static let authorInboxRelays = 3
 
     /// The root note's author, from what the opened note says: itself when
-    /// it is the root; else the root tag's pubkey (NIP-10 fifth slot,
-    /// NIP-22 `P`). nil when the note doesn't say.
+    /// it is the root; else the root tag's pubkey (NIP-22 `P`, NIP-10 fifth
+    /// slot); else the first `p` (NIP-10 replies copy the thread starter
+    /// first). nil when the note names nobody. Same order as Android
+    /// `NIP10Thread.rootAuthor`.
     static func rootAuthor(noteId: String, notePubkey: String, kind: Int, tags: [[String]], rootId: String) -> String? {
         if rootId == noteId { return notePubkey }
         if kind == NIP10Thread.commentKind {
-            return tags.first(where: { $0.count >= 2 && $0[0] == "P" && isHexKey($0[1]) })?[1]
+            if let p = tags.first(where: { $0.count >= 2 && $0[0] == "P" && isHexKey($0[1]) }) { return p[1].lowercased() }
+        } else if let root = tags.first(where: { $0.count >= 5 && $0[0] == "e" && $0[1] == rootId && isHexKey($0[4]) }) {
+            return root[4].lowercased()
         }
-        let root = tags.first(where: { $0.count >= 5 && $0[0] == "e" && $0[1] == rootId && isHexKey($0[4]) })
-        return root?[4]
+        return tags.first(where: { $0.count >= 2 && $0[0] == "p" && isHexKey($0[1]) })?[1].lowercased()
     }
 
     /// `local`, then `read`, then the author's first inbox relays; each
