@@ -81,6 +81,10 @@ class RelayMatrixViewModel @Inject constructor(
     /** Lists the last Save kept on this device: the newest copy couldn't be read at Save. */
     val notPublished = _notPublished.asStateFlow()
 
+    private val _blockedThisVisit = MutableStateFlow(false)
+    /** Never Connect changed on this visit: it is saved and published at once, not at Save (D6). */
+    val blockedThisVisit = _blockedThisVisit.asStateFlow()
+
     private var blockedJob: CoroutineJob? = null
     private var blockedPending = false
 
@@ -143,6 +147,7 @@ class RelayMatrixViewModel @Inject constructor(
     private fun setBlocked(blocked: List<String>) {
         if (blocked == configStore.config.value.blockedRelays) return
         configStore.update { it.copy(blockedRelays = blocked) }
+        _blockedThisVisit.value = true
         WebSocketClient.blocklistChanged()
         refreshSuggestions()
         blockedPending = true
@@ -174,7 +179,13 @@ class RelayMatrixViewModel @Inject constructor(
         probe(RelayMatrix.needingProbe(next.layout.map { it.url }, _results.value.keys))
     }
 
-    fun toggle(key: String, job: Job) = edit { RelayDraft.toggle(it, key, job) }
+    /** A dot tap: [on] is decided now, so a tap made while checking lands as it was made (D1). */
+    fun toggle(key: String, job: Job) {
+        val state = _draft.value ?: return
+        set(key, job, job !in RelayDraft.jobs(state.draft, key))
+    }
+
+    fun set(key: String, job: Job, on: Boolean) = edit { RelayDraft.set(it, key, job, on) }
     fun remove(key: String) = edit { RelayDraft.remove(it, key) }
     fun undo(key: String) = edit { RelayDraft.undo(it, key) }
     fun add(url: String, jobs: Set<Job>) = edit { RelayDraft.add(it, url, jobs) }
