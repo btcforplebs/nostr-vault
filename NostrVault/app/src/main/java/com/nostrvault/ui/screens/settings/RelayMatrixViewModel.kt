@@ -191,6 +191,10 @@ class RelayMatrixViewModel @Inject constructor(
     fun undo(key: String) = edit { RelayDraft.undo(it, key) }
     fun add(url: String, jobs: Set<Job>) = edit { RelayDraft.add(it, url, jobs) }
     fun setOwnJob(url: String, job: Job, on: Boolean) = edit { RelayDraft.setJob(it, url, job, on) }
+    /** Simple screen: one relay's My posts + Mentions switch ([com.nostrvault.relay.RelaysSimple]). */
+    fun setPublic(key: String, on: Boolean) = edit { com.nostrvault.relay.RelaysSimple.settingPublic(it, key, on) }
+    /** Simple screen: "Use recommended relays". */
+    fun useRecommended() = edit(com.nostrvault.relay.RelaysSimple::usingRecommended)
 
     fun resetSearch() = edit {
         RelayDraft.resetSearch(it, com.nostrvault.data.model.DEFAULT_SEARCH_RELAYS, pinned(configStore.config.value))

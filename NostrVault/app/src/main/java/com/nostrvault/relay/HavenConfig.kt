@@ -438,17 +438,25 @@ data class HavenConfig(
 
         /** The config for an install with none saved yet (or just reset). */
         /**
-         * A brand-new install. Broadcast relays are the five read relays
-         * (Logen, 2026-10-31), so a new account writes to every server its
-         * kind 10002 lists as write. Same as iOS HavenConfig.blastrRelays.
+         * A brand-new install: My posts, Mentions and Messages all on the
+         * recommended relays ([RelayMatrix.recommendedRelays], Logen
+         * 2026-11-29), so the starter kind 10002 lists them with no marker.
+         * Set here, not as the field defaults: a list equal to its field's
+         * default is never written to config.json, so changing those would
+         * quietly change every upgrader's lists ([DEFAULT_READ_RELAYS]).
          */
         fun newInstall(): HavenConfig = HavenConfig(
             feedLayoutModes = NEW_INSTALL_FEED_LAYOUTS,
-            blastrRelays = DEFAULT_READ_RELAYS,
+            inboxRelays = RelayMatrix.recommendedRelays,
+            feedRelays = RelayMatrix.recommendedRelays,
+            blastrRelays = RelayMatrix.recommendedRelays,
+            dmRelays = RelayMatrix.recommendedRelays,
         )
 
         /**
-         * Default inbox/feed relays. Every entry answered a handshake from
+         * The field defaults for inbox/feed relays, kept for upgraders whose
+         * config.json stores no list (equal to this). New installs start on
+         * [RelayMatrix.recommendedRelays] instead. Every entry answered a handshake from
          * this network on 2026-10-12; keep it that way, since several features
          * ask only the first three (see [DeadRelays]). Same list and order as
          * iOS feedRelays, so take(3) reaches the same three relays on both.

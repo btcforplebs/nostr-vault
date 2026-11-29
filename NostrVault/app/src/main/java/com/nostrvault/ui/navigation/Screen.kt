@@ -85,6 +85,7 @@ sealed class Screen(val route: String) {
     data object MutedWordsSettings : Screen("settings/muted-words")
     data object RecentlyDeletedSettings : Screen("settings/recently-deleted")
     data object Relays : Screen("settings/relays")
+    data object RelaysAdvanced : Screen("settings/relays/advanced")
     data object BlossomSettings : Screen("settings/blossom")
     data object PowSettings : Screen("settings/pow")
     data object AdvancedSettings : Screen("settings/advanced")

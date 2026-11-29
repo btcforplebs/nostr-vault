@@ -140,7 +140,7 @@ class SetupWizardViewModel @Inject constructor(
     val isAmberAvailable = _isAmberAvailable.asStateFlow()
 
     // Relays
-    internal val _wizardRelays = MutableStateFlow(HavenConfig.DEFAULT_READ_RELAYS)
+    internal val _wizardRelays = MutableStateFlow(com.nostrvault.relay.RelayMatrix.recommendedRelays)
     val wizardRelays = _wizardRelays.asStateFlow()
 
     internal val _newRelayInput = MutableStateFlow("")

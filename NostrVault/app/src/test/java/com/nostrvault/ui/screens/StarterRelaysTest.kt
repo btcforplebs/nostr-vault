@@ -5,17 +5,13 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The relay list Create an account publishes: this device's Read relays, the four read servers on a new install. */
+/** The relay list Create an account publishes: this device's Read relays, the recommended relays on a new install. */
 class StarterRelaysTest {
 
     @Test
-    fun `a new install's starter list is the four read servers`() {
+    fun `a new install's starter list is primal and btcforplebs`() {
         val list = StarterRelays.from(HavenConfig.newInstall().activeFeedRelays)
-        assertEquals(
-            setOf("wss://relay.primal.net", "wss://relay.damus.io", "wss://relay.snort.social", "wss://relay.btcforplebs.com"),
-            list.toSet(),
-        )
-        assertEquals(4, list.size)
+        assertEquals(listOf("wss://relay.primal.net", "wss://relay.btcforplebs.com"), list)
     }
 
     @Test

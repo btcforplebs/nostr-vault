@@ -54,6 +54,8 @@ fun RelayMatrixScreen(
     onOpenVault: (String) -> Unit = {},
     /** After Save; true when it published a relay list (kind 10002). */
     onSaved: (publishedRelayList: Boolean) -> Unit = {},
+    /** False when opened from the simple screen, which shares [viewModel] and asks before discarding. */
+    confirmDiscardOnBack: Boolean = true,
     viewModel: RelayMatrixViewModel = hiltViewModel(),
 ) {
     val cfg by viewModel.config.collectAsState()
@@ -90,8 +92,8 @@ fun RelayMatrixScreen(
     var leaving by remember { mutableStateOf(false) }
 
     // Leaving with unsaved changes asks first: nothing is kept without Save.
-    BackHandler(enabled = changes > 0) { leaving = true }
-    val back = { if (changes > 0) leaving = true else onBack() }
+    BackHandler(enabled = confirmDiscardOnBack && changes > 0) { leaving = true }
+    val back = { if (confirmDiscardOnBack && changes > 0) leaving = true else onBack() }
 
     LaunchedEffect(ownRelay) {
         if (ownRelay.isNotEmpty()) viewModel.probe(listOf(ownRelay))
@@ -126,7 +128,7 @@ fun RelayMatrixScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Relays", fontWeight = FontWeight.Bold) },
+                title = { Text("Advanced", fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     IconButton(onClick = back) { Icon(NostrVaultIcons.Back, contentDescription = "Back") }
                 },
@@ -159,6 +161,13 @@ fun RelayMatrixScreen(
                 }
             }
 
+            item {
+                Text(
+                    "Each relay can do a different job. Inbox and Outbox are the Nostr names for Mentions and My posts.",
+                    color = SecondaryText, fontSize = 12.sp, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
+                )
+            }
+
             // Summary chips
             item {
                 val times = results.value.filterKeys { it in yours }.values
@@ -178,7 +187,7 @@ fun RelayMatrixScreen(
             if (notPublished.isNotEmpty()) item { RelayNotPublishedBanner(notPublished) }
 
             if (recommended) {
-                if (fixCount > 0) item { SectionHeader("Fixes") }
+                if (fixCount > 0) item { SectionHeader("Warnings") }
                 items(refusedCertificates, key = { "cert$it" }) { hostPort ->
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -243,7 +252,7 @@ fun RelayMatrixScreen(
                 }
                 item {
                     Text(
-                        "Add one to Read to see more of their posts. Based on ${follow.withLists} of your ${follow.follows} follows' relay lists.",
+                        "Add one to Mentions to see more of their posts. Based on ${follow.withLists} of your ${follow.follows} follows' relay lists.",
                         color = SecondaryText, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                     )
                 }
@@ -263,7 +272,7 @@ fun RelayMatrixScreen(
                 }
                 item {
                     Text(
-                        "Well-known public relays, timed from here just now. Add puts it in Yours with Read and Write; Save publishes it.",
+                        "Well-known public relays, timed from here just now. Add puts it in Published with My posts and Mentions; Save publishes it.",
                         color = SecondaryText, fontSize = 12.sp,
                         modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
                     )
@@ -295,7 +304,7 @@ fun RelayMatrixScreen(
                     }
                 }
 
-                item { SectionHeader("Yours", "Your published relay list and DM inbox, and relays you add") }
+                item { SectionHeader("Published", "My posts and Mentions are your relay list (NIP-65, kind 10002). Messages is your DM inbox (kind 10050). Save publishes both.") }
                 item { ColumnHeader() }
                 // Desktop Vault entries are their switches' (P7): read only here, each opens its Vault's page.
                 item { DesktopVaultEntryRows(desktopVaultEntries(published.vaultRelays, published.vaultInboxes, vaults = cfg.desktopVaultsInEffect), onOpenVault, Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) }
@@ -313,7 +322,7 @@ fun RelayMatrixScreen(
                 }
 
                 val defaults = rows.filter { it.entry.section == RelayDraft.Section.DEFAULTS }
-                item { SectionHeader("App defaults", "Added by Nostr Vault. Used on this device only, never published.") }
+                item { SectionHeader("This device only", "Used by this device to look people up and fill gaps. Never published.") }
                 if (defaults.isNotEmpty()) item { ColumnHeader() }
                 items(defaults, key = { it.entry.key }) { row ->
                     MatrixRow(row, rowResult(results, row.entry.key), accent, viewModel, onName = { selectedKey = row.entry.key })
@@ -326,8 +335,8 @@ fun RelayMatrixScreen(
                 }
                 item {
                     Text(
-                        "Save publishes Read and Write (your relay list, 10002) and DMs (your DM inbox, 10050) from Yours. " +
-                            "App defaults, Search and Import stay on this device. Tap a relay's name for details.",
+                        "Save publishes My posts and Mentions (your relay list, 10002) and Messages (your DM inbox, 10050) from Published. " +
+                            "This device only, Search and Import stay here. Tap a relay's name for details.",
                         color = SecondaryText, fontSize = 12.sp,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                     )
@@ -391,8 +400,8 @@ fun RelayMatrixScreen(
                         placeholder = { Text("relay.example.com") }, singleLine = true)
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        if (parsed == null || RelayDraft.listable(parsed)) "It goes in Yours with Read and Write. Save publishes it."
-                        else "Others can't reach this address, so it is used on this device only, with Read and Write. It is never published.",
+                        if (parsed == null || RelayDraft.listable(parsed)) "It goes in Published with My posts and Mentions. Save publishes it."
+                        else "Others can't reach this address, so it is used on this device only, with My posts and Mentions. It is never published.",
                         color = SecondaryText, fontSize = 12.sp,
                     )
                 }
@@ -473,7 +482,7 @@ private fun ColumnHeader() {
             // "SEARCH" and "IMPORT" are a hair wider than their columns; let
             // them spill evenly into the gaps rather than wrap or clip.
             Box(Modifier.width(ColumnWidth), contentAlignment = Alignment.Center) {
-                Text(it.title.uppercase(), color = SecondaryText, fontSize = 9.sp,
+                Text(it.column.uppercase(), color = SecondaryText, fontSize = 9.sp,
                     fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false,
                     modifier = Modifier.wrapContentWidth(unbounded = true))
             }
@@ -650,7 +659,7 @@ private fun RelayDetail(
                 Text("Remove it and block it everywhere in the app", color = SecondaryText, fontSize = 12.sp)
             }
         }
-        Text("Write without Read sends your posts here but never loads from it. Changes wait for Save.",
+        Text("My posts without Mentions: your posts go here, but replies to you won't. Changes wait for Save.",
             color = SecondaryText, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
         Row(Modifier.padding(top = 16.dp)) {
             Text("Used by", color = SecondaryText, fontSize = 14.sp, modifier = Modifier.weight(1f))
@@ -667,7 +676,7 @@ private fun JobSwitch(job: Job, on: Boolean, accent: Color, onSet: (Job, Boolean
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
         Column(Modifier.weight(1f)) {
             Text(job.title, color = PrimaryText, fontSize = 15.sp)
-            Text(job.detail, color = SecondaryText, fontSize = 12.sp)
+            Text(job.detail + (job.tag?.let { " $it." } ?: ""), color = SecondaryText, fontSize = 12.sp)
         }
         Switch(
             checked = on,

@@ -35,12 +35,12 @@ class RelayRolesTest {
         assertEquals(RelayConfiguration.FALLBACK_WRITE_RELAYS, base.copy(blastrRelays = emptyList()).writeRelays)
     }
 
-    /** A new account's kind 10002 marks all four read servers write, so it writes to all four. */
+    /** A new account's kind 10002 lists the recommended relays with no marker (Logen 2026-11-29), so it writes to both. */
     @Test
-    fun `a new install writes to the four read relays`() {
+    fun `a new install writes to the recommended relays`() {
         val config = HavenConfig.newInstall()
-        assertEquals(HavenConfig.DEFAULT_READ_RELAYS, config.blastrRelays)
-        assertEquals(4, config.blastrRelays.size)
+        assertEquals(RelayMatrix.recommendedRelays, config.blastrRelays)
+        assertEquals(2, config.blastrRelays.size)
         assertEquals(config.feedRelays, config.blastrRelays)
         assertTrue(config.publicRelayListTags.all { it.size == 2 })
     }
