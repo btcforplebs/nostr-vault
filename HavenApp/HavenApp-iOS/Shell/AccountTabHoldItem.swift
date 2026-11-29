@@ -7,8 +7,8 @@ import SwiftUI
 /// (`DockHoldMenu`), the same rows and timing as Feed and Vault, but
 /// centered on screen, growing up from the middle button. Slide onto
 /// an account and let go to switch to it. Above the accounts, then a
-/// divider: App settings and Mesh settings (Logen 2026-11-06), so the
-/// menu opens with one account too.
+/// divider: App settings and Mesh settings (Logen 2026-11-06) and Relay
+/// settings (A-O11), so the menu opens with one account too.
 ///
 /// The menu is drawn by `DockHoldMenuOverlay` over the whole screen, not
 /// hosted on the button, so switching (which rebuilds every account-scoped
@@ -46,7 +46,8 @@ struct AccountTabHoldItem<Label: View>: View {
     }
 
     /// Drawn bottom-up, so the settings rows go last: on screen they sit at
-    /// the top, App settings above Mesh settings, then a divider, then the accounts.
+    /// the top, App settings, Mesh settings, Relay settings, then a divider,
+    /// then the accounts.
     private func entries() -> [DockHoldEntry] {
         accountEntries() + ProfileMenuSettings.allCases.reversed().map { $0.entry }
     }
@@ -84,11 +85,13 @@ struct AccountTabHoldItem<Label: View>: View {
 
 // MARK: - Settings rows
 
-/// App settings and Mesh settings, above the accounts in the profile
-/// picture's menus (the dock's hold menu and the iPad rail's list).
+/// App settings, Mesh settings and Relay settings, above the accounts in the
+/// profile picture's menus (the dock's hold menu and the iPad rail's list).
 enum ProfileMenuSettings: String, CaseIterable, Identifiable {
     case app = "menu.appSettings"
     case mesh = "menu.meshSettings"
+    /// Relays page plan A-O11: Settings › Relays as a sheet (`RelaysSheet`).
+    case relays = "menu.relaySettings"
 
     var id: String { rawValue }
 
@@ -96,6 +99,7 @@ enum ProfileMenuSettings: String, CaseIterable, Identifiable {
         switch self {
         case .app: "App settings"
         case .mesh: "Mesh settings"
+        case .relays: "Relay settings"
         }
     }
 
@@ -103,13 +107,14 @@ enum ProfileMenuSettings: String, CaseIterable, Identifiable {
         switch self {
         case .app: "gearshape"
         case .mesh: "point.3.filled.connected.trianglepath.dotted"
+        case .relays: "antenna.radiowaves.left.and.right"
         }
     }
 
-    /// The dock menu row; Mesh settings, the lower of the two, carries the
-    /// divider above the accounts.
+    /// The dock menu row; the lowest settings row carries the divider above
+    /// the accounts.
     var entry: DockHoldEntry {
-        DockHoldEntry(id: rawValue, title: title, symbol: symbol, dividerBelow: self == .mesh)
+        DockHoldEntry(id: rawValue, title: title, symbol: symbol, dividerBelow: self == Self.allCases.last)
     }
 }
 
@@ -149,6 +154,9 @@ private struct ProfileMenuSheetsHost: ViewModifier {
             case .mesh:
                 MeshSettingsSheet(onClose: { sheets.open = nil })
                     .environmentObject(ConfigService.shared)
+            case .relays:
+                RelaysSheet()
+                    .environmentObject(ConfigService.shared)
             }
             }
             .modifier(CameraStripSheet(stripWidth: cameraStripWidth))
@@ -157,7 +165,7 @@ private struct ProfileMenuSheetsHost: ViewModifier {
 }
 
 extension View {
-    /// Presents App settings or Mesh settings when the profile picture's menu picks one.
+    /// Presents App settings, Mesh settings or Relay settings when the profile picture's menu picks one.
     /// `cameraStripWidth`: the iPhone Duo's camera strip on the right, 0 elsewhere.
     func profileMenuSheets(cameraStripWidth: CGFloat) -> some View {
         modifier(ProfileMenuSheetsHost(cameraStripWidth: cameraStripWidth))
