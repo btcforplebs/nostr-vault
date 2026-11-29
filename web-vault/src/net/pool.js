@@ -7,6 +7,7 @@ import { normalizeURL } from "nostr-tools/utils"
 import { blocklist } from "./never-connect.js"
 import { relayBudget } from "./relay-budget.js"
 import { HIDDEN_PARK_MS, hiddenSockets } from "./hidden-sockets.js"
+import * as status from "./relay-status.js"
 
 // Hosts the iPhone app strips from saved lists because they stopped answering (HavenConfig.deadRelayHosts).
 export const DEAD_RELAY_HOSTS = new Set(["nos.lol", "nostr.mom", "offchain.pub"])
@@ -65,6 +66,23 @@ export const oneAsk = () => ({ open: 0, onOpen: new Set() })
 // Each subscribeMap's own "already have it" check, carried to its relays' subscriptions on this key (see subscribeMap
 // and watch): nostr-tools spreads the params into every relay.subscribe, symbol keys included.
 const SEEN_VERIFIED = Symbol("seen verified")
+
+/**
+ * Calls `cb` when the relay itself closes `sub` (a CLOSED message) and not when we do: on a CLOSED nostr-tools sets
+ * sub.closed itself and then calls sub.close(reason) (abstract-relay.js _onmessage); every close of ours sets it inside
+ * close(). The reason alone can't tell: a relay may send any words, ours included.
+ */
+function byRelayClose(sub, cb) {
+  if (!sub || typeof sub.close !== "function") return
+  let closed = !!sub.closed, inClose = false
+  Object.defineProperty(sub, "closed", {
+    configurable: true,
+    get: () => closed,
+    set: v => { if (v && !closed && !inClose) cb(); closed = v },
+  })
+  const close = sub.close.bind(sub)
+  sub.close = (...a) => { inClose = true; try { return close(...a) } finally { inClose = false } }
+}
 
 /** nostr-tools' own rejects when the socket itself errored or closed while connecting (abstract-relay.js), never a
  *  connect timeout or one of this pool's gates. */
@@ -219,6 +237,7 @@ export class LivePool extends SimplePool {
   coolDown(key, socket = false) {
     const n = (this.coolDowns.get(key)?.n ?? 0) + 1
     this.coolDowns.set(key, { n, socket, until: Date.now() + COOL_DOWN_MS[Math.min(n - 1, COOL_DOWN_MS.length - 1)] })
+    return this.coolDowns.get(key).until
   }
   async ensureRelay(url, params) {
     const ask = this.quickOpen, write = this.writeOpen // before any await: see subscribeMap and publish
@@ -231,10 +250,12 @@ export class LivePool extends SimplePool {
     if (!(held && held.reconnectAttempts > 0)) {
       // `socketDown`: that failed connect was the socket itself failing (not a timeout), so the follow list's count
       // can leave this relay out (follows.js socketFailed) on a second ask inside the cool-down too.
-      if (!held?.connected && !write && this.coolingDown(key))
+      if (!held?.connected && !write && this.coolingDown(key)) {
+        status.relaySkipped(key, "its last connect failed")
         throw Object.assign(new Error(`relay skipped, its last connect failed: ${url}`), { socketDown: !!this.coolDowns.get(key)?.socket })
+      }
       const no = this.refuse(url, 1)
-      if (no) throw new Error(no)
+      if (no) { status.relaySkipped(key, no); throw new Error(no) }
     }
     const deadline = Date.now() + (this.strictCap ? SLOT_WAIT_MS : 0)
     // Nothing is awaited between the last check and super.ensureRelay, which adds the relay to this.relays
@@ -247,10 +268,17 @@ export class LivePool extends SimplePool {
       await new Promise(r => setTimeout(r, SLOT_POLL_MS))
     }
     const wasOpen = !!this.relays.get(key)?.connected
+    // A socket already opening is timed by whoever started it (relay-status.js: its connect time is the relay's speed).
+    const startsNow = !wasOpen && !this.relays.get(key)?.connectionPromise, started = Date.now()
+    if (startsNow) status.relayConnecting(key)
     const opening = super.ensureRelay(url, params), fresh = this.relays.get(key)
     if (fresh) { this.watch(fresh); this.lastUsed.set(fresh, Date.now()) }
     // A connect that fails or times out (not one the gates refused) starts the relay's cool-down; one that opens ends it.
-    opening.then(() => this.coolDowns.delete(key), err => { if (!err?.refused && !params?.abort?.aborted) this.coolDown(key, socketFailure(err)) })
+    opening.then(() => { this.coolDowns.delete(key); if (startsNow) status.relayConnected(key, Date.now() - started) }, err => {
+      if (err?.refused || params?.abort?.aborted) return
+      const until = this.coolDown(key, socketFailure(err))
+      status.relayFailed(key, err, this.signerRelays.has(key) ? null : until)
+    })
     let relay
     try {
       if (ask && !wasOpen) {
@@ -289,12 +317,21 @@ export class LivePool extends SimplePool {
     // A subscribeMap's relays skip only what it has delivered verified (verifiedOnce), not nostr-tools' set of every
     // id that arrived. Every pool relay comes through ensureRelay, which watches it before subscribeMap subscribes.
     const subscribe = r.subscribe.bind(r)
-    r.subscribe = (filters, params) => subscribe(filters, params?.[SEEN_VERIFIED] ? { ...params, alreadyHaveEvent: params[SEEN_VERIFIED] } : params)
+    r.subscribe = (filters, params) => {
+      const p = params?.[SEEN_VERIFIED] ? { ...params, alreadyHaveEvent: params[SEEN_VERIFIED] } : params
+      const onclose = p?.onclose
+      let byRelay = false
+      const sub = subscribe(filters, { ...p, onclose: reason => { if (byRelay) status.relayClosedReq(r.url, reason); onclose?.(reason) } })
+      byRelayClose(sub, () => { byRelay = true })
+      return sub
+    }
+    const notice = r.onnotice
+    r.onnotice = msg => { status.relayNotice(r.url, msg); notice?.call(r, msg) }
     const keep = () => { if (r.ws && r.ws.readyState !== 3) this.closing.add(r.ws) }
     const close = r.close.bind(r), hardClose = r.handleHardClose.bind(r)
     // A relay the pool closes on purpose is not coming back, so a retry waiting for it would only fire into nothing.
-    r.close = () => { keep(); this.forgetReconnect(normalizeURL(r.url)); close() }
-    r.handleHardClose = reason => { keep(); hardClose(reason) }
+    r.close = () => { keep(); this.forgetReconnect(normalizeURL(r.url)); status.relayClosed(r.url, "closed by the app"); close() }
+    r.handleHardClose = reason => { keep(); status.relayClosed(r.url, reason, { failed: /failed/.test(String(reason)) }); hardClose(reason) }
     // nostr-tools reconnects by itself (abstract-relay.js:184-192) and re-fires every open REQ on the new socket
     // (:251-262) without passing ensureRelay, so none of the gates above ever saw a reconnect. Charge what it will
     // send and refuse what the gates would have refused; a refused one is retried by retryReconnect, never dropped.
@@ -307,6 +344,7 @@ export class LivePool extends SimplePool {
       if (reconnecting) {
         const no = this.refuse(r.url, Math.max(1, r.openSubs.size), "reconnect")
         if (no) {
+          status.relaySkipped(key, no)
           // Take over the retry: nostr-tools' own timer would try again outside the gates' accounting, and its
           // reconnect() does not reschedule after a refused connect, so nothing else is coming.
           if (r.reconnectTimeoutHandle) { clearTimeout(r.reconnectTimeoutHandle); r.reconnectTimeoutHandle = undefined }
@@ -316,7 +354,12 @@ export class LivePool extends SimplePool {
           throw err
         }
       }
-      const relay = await connect(opts)
+      // nostr-tools' own first connect began before watch() wrapped this (ensureRelay times that one).
+      const timed = !r.connectionPromise && !r.connected, started = Date.now()
+      if (timed) status.relayConnecting(key)
+      let relay
+      try { relay = await connect(opts) } catch (err) { if (timed && !err?.refused) status.relayFailed(key, err, null); throw err }
+      if (timed) status.relayConnected(key, Date.now() - started)
       if (reconnecting) this.retryCounts.delete(key)
       return relay
     }
