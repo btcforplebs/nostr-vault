@@ -45,7 +45,7 @@ export function RelaysRecommended({ ctx, rows, probes, probe, RelayName, add, lo
           <Suggestion key={s.url} url={s.url} result={probes[s.url]} RelayName={RelayName} detail={`${s.follows} follows write here`}
             readOnly={readOnly} locked={locked} onAdd={() => add(s.url, { read: true, write: false })} />
         ))}
-        <p class="settings-note muted small">Add puts it in Your Relays with Read; Save publishes it. Based on {withLists} of your {follows.length} follows' relay lists.</p>
+        <p class="settings-note muted small">Add puts it in Your Relays with Mentions; Save publishes it. Based on {withLists} of your {follows.length} follows' relay lists.</p>
       </section>
       <section class="settings-group relay-list" aria-labelledby="rec-fastest">
         <div class="section-label" id="rec-fastest">Fastest From This Device</div>
@@ -54,7 +54,7 @@ export function RelaysRecommended({ ctx, rows, probes, probe, RelayName, add, lo
           <Suggestion key={url} url={url} result={probes[url]} RelayName={RelayName}
             readOnly={readOnly} locked={locked} onAdd={() => add(url, { read: true, write: true })} />
         ))}
-        <p class="settings-note muted small">Well-known public relays, timed from here just now. Add puts it in Your Relays with Read and Write; Save publishes it.</p>
+        <p class="settings-note muted small">Well-known public relays, timed from here just now. Add puts it in Your Relays with My posts and Mentions; Save publishes it.</p>
       </section>
     </>
   )

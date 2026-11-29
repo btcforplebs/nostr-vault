@@ -4,14 +4,15 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync, readdirSync, statSync } from "node:fs"
 import { join } from "node:path"
-import { DEFAULT_RELAYS } from "../src/net/pool.js"
+import { DEFAULT_RELAYS, RECOMMENDED_RELAYS } from "../src/net/pool.js"
 import { NEW_ACCOUNT_RELAYS, newAccountTemplates, publishNewAccount, starterList } from "../src/net/new-account.js"
 
 const FIVE = ["wss://relay.primal.net", "wss://relay.damus.io", "wss://relay.snort.social", "wss://relay.btcforplebs.com"]
 
-test("the web reads from the apps' five less wellorder (dead 2026-11-12), and a new account starts with them", () => {
+test("the web reads from the apps' five less wellorder (dead 2026-11-12); a new account starts on the recommended set", () => {
   assert.deepEqual(DEFAULT_RELAYS, FIVE)
-  assert.deepEqual(NEW_ACCOUNT_RELAYS, FIVE)
+  // Outbox model §3 (Logen 2026-11-29): primal + btcforplebs, damus out, never nos.lol.
+  assert.deepEqual(NEW_ACCOUNT_RELAYS, RECOMMENDED_RELAYS)
 })
 
 test("a new account publishes the list its relay step showed, and nothing else", async () => {

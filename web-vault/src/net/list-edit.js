@@ -9,6 +9,7 @@ import { verifyEvent } from "nostr-tools/pure"
 import { keepUndoCopy } from "./list-merge-save.js"
 import { relayKey } from "./own-relays.js"
 import { isPublicRelay } from "./never-connect.js"
+import { RELAY_WARNINGS } from "./relay-warnings.js"
 
 const newest = evs => evs.reduce((a, e) => (!a || e.created_at > a.created_at ? e : a), undefined)
 const now = () => Math.floor(Date.now() / 1000)
@@ -250,13 +251,15 @@ export const removeRelay = (rows, url) => rows.filter(r => r.url !== url)
 /** NIP-65 tags: no mark for both, "read" or "write" for one. The old copy's other tags stay. */
 export function relayTags(rows, previous) {
   const other = (previous?.tags ?? []).filter(t => t[0] !== "r")
-  return [...other, ...rows.map(r => r.read && r.write ? ["r", r.url] : ["r", r.url, r.read ? "read" : "write"])]
+  // A relay switched off in the simple view (neither job) stays in the draft and leaves the list (RelaysSimple.jsx).
+  return [...other, ...rows.filter(r => r.read || r.write).map(r => r.read && r.write ? ["r", r.url] : ["r", r.url, r.read ? "read" : "write"])]
 }
 
-/** Why the list can't be saved yet, or "" when it can: it needs a relay to read from and one to write to. */
+/** Why the list can't be saved yet, or "" when it can: it needs a relay for your posts and one for mentions. */
 export function relayProblem(rows) {
-  if (!rows.some(r => r.read)) return "Keep at least one relay to read from."
-  if (!rows.some(r => r.write)) return "Keep at least one relay to write to."
+  // The approved warnings (outbox model §2): Mentions = read, My posts = write.
+  if (!rows.some(r => r.write)) return RELAY_WARNINGS.noPosts
+  if (!rows.some(r => r.read)) return RELAY_WARNINGS.noMentions
   return ""
 }
 

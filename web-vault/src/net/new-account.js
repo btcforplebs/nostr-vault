@@ -4,7 +4,7 @@
 // Nothing is built or sent before the last step: the key was made in this run, so it cannot have any of these events
 // yet, and a kind 3 here can't wipe an older list (net/follows.js guards lists that may exist elsewhere).
 import { decode } from "nostr-tools/nip19"
-import { DEFAULT_RELAYS, pool, isDead, uniq } from "./pool.js"
+import { RECOMMENDED_RELAYS, pool, isDead, uniq } from "./pool.js"
 import { checkSigned } from "./sync.js"
 import { firstTaken } from "./actions.js"
 import packsData from "./starter-packs.js"
@@ -15,9 +15,9 @@ const HEX = /^[0-9a-f]{64}$/
 const now = () => Math.floor(Date.now() / 1000)
 const wss = url => { try { const u = new URL(url); return u.protocol === "wss:" && !["localhost", "127.0.0.1", "0.0.0.0", "[::1]"].includes(u.hostname) } catch { return false } }
 
-/** The list Create an account's relay step starts with: the five the apps read from, wss only, once each
- *  (StarterRelayListStep). The step can change it; what it shows is all that is published. */
-export const NEW_ACCOUNT_RELAYS = starterList(DEFAULT_RELAYS)
+/** The list Create an account's relay step starts with: the recommended set (pool.js RECOMMENDED_RELAYS, outbox model
+ *  §3), wss only, once each (StarterRelayListStep). The step can change it; what it shows is all that is published. */
+export const NEW_ACCOUNT_RELAYS = starterList(RECOMMENDED_RELAYS)
 
 /** `urls` as a starter list: trimmed, wss to a host others can reach, each relay once however it is spelled (case,
  *  :443; the first spelling stays) (RelayConfiguration.newAccountRelayListTags). */

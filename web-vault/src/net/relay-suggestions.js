@@ -6,7 +6,7 @@ import { isPublicRelay } from "./never-connect.js"
 
 /** RelayMatrix.wellKnownRelays, in the phone's order. */
 export const WELL_KNOWN_RELAYS = [
-  "wss://relay.damus.io",
+  // relay.damus.io left with the apps' list (A-O6, Logen 2026-11-29: damus out of every default).
   "wss://relay.primal.net",
   "wss://relay.snort.social",
   "wss://relay.btcforplebs.com",

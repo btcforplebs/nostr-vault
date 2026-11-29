@@ -42,10 +42,10 @@ test("followsWithRelayLists counts follows with a known write list", () => {
 })
 
 test("fastest: answered only, quickest first, yours and blocked skipped, five at most", () => {
-  const ms = { "wss://relay.damus.io": 300, "wss://relay.primal.net": 90, "wss://relay.snort.social": 90, "wss://relay.nostr.bg": 40,
+  const ms = { "wss://relay.primal.net": 90, "wss://relay.snort.social": 90, "wss://relay.nostr.bg": 40,
     "wss://nostr.oxtr.dev": 500, "wss://relay.nostr.net": 120, "wss://nostr.bitcoiner.social": 700 }
   assert.deepEqual(fastest(WELL_KNOWN_RELAYS, ms, { taken: ["wss://relay.nostr.bg"], blocked: u => u === "wss://relay.nostr.net" }),
-    ["wss://relay.primal.net", "wss://relay.snort.social", "wss://relay.damus.io", "wss://nostr.oxtr.dev", "wss://nostr.bitcoiner.social"])
+    ["wss://relay.primal.net", "wss://relay.snort.social", "wss://nostr.oxtr.dev", "wss://nostr.bitcoiner.social"])
 })
 
 test("the newest 10002 per follow wins; read-only relays aren't write relays", () => {
