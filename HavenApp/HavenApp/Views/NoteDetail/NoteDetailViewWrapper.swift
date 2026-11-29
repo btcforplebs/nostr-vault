@@ -80,6 +80,7 @@ struct NoteDetailViewWrapper: View {
         // who wrote it, whose relays the miss lookup asks.
         let pointer = QuoteReference.eventPointer(from: noteId)
         if let pointer { feedService.rememberHints(pointer) }
+        feedService.rememberNevent(noteId) // its relay hint too, for the lookup below
         if let existing = feedService.findNote(id: pointer?.id ?? noteId) {
             self.resolvedNote = existing
             self.isLoading = false

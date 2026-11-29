@@ -49,6 +49,14 @@ extension FeedService {
         }
     }
 
+    /// A note opened by its `nevent` (a search paste, a `nostr:` link): its
+    /// author and its first public relay hint, so the lookup asks both.
+    func rememberNevent(_ identifier: String) {
+        guard let nevent = QuoteFetchRelays.nevent(identifier) else { return }
+        rememberHints(QuoteReference.EventPointer(id: nevent.id, author: nevent.author))
+        if noteRelayHints[nevent.id] == nil, let hint = nevent.hints.first { noteRelayHints[nevent.id] = URL(string: hint) }
+    }
+
     /// `rememberHints` for every note `content` quotes.
     func rememberQuoteHints(in content: String) {
         guard content.contains("nostr:") else { return }
@@ -155,7 +163,8 @@ extension FeedService {
             if let hint = noteRelayHints[id] { urls.append(hint) }
             if let author = noteAuthorHints[id] {
                 if let outbox = NostrService.shared.outboxRelays[author] {
-                    urls.append(contentsOf: outbox.prefix(3).compactMap { URL(string: $0) })
+                    urls.append(contentsOf: QuoteFetchRelays.lookupOutbox(outbox, pass: noteFetchPasses[id] ?? 0)
+                        .compactMap { URL(string: $0) })
                 } else {
                     authorsWithoutRelayList.insert(author)
                 }

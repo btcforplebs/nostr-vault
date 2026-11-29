@@ -133,6 +133,8 @@ extension SearchView {
                     pendingDirectNoteId = id
                     isSearching = true
                     searchResults = .empty
+                    // A pasted nevent's author and hint: the lookup asks their relays on a miss.
+                    feedService.rememberNevent(trimmed)
                     feedService.fetchMissingNote(id: id)
                 }
             case .profile(let pubkey):
