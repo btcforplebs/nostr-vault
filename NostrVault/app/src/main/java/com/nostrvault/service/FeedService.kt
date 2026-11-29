@@ -569,6 +569,10 @@ class FeedService @Inject constructor(
      */
     internal val _relayStates = MutableStateFlow<Map<String, WebSocketClient.ConnectionState>>(emptyMap())
     val relayStates: StateFlow<Map<String, WebSocketClient.ConnectionState>> = _relayStates.asStateFlow()
+    init {
+        // Declared above: the Relays page's status book mirrors each feed socket's state.
+        RelayStatusRecorder.followFeed(relayStates, scope)
+    }
     // Relays whose auxiliary subscriptions (reactions/zaps) have been sent for the
     // current connection. Cleared on disconnect/teardown so reconnects re-send.
     internal val auxSubsSent = ConcurrentHashMap.newKeySet<String>()

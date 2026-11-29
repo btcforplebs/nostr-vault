@@ -3,6 +3,7 @@ package com.nostrvault.data.remote
 import android.util.Log
 import com.nostrvault.BuildConfig
 import com.nostrvault.relay.RelayBlocklist
+import com.nostrvault.service.RelayStatusRecorder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -226,6 +227,17 @@ class WebSocketClient(
     private var watchdogJob: Job? = null
     private var probes = 0
 
+    /** What this client last told [RelayStatusRecorder]: a dial under way, a socket open. */
+    private val statusDialing = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val statusOpen = java.util.concurrent.atomic.AtomicBoolean(false)
+    @Volatile private var dialStartedMs = 0L
+
+    /** Tells the status book this client's dial or socket is gone; [why] null for our own close. */
+    private fun reportGone(why: String?) {
+        if (statusDialing.getAndSet(false)) RelayStatusRecorder.dialDropped(url)
+        if (statusOpen.getAndSet(false)) RelayStatusRecorder.closed(url, why)
+    }
+
     init {
         live.add(this)
     }
@@ -237,6 +249,7 @@ class WebSocketClient(
             reconnectJob?.cancel()
             refusedByBlocklist = true
             open.cancel()
+            reportGone(null)
             _connectionState.value = ConnectionState.DISCONNECTED
         } else if (refusedByBlocklist && shouldReconnect) {
             refusedByBlocklist = false
@@ -274,6 +287,7 @@ class WebSocketClient(
             webSocket = null
             open?.close(1000, "Client disconnect")
         }
+        reportGone(null)
         _connectionState.value = ConnectionState.DISCONNECTED
     }
 
@@ -340,6 +354,8 @@ class WebSocketClient(
             } else {
                 ConnectionState.CONNECTING
             }
+            dialStartedMs = System.currentTimeMillis()
+            if (!statusDialing.getAndSet(true)) RelayStatusRecorder.dialing(url)
             // Callbacks take socketLock in isCurrent/release, so none can run
             // before this assignment lands.
             webSocket = client.newWebSocket(request, object : WebSocketListener() {
@@ -356,6 +372,8 @@ class WebSocketClient(
                 _generation.value++
                 _connectionState.value = ConnectionState.CONNECTED
                 openedAtMs = System.currentTimeMillis()
+                statusDialing.set(false)
+                if (!statusOpen.getAndSet(true)) RelayStatusRecorder.opened(url, openedAtMs - dialStartedMs)
                 if (lendable) lenders[LookupSocketPool.relayKey(url)] = this@WebSocketClient
                 startWatchdog(webSocket)
             }
@@ -370,6 +388,7 @@ class WebSocketClient(
                     }
                     return
                 }
+                RelayStatusRecorder.frame(url, text)
                 _messages.tryEmit(text)
             }
 
@@ -384,6 +403,7 @@ class WebSocketClient(
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
                 if (BuildConfig.DEBUG) Log.d(TAG, "WebSocket closed: $code $reason")
                 if (!release(webSocket)) return
+                reportGone(if (reason.isBlank()) "closed by the relay ($code)" else "closed by the relay: $reason")
                 _connectionState.value = ConnectionState.DISCONNECTED
                 scheduleReconnect()
             }
@@ -393,6 +413,14 @@ class WebSocketClient(
                 if (!release(webSocket)) return
                 lastError = t.message
                 val code = response?.code
+                val why = when {
+                    code == 429 -> "too many requests (429)"
+                    code != null && code != 101 -> "refused the connection ($code)"
+                    t is java.io.InterruptedIOException -> "timed out"
+                    else -> t.message ?: t.javaClass.simpleName
+                }
+                if (statusDialing.getAndSet(false)) RelayStatusRecorder.failed(url, why)
+                if (statusOpen.getAndSet(false)) RelayStatusRecorder.closed(url, why)
                 // A timeout says nothing about the relay; a 429 means it is up.
                 if (!opened && code != 429 && t !is java.io.InterruptedIOException) downAtConnect = true
                 // Never reached the relay: every client to this host waits
