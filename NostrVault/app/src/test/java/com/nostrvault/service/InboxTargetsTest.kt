@@ -53,4 +53,31 @@ class InboxTargetsTest {
         )
         assertEquals(listOf(carol), InboxTargets.unknown(listOf(alice, bob, carol), inboxes))
     }
+
+    @Test
+    fun typedMentionSurvivesTheCapInABigThread() {
+        // Tron M1 on #2753: parent + 12 inherited thread p tags, then the typed mention.
+        val parent = hex('e')
+        val inherited = (0 until 12).map { it.toString(16).padStart(64, '1') }
+        val typed = hex('f')
+        val tags = listOf(listOf("p", parent)) + inherited.map { listOf("p", it) } + listOf(listOf("p", typed))
+        val people = InboxTargets.people(1, tags, me, mentioned = listOf(typed.uppercase()))
+        assertEquals(InboxTargets.MAX_PEOPLE, people.size)
+        assertEquals(listOf(parent, typed), people.take(2))
+        assertEquals(inherited.take(10), people.drop(2))
+    }
+
+    @Test
+    fun mentionNotTaggedOrTheAuthorIsNotAdded() {
+        val tags = listOf(listOf("p", alice), listOf("p", bob))
+        assertEquals(listOf(alice, bob), InboxTargets.people(1, tags, me, mentioned = listOf(carol, me, bob)))
+    }
+
+    @Test
+    fun noInboxFoundIsNotAskedAgainUntilItsTime() {
+        val inboxes = mapOf(alice to listOf("wss://one.example"))
+        val skip = mapOf(bob to 1_000L)
+        assertEquals(listOf(carol), InboxTargets.unknown(listOf(alice, bob, carol), inboxes, skip, nowMs = 999L))
+        assertEquals(listOf(bob, carol), InboxTargets.unknown(listOf(alice, bob, carol), inboxes, skip, nowMs = 1_000L))
+    }
 }

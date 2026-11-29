@@ -5,6 +5,7 @@ import com.nostrvault.data.remote.WebSocketClient
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.serialization.json.*
 import kotlin.concurrent.withLock
@@ -57,11 +58,13 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
      * relay.primal.net, nostr.mom and relay.nostr.net drop an event whose
      * socket closes right after it (measured 2026-10-25: 0 of 4 kept it
      * when closed straight after sending, 4 of 4 when the OK was awaited).
+     * With [gate], it also holds a permit of [gate] while it sends.
      */
-    internal fun NostrService.fireAndForgetPublish(event: NostrEvent, relayUrl: String) {
+    internal fun NostrService.fireAndForgetPublish(event: NostrEvent, relayUrl: String, gate: Semaphore? = null) {
         if (!isValidRelayUrl(relayUrl)) return
         scope.launch(Dispatchers.IO) {
-            tempClientSemaphore.withPermit {
+            gate?.acquire()
+            try { tempClientSemaphore.withPermit {
                 val (ok, message) = try {
                     publishAwaitingOk(event, relayUrl, timeoutMs = 10_000)
                 } catch (e: CancellationException) {
@@ -70,6 +73,8 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
                     false to (e.message ?: "connection failed")
                 }
                 if (!ok) Log.w(TAG, "Send to $relayUrl not accepted: $message")
+            } } finally {
+                gate?.release()
             }
         }
     }
@@ -104,8 +109,10 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
 
         // 2. Smart broadcast based on event kind and target.
         scope.launch(Dispatchers.IO) {
-            sendToRecipients(event)
+            // The author's own relays first: inbox copies queue for the same
+            // temp sockets and must not hold up the author's fan-out.
             blastToAuthorRelays(event, onBroadcastOutcome)
+            sendToRecipients(event)
         }
     }
 

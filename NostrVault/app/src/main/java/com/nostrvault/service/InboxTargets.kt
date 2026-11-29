@@ -6,7 +6,7 @@ import com.nostrvault.relay.DMInbox
  * Outbox model, reply side (NIP-65): a note that tags people also goes to
  * each tagged person's inbox (the read relays in their kind 10002), where
  * their apps look for replies and mentions. Pure, so the rules are tested
- * without sockets. The Apple twin is `Models/InboxTargets.swift`.
+ * without sockets. The Apple twin (A-O1) mirrors these rules.
  *
  * Before this, only the first `p` tag got a copy, even when it was the
  * author, and everyone else tagged in the post was skipped.
@@ -25,22 +25,41 @@ object InboxTargets {
     /** How long a send waits for an unknown inbox list before going without it. */
     const val UNKNOWN_LIST_WAIT_MS = 3_000L
 
+    /** How long a person found with no inbox relays is not asked again. */
+    const val NO_INBOX_RETRY_MS = 10 * 60_000L
+
     /**
-     * The people [tags] name in `p` tags, in tag order, without the author
-     * ([authorPubkey]) and duplicates, at most [MAX_PEOPLE]. Empty for a kind
-     * outside [KINDS]: a follow list or mute list must never land in the
-     * inboxes of everyone it names.
+     * The people [tags] name in `p` tags, without the author ([authorPubkey])
+     * and duplicates, at most [MAX_PEOPLE]. Empty for a kind outside [KINDS]:
+     * a follow list or mute list must never land in the inboxes of everyone
+     * it names.
+     *
+     * When the cap cuts, the people the post is for go first: the first `p`
+     * tag (the parent author on a reply, the reacted-to author on a reaction),
+     * then the tagged people [mentioned] names (the `nostr:npub`/`nprofile`
+     * refs typed in the content, in content order), then everyone else in tag
+     * order. A reply inherits the whole thread's `p` tags ahead of the typed
+     * mentions, so plain tag order dropped exactly the person the user tagged.
      */
-    fun people(kind: Int, tags: List<List<String>>, authorPubkey: String): List<String> {
+    fun people(
+        kind: Int,
+        tags: List<List<String>>,
+        authorPubkey: String,
+        mentioned: List<String> = emptyList(),
+    ): List<String> {
         if (kind !in KINDS) return emptyList()
-        val seen = HashSet<String>()
-        seen.add(authorPubkey.lowercase())
-        return tags.asSequence()
+        val tagged = LinkedHashSet<String>()
+        tags.asSequence()
             .filter { it.size >= 2 && it[0] == "p" }
             .map { it[1].trim().lowercase() }
-            .filter { it.length == 64 && it.all { c -> c in '0'..'9' || c in 'a'..'f' } && seen.add(it) }
-            .take(MAX_PEOPLE)
-            .toList()
+            .filter { it.length == 64 && it.all { c -> c in '0'..'9' || c in 'a'..'f' } }
+            .forEach { tagged.add(it) }
+        tagged.remove(authorPubkey.lowercase())
+        val ranked = LinkedHashSet<String>()
+        tagged.firstOrNull()?.let { ranked.add(it) }
+        mentioned.asSequence().map { it.lowercase() }.filter { it in tagged }.forEach { ranked.add(it) }
+        ranked.addAll(tagged)
+        return ranked.take(MAX_PEOPLE)
     }
 
     /**
@@ -64,7 +83,17 @@ object InboxTargets {
         return out
     }
 
-    /** Of [people], those with no inbox list in [inboxes]. */
-    fun unknown(people: List<String>, inboxes: Map<String, List<String>>): List<String> =
-        people.filter { inboxes[it] == null }
+    /**
+     * Of [people], those with no inbox list in [inboxes] that are worth asking
+     * for: a person asked before and found with none ([noInboxUntil], pubkey ->
+     * time to ask again) is skipped until then, so every post that tags them
+     * doesn't cost a lookup and the full wait.
+     */
+    fun unknown(
+        people: List<String>,
+        inboxes: Map<String, List<String>>,
+        noInboxUntil: Map<String, Long> = emptyMap(),
+        nowMs: Long = 0L,
+    ): List<String> =
+        people.filter { inboxes[it] == null && (noInboxUntil[it] ?: Long.MIN_VALUE) <= nowMs }
 }
