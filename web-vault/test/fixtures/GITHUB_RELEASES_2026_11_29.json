@@ -1,0 +1,546 @@
+[
+ {
+  "assets": [
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/untagged-7a62a2f2fcd52b3bff6e/NostrVault-b16-v2.7.1.apk",
+    "name": "NostrVault-b16-v2.7.1.apk"
+   }
+  ],
+  "draft": true,
+  "prerelease": false,
+  "tag_name": "v2.7.1-b16"
+ },
+ {
+  "assets": [
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.3.1-linux/nostr-vault-3.3.1%2B7533-1-aarch64.pkg.tar.zst",
+    "name": "nostr-vault-3.3.1+7533-1-aarch64.pkg.tar.zst"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.3.1-linux/nostr-vault-3.3.1%2B7533-1-x86_64.pkg.tar.zst",
+    "name": "nostr-vault-3.3.1+7533-1-x86_64.pkg.tar.zst"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.3.1-linux/nostr-vault-3.3.1%2B7533-1.aarch64.rpm",
+    "name": "nostr-vault-3.3.1+7533-1.aarch64.rpm"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.3.1-linux/nostr-vault-3.3.1%2B7533-1.x86_64.rpm",
+    "name": "nostr-vault-3.3.1+7533-1.x86_64.rpm"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.3.1-linux/nostr-vault-3.3.1%2B7533-aarch64.flatpak",
+    "name": "nostr-vault-3.3.1+7533-aarch64.flatpak"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.3.1-linux/nostr-vault-3.3.1%2B7533-x86_64.flatpak",
+    "name": "nostr-vault-3.3.1+7533-x86_64.flatpak"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.3.1-linux/nostr-vault-3.3.1-startos.sha256",
+    "name": "nostr-vault-3.3.1-startos.sha256"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.3.1-linux/nostr-vault-3.3.1_aarch64.s9pk",
+    "name": "nostr-vault-3.3.1_aarch64.s9pk"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.3.1-linux/nostr-vault-3.3.1_p7533-r0.aarch64.apk",
+    "name": "nostr-vault-3.3.1_p7533-r0.aarch64.apk"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.3.1-linux/nostr-vault-3.3.1_p7533-r0.x86_64.apk",
+    "name": "nostr-vault-3.3.1_p7533-r0.x86_64.apk"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.3.1-linux/nostr-vault-3.3.1_x86_64.s9pk",
+    "name": "nostr-vault-3.3.1_x86_64.s9pk"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.3.1-linux/nostr-vault-linux.json",
+    "name": "nostr-vault-linux.json"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.3.1-linux/nostr-vault_3.3.1%2B7533_amd64.deb",
+    "name": "nostr-vault_3.3.1+7533_amd64.deb"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.3.1-linux/nostr-vault_3.3.1%2B7533_arm64.deb",
+    "name": "nostr-vault_3.3.1+7533_arm64.deb"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.3.1-linux/SHA256SUMS",
+    "name": "SHA256SUMS"
+   }
+  ],
+  "draft": false,
+  "prerelease": false,
+  "tag_name": "v3.3.1-linux"
+ },
+ {
+  "assets": [
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.3.1-b131/NostrVault-b131-v3.3.1-32bit.apk",
+    "name": "NostrVault-b131-v3.3.1-32bit.apk"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.3.1-b131/NostrVault-b131-v3.3.1-32bit.apk.sha256",
+    "name": "NostrVault-b131-v3.3.1-32bit.apk.sha256"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.3.1-b131/NostrVault-b131-v3.3.1.apk",
+    "name": "NostrVault-b131-v3.3.1.apk"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.3.1-b131/NostrVault-b131-v3.3.1.apk.sha256",
+    "name": "NostrVault-b131-v3.3.1.apk.sha256"
+   }
+  ],
+  "draft": false,
+  "prerelease": false,
+  "tag_name": "v3.3.1-b131"
+ },
+ {
+  "assets": [
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.3.0-b123/NostrVault-b123-v3.3.0-32bit.apk",
+    "name": "NostrVault-b123-v3.3.0-32bit.apk"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.3.0-b123/NostrVault-b123-v3.3.0-32bit.apk.sha256",
+    "name": "NostrVault-b123-v3.3.0-32bit.apk.sha256"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.3.0-b123/NostrVault-b123-v3.3.0.apk",
+    "name": "NostrVault-b123-v3.3.0.apk"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.3.0-b123/NostrVault-b123-v3.3.0.apk.sha256",
+    "name": "NostrVault-b123-v3.3.0.apk.sha256"
+   }
+  ],
+  "draft": false,
+  "prerelease": false,
+  "tag_name": "v3.3.0-b123"
+ },
+ {
+  "assets": [
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.3.0/nostr-vault-3.3.0%2B7282-1-aarch64.pkg.tar.zst",
+    "name": "nostr-vault-3.3.0+7282-1-aarch64.pkg.tar.zst"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.3.0/nostr-vault-3.3.0%2B7282-1-x86_64.pkg.tar.zst",
+    "name": "nostr-vault-3.3.0+7282-1-x86_64.pkg.tar.zst"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.3.0/nostr-vault-3.3.0%2B7282-1.aarch64.rpm",
+    "name": "nostr-vault-3.3.0+7282-1.aarch64.rpm"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.3.0/nostr-vault-3.3.0%2B7282-1.x86_64.rpm",
+    "name": "nostr-vault-3.3.0+7282-1.x86_64.rpm"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.3.0/nostr-vault-3.3.0%2B7282-aarch64.flatpak",
+    "name": "nostr-vault-3.3.0+7282-aarch64.flatpak"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.3.0/nostr-vault-3.3.0%2B7282-x86_64.flatpak",
+    "name": "nostr-vault-3.3.0+7282-x86_64.flatpak"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.3.0/nostr-vault-3.3.0-startos.sha256",
+    "name": "nostr-vault-3.3.0-startos.sha256"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.3.0/nostr-vault-3.3.0_aarch64.s9pk",
+    "name": "nostr-vault-3.3.0_aarch64.s9pk"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.3.0/nostr-vault-3.3.0_p7282-r0.aarch64.apk",
+    "name": "nostr-vault-3.3.0_p7282-r0.aarch64.apk"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.3.0/nostr-vault-3.3.0_p7282-r0.x86_64.apk",
+    "name": "nostr-vault-3.3.0_p7282-r0.x86_64.apk"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.3.0/nostr-vault-3.3.0_x86_64.s9pk",
+    "name": "nostr-vault-3.3.0_x86_64.s9pk"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.3.0/nostr-vault-linux.json",
+    "name": "nostr-vault-linux.json"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.3.0/nostr-vault_3.3.0%2B7282_amd64.deb",
+    "name": "nostr-vault_3.3.0+7282_amd64.deb"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.3.0/nostr-vault_3.3.0%2B7282_arm64.deb",
+    "name": "nostr-vault_3.3.0+7282_arm64.deb"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.3.0/SHA256SUMS",
+    "name": "SHA256SUMS"
+   }
+  ],
+  "draft": false,
+  "prerelease": false,
+  "tag_name": "v3.3.0"
+ },
+ {
+  "assets": [
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.2.3-linux-beta.10/nostr-vault-3.2.3%2B7009-1-aarch64.pkg.tar.zst",
+    "name": "nostr-vault-3.2.3+7009-1-aarch64.pkg.tar.zst"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.2.3-linux-beta.10/nostr-vault-3.2.3%2B7009-1-x86_64.pkg.tar.zst",
+    "name": "nostr-vault-3.2.3+7009-1-x86_64.pkg.tar.zst"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.2.3-linux-beta.10/nostr-vault-3.2.3%2B7009-1.aarch64.rpm",
+    "name": "nostr-vault-3.2.3+7009-1.aarch64.rpm"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.2.3-linux-beta.10/nostr-vault-3.2.3%2B7009-1.x86_64.rpm",
+    "name": "nostr-vault-3.2.3+7009-1.x86_64.rpm"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.2.3-linux-beta.10/nostr-vault-3.2.3%2B7009-aarch64.flatpak",
+    "name": "nostr-vault-3.2.3+7009-aarch64.flatpak"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.2.3-linux-beta.10/nostr-vault-3.2.3%2B7009-x86_64.flatpak",
+    "name": "nostr-vault-3.2.3+7009-x86_64.flatpak"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.2.3-linux-beta.10/nostr-vault-3.2.3_p7009-r0.aarch64.apk",
+    "name": "nostr-vault-3.2.3_p7009-r0.aarch64.apk"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.2.3-linux-beta.10/nostr-vault-3.2.3_p7009-r0.x86_64.apk",
+    "name": "nostr-vault-3.2.3_p7009-r0.x86_64.apk"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.2.3-linux-beta.10/nostr-vault-linux.json",
+    "name": "nostr-vault-linux.json"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.2.3-linux-beta.10/nostr-vault_3.2.3%2B7009_amd64.deb",
+    "name": "nostr-vault_3.2.3+7009_amd64.deb"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.2.3-linux-beta.10/nostr-vault_3.2.3%2B7009_arm64.deb",
+    "name": "nostr-vault_3.2.3+7009_arm64.deb"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.2.3-linux-beta.10/SHA256SUMS",
+    "name": "SHA256SUMS"
+   }
+  ],
+  "draft": false,
+  "prerelease": true,
+  "tag_name": "v3.2.3-linux-beta.10"
+ },
+ {
+  "assets": [
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.2.3-b109/NostrVault-b109-v3.2.3-32bit.apk",
+    "name": "NostrVault-b109-v3.2.3-32bit.apk"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.2.3-b109/NostrVault-b109-v3.2.3-32bit.apk.sha256",
+    "name": "NostrVault-b109-v3.2.3-32bit.apk.sha256"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.2.3-b109/NostrVault-b109-v3.2.3.apk",
+    "name": "NostrVault-b109-v3.2.3.apk"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.2.3-b109/NostrVault-b109-v3.2.3.apk.sha256",
+    "name": "NostrVault-b109-v3.2.3.apk.sha256"
+   }
+  ],
+  "draft": false,
+  "prerelease": false,
+  "tag_name": "v3.2.3-b109"
+ },
+ {
+  "assets": [
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.2.3-linux-beta.9/nostr-vault-3.2.3%2B6673-1-aarch64.pkg.tar.zst",
+    "name": "nostr-vault-3.2.3+6673-1-aarch64.pkg.tar.zst"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.2.3-linux-beta.9/nostr-vault-3.2.3%2B6673-1-x86_64.pkg.tar.zst",
+    "name": "nostr-vault-3.2.3+6673-1-x86_64.pkg.tar.zst"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.2.3-linux-beta.9/nostr-vault-3.2.3%2B6673-1.aarch64.rpm",
+    "name": "nostr-vault-3.2.3+6673-1.aarch64.rpm"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.2.3-linux-beta.9/nostr-vault-3.2.3%2B6673-1.x86_64.rpm",
+    "name": "nostr-vault-3.2.3+6673-1.x86_64.rpm"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.2.3-linux-beta.9/nostr-vault-3.2.3%2B6673-aarch64.flatpak",
+    "name": "nostr-vault-3.2.3+6673-aarch64.flatpak"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.2.3-linux-beta.9/nostr-vault-3.2.3%2B6673-x86_64.flatpak",
+    "name": "nostr-vault-3.2.3+6673-x86_64.flatpak"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.2.3-linux-beta.9/nostr-vault-3.2.3_p6673-r0.aarch64.apk",
+    "name": "nostr-vault-3.2.3_p6673-r0.aarch64.apk"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.2.3-linux-beta.9/nostr-vault-3.2.3_p6673-r0.x86_64.apk",
+    "name": "nostr-vault-3.2.3_p6673-r0.x86_64.apk"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.2.3-linux-beta.9/nostr-vault-linux.json",
+    "name": "nostr-vault-linux.json"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.2.3-linux-beta.9/nostr-vault_3.2.3%2B6673_amd64.deb",
+    "name": "nostr-vault_3.2.3+6673_amd64.deb"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.2.3-linux-beta.9/nostr-vault_3.2.3%2B6673_arm64.deb",
+    "name": "nostr-vault_3.2.3+6673_arm64.deb"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.2.3-linux-beta.9/SHA256SUMS",
+    "name": "SHA256SUMS"
+   }
+  ],
+  "draft": false,
+  "prerelease": true,
+  "tag_name": "v3.2.3-linux-beta.9"
+ },
+ {
+  "assets": [
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.2.3-linux-beta.8/nostr-vault-3.2.3%2B6645-1-aarch64.pkg.tar.zst",
+    "name": "nostr-vault-3.2.3+6645-1-aarch64.pkg.tar.zst"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.2.3-linux-beta.8/nostr-vault-3.2.3%2B6645-1-x86_64.pkg.tar.zst",
+    "name": "nostr-vault-3.2.3+6645-1-x86_64.pkg.tar.zst"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.2.3-linux-beta.8/nostr-vault-3.2.3%2B6645-1.aarch64.rpm",
+    "name": "nostr-vault-3.2.3+6645-1.aarch64.rpm"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.2.3-linux-beta.8/nostr-vault-3.2.3%2B6645-1.x86_64.rpm",
+    "name": "nostr-vault-3.2.3+6645-1.x86_64.rpm"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.2.3-linux-beta.8/nostr-vault-3.2.3%2B6645-aarch64.flatpak",
+    "name": "nostr-vault-3.2.3+6645-aarch64.flatpak"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.2.3-linux-beta.8/nostr-vault-3.2.3%2B6645-x86_64.flatpak",
+    "name": "nostr-vault-3.2.3+6645-x86_64.flatpak"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.2.3-linux-beta.8/nostr-vault-3.2.3_p6645-r0.aarch64.apk",
+    "name": "nostr-vault-3.2.3_p6645-r0.aarch64.apk"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.2.3-linux-beta.8/nostr-vault-3.2.3_p6645-r0.x86_64.apk",
+    "name": "nostr-vault-3.2.3_p6645-r0.x86_64.apk"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.2.3-linux-beta.8/nostr-vault-linux.json",
+    "name": "nostr-vault-linux.json"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.2.3-linux-beta.8/nostr-vault_3.2.3%2B6645_amd64.deb",
+    "name": "nostr-vault_3.2.3+6645_amd64.deb"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.2.3-linux-beta.8/nostr-vault_3.2.3%2B6645_arm64.deb",
+    "name": "nostr-vault_3.2.3+6645_arm64.deb"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.2.3-linux-beta.8/SHA256SUMS",
+    "name": "SHA256SUMS"
+   }
+  ],
+  "draft": false,
+  "prerelease": true,
+  "tag_name": "v3.2.3-linux-beta.8"
+ },
+ {
+  "assets": [
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.2.3-linux-beta.7/nostr-vault-3.2.3%2B6619-1-aarch64.pkg.tar.zst",
+    "name": "nostr-vault-3.2.3+6619-1-aarch64.pkg.tar.zst"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.2.3-linux-beta.7/nostr-vault-3.2.3%2B6619-1-x86_64.pkg.tar.zst",
+    "name": "nostr-vault-3.2.3+6619-1-x86_64.pkg.tar.zst"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.2.3-linux-beta.7/nostr-vault-3.2.3%2B6619-1.aarch64.rpm",
+    "name": "nostr-vault-3.2.3+6619-1.aarch64.rpm"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.2.3-linux-beta.7/nostr-vault-3.2.3%2B6619-1.x86_64.rpm",
+    "name": "nostr-vault-3.2.3+6619-1.x86_64.rpm"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.2.3-linux-beta.7/nostr-vault-3.2.3%2B6619-aarch64.flatpak",
+    "name": "nostr-vault-3.2.3+6619-aarch64.flatpak"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.2.3-linux-beta.7/nostr-vault-3.2.3%2B6619-x86_64.flatpak",
+    "name": "nostr-vault-3.2.3+6619-x86_64.flatpak"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.2.3-linux-beta.7/nostr-vault-3.2.3_p6619-r0.aarch64.apk",
+    "name": "nostr-vault-3.2.3_p6619-r0.aarch64.apk"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.2.3-linux-beta.7/nostr-vault-3.2.3_p6619-r0.x86_64.apk",
+    "name": "nostr-vault-3.2.3_p6619-r0.x86_64.apk"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.2.3-linux-beta.7/nostr-vault-linux.json",
+    "name": "nostr-vault-linux.json"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.2.3-linux-beta.7/nostr-vault_3.2.3%2B6619_amd64.deb",
+    "name": "nostr-vault_3.2.3+6619_amd64.deb"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.2.3-linux-beta.7/nostr-vault_3.2.3%2B6619_arm64.deb",
+    "name": "nostr-vault_3.2.3+6619_arm64.deb"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.2.3-linux-beta.7/SHA256SUMS",
+    "name": "SHA256SUMS"
+   }
+  ],
+  "draft": false,
+  "prerelease": true,
+  "tag_name": "v3.2.3-linux-beta.7"
+ },
+ {
+  "assets": [
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.2.3-linux-beta.6/nostr-vault-3.2.3%2B6614-1-aarch64.pkg.tar.zst",
+    "name": "nostr-vault-3.2.3+6614-1-aarch64.pkg.tar.zst"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.2.3-linux-beta.6/nostr-vault-3.2.3%2B6614-1-x86_64.pkg.tar.zst",
+    "name": "nostr-vault-3.2.3+6614-1-x86_64.pkg.tar.zst"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.2.3-linux-beta.6/nostr-vault-3.2.3%2B6614-1.aarch64.rpm",
+    "name": "nostr-vault-3.2.3+6614-1.aarch64.rpm"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.2.3-linux-beta.6/nostr-vault-3.2.3%2B6614-1.x86_64.rpm",
+    "name": "nostr-vault-3.2.3+6614-1.x86_64.rpm"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.2.3-linux-beta.6/nostr-vault-3.2.3%2B6614-aarch64.flatpak",
+    "name": "nostr-vault-3.2.3+6614-aarch64.flatpak"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.2.3-linux-beta.6/nostr-vault-3.2.3%2B6614-x86_64.flatpak",
+    "name": "nostr-vault-3.2.3+6614-x86_64.flatpak"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.2.3-linux-beta.6/nostr-vault-3.2.3_p6614-r0.aarch64.apk",
+    "name": "nostr-vault-3.2.3_p6614-r0.aarch64.apk"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.2.3-linux-beta.6/nostr-vault-3.2.3_p6614-r0.x86_64.apk",
+    "name": "nostr-vault-3.2.3_p6614-r0.x86_64.apk"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.2.3-linux-beta.6/nostr-vault-linux.json",
+    "name": "nostr-vault-linux.json"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.2.3-linux-beta.6/nostr-vault_3.2.3%2B6614_amd64.deb",
+    "name": "nostr-vault_3.2.3+6614_amd64.deb"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.2.3-linux-beta.6/nostr-vault_3.2.3%2B6614_arm64.deb",
+    "name": "nostr-vault_3.2.3+6614_arm64.deb"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.2.3-linux-beta.6/SHA256SUMS",
+    "name": "SHA256SUMS"
+   }
+  ],
+  "draft": false,
+  "prerelease": true,
+  "tag_name": "v3.2.3-linux-beta.6"
+ },
+ {
+  "assets": [
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.2.3-linux-beta.5/nostr-vault-3.2.3%2B6589-1-aarch64.pkg.tar.zst",
+    "name": "nostr-vault-3.2.3+6589-1-aarch64.pkg.tar.zst"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.2.3-linux-beta.5/nostr-vault-3.2.3%2B6589-1-x86_64.pkg.tar.zst",
+    "name": "nostr-vault-3.2.3+6589-1-x86_64.pkg.tar.zst"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.2.3-linux-beta.5/nostr-vault-3.2.3%2B6589-1.aarch64.rpm",
+    "name": "nostr-vault-3.2.3+6589-1.aarch64.rpm"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.2.3-linux-beta.5/nostr-vault-3.2.3%2B6589-1.x86_64.rpm",
+    "name": "nostr-vault-3.2.3+6589-1.x86_64.rpm"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.2.3-linux-beta.5/nostr-vault-3.2.3%2B6589-aarch64.flatpak",
+    "name": "nostr-vault-3.2.3+6589-aarch64.flatpak"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.2.3-linux-beta.5/nostr-vault-3.2.3%2B6589-x86_64.flatpak",
+    "name": "nostr-vault-3.2.3+6589-x86_64.flatpak"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.2.3-linux-beta.5/nostr-vault-3.2.3_p6589-r0.aarch64.apk",
+    "name": "nostr-vault-3.2.3_p6589-r0.aarch64.apk"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.2.3-linux-beta.5/nostr-vault-3.2.3_p6589-r0.x86_64.apk",
+    "name": "nostr-vault-3.2.3_p6589-r0.x86_64.apk"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.2.3-linux-beta.5/nostr-vault-linux.json",
+    "name": "nostr-vault-linux.json"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.2.3-linux-beta.5/nostr-vault_3.2.3%2B6589_amd64.deb",
+    "name": "nostr-vault_3.2.3+6589_amd64.deb"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.2.3-linux-beta.5/nostr-vault_3.2.3%2B6589_arm64.deb",
+    "name": "nostr-vault_3.2.3+6589_arm64.deb"
+   },
+   {
+    "browser_download_url": "https://github.com/btcforplebs/nostr-vault/releases/download/v3.2.3-linux-beta.5/SHA256SUMS",
+    "name": "SHA256SUMS"
+   }
+  ],
+  "draft": false,
+  "prerelease": true,
+  "tag_name": "v3.2.3-linux-beta.5"
+ }
+]

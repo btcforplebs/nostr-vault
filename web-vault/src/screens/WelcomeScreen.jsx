@@ -4,7 +4,8 @@
 // Mac's "Just look around", a small link that opens a search to look at anyone without an account (their profile
 // opens in the guest view, src/guest/GuestApp.jsx). "What is Nostr Vault?" (the iPhone's "What's inside?") shrinks the
 // app into a phone on the marketing page (src/shell.js). On a phone, Get the app leads to the native app for it
-// (components/get-app.js): the App Store on iPhone and iPad, with the TestFlight beta under it, Zapstore on Android.
+// (components/get-app.js): the App Store on iPhone and iPad, with the TestFlight beta under it, Zapstore on Android,
+// with Download APK under it (the newest Android APK straight from GitHub).
 // On a computer, one quiet line above Create an account names every app instead.
 import { useEffect, useRef, useState } from "preact/hooks"
 import { namesAKey, resolvePubkey } from "../signer/readonly.js"
@@ -12,7 +13,7 @@ import { searchPeople } from "../net/search.js"
 import { putProfile } from "../net/profiles.js"
 import { PersonRow } from "./SearchScreen.jsx"
 import { learn } from "../shell.js"
-import { APP_LINKS, appDownload } from "../components/get-app.js"
+import { APP_LINKS, appDownload, openLatestApk } from "../components/get-app.js"
 import { BRING_ACCOUNT, CREATE_ACCOUNT } from "../net/first-run.js"
 import "../styles/welcome.css"
 
@@ -46,6 +47,7 @@ export function WelcomeScreen({ onSignIn, onCreate }) {
             <a class="welcome-door welcome-get" href={app.url} target="_blank" rel="noopener">{app.label}</a>
             <p class="welcome-app-line">{app.line}</p>
             {app.beta && <a class="welcome-app-beta" href={app.beta.url} target="_blank" rel="noopener">{app.beta.label}</a>}
+            {app.apk && <a class="welcome-app-beta" href={app.apk.url} rel="noopener" onClick={openLatestApk}>{app.apk.label}</a>}
           </div>
         )}
         {!app && (
