@@ -15,7 +15,11 @@ import SwiftUI
 /// view, this button included) has no lifted snapshot to animate back.
 struct AccountTabHoldItem<Label: View>: View {
     @ObservedObject var configService: ConfigService
-    @ObservedObject var nostrService: NostrService
+    /// Not observed: the rows are built from it when a hold lands. Watching
+    /// it rebuilt the button on every profile batch (dock perf review
+    /// 2026-11-29 #1); only the accounts' names stay live, for VoiceOver.
+    let nostrService: NostrService
+    @ObservedObject private var accountNames = DockAccountNames.shared
     let primary: () -> Void
     /// On the Duo's side rail: the menu opens beside the picture, and a tap
     /// opens it too (the rail's picture has no other tap).

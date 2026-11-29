@@ -8,7 +8,10 @@ import SwiftUI
 /// Feeds) sits right above it. Hidden feeds are left out.
 struct FeedTabHoldItem: View {
     let selected: Bool
-    @ObservedObject var feedService: FeedService
+    /// Not observed: read when a hold lands or a feed is picked. Watching it
+    /// rebuilt the tab on every live note (dock perf review 2026-11-29 #1).
+    let feedService: FeedService
+    @ObservedObject private var feedMode = DockFeedMode.shared
     let onTap: () -> Void
     /// On the Duo's side rail: the menu opens beside the tab.
     var beside = false
@@ -28,7 +31,7 @@ struct FeedTabHoldItem: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Feed")
-        .accessibilityValue(feedService.feedMode.displayName)
+        .accessibilityValue(feedMode.mode.displayName)
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
         .accessibilityHint("Hold to pick a feed")
         .accessibilityAction { onTap() }

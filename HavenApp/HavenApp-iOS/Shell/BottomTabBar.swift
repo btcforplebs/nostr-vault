@@ -14,11 +14,17 @@ struct BottomTabBar: View {
     @ObservedObject var relayManager: RelayProcessManager
     /// The news dot, read through relayManager; observed here so it stays live.
     @ObservedObject private var vaultNews = VaultNewsState.shared
-    @ObservedObject var nostrService: NostrService
+    /// Not observed: the dock shows only the active picture from it
+    /// (`DockActiveAvatar`). Watching it rebuilt the bar on every profile
+    /// batch (dock perf review 2026-11-29 #1).
+    let nostrService: NostrService
+    @ObservedObject private var activeAvatar = DockActiveAvatar.shared
     /// The unread total only: observing all of DMService redrew the bar on
     /// every change to any conversation (Messages perf review 2026-11-28 #2).
     @ObservedObject private var dmUnread = DMUnreadBadge.shared
-    @ObservedObject var feedService: FeedService
+    /// Not observed: only handed to the Feed tab and its triple-tap. Watching
+    /// it rebuilt the bar on every live note (dock perf review 2026-11-29 #1).
+    let feedService: FeedService
     /// iPad landscape: the same items stacked down a slim sidebar, no fold.
     var vertical = false
     /// The rail sits on the window's right edge (the open folding iPhone),
@@ -292,7 +298,7 @@ struct BottomTabBar: View {
             accountSwitchButton {
                 chrome.reset()
             } label: {
-                AvatarView(url: nostrService.profiles[activeHex]?.pictureURL, pubkey: activeHex, size: 36)
+                AvatarView(url: activeAvatar.url, pubkey: activeHex, size: 36)
                     .overlay(
                         Circle()
                             .stroke(Color.havenPurple.opacity(0.6), lineWidth: 2)
@@ -399,7 +405,7 @@ struct BottomTabBar: View {
             }
         } label: {
             VStack(spacing: 4) {
-                AvatarView(url: nostrService.profiles[activeHex]?.pictureURL, pubkey: activeHex, size: 24)
+                AvatarView(url: activeAvatar.url, pubkey: activeHex, size: 24)
                     .overlay(
                         Circle()
                             .stroke(selected ? Color.havenPurple : Color.ink.opacity(0.5), lineWidth: selected ? 2 : 1)
