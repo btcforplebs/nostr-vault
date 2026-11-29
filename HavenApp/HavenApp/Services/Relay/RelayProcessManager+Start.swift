@@ -236,18 +236,11 @@ extension RelayProcessManager {
         // the relay reads here can never be missed by the auto-restart.
         let inputs = RelayConfiguration.launchInputs(config: config, relayDataDir: relayDataDir)
 
-        // First run: setup also reads their own servers / the other vault.
-        RelayConfiguration.writeImportSeedRelays(config: config, under: relayDataDir, alsoFrom: firstRunAlsoFrom ?? [])
-        
-        let blastrRelaysURL = relayDataDir.appendingPathComponent(config.blastrRelaysFile)
-        if let data = try? encoder.encode(inputs.blastrRelays) {
-            try? data.write(to: blastrRelaysURL)
-        }
-
-        let dmRelaysURL = relayDataDir.appendingPathComponent("relays_dm.json")
-        if let data = try? encoder.encode(inputs.dmRelays) {
-            try? data.write(to: dmRelaysURL)
-        }
+        // Seed, broadcast and DM lists: the same writer a live reload uses
+        // (applySavedConfig). First run: setup also reads their own servers /
+        // the other vault.
+        try? RelayConfiguration.writeReloadableListFiles(config: config, inputs: inputs, under: relayDataDir,
+                                                         alsoFrom: firstRunAlsoFrom ?? [])
 
         // whitelisted_npubs.json and private_reader_npubs.json
         HavenConfig.writeVaultAccountFiles(whitelist: inputs.whitelistedNpubs, readers: inputs.privateReaderNpubs,
