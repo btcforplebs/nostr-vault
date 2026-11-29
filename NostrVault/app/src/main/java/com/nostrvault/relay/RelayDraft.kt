@@ -109,12 +109,14 @@ object RelayDraft {
     }
 
     /**
-     * When this device last changed its own lists (config `relayListUpdatedAt` /
-     * `dmRelaysUpdatedAt`): a Save kept here, or the published copy it adopted.
+     * When a Save last kept an edit on this device only (config `relayListHeldAt` /
+     * `dmRelaysHeldAt`). Not the `UpdatedAt` stamps: those are also set by the
+     * pre-stamp migration, adoption and other publishers, and a device copy that
+     * never joined the published relays must not win (Tron #2742).
      */
     data class DeviceStamps(val relayListAt: Long? = null, val dmsAt: Long? = null)
 
-    fun stamps(cfg: HavenConfig) = DeviceStamps(cfg.relayListUpdatedAt, cfg.dmRelaysUpdatedAt)
+    fun stamps(cfg: HavenConfig) = DeviceStamps(cfg.relayListHeldAt, cfg.dmRelaysHeldAt)
 
     /**
      * Whether a published list's jobs go over this device's lists. Not when it

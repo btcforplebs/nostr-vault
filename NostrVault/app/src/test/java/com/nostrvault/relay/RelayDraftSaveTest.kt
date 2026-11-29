@@ -96,4 +96,33 @@ class RelayDraftSaveTest {
         val s = RelayDraft.start(lists.copy(dms = listOf(primal)), published, device = device)
         assertTrue(s.draft.dms.none { key(it) == key(damus) })
     }
+
+    // Tron #2742: the pre-stamp migration (OwnRelayList.adopting) stamps an upgraded install's
+    // relayListUpdatedAt without adopting anything. That stamp must not let a device copy that
+    // never joined the published relays win: the next Read/Write edit would publish them away.
+    @Test fun `an UpdatedAt stamp alone does not drop published relays`() {
+        val cfg = HavenConfig(feedRelays = listOf(damus), blastrRelays = listOf(damus), relayListUpdatedAt = 200)
+        val published = RelayDraft.Published(
+            read = listOf(damus, land, primal), write = listOf(damus, land, primal),
+            relayListKnown = true, dmListKnown = true, relayListAt = 100,
+        )
+        val s = RelayDraft.start(RelayMatrix.lists(cfg), published, device = RelayDraft.stamps(cfg))
+        val edited = RelayDraft.toggle(s, key(damus), Job.WRITE)
+        val plan = RelayDraft.plan(edited, "", "")
+        val urls = plan.relayListTags!!.map { key(it[1]) }.toSet()
+        assertTrue(key(land) in urls && key(primal) in urls)
+        assertTrue(plan.relayListChanges.none { key(it.url) == key(land) || key(it.url) == key(primal) })
+    }
+
+    @Test fun `only the held stamps reach overlays`() {
+        val cfg = HavenConfig(relayListUpdatedAt = 200, dmRelaysUpdatedAt = 200)
+        assertEquals(RelayDraft.DeviceStamps(), RelayDraft.stamps(cfg))
+        assertEquals(RelayDraft.DeviceStamps(300, 400), RelayDraft.stamps(cfg.copy(relayListHeldAt = 300, dmRelaysHeldAt = 400)))
+    }
+
+    @Test fun `adopting a published list clears the held stamp`() {
+        val cfg = HavenConfig(relayListUpdatedAt = 100, relayListHeldAt = 100)
+        val out = OwnRelayList.adopting(cfg, listOf(land), listOf(land), publishedAt = 150, now = 200)
+        assertNull(out.relayListHeldAt)
+    }
 }

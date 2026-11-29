@@ -58,7 +58,7 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
         val action = DMInbox.syncAction(config.dmInboxRelays, config.dmRelaysUpdatedAt, published, newest?.second)
         if (action == DMInbox.SyncAction.ADOPT && newest != null && published != null) {
             configStore.updateAsync {
-                it.copy(dmRelays = published.ifEmpty { it.dmRelays }, dmRelaysUpdatedAt = newest.second)
+                it.copy(dmRelays = published.ifEmpty { it.dmRelays }, dmRelaysUpdatedAt = newest.second, dmRelaysHeldAt = null)
             }
             if (BuildConfig.DEBUG) Log.i(TAG, "Adopted published DM inbox list (${published.size} relays)")
         }
@@ -567,7 +567,7 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
             }
             val tags = ListMerge.edit("relay", event.tags, listOfNotNull(newInbox.ifBlank { null }), listOfNotNull(oldInbox.ifBlank { null }))
             if (tags == event.tags) return@launch
-            configStore.update { it.copy(dmRelaysUpdatedAt = System.currentTimeMillis() / 1000) }
+            configStore.update { it.copy(dmRelaysUpdatedAt = System.currentTimeMillis() / 1000, dmRelaysHeldAt = null) }
             signAndPost(kind = 10050, content = "", tags = tags, forceOwner = true, notBefore = ListMerge.notBefore(event))
         }
     }

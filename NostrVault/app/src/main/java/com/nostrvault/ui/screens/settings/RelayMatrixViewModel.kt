@@ -203,6 +203,13 @@ class RelayMatrixViewModel @Inject constructor(
                 // Edited here: kept until a newer relay list is published elsewhere.
                 val edited = state.draft.read != state.start.read || state.draft.write != state.start.write
                 if (edited) it.copy(relayListUpdatedAt = System.currentTimeMillis() / 1000) else it
+            }.let {
+                // Only an edit Save held here goes over the published list at the next open; a publish ends it.
+                val now = System.currentTimeMillis() / 1000
+                it.copy(
+                    relayListHeldAt = if (plan.relayListHeld) now else if (plan.relayListTags != null) null else it.relayListHeldAt,
+                    dmRelaysHeldAt = if (plan.dmListHeld) now else if (plan.dmRelays != null) null else it.dmRelaysHeldAt,
+                )
             }
         }
         _notPublished.value = emptyList()
