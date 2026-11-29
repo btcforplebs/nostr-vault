@@ -1,9 +1,9 @@
 // One plain relay list under Settings › Relays (iPhone RelayMatrixView's DMs column and its Never Connect list): the
 // list's relays with Remove, an Add field, and Save and publish. `kind` 10050 is where people send you messages
-// (NIP-17); 10006 is the relays your apps should never connect to (NIP-51). Draws early and locks editing until every
-// relay has been asked, as RelaysPage.
+// (NIP-17); 10006 is the relays your apps should never connect to (NIP-51). Draws early and locks editing until the
+// newest copy is known, as RelaysPage.
 import { useEffect, useState } from "preact/hooks"
-import { latestList, publishList, ListNotSaved, NO_RELAY_LIST, relayUrl, relayUrlError, urlEntries, urlTags, addUrl, removeUrl, sameRows, neverConnectProblem } from "../net/list-edit.js"
+import { latestList, publishList, ListNotSaved, NO_RELAY_LIST, relayUrl, relayUrlError, urlEntries, urlTags, addUrl, removeUrl, sameRows, neverConnectProblem, publishedLine } from "../net/list-edit.js"
 import { SkeletonList } from "../components/Loading.jsx"
 
 export function RelayUrlList({ ctx, kind, title, note, empty, needsOne = false, removeLabel = "Remove" }) {
@@ -35,7 +35,7 @@ export function RelayUrlList({ ctx, kind, title, note, empty, needsOne = false, 
     try {
       const { event, relays } = await publishList(ctx, kind, urlTags(urls, loaded.event), { previous: loaded.event })
       setLoaded({ event, checked: true }); setUrls(urlEntries(event))
-      setStatus(`Published to ${relays.filter(r => r.ok).length} of ${relays.length} relays.`)
+      setStatus(publishedLine(relays))
       if (kind === 10006) ctx.reloadAccount?.().catch(() => {}) // the pool takes the new Never Connect list now
     } catch (e) {
       if (e instanceof ListNotSaved && e.checked) { setLoaded({ event: e.latest, checked: true }); setUrls(urlEntries(e.latest)) }

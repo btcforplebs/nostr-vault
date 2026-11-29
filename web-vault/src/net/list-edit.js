@@ -4,7 +4,7 @@
 import { pool, publishRelays, uniq, DEFAULT_RELAYS, PROFILE_RELAYS } from "./pool.js"
 import { checkSigned } from "./sync.js"
 import { serverUrl } from "./upload.js"
-import { askRelay, editKnown, MAX_SKEW } from "./follows.js"
+import { askRelay, followListKnown, INDEX_RELAY, MAX_SKEW } from "./follows.js"
 import { verifyEvent } from "nostr-tools/pure"
 import { keepUndoCopy } from "./list-merge-save.js"
 import { relayKey } from "./own-relays.js"
@@ -21,49 +21,83 @@ const verifiedCopy = ({ id, pubkey, created_at, kind, tags, content, sig }) => {
 const listRelays = ctx => uniq([...ctx.account.relays.read, ...ctx.account.relays.write, ...DEFAULT_RELAYS, ...PROFILE_RELAYS])
 
 /**
- * Whether the newest list is known, by follows.js's rule (editKnown), counting the account's own relays (`asked` of
- * them, `answered` sent their EOSE; the defaults and purplepag.es are asked too and count only towards `heard`, every
- * relay that answered): a found copy (`found`) needs more than half of the own relays and at least two answers in all,
- * and is the newest among them; "no list at all" needs every own relay. One relay's answer alone is never enough: it may
- * send an old copy while a slower one holds a newer one another app saved. A copy from this browser or a default relay
- * alone, with the user's relays down, says nothing about what those relays hold.
+ * Whether the newest list is known: the follow list's rule (follows.js followListKnown, Logen 2026-11-27 b6e725ef),
+ * counting the account's own relays: its 10002's write relays (`asked`), those that connected (`reached`: an own
+ * relay whose socket failed drops out, so a dead relay in the list never blocks the edit that removes it), and those
+ * that sent their EOSE (`answered`).
+ *  - At least 2 own relays answering, always. One reached own relay may count purplepag.es (`indexAnswered`) as its
+ *    second answer: an account with one relay listed (Logen 2026-11-27 b219c87b), or one whose other relays are all
+ *    dead (W1, Tidy's relays review 2026-11-28).
+ *  - A found copy: more than half of the reached own relays answering; it is the newest among them.
+ *  - "No list at all": every own relay answering, dead ones too: the one that didn't may hold the only copy.
+ * `standIns`: the account has no 10002, so the relays asked for one are the defaults it uses meanwhile, not its own:
+ * "none" then needs every one of them that connected to answer (a dead default holds nobody's list; W1c).
  */
-export function listKnown({ asked, answered, heard, found }) {
-  return editKnown({ asked, answered, heard, found })
+export function listKnown({ asked, reached = asked, answered, found, indexAnswered = false, standIns = false }) {
+  if (!asked) return false
+  if (standIns && !found) return reached > 0 && answered === reached && answered + (indexAnswered ? 1 : 0) >= 2
+  return followListKnown({ asked: reached === 1 ? 1 : asked, reached, answered, found, indexAnswered })
 }
 
 /**
- * The newest `kind` list the account signed. -> { event, checked, asked, answered }; `checked` is listKnown. Offline,
- * or with the user's relays not answering, it is false, and a page must not save: its copy may be old, or "no list"
- * may be a list nobody could reach. Each relay is asked with follows.js's askRelay, which counts only a real EOSE (a
- * relay that never connected, closed the subscription or timed out is not an answer). Copies dated MAX_SKEW or more
- * ahead are skipped, as follows.js does, so one bad clock can't pin the list in the future. A newer copy from the
- * relays is kept in Haven.
+ * The newest `kind` list the account signed. -> { event, checked, asked, reached, answered, noRelayList }; `checked`
+ * is listKnown. Offline, or with the user's relays not answering, it is false, and a page must not save: its copy may
+ * be old, or "no list" may be a list nobody could reach. Each relay is asked with follows.js's askRelay, which counts
+ * only a real EOSE (a relay that never connected, closed the subscription or timed out is not an answer) and says when
+ * its socket failed. Copies dated MAX_SKEW or more ahead are skipped, as follows.js does, so one bad clock can't pin the
+ * list in the future. A newer copy from the relays is kept in Haven.
  * Each relay is asked on its own: `on({ event })` gets Haven's copy at once and each newer one as a relay sends it, so
- * a page can draw before the slowest relay answers. The promise still waits for every relay (or its timeout), because
- * an edit must start from the newest copy anywhere. `ask` and `at` are for tests.
+ * a page can draw before the slowest relay answers. The promise settles as soon as the copy is known, counting every
+ * own relay still asking as reached and silent, so one relay that never answers no longer holds the page for its whole
+ * timeout (Trix's perf review 1: 6.0 s to edit, 10.5 s to save). Until then it waits for every relay. A slower relay's
+ * newer copy after that is still kept in Haven, and Save's own read (publishList) finds it and refuses the stale edit.
+ * `ask` and `at` are for tests.
  */
 export async function latestList(ctx, kind, { ask = askRelay, online = globalThis.navigator?.onLine !== false, on, at = now() } = {}) {
   const me = ctx.session.pubkey
   const filter = { kinds: [kind], authors: [me] }
   const ok = e => e?.kind === kind && e.pubkey === me && e.created_at < at + MAX_SKEW && verifiedCopy(e)
-  // The user's own relays: those their 10002 names (pool.js relayLists `listed`). With no 10002 there are none, and a
-  // list is unknown (`noRelayList`) rather than decided by the defaults. The 10002 itself is looked for where it lives
-  // when the account has none yet: the account's relays as they stand (the defaults) and the index relays.
-  const own = kind === 10002 ? uniq([...ctx.account.relays.read, ...ctx.account.relays.write]) : uniq(ctx.account.relays.listed ?? [])
+  // The user's own relays: the write relays their 10002 names (pool.js relayLists `listed`): under NIP-65 your lists
+  // live on your outbox relays, so a read-only inbox relay that never holds them doesn't count (W1b). With no 10002
+  // there are none, and a list is unknown (`noRelayList`) rather than decided by the defaults. The 10002 itself is
+  // looked for where it lives when the account has none yet: the account's relays as they stand (the defaults, as
+  // stand-ins) and the index relays.
+  const listed = uniq(ctx.account.relays.listed ?? [])
+  const standIns = kind === 10002 && !listed.length
+  const own = kind === 10002 ? (standIns ? uniq(ctx.account.relays.write ?? []) : listed) : listed
   const noRelayList = !own.length
   const local = newest((await ctx.vault.outbox.query(filter).catch(() => [])).filter(ok))
-  if (!online) return { event: local, checked: false, asked: own.length, answered: 0, noRelayList }
+  if (!online) return { event: local, checked: false, asked: own.length, reached: own.length, answered: 0, noRelayList }
   if (local) on?.({ event: local })
-  let best = local, answered = 0, heard = 0
-  await Promise.all(listRelays(ctx).map(relay => ask(relay, filter).catch(() => ({ events: [], answered: false })).then(r => {
-    const evs = (r?.events ?? []).filter(ok)
-    if (r?.answered) { heard++; if (own.includes(relay)) answered++ }
-    const ev = newest(evs)
-    if (ev && (!best || ev.created_at > best.created_at)) { best = ev; on?.({ event: ev }) }
-  })))
-  if (best && best !== local) await ctx.vault.outbox.event(best).catch(() => {})
-  return { event: best, checked: listKnown({ asked: own.length, answered, heard, found: !!best }), asked: own.length, answered, noRelayList }
+  const relays = listRelays(ctx)
+  let best = local, answered = 0, failed = 0, left = relays.length, indexAnswered = false, settled = false
+  const known = (reached = own.length - failed) => listKnown({ asked: own.length, reached, answered, found: !!best, indexAnswered, standIns })
+  const result = () => ({ event: best, checked: known(), asked: own.length, reached: own.length - failed, answered, noRelayList })
+  return new Promise(resolve => {
+    const finish = () => {
+      if (settled) return
+      settled = true
+      if (best && best !== local) ctx.vault.outbox.event(best).catch(() => {})
+      resolve(result())
+    }
+    if (!relays.length) return finish()
+    for (const relay of relays) {
+      Promise.resolve().then(() => ask(relay, filter)).catch(() => ({ events: [], answered: false })).then(r => {
+        const mine = own.includes(relay)
+        if (r?.answered) { if (mine) answered++; else if (relay === INDEX_RELAY) indexAnswered = true }
+        else if (mine && r?.connected === false) failed++
+        const ev = newest((r?.events ?? []).filter(ok))
+        if (ev && (!best || ev.created_at > best.created_at)) {
+          best = ev
+          if (settled) ctx.vault.outbox.event(ev).catch(() => {}) // a straggler's newer copy: kept for Save's re-read
+          else on?.({ event: ev })
+        }
+        left--
+        // Early: a found copy is known even if every own relay still asking turns out silent.
+        if (!left || (best && known())) finish()
+      })
+    }
+  })
 }
 
 /** What a list page says when the account has no relay list (kind 10002) yet, so its own relays aren't known. */
@@ -73,6 +107,35 @@ export const NO_RELAY_LIST = "Your own relays aren't known: you have no relay li
  *  `latest` is the newest copy found (to start the edit again from), `checked` whether it can be trusted. */
 export class ListNotSaved extends Error {
   constructor(message, latest, checked) { super(message); this.name = "ListNotSaved"; this.latest = latest; this.checked = checked }
+}
+
+/** How long Save waits for the other relays once one took the list (Trix's perf review 1: a relay that never sends
+ *  its OK held Save 4.4 s more). The sends carry on after; the page says how many are still going. */
+export const PUBLISH_GRACE_MS = 1500
+
+/**
+ * Each relay's answer to a list send: -> [{ url, ok, message, pending }]. Waits for every relay, or, once one has
+ * taken it, `graceMs` more: a relay still sending then is `pending` (not ok, not refused). With none taken it waits
+ * for every answer, so "no relay took it" is never said early.
+ */
+export async function sendList(urls, sends, { graceMs = PUBLISH_GRACE_MS } = {}) {
+  const out = urls.map(url => ({ url, ok: false, pending: true, message: "still sending" }))
+  const each = sends.map((p, i) => Promise.resolve(p).then(
+    v => { out[i] = { url: urls[i], ok: true, message: v } },
+    e => { out[i] = { url: urls[i], ok: false, message: String(e?.message ?? e) } }))
+  const all = Promise.all(each)
+  const firstOk = new Promise(resolve => { sends.forEach(p => Promise.resolve(p).then(resolve, () => {})); all.then(resolve) })
+  await firstOk
+  let timer
+  await Promise.race([all, new Promise(r => { timer = setTimeout(r, graceMs) })])
+  clearTimeout(timer)
+  return out.map(r => ({ ...r }))
+}
+
+/** "Published to 5 of 6 relays" for a Save's status line, with how many are still sending. */
+export function publishedLine(relays) {
+  const ok = relays.filter(r => r.ok).length, going = relays.filter(r => r.pending).length
+  return `Published to ${ok} of ${relays.length} relays${going ? ` (${going} still sending)` : ""}.`
 }
 
 /** Lists whose save keeps the old version in the vault first and stores the new one there before relays: the emoji
@@ -85,9 +148,10 @@ const VAULT_FIRST_KINDS = new Set([10030])
  * `previous` turned up (another app saved meanwhile) it refuses with that copy, so the edit is made again on top of
  * it rather than signed over it. Its time is after the old copy's, so relays take it as the newer one even with a slow
  * clock. Kept in Haven once a relay took it.
- * -> { event, relays: [{ url, ok, message }] }; throws ListNotSaved, or when signing fails or no relay took it.
+ * -> { event, relays: [{ url, ok, message, pending }] } (sendList); throws ListNotSaved, or when signing fails or no
+ * relay took it.
  */
-export async function publishList(ctx, kind, tags, { previous, also = [], latest } = {}) {
+export async function publishList(ctx, kind, tags, { previous, also = [], latest, graceMs = PUBLISH_GRACE_MS } = {}) {
   // An empty relay list or DM inbox is never signed: nobody could find your relays or reach your DMs (Tron #1991).
   const relayTag = { 10002: "r", 10050: "relay" }[kind]
   if (relayTag && !(tags ?? []).some(t => t[0] === relayTag && t[1]))
@@ -111,8 +175,7 @@ export async function publishList(ctx, kind, tags, { previous, also = [], latest
     if (!kept?.ok && !/^duplicate:/.test(kept?.message ?? "")) throw new Error(`Not saved: your vault refused the new list (${kept?.message || "no answer"}). Nothing was sent to your relays.`)
   }
   const urls = uniq([...publishRelays([...ctx.account.relays.write, ...also]).network, ...PROFILE_RELAYS])
-  const results = await Promise.allSettled(pool.publish(urls, event))
-  const relays = results.map((r, i) => ({ url: urls[i], ok: r.status === "fulfilled", message: r.status === "fulfilled" ? r.value : String(r.reason?.message ?? r.reason) }))
+  const relays = await sendList(urls, pool.publish(urls, event), { graceMs })
   if (!relays.some(r => r.ok)) throw new Error(`No relay took it (0 of ${urls.length})`)
   if (!vaultFirst) await ctx.vault.outbox.event(event).catch(() => {})
   return { event, relays }

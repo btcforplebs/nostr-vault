@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from "preact/hooks"
 import { READ_ONLY } from "../signer/readonly.js"
 import { serverUrl, DEFAULT_MEDIA_SERVERS } from "../net/upload.js"
 import { testServer, SERVER_STATES } from "../net/blossom-gallery.js"
-import { latestList, publishList, ListNotSaved, NO_RELAY_LIST, serverEntries, serverTags, addServer, removeServer, serverProblem, sameRows, isMeshServer } from "../net/list-edit.js"
+import { latestList, publishList, ListNotSaved, NO_RELAY_LIST, serverEntries, serverTags, addServer, removeServer, serverProblem, sameRows, isMeshServer, publishedLine } from "../net/list-edit.js"
 import { SkeletonList } from "../components/Loading.jsx"
 import { MeshPhotosSwitch } from "../components/MeshPhotosSwitch.jsx"
 import { SuggestedServers } from "../components/SuggestedServers.jsx"
@@ -71,7 +71,7 @@ export function MediaServersPage({ ctx }) {
     try {
       const { event, relays } = await publishList(ctx, 10063, serverTags(urls, loaded.event), { previous: loaded.event })
       setLoaded({ event, checked: true }); setUrls(serverEntries(event))
-      setStatus(`Published to ${relays.filter(r => r.ok).length} of ${relays.length} relays. New photos go to ${serverEntries(event).find(u => !isMeshServer(u))} first.`)
+      setStatus(`${publishedLine(relays)} New photos go to ${serverEntries(event).find(u => !isMeshServer(u))} first.`)
       dirtyNow.current = false
       return true
     } catch (e) {
