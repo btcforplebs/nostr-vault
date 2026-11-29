@@ -19,7 +19,7 @@ object ReplyRelayHint {
         return writeRelays.firstNotNullOfOrNull(::reachable) ?: ""
     }
 
-    private fun reachable(raw: String): String? {
+    internal fun reachable(raw: String): String? {
         val url = raw.trim()
         if (!url.lowercase().startsWith("wss://")) return null
         val hostPort = url.substring("wss://".length)

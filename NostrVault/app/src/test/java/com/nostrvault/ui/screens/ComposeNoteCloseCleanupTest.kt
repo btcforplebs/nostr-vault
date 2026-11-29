@@ -58,6 +58,7 @@ class ComposeNoteCloseCleanupTest {
         io.mockk.mockkStatic("com.nostrvault.service.NostrServiceSigningKt")
         every { nostr.profiles } returns MutableStateFlow(emptyMap())
         every { nostr.serverLists } returns MutableStateFlow(emptyMap())
+        every { nostr.outboxRelays } returns MutableStateFlow(emptyMap())
         coEvery { nostr.signEventAsync(any(), any(), any(), any(), any(), any(), any(), any()) } answers {
             NostrEvent("e".repeat(64), "f".repeat(64), 1_793_000_000, firstArg<Int>(), thirdArg(), secondArg(), "s")
         }

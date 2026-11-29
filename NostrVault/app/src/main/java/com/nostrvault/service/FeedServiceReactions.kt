@@ -42,10 +42,12 @@ import com.nostrvault.ui.components.ReactionChoice
             // that author's relays for it.
             // Only the note itself: a repost found under its original's id
             // would name the reposter and kind 6.
+            // Hints: where the note and its author are found (their first outbox).
             val reactionTags = (tags ?: findNote(noteId)?.takeIf { it.id == noteId }.let { note ->
+                val hint = com.nostrvault.relay.OutboxHints.of(note?.pubkey, nostrService.outboxRelays.value)
                 buildList {
-                    add(listOf("e", noteId))
-                    note?.pubkey?.let { add(listOf("p", it)) }
+                    add(if (hint != null) listOf("e", noteId, hint) else listOf("e", noteId))
+                    note?.pubkey?.let { add(if (hint != null) listOf("p", it, hint) else listOf("p", it)) }
                     note?.kind?.let { add(listOf("k", it.toString())) }
                 }
             }) + ReactionChoice.emojiTags(content, emojiTag)
@@ -235,8 +237,10 @@ import com.nostrvault.ui.components.ReactionChoice
 
             val rawEvent = rawEventCache[originalId] ?: ""
             val config = configStore.config.value
-            // NIP-18: e tag MUST include a relay URL as its third entry.
-            val relayHint = config.activeFeedRelays.firstOrNull()
+            // NIP-18: e tag MUST include a relay URL as its third entry: the
+            // original's author's first outbox, where readers look for it.
+            val authorHint = com.nostrvault.relay.OutboxHints.of(originalPubkey, nostrService.outboxRelays.value)
+            val relayHint = authorHint ?: config.activeFeedRelays.firstOrNull()
                 ?: config.activeBlastrRelays.firstOrNull()
                 ?: (config.nostrURL ?: "")
 
@@ -246,7 +250,7 @@ import com.nostrvault.ui.components.ReactionChoice
             val repostKind = if (originalKind == 1) 6 else 16
             val tags = buildList {
                 add(listOf("e", originalId, relayHint))
-                originalPubkey?.let { add(listOf("p", it)) }
+                originalPubkey?.let { add(if (authorHint != null) listOf("p", it, authorHint) else listOf("p", it)) }
                 if (repostKind == 16) add(listOf("k", originalKind.toString()))
             }
             val event = runCatching {

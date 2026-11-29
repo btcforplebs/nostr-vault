@@ -805,6 +805,7 @@ class ComposeNoteViewModel @Inject constructor(
                     // Mentions read from the same text a direct post reads them
                     // from, minus the media lines (URLs carry no nostr: refs).
                     tags.addAll(extractMentionPTags(baseContent + (quoteSuffix ?: ""), tags))
+                    withOutboxHints(tags, eventKind)
                     val queued = QueuedMediaPost(
                         accountNpub = lock.npub,
                         // The queue puts every link at the end itself, as before.
@@ -837,6 +838,8 @@ class ComposeNoteViewModel @Inject constructor(
 
                 // 2b. Add p-tags for inline @mentions (nostr:npub/nprofile refs).
                 tags.addAll(extractMentionPTags(finalContent, tags))
+                // Where to find each note and person named (their first outbox).
+                withOutboxHints(tags, eventKind)
 
                 // 2c. NIP-24 `t` tags. Without these a note typed with #bitcoin
                 // is invisible to hashtag feeds — including our own search,
