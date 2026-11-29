@@ -87,8 +87,9 @@ extension ProfileFeedLoader {
         var urls: [URL] = []
         var seen = Set<String>()
         let ownLedger = usesOwnLedger
-        // damus and primal answer COUNT; most other popular relays reject it.
-        let candidates = ["wss://relay.damus.io", "wss://relay.primal.net"]
+        // primal answers COUNT; most other popular relays reject it. damus
+        // did too, but bans us (Logen 2026-11-29).
+        let candidates = ["wss://relay.primal.net"]
             + config.activeFeedRelays.prefix(3)
         for str in candidates where seen.insert(str).inserted {
             if let url = URL(string: str) { urls.append(url) }
@@ -291,7 +292,7 @@ extension ProfileFeedLoader {
         }
     }
 
-    /// nos.lol, primal and snort, for someone with no write relays known.
+    /// primus, primal and snort, for someone with no write relays known.
     private func addFallbackRelays() {
         let extra = ProfilePostsLoadPlan.fallbackRelays(
             writeRelays: nostrService.outboxRelays[pubkey], asked: askedRelays)

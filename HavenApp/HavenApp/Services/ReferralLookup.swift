@@ -10,9 +10,11 @@ enum ReferralLookup {
     /// Where profiles and follow lists are asked for. purplepag.es keeps
     /// exactly these kinds; the others are the big public relays most lists
     /// also reach.
-    static let relays = ["wss://purplepag.es", "wss://relay.primal.net", "wss://relay.damus.io", "wss://relay.nos.social"]
-    /// Lists are the heavy read, so they come from two relays only.
-    static let listRelays = ["wss://purplepag.es", "wss://relay.primal.net"]
+    /// primus first: the referrer is in the social graph by definition.
+    /// No damus (it bans us, Logen 2026-11-29).
+    static let relays = [RelayRequestBudget.primus, "wss://purplepag.es", "wss://relay.primal.net", "wss://relay.nos.social"]
+    /// Lists are the heavy read, so they come from three relays only.
+    static let listRelays = [RelayRequestBudget.primus, "wss://purplepag.es", "wss://relay.primal.net"]
 
     struct Person {
         let pubkey: String

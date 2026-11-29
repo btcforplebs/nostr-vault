@@ -18,8 +18,10 @@ enum ProfilePostsLoadPlan {
 
     /// Big public relays most people post to, asked when the person has no
     /// relay list with write relays in it.
+    /// primus first (the social graph), beside open relays for strangers;
+    /// never nos.lol (Logen 2026-11-29).
     static let noRelayListFallback = [
-        "wss://nos.lol",
+        RelayRequestBudget.primus,
         "wss://relay.primal.net",
         "wss://relay.snort.social",
     ]

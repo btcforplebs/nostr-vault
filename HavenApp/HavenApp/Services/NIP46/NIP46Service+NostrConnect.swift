@@ -23,9 +23,10 @@ extension NIP46Service {
 
     /// relay.powr.build is the relay Clave's push proxy watches, so a request
     /// there wakes Clave even when it is closed, and it keeps kind 24133 so an
-    /// answer sent while we were suspended can be read back. damus keeps them
-    /// too.
-    nonisolated static let nostrConnectRelays = ["wss://relay.powr.build", "wss://relay.damus.io"]
+    /// answer sent while we were suspended can be read back.
+    /// relay.btcforplebs.com took a stranger's 24133 live (2026-11-29) and
+    /// replaces damus, which bans us (Logen 2026-11-29). Same as Android.
+    nonisolated static let nostrConnectRelays = ["wss://relay.powr.build", "wss://relay.btcforplebs.com"]
 
     /// Where Clave sends the user back after they approve (its `callback=`).
     /// Any nostrvault:// URL just brings the app forward.

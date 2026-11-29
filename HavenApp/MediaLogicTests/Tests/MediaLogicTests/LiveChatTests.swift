@@ -123,11 +123,14 @@ final class LiveChatTests: XCTestCase {
         let ordered = LiveChat.chatRelays(streamRelays: ["wss://streamer.example"],
                                           userRelays: ["wss://my.relay"])
         XCTAssertEqual(ordered.first, "wss://streamer.example")
-        XCTAssertEqual(Array(ordered.dropFirst(1).prefix(3)), LiveChat.defaultChatRelays)
-        XCTAssertEqual(ordered.last, "wss://my.relay")
+        XCTAssertEqual(Array(ordered.dropFirst(1).prefix(LiveChat.defaultChatRelays.count)), LiveChat.defaultChatRelays)
+        XCTAssertEqual(ordered.dropLast().last, "wss://my.relay")
         // Five sockets is the budget, and zap.stream is the first thing cut:
-        // it is asked only when nothing better filled the list.
-        XCTAssertFalse(ordered.contains(LiveChat.streamRelay))
+        // it is asked only when nothing better filled the list (two
+        // defaults since damus left, 2026-11-29, so here it comes last).
+        XCTAssertEqual(ordered.last, LiveChat.streamRelay)
+        XCTAssertFalse(LiveChat.chatRelays(streamRelays: ["wss://s.example"], userRelays: ["wss://u1.example", "wss://u2.example"])
+            .contains(LiveChat.streamRelay))
         XCTAssertEqual(LiveChat.chatRelays(streamRelays: [], userRelays: []).last, LiveChat.streamRelay)
     }
 
@@ -144,7 +147,7 @@ final class LiveChatTests: XCTestCase {
         let ordered = LiveChat.chatRelays(streamRelays: ["", "https://example.com", "not a url"],
                                           userRelays: ["wss://a.relay", "wss://b.relay"], limit: 3)
         XCTAssertEqual(ordered.count, 3)
-        XCTAssertEqual(ordered, LiveChat.defaultChatRelays)
+        XCTAssertEqual(ordered, LiveChat.defaultChatRelays + ["wss://a.relay"])
         XCTAssertNil(LiveChat.normalizedRelay("https://example.com"))
         XCTAssertEqual(LiveChat.normalizedRelay(" wss://relay.example.com/ "), "wss://relay.example.com")
     }
