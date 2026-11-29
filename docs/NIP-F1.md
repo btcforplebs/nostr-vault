@@ -230,9 +230,10 @@ So that later features don't need changes to these rules:
 
 ## Related
 
-[NCC-05](https://github.com/imattau/nostr-community-conventions/blob/master/ncc-05/README.md), a Nostr Community Convention for identity-bound service locators, also lets a key holder tell others how to reach a service without DNS. The two work at different layers:
+[NCC-05](https://github.com/imattau/nostr-community-conventions/blob/master/ncc-05/README.md) is a Nostr Community Convention that also tells others how to reach a service without DNS. It works differently from this NIP.
 
-- This NIP puts a `fipsmesh` address into lists a user already publishes, such as relay lists and Blossom server lists. It defines no new event kind. The address names a mesh node, so it stays the same when the device changes networks.
-- NCC-05 publishes a separate locator record for a named service, as a `kind:30058` event. The record holds a list of endpoints and a lifetime, and is usually encrypted, so it can follow an address that changes.
+This NIP adds a `fipsmesh` address to lists people already publish, such as their relay list and their Blossom server list. It needs no new event kind. The address names a device by its mesh key, so it stays the same when the device moves to another network.
 
-They combine: an endpoint in an NCC-05 locator can use a `fipsmesh` address, in the form defined in "The `fipsmesh` address". A client that supports FIPS reaches that endpoint by the rules of this NIP. A client that does not skips it. Neither document depends on the other.
+NCC-05 uses its own event, `kind:30058`, for each service. That event lists the ways to reach the service and how long they stay valid. It is usually encrypted, and it is updated when an address changes.
+
+The two can work together. An NCC-05 endpoint can use a `fipsmesh` address in the form this NIP defines. A client with FIPS reaches it by the rules of this NIP, and a client without FIPS skips it. Neither one needs the other.
