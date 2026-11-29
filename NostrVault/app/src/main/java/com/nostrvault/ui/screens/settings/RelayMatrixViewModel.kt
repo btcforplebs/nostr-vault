@@ -214,15 +214,23 @@ class RelayMatrixViewModel @Inject constructor(
         }
         _notPublished.value = emptyList()
         val p = state.published
-        val notPublished = { name: String -> { ok: Boolean -> if (!ok) _notPublished.update { it + name } } }
+        // A publish that fails keeps the edit on this device: held again, so reopening doesn't undo it (D5).
+        val notPublished = { name: String, hold: (HavenConfig, Long) -> HavenConfig ->
+            { ok: Boolean ->
+                if (!ok) {
+                    _notPublished.update { it + name }
+                    configStore.update { hold(it, System.currentTimeMillis() / 1000) }
+                }
+            }
+        }
         // Save edits the newest copy, fetched now; the published copy the screen opened with is what it changed.
         plan.relayListTags?.let {
             nostrService.publishOwnerRelayListTags(
                 it, before = p.relayListBefore, openedAt = p.relayListAt,
-                onDone = notPublished("Relay list"),
+                onDone = notPublished("Relay list") { c, now -> c.copy(relayListHeldAt = now) },
             )
         }
-        plan.dmRelays?.let { nostrService.publishDMRelayList(it, before = p.dmsBefore, openedAt = p.dmListAt, onDone = notPublished("DM inbox")) }
+        plan.dmRelays?.let { nostrService.publishDMRelayList(it, before = p.dmsBefore, openedAt = p.dmListAt, onDone = notPublished("DM inbox") { c, now -> c.copy(dmRelaysHeldAt = now) }) }
         _draft.value = RelayDraft.saved(state, plan)
     }
 
