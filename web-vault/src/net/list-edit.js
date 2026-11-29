@@ -7,6 +7,8 @@ import { serverUrl } from "./upload.js"
 import { askRelay, editKnown, MAX_SKEW } from "./follows.js"
 import { verifyEvent } from "nostr-tools/pure"
 import { keepUndoCopy } from "./list-merge-save.js"
+import { relayKey } from "./own-relays.js"
+import { isPublicRelay } from "./never-connect.js"
 
 const newest = evs => evs.reduce((a, e) => (!a || e.created_at > a.created_at ? e : a), undefined)
 const now = () => Math.floor(Date.now() / 1000)
@@ -144,23 +146,30 @@ export function relayUrlError(typed) {
     : "That isn't a relay address. Type one like relay.example.com or wss://relay.example.com."
 }
 
-/** The list's relays as rows, in its order, read and write marks merged per address. Nothing is dropped. */
+/** One spelling per relay, for telling whether two addresses are the same relay (W2): lower-case host, no default
+ *  port (:443 on wss, :80 on ws), no trailing slash (own-relays.js relayKey). The list keeps the spelling it has. */
+export const sameRelay = (a, b) => (relayKey(a) ?? a) === (relayKey(b) ?? b)
+
+/** The list's relays as rows, in its order, read and write marks merged per relay (however each is spelled; the
+ *  first spelling stays). Nothing is dropped. */
 export function relayEntries(ev) {
   const rows = new Map()
   for (const t of ev?.tags ?? []) {
     if (t[0] !== "r" || !/^wss?:\/\//i.test(t[1] ?? "")) continue
     const url = t[1].trim().replace(/\/+$/, "")
-    const row = rows.get(url) ?? { url, read: false, write: false }
+    const key = relayKey(url) ?? url
+    const row = rows.get(key) ?? { url, read: false, write: false }
     if (t[2] !== "write") row.read = true
     if (t[2] !== "read") row.write = true
-    rows.set(url, row)
+    rows.set(key, row)
   }
   return [...rows.values()]
 }
 
-/** Added with Read and Write, the jobs people mean by "add a relay" (RelayMatrix.adding). Already there: both on. */
+/** Added with Read and Write, the jobs people mean by "add a relay" (RelayMatrix.adding). Already there, however it
+ *  was spelled: both on, and its row keeps its spelling. */
 export function addRelay(rows, url) {
-  return rows.some(r => r.url === url) ? rows.map(r => r.url === url ? { ...r, read: true, write: true } : r) : [...rows, { url, read: true, write: true }]
+  return rows.some(r => sameRelay(r.url, url)) ? rows.map(r => sameRelay(r.url, url) ? { ...r, read: true, write: true } : r) : [...rows, { url, read: true, write: true }]
 }
 
 /** Read or write switched; the last job a relay has can't be switched off (Remove takes it out). */
@@ -212,9 +221,15 @@ export const serverProblem = urls => urls.some(u => !isMeshServer(u)) ? "" : "Ke
 
 // ---- Plain relay lists: DM inbox (kind 10050, NIP-17) and Never Connect (kind 10006, NIP-51) ----
 
-/** The list's relays from its `relay` tags, in order, trailing slash dropped, each once. */
+/** The list's relays from its `relay` tags, in order, trailing slash dropped, each relay once however it is spelled. */
 export function urlEntries(ev, tag = "relay") {
-  return uniq((ev?.tags ?? []).filter(t => t[0] === tag && /^wss?:\/\//i.test(t[1] ?? "")).map(t => t[1].trim().replace(/\/+$/, "")))
+  const out = []
+  for (const t of ev?.tags ?? []) {
+    if (t[0] !== tag || !/^wss?:\/\//i.test(t[1] ?? "")) continue
+    const url = t[1].trim().replace(/\/+$/, "")
+    if (!out.some(u => sameRelay(u, url))) out.push(url)
+  }
+  return out
 }
 
 /** `relay` tags, the old copy's other tags kept. */
@@ -222,5 +237,13 @@ export function urlTags(urls, previous, tag = "relay") {
   return [...(previous?.tags ?? []).filter(t => t[0] !== tag), ...urls.map(u => [tag, u])]
 }
 
-export const addUrl = addServer
+/** A relay added to a plain list, unless it is already there in another spelling (W2). */
+export const addUrl = (urls, url) => urls.some(u => sameRelay(u, url)) ? urls : [...urls, url]
 export const removeUrl = removeServer
+
+/** Why a typed address can't go on Never Connect, or "" when it can (W5). The app never blocks a relay that isn't
+ *  public (plain ws://, home network, loopback, .onion, .local, a one-word host: never-connect.js isPublicRelay):
+ *  your own vault relay lives there, so such an entry would show as blocked while the app still connects to it. */
+export function neverConnectProblem(url) {
+  return isPublicRelay(url) ? "" : "Only public relays (wss:// with a full address like relay.example.com) can go on Never Connect. The app never blocks plain ws://, home-network, .onion or one-word addresses, because your own vault relay lives there."
+}

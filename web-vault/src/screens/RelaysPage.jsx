@@ -8,7 +8,7 @@ import { READ_ONLY } from "../signer/readonly.js"
 import { probeRelay, probeLine } from "../net/relay-probe.js"
 import { RelayUrlList } from "./RelayUrlList.jsx"
 import { RelaysRecommended } from "./RelaysRecommended.jsx"
-import { latestList, publishList, ListNotSaved, relayUrl, relayUrlError, relayEntries, addRelay, setJob, removeRelay, relayTags, relayProblem, sameRows } from "../net/list-edit.js"
+import { latestList, publishList, ListNotSaved, relayUrl, relayUrlError, relayEntries, addRelay, setJob, removeRelay, relayTags, relayProblem, sameRows, sameRelay } from "../net/list-edit.js"
 import { SkeletonList } from "../components/Loading.jsx"
 
 export function RelaysPage({ ctx }) {
@@ -52,7 +52,7 @@ export function RelaysPage({ ctx }) {
   }
   /** Recommended's Add: follows' relays with Read, the fastest with Read and Write (RelayMatrixView). */
   const addSuggested = (url, jobs) => {
-    if (rows.some(r => r.url === url)) return
+    if (rows.some(r => sameRelay(r.url, url))) return
     setRows([...rows, { url, ...jobs }]); setErr(""); setStatus("")
   }
   const save = async () => {
@@ -81,13 +81,16 @@ export function RelaysPage({ ctx }) {
         <button role="tab" aria-selected={tab === "relays"} class={tab === "relays" ? "on" : ""} onClick={() => setTab("relays")}>Your Relays</button>
         <button role="tab" aria-selected={tab === "recommended"} class={tab === "recommended" ? "on" : ""} onClick={() => setTab("recommended")}>Recommended</button>
       </div>
-      {tab === "recommended" ? <>
+      {tab === "recommended" && <>
         <RelaysRecommended ctx={ctx} rows={rows} probes={probes} probe={probe} RelayName={RelayName} add={addSuggested}
           locked={!loaded || locked} readOnly={readOnly} />
         {loaded && saveRow}
         {status && <p class="settings-note muted small">{status}</p>}
         {err && <p class="settings-note small error">{err}</p>}
-      </> : <>
+      </>}
+      {/* Your Relays stays mounted behind Recommended (hidden, not unmounted), so an unsaved DM or Never Connect edit
+          survives a look at Recommended (W4). */}
+      <div class="relays-yours" hidden={tab !== "relays"}>
       {!loaded ? <SkeletonList count={4} rowClass="settings-row static" avatar={0} lines={1} label="Loading your relays…" /> : <>
       {loaded.pending && <p class="settings-note muted small" role="status">Checking your relays for a newer list…</p>}
       {!loaded.checked && !loaded.pending && <p class="settings-note small error">Your relays couldn't be checked, so this may not be your newest list. Go online before you change it.</p>}
@@ -121,7 +124,7 @@ export function RelaysPage({ ctx }) {
       <RelayUrlList ctx={ctx} kind={10006} title="Never Connect" removeLabel="Unblock"
         note="The app won't open a connection to these, even when someone you follow uses them (your bunker's own relay excepted). Published as your blocked relay list (10006)."
         empty="No relays are on your never-connect list." />
-      </>}
+      </div>
     </>
   )
 }
