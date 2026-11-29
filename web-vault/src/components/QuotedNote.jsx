@@ -12,6 +12,7 @@ import { wantProfile } from "../net/profile-batch.js"
 import { getBlocks, isBlockedNote, onBlocks } from "../net/blocks.js"
 import { fetchQuote, getQuote, hasQuote, onQuotes, quoteHash, quoteKey, quoteSource } from "../net/quotes.js"
 import { OUTSIDE_TEXT, useOutside } from "./outside-web.js"
+import { rememberNoteRef } from "../net/note-lookup.js"
 
 /** The cached event for a parsed reference (undefined while loading, null when not found), fetching it once.
  *  `memoryOnly`: the card is a stranger's, so what the relays return isn't written to Haven /feed. */
@@ -80,6 +81,7 @@ export function QuoteCard({ ev, depth = 0, memoryOnly = false, trusted }) {
   const open = e => {
     if (e.target.closest("a, button, video, audio, .media-box")) return
     e.stopPropagation() // the card around this one opens its own thread on a tap
+    rememberNoteRef(ev.id, { author: ev.pubkey, event: ev }) // a stranger's quote isn't in /feed: the thread starts from this copy
     location.hash = quoteHash(ev)
   }
   const title = ev.tags?.find(t => t[0] === "title")?.[1]

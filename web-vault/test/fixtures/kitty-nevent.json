@@ -1,0 +1,68 @@
+{
+ "_source": "live read 2026-11-29: note from wss://relay.bnos.space (also soloco.nl), not on poster.place/primal/btcforplebs; list = newest kind 10002",
+ "nevent": "nevent1qgsx9rmlmwyvmhg5wfhwftwtngdvm23ttl38699v7a8mly77ln4zdjcprpmhxue69uhhqmmnw3jhytnsd3skxef0wfjkccteqqsfdzvfpw89xj0ve4agerv82hcvnarhm6xtvv74wpv40v8mj4up50gf3pe4v",
+ "note": {
+  "content": "When mainstream celebrities get on nostr they seek out and find what seems to be familiar and safe territory: a twitter-clone client. I did and got censored by Primal, Nostrich and Nostria. My friend nostr:npub1qug83qmqfy9d44549t86zzh4kr2nnym5m06n4tyw98strneppkwq3s5vzh is on Primal paid relays so I can't even see his posts in my clients.",
+  "created_at": 1795980614,
+  "id": "9689890b8e5349eccd7a8c8d8755f0c9f477de8cb633d5705957b0fb95781a3d",
+  "kind": 1,
+  "pubkey": "628f7fdb88cddd14726ee4adcb9a1acdaa2b5fe27d14acf74fbf93defcea26cb",
+  "sig": "a7ee8c9fb4c02ef2f48548f4a16eab97f5942a45490072c6cc471835219e2b153ab442a7bac931970f24e10995cba255bc958aa61202d6ced994c2904b061e5f",
+  "tags": [
+   [
+    "p",
+    "0710788360490adad6952acfa10af5b0d5399374dbf53aac8e29e0b1cf210d9c"
+   ],
+   [
+    "client",
+    "nostter",
+    "31990:83d52b4363d2d1bc5a098de7be67c120bfb7c0cee8efefd8eb6e42372af24689:1696997648659",
+    "wss://yabu.me/"
+   ]
+  ]
+ },
+ "relayList": {
+  "kind": 10002,
+  "id": "800b862949c8253fd8fa3948ffda7714f71d416be0485ff2ff7a16b627b02261",
+  "pubkey": "628f7fdb88cddd14726ee4adcb9a1acdaa2b5fe27d14acf74fbf93defcea26cb",
+  "created_at": 1795547695,
+  "tags": [
+   [
+    "r",
+    "wss://relay.bnos.space/"
+   ],
+   [
+    "r",
+    "ws://localhost:4869/",
+    "write"
+   ],
+   [
+    "r",
+    "wss://soloco.nl/"
+   ],
+   [
+    "r",
+    "wss://nostr.twinkle.lol/"
+   ],
+   [
+    "r",
+    "wss://nostr.data.haus/"
+   ],
+   [
+    "r",
+    "wss://relay.noswhere.com/"
+   ],
+   [
+    "r",
+    "wss://relay.nostrsigil.com/",
+    "read"
+   ],
+   [
+    "r",
+    "wss://purplepag.es/"
+   ]
+  ],
+  "content": "",
+  "sig": "036cc83a5c5a747164b6d7f7e0ebf3067bbc48e547303c4f45deaf36eb979ffe541d2c67c262e1ddc26035ebd70a7f4a6fd9fab36879b03b05f451443c8cead3"
+ }
+}

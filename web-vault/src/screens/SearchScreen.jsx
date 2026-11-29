@@ -17,6 +17,7 @@ import { fetchProfiles, getProfile, putProfile } from "../net/profiles.js"
 import { rankCopyFor } from "../net/rank-copy-store.js"
 import { useWot } from "../components/useWot.js"
 import { DEFAULT_RELAYS, uniq } from "../net/pool.js"
+import { rememberNoteRef } from "../net/note-lookup.js"
 import { visibleNotes, visiblePeople } from "../net/blocks.js"
 import { useBlocks } from "../components/useBlocks.js"
 import { ownPubkeys } from "../session.js"
@@ -71,7 +72,7 @@ export function useSearch(ctx) {
       fetchProfiles(ctx.vault, [q.pubkey], uniq([...q.relays, ...ctx.account.relays.read, ...DEFAULT_RELAYS])).catch(() => {})
       return
     }
-    if (q.type === "note") { setFound(null); openNote(q.id); return }
+    if (q.type === "note") { setFound(null); rememberNoteRef(q.id, q); openNote(q.id); return } // its hints + author: note-lookup.js
     if (q.text.length < MIN_QUERY) { setFound(null); return }
     setRecent(saveRecent(storage(), q.text))
     cancelSearch.current?.()

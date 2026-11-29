@@ -4,6 +4,7 @@ import { verifyEvent } from "nostr-tools/pure"
 import { pool, uniq } from "./pool.js"
 import { fetchFromParentRelays } from "./parent-hints.js"
 import { lookupInboxes } from "./inbox-targets.js"
+import { fetchNoteFromAuthor } from "./note-lookup.js"
 
 const HEX64 = /^[0-9a-f]{64}$/
 const ROUNDS = 3 // reply-to-reply hops to chase when a deep reply only tags its parent (old positional tags)
@@ -230,7 +231,7 @@ export function streamQuery(urls, filter, { maxWait = 6000, settle = SETTLE_MS, 
  *  a slower relay's late answers keep arriving through `onProgress` until maxWait, and the replies they bring are
  *  chased once more. `note` is the opened one as found, which /feed may refuse (a 3D object).
  *  -> { rootId, stored, note, done }, `done` resolving when the late answers are in too. */
-export async function syncThread(vault, id, relays, { maxWait = 6000, settle = SETTLE_MS, onProgress = () => {}, onRoot = () => {}, inboxes = lookupInboxes } = {}) {
+export async function syncThread(vault, id, relays, { maxWait = 6000, settle = SETTLE_MS, onProgress = () => {}, onRoot = () => {}, inboxes = lookupInboxes, fromAuthor = fetchNoteFromAuthor } = {}) {
   let urls = uniq(relays)
   const seen = new Set(), chased = new Set(), replyIds = new Set(), tails = []
   let stored = 0, queue = Promise.resolve(), batch = null
@@ -265,6 +266,8 @@ export async function syncThread(vault, id, relays, { maxWait = 6000, settle = S
     const found = ask({ ids: [id] }, { onevent: ev => { if (ev.id === id) put(ev) }, enough: evs => evs.some(e => e.id === id) })
     note = (await found.settled).find(e => e.id === id)
     if (note) found.close()
+    // Not on the user's relays: the opened nevent's hints, then its author's own write relays (note-lookup.js).
+    else if ((note = await Promise.resolve(fromAuthor(id, { vault, relays: urls, asked: urls })).catch(() => null))) put(note)
   }
   const rootId = note ? rootIdOf(note) : id
   onRoot(rootId, note ?? null)
