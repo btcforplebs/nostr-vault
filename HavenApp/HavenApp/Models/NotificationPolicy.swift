@@ -418,6 +418,27 @@ enum DMAlertGate {
         if BlockedPeople.isBlocked(sender, in: blocked) { return false }
         return inInbox && !onScreen
     }
+
+    /// What an unlocked DM does on arrival.
+    enum Arrival: Equatable {
+        /// The pill and its sound (or the system alert in the background).
+        case alert
+        /// Only the DM sound: it landed in the conversation open on screen,
+        /// where the message itself is the pill (Logen 2026-11-29).
+        case ping
+        /// Nothing.
+        case none
+    }
+
+    /// `alerts`, with the open conversation answered by a ping instead of
+    /// silence. Every other gate is the same: never your own copies, never a
+    /// blocked person, never a Request.
+    static func arrival(sender: String, isFromMe: Bool, ownAccounts: Set<String>, blocked: Set<String>,
+                        inInbox: Bool, onScreen: Bool) -> Arrival {
+        guard alerts(sender: sender, isFromMe: isFromMe, ownAccounts: ownAccounts, blocked: blocked,
+                     inInbox: inInbox, onScreen: false) else { return .none }
+        return onScreen ? .ping : .alert
+    }
 }
 
 /// Gift-wrap alerts waiting for their DM to be unlocked, by wrap id. The

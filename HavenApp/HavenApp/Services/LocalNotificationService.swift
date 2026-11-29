@@ -349,12 +349,19 @@ final class LocalNotificationService {
     private func decideDM(id: String, type: String, opened: (conversationId: String, message: DMMessage), npub: String) {
         let sender = opened.message.senderPubkey
         let onScreen = appInForeground && DMService.shared.visibleConversation == opened.conversationId
-        guard DMAlertGate.alerts(sender: sender, isFromMe: opened.message.isFromMe,
-                                 ownAccounts: ConfigService.shared.allAccountHexes,
-                                 blocked: ConfigService.shared.blockedHexPubkeys(forAccount: npub),
-                                 inInbox: DMService.shared.isInboxConversation(opened.conversationId),
-                                 onScreen: onScreen),
-              !DMService.shared.isHiddenByMutedWords(opened.conversationId) else { return }
+        let arrival = DMAlertGate.arrival(sender: sender, isFromMe: opened.message.isFromMe,
+                                          ownAccounts: ConfigService.shared.allAccountHexes,
+                                          blocked: ConfigService.shared.blockedHexPubkeys(forAccount: npub),
+                                          inInbox: DMService.shared.isInboxConversation(opened.conversationId),
+                                          onScreen: onScreen)
+        guard arrival != .none, !DMService.shared.isHiddenByMutedWords(opened.conversationId) else { return }
+        // The open thread shows the message; it only needs the DM sound.
+        // The DM switch was checked in handle(). A system sound is silenced
+        // by the ring/silent switch, like the pill's chime.
+        if arrival == .ping {
+            Task { @MainActor in self.playSound() }
+            return
+        }
         Task { @MainActor in
             await Self.awaitAuthor(sender)
             let name = NostrService.shared.profiles[sender]?.bestName
