@@ -9,13 +9,17 @@
   border-radius: 10px; background: none; color: var(--text); text-align: left; justify-content: flex-start; box-shadow: none; }
 .account-switch [role=menuitemradio]:hover, .account-switch [role=menuitemradio]:focus-visible { background: var(--s3); outline: none; }
 .account-switch [role=menuitemradio]:active { transform: none; }
+/* The row under a press sliding up from the avatar (holdHandlers), as DockHoldMenu marks it: accent fill. */
+.account-switch [role=menuitemradio].held-over { background: var(--accent); color: var(--on-accent); }
+.account-switch [role=menuitemradio].held-over .account-switch-kind, .account-switch [role=menuitemradio].held-over .account-switch-check { color: inherit; }
 .account-switch-names { flex: 1; min-width: 0; display: grid; gap: 1px; }
 .account-switch-name, .account-switch-kind { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .account-switch-name { font: var(--t-sub); font-weight: 600; }
 .account-switch-kind { color: var(--text-2); font: var(--t-foot); }
 .account-switch-check { color: var(--accent-text); flex: none; }
 .account-switch-error { margin: 4px 10px 6px; color: var(--danger); font: var(--t-foot); }
-/* A long press on the avatar opens the menu, not iOS Safari's link preview or a text selection. */
-.tab-avatar-hold { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+/* A long press on the avatar opens the menu, not iOS Safari's link preview or a text selection, and a slide from it
+   moves over the menu's rows instead of scrolling the page (which would cancel the press). */
+.tab-avatar-hold { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; touch-action: none; }
 @keyframes account-switch-in { from { opacity: 0; transform: translateY(6px) scale(.98); } }
 @media (prefers-reduced-motion: reduce) { .account-switch { animation: none; } }
