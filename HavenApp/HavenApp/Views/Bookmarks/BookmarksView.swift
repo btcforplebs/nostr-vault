@@ -20,9 +20,11 @@ struct BookmarksView: View {
         LazyVStack(alignment: .leading, spacing: 12) {
             if loading && events.isEmpty {
                 HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Reading your bookmarks…").foregroundColor(.secondary) }
+                    .padding(.horizontal, 16)
             } else if bookmarks.publicEntries.isEmpty && privateEntries.isEmpty {
                 Text("No bookmarks yet. Use Bookmark in a note's ••• menu to keep it here.")
                     .foregroundColor(.secondary)
+                    .padding(.horizontal, 16)
             }
             ForEach(bookmarks.publicEntries, id: \.self) { entry in
                 row(entry, removable: true)
@@ -34,12 +36,12 @@ struct BookmarksView: View {
                         .font(.appCaption).foregroundColor(.secondary)
                 }
                 .padding(.top, 8)
+                .padding(.horizontal, 16)
                 ForEach(privateEntries, id: \.self) { entry in
                     row(entry, removable: false)
                 }
             }
         }
-        .padding(.horizontal, 16)
         .task(id: configService.config.activeAccountNpub) { await load(force: true) }
         .onChange(of: bookmarks.list?.id) { _, _ in Task { await loadEvents() } }
         .sheet(item: $reading) { route in
@@ -59,7 +61,7 @@ struct BookmarksView: View {
                         .contentShape(Rectangle())
                         .onTapGesture { reading = ArticleRoute(note: note) }
                 } else {
-                    QuotedNoteView(note: note)
+                    QuotedNoteView(note: note, isListItem: true)
                 }
             } else {
                 VStack(alignment: .leading, spacing: 2) {
@@ -70,6 +72,7 @@ struct BookmarksView: View {
                 }
             }
         }
+        .postListRow(inset: 16, gap: 12)
         .contextMenu {
             if removable, configService.activeAccountCanSign, let event = events[entry] {
                 Button(role: .destructive) { bookmarks.toggle(event.asFeedNote) } label: {

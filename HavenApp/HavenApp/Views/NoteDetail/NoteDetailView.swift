@@ -25,6 +25,8 @@ struct NoteDetailView: View {
     @Environment(\.presentationMode) var presentationMode
     
     @State var composeContext: ComposeContext?
+    /// Carded / Uncarded (Settings › Appearance › Posts).
+    @AppStorage(PostStyle.storageKey) var postStyleSetting = PostStyle.carded.rawValue
     @State var isLoadingReplies = false
     @State var pendingReplies: [FeedNote] = []
     @State var parentNotes: [FeedNote] = []

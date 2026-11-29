@@ -249,7 +249,7 @@ struct HashtagFeedView: View {
         )
         .contentShape(Rectangle())
         .onTapGesture { path.pushNote(note) }
-        .padding(.horizontal, 16)
+        .postListRow(inset: 16, gap: 12)
         .onAppear { nostrService.fetchMissingProfiles(for: [note.pubkey]) }
     }
 }

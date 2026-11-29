@@ -206,7 +206,7 @@ extension FeedView {
                         if isThreadedModeActive {
                             ForEach(feedThreads) { thread in
                                 feedThreadCard(thread, proxy: proxy)
-                                .padding(.horizontal, 12)
+                                .postListRow(inset: 12, gap: 12)
                                 .transition(newPostsDropping ? NewPostsDropIn.transition : .opacity)
                                 .onAppear { prefetchAhead(ofThread: thread.rootId) }
                                 .trackFeedVisibility(thread.rootId, in: visibleRows)

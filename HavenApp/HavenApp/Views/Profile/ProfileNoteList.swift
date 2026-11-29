@@ -23,19 +23,15 @@ struct ProfileNoteList<Footer: View>: View {
     @ViewBuilder let footer: () -> Footer
 
     var body: some View {
-        let firstID = notes.first?.id
-        LazyVStack(spacing: 0) {
+        // Carded: one card per post with a gap, as in the feed. Uncarded:
+        // flat, edge to edge, a glowing seam between posts (PostStyleViews).
+        LazyVStack(spacing: 12) {
             ForEach(notes) { note in
-                if note.id != firstID {
-                    Rectangle()
-                        .fill(Color.platformSeparator.opacity(0.4))
-                        .frame(height: 0.5)
-                        .padding(.leading, 16)
-                }
                 ProfileNoteRowHost(note: note, section: section, profile: profile,
                                    onReply: onReply, onQuote: onQuote, onProfile: onProfile, onMedia: onMedia)
                     .contentShape(Rectangle())
                     .onTapGesture { onOpen(note) }
+                    .postListRow(inset: 16, gap: 12)
             }
 
             footer()
@@ -48,6 +44,6 @@ struct ProfileNoteList<Footer: View>: View {
             await ProfileEngagementStore.shared.load(ids: notes.map { feedService.originalNote(for: $0).id }, author: pubkey)
         }
         .scrollTargetLayout()
-        .padding(.top, 4)
+        .padding(.top, 10)
     }
 }

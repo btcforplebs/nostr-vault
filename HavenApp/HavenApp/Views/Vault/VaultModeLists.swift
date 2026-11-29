@@ -197,8 +197,8 @@ extension VaultView {
                             .relayFocusOutline(focusedEventId == event.id)
                             // Likes and Zaps rows carry this same inset; Notes rows
                             // were flush to the pane edges, the one filter that read
-                            // differently from the other two.
-                            .padding(.horizontal, 16)
+                            // differently from the other two. Uncarded drops it.
+                            .postListRow(inset: 16, gap: 12)
                         }
                         .onAppear { loadMoreIfLast(event) }
                     }
@@ -276,7 +276,7 @@ extension VaultView {
                                 NoteRow(event: event, truncate: true, reactors: rowReactors, latestReactionDate: rowReactionDate,
                                         isOtherAccountRow: pageNoteAccount[event.id] != nil)
                                     .relayFocusOutline(focusedEventId == event.id)
-                                    .padding(.horizontal, 16)
+                                    .postListRow(inset: 16, gap: 12)
                             }
                             .onAppear {
                                 if event.id == displayLikedNotes.last?.id {
@@ -358,7 +358,7 @@ extension VaultView {
                                 NoteRow(event: event, truncate: true, zappers: rowZappers,
                                         isOtherAccountRow: pageNoteAccount[event.id] != nil)
                                     .relayFocusOutline(focusedEventId == event.id)
-                                    .padding(.horizontal, 16)
+                                    .postListRow(inset: 16, gap: 12)
                             }
                             .onAppear {
                                 if event.id == displayZappedNotes.last?.id {

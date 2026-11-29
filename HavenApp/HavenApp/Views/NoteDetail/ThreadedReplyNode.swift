@@ -20,6 +20,8 @@ struct ThreadedReplyNode: View {
 
     @EnvironmentObject var nostrService: NostrService
     @EnvironmentObject var configService: ConfigService
+    @AppStorage(PostStyle.storageKey) private var postStyleSetting = PostStyle.carded.rawValue
+    private var isCarded: Bool { PostStyle(setting: postStyleSetting).isCarded }
 
     var body: some View {
         let childReplies = allNotes.filter { $0.parentEventId == reply.id }
@@ -27,8 +29,9 @@ struct ThreadedReplyNode: View {
 
         let isCurrentFocused = reply.id == focusedNoteId
 
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: isCarded ? 8 : 0) {
             replyView(isCurrentFocused: isCurrentFocused)
+                .postSeam()
 
             if !childReplies.isEmpty {
                 if depth >= 3 {
@@ -63,7 +66,7 @@ struct ThreadedReplyNode: View {
                             .padding(.trailing, 6)
                             .padding(.vertical, 2)
 
-                        VStack(alignment: .leading, spacing: 8) {
+                        VStack(alignment: .leading, spacing: isCarded ? 8 : 0) {
                             ForEach(childReplies) { child in
                                 ThreadedReplyNode(
                                     reply: child,

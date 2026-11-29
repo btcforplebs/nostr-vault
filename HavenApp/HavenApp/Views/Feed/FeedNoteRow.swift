@@ -40,6 +40,8 @@ struct FeedNoteRow: View {
     @GestureState var holdingReaction = false
     @State var showLightning = false
     @AppStorage(PostButtons.storageKey) var postButtons = ""
+    /// Carded / Uncarded (Settings › Appearance › Posts).
+    @AppStorage(PostStyle.storageKey) var postStyleSetting = PostStyle.carded.rawValue
     @State var zapBoltAnchor = ZapFlightAnchor()
     @State var zapSheetContext: ZapSheetContext?
     @State var showingDeleteConfirm = false

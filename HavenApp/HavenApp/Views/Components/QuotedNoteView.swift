@@ -10,6 +10,10 @@ struct QuotedNoteView: View {
     /// same 56 pt square at the right that a plain note gets, not a full-width
     /// picture. The opened note, the expanded card and compose keep it big.
     var condensedMedia = false
+    /// A list item rather than a quote inside a post (Vault › Bookmarks): it
+    /// follows Carded / Uncarded, so in Uncarded it drops its box.
+    var isListItem = false
+    @AppStorage(PostStyle.storageKey) private var postStyleSetting = PostStyle.carded.rawValue
     @EnvironmentObject var nostrService: NostrService
     @State private var blocked = ConfigService.shared.activeAccountBlockedHexPubkeys
 
@@ -83,20 +87,14 @@ struct QuotedNoteView: View {
                 noteBody
             }
         }
-        .padding(10)
-        .background(Color.platformTertiaryGroupedBackground)
-        .cornerRadius(8)
-        .overlay(
-            // The fill step alone (tertiary sitting on the note card's secondary)
-            // is 1.10-1.22:1 — a seam, not a boundary — and the old purple accent
-            // stroke it wore instead only reached 1.17-1.55:1. `borderStrong` is
-            // the ramp's token for exactly this: a border that is the only real
-            // cue a card is nested inside another. 3.16-3.22:1 here.
-            RoundedRectangle(cornerRadius: 8)
-                .stroke(Color.borderStrong, lineWidth: 1)
-        )
+        .if(isListItem && !PostStyle(setting: postStyleSetting).isCarded) { view in
+            view.uncardedPostSurface()
+        }
+        .if(!isListItem || PostStyle(setting: postStyleSetting).isCarded) { view in
+            view.modifier(QuoteBox())
+        }
     }
-    
+
     /// A NIP-23 article. Its `content` is a whole markdown document, so showing
     /// the first three lines of it shows `##` markup rather than the article —
     /// the headline, cover and summary live in tags instead.
@@ -197,5 +195,24 @@ struct QuotedNoteView: View {
                 ? "MMM d" : "MMM d, yyyy"
             return fmt.string(from: date)
         }
+    }
+}
+
+/// A quote's own box inside a post.
+private struct QuoteBox: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .padding(10)
+            .background(Color.platformTertiaryGroupedBackground)
+            .cornerRadius(8)
+            .overlay(
+                // The fill step alone (tertiary sitting on the note card's secondary)
+                // is 1.10-1.22:1 — a seam, not a boundary — and the old purple accent
+                // stroke it wore instead only reached 1.17-1.55:1. `borderStrong` is
+                // the ramp's token for exactly this: a border that is the only real
+                // cue a card is nested inside another. 3.16-3.22:1 here.
+                RoundedRectangle(cornerRadius: 8)
+                    .stroke(Color.borderStrong, lineWidth: 1)
+            )
     }
 }
