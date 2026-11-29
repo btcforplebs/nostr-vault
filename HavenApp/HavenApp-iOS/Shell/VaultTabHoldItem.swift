@@ -20,7 +20,6 @@ struct VaultTabHoldItem<Label: View>: View {
     @ViewBuilder let label: () -> Label
 
     @ObservedObject private var section = VaultSection.shared
-    @ObservedObject private var dmService = DMService.shared
 
     private var modes: [VaultMode] {
         VaultMode.allCases.filter { !(zapsOnly && $0 == .likes) }
@@ -45,7 +44,9 @@ struct VaultTabHoldItem<Label: View>: View {
 
     private func entries() -> [DockHoldEntry] {
         var news = section.newModes.union(relayManager.newActivityModes)
-        if dmService.totalUnreadCount > 0 { news.insert(.messages) }
+        // Read when the hold lands, not observed: watching all of DMService
+        // rebuilt the tab on every message change (dock perf review 2026-11-29 #1).
+        if DMUnreadBadge.shared.count > 0 { news.insert(.messages) }
         // Rows are drawn bottom-up from the tab, so the last entry is the top row.
         return modes.map {
             DockHoldEntry(id: $0.rawValue, title: $0.title, symbol: $0.symbol,
