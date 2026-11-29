@@ -141,11 +141,12 @@ import com.nostrvault.service.FeedService.Companion.UNAVAILABLE_RETRY_MS
 
     /**
      * The author's write relays to ask for a note: the first 3, or up to 8
-     * (loopback skipped) once the first pass came back without it. A quote
-     * Tidy found 11-27 sat only on the 7th of 9 (nostr-02.yakihonne.com).
+     * once the first pass came back without it. A quote Tidy found 11-27 sat
+     * only on the 7th of 9 (nostr-02.yakihonne.com). Loopback, LAN and plain
+     * ws:// entries are skipped ([publicRelays]).
      */
     internal fun authorRelaysToAsk(writeRelays: List<String>?, wide: Boolean): List<String> =
-        writeRelays.orEmpty().filterNot(NostrService::isLoopbackRelay).take(if (wide) 8 else 3)
+        publicRelays(writeRelays).take(if (wide) 8 else 3)
 
     /**
      * Who wrote each note that loaded notes quote by `nostr:nevent1…`, by id.
@@ -194,7 +195,9 @@ import com.nostrvault.service.FeedService.Companion.UNAVAILABLE_RETRY_MS
         val found = NoteReferenceHints.findEach(ids.toSet(), notes)
         return { id ->
             val hit = found[id]
-            if (hit == null) null to quoted[id] else hit.first to (hit.second ?: quoted[id])
+            // A note opened by its nevent has no loaded note naming it: the nevent's author.
+            val author = quoted[id] ?: OpenedNoteAuthors.authorOf(id)
+            if (hit == null) null to author else hit.first to (hit.second ?: author)
         }
     }
 
