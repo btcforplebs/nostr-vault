@@ -106,10 +106,17 @@ extension NostrService {
             if event.kind == 10050 {
                 let dmRelays = ProfileRepository.parseDMRelayListTags(event.tags)
                 let pubkey = event.pubkey
+                let createdAt = event.created_at
+                // Settings > Relays falls back to this cache for the owner's
+                // DM inbox, and Save can publish it: unsigned or older copies
+                // are dropped, as for 10002 (M1, Tron #2741). Checked off main.
+                let signed = NostrEventVerifier.isValid(eventDict)
                 DispatchQueue.main.async { [weak self] in
                     guard let self = self else { return }
-                    if !dmRelays.isEmpty { self.dmRelayLists[pubkey] = dmRelays }
                     self.dmRelaysInFlight.remove(pubkey)
+                    guard RelayDraft.keepsDMList(signed: signed, createdAt: createdAt, than: self.dmRelayListCreatedAt[pubkey]) else { return }
+                    self.dmRelayListCreatedAt[pubkey] = createdAt
+                    if !dmRelays.isEmpty { self.dmRelayLists[pubkey] = dmRelays }
                     self.saveProfilesThrottled()
                 }
                 return

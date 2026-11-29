@@ -79,6 +79,22 @@ enum RelayDraft {
         return settlingIndexers.allSatisfy { answered.contains(RelayMatrix.key($0)) }
     }
 
+    /// A 10050 a relay sends goes into the DM-list cache only signed by its
+    /// author and not older than the copy held: Save falls back to that cache
+    /// for the owner, and a relay can serve any event under any author (M1,
+    /// Tron #2741; same rule as the 10002, #1467).
+    static func keepsDMList(signed: Bool, createdAt: Int64, than held: Int64?) -> Bool {
+        guard signed else { return false }
+        return held.map { createdAt >= $0 } ?? true
+    }
+
+    /// Save's DM list when no 10050 was found: the cached copy only if a signed
+    /// one arrived this session (`signedAt`). The disk cache predates the
+    /// signature check, so a copy loaded from it alone is not trusted.
+    static func cachedDMs(_ cached: [String]?, signedAt: Int64?) -> [String] {
+        signedAt == nil ? [] : (cached ?? [])
+    }
+
     struct State: Equatable {
         /// The lists when the screen opened, or at the last Save.
         var start: Lists

@@ -102,4 +102,26 @@ final class RelayDraftSaveTests: XCTestCase {
         XCTAssertNil(config.relayListUpdatedAt)
         XCTAssertEqual(config.importSeedRelays, [])
     }
+
+    // M1 (Tron #2741): Save falls back to the cached 10050, so an unsigned
+    // or older copy a relay serves must never reach that cache.
+    func testUnsignedDMListNeverReachesCache() {
+        XCTAssertFalse(RelayDraft.keepsDMList(signed: false, createdAt: 900, than: nil))
+        XCTAssertFalse(RelayDraft.keepsDMList(signed: false, createdAt: 900, than: 100),
+                       "a forged newer copy doesn't replace the held one")
+    }
+
+    func testOlderDMListDoesNotReplaceHeldOne() {
+        XCTAssertTrue(RelayDraft.keepsDMList(signed: true, createdAt: 100, than: nil))
+        XCTAssertTrue(RelayDraft.keepsDMList(signed: true, createdAt: 200, than: 100))
+        XCTAssertTrue(RelayDraft.keepsDMList(signed: true, createdAt: 100, than: 100))
+        XCTAssertFalse(RelayDraft.keepsDMList(signed: true, createdAt: 50, than: 100))
+    }
+
+    func testSaveFallbackIgnoresDiskOnlyDMList() {
+        // Loaded from disk, no signed copy this session: not trusted.
+        XCTAssertEqual(RelayDraft.cachedDMs(["wss://evil.example"], signedAt: nil), [])
+        XCTAssertEqual(RelayDraft.cachedDMs(["wss://relay.damus.io"], signedAt: 100), ["wss://relay.damus.io"])
+        XCTAssertEqual(RelayDraft.cachedDMs(nil, signedAt: 100), [])
+    }
 }

@@ -111,6 +111,7 @@ enum LeaveNostrService {
         nostr.relayLists = [:]
         nostr.outboxRelays = [:]
         nostr.dmRelayLists = [:]
+        nostr.dmRelayListCreatedAt = [:]
         nostr.serverLists = [:]
         FeedService.shared.notes = []
     }

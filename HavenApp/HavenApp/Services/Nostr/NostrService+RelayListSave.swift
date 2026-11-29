@@ -23,10 +23,12 @@ extension NostrService {
         let lists = rl.event.map { ProfileRepository.parseRelayListTags($0.tags) }
         let read = lists?.inbox ?? relayLists[owner] ?? []
         let write = lists?.write ?? outboxRelays[owner] ?? []
-        // No 10050 found: the last copy seen, like the 10002 above. Never an
-        // empty list standing in for "unknown" (A2): that took DMs off every
-        // Yours row and the next Save wrote it to this device.
-        let dms = dl.event.map { ProfileRepository.parseDMRelayListTags($0.tags) } ?? dmRelayLists[owner] ?? []
+        // No 10050 found: the last signed copy seen this session (M1), like
+        // the 10002 above. Never an empty list standing in for "unknown" when
+        // one is held (A2): that took DMs off every Yours row and the next
+        // Save wrote it to this device.
+        let dms = dl.event.map { ProfileRepository.parseDMRelayListTags($0.tags) }
+            ?? RelayDraft.cachedDMs(dmRelayLists[owner], signedAt: dmRelayListCreatedAt[owner])
         #if DEBUG
         print("NostrService: relay lists looked up: 10002 \(rl.answered)/\(rl.asked) found=\(rl.event != nil), 10050 \(dl.answered)/\(dl.asked) found=\(dl.event != nil)")
         #endif
