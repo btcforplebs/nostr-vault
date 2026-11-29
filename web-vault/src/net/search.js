@@ -24,7 +24,7 @@ export function parseQuery(input) {
       if (type === "npub") return { type: "profile", pubkey: data, relays: [] }
       if (type === "nprofile") return { type: "profile", pubkey: data.pubkey, relays: data.relays ?? [] }
       if (type === "note") return { type: "note", id: data, relays: [] }
-      if (type === "nevent") return { type: "note", id: data.id, relays: data.relays ?? [] }
+      if (type === "nevent") return { type: "note", id: data.id, relays: data.relays ?? [], ...(/^[0-9a-f]{64}$/.test(data.author ?? "") ? { author: data.author } : {}) }
     } catch {}
   }
   return { type: "search", text: q }

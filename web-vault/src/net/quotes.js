@@ -4,9 +4,9 @@
 // the network: nothing here signs. The screens never see the vault here:
 // main.jsx registers it once with setQuoteSource(), and the cards read it through quoteSource().
 import { decode } from "nostr-tools/nip19"
-import { isDead, pool, uniq } from "./pool.js"
-import { reachableHint } from "./parent-hints.js"
-import { followOutboxes, relayKey } from "./relay-suggestions.js"
+import { pool, uniq } from "./pool.js"
+import { followOutboxes } from "./relay-suggestions.js"
+import { authorOutboxRelays, OUTBOX_BATCH, OUTBOX_WAIT_MS } from "./note-lookup.js"
 import { repostedNote, verifiedCopy } from "./thread.js"
 
 const HEX64 = /^[0-9a-f]{64}$/
@@ -88,24 +88,26 @@ async function lookup(q, { vault, relays, save, query, outboxes }) {
   // A note id names one event, so the read ends at the first verified copy instead of waiting for the slowest relay
   // (LivePool.querySync `first`). An naddr may come back in several versions and the newest wins, so that read waits.
   const first = q.type === "note" ? ev => matches(q, ev) && !!verifiedCopy(ev) : undefined
-  const read = async at => !at.length ? null : newest((await query(at, filter, { maxWait: 6000, first }).catch(() => [])).map(verifiedCopy).filter(ev => ev && matches(q, ev)))
-  const found = (await read(urls)) ?? (await read(await authorRelays(q, { vault, relays, query, outboxes }, urls)))
+  const read = async (at, maxWait = 6000) => !at.length ? null : newest((await query(at, filter, { maxWait, first }).catch(() => [])).map(verifiedCopy).filter(ev => ev && matches(q, ev)))
+  // The author's own relays, a few at a time with a short wait each (note-lookup.js), until one has it.
+  const readBatches = async at => {
+    for (let i = 0; i < at.length; i += OUTBOX_BATCH) {
+      const got = await read(at.slice(i, i + OUTBOX_BATCH), OUTBOX_WAIT_MS)
+      if (got) return got
+    }
+    return null
+  }
+  const found = (await read(urls)) ?? (await readBatches(await authorRelays(q, { vault, relays, query, outboxes }, urls)))
   if (!found) return null
   if (vault && save) await vault.feed.event(found).catch(() => {})
   return found
 }
 
 /** When the read relays and hints miss (the hint is down, the note sits on one of the author's own relays: Tidy,
- *  2026-11-27), up to MAX_OUTBOX of the author's kind 10002 write relays not asked yet, loopback/LAN and dead hosts
- *  skipped. The author comes from the nevent, or the naddr's key. -> [url] (empty: nothing more to ask) */
-export const MAX_OUTBOX = 8
-async function authorRelays(q, { vault, relays, query, outboxes }, asked) {
-  const author = q.type === "addr" ? q.pubkey : q.author
-  if (!author) return []
-  const outbox = await outboxes({ vault, follows: [author], relays, query }).catch(() => new Map())
-  const skip = new Set(asked.map(relayKey))
-  return uniq((outbox.get(author) ?? []).filter(u => reachableHint(u) && !isDead(u) && !skip.has(relayKey(u)))).slice(0, MAX_OUTBOX)
-}
+ *  2026-11-27), up to MAX_OUTBOX of the author's kind 10002 write relays not asked yet; loopback/LAN, plain ws:// and
+ *  dead hosts skipped (note-lookup.js). The author comes from the nevent, or the naddr's key. -> [url] */
+export { MAX_OUTBOX } from "./note-lookup.js"
+const authorRelays = (q, ctx, asked) => authorOutboxRelays(q.type === "addr" ? q.pubkey : q.author, ctx, asked)
 
 /** True when ev is the event q points at: the note with that id, or that author's event of that kind and d tag. */
 export function matches(q, ev) {

@@ -28,6 +28,13 @@ export function reachableHint(url) {
   return u
 }
 
+/** `url` when it is a relay worth dialling from someone else's 10002 list: wss:// on a public host. Loopback, 127.x,
+ *  LAN, .local and plain ws:// entries (an author's own `ws://localhost:4869`) are dropped (Logen 97b6186e). */
+export function publicRelay(url) {
+  const u = reachableHint(url)
+  return u && /^wss:\/\//i.test(u.trim()) ? u : null
+}
+
 // NIP-10 puts the author fifth; NIP-22 (`e` and `E`) fourth, where NIP-10 has its marker, never 64 hex.
 const tagAuthor = t => HEX64.test(t[4] ?? "") ? t[4] : HEX64.test(t[3] ?? "") ? t[3] : null
 const isRef = t => (t[0] === "e" || t[0] === "E")
@@ -64,7 +71,7 @@ export function extraRelays({ hints, authors }, outbox, known = []) {
   const seen = new Set(known.map(key)), out = []
   const add = url => { if (out.length < MAX_EXTRA && /^wss?:\/\//.test(url ?? "") && !seen.has(key(url))) { seen.add(key(url)); out.push(url) } }
   hints.forEach(add)
-  for (const pk of authors) (outbox.get(pk) ?? []).slice(0, OUTBOX_PER_AUTHOR).forEach(add)
+  for (const pk of authors) (outbox.get(pk) ?? []).filter(publicRelay).slice(0, OUTBOX_PER_AUTHOR).forEach(add)
   return out
 }
 

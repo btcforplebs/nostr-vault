@@ -214,9 +214,12 @@ test("a note missing from the read relays and its dead hint is read from the aut
   }
   const got = await fetchQuote(q, { vault: fakeVault(), relays: ["wss://a"], query })
   assert.equal(got?.id, ev.id, "the quote draws")
-  const last = asked.at(-1)
-  assert.deepEqual(last.f, { ids: [ev.id] })
-  assert.deepEqual(last.relays, Array.from({ length: 8 }, (_, i) => `wss://w${i}.example`), "8 write relays, none asked before, no loopback/dead/read-only")
+  const outboxAsks = asked.filter(a => a.f.ids).slice(1)
+  assert.deepEqual(outboxAsks.map(a => a.relays), [
+    ["wss://w0.example", "wss://w1.example", "wss://w2.example"],
+    ["wss://w3.example", "wss://w4.example", "wss://w5.example"],
+    ["wss://w6.example", "wss://w7.example"],
+  ], "8 write relays, 3 at a time, none asked before, no loopback/dead/read-only, stops once found")
 })
 
 test("an nevent with no author and nothing found asks no relay list", async () => {

@@ -15,7 +15,7 @@ import { repostWithUndo } from "./repost-undo.js"
 import { act, actionContext, actionState, actionTarget, compose, gateIds, isDeleted, loadSent, onActionState } from "../net/actions.js"
 import { rememberNote } from "../desktop/noteIndex.js"
 import { replyToPubkey, repostInner, repostedId, threadRefs } from "../net/thread.js"
-import { parentHintRelays } from "../net/parent-hints.js"
+import { parentHintRelays, parentRefs } from "../net/parent-hints.js"
 import { Badges } from "./Badges.jsx"
 import { ParentPreview } from "./ParentPreview.jsx"
 import { KindBody, hasKindBody } from "./FeedKinds.jsx"
@@ -155,7 +155,7 @@ export function NoteBody({ event, memoryOnly, showParent = false, trusted }) {
   const parent = showParent ? threadRefs(event).parent : null
   return (
     <>
-      {parent && <ParentPreview id={parent} relays={parentHintRelays(event, parent)} memoryOnly={memoryOnly} trusted={trusted} />}
+      {parent && <ParentPreview id={parent} relays={parentHintRelays(event, parent)} author={parentRefs([event], [parent]).authors[0]} memoryOnly={memoryOnly} trusted={trusted} />}
       <div class="note-head">
         <AvatarMenu pubkey={event.pubkey} load={ok} />
         <div class="note-byline">
