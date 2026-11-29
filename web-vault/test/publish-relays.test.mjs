@@ -4,7 +4,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import { generateSecretKey, getPublicKey, finalizeEvent } from "nostr-tools/pure"
-import { BROADCAST_RELAYS, DEFAULT_RELAYS, pool, publishRelays } from "../src/net/pool.js"
+import { BROADCAST_RELAYS, DEFAULT_RELAYS, RECOMMENDED_RELAYS, pool, publishRelays } from "../src/net/pool.js"
 import { publishNote } from "../src/net/sync.js"
 
 // Logen's write list on 2026-10-13: the Mac's vault relay, nos.lol (timed out), btcforplebs.
@@ -23,8 +23,8 @@ test("the loopback relay is kept only for a page open on this machine", () => {
 })
 
 test("no usable write relay at all: the recommended set a new account starts on", () => {
-  assert.deepEqual(publishRelays([], "x").network, DEFAULT_RELAYS)
-  assert.deepEqual(publishRelays(["not a url", "https://relay.damus.io"], "x").network, DEFAULT_RELAYS)
+  assert.deepEqual(publishRelays([], "x").network, RECOMMENDED_RELAYS)
+  assert.deepEqual(publishRelays(["not a url", "https://relay.damus.io"], "x").network, RECOMMENDED_RELAYS)
 })
 
 test("the write list as the user has it, in their order, and nothing else", () => {

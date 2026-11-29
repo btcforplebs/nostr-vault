@@ -6,7 +6,9 @@ import { useEffect, useState } from "preact/hooks"
 import { latestList, publishList, ListNotSaved, NO_RELAY_LIST, relayUrl, relayUrlError, urlEntries, urlTags, addUrl, removeUrl, sameRows, neverConnectProblem, publishedLine } from "../net/list-edit.js"
 import { SkeletonList } from "../components/Loading.jsx"
 
-export function RelayUrlList({ ctx, kind, title, note, empty, needsOne = false, removeLabel = "Remove" }) {
+// `onCount(n)`: how many relays the draft holds once the list is loaded (the simple Relays view's warnings). `reset`:
+// { urls, at }, a new `at` puts `urls` in the draft (Use recommended relays), to Save like any edit.
+export function RelayUrlList({ ctx, kind, title, note, empty, needsOne = false, removeLabel = "Remove", onCount, reset }) {
   const readOnly = !!ctx.signer?.readOnly
   const [loaded, setLoaded] = useState(null) // { event, checked, pending }
   const [urls, setUrls] = useState([])
@@ -17,6 +19,9 @@ export function RelayUrlList({ ctx, kind, title, note, empty, needsOne = false, 
   useEffect(() => {
     latestList(ctx, kind, { on: ({ event }) => { setLoaded({ event, checked: false, pending: true }); setUrls(urlEntries(event)) } }).then(r => { setLoaded(r); setUrls(urlEntries(r.event)) }).catch(e => { setLoaded({ event: undefined, checked: false }); setErr(String(e?.message ?? e)) })
   }, [kind])
+
+  useEffect(() => { if (loaded) onCount?.(urls.length) }, [urls.length, !!loaded])
+  useEffect(() => { if (reset?.at && loaded && !loaded.pending) { setUrls(reset.urls); setErr(""); setStatus("") } }, [reset?.at])
 
   const saved = urlEntries(loaded?.event)
   const dirty = !!loaded && !sameRows(urls, saved)

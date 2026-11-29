@@ -471,9 +471,14 @@ function checkInFull(ev) {
 
 export const pool = new LivePool({ enablePing: true, enableReconnect: true, verifyEvent: verifyRelayEvent })
 
-// The apps' read set (iPhone/Mac and Android, Logen 2026-10-31), and a new account's starter list. Without
+// The apps' read set (iPhone/Mac and Android, Logen 2026-10-31); a new account starts on RECOMMENDED_RELAYS. Without
 // nostr-pub.wellorder.net since 2026-11-12: it hangs the handshake 10-12 s or answers 503 (Tron's slow-load review).
 export const DEFAULT_RELAYS = ["wss://relay.primal.net", "wss://relay.damus.io", "wss://relay.snort.social", "wss://relay.btcforplebs.com"]
+// The recommended set (outbox model §3, Logen 2026-11-29: damus out, never nos.lol): what a new account publishes as
+// its relay list, both jobs (My posts and Mentions) and its message inbox, what Settings › Relays' "Use recommended
+// relays" puts back, and where a write goes when the account has no write relay at all. Both take posts from anyone,
+// so both can be inboxes (proven 2026-11-29, plan §5.3).
+export const RECOMMENDED_RELAYS = ["wss://relay.primal.net", "wss://relay.btcforplebs.com"]
 // relay.nostr.band stopped answering (no EOSE, every query held to its timeout) on 2026-10-13.
 // index.hzrd149.com: a Vertex WoT index; kind 0/3/10002 for fiatjaf and jack in ~2 s (2026-11-16).
 export const PROFILE_RELAYS = ["wss://purplepag.es", "wss://index.hzrd149.com"]
@@ -517,7 +522,7 @@ export const blockedPlain = (url, pageProtocol) => pageProtocol === "https:" && 
  * The relays a new note (and every other write the user signs: reactions, reposts, lists, profile) goes to: the
  * user's own write relays (their kind 10002), nothing forced on top (Logen 2026-11-01: don't force relays on users).
  * With no usable write relay at all (no 10002 yet, or only junk in it) it is the recommended set a new account
- * starts on (DEFAULT_RELAYS). Dead hosts are dropped as the iPhone app drops them. A loopback relay is only reachable
+ * starts on (RECOMMENDED_RELAYS). Dead hosts are dropped as the iPhone app drops them. A loopback relay is only reachable
  * from a page open on that same machine, so it is kept only there and marked local. Features with relays of their
  * own (purplepag.es for profiles and lists, WoT, live chat, NIP-46, a poll's relays) add them where they publish.
  * -> { network: [url], local: [url] }
@@ -525,6 +530,6 @@ export const blockedPlain = (url, pageProtocol) => pageProtocol === "https:" && 
 export function publishRelays(writeRelays, pageHost = globalThis.location?.hostname ?? "") {
   const clean = list => uniq(list.map(u => String(u).trim().replace(/\/+$/, "")).filter(u => /^wss?:\/\//.test(u)).filter(u => !isDead(u)))
   const own = clean(writeRelays)
-  const live = own.length ? own : clean(DEFAULT_RELAYS)
+  const live = own.length ? own : clean(RECOMMENDED_RELAYS)
   return { network: live.filter(u => !isLoopback(u)), local: loopbackHost(pageHost) ? live.filter(isLoopback) : [] }
 }

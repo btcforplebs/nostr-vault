@@ -62,10 +62,10 @@ test("add starts with read and write; a relay's last job can't be switched off; 
   assert.deepEqual(removeRelay(rows, "wss://a.example"), [])
 })
 
-test("the list needs a read relay and a write relay", () => {
-  assert.match(relayProblem([]), /read/)
-  assert.match(relayProblem([{ url: "a", read: false, write: true }]), /read/)
-  assert.match(relayProblem([{ url: "a", read: true, write: false }]), /write/)
+test("the list needs a relay for your posts (write) and one for mentions (read), in the approved words", () => {
+  assert.match(relayProblem([]), /No relay for your posts/)
+  assert.match(relayProblem([{ url: "a", read: false, write: true }]), /No relay for mentions/)
+  assert.match(relayProblem([{ url: "a", read: true, write: false }]), /No relay for your posts/)
   assert.equal(relayProblem([{ url: "a", read: true, write: false }, { url: "b", read: false, write: true }]), "")
 })
 
@@ -301,7 +301,8 @@ test("the Relays page draws early, locks editing while it checks, and loads its 
   assert.match(page, /latestList\(ctx, 10002, \{ on: early \}\)/)
   assert.match(list, /latestList\(ctx, kind, \{ on: /)
   assert.match(page, /const locked = readOnly \|\| busy \|\| !!loaded\?\.pending/)
-  for (const job of ["Read", "Write"]) assert.match(page, new RegExp(`label="${job}" disabled=\\{locked\\}`))
+  // The grid's jobs carry the approved words (outbox model §2): My posts (write) and Mentions (read).
+  for (const job of ["My posts", "Mentions"]) assert.match(page, new RegExp(`label="${job}" hint=\\{ADVANCED_WORDS\\.\\w+\\} disabled=\\{locked\\}`))
   assert.match(list, /const locked = busy \|\| !!loaded\?\.pending/)
   // The DMs and Never Connect lists aren't behind the main list's skeleton.
   assert.ok(page.indexOf("<RelayUrlList") > page.indexOf("</>}"), "RelayUrlList renders outside the loaded gate")

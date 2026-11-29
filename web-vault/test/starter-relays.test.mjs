@@ -61,11 +61,12 @@ function mount() {
 test("the step names the servers, and Continue keeps exactly what it shows", async () => {
   const { el, state } = mount()
   assert.match(el.textContent, /Your posts will be shared through these servers/)
-  for (const host of ["relay.primal.net", "relay.damus.io", "relay.snort.social", "relay.btcforplebs.com"]) assert.ok(el.textContent.includes(host), host)
+  for (const host of ["relay.primal.net", "relay.btcforplebs.com"]) assert.ok(el.textContent.includes(host), host)
+  for (const host of ["relay.damus.io", "nos.lol"]) assert.ok(!el.textContent.includes(host), host)
   assert.ok(button(el, "Change"), "a small Change link")
   assert.equal(button(el, "Remove"), undefined, "no editing until Change")
   const cont = button(el, "Continue")
-  assert.ok(!("disabled" in cont.attributes) && cont.disabled !== true, "four servers: Continue is on")
+  assert.ok(!("disabled" in cont.attributes) && cont.disabled !== true, "the recommended servers: Continue is on")
   fire(button(el, "Continue"), "click")
   assert.deepEqual(state.continued, NEW_ACCOUNT_RELAYS)
   render(null, el)
@@ -74,8 +75,8 @@ test("the step names the servers, and Continue keeps exactly what it shows", asy
 test("Change: remove a server and add one; an unreachable address is refused; an empty list can't continue", async () => {
   const { el, state } = mount()
   fire(button(el, "Change"), "click"); await tick()
-  fire(all(el).find(n => n.localName === "button" && n.attributes["aria-label"] === "Remove relay.damus.io"), "click"); await tick()
-  assert.ok(!state.relays.includes("wss://relay.damus.io"))
+  fire(all(el).find(n => n.localName === "button" && n.attributes["aria-label"] === "Remove relay.primal.net"), "click"); await tick()
+  assert.ok(!state.relays.includes("wss://relay.primal.net"))
   const input = all(el).find(n => n.localName === "input"), form = all(el).find(n => n.localName === "form")
   const type = async v => { fire(input, "input", { currentTarget: { value: v } }); await tick(); fire(form, "submit"); await tick() }
   await type("ws://localhost:3355")
