@@ -224,10 +224,10 @@ object RelayMatrix {
 
     /**
      * Well-known public relays, timed for "Fastest from this device". Same as
-     * iOS. nos.lol, nostr.mom and offchain.pub left on 2026-10-12 ([DeadRelays]).
+     * iOS. nos.lol, nostr.mom and offchain.pub left on 2026-10-12 ([DeadRelays]);
+     * damus on 2026-11-29 (Logen: never suggested).
      */
     val wellKnownRelays = listOf(
-        "wss://relay.damus.io",
         "wss://relay.primal.net",
         "wss://relay.snort.social",
         "wss://relay.btcforplebs.com",

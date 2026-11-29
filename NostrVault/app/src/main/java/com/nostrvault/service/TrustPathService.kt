@@ -446,6 +446,6 @@ class TrustPathService @Inject constructor(
         /** The follow-list index, asked beside the first feed relay. */
         const val WIDER_INDEX_RELAY = "wss://purplepag.es"
         /** Where setup reads the referrer's follows' lists. */
-        val REFERRAL_RELAYS = listOf("wss://relay.damus.io", "wss://relay.primal.net", "wss://purplepag.es")
+        val REFERRAL_RELAYS = listOf("wss://primus.nostr1.com", "wss://relay.primal.net", "wss://purplepag.es")
     }
 }

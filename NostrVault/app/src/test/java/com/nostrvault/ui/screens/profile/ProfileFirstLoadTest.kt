@@ -32,11 +32,11 @@ class ProfileFirstLoadTest {
         assertTrue(load.isDone())
     }
 
-    /** No relay list: waits for nos.lol, primal and snort. */
+    /** No relay list: waits for primus, primal and snort (never nos.lol). */
     @Test fun noListWaitsForTheFallbackRelays() {
         val load = ProfileFirstLoad()
         load.noOutbox()
-        assertFalse(load.onEose("wss://nos.lol"))
+        assertFalse(load.onEose("wss://primus.nostr1.com"))
         assertFalse(load.onEose("wss://relay.primal.net"))
         assertTrue(load.onEose("wss://relay.snort.social"))
     }

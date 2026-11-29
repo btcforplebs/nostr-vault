@@ -74,10 +74,9 @@ class MarketplaceFeedService @Inject constructor(
          * test posts, which Global's trust filter keeps out. nostr.mom,
          * nos.lol and relay.plebeian.market are where the new Plebeian
          * Market posts (Tara's check, 2026-10-22); nos.lol is back for that.
-         * Same list as the Swift side.
+         * Same list as the Swift side. damus and nos.lol out (Logen 2026-11-29).
          */
         val RELAYS = listOf(
-            "wss://relay.damus.io",
             "wss://relay.snort.social",
             "wss://relay.nostr.net",
             "wss://nostr.wine",
@@ -85,7 +84,6 @@ class MarketplaceFeedService @Inject constructor(
             "wss://relay.conduit.market",
             "wss://relay.plebeian.market",
             "wss://nostr.mom",
-            "wss://nos.lol",
         )
     }
 

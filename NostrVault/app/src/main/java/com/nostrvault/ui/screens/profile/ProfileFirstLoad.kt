@@ -42,9 +42,13 @@ class ProfileFirstLoad {
     fun isDone(): Boolean = listSettled && waitingOn.isNotEmpty() && answered.containsAll(waitingOn)
 
     companion object {
-        /** Asked when someone has no relay list: where most people's posts are. */
+        /**
+         * Asked when someone has no relay list: primus (the social graph's
+         * index) beside open relays, which also see people outside it. Never
+         * nos.lol (Logen 2026-11-29).
+         */
         val FALLBACK_RELAYS = listOf(
-            "wss://nos.lol",
+            "wss://primus.nostr1.com",
             "wss://relay.primal.net",
             "wss://relay.snort.social",
         )

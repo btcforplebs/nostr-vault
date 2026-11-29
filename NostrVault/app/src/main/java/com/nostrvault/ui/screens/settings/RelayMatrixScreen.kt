@@ -32,6 +32,7 @@ import com.nostrvault.ui.screens.settings.desktopvaults.DesktopVaultEntryRows
 import com.nostrvault.ui.screens.settings.desktopvaults.desktopVaultEntries
 import com.nostrvault.relay.RelayMatrix
 import com.nostrvault.relay.RelayMatrix.Job
+import com.nostrvault.service.NostrService
 import com.nostrvault.ui.theme.*
 
 /** Five job columns fit a 360 dp phone with the name still readable; 40 dp holds "Messages" at 9 sp. */
@@ -322,7 +323,7 @@ fun RelayMatrixScreen(
                 }
 
                 val defaults = rows.filter { it.entry.section == RelayDraft.Section.DEFAULTS }
-                item { SectionHeader("This device only", "Used by this device to look people up and fill gaps. Never published.") }
+                item { SectionHeader("This device only", "Used by this device to look people up and fill gaps. Never published. Look-ups also ask ${RelayMatrix.label(NostrService.PROFILE_RELAYS.first())}.") }
                 if (defaults.isNotEmpty()) item { ColumnHeader() }
                 items(defaults, key = { it.entry.key }) { row ->
                     MatrixRow(row, rowResult(results, row.entry.key), accent, viewModel, onName = { selectedKey = row.entry.key })
