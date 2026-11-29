@@ -61,6 +61,11 @@ final class RelayProbe: ObservableObject {
                     result = await Self.measure(parsed)
                 }
                 Self.measured[key] = (result, Date())
+                switch result {
+                case .answered(let ms): RelayStatusRecorder.shared.probed(url, ms: ms)
+                case .unreachable(let why): RelayStatusRecorder.shared.probeFailed(url, why: why)
+                case .probing: break
+                }
                 self.deliver(key, result)
             }
         }

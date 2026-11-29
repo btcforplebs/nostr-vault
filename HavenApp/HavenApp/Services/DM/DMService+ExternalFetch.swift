@@ -297,6 +297,7 @@ extension DMService {
     }
 
     private func apply(_ step: DMReadAuth.Step, auth: DMReadAuthLink, client: WebSocketClient) {
+        RelayStatusRecorder.shared.dmReadAuth(auth.url, step)
         switch step {
         case .none:
             break
