@@ -20,8 +20,10 @@ object ListVersionMerge {
     /**
      * The lists that can be merged. Not kind 0 (a profile is fields, not entries),
      * not the relay list (only Settings › Relays' Save sends a 10002, Logen
-     * 2026-10-31; kept by Tod 2026-11-03) and not the addressable sets (one list
-     * per `d`). Were 10002 added, [buildMerge] already keeps the list now's
+     * 2026-10-31; kept by Tod 2026-11-03), not the addressable sets (one list
+     * per `d`) and not the DM relay list (10050, Lazarus 0.7 item 3A: single-version
+     * restore only). 10063 and the kinds after 10006 are Vault extras beyond the
+     * spec's 3/10000/10003/10006 (Logen 2026-11-29). Were 10002 added, [buildMerge] already keeps the list now's
      * read/write marker (its key is `r` + the address).
      */
     val mergeKinds: List<MergeKind> = listOf(
@@ -29,7 +31,6 @@ object ListVersionMerge {
         MergeKind(10000, "Mutes", "muted entry"),
         MergeKind(10003, "Bookmarks", "bookmark"),
         MergeKind(10063, "Media servers", "server"),
-        MergeKind(10050, "DM relays", "relay"),
         MergeKind(10006, "Blocked relays", "relay"),
         MergeKind(10007, "Search relays", "relay"),
         MergeKind(10015, "Interests", "interest"),
@@ -42,9 +43,11 @@ object ListVersionMerge {
 
     /**
      * Relay and server lists: whatever an old version held comes back ticked (Hal's
-     * review: 3 relays down to 1 is never "deliberate" by count). Same five on web and iPhone.
+     * review: 3 relays down to 1 is never "deliberate" by count). Not 10006: Lazarus 0.7
+     * item 3A counts blocked relays like follows and mutes, so a deliberate unblock stays
+     * out. Same four on web and iPhone.
      */
-    val relayKinds: Set<Int> = setOf(10002, 10050, 10006, 10007, 10063)
+    val relayKinds: Set<Int> = setOf(10002, 10050, 10007, 10063)
 
     /** A list under this many entries brings everything back ticked: by count alone its edit and its wipe look the same. */
     const val SHORT = 10
@@ -277,16 +280,17 @@ object ListVersionMerge {
      * entry not in the list now, with H the newest version holding it (picked or
      * not) and N the one after:
      * - BACK: no N (nothing took it out): ticked, `at` = 0;
-     * - REMOVED but ticked: a relay list, or H read and under [SHORT] (an edit and a
-     *   wipe look the same by count), `at` = N so Review says when it went;
      * - UNSURE: H or any newer version with its private part unread (it may hold the
-     *   entry privately): unticked, `at` = N;
+     *   entry privately): unticked, `at` = N. Checked first, so it holds on relay and
+     *   short lists too (Lazarus 0.7 item 2);
+     * - REMOVED but ticked: a relay list, or one under [SHORT] (an edit and a wipe
+     *   look the same by count), `at` = N so Review says when it went;
      * - H or N outside [vault]: versions between them may be gone; LOST if N wiped H
      *   (the vault pins a wipe with the version before it), else UNSURE;
      * - LOST: a wipe took it ([wipeOf], step drains too), ticked, `at` = the wipe;
      * - REMOVED: an ordinary edit took it, so the person did: unticked, `at` = N.
-     * A row is private when any version ever held it privately, or (not in the list
-     * now) a newer version whose private part wasn't read may: hiding a public
+     * A row in the list now keeps the list now's form (Lazarus 0.7 item 4A). A row
+     * coming back is private when any version ever held it privately, or a newer version whose private part wasn't read may: hiding a public
      * entry loses nothing, publishing a hidden one can't be undone. Its tag is the
      * current version's, else the newest picked one's (so a 10002 keeps the list
      * now's marker). Order: the current list's, then what comes back, newest
@@ -309,7 +313,8 @@ object ListVersionMerge {
             val i = timeline.indexOfFirst { it.entries.containsKey(row.key) }
             val newerUnread = timeline.subList(0, if (i < 0) timeline.size else i).any { it.v.kind !in noPrivate && it.unread }
             val inNow = current?.entries?.containsKey(row.key) == true
-            val private = row.private || all.any { it.entries[row.key]?.private == true } || (!inNow && newerUnread)
+            val private = if (inNow) current?.entries?.get(row.key)?.private == true
+                else row.private || all.any { it.entries[row.key]?.private == true } || newerUnread
             fun out(status: Status, at: Long, ticked: Boolean) = Row(row.key, row.tag, private, status, at, ticked, row.from)
             if (inNow) return@map out(Status.CURRENT, 0, true)
             val held = timeline.getOrNull(i)
@@ -317,8 +322,8 @@ object ListVersionMerge {
             when {
                 held == null || next == null -> out(Status.BACK, 0, true)
                 // Ticked all the same, but N took it out of a list that held it: say when (Tron, Logen 2026-11-03).
-                held.v.kind in relayKinds || (held.entries.size < SHORT && !held.unread) -> out(Status.REMOVED, next.v.createdAt, true)
                 newerUnread || held.unread -> out(Status.UNSURE, next.v.createdAt, false)
+                held.v.kind in relayKinds || held.entries.size < SHORT -> out(Status.REMOVED, next.v.createdAt, true)
                 held.v.id !in run || next.v.id !in run ->
                     if (wipedBy(held, next)) out(Status.LOST, next.v.createdAt, true) else out(Status.UNSURE, next.v.createdAt, false)
                 else -> wipeOf(timeline, i, row.key, ok, memo)?.let { out(Status.LOST, it.v.createdAt, true) }

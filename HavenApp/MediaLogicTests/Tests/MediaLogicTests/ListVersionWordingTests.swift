@@ -27,7 +27,7 @@ final class ListVersionWordingTests: XCTestCase {
         XCTAssertEqual(ListVersionWording.count(follows(1...1)), "1 follow")
         XCTAssertEqual(ListVersionWording.count(v(10000, [["p", p(1)], ["word", "x"]])), "2 muted")
         XCTAssertEqual(ListVersionWording.count(v(10000, [["p", p(1)]], content: "abc")), "1 muted + private")
-        XCTAssertEqual(ListVersionWording.count(v(10050, [["relay", "wss://a"], ["relay", "wss://b"]])), "2 relays")
+        XCTAssertEqual(ListVersionWording.count(v(10050, [["relay", "wss://a"], ["relay", "wss://b"]])), "2 items", "not merged (Lazarus 0.7 3A): worded like 10002")
         XCTAssertEqual(ListVersionWording.count(v(10002, [["r", "wss://a"]])), "1 item")
         XCTAssertEqual(ListVersionWording.count(v(10003, [])), "0 bookmarks")
         XCTAssertEqual(ListVersionWording.count(v(10004, [["a", "x"], ["a", "y"]])), "2 communities")

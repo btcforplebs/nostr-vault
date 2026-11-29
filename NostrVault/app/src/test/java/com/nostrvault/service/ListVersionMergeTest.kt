@@ -147,14 +147,14 @@ class ListVersionMergeTest {
     }
 
     @Test
-    fun `private in any merged version stays private, and goes in the private tags`() = runTest {
+    fun `an entry coming back private stays private, the current list keeps its form (4A)`() = runTest {
         val cur = opened(ev(10000, listOf(listOf("p", p(1))), 30, enc(listOf(listOf("word", "x")))))
         val old = opened(ev(10000, listOf(listOf("t", "nsfw")), 20, enc(listOf(listOf("p", p(1)), listOf("p", p(2))))))
         val rows = ListVersionMerge.buildMerge(cur, listOf(old), listOf(cur, old)).map { it.copy(ticked = true) }
-        assertTrue("public now, private before: kept private", rows.of(p(1)).private)
+        assertFalse("public now, private before: stays public (Lazarus 0.7 item 4A)", rows.of(p(1)).private)
         val (tags, privateTags) = ListVersionMerge.mergedTags(rows, cur)
-        assertEquals(listOf(listOf("t", "nsfw")), tags)
-        assertEquals(listOf(p(1), p(2), "x").sorted(), privateTags.map { it[1] }.sorted())
+        assertEquals(listOf(listOf("p", p(1)), listOf("t", "nsfw")), tags)
+        assertEquals(listOf(p(2), "x").sorted(), privateTags.map { it[1] }.sorted())
         assertEquals("P(2) and #nsfw are muted again: said before Save", ListVersionMerge.Remutes(people = 1, hashtags = 1), ListVersionMerge.mergeSummary(10000, rows).remutes)
     }
 
@@ -198,7 +198,7 @@ class ListVersionMergeTest {
         assertEquals("+1 follow", ListVersionMerge.deltaLine(3, ListVersionMerge.Delta(1, 0)))
         assertEquals("−3 muted entries", ListVersionMerge.deltaLine(10000, ListVersionMerge.Delta(0, 3)))
         assertEquals("Same as now", ListVersionMerge.deltaLine(10003, ListVersionMerge.Delta(0, 0)))
-        assertEquals("+3 relays", ListVersionMerge.deltaLine(10050, ListVersionMerge.Delta(3, 0)))
+        assertEquals("+3 relays", ListVersionMerge.deltaLine(10007, ListVersionMerge.Delta(3, 0)))
         assertEquals("+2 communities", ListVersionMerge.deltaLine(10004, ListVersionMerge.Delta(2, 0)))
     }
 

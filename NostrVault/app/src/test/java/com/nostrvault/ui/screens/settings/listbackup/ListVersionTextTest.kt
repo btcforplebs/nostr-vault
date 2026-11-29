@@ -33,7 +33,7 @@ class ListVersionTextTest {
         assertEquals("1 follow", ListVersionText.count(v(3, people(1))))
         assertEquals("12 muted", ListVersionText.count(v(10000, people(12))))
         assertEquals("12 muted + private", ListVersionText.count(v(10000, people(12), content = "secret")))
-        assertEquals("4 relays", ListVersionText.count(v(10050, (1..4).map { listOf("relay", "wss://r$it.example") })))
+        assertEquals("4 items", ListVersionText.count(v(10050, (1..4).map { listOf("relay", "wss://r$it.example") }))) // not merged (Lazarus 0.7 3A)
         assertEquals("1 community", ListVersionText.count(v(10004, listOf(listOf("a", "34550:x:y")))))
         assertEquals("2 fields", ListVersionText.count(v(0, emptyList(), content = """{"name":"a","about":"b"}""")))
     }

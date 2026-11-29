@@ -11,14 +11,18 @@ enum ListVersionMerge {
     /// The lists that can be merged. Not kind 0 (a profile is fields, not
     /// entries), not the relay list (only Settings › Relays saves a 10002,
     /// Logen 2026-10-31; kept by Tod 2026-11-03), not the addressable sets
-    /// (Lazarus leaves them out). Were 10002 added, `build` already keeps the
-    /// current version's read/write marker (its key is `r` + the address).
-    static let kinds: [Int] = [3, 10000, 10003, 10063, 10050, 10006, 10007, 10015, 10001, 10004, 10030]
+    /// (Lazarus leaves them out), not the DM relay list (10050, Lazarus 0.7
+    /// item 3A: single-version restore only). 10063 and the kinds after 10006
+    /// are Vault extras beyond the spec's 3/10000/10003/10006 (Logen
+    /// 2026-11-29). Were 10002 added, `build` already keeps the current
+    /// version's read/write marker (its key is `r` + the address).
+    static let kinds: [Int] = [3, 10000, 10003, 10063, 10006, 10007, 10015, 10001, 10004, 10030]
 
     /// Relay and server lists: whatever an old version held comes back ticked
     /// (Hal's review: 3 relays down to 1 is never "deliberate" by count).
-    /// Same five on web and Android.
-    static let relayKinds: Set<Int> = [10002, 10050, 10006, 10007, 10063]
+    /// Not 10006: Lazarus 0.7 item 3A counts blocked relays like follows and
+    /// mutes, so a deliberate unblock stays out. Same four on web and Android.
+    static let relayKinds: Set<Int> = [10002, 10050, 10007, 10063]
     /// A list under this many entries brings everything back ticked: by count
     /// alone a small list's edit and its wipe look the same.
     static let shortList = 10
@@ -259,17 +263,19 @@ enum ListVersionMerge {
     /// keeps, newest first (nil: all of them). For an entry not in the list
     /// now, with H the newest version holding it and N the one after:
     ///  - no N: back, ticked;
-    ///  - a relay list, or H read and under `shortList`: removed but ticked,
-    ///    `at` = N's date, so Review still says when it went (Tron, 11-03);
     ///  - H or a newer version with its private part unread: can't tell
-    ///    (it may hold the entry privately), left out;
+    ///    (it may hold the entry privately), left out. Checked first, so it
+    ///    holds on relay and short lists too (Lazarus 0.7 item 2);
+    ///  - a relay list, or one under `shortList`: removed but ticked,
+    ///    `at` = N's date, so Review still says when it went (Tron, 11-03);
     ///  - H or N not among the vault's newest `vaultKeep`: the vault may
     ///    have let versions between them go; lost if N shrank H (the vault
     ///    pins a wipe with the version before it), else can't tell;
     ///  - a wipe took it (`wipeOf`, step drains too): lost, ticked;
     ///  - else removed in an edit: left out, the person took it out.
-    /// A row is private when any version holds it privately, or a newer
-    /// unread version might: hiding a public entry loses nothing, publishing
+    /// A row in the list now keeps the list now's form (Lazarus 0.7 item 4A).
+    /// A row coming back is private when any version holds it privately, or a
+    /// newer unread version might: hiding a public entry loses nothing, publishing
     /// a hidden one can't be undone. Order: the list now's, then what comes
     /// back, newest version first.
     static func build(current: Opened?, picked: [Opened], all: [Opened], vault: [String]? = nil) -> [Row] {
@@ -283,7 +289,7 @@ enum ListVersionMerge {
             for key in o.order {
                 guard let e = o.entries[key] else { continue }
                 if let i = index[key] {
-                    if e.isPrivate { rows[i].isPrivate = true }
+                    if e.isPrivate && current?.entries[key] == nil { rows[i].isPrivate = true }
                 } else {
                     index[key] = rows.count
                     rows.append(Row(key: key, tag: e.tag, isPrivate: e.isPrivate))
@@ -295,9 +301,8 @@ enum ListVersionMerge {
             let key = rows[i].key
             let holder = timeline.firstIndex { $0.entries[key] != nil }
             let newerUnread = timeline.prefix(holder ?? timeline.count).contains { $0.version.kind != 3 && $0.unread }
-            if all.contains(where: { $0.entries[key]?.isPrivate == true }) {
-                rows[i].isPrivate = true
-            } else if current?.entries[key] == nil, newerUnread {
+            if current?.entries[key] == nil,
+               newerUnread || all.contains(where: { $0.entries[key]?.isPrivate == true }) {
                 rows[i].isPrivate = true
             }
             if current?.entries[key] != nil {
@@ -307,11 +312,11 @@ enum ListVersionMerge {
             guard let h = holder, h > 0 else { rows[i].status = .back; continue }
             let held = timeline[h], next = timeline[h - 1]
             rows[i].at = next.version.createdAt
-            if relayKinds.contains(kind) || (held.entries.count < shortList && !held.unread) {
-                rows[i].status = .removed
-            } else if newerUnread || held.unread {
+            if newerUnread || held.unread {
                 rows[i].status = .unsure
                 rows[i].ticked = false
+            } else if relayKinds.contains(kind) || held.entries.count < shortList {
+                rows[i].status = .removed
             } else if !recent.contains(held.id) || !recent.contains(next.id) {
                 if shrank(held, next) {
                     rows[i].status = .lost
