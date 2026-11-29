@@ -109,23 +109,60 @@ object RelayDraft {
     }
 
     /**
-     * The draft for [lists] (this device's config). The published relays
-     * join their jobs, so the screen shows the owner's real lists. [pinned]
-     * (the vault's own relay and inbox) has its own row and is left out.
+     * When this device last changed its own lists (config `relayListUpdatedAt` /
+     * `dmRelaysUpdatedAt`): a Save kept here, or the published copy it adopted.
      */
-    fun start(lists: Lists, published: Published, pinned: List<String> = emptyList()): State {
+    data class DeviceStamps(val relayListAt: Long? = null, val dmsAt: Long? = null)
+
+    fun stamps(cfg: HavenConfig) = DeviceStamps(cfg.relayListUpdatedAt, cfg.dmRelaysUpdatedAt)
+
+    /**
+     * Whether a published list's jobs go over this device's lists. Not when it
+     * is neither known nor found (a "none" from a lookup that didn't settle
+     * would strip relays, D2), nor when this device changed its own copy after
+     * it was published (a Save kept here because the list was unknown; the
+     * device is what is in use, and the next Save would undo it, D5).
+     */
+    internal fun overlays(known: Boolean, found: Boolean, publishedAt: Long?, deviceAt: Long?): Boolean {
+        if (!known && !found) return false
+        if (deviceAt != null && (publishedAt == null || deviceAt > publishedAt)) return false
+        return true
+    }
+
+    /**
+     * The draft for [lists] (this device's config). The published relays
+     * join their jobs, so the screen shows the owner's real lists, unless
+     * [overlays] says the device's copy wins. [pinned] (the vault's own relay
+     * and inbox) has its own row and is left out.
+     */
+    fun start(
+        lists: Lists,
+        published: Published,
+        pinned: List<String> = emptyList(),
+        device: DeviceStamps = DeviceStamps(),
+    ): State {
         val vaultEntries = published.vaultRelays.mapNotNull { it.getOrNull(1) } + published.vaultInboxes
         val pinnedKeys = (pinned + vaultEntries).filter { it.isNotBlank() }.map(RelayMatrix::key).toSet()
+        val relayList = overlays(
+            published.relayListKnown, (published.read + published.write).isNotEmpty(), published.relayListAt, device.relayListAt,
+        )
+        val dmList = overlays(published.dmListKnown, published.dms.isNotEmpty(), published.dmListAt, device.dmsAt)
+        val read = if (relayList) published.read else emptyList()
+        val write = if (relayList) published.write else emptyList()
+        val dms = if (dmList) published.dms else emptyList()
         fun join(job: Job, urls: List<String>, into: Lists) = urls
             .filter { DMInbox.normalizedRelayURL(it).isNotEmpty() && RelayMatrix.key(it) !in pinnedKeys }
             .fold(into) { acc, url -> RelayMatrix.setting(job, true, url, acc) }
-        val joined = join(Job.DMS, published.dms, join(Job.WRITE, published.write, join(Job.READ, published.read, lists)))
+        val joined = join(Job.DMS, dms, join(Job.WRITE, write, join(Job.READ, read, lists)))
+        // Sections still follow what he published, whichever copy the jobs come from.
         val theirs = (published.read + published.write + published.dms).map(RelayMatrix::key).toSet()
         // On his relays, Read, Write and DMs are what he published: a default
         // job the app also gave one of them would otherwise go out with his
         // list at the next Save.
-        val publishedJobs = mapOf(Job.READ to published.read, Job.WRITE to published.write, Job.DMS to published.dms)
-            .mapValues { (_, urls) -> urls.map(RelayMatrix::key).toSet() }
+        val publishedJobs = buildMap {
+            if (relayList) { put(Job.READ, read); put(Job.WRITE, write) }
+            if (dmList) put(Job.DMS, dms)
+        }.mapValues { (_, urls) -> urls.map(RelayMatrix::key).toSet() }
         val draft = RelayMatrix.rows(joined, pinned).filter { it.id in theirs }.fold(joined) { acc, row ->
             publishedJobs.entries.fold(acc) { inner, (job, keys) -> RelayMatrix.setting(job, row.id in keys, row.url, inner) }
         }
@@ -371,10 +408,26 @@ object RelayDraft {
         val was = before.map(RelayMatrix::key).toSet()
         val now = after.map(RelayMatrix::key).toSet()
         return com.nostrvault.service.ListMerge.edit(
-            "relay", newest,
+            "relay", relayTagged(newest),
             add = after.filter { RelayMatrix.key(it) !in was },
             remove = before.filter { RelayMatrix.key(it) !in now },
         )
+    }
+
+    /**
+     * A kind 10050 with older builds' `["r", url]` entries as NIP-17 `["relay", url]`, each relay once: the
+     * lookup reads both, so a removal must take out both, or it never lands (D3). Other tags stay as they are.
+     */
+    internal fun relayTagged(tags: List<List<String>>): List<List<String>> {
+        val seen = HashSet<String>()
+        return tags.mapNotNull { tag ->
+            val relay = tag.size >= 2 && (tag[0] == "relay" || tag[0] == "r")
+            when {
+                !relay -> tag
+                seen.add(RelayMatrix.key(tag[1])) -> if (tag[0] == "r") listOf("relay", tag[1]) else tag
+                else -> null
+            }
+        }
     }
 
     private fun movedAny(state: State, jobs: Set<Job>): Boolean = state.layout.any { entry ->

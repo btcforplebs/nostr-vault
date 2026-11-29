@@ -114,7 +114,11 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
         val (vaultInboxes, dmTags) = com.nostrvault.relay.DesktopVaultsEditing.splitting(dl?.event?.tags.orEmpty(), com.nostrvault.relay.DesktopVaultList.INBOX, vaults)
         val (read, write) = rl?.event?.let { profileRepository.parseRelayListTags(relayTags) }
             ?: (relayLists.value[owner].orEmpty() to outboxRelays.value[owner].orEmpty())
-        val dms = dl?.event?.let { profileRepository.parseDMRelayListTags(dmTags) } ?: emptyList()
+        val dmKnown = dl != null && com.nostrvault.relay.RelayDraft.settled(dl.event != null, dl.answeredBy, dl.ahead)
+        // A "none" from a lookup that didn't settle is not an empty list: this device's copy stands in, as the
+        // cached lists do, so the screen never strips DM relays it can't see (D2).
+        val dms = dl?.event?.let { profileRepository.parseDMRelayListTags(dmTags) }
+            ?: if (dmKnown) emptyList() else config.dmInboxRelays
         // Entries the screen can't edit (ws://, home network) stay as published; loopback ones are dropped, they
         // never worked for anyone.
         val kept = relayTags.filter {
@@ -125,7 +129,7 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
             write = write.filter(com.nostrvault.relay.RelayDraft::listable),
             dms = dms.filterNot(::isLoopbackRelay),
             relayListKnown = rl != null && com.nostrvault.relay.RelayDraft.settled(rl.event != null, rl.answeredBy, rl.ahead),
-            dmListKnown = dl != null && com.nostrvault.relay.RelayDraft.settled(dl.event != null, dl.answeredBy, dl.ahead),
+            dmListKnown = dmKnown,
             kept = kept,
             relayListAt = rl?.event?.createdAt ?: relayListCreatedAt[owner],
             dmListAt = dl?.event?.createdAt,
@@ -243,7 +247,7 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
                 Log.w(TAG, "kind 10050: Save found no copy or one older than the screen's (${lookup.event?.createdAt} < $openedAt); not published")
                 return@launch onDone(false)
             }
-            val newest = lookup.event?.tags.orEmpty().filter { !(it.size >= 2 && it[0] == "relay" && isLoopbackRelay(it[1])) }
+            val newest = lookup.event?.tags.orEmpty().filter { !(it.size >= 2 && (it[0] == "relay" || it[0] == "r") && isLoopbackRelay(it[1])) }
             val tags = com.nostrvault.relay.RelayDraft.rebaseDMList(before, dmRelays.filter { !isLoopbackRelay(it) }, newest)
             if (lookup.event != null && tags == lookup.event.tags) return@launch onDone(true)
             signDMRelayList(tags, ListMerge.notBefore(lookup.event))
