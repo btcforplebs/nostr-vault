@@ -60,7 +60,8 @@ class RelayMatrixViewModel @Inject constructor(
 
     val config = configStore.config
 
-    private val _results = MutableStateFlow<Map<String, RelayProbeResult>>(emptyMap())
+    // Speeds from an earlier visit show at once; only relays without one are probed (RelayProbeCache).
+    private val _results = MutableStateFlow(RelayProbeCache.fresh())
     val results = _results.asStateFlow()
 
     /**
@@ -230,12 +231,12 @@ class RelayMatrixViewModel @Inject constructor(
 
     // ── Probe ────────────────────────────────────────────────────
 
-
+    /** Times [urls] that have no speed yet: one being probed, or a fresh one from [RelayProbeCache], is left alone. */
     fun probe(urls: List<String>) {
         for (url in urls) {
             val key = RelayMatrix.key(url)
-            if (_results.value[key] == RelayProbeResult.Probing) continue
-            _results.value = _results.value + (key to RelayProbeResult.Probing)
+            if (key in _results.value) continue
+            _results.update { it + (key to RelayProbeResult.Probing) }
             viewModelScope.launch {
                 // One retry before calling a relay down.
                 var result = measure(url)
@@ -243,7 +244,8 @@ class RelayMatrixViewModel @Inject constructor(
                     delay(1_500)
                     result = measure(url)
                 }
-                _results.value = _results.value + (key to result)
+                RelayProbeCache.put(key, result)
+                _results.update { it + (key to result) }
             }
         }
     }

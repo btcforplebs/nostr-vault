@@ -57,7 +57,9 @@ fun RelayMatrixScreen(
     viewModel: RelayMatrixViewModel = hiltViewModel(),
 ) {
     val cfg by viewModel.config.collectAsState()
-    val results by viewModel.results.collectAsState()
+    // Read only inside derived state and the items that show a speed: a speed result
+    // redraws its own row, not the whole screen (perf review 2026-11-28 #3).
+    val results = viewModel.results.collectAsState()
     val state by viewModel.draft.collectAsState()
     val checking by viewModel.checking.collectAsState()
     val colors = LocalNostrVaultColors.current
@@ -65,11 +67,13 @@ fun RelayMatrixScreen(
 
     val lists = state?.draft ?: RelayMatrix.lists(cfg)
     val ownRelay = viewModel.ownRelay(cfg)
-    val rows = state?.let(RelayDraft::rows).orEmpty()
+    val rows = remember(state) { state?.let(RelayDraft::rows).orEmpty() }
     val liveRows = rows.filterNot { it.removed }
     // Only the owner's relays: the probe also times suggestions.
     val yours = (listOf(ownRelay) + liveRows.map { it.entry.url }).filter { it.isNotEmpty() }.map(RelayMatrix::key).toSet()
-    val unreachable = results.filterValues { it is RelayProbeResult.Unreachable }.keys.filter { it in yours }.sorted()
+    val unreachable by remember(yours) {
+        derivedStateOf { results.value.filterValues { it is RelayProbeResult.Unreachable }.keys.filter { it in yours }.sorted() }
+    }
     val problems = RelayMatrix.problems(lists, cfg.ownHavenDMInboxURL, unreachable)
     val follow by viewModel.follow.collectAsState()
     val refusedCertificates by LocalTls.refused.collectAsState()
@@ -100,15 +104,24 @@ fun RelayMatrixScreen(
     }
     val taken = (liveRows.map { it.entry.key } + cfg.blockedRelays.map(RelayMatrix::key)).toSet()
     // Not added since the page opened, and not down.
-    val followSuggestions = follow.suggestions.filter {
-        RelayMatrix.key(it.url) !in taken && results[RelayMatrix.key(it.url)] !is RelayProbeResult.Unreachable
+    val followSuggestions by remember(follow, taken) {
+        derivedStateOf {
+            follow.suggestions.filter {
+                RelayMatrix.key(it.url) !in taken && results.value[RelayMatrix.key(it.url)] !is RelayProbeResult.Unreachable
+            }
+        }
     }
     // A relay already suggested above isn't repeated.
-    val fastest = RelayMatrix.fastest(
-        RelayMatrix.wellKnownRelays,
-        results.mapNotNull { (k, r) -> (r as? RelayProbeResult.Answered)?.let { k to it.milliseconds } }.toMap(),
-        lists, cfg.blockedRelays, viewModel.pinned(cfg) + followSuggestions.map { it.url },
-    )
+    val pinned = viewModel.pinned(cfg)
+    val fastest by remember(lists, cfg.blockedRelays, pinned) {
+        derivedStateOf {
+            RelayMatrix.fastest(
+                RelayMatrix.wellKnownRelays,
+                results.value.mapNotNull { (k, r) -> (r as? RelayProbeResult.Answered)?.let { k to it.milliseconds } }.toMap(),
+                lists, cfg.blockedRelays, pinned + followSuggestions.map { it.url },
+            )
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -148,7 +161,7 @@ fun RelayMatrixScreen(
 
             // Summary chips
             item {
-                val times = results.filterKeys { it in yours }.values
+                val times = results.value.filterKeys { it in yours }.values
                     .filterIsInstance<RelayProbeResult.Answered>().map { it.milliseconds }
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -223,7 +236,7 @@ fun RelayMatrixScreen(
                     }
                 }
                 items(followSuggestions, key = { "f" + it.url }) { suggestion ->
-                    SuggestionRow(suggestion.url, results[RelayMatrix.key(suggestion.url)],
+                    SuggestionRow(suggestion.url, results.value[RelayMatrix.key(suggestion.url)],
                         "${suggestion.follows} follows write here", accent) {
                         viewModel.add(suggestion.url, setOf(Job.READ))
                     }
@@ -238,13 +251,13 @@ fun RelayMatrixScreen(
                 item { SectionHeader("Fastest From This Device") }
                 if (fastest.isEmpty()) {
                     item {
-                        val measuring = RelayMatrix.wellKnownRelays.any { results[RelayMatrix.key(it)] == RelayProbeResult.Probing }
+                        val measuring = RelayMatrix.wellKnownRelays.any { results.value[RelayMatrix.key(it)] == RelayProbeResult.Probing }
                         Text(if (measuring) "Measuring…" else "Nothing faster to suggest.", color = SecondaryText, fontSize = 13.sp,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
                     }
                 }
                 items(fastest, key = { "s$it" }) { url ->
-                    SuggestionRow(url, results[RelayMatrix.key(url)], null, accent) {
+                    SuggestionRow(url, results.value[RelayMatrix.key(url)], null, accent) {
                         viewModel.add(url, setOf(Job.READ, Job.WRITE))
                     }
                 }
@@ -288,7 +301,7 @@ fun RelayMatrixScreen(
                 item { DesktopVaultEntryRows(desktopVaultEntries(published.vaultRelays, published.vaultInboxes, vaults = cfg.desktopVaultsInEffect), onOpenVault, Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) }
                 val mine = rows.filter { it.entry.section == RelayDraft.Section.YOURS }
                 items(mine, key = { it.entry.key }) { row ->
-                    MatrixRow(row, results[row.entry.key], accent, viewModel, onName = { selectedKey = row.entry.key })
+                    MatrixRow(row, rowResult(results, row.entry.key), accent, viewModel, onName = { selectedKey = row.entry.key })
                 }
                 if (mine.isEmpty()) {
                     item {
@@ -303,7 +316,7 @@ fun RelayMatrixScreen(
                 item { SectionHeader("App defaults", "Added by Nostr Vault. Used on this device only, never published.") }
                 if (defaults.isNotEmpty()) item { ColumnHeader() }
                 items(defaults, key = { it.entry.key }) { row ->
-                    MatrixRow(row, results[row.entry.key], accent, viewModel, onName = { selectedKey = row.entry.key })
+                    MatrixRow(row, rowResult(results, row.entry.key), accent, viewModel, onName = { selectedKey = row.entry.key })
                 }
                 if (defaults.isEmpty()) {
                     item {
@@ -399,7 +412,7 @@ fun RelayMatrixScreen(
         ModalBottomSheet(onDismissRequest = { selectedKey = null }, containerColor = Surface2) {
             RelayDetail(
                 row = RelayMatrix.Row(selected.entry.url, selected.jobs),
-                result = results[selected.entry.key],
+                result = rowResult(results, selected.entry.key),
                 accent = accent,
                 onSet = { job, on -> viewModel.set(selected.entry.key, job, on) },
                 onBlock = {
@@ -466,6 +479,13 @@ private fun ColumnHeader() {
             }
         }
     }
+}
+
+/** One relay's speed, read so that only a change to it redraws the caller. */
+@Composable
+private fun rowResult(results: State<Map<String, RelayProbeResult>>, key: String): RelayProbeResult? {
+    val result by remember(results, key) { derivedStateOf { results.value[key] } }
+    return result
 }
 
 /** One relay: Remove (or Undo), its health and name, and a dot per job. Never moves while edited. */
