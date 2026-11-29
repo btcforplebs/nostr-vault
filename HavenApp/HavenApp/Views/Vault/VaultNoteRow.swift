@@ -18,6 +18,8 @@ struct NoteRow: View {
     @EnvironmentObject var nostrService: NostrService
     @EnvironmentObject var configService: ConfigService
     @State var isHovered = false
+    /// Carded / Uncarded (Settings › Appearance › Posts).
+    @AppStorage(PostStyle.storageKey) var postStyleSetting = PostStyle.carded.rawValue
     @State private var showingReportDialog = false
     @State private var showingBlockConfirm = false
     @State var showingReactors = false

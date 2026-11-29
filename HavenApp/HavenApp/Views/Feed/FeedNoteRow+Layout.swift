@@ -11,7 +11,15 @@ extension FeedNoteRow {
             if let footer { footer }
         }
         .foregroundColor(Color.ink)
-        .if(!suppressCardStyling) { view in
+        .if(!suppressCardStyling && !PostStyle(setting: postStyleSetting).isCarded) { view in
+            // Uncarded: flat, edge to edge; the list draws the seam line.
+            view
+                .uncardedPostSurface(isFocused: isFocused)
+                #if os(iOS)
+                .hoverEffect(.highlight)
+                #endif
+        }
+        .if(!suppressCardStyling && PostStyle(setting: postStyleSetting).isCarded) { view in
             view
                 .padding(14)
                 .background(

@@ -78,7 +78,6 @@ extension SearchView {
                             }
                         }
                         .environment(\.feedActions, .make(feedService: feedService, nostrService: nostrService))
-                        .padding(.horizontal, 16)
                     }
                 }
 
@@ -174,6 +173,8 @@ extension SearchView {
         .onTapGesture {
             openNote(note)
         }
+        // Carded / Uncarded; its stacks are spaced 8 and add no side inset.
+        .postListRow(inset: 16, gap: 8)
     }
 
     @ViewBuilder

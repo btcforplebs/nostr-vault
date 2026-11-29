@@ -17,8 +17,12 @@ extension NoteDetailView {
                 removal: AnyTransition.opacity
             ))
             .id(focusedNote.id)
-            .padding(.horizontal, 16)
+            .padding(.horizontal, isCarded ? 16 : 0)
+            .postSeam()
     }
+
+    /// Carded / Uncarded: whether posts on this page sit in cards.
+    var isCarded: Bool { PostStyle(setting: postStyleSetting).isCarded }
 
     @ViewBuilder
     private func mainNoteLayout(profile: FeedProfile?, rowData: FeedNoteRowData, hasEngagement: Bool) -> some View {
@@ -50,19 +54,25 @@ extension NoteDetailView {
                     .transition(.opacity)
             }
         }
-        .padding(14)
-        .background(
-            ZStack {
-                Color.platformSecondaryGroupedBackground
-                Color.havenPurple.opacity(0.015)
-            }
-        )
-        .cornerRadius(12)
-        .overlay(
-            RoundedRectangle(cornerRadius: 12)
-                .stroke(Color.havenPurple, lineWidth: 2.0)
-        )
-        .shadow(color: Color.havenPurple.opacity(0.35), radius: 8)
+        .if(!PostStyle(setting: postStyleSetting).isCarded) { view in
+            view.uncardedPostSurface(isFocused: true)
+        }
+        .if(PostStyle(setting: postStyleSetting).isCarded) { view in
+            view
+                .padding(14)
+                .background(
+                    ZStack {
+                        Color.platformSecondaryGroupedBackground
+                        Color.havenPurple.opacity(0.015)
+                    }
+                )
+                .cornerRadius(12)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12)
+                        .stroke(Color.havenPurple, lineWidth: 2.0)
+                )
+                .shadow(color: Color.havenPurple.opacity(0.35), radius: 8)
+        }
     }
 
     @ViewBuilder
@@ -77,14 +87,14 @@ extension NoteDetailView {
                 }
             }
             .threadCard()
-            .padding(.horizontal, 16)
+            .padding(.horizontal, isCarded ? 16 : 0)
         } else {
             fullThreadHistory(proxy: proxy)
         }
     }
 
     private func fullThreadHistory(proxy: ScrollViewProxy) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: isCarded ? 12 : 0) {
             // Notes above it by someone you blocked are left out.
             ForEach(BlockedPeople.visibleNotes(dynamicParents, blocked: configService.activeAccountBlockedHexPubkeys) { $0.pubkey }) { parent in
                 let parentProfile = nostrService.profiles[parent.pubkey]
@@ -137,7 +147,8 @@ extension NoteDetailView {
                     .onTapGesture {
                         selectAndScrollToNote(parent.id, proxy: proxy)
                     }
-                    .padding(.horizontal, 16)
+                    .padding(.horizontal, isCarded ? 16 : 0)
+                    .postSeam()
                 }
             }
 
@@ -305,7 +316,7 @@ extension NoteDetailView {
                 }
             }
             .threadCard()
-            .padding(.horizontal, 16)
+            .padding(.horizontal, isCarded ? 16 : 0)
             .transition(.opacity)
         } else {
             fullRepliesList(currentReplies, pool: pool, proxy: proxy)
@@ -350,7 +361,7 @@ extension NoteDetailView {
     }
 
     private func fullRepliesList(_ currentReplies: [FeedNote], pool: [FeedNote], proxy: ScrollViewProxy) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: isCarded ? 12 : 0) {
                 ForEach(currentReplies) { reply in
                     ThreadedReplyNode(
                         reply: reply,
@@ -374,7 +385,7 @@ extension NoteDetailView {
                         perNoteReposts: perNoteReposts,
                         perNoteZaps: perNoteZaps
                     )
-                    .padding(.horizontal, 16)
+                    .padding(.horizontal, isCarded ? 16 : 0)
                 }
         }
         .transition(.opacity)

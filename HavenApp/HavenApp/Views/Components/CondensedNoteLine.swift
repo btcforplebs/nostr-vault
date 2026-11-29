@@ -527,8 +527,23 @@ enum CondensedQuote: Equatable, Identifiable {
 /// thread, so replies read as a block instead of a stack of boxes.
 struct ThreadCardBackground: ViewModifier {
     var isOLED: Bool = ConfigService.shared.config.useOLED
+    /// Carded / Uncarded (Settings › Appearance › Posts).
+    @AppStorage(PostStyle.storageKey) private var postStyleSetting = PostStyle.carded.rawValue
 
     func body(content: Content) -> some View {
+        if PostStyle(setting: postStyleSetting).isCarded {
+            card(content)
+        } else {
+            // Uncarded: the lines sit flat, edge to edge; the list draws
+            // the seam line between conversations.
+            content
+                .padding(.vertical, 8)
+                .padding(.horizontal, 6)
+                .contentShape(Rectangle())
+        }
+    }
+
+    private func card(_ content: Content) -> some View {
         content
             .padding(.vertical, 8)
             .padding(.horizontal, 6)

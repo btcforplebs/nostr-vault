@@ -186,32 +186,43 @@ extension NoteRow {
                 engagementBar(reactors: rxList, zaps: zpList, reposters: rpList, quoters: qtList)
             }
         }
-        .padding(14)
-        .background(
-            ZStack {
-                Color.platformSecondaryGroupedBackground
-                Color.havenPurple.opacity(0.015)
-                // Zero mouse feedback on the app's densest, most-clicked element —
-                // `isHovered` was tracked and never read. Same tint level as
-                // ProfileResultRow's hover state, for one hover language app-wide.
-                Color.ink.opacity(isHovered ? 0.04 : 0)
-            }
-        )
-        .cornerRadius(12)
-        .overlay(
-            RoundedRectangle(cornerRadius: 12)
-                // Matches the feed's expanded note card (non-reply weight).
-                .stroke(
-                    Color.havenPurple.opacity(configService.config.useOLED ? 0.30 : 0.12),
-                    lineWidth: configService.config.useOLED ? 1.5 : 0.8
-                )
-        )
-        .contentShape(RoundedRectangle(cornerRadius: 12))
-        .animation(Motion.control, value: isHovered)
-        #if os(iOS)
-        .hoverEffect(.lift)
-        #endif
-        .onHover { isHovered = $0 }
-        .clipped()
+        .if(!PostStyle(setting: postStyleSetting).isCarded) { view in
+            // Uncarded: flat, edge to edge; the list draws the seam line.
+            view
+                .uncardedPostSurface()
+                .background(Color.ink.opacity(isHovered ? 0.04 : 0))
+                .animation(Motion.control, value: isHovered)
+                .onHover { isHovered = $0 }
+        }
+        .if(PostStyle(setting: postStyleSetting).isCarded) { view in
+            view
+            .padding(14)
+            .background(
+                ZStack {
+                    Color.platformSecondaryGroupedBackground
+                    Color.havenPurple.opacity(0.015)
+                    // Zero mouse feedback on the app's densest, most-clicked element —
+                    // `isHovered` was tracked and never read. Same tint level as
+                    // ProfileResultRow's hover state, for one hover language app-wide.
+                    Color.ink.opacity(isHovered ? 0.04 : 0)
+                }
+            )
+            .cornerRadius(12)
+            .overlay(
+                RoundedRectangle(cornerRadius: 12)
+                    // Matches the feed's expanded note card (non-reply weight).
+                    .stroke(
+                        Color.havenPurple.opacity(configService.config.useOLED ? 0.30 : 0.12),
+                        lineWidth: configService.config.useOLED ? 1.5 : 0.8
+                    )
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 12))
+            .animation(Motion.control, value: isHovered)
+            #if os(iOS)
+            .hoverEffect(.lift)
+            #endif
+            .onHover { isHovered = $0 }
+            .clipped()
+        }
     }
 }

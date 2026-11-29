@@ -35,13 +35,13 @@ extension SearchView {
                     LazyVStack(spacing: 8) {
                         ForEach(people, id: \.pubkey) { profile in
                             userRow(pubkey: profile.pubkey, profile: profile)
+                                .padding(.horizontal, 16)
                         }
                         ForEach(notes) { note in
                             resultNoteRow(note)
                         }
                     }
                     .environment(\.feedActions, .make(feedService: feedService, nostrService: nostrService))
-                    .padding(.horizontal, 16)
                 }
             }
         }

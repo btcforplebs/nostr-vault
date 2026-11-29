@@ -142,6 +142,7 @@ struct SearchRecommendationsSection: View {
                     )
                     .contentShape(Rectangle())
                     .onTapGesture { onNote(note) }
+                    .postListRow(inset: 0, gap: 8)
                 }
             }
             .environment(\.feedActions, .make(feedService: feedService, nostrService: nostrService))

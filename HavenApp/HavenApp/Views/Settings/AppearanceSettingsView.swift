@@ -31,6 +31,8 @@ struct AppearanceSettingsView: View {
 
             AccentSettingsSection()
 
+            PostStyleSettingsSection()
+
             Section {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {

@@ -204,10 +204,11 @@ struct VaultSearchResults: View {
         // Every platform opens through the Vault's openNote (onNote): one
         // push path, never a NavigationLink that can fail to activate.
         NoteRow(event: event, truncate: true)
-            .padding(.horizontal, 16)
             .contentShape(Rectangle())
             .onTapGesture { onNote(note.id) }
             .accessibilityAddTraits(.isButton)
+            // Its section stack is spaced 10.
+            .postListRow(inset: 16, gap: 10)
     }
 
     private func hashtagRow(_ tag: String) -> some View {

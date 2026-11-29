@@ -162,7 +162,7 @@ struct FeedView: View {
             )
             .equatable()
         }
-        .padding(.horizontal, 16)
+        .postListRow(inset: 16, gap: 12)
     }
 
     var body: some View {
