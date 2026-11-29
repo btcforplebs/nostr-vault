@@ -20,6 +20,8 @@ struct RelayMatrixView: View {
     }
 
     @State private var page: Page = .relays
+    /// The grid (today's screen) instead of the simple view. Remembered.
+    @AppStorage("relaysAdvanced") private var advanced = false
     @State private var refusedCertificates: [String] = LocalTLSTrust.refusedHosts
     @State private var followSuggestions: [RelayMatrix.FollowSuggestion] = []
     @State private var followsWithLists = 0
@@ -195,12 +197,46 @@ struct RelayMatrixView: View {
                                     unreachable: probe.unreachable.filter(yours.contains))
     }
 
+    /// The simple view's warnings: from Yours only (what others see), and
+    /// no Search line (Search is this device's, under Advanced).
+    private var simpleProblems: [RelayMatrix.Problem] {
+        guard let draft else { return [] }
+        let yours = Set(([ownRelay] + rows.filter { $0.entry.section == .yours }.map(\.url)).filter { !$0.isEmpty }.map(RelayMatrix.key))
+        var published = RelayDraft.yoursLists(draft)
+        if !ownRelay.isEmpty {
+            // The Vault's own relay is always on for My posts and Mentions.
+            published.read.append(ownRelay)
+            published.write.append(ownRelay)
+        }
+        return RelayMatrix.problems(published, ownDMInbox: configService.config.ownHavenDMInboxURL,
+                                    unreachable: probe.unreachable.filter(yours.contains))
+            .filter { $0 != .noSearch }
+    }
+
     // MARK: - Body
 
     var body: some View {
         List {
-            summarySection
-            switch page {
+            if advanced {
+                advancedIntro
+                summarySection
+            } else {
+                RelaysSimpleView(
+                    rows: rows,
+                    ownInboxes: [ownRelay.isEmpty ? "" : ownRelay] + configService.config.ownHavenDMInboxURLs,
+                    problems: simpleProblems,
+                    result: { probe.result(for: $0) },
+                    setPosts: { url, on in edit { RelayDraft.setJobs($0, url: url, jobs: [.write, .read], on: on) } },
+                    setMessages: { url, on in edit { RelayDraft.setJobs($0, url: url, jobs: [.dms], on: on) } },
+                    add: {
+                        newRelay = ""
+                        showingAdd = true
+                    },
+                    useRecommended: { edit { RelayDraft.useRecommended($0, recommended: RelayMatrix.recommended) } },
+                    advanced: $advanced,
+                    locked: draft == nil || checking)
+            }
+            if advanced { switch page {
             case .relays:
                 #if os(iOS)
                 if let draft { DesktopVaultEntryRows(relays: draft.published.vaultRelays, inboxes: draft.published.vaultInboxes) }
@@ -219,7 +255,7 @@ struct RelayMatrixView: View {
                 if !problems.isEmpty || !refusedCertificates.isEmpty { fixesSection }
                 followsSection
                 fastestSection
-            }
+            } }
         }
         #if os(iOS)
         .listStyle(.insetGrouped)
@@ -227,7 +263,7 @@ struct RelayMatrixView: View {
         .refreshable { probe.probe(([ownRelay] + rows.map(\.url)).filter { !$0.isEmpty }, force: true) }
         #endif
         .safeAreaInset(edge: .bottom) {
-            if page == .relays, draft != nil, !checking { saveBar }
+            if page == .relays || !advanced, draft != nil, !checking { saveBar }
         }
         #if os(iOS)
         // Leaving with unsaved edits asks first: nothing was saved or published.
@@ -250,7 +286,7 @@ struct RelayMatrixView: View {
                 }
             }
             #endif
-            ToolbarItem(placement: .primaryAction) {
+            if advanced { ToolbarItem(placement: .primaryAction) {
                 Button {
                     newRelay = ""
                     showingAdd = true
@@ -260,9 +296,9 @@ struct RelayMatrixView: View {
                 .accessibilityLabel("Add relay")
                 // Until the lists load there is no draft to add to (A6).
                 .disabled(draft == nil || checking)
-            }
+            } }
         }
-        .alert("Add Relay", isPresented: $showingAdd) {
+        .alert(advanced ? "Add Relay" : "Add a relay", isPresented: $showingAdd) {
             TextField("relay.example.com", text: $newRelay)
                 #if os(iOS)
                 .textInputAutocapitalization(.never)
@@ -270,7 +306,12 @@ struct RelayMatrixView: View {
                 #endif
                 .autocorrectionDisabled(true)
             Button("Add") {
-                if let url = RelayMatrix.relayURL(from: newRelay) {
+                if !advanced, let url = RelayMatrix.relayURL(from: newRelay), !RelayDraft.listable(url) {
+                    // The simple view only edits the published list.
+                    ActionToastManager.shared.show(icon: "exclamationmark.triangle.fill",
+                                                   message: "This address can't go on your public list. Add it under Advanced → This device only.",
+                                                   tone: .error, seconds: 6)
+                } else if let url = RelayMatrix.relayURL(from: newRelay) {
                     edit { RelayDraft.add($0, url: url, jobs: [.read, .write]) }
                 } else {
                     ActionToastManager.shared.show(icon: "exclamationmark.triangle.fill",
@@ -280,7 +321,9 @@ struct RelayMatrixView: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("A public relay goes in Yours with Read and Write, and Save publishes it. A home-network or ws:// relay is used on this device only.")
+            if advanced {
+                Text("A public relay goes in Published with My posts and Mentions, and Save publishes it. A home-network or ws:// relay is used on this device only.")
+            }
         }
         .sheet(item: $selected) { row in
             RelayDetailView(
@@ -406,11 +449,13 @@ struct RelayMatrixView: View {
             }
             ForEach(Array(problems.enumerated()), id: \.offset) { _, problem in
                 HStack(alignment: .top, spacing: 10) {
-                    Image(systemName: problemIsBroken(problem) ? "exclamationmark.octagon.fill" : "exclamationmark.triangle.fill")
-                        .foregroundColor(problemIsBroken(problem) ? .red : .orange)
+                    Image(systemName: problem.isBroken ? "exclamationmark.octagon.fill" : "exclamationmark.triangle.fill")
+                        .foregroundColor(problem.isBroken ? .red : .orange)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(problem.title).font(.appBody)
-                        Text(problem.detail).font(.appCaption).foregroundColor(.secondary)
+                        if !problem.detail.isEmpty {
+                            Text(problem.detail).font(.appCaption).foregroundColor(.secondary)
+                        }
                     }
                     Spacer(minLength: 8)
                     if case .unreachable(let key) = problem, let row = rows.first(where: { $0.id == key && !$0.removed }) {
@@ -434,10 +479,13 @@ struct RelayMatrixView: View {
         }
     }
 
-    private func problemIsBroken(_ problem: RelayMatrix.Problem) -> Bool {
-        switch problem {
-        case .oneDM: return false
-        default: return true
+    /// Advanced's own intro, and the switch back to the simple view.
+    private var advancedIntro: some View {
+        Section {
+            Text("Each relay can do a different job. Inbox and Outbox are the Nostr names for Mentions and My posts.")
+                .font(.appCaption)
+                .foregroundColor(.secondary)
+            Toggle("Advanced", isOn: $advanced)
         }
     }
 
@@ -468,7 +516,7 @@ struct RelayMatrixView: View {
                 }
             }
             .accessibilityElement(children: .contain)
-            .accessibilityLabel("\(RelayMatrix.label(ownRelay)), your relay. Always used for reading and writing.")
+            .accessibilityLabel("\(RelayMatrix.label(ownRelay)), your relay. Always used for My posts and Mentions.")
         }
         .padding(.vertical, 2)
     }
@@ -498,7 +546,7 @@ struct RelayMatrixView: View {
             .buttonStyle(.borderedProminent)
             .tint(.havenPurple)
             .disabled(changes == 0)
-            Text("Only Save publishes. App defaults, Search and Import stay on this device.")
+            Text("Save publishes your relays and message inbox, so your other devices and other Nostr apps use them.")
                 .font(.appCaption)
                 .foregroundColor(.secondary)
                 .multilineTextAlignment(.center)
@@ -627,7 +675,7 @@ struct RelayMatrixView: View {
         } header: {
             Text("Your Follows Write To")
         } footer: {
-            Text("Add puts it in Yours with Read; Save publishes it. Based on \(followsWithLists) of your \(followCount) follows' relay lists.")
+            Text("Add puts it in Published with Mentions; Save publishes it. Based on \(followsWithLists) of your \(followCount) follows' relay lists.")
         }
     }
 
@@ -660,7 +708,7 @@ struct RelayMatrixView: View {
         } header: {
             Text("Fastest From This Device")
         } footer: {
-            Text("Well-known public relays, timed from here just now. Add puts it in Yours with Read and Write; Save publishes it.")
+            Text("Well-known public relays, timed from here just now. Add puts it in Published with My posts and Mentions; Save publishes it.")
         }
     }
 

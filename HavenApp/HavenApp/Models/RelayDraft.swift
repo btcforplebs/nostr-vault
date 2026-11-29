@@ -242,6 +242,41 @@ enum RelayDraft {
         return next
     }
 
+    /// "Use recommended relays": every `recommended` relay gets My posts,
+    /// Mentions and Messages; every other relay in Yours has those three
+    /// turned off (its row stays, nothing is deleted). Search, Import and
+    /// App defaults are left alone.
+    static func useRecommended(_ state: State, recommended: [String]) -> State {
+        let keep = Set(recommended.map(RelayMatrix.key))
+        var s = state
+        for entry in s.layout where entry.section == .yours && !keep.contains(entry.key) {
+            for job in [Job.read, .write, .dms] {
+                s.draft = RelayMatrix.setting(job, false, for: entry.url, in: s.draft)
+            }
+        }
+        for url in recommended { s = add(s, url: url, jobs: [.read, .write, .dms]) }
+        return s
+    }
+
+    /// The simple screen's switches: `jobs` on or off together (My posts
+    /// and Mentions, or Messages). On goes through `add`, so a relay of
+    /// this device only becomes Yours and Save publishes it.
+    static func setJobs(_ state: State, url: String, jobs: Set<Job>, on: Bool) -> State {
+        if on { return add(state, url: url, jobs: jobs) }
+        var s = state
+        for job in Job.allCases where jobs.contains(job) { s.draft = RelayMatrix.setting(job, false, for: url, in: s.draft) }
+        return s
+    }
+
+    /// The published side of the draft: Yours rows only, for the simple
+    /// screen's warnings (relays of this device only don't reach others).
+    static func yoursLists(_ state: State) -> Lists {
+        let mine = state.yours
+        var lists = state.draft
+        for job in Job.allCases { lists[job] = lists[job].filter { mine.contains(RelayMatrix.key($0)) } }
+        return lists
+    }
+
     /// Search goes back to the app's `defaults`. Relays that had no row get
     /// one at the end of App defaults, so nothing already shown moves.
     static func resetSearch(_ state: State, defaults: [String], pinned: [String] = []) -> State {

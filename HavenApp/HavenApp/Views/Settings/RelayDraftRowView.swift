@@ -51,9 +51,9 @@ struct RelayDraftRowView: View, Equatable {
                     Circle().fill(RelayMatrixView.healthColor(result)).frame(width: 8, height: 8)
                     if !row.removed { speed }
                     if row.entry.section == .yours {
-                        RelayTag(text: "YOURS", tint: .havenPurple)
+                        RelayTag(text: "PUBLIC", tint: .havenPurple)
                     } else {
-                        RelayTag(text: "DEFAULT", tint: .secondary)
+                        RelayTag(text: "DEVICE", tint: .secondary)
                     }
                     if row.removed { RelayTag(text: "REMOVED", tint: .red) }
                     Spacer(minLength: 2)
@@ -147,10 +147,15 @@ struct RelayJobHeader: View {
                     .font(.appCaption)
                 Spacer()
                 ForEach(RelayMatrix.Job.allCases) { job in
+                    // "My posts", "Messages": two short lines over a dot.
+                    // One size for every column; "My posts" takes two lines,
+                    // a one-word title may spill a point past its dot.
                     Text(job.title)
-                        .font(.appSystem(size: 9, weight: .semibold))
-                        .lineLimit(1)
-                        .fixedSize()
+                        .font(.appSystem(size: 8, weight: .semibold))
+                        .tracking(-0.3)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: !job.title.contains(" "), vertical: true)
                         .frame(width: RelayDraftRowView.dotWidth)
                 }
             }

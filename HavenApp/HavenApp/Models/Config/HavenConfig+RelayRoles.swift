@@ -4,7 +4,7 @@ extension HavenConfig {
     // MARK: - Relay roles
 
     /// Where features read when the owner has no read relays.
-    static let fallbackRelays = ["wss://relay.primal.net", "wss://relay.damus.io"]
+    static let fallbackRelays = starterRelays
 
     /// Former default relays that stopped answering: nos.lol and nostr.mom
     /// time out on the handshake, offchain.pub refuses the connection
