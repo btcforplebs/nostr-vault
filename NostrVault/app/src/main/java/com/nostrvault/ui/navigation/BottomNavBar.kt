@@ -41,7 +41,7 @@ import kotlin.math.roundToInt
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -460,7 +460,9 @@ private fun NavTab(
     val pressed = hold?.isPressed == true
     // Only a tab with a menu changes size: smaller under the finger, larger
     // while its menu is open; a selected tab is marked by colour and weight.
-    val scale by animateFloatAsState(
+    // Kept as State and read in the layer block, so the spring redraws the
+    // icon without recomposing the tab each frame.
+    val scale = animateFloatAsState(
         targetValue = when {
             menuOpen -> DockHold.OPEN_SCALE
             pressed -> DockHold.PRESSED_SCALE
@@ -512,7 +514,7 @@ private fun NavTab(
                 // a 2dp margin inside its box, so 24dp draws the same glyph.
                 modifier = Modifier
                     .size(24.dp)
-                    .scale(scale),
+                    .graphicsLayer { scaleX = scale.value; scaleY = scale.value },
             )
             Text(
                 text = label,
@@ -633,7 +635,9 @@ private fun Modifier.accountHold(
     val currentOnClick by rememberUpdatedState(onClick)
     val hold = TabHold.Accounts(onPickAccount)
     val currentHold by rememberUpdatedState<TabHold?>(hold)
-    val scale by animateFloatAsState(
+    // Read in the layer block, not here, so the spring doesn't recompose the
+    // Profile tab (or the folded cluster that shares this) every frame.
+    val scale = animateFloatAsState(
         targetValue = when {
             AccountTabPicker.menu.isOpen -> DockHold.OPEN_SCALE
             AccountTabPicker.menu.isPressed -> DockHold.PRESSED_SCALE
@@ -643,7 +647,7 @@ private fun Modifier.accountHold(
         label = "accountScale",
     )
     return this
-        .scale(scale)
+        .graphicsLayer { scaleX = scale.value; scaleY = scale.value }
         .onGloballyPositioned { coords[0] = it }
         .tabHoldGesture(hold, coordinates = { coords[0] }, view = view, onTap = { currentOnClick() }, current = { currentHold })
         .semantics {
