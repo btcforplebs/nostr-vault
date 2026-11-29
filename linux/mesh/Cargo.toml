@@ -13,7 +13,7 @@ publish = false
 nvfips = { package = "fips-v2-android", path = "../../fips-v2-android" }
 # Only to read this box's npub from its key before the engine starts. Must be
 # the same rev as fips-v2-android, so one fips is linked.
-fips = { package = "fips-mesh", git = "https://github.com/btcforplebs/fips", rev = "4ed343e0" }
+fips = { package = "fips-mesh", git = "https://github.com/btcforplebs/fips", rev = "cc48a46c" }
 serde_json = "1"
 # The box's own signature on a copy start (src/dial.rs), with its mesh key.
 # Same version fips already links, so no second nostr is built.
