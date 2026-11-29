@@ -80,27 +80,9 @@ extension NostrService {
         BrowserRelaySender.shared.enqueue(eventDict: eventDict)
         #endif
 
-        // 2. Smart Broadcast: Send to author's inbox relays if it's a reply or reaction
-        if event.kind == 1 || event.kind == 6 || event.kind == 7 || event.kind == NIP10Thread.commentKind {
-            // Find target author's pubkey from 'p' tags (skipping own pubkey)
-            let targetPubkey = event.tags.first { $0.count >= 2 && $0[0] == "p" && $0[1] != activeHexPubkey }?[1]
-
-            if let targetPubkey = targetPubkey, let targetRelays = relayLists[targetPubkey] {
-                #if DEBUG
-                print("NostrService: Smart broadcast event \(event.id.prefix(8)) to \(targetPubkey.prefix(8))'s inbox relays: \(targetRelays)")
-                #endif
-
-                // Skip relays already covered by the direct blast. Waits for
-                // each relay's OK: nos.lol, primal, nostr.mom and
-                // relay.nostr.net drop an event whose socket closes right
-                // after it (measured 2026-10-25, 0 of 4 kept it).
-                let blastrRelays = ConfigService.shared.config.activeBlastrRelays
-                broadcastRawEvent(eventDict, to: targetRelays.filter { !blastrRelays.contains($0) })
-            } else if let targetPubkey = targetPubkey {
-                // We don't have their relays yet, fetch for next time
-                fetchRelayList(for: targetPubkey)
-            }
-        }
+        // 2. A copy to the inbox relays of everyone the event tags
+        //    (NIP-65). See NostrService+InboxBroadcast.
+        sendToTaggedInboxes(event, eventDict: eventDict)
 
         // 3. Direct broadcast, or the vault's hand-off (see step 1).
         if let handoff {
