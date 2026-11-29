@@ -47,6 +47,7 @@ class FeedServiceRepostLockTest {
         nostr = mockk(relaxed = true)
         every { nostr.activeHexPubkey } returns alice
         every { nostr.lockPostingAccount() } returns lockA
+        every { nostr.outboxRelays } returns kotlinx.coroutines.flow.MutableStateFlow(emptyMap())
         feed = FeedService(
             appContext = mockk(relaxed = true),
             configStore = mockk<ConfigStore>(relaxed = true) {

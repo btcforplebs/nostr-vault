@@ -40,7 +40,9 @@ import kotlinx.coroutines.flow.map
                 parentKind = effectiveParentKind,
                 parentPubkey = parentNote.pubkey,
                 parentTags = parentNote.tags,
-                relayHint = ReplyRelayHint.pick(configStore.config.value),
+                // Where the parent can be found: its author's first outbox, else one of ours.
+                relayHint = com.nostrvault.relay.OutboxHints.of(parentNote.pubkey, nostrService.outboxRelays.value)
+                    ?: ReplyRelayHint.pick(configStore.config.value),
             ))
             // NIP-10 still holds for notification fan-out: carry the parent's
             // p tags (thread participants), deduplicated.
@@ -98,6 +100,13 @@ import kotlinx.coroutines.flow.map
         }
 
         return tags to eventKind
+    }
+
+    /** Fills the empty relay hints in [tags] in place ([com.nostrvault.relay.OutboxHints]). */
+    internal fun ComposeNoteViewModel.withOutboxHints(tags: MutableList<List<String>>, kind: Int) {
+        val filled = com.nostrvault.relay.OutboxHints.filled(tags, kind, nostrService.outboxRelays.value)
+        tags.clear()
+        tags.addAll(filled)
     }
 
     /**

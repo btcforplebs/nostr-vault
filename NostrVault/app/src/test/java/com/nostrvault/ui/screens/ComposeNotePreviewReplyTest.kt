@@ -45,6 +45,7 @@ class ComposeNotePreviewReplyTest {
         val nostr = mockk<NostrService>(relaxed = true)
         every { nostr.profiles } returns MutableStateFlow(emptyMap())
         every { nostr.serverLists } returns MutableStateFlow(emptyMap())
+        every { nostr.outboxRelays } returns MutableStateFlow(emptyMap())
         val config = mockk<ConfigStore>(relaxed = true)
         every { config.config } returns MutableStateFlow(HavenConfig())
         every { config.activeAccountHexPubkey } returns MutableStateFlow("f".repeat(64))
