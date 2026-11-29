@@ -71,6 +71,9 @@ class NostrService: ObservableObject {
     /// People whose kind 10002 the inbox copy looked up this session and
     /// didn't find, so later posts tagging them don't wait on it again.
     var inboxListMisses = Set<String>()
+    /// When a copy of each person's kind 10002 last arrived (Unix seconds),
+    /// so a held list is asked for again after RelayListAge.maxAge.
+    var relayListCheckedAt: [String: TimeInterval] = [:]
     var relaysInFlight = Set<String>()
 
     // DM Relay List Cache (Kind 10050 - NIP-17)
