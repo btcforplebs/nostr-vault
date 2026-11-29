@@ -76,6 +76,7 @@ fun RelayMatrixScreen(
     val fixCount = problems.size + refusedCertificates.size
     val changes = state?.let(RelayDraft::changeCount) ?: 0
     val notPublished by viewModel.notPublished.collectAsState()
+    val blockedThisVisit by viewModel.blockedThisVisit.collectAsState()
 
     var selectedKey by remember { mutableStateOf<String?>(null) }
     var showingAdd by remember { mutableStateOf(false) }
@@ -376,7 +377,11 @@ fun RelayMatrixScreen(
                     OutlinedTextField(value = newRelay, onValueChange = { newRelay = it },
                         placeholder = { Text("relay.example.com") }, singleLine = true)
                     Spacer(Modifier.height(8.dp))
-                    Text("It goes in Yours with Read and Write. Save publishes it.", color = SecondaryText, fontSize = 12.sp)
+                    Text(
+                        if (parsed == null || RelayDraft.listable(parsed)) "It goes in Yours with Read and Write. Save publishes it."
+                        else "Others can't reach this address, so it is used on this device only, with Read and Write. It is never published.",
+                        color = SecondaryText, fontSize = 12.sp,
+                    )
                 }
             },
             confirmButton = {
@@ -396,7 +401,7 @@ fun RelayMatrixScreen(
                 row = RelayMatrix.Row(selected.entry.url, selected.jobs),
                 result = results[selected.entry.key],
                 accent = accent,
-                onSet = { job, on -> if (selected.has(job) != on) viewModel.toggle(selected.entry.key, job) },
+                onSet = { job, on -> viewModel.set(selected.entry.key, job, on) },
                 onBlock = {
                     viewModel.block(selected.entry.url)
                     selectedKey = null
@@ -429,7 +434,13 @@ fun RelayMatrixScreen(
         AlertDialog(
             onDismissRequest = { leaving = false },
             title = { Text("Discard ${changes.changesLabel()}?") },
-            text = { Text("Nothing has been saved or published.") },
+            text = {
+                Text(
+                    if (blockedThisVisit) "Never Connect changes are already saved and published (your blocked relay list, 10006). " +
+                        "Your other changes, including taking a blocked relay off your lists, are not."
+                    else "Nothing has been saved or published.",
+                )
+            },
             confirmButton = {
                 TextButton(onClick = { leaving = false; onBack() }) { Text("Discard", color = ErrorRed) }
             },

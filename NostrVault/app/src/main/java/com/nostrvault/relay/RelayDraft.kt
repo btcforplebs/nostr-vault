@@ -167,10 +167,15 @@ object RelayDraft {
         Job.entries.filter { job -> lists[job].any { RelayMatrix.key(it) == key } }.toSet()
 
     /** Turns one job on or off. A removed row ignores taps until Undo. */
-    fun toggle(state: State, key: String, job: Job): State {
+    fun toggle(state: State, key: String, job: Job): State = set(state, key, job, job !in jobs(state.draft, key))
+
+    /**
+     * Sets one job on a row. A tap is recorded as this, with [on] decided when it was made: replayed on
+     * the looked-up lists as a toggle, it could land the other way (D1). A removed row ignores it.
+     */
+    fun set(state: State, key: String, job: Job, on: Boolean): State {
         val entry = state.layout.firstOrNull { it.key == key } ?: return state
         if (key in state.removed) return state
-        val on = job !in jobs(state.draft, key)
         return state.copy(draft = RelayMatrix.setting(job, on, entry.url, state.draft))
     }
 
@@ -193,7 +198,9 @@ object RelayDraft {
     /**
      * Adds [url] with [jobs]: a new row at the end of Yours. A relay already
      * listed keeps its row and gets the jobs; an App default someone adds by
-     * hand becomes theirs and moves to the end of Yours.
+     * hand becomes theirs and moves to the end of Yours. One that can't be on
+     * a published list ([listable]: ws://, home network) goes in App defaults
+     * instead, used on this device only, so Save lists it as kept here (D4).
      */
     fun add(state: State, url: String, jobs: Set<Job>): State {
         val k = RelayMatrix.key(url)
@@ -201,13 +208,14 @@ object RelayDraft {
         val s = if (k in state.removed) undo(state, k) else state
         val existing = s.layout.firstOrNull { it.key == k }
         val spelling = existing?.url ?: DMInbox.normalizedRelayURL(url)
+        val local = !listable(spelling)
         val layout = when {
-            existing == null -> s.layout + Entry(k, spelling, Section.YOURS)
-            existing.section == Section.DEFAULTS -> s.layout.filter { it.key != k } + existing.copy(section = Section.YOURS)
+            existing == null -> s.layout + Entry(k, spelling, if (local) Section.DEFAULTS else Section.YOURS)
+            existing.section == Section.DEFAULTS && !local -> s.layout.filter { it.key != k } + existing.copy(section = Section.YOURS)
             else -> s.layout
         }
         val draft = jobs.fold(s.draft) { acc, job -> RelayMatrix.setting(job, true, spelling, acc) }
-        val moved = if (existing?.section == Section.DEFAULTS) s.moved + k else s.moved
+        val moved = if (existing?.section == Section.DEFAULTS && !local) s.moved + k else s.moved
         return s.copy(layout = layout, draft = draft, moved = moved)
     }
 
@@ -373,7 +381,11 @@ object RelayDraft {
         return com.nostrvault.service.ListMerge.edit(
             "relay", newest,
             add = after.filter { RelayMatrix.key(it) !in was },
-            remove = before.filter { RelayMatrix.key(it) !in now },
+            // Each spelling the newest copy has (wss://x:443 is wss://x), or the removal misses it.
+            remove = before.filter { RelayMatrix.key(it) !in now }.let { gone ->
+                val keys = gone.map(RelayMatrix::key).toSet()
+                gone + newest.filter { it.size >= 2 && RelayMatrix.key(it[1]) in keys }.map { it[1] }
+            },
         )
     }
 

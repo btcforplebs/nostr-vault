@@ -61,8 +61,24 @@ object RelayMatrix {
         fun has(job: Job) = job in jobs
     }
 
-    /** Two spellings of one relay compare equal: case, whitespace and trailing slashes are ignored. */
-    fun key(url: String): String = DMInbox.normalizedRelayURL(url).lowercase()
+    /**
+     * Two spellings of one relay compare equal: case, whitespace, trailing slashes and the scheme's
+     * default port (`wss://x:443` is `wss://x`, `ws://x:80` is `ws://x`) are ignored.
+     */
+    fun key(url: String): String {
+        val k = DMInbox.normalizedRelayURL(url).lowercase()
+        val port = when {
+            k.startsWith("wss://") -> ":443"
+            k.startsWith("ws://") -> ":80"
+            else -> return k
+        }
+        val scheme = k.substringBefore("://") + "://"
+        val rest = k.substring(scheme.length)
+        val end = rest.indexOfFirst { it == '/' || it == '?' || it == '#' }.let { if (it < 0) rest.length else it }
+        val host = rest.substring(0, end)
+        if (!host.endsWith(port) || host.length == port.length) return k
+        return (scheme + host.removeSuffix(port) + rest.substring(end)).trimEnd('/')
+    }
 
     /** The lists as this config stores them. Read is the wizard's inbox list until a feed list is set. */
     fun lists(config: HavenConfig): Lists = Lists(
