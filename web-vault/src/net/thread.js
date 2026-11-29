@@ -3,6 +3,7 @@
 import { verifyEvent } from "nostr-tools/pure"
 import { pool, uniq } from "./pool.js"
 import { fetchFromParentRelays } from "./parent-hints.js"
+import { lookupInboxes } from "./inbox-targets.js"
 
 const HEX64 = /^[0-9a-f]{64}$/
 const ROUNDS = 3 // reply-to-reply hops to chase when a deep reply only tags its parent (old positional tags)
@@ -119,6 +120,15 @@ export function flattenThread(replies, depth = 1) {
 /** The root id for a note: its own id unless it is a reply. */
 export const rootIdOf = ev => replyRefs(ev).root ?? ev.id
 
+/** Whose replies a thread gathers: the opened note's author and the root's (a root e tag's pubkey, NIP-10), once each.
+ *  Replies are sent to the inboxes of the people they tag (NIP-65), so these authors' inboxes hold replies the
+ *  reader's own relays may never see. -> [pubkey] */
+export function threadAuthors(note) {
+  if (!note) return []
+  const root = (note.tags ?? []).find(t => t[0] === "e" && t[3] === "root" && /^[0-9a-f]{64}$/.test(t[4] ?? ""))
+  return uniq([note.pubkey, root?.[4]].filter(Boolean))
+}
+
 /** The note a repost in Haven /feed carries for `id`: the feed stores the kind 6, not the note inside it, so a
  *  reposted note's thread would otherwise open offline without its root. Signature checked, since the embedded copy
  *  is only as good as whoever reposted it. -> the kind 1, or null */
@@ -220,8 +230,8 @@ export function streamQuery(urls, filter, { maxWait = 6000, settle = SETTLE_MS, 
  *  a slower relay's late answers keep arriving through `onProgress` until maxWait, and the replies they bring are
  *  chased once more. `note` is the opened one as found, which /feed may refuse (a 3D object).
  *  -> { rootId, stored, note, done }, `done` resolving when the late answers are in too. */
-export async function syncThread(vault, id, relays, { maxWait = 6000, settle = SETTLE_MS, onProgress = () => {}, onRoot = () => {} } = {}) {
-  const urls = uniq(relays)
+export async function syncThread(vault, id, relays, { maxWait = 6000, settle = SETTLE_MS, onProgress = () => {}, onRoot = () => {}, inboxes = lookupInboxes } = {}) {
+  let urls = uniq(relays)
   const seen = new Set(), chased = new Set(), replyIds = new Set(), tails = []
   let stored = 0, queue = Promise.resolve(), batch = null
   // What lands in one tick is written as one batch, all at once as storeAll does (one at a time, 118 replies took
@@ -271,6 +281,22 @@ export async function syncThread(vault, id, relays, { maxWait = 6000, settle = S
       const got = await fetchFromParentRelays({ vault, events: [note], ids: [rootId], relays: urls }).catch(() => new Map())
       for (const ev of got.values()) put(ev)
     })
+  }
+  // Replies to these authors went to their inboxes: ask those (3 each, inbox-targets.js) for the replies too, and keep
+  // them for the deeper rounds below. A list not found in 3 s just isn't asked (W-O3). Pushed last: steps[1] above
+  // must stay the root's own ask.
+  const authors = threadAuthors(note)
+  if (authors.length) {
+    steps.push(Promise.resolve(inboxes(authors, { vault, relays: urls })).catch(() => new Map()).then(lists => {
+      const have = new Set(urls.map(u => u.toLowerCase()))
+      const extra = uniq([...lists.values()].flat()).filter(u => !have.has(u.toLowerCase()))
+      if (!extra.length) return
+      urls = uniq([...urls, ...extra])
+      const ids = uniq([id, rootId])
+      const q = streamQuery(extra, { kinds: [1], "#e": ids, limit: 500 }, { maxWait, settle, onevent: replies })
+      tails.push(q.done)
+      return q.settled
+    }))
   }
   await Promise.all(steps)
 

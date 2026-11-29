@@ -143,11 +143,13 @@ export async function inboxListsFor(pubkeys, { vault, relays = [], wait = INBOX_
   return out
 }
 
-// Where sendToInboxes finds lists unless it is handed `lookup`. Tests of the publish paths that aren't about inboxes
+// Where sendToInboxes and the thread screen (thread.js) find lists. Tests of the publish paths that aren't about inboxes
 // swap it for one that asks no relay (setInboxLookup), so a stubbed publish never opens a real socket for a list.
 let defaultLookup = inboxListsFor
 /** Replace the lookup the publish paths use (null puts inboxListsFor back). For tests. */
 export const setInboxLookup = f => { defaultLookup = f ?? inboxListsFor }
+/** The lookup in use (inboxListsFor unless a test swapped it): the thread screen reads authors' inboxes through it. */
+export const lookupInboxes = (...a) => defaultLookup(...a)
 
 /**
  * Send a signed `event` to the inboxes of the people it tags, past the relays it already went to (`sentTo`). Never
