@@ -25,25 +25,28 @@ var (
 		"wss://relay.btcforplebs.com",
 		"wss://nostr-pub.wellorder.net",
 	}
+	// The Write file a new box vault starts with. The engine sends to the
+	// owner's own kind 10002 write relays once one is stored
+	// (HAVEN_BLASTR_FROM_OWNER_LIST); this is only the stand-in before that.
+	// The recommended set (outbox model §3, Logen 2026-11-29): damus out,
+	// never nos.lol, and nostr-pub.wellorder.net is dead.
 	macStarterRelays = []string{
 		"wss://relay.primal.net",
-		"wss://relay.damus.io",
-		"wss://relay.snort.social",
 		"wss://relay.btcforplebs.com",
-		"wss://nostr-pub.wellorder.net",
 	}
 )
 
 // engineDifferences documents where the box departs from the Mac's env.
 var engineDifferences = map[string]string{
-	"RELAY_BIND_ADDRESS":          "127.0.0.1: only the box's front door reaches the engine",
-	"NOTIFY_KINDS":                "unset: a box has no screen to notify on",
-	"HAVEN_ENABLE_TLS":            "0: the LAN and the mesh reach the front door over plain HTTP, like the Mac",
-	"HAVEN_SERVICE_URL_FROM_HOST": "1 without NV_RELAY_URL: NIP-42 AUTH names the address the client used (LAN IP, hostname, mesh), not 127.0.0.1",
-	"HAVEN_BEHIND_PROXY":          "1: every client reaches the engine through havend on 127.0.0.1, so the engine takes the client from havend's X-Forwarded-For and rate-limits that, not loopback",
-	"HAVEN_MESH_PLAIN_PORT":       "NV_MESH_DOOR_PORT: the CLI engine opens the mesh door there at start (the Mac opens it with SetMeshServingC); nv-mesh sends strangers to it",
-	"HAVEN_MESH_NPUB_FILE":        "NV_DATA_DIR/mesh/npub: read by the engine when a mesh AUTH comes, so an npub nv-mesh writes after the engine started still counts",
-	"HAVEN_MESH_NPUB":             "the box's mesh npub (NV_DATA_DIR/mesh/npub, from nv-mesh): a NIP-42 AUTH through the mesh door must name ws://<npub>.fips, never the Host header (haven-go mesh_door_relays.go); empty until nv-mesh has written it, and then no AUTH over the mesh succeeds",
+	"RELAY_BIND_ADDRESS":           "127.0.0.1: only the box's front door reaches the engine",
+	"NOTIFY_KINDS":                 "unset: a box has no screen to notify on",
+	"HAVEN_ENABLE_TLS":             "0: the LAN and the mesh reach the front door over plain HTTP, like the Mac",
+	"HAVEN_SERVICE_URL_FROM_HOST":  "1 without NV_RELAY_URL: NIP-42 AUTH names the address the client used (LAN IP, hostname, mesh), not 127.0.0.1",
+	"HAVEN_BLASTR_FROM_OWNER_LIST": "1: the box has no app to rewrite relays_blastr.json on every Relays Save, so the engine sends to the owner's own kind 10002 write relays (the Mac's app keeps the file current instead)",
+	"HAVEN_BEHIND_PROXY":           "1: every client reaches the engine through havend on 127.0.0.1, so the engine takes the client from havend's X-Forwarded-For and rate-limits that, not loopback",
+	"HAVEN_MESH_PLAIN_PORT":        "NV_MESH_DOOR_PORT: the CLI engine opens the mesh door there at start (the Mac opens it with SetMeshServingC); nv-mesh sends strangers to it",
+	"HAVEN_MESH_NPUB_FILE":         "NV_DATA_DIR/mesh/npub: read by the engine when a mesh AUTH comes, so an npub nv-mesh writes after the engine started still counts",
+	"HAVEN_MESH_NPUB":              "the box's mesh npub (NV_DATA_DIR/mesh/npub, from nv-mesh): a NIP-42 AUTH through the mesh door must name ws://<npub>.fips, never the Host header (haven-go mesh_door_relays.go); empty until nv-mesh has written it, and then no AUTH over the mesh succeeds",
 }
 
 // EngineEnv is the engine's environment for a vault in vaultDir.
@@ -137,12 +140,13 @@ func EngineEnv(c Config, vaultDir string) map[string]string {
 		"BACKUP_PROVIDER":       "none",
 		"BACKUP_INTERVAL_HOURS": "24",
 
-		"BLASTR_RELAYS_FILE":          "relays_blastr.json",
-		"WOT_FETCH_TIMEOUT_SECONDS":   "60",
-		"HAVEN_ENABLE_TLS":            "0",
-		"HAVEN_SERVICE_URL_FROM_HOST": "1",
-		"HAVEN_BEHIND_PROXY":          "1",
-		"HAVEN_MESH_PLAIN_PORT":       strconv.Itoa(c.MeshDoorPort),
+		"BLASTR_RELAYS_FILE":           "relays_blastr.json",
+		"HAVEN_BLASTR_FROM_OWNER_LIST": "1",
+		"WOT_FETCH_TIMEOUT_SECONDS":    "60",
+		"HAVEN_ENABLE_TLS":             "0",
+		"HAVEN_SERVICE_URL_FROM_HOST":  "1",
+		"HAVEN_BEHIND_PROXY":           "1",
+		"HAVEN_MESH_PLAIN_PORT":        strconv.Itoa(c.MeshDoorPort),
 	}
 	npub, _, _ := MeshID{NpubFile: c.MeshNpubFile}.Read()
 	env["HAVEN_MESH_NPUB"] = npub

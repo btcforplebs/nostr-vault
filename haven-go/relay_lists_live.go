@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"log"
 	"slices"
 	"sync"
@@ -26,6 +27,16 @@ var (
 )
 
 func blastrRelays() []string {
+	// A box sends to the owner's own outboxes (blastr_owner_list.go); the
+	// file's list stands in until a kind 10002 of theirs is stored here.
+	if owned := ownerBlastrRelays(context.Background()); len(owned) > 0 {
+		return owned
+	}
+	return fileBlastrRelays()
+}
+
+// fileBlastrRelays is the Write list from its file (or config at start).
+func fileBlastrRelays() []string {
 	if l := liveRelayLists.Load(); l != nil {
 		return l.blastr
 	}
@@ -86,7 +97,7 @@ func reloadRelayLists() (bool, error) {
 		return false, err
 	}
 	next := &relayListSet{blastr: blastr, dm: dm, importSeed: withVaultSeeds(seeds, config.DesktopVaultURLs)}
-	if slices.Equal(next.blastr, blastrRelays()) && slices.Equal(next.dm, dmRelays()) &&
+	if slices.Equal(next.blastr, fileBlastrRelays()) && slices.Equal(next.dm, dmRelays()) &&
 		slices.Equal(next.importSeed, importSeedRelays()) {
 		return false, nil
 	}
