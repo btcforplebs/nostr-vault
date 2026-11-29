@@ -134,4 +134,35 @@ final class RelayDraftSaveTests: XCTestCase {
         XCTAssertEqual(RelayDraft.cachedDMs(cache["owner"], signedAt: 900), [])
         XCTAssertEqual(RelayDraft.heldDMs(afterSigned: ["wss://relay.damus.io"]), ["wss://relay.damus.io"])
     }
+
+    // MARK: A4: a home-network relay added with + is this device's only
+
+    func testAddingANonPublishableRelayIsKeptOnThisDeviceAndShown() {
+        let lists = RelayMatrix.Lists(read: ["wss://relay.damus.io"], write: ["wss://relay.damus.io"],
+                                      dms: [], search: [], importing: [])
+        let published = RelayDraft.Published(read: ["wss://relay.damus.io"], write: ["wss://relay.damus.io"],
+                                             dms: [], relayListKnown: true, dmListKnown: true)
+        let url = RelayMatrix.relayURL(from: "ws://192.168.1.20:4869")!
+        let s = RelayDraft.add(RelayDraft.start(lists, published: published), url: url, jobs: [.read, .write])
+        XCTAssertEqual(RelayDraft.changeCount(s), 1)
+        XCTAssertEqual(s.layout.last?.section, .defaults)
+        let plan = RelayDraft.plan(s, ownRelays: [], ownInbox: "")
+        XCTAssertNil(plan.relayListTags)
+        XCTAssertEqual(plan.localChanges.map { key($0.url) }, [key(url)])
+        XCTAssertEqual(plan.localChanges.first?.added, [.read, .write])
+    }
+
+    func testAddingAPublicRelayStillGoesInYours() {
+        let published = RelayDraft.Published(read: ["wss://relay.damus.io"], write: ["wss://relay.damus.io"],
+                                             relayListKnown: true, dmListKnown: true)
+        let lists = RelayMatrix.Lists(read: ["wss://relay.damus.io"], write: ["wss://relay.damus.io"],
+                                      dms: [], search: [], importing: [])
+        let s = RelayDraft.add(RelayDraft.start(lists, published: published), url: "wss://nos.lol", jobs: [.read, .write])
+        XCTAssertEqual(s.layout.last?.section, .yours)
+        XCTAssertNotNil(RelayDraft.plan(s, ownRelays: [], ownInbox: "").relayListTags)
+    }
+
+    func testPastedWebLinkIsNotARelay() {
+        XCTAssertNil(RelayMatrix.relayURL(from: "https://relay.example.com"))
+    }
 }
