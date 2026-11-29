@@ -70,4 +70,30 @@ final class DMAlertGateTests: XCTestCase {
         XCTAssertNil(pending.take("w1"))
         XCTAssertEqual(pending.take("w3"), 3)
     }
+
+    // MARK: - The open conversation pings (Logen 2026-11-29)
+
+    private func arrival(_ sender: String, isFromMe: Bool = false, blocked: Set<String> = [],
+                         inInbox: Bool = true, onScreen: Bool = false) -> DMAlertGate.Arrival {
+        DMAlertGate.arrival(sender: sender, isFromMe: isFromMe, ownAccounts: own, blocked: blocked,
+                            inInbox: inInbox, onScreen: onScreen)
+    }
+
+    func testAMessageIntoTheOpenThreadPings() {
+        XCTAssertEqual(arrival(friend, onScreen: true), .ping)
+        XCTAssertEqual(arrival(friend, onScreen: false), .alert)
+    }
+
+    /// Your own sends and your other devices' copies stay silent in the open thread too.
+    func testOwnCopiesNeverPingInTheOpenThread() {
+        XCTAssertEqual(arrival(owner, isFromMe: true, onScreen: true), .none)
+        XCTAssertEqual(arrival(second, onScreen: true), .none)
+        XCTAssertEqual(arrival(second.uppercased(), onScreen: true), .none)
+    }
+
+    func testBlockedRequestsAndEmptySendersNeverPing() {
+        XCTAssertEqual(arrival(friend, blocked: [friend], onScreen: true), .none)
+        XCTAssertEqual(arrival(friend, inInbox: false, onScreen: true), .none)
+        XCTAssertEqual(arrival("", onScreen: true), .none)
+    }
 }
