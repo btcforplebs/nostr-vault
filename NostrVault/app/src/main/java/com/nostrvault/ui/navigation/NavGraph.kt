@@ -188,11 +188,12 @@ fun NostrVaultNavHost(
             }
         }
     }
-    // The account picture's hold menu: an account, or one of its two settings rows.
+    // The account picture's hold menu: an account, or one of its three settings rows.
     fun pickFromAccountMenu(id: String) {
         when (id) {
             AccountTabPicker.APP_SETTINGS -> navController.navigate(Screen.Settings.route) { launchSingleTop = true }
             AccountTabPicker.MESH_SETTINGS -> navController.navigate(Screen.MeshSettings.route) { launchSingleTop = true }
+            AccountTabPicker.RELAY_SETTINGS -> navController.navigate(Screen.Relays.route) { launchSingleTop = true }
             else -> selectAccount(id)
         }
     }

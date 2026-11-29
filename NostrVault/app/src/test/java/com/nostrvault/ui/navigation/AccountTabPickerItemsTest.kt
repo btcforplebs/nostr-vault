@@ -5,8 +5,8 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 /**
- * The profile picture's hold menu (Logen 2026-11-06): App settings and Mesh
- * settings on top, then a divider, then the accounts. The overlay
+ * The profile picture's hold menu (Logen 2026-11-06, Relays page plan D-O11):
+ * App settings, Mesh settings and Relay settings on top, then a divider, then the accounts. The overlay
  * draws its items bottom-up, so the list starts with the bottom row.
  */
 class AccountTabPickerItemsTest {
@@ -16,18 +16,19 @@ class AccountTabPickerItemsTest {
     /** What the overlay draws top to bottom. */
     private fun drawn(npubs: List<String>) = AccountTabPicker.items(npubs).reversed()
 
-    @Test fun appSettingsThenMeshSettingsOnTopThenAccounts() {
-        assertEquals(listOf(AccountTabPicker.APP_SETTINGS, AccountTabPicker.MESH_SETTINGS, b, a), drawn(listOf(a, b)))
+    @Test fun appMeshRelaySettingsOnTopThenAccounts() {
+        assertEquals(listOf(AccountTabPicker.APP_SETTINGS, AccountTabPicker.MESH_SETTINGS, AccountTabPicker.RELAY_SETTINGS, b, a), drawn(listOf(a, b)))
     }
 
-    @Test fun oneAccountStillHasBothSettingsRows() {
-        assertEquals(listOf(AccountTabPicker.APP_SETTINGS, AccountTabPicker.MESH_SETTINGS, a), drawn(listOf(a)))
+    @Test fun oneAccountStillHasAllSettingsRows() {
+        assertEquals(listOf(AccountTabPicker.APP_SETTINGS, AccountTabPicker.MESH_SETTINGS, AccountTabPicker.RELAY_SETTINGS, a), drawn(listOf(a)))
     }
 
     @Test fun settingsIdsAreNamedAndNeverAnNpub() {
         assertEquals("App settings", AccountTabPicker.settingsLabel(AccountTabPicker.APP_SETTINGS))
         assertEquals("Mesh settings", AccountTabPicker.settingsLabel(AccountTabPicker.MESH_SETTINGS))
+        assertEquals("Relay settings", AccountTabPicker.settingsLabel(AccountTabPicker.RELAY_SETTINGS))
         assertNull(AccountTabPicker.settingsLabel(a))
-        listOf(AccountTabPicker.APP_SETTINGS, AccountTabPicker.MESH_SETTINGS).forEach { assert(!it.startsWith("npub1")) }
+        listOf(AccountTabPicker.APP_SETTINGS, AccountTabPicker.MESH_SETTINGS, AccountTabPicker.RELAY_SETTINGS).forEach { assert(!it.startsWith("npub1")) }
     }
 }
