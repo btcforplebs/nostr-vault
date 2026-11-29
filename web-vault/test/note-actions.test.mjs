@@ -14,6 +14,9 @@ import {
   REACTION, act, actionState, actionTarget, composeTarget, deleteNote, deletionTemplate, findNote, gateIds, isDeleted, loadDeletions,
   loadSent, myReaction, publishAction, quoteOf, reactionOf, reactionTemplate, replyTags, repostTemplate, shareLink, unlike,
 } from "../src/net/actions.js"
+import { setInboxLookup } from "../src/net/inbox-targets.js"
+// Not about inboxes: tagged people's lists are never looked up on a real relay here (inbox-targets.test.mjs covers it).
+setInboxLookup(async () => new Map())
 
 const HEX = /^[0-9a-f]{64}$/
 const now = Math.floor(Date.now() / 1000)

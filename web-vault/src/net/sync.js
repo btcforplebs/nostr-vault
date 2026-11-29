@@ -8,6 +8,7 @@ import { pool, publishRelays, relayLists, oneAsk, uniq } from "./pool.js"
 import { appendClientTag } from "./client-tag.js"
 import { neverConnectUrls } from "./never-connect.js"
 import { withImportLock } from "./import-lock.js"
+import { sendToInboxes } from "./inbox-targets.js"
 
 // Notes and reposts, plus the articles, polls, highlights, comments, pictures and generic reposts the iPhone shows in
 // Following (FeedServiceTypes.timelineKinds). feed-kinds.js timelineShows decides which comments and kind 16s draw.
@@ -637,7 +638,8 @@ export function checkSigned(event, template, pubkey) {
 
 /**
  * Sign, store in Haven's outbox, then send to the relays publishRelays picks. `tags`: a reply's or quote's (actions.js).
- * -> { event, local, relays: [{url, ok, message, local}] } with `local` set on this machine's own relay
+ * -> { event, local, relays: [{url, ok, message, local}], inbox } with `local` set on this machine's own relay; `inbox`:
+ * the copies to tagged people's inboxes (inbox-targets.js sendToInboxes), a Promise that never rejects
  */
 export async function publishNote(vault, signer, pubkey, content, writeRelays, tags = []) {
   return publishKind(vault, signer, pubkey, 1, content, writeRelays, tags)
@@ -649,7 +651,8 @@ export async function republish(event, writeRelays) {
   const { network, local: own } = publishRelays(writeRelays)
   const urls = [...network, ...own]
   const results = await Promise.allSettled(pool.publish(urls, event))
-  return { event, local: { ok: true, message: "" }, relays: results.map((r, i) => ({ url: urls[i], ok: r.status === "fulfilled", message: r.status === "fulfilled" ? r.value : String(r.reason?.message ?? r.reason), local: i >= network.length })) }
+  const inbox = sendToInboxes(event, { relays: writeRelays, sentTo: urls })
+  return { event, inbox, local: { ok: true, message: "" }, relays: results.map((r, i) => ({ url: urls[i], ok: r.status === "fulfilled", message: r.status === "fulfilled" ? r.value : String(r.reason?.message ?? r.reason), local: i >= network.length })) }
 }
 
 /** Whether `event` (signed, no relay took it) is the post `built` would make: same kind 1, content and tags (the client
@@ -669,5 +672,7 @@ export async function publishKind(vault, signer, pubkey, kind, content, writeRel
   const { network, local: own } = publishRelays(writeRelays)
   const urls = [...network, ...own]
   const results = await Promise.allSettled(pool.publish(urls, event))
-  return { event, local, relays: results.map((r, i) => ({ url: urls[i], ok: r.status === "fulfilled", message: r.status === "fulfilled" ? r.value : String(r.reason?.message ?? r.reason), local: i >= network.length })) }
+  // The people it tags get a copy in their inboxes too (NIP-65), in the background: never counted as "sent".
+  const inbox = sendToInboxes(event, { vault, relays: writeRelays, sentTo: urls })
+  return { event, inbox, local, relays: results.map((r, i) => ({ url: urls[i], ok: r.status === "fulfilled", message: r.status === "fulfilled" ? r.value : String(r.reason?.message ?? r.reason), local: i >= network.length })) }
 }

@@ -9,6 +9,9 @@ import { transformSync } from "rolldown/utils"
 import { finalizeEvent, generateSecretKey, getPublicKey } from "nostr-tools/pure"
 import { actionState, repostAfterDelay } from "../src/net/actions.js"
 import { pool } from "../src/net/pool.js"
+import { setInboxLookup } from "../src/net/inbox-targets.js"
+// Not about inboxes: tagged people's lists are never looked up on a real relay here (inbox-targets.test.mjs covers it).
+setInboxLookup(async () => new Map())
 
 registerHooks({ load(url, context, next) {
   if (!url.endsWith(".jsx")) return next(url, context)

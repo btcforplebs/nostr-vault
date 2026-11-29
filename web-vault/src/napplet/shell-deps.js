@@ -32,6 +32,7 @@ import { wotGate, namedSets } from "./wot-gate.js"
 import { readTheme, onThemeChange } from "./theme.js"
 import { onAppearance } from "../net/appearance.js"
 import { onAccent } from "../net/accent.js"
+import { sendToInboxes } from "../net/inbox-targets.js"
 
 const QUERY_WAIT_MS = 4000
 const WOT_TTL_MS = 10 * 60_000
@@ -134,7 +135,11 @@ export function shellDeps(ctx, { ask, saveGrant, bus, storage = idbNappletStorag
       const sends = pool.publish(urls, event)
       const first = await firstTaken(sends.slice(0, network.length))
       if (first < 0) return { ok: false, error: `No relay took it (0 of ${network.length})` }
-      if (event.pubkey === ctx.session.pubkey) await ctx.vault.outbox.event(event).catch(() => {})
+      if (event.pubkey === ctx.session.pubkey) {
+        await ctx.vault.outbox.event(event).catch(() => {})
+        // A reply or like from a napplet reaches the people it tags as the app's own do (inbox-targets.js).
+        sendToInboxes(event, { vault: ctx.vault, relays: ctx.account.relays?.read ?? [], sentTo: urls })
+      }
       return { ok: true, relays: { [urls[first]]: true } }
     },
     // Haven: the user's own events (/), the feed cache (/feed) and what others sent them (/inbox). `routes`:

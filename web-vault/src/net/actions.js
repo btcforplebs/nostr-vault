@@ -7,6 +7,7 @@ import { neventEncode } from "nostr-tools/nip19"
 import { pool, publishRelays } from "./pool.js"
 import { appendClientTag } from "./client-tag.js"
 import { checkSigned } from "./sync.js"
+import { sendToInboxes } from "./inbox-targets.js"
 import { repostInner, repostedId, verifiedCopy } from "./thread.js"
 import { keepDeletedCopy } from "./recently-deleted.js"
 import { sendDelaySeconds, startCountdown } from "./send-delay.js"
@@ -99,7 +100,8 @@ export function actionTarget(event) {
  * once one took it, keep it in Haven's outbox.
  * Done at the first network relay's OK, as the iPhone fills the heart at once: waiting for every relay held it to the
  * slowest one's timeout (5 s). The rest finish in the background; `settled` has every relay's answer.
- * -> { event, relay: url, settled: Promise<[{ url, ok, message }]> }; throws when signing fails or no relay took it.
+ * -> { event, relay: url, settled: Promise<[{ url, ok, message }]>, inbox: Promise (inbox-targets.js sendToInboxes) };
+ * throws when signing fails or no relay took it.
  */
 export async function publishAction(ctx, unsigned) {
   const template = { ...unsigned, tags: appendClientTag(unsigned.tags, unsigned.kind) }
@@ -113,7 +115,9 @@ export async function publishAction(ctx, unsigned) {
   if (first < 0) throw new Error(`No relay took it (0 of ${network.length})`)
   // Kept in Haven only once it went out: this copy is what shows it as sent after a reload.
   await ctx.vault.outbox.event(event).catch(() => {})
-  return { event, relay: urls[first], settled }
+  // Then a copy to the inboxes of the people it tags (NIP-65), in the background: it never holds the heart.
+  const inbox = sendToInboxes(event, { vault: ctx.vault, relays: ctx.account.relays.read ?? [], sentTo: urls })
+  return { event, relay: urls[first], settled, inbox }
 }
 
 /** The index of the first of these sends to succeed, or -1 once every one has failed (or there are none). */
