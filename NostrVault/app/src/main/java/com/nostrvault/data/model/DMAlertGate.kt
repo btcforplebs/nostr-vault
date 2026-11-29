@@ -9,12 +9,42 @@ package com.nostrvault.data.model
  * then decided here. iOS: DMAlertGate in NotificationPolicy.swift.
  */
 object DMAlertGate {
+    /** What an unlocked DM does when it arrives. */
+    enum class Arrival {
+        /** A pill in the app, or a system notification behind it. */
+        ALERT,
+        /**
+         * Into the conversation open on screen: no pill and no notification,
+         * the message is already in front of you, only the DM sound
+         * (Logen 2026-11-29).
+         */
+        PING,
+        /** Nothing at all. */
+        NONE,
+    }
+
     /**
-     * Whether an unlocked DM alerts: not from any account on this device
-     * (another device's self-copy, or one of your accounts writing another),
-     * not from a blocked person, not a Request from outside your Web of
-     * Trust, and not in the conversation already on screen.
+     * What an unlocked DM does: nothing when it is from any account on this
+     * device (another device's self-copy, or one of your accounts writing
+     * another), from a blocked person, or a Request from outside your Web of
+     * Trust; a ping when it lands in the conversation already on screen;
+     * otherwise an alert.
      */
+    fun decide(
+        sender: String,
+        isFromMe: Boolean,
+        ownAccounts: Set<String>,
+        blocked: Set<String>,
+        inInbox: Boolean,
+        onScreen: Boolean,
+    ): Arrival {
+        if (isFromMe || sender.isEmpty() || ownAccounts.any { it.equals(sender, ignoreCase = true) }) return Arrival.NONE
+        if (BlockedPeople.isBlocked(sender, blocked)) return Arrival.NONE
+        if (!inInbox) return Arrival.NONE
+        return if (onScreen) Arrival.PING else Arrival.ALERT
+    }
+
+    /** Whether an unlocked DM alerts (see [decide]). */
     fun alerts(
         sender: String,
         isFromMe: Boolean,
@@ -22,11 +52,16 @@ object DMAlertGate {
         blocked: Set<String>,
         inInbox: Boolean,
         onScreen: Boolean,
-    ): Boolean {
-        if (isFromMe || sender.isEmpty() || ownAccounts.any { it.equals(sender, ignoreCase = true) }) return false
-        if (BlockedPeople.isBlocked(sender, blocked)) return false
-        return inInbox && !onScreen
-    }
+    ): Boolean = decide(sender, isFromMe, ownAccounts, blocked, inInbox, onScreen) == Arrival.ALERT
+
+    /**
+     * Whether the open-thread ping may sound: the DM sound is on (phone
+     * notifications, the account's DM switch and the events channel all
+     * allow it), the phone's ringer is on (not silent or vibrate), and Do Not
+     * Disturb / a Focus mode is not filtering interruptions.
+     */
+    fun pingSounds(dmSoundOn: Boolean, ringerNormal: Boolean, interruptionsAll: Boolean): Boolean =
+        dmSoundOn && ringerNormal && interruptionsAll
 }
 
 /**
