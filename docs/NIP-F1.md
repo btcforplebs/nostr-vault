@@ -227,3 +227,12 @@ So that later features don't need changes to these rules:
 - **Forged lists:** a reader that trusts an unsigned or wrongly signed list can be sent to any node. The "Verify the list" rule in "Client behaviour" prevents this.
 - **Who reads what:** even with correct lists, reaching a node tells its owner that this reader is reading this author's notes or media right now. The follows/web-of-trust default limits this to authors the reader already chose.
 - **Resource use:** a hostile mesh service can send a huge or endless body or event stream. Size caps, timeouts and dropping nodes that break the rules bound this, for notes and media alike. In the other direction, a device serving its owner's data can be drained by heavy readers, which the per-peer limits under "Mesh peers are strangers" address.
+
+## Related
+
+[NCC-05](https://github.com/imattau/nostr-community-conventions/blob/master/ncc-05/README.md), a Nostr Community Convention for identity-bound service locators, also lets a key holder tell others how to reach a service without DNS. The two work at different layers:
+
+- This NIP puts a `fipsmesh` address into lists a user already publishes, such as relay lists and Blossom server lists. It defines no new event kind. The address names a mesh node, so it stays the same when the device changes networks.
+- NCC-05 publishes a separate locator record for a named service, as a `kind:30058` event. The record holds a list of endpoints and a lifetime, and is usually encrypted, so it can follow an address that changes.
+
+They combine: an endpoint in an NCC-05 locator can use a `fipsmesh` address, in the form defined in "The `fipsmesh` address". A client that supports FIPS reaches that endpoint by the rules of this NIP. A client that does not skips it. Neither document depends on the other.
