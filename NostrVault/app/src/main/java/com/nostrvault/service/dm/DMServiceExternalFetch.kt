@@ -210,6 +210,7 @@ import com.nostrvault.service.DMService.Companion.TAG
     }
 
     private fun DMService.applyReadAuth(step: DMReadAuth.Step, auth: DMReadAuthLink, client: WebSocketClient) {
+        RelayStatusRecorder.dmReadAuth(auth.url, step)
         when (step) {
             DMReadAuth.Step.None -> Unit
             is DMReadAuth.Step.Sign -> scope.launch(Dispatchers.IO) {
