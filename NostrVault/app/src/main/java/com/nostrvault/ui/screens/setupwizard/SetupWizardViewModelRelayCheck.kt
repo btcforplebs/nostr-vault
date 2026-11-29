@@ -41,7 +41,7 @@ import kotlinx.coroutines.launch
             val list = runCatching {
                 nostrService.fetchNewestReplaceable(10002, pubkey, alsoAsk = configStore.config.value.vaultSeedRelays + RelayDraft.INDEXERS)
             }.getOrNull()
-            _relayRows.value = RelayCheck.rows(list?.tags ?: emptyList(), HavenConfig.DEFAULT_READ_RELAYS)
+            _relayRows.value = RelayCheck.rows(list?.tags ?: emptyList(), com.nostrvault.relay.RelayMatrix.recommendedRelays)
             _relayRows.value.map { row ->
                 launch { probeRelayRow(row.url, pubkey) }
             }.joinAll()

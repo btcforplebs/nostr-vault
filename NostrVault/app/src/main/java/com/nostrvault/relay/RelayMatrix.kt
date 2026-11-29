@@ -12,17 +12,32 @@ package com.nostrvault.relay
  * - Import: [HavenConfig.importSeedRelays]
  *
  * Read and Write together are the public relay list (kind 10002). Mirrors
- * iOS `RelayMatrix`.
+ * iOS `RelayMatrix`. The words on screen (Logen 2026-11-29, outbox plan §2):
+ * Read is "Mentions" (Inbox), Write "My posts" (Outbox), DMs "Messages".
  */
 object RelayMatrix {
 
-    enum class Job(val title: String, val detail: String) {
-        READ("Read", "Load your feed, profiles and threads from here"),
-        WRITE("Write", "Publish your posts here"),
-        DMS("DMs", "Inbox for private messages"),
-        SEARCH("Search", "Send searches here"),
-        IMPORT("Import", "Pull your history into your relay"),
+    /** [column] is the grid's narrow header; [tag] the Nostr name, shown in Advanced only. */
+    enum class Job(val title: String, val detail: String, val column: String, val tag: String? = null) {
+        READ("Mentions", "Where people reach you with replies and tags.", "Mentions", "Inbox"),
+        WRITE("My posts", "Where your posts are published. Others read you here.", "Posts", "Outbox"),
+        DMS("Messages", "Where private messages arrive.", "Messages", "DM inbox"),
+        SEARCH("Search", "Where the app looks things up. This device only.", "Search"),
+        IMPORT("Import", "Copies your older posts into your Vault. This device only.", "Import"),
     }
+
+    /**
+     * The recommended relays (Logen 2026-11-29): My posts, Mentions and
+     * Messages each on relay.primal.net and relay.btcforplebs.com, both of
+     * which take posts from strangers (outbox plan §5.3). Never damus (it
+     * bans this house's IP) and never nos.lol.
+     */
+    val recommendedRelays = listOf(
+        "wss://relay.primal.net",
+        "wss://relay.btcforplebs.com",
+    )
+
+    fun isRecommended(url: String): Boolean = recommendedRelays.any { key(it) == key(url) }
 
     /**
      * The relays in [urls] with no speed yet. An edit probes only these, so
@@ -157,26 +172,35 @@ object RelayMatrix {
         return if (host.isEmpty()) null else url
     }
 
+    /** The warnings (outbox plan §2): [title] is the first sentence, [detail] the rest. */
     sealed class Problem(val title: String, val detail: String, val broken: Boolean = true) {
-        data object NoRead : Problem("No Read relay", "Your feed falls back to ${labels(RelayConfiguration.FALLBACK_RELAYS)}.")
-        data object NoWrite : Problem("No Write relay", "Your posts fall back to ${labels(RelayConfiguration.FALLBACK_WRITE_RELAYS)}.")
-        data object NoDMs : Problem("No DM relay", "People can't message you.")
-        data object OneDM : Problem("Only one DM relay", "If it goes down, nobody can message you. Add a second.", broken = false)
-        data object NoSearch : Problem("No Search relay", "Search won't find anything.")
+        data object NoWrite : Problem("No relay for your posts.", "Turn one on, or nobody can read what you post.")
+        data object NoRead : Problem("No relay for mentions.", "Replies and tags from other people won't reach you.")
+        data object NoDMs : Problem("No relay for messages.", "People can't send you private messages.")
+        data object OneRead : Problem("Only one relay for mentions.", "Add a second, so replies still reach you if it goes down.", broken = false)
+        data object OneDM : Problem("Only one relay for messages.", "Add a second, so messages still arrive if it goes down.", broken = false)
+        data object ManyWrite : Problem("More than $MAX_POST_RELAYS relays for your posts.", "Other apps only check a few; 2 or 3 is plenty.", broken = false)
+        data object NoSearch : Problem("No relay for search.", "Search won't find people or posts.")
         data class Unreachable(val key: String) :
             Problem("${label(key)} isn't answering", "It didn't answer just now. Remove it if it stays down.")
     }
 
+    /** More My posts relays than this gets a warning: readers only try a few. */
+    const val MAX_POST_RELAYS = 4
+
     /** Problems with the lists, worst first. [ownDMInbox] counts as a DM relay. */
     fun problems(lists: Lists, ownDMInbox: String, unreachable: List<String>): List<Problem> = buildList {
-        fun nonEmpty(list: List<String>) = list.any { DMInbox.normalizedRelayURL(it).isNotEmpty() }
-        if (!nonEmpty(lists.read)) add(Problem.NoRead)
-        if (!nonEmpty(lists.write)) add(Problem.NoWrite)
-        when (DMInbox.merged(ownDMInbox, lists.dms).size) {
-            0 -> add(Problem.NoDMs)
-            1 -> add(Problem.OneDM)
-        }
-        if (!nonEmpty(lists.search)) add(Problem.NoSearch)
+        fun count(list: List<String>) = list.map { key(it) }.filter { it.isNotEmpty() }.toSet().size
+        val read = count(lists.read)
+        val write = count(lists.write)
+        val dms = DMInbox.merged(ownDMInbox, lists.dms).size
+        if (write == 0) add(Problem.NoWrite)
+        if (read == 0) add(Problem.NoRead)
+        if (dms == 0) add(Problem.NoDMs)
+        if (read == 1) add(Problem.OneRead)
+        if (dms == 1) add(Problem.OneDM)
+        if (write > MAX_POST_RELAYS) add(Problem.ManyWrite)
+        if (count(lists.search) == 0) add(Problem.NoSearch)
         unreachable.forEach { add(Problem.Unreachable(it)) }
     }
 

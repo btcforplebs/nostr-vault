@@ -64,7 +64,7 @@ class RelayMatrixTest {
     fun problems() {
         val empty = RelayMatrix.Lists(emptyList(), emptyList(), emptyList(), emptyList(), emptyList())
         assertEquals(
-            listOf(RelayMatrix.Problem.NoRead, RelayMatrix.Problem.NoWrite, RelayMatrix.Problem.NoDMs, RelayMatrix.Problem.NoSearch),
+            listOf(RelayMatrix.Problem.NoWrite, RelayMatrix.Problem.NoRead, RelayMatrix.Problem.NoDMs, RelayMatrix.Problem.NoSearch),
             RelayMatrix.problems(empty, "", emptyList()),
         )
         assertEquals(
@@ -162,9 +162,18 @@ class RelayMatrixTest {
     }
 
     @Test
-    fun `fallback problem text names the real fallbacks`() {
-        assertTrue(RelayMatrix.Problem.NoWrite.detail.contains("relay.btcforplebs.com"))
-        assertTrue(RelayMatrix.Problem.NoRead.detail.contains("relay.primal.net"))
+    fun `one mentions relay and too many post relays warn`() {
+        val one = lists.copy(read = listOf("wss://a.example", "wss://A.example/"), dms = listOf("wss://d.example", "wss://e.example"),
+            write = (1..5).map { "wss://w$it.example" })
+        assertEquals(listOf(RelayMatrix.Problem.OneRead, RelayMatrix.Problem.ManyWrite), RelayMatrix.problems(one, "", emptyList()))
+    }
+
+    @Test
+    fun `warnings use the approved words`() {
+        val p = RelayMatrix.Problem.NoWrite
+        assertEquals("No relay for your posts. Turn one on, or nobody can read what you post.", "${p.title} ${p.detail}")
+        val m = RelayMatrix.Problem.ManyWrite
+        assertEquals("More than 4 relays for your posts. Other apps only check a few; 2 or 3 is plenty.", "${m.title} ${m.detail}")
     }
 
     @Test

@@ -20,6 +20,8 @@ import com.nostrvault.ui.screens.settings.MediaSettingsScreen
 import com.nostrvault.ui.screens.settings.MediaUploadQualityScreen
 import com.nostrvault.ui.screens.settings.PrivacySettingsScreen
 import com.nostrvault.ui.screens.settings.RelayAccessSettingsScreen
+import com.nostrvault.ui.screens.settings.RelaysSimpleScreen
+import androidx.compose.runtime.remember
 import com.nostrvault.ui.screens.settings.NotificationSettingsScreen
 import com.nostrvault.ui.screens.settings.PowSettingsScreen
 import com.nostrvault.ui.screens.settings.desktopvaults.DesktopVaultDetailScreen
@@ -134,10 +136,21 @@ internal fun NavGraphBuilder.settingsRoutes(
     }
 
     composable(Screen.Relays.route) {
+        RelaysSimpleScreen(
+            onBack = { navController.popBackStack() },
+            onOpenAdvanced = { navController.navigate(Screen.RelaysAdvanced.route) },
+        )
+    }
+
+    // The grid shares the simple screen's draft, so edits carry across both.
+    composable(Screen.RelaysAdvanced.route) {
+        val simple = remember(it) { navController.getBackStackEntry(Screen.Relays.route) }
         RelayMatrixScreen(
             onBack = { navController.popBackStack() },
             onOpenMediaServers = { navController.navigate(Screen.BlossomSettings.route) },
             onOpenVault = { id -> navController.navigate(Screen.DesktopVaultDetail.createRoute(id)) },
+            confirmDiscardOnBack = false,
+            viewModel = androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel(simple),
         )
     }
 

@@ -29,7 +29,7 @@ internal fun RelaySaveBar(changes: Int, accent: Color, onSave: () -> Unit) {
         ) {
             Text(if (changes == 0) "No changes" else "Save (${changes.changesLabel()})", fontWeight = FontWeight.SemiBold)
         }
-        Text("Only Save publishes. App defaults, Search and Import stay on this device.",
+        Text("Save publishes your relays and message inbox, so your other devices and other Nostr apps use them.",
             color = SecondaryText, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
     }
 }
@@ -52,12 +52,12 @@ internal fun RelaySaveSheet(plan: RelayDraft.Plan, changes: Int, accent: Color, 
                 held = plan.relayListHeld,
             )
             ChangeGroup(
-                "DM inbox (kind 10050)", "Published. People send your DMs here.",
+                "Messages (kind 10050)", "Published. People send your private messages here.",
                 plan.dmChanges, accent,
                 held = plan.dmListHeld,
-                warning = "Empty: nobody will be able to send you DMs.".takeIf { plan.dmRelays?.isEmpty() == true },
+                warning = "Empty: nobody will be able to send you private messages.".takeIf { plan.dmRelays?.isEmpty() == true },
             )
-            ChangeGroup("On this device only", "App defaults, Search and Import. Never published.", plan.localChanges, accent)
+            ChangeGroup("On this device only", "Device-only relays, Search and Import. Never published.", plan.localChanges, accent)
             Text("Nothing else on your lists is touched.", color = SecondaryText, fontSize = 12.sp, modifier = Modifier.padding(top = 14.dp))
             Button(
                 onClick = onSave,
