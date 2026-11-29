@@ -27,7 +27,8 @@ const listRelays = ctx => uniq([...ctx.account.relays.read, ...ctx.account.relay
  * that sent their EOSE (`answered`).
  *  - At least 2 own relays answering, always. One reached own relay may count purplepag.es (`indexAnswered`) as its
  *    second answer: an account with one relay listed (Logen 2026-11-27 b219c87b), or one whose other relays are all
- *    dead (W1, Tidy's relays review 2026-11-28).
+ *    dead (W1, Tidy's relays review 2026-11-28). The second case is for a found copy only: "none" still needs the
+ *    dead relays (Tron, PR 2748 review).
  *  - A found copy: more than half of the reached own relays answering; it is the newest among them.
  *  - "No list at all": every own relay answering, dead ones too: the one that didn't may hold the only copy.
  * `standIns`: the account has no 10002, so the relays asked for one are the defaults it uses meanwhile, not its own:
@@ -36,7 +37,7 @@ const listRelays = ctx => uniq([...ctx.account.relays.read, ...ctx.account.relay
 export function listKnown({ asked, reached = asked, answered, found, indexAnswered = false, standIns = false }) {
   if (!asked) return false
   if (standIns && !found) return reached > 0 && answered === reached && answered + (indexAnswered ? 1 : 0) >= 2
-  return followListKnown({ asked: reached === 1 ? 1 : asked, reached, answered, found, indexAnswered })
+  return followListKnown({ asked: found && reached === 1 ? 1 : asked, reached, answered, found, indexAnswered })
 }
 
 /**

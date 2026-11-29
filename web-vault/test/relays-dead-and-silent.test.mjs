@@ -39,6 +39,17 @@ test("W1a: a 10002 whose relays are mostly dead can still be edited, to remove t
   assert.equal(slow.checked, false)
 })
 
+test("W1a: \"no list\" still needs every own relay, dead ones too: one reached relay plus purplepag.es is not enough", async () => {
+  // Tron's review of PR 2748: the one-reached-relay index exception applies only to a found copy. A dead relay may
+  // hold the only copy, so signing a first list over it is the PR 2611 wipe.
+  const urls = ["wss://good.example", "wss://gone1.example", "wss://gone2.example"]
+  const ctx = ctxWith({ read: urls, write: urls, listed: urls })
+  for (const kind of [10002, 10050, 10063]) {
+    const r = await latestList(ctx, kind, { online: true, ask: async relay => /gone/.test(relay) ? dead : says([]) })
+    assert.deepEqual([kind, r.event, r.checked, r.asked, r.reached, r.answered], [kind, undefined, false, 3, 1, 1])
+  }
+})
+
 test("W1b: read-only inbox relays that never hold the 10002 don't count", async () => {
   const mine = list(100, [["r", "wss://out.example", "write"], ["r", "wss://inbox1.example", "read"], ["r", "wss://inbox2.example", "read"]])
   const ctx = ctxWith({ read: ["wss://inbox1.example", "wss://inbox2.example"], write: ["wss://out.example"], listed: ["wss://out.example"] }, [mine])
