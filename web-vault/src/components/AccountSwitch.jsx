@@ -1,7 +1,9 @@
 // Switch Account (iPhone BottomTabBar accountSwitchButton): holding the avatar opens the list of this browser's
 // accounts, and picking one switches to it (signer/accounts.js switchAccount reloads into it). A tap still does what it
-// did. A long press, a right-click and the context-menu key all open it. With one account there is nothing to switch
+// did. As on the phones (DockHoldMenu), a 120 ms hold or a 6 px slide opens it, and sliding onto a row and letting go
+// picks that row. A right-click and the context-menu key also open it. With one account there is nothing to switch
 // to, so the hold does nothing, as on the iPhone.
+import { createPortal } from "preact/compat"
 import { useEffect, useRef, useState } from "preact/hooks"
 import { loadAccounts } from "../session.js"
 import { switchAccount } from "../signer/accounts.js"
@@ -10,34 +12,82 @@ import { Avatar } from "./Avatar.jsx"
 import { useProfile } from "./useProfile.js"
 import "../styles/account-switch.css"
 
-/** The iPhone's LongPressGesture(minimumDuration: 0.4). */
-export const HOLD_MS = 400
-const SLOP_PX = 10
+/** The phones' hold: iOS DockHoldMenu.holdDelay (0.12 s), Android DockHoldMenu holdDelay (120 ms). */
+export const HOLD_MS = 120
+/** ...or this slide from where the press went down opens it at once (DockHoldMenu.slideOpen). */
+export const SLIDE_OPEN_PX = 6
+/** Let go this soon, unmoved and over no row, and it was a tap: the menu closes and the tap goes through. */
+export const TAP_GRACE_MS = 300
+/** Extra width either side of a row that still counts as on it (DockHoldMenu.rowSideSlop). */
+export const ROW_SIDE_SLOP_PX = 28
+const ROWS = ".account-switch [role=menuitemradio]"
+
+/** The menu row under (x, y), with the side slop, or null. */
+export function rowAt(x, y, doc = globalThis.document) {
+  for (const row of doc?.querySelectorAll(ROWS) ?? []) {
+    const r = row.getBoundingClientRect()
+    if (x >= r.left - ROW_SIDE_SLOP_PX && x <= r.right + ROW_SIDE_SLOP_PX && y >= r.top - 1 && y <= r.bottom + 1) return row
+  }
+  return null
+}
 
 /**
- * -> { holdProps, menu }: spread holdProps on the avatar's link or button, render menu next to it. `place` is the
- * menu's class: "above" (the phone's tab bar, opening upward) or "below".
+ * The hold gesture as props for the avatar. `onHold` after HOLD_MS of a primary press or once it slides SLIDE_OPEN_PX,
+ * or at once on a right-click or the context-menu key. The press keeps the pointer, so sliding marks the row under it
+ * (class "held-over") and letting go on a row picks it (its click). Let go elsewhere after a slide: `onDismiss`. A
+ * quick unmoved press is a tap: `onDismiss`, and its click goes through. A still hold let go on the avatar leaves the
+ * menu up for a tap on a row, and its click doesn't follow the link. `timers`, `now` and `findRow` are for tests.
  */
-/**
- * The hold gesture as props for the avatar: `onHold` after HOLD_MS of a still primary press, or at once on a right-click
- * or the context-menu key. The click that ends a hold doesn't also follow the link. `timers` is for tests.
- */
-export function holdHandlers(onHold, { timers = globalThis } = {}) {
-  let timer = 0, from = null, held = false
-  const cancel = () => { timers.clearTimeout(timer); from = null }
-  const fire = () => { held = true; globalThis.navigator?.vibrate?.(10); onHold() }
+export function holdHandlers(onHold, { onDismiss = () => {}, timers = globalThis, now = () => Date.now(), findRow = rowAt } = {}) {
+  let timer = 0, from = null, downAt = 0, open = false, moved = false, visited = false, hovered = null, swallow = false
+  const hover = row => {
+    if (row === hovered) return
+    hovered?.classList?.remove("held-over")
+    row?.classList?.add("held-over")
+    if (row) { visited = true; globalThis.navigator?.vibrate?.(5) }
+    hovered = row
+  }
+  const fire = () => {
+    timers.clearTimeout(timer)
+    if (open) return
+    open = true; swallow = true
+    globalThis.navigator?.vibrate?.(10)
+    onHold()
+  }
+  const end = () => { timers.clearTimeout(timer); from = null; hover(null) }
   return {
     onPointerDown: e => {
       if (e.button !== 0) return
-      held = false
+      open = moved = visited = swallow = false
       from = [e.clientX, e.clientY]
+      downAt = now()
+      try { e.currentTarget?.setPointerCapture?.(e.pointerId) } catch { /* the pointer is already gone */ }
       timers.clearTimeout(timer)
       timer = timers.setTimeout(fire, HOLD_MS)
     },
-    onPointerMove: e => { if (from && Math.hypot(e.clientX - from[0], e.clientY - from[1]) > SLOP_PX) cancel() },
-    onPointerUp: cancel, onPointerCancel: cancel, onPointerLeave: cancel,
-    onContextMenu: e => { e.preventDefault(); cancel(); fire() },
-    onClickCapture: e => { if (held) { e.preventDefault(); e.stopPropagation(); held = false } },
+    onPointerMove: e => {
+      if (!from) return
+      if (!moved && Math.hypot(e.clientX - from[0], e.clientY - from[1]) > SLIDE_OPEN_PX) { moved = true; fire() }
+      if (open) hover(findRow(e.clientX, e.clientY))
+    },
+    onPointerUp: e => {
+      if (!from) return
+      const row = open ? findRow(e.clientX, e.clientY) : null
+      const wasOpen = open, quick = now() - downAt < TAP_GRACE_MS
+      end()
+      if (!wasOpen) return
+      if (row) return row.click()
+      if (!moved && !visited && quick) { swallow = false; open = false; return onDismiss() }
+      if (moved || visited) { open = false; onDismiss() }
+    },
+    onPointerCancel: end,
+    onContextMenu: e => {
+      e.preventDefault()
+      if (from && open) return
+      end(); open = false
+      fire()
+    },
+    onClickCapture: e => { if (swallow) { e.preventDefault(); e.stopPropagation(); swallow = false } },
   }
 }
 
@@ -48,10 +98,13 @@ export function holdHandlers(onHold, { timers = globalThis } = {}) {
 export function useAccountSwitch(ctx, { place = "above" } = {}) {
   const [open, setOpen] = useState(false)
   const handlers = useRef(null)
-  handlers.current ??= holdHandlers(() => setOpen(true))
+  handlers.current ??= holdHandlers(() => setOpen(true), { onDismiss: () => setOpen(false) })
   useEffect(() => () => handlers.current.onPointerCancel(), [])
   const holdProps = loadAccounts().length > 1 ? handlers.current : {}
-  const menu = open && <AccountMenu ctx={ctx} place={place} onClose={() => setOpen(false)} />
+  const list = open && <AccountMenu ctx={ctx} place={place} onClose={() => setOpen(false)} />
+  // Above the tab bar it goes on <body>: the bar's backdrop-filter makes it the containing block of anything fixed
+  // inside it, and its overflow: hidden then clipped the menu out of sight while it still took the hold.
+  const menu = list && place === "above" && globalThis.document?.body ? createPortal(list, document.body) : list
   return { holdProps, menu }
 }
 
