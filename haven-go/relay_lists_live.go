@@ -90,6 +90,11 @@ func reloadRelayLists() (bool, error) {
 		slices.Equal(next.importSeed, importSeedRelays()) {
 		return false, nil
 	}
+	if !slices.Equal(next.importSeed, importSeedRelays()) {
+		// The last reachability check was of the old seeds; importRelays
+		// falls back to the new list until ensureImportRelays runs again.
+		reachableImportRelays.Store(nil)
+	}
 	liveRelayLists.Store(next)
 	relayListsMu.Lock()
 	close(relayListsBump)

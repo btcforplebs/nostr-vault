@@ -38,6 +38,9 @@ func TestReloadRelayListsSwapsListsAndWakes(t *testing.T) {
 		}
 	})
 
+	stale := []string{"wss://a.example"}
+	reachableImportRelays.Store(&stale)
+	t.Cleanup(func() { reachableImportRelays.Store(nil) })
 	woke := relayListsChanged()
 	changed, err := reloadRelayLists()
 	if err != nil || !changed {
@@ -54,6 +57,10 @@ func TestReloadRelayListsSwapsListsAndWakes(t *testing.T) {
 	// The desktop Vault stays a seed relay, as at a start.
 	if got := importSeedRelays(); len(got) != 2 || got[1] != "wss://vault.example" {
 		t.Fatalf("seeds %v", got)
+	}
+	// The old reachability check no longer applies to the new seeds.
+	if reachableImportRelays.Load() != nil {
+		t.Fatal("reachableImportRelays kept the old seeds")
 	}
 	// Same files again: nothing changes, nothing wakes.
 	woke = relayListsChanged()

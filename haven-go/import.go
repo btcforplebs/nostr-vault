@@ -188,7 +188,9 @@ func subscribeInboxAndChat(ctx context.Context) {
 	sweepDeleteRequests(ctx, outboxDB)
 
 	// The relays follow Settings > Relays edits while the relay runs (inbox_live.go).
-	inbox := watchInboxRelays(ctx, withAccountInboxRelays(ctx, inboxRelays()))
+	// The reload channel is taken first: the start set can take up to 8 s to fetch.
+	inboxReload := relayListsChanged()
+	inbox := watchInboxRelays(ctx, inboxReload, withAccountInboxRelays(ctx, inboxRelays()))
 
 	pTags := slices.Collect(maps.Keys(whitelist()))
 

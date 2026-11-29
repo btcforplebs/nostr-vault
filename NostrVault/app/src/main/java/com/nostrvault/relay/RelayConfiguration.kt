@@ -483,9 +483,8 @@ object RelayConfiguration {
             file.writeText(npubListJson(content))
             HavenBridge.setEnv(envKey, file.absolutePath)
         }
-        write("IMPORT_SEED_RELAYS_FILE", config.importSeedRelaysFile, inputs.importSeedRelays)
-        write("BLASTR_RELAYS_FILE", config.blastrRelaysFile, inputs.blastrRelays)
-        write("DM_RELAYS_FILE", DM_RELAYS_FILE_NAME, inputs.dmRelays)
+        // The lists a Save reloads in place: one writer, so start and reload can't drift apart.
+        writeReloadableListFiles(config, inputs, relayDataDir)
         // Read once at start; blocks made while it runs reach it through
         // HavenBridge.updateBlacklist. Not a launch input: a block must not
         // restart the relay.

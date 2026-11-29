@@ -78,10 +78,11 @@ type liveInboxRelays struct {
 	changed chan struct{}
 }
 
-func watchInboxRelays(ctx context.Context, initial []string) *liveInboxRelays {
+// reload is relayListsChanged() taken before initial was built, so a reload
+// made while the start fetched the account's inbox relays is not missed.
+func watchInboxRelays(ctx context.Context, reload <-chan struct{}, initial []string) *liveInboxRelays {
 	l := &liveInboxRelays{relays: initial, changed: make(chan struct{})}
 	runsafe.Go("inbox.relays", func() {
-		reload := relayListsChanged()
 		for {
 			select {
 			case <-ctx.Done():
