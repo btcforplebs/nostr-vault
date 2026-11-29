@@ -8,7 +8,6 @@ import (
 	"os"
 	"runtime"
 	"runtime/debug"
-	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -189,14 +188,11 @@ func loadConfig() Config {
 		}
 	}
 
-	// Every desktop Vault's outbox is a seed relay for everything that reads
-	// them (import, WoT seeding, tally, catch-up), as the app's relay file used
-	// to make it. Their /inbox is added by the catch-up alone (inboxRelays).
-	for _, base := range cfg.DesktopVaultURLs {
-		if !slices.Contains(cfg.ImportSeedRelays, base) {
-			cfg.ImportSeedRelays = append(cfg.ImportSeedRelays, base)
-		}
-	}
+	// Every desktop Vault's outbox is a seed relay (withVaultSeeds). Their
+	// /inbox is added by the catch-up alone (inboxRelays).
+	cfg.ImportSeedRelays = withVaultSeeds(cfg.ImportSeedRelays, cfg.DesktopVaultURLs)
+	// A start runs on these lists until ReloadRelayListsC swaps them.
+	resetLiveRelayLists()
 
 	// Clamp the catch-up interval regardless of which host app passed it in:
 	// no UI exposes it. Below 5 min sync rounds run back-to-back once the DBs
@@ -275,21 +271,28 @@ func getS3Config() *S3Config {
 }
 
 func getRelayListFromFile(filePath string) []string {
-	if filePath == "" {
-		return []string{}
-	}
-	file, err := os.ReadFile(filePath)
+	relayList, err := relayListFile(filePath)
 	if err != nil {
 		log.Printf("⚠️ Failed to read relay list file %s: %s", filePath, err)
 		return []string{}
 	}
+	return relayList
+}
 
+// relayListFile is the relay list in the JSON file at filePath, each entry
+// with a scheme. No path is an empty list; an unreadable file is an error.
+func relayListFile(filePath string) ([]string, error) {
+	if filePath == "" {
+		return []string{}, nil
+	}
+	file, err := os.ReadFile(filePath)
+	if err != nil {
+		return nil, err
+	}
 	var relayList []string
 	if err := json.Unmarshal(file, &relayList); err != nil {
-		log.Printf("⚠️ Failed to parse relay list JSON from %s: %s", filePath, err)
-		return []string{}
+		return nil, err
 	}
-
 	for i, relay := range relayList {
 		relay = strings.TrimSpace(relay)
 		if !strings.HasPrefix(relay, "wss://") && !strings.HasPrefix(relay, "ws://") {
@@ -297,7 +300,7 @@ func getRelayListFromFile(filePath string) []string {
 		}
 		relayList[i] = relay
 	}
-	return relayList
+	return relayList, nil
 }
 
 // privateReadersFromFile: nil when no file is named (an app that predates

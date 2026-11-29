@@ -55,7 +55,7 @@ func startExternalWotRefresh(relayURL string) bool {
 	// Taken under the lock: a relay start reloads config beside this build.
 	owners := whitelist()
 	ownerKeys := slices.Collect(maps.Keys(owners))
-	seeds := slices.Clone(config.ImportSeedRelays)
+	seeds := slices.Clone(importSeedRelays())
 	depth, minFollowers, timeout := effectiveWotDepth(), config.WotMinimumFollowers, config.WotFetchTimeoutSeconds
 	cachePath, ttl, userAgent := config.WotCachePath, config.WotCacheTTLMinutes, config.UserAgent
 	relayLC.mu.Unlock()

@@ -170,7 +170,7 @@ func publishForMe(ctx context.Context, ev *nostr.Event, stored func(context.Cont
 	}
 	// Confirm only what will go out: relays to send to, and the note on
 	// disk first (Tron, PR 1970 M2: the phone stands down on this OK).
-	if len(config.BlastrRelays) == 0 {
+	if len(blastrRelays()) == 0 {
 		return errPublishNoRelays
 	}
 	if publishForMeKeep == nil || !publishForMeKeep(ev) {

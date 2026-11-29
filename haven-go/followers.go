@@ -170,7 +170,7 @@ func runFollowerLedger(ctx context.Context) {
 func backfillFollowers(ctx context.Context, owners []string) bool {
 	var done atomic.Int32
 	var wg sync.WaitGroup
-	for _, url := range config.ImportSeedRelays {
+	for _, url := range importSeedRelays() {
 		wg.Add(1)
 		runsafe.Go("followers.backfill.relay", func() {
 			defer wg.Done()
@@ -180,7 +180,7 @@ func backfillFollowers(ctx context.Context, owners []string) bool {
 		})
 	}
 	wg.Wait()
-	need := min(backfillQuorum, len(config.ImportSeedRelays))
+	need := min(backfillQuorum, len(importSeedRelays()))
 	return ctx.Err() == nil && need > 0 && int(done.Load()) >= need
 }
 
@@ -260,7 +260,7 @@ func sweepFollowers(ctx context.Context, l *followers.Ledger, owners []string) b
 		}
 		bctx, cancel := context.WithTimeout(ctx, followerFetchTimeout)
 		filter := followerSweepFilter(batch, l.LastSweep())
-		answered := fetchAnswered(bctx, config.ImportSeedRelays, filter, func(ev nostr.RelayEvent) {
+		answered := fetchAnswered(bctx, importSeedRelays(), filter, func(ev nostr.RelayEvent) {
 			observeFollowList(ev.Event)
 		})
 		cancel()

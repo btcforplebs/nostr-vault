@@ -539,7 +539,7 @@ func ingestPopularEngagement(ctx context.Context) {
 	}
 	// An author-less firehose is the heaviest read there is; keep it off
 	// the bulkReadExcludedHosts (damus bans busy IPs).
-	relays := withoutBulkReadExcluded(config.ImportSeedRelays)
+	relays := withoutBulkReadExcluded(importSeedRelays())
 	if len(relays) == 0 {
 		log.Println("📊 popular tally: no seed relays configured")
 		return

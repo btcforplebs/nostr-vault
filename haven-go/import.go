@@ -44,7 +44,7 @@ func importRelays() []string {
 	if r := reachableImportRelays.Load(); r != nil {
 		return *r
 	}
-	return config.ImportSeedRelays
+	return importSeedRelays()
 }
 
 // ensureImportRelays checks connectivity to all import seed relays and
@@ -53,9 +53,9 @@ func importRelays() []string {
 // NOTE: never calls os.Exit — in C-shared / iOS embedded mode that would
 // terminate the entire host app process.
 func ensureImportRelays() bool {
-	reachable := make([]string, 0, len(config.ImportSeedRelays))
+	reachable := make([]string, 0, len(importSeedRelays()))
 	log.Println("🧪 Testing import relays")
-	for _, relay := range config.ImportSeedRelays {
+	for _, relay := range importSeedRelays() {
 		if _, err := pool.EnsureRelay(relay); err != nil {
 			if ov := importOtherVaultRelay(); (ov != "" && nostr.NormalizeURL(ov) == nostr.NormalizeURL(relay)) || otherVaultSeed(relay) {
 				// "Copy from my other vault" adds that vault (over the mesh,
@@ -74,7 +74,7 @@ func ensureImportRelays() bool {
 		}
 	}
 	reachableImportRelays.Store(&reachable)
-	nErrors := len(config.ImportSeedRelays) - len(reachable)
+	nErrors := len(importSeedRelays()) - len(reachable)
 	if nErrors == 0 {
 		slog.Info("✅ All relays connected successfully")
 		return true
@@ -187,7 +187,8 @@ func subscribeInboxAndChat(ctx context.Context) {
 	// their targets in place; apply them once, before any sync round.
 	sweepDeleteRequests(ctx, outboxDB)
 
-	relays := withAccountInboxRelays(ctx, inboxRelays())
+	// The relays follow Settings > Relays edits while the relay runs (inbox_live.go).
+	inbox := watchInboxRelays(ctx, withAccountInboxRelays(ctx, inboxRelays()))
 
 	pTags := slices.Collect(maps.Keys(whitelist()))
 
@@ -305,7 +306,7 @@ func subscribeInboxAndChat(ctx context.Context) {
 	}
 
 	isSeedRelay := func(url string) bool {
-		return slices.Contains(config.ImportSeedRelays, url)
+		return slices.Contains(importSeedRelays(), url)
 	}
 
 	// runCatchup reconciles each relay via NIP-77 when supported, collecting
@@ -319,6 +320,7 @@ func subscribeInboxAndChat(ctx context.Context) {
 		// Captured before any fetching so events arriving mid-round aren't
 		// skipped: the fallback queries below re-query from lastSeen-60.
 		roundStart := nostr.Timestamp(time.Now().Unix())
+		relays := inbox.get()
 		// Re-check cached transient rejects against the live WoT/blacklist: an
 		// author admitted since their event was rejected (the WoT is recomputed
 		// on a 24h ticker) gets that event re-offered and imported this round,
@@ -566,7 +568,7 @@ func subscribeInboxAndChat(ctx context.Context) {
 	// events too, and a wrap's created_at is randomized up to 2 days into the
 	// past, so a DM sent right now is usually older than lastSeen and the
 	// filter below drops it until the next catch-up round.
-	runsafe.Go("inbox.liveGiftWraps", func() { subscribeLiveGiftWraps(ctx, relays, pTags, wdbInbox, wdbChat, rejects) })
+	runsafe.Go("inbox.liveGiftWraps", func() { subscribeLiveGiftWraps(ctx, inbox, pTags, wdbInbox, wdbChat, rejects) })
 
 	// Live subscription with reconnect. SubscribeMany's channel closes when the
 	// context is cancelled or all relays send CLOSED; the previous code treated
@@ -578,9 +580,13 @@ func subscribeInboxAndChat(ctx context.Context) {
 		seen.Store(time.Now().Add(-time.Hour).Unix())
 		for ctx.Err() == nil {
 			since := nostr.Timestamp(seen.Load())
-			for ev := range pool.SubscribeMany(ctx, relays, givenZapsFilter(pTags, &since)) {
+			relays, sub, end := inbox.session(ctx)
+			for ev := range pool.SubscribeMany(sub, relays, givenZapsFilter(pTags, &since)) {
 				processInboxEvent(ctx, ev, wdbInbox, wdbChat, nil, rejects, false)
 				advance(&seen, ev.CreatedAt)
+			}
+			if end() {
+				continue
 			}
 			select {
 			case <-ctx.Done():
@@ -590,7 +596,7 @@ func subscribeInboxAndChat(ctx context.Context) {
 		}
 	})
 
-	log.Println("📢 subscribing to inbox on", len(relays), "relays (import + DM)")
+	log.Println("📢 subscribing to inbox on", len(inbox.get()), "relays (import + DM)")
 	var backoff time.Duration
 	for ctx.Err() == nil {
 		// +1: lastSeen's own second is already stored; replaying it on every
@@ -601,12 +607,18 @@ func subscribeInboxAndChat(ctx context.Context) {
 			Since: &since,
 		}
 		opened := time.Now()
-		eventsUntilDone(ctx, pool.SubscribeMany(ctx, relays, filter), func(ev nostr.RelayEvent) {
+		relays, sub, end := inbox.session(ctx)
+		eventsUntilDone(sub, pool.SubscribeMany(sub, relays, filter), func(ev nostr.RelayEvent) {
 			processInboxEvent(ctx, ev, wdbInbox, wdbChat, nil, rejects, false)
 			advance(&lastSeen, ev.CreatedAt)
 		})
+		moved := end()
 		if ctx.Err() != nil {
 			return
+		}
+		if moved {
+			backoff = 0
+			continue
 		}
 		var wait time.Duration
 		wait, backoff = nextResubscribeBackoff(backoff, time.Since(opened))

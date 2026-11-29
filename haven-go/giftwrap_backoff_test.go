@@ -75,7 +75,7 @@ func TestFlappingGiftWrapSubscriptionBacksOff(t *testing.T) {
 	wrap.Sign(sender)
 
 	url, reqs := flappingRelay(t, wrap)
-	subscribeLiveGiftWraps(ctx, []string{url}, []string{ownerPK}, eventstore.RelayWrapper{}, eventstore.RelayWrapper{}, &tempRejects{})
+	subscribeLiveGiftWraps(ctx, &liveInboxRelays{relays: []string{url}, changed: make(chan struct{})}, []string{ownerPK}, eventstore.RelayWrapper{}, eventstore.RelayWrapper{}, &tempRejects{})
 
 	// 1 s, 2 s, 4 s waits: opens at about 0, 1 and 3 s in a 6.5 s window.
 	// A one-second reset opens it about 7 times.

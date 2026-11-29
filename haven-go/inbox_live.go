@@ -4,10 +4,14 @@ import (
 	"context"
 	"log"
 	"slices"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/fiatjaf/eventstore"
 	"github.com/nbd-wtf/go-nostr"
+
+	"github.com/barrydeen/haven/pkg/runsafe"
 )
 
 // subscribeLiveGiftWraps keeps a live kind-1059 subscription floored at the
@@ -17,7 +21,7 @@ import (
 // after it were just published and notify even with a backdated created_at.
 // Duplicates are skipped in processInboxEvent, so the overlap with the main
 // subscription and with each reconnect's re-sent window costs nothing.
-func subscribeLiveGiftWraps(ctx context.Context, relays, pTags []string, wdbInbox, wdbChat eventstore.RelayWrapper, rejects *tempRejects) {
+func subscribeLiveGiftWraps(ctx context.Context, inbox *liveInboxRelays, pTags []string, wdbInbox, wdbChat eventstore.RelayWrapper, rejects *tempRejects) {
 	var backoff time.Duration
 	for ctx.Err() == nil {
 		since := nostr.Timestamp(time.Now().Add(-giftWrapBackdateSlack).Unix())
@@ -30,7 +34,8 @@ func subscribeLiveGiftWraps(ctx context.Context, relays, pTags []string, wdbInbo
 		settled := time.After(liveWrapSettle)
 		live := false
 		opened := time.Now()
-		for ev := range pool.SubscribeManyNotifyEOSE(ctx, slices.Clone(relays), filter, eose) {
+		relays, sub, end := inbox.session(ctx)
+		for ev := range pool.SubscribeManyNotifyEOSE(sub, slices.Clone(relays), filter, eose) {
 			if !live {
 				select {
 				case <-eose:
@@ -42,8 +47,13 @@ func subscribeLiveGiftWraps(ctx context.Context, relays, pTags []string, wdbInbo
 			}
 			processInboxEvent(ctx, ev, wdbInbox, wdbChat, nil, rejects, live)
 		}
+		moved := end()
 		if ctx.Err() != nil {
 			return
+		}
+		if moved {
+			backoff = 0
+			continue
 		}
 		// Every reopen re-sends the two-day window, so a relay that replays
 		// it and drops the socket must back off like the inbox one does:
@@ -57,4 +67,87 @@ func subscribeLiveGiftWraps(ctx context.Context, relays, pTags []string, wdbInbo
 		case <-time.After(wait):
 		}
 	}
+}
+
+// liveInboxRelays is the relay set the inbox subscriptions and catch-up use:
+// the start's, then again after every relay-list reload that changes it
+// (relayListsChanged), so a Settings > Relays Save reaches a running relay.
+type liveInboxRelays struct {
+	mu      sync.Mutex
+	relays  []string
+	changed chan struct{}
+}
+
+func watchInboxRelays(ctx context.Context, initial []string) *liveInboxRelays {
+	l := &liveInboxRelays{relays: initial, changed: make(chan struct{})}
+	runsafe.Go("inbox.relays", func() {
+		reload := relayListsChanged()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-reload:
+			}
+			// Taken before the work below, so a reload made meanwhile is not missed.
+			reload = relayListsChanged()
+			next := withAccountInboxRelays(ctx, inboxRelays())
+			if ctx.Err() != nil {
+				return
+			}
+			l.set(next)
+		}
+	})
+	return l
+}
+
+// set takes next when it is a different set of relays, and ends the open sessions.
+func (l *liveInboxRelays) set(next []string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if sameRelaySet(l.relays, next) {
+		return
+	}
+	l.relays = next
+	close(l.changed)
+	l.changed = make(chan struct{})
+	log.Println("📢 inbox relays changed, resubscribing on", len(next), "relays")
+}
+
+func (l *liveInboxRelays) get() []string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.relays
+}
+
+// session is one subscription's relays and context: the context ends with
+// ctx, or when the relays change. end releases it and says whether they did,
+// so the caller resubscribes at once instead of backing off.
+func (l *liveInboxRelays) session(ctx context.Context) (relays []string, sub context.Context, end func() (moved bool)) {
+	l.mu.Lock()
+	relays, changed := l.relays, l.changed
+	l.mu.Unlock()
+	sub, cancel := context.WithCancel(ctx)
+	var moved atomic.Bool
+	go func() {
+		select {
+		case <-changed:
+			moved.Store(true)
+			cancel()
+		case <-sub.Done():
+		}
+	}()
+	return relays, sub, func() bool {
+		cancel()
+		return moved.Load()
+	}
+}
+
+func sameRelaySet(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	as, bs := slices.Clone(a), slices.Clone(b)
+	slices.Sort(as)
+	slices.Sort(bs)
+	return slices.Equal(as, bs)
 }

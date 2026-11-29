@@ -4,10 +4,10 @@ package main
 // subscribed to: ImportSeedRelays + DmRelays + every desktop Vault's inbox.
 func inboxRelays() []string {
 	relaySet := make(map[string]struct{})
-	for _, r := range config.ImportSeedRelays {
+	for _, r := range importSeedRelays() {
 		relaySet[r] = struct{}{}
 	}
-	for _, r := range config.DmRelays {
+	for _, r := range dmRelays() {
 		relaySet[r] = struct{}{}
 	}
 	// A desktop Vault's inbox is inbox-only, like a DM relay. (Its outbox is

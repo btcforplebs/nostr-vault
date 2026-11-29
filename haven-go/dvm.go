@@ -186,7 +186,7 @@ var fetchEngagementInto = func(ctx context.Context, tally map[string]map[string]
 	if pool == nil {
 		return fmt.Errorf("relay pool not initialized")
 	}
-	relays := config.ImportSeedRelays
+	relays := importSeedRelays()
 	if len(relays) == 0 {
 		return fmt.Errorf("no seed relays configured")
 	}
@@ -239,7 +239,7 @@ func resolveNoteBodies(ctx context.Context, ids []string) []*nostr.Event {
 	}
 
 	if missing := missingIDs(ids, found); len(missing) > 0 && pool != nil {
-		relays := config.ImportSeedRelays
+		relays := importSeedRelays()
 		if len(relays) > 0 {
 			noteCtx, noteCancel := context.WithTimeout(ctx, 15*time.Second)
 			defer noteCancel()

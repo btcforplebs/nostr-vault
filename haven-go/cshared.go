@@ -289,7 +289,7 @@ func StartRelayC(importMode bool) {
 			wotModel := newFirstRunWotModel(
 				cycle.pool,
 				whitelist(),
-				config.ImportSeedRelays,
+				importSeedRelays(),
 				effectiveWotDepth(), // first run: follows only until the wider_network job runs
 
 				config.WotMinimumFollowers,
@@ -484,7 +484,7 @@ func runImportCycle() {
 
 	log.Println("🚀 HAVEN", config.RelayVersion, "is booting up (C-Shared Import Mode)")
 	ok := ensureImportRelays()
-	o.relaysChecked(config.ImportSeedRelays, importRelays(), importOtherVaultRelay())
+	o.relaysChecked(importSeedRelays(), importRelays(), importOtherVaultRelay())
 	if !ok {
 		log.Println("🚫 Import aborted: could not connect to any seed relays")
 		if ctx.Err() != nil {

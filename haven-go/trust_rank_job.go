@@ -174,7 +174,7 @@ func runTrustRank(ctx context.Context, pool *nostr.SimplePool, cshared bool) {
 		}
 		return trustRankMayRun(cshared, trustRankHost.Load(), busy, lastBusy, now)
 	}
-	fetch := &trustrank.RelayFetcher{Pool: pool, Relays: trustRankRelays(config.ImportSeedRelays)}
+	fetch := &trustrank.RelayFetcher{Pool: pool, Relays: trustRankRelays(importSeedRelays())}
 	for ctx.Err() == nil {
 		ran := false
 		// The store (and its key index) is open only while a pass runs, so

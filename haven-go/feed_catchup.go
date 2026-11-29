@@ -120,7 +120,7 @@ var fetchCatchUpFromNetwork = func(ctx context.Context, authors []string, since 
 	if pool == nil || len(authors) == 0 {
 		return nil
 	}
-	relays := config.ImportSeedRelays
+	relays := importSeedRelays()
 	if len(relays) == 0 {
 		return nil
 	}

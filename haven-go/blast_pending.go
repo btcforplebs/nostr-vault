@@ -257,7 +257,7 @@ func (q *blastQueue) snapshot() []pendingBlast {
 // blastOrKeep blasts ev and queues it if no relay took it and at least one
 // could not be reached. A note every relay refused is not queued.
 func blastOrKeep(ctx context.Context, q *blastQueue, ev *nostr.Event) {
-	if len(config.BlastrRelays) == 0 {
+	if len(blastrRelays()) == 0 {
 		return
 	}
 	res := blast(ctx, ev)
@@ -380,7 +380,7 @@ func retryPendingBlasts(ctx context.Context, q *blastQueue) {
 }
 
 func retryPendingOnce(ctx context.Context, q *blastQueue) {
-	if len(config.BlastrRelays) == 0 {
+	if len(blastrRelays()) == 0 {
 		return
 	}
 	now := blastClock().Unix()
@@ -414,7 +414,7 @@ func retryPendingOnce(ctx context.Context, q *blastQueue) {
 		// A list (kind 3, 10002, ...) may have been edited since it was
 		// queued, here or on another device. Sending the old copy again would
 		// undo that edit, so look for a newer one first.
-		switch checkListResend(ctx, q.local, config.BlastrRelays, &ev) {
+		switch checkListResend(ctx, q.local, blastrRelays(), &ev) {
 		case listDrop:
 			slog.Warn("🗑️ a newer copy of a queued list exists, dropping ours", "id", ev.ID, "kind", ev.Kind)
 			q.remove(ev.ID)
