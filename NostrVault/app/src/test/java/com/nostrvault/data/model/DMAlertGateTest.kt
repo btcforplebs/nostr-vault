@@ -40,6 +40,37 @@ class DMAlertGateTest {
         assertFalse(alerts(""))
     }
 
+    private fun decide(
+        sender: String, isFromMe: Boolean = false, blocked: Set<String> = emptySet(),
+        inInbox: Boolean = true, onScreen: Boolean = false,
+    ) = DMAlertGate.decide(sender, isFromMe, own, blocked, inInbox, onScreen)
+
+    /** A DM into the open thread pings instead of staying silent (Logen 2026-11-29). */
+    @Test
+    fun `a message into the open thread pings`() {
+        assertEquals(DMAlertGate.Arrival.PING, decide(friend, onScreen = true))
+        assertEquals(DMAlertGate.Arrival.ALERT, decide(friend, onScreen = false))
+    }
+
+    /** Your own sends, your other devices and accounts, blocked people and Requests never ping. */
+    @Test
+    fun `the open thread never pings for yours, blocked or a Request`() {
+        assertEquals(DMAlertGate.Arrival.NONE, decide(owner, isFromMe = true, onScreen = true))
+        assertEquals(DMAlertGate.Arrival.NONE, decide(second, onScreen = true))
+        assertEquals(DMAlertGate.Arrival.NONE, decide(friend, blocked = setOf(friend), onScreen = true))
+        assertEquals(DMAlertGate.Arrival.NONE, decide(friend, inInbox = false, onScreen = true))
+        assertEquals(DMAlertGate.Arrival.NONE, decide("", onScreen = true))
+    }
+
+    /** DM sound off, ringer silent or vibrate, or Do Not Disturb / Focus: quiet. */
+    @Test
+    fun `the ping respects the user's sound, ringer and focus`() {
+        assertTrue(DMAlertGate.pingSounds(dmSoundOn = true, ringerNormal = true, interruptionsAll = true))
+        assertFalse(DMAlertGate.pingSounds(dmSoundOn = false, ringerNormal = true, interruptionsAll = true))
+        assertFalse(DMAlertGate.pingSounds(dmSoundOn = true, ringerNormal = false, interruptionsAll = true))
+        assertFalse(DMAlertGate.pingSounds(dmSoundOn = true, ringerNormal = true, interruptionsAll = false))
+    }
+
     @Test
     fun `a wrap waits until it is unlocked, however slow the signer`() {
         val pending = PendingDMAlerts<String>()

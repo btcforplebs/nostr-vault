@@ -10,6 +10,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.media.AudioAttributes
+import android.media.AudioManager
 import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
@@ -26,6 +27,7 @@ import com.nostrvault.MainActivity
 import com.nostrvault.R
 import com.nostrvault.data.local.ConfigStore
 import com.nostrvault.data.model.BlockedPeople
+import com.nostrvault.data.model.DMAlertGate
 import com.nostrvault.data.model.FeedProfile
 import com.nostrvault.data.model.muteRulesFor
 import com.nostrvault.relay.HavenBridge
@@ -498,16 +500,42 @@ class LocalNotificationService @Inject constructor(
      * A folded follower after the first only changes the number, silently.
      */
     private fun playPillSound(banner: InAppBanner) {
-        val config = configStore.config.value
-        if (!config.enablePushNotifications || !wants(config.pushPrefsFor(banner.npub), banner.type, true)) return
         if ((banner.folded?.count ?: 1) > 1) return
-        if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return
+        if (!dmSoundAllowed(banner.npub, banner.type)) return
+        playChosenSound()
+    }
+
+    /**
+     * Whether a [type] marker for [npub] may make its sound: phone
+     * notifications on, that kind's switch on, and the events channel still
+     * sounding (muting it in system settings mutes this).
+     */
+    private fun dmSoundAllowed(npub: String, type: String): Boolean {
+        val config = configStore.config.value
+        if (!config.enablePushNotifications || !wants(config.pushPrefsFor(npub), type, true)) return false
+        if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return false
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = context.getSystemService(SystemNotificationManager::class.java)
                 ?.getNotificationChannel(ensureChannel())
-            if (channel == null || channel.importance < SystemNotificationManager.IMPORTANCE_DEFAULT) return
+            if (channel == null || channel.importance < SystemNotificationManager.IMPORTANCE_DEFAULT) return false
         }
-        val sound = NotificationSound.fromName(config.notificationSoundName)
+        return true
+    }
+
+    /** The ringer is on: not silent, not vibrate. */
+    private fun ringerNormal(): Boolean =
+        context.getSystemService(AudioManager::class.java)?.ringerMode == AudioManager.RINGER_MODE_NORMAL
+
+    /** Do Not Disturb and Focus modes are off: every interruption gets through. */
+    private fun interruptionsAll(): Boolean {
+        val filter = context.getSystemService(SystemNotificationManager::class.java)?.currentInterruptionFilter
+        return filter == null || filter == SystemNotificationManager.INTERRUPTION_FILTER_ALL ||
+            filter == SystemNotificationManager.INTERRUPTION_FILTER_UNKNOWN
+    }
+
+    /** The user's chosen notification sound, as a notification would play it. */
+    private fun playChosenSound() {
+        val sound = NotificationSound.fromName(configStore.config.value.notificationSoundName)
         try {
             RingtoneManager.getRingtone(context, soundUri(sound))?.apply {
                 audioAttributes = AudioAttributes.Builder()
@@ -769,7 +797,7 @@ class LocalNotificationService @Inject constructor(
         val dms = dmService.get()
         val (counterparty, message) = opened
         val blocked = configStore.config.value.blockedFor(npub).mapNotNull { nostrService.get().npubToHex(it) }.toSet()
-        val alerts = com.nostrvault.data.model.DMAlertGate.alerts(
+        val arrival = DMAlertGate.decide(
             sender = message.senderPubkey,
             isFromMe = message.isFromMe,
             ownAccounts = ownAccountHexes(),
@@ -777,8 +805,13 @@ class LocalNotificationService @Inject constructor(
             inInbox = dms.isInboxConversation(counterparty),
             onScreen = appInForeground && dms.visibleConversation == counterparty,
         )
-        if (!alerts || configStore.config.value.muteRulesFor(npub).hidesText(message.content)) {
-            if (BuildConfig.DEBUG) Log.i(TAG, "skip: DM ${id.take(8)} is yours, blocked, muted, a Request or on screen")
+        if (arrival == DMAlertGate.Arrival.NONE || configStore.config.value.muteRulesFor(npub).hidesText(message.content)) {
+            if (BuildConfig.DEBUG) Log.i(TAG, "skip: DM ${id.take(8)} is yours, blocked, muted or a Request")
+            return
+        }
+        if (arrival == DMAlertGate.Arrival.PING) {
+            // Already on screen in the open thread: no pill, only the DM sound.
+            if (DMAlertGate.pingSounds(dmSoundAllowed(npub, type), ringerNormal(), interruptionsAll())) playChosenSound()
             return
         }
         scope.launch {
