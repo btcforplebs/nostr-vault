@@ -47,7 +47,12 @@ final class DockHoldMenu: ObservableObject {
     static let rowSideSlop: CGFloat = 28
 
     @Published private(set) var isOpen = false
-    @Published var hovered: String?
+    /// The row under the finger. Not published here: it lives in
+    /// `DockHoldHover`, which only the menu's rows watch.
+    var hovered: String? {
+        get { DockHoldHover.shared.id }
+        set { if DockHoldHover.shared.id != newValue { DockHoldHover.shared.id = newValue } }
+    }
     /// The tab's frame, global coordinates; the menu rises from it.
     @Published private(set) var anchor: CGRect = .zero
     /// Rows in menu order. The overlay draws them bottom-up, so the first one
@@ -297,15 +302,7 @@ struct DockHoldMenuOverlay: View {
 
     private var list: some View {
         VStack(alignment: .leading, spacing: 2) {
-            ForEach(menu.entries.reversed()) { entry in
-                DockHoldMenuRow(entry: entry, hovered: menu.hovered == entry.id)
-                if entry.dividerBelow {
-                    Divider()
-                        .frame(width: 190)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 3)
-                }
-            }
+            DockHoldMenuRows(entries: menu.entries)
         }
         .padding(6)
         .fixedSize()
