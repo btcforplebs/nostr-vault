@@ -122,6 +122,17 @@ export async function dmRelaysFor(pubkey, lookupRelays, { fallback = DEFAULT_REL
   return list
 }
 
+/** How many relays one wrap goes to (outbox model §3, the same as iPhone/Mac DMSendRelays and Android): 3 of the one
+ *  source picked (10050, else 10002 read, else your write relays), in that list's order. More only adds hosts that
+ *  see your IP and a copy of the wrap. */
+export const DM_SEND_RELAYS = 3
+/** A picked list as a send uses it: once each, at most DM_SEND_RELAYS network relays. `keepLocal`: your own copy also
+ *  keeps a loopback relay (the Mac's own vault), uncounted; their copy never goes to one (it would be this machine). */
+export function dmSendRelays(list, { keepLocal = false } = {}) {
+  const urls = uniq((list ?? []).map(u => String(u).replace(/\/+$/, "")))
+  return [...urls.filter(u => !isLoopback(u)).slice(0, DM_SEND_RELAYS), ...(keepLocal ? urls.filter(isLoopback) : [])]
+}
+
 /** dmRelaysFor's choice from the lists found: 10050 inbox, else 10002 read list, else `fallback`. */
 function pickDmRelays(evs, pubkey, fallback) {
   // Safe only because this event came through pool.js (nostr-tools SimplePool passes verifyEvent).
@@ -624,8 +635,9 @@ export async function sendMessage(ctx, peer, text, { crypto, query, chat, publis
   }
   // Their wrap first: the self-copy goes out only once a recipient relay took theirs, so a refused message never
   // comes back from my own relay looking sent. It goes the moment the first one does, not after the slowest.
-  const mineUrls = uniq([...mine, ...extraRelays()])
-  const toThemSend = send(self ? mineUrls : uniq(theirs), toThem, "them")
+  // 3 relays of one source each way (W-O5); your own extra DM relays (Settings) are your choice and stay on top.
+  const mineUrls = uniq([...dmSendRelays(mine, { keepLocal: true }), ...extraRelays()])
+  const toThemSend = send(self ? mineUrls : dmSendRelays(theirs), toThem, "them")
   const delivered = await toThemSend.first.then(() => true, () => false)
   if (!delivered) {
     const n = (await toThemSend.all).length
