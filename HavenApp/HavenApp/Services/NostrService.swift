@@ -68,6 +68,9 @@ class NostrService: ObservableObject {
     /// per pubkey — guards against a late-arriving stale relay list (from a lagging relay)
     /// clobbering a fresher one, same failure mode as the kind-3 follow-list clobber bug.
     var relayListCreatedAt: [String: Int64] = [:]
+    /// People whose kind 10002 the inbox copy looked up this session and
+    /// didn't find, so later posts tagging them don't wait on it again.
+    var inboxListMisses = Set<String>()
     var relaysInFlight = Set<String>()
 
     // DM Relay List Cache (Kind 10050 - NIP-17)

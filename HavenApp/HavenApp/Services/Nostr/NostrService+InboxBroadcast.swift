@@ -13,10 +13,17 @@ extension NostrService {
         // relay.nostr.net drop an event whose socket closes right after it
         // (measured 2026-10-25, 0 of 4 kept it).
         let alreadySent = ConfigService.shared.config.activeBlastrRelays
+        // Look up only people we hold no 10002 for and haven't missed this
+        // session: a list with no read relays, or none found, isn't
+        // re-fetched (and waited on) for every like or reply.
         let missing = InboxTargets.unknown(people, inboxes: relayLists)
+            .filter { relayListCreatedAt[$0] == nil && !inboxListMisses.contains($0) }
         let send: () -> Void = { [weak self] in
             guard let self else { return }
+            // A tagged person's list can name loopback addresses; never let
+            // it point this device at its own ports.
             let relays = InboxTargets.relays(for: people, inboxes: self.relayLists, alreadySent: alreadySent)
+                .filter { !Self.isLoopbackRelay($0) }
             #if DEBUG
             print("NostrService: Inbox copies of \(event.id.prefix(8)) for \(people.count) tagged, \(missing.count) looked up: \(relays)")
             #endif
@@ -38,7 +45,10 @@ extension NostrService {
                 }
                 for await (person, list) in group {
                     // fetchNewestReplaceable only returns a signed copy.
-                    guard let list, list.pubkey.lowercased() == person else { continue }
+                    guard let list, list.pubkey.lowercased() == person else {
+                        self.inboxListMisses.insert(person)
+                        continue
+                    }
                     self.applyRelayList(ProfileRepository.parseRelayListTags(list.tags), pubkey: person, createdAt: list.created_at)
                 }
             }
