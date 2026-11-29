@@ -674,8 +674,9 @@ class NostrService @Inject constructor(
         ancestorIds: List<String>,
         rootCoordinate: String? = null,
         onRawEvent: ((String, String) -> Unit)? = null,
+        rootAuthor: String? = null,
         onResult: (List<FeedNote>) -> Unit,
-    ) = fetchThreadImpl(rootId, focusedId, ancestorIds, rootCoordinate, onRawEvent, onResult)
+    ) = fetchThreadImpl(rootId, focusedId, ancestorIds, rootCoordinate, onRawEvent, rootAuthor, onResult)
 
     /** Quotes, highlights and voice replies. See NostrServiceFetching.kt otherResponsesQuery. */
     fun fetchOtherResponses(rootId: String, rootCoordinate: String? = null, onResult: (List<FeedNote>) -> Unit) =

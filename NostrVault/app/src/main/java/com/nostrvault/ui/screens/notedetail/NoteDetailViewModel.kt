@@ -276,7 +276,10 @@ class NoteDetailViewModel @Inject constructor(
                 .sortedByDescending { it.createdAt }
             nostrService.fetchMissingProfiles(found.map { it.pubkey }.distinct())
         }
-        nostrService.fetchThread(rootId, effectiveId, ancestorIds, rootCoordinate, onRawEvent = feedService::cacheRawEvent) { threadNotes ->
+        // Replies to the thread's starter land in their inbox (NIP-65), which
+        // may be none of this account's relays.
+        val rootAuthor = if (rootId == effectiveId) foundNote.effectiveAuthor else NIP10Thread.rootAuthor(foundNote.kind, foundNote.tags)
+        nostrService.fetchThread(rootId, effectiveId, ancestorIds, rootCoordinate, onRawEvent = feedService::cacheRawEvent, rootAuthor = rootAuthor) { threadNotes ->
             mergeReplies(threadNotes)
             // Rebuild the chain now that fetched notes may fill gaps.
             _parentNotes.value = buildAncestorChain(foundNote, _allReplies.value)
@@ -292,7 +295,7 @@ class NoteDetailViewModel @Inject constructor(
         }
         // New replies stream in while the thread is open (iOS keeps its REQ
         // open past EOSE); a refresh or a new note replaces the subscription.
-        startLiveReplies(rootId, effectiveId, rootCoordinate)
+        startLiveReplies(rootId, effectiveId, rootCoordinate, rootAuthor)
         // Relays that never EOSE must not leave the loading rows up forever.
         viewModelScope.launch {
             kotlinx.coroutines.delay(LOADING_TIMEOUT_MS)
@@ -308,10 +311,10 @@ class NoteDetailViewModel @Inject constructor(
     private var liveReplies: kotlinx.coroutines.Job? = null
 
     /** Replies arriving after the thread opened: merged in as they land, their authors' profiles fetched. */
-    private fun startLiveReplies(rootId: String, focusedId: String, rootCoordinate: String?) {
+    private fun startLiveReplies(rootId: String, focusedId: String, rootCoordinate: String?, rootAuthor: String?) {
         liveReplies?.cancel()
         liveReplies = viewModelScope.launch {
-            nostrService.liveThreadReplies(rootId, focusedId, rootCoordinate).collect { (reply, raw) ->
+            nostrService.liveThreadReplies(rootId, focusedId, rootCoordinate, rootAuthor = rootAuthor).collect { (reply, raw) ->
                 feedService.cacheRawEvent(reply.id, raw)
                 mergeReplies(listOf(reply))
                 if (nostrService.profiles.value[reply.pubkey] == null) nostrService.fetchMissingProfiles(listOf(reply.pubkey))

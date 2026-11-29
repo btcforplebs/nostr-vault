@@ -81,16 +81,19 @@ import com.nostrvault.service.NostrService.Companion.TEMP_CLIENT_DISCONNECT_MS
      * The note-detail view's relays: local, inbox, then the read and write relays
      * (replies from other users propagate to feed/blastr relays, not just the
      * local + inbox relays; iOS NoteDetailView asks the external feed relays so
-     * strangers' replies are actually found). At most eight.
+     * strangers' replies are actually found). At most eight, then
+     * [extraRelays] (a thread root author's inbox, [threadAuthorInbox]).
      */
-    internal fun NostrService.detailRelayUrls(): List<String> {
+    internal fun NostrService.detailRelayUrls(extraRelays: List<String> = emptyList()): List<String> {
         val config = configStore.config.value
-        return buildList {
+        val own = buildList {
             config.nostrURL?.let { add(it) }
             config.inboxRelays?.let { addAll(it) }
             addAll(config.readRelays)
             addAll(config.writeRelays)
         }.distinct().take(8)
+        val ownKeys = own.map { it.trim().trimEnd('/').lowercase() }.toSet()
+        return own + extraRelays.filter { it.trim().trimEnd('/').lowercase() !in ownKeys }
     }
 
     /**
@@ -108,9 +111,11 @@ import com.nostrvault.service.NostrService.Companion.TEMP_CLIENT_DISCONNECT_MS
         acceptKinds: Set<Int>? = setOf(1, NIP10Thread.COMMENT_KIND),
         /** Keep only events whose id and signature check out. */
         verifySignatures: Boolean = false,
+        /** Relays asked besides the detail set, e.g. the thread starter's inbox. */
+        extraRelays: List<String> = emptyList(),
         onEose: (List<FeedNote>) -> Unit,
     ) {
-        val relayUrls = detailRelayUrls()
+        val relayUrls = detailRelayUrls(extraRelays)
         if (relayUrls.isEmpty()) { onEose(emptyList()); return }
 
         val subId = "replies-${UUID.randomUUID().toString().take(8)}"
@@ -170,6 +175,8 @@ import com.nostrvault.service.NostrService.Companion.TEMP_CLIENT_DISCONNECT_MS
         ancestorIds: List<String>,
         rootCoordinate: String? = null,
         onRawEvent: ((String, String) -> Unit)? = null,
+        /** Who started the thread: replies to them also land in their inbox. */
+        rootAuthor: String? = null,
         onResult: (List<FeedNote>) -> Unit,
     ) {
         fun jsonArr(values: List<String>) =
@@ -197,7 +204,7 @@ import com.nostrvault.service.NostrService.Companion.TEMP_CLIENT_DISCONNECT_MS
         // Replies are notes and comments; the root and parents asked for by
         // id are whatever kind they are.
         val byId = idValues.toSet()
-        queryDetailRelays(filters, onRawEvent, acceptKinds = null) { notes ->
+        queryDetailRelays(filters, onRawEvent, acceptKinds = null, extraRelays = threadAuthorInbox(rootAuthor)) { notes ->
             onResult(notes.filter { it.kind == 1 || it.kind == NIP10Thread.COMMENT_KIND || it.id in byId })
         }
     }

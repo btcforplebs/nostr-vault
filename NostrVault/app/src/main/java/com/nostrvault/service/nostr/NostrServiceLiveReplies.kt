@@ -89,7 +89,8 @@ object LiveThreadReplies {
 
 /**
  * New replies to an open thread, as they reach the detail relays (local, inbox,
- * read and write relays: the set [queryDetailRelays] asks). Each relay's REQ
+ * read and write relays: the set [queryDetailRelays] asks, plus the thread
+ * starter's inbox). Each relay's REQ
  * rides the feed's open socket to it when there is one, else the lookup pool's
  * ([LookupSocketPool.stream]), and is sent again when that socket drops;
  * cancelling the collector CLOSEs it. Messages are parsed on [Dispatchers.Default].
@@ -99,10 +100,12 @@ fun NostrService.liveThreadReplies(
     focusedId: String,
     rootCoordinate: String?,
     since: Long = System.currentTimeMillis() / 1000 - LiveThreadReplies.SINCE_SLACK_SECONDS,
+    /** Who started the thread: their inbox is asked too ([threadAuthorInbox]). */
+    rootAuthor: String? = null,
 ): Flow<Pair<FeedNote, String>> = callbackFlow {
     val subId = "live-replies-${UUID.randomUUID().toString().take(8)}"
     val filters = LiveThreadReplies.filters(rootId, focusedId, rootCoordinate, since).map { it.toString() }
-    for (url in detailRelayUrls()) {
+    for (url in detailRelayUrls(threadAuthorInbox(rootAuthor))) {
         launch {
             lookupPool.stream(url, subId, filters) { message ->
                 LiveThreadReplies.replyOf(message, subId)?.let { trySend(it) }
