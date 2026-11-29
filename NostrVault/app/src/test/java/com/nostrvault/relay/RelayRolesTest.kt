@@ -50,7 +50,8 @@ class RelayRolesTest {
     fun `an old config without a broadcast list keeps the three`() {
         val old = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
             .decodeFromString(HavenConfig.serializer(), """{"ownerNpub":"npub1owner"}""")
-        assertEquals(RelayConfiguration.FALLBACK_WRITE_RELAYS, old.blastrRelays)
+        // Upgraders keep the old field default; only new installs and the empty-list fallback changed (D-O6/D-O7).
+        assertEquals(listOf("wss://relay.btcforplebs.com", "wss://relay.damus.io", "wss://relay.snort.social"), old.blastrRelays)
     }
 
     @Test

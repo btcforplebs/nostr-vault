@@ -110,14 +110,15 @@ class FeedService @Inject constructor(
         internal fun relaysForMode(mode: FeedMode, relays: List<String>): List<String> =
             if (mode == FeedMode.RECIPES) (relays + ZAP_COOKING_RELAY).distinct() else relays
 
+        // primus first: a fast index of people in the social graph; never alone (it misses strangers).
         internal val FALLBACK_NOTE_RELAYS = listOf(
+            "wss://primus.nostr1.com",
             "wss://nostr.wine",
             "wss://nostr.oxtr.dev",
             "wss://nostr.land",
             "wss://relay.nostrplebs.com",
             "wss://relay.snort.social",
             "wss://relay.primal.net",
-            "wss://relay.damus.io",
             "wss://relay.nostr.net",
             "wss://relay.fountain.fm",
         )

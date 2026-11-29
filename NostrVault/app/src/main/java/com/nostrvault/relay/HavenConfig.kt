@@ -579,7 +579,7 @@ data class HavenConfig(
     /** Active blastr relays, with every HTTPS desktop Vault first. */
     val activeBlastrRelays: List<String>
         get() = DesktopVaultsRules.withVaultsFirst(
-            blastrRelays.ifEmpty { listOf("wss://relay.btcforplebs.com", "wss://relay.damus.io", "wss://relay.snort.social") },
+            blastrRelays.ifEmpty { RelayConfiguration.FALLBACK_WRITE_RELAYS },
             desktopVaultWssURLs,
         )
 

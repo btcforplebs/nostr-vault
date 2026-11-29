@@ -124,8 +124,12 @@ class NostrService @Inject constructor(
         // reached 193. Re-measure with `.scratch/profprobe/probe.py` in the
         // Buzz nest before changing it. offchain.pub refused connections on
         // 2026-10-12 and was dropped.
+        // primus.nostr1.com (Logen go 2026-11-29): read-only mirror of the
+        // brainstorm social graph, ~5x faster than primal and twice the
+        // profiles and relay lists (RESEARCH/NV_PRIMUS_RELAY_CHECK_2026_11_29.md).
+        // It replaces damus, which bans this house's IP.
         val PROFILE_RELAYS = listOf(
-            "wss://relay.damus.io",
+            "wss://primus.nostr1.com",
             "wss://user.kindpag.es",
             "wss://purplepag.es",
             // Vertex WoT index (hzrd149): kind 0/3/10002 for fiatjaf and jack in ~2 s (2026-11-16).

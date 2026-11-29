@@ -450,9 +450,11 @@ object NIP46Service {
     /**
      * relay.powr.build is the relay Clave's push proxy watches and it keeps
      * kind 24133, so an answer sent while this app was in the background can
-     * be read back; damus keeps them too. Same pair as iOS.
+     * be read back. relay.btcforplebs.com took a stranger's 24133 and passes
+     * it on live but doesn't keep it (checked 2026-11-29); it replaced damus
+     * (Logen 2026-11-29: damus out, never nos.lol). Same pair as iOS (A-O7).
      */
-    val nostrConnectRelays = listOf("wss://relay.powr.build", "wss://relay.damus.io")
+    val nostrConnectRelays = listOf("wss://relay.powr.build", "wss://relay.btcforplebs.com")
 
     private const val NOSTR_CONNECT_PERMS = "sign_event,nip04_encrypt,nip04_decrypt,nip44_encrypt,nip44_decrypt"
 

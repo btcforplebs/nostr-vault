@@ -74,8 +74,8 @@ class LiveChatService @Inject constructor(
          * there and it may come back, but it is not the one to rely on.
          * nos.lol itself stopped answering and was dropped on 2026-10-12.
          */
+        // damus out (Logen 2026-11-29: it bans this house's IP).
         val STREAMING_RELAYS = listOf(
-            "wss://relay.damus.io",
             "wss://relay.primal.net",
             "wss://relay.zap.stream",
         )
