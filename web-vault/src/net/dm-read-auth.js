@@ -16,6 +16,7 @@
 // which the explicit Refresh / Try again call: coming back to the tab must not bring the prompt back.
 import { makeAuthEvent } from "nostr-tools/nip42"
 import { normalizeURL } from "nostr-tools/utils"
+import { relaySignIn } from "./relay-status.js"
 
 /** How a relay's REQ ends when its AUTH was refused or never answered. */
 export const AUTH_FAILED = "auth was required and attempted, but failed"
@@ -91,10 +92,11 @@ async function authOnce(relay, url, sign, who, authWait, drop) {
   const p = (async () => {
     let signed
     // A prompt left open, or a bunker that never answers, counts as declined: quiet until Refresh / Try again.
+    relaySignIn(url, "asked", "messages")
     try { signed = await within(authWait, sign(url, makeAuthEvent(relay.url, challenge))) }
-    catch { declined.add(url); authed.delete(relay); return null } // nothing went to the relay: the connection can still AUTH later
-    try { await within(authWait, relay.auth(async () => signed)); return { conn } }
-    catch { try { drop(url, relay) } catch {} ; return null } // refused or unanswered: that socket keeps the failure
+    catch { declined.add(url); authed.delete(relay); relaySignIn(url, "declined"); return null } // nothing went to the relay: the connection can still AUTH later
+    try { await within(authWait, relay.auth(async () => signed)); relaySignIn(url, "signed-in"); return { conn } }
+    catch (err) { relaySignIn(url, "refused", String(err?.message ?? err)); try { drop(url, relay) } catch {} ; return null } // refused or unanswered: that socket keeps the failure
   })()
   authed.set(relay, { conn, who, p })
   return p

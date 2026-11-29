@@ -10,6 +10,7 @@ import { keepUndoCopy } from "./list-merge-save.js"
 import { relayKey } from "./own-relays.js"
 import { isPublicRelay } from "./never-connect.js"
 import { RELAY_WARNINGS } from "./relay-warnings.js"
+import { relayRejected } from "./relay-status.js"
 
 const newest = evs => evs.reduce((a, e) => (!a || e.created_at > a.created_at ? e : a), undefined)
 const now = () => Math.floor(Date.now() / 1000)
@@ -124,7 +125,7 @@ export async function sendList(urls, sends, { graceMs = PUBLISH_GRACE_MS } = {})
   const out = urls.map(url => ({ url, ok: false, pending: true, message: "still sending" }))
   const each = sends.map((p, i) => Promise.resolve(p).then(
     v => { out[i] = { url: urls[i], ok: true, message: v } },
-    e => { out[i] = { url: urls[i], ok: false, message: String(e?.message ?? e) } }))
+    e => { out[i] = { url: urls[i], ok: false, message: String(e?.message ?? e) }; relayRejected(urls[i], out[i].message, "list save") }))
   const all = Promise.all(each)
   const firstOk = new Promise(resolve => { sends.forEach(p => Promise.resolve(p).then(resolve, () => {})); all.then(resolve) })
   await firstOk
