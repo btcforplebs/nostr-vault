@@ -134,6 +134,11 @@ struct RelayMatrixView: View {
         }
         searchRelays = SearchRelaySettings.relays
         configService.save()
+        // The relay reads its write, DM and import lists at start. Settings
+        // restarts it after a save, but this screen is also opened from the
+        // Vault dashboard, where nothing else would (A3). Coalesced and
+        // skipped when nothing the relay reads changed.
+        RelayProcessManager.shared.applySavedConfig(configService.config)
         if let tags = plan.relayListTags { NostrService.shared.publishRelayListTags(tags) }
         if let dms = plan.dmRelays { NostrService.shared.publishOwnerDMRelays(dms) }
         draft = RelayDraft.saved(state, plan: plan)
@@ -239,6 +244,8 @@ struct RelayMatrixView: View {
                     Image(systemName: "plus")
                 }
                 .accessibilityLabel("Add relay")
+                // Until the lists load there is no draft to add to (A6).
+                .disabled(draft == nil)
             }
         }
         .alert("Add Relay", isPresented: $showingAdd) {
@@ -251,11 +258,15 @@ struct RelayMatrixView: View {
             Button("Add") {
                 if let url = RelayMatrix.relayURL(from: newRelay) {
                     edit { RelayDraft.add($0, url: url, jobs: [.read, .write]) }
+                } else {
+                    ActionToastManager.shared.show(icon: "exclamationmark.triangle.fill",
+                                                   message: "Not added: that isn't a relay address. Try relay.example.com or wss://relay.example.com.",
+                                                   tone: .error, seconds: 5)
                 }
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("It goes in Yours with Read and Write. Save publishes it.")
+            Text("A public relay goes in Yours with Read and Write, and Save publishes it. A home-network or ws:// relay is used on this device only.")
         }
         .sheet(item: $selected) { row in
             RelayDetailView(

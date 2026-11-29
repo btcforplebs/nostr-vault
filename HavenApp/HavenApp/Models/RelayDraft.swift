@@ -197,8 +197,11 @@ enum RelayDraft {
 
     /// Adds `url` with `jobs`: a new row at the end of Yours. A relay already
     /// listed keeps its row and gets the jobs; an App default someone adds by
-    /// hand becomes theirs and moves to the end of Yours.
+    /// hand becomes theirs and moves to the end of Yours. A relay that can't
+    /// go on a published list (ws://, home network) is this device's only:
+    /// it goes in App defaults, and Save lists it as kept here (A4).
     static func add(_ state: State, url: String, jobs added: Set<Job>) -> State {
+        guard listable(url) else { return addOnThisDevice(state, url: url, jobs: added) }
         let k = RelayMatrix.key(url)
         guard !k.isEmpty else { return state }
         var s = state.removed[k] != nil ? undo(state, key: k) : state
@@ -215,6 +218,18 @@ enum RelayDraft {
             s.layout.append(Entry(key: k, url: spelling, section: .yours))
         }
         // Fixed order: the same jobs always land in the same list order.
+        s.draft = Job.allCases.filter(added.contains).reduce(s.draft) { RelayMatrix.setting($1, true, for: spelling, in: $0) }
+        return s
+    }
+
+    private static func addOnThisDevice(_ state: State, url: String, jobs added: Set<Job>) -> State {
+        let k = RelayMatrix.key(url)
+        guard !k.isEmpty else { return state }
+        var s = state.removed[k] != nil ? undo(state, key: k) : state
+        let spelling = s.layout.first { $0.key == k }?.url ?? HavenConfig.normalizedRelayURL(url)
+        if !s.layout.contains(where: { $0.key == k }) {
+            s.layout.append(Entry(key: k, url: spelling, section: .defaults))
+        }
         s.draft = Job.allCases.filter(added.contains).reduce(s.draft) { RelayMatrix.setting($1, true, for: spelling, in: $0) }
         return s
     }
