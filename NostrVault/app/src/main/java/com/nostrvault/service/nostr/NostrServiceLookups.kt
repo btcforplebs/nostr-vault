@@ -196,6 +196,7 @@ internal const val RELAY_LIST_BATCH_MS = 50L
      */
     fun NostrService.fetchRelayLists(pubkeys: List<String>) {
         if (pubkeys.isEmpty()) return
+        relayListChecks.stamp(pubkeys, System.currentTimeMillis() / 1000)
         val relays = (configStore.config.value.readRelays.take(1) + PROFILE_RELAYS)
             .distinct()
             .filter { isValidRelayUrl(it) }

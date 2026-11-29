@@ -215,11 +215,16 @@ import com.nostrvault.service.FeedService.Companion.UNAVAILABLE_RETRY_MS
         }
     }
 
-    /** Asks once per author for the NIP-65 lists of [authors] not known yet (iOS requestRelayLists). */
+    /**
+     * Asks once per author for the NIP-65 lists of [authors] not known yet, or
+     * known but not asked for in [RelayListChecks.MAX_AGE_SECONDS] (iOS requestRelayLists).
+     */
     internal fun FeedService.requestRelayListsForAuthors(authors: Collection<String>) {
         val known = nostrService.outboxRelays.value
         if (relayListRequested.size > 5000) relayListRequested.clear()
-        val needed = authors.filter { it !in known && relayListRequested.add(it) }
+        val now = System.currentTimeMillis() / 1000
+        val checks = nostrService.relayListChecks
+        val needed = authors.filter { (it !in known || checks.isStale(it, now)) && relayListRequested.add(it) }
         if (needed.isNotEmpty()) nostrService.fetchRelayLists(needed)
     }
 

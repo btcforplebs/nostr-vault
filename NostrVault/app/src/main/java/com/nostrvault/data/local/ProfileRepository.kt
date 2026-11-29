@@ -32,6 +32,7 @@ object ProfileRepository {
     private val dmRelayListsFile: File? get() = dataDir?.let { File(it, "dm_relay_lists.json") }
     private val serverListsFile: File? get() = dataDir?.let { File(it, "server_lists.json") }
     private val listStampsFile: File? get() = dataDir?.let { File(it, "list_created_at.json") }
+    private val relayListChecksFile: File? get() = dataDir?.let { File(it, "relay_list_checked_at.json") }
 
     // ---- Load from disk ----
 
@@ -48,6 +49,9 @@ object ProfileRepository {
     /** created_at of the newest accepted list event, keyed "kind:pubkey";
      *  null until [init] has set up storage. */
     fun loadListStampsIfReady(): Map<String, Long>? = listStampsFile?.let { loadMap(it) }
+
+    /** When each person's relay list was last asked for (epoch seconds); see RelayListChecks. */
+    fun loadRelayListChecks(): Map<String, Long> = relayListChecksFile?.let { loadMap<Long>(it) } ?: emptyMap()
 
     // ---- Save to disk (background) ----
 
@@ -69,6 +73,10 @@ object ProfileRepository {
 
     suspend fun saveServerLists(lists: Map<String, List<String>>) = withContext(Dispatchers.IO) {
         saveToFile(serverListsFile ?: return@withContext, json.encodeToString(lists))
+    }
+
+    suspend fun saveRelayListChecks(stamps: Map<String, Long>) = withContext(Dispatchers.IO) {
+        saveToFile(relayListChecksFile ?: return@withContext, json.encodeToString(stamps))
     }
 
     suspend fun saveListStamps(stamps: Map<String, Long>) = withContext(Dispatchers.IO) {

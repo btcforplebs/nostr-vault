@@ -332,6 +332,7 @@ class NostrService @Inject constructor(
     // (from a lagging relay) clobbering a fresher one, same failure mode as the
     // kind-3 follow-list clobber bug.
     internal val relayListCreatedAt = RelayListBatch()
+    internal val relayListChecks = RelayListChecks()
 
     // Newest 10063 wins: a kiosk vault republishes without its mesh entry
     // when it leaves the mesh, and an older copy must not bring it back.
