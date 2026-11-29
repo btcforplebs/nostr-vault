@@ -8,6 +8,9 @@ import { fileURLToPath } from "node:url"
 import { transformSync } from "rolldown/utils"
 import { finalizeEvent, generateSecretKey, getPublicKey } from "nostr-tools/pure"
 import { pool } from "../src/net/pool.js"
+import { setInboxLookup } from "../src/net/inbox-targets.js"
+// Not about inboxes or relay hints: no list is looked up on a real relay here (inbox-targets / relay-hints tests).
+setInboxLookup(async () => new Map())
 
 registerHooks({ load(url, context, next) {
   if (!url.endsWith(".jsx")) return next(url, context)

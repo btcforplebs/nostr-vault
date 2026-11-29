@@ -8,6 +8,7 @@ import { pool, publishRelays } from "./pool.js"
 import { appendClientTag } from "./client-tag.js"
 import { checkSigned } from "./sync.js"
 import { sendToInboxes } from "./inbox-targets.js"
+import { withRelayHints } from "./relay-hints.js"
 import { repostInner, repostedId, verifiedCopy } from "./thread.js"
 import { keepDeletedCopy } from "./recently-deleted.js"
 import { sendDelaySeconds, startCountdown } from "./send-delay.js"
@@ -105,7 +106,9 @@ export function actionTarget(event) {
  * the same inboxes they did (sendToInboxes).
  */
 export async function publishAction(ctx, unsigned, { deleted = [] } = {}) {
-  const template = { ...unsigned, tags: appendClientTag(unsigned.tags, unsigned.kind) }
+  // Relay hints on e, q and p tags (relay-hints.js, W-O4).
+  const hinted = await withRelayHints(unsigned.tags ?? [], unsigned.kind, { vault: ctx.vault, relays: ctx.account.relays.read ?? [] })
+  const template = { ...unsigned, tags: appendClientTag(hinted, unsigned.kind) }
   const event = checkSigned(await ctx.signer.signEvent(template), template, ctx.session.pubkey)
   const { network, local } = publishRelays(ctx.account.relays.write)
   const urls = [...network, ...local]
