@@ -15,11 +15,11 @@ struct RelaySaveSheet: View {
         NavigationStack {
             List {
                 group("Relay list (10002)", plan.relayListChanges, held: plan.relayListHeld,
-                      note: plan.relayListTags != nil ? "Read and Write from Yours. Signed with your key and sent to your relays." : nil)
+                      note: plan.relayListTags != nil ? "My posts and Mentions. Signed with your key and sent to your relays." : nil)
                 group("DM inbox (10050)", plan.dmChanges, held: plan.dmListHeld,
-                      note: plan.dmRelays != nil ? "DMs from Yours. Signed with your key and sent to your relays." : nil)
+                      note: plan.dmRelays != nil ? "Messages. Signed with your key and sent to your relays." : nil)
                 group("On this device only", plan.localChanges, held: false,
-                      note: "App defaults, Search and Import. Never published.")
+                      note: "This device only, Search and Import. Never published.")
                 Section {
                     Button {
                         save()
@@ -71,7 +71,7 @@ struct RelaySaveSheet: View {
             Text(title)
         } footer: {
             if held && !hasAccount {
-                Text("Saved on this device. Setup publishes your Write relays when you tap Continue.")
+                Text("Saved on this device. Setup publishes your My posts relays when you tap Continue.")
             } else if held {
                 Text("Not published: your relays didn't send your current list, and publishing could replace one set in another app. Saved on this device.")
                     .foregroundColor(.orange)

@@ -248,13 +248,13 @@ struct HavenConfig: Codable, Equatable {
     // list, the servers it reads from.
     var blastrRelays: [String] = HavenConfig.starterRelays
 
-    /// A new account's starter relays, read and write (Logen 2026-10-31).
-    /// The read and broadcast defaults are both this list.
-    /// nostr-pub.wellorder.net dropped 2026-11-12 (dead); saved lists keep it.
+    /// A new account's starter relays, My posts and Mentions (read and
+    /// write), and the Recommended set in Settings > Relays. Logen
+    /// 2026-11-29: primal + btcforplebs, both proven to take posts from
+    /// strangers (an inbox must); damus out (it bans us), never nos.lol;
+    /// snort out of the published list. Saved lists keep what they hold.
     static let starterRelays = [
         "wss://relay.primal.net",
-        "wss://relay.damus.io",
-        "wss://relay.snort.social",
         "wss://relay.btcforplebs.com"
     ]
     
@@ -264,11 +264,7 @@ struct HavenConfig: Codable, Equatable {
     var feedRelays: [String] = HavenConfig.starterRelays
 
     // NIP-17: DM Relays (kind 10050)
-    var dmRelays: [String] = [
-        "wss://relay.primal.net",
-        "wss://relay.damus.io",
-        "wss://relay.btcforplebs.com"
-    ]
+    var dmRelays: [String] = HavenConfig.starterRelays
     /// When `dmRelays` last changed, in Unix seconds: the user's own edit, or
     /// the created_at of a published kind 10050 this device adopted. Devices
     /// compare it with the newest published list at launch so the most recent
