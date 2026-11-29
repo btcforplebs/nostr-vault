@@ -98,17 +98,16 @@ private fun ChangeGroup(
     if (warning != null) Text(warning, color = ErrorRed, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
 }
 
-/** Lists the last Save kept on this device because the newest copy couldn't be read at Save. */
+/** Lists the last Save kept on this device, each with why it wasn't published (RelayListPublish). */
 @Composable
-internal fun RelayNotPublishedBanner(notPublished: List<String>) {
+internal fun RelayNotPublishedBanner(notPublished: List<Pair<String, String>>) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
     ) {
         Text("!", color = SlowAmber, fontWeight = FontWeight.Bold, fontSize = 18.sp, modifier = Modifier.width(20.dp))
         Text(
-            "${notPublished.joinToString(" and ")} not published: your relays didn't answer, so the newest copy " +
-                "couldn't be read. Saved on this device only.",
+            notPublished.joinToString(" ") { (name, why) -> "$name not published: $why." } + " Saved on this device only.",
             color = SecondaryText, fontSize = 12.sp,
         )
     }

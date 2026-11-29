@@ -149,30 +149,34 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
      * app since would be overwritten. Nor when the screen opened with a list
      * and Save found none or an older copy than [openedAt]
      * ([com.nostrvault.relay.RelayDraft.staleAtSave]).
-     * [onDone] gets false then, on IO.
+     * [onDone] gets why not then, on IO, or null once it went out ([RelayListPublish]); a signer that
+     * refuses is a why not too.
      */
     internal fun NostrService.publishOwnerRelayListTagsImpl(
         tags: List<List<String>>,
         before: List<List<String>>,
         openedAt: Long?,
-        onDone: (Boolean) -> Unit = {},
+        onDone: (String?) -> Unit = {},
     ) {
         val owner = ownerHexPubkey
-        if (owner.isBlank()) return onDone(false)
+        if (owner.isBlank()) return onDone(RelayListPublish.NO_ACCOUNT)
         scope.launch(Dispatchers.IO) {
             val lookup = runCatching { lookupNewestReplaceable(10002, owner, relayListLookupRelays()) }.getOrNull()
             if (lookup == null || !com.nostrvault.relay.RelayDraft.settled(lookup.event != null, lookup.answeredBy, lookup.ahead)) {
                 Log.w(TAG, "kind 10002: newest copy not settled at Save (${lookup?.answered}/${lookup?.asked}); not published")
-                return@launch onDone(false)
+                return@launch onDone(RelayListPublish.NOT_READ)
             }
             if (com.nostrvault.relay.RelayDraft.staleAtSave(before.any { it.size >= 2 && it[0] == "r" }, openedAt, lookup.event?.createdAt)) {
                 Log.w(TAG, "kind 10002: Save found no copy or one older than the screen's (${lookup.event?.createdAt} < $openedAt); not published")
-                return@launch onDone(false)
+                return@launch onDone(RelayListPublish.STALE)
             }
             val next = com.nostrvault.relay.RelayDraft.rebaseRelayList(before, tags, lookup.event?.tags.orEmpty())
-            if (lookup.event != null && next == lookup.event.tags) return@launch onDone(true)
-            signAndPost(kind = 10002, content = lookup.event?.content.orEmpty(), tags = next, forceOwner = true, notBefore = ListMerge.notBefore(lookup.event))
-            onDone(true)
+            if (lookup.event != null && next == lookup.event.tags) return@launch onDone(null)
+            val why = RelayListPublish.signThenPost({
+                signEventAsync(kind = 10002, content = lookup.event?.content.orEmpty(), tags = next, forceOwner = true, notBefore = ListMerge.notBefore(lookup.event))
+            }, ::postEvent)
+            if (why != null) Log.w(TAG, "kind 10002: not signed at Save: $why")
+            onDone(why)
         }
     }
 
@@ -232,30 +236,33 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
      * and removed since [before] (the kind 10050 as published when the screen
      * opened) go onto the newest kind 10050, fetched now. Nothing is signed
      * when the lookup didn't settle, or when the screen opened with a list
-     * and Save found none or an older copy than [openedAt]. [onDone] gets false then, on IO.
+     * and Save found none or an older copy than [openedAt]. [onDone] gets why not then, on IO, or null
+     * once it went out ([RelayListPublish]); a signer that refuses is a why not too.
      */
-    fun NostrService.publishDMRelayList(dmRelays: List<String>, before: List<String>, openedAt: Long?, onDone: (Boolean) -> Unit = {}) {
+    fun NostrService.publishDMRelayList(dmRelays: List<String>, before: List<String>, openedAt: Long?, onDone: (String?) -> Unit = {}) {
         val owner = ownerHexPubkey
-        if (owner.isBlank()) return onDone(false)
+        if (owner.isBlank()) return onDone(RelayListPublish.NO_ACCOUNT)
         scope.launch(Dispatchers.IO) {
             val lookup = runCatching { lookupNewestReplaceable(10050, owner, relayListLookupRelays()) }.getOrNull()
             if (lookup == null || !com.nostrvault.relay.RelayDraft.settled(lookup.event != null, lookup.answeredBy, lookup.ahead)) {
                 Log.w(TAG, "kind 10050: newest copy not settled at Save (${lookup?.answered}/${lookup?.asked}); not published")
-                return@launch onDone(false)
+                return@launch onDone(RelayListPublish.NOT_READ)
             }
             if (com.nostrvault.relay.RelayDraft.staleAtSave(before.isNotEmpty(), openedAt, lookup.event?.createdAt)) {
                 Log.w(TAG, "kind 10050: Save found no copy or one older than the screen's (${lookup.event?.createdAt} < $openedAt); not published")
-                return@launch onDone(false)
+                return@launch onDone(RelayListPublish.STALE)
             }
             val newest = lookup.event?.tags.orEmpty().filter { !(it.size >= 2 && (it[0] == "relay" || it[0] == "r") && isLoopbackRelay(it[1])) }
             val tags = com.nostrvault.relay.RelayDraft.rebaseDMList(before, dmRelays.filter { !isLoopbackRelay(it) }, newest)
-            if (lookup.event != null && tags == lookup.event.tags) return@launch onDone(true)
-            signDMRelayList(tags, ListMerge.notBefore(lookup.event))
-            onDone(true)
+            if (lookup.event != null && tags == lookup.event.tags) return@launch onDone(null)
+            val why = signDMRelayList(tags, ListMerge.notBefore(lookup.event))
+            if (why != null) Log.w(TAG, "kind 10050: not signed at Save: $why")
+            onDone(why)
         }
     }
 
-    private fun NostrService.signDMRelayList(tags: List<List<String>>, notBefore: Long) {
+    /** Signs and posts the kind 10050: null once posted, else why not ([RelayListPublish.signThenPost]). */
+    private suspend fun NostrService.signDMRelayList(tags: List<List<String>>, notBefore: Long): String? {
         // A kind 10050 is a PUBLIC announcement of where others should deliver
         // DMs to us. The embedded Haven relay lives on 127.0.0.1 and is never
         // reachable by anyone else, so loopback URLs must be stripped — otherwise
@@ -266,7 +273,9 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
         // NIP-17 tags are ["relay", url]. Builds before this wrote ["r", url],
         // which no other client reads — they saw an empty list and had nowhere
         // to deliver our DMs.
-        signAndPost(kind = 10050, content = "", tags = tags, forceOwner = true, notBefore = notBefore)
+        return RelayListPublish.signThenPost({
+            signEventAsync(kind = 10050, content = "", tags = tags, forceOwner = true, notBefore = notBefore)
+        }, ::postEvent)
     }
 
     /**
