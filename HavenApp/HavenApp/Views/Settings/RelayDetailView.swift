@@ -47,7 +47,7 @@ struct RelayDetailView: View {
                 } header: {
                     Text("Advanced")
                 } footer: {
-                    Text("Write without Read sends your posts here but never loads from it.")
+                    Text("My posts without Mentions: your posts go here, but replies to you won't.")
                 }
                 Section {
                     LabeledContent("Used by", value: usedBy)
@@ -94,7 +94,7 @@ struct RelayDetailView: View {
         var features: [String] = []
         if current.contains(.read) { features += ["Feed", "Profiles", "Threads", "Zaps", "Polls", "Live", "Reels"] }
         if current.contains(.write) { features += ["Your posts", "Reactions"] }
-        if current.contains(.dms) { features.append("DMs") }
+        if current.contains(.dms) { features.append("Messages") }
         if current.contains(.search) { features.append("Search") }
         if current.contains(.importing) { features.append("Import") }
         return features.isEmpty ? "Nothing" : features.joined(separator: ", ")

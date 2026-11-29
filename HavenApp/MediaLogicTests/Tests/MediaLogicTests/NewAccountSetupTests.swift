@@ -79,16 +79,22 @@ final class NewAccountSetupTests: XCTestCase {
     }
 
     func testStarterRelaysAreTheReadAndWriteDefaults() {
-        // nostr-pub.wellorder.net left the defaults 2026-11-12 (dead).
-        let four = ["wss://relay.primal.net", "wss://relay.damus.io", "wss://relay.snort.social",
-                    "wss://relay.btcforplebs.com"]
-        XCTAssertEqual(HavenConfig.starterRelays, four)
-        XCTAssertEqual(HavenConfig.default.feedRelays, four)
-        XCTAssertEqual(HavenConfig.default.blastrRelays, four)
-        XCTAssertEqual(HavenConfig.fallbackWriteRelays, four)
-        // A new account publishes all four, unmarked (read and write).
+        // Logen 2026-11-29: primal + btcforplebs for My posts, Mentions and
+        // Messages; damus out, never nos.lol, snort off the published list.
+        let two = ["wss://relay.primal.net", "wss://relay.btcforplebs.com"]
+        XCTAssertEqual(HavenConfig.starterRelays, two)
+        XCTAssertEqual(HavenConfig.default.feedRelays, two)
+        XCTAssertEqual(HavenConfig.default.blastrRelays, two)
+        XCTAssertEqual(HavenConfig.default.dmRelays, two)
+        XCTAssertEqual(HavenConfig.fallbackWriteRelays, two)
+        XCTAssertEqual(HavenConfig.fallbackRelays, two)
+        XCTAssertEqual(RelayMatrix.recommended, two)
+        // A new account publishes both, unmarked (My posts and Mentions).
         XCTAssertEqual(RelayConfiguration.newAccountRelayListTags(broadcastRelays: HavenConfig.default.blastrRelays),
-                       four.map { ["r", $0] })
+                       two.map { ["r", $0] })
+        for url in HavenConfig.starterRelays + HavenConfig.default.dmRelays + RelayMatrix.wellKnownRelays {
+            XCTAssertFalse(url.contains("damus") || url.contains("nos.lol"), url)
+        }
     }
 
     // MARK: The shipped starter packs

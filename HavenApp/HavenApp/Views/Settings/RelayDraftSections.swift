@@ -47,9 +47,9 @@ struct RelayDraftSections: View {
                         .foregroundColor(.secondary)
                 }
             } header: {
-                RelayJobHeader(title: "Yours · your relay list and DM inbox")
+                RelayJobHeader(title: "Published")
             } footer: {
-                Text("Read and Write are your relay list (10002), DMs your DM inbox (10050). Save publishes them.")
+                Text("My posts and Mentions are your relay list (NIP-65, kind 10002). Messages is your DM inbox (kind 10050). Save publishes both.")
             }
             Section {
                 let defaults = rows.filter { $0.entry.section == .defaults }
@@ -58,9 +58,9 @@ struct RelayDraftSections: View {
                     Text("None.").font(.appCaption).foregroundColor(.secondary)
                 }
             } header: {
-                RelayJobHeader(title: "App defaults · this device only")
+                RelayJobHeader(title: "This device only")
             } footer: {
-                Text("Added by Nostr Vault so it works out of the box. Used on this device only, never published. Remove any you don't want.")
+                Text("Used by this device to look people up and fill gaps. Never published. Look-ups also ask primus.nostr1.com.")
             }
         } else {
             Section {

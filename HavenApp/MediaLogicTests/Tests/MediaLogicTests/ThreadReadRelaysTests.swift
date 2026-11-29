@@ -12,8 +12,9 @@ final class ThreadReadRelaysTests: XCTestCase {
     func testRootAuthorFromNIP10RootTag() {
         let tags = [["e", "r", "", "root", bob], ["e", "p1", "", "reply", alice], ["p", alice]]
         XCTAssertEqual(ThreadReadRelays.rootAuthor(noteId: "n", notePubkey: alice, kind: 1, tags: tags, rootId: "r"), bob)
-        // No pubkey slot: unknown, not a guess from p tags.
-        XCTAssertNil(ThreadReadRelays.rootAuthor(noteId: "n", notePubkey: alice, kind: 1, tags: [["e", "r", "", "root"], ["p", bob]], rootId: "r"))
+        // No pubkey slot: the first p, as on Android (the thread starter).
+        XCTAssertEqual(ThreadReadRelays.rootAuthor(noteId: "n", notePubkey: alice, kind: 1, tags: [["e", "r", "", "root"], ["p", bob], ["p", alice]], rootId: "r"), bob)
+        XCTAssertNil(ThreadReadRelays.rootAuthor(noteId: "n", notePubkey: alice, kind: 1, tags: [["e", "r", "", "root"]], rootId: "r"))
     }
 
     func testRootAuthorFromNIP22UppercaseP() {

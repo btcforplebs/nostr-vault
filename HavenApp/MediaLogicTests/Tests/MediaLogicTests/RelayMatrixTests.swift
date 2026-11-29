@@ -65,7 +65,7 @@ final class RelayMatrixTests: XCTestCase {
     func testProblems() {
         let empty = RelayMatrix.Lists(read: [], write: [], dms: [], search: [], importing: [])
         XCTAssertEqual(RelayMatrix.problems(empty, ownDMInbox: "", unreachable: []),
-                       [.noRead, .noWrite, .noDMs, .noSearch])
+                       [.noWrite, .noRead, .noDMs, .noSearch])
         XCTAssertEqual(RelayMatrix.problems(lists, ownDMInbox: "", unreachable: ["wss://w.example"]),
                        [.oneDM, .unreachable("wss://w.example")])
         // The owner's own inbox counts as a second DM relay.
@@ -145,9 +145,27 @@ final class RelayMatrixTests: XCTestCase {
         XCTAssertTrue(RelayMatrix.isPublicRelay("wss://172.40.0.1"))
     }
 
-    func testFallbackProblemTextNamesTheRealFallbacks() {
-        XCTAssertTrue(RelayMatrix.Problem.noWrite.detail.contains("relay.btcforplebs.com"))
-        XCTAssertTrue(RelayMatrix.Problem.noRead.detail.contains("relay.primal.net"))
+    func testWarningsUseTheApprovedWords() {
+        XCTAssertEqual(RelayMatrix.Problem.noWrite.title, "No relay for your posts. Turn one on, or nobody can read what you post.")
+        XCTAssertEqual(RelayMatrix.Problem.noRead.title, "No relay for mentions. Replies and tags from other people won't reach you.")
+        XCTAssertEqual(RelayMatrix.Problem.oneRead.title, "Only one relay for mentions. Add a second, so replies still reach you if it goes down.")
+        XCTAssertEqual(RelayMatrix.Problem.noDMs.title, "No relay for messages. People can't send you private messages.")
+        XCTAssertEqual(RelayMatrix.Problem.oneDM.title, "Only one relay for messages. Add a second, so messages still arrive if it goes down.")
+        XCTAssertEqual(RelayMatrix.Problem.tooManyWrite.title, "More than 4 relays for your posts. Other apps only check a few; 2 or 3 is plenty.")
+        XCTAssertEqual(RelayMatrix.Problem.noSearch.title, "No relay for search. Search won't find people or posts.")
+        XCTAssertEqual(RelayMatrix.Job.write.title, "My posts")
+        XCTAssertEqual(RelayMatrix.Job.read.title, "Mentions")
+        XCTAssertEqual(RelayMatrix.Job.dms.title, "Messages")
+    }
+
+    func testOneMentionsRelayAndTooManyPostRelays() {
+        let one = RelayMatrix.Lists(read: ["wss://a.example"], write: (1...5).map { "wss://w\($0).example" },
+                                    dms: ["wss://d1.example", "wss://d2.example"], search: ["wss://s.example"], importing: [])
+        XCTAssertEqual(RelayMatrix.problems(one, ownDMInbox: "", unreachable: []), [.oneRead, .tooManyWrite])
+        var four = one
+        four.write = Array(one.write.prefix(4))
+        four.read = ["wss://a.example", "wss://A.example/", "wss://b.example"]
+        XCTAssertEqual(RelayMatrix.problems(four, ownDMInbox: "", unreachable: []), [])
     }
 
     func testSearchIsAGridColumn() {

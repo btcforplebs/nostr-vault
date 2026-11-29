@@ -10,6 +10,7 @@ import { neverConnectUrls } from "./never-connect.js"
 import { withImportLock } from "./import-lock.js"
 import { planFor } from "./feed-outbox-plan.js"
 import { sendToInboxes } from "./inbox-targets.js"
+import { unhinted, withRelayHints } from "./relay-hints.js"
 
 // Notes and reposts, plus the articles, polls, highlights, comments, pictures and generic reposts the iPhone shows in
 // Following (FeedServiceTypes.timelineKinds). feed-kinds.js timelineShows decides which comments and kind 16s draw.
@@ -676,16 +677,19 @@ export async function republish(event, writeRelays) {
 }
 
 /** Whether `event` (signed, no relay took it) is the post `built` would make: same kind 1, content and tags (the client
- *  tag publishKind adds aside), so Post sends that one again instead of signing another. */
+ *  tag and relay hints publishKind adds aside), so Post sends that one again instead of signing another. */
 export function sameUnsent(event, built) {
   if (!event || event.kind !== 1 || event.content !== built.content) return false
-  const tags = t => JSON.stringify((t ?? []).filter(x => x[0] !== "client"))
+  // Relay hints aside too: publishKind fills them from a lookup, which may have found a list the first time and not now.
+  const tags = t => JSON.stringify(unhinted((t ?? []).filter(x => x[0] !== "client")))
   return tags(event.tags) === tags(built.tags)
 }
 
 /** publishNote for any kind: an article (30023) or a poll (1068) from Compose goes out the same way. */
 export async function publishKind(vault, signer, pubkey, kind, content, writeRelays, tags = []) {
-  const template = { kind, created_at: now(), tags: appendClientTag(tags, kind), content }
+  // Relay hints on e, q and p tags: where the note or person can be found (relay-hints.js, W-O4).
+  const hinted = await withRelayHints(tags, kind, { vault, relays: writeRelays })
+  const template = { kind, created_at: now(), tags: appendClientTag(hinted, kind), content }
   const event = checkSigned(await signer.signEvent(template), template, pubkey)
   const local = await vault.outbox.event(event)
   if (!local.ok) throw new Error(`Your vault refused the ${kind === 1 ? "note" : "post"}: ${local.message}`)

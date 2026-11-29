@@ -18,11 +18,14 @@ enum RelayMatrix {
 
         var id: String { rawValue }
 
+        /// The approved words (RESEARCH/NV_OUTBOX_MODEL_PLAN_2026_11_29.md
+        /// §2), the same on every platform: Read is Mentions (your inbox),
+        /// Write is My posts (your outbox), DMs is Messages.
         var title: String {
             switch self {
-            case .read: return "Read"
-            case .write: return "Write"
-            case .dms: return "DMs"
+            case .read: return "Mentions"
+            case .write: return "My posts"
+            case .dms: return "Messages"
             case .search: return "Search"
             case .importing: return "Import"
             }
@@ -30,11 +33,21 @@ enum RelayMatrix {
 
         var detail: String {
             switch self {
-            case .read: return "Load your feed, profiles and threads from here"
-            case .write: return "Publish your posts here"
-            case .dms: return "Inbox for private messages"
-            case .search: return "Send searches here"
-            case .importing: return "Pull your history into your relay"
+            case .read: return "Where people reach you with replies and tags."
+            case .write: return "Where your posts are published. Others read you here."
+            case .dms: return "Where private messages arrive."
+            case .search: return "Where the app looks things up. This device only."
+            case .importing: return "Copies your older posts into your Vault. This device only."
+            }
+        }
+
+        /// The Nostr name, shown only in Advanced.
+        var nostrTag: String? {
+            switch self {
+            case .read: return "Inbox"
+            case .write: return "Outbox"
+            case .dms: return "DM inbox"
+            case .search, .importing: return nil
             }
         }
 
@@ -170,32 +183,44 @@ enum RelayMatrix {
 
     // MARK: - Problems
 
+    /// The warnings (§2, approved words). `title` is the whole warning;
+    /// only an unreachable relay has a second line.
     enum Problem: Equatable {
-        case noRead, noWrite, noDMs, oneDM, noSearch
+        case noWrite, noRead, oneRead, noDMs, oneDM, tooManyWrite, noSearch
         case unreachable(String)
 
         var title: String {
             switch self {
-            case .noRead: return "No Read relay"
-            case .noWrite: return "No Write relay"
-            case .noDMs: return "No DM relay"
-            case .oneDM: return "Only one DM relay"
-            case .noSearch: return "No Search relay"
+            case .noWrite: return "No relay for your posts. Turn one on, or nobody can read what you post."
+            case .noRead: return "No relay for mentions. Replies and tags from other people won't reach you."
+            case .oneRead: return "Only one relay for mentions. Add a second, so replies still reach you if it goes down."
+            case .noDMs: return "No relay for messages. People can't send you private messages."
+            case .oneDM: return "Only one relay for messages. Add a second, so messages still arrive if it goes down."
+            case .tooManyWrite: return "More than \(RelayMatrix.maxWriteRelays) relays for your posts. Other apps only check a few; 2 or 3 is plenty."
+            case .noSearch: return "No relay for search. Search won't find people or posts."
             case .unreachable(let url): return "\(RelayMatrix.label(url)) isn't answering"
             }
         }
 
         var detail: String {
             switch self {
-            case .noRead: return "Your feed falls back to \(RelayMatrix.labels(HavenConfig.fallbackRelays))."
-            case .noWrite: return "Your posts fall back to \(RelayMatrix.labels(HavenConfig.fallbackWriteRelays))."
-            case .noDMs: return "People can't message you."
-            case .oneDM: return "If it goes down, nobody can message you. Add a second."
-            case .noSearch: return "Search won't find anything."
             case .unreachable: return "It didn't answer just now. Remove it if it stays down."
+            default: return ""
+            }
+        }
+
+        /// Breaks something now (red), rather than a risk (orange).
+        var isBroken: Bool {
+            switch self {
+            case .oneRead, .oneDM, .tooManyWrite: return false
+            default: return true
             }
         }
     }
+
+    /// More My posts relays than this gets a warning: other apps only try a
+    /// few, and each one is another place readers must ask.
+    static let maxWriteRelays = 4
 
     /// Problems with the lists, worst first. `ownDMInbox` is the owner's own
     /// inbox, which counts as a DM relay. `unreachable` are relays the probe
@@ -203,10 +228,13 @@ enum RelayMatrix {
     static func problems(_ lists: Lists, ownDMInbox: String, unreachable: [String]) -> [Problem] {
         var result: [Problem] = []
         let nonEmpty = { (list: [String]) in list.contains { !HavenConfig.normalizedRelayURL($0).isEmpty } }
-        if !nonEmpty(lists.read) { result.append(.noRead) }
-        if !nonEmpty(lists.write) { result.append(.noWrite) }
+        let count = { (list: [String]) in Set(list.map(key).filter { !$0.isEmpty }).count }
+        let writes = count(lists.write), reads = count(lists.read)
+        if writes == 0 { result.append(.noWrite) }
+        if reads == 0 { result.append(.noRead) } else if reads == 1 { result.append(.oneRead) }
         let dmCount = HavenConfig.mergedDMInboxRelays(havenInbox: ownDMInbox, dmRelays: lists.dms).count
         if dmCount == 0 { result.append(.noDMs) } else if dmCount == 1 { result.append(.oneDM) }
+        if writes > maxWriteRelays { result.append(.tooManyWrite) }
         if !nonEmpty(lists.search) { result.append(.noSearch) }
         result += unreachable.map { .unreachable($0) }
         return result
@@ -236,10 +264,18 @@ enum RelayMatrix {
 
     // MARK: - Recommended
 
+    /// The Recommended badge and "Use recommended relays": the starter set,
+    /// for My posts, Mentions and Messages alike (Logen 2026-11-29).
+    static var recommended: [String] { HavenConfig.starterRelays }
+
+    static func isRecommended(_ url: String) -> Bool {
+        recommended.contains { key($0) == key(url) }
+    }
+
     /// Well-known public relays, probed for "Fastest from this device".
     /// Free to read and write, no sign-in needed to answer a REQ.
+    /// No damus (it bans us) and never nos.lol (Logen 2026-11-29).
     static let wellKnownRelays = [
-        "wss://relay.damus.io",
         "wss://relay.primal.net",
         "wss://relay.snort.social",
         "wss://relay.btcforplebs.com",
