@@ -165,4 +165,20 @@ extension NostrService {
             postEvent(event)
         }
     }
+
+    /// The owner's relay list as last seen, without asking any relay: what
+    /// Settings > Relays shows while `lookupOwnerRelayLists` runs (perf
+    /// review 2026-11-28 #2; Android opens on its cached lists the same way).
+    /// Never known, so nothing can be published from it, and the DM inbox is
+    /// left unknown and empty: those rows keep this device's DM jobs (A2).
+    @MainActor
+    func cachedOwnerRelayLists() -> RelayDraft.Published {
+        let config = ConfigService.shared.config
+        guard let owner = Bech32.decode(config.ownerNpub)?.hexString else { return RelayDraft.Published(hasAccount: false) }
+        let vaultKeys = Set(config.desktopVaultWssURLs.map(RelayMatrix.key))
+        let notVault: (String) -> Bool = { !vaultKeys.contains(RelayMatrix.key($0)) }
+        return RelayDraft.Published(
+            read: (relayLists[owner] ?? []).filter(RelayDraft.listable).filter(notVault),
+            write: (outboxRelays[owner] ?? []).filter(RelayDraft.listable).filter(notVault))
+    }
 }

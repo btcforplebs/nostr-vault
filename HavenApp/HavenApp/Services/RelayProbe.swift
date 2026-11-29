@@ -17,16 +17,40 @@ final class RelayProbe: ObservableObject {
     static let slowMilliseconds = 500
     static let timeout: TimeInterval = 6
 
-    @Published private(set) var results: [String: Result] = [:]
+    /// How long a measured speed is shown without asking the relay again.
+    /// Every open of Relays used to re-probe every relay with new sockets
+    /// (14-18 per open on iOS, perf review 2026-11-28 #4).
+    static let freshFor: TimeInterval = 5 * 60
+    /// Answers are published together, at most this often: each publish
+    /// redraws the screen (#3).
+    static let batchNanoseconds: UInt64 = 120_000_000
+
+    /// Measured speeds, app-wide, so leaving and reopening the screen keeps
+    /// its dots. Keyed by `RelayMatrix.key`.
+    private static var measured: [String: (result: Result, at: Date)] = [:]
+
+    @Published private(set) var results: [String: Result]
+    private var pending: [String: Result] = [:]
+    private var flushTask: Task<Void, Never>?
+
+    init(now: Date = Date()) {
+        results = Self.measured.compactMapValues { now.timeIntervalSince($0.at) < Self.freshFor ? $0.result : nil }
+    }
 
     func result(for url: String) -> Result? { results[RelayMatrix.key(url)] }
 
-    /// Probes every relay in `urls` at once. A relay already being probed is
-    /// left alone.
-    func probe(_ urls: [String]) {
+    /// Probes every relay in `urls` at once. A relay already being probed,
+    /// or measured less than `freshFor` ago, is left alone unless `force`.
+    func probe(_ urls: [String], force: Bool = false) {
+        let now = Date()
         for url in urls {
             let key = RelayMatrix.key(url)
-            guard results[key] != .probing, let parsed = URL(string: HavenConfig.normalizedRelayURL(url)) else { continue }
+            guard results[key] != .probing, pending[key] == nil,
+                  let parsed = URL(string: HavenConfig.normalizedRelayURL(url)) else { continue }
+            if !force, let known = Self.measured[key], now.timeIntervalSince(known.at) < Self.freshFor {
+                if results[key] != known.result { results[key] = known.result }
+                continue
+            }
             results[key] = .probing
             Task {
                 // One retry before calling a relay down, so a blip doesn't
@@ -36,8 +60,24 @@ final class RelayProbe: ObservableObject {
                     try? await Task.sleep(nanoseconds: 1_500_000_000)
                     result = await Self.measure(parsed)
                 }
-                self.results[key] = result
+                Self.measured[key] = (result, Date())
+                self.deliver(key, result)
             }
+        }
+    }
+
+    /// Holds an answer until the batch goes out, so a screen of relays
+    /// answering one by one redraws a few times, not once per relay.
+    private func deliver(_ key: String, _ result: Result) {
+        pending[key] = result
+        guard flushTask == nil else { return }
+        flushTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: Self.batchNanoseconds)
+            guard let self else { return }
+            self.flushTask = nil
+            let batch = self.pending
+            self.pending = [:]
+            self.results.merge(batch) { $1 }
         }
     }
 

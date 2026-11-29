@@ -32,6 +32,9 @@ struct RelayMatrixView: View {
     @State private var newRelay = ""
     /// Nil until the published lists have been looked up.
     @State private var draft: RelayDraft.State?
+    /// The draft is from this device's lists and the cached copies while
+    /// the published lists are looked up: shown at once, edited after.
+    @State private var checking = true
     @State private var confirming = false
     @State private var confirmingDiscard = false
     @Environment(\.dismiss) private var dismiss
@@ -63,22 +66,30 @@ struct RelayMatrixView: View {
 
     /// Changes the draft; nothing is written until `save`.
     private func edit(_ change: (RelayDraft.State) -> RelayDraft.State) {
-        guard let state = draft else { return }
+        guard let state = draft, !checking else { return }
         let next = change(state)
         guard next != state else { return }
         draft = next
         // Only relays with no speed yet, so the timed rows keep their dots.
-        probe.probe(RelayMatrix.needingProbe(next.layout.map(\.url), known: Set(probe.results.keys)))
+        probe.probe(next.layout.map(\.url))
     }
 
+    /// Rows draw at once from this device's lists and the last copies seen;
+    /// the lookup then replaces them and editing starts (perf review
+    /// 2026-11-28 #2: rows used to wait 0.26-0.35 s for the network).
     private func loadDraft() {
         guard draft == nil else { return }
+        let cached = RelayDraft.start(savedLists, published: NostrService.shared.cachedOwnerRelayLists(), pinned: pinned)
+        draft = cached
+        checking = true
+        probe.probe(cached.layout.map(\.url))
         Task {
             let published = await NostrService.shared.lookupOwnerRelayLists()
-            guard draft == nil else { return }
+            guard checking else { return }
             let state = RelayDraft.start(savedLists, published: published, pinned: pinned)
             draft = state
-            probe.probe(RelayMatrix.needingProbe(state.layout.map(\.url), known: Set(probe.results.keys)))
+            checking = false
+            probe.probe(state.layout.map(\.url))
             refreshSuggestions()
         }
     }
@@ -200,7 +211,8 @@ struct RelayMatrixView: View {
                     open: { selected = $0 },
                     toggle: { key, job in edit { RelayDraft.toggle($0, key: key, job: job) } },
                     remove: { key in edit { RelayDraft.remove($0, key: key) } },
-                    undo: { key in edit { RelayDraft.undo($0, key: key) } })
+                    undo: { key in edit { RelayDraft.undo($0, key: key) } },
+                    checking: checking)
                 if !blocked.isEmpty { neverConnectSection }
                 mediaSection
             case .recommended:
@@ -211,9 +223,11 @@ struct RelayMatrixView: View {
         }
         #if os(iOS)
         .listStyle(.insetGrouped)
+        // Speeds are kept app-wide for a few minutes; pulling asks again.
+        .refreshable { probe.probe(([ownRelay] + rows.map(\.url)).filter { !$0.isEmpty }, force: true) }
         #endif
         .safeAreaInset(edge: .bottom) {
-            if page == .relays, draft != nil { saveBar }
+            if page == .relays, draft != nil, !checking { saveBar }
         }
         #if os(iOS)
         // Leaving with unsaved edits asks first: nothing was saved or published.
@@ -245,7 +259,7 @@ struct RelayMatrixView: View {
                 }
                 .accessibilityLabel("Add relay")
                 // Until the lists load there is no draft to add to (A6).
-                .disabled(draft == nil)
+                .disabled(draft == nil || checking)
             }
         }
         .alert("Add Relay", isPresented: $showingAdd) {
