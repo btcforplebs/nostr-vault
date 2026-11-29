@@ -71,6 +71,8 @@ func TestEngineEnvIsTheMacsWithLoopbackBind(t *testing.T) {
 		"OWNER_NPUB": c.OwnerNpub, "RELAY_PORT": "4000", "RELAY_BIND_ADDRESS": "127.0.0.1",
 		"DB_ENGINE": "badger", "DATABASE_PATH": "/v/data/", "BLOSSOM_PATH": "/v/blossom/",
 		"HAVEN_ENABLE_TLS": "0", "INBOX_PULL_INTERVAL_SECONDS": "900",
+		// G-O1: the box broadcasts to the owner's own outboxes, not a fixed list.
+		"HAVEN_BLASTR_FROM_OWNER_LIST": "1",
 	}
 	for k, v := range want {
 		if env[k] != v {
