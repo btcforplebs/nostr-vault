@@ -159,3 +159,22 @@ test("the shared plan is worked out again for a different follow set of the same
   assert.equal(runs, 3, "a tab left open plans again")
   forgetSharedPlan()
 })
+
+test("a stranger's 10002 doesn't make the follows of an ask 'heard' (#2773)", async () => {
+  const heard = new Set()
+  const query = async () => [{ kind: 10002, pubkey: "f".repeat(64), created_at: 1, tags: [] }]
+  await followOutboxes({ vault: null, follows: [pk(1), pk(2)], relays: [], heard, query })
+  assert.equal(heard.size, 0)
+})
+
+test("a relay sending full pages of nothing asked for is paged once, not to FEED_MAX_PAGES (#2773)", async () => {
+  let pages = 0
+  const query = async ([url], filter) => {
+    if (url !== "wss://out.example.com") return []
+    pages++
+    return Array.from({ length: filter.limit }, (_, i) => ({ id: `${pages}-${i}`.padStart(64, "0"), pubkey: "f".repeat(64), kind: 1, created_at: Math.floor(Date.now() / 1000) - pages * 600 - i, tags: [], content: "", sig: "" }))
+  }
+  const vault = { feed: { query: async () => [], event: async () => ({ ok: true, message: "" }) } }
+  await syncFeed(vault, [pk(1), pk(2)], ["wss://mine.example.com"], { query, reach: async () => {}, outboxes: new Map([["wss://out.example.com", [pk(2)]]]) })
+  assert.equal(pages, 1)
+})
