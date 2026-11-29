@@ -194,11 +194,13 @@ export async function syncFeed(vault, follows, relays, { onProgress = () => {}, 
       // Only what was asked for: a relay (a follow's own outbox above all, whose address a follow's 10002 chose) can
       // answer with anyone's notes, and /feed takes any author's feed kinds and prunes by age only (Tron, #2773).
       const want = new Set(filter.authors)
-      const evs = page.filter(e => want.has(e?.pubkey) && FEED_KINDS.includes(e.kind) && !sent.has(e.id) && sent.add(e.id))
+      const asked = page.filter(e => want.has(e?.pubkey) && FEED_KINDS.includes(e.kind))
+      const evs = asked.filter(e => !sent.has(e.id) && sent.add(e.id))
       // A store Haven doesn't answer is counted, not thrown: one timeout no longer fails the whole sync (Tidy 6).
       const k = await storeAll(vault.feed, evs, { tally })
       if (k) onProgress({ done, of: follows.length, stored: (stored += k) })
-      if (page.length < FEED_PAGE) return
+      // A full page with nothing we asked for is a relay answering with something else: paging it further only costs.
+      if (page.length < FEED_PAGE || !asked.length) return
       const oldest = page.reduce((m, e) => Math.min(m, e.created_at), Infinity)
       const next = evs.length ? oldest : oldest - 1 // a page of nothing new is one second: step past it
       if (next < since || next === until) return
