@@ -31,6 +31,10 @@ struct MacRail: View {
                         settingsPaneRequest = .fipsMesh
                         selectedTab = .settings
                     }),
+                    ("Relay settings", {
+                        settingsPaneRequest = .relays
+                        selectedTab = .settings
+                    }),
                 ],
                 compact: true
             )

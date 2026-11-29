@@ -30,6 +30,8 @@ struct RelayMatrixView: View {
 
     @State private var searchRelays: [String] = SearchRelaySettings.relays
     @State private var selected: RelayDraft.Row?
+    /// The relay whose page (`RelayStatusPage`) is open, from the simple view.
+    @State private var relayPage: String?
     @State private var showingAdd = false
     @State private var newRelay = ""
     /// Nil until the published lists have been looked up.
@@ -233,6 +235,7 @@ struct RelayMatrixView: View {
                         showingAdd = true
                     },
                     useRecommended: { edit { RelayDraft.useRecommended($0, recommended: RelayMatrix.recommended) } },
+                    open: { relayPage = $0 },
                     advanced: $advanced,
                     locked: draft == nil || checking)
             }
@@ -340,6 +343,16 @@ struct RelayMatrixView: View {
                     selected = nil
                 })
             .environmentObject(configService)
+        }
+        .sheet(isPresented: Binding(get: { relayPage != nil }, set: { if !$0 { relayPage = nil } })) {
+            if let url = relayPage {
+                RelayStatusPage(
+                    url: url, probe: probe,
+                    jobs: { rows.first { $0.id == RelayMatrix.key(url) && !$0.removed }?.jobs },
+                    set: { job, on in edit { RelayDraft.setJob($0, url: url, job: job, on: on) } },
+                    block: { block(url); relayPage = nil },
+                    remove: { edit { RelayDraft.remove($0, key: RelayMatrix.key(url)) }; relayPage = nil })
+            }
         }
         .sheet(isPresented: $confirming) {
             if let plan { RelaySaveSheet(plan: plan, changes: changes, save: save, hasAccount: draft?.published.hasAccount ?? true) }
