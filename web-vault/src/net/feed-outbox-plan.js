@@ -69,48 +69,72 @@ export const followingRelays = account => {
 }
 
 const storeKey = me => `nv-follow-outboxes:${me}`
+// A follow found to have no usable list is asked again after this, not after the whole OUTBOX_LISTS_KEEP_MS: an
+// answer of nothing is the one a flaky relay also gives (Tron, #2773).
+export const OUTBOX_NONE_KEEP_MS = 3600_000
 
-/** The follows' write relays this browser kept for `me`, if under OUTBOX_LISTS_KEEP_MS old. -> Map or null */
-export function keptOutboxes(me, { storage = globalThis.localStorage, now = Date.now() } = {}) {
+// Kept as { at, lists: { pubkey: [url] }, none: { pubkey: askedAt } }. A store from before `none` (an empty list in
+// `lists`) reads as none since `at`. -> { at, lists: Map, none: Map } or null when missing or past the 24 h
+function readKept(me, storage, now) {
   try {
     const kept = JSON.parse(storage?.getItem(storeKey(me)) ?? "null")
     if (!kept || typeof kept.at !== "number" || now - kept.at >= OUTBOX_LISTS_KEEP_MS || typeof kept.lists !== "object") return null
-    return new Map(Object.entries(kept.lists).filter(([, v]) => Array.isArray(v)))
+    const lists = new Map(), none = new Map()
+    for (const [pk, v] of Object.entries(kept.lists)) if (Array.isArray(v)) v.length ? lists.set(pk, v) : none.set(pk, kept.at)
+    for (const [pk, t] of Object.entries(kept.none ?? {})) if (typeof t === "number") none.set(pk, t)
+    for (const [pk, t] of none) if (now - t >= OUTBOX_NONE_KEEP_MS || lists.has(pk)) none.delete(pk)
+    return { at: kept.at, lists, none }
   } catch { return null }
 }
 
-/** Keep the follows' write relays (KEEP_PER_FOLLOW each, usable ones only) for `me`. A full storage just isn't kept. */
-export function keepOutboxes(me, lists, { storage = globalThis.localStorage, now = Date.now() } = {}) {
-  const out = {}
+/** The follows' write relays this browser kept for `me`, if under OUTBOX_LISTS_KEEP_MS old; a follow with no list is
+ *  in it ([]) only for OUTBOX_NONE_KEEP_MS after they were asked. -> Map or null */
+export function keptOutboxes(me, { storage = globalThis.localStorage, now = Date.now() } = {}) {
+  const kept = readKept(me, storage, now)
+  if (!kept) return null
+  const out = new Map(kept.lists)
+  for (const pk of kept.none.keys()) out.set(pk, [])
+  return out
+}
+
+/** Keep the follows' write relays (KEEP_PER_FOLLOW each, usable ones only) for `me`, dated `at`. A follow whose list
+ *  has nothing usable is kept as "none" since `noneAt.get(pk)` (or `now`). A full storage just isn't kept. */
+export function keepOutboxes(me, lists, { storage = globalThis.localStorage, now = Date.now(), at = now, noneAt = new Map() } = {}) {
+  const out = {}, none = {}
   for (const [pk, urls] of lists) {
     const usable = [...new Set((urls ?? []).map(outboxKey).filter(Boolean))].slice(0, KEEP_PER_FOLLOW)
-    out[pk] = usable // [] too: "asked, no list", so the next load doesn't ask again for 24 h
+    if (usable.length) out[pk] = usable
+    else none[pk] = noneAt.get(pk) ?? now
   }
-  try { storage?.setItem(storeKey(me), JSON.stringify({ at: now, lists: out })) } catch {}
+  try { storage?.setItem(storeKey(me), JSON.stringify({ at, lists: out, none })) } catch {}
 }
 
 /**
  * The Following feed's extra relays for `me`: the follows' write relays kept in this browser (24 h), the follows not
- * in them asked for (followOutboxes: Haven, then your relays and the index relays), then outboxPlan. Never throws:
- * a failed ask plans from what is known. -> Map url -> [pubkey]
+ * in them asked for (followOutboxes: Haven, then your relays and the index relays), then outboxPlan. A follow is kept
+ * as having no list only when their ask brought back something (followOutboxes `heard`): one whose ask failed isn't
+ * kept at all and is asked again on the next load. Never throws: a failed ask plans from what is known.
+ * -> Map url -> [pubkey]
  */
 export async function followingPlan({ me, vault, follows, relays, storage = globalThis.localStorage, now = Date.now(), fetch = followOutboxes, maxExtra = OUTBOX_EXTRA_RELAYS }) {
-  const kept = keptOutboxes(me, { storage, now })
-  const lists = new Map(kept ?? [])
+  const kept = readKept(me, storage, now)
+  const lists = new Map(kept?.lists ?? []), noneAt = new Map(kept?.none ?? [])
+  for (const pk of noneAt.keys()) lists.set(pk, [])
   const missing = [...new Set(follows)].filter(pk => !lists.has(pk))
   if (missing.length) {
-    const got = await Promise.resolve(fetch({ vault, follows: missing, relays })).catch(() => null)
+    const heard = new Set()
+    const got = await Promise.resolve(fetch({ vault, follows: missing, relays, heard })).catch(() => null)
     if (got) {
-      for (const pk of missing) lists.set(pk, got.get(pk) ?? [])
+      let changed = false
+      for (const pk of missing) {
+        const urls = got.get(pk) ?? []
+        if (urls.length) { lists.set(pk, urls); changed = true } else if (heard.has(pk)) { lists.set(pk, []); noneAt.set(pk, now); changed = true }
+      }
       // Kept with the old date when only the new follows were asked: the 24 h are for the whole set.
-      keepOutboxes(me, lists, { storage, now: kept ? keptAt(me, storage) ?? now : now })
+      if (changed) keepOutboxes(me, lists, { storage, now, at: kept?.at ?? now, noneAt })
     }
   }
   return outboxPlan(follows, lists, relays, maxExtra)
-}
-
-function keptAt(me, storage) {
-  try { return JSON.parse(storage?.getItem(storeKey(me)) ?? "null")?.at ?? null } catch { return null }
 }
 
 /** The authors of `plan` (Map url -> [pubkey]) who are also in `part`, per relay; relays left with none dropped.
@@ -122,11 +146,18 @@ export function planFor(plan, part) {
 
 // One plan per account and follow set this page: the Feed screen, its live watch and the first-run fill share it.
 let held = null // { key, plan: Promise<Map> }
-/** followingPlan, worked out once for this account and follow set (a follow added or dropped plans again).
+/** A short fingerprint of a list of strings, order-free (FNV-1a over the sorted list). */
+function fingerprint(list) {
+  let h = 0x811c9dc5
+  for (const s of [...list].sort()) for (let i = 0; i <= s.length; i++) h = Math.imul(h ^ (i < s.length ? s.charCodeAt(i) : 10), 16777619)
+  return `${list.length}.${(h >>> 0).toString(36)}`
+}
+/** followingPlan, worked out once for this account, follow set and relays (any follow added or dropped plans again),
+ *  and again each OUTBOX_NONE_KEEP_MS so a tab left open picks up lists that were missing or have aged out.
  *  -> Promise<Map url -> [pubkey]>, never rejecting */
-export function sharedFollowingPlan({ me, vault, follows, relays, ...opts }) {
-  const key = `${me}|${follows.length}|${follows[0] ?? ""}|${follows.at(-1) ?? ""}|${[...relays].sort().join(",")}`
-  if (held?.key !== key) held = { key, plan: followingPlan({ me, vault, follows, relays, ...opts }).catch(() => new Map()) }
+export function sharedFollowingPlan({ me, vault, follows, relays, now = Date.now(), ...opts }) {
+  const key = `${me}|${fingerprint(follows)}|${[...relays].sort().join(",")}|${Math.floor(now / OUTBOX_NONE_KEEP_MS)}`
+  if (held?.key !== key) held = { key, plan: followingPlan({ me, vault, follows, relays, now, ...opts }).catch(() => new Map()) }
   return held.plan
 }
 /** Forget the shared plan (tests; an account switch plans again anyway, its key differs). */

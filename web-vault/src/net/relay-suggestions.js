@@ -80,9 +80,12 @@ const CHUNK = 200
 
 /**
  * The follows' write relays: Haven's copies first, then the user's read relays and the index relays for the rest
- * (200 authors an ask, as profiles.js). -> Map pubkey -> write relays
+ * (200 authors an ask, as profiles.js). `heard` (a Set, optional) gets every follow whose answer can be trusted to
+ * mean something: those Haven had a list for, and those in an ask that brought back at least one list. A failed ask
+ * comes back as [] (and a relay that stalls looks the same as one that answered, nostr-tools' eoseTimeout), so a
+ * follow in an ask that brought back nothing isn't known to have no list (Tron, #2773). -> Map pubkey -> write relays
  */
-export async function followOutboxes({ vault, follows, relays, query = (r, f, o) => pool.querySync(r, f, o) }) {
+export async function followOutboxes({ vault, follows, relays, heard = null, query = (r, f, o) => pool.querySync(r, f, o) }) {
   const want = uniq(follows), events = []
   for (let i = 0; i < want.length; i += CHUNK) {
     const chunk = want.slice(i, i + CHUNK)
@@ -92,8 +95,11 @@ export async function followOutboxes({ vault, follows, relays, query = (r, f, o)
   const missing = want.filter(pk => !have.has(pk)), asks = []
   const ask = uniq([...relays, ...PROFILE_RELAYS])
   for (let i = 0; i < missing.length; i += CHUNK) {
-    asks.push(query(ask, { kinds: [10002], authors: missing.slice(i, i + CHUNK) }, { maxWait: 6000 }).catch(() => []))
+    const authors = missing.slice(i, i + CHUNK)
+    asks.push(Promise.resolve(query(ask, { kinds: [10002], authors }, { maxWait: 6000 })).catch(() => [])
+      .then(evs => { if (heard && evs.some(e => e?.kind === 10002)) authors.forEach(pk => heard.add(pk)); return evs }))
   }
+  if (heard) have.forEach(pk => heard.add(pk))
   for (const evs of await Promise.all(asks)) events.push(...evs)
   return outboxFrom(events, want)
 }

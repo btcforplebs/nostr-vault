@@ -255,7 +255,9 @@ export function FeedScreen({ ctx }) {
         const part = follows.slice(i, i + 250)
         const asks = [pool.querySync(followRelays, { kinds: FEED_KINDS, authors: part, until, limit: 200 }, { maxWait: 8000 }),
           ...planFor(await outboxes(), part).map(([url, authors]) => pool.querySync([url], { kinds: FEED_KINDS, authors, until, limit: 200 }, { maxWait: 8000 }).catch(() => []))]
-        for (const ev of (await Promise.all(asks)).flat()) await vault.feed.event(ev)
+        // Only the follows asked about and the feed's kinds: a follow's outbox can answer with anyone's (Tron, #2773).
+        const want = new Set(part)
+        for (const ev of (await Promise.all(asks)).flat()) if (want.has(ev?.pubkey) && FEED_KINDS.includes(ev.kind)) await vault.feed.event(ev)
       }
       more = await readFeed(vault, follows, { limit: page, until })
     }
