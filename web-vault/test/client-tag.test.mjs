@@ -9,6 +9,9 @@ import { pool } from "../src/net/pool.js"
 import { publishNote } from "../src/net/sync.js"
 import { publishAction, reactionTemplate, repostTemplate } from "../src/net/actions.js"
 import { CLIENT_NAME, LINUX_CLIENT_NAME, LINUX_UA_MARK, appendClientTag, clientName } from "../src/net/client-tag.js"
+import { setInboxLookup } from "../src/net/inbox-targets.js"
+// Not about inboxes or relay hints: no list is looked up on a real relay here (inbox-targets / relay-hints tests).
+setInboxLookup(async () => new Map())
 
 const src = path => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8")
 const IOS = src("HavenApp/HavenApp/Services/EventPublisher.swift")

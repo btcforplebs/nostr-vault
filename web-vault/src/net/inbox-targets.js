@@ -105,30 +105,43 @@ const newestPer = (events, want) => {
   return best
 }
 
+/** A kind 10002's outbox relays (r tags without a "read" marker), on the same terms as inboxesOf. */
+export function outboxesOf(ev) {
+  const out = []
+  for (const t of ev?.tags ?? []) {
+    if (t[0] !== "r" || t[2] === "read" || typeof t[1] !== "string") continue
+    const url = norm(t[1])
+    if (!isPublicRelay(url) || isDead(url) || out.some(u => key(u) === key(url))) continue
+    out.push(url)
+    if (out.length >= INBOX_RELAYS_PER_PERSON) break
+  }
+  return out
+}
+
 /**
- * Each person's inbox relays: what this session already holds (under 24 h old), then Haven's /feed (feed sync keeps
- * follows' kind 10002 there), then one ask to the index relays and `relays` that waits at most `wait` ms. Someone still
- * unknown is left out, not waited on. -> Map pubkey -> [url] (only people with at least one inbox)
+ * Each person's relay list: what this session already holds (under 24 h old; a miss 10 min), then Haven's /feed (feed
+ * sync keeps follows' kind 10002 there), then one ask to the index relays and `relays` that waits at most `wait` ms.
+ * -> Map pubkey -> { inbox: [url], outbox: [url] } (only people whose list was found)
  */
-export async function inboxListsFor(pubkeys, { vault, relays = [], wait = INBOX_LIST_WAIT_MS, now = Date.now(), query = (r, f, o) => pool.querySync(r, f, o) } = {}) {
+export async function relayListsFor(pubkeys, { vault, relays = [], wait = INBOX_LIST_WAIT_MS, now = Date.now(), query = (r, f, o) => pool.querySync(r, f, o) } = {}) {
   const want = uniq(pubkeys)
-  const out = new Map()
+  const found = pk => (lists.get(pk)?.created_at ?? 0) > 0
   const fresh = pk => {
     const held = lists.get(pk)
-    return held && now - held.at < (held.urls.length ? INBOX_LIST_KEEP_MS : INBOX_MISS_KEEP_MS)
+    return held && now - held.at < (found(pk) ? INBOX_LIST_KEEP_MS : INBOX_MISS_KEEP_MS)
   }
   const keep = (pk, ev) => {
     const held = lists.get(pk)
     // A newer list wins; an older copy (a stale /feed one) never replaces one this session saw.
     if (held?.created_at > ev.created_at) return
-    lists.set(pk, { urls: inboxesOf(ev), at: now, created_at: ev.created_at })
+    lists.set(pk, { inbox: inboxesOf(ev), outbox: outboxesOf(ev), at: now, created_at: ev.created_at })
   }
   let missing = want.filter(pk => !fresh(pk))
   if (missing.length && vault?.feed) {
     const saved = await Promise.resolve(vault.feed.query({ kinds: [10002], authors: missing })).catch(() => [])
     // Haven's copy stands for this session; it is replaced once the 24 h are up and the network has a newer one.
     for (const [pk, ev] of newestPer(saved, new Set(missing))) keep(pk, ev)
-    missing = missing.filter(pk => !lists.has(pk) || !lists.get(pk).urls.length && !fresh(pk))
+    missing = missing.filter(pk => !fresh(pk))
   }
   if (missing.length) {
     const ask = uniq([...PROFILE_RELAYS, ...relays.map(norm)]).filter(u => isPublicRelay(u) && !isDead(u))
@@ -136,20 +149,43 @@ export async function inboxListsFor(pubkeys, { vault, relays = [], wait = INBOX_
     const best = newestPer(got, new Set(missing))
     for (const pk of missing) {
       if (best.has(pk)) keep(pk, best.get(pk))
-      else if (!lists.get(pk)?.urls.length) lists.set(pk, { urls: [], at: now, created_at: 0 })
+      else if (!found(pk)) lists.set(pk, { inbox: [], outbox: [], at: now, created_at: 0 })
     }
   }
-  for (const pk of want) { const urls = lists.get(pk)?.urls ?? []; if (urls.length) out.set(pk, urls) }
+  const out = new Map()
+  for (const pk of want) if (found(pk)) { const { inbox, outbox } = lists.get(pk); out.set(pk, { inbox, outbox }) }
   return out
 }
 
-// Where sendToInboxes and the thread screen (thread.js) find lists. Tests of the publish paths that aren't about inboxes
-// swap it for one that asks no relay (setInboxLookup), so a stubbed publish never opens a real socket for a list.
-let defaultLookup = inboxListsFor
-/** Replace the lookup the publish paths use (null puts inboxListsFor back). For tests. */
-export const setInboxLookup = f => { defaultLookup = f ?? inboxListsFor }
+/** Each person's inbox relays (relayListsFor). -> Map pubkey -> [url] (only people with at least one inbox) */
+export async function inboxListsFor(pubkeys, opts) {
+  const out = new Map()
+  for (const [pk, l] of await relayListsFor(pubkeys, opts)) if (l.inbox.length) out.set(pk, l.inbox)
+  return out
+}
+
+/** Each person's first outbox relay, the relay hint a tag naming them or their note carries (relayListsFor).
+ *  -> Map pubkey -> url (only people with an outbox) */
+export async function outboxHintsFor(pubkeys, opts) {
+  const out = new Map()
+  for (const [pk, l] of await relayListsFor(pubkeys, opts)) if (l.outbox.length) out.set(pk, l.outbox[0])
+  return out
+}
+
+// Where sendToInboxes, the thread screen (thread.js) and the relay hints (relay-hints.js) find lists. Tests of the
+// publish paths that aren't about these swap them for ones that ask no relay (setInboxLookup), so a stubbed publish
+// never opens a real socket for a list.
+let defaultLookup = inboxListsFor, defaultHints = outboxHintsFor
+/** Replace the inbox lookup (null puts inboxListsFor back); `hints` likewise for the relay hints, which a swapped inbox
+ *  lookup also turns off unless given. For tests. */
+export const setInboxLookup = (f, hints) => {
+  defaultLookup = f ?? inboxListsFor
+  defaultHints = hints ?? (f ? async () => new Map() : outboxHintsFor)
+}
 /** The lookup in use (inboxListsFor unless a test swapped it): the thread screen reads authors' inboxes through it. */
 export const lookupInboxes = (...a) => defaultLookup(...a)
+/** The hint lookup in use (outboxHintsFor unless a test swapped it). */
+export const lookupHints = (...a) => defaultHints(...a)
 
 /**
  * Send a signed `event` to the inboxes of the people it tags, past the relays it already went to (`sentTo`). Never
