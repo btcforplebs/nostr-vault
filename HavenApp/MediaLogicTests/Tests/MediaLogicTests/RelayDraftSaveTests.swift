@@ -124,4 +124,14 @@ final class RelayDraftSaveTests: XCTestCase {
         XCTAssertEqual(RelayDraft.cachedDMs(["wss://relay.damus.io"], signedAt: 100), ["wss://relay.damus.io"])
         XCTAssertEqual(RelayDraft.cachedDMs(nil, signedAt: 100), [])
     }
+
+    func testEmptySignedDMListClearsHeldList() {
+        // A signed empty 10050 moves the stamp, so the old (maybe disk) list
+        // must go with it, or Save's fallback would hand that list back.
+        var cache: [String: [String]] = ["owner": ["wss://evil.example"]]
+        cache["owner"] = RelayDraft.heldDMs(afterSigned: [])
+        XCTAssertNil(cache["owner"])
+        XCTAssertEqual(RelayDraft.cachedDMs(cache["owner"], signedAt: 900), [])
+        XCTAssertEqual(RelayDraft.heldDMs(afterSigned: ["wss://relay.damus.io"]), ["wss://relay.damus.io"])
+    }
 }

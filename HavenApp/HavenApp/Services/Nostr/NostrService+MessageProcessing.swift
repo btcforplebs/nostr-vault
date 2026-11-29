@@ -116,7 +116,7 @@ extension NostrService {
                     self.dmRelaysInFlight.remove(pubkey)
                     guard RelayDraft.keepsDMList(signed: signed, createdAt: createdAt, than: self.dmRelayListCreatedAt[pubkey]) else { return }
                     self.dmRelayListCreatedAt[pubkey] = createdAt
-                    if !dmRelays.isEmpty { self.dmRelayLists[pubkey] = dmRelays }
+                    self.dmRelayLists[pubkey] = RelayDraft.heldDMs(afterSigned: dmRelays)
                     self.saveProfilesThrottled()
                 }
                 return

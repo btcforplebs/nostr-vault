@@ -88,6 +88,13 @@ enum RelayDraft {
         return held.map { createdAt >= $0 } ?? true
     }
 
+    /// What the cache holds after a signed 10050 passes `keepsDMList`: exactly
+    /// what it says. An empty one removes the entry, so an older or disk copy
+    /// can't sit under a fresh signed stamp (Tron #2741).
+    static func heldDMs(afterSigned relays: [String]) -> [String]? {
+        relays.isEmpty ? nil : relays
+    }
+
     /// Save's DM list when no 10050 was found: the cached copy only if a signed
     /// one arrived this session (`signedAt`). The disk cache predates the
     /// signature check, so a copy loaded from it alone is not trusted.
