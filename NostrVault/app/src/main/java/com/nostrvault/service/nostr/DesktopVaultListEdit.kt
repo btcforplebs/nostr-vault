@@ -196,7 +196,7 @@ object DesktopVaultListEdit {
         }
         if (event == null || !event.pubkey.equals(owner, ignoreCase = true)) return Outcome.NotSigned
         if (list == DesktopVaultList.INBOX) {
-            nostr.configStore.update { it.copy(dmRelaysUpdatedAt = System.currentTimeMillis() / 1000) }
+            nostr.configStore.update { it.copy(dmRelaysUpdatedAt = System.currentTimeMillis() / 1000, dmRelaysHeldAt = null) }
         }
         nostr.postEvent(event)
         // Ours is now the newest: Media Servers merges from it next time.

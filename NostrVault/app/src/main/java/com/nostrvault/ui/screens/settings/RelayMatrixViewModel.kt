@@ -101,14 +101,14 @@ class RelayMatrixViewModel @Inject constructor(
         // Rows and speed dots at once, from what this phone has: the lookup
         // waits on its slowest relay, up to 6 s (sweep 11-01).
         val opening = configStore.config.value.let { cfg ->
-            RelayDraft.start(RelayMatrix.lists(cfg), nostrService.cachedOwnerRelayLists(), pinned(cfg))
+            RelayDraft.start(RelayMatrix.lists(cfg), nostrService.cachedOwnerRelayLists(), pinned(cfg), RelayDraft.stamps(cfg))
         }
         _draft.value = opening
         probe(RelayMatrix.needingProbe(opening.layout.map { it.url }, _results.value.keys))
         viewModelScope.launch {
             val published = runCatching { nostrService.lookupOwnerRelayLists() }.getOrElse { RelayDraft.Published() }
             val cfg = configStore.config.value
-            val looked = RelayDraft.start(RelayMatrix.lists(cfg), published, pinned(cfg))
+            val looked = RelayDraft.start(RelayMatrix.lists(cfg), published, pinned(cfg), RelayDraft.stamps(cfg))
             val state = RelayDraft.replay(looked, editsWhileChecking.orEmpty())
             editsWhileChecking = null
             _draft.value = state
@@ -207,24 +207,41 @@ class RelayMatrixViewModel @Inject constructor(
         val plan = plan() ?: return
         configStore.update { cfg ->
             RelayMatrix.applying(state.draft, cfg).let {
-                if (plan.dmRelays != null) it.copy(dmRelaysUpdatedAt = System.currentTimeMillis() / 1000) else it
+                // Any DM edit, published or kept here: launch adopts a published copy only when it is newer (D5).
+                val edited = state.draft.dms.map(RelayMatrix::key).toSet() != state.start.dms.map(RelayMatrix::key).toSet()
+                if (edited) it.copy(dmRelaysUpdatedAt = System.currentTimeMillis() / 1000) else it
             }.let {
                 // Edited here: kept until a newer relay list is published elsewhere.
                 val edited = state.draft.read != state.start.read || state.draft.write != state.start.write
                 if (edited) it.copy(relayListUpdatedAt = System.currentTimeMillis() / 1000) else it
+            }.let {
+                // Only an edit Save held here goes over the published list at the next open; a publish ends it.
+                val now = System.currentTimeMillis() / 1000
+                it.copy(
+                    relayListHeldAt = if (plan.relayListHeld) now else if (plan.relayListTags != null) null else it.relayListHeldAt,
+                    dmRelaysHeldAt = if (plan.dmListHeld) now else if (plan.dmRelays != null) null else it.dmRelaysHeldAt,
+                )
             }
         }
         _notPublished.value = emptyList()
         val p = state.published
-        val notPublished = { name: String -> { ok: Boolean -> if (!ok) _notPublished.update { it + name } } }
+        // A publish that fails keeps the edit on this device: held again, so reopening doesn't undo it (D5).
+        val notPublished = { name: String, hold: (HavenConfig, Long) -> HavenConfig ->
+            { ok: Boolean ->
+                if (!ok) {
+                    _notPublished.update { it + name }
+                    configStore.update { hold(it, System.currentTimeMillis() / 1000) }
+                }
+            }
+        }
         // Save edits the newest copy, fetched now; the published copy the screen opened with is what it changed.
         plan.relayListTags?.let {
             nostrService.publishOwnerRelayListTags(
                 it, before = p.relayListBefore, openedAt = p.relayListAt,
-                onDone = notPublished("Relay list"),
+                onDone = notPublished("Relay list") { c, now -> c.copy(relayListHeldAt = now) },
             )
         }
-        plan.dmRelays?.let { nostrService.publishDMRelayList(it, before = p.dmsBefore, openedAt = p.dmListAt, onDone = notPublished("DM inbox")) }
+        plan.dmRelays?.let { nostrService.publishDMRelayList(it, before = p.dmsBefore, openedAt = p.dmListAt, onDone = notPublished("DM inbox") { c, now -> c.copy(dmRelaysHeldAt = now) }) }
         _draft.value = RelayDraft.saved(state, plan)
     }
 

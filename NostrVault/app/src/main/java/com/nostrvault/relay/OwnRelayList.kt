@@ -65,6 +65,7 @@ object OwnRelayList {
             feedRelays = newRead.ifEmpty { config.feedRelays },
             blastrRelays = newWrite.ifEmpty { config.blastrRelays },
             relayListUpdatedAt = publishedAt,
+            relayListHeldAt = null,
         )
     }
 }

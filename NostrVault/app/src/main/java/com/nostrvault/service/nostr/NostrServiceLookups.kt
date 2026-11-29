@@ -48,7 +48,7 @@ internal const val RELAY_LIST_BATCH_MS = 50L
         if (event.kind != 10002 || ownerHexPubkey.isBlank() || !event.pubkey.equals(ownerHexPubkey, ignoreCase = true)) return
         if (event.createdAt <= (configStore.config.value.relayListUpdatedAt ?: 0L)) return
         configStore.update {
-            if (event.createdAt > (it.relayListUpdatedAt ?: 0L)) it.copy(relayListUpdatedAt = event.createdAt) else it
+            if (event.createdAt > (it.relayListUpdatedAt ?: 0L)) it.copy(relayListUpdatedAt = event.createdAt, relayListHeldAt = null) else it
         }
     }
 

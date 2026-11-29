@@ -344,7 +344,7 @@ class VaultDashboardViewModel @Inject constructor(
      */
     /** The Relays page's count: this device's lists joined with the published ones it has cached. */
     fun relayCount(cfg: HavenConfig): Int = RelayDraft.count(
-        RelayDraft.start(RelayMatrix.lists(cfg), nostrService.cachedOwnerRelayLists(), RelayDraft.pinned(cfg)),
+        RelayDraft.start(RelayMatrix.lists(cfg), nostrService.cachedOwnerRelayLists(), RelayDraft.pinned(cfg), RelayDraft.stamps(cfg)),
     )
 
     fun setAutoStart(enabled: Boolean) = configStore.update { it.copy(autoStartRelay = enabled) }

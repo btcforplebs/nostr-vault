@@ -135,6 +135,14 @@ data class HavenConfig(
      * null = never set. See [OwnRelayList].
      */
     val relayListUpdatedAt: Long? = null,
+    /**
+     * When a Save in Settings > Relays kept a Read/Write edit on this device only
+     * (the published list wasn't known), in Unix seconds. Only this lets the
+     * device's lists go over the published one there ([RelayDraft.overlays]);
+     * cleared when a 10002 is published or adopted. [dmRelaysHeldAt]: same for DMs.
+     */
+    val relayListHeldAt: Long? = null,
+    val dmRelaysHeldAt: Long? = null,
     /** Never connect: published as the blocked relay list (NIP-51 kind 10006). See [RelayBlocklist]. */
     val blockedRelays: List<String> = emptyList(),
 
