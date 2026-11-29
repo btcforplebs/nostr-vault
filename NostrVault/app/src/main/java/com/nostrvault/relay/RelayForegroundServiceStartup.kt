@@ -301,10 +301,25 @@ import kotlinx.coroutines.withTimeoutOrNull
         }
         val relayDataDir = File(filesDir, "relay_data")
         // Compare only: no dial, and a waiting mesh hand-over stays for the start below (P6).
-        val saved = RelayConfiguration.comparedInputs(loadSavedConfig(), relayDataDir)
-        if (saved == launchedInputs) {
+        val config = loadSavedConfig()
+        val saved = RelayConfiguration.comparedInputs(config, relayDataDir)
+        val running = launchedInputs
+        if (saved == running) {
             Log.i(TAG, "Settings restart skipped: relay already runs the saved config")
             return
+        }
+        // Only Read, Write, DMs or Import changed (Settings > Relays): the running relay takes the new
+        // lists in place, keeping its databases and local sockets open (perf review 2026-11-28 #5).
+        if (running != null && RelayConfiguration.onlyListsDiffer(saved, running)) {
+            RelayConfiguration.writeReloadableListFiles(config, saved, relayDataDir)
+            when (val result = HavenBridge.reloadRelayLists()) {
+                0, 1 -> {
+                    launchedInputs = saved
+                    Log.i(TAG, "Relay lists changed; relay reloaded them in place (no restart)")
+                    return
+                }
+                else -> Log.w(TAG, "Relay list reload unavailable ($result); restarting relay instead")
+            }
         }
 
         Log.i(TAG, "Relay settings changed; restarting relay to apply them")

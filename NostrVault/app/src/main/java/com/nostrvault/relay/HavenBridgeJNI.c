@@ -64,6 +64,7 @@ extern char* CashuWalletCallC(int handle, char* method, char* args);
 extern void CashuWalletCloseC(int handle);
 extern void SetAppForegroundC(int on);
 extern void TrimMemoryC(void);
+extern int ReloadRelayListsC(void);
 extern void UpdateBlacklistC(const char* npubsJSON);
 extern int BackupDatabaseC(const char* outputPath);
 extern int RestoreDatabaseC(const char* inputPath);
@@ -192,6 +193,11 @@ Java_com_nostrvault_relay_HavenBridge_setAppForeground(JNIEnv *env, jobject thiz
 JNIEXPORT void JNICALL
 Java_com_nostrvault_relay_HavenBridge_trimMemory(JNIEnv *env, jobject thiz) {
     TrimMemoryC();
+}
+
+JNIEXPORT jint JNICALL
+Java_com_nostrvault_relay_HavenBridge_reloadRelayListsNative(JNIEnv *env, jobject thiz) {
+    return ReloadRelayListsC();
 }
 
 JNIEXPORT void JNICALL

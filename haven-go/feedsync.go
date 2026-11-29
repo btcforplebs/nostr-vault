@@ -356,10 +356,10 @@ func feedSyncRelays() []string {
 		return config.FeedSyncRelays
 	}
 	set := make(map[string]struct{})
-	for _, r := range config.BlastrRelays {
+	for _, r := range blastrRelays() {
 		set[r] = struct{}{}
 	}
-	for _, r := range config.ImportSeedRelays {
+	for _, r := range importSeedRelays() {
 		set[r] = struct{}{}
 	}
 	relays := make([]string, 0, len(set))

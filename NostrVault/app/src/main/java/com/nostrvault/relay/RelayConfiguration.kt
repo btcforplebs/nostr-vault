@@ -483,9 +483,8 @@ object RelayConfiguration {
             file.writeText(npubListJson(content))
             HavenBridge.setEnv(envKey, file.absolutePath)
         }
-        write("IMPORT_SEED_RELAYS_FILE", config.importSeedRelaysFile, inputs.importSeedRelays)
-        write("BLASTR_RELAYS_FILE", config.blastrRelaysFile, inputs.blastrRelays)
-        write("DM_RELAYS_FILE", DM_RELAYS_FILE_NAME, inputs.dmRelays)
+        // The lists a Save reloads in place: one writer, so start and reload can't drift apart.
+        writeReloadableListFiles(config, inputs, relayDataDir)
         // Read once at start; blocks made while it runs reach it through
         // HavenBridge.updateBlacklist. Not a launch input: a block must not
         // restart the relay.
@@ -497,6 +496,27 @@ object RelayConfiguration {
         val reachFile = File(relayDataDir, AccountReach.FILE_NAME)
         reachFile.writeText(AccountReach.fileJson(inputs.accountReach))
         HavenBridge.setEnv("ACCOUNT_REACH_FILE", reachFile.absolutePath)
+    }
+
+    /**
+     * Whether [saved] differs from [running] only in the relay lists a running relay can reload
+     * (blastr, DM, seed: [writeReloadableListFiles], HavenBridge.reloadRelayLists), so a Settings >
+     * Relays Save needs no restart (perf review 2026-11-28 #5).
+     */
+    fun onlyListsDiffer(saved: LaunchInputs, running: LaunchInputs): Boolean = saved != running &&
+        saved.copy(importSeedRelays = running.importSeedRelays, blastrRelays = running.blastrRelays, dmRelays = running.dmRelays) == running
+
+    /** The list files a running relay reloads, written from [inputs] as a start writes them. */
+    fun writeReloadableListFiles(config: HavenConfig, inputs: LaunchInputs, relayDataDir: File) {
+        fun write(envKey: String, fileName: String, content: List<String>) {
+            if (fileName.isEmpty()) return
+            val file = File(relayDataDir, fileName)
+            file.writeText(npubListJson(content))
+            HavenBridge.setEnv(envKey, file.absolutePath)
+        }
+        write("IMPORT_SEED_RELAYS_FILE", config.importSeedRelaysFile, inputs.importSeedRelays)
+        write("BLASTR_RELAYS_FILE", config.blastrRelaysFile, inputs.blastrRelays)
+        write("DM_RELAYS_FILE", DM_RELAYS_FILE_NAME, inputs.dmRelays)
     }
 
     /** A JSON array of plain strings (npubs, relay URLs), as the relay reads it. */

@@ -55,7 +55,7 @@ func blast(ctx context.Context, ev *nostr.Event) blastResult {
 	timeout := time.Second * time.Duration(config.BlastrTimeoutSeconds)
 	const maxRetries = 2
 
-	for _, url := range config.BlastrRelays {
+	for _, url := range blastrRelays() {
 		wg.Add(1)
 		go func(relayURL string) {
 			// wg.Done must run even if publishing panics, otherwise

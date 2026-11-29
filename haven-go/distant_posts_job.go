@@ -76,7 +76,7 @@ func distantSince(now time.Time) int64 {
 // fetchDistantPosts asks the seed relays for authors' feed notes since
 // since and keeps them in feedDB. Returns how many were new.
 func fetchDistantPosts(ctx context.Context, pool *nostr.SimplePool, authors []string, since int64) int {
-	relays := config.ImportSeedRelays
+	relays := importSeedRelays()
 	if pool == nil || feedDB == nil || len(authors) == 0 || len(relays) == 0 {
 		return 0
 	}

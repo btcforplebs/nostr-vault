@@ -44,7 +44,7 @@ func importRelays() []string {
 	if r := reachableImportRelays.Load(); r != nil {
 		return *r
 	}
-	return config.ImportSeedRelays
+	return importSeedRelays()
 }
 
 // ensureImportRelays checks connectivity to all import seed relays and
@@ -53,9 +53,9 @@ func importRelays() []string {
 // NOTE: never calls os.Exit — in C-shared / iOS embedded mode that would
 // terminate the entire host app process.
 func ensureImportRelays() bool {
-	reachable := make([]string, 0, len(config.ImportSeedRelays))
+	reachable := make([]string, 0, len(importSeedRelays()))
 	log.Println("🧪 Testing import relays")
-	for _, relay := range config.ImportSeedRelays {
+	for _, relay := range importSeedRelays() {
 		if _, err := pool.EnsureRelay(relay); err != nil {
 			if ov := importOtherVaultRelay(); (ov != "" && nostr.NormalizeURL(ov) == nostr.NormalizeURL(relay)) || otherVaultSeed(relay) {
 				// "Copy from my other vault" adds that vault (over the mesh,
@@ -74,7 +74,7 @@ func ensureImportRelays() bool {
 		}
 	}
 	reachableImportRelays.Store(&reachable)
-	nErrors := len(config.ImportSeedRelays) - len(reachable)
+	nErrors := len(importSeedRelays()) - len(reachable)
 	if nErrors == 0 {
 		slog.Info("✅ All relays connected successfully")
 		return true
@@ -187,7 +187,10 @@ func subscribeInboxAndChat(ctx context.Context) {
 	// their targets in place; apply them once, before any sync round.
 	sweepDeleteRequests(ctx, outboxDB)
 
-	relays := withAccountInboxRelays(ctx, inboxRelays())
+	// The relays follow Settings > Relays edits while the relay runs (inbox_live.go).
+	// The reload channel is taken first: the start set can take up to 8 s to fetch.
+	inboxReload := relayListsChanged()
+	inbox := watchInboxRelays(ctx, inboxReload, withAccountInboxRelays(ctx, inboxRelays()))
 
 	pTags := slices.Collect(maps.Keys(whitelist()))
 
@@ -305,7 +308,7 @@ func subscribeInboxAndChat(ctx context.Context) {
 	}
 
 	isSeedRelay := func(url string) bool {
-		return slices.Contains(config.ImportSeedRelays, url)
+		return slices.Contains(importSeedRelays(), url)
 	}
 
 	// runCatchup reconciles each relay via NIP-77 when supported, collecting
@@ -319,6 +322,7 @@ func subscribeInboxAndChat(ctx context.Context) {
 		// Captured before any fetching so events arriving mid-round aren't
 		// skipped: the fallback queries below re-query from lastSeen-60.
 		roundStart := nostr.Timestamp(time.Now().Unix())
+		relays := inbox.get()
 		// Re-check cached transient rejects against the live WoT/blacklist: an
 		// author admitted since their event was rejected (the WoT is recomputed
 		// on a 24h ticker) gets that event re-offered and imported this round,
@@ -566,7 +570,7 @@ func subscribeInboxAndChat(ctx context.Context) {
 	// events too, and a wrap's created_at is randomized up to 2 days into the
 	// past, so a DM sent right now is usually older than lastSeen and the
 	// filter below drops it until the next catch-up round.
-	runsafe.Go("inbox.liveGiftWraps", func() { subscribeLiveGiftWraps(ctx, relays, pTags, wdbInbox, wdbChat, rejects) })
+	runsafe.Go("inbox.liveGiftWraps", func() { subscribeLiveGiftWraps(ctx, inbox, pTags, wdbInbox, wdbChat, rejects) })
 
 	// Live subscription with reconnect. SubscribeMany's channel closes when the
 	// context is cancelled or all relays send CLOSED; the previous code treated
@@ -578,9 +582,13 @@ func subscribeInboxAndChat(ctx context.Context) {
 		seen.Store(time.Now().Add(-time.Hour).Unix())
 		for ctx.Err() == nil {
 			since := nostr.Timestamp(seen.Load())
-			for ev := range pool.SubscribeMany(ctx, relays, givenZapsFilter(pTags, &since)) {
+			relays, sub, end := inbox.session(ctx)
+			for ev := range pool.SubscribeMany(sub, relays, givenZapsFilter(pTags, &since)) {
 				processInboxEvent(ctx, ev, wdbInbox, wdbChat, nil, rejects, false)
 				advance(&seen, ev.CreatedAt)
+			}
+			if end() {
+				continue
 			}
 			select {
 			case <-ctx.Done():
@@ -590,7 +598,7 @@ func subscribeInboxAndChat(ctx context.Context) {
 		}
 	})
 
-	log.Println("📢 subscribing to inbox on", len(relays), "relays (import + DM)")
+	log.Println("📢 subscribing to inbox on", len(inbox.get()), "relays (import + DM)")
 	var backoff time.Duration
 	for ctx.Err() == nil {
 		// +1: lastSeen's own second is already stored; replaying it on every
@@ -601,12 +609,18 @@ func subscribeInboxAndChat(ctx context.Context) {
 			Since: &since,
 		}
 		opened := time.Now()
-		eventsUntilDone(ctx, pool.SubscribeMany(ctx, relays, filter), func(ev nostr.RelayEvent) {
+		relays, sub, end := inbox.session(ctx)
+		eventsUntilDone(sub, pool.SubscribeMany(sub, relays, filter), func(ev nostr.RelayEvent) {
 			processInboxEvent(ctx, ev, wdbInbox, wdbChat, nil, rejects, false)
 			advance(&lastSeen, ev.CreatedAt)
 		})
+		moved := end()
 		if ctx.Err() != nil {
 			return
+		}
+		if moved {
+			backoff = 0
+			continue
 		}
 		var wait time.Duration
 		wait, backoff = nextResubscribeBackoff(backoff, time.Since(opened))
@@ -667,55 +681,6 @@ func givenZapsSince(state *syncState, window nostr.Timestamp, full bool) nostr.T
 // EOSE before treating what arrives as live. A dead relay in the set never
 // sends EOSE, and without a cap no new DM would ever count as live.
 const liveWrapSettle = 30 * time.Second
-
-// subscribeLiveGiftWraps keeps a live kind-1059 subscription floored at the
-// gift-wrap backdate window, re-opened on every disconnect. Wraps that arrive
-// before EOSE (or before liveWrapSettle) are stored backlog and go through the
-// normal age gate, so startup and reconnects stay quiet; wraps that arrive
-// after it were just published and notify even with a backdated created_at.
-// Duplicates are skipped in processInboxEvent, so the overlap with the main
-// subscription and with each reconnect's re-sent window costs nothing.
-func subscribeLiveGiftWraps(ctx context.Context, relays, pTags []string, wdbInbox, wdbChat eventstore.RelayWrapper, rejects *tempRejects) {
-	var backoff time.Duration
-	for ctx.Err() == nil {
-		since := nostr.Timestamp(time.Now().Add(-giftWrapBackdateSlack).Unix())
-		filter := nostr.Filter{
-			Kinds: []int{nostr.KindGiftWrap},
-			Tags:  nostr.TagMap{"p": pTags},
-			Since: &since,
-		}
-		eose := make(chan struct{})
-		settled := time.After(liveWrapSettle)
-		live := false
-		opened := time.Now()
-		for ev := range pool.SubscribeManyNotifyEOSE(ctx, slices.Clone(relays), filter, eose) {
-			if !live {
-				select {
-				case <-eose:
-					live = true
-				case <-settled:
-					live = true
-				default:
-				}
-			}
-			processInboxEvent(ctx, ev, wdbInbox, wdbChat, nil, rejects, live)
-		}
-		if ctx.Err() != nil {
-			return
-		}
-		// Every reopen re-sends the two-day window, so a relay that replays
-		// it and drops the socket must back off like the inbox one does:
-		// resetting on "saw an event" kept this at one second forever.
-		var wait time.Duration
-		wait, backoff = nextResubscribeBackoff(backoff, time.Since(opened))
-		log.Println("📢 gift-wrap subscription closed, reconnecting in", wait)
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(wait):
-		}
-	}
-}
 
 // rejectReason says why an inbox event was not accepted. The distinction
 // matters for tombstoning: only rejections based on immutable event content

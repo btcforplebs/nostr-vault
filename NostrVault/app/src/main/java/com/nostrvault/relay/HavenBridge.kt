@@ -133,6 +133,23 @@ object HavenBridge {
      */
     external fun trimMemory()
 
+    private external fun reloadRelayListsNative(): Int
+
+    /**
+     * The running relay takes its Write, DM and seed relay lists from their files again, without a
+     * restart: 1 reloaded, 0 unchanged, 2 a file couldn't be read, 3 no relay runs, -1 this libhaven
+     * has no reload. Anything but 0 or 1 means restart instead. Maps to Go: ReloadRelayListsC()
+     */
+    fun reloadRelayLists(): Int {
+        if (!isLoaded) return -1
+        return try {
+            reloadRelayListsNative()
+        } catch (e: UnsatisfiedLinkError) {
+            Log.w(TAG, "reloadRelayLists unavailable: ${e.message}")
+            -1
+        }
+    }
+
     // -----------------------------------------------------------------------
     // Database operations
     // -----------------------------------------------------------------------

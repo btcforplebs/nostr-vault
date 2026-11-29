@@ -506,7 +506,7 @@ var jobsEnsureSeeds = ensureImportRelays
 func checkSeeds(res *jobResult) bool {
 	ok := jobsEnsureSeeds()
 	reach := importRelays()
-	for _, url := range config.ImportSeedRelays {
+	for _, url := range importSeedRelays() {
 		if !slices.Contains(reach, url) {
 			res.unread = append(res.unread, jobRange{Relay: url, From: jobStart().Format(layout), To: time.Now().Format(layout), Why: "unreachable"})
 		}
@@ -722,7 +722,7 @@ func runWiderNetworkJob(ctx context.Context, res *jobResult) {
 	model := newWotModel(
 		pool,
 		whitelist(),
-		config.ImportSeedRelays,
+		importSeedRelays(),
 		config.WotDepth,
 		config.WotMinimumFollowers,
 		config.WotFetchTimeoutSeconds,
@@ -746,7 +746,7 @@ func runWiderNetworkJob(ctx context.Context, res *jobResult) {
 // a List. The user ran it, so it runs whatever the import's opt-in says.
 func runListHistoryJob(ctx context.Context, res *jobResult) {
 	owners := slices.Sorted(maps.Keys(whitelist()))
-	relays := uniqueRelays(append(append([]string{}, config.ImportSeedRelays...), historyRelays...))
+	relays := uniqueRelays(append(append([]string{}, importSeedRelays()...), historyRelays...))
 	versions, answered := scanListHistory(ctx, relays, owners, historyScanKinds)
 	if ctx.Err() != nil {
 		return

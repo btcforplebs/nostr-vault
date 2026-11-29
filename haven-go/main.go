@@ -90,7 +90,7 @@ func main() {
 	wotModel := newWotModel(
 		pool,
 		whitelist(),
-		config.ImportSeedRelays,
+		importSeedRelays(),
 		config.WotDepth,
 		config.WotMinimumFollowers,
 		config.WotFetchTimeoutSeconds,
