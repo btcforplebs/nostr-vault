@@ -97,7 +97,11 @@ export async function followOutboxes({ vault, follows, relays, heard = null, que
   for (let i = 0; i < missing.length; i += CHUNK) {
     const authors = missing.slice(i, i + CHUNK)
     asks.push(Promise.resolve(query(ask, { kinds: [10002], authors }, { maxWait: 6000 })).catch(() => [])
-      .then(evs => { if (heard && evs.some(e => e?.kind === 10002)) authors.forEach(pk => heard.add(pk)); return evs }))
+      .then(evs => {
+        // Only a list by someone asked about shows the relay answered this ask: a stranger's 10002 proves nothing (Tron, #2773).
+        if (heard && evs.some(e => e?.kind === 10002 && authors.includes(e.pubkey))) authors.forEach(pk => heard.add(pk))
+        return evs
+      }))
   }
   if (heard) have.forEach(pk => heard.add(pk))
   for (const evs of await Promise.all(asks)) events.push(...evs)

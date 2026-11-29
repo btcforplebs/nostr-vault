@@ -159,3 +159,22 @@ test("the shared plan is worked out again for a different follow set of the same
   assert.equal(runs, 3, "a tab left open plans again")
   forgetSharedPlan()
 })
+
+test("Tron's lows (#2773): a stranger's 10002 doesn't count as an answer; a relay sending only strangers' notes isn't paged", async () => {
+  const { followOutboxes } = await import("../src/net/relay-suggestions.js")
+  const heard = new Set()
+  const stranger = { kind: 10002, pubkey: pk(99), created_at: 1, tags: [["r", "wss://x.example.com"]] }
+  await followOutboxes({ vault: null, follows: [pk(1), pk(2)], relays: [], heard, query: async () => [stranger] })
+  assert.equal(heard.size, 0, "nobody asked about answered")
+  await followOutboxes({ vault: null, follows: [pk(1), pk(2)], relays: [], heard, query: async () => [{ ...stranger, pubkey: pk(1) }] })
+  assert.deepEqual([...heard].sort(), [pk(1), pk(2)])
+
+  const { FEED_PAGE } = await import("../src/net/sync.js")
+  let pages = 0
+  const junk = Array.from({ length: FEED_PAGE }, (_, i) => ({ id: String(i).padStart(64, "0"), pubkey: pk(99), kind: 1, created_at: Math.floor(Date.now() / 1000) - 60 - i, tags: [], content: "" }))
+  const query = async () => { pages++; return junk }
+  const vault = { feed: { query: async () => [], event: async () => ({ ok: true }) } }
+  const n = await syncFeed(vault, [pk(1)], ["wss://hostile.example.com"], { query, reach: async () => {} })
+  assert.equal(n, 0)
+  assert.equal(pages, 1, "one full page of nothing asked for, then it stops")
+})
