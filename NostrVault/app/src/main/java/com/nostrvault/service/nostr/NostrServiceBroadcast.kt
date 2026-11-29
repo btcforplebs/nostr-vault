@@ -5,6 +5,7 @@ import com.nostrvault.data.remote.WebSocketClient
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.serialization.json.*
 import kotlin.concurrent.withLock
@@ -57,11 +58,13 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
      * relay.primal.net, nostr.mom and relay.nostr.net drop an event whose
      * socket closes right after it (measured 2026-10-25: 0 of 4 kept it
      * when closed straight after sending, 4 of 4 when the OK was awaited).
+     * With [gate], it also holds a permit of [gate] while it sends.
      */
-    internal fun NostrService.fireAndForgetPublish(event: NostrEvent, relayUrl: String) {
+    internal fun NostrService.fireAndForgetPublish(event: NostrEvent, relayUrl: String, gate: Semaphore? = null) {
         if (!isValidRelayUrl(relayUrl)) return
         scope.launch(Dispatchers.IO) {
-            tempClientSemaphore.withPermit {
+            gate?.acquire()
+            try { tempClientSemaphore.withPermit {
                 val (ok, message) = try {
                     publishAwaitingOk(event, relayUrl, timeoutMs = 10_000)
                 } catch (e: CancellationException) {
@@ -70,6 +73,8 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
                     false to (e.message ?: "connection failed")
                 }
                 if (!ok) Log.w(TAG, "Send to $relayUrl not accepted: $message")
+            } } finally {
+                gate?.release()
             }
         }
     }
@@ -104,8 +109,10 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
 
         // 2. Smart broadcast based on event kind and target.
         scope.launch(Dispatchers.IO) {
-            sendToRecipients(event)
+            // The author's own relays first: inbox copies queue for the same
+            // temp sockets and must not hold up the author's fan-out.
             blastToAuthorRelays(event, onBroadcastOutcome)
+            sendToRecipients(event)
         }
     }
 
@@ -155,24 +162,13 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
     }
 
     /**
-     * The reader side, never held for a vault: a note's `p` target's inbox
-     * relays, and a DM relay list's (10050) DM relays, where senders look for
-     * it (iOS #224). A profile (kind 0) has none.
+     * The reader side, never held for a vault: every tagged person's inbox
+     * relays ([sendToInboxes]), and a DM relay list's (10050) DM relays, where
+     * senders look for it (iOS #224). A profile (kind 0) has none.
      */
     internal fun NostrService.sendToRecipients(event: NostrEvent) {
         if (event.kind == 0) return
-        // Extract target pubkey from p-tag and send to their inbox relays
-        val targetPubkey = event.tags
-            .firstOrNull { it.size >= 2 && it[0] == "p" }
-            ?.get(1)
-        if (targetPubkey != null) {
-            val targetRelays = _relayLists.value[targetPubkey]
-            if (targetRelays != null) {
-                for (relayUrl in targetRelays.filter { !it.contains("blastr") }) {
-                    fireAndForgetPublish(event, relayUrl)
-                }
-            }
-        }
+        sendToInboxes(event)
         DMInbox.extraBroadcastRelays(event.kind, event.tags, configStore.config.value.activeBlastrRelays)
             .filter { !isLoopbackRelay(it) }
             .forEach { fireAndForgetPublish(event, it) }
