@@ -4,14 +4,15 @@
 // Mac's "Just look around", a small link that opens a search to look at anyone without an account (their profile
 // opens in the guest view, src/guest/GuestApp.jsx). "What is Nostr Vault?" (the iPhone's "What's inside?") shrinks the
 // app into a phone on the marketing page (src/shell.js). On a phone, Get the app leads to the native app for it
-// (components/get-app.js): TestFlight on iPhone and iPad, Zapstore on Android.
+// (components/get-app.js): the App Store on iPhone and iPad, with the TestFlight beta under it, Zapstore on Android.
+// On a computer, one quiet line above Create an account names every app instead.
 import { useEffect, useRef, useState } from "preact/hooks"
 import { namesAKey, resolvePubkey } from "../signer/readonly.js"
 import { searchPeople } from "../net/search.js"
 import { putProfile } from "../net/profiles.js"
 import { PersonRow } from "./SearchScreen.jsx"
 import { learn } from "../shell.js"
-import { appDownload } from "../components/get-app.js"
+import { APP_LINKS, appDownload } from "../components/get-app.js"
 import { BRING_ACCOUNT, CREATE_ACCOUNT } from "../net/first-run.js"
 import "../styles/welcome.css"
 
@@ -44,7 +45,15 @@ export function WelcomeScreen({ onSignIn, onCreate }) {
           <div class="welcome-app">
             <a class="welcome-door welcome-get" href={app.url} target="_blank" rel="noopener">{app.label}</a>
             <p class="welcome-app-line">{app.line}</p>
+            {app.beta && <a class="welcome-app-beta" href={app.beta.url} target="_blank" rel="noopener">{app.beta.label}</a>}
           </div>
+        )}
+        {!app && (
+          <p class="welcome-also">Also an app:{" "}
+            {/* each name keeps the dot before it, so a wrap never strands a dot at a line's end */}
+            {APP_LINKS.map((l, i) => <span key={l.label} class="welcome-also-item">{i > 0 && <span aria-hidden="true">· </span>}
+              <a href={l.url} target="_blank" rel="noopener">{l.label}</a>{i < APP_LINKS.length - 1 && " "}</span>)}
+          </p>
         )}
         {/* Two plain choices, as the apps (net/first-run.js): Create makes an account, Bring signs in with yours. */}
         <button class="welcome-door primary" onClick={onCreate}>{CREATE_ACCOUNT}</button>
