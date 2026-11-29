@@ -119,16 +119,18 @@ fun FeedThreadCard(
         onOpenNoteChange(note.id)
     }
 
+    val uncarded = isUncarded
     Column(
         modifier = modifier
             .animateContentSize()
-            .background(SecondaryGroupedBg, RoundedCornerShape(12.dp))
-            .border(
-                width = if (isOled) 1.dp else 0.5.dp,
-                color = themeColor.copy(alpha = if (isOled) 0.30f else 0.15f),
-                shape = RoundedCornerShape(12.dp),
-            )
-            .padding(vertical = 8.dp, horizontal = 6.dp),
+            .then(if (uncarded) Modifier else Modifier
+                .background(SecondaryGroupedBg, RoundedCornerShape(12.dp))
+                .border(
+                    width = if (isOled) 1.dp else 0.5.dp,
+                    color = themeColor.copy(alpha = if (isOled) 0.30f else 0.15f),
+                    shape = RoundedCornerShape(12.dp),
+                ))
+            .padding(vertical = 8.dp, horizontal = if (uncarded) 10.dp else 6.dp),
         // iOS FeedThreadCard: VStack(spacing: 2) between lines.
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {

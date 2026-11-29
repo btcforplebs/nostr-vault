@@ -1,5 +1,6 @@
 package com.nostrvault.ui.screens.vault
 
+import com.nostrvault.ui.components.postRow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -178,7 +179,7 @@ private fun LazyListScope.sectionItems(
                 onNoteClick = { onNote(note) },
                 onArticleClick = { onNote(note) },
                 onProfileClick = onProfile,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                modifier = Modifier.postRow(horizontal = 16.dp, vertical = 4.dp),
             )
         }
         Section.HASHTAGS -> items(results.hashtags.take(limit), key = { "h-$it" }) { tag -> HashtagRow(tag) }

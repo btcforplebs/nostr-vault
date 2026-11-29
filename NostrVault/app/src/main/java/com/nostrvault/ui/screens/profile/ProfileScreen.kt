@@ -1,5 +1,6 @@
 package com.nostrvault.ui.screens.profile
 
+import com.nostrvault.ui.components.postRow
 import com.nostrvault.ui.components.NostrWebLinks
 import com.nostrvault.ui.notification.LocalNotificationManager
 import androidx.compose.foundation.background
@@ -607,8 +608,11 @@ fun ProfileScreen(
                         onLongPressZap = { zapTarget = com.nostrvault.ui.components.NoteZapTarget(note.effectiveEventId, note.effectiveAuthor) },
                         onTrustWeb = if (viewModel.isOwnNote(note.effectiveAuthor)) null else ({ author: String -> trustWebAuthor = author }),
                         engagement = engagement,
+                        // Carded: a real card with the feed's sides and gap
+                        // (it was edge to edge with a hairline, which read flat).
+                        // Uncarded: flat with the accent line.
+                        modifier = Modifier.postRow(horizontal = 16.dp, vertical = 6.dp),
                     )
-                    HorizontalDivider(color = SeparatorColor, thickness = 0.5.dp)
                 }
             }
 

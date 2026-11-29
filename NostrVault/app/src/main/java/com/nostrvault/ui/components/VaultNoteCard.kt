@@ -102,15 +102,16 @@ fun VaultNoteCard(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .clip(cardShape)
-            .background(SecondaryGroupedBg)
-            .border(
-                BorderStroke(
-                    if (isOled) 1.dp else 0.8.dp,
-                    colors.primary.copy(alpha = if (isOled) 0.18f else 0.12f),
-                ),
-                cardShape,
-            )
+            .then(if (isUncarded) Modifier else Modifier
+                .clip(cardShape)
+                .background(SecondaryGroupedBg)
+                .border(
+                    BorderStroke(
+                        if (isOled) 1.dp else 0.8.dp,
+                        colors.primary.copy(alpha = if (isOled) 0.18f else 0.12f),
+                    ),
+                    cardShape,
+                ))
             .combinedClickable(
                 onClick = { onNoteClick(note.id) },
                 onLongClick = if (menuActions.isNotEmpty()) ({ showMenu = true }) else null,

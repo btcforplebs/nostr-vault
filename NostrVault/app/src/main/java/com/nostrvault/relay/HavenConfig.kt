@@ -293,6 +293,13 @@ data class HavenConfig(
      * keeps it and existing installs look the same.
      */
     val postButtons: String = DEFAULT_POST_BUTTONS,
+    /**
+     * Appearance → Posts: "carded" (each post on its own card, the default) or
+     * "uncarded" (posts flat, edge to edge, a glowing accent line between).
+     * Read through [com.nostrvault.ui.components.PostStyle.from]. Same key and
+     * values as iOS and web.
+     */
+    val postStyle: String = "carded",
     /** ISO 639-1 codes the Global feed is narrowed to. Empty shows every language. Mirrors iOS. */
     val globalFeedLanguages: List<String> = emptyList(),
     /** Global (and Media's Global) shows everyone, not only your Web of Trust. Off by default. Mirrors iOS. */

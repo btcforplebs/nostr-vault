@@ -1,5 +1,7 @@
 package com.nostrvault.ui.screens.vault
 
+import com.nostrvault.ui.components.postRow
+import com.nostrvault.ui.components.isUncarded
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -93,15 +95,18 @@ fun BookmarksContent(
         loading = false
     }
 
+    // Uncarded: posts run edge to edge and touch; only the headers keep the side inset.
+    val uncarded = isUncarded
+    val side = if (uncarded) 0.dp else 12.dp
     LazyColumn(
             state = listState,
             contentPadding = PaddingValues(
                 top = padding.calculateTopPadding() + 8.dp,
                 bottom = padding.calculateBottomPadding() + 88.dp,
-                start = 12.dp,
-                end = 12.dp,
+                start = side,
+                end = side,
             ),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(if (uncarded) 0.dp else 8.dp),
             modifier = Modifier.fillMaxSize(),
         ) {
             if (loading && events.isEmpty()) {
@@ -120,7 +125,7 @@ fun BookmarksContent(
             }
             if (privateEntries.isNotEmpty()) {
                 item {
-                    Column(Modifier.padding(top = 12.dp, bottom = 4.dp)) {
+                    Column(Modifier.padding(top = 12.dp, bottom = 4.dp).padding(horizontal = 12.dp - side)) {
                         Text("Private bookmarks", color = PrimaryText, fontSize = 15.sp)
                         Text(
                             "Only you can see these. They are shown here as they are; change them in the app that made them.",
@@ -164,5 +169,6 @@ private fun BookmarkRow(
         onNoteClick = { if (isArticle) onOpenArticle(note.id) else onOpenNote(note.id) },
         onArticleClick = onOpenArticle,
         onProfileClick = onOpenProfile,
+        modifier = Modifier.postRow(horizontal = 0.dp, vertical = 0.dp),
     )
 }
