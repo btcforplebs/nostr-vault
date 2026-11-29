@@ -38,7 +38,7 @@ final class MuteListStore {
     /// A list dated this far ahead is not taken: it would outrank every real one.
     private static let maxSkew: Int64 = 600
     /// Asked besides the account's own relays: where lists usually are.
-    static let extraRelays = ["wss://purplepag.es", "wss://relay.damus.io", "wss://relay.primal.net"]
+    static let extraRelays = [RelayRequestBudget.primus, "wss://purplepag.es", "wss://relay.primal.net"]
 
     private init() {
         if let data = UserDefaults.standard.data(forKey: Self.defaultsKey),

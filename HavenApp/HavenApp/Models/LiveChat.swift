@@ -43,8 +43,8 @@ enum LiveChat {
     /// Following the documented relay alone shows an empty room for a stream
     /// that is busy. nos.lol led that count but stopped answering
     /// (2026-10-12); relay.snort.social took its place unmeasured.
+    /// damus out (bans us, Logen 2026-11-29).
     static let defaultChatRelays = [
-        "wss://relay.damus.io",
         "wss://relay.primal.net",
         "wss://relay.snort.social"
     ]

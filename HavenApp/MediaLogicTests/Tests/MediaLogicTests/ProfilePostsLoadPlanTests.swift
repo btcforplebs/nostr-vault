@@ -5,7 +5,7 @@ final class ProfilePostsLoadPlanTests: XCTestCase {
     func testNoRelayListAsksTheBigPublicRelays() {
         XCTAssertEqual(
             ProfilePostsLoadPlan.fallbackRelays(writeRelays: nil, asked: []),
-            ["wss://nos.lol", "wss://relay.primal.net", "wss://relay.snort.social"])
+            ["wss://primus.nostr1.com", "wss://relay.primal.net", "wss://relay.snort.social"])
     }
 
     func testListWithNoWriteRelaysCountsAsNoList() {
@@ -22,7 +22,7 @@ final class ProfilePostsLoadPlanTests: XCTestCase {
         let asked: Set<String> = [ProfilePostsLoadPlan.relayKey("wss://Relay.Primal.net/")]
         XCTAssertEqual(
             ProfilePostsLoadPlan.fallbackRelays(writeRelays: nil, asked: asked),
-            ["wss://nos.lol", "wss://relay.snort.social"])
+            ["wss://primus.nostr1.com", "wss://relay.snort.social"])
     }
 
     func testEmptyLoadWithASilentRelayRetriesOnce() {

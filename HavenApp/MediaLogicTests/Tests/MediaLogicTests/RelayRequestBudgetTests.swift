@@ -55,3 +55,28 @@ final class RelayRequestBudgetTests: XCTestCase {
         XCTAssertFalse(live.contains("LiveFeedService.relayURLs"))
     }
 }
+
+/// A-O7 (Logen go 2026-11-29): primus leads the look-ups, never alone and
+/// never anywhere that publishes; damus and nos.lol in no default.
+final class PrimusLookupTests: XCTestCase {
+    func testPrimusFirstInLookupsBesideOpenRelays() {
+        for list in [RelayRequestBudget.profileIndexRelays, RelayRequestBudget.fallbackNoteRelays,
+                     ProfilePostsLoadPlan.noRelayListFallback] {
+            XCTAssertEqual(list.first, "wss://primus.nostr1.com")
+            XCTAssertGreaterThan(list.count, 1, "never alone: primus misses strangers")
+        }
+    }
+
+    func testPrimusNeverInAPublishedDefault() {
+        let published = HavenConfig.starterRelays + HavenConfig.default.dmRelays + HavenConfig.fallbackWriteRelays
+            + RelayMatrix.recommended + RelayMatrix.wellKnownRelays
+        XCTAssertFalse(published.contains(RelayRequestBudget.primus))
+    }
+
+    func testNoDamusOrNosLolInLookupsOrChat() {
+        for url in RelayRequestBudget.profileIndexRelays + RelayRequestBudget.fallbackNoteRelays
+            + ProfilePostsLoadPlan.noRelayListFallback + LiveChat.defaultChatRelays {
+            XCTAssertFalse(url.contains("damus") || url.contains("nos.lol"), url)
+        }
+    }
+}

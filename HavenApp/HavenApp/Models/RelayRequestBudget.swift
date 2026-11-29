@@ -9,12 +9,20 @@ import Foundation
 enum RelayRequestBudget {
     static let damus = "wss://relay.damus.io"
 
+    /// primus.nostr1.com (Logen go 2026-11-29): a read-only index of the
+    /// social graph's profiles, relay lists and follow lists. First in the
+    /// look-ups, never alone (it misses people outside the graph), never in
+    /// a published list (it refuses writes).
+    /// RESEARCH/NV_PRIMUS_RELAY_CHECK_2026_11_29.md §3.
+    static let primus = "wss://primus.nostr1.com"
+
     /// Asked for profile metadata on top of the Read relays (Android's
     /// `PROFILE_RELAYS`). purplepag.es had every profile tried (jack, ODELL,
     /// fiatjaf; 2026-10-06). offchain.pub dropped: it refuses connections
     /// (2026-10-12). relay.damus.io dropped: one batch every tick was most of
     /// the app's damus traffic (2026-10-31).
     static let profileIndexRelays = [
+        primus,
         "wss://user.kindpag.es",
         "wss://purplepag.es",
         // Vertex WoT index (hzrd149): kind 0/3/10002 for fiatjaf and jack in ~2 s (2026-11-16).
@@ -50,6 +58,7 @@ enum RelayRequestBudget {
     /// A quote in Logen's thread (Plural's, a2f86e95) was on fountain.fm
     /// alone. relay.damus.io dropped (2026-10-31).
     static let fallbackNoteRelays = [
+        primus,
         "wss://nostr.wine",
         "wss://nostr.oxtr.dev",
         "wss://nostr.land",

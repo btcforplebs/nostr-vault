@@ -60,7 +60,7 @@ struct RelayDraftSections: View {
             } header: {
                 RelayJobHeader(title: "This device only")
             } footer: {
-                Text("Used by this device to look people up and fill gaps. Never published.")
+                Text("Used by this device to look people up and fill gaps. Never published. Look-ups also ask primus.nostr1.com.")
             }
         } else {
             Section {

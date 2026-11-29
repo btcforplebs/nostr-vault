@@ -57,9 +57,9 @@ final class MarketplaceFeedService: ObservableObject {
     /// filter keeps those out, Everyone shows them.
     /// nostr.mom, nos.lol and relay.plebeian.market are where the new
     /// Plebeian Market posts (Tara's check, 2026-10-22,
-    /// RESEARCH/NV_NOSTR_MARKETPLACES.md); nos.lol is back for that.
+    /// RESEARCH/NV_NOSTR_MARKETPLACES.md). damus and nos.lol out
+    /// (Logen 2026-11-29: damus bans us; never nos.lol).
     static let relayStrings = [
-        "wss://relay.damus.io",
         "wss://relay.snort.social",
         "wss://relay.nostr.net",
         "wss://nostr.wine",
@@ -67,7 +67,6 @@ final class MarketplaceFeedService: ObservableObject {
         "wss://relay.conduit.market",
         "wss://relay.plebeian.market",
         "wss://nostr.mom",
-        "wss://nos.lol",
     ]
 
     private init() {}
