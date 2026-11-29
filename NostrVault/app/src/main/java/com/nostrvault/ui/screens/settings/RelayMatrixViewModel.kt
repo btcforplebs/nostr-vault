@@ -271,6 +271,14 @@ class RelayMatrixViewModel @Inject constructor(
         }
     }
 
+    /** "Check now" on a relay's page: forget its speed and time it again. */
+    fun recheck(url: String) {
+        val key = RelayMatrix.key(url)
+        if (_results.value[key] == RelayProbeResult.Probing) return
+        _results.update { it - key }
+        probe(listOf(url))
+    }
+
     private suspend fun measure(url: String): RelayProbeResult = withContext(Dispatchers.IO) {
         val answered = CompletableDeferred<Long>()
         val start = System.nanoTime()

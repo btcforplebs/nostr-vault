@@ -86,6 +86,10 @@ sealed class Screen(val route: String) {
     data object RecentlyDeletedSettings : Screen("settings/recently-deleted")
     data object Relays : Screen("settings/relays")
     data object RelaysAdvanced : Screen("settings/relays/advanced")
+    /** One relay's page from Settings → Relays: status, sign-in, jobs, log. */
+    data object RelayStatus : Screen("settings/relays/relay/{url}") {
+        fun createRoute(url: String) = "settings/relays/relay/" + android.net.Uri.encode(url)
+    }
     data object BlossomSettings : Screen("settings/blossom")
     data object PowSettings : Screen("settings/pow")
     data object AdvancedSettings : Screen("settings/advanced")

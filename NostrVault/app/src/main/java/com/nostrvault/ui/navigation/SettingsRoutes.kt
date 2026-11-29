@@ -21,6 +21,7 @@ import com.nostrvault.ui.screens.settings.MediaUploadQualityScreen
 import com.nostrvault.ui.screens.settings.PrivacySettingsScreen
 import com.nostrvault.ui.screens.settings.RelayAccessSettingsScreen
 import com.nostrvault.ui.screens.settings.RelaysSimpleScreen
+import com.nostrvault.ui.screens.settings.RelayStatusScreen
 import androidx.compose.runtime.remember
 import com.nostrvault.ui.screens.settings.NotificationSettingsScreen
 import com.nostrvault.ui.screens.settings.PowSettingsScreen
@@ -139,6 +140,17 @@ internal fun NavGraphBuilder.settingsRoutes(
         RelaysSimpleScreen(
             onBack = { navController.popBackStack() },
             onOpenAdvanced = { navController.navigate(Screen.RelaysAdvanced.route) },
+            onOpenRelay = { url -> navController.navigate(Screen.RelayStatus.createRoute(url)) },
+        )
+    }
+
+    // A relay's page shares the simple screen's draft, so job switches wait for its Save.
+    composable(Screen.RelayStatus.route) { entry ->
+        val simple = remember(entry) { navController.getBackStackEntry(Screen.Relays.route) }
+        RelayStatusScreen(
+            url = entry.arguments?.getString("url").orEmpty(),
+            onBack = { navController.popBackStack() },
+            viewModel = androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel(simple),
         )
     }
 
