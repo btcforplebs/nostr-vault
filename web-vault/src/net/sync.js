@@ -645,13 +645,17 @@ export async function publishNote(vault, signer, pubkey, content, writeRelays, t
   return publishKind(vault, signer, pubkey, 1, content, writeRelays, tags)
 }
 
+/** Whether one of the first `count` publish results (the network relays; this machine's own relay comes after them)
+ *  took the event. */
+const reachedNetwork = (results, count) => results.slice(0, count).some(r => r.status === "fulfilled")
+
 /** A signed event no relay took, sent again as it is: it is already in Haven, so a retry neither signs a second note
  *  nor leaves two copies in the vault (bug hunt 2026-11-05 #7). -> publishKind's shape */
 export async function republish(event, writeRelays) {
   const { network, local: own } = publishRelays(writeRelays)
   const urls = [...network, ...own]
   const results = await Promise.allSettled(pool.publish(urls, event))
-  const inbox = sendToInboxes(event, { relays: writeRelays, sentTo: urls })
+  const inbox = reachedNetwork(results, network.length) ? sendToInboxes(event, { relays: writeRelays, sentTo: urls }) : Promise.resolve([])
   return { event, inbox, local: { ok: true, message: "" }, relays: results.map((r, i) => ({ url: urls[i], ok: r.status === "fulfilled", message: r.status === "fulfilled" ? r.value : String(r.reason?.message ?? r.reason), local: i >= network.length })) }
 }
 
@@ -672,7 +676,8 @@ export async function publishKind(vault, signer, pubkey, kind, content, writeRel
   const { network, local: own } = publishRelays(writeRelays)
   const urls = [...network, ...own]
   const results = await Promise.allSettled(pool.publish(urls, event))
-  // The people it tags get a copy in their inboxes too (NIP-65), in the background: never counted as "sent".
-  const inbox = sendToInboxes(event, { vault, relays: writeRelays, sentTo: urls })
+  // The people it tags get a copy in their inboxes too (NIP-65), in the background: never counted as "sent". Only once
+  // one of your network relays took it: a note Compose keeps as unsent must not already be on their inboxes.
+  const inbox = reachedNetwork(results, network.length) ? sendToInboxes(event, { vault, relays: writeRelays, sentTo: urls }) : Promise.resolve([])
   return { event, inbox, local, relays: results.map((r, i) => ({ url: urls[i], ok: r.status === "fulfilled", message: r.status === "fulfilled" ? r.value : String(r.reason?.message ?? r.reason), local: i >= network.length })) }
 }

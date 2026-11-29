@@ -52,13 +52,34 @@ export function inboxesOf(ev) {
   return out
 }
 
-/** The relays to send `event`'s extra copies to: every tagged person's inboxes, minus the relays it already went to
- *  (`sentTo`, your own write relays). `lists`: Map pubkey -> inbox urls (people with no known list are skipped).
- *  -> [{ url, people: [pubkey] }] */
-export function inboxTargets(event, lists, sentTo = []) {
+/** The ids a kind 5 asks to delete (its e tags), once each. */
+const deletedIds = event => uniq((event?.tags ?? []).filter(t => t[0] === "e" && HEX64.test(t[1] ?? "")).map(t => t[1]))
+
+/** Who a deletion must reach: everyone the deleted events tagged, so an Unlike or Delete lands on the same inboxes as
+ *  the like or reply did (Tron, #2762). Only the deletion's own author's events count, only ids it names, at most
+ *  INBOX_PEOPLE_PER_POST. `deleted`: the events themselves (Haven's outbox copies, or what the caller holds). */
+export function deletionPeople(event, deleted = []) {
+  if (event?.kind !== 5) return []
+  const ids = new Set(deletedIds(event))
+  const out = []
+  for (const ev of deleted) {
+    if (ev?.pubkey !== event.pubkey || (ev.id && !ids.has(ev.id))) continue
+    for (const pk of taggedPeople(ev)) {
+      if (out.includes(pk)) continue
+      out.push(pk)
+      if (out.length >= INBOX_PEOPLE_PER_POST) return out
+    }
+  }
+  return out
+}
+
+/** The relays to send `event`'s extra copies to: every tagged person's inboxes (`people`, taggedPeople by default),
+ *  minus the relays it already went to (`sentTo`, your own write relays). `lists`: Map pubkey -> inbox urls (people
+ *  with no known list are skipped). -> [{ url, people: [pubkey] }] */
+export function inboxTargets(event, lists, sentTo = [], people = taggedPeople(event)) {
   const already = new Set(sentTo.map(key))
   const byUrl = new Map()
-  for (const pk of taggedPeople(event)) {
+  for (const pk of people) {
     for (const url of lists.get(pk) ?? []) {
       if (already.has(key(url))) continue
       const k = key(url)
@@ -71,7 +92,7 @@ export function inboxTargets(event, lists, sentTo = []) {
 
 // pubkey -> { urls, at, created_at }: lists found this session (urls [] = asked, none found).
 const lists = new Map()
-/** Forget every list held (an account switch; tests). */
+/** Forget every list held (tests). Lists are public data, so an account switch keeps them. */
 export const forgetInboxLists = () => lists.clear()
 
 const newestPer = (events, want) => {
@@ -130,15 +151,27 @@ export const setInboxLookup = f => { defaultLookup = f ?? inboxListsFor }
 
 /**
  * Send a signed `event` to the inboxes of the people it tags, past the relays it already went to (`sentTo`). Never
- * throws and never holds the caller: run it after your own relays have the event. Nothing to do (no one tagged, a
- * kind that isn't delivered, nobody's list known) -> [].
+ * throws and never holds the caller: run it only once at least one of your network relays took the event (a note the
+ * composer still shows as unsent must not already sit on someone's inbox). Nothing to do (no one tagged, a kind that
+ * isn't delivered, nobody's list known) -> [].
+ * A kind 5 goes where the events it deletes went: `deleted` (events the caller holds) plus Haven's outbox copies of
+ * its e ids.
+ * Nothing goes out when none of `sentTo` is a public relay: someone who writes only to their own private relays (LAN,
+ * ws://, .onion) hasn't published, so no copy of theirs lands on a public inbox.
  * -> [{ url, ok, message, people }]
  */
-export async function sendToInboxes(event, { vault, relays = [], sentTo = [], lookup = (...a) => defaultLookup(...a), publish = (urls, ev) => pool.publish(urls, ev) } = {}) {
+export async function sendToInboxes(event, { vault, relays = [], sentTo = [], deleted = [], lookup = (...a) => defaultLookup(...a), publish = (urls, ev) => pool.publish(urls, ev) } = {}) {
   try {
-    const people = taggedPeople(event)
+    if (!sentTo.some(u => isPublicRelay(norm(u)))) return []
+    let people = taggedPeople(event)
+    if (event?.kind === 5) {
+      const ids = deletedIds(event)
+      const kept = ids.length && vault?.outbox
+        ? await Promise.resolve(vault.outbox.query({ ids, authors: [event.pubkey] })).catch(() => []) : []
+      people = deletionPeople(event, [...deleted, ...(kept ?? [])])
+    }
     if (!people.length) return []
-    const targets = inboxTargets(event, await lookup(people, { vault, relays }), sentTo)
+    const targets = inboxTargets(event, await lookup(people, { vault, relays }), sentTo, people)
     if (!targets.length) return []
     const results = await Promise.allSettled(publish(targets.map(t => t.url), event))
     return results.map((r, i) => ({
