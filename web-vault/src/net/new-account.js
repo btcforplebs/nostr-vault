@@ -9,6 +9,7 @@ import { checkSigned } from "./sync.js"
 import { firstTaken } from "./actions.js"
 import packsData from "./starter-packs.js"
 import { holdsSecretKey } from "./secret-key-leak.js"
+import { relayKey } from "./own-relays.js"
 
 const HEX = /^[0-9a-f]{64}$/
 const now = () => Math.floor(Date.now() / 1000)
@@ -18,9 +19,14 @@ const wss = url => { try { const u = new URL(url); return u.protocol === "wss:" 
  *  (StarterRelayListStep). The step can change it; what it shows is all that is published. */
 export const NEW_ACCOUNT_RELAYS = starterList(DEFAULT_RELAYS)
 
-/** `urls` as a starter list: trimmed, wss to a host others can reach, once each (RelayConfiguration.newAccountRelayListTags). */
+/** `urls` as a starter list: trimmed, wss to a host others can reach, each relay once however it is spelled (case,
+ *  :443; the first spelling stays) (RelayConfiguration.newAccountRelayListTags). */
 export function starterList(urls) {
-  return uniq((urls ?? []).map(u => String(u).trim().replace(/\/+$/, ""))).filter(wss)
+  const seen = new Set()
+  return (urls ?? []).map(u => String(u).trim().replace(/\/+$/, "")).filter(wss).filter(u => {
+    const k = relayKey(u) ?? u
+    return seen.has(k) ? false : (seen.add(k), true)
+  })
 }
 
 /** The starter packs (the iPhone's starter_packs.json), each account with its hex pubkey; bad npubs are dropped

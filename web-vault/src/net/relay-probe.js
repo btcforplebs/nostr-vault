@@ -5,6 +5,8 @@
 // answer gives the iPhone's HTTP reasons; none (the server doesn't allow it, or isn't there) leaves "not answering".
 // Nothing is signed or published.
 
+import { pool, isDead } from "./pool.js"
+
 export const TIMEOUT_MS = 6000
 export const RETRY_MS = 1500
 /** Slower than this shows as "slow" (RelayProbe.slowMilliseconds). */
@@ -64,8 +66,16 @@ export function probeOnce(url, { WS = globalThis.WebSocket, timeoutMs = TIMEOUT_
   })
 }
 
-/** A probe with the iPhone's one retry: a blip doesn't call a relay down. */
-export async function probeRelay(url, { retryMs = RETRY_MS, sleep = ms => new Promise(r => setTimeout(r, ms)), ...opts } = {}) {
+/** What a row says for a relay the app never dials (W3): on Never Connect, or a host it knows is gone. */
+export const NEVER_CONNECT = "on your Never Connect list, so it isn't checked"
+export const GONE = "stopped answering for everyone, so the app no longer connects to it"
+
+/** A probe with the iPhone's one retry: a blip doesn't call a relay down. A relay on Never Connect, or a host the app
+ *  knows is gone (pool.js isDead), is never dialed: this page promised not to give it your address (W3). The probe's
+ *  socket is its own, outside the pool, so the pool's refusal doesn't cover it. */
+export async function probeRelay(url, { retryMs = RETRY_MS, sleep = ms => new Promise(r => setTimeout(r, ms)), blocked = u => pool.neverConnect(u), dead = isDead, ...opts } = {}) {
+  if (blocked(url)) return { why: NEVER_CONNECT, skipped: true }
+  if (dead(url)) return { why: GONE, skipped: true }
   const first = await probeOnce(url, opts)
   if (!first.why) return first
   await sleep(retryMs)
@@ -73,9 +83,10 @@ export async function probeRelay(url, { retryMs = RETRY_MS, sleep = ms => new Pr
 }
 
 /** The row's line (RelayMatrixView.subtitle): "120 ms", "720 ms · slow", the reason, or "…" while probing.
- *  -> { text, tone: "ok" | "slow" | "down" | "probing" } */
+ *  -> { text, tone: "ok" | "slow" | "down" | "probing" | "skipped" } */
 export function probeLine(result) {
   if (!result) return { text: "…", tone: "probing" }
+  if (result.skipped) return { text: result.why, tone: "skipped" }
   if (result.why) return { text: result.why, tone: "down" }
   return result.ms > SLOW_MS ? { text: `${result.ms} ms · slow`, tone: "slow" } : { text: `${result.ms} ms`, tone: "ok" }
 }

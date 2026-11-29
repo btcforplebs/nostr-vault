@@ -3,7 +3,7 @@
 // (NIP-17); 10006 is the relays your apps should never connect to (NIP-51). Draws early and locks editing until every
 // relay has been asked, as RelaysPage.
 import { useEffect, useState } from "preact/hooks"
-import { latestList, publishList, ListNotSaved, NO_RELAY_LIST, relayUrl, relayUrlError, urlEntries, urlTags, addUrl, removeUrl, sameRows } from "../net/list-edit.js"
+import { latestList, publishList, ListNotSaved, NO_RELAY_LIST, relayUrl, relayUrlError, urlEntries, urlTags, addUrl, removeUrl, sameRows, neverConnectProblem } from "../net/list-edit.js"
 import { SkeletonList } from "../components/Loading.jsx"
 
 export function RelayUrlList({ ctx, kind, title, note, empty, needsOne = false, removeLabel = "Remove" }) {
@@ -26,6 +26,8 @@ export function RelayUrlList({ ctx, kind, title, note, empty, needsOne = false, 
     e.preventDefault()
     const url = relayUrl(typed)
     if (!url) { setErr(relayUrlError(typed)); return }
+    const refused = kind === 10006 ? neverConnectProblem(url) : ""
+    if (refused) { setErr(refused); return }
     setUrls(addUrl(urls, url)); setTyped(""); setErr(""); setStatus("")
   }
   const save = async () => {
