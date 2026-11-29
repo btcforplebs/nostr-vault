@@ -135,7 +135,8 @@ test("the first relay's notes show while a slower relay is still answering", asy
 
 test("answers landing while the feed is being read wait for one more read, not one read each", async () => {
   const relays = gatedRelays()
-  // Its four relays and the defaults, each with notes of its own: every answer saves something.
+  // Its four relays, each with notes of its own: every answer saves something. The defaults aren't added on top of
+  // a read list any more (outbox model W-O1: the follows' own outboxes are asked instead).
   const gated = pool.querySync
   let n = 1000
   pool.querySync = async (urls, f, o) => (await gated(urls, f, o)).map(e => ({ ...e, id: hex(n++) }))
@@ -147,7 +148,7 @@ test("answers landing while the feed is being read wait for one more read, not o
   m.ctx.vault.feed.query = async f => { if (f.limit > 1) reads++; await tick(30); return query(f) }
   await tick(20)
   m.rerender({ follows, relays: { read: own }, loaded: true })
-  const N = own.length + R
+  const N = own.length
   await until(() => relays.pending() === N, "chunk 1 asked of every relay")
   relays.releaseChunk()
   await until(() => relays.pending() === 2 * N, "chunks 2 and 3 asked")

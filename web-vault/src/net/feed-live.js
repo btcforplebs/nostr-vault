@@ -67,10 +67,24 @@ export function watchLive({ filters, relays, keep = () => true, save = null, onN
 }
 
 /** Following: one REQ per 250 follows, for the feed's kinds; each follow's note is saved to Haven /feed as a sync
- *  would save it, and `onNotes` gets the batches that saved something. */
-export function watchFollowing({ vault, follows, ...rest }) {
+ *  would save it, and `onNotes` gets the batches that saved something. `outboxes` (a Map url -> [pubkey], or a
+ *  Promise of one) adds each extra relay for its follows. */
+export function watchFollowing({ vault, follows, outboxes = null, ...rest }) {
   const authors = new Set(follows), list = [...authors]
   const filters = []
   for (let i = 0; i < list.length; i += AUTHORS_PER_REQ) filters.push({ kinds: FEED_KINDS, authors: list.slice(i, i + AUTHORS_PER_REQ) })
-  return watchLive({ ...rest, filters, keep: ev => authors.has(ev.pubkey) && FEED_KINDS.includes(ev.kind), save: evs => storeAll(vault.feed, evs) })
+  const keep = ev => authors.has(ev.pubkey) && FEED_KINDS.includes(ev.kind), save = evs => storeAll(vault.feed, evs)
+  const closes = [watchLive({ ...rest, filters, keep, save })]
+  // The follows' own outboxes (feed-outbox-plan.js, W-O1): each extra relay kept open for the follows it was picked
+  // for. Their reopen isn't the caller's catch-up signal: your relays' is, and that sync reads the outboxes too.
+  let stopped = false
+  Promise.resolve(outboxes).then(plan => {
+    if (stopped || !plan) return
+    for (const [url, picked] of plan) {
+      const fs = []
+      for (let i = 0; i < picked.length; i += AUTHORS_PER_REQ) fs.push({ kinds: FEED_KINDS, authors: picked.slice(i, i + AUTHORS_PER_REQ) })
+      closes.push(watchLive({ ...rest, relays: [url], filters: fs, keep, save, onReopen: () => {} }))
+    }
+  }).catch(() => {})
+  return () => { stopped = true; closes.forEach(c => c()) }
 }
