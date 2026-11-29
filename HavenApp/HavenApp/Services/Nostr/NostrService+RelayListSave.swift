@@ -94,6 +94,8 @@ extension NostrService {
     /// `pubkey` gets here (the message branch checks the signature; the other
     /// caller signed it). An older list than the one held is ignored.
     func applyRelayList(_ parsed: (inbox: [String], write: [String]), pubkey: String, createdAt: Int64) {
+        // Any signed copy counts as a check, even one older than held.
+        relayListCheckedAt[pubkey] = Date().timeIntervalSince1970
         if let known = relayListCreatedAt[pubkey], createdAt < known { return }
         relayListCreatedAt[pubkey] = createdAt
         if !parsed.inbox.isEmpty { relayLists[pubkey] = parsed.inbox }

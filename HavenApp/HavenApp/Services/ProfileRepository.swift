@@ -22,6 +22,7 @@ enum ProfileRepository {
     static var profileShardsURL: URL { havenSupportDir().appendingPathComponent("profiles", isDirectory: true) }
     static var relayListsURL: URL { havenSupportDir().appendingPathComponent("relay_lists.json") }
     static var outboxRelaysURL: URL { havenSupportDir().appendingPathComponent("outbox_relays.json") }
+    static var relayListCheckedURL: URL { havenSupportDir().appendingPathComponent("relay_list_checked.json") }
     static var dmRelayListsURL: URL { havenSupportDir().appendingPathComponent("dm_relay_lists.json") }
     static var serverListsURL: URL { havenSupportDir().appendingPathComponent("server_lists.json") }
 
@@ -60,6 +61,12 @@ enum ProfileRepository {
     static func loadOutboxRelays() -> [String: [String]] {
         guard let data = try? Data(contentsOf: outboxRelaysURL),
               let loaded = try? JSONDecoder().decode([String: [String]].self, from: data) else { return [:] }
+        return loaded
+    }
+
+    static func loadRelayListCheckedAt() -> [String: TimeInterval] {
+        guard let data = try? Data(contentsOf: relayListCheckedURL),
+              let loaded = try? JSONDecoder().decode([String: TimeInterval].self, from: data) else { return [:] }
         return loaded
     }
 
@@ -118,6 +125,7 @@ enum ProfileRepository {
     }
     private static let relayListsSaver: LatestOnlySave<[String: [String]]> = saver { relayListsURL }
     private static let outboxRelaysSaver: LatestOnlySave<[String: [String]]> = saver { outboxRelaysURL }
+    private static let relayListCheckedSaver: LatestOnlySave<[String: TimeInterval]> = saver { relayListCheckedURL }
     private static let dmRelayListsSaver: LatestOnlySave<[String: [String]]> = saver { dmRelayListsURL }
     private static let serverListsSaver: LatestOnlySave<[String: [String]]> = saver { serverListsURL }
 
@@ -126,6 +134,7 @@ enum ProfileRepository {
     static func saveProfiles(_ profiles: [String: FeedProfile], keep: Set<String>) { profilesSaver.save((profiles, keep)) }
     static func saveRelayLists(_ lists: [String: [String]]) { relayListsSaver.save(lists) }
     static func saveOutboxRelays(_ lists: [String: [String]]) { outboxRelaysSaver.save(lists) }
+    static func saveRelayListCheckedAt(_ checked: [String: TimeInterval]) { relayListCheckedSaver.save(checked) }
     static func saveDMRelayLists(_ lists: [String: [String]]) { dmRelayListsSaver.save(lists) }
     static func saveServerLists(_ lists: [String: [String]]) { serverListsSaver.save(lists) }
 

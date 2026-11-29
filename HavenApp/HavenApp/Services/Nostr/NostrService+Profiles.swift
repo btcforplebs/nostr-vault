@@ -121,6 +121,7 @@ extension NostrService {
         self.profiles = ProfileRepository.loadProfiles()
         self.relayLists = ProfileRepository.loadRelayLists()
         self.outboxRelays = ProfileRepository.loadOutboxRelays()
+        self.relayListCheckedAt = ProfileRepository.loadRelayListCheckedAt()
         self.serverLists = ProfileRepository.loadServerLists()
         self.dmRelayLists = ProfileRepository.loadDMRelayLists()
         #if DEBUG
@@ -138,6 +139,7 @@ extension NostrService {
             ProfileRepository.saveProfiles(profiles, keep: keep)
             ProfileRepository.saveRelayLists(relayLists)
             ProfileRepository.saveOutboxRelays(outboxRelays)
+            ProfileRepository.saveRelayListCheckedAt(relayListCheckedAt)
             ProfileRepository.saveDMRelayLists(dmRelayLists)
             ProfileRepository.saveServerLists(serverLists)
         }

@@ -387,7 +387,7 @@ extension FeedService {
             "limit": 50
         ]
         let mReq = ["REQ", "m-\(subId)", mentionsFilter] as [Any]
-        if let mData = try? JSONSerialization.data(withJSONObject: mReq),
+        if asksOwnInbox(relayKey: label), let mData = try? JSONSerialization.data(withJSONObject: mReq),
            let mStr = String(data: mData, encoding: .utf8) {
             client.send(text: mStr)
         }
@@ -415,7 +415,7 @@ extension FeedService {
             "limit": 50
         ]
         let inZapsReq = ["REQ", "zaps-in-\(subId)", incomingZapsFilter] as [Any]
-        if let data = try? JSONSerialization.data(withJSONObject: inZapsReq),
+        if asksOwnInbox(relayKey: label), let data = try? JSONSerialization.data(withJSONObject: inZapsReq),
            let str = String(data: data, encoding: .utf8) {
             client.send(text: str)
         }
@@ -473,7 +473,7 @@ extension FeedService {
         mentionsFilter["authors"] = nil
         mentionsFilter["limit"] = 50
         let mReq = ["REQ", "m-\(subId)", mentionsFilter] as [Any]
-        if let mData = try? JSONSerialization.data(withJSONObject: mReq),
+        if asksOwnInbox(relayKey: label), let mData = try? JSONSerialization.data(withJSONObject: mReq),
            let mStr = String(data: mData, encoding: .utf8) {
             client.send(text: mStr)
         }
@@ -501,7 +501,7 @@ extension FeedService {
             "until": until
         ]
         let inZapsReq = ["REQ", "zaps-in-\(subId)", incomingZapsFilter] as [Any]
-        if let data = try? JSONSerialization.data(withJSONObject: inZapsReq),
+        if asksOwnInbox(relayKey: label), let data = try? JSONSerialization.data(withJSONObject: inZapsReq),
            let str = String(data: data, encoding: .utf8) {
             client.send(text: str)
         }

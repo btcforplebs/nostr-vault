@@ -647,7 +647,9 @@ class FeedService: ObservableObject {
     static let lookupSubscriptionSeconds: TimeInterval = 8
 
     /// Authors whose relay list was already requested, so each is asked once.
-    var relayListRequested = Set<String>()
+    /// When this session last asked for each person's kind 10002
+    /// (RelayListAge).
+    var relayListRequested: [String: TimeInterval] = [:]
 }
 
 // MARK: - Startup mark

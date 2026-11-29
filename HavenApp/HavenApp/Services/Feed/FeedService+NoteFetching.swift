@@ -332,9 +332,14 @@ extension FeedService {
     /// them) rather than `fetchRelayList`, which opens sockets per author.
     func requestRelayLists(for authors: Set<String>) {
         if relayListRequested.count > 5000 { relayListRequested.removeAll() }
+        let nostr = NostrService.shared
+        let now = Date().timeIntervalSince1970
+        // Missing lists once per session; held ones again after a day.
         let needed = authors.filter {
-            NostrService.shared.outboxRelays[$0] == nil && relayListRequested.insert($0).inserted
+            RelayListAge.needsFetch(hasList: nostr.outboxRelays[$0] != nil, checkedAt: nostr.relayListCheckedAt[$0],
+                                    askedAt: relayListRequested[$0], now: now)
         }
+        for author in needed { relayListRequested[author] = now }
         guard !needed.isEmpty else { return }
         NostrService.shared.fetchMissingProfiles(for: Array(needed), force: true)
     }

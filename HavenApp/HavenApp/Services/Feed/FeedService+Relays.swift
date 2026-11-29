@@ -95,6 +95,15 @@ extension FeedService {
         return urls
     }
 
+    /// Whether a feed relay is asked for your mentions and zap receipts
+    /// (#p = you). Those live in your inbox relays (NIP-65): your read
+    /// relays and this device's. A follow's outbox picked for the feed
+    /// (`outboxPlan`) is asked only for its follows' notes.
+    func asksOwnInbox(relayKey key: String) -> Bool {
+        let url = key.hasPrefix("page-") ? String(key.dropFirst(5)) : key
+        return outboxPlan[url] == nil
+    }
+
     /// The follows to ask a given relay for: an outbox relay is asked only for
     /// the follows it was picked for, every other relay for all of them.
     func followAuthors(forRelayKey key: String) -> [String] {
