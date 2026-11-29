@@ -28,7 +28,9 @@ extension ComposeView {
             effectiveParentTags = parent.tags
             effectiveParentKind = parent.kind
         }
-        return NIP10Thread.replyTags(parentId: effectiveParentId, parentPubkey: effectiveParentPubkey,
-                                     parentTags: effectiveParentTags, parentKind: effectiveParentKind, relayHint: relayHint)
+        let reply = NIP10Thread.replyTags(parentId: effectiveParentId, parentPubkey: effectiveParentPubkey,
+                                          parentTags: effectiveParentTags, parentKind: effectiveParentKind, relayHint: relayHint)
+        // Each note and person hinted at their author's own outbox.
+        return (RelayHints.apply(to: reply.tags, outboxes: NostrService.shared.outboxRelays), reply.kind)
     }
 }
