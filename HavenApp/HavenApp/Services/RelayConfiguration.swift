@@ -297,6 +297,42 @@ enum RelayConfiguration {
         let accountReach: [String: AccountReach]
     }
 
+    /// True when `next` differs from `running` in the relay lists alone
+    /// (seed, broadcast, DM): the running relay reloads them from their files
+    /// (ReloadRelayListsC) instead of a stop and start. Built with the
+    /// memberwise init, so a new launch input can't be skipped here by mistake.
+    static func onlyListsDiffer(from running: LaunchInputs, to next: LaunchInputs) -> Bool {
+        guard running != next else { return false }
+        let listsOnly = LaunchInputs(
+            env: running.env, importSeedRelays: next.importSeedRelays, blastrRelays: next.blastrRelays,
+            dmRelays: next.dmRelays, whitelistedNpubs: running.whitelistedNpubs,
+            privateReaderNpubs: running.privateReaderNpubs, accountReach: running.accountReach)
+        return listsOnly == next
+    }
+
+    /// The DM relay list file the relay reads (DM_RELAYS_FILE).
+    static let dmRelaysFile = "relays_dm.json"
+
+    /// Writes the three list files a running relay reloads (seed, broadcast,
+    /// DM), as a start writes them. A start and a live reload share this, so
+    /// the two can't drift apart. Every file is attempted; throws the first
+    /// failure after that, so a reload can fall back to a restart.
+    static func writeReloadableListFiles(config: HavenConfig, inputs: LaunchInputs, under root: URL,
+                                         alsoFrom: [String] = []) throws {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .prettyPrinted
+        let files: [(String, [String])] = [
+            (config.importSeedRelaysFile, RelayCheck.importSeeds(fixed: inputs.importSeedRelays, own: alsoFrom)),
+            (config.blastrRelaysFile, inputs.blastrRelays),
+            (dmRelaysFile, inputs.dmRelays),
+        ]
+        var failure: Error?
+        for (name, list) in files {
+            do { try encoder.encode(list).write(to: root.appendingPathComponent(name)) } catch { failure = failure ?? error }
+        }
+        if let failure { throw failure }
+    }
+
     static func launchInputs(config: HavenConfig, relayDataDir: URL) -> LaunchInputs {
         LaunchInputs(
             env: generateEnvDictionary(config: config, relayDataDir: relayDataDir),
@@ -492,7 +528,7 @@ enum RelayConfiguration {
             "IMPORT_TAGGED_NOTES_FETCH_TIMEOUT_SECONDS": "600",
 
             // DM Relays
-            "DM_RELAYS_FILE": "relays_dm.json",
+            "DM_RELAYS_FILE": dmRelaysFile,
 
             // Mac relay: synced like any other relay, plus a one-time full-history copy
             "MAC_RELAY_URL": macRelayURL(config: config),
