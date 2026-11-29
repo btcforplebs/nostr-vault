@@ -41,10 +41,8 @@ import com.nostrvault.service.DMService.Companion.TAG
         // are out there and have to be dropped. Filtering can empty a list;
         // falling through to the next source is what stops that from silently
         // delivering nowhere.
-        fun reachable(relays: List<String>?): List<String> =
-            relays.orEmpty().filter { !NostrService.isLoopbackRelay(it) }
-
-        reachable(nostrService.dmRelayLists.value[pubkey]).let { if (it.isNotEmpty()) return it }
+        // At most DMSendRelays.MAX of each source (DMSendRelays.pick).
+        nostrService.dmRelayLists.value[pubkey]?.let(DMSendRelays::reachable)?.let { if (it.isNotEmpty()) return it }
 
         // No DM relay list known yet: fetch and wait for it. A general
         // (kind 10002) list is only the fallback for someone who published no
@@ -52,9 +50,11 @@ import com.nostrvault.service.DMService.Companion.TAG
         nostrService.fetchRelayList(pubkey)
         delay(4_000)
 
-        reachable(nostrService.dmRelayLists.value[pubkey]).let { if (it.isNotEmpty()) return it }
-        reachable(nostrService.relayLists.value[pubkey]).let { if (it.isNotEmpty()) return it.take(3) }
-        return reachable(configStore.config.value.activeBlastrRelays).take(3)
+        return DMSendRelays.pick(
+            dmInbox = nostrService.dmRelayLists.value[pubkey],
+            inbox = nostrService.relayLists.value[pubkey],
+            ownWrite = configStore.config.value.activeBlastrRelays,
+        )
     }
 
     /**
