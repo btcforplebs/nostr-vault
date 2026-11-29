@@ -286,3 +286,23 @@ button.reload-feed:active { transform: none; }
 .muted-word-row { display: flex; align-items: center; gap: 10px; min-height: 44px; border-bottom: 1px solid var(--hair); }
 .muted-word-row:last-child { border-bottom: 0; }
 .muted-word { flex: 1; min-width: 0; overflow-wrap: anywhere; font: var(--t-body); color: var(--text); }
+
+/* Relays page status (W-O10): the "N of M relays online" row, rows that open a relay's page, the relay page's log
+   (RelaysSimple.jsx, RelayStatusPage.jsx, net/relay-row-status.js). */
+.relay-probe.probing .relay-dot, .relay-probe.off .relay-dot, .relay-probe.skipped .relay-dot { background: rgb(var(--ink) / .25); }
+.relay-summary .relay-probe { font: inherit; color: inherit; }
+.relay-summary .relay-dot { width: 10px; height: 10px; }
+.relay-name-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.relay-signed-in { flex: none; }
+.relay-simple-open { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; color: inherit; text-decoration: none; }
+.relay-simple-open .relay-simple-name { flex: 1; min-width: 0; }
+.relay-chevron { flex: none; color: var(--text-3); font-size: 20px; line-height: 1; margin-right: 6px; }
+.relay-status-back { margin: 4px 0 10px; }
+.relay-status-head { gap: 8px; }
+.relay-status-page .settings-value { margin-left: auto; text-align: right; overflow-wrap: anywhere; }
+.relay-status-page .settings-sub { display: block; font-weight: 400; white-space: normal; }
+.relay-job-row .settings-title { white-space: normal; }
+.relay-list .relay-simple-open { margin-right: 10px; }
+.relay-status-error { color: var(--danger); }
+.relay-log-lines { list-style: none; margin: 0; padding: 4px 14px; max-height: 320px; overflow: auto; font-size: 12px; line-height: 1.6; user-select: text; }
+.relay-log-lines li { overflow-wrap: anywhere; }

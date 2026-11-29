@@ -7,8 +7,10 @@ import { latestList, publishList, ListNotSaved, NO_RELAY_LIST, relayUrl, relayUr
 import { SkeletonList } from "../components/Loading.jsx"
 
 // `onCount(n)`: how many relays the draft holds once the list is loaded (the simple Relays view's warnings). `reset`:
-// { urls, at }, a new `at` puts `urls` in the draft (Use recommended relays), to Save like any edit.
-export function RelayUrlList({ ctx, kind, title, note, empty, needsOne = false, removeLabel = "Remove", onCount, reset }) {
+// { urls, at }, a new `at` puts `urls` in the draft (Use recommended relays), to Save like any edit. `onUrls(urls)`: the
+// draft's relays as they change; `name(url)`: draws a row's relay instead of its plain host (the simple Relays view's
+// dot, status line and link to the relay's page).
+export function RelayUrlList({ ctx, kind, title, note, empty, needsOne = false, removeLabel = "Remove", onCount, onUrls, name, reset }) {
   const readOnly = !!ctx.signer?.readOnly
   const [loaded, setLoaded] = useState(null) // { event, checked, pending }
   const [urls, setUrls] = useState([])
@@ -21,6 +23,7 @@ export function RelayUrlList({ ctx, kind, title, note, empty, needsOne = false, 
   }, [kind])
 
   useEffect(() => { if (loaded) onCount?.(urls.length) }, [urls.length, !!loaded])
+  useEffect(() => { onUrls?.(urls) }, [urls.join(" ")])
   useEffect(() => { if (reset?.at && loaded && !loaded.pending) { setUrls(reset.urls); setErr(""); setStatus("") } }, [reset?.at])
 
   const saved = urlEntries(loaded?.event)
@@ -59,7 +62,7 @@ export function RelayUrlList({ ctx, kind, title, note, empty, needsOne = false, 
         {!urls.length && <p class="settings-note muted small">{empty}</p>}
         {urls.map(u => (
           <div key={u} class="settings-row static relay-edit-row">
-            <span class="settings-title mono" title={u}>{u.replace(/^wss:\/\//, "")}</span>
+            {name ? name(u) : <span class="settings-title mono" title={u}>{u.replace(/^wss:\/\//, "")}</span>}
             {!readOnly && <span class="settings-tags"><button type="button" class="small relay-remove" disabled={locked} aria-label={`${removeLabel} ${u}`} onClick={() => setUrls(removeUrl(urls, u))}>{removeLabel}</button></span>}
           </div>
         ))}
