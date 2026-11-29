@@ -214,6 +214,7 @@
 		145550C2818ECE5A18FF440B /* VaultFetchFilters.swift in Sources */ = {isa = PBXBuildFile; fileRef = 81A76C46C04ED66C3474459A /* VaultFetchFilters.swift */; };
 		145DED9647DAEAA0E3790628 /* CleanModeDisplay.swift in Sources */ = {isa = PBXBuildFile; fileRef = C81595547A52340F30BD34AF /* CleanModeDisplay.swift */; };
 		146F984FD58E2303528869C8 /* ReturnPillManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = A760EE9AFBDB368CEFB3ECB3 /* ReturnPillManager.swift */; };
+		14A0DBD8CBFCE10ECA53C485 /* DockHoldHover.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7CDF611BAF6CCE90B919C8C8 /* DockHoldHover.swift */; };
 		14ABF30BD7FF762D64D8EE9A /* NostrEvent.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3D0631CF48FD1659E6F1005 /* NostrEvent.swift */; };
 		14AEAD057F7A22CDC6986C9A /* Constellation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 018126B9DAF160DF4101D230 /* Constellation.swift */; };
 		14AEBCF2AFEC15F67E1FF9B8 /* KeyPasswordStep.swift in Sources */ = {isa = PBXBuildFile; fileRef = B49340F07334186EE08FB327 /* KeyPasswordStep.swift */; };
@@ -3400,6 +3401,7 @@
 		7C7A2A3CB521D10A7E697FAB /* UserStatusPublisher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UserStatusPublisher.swift; sourceTree = "<group>"; };
 		7CA03816123BAFD2424954F9 /* ImportTourStep.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImportTourStep.swift; sourceTree = "<group>"; };
 		7CABE1283B9C60079654F154 /* NotReadyShareReviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotReadyShareReviewView.swift; sourceTree = "<group>"; };
+		7CDF611BAF6CCE90B919C8C8 /* DockHoldHover.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DockHoldHover.swift; sourceTree = "<group>"; };
 		7CFB14BE787FF5D3A51852F1 /* NoteDetailView+Replies.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "NoteDetailView+Replies.swift"; sourceTree = "<group>"; };
 		7D08ABA7CDBFD26CF0423E33 /* MediaTypeDetector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaTypeDetector.swift; sourceTree = "<group>"; };
 		7D321A8DE1CDEFF237C6323E /* ProfileShareHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileShareHandler.swift; sourceTree = "<group>"; };
@@ -5130,6 +5132,7 @@
 			children = (
 				177631ABDA7A587B84D0EF59 /* AccountTabHoldItem.swift */,
 				27BB588F35E19129A12047AE /* BottomTabBar.swift */,
+				7CDF611BAF6CCE90B919C8C8 /* DockHoldHover.swift */,
 				0E2F2C826126F954B17978AE /* DockHoldMenu.swift */,
 				2D5B74B2DD177A91F3E18F3B /* DockHoldMenuRow.swift */,
 				061506DF0D2E98B60D8A9DD9 /* DockSafeAreaInset.swift */,
@@ -6663,6 +6666,7 @@
 				E3F6BE8ECE1D00E9B291FCF3 /* DistantPostAuthors.swift in Sources */,
 				04A3F321E28FCCB4CC224283 /* DivineComposeView.swift in Sources */,
 				9DE20CBAB1CAEB1EBD083BCA /* DockClearance.swift in Sources */,
+				14A0DBD8CBFCE10ECA53C485 /* DockHoldHover.swift in Sources */,
 				56306706B175F8D4376071C5 /* DockHoldMenu.swift in Sources */,
 				B2205E2281C35A3C72370D71 /* DockHoldMenuRow.swift in Sources */,
 				8C6567E64873C61D0FF6E801 /* DockInset.swift in Sources */,
