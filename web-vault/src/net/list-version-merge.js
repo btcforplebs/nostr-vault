@@ -6,13 +6,14 @@
 
 /** The lists that can be merged, in the order the page lists them. Not kind 0 (a profile is fields, not entries), not
  *  the relay list (only Settings › Relays' Save sends a 10002, Logen 2026-10-31) and not the addressable sets
- *  (30000/30002/30003: one list per `d`, left out as Lazarus leaves them). */
+ *  (30000/30002/30003: one list per `d`, left out as Lazarus leaves them). Not the DM relay list either (10050, Lazarus
+ *  0.7 item 3A: it keeps single-version restore). 10063 and the kinds after 10006 are Vault extras beyond the spec's
+ *  3/10000/10003/10006 (Logen 2026-11-29). */
 export const MERGE_KINDS = [
   { kind: 3, name: "Follows", noun: "follow" },
   { kind: 10000, name: "Mutes", noun: "muted entry" },
   { kind: 10003, name: "Bookmarks", noun: "bookmark" },
   { kind: 10063, name: "Media servers", noun: "server" },
-  { kind: 10050, name: "DM relays", noun: "relay" },
   { kind: 10006, name: "Blocked relays", noun: "relay" },
   { kind: 10007, name: "Search relays", noun: "relay" },
   { kind: 10015, name: "Interests", noun: "interest" },
@@ -149,9 +150,10 @@ export const VAULT_KEEP = 20
  *  (haven-go shrinkLookback, PR 1587). */
 export const LOOKBACK = 5
 /** Relay and server lists: short, and a dropped relay is never a "people I unfollowed" call, so whatever an old
- *  version had comes back ticked (Logen 2026-11-03, Hal's review point 2). 10002 is here for the rule's sake; it isn't
- *  offered for merging (MERGE_KINDS). */
-const RELAY_KINDS = new Set([10002, 10050, 10006, 10007, 10063])
+ *  version had comes back ticked (Logen 2026-11-03, Hal's review point 2). 10002 and 10050 are here for the rule's
+ *  sake; they aren't offered for merging (MERGE_KINDS). Not 10006: Lazarus 0.7 item 3A counts blocked relays like
+ *  follows and mutes, so a deliberate unblock stays out. */
+const RELAY_KINDS = new Set([10002, 10050, 10007, 10063])
 /** Under this many entries a removal can't be told from a wipe by numbers, so it comes back ticked too. */
 export const SHORT = 10
 
@@ -209,7 +211,8 @@ function wipeOf(timeline, i, key, ok, memo) {
  * - "removed": an ordinary edit took it, so the user did: unticked, `at` = when;
  * - "unsure": the step that dropped it can't be judged (a gap between the versions not bridged by a wipe, or any newer version unread): unticked,
  *   as Lazarus leaves it (Logen 2026-11-03), `at` = when.
- * A row is private when the entry is private in any version, or a newer unread version may hold it privately. Its tag
+ * A row coming back is private when the entry is private in any version, or a newer unread version may hold it
+ * privately; a row in the current list keeps the current list's form (Lazarus 0.7 item 4A). Its tag
  * is the current version's, else the newest picked version's that holds it (so a 10002 keeps the list now's read/
  * write marker). Order: the current list's, then what comes back, newest version first.
  * -> [{ key, tag, private, status, at, ticked, from: [version ids] }]
@@ -224,7 +227,8 @@ export function buildMerge({ current, picked, all }) {
   for (const v of sources) {
     for (const [key, e] of v.entries) {
       const row = rows.get(key)
-      if (row) { row.private ||= e.private; row.from.push(v.ev.id); continue }
+      // The current list's entries keep its form (Lazarus 0.7 item 4A): only an entry coming back takes "private".
+      if (row) { if (!current?.entries.has(key)) row.private ||= e.private; row.from.push(v.ev.id); continue }
       rows.set(key, { key, tag: e.tag, private: e.private, from: [v.ev.id] })
     }
   }
@@ -232,9 +236,10 @@ export function buildMerge({ current, picked, all }) {
   // after a picked version must not come back public (Tron, PR 1570). A newer version whose private part wasn't read
   // may hold it privately, so then it is private too: hiding an entry that was public loses nothing, publishing one
   // that was hidden can't be undone.
+  // Only for entries coming back: one in the current list keeps the current list's form (Lazarus 0.7 item 4A).
   for (const row of rows.values()) {
-    if (all.some(v => v.entries.get(row.key)?.private)) { row.private = true; continue }
     if (current?.entries.has(row.key)) continue
+    if (all.some(v => v.entries.get(row.key)?.private)) { row.private = true; continue }
     const i = timeline.findIndex(v => v.entries.has(row.key))
     if (timeline.slice(0, i < 0 ? timeline.length : i).some(v => !NO_PRIVATE.has(v.ev.kind) && unread(v))) row.private = true
   }
@@ -244,15 +249,16 @@ export function buildMerge({ current, picked, all }) {
     const i = timeline.findIndex(v => v.entries.has(row.key))
     const held = timeline[i], next = i > 0 ? timeline[i - 1] : null
     if (!next) { Object.assign(row, { status: "back", at: 0, ticked: true }); continue }
-    // A relay list, or a short one: it comes back ticked, but keeps when it left, so Review still says "You removed
-    // this <date>" (Tron note 1 on #1595, Logen 2026-11-03). Emptied in that step: a wipe, said as one.
-    if (RELAY_KINDS.has(held.ev.kind) || (held.entries.size < SHORT && !unread(held))) {
-      const status = !unread(next) && wipedBy(held, next) ? "lost" : "back"
-      Object.assign(row, { status, at: next.ev.created_at, ticked: true }); continue
-    }
     const unsure = () => Object.assign(row, { status: "unsure", at: next.ev.created_at, ticked: false })
     // Any newer version with its private part unread may still hold it privately: can't tell (strict, all three apps).
+    // First, before the relay/short-list rule: an unread H or N keeps it out on every list (Lazarus 0.7 item 2).
     if (timeline.slice(0, i).some(unread) || unread(held)) { unsure(); continue }
+    // A relay list, or a short one: it comes back ticked, but keeps when it left, so Review still says "You removed
+    // this <date>" (Tron note 1 on #1595, Logen 2026-11-03). Emptied in that step: a wipe, said as one.
+    if (RELAY_KINDS.has(held.ev.kind) || held.entries.size < SHORT) {
+      const status = wipedBy(held, next) ? "lost" : "back"
+      Object.assign(row, { status, at: next.ev.created_at, ticked: true }); continue
+    }
     // A gap between H and the next: can't tell, unless that next one wiped H (the vault pins a wipe with the one before).
     if (!run.has(held.ev.id) || !run.has(next.ev.id)) {
       if (wipedBy(held, next)) Object.assign(row, { status: "lost", at: next.ev.created_at, ticked: true })

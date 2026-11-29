@@ -98,15 +98,15 @@ test("no current list: what comes back is ticked", async () => {
   assert.equal(rows.find(r => r.tag[1] === P(3)).status, "back")
 })
 
-test("private in any merged version stays private, and goes in the private tags", async () => {
+test("an entry coming back private in a merged version stays private; the current list keeps its form (4A)", async () => {
   const cur = await openVersion(ev(10000, [["p", P(1)]], 30, enc([["word", "x"]])), open)
   const old = await openVersion(ev(10000, [["t", "nsfw"]], 20, enc([["p", P(1)], ["p", P(2)]])), open)
   const rows = buildMerge({ current: cur, picked: [old], all: [cur, old] })
-  assert.equal(rows.find(r => r.tag[1] === P(1)).private, true, "public now, private before: kept private")
+  assert.equal(rows.find(r => r.tag[1] === P(1)).private, false, "public now, private before: stays public (Lazarus 0.7 item 4A)")
   for (const r of rows) r.ticked = true
   const { tags, privateTags } = mergedTags(rows, cur)
-  assert.deepEqual(tags, [["t", "nsfw"]])
-  assert.deepEqual(privateTags.map(t => t[1]).sort(), [P(1), P(2), "x"].sort())
+  assert.deepEqual(tags, [["p", P(1)], ["t", "nsfw"]])
+  assert.deepEqual(privateTags.map(t => t[1]).sort(), [P(2), "x"].sort())
   assert.deepEqual(mergeSummary(10000, rows).remutes, { people: 1, words: 0, hashtags: 1, threads: 0 }, "P(2) and #nsfw are muted again: said before Save")
 })
 

@@ -98,11 +98,11 @@ final class ListVersionMergeTests: XCTestCase {
         let cur = await open(v(10000, [["p", p(1)]], at: 30, content: enc([["word", "x"]])))
         let old = await open(v(10000, [["t", "nsfw"]], at: 20, content: enc([["p", p(1)], ["p", p(2)]])))
         var rows = ListVersionMerge.build(current: cur, picked: [old], all: [cur, old])
-        XCTAssertTrue(rows.first { $0.tag[1] == p(1) }!.isPrivate, "public now, private before: kept private")
+        XCTAssertFalse(rows.first { $0.tag[1] == p(1) }!.isPrivate, "public now, private before: stays public (Lazarus 0.7 item 4A)")
         for i in rows.indices { rows[i].ticked = true }
         let out = ListVersionMerge.tags(rows, current: cur)
-        XCTAssertEqual(out.tags, [["t", "nsfw"]])
-        XCTAssertEqual(Set(out.privateTags.map { $0[1] }), [p(1), p(2), "x"])
+        XCTAssertEqual(out.tags, [["p", p(1)], ["t", "nsfw"]])
+        XCTAssertEqual(Set(out.privateTags.map { $0[1] }), [p(2), "x"])
         XCTAssertEqual(ListVersionMerge.summary(kind: 10000, rows: rows).remutes,
                        ListVersionMerge.Remutes(people: 1, words: 0, hashtags: 1, threads: 0))
     }
