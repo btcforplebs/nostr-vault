@@ -10,6 +10,8 @@ import { probeRelay, probeLine } from "../net/relay-probe.js"
 import { RelayUrlList } from "./RelayUrlList.jsx"
 import { RelaysRecommended } from "./RelaysRecommended.jsx"
 import { RelaysSimple, SIMPLE_WORDS } from "./RelaysSimple.jsx"
+import { RelayStatusPage, RelayStatusName, useRelayStatusBook } from "./RelayStatusPage.jsx"
+import { rowStatus, relayFromHash, relayPageHash } from "../net/relay-row-status.js"
 import { RECOMMENDED_RELAYS } from "../net/pool.js"
 import { latestList, publishList, ListNotSaved, relayUrl, relayUrlError, relayEntries, addRelay, setJob, removeRelay, relayTags, relayProblem, sameRows, sameRelay, publishedLine } from "../net/list-edit.js"
 import { SkeletonList } from "../components/Loading.jsx"
@@ -30,6 +32,11 @@ export function RelaysPage({ ctx }) {
   const setAdvanced = on => { setAdvancedState(on); try { globalThis.localStorage?.setItem(ADVANCED_KEY, on ? "1" : "0") } catch {} }
   const [messages, setMessages] = useState(null) // how many message relays the 10050 draft holds (warnings)
   const [messagesReset, setMessagesReset] = useState(null) // { urls, at }: Use recommended relays, for the 10050 too
+  const [messageUrls, setMessageUrls] = useState([]) // the 10050 draft's relays (their rows open a relay page too)
+  // "#/settings/relays/<url>" opens that relay's page (W-O10) over this one, which stays mounted so a draft survives.
+  const [openUrl, setOpenUrl] = useState(() => relayFromHash(globalThis.location?.hash))
+  useEffect(() => { const f = () => setOpenUrl(relayFromHash(location.hash)); addEventListener("hashchange", f); return () => removeEventListener("hashchange", f) }, [])
+  const live = useRelayStatusBook()
 
   const early = ({ event }) => { setLoaded({ event, checked: false, pending: true }); setRows(relayEntries(event)) }
   const load = () => latestList(ctx, 10002, { on: early }).then(r => { setLoaded(r); setRows(relayEntries(r.event)) }).catch(e => { setLoaded({ event: undefined, checked: false }); setErr(String(e?.message ?? e)) })
@@ -46,6 +53,16 @@ export function RelaysPage({ ctx }) {
     }
   }
   useEffect(() => { probe(rows.map(r => r.url)) }, [urls])
+  useEffect(() => { probe(messageUrls) }, [messageUrls.join(" ")])
+  useEffect(() => { if (openUrl) probe([openUrl]) }, [openUrl])
+  // Check now: forget the last answer and ask again.
+  const [checking, setChecking] = useState(false)
+  const checkNow = url => {
+    asked.current.delete(url); setChecking(true)
+    setProbes(p => { const { [url]: _, ...rest } = p; return rest })
+    asked.current.add(url)
+    probeRelay(url).then(r => { if (mounted.current) { setProbes(p => ({ ...p, [url]: r })); setChecking(false) } })
+  }
 
   const saved = relayEntries(loaded?.event)
   const dirty = !sameRows(rows, saved)
@@ -83,8 +100,26 @@ export function RelaysPage({ ctx }) {
     {problem && <p class="settings-note small error">{problem}</p>}
   </>
 
+  const openRow = openUrl ? rows.find(r => sameRelay(r.url, openUrl)) ?? null : null
+  const page = openUrl && (
+    <RelayStatusPage url={openUrl} row={openRow} inMessages={messageUrls.some(u => sameRelay(u, openUrl))} probe={probes[openUrl]}
+      checking={checking} onCheck={() => checkNow(openUrl)} locked={locked}
+      setJob={readOnly ? undefined : (job, on) => setRows(setJob(rows, openRow.url, job, on))}
+      onRemove={readOnly ? undefined : () => { setRows(removeRelay(rows, openRow.url)); location.hash = "#/settings/relays" }} />
+  )
+  // A Messages row: the host with its dot and line, opening the relay's page.
+  const messageName = u => (
+    <a class="relay-simple-open" href={relayPageHash(u)}>
+      <RelayStatusName url={u} status={rowStatus({ probe: probes[u], live: live(u) })} />
+      <span class="relay-chevron" aria-hidden="true">›</span>
+    </a>
+  )
+
   return (
     <>
+      {page}
+      {page && loaded && saveRow}
+      <div class="relays-main" hidden={!!openUrl}>
       <div class="segmented" role="tablist" aria-label="Relays">
         <button role="tab" aria-selected={tab === "relays"} class={tab === "relays" ? "on" : ""} onClick={() => setTab("relays")}>Your Relays</button>
         <button role="tab" aria-selected={tab === "recommended"} class={tab === "recommended" ? "on" : ""} onClick={() => setTab("recommended")}>Recommended</button>
@@ -102,7 +137,7 @@ export function RelaysPage({ ctx }) {
       {!loaded ? <SkeletonList count={4} rowClass="settings-row static" avatar={0} lines={1} label="Loading your relays…" /> : !advanced ? <>
       {loaded.pending && <p class="settings-note muted small" role="status">Checking your relays for a newer list…</p>}
       {!loaded.checked && !loaded.pending && <p class="settings-note small error">Your relays couldn't be checked, so this may not be your newest list. Go online before you change it.</p>}
-      <RelaysSimple rows={rows} setRows={rows => { setRows(rows); setErr(""); setStatus("") }} probes={probes} RelayName={RelayName} locked={locked} readOnly={readOnly}
+      <RelaysSimple rows={rows} setRows={rows => { setRows(rows); setErr(""); setStatus("") }} probes={probes} locked={locked} readOnly={readOnly}
         typed={typed} setTyped={setTyped} add={add} messages={messages}
         onReset={() => setMessagesReset({ urls: [...RECOMMENDED_RELAYS], at: Date.now() })} />
       {!readOnly && saveRow}
@@ -136,7 +171,8 @@ export function RelaysPage({ ctx }) {
       {status && <p class="settings-note muted small">{status}</p>}
       {err && <p class="settings-note small error">{err}</p>}
       </>}
-      <RelayUrlList ctx={ctx} kind={10050} title="Messages" needsOne onCount={setMessages} reset={messagesReset}
+      <RelayUrlList ctx={ctx} kind={10050} title="Messages" needsOne onCount={setMessages} onUrls={setMessageUrls} reset={messagesReset}
+        name={advanced ? undefined : messageName}
         note={advanced ? "Where private messages arrive. Your DM inbox (kind 10050); Messages here read from these relays too." : "Where private messages arrive. Two is safer than one."}
         empty="No messages list of yours was found, so people send to your Mentions relays." />
       {advanced && <RelayUrlList ctx={ctx} kind={10006} title="Never Connect" removeLabel="Unblock"
@@ -146,6 +182,7 @@ export function RelaysPage({ ctx }) {
         <span class="settings-title">{SIMPLE_WORDS.advanced}</span>
         <input type="checkbox" role="switch" checked={advanced} onChange={e => setAdvanced(e.currentTarget.checked)} />
       </label>
+      </div>
       </div>
     </>
   )
