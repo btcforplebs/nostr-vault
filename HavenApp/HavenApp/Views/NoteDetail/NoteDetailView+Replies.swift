@@ -2,6 +2,26 @@ import SwiftUI
 import Combine
 
 extension NoteDetailView {
+    /// The thread root's author: from the opened note's tags, else the root
+    /// note if it is loaded.
+    var threadRootAuthor: String? {
+        ThreadReadRelays.rootAuthor(noteId: note.id, notePubkey: note.pubkey, kind: note.kind,
+                                    tags: note.tags, rootId: threadRootId)
+            ?? feedService.findNote(id: threadRootId)?.pubkey
+    }
+
+    /// This device's relay, your read relays, and `author`'s first inbox
+    /// relays, where replies and reactions to them are sent (NIP-65). An
+    /// unknown list is fetched for the next look.
+    func threadReadURLs(author: String?) -> [URL] {
+        var inbox: [String] = []
+        if let author {
+            if let known = nostrService.relayLists[author] { inbox = known } else { nostrService.fetchRelayList(for: author) }
+        }
+        return ThreadReadRelays.urls(local: configService.config.nostrURL, read: configService.config.readRelays,
+                                     authorInbox: inbox).compactMap { URL(string: $0) }
+    }
+
     func fetchReplies() {
         guard !isLoadingReplies else { return }
         isLoadingReplies = true
@@ -10,9 +30,7 @@ extension NoteDetailView {
         replyClients.removeAll()
 
         // Try local relay AND external relays to find replies
-        var relayURLs: [URL] = [configService.config.nostrURL].compactMap { URL(string: $0) }
-        let externalStrs = configService.config.readRelays
-        relayURLs.append(contentsOf: externalStrs.compactMap { URL(string: $0) })
+        let relayURLs = threadReadURLs(author: threadRootAuthor)
 
         let subId = "replies-\(UUID().uuidString.prefix(8))"
         var activeClients: [WebSocketClient] = []
@@ -212,9 +230,7 @@ extension NoteDetailView {
     /// The initial fetchReplies() queries by thread root; this catches any replies that only
     /// reference this specific note and not the root (e.g. legacy clients).
     func fetchRepliesForNote(_ noteId: String) {
-        var relayURLs: [URL] = [configService.config.nostrURL].compactMap { URL(string: $0) }
-        let externalStrs = configService.config.readRelays
-        relayURLs.append(contentsOf: externalStrs.compactMap { URL(string: $0) })
+        let relayURLs = threadReadURLs(author: feedService.findNote(id: noteId)?.pubkey)
 
         let subId = "focus-replies-\(UUID().uuidString.prefix(8))"
 
@@ -289,9 +305,7 @@ extension NoteDetailView {
         detailedReposts.removeAll()
         detailedZaps.removeAll()
 
-        var relayURLs: [URL] = [configService.config.nostrURL].compactMap { URL(string: $0) }
-        let externalStrs = configService.config.readRelays
-        relayURLs.append(contentsOf: externalStrs.compactMap { URL(string: $0) })
+        let relayURLs = threadReadURLs(author: eventId == note.id ? note.pubkey : feedService.findNote(id: eventId)?.pubkey)
 
         let subId = "eng-\(eventId.prefix(6))-\(UUID().uuidString.prefix(4))"
         
