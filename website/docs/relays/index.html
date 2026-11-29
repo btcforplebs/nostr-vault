@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<!-- Built by website/docs/_tools/build.mjs from website/docs/_src/relays.html. Edit the source, then run the build. -->
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Relays — Nostr Vault Docs</title>
+    <meta name="description" content="Nostr Vault relays in plain words: Your relays and Messages, the Recommended relays, Use recommended relays, the warnings, Advanced (My posts, Mentions, Messages), and how Nostr Vault reads people from their own relays and sends replies to theirs.">
+    <link rel="canonical" href="https://nostrvault.app/docs/relays/">
+    <meta name="theme-color" content="#000000">
+    <meta property="og:type" content="article">
+    <meta property="og:site_name" content="Nostr Vault">
+    <meta property="og:url" content="https://nostrvault.app/docs/relays/">
+    <meta property="og:title" content="Relays — Nostr Vault Docs">
+    <meta property="og:description" content="Nostr Vault relays in plain words: Your relays and Messages, the Recommended relays, Use recommended relays, the warnings, Advanced (My posts, Mentions, Messages), and how Nostr Vault reads people from their own relays and sends replies to theirs.">
+    <meta property="og:image" content="https://nostrvault.app/assets/og-image.jpg">
+    <meta name="twitter:card" content="summary_large_image">
+    <link rel="icon" type="image/png" href="/assets/haven_icon.png">
+    <link rel="apple-touch-icon" href="/assets/haven_icon.png">
+    <link rel="stylesheet" href="/style.css?v=20261101">
+    <link rel="stylesheet" href="/menu.css?v=20261025">
+    <link rel="stylesheet" href="/docs/docs.css?v=20261025">
+    <script src="/docs/docs.js?v=20261025" defer></script>
+    <script src="/menu.js?v=20261107" defer></script>
+</head>
+
+<body class="docs-body">
+
+    <nav>
+        <a class="logo" href="/" aria-label="Nostr Vault home">
+            <img src="/assets/haven_icon.png" alt="" width="32" height="32">
+            <span>NOSTR VAULT</span>
+        </a>
+        <div class="nav-links">
+            <a href="/#features">Features</a>
+            <a href="/#web">Web</a>
+            <a href="/#platforms">Download</a>
+            <a href="/docs/" aria-current="page">Docs</a>
+        </div>
+        <div class="actions">
+            <a href="/docs/" class="pill pill-docs">Docs</a>
+            <a href="/vault/" class="pill pill-web">Open web app</a>
+            <a href="https://github.com/btcforplebs/nostr-vault" class="pill pill-light">GitHub</a>
+        </div>
+    </nav>
+
+    <div class="docs-layout">
+        <aside class="docs-side" aria-label="Docs">
+            <button class="docs-menu" type="button" aria-expanded="false" aria-controls="docs-nav" hidden>Docs menu</button>
+            <div class="docs-search" hidden>
+                <input type="search" id="docs-q" placeholder="Search the docs" aria-label="Search the docs" autocomplete="off">
+                <ul class="docs-results" id="docs-results" role="listbox" hidden></ul>
+            </div>
+            <div class="docs-nav" id="docs-nav">
+                <p class="docs-nav-home"><a href="/docs/">Docs home</a></p>
+            <div class="docs-nav-group">
+                <p class="docs-nav-title">Get started</p>
+                <ul>
+                    <li><a href="/docs/start/iphone/">iPhone and iPad</a></li>
+                    <li><a href="/docs/start/android/">Android</a></li>
+                    <li><a href="/docs/start/mac/">Mac</a></li>
+                    <li><a href="/docs/start/web/">Web browser</a></li>
+                    <li><a href="/docs/start/linux/">Linux</a></li>
+                    <li><a href="/docs/start/raspberry-pi/">Raspberry Pi</a></li>
+                    <li><a href="/docs/start/umbrel/">Umbrel</a></li>
+                    <li><a href="/docs/start/start9/">Start9</a></li>
+                </ul>
+            </div>
+            <div class="docs-nav-group">
+                <p class="docs-nav-title">Keys and accounts</p>
+                <ul>
+                    <li><a href="/docs/keys/">Keys and accounts</a></li>
+                    <li><a href="/docs/keys/signers/">Signers</a></li>
+                    <li><a href="/docs/wallet/">Wallet</a></li>
+                </ul>
+            </div>
+            <div class="docs-nav-group">
+                <p class="docs-nav-title">Using the app</p>
+                <ul>
+                    <li><a href="/docs/feeds/">Feeds</a></li>
+                    <li><a href="/docs/messages/">Messages</a></li>
+                    <li><a href="/docs/notifications/">How notifications arrive</a></li>
+                    <li><a href="/docs/relays/" aria-current="page">Relays</a></li>
+                    <li><a href="/docs/web-of-trust/">Web of trust</a></li>
+                    <li><a href="/docs/web-of-trust/follow-distance/">Follow Distance</a></li>
+                </ul>
+            </div>
+            <div class="docs-nav-group">
+                <p class="docs-nav-title">Mesh and your devices</p>
+                <ul>
+                    <li><a href="/docs/mesh/">The mesh</a></li>
+                    <li><a href="/docs/mesh/my-devices/">My Devices</a></li>
+                    <li><a href="/docs/mesh/sync/">Your Devices and sync</a></li>
+                    <li><a href="/docs/mesh/desktop-vaults/">Desktop Vaults</a></li>
+                    <li><a href="/docs/mesh/home-vault/">Mobile and desktop vaults</a></li>
+                    <li><a href="/docs/mesh/linux-box/">Linux box</a></li>
+                    <li><a href="/docs/mesh/photo-server/">Photo server</a></li>
+                    <li><a href="/docs/mesh/remove-a-device/">Remove a device</a></li>
+                    <li><a href="/docs/mesh/advanced/">Advanced mesh settings</a></li>
+                    <li><a href="/docs/browser-relay/">Browser vault</a></li>
+                </ul>
+            </div>
+            <div class="docs-nav-group">
+                <p class="docs-nav-title">Your vault</p>
+                <ul>
+                    <li><a href="/docs/vault/">Your vault</a></li>
+                    <li><a href="/docs/vault/who-can-reach-you/">Who Can Reach You</a></li>
+                    <li><a href="/docs/backup/">Backup and restore</a></li>
+                </ul>
+            </div>
+            <div class="docs-nav-group">
+                <p class="docs-nav-title">Media and sharing</p>
+                <ul>
+                    <li><a href="/docs/media/">Media servers</a></li>
+                    <li><a href="/docs/share-links/">Share links</a></li>
+                    <li><a href="/docs/share-links/profile/">Share your profile</a></li>
+                </ul>
+            </div>
+            <div class="docs-nav-group">
+                <p class="docs-nav-title">Help</p>
+                <ul>
+                    <li><a href="/docs/troubleshooting/">Troubleshooting</a></li>
+                    <li><a href="/docs/faq/">FAQ</a></li>
+                    <li><a href="/docs/whats-new/">What's new</a></li>
+                    <li><a href="/docs/roadmap/">Roadmap</a></li>
+                </ul>
+            </div>
+            <div class="docs-nav-group">
+                <p class="docs-nav-title">Developers</p>
+                <ul>
+                    <li><a href="/docs/developers/">NIP-F1 and the mesh</a></li>
+                </ul>
+            </div>
+            </div>
+        </aside>
+
+        <main class="docs-main">
+            <p class="eyebrow">Using the app</p>
+            <h1>Your <span>relays</span></h1>
+            <p class="docs-lede">Relays carry your posts and messages. Nostr Vault picks good ones for you, and you can change them any time.</p>
+            <div class="docs-onpage" role="navigation" aria-label="On this page"><p>On this page</p><ul><li><a href="#what-a-relay-is">What a relay is</a></li><li><a href="#your-relays-and-messages">Your relays and Messages</a></li><li><a href="#saving">Saving</a></li><li><a href="#the-warnings-at-the-top">The warnings at the top</a></li><li><a href="#my-posts-mentions-and-messages">My posts, Mentions and Messages</a></li><li><a href="#reading-people-where-they-post-reaching-them-where-they-read">Reading people where they post, reaching them where they read</a></li><li><a href="#next">Next</a></li></ul></div>
+
+            <article class="docs-article">
+                <section id="what">
+                <h2 id="what-a-relay-is">What a relay is</h2>
+                <p>A relay is a server that holds Nostr posts and passes them on. When you post, your app sends the post to a few
+                    relays. When you open your feed, it asks relays for the posts of the people you follow.</p>
+                <p>You use several relays at once, so if one goes down, the others still have your posts. You can change relays any
+                    time without losing your account or your follows. Your vault keeps its own copy of everything you post.</p>
+                <p>Photos and videos don't go to relays. They go to <a class="inline" href="/docs/media/">media servers</a>.</p>
+                </section>
+
+                <section id="simple">
+                <p class="eyebrow">The simple view</p>
+                <h2 id="your-relays-and-messages">Your relays and Messages</h2>
+                <p>Open <span class="path">Settings &rarr; Relays</span>. You see two lists:</p>
+                <ul>
+                    <li><strong>Your relays</strong>: your posts go here, and people reach you here. Other apps find you through
+                        this list. Each relay has one switch. The relays Nostr Vault recommends have a
+                        <span class="ui">Recommended</span> badge.</li>
+                    <li><strong>Messages</strong>: where private messages arrive. Two is safer than one.
+                        <a class="inline" href="/docs/messages/#relays">More on message relays</a>.</li>
+                </ul>
+                <p>To add a relay, tap <strong>Add a relay</strong> and type its address, for example <code>relay.example.com</code>.
+                    You can leave out <code>wss://</code>.</p>
+                <p><strong>Use recommended relays</strong> puts back the recommended set: relay.primal.net and
+                    relay.btcforplebs.com. Relays you added are turned off, not deleted, so you can switch them back on.</p>
+                </section>
+
+                <section id="save">
+                <h2 id="saving">Saving</h2>
+                <p>Nothing changes until you save. Saving publishes your lists, so your other devices and other Nostr apps use
+                    them.</p>
+                <ul>
+                    <li><strong>iPhone, iPad, Mac and Android:</strong> <strong>Save</strong> publishes your relays and your message
+                        inbox together.</li>
+                    <li><strong>Web:</strong> Your relays and Messages each have their own <strong>Save and publish</strong>.</li>
+                </ul>
+                </section>
+
+                <section id="warnings">
+                <h2 id="the-warnings-at-the-top">The warnings at the top</h2>
+                <p>If something in your lists needs fixing, a line at the top says so:</p>
+                <ul>
+                    <li><strong>No relay for your posts.</strong> Turn one on, or nobody can read what you post.</li>
+                    <li><strong>No relay for mentions.</strong> Replies and tags from other people won't reach you.</li>
+                    <li><strong>Only one relay for mentions.</strong> Add a second, so replies still reach you if it goes down.</li>
+                    <li><strong>No relay for messages.</strong> People can't send you private messages.</li>
+                    <li><strong>Only one relay for messages.</strong> Add a second, so messages still arrive if it goes down.</li>
+                    <li><strong>More than 4 relays for your posts.</strong> Other apps only check a few; 2 or 3 is plenty.</li>
+                    <li><strong>No relay for search.</strong> Search won't find people or posts. (Apps only: the web has no search
+                        relays.)</li>
+                </ul>
+                </section>
+
+                <section id="advanced">
+                <p class="eyebrow">Advanced</p>
+                <h2 id="my-posts-mentions-and-messages">My posts, Mentions and Messages</h2>
+                <p>Turn on <strong>Advanced</strong> to give each relay its own jobs. Inbox and Outbox are the Nostr names for
+                    Mentions and My posts.</p>
+                <ul>
+                    <li><strong>My posts</strong> (your outbox): where your posts are published. Others read you here.</li>
+                    <li><strong>Mentions</strong> (your inbox): where people reach you with replies and tags.</li>
+                    <li><strong>Messages</strong> (your DM inbox): where private messages arrive.</li>
+                    <li><strong>Search</strong> and <strong>Import</strong> (iPhone, iPad, Mac and Android): where the app looks
+                        things up, and where it copies your older posts from. These are used by this device only.</li>
+                </ul>
+                <p>My posts without Mentions: your posts go here, but replies to you won't.</p>
+                <p>On the apps, the grid has two parts. <span class="ui">Published</span> is your relay list (NIP-65, kind 10002)
+                    and your DM inbox (kind 10050). <span class="ui">This device only</span> is used by this device to look people up
+                    and fill gaps, and is never published. Look-ups also ask primus.nostr1.com, a read-only index of people.</p>
+                <p>The web also has <strong>Never Connect</strong>: relays the app won't open a connection to, even when someone
+                    you follow uses them.</p>
+                </section>
+
+                <section id="outbox">
+                <p class="eyebrow">How it works</p>
+                <h2 id="reading-people-where-they-post-reaching-them-where-they-read">Reading people where they post, reaching them where they read</h2>
+                <p>Everyone on Nostr has their own relays, so Nostr Vault follows each person's lists (the outbox model):</p>
+                <ul>
+                    <li><strong>Your feed</strong> reads each person you follow from their own My posts relays, not only from yours.
+                        It adds at most 8 extra relays, picked to reach the most people.</li>
+                    <li><strong>A reply, like, repost or quote</strong> goes to your My posts relays, and a copy goes to the Mentions
+                        relays of every person it tags (up to 3 relays each, 12 people), so they see it.</li>
+                    <li><strong>A thread</strong> also reads its replies from the Mentions relays of the person who wrote it.</li>
+                    <li><strong>A private message</strong> goes to at most 3 of the other person's message relays.</li>
+                </ul>
+                <p>A <a class="inline" href="/docs/start/linux/">Linux box</a> vault posts to your own My posts relays too, and
+                    picks up a change you save on any device.</p>
+                </section>
+
+                <h2 id="next">Next</h2>
+                <ul>
+                    <li><a href="/docs/messages/">Messages</a>: message relays and who can reach you.</li>
+                    <li><a href="/docs/media/">Media servers</a>: where photos and videos go.</li>
+                </ul>
+            </article>
+            <p class="docs-checked">Checked against the apps and web app on master, November 2026.</p>
+            <div class="docs-pager" role="navigation" aria-label="Next and previous">
+                <a class="prev" href="/docs/notifications/"><span>Previous</span>How notifications arrive</a>
+                <a class="next" href="/docs/web-of-trust/"><span>Next</span>Web of trust</a>
+            </div>
+        </main>
+    </div>
+
+    <footer>
+        <p>&copy; 2026 Nostr Vault. Built on top of the incredible work by <a href="https://github.com/bitvora/haven">bitvora</a>
+            and <a href="https://github.com/barrydeen/haven">barrydeen</a>.</p>
+        <p class="footer-small">Made by <a href="https://btcforplebs.com">btcforplebs</a> &middot; <a href="/privacy.html">Privacy Policy</a> &middot; <a href="https://github.com/btcforplebs/nostr-vault/blob/master/CHANGELOG.md">Changelog</a></p>
+    </footer>
+
+</body>
+
+</html>

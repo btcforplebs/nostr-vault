@@ -1,0 +1,112 @@
+<!--page
+{
+  "title": "Relays",
+  "nav": "Relays",
+  "section": "use",
+  "order": 2.7,
+  "eyebrow": "Using the app",
+  "h1": "Your <span>relays</span>",
+  "lede": "Relays carry your posts and messages. Nostr Vault picks good ones for you, and you can change them any time.",
+  "description": "Nostr Vault relays in plain words: Your relays and Messages, the Recommended relays, Use recommended relays, the warnings, Advanced (My posts, Mentions, Messages), and how Nostr Vault reads people from their own relays and sends replies to theirs.",
+  "checked": "the apps and web app on master, November 2026",
+  "labels": {
+    "ios": ["Relays", "Your relays", "Messages", "Recommended", "Add a relay", "Use recommended relays", "Advanced", "My posts", "Mentions", "Published", "This device only"],
+    "android": ["Relays", "Your relays", "Messages", "Recommended", "Add a relay", "Use recommended relays", "Advanced", "My posts", "Mentions", "Published", "This device only"],
+    "web": ["Your relays", "Messages", "Recommended", "Add a relay", "Use recommended relays", "Advanced", "My posts", "Mentions", "Save and publish", "Never Connect"]
+  }
+}
+-->
+
+<section id="what">
+<h2>What a relay is</h2>
+<p>A relay is a server that holds Nostr posts and passes them on. When you post, your app sends the post to a few
+    relays. When you open your feed, it asks relays for the posts of the people you follow.</p>
+<p>You use several relays at once, so if one goes down, the others still have your posts. You can change relays any
+    time without losing your account or your follows. Your vault keeps its own copy of everything you post.</p>
+<p>Photos and videos don't go to relays. They go to <a class="inline" href="/docs/media/">media servers</a>.</p>
+</section>
+
+<section id="simple">
+<p class="eyebrow">The simple view</p>
+<h2>Your relays and Messages</h2>
+<p>Open <span class="path">Settings &rarr; Relays</span>. You see two lists:</p>
+<ul>
+    <li><strong>Your relays</strong>: your posts go here, and people reach you here. Other apps find you through
+        this list. Each relay has one switch. The relays Nostr Vault recommends have a
+        <span class="ui">Recommended</span> badge.</li>
+    <li><strong>Messages</strong>: where private messages arrive. Two is safer than one.
+        <a class="inline" href="/docs/messages/#relays">More on message relays</a>.</li>
+</ul>
+<p>To add a relay, tap <strong>Add a relay</strong> and type its address, for example <code>relay.example.com</code>.
+    You can leave out <code>wss://</code>.</p>
+<p><strong>Use recommended relays</strong> puts back the recommended set: relay.primal.net and
+    relay.btcforplebs.com. Relays you added are turned off, not deleted, so you can switch them back on.</p>
+</section>
+
+<section id="save">
+<h2>Saving</h2>
+<p>Nothing changes until you save. Saving publishes your lists, so your other devices and other Nostr apps use
+    them.</p>
+<ul>
+    <li><strong>iPhone, iPad, Mac and Android:</strong> <strong>Save</strong> publishes your relays and your message
+        inbox together.</li>
+    <li><strong>Web:</strong> Your relays and Messages each have their own <strong>Save and publish</strong>.</li>
+</ul>
+</section>
+
+<section id="warnings">
+<h2>The warnings at the top</h2>
+<p>If something in your lists needs fixing, a line at the top says so:</p>
+<ul>
+    <li><strong>No relay for your posts.</strong> Turn one on, or nobody can read what you post.</li>
+    <li><strong>No relay for mentions.</strong> Replies and tags from other people won't reach you.</li>
+    <li><strong>Only one relay for mentions.</strong> Add a second, so replies still reach you if it goes down.</li>
+    <li><strong>No relay for messages.</strong> People can't send you private messages.</li>
+    <li><strong>Only one relay for messages.</strong> Add a second, so messages still arrive if it goes down.</li>
+    <li><strong>More than 4 relays for your posts.</strong> Other apps only check a few; 2 or 3 is plenty.</li>
+    <li><strong>No relay for search.</strong> Search won't find people or posts. (Apps only: the web has no search
+        relays.)</li>
+</ul>
+</section>
+
+<section id="advanced">
+<p class="eyebrow">Advanced</p>
+<h2>My posts, Mentions and Messages</h2>
+<p>Turn on <strong>Advanced</strong> to give each relay its own jobs. Inbox and Outbox are the Nostr names for
+    Mentions and My posts.</p>
+<ul>
+    <li><strong>My posts</strong> (your outbox): where your posts are published. Others read you here.</li>
+    <li><strong>Mentions</strong> (your inbox): where people reach you with replies and tags.</li>
+    <li><strong>Messages</strong> (your DM inbox): where private messages arrive.</li>
+    <li><strong>Search</strong> and <strong>Import</strong> (iPhone, iPad, Mac and Android): where the app looks
+        things up, and where it copies your older posts from. These are used by this device only.</li>
+</ul>
+<p>My posts without Mentions: your posts go here, but replies to you won't.</p>
+<p>On the apps, the grid has two parts. <span class="ui">Published</span> is your relay list (NIP-65, kind 10002)
+    and your DM inbox (kind 10050). <span class="ui">This device only</span> is used by this device to look people up
+    and fill gaps, and is never published. Look-ups also ask primus.nostr1.com, a read-only index of people.</p>
+<p>The web also has <strong>Never Connect</strong>: relays the app won't open a connection to, even when someone
+    you follow uses them.</p>
+</section>
+
+<section id="outbox">
+<p class="eyebrow">How it works</p>
+<h2>Reading people where they post, reaching them where they read</h2>
+<p>Everyone on Nostr has their own relays, so Nostr Vault follows each person's lists (the outbox model):</p>
+<ul>
+    <li><strong>Your feed</strong> reads each person you follow from their own My posts relays, not only from yours.
+        It adds at most 8 extra relays, picked to reach the most people.</li>
+    <li><strong>A reply, like, repost or quote</strong> goes to your My posts relays, and a copy goes to the Mentions
+        relays of every person it tags (up to 3 relays each, 12 people), so they see it.</li>
+    <li><strong>A thread</strong> also reads its replies from the Mentions relays of the person who wrote it.</li>
+    <li><strong>A private message</strong> goes to at most 3 of the other person's message relays.</li>
+</ul>
+<p>A <a class="inline" href="/docs/start/linux/">Linux box</a> vault posts to your own My posts relays too, and
+    picks up a change you save on any device.</p>
+</section>
+
+<h2>Next</h2>
+<ul>
+    <li><a href="/docs/messages/">Messages</a>: message relays and who can reach you.</li>
+    <li><a href="/docs/media/">Media servers</a>: where photos and videos go.</li>
+</ul>

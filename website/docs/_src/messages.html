@@ -9,7 +9,7 @@
   "lede": "Private messages are end-to-end encrypted, and your notifications are made by your own vault on your phone. No outside push server sees them.",
   "description": "Nostr Vault messages and notifications: where Messages is, starting a message, NIP-17 and NIP-04, photos, DM relays, who can message you, the Vault activity list, notification settings and in-app pills.",
   "labels": {
-    "ios": ["Messages", "New Message", "Attach photo or video", "Paste Photo", "Message", "Message seller", "NIP-17 (encrypted)", "NIP-04 (legacy)", "Switch", "Retry", "No DM relay", "Only one DM relay", "Follow Distance", "Mentions", "All", "Notifications", "New Notes in Your Feed", "Sound", "Replies", "Direct Messages", "Zaps", "Reactions", "Reposts", "New Followers", "Requests", "Show message text", "Sending…", "Not sent", "Try again", "Remove", "Loading messages…", "Your message relays aren't answering yet.", "PDF document", "Photo not found"],
+    "ios": ["Messages", "New Message", "Attach photo or video", "Paste Photo", "Message", "Message seller", "NIP-17 (encrypted)", "NIP-04 (legacy)", "Switch", "Retry", "No relay for messages", "Only one relay for messages", "Follow Distance", "Mentions", "All", "Notifications", "New Notes in Your Feed", "Sound", "Replies", "Direct Messages", "Zaps", "Reactions", "Reposts", "New Followers", "Requests", "Show message text", "Sending…", "Not sent", "Try again", "Remove", "Loading messages…", "Your message relays aren't answering yet.", "PDF document", "Photo not found"],
     "android": ["Messages", "New Message", "Mark all read", "Attach photo or video", "Paste Photo", "NIP-17 (encrypted)", "NIP-04 (legacy)", "Mentions", "Notifications", "New Notes in Your Feed", "Direct Messages", "New Followers", "Missed while open", "Show message text", "Sending…", "Not sent", "Try again"],
     "web": ["Messages", "Notifications", "Photo", "Open", "Mentions", "Turn on", "Message seller", "Requests", "You blocked this person, so their messages are hidden here and you can't message them.", "Not sent", "Try again"]
   }
@@ -105,18 +105,18 @@
 <section id="relays">
 <p class="eyebrow">Where messages go</p>
 <h2>DM relays and who can reach you</h2>
-<p>Your DM inbox is a list of relays (the DMs column under
-    <span class="path">Settings &rarr; Relays &rarr; Relays</span>, then tap Save). Other apps send your messages there. Keep at
-    least two: with <strong>No DM relay</strong> people can't message you, and with <strong>Only one DM
-    relay</strong> nobody can if it goes down. Each desktop Vault whose <span class="ui">DM inbox</span> switch is
+<p>Your DM inbox is a list of relays (<strong>Messages</strong> under
+    <span class="path">Settings &rarr; Relays</span>, then tap Save). Other apps send your messages there. Keep at
+    least two: with <strong>No relay for messages</strong> people can't message you, and with <strong>Only one relay
+    for messages</strong> nobody can if it goes down. Each desktop Vault whose <span class="ui">DM inbox</span> switch is
     on is listed first, in your <a class="inline" href="/docs/mesh/desktop-vaults/#order">Desktop Vaults</a> order,
     before your own entries.</p>
 <p id="https">Direct messages and their files may travel over the web (HTTPS and wss), like on any Nostr app: they
     are encrypted end to end before they leave your device, so a relay or media server only ever holds scrambled
     bytes. Your phone reads your desktop Vaults' inboxes over the web, and over the mesh first when a Vault has both.
     Drafts, private notes and chats never go over the web.</p>
-<p>When you send, Nostr Vault uses the other person's DM inbox, and falls back to their normal relays if they
-    don't have one.</p>
+<p>When you send, Nostr Vault uses up to 3 of the other person's message relays, and falls back to their Mentions
+    relays if they don't have any.</p>
 <p>Someone delivering straight to your vault's own inbox has to be in your
     <a class="inline" href="/docs/web-of-trust/">web of trust</a>. <strong>Follow Distance</strong> under
     <span class="path">Settings &rarr; Your Vault &rarr; Who Can Reach You</span> sets how far out that
