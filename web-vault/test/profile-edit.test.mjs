@@ -5,7 +5,7 @@ import assert from "node:assert/strict"
 import { generateSecretKey, getPublicKey, finalizeEvent } from "nostr-tools/pure"
 import { merge, hasChanges, formFields, parseContent, latestProfile, saveProfile, localProfile, profileGuard } from "../src/net/profile-edit.js"
 import { getProfile } from "../src/net/profiles.js"
-import { PROFILE_RELAYS } from "../src/net/pool.js"
+import { PROFILE_RELAYS, PROFILE_PUBLISH_RELAYS } from "../src/net/pool.js"
 
 const me = generateSecretKey(), mePk = getPublicKey(me)
 const T0 = Math.floor(Date.now() / 1000) - 3600
@@ -131,7 +131,8 @@ test("save merges onto the newest copy, keeps its tags, dates after it, publishe
   assert.deepEqual(JSON.parse(event.content), { name: "sat", lud06: "lnurl1x", about: "hi", display_name: "Satoshi" })
   assert.deepEqual(event.tags, [["i", "github:sat", "proof"]])
   assert.equal(event.created_at, future + 1)
-  assert.ok(sentTo.includes("wss://w.example") && PROFILE_RELAYS.every(u => sentTo.includes(u)))
+  assert.ok(sentTo.includes("wss://w.example") && PROFILE_PUBLISH_RELAYS.every(u => sentTo.includes(u)))
+  assert.ok(!sentTo.includes("wss://primus.nostr1.com"), "never sent to primus: it is read-only")
   assert.equal(vault.outbox.evs[0].id, event.id)
   assert.equal(getProfile(mePk).name, "Satoshi")
 })

@@ -10,7 +10,7 @@ export const CHAT_KIND = 1311
 /** Where most streams are published (LiveChat.streamRelay); asked even when it isn't in the read list. */
 export const STREAM_RELAY = "wss://relay.zap.stream"
 /** Where chat actually is (LiveChat.defaultChatRelays): zap.stream's relay held none of it when measured. */
-export const CHAT_RELAYS = ["wss://relay.damus.io", "wss://relay.primal.net", "wss://relay.snort.social"]
+export const CHAT_RELAYS = ["wss://relay.primal.net", "wss://relay.snort.social"] // damus out 2026-11-29
 /** A `live` stream not republished for an hour is one whose host quit without saying so (NIP-53). */
 export const STALE_AFTER = 60 * 60
 export const LIVE_SCOPES = [{ id: "following", label: "Following" }, { id: "global", label: "Global" }]

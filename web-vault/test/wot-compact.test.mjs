@@ -46,19 +46,19 @@ test("readers that walk a kind 3's tags give the same answers from held lists", 
   assert.deepEqual([w1.follows, w1.extended, w1.further], [w2.follows, w2.extended, w2.further])
 })
 
-test("followLists hands out held lists, and asks the second profile relay only for who the first didn't have", async () => {
+test("followLists hands out held lists, and asks the next profile relay only for who the first didn't have", async () => {
   const me = hex("e", 7), f1 = hex("4", 1), f2 = hex("4", 2)
   const asked = []
   const query = async ([url], f) => {
     asked.push([url, f.authors])
-    const has = url.includes("purplepag") ? [f1] : [f1, f2]
+    const has = url.includes("primus") ? [f1] : [f1, f2] // primus first since W-O7
     return has.filter(pk => f.authors.includes(pk)).map(pk => ({ kind: 3, pubkey: pk, created_at: 3, content: "big", tags: [["p", hex("6"), "wss://hint"]] }))
   }
   const got = await followLists(me, [f1, f2], { query, now: () => 7_000_000 })
   assert.equal(got.size, 2)
   assert.ok(got.get(f1) instanceof FollowList)
   assert.deepEqual(got.get(f2).tags, [["p", hex("6")]])
-  assert.deepEqual(asked, [["wss://purplepag.es", [f1, f2]], ["wss://index.hzrd149.com", [f2]]])
+  assert.deepEqual(asked, [["wss://primus.nostr1.com", [f1, f2]], ["wss://purplepag.es", [f2]]])
 })
 
 test("askInTurn: a failed, cut-off or capped answer marks the group cut; the next relay is asked for the rest", async () => {

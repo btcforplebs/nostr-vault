@@ -145,7 +145,7 @@ test("relay hints: only wss:// to a public host name, at most three, then the re
   }
   const rs = relaysFor({ relays: ["wss://a.com", "wss://localhost", "wss://b.com", "wss://c.com", "wss://d.com"] })
   assert.deepEqual(rs.slice(0, 3), ["wss://a.com", "wss://b.com", "wss://c.com"])
-  assert.ok(rs.includes("wss://relay.damus.io") && !rs.includes("wss://d.com"))
+  assert.ok(rs.includes("wss://relay.snort.social") && !rs.includes("wss://relay.damus.io") && !rs.includes("wss://d.com"))
 })
 
 /** A relay set holding `events`, answering filters by ids / kinds / authors / #e / #a / #A / #d. */

@@ -167,11 +167,11 @@ test("the first page counts as in once a page of notes is stored, without waitin
     if (k === "1" || k === "30023") return []
     if (k === "0") return f.authors.map(p => ev(0, p))
     // One relay sends a full page at once; every other relay never answers.
-    return urls[0] === "wss://relay.damus.io" ? f.authors.slice(0, FIRST_PAGE).map(p => ev(1, p)) : new Promise(() => {})
+    return urls[0] === "wss://relay.primal.net" ? f.authors.slice(0, FIRST_PAGE).map(p => ev(1, p)) : new Promise(() => {})
   })
   const v = vault()
   const opened = await Promise.race([
-    prepareVault({ vault: v, pubkey: ME, local: { ...empty, relays: { read: ["wss://relay.damus.io"], write: [] } }, limits: { account: 200, notes: 200, feed: 5_000, profiles: 200 } }).then(() => "opened"),
+    prepareVault({ vault: v, pubkey: ME, local: { ...empty, relays: { read: ["wss://relay.primal.net"], write: [] } }, limits: { account: 200, notes: 200, feed: 5_000, profiles: 200 } }).then(() => "opened"),
     new Promise(r => setTimeout(() => r("held"), 1_000)),
   ])
   assert.equal(opened, "opened")

@@ -7,7 +7,8 @@ import { join } from "node:path"
 import { DEFAULT_RELAYS, RECOMMENDED_RELAYS } from "../src/net/pool.js"
 import { NEW_ACCOUNT_RELAYS, newAccountTemplates, publishNewAccount, starterList } from "../src/net/new-account.js"
 
-const FIVE = ["wss://relay.primal.net", "wss://relay.damus.io", "wss://relay.snort.social", "wss://relay.btcforplebs.com"]
+// damus out 2026-11-29 (Logen: out of every default), wellorder dead since 2026-11-12.
+const FIVE = ["wss://relay.primal.net", "wss://relay.snort.social", "wss://relay.btcforplebs.com"]
 
 test("the web reads from the apps' five less wellorder (dead 2026-11-12); a new account starts on the recommended set", () => {
   assert.deepEqual(DEFAULT_RELAYS, FIVE)
@@ -44,4 +45,15 @@ test("only the relay step, Save on Relays and the box's Public on the web switch
   assert.ok(writes10002(`pool.publish(r, sign({ kind: 10002, tags }))`))
   assert.ok(writes10002(`await publishList(ctx, 10002, tags)`))
   assert.ok(!writes10002(`query(r, { kinds: [0, 3, 10002] })`))
+})
+
+test("W-O7: primus is a look-up helper only: first for profile and list look-ups, never published to, never a default", async () => {
+  const pool = await import("../src/net/pool.js")
+  const { NOSTRCONNECT_RELAYS } = await import("../src/signer/nip46.js")
+  assert.equal(pool.PROFILE_RELAYS[0], "wss://primus.nostr1.com")
+  assert.ok(!pool.PROFILE_PUBLISH_RELAYS.includes("wss://primus.nostr1.com"))
+  for (const list of [pool.DEFAULT_RELAYS, pool.RECOMMENDED_RELAYS, pool.BROADCAST_RELAYS, NEW_ACCOUNT_RELAYS, NOSTRCONNECT_RELAYS]) {
+    assert.ok(!list.includes("wss://primus.nostr1.com"), "primus refuses writes")
+    assert.ok(!list.some(u => /damus\.io|nos\.lol/.test(u)), `damus and nos.lol out: ${list}`)
+  }
 })

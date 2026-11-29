@@ -9,7 +9,7 @@ import { globalTrust, trustedFilters } from "./trust.js"
 export const PRODUCT = 30018, AUCTION = 30020, CLASSIFIED = 30402
 export const MARKET_KINDS = [PRODUCT, AUCTION, CLASSIFIED]
 /** Where listings live (MarketplaceFeedService.relayStrings): the owner's feed relays rarely carry any. */
-export const MARKET_RELAYS = ["wss://relay.damus.io", "wss://relay.snort.social", "wss://relay.nostr.net", "wss://nostr.wine",
+export const MARKET_RELAYS = [/* damus out 2026-11-29 */ "wss://relay.snort.social", "wss://relay.nostr.net", "wss://nostr.wine",
   "wss://relay.primal.net", "wss://relay.conduit.market"]
 /** Global by default, unlike Recipes: almost nobody's follows sell anything. */
 export const MARKET_SCOPES = [{ id: "global", label: "Global" }, { id: "following", label: "Following" }]

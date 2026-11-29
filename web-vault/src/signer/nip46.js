@@ -83,7 +83,8 @@ async function finishSignIn(signer, clientSk, bp) {
 // relay.powr.build is the relay Clave's push proxy watches: without it Clave answers connect but never the
 // get_public_key after it (.108, 11-25). The iPhone and Android apps use it too (NIP46Service nostrConnectRelays).
 // relay.nip46.com is one of Amber's own default relays and carries only NIP-46; damus is the wide fallback.
-export const NOSTRCONNECT_RELAYS = ["wss://relay.powr.build", "wss://relay.nip46.com", "wss://relay.damus.io"]
+// damus swapped for btcforplebs (Logen 2026-11-29; it takes a stranger's 24133 and forwards it live, Android D-O7).
+export const NOSTRCONNECT_RELAYS = ["wss://relay.powr.build", "wss://relay.nip46.com", "wss://relay.btcforplebs.com"]
 // The same permissions the apps ask for. Amber drops a sign_event with no kind and asks each time instead.
 export const NOSTRCONNECT_PERMS = "sign_event,nip04_encrypt,nip04_decrypt,nip44_encrypt,nip44_decrypt"
 // How long a QR code is waited on before it is replaced by "Show a new code".

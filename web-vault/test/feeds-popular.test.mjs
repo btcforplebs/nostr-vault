@@ -82,7 +82,8 @@ test("the trust set is the user, their follows and who those follow, newest cont
   ] }
   const set = await trustSet(AUTHOR, [R1, R2], { query })
   assert.deepEqual([...set].sort(), [AUTHOR, R1, R2, R3].sort())
-  assert.deepEqual(asked, [[[PROFILE_RELAYS[0]], { kinds: [3], authors: [R1, R2], limit: 2 }], [[PROFILE_RELAYS[1]], { kinds: [3], authors: [R2], limit: 1 }]],
+  assert.deepEqual(asked, [[[PROFILE_RELAYS[0]], { kinds: [3], authors: [R1, R2], limit: 2 }], [[PROFILE_RELAYS[1]], { kinds: [3], authors: [R2], limit: 1 }],
+    [[PROFILE_RELAYS[2]], { kinds: [3], authors: [R2], limit: 1 }]],
     "contact lists from the profile relays one at a time, the next only for who the first didn't have")
   await trustSet(AUTHOR, [R1, R2], { query: async () => assert.fail("built once") })
 })
