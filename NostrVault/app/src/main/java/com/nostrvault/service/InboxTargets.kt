@@ -1,0 +1,70 @@
+package com.nostrvault.service
+
+import com.nostrvault.relay.DMInbox
+
+/**
+ * Outbox model, reply side (NIP-65): a note that tags people also goes to
+ * each tagged person's inbox (the read relays in their kind 10002), where
+ * their apps look for replies and mentions. Pure, so the rules are tested
+ * without sockets. The Apple twin is `Models/InboxTargets.swift`.
+ *
+ * Before this, only the first `p` tag got a copy, even when it was the
+ * author, and everyone else tagged in the post was skipped.
+ */
+object InboxTargets {
+
+    /** Notes, reposts, reactions, generic reposts, comments, polls and poll votes. */
+    val KINDS = setOf(1, 6, 7, 16, 1111, 1068, 1018)
+
+    /** Inbox relays per tagged person. */
+    const val RELAYS_PER_PERSON = 3
+
+    /** Tagged people per post. */
+    const val MAX_PEOPLE = 12
+
+    /** How long a send waits for an unknown inbox list before going without it. */
+    const val UNKNOWN_LIST_WAIT_MS = 3_000L
+
+    /**
+     * The people [tags] name in `p` tags, in tag order, without the author
+     * ([authorPubkey]) and duplicates, at most [MAX_PEOPLE]. Empty for a kind
+     * outside [KINDS]: a follow list or mute list must never land in the
+     * inboxes of everyone it names.
+     */
+    fun people(kind: Int, tags: List<List<String>>, authorPubkey: String): List<String> {
+        if (kind !in KINDS) return emptyList()
+        val seen = HashSet<String>()
+        seen.add(authorPubkey.lowercase())
+        return tags.asSequence()
+            .filter { it.size >= 2 && it[0] == "p" }
+            .map { it[1].trim().lowercase() }
+            .filter { it.length == 64 && it.all { c -> c in '0'..'9' || c in 'a'..'f' } && seen.add(it) }
+            .take(MAX_PEOPLE)
+            .toList()
+    }
+
+    /**
+     * The relays to send to: up to [RELAYS_PER_PERSON] inbox relays of each of
+     * [people], from [inboxes] (pubkey -> kind 10002 read relays), with no
+     * relay twice. Blastr relays and loopback relays are left out; a person
+     * whose list isn't in [inboxes] gets nothing.
+     */
+    fun relays(people: List<String>, inboxes: Map<String, List<String>>): List<String> {
+        val seen = HashSet<String>()
+        val out = ArrayList<String>()
+        for (person in people) {
+            val list = inboxes[person] ?: continue
+            list.asSequence()
+                .map(DMInbox::normalizedRelayURL)
+                .filter { it.isNotEmpty() && !it.contains("blastr") && !NostrService.isLoopbackRelay(it) }
+                .distinctBy { it.lowercase() }
+                .take(RELAYS_PER_PERSON)
+                .forEach { if (seen.add(it.lowercase())) out.add(it) }
+        }
+        return out
+    }
+
+    /** Of [people], those with no inbox list in [inboxes]. */
+    fun unknown(people: List<String>, inboxes: Map<String, List<String>>): List<String> =
+        people.filter { inboxes[it] == null }
+}

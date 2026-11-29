@@ -155,24 +155,13 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
     }
 
     /**
-     * The reader side, never held for a vault: a note's `p` target's inbox
-     * relays, and a DM relay list's (10050) DM relays, where senders look for
-     * it (iOS #224). A profile (kind 0) has none.
+     * The reader side, never held for a vault: every tagged person's inbox
+     * relays ([sendToInboxes]), and a DM relay list's (10050) DM relays, where
+     * senders look for it (iOS #224). A profile (kind 0) has none.
      */
     internal fun NostrService.sendToRecipients(event: NostrEvent) {
         if (event.kind == 0) return
-        // Extract target pubkey from p-tag and send to their inbox relays
-        val targetPubkey = event.tags
-            .firstOrNull { it.size >= 2 && it[0] == "p" }
-            ?.get(1)
-        if (targetPubkey != null) {
-            val targetRelays = _relayLists.value[targetPubkey]
-            if (targetRelays != null) {
-                for (relayUrl in targetRelays.filter { !it.contains("blastr") }) {
-                    fireAndForgetPublish(event, relayUrl)
-                }
-            }
-        }
+        sendToInboxes(event)
         DMInbox.extraBroadcastRelays(event.kind, event.tags, configStore.config.value.activeBlastrRelays)
             .filter { !isLoopbackRelay(it) }
             .forEach { fireAndForgetPublish(event, it) }
