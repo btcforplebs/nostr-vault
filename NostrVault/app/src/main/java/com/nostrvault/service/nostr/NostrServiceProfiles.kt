@@ -34,6 +34,7 @@ import com.nostrvault.service.NostrService.Companion.TRIM_CACHED_PROFILES
             val outbox = profileRepository.loadOutboxRelays()
             val dmRelays = profileRepository.loadDMRelayLists()
             val servers = profileRepository.loadServerLists()
+            relayListChecks.load(profileRepository.loadRelayListChecks())
             // Merge, never replace: the metadata pool starts fetching before a
             // large cache file is parsed, and assigning the file's map threw away
             // every profile that had arrived meanwhile. Those pubkeys were
@@ -362,6 +363,7 @@ import com.nostrvault.service.NostrService.Companion.TRIM_CACHED_PROFILES
             profileRepository.saveProfiles(_profiles.value)
             profileRepository.saveRelayLists(_relayLists.value)
             profileRepository.saveOutboxRelays(_outboxRelays.value)
+            profileRepository.saveRelayListChecks(relayListChecks.snapshot(System.currentTimeMillis() / 1000))
             profileRepository.saveDMRelayLists(_dmRelayLists.value)
             profileRepository.saveServerLists(_serverLists.value)
             replaceableNewest.snapshot { it.substringBefore(':').toIntOrNull() in PERSISTED_LIST_KINDS }

@@ -220,8 +220,11 @@ import com.nostrvault.service.FeedService.Companion.STAGGER_RELAY_MS
                         sendPrimaryFeedSubscription(relayUrl, subId)
                         // Mentions go out with the primary feed — they double as
                         // notifications, so they must not wait for feed EOSE.
-                        // Not on a follow's own relay: it is asked only for them.
-                        if (relayUrl !in outboxPlan) sendMentionSubscription(relayUrl)
+                        // Only on your inbox relays (MentionRelays): not a follow's
+                        // own relay, nor a relay you only post to.
+                        if (relayUrl !in outboxPlan && MentionRelays.asks(relayUrl, MentionRelays.keys(configStore.config.value))) {
+                            sendMentionSubscription(relayUrl)
+                        }
                         updateFeedConnectionStatus()
                     }
                     WebSocketClient.ConnectionState.DISCONNECTED -> {
