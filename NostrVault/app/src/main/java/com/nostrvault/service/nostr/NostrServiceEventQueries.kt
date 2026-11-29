@@ -19,8 +19,9 @@ import com.nostrvault.service.NostrService.Companion.countFrom
         ancestorIds: List<String>,
         rootCoordinate: String? = null,
         onRawEvent: ((String, String) -> Unit)? = null,
+        rootAuthor: String? = null,
         onResult: (List<FeedNote>) -> Unit,
-    ) = threadQuery(rootId, focusedId, ancestorIds, rootCoordinate, onRawEvent, onResult)
+    ) = threadQuery(rootId, focusedId, ancestorIds, rootCoordinate, onRawEvent, rootAuthor, onResult)
 
     internal fun NostrService.fetchNoteByIdImpl(
         id: String,

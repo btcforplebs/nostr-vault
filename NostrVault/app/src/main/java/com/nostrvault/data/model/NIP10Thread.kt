@@ -76,6 +76,23 @@ object NIP10Thread {
     }
 
     /**
+     * Who started the thread this note hangs under: a comment's uppercase `P`;
+     * else the pubkey slot of the root `e` tag when the sender filled it in;
+     * else the first `p` (a reply copies the thread starter's first). Null for
+     * a note that names no one. The caller handles a note that is the root.
+     */
+    fun rootAuthor(kind: Int, tags: List<List<String>>): String? {
+        if (kind == COMMENT_KIND) {
+            tags.firstOrNull { it.size >= 2 && it[0] == "P" && isHexKey(it[1]) }?.let { return it[1].lowercase() }
+        } else {
+            val eTags = tags.filter { it.size >= 2 && it[0] == "e" && marker(it) != "mention" }
+            val root = eTags.firstOrNull { marker(it) == "root" } ?: eTags.firstOrNull()
+            if (root != null && root.size >= 5 && isHexKey(root[4])) return root[4].lowercase()
+        }
+        return tags.firstOrNull { it.size >= 2 && it[0] == "p" && isHexKey(it[1]) }?.get(1)?.lowercase()
+    }
+
+    /**
      * True for a comment that belongs to a kind 1 note thread (root kind `K`
      * is 1). Comments on videos, articles and other kinds are not conversation
      * the feed knows how to show.
