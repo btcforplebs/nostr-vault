@@ -406,7 +406,7 @@ class NostrService @Inject constructor(
     suspend fun lookupOwnerRelayLists(): com.nostrvault.relay.RelayDraft.Published = lookupOwnerRelayListsImpl()
     fun cachedOwnerRelayLists(): com.nostrvault.relay.RelayDraft.Published = cachedOwnerRelayListsImpl()
 
-    fun publishOwnerRelayListTags(tags: List<List<String>>, before: List<List<String>>, openedAt: Long?, onDone: (Boolean) -> Unit = {}) {
+    fun publishOwnerRelayListTags(tags: List<List<String>>, before: List<List<String>>, openedAt: Long?, onDone: (String?) -> Unit = {}) {
         publishOwnerRelayListTagsImpl(tags, before, openedAt, onDone)
     }
 

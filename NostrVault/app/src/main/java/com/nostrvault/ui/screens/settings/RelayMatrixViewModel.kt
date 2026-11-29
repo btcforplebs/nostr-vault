@@ -78,8 +78,8 @@ class RelayMatrixViewModel @Inject constructor(
     /** Edits made while [checking], replayed onto the looked-up lists. */
     private var editsWhileChecking: MutableList<(RelayDraft.State) -> RelayDraft.State>? = mutableListOf()
 
-    private val _notPublished = MutableStateFlow<List<String>>(emptyList())
-    /** Lists the last Save kept on this device: the newest copy couldn't be read at Save. */
+    private val _notPublished = MutableStateFlow<List<Pair<String, String>>>(emptyList())
+    /** Lists the last Save kept on this device, each with why it wasn't published ([com.nostrvault.service.RelayListPublish]). */
     val notPublished = _notPublished.asStateFlow()
 
     private val _blockedThisVisit = MutableStateFlow(false)
@@ -228,9 +228,9 @@ class RelayMatrixViewModel @Inject constructor(
         val p = state.published
         // A publish that fails keeps the edit on this device: held again, so reopening doesn't undo it (D5).
         val notPublished = { name: String, hold: (HavenConfig, Long) -> HavenConfig ->
-            { ok: Boolean ->
-                if (!ok) {
-                    _notPublished.update { it + name }
+            { why: String? ->
+                if (why != null) {
+                    _notPublished.update { it + (name to why) }
                     configStore.update { hold(it, System.currentTimeMillis() / 1000) }
                 }
             }
