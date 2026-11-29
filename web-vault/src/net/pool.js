@@ -473,7 +473,8 @@ export const pool = new LivePool({ enablePing: true, enableReconnect: true, veri
 
 // The apps' read set (iPhone/Mac and Android, Logen 2026-10-31); a new account starts on RECOMMENDED_RELAYS. Without
 // nostr-pub.wellorder.net since 2026-11-12: it hangs the handshake 10-12 s or answers 503 (Tron's slow-load review).
-export const DEFAULT_RELAYS = ["wss://relay.primal.net", "wss://relay.damus.io", "wss://relay.snort.social", "wss://relay.btcforplebs.com"]
+// relay.damus.io out since 2026-11-29 (Logen: damus out of every default; it refuses this house with 503).
+export const DEFAULT_RELAYS = ["wss://relay.primal.net", "wss://relay.snort.social", "wss://relay.btcforplebs.com"]
 // The recommended set (outbox model §3, Logen 2026-11-29: damus out, never nos.lol): what a new account publishes as
 // its relay list, both jobs (My posts and Mentions) and its message inbox, what Settings › Relays' "Use recommended
 // relays" puts back, and where a write goes when the account has no write relay at all. Both take posts from anyone,
@@ -481,7 +482,12 @@ export const DEFAULT_RELAYS = ["wss://relay.primal.net", "wss://relay.damus.io",
 export const RECOMMENDED_RELAYS = ["wss://relay.primal.net", "wss://relay.btcforplebs.com"]
 // relay.nostr.band stopped answering (no EOSE, every query held to its timeout) on 2026-10-13.
 // index.hzrd149.com: a Vertex WoT index; kind 0/3/10002 for fiatjaf and jack in ~2 s (2026-11-16).
-export const PROFILE_RELAYS = ["wss://purplepag.es", "wss://index.hzrd149.com"]
+// primus.nostr1.com (Logen go 2026-11-29, W-O7): read-only, the brainstorm WoT graph, fast 0/3/10002 look-ups. It refuses
+// writes, so it is a look-up helper only: never in a published list, never a write or DM relay (NV_PRIMUS_RELAY_CHECK §3).
+export const LOOKUP_ONLY_RELAYS = ["wss://primus.nostr1.com"]
+export const PROFILE_RELAYS = [...LOOKUP_ONLY_RELAYS, "wss://purplepag.es", "wss://index.hzrd149.com"]
+/** The index relays a profile (kind 0) is also sent to: PROFILE_RELAYS less the read-only look-up helpers. */
+export const PROFILE_PUBLISH_RELAYS = PROFILE_RELAYS.filter(u => !LOOKUP_ONLY_RELAYS.includes(u))
 
 /** Read and write relays from a kind 10002 event (NIP-65), dead hosts dropped, falling back to the defaults. */
 export function relayLists(ev) {
@@ -506,7 +512,7 @@ export const uniq = a => [...new Set(a)]
 // The iPhone app's old broadcast set (HavenConfig.fallbackWriteRelays / RelayConfiguration.directBroadcastRelays).
 // Since Logen's rule of 2026-11-01 ("don't force relays on users") no write goes here on top of the user's own
 // relays (publishRelays); it is still read from (guest view, block-list lookups, mesh media).
-export const BROADCAST_RELAYS = ["wss://relay.btcforplebs.com", "wss://relay.damus.io", "wss://relay.snort.social"]
+export const BROADCAST_RELAYS = ["wss://relay.btcforplebs.com", "wss://relay.snort.social"] // damus out 2026-11-29
 const loopbackHost = h => { h = h.replace(/^\[|\]$/g, "").toLowerCase(); return h === "localhost" || h === "::1" || /^127\./.test(h) }
 /** A relay on the machine the browser runs on (the Mac's own vault relay, ws://localhost:3355). */
 export const isLoopback = url => loopbackHost(hostOf(url))

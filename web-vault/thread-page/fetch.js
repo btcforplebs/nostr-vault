@@ -7,8 +7,9 @@ import { mentionedPubkeys, profileOf } from "./page.js"
 /** Where to look, after the link's own relay hints. */
 // The web app's read set (src/net/pool.js DEFAULT_RELAYS): the apps' five without nostr-pub.wellorder.net, which
 // hangs the handshake 10-12 s (2026-11-12).
-export const READ_RELAYS = ["wss://relay.primal.net", "wss://relay.damus.io", "wss://relay.snort.social", "wss://relay.btcforplebs.com"]
-export const PROFILE_RELAYS = ["wss://purplepag.es", "wss://relay.primal.net", "wss://relay.damus.io"]
+export const READ_RELAYS = ["wss://relay.primal.net", "wss://relay.snort.social", "wss://relay.btcforplebs.com"] // damus out 2026-11-29
+// primus.nostr1.com first for look-ups (read-only WoT index, W-O7); damus out 2026-11-29.
+export const PROFILE_RELAYS = ["wss://primus.nostr1.com", "wss://purplepag.es", "wss://relay.primal.net"]
 const MAX_HINTS = 3
 const REPLY_LIMIT = 300
 /** How long the page waits on the replies and the names once the post is in hand: never on the slowest relay. */

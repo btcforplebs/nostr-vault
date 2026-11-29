@@ -156,7 +156,7 @@ test("fetchDashboard over mock relays: one answer per relay group, a dead relay 
   assert.deepEqual(s.popular.map(p => [p.id, p.people, p.note?.content]), [[liked.id, 2, "an older banger"]])
   assert.deepEqual(asked.find(x => x.f.kinds?.includes(1)).relays, ["wss://r1.example", "wss://r2.example"])
   assert.equal(asked.find(x => x.f.kinds?.includes(30311)).relays[0], "wss://relay.zap.stream")
-  assert.ok(asked.find(x => x.f.kinds?.includes(30402)).relays.includes("wss://relay.damus.io"))
+  assert.ok(asked.find(x => x.f.kinds?.includes(30402)).relays.includes("wss://relay.snort.social"))
 })
 
 test("attachPopular drops a popular note no relay had", () => {
