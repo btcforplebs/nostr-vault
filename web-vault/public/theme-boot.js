@@ -6,6 +6,8 @@
     var m = localStorage.getItem("display.appearance")
     var light = m === "light" || (m === "auto" && matchMedia("(prefers-color-scheme: light)").matches)
     if (light) document.documentElement.dataset.theme = "light"
+    // Settings › Appearance › Posts (src/net/post-style.js): Uncarded posts sit flat from the first paint.
+    if (localStorage.getItem("postStyle") === "uncarded") document.documentElement.dataset.postStyle = "uncarded"
     var css = localStorage.getItem("display.accentCss")
     if (css) {
       var el = document.createElement("style")
