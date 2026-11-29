@@ -4,13 +4,21 @@ import SwiftUI
 /// and speed with a YOURS or DEFAULT tag, then the five job dots. A removed
 /// row stays in place, struck through, until Save. Twin of Android
 /// `RelayMatrixScreen.kt`'s DraftRow.
-struct RelayDraftRowView: View {
+///
+/// Equatable on what it shows (the row and its speed), so a speed arriving
+/// for one relay redraws that row only, not every row (perf review
+/// 2026-11-28 #3: 66-84 row bodies per open). The actions go by `row.id`.
+struct RelayDraftRowView: View, Equatable {
+    static func == (a: Self, b: Self) -> Bool { a.row == b.row && a.result == b.result && a.locked == b.locked }
+
     let row: RelayDraft.Row
     let result: RelayProbe.Result?
     let open: () -> Void
     let toggle: (RelayMatrix.Job) -> Void
     let remove: () -> Void
     let undo: () -> Void
+    /// Shown but not editable while the published lists are checked.
+    var locked = false
 
     static let dotWidth: CGFloat = 34
 
@@ -23,6 +31,7 @@ struct RelayDraftRowView: View {
                     .padding(.top, 2)
             }
             .buttonStyle(.plain)
+            .disabled(locked)
             .accessibilityLabel(row.removed ? "Undo remove \(RelayMatrix.label(row.url))" : "Remove \(RelayMatrix.label(row.url))")
             VStack(alignment: .leading, spacing: 0) {
                 Button(action: open) {
@@ -51,6 +60,7 @@ struct RelayDraftRowView: View {
                     HStack(spacing: 0) {
                         ForEach(RelayMatrix.Job.allCases) { dot($0) }
                     }
+                    .opacity(locked ? 0.5 : 1)
                 }
             }
         }
@@ -79,7 +89,7 @@ struct RelayDraftRowView: View {
             RelayJobDot(on: on)
         }
         .buttonStyle(.plain)
-        .disabled(row.removed)
+        .disabled(row.removed || locked)
         .accessibilityLabel("\(job.title), \(RelayMatrix.label(row.url))")
         .accessibilityValue(on ? "On" : "Off")
     }

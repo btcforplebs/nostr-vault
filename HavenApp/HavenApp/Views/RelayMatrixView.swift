@@ -32,6 +32,9 @@ struct RelayMatrixView: View {
     @State private var newRelay = ""
     /// Nil until the published lists have been looked up.
     @State private var draft: RelayDraft.State?
+    /// The draft is from this device's lists and the cached copies while
+    /// the published lists are looked up: shown at once, edited after.
+    @State private var checking = true
     @State private var confirming = false
     @State private var confirmingDiscard = false
     @Environment(\.dismiss) private var dismiss
@@ -63,22 +66,30 @@ struct RelayMatrixView: View {
 
     /// Changes the draft; nothing is written until `save`.
     private func edit(_ change: (RelayDraft.State) -> RelayDraft.State) {
-        guard let state = draft else { return }
+        guard let state = draft, !checking else { return }
         let next = change(state)
         guard next != state else { return }
         draft = next
         // Only relays with no speed yet, so the timed rows keep their dots.
-        probe.probe(RelayMatrix.needingProbe(next.layout.map(\.url), known: Set(probe.results.keys)))
+        probe.probe(next.layout.map(\.url))
     }
 
+    /// Rows draw at once from this device's lists and the last copies seen;
+    /// the lookup then replaces them and editing starts (perf review
+    /// 2026-11-28 #2: rows used to wait 0.26-0.35 s for the network).
     private func loadDraft() {
         guard draft == nil else { return }
+        let cached = RelayDraft.start(savedLists, published: NostrService.shared.cachedOwnerRelayLists(), pinned: pinned)
+        draft = cached
+        checking = true
+        probe.probe(cached.layout.map(\.url))
         Task {
             let published = await NostrService.shared.lookupOwnerRelayLists()
-            guard draft == nil else { return }
+            guard checking else { return }
             let state = RelayDraft.start(savedLists, published: published, pinned: pinned)
             draft = state
-            probe.probe(RelayMatrix.needingProbe(state.layout.map(\.url), known: Set(probe.results.keys)))
+            checking = false
+            probe.probe(state.layout.map(\.url))
             refreshSuggestions()
         }
     }
@@ -200,7 +211,8 @@ struct RelayMatrixView: View {
                     open: { selected = $0 },
                     toggle: { key, job in edit { RelayDraft.toggle($0, key: key, job: job) } },
                     remove: { key in edit { RelayDraft.remove($0, key: key) } },
-                    undo: { key in edit { RelayDraft.undo($0, key: key) } })
+                    undo: { key in edit { RelayDraft.undo($0, key: key) } },
+                    checking: checking)
                 if !blocked.isEmpty { neverConnectSection }
                 mediaSection
             case .recommended:
@@ -211,9 +223,11 @@ struct RelayMatrixView: View {
         }
         #if os(iOS)
         .listStyle(.insetGrouped)
+        // Speeds are kept app-wide for a few minutes; pulling asks again.
+        .refreshable { probe.probe(([ownRelay] + rows.map(\.url)).filter { !$0.isEmpty }, force: true) }
         #endif
         .safeAreaInset(edge: .bottom) {
-            if page == .relays, draft != nil { saveBar }
+            if page == .relays, draft != nil, !checking { saveBar }
         }
         #if os(iOS)
         // Leaving with unsaved edits asks first: nothing was saved or published.
@@ -245,7 +259,7 @@ struct RelayMatrixView: View {
                 }
                 .accessibilityLabel("Add relay")
                 // Until the lists load there is no draft to add to (A6).
-                .disabled(draft == nil)
+                .disabled(draft == nil || checking)
             }
         }
         .alert("Add Relay", isPresented: $showingAdd) {
@@ -694,106 +708,5 @@ struct RelayMatrixView: View {
         } footer: {
             Text("The app won't open a connection to these, even when someone you follow uses them. Published as your blocked relay list (10006).")
         }
-    }
-}
-
-/// A relay's detail: every job as a labelled switch (easier for VoiceOver
-/// and small tap targets than the grid's dots), its speed, and what uses it.
-private struct RelayDetailView: View {
-    let url: String
-    let jobs: () -> Set<RelayMatrix.Job>
-    let result: RelayProbe.Result?
-    let set: (RelayMatrix.Job, Bool) -> Void
-    let block: () -> Void
-    let remove: () -> Void
-
-    @Environment(\.dismiss) private var dismiss
-    @State private var current: Set<RelayMatrix.Job> = []
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    HStack(spacing: 8) {
-                        Circle().fill(RelayMatrixView.healthColor(result)).frame(width: 10, height: 10)
-                        Text(url).font(.appCaption).foregroundColor(.secondary).textSelection(.enabled)
-                    }
-                    if case .answered(let ms) = result {
-                        LabeledContent("Speed from this device", value: "\(ms) ms")
-                    } else if case .unreachable(let why) = result {
-                        LabeledContent("Speed from this device", value: "Not answering")
-                        LabeledContent("Why", value: why)
-                    }
-                }
-                Section {
-                    ForEach(RelayMatrix.Job.columns) { toggle($0) }
-                }
-                Section {
-                    ForEach(RelayMatrix.Job.advanced) { toggle($0) }
-                    if RelayMatrix.isPublicRelay(HavenConfig.normalizedRelayURL(url)) {
-                        Button {
-                            block()
-                        } label: {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Never Connect").font(.appBody).foregroundColor(.red)
-                                Text("Remove it and block it everywhere in the app")
-                                    .font(.appCaption).foregroundColor(.secondary)
-                            }
-                        }
-                    }
-                } header: {
-                    Text("Advanced")
-                } footer: {
-                    Text("Write without Read sends your posts here but never loads from it.")
-                }
-                Section {
-                    LabeledContent("Used by", value: usedBy)
-                }
-                Section {
-                    Button("Remove Relay", role: .destructive) { remove() }
-                        .frame(maxWidth: .infinity)
-                }
-            }
-            .groupedFormStyleCompat()
-            .navigationTitle(RelayMatrix.label(url))
-            #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-            #endif
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
-                }
-            }
-            .onAppear { current = jobs() }
-        }
-        #if os(iOS)
-        .presentationDetents([.medium, .large])
-        #endif
-    }
-
-    private func toggle(_ job: RelayMatrix.Job) -> some View {
-        Toggle(isOn: Binding(
-            get: { current.contains(job) },
-            set: { on in
-                set(job, on)
-                current = jobs()
-            }
-        )) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(job.title).font(.appBody)
-                Text(job.detail).font(.appCaption).foregroundColor(.secondary)
-            }
-        }
-        .tint(.havenPurple)
-    }
-
-    private var usedBy: String {
-        var features: [String] = []
-        if current.contains(.read) { features += ["Feed", "Profiles", "Threads", "Zaps", "Polls", "Live", "Reels"] }
-        if current.contains(.write) { features += ["Your posts", "Reactions"] }
-        if current.contains(.dms) { features.append("DMs") }
-        if current.contains(.search) { features.append("Search") }
-        if current.contains(.importing) { features.append("Import") }
-        return features.isEmpty ? "Nothing" : features.joined(separator: ", ")
     }
 }
