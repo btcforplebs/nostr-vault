@@ -49,12 +49,21 @@ html[data-shell="learn"] .welcome-learn { visibility: hidden; } /* the page is a
 .guest-bar .guest-home { flex: none; }
 
 /* Get the app, on a phone only (components/get-app.js): a door like the others, outlined in orange so Create an account
-   stays the one filled button, and the line under it saying what TestFlight or Zapstore is. */
+   stays the one filled button, the line under it saying where it comes from, and on iPhone and iPad a small link to
+   the TestFlight beta. */
 .welcome-app { display: grid; gap: 6px; padding-bottom: 4px; }
 .welcome .welcome-get { display: flex; align-items: center; justify-content: center; box-sizing: border-box; border-color: var(--accent);
   color: var(--accent-text); text-decoration: none; }
 .welcome .welcome-get:hover, .welcome .welcome-get:focus-visible { color: var(--accent-light); }
 .welcome-app-line { margin: 0; text-align: center; font: 400 13px/1.35 var(--font); color: var(--text-2); }
+.welcome-app-beta { justify-self: center; padding: 4px 8px; font: 500 13px/1.35 var(--font); color: var(--text-2); text-decoration: underline;
+  text-underline-offset: 2px; }
+.welcome-app-beta:hover, .welcome-app-beta:focus-visible { color: var(--text); }
+/* On a computer, no door: one quiet line above Create an account naming every app. */
+.welcome-also { margin: 0 0 2px; text-align: center; font: 400 13px/1.5 var(--font); color: var(--text-3); }
+.welcome-also-item { white-space: nowrap; }
+.welcome-also a { color: var(--text-2); text-decoration: none; }
+.welcome-also a:hover, .welcome-also a:focus-visible { color: var(--text); text-decoration: underline; }
 /* "New to Nostr?" above the two doors (net/first-run.js). */
 
 /* A wide window (the site's front door on a computer): the phone's column pinned its doors to the bottom of a 900px
