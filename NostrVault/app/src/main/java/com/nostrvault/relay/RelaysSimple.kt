@@ -16,6 +16,17 @@ object RelaysSimple {
     fun rows(state: RelayDraft.State): List<RelayDraft.Row> =
         RelayDraft.rows(state).filter { !it.removed && it.entry.section == RelayDraft.Section.YOURS }
 
+    /**
+     * The lists as published: only the rows in Yours. The simple screen warns
+     * from these, so an account whose relays are still device-only (nothing
+     * published yet) is told it has no relay for posts, mentions or messages.
+     */
+    fun publishedLists(state: RelayDraft.State): RelayMatrix.Lists {
+        val yours = state.yours
+        fun mine(list: List<String>) = list.filter { RelayMatrix.key(it) in yours }
+        return state.draft.copy(read = mine(state.draft.read), write = mine(state.draft.write), dms = mine(state.draft.dms))
+    }
+
     /** The "Your relays" switch is on when the relay has both My posts and Mentions. */
     fun isPublicOn(row: RelayDraft.Row): Boolean = PUBLIC_JOBS.all(row::has)
 

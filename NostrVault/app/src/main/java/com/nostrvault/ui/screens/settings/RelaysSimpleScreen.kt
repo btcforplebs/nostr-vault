@@ -45,7 +45,7 @@ fun RelaysSimpleScreen(
     val accent = LocalNostrVaultColors.current.primary
     val changes = state?.let(RelayDraft::changeCount) ?: 0
     val rows = remember(state) { state?.let(RelaysSimple::rows).orEmpty() }
-    val problems = state?.let { RelayMatrix.problems(it.draft, cfg.ownHavenDMInboxURL, emptyList()) }.orEmpty()
+    val problems = state?.let { RelayMatrix.problems(RelaysSimple.publishedLists(it), cfg.ownHavenDMInboxURL, emptyList()) }.orEmpty()
 
     var adding by remember { mutableStateOf(false) }
     var resetting by remember { mutableStateOf(false) }
@@ -198,18 +198,21 @@ private fun SwitchRow(row: RelayDraft.Row, on: Boolean, accent: Color, onSet: (B
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
     ) {
-        Text(
-            RelayMatrix.label(row.entry.url), color = PrimaryText, fontSize = 15.sp, maxLines = 1,
-            overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
-        )
-        if (RelayMatrix.isRecommended(row.entry.url)) {
+        // Name and badge share the space left of the switch, so every switch lines up.
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
             Text(
-                "Recommended", color = accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1,
-                modifier = Modifier.padding(start = 8.dp)
-                    .background(accent.copy(alpha = 0.15f), RoundedCornerShape(3.dp)).padding(horizontal = 5.dp, vertical = 1.dp),
+                RelayMatrix.label(row.entry.url), color = PrimaryText, fontSize = 15.sp, maxLines = 1,
+                overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
             )
+            if (RelayMatrix.isRecommended(row.entry.url)) {
+                Text(
+                    "Recommended", color = accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+                    modifier = Modifier.padding(start = 8.dp)
+                        .background(accent.copy(alpha = 0.15f), RoundedCornerShape(3.dp)).padding(horizontal = 5.dp, vertical = 1.dp),
+                )
+            }
         }
-        Spacer(Modifier.weight(1f))
+        Spacer(Modifier.width(8.dp))
         Switch(
             checked = on, onCheckedChange = onSet,
             colors = SwitchDefaults.colors(checkedThumbColor = OnAccent, checkedTrackColor = accent),

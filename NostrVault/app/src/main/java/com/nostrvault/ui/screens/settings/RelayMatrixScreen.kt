@@ -34,8 +34,8 @@ import com.nostrvault.relay.RelayMatrix
 import com.nostrvault.relay.RelayMatrix.Job
 import com.nostrvault.ui.theme.*
 
-/** Five job columns fit a 360 dp phone with the name still readable. */
-private val ColumnWidth = 36.dp
+/** Five job columns fit a 360 dp phone with the name still readable; 40 dp holds "Messages" at 9 sp. */
+private val ColumnWidth = 40.dp
 private val DotSize = 22.dp
 private val RemoveWidth = 36.dp
 internal val SlowAmber = ZapOrange
@@ -482,7 +482,7 @@ private fun ColumnHeader() {
             // "SEARCH" and "IMPORT" are a hair wider than their columns; let
             // them spill evenly into the gaps rather than wrap or clip.
             Box(Modifier.width(ColumnWidth), contentAlignment = Alignment.Center) {
-                Text(it.column.uppercase(), color = SecondaryText, fontSize = 9.sp,
+                Text(it.column, color = SecondaryText, fontSize = 9.sp,
                     fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false,
                     modifier = Modifier.wrapContentWidth(unbounded = true))
             }

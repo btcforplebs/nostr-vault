@@ -35,6 +35,21 @@ class RelaysSimpleTest {
     }
 
     @Test
+    fun nothingPublishedWarnsAndRecommendedFixesIt() {
+        // No published list: the starter relays are device-only rows.
+        val lists = RelayMatrix.Lists(RelayMatrix.recommendedRelays, RelayMatrix.recommendedRelays, RelayMatrix.recommendedRelays, listOf("wss://s.example"), emptyList())
+        val s = RelayDraft.start(lists, RelayDraft.Published(relayListKnown = true, dmListKnown = true), emptyList(), RelayDraft.DeviceStamps())
+        assertTrue(RelaysSimple.rows(s).isEmpty())
+        assertEquals(
+            listOf(RelayMatrix.Problem.NoWrite, RelayMatrix.Problem.NoRead, RelayMatrix.Problem.NoDMs),
+            RelayMatrix.problems(RelaysSimple.publishedLists(s), "", emptyList()),
+        )
+        val fixed = RelaysSimple.usingRecommended(s)
+        assertEquals(2, RelaysSimple.rows(fixed).size)
+        assertEquals(emptyList<RelayMatrix.Problem>(), RelayMatrix.problems(RelaysSimple.publishedLists(fixed), "", emptyList()))
+    }
+
+    @Test
     fun addRefusesAddressesOthersCantReach() {
         assertEquals(RelaysSimple.Added.Ok("wss://relay.example.com"), RelaysSimple.parse("relay.example.com"))
         assertEquals(RelaysSimple.Added.NotPublic, RelaysSimple.parse("ws://192.168.1.4:4848"))
