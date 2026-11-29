@@ -51,7 +51,9 @@ final class VaultSocket {
                 guard let self, let data = text.data(using: .utf8),
                       let arr = try? JSONSerialization.jsonObject(with: data) as? [Any],
                       let type = arr.first as? String else { return }
+                let auth = self.core.auth
                 self.apply(self.core.received(type: type, arr))
+                self.recordSignIn(was: auth, type: type, arr)
             }
             .store(in: &subs)
     }
@@ -182,10 +184,23 @@ final class VaultSocket {
                 // A bunker owner with no session yet (restart with
                 // another account active): log it in for next time.
                 NIP46Service.shared.connectOwnerInBackgroundIfNeeded()
+                RelayStatusRecorder.shared.signInRefused(self.url.absoluteString, why: "not signed")
                 self.apply(self.core.authUnavailable())
                 return
             }
             self.apply(self.core.authSigned(id: auth.id, frame: frame))
+        }
+    }
+
+    /// The vault's answer to our AUTH, for the Relays page (A-O8).
+    private func recordSignIn(was auth: VaultSessionCore.Auth, type: String, _ arr: [Any]) {
+        guard type == "OK", case .sent(let authId) = auth,
+              arr.count > 1, arr[1] as? String == authId else { return }
+        if (arr.count > 2 ? arr[2] as? Bool : nil) == true {
+            RelayStatusRecorder.shared.signedIn(url.absoluteString)
+        } else {
+            let words = (arr.count > 3 ? arr[3] as? String : nil) ?? ""
+            RelayStatusRecorder.shared.signInRefused(url.absoluteString, why: words.isEmpty ? "AUTH refused" : "AUTH refused: \(words)")
         }
     }
 

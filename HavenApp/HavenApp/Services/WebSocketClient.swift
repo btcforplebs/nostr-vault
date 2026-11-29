@@ -130,6 +130,14 @@ class WebSocketClient: NSObject, ObservableObject, URLSessionWebSocketDelegate, 
 
     private var url: URL?
 
+    /// What this socket last told `RelayStatusRecorder`, so each dial is
+    /// reported opened, failed, closed or dropped exactly once. Guarded by
+    /// `stateQueue`.
+    private enum StatusPhase { case idle, dialing, open }
+    private var statusPhase = StatusPhase.idle
+    private var statusURL = ""
+    private var dialStart = Date()
+
     // Keepalive: send a WebSocket ping every 25 s so iOS doesn't kill idle connections
     // ("Operation timed out" / "Socket is not connected" in the OS log).
     private var pingTimer: DispatchSourceTimer?
@@ -159,6 +167,7 @@ class WebSocketClient: NSObject, ObservableObject, URLSessionWebSocketDelegate, 
         // session stays alive through its internal mach-port teardown.
         pingTimer?.cancel()
         pingTimer = nil
+        statusEndLocked(why: nil)
         webSocketTask?.cancel(with: .goingAway, reason: nil)
         webSocketTask = nil
         // Safe to nil here: deinit means no other thread holds a strong ref,
@@ -203,6 +212,10 @@ class WebSocketClient: NSObject, ObservableObject, URLSessionWebSocketDelegate, 
                 self?.lastFailureTimedOut = false
                 self?.connectionState = .connecting
             }
+            self.statusURL = url.absoluteString
+            self.dialStart = Date()
+            self.statusPhase = .dialing
+            RelayStatusRecorder.shared.dialing(self.statusURL)
 
             var request = URLRequest(url: url)
             request.setValue(RelayUserAgent.value, forHTTPHeaderField: "User-Agent")
@@ -265,6 +278,7 @@ class WebSocketClient: NSObject, ObservableObject, URLSessionWebSocketDelegate, 
     /// Tears down the active socket/session/ping timer. MUST run on `stateQueue`.
     private func disconnectLocked() {
         isClosing = true
+        statusEndLocked(why: nil)
         stopPingTimerLocked()
         webSocketTask?.cancel(with: .goingAway, reason: nil)
         webSocketTask = nil
@@ -295,6 +309,21 @@ class WebSocketClient: NSObject, ObservableObject, URLSessionWebSocketDelegate, 
                 }
             }
         }
+    }
+
+    /// Tells `RelayStatusRecorder` how the current dial ended: a dial that
+    /// never opened failed (or was dropped, `why` nil, by our own close), an
+    /// open socket closed. Once per dial. MUST run on `stateQueue`.
+    private func statusEndLocked(why: String?) {
+        switch statusPhase {
+        case .idle: return
+        case .dialing:
+            if let why { RelayStatusRecorder.shared.failed(statusURL, why: why) }
+            else { RelayStatusRecorder.shared.dialDropped(statusURL) }
+        case .open:
+            RelayStatusRecorder.shared.closed(statusURL, why: why)
+        }
+        statusPhase = .idle
     }
 
     // MARK: - Liveness
@@ -347,6 +376,7 @@ class WebSocketClient: NSObject, ObservableObject, URLSessionWebSocketDelegate, 
                             // Only if this ping was for the socket still in use.
                             guard let self, self.webSocketTask === task else { return }
                             self.stopPingTimerLocked()
+                            self.statusEndLocked(why: "No answer to ping")
                         }
                         #if DEBUG
                         print("WebSocketClient: Ping failed (\(error.localizedDescription)) — marking error")
@@ -373,6 +403,7 @@ class WebSocketClient: NSObject, ObservableObject, URLSessionWebSocketDelegate, 
     /// MUST run on `stateQueue` (reads `webSocketTask`).
     private func receiveMessagesLocked() {
         guard let task = webSocketTask else { return }
+        let relay = statusURL
         task.receive { [weak self] result in
             guard let self = self else { return }
             switch result {
@@ -384,6 +415,7 @@ class WebSocketClient: NSObject, ObservableObject, URLSessionWebSocketDelegate, 
                         print("WebSocketClient: Received: \(text.prefix(80))")
                     }
                     #endif
+                    RelayStatusRecorder.shared.frame(relay, text)
                     // Dispatch to main thread — PassthroughSubject.send() is not
                     // thread-safe and subscribers observe on MainActor.
                     DispatchQueue.main.async { [weak self] in
@@ -391,6 +423,7 @@ class WebSocketClient: NSObject, ObservableObject, URLSessionWebSocketDelegate, 
                     }
                 case .data(let data):
                     if let text = String(data: data, encoding: .utf8) {
+                        RelayStatusRecorder.shared.frame(relay, text)
                         DispatchQueue.main.async { [weak self] in
                             self?.messageSubject.send(text)
                         }
@@ -412,6 +445,7 @@ class WebSocketClient: NSObject, ObservableObject, URLSessionWebSocketDelegate, 
                     // re-marking it as failed every 25 s. Whoever owns the
                     // client reconnects with a new socket and a new timer.
                     self.stopPingTimerLocked()
+                    self.statusEndLocked(why: RelayFailReason.text(response: task.response, error: error))
                     #if DEBUG
                     if self.shouldLogClosed() {
                         print("WebSocketClient: Receive error: \(error.localizedDescription)")
@@ -467,6 +501,10 @@ class WebSocketClient: NSObject, ObservableObject, URLSessionWebSocketDelegate, 
     func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask, didOpenWithProtocol protocol: String?) {
         stateQueue.async { [weak self] in
             guard let self = self, self.webSocketTask === webSocketTask else { return }
+            if self.statusPhase == .dialing {
+                self.statusPhase = .open
+                RelayStatusRecorder.shared.opened(self.statusURL, handshakeMs: Int(Date().timeIntervalSince(self.dialStart) * 1000))
+            }
             #if DEBUG
             if !self.isTemporary {
                 print("WebSocketClient: Connected to \(self.url?.absoluteString ?? "unknown")")
@@ -489,6 +527,8 @@ class WebSocketClient: NSObject, ObservableObject, URLSessionWebSocketDelegate, 
             guard let self = self, self.webSocketTask === webSocketTask else { return }
             self.stopPingTimerLocked()
             guard !self.isClosing else { return }
+            let words = reason.flatMap { String(data: $0, encoding: .utf8) }.flatMap { $0.isEmpty ? nil : $0 }
+            self.statusEndLocked(why: words.map { "Closed by the relay: \($0)" } ?? "Closed by the relay (\(closeCode.rawValue))")
             #if DEBUG
             if self.shouldLogClosed() {
                 print("WebSocketClient: Closed with code \(closeCode)")
@@ -505,7 +545,11 @@ class WebSocketClient: NSObject, ObservableObject, URLSessionWebSocketDelegate, 
             // As for didClose: a replaced socket ends with "cancelled".
             guard let self = self, self.webSocketTask === task else { return }
             self.stopPingTimerLocked()
-            guard let error = error else { return }
+            guard let error = error else {
+                self.statusEndLocked(why: nil)
+                return
+            }
+            self.statusEndLocked(why: RelayFailReason.text(response: task.response, error: error))
             #if DEBUG
             if self.shouldLogClosed() {
                 print("WebSocketClient: Completed with error: \(error.localizedDescription)")
