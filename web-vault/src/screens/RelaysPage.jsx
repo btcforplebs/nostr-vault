@@ -1,6 +1,7 @@
 // Settings › Relays (iPhone RelayMatrixView, Read and Write columns): the account's relay list (NIP-65, kind 10002)
 // with read and write switches per relay, Remove, and Add. Saving signs and publishes the new list. The list draws
-// from Haven's copy or the first relay to answer; editing waits until every relay has been asked (`pending`). Each
+// from Haven's copy or the first relay to answer; editing waits until the newest copy is known (`pending`, list-edit.js
+// latestList: most of your relays answered, not the slowest one). Each
 // relay shows whether it answers from this browser and, if not, why (net/relay-probe.js, the iPhone's RelayProbe).
 // Two tabs, as the phone's: Your Relays, and Recommended (RelaysRecommended.jsx), whose Add puts a relay in the draft.
 import { useEffect, useRef, useState } from "preact/hooks"
@@ -8,7 +9,7 @@ import { READ_ONLY } from "../signer/readonly.js"
 import { probeRelay, probeLine } from "../net/relay-probe.js"
 import { RelayUrlList } from "./RelayUrlList.jsx"
 import { RelaysRecommended } from "./RelaysRecommended.jsx"
-import { latestList, publishList, ListNotSaved, relayUrl, relayUrlError, relayEntries, addRelay, setJob, removeRelay, relayTags, relayProblem, sameRows, sameRelay } from "../net/list-edit.js"
+import { latestList, publishList, ListNotSaved, relayUrl, relayUrlError, relayEntries, addRelay, setJob, removeRelay, relayTags, relayProblem, sameRows, sameRelay, publishedLine } from "../net/list-edit.js"
 import { SkeletonList } from "../components/Loading.jsx"
 
 export function RelaysPage({ ctx }) {
@@ -60,7 +61,7 @@ export function RelaysPage({ ctx }) {
     try {
       const { event, relays } = await publishList(ctx, 10002, relayTags(rows, loaded.event), { previous: loaded.event, also: rows.filter(r => r.write).map(r => r.url) })
       setLoaded({ event, checked: true }); setRows(relayEntries(event))
-      setStatus(`Published to ${relays.filter(r => r.ok).length} of ${relays.length} relays. Reload to use the new list here.`)
+      setStatus(`${publishedLine(relays)} Reload to use the new list here.`)
     } catch (e) {
       if (e instanceof ListNotSaved && e.checked) { setLoaded({ event: e.latest, checked: true }); setRows(relayEntries(e.latest)) }
       setErr(String(e?.message ?? e))

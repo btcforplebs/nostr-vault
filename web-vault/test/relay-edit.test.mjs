@@ -151,7 +151,7 @@ test("only the account's own relays count, and every one of them must answer, a 
   const by = map => async relay => (map[relay] ?? down)()
   const none = async () => says([])
   // Every relay failed and there's no copy: unknown, not "you have none".
-  assert.deepEqual(await latestList(ctx, 10002, { online: true, ask: down }), { event: undefined, checked: false, asked: 2, answered: 0, noRelayList: false })
+  assert.deepEqual(await latestList(ctx, 10002, { online: true, ask: down }), { event: undefined, checked: false, asked: 2, reached: 2, answered: 0, noRelayList: false })
   // The defaults and purplepag.es all say "none" but the user's relays are down: unknown (Tron #1456 2).
   const publicOnly = await latestList(ctx, 10002, { online: true, ask: async relay => relay.endsWith(".example") ? down() : none() })
   assert.deepEqual([publicOnly.event, publicOnly.checked, publicOnly.answered], [undefined, false, 0])
@@ -170,8 +170,20 @@ test("only the account's own relays count, and every one of them must answer, a 
   const local = await latestList(fakeCtx({ outbox: [mine] }), 10002, { online: true, ask: by({ "wss://r.example": none }) })
   assert.deepEqual([local.event.id, local.checked], [mine.id, false])
   assert.deepEqual([listKnown({ asked: 0, answered: 0, found: false }), listKnown({ asked: 3, answered: 2, found: true }), listKnown({ asked: 3, answered: 1, found: true, netFound: true }), listKnown({ asked: 4, answered: 2, found: true }), listKnown({ asked: 3, answered: 2, found: false }), listKnown({ asked: 3, answered: 3, found: false }), listKnown({ asked: 3, answered: 3, found: true })], [false, true, false, false, false, true, true])
-  // Logen 2026-11-02 13:21Z: more than half, never a single answer.
-  assert.deepEqual([listKnown({ asked: 1, answered: 1, heard: 1, found: true }), listKnown({ asked: 1, answered: 1, heard: 2, found: true }), listKnown({ asked: 2, answered: 1, heard: 4, found: true })], [false, true, false])
+  // Logen 2026-11-02 13:21Z: more than half, never a single answer. The follow list's rule (11-27): only purplepag.es
+  // may stand in as a single reached relay's second answer, never another relay.
+  assert.deepEqual([listKnown({ asked: 1, answered: 1, found: true }), listKnown({ asked: 1, answered: 1, indexAnswered: true, found: true }), listKnown({ asked: 2, answered: 1, indexAnswered: true, found: true })], [false, true, false])
+  // W1: an own relay whose socket failed drops out of a found copy's count, but never out of "no list at all".
+  assert.deepEqual([
+    listKnown({ asked: 3, reached: 1, answered: 1, indexAnswered: true, found: true }),
+    listKnown({ asked: 3, reached: 1, answered: 1, found: true }),
+    listKnown({ asked: 3, reached: 2, answered: 2, found: true }),
+    listKnown({ asked: 3, reached: 3, answered: 2, found: true }),
+    listKnown({ asked: 4, reached: 4, answered: 2, found: true }),
+    listKnown({ asked: 3, reached: 2, answered: 2, found: false }),
+    listKnown({ asked: 4, reached: 3, answered: 3, found: false, standIns: true }),
+    listKnown({ asked: 4, reached: 4, answered: 3, found: false, standIns: true }),
+  ], [true, false, true, true, false, false, true, false])
 })
 
 test("Save waits for every own relay: A's old copy with B silent refuses; B's newer copy is the base once both answer (Logen 11-02)", async t => {
