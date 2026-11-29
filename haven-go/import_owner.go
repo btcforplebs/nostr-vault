@@ -256,7 +256,7 @@ func importOwnerNotesRun(ctx context.Context, walk bool) (rep ownerReport) {
 		mu.Unlock()
 		rep.failed = keeper.failedCount()
 	}()
-	for _, url := range importRelays() {
+	for _, url := range importOwnerRelays(ctx) { // the seeds and the owner's own outboxes (import_owner_relays.go)
 		wg.Add(1)
 		go func(url string) {
 			defer wg.Done()
