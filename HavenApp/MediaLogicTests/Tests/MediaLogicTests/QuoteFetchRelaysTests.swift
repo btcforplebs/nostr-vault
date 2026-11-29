@@ -52,6 +52,45 @@ final class QuoteFetchRelaysTests: XCTestCase {
                                           authorWrite: nil, asked: [])
         XCTAssertEqual(out, [])
     }
+
+    // MARK: - A note opened by nevent (Logen 97b6186e, 2026-11-29)
+
+    /// The real case: Kitty_Kawasaki's note, hinted at poster.place, which
+    /// doesn't have it (nor primal, btcforplebs); it sits on relay.bnos.space
+    /// and soloco.nl, the 1st and 3rd of the author's write relays. The 2nd
+    /// is the author's own ws://localhost:4869, which must never be dialled.
+    private let kittyNevent = "nevent1qgsx9rmlmwyvmhg5wfhwftwtngdvm23ttl38699v7a8mly77ln4zdjcprpmhxue69uhhqmmnw3jhytnsd3skxef0wfjkccteqqsfdzvfpw89xj0ve4agerv82hcvnarhm6xtvv74wpv40v8mj4up50gf3pe4v"
+    /// Their kind 10002 write side, in list order (nostrsigil is read-only and left out).
+    private let kittyWrite = [
+        "wss://relay.bnos.space/", "ws://localhost:4869/", "wss://soloco.nl/", "wss://nostr.twinkle.lol/",
+        "wss://nostr.data.haus/", "wss://relay.noswhere.com/", "wss://purplepag.es/",
+    ]
+
+    func testPastedNeventGivesItsIdAuthorAndHint() {
+        let n = QuoteFetchRelays.nevent("nostr:" + kittyNevent)
+        XCTAssertEqual(n?.id, "9689890b8e5349eccd7a8c8d8755f0c9f477de8cb633d5705957b0fb95781a3d")
+        XCTAssertEqual(n?.author, "628f7fdb88cddd14726ee4adcb9a1acdaa2b5fe27d14acf74fbf93defcea26cb")
+        XCTAssertEqual(n?.hints, ["wss://poster.place/relay"])
+        XCTAssertNil(QuoteFetchRelays.nevent("note1abc"))
+    }
+
+    func testLookupReachesTheAuthorsRelaysAndSkipsLocalhost() {
+        let first = QuoteFetchRelays.lookupOutbox(kittyWrite, pass: 0)
+        XCTAssertEqual(first, ["wss://relay.bnos.space/", "wss://soloco.nl/", "wss://nostr.twinkle.lol/"],
+                       "3 at a time, ws://localhost skipped, the holders asked on the first pass")
+        let retry = QuoteFetchRelays.lookupOutbox(kittyWrite, pass: 1)
+        XCTAssertEqual(retry.count, 6)
+        XCTAssertFalse(retry.contains { $0.contains("localhost") })
+    }
+
+    func testOthersListsDropLoopbackLanAndPlainWs() {
+        XCTAssertEqual(QuoteFetchRelays.publicRelays([
+            "ws://localhost:4869", "wss://127.0.0.1:7777", "wss://192.168.1.4", "wss://box.local",
+            "ws://relay.example.com", "wss://relay.bnos.space",
+        ]), ["wss://relay.bnos.space"])
+        let quoted = QuoteFetchRelays.relays(hints: [], authorWrite: kittyWrite, asked: [])
+        XCTAssertFalse(quoted.contains { $0.hasPrefix("ws://") }, "quote cards skip ws:// too")
+    }
 }
 
 private extension Data {

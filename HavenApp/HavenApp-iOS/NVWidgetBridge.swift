@@ -338,6 +338,8 @@ enum NVDeepLinkRouter {
                 ? QuoteReference.eventID(fromNeventTLV: decoded.data)
                 : (decoded.data.count == 32 ? decoded.hexString : nil)
             guard let eventId else { return false }
+            // The nevent's author and hint: the miss lookup asks their relays.
+            FeedService.shared.rememberNevent(id)
             center.post(name: .havenOpenNote, object: eventId)
         case .address(let id):
             // The note sheet resolves naddr1 itself (kind + author + d tag).

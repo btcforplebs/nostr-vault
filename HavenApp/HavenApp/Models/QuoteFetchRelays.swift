@@ -43,10 +43,34 @@ enum QuoteFetchRelays {
             out.append(url)
         }
         var fromAuthor = 0
-        for url in (authorWrite ?? []).compactMap(ParentLookupRelays.reachableHint)
+        for url in publicRelays(authorWrite ?? [])
         where fromAuthor < maxAuthorRelays && seen.insert(key(url)).inserted {
             out.append(url); fromAuthor += 1
         }
         return out
+    }
+
+    /// The entries of someone else's relay list worth dialling: wss:// on a
+    /// public host. Loopback, 127.x, LAN, .local and plain ws:// are dropped:
+    /// Kitty_Kawasaki's list has `ws://localhost:4869` as a write relay
+    /// (Logen 97b6186e, 2026-11-29). Only read from, never added to ours.
+    static func publicRelays(_ urls: [String]) -> [String] {
+        urls.compactMap(ParentLookupRelays.reachableHint).filter { $0.lowercased().hasPrefix("wss://") }
+    }
+
+    /// A pasted or linked `nevent1…` (with or without `nostr:`): its id, the
+    /// author it names and its public relay hints. nil for anything else.
+    static func nevent(_ identifier: String) -> (id: String, author: String?, hints: [String])? {
+        var bech = identifier.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if bech.hasPrefix("nostr:") { bech.removeFirst("nostr:".count) }
+        guard bech.hasPrefix("nevent1"), let pointer = QuoteReference.eventPointer(from: bech) else { return nil }
+        return (pointer.id, pointer.author, publicRelays(hints(for: pointer.id, in: "nostr:\(bech)")))
+    }
+
+    /// Author write relays the missing-note lookup asks for one id: the
+    /// first 3 public ones, then 6 on the retry pass, so a note on the
+    /// author's 4th-6th relay is still reached, a few relays at a time.
+    static func lookupOutbox(_ write: [String], pass: Int) -> [String] {
+        Array(publicRelays(write).prefix(pass >= 1 ? 6 : 3))
     }
 }
