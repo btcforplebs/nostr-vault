@@ -19,6 +19,7 @@ import com.nostrvault.data.model.SearchSourceState
 import com.nostrvault.service.GlobalSearchSession
 import com.nostrvault.service.FeedFilterEngine
 import com.nostrvault.service.FeedService
+import com.nostrvault.service.OpenedNoteAuthors
 import com.nostrvault.service.InterestListService
 import com.nostrvault.service.SearchRecommendations
 import com.nostrvault.service.NostrService
@@ -296,6 +297,8 @@ class SearchViewModel @Inject constructor(
                     _pendingNoteId.value = eventId
                     _isSearching.value = true
                     _results.value = GlobalSearchResults()
+                    // A pasted nevent's author: the lookup asks their relays on a miss.
+                    OpenedNoteAuthors.rememberNevent(text)
                     feedService.fetchMissingNote(eventId)
                     // Timeout for pending fetch
                     viewModelScope.launch {

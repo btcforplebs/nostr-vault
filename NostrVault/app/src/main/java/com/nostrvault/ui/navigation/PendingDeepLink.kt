@@ -1,6 +1,7 @@
 package com.nostrvault.ui.navigation
 
 import com.nostrvault.relay.HavenBridge
+import com.nostrvault.service.OpenedNoteAuthors
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -25,7 +26,9 @@ object PendingDeepLink {
 /** [NostrEntityDecoder] backed by the app's own bech32 implementation. */
 object BridgeEntityDecoder : NostrEntityDecoder {
     override fun noteToHex(note1: String): String? = HavenBridge.decodeNote(note1)
-    override fun neventToHex(nevent1: String): String? = HavenBridge.decodeNevent(nevent1)
+    // The nevent's author is kept for the note screen's miss lookup (OpenedNoteAuthors).
+    override fun neventToHex(nevent1: String): String? =
+        HavenBridge.decodeNevent(nevent1).also { OpenedNoteAuthors.rememberNevent(nevent1) }
     override fun npubToHex(npub: String): String? = HavenBridge.decodeNpub(npub)
     override fun nprofileToHex(nprofile: String): String? = HavenBridge.decodeNprofilePubkey(nprofile)
     override fun naddrToCoordinate(naddr1: String) = HavenBridge.decodeNaddr(naddr1)
