@@ -72,6 +72,9 @@ class NostrService: ObservableObject {
 
     // DM Relay List Cache (Kind 10050 - NIP-17)
     @Published var dmRelayLists: [String: [String]] = [:] // [Pubkey: [DMRelayURLs]]
+    /// created_at of the signed kind-10050 held in dmRelayLists this session,
+    /// per pubkey (M1): set only from a signed event, never from the disk cache.
+    var dmRelayListCreatedAt: [String: Int64] = [:]
     var dmRelaysInFlight = Set<String>()
 
     // BUD-03: User Server Lists (Kind 10063)

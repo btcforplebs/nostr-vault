@@ -54,6 +54,14 @@ enum RelayDraft {
         !HavenConfig.publicRelayListTags(ownRelays: [url], read: [], write: []).isEmpty
     }
 
+    /// The Desktop Vaults whose entries a Mac's Save carries through as
+    /// published: every Vault in effect except this Mac itself, whose own
+    /// address is an ordinary entry of the list (A1).
+    static func otherVaults(_ vaults: [DesktopVault], ownRelays: [String]) -> [DesktopVault] {
+        let own = Set(ownRelays.filter { !$0.isEmpty }.map(RelayMatrix.key))
+        return vaults.filter { vault in !DesktopVaultsLogic.wssURLs([vault]).contains { own.contains(RelayMatrix.key($0)) } }
+    }
+
     /// The relays that index every account's lists; a "none" counts only when both answered.
     static let settlingIndexers = ["wss://purplepag.es", "wss://user.kindpag.es"]
 
@@ -69,6 +77,29 @@ enum RelayDraft {
     static func settled(found: Bool, answeredBy: Set<String>) -> Bool {
         let answered = Set(answeredBy.map(RelayMatrix.key))
         return settlingIndexers.allSatisfy { answered.contains(RelayMatrix.key($0)) }
+    }
+
+    /// A 10050 a relay sends goes into the DM-list cache only signed by its
+    /// author and not older than the copy held: Save falls back to that cache
+    /// for the owner, and a relay can serve any event under any author (M1,
+    /// Tron #2741; same rule as the 10002, #1467).
+    static func keepsDMList(signed: Bool, createdAt: Int64, than held: Int64?) -> Bool {
+        guard signed else { return false }
+        return held.map { createdAt >= $0 } ?? true
+    }
+
+    /// What the cache holds after a signed 10050 passes `keepsDMList`: exactly
+    /// what it says. An empty one removes the entry, so an older or disk copy
+    /// can't sit under a fresh signed stamp (Tron #2741).
+    static func heldDMs(afterSigned relays: [String]) -> [String]? {
+        relays.isEmpty ? nil : relays
+    }
+
+    /// Save's DM list when no 10050 was found: the cached copy only if a signed
+    /// one arrived this session (`signedAt`). The disk cache predates the
+    /// signature check, so a copy loaded from it alone is not trusted.
+    static func cachedDMs(_ cached: [String]?, signedAt: Int64?) -> [String] {
+        signedAt == nil ? [] : (cached ?? [])
     }
 
     struct State: Equatable {
@@ -108,11 +139,16 @@ enum RelayDraft {
         // On their relays, Read, Write and DMs are what they published: a
         // default job the app also gave one of them would otherwise go out
         // with their list at the next Save.
-        let publishedJobs: [(Job, Set<String>)] = [
-            (.read, Set(published.read.map(RelayMatrix.key))),
-            (.write, Set(published.write.map(RelayMatrix.key))),
-            (.dms, Set(published.dms.map(RelayMatrix.key))),
-        ]
+        // Only a list that is known, or was found, sets its jobs: an empty
+        // list from a lookup that didn't settle means "unknown", and turning
+        // the job off on every row would strip this device's relays at the
+        // next Save without the sheet saying so (A2).
+        let relayListSays = published.relayListKnown || !(published.read + published.write).isEmpty
+        let dmListSays = published.dmListKnown || !published.dms.isEmpty
+        let publishedJobs: [(Job, Set<String>)] =
+            (relayListSays ? [(.read, Set(published.read.map(RelayMatrix.key))),
+                              (.write, Set(published.write.map(RelayMatrix.key)))] : [])
+            + (dmListSays ? [(.dms, Set(published.dms.map(RelayMatrix.key)))] : [])
         let draft = RelayMatrix.rows(joined, pinned: pinned).filter { theirs.contains($0.id) }.reduce(joined) { acc, row in
             publishedJobs.reduce(acc) { inner, pair in
                 RelayMatrix.setting(pair.0, pair.1.contains(row.id), for: row.url, in: inner)
@@ -333,6 +369,20 @@ enum RelayDraft {
             guard same(opened.dms, fresh.dms), opened.vaultInboxes == fresh.vaultInboxes else { return .changed }
         }
         return .ok
+    }
+
+    /// Writes the draft's device lists into `config` (Search is the view's).
+    /// A Read/Write or DM edit is stamped as this device's newest change, so
+    /// an older published copy isn't adopted over it at the next launch;
+    /// before A5 only Read/Write was stamped and a kept DM edit was undone.
+    static func write(_ state: State, into config: inout HavenConfig, now: Int64) {
+        let new = state.draft
+        config.feedRelays = new.read
+        config.blastrRelays = new.write
+        if new.read != state.start.read || new.write != state.start.write { config.relayListUpdatedAt = now }
+        config.dmRelays = new.dms
+        if new.dms != state.start.dms { config.dmRelaysUpdatedAt = now }
+        config.importSeedRelays = new.importing
     }
 
     static func saved(_ state: State, plan: Plan) -> State {
