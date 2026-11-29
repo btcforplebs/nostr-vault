@@ -1,0 +1,278 @@
+package com.nostrvault.ui.screens.settings
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.nostrvault.data.local.ConfigStore
+import com.nostrvault.data.remote.WebSocketClient
+import com.nostrvault.relay.HavenConfig
+import com.nostrvault.relay.PublicRelayList
+import com.nostrvault.relay.RelayDraft
+import com.nostrvault.relay.RelayMatrix
+import com.nostrvault.relay.RelayMatrix.Job
+import com.nostrvault.service.FeedService
+import com.nostrvault.service.NostrService
+import com.nostrvault.service.publishDMRelayList
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job as CoroutineJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import javax.inject.Inject
+
+/** How a relay answered the probe from this device. */
+sealed class RelayProbeResult {
+    data object Probing : RelayProbeResult()
+    data class Answered(val milliseconds: Int) : RelayProbeResult()
+    /** Didn't connect or answer; why, in plain words ([RelayFailReason]). */
+    data class Unreachable(val why: String) : RelayProbeResult()
+
+    companion object {
+        /** Slower than this shows as "slow". */
+        const val SLOW_MS = 500
+    }
+}
+
+/**
+ * Settings > Relays: every relay the owner uses on one screen, as a draft
+ * (Logen 2026-10-31, option A; see [RelayDraft]). Dots, Remove and Add only
+ * change the draft. Save writes it to the config and, after a confirm
+ * sheet, publishes kind 10002 / 10050 from the Yours rows; App defaults,
+ * Search and Import stay on this device. The Recommended page suggests
+ * relays the follows write to and the fastest well-known relays; Never
+ * connect blocks a relay and publishes kind 10006.
+ */
+@HiltViewModel
+class RelayMatrixViewModel @Inject constructor(
+    private val configStore: ConfigStore,
+    private val nostrService: NostrService,
+    private val feedService: FeedService,
+) : ViewModel() {
+
+    val config = configStore.config
+
+    private val _results = MutableStateFlow<Map<String, RelayProbeResult>>(emptyMap())
+    val results = _results.asStateFlow()
+
+    /**
+     * Opens on the lists this phone already has; the looked-up lists replace
+     * them when every relay has answered or timed out ([checking]).
+     */
+    private val _draft = MutableStateFlow<RelayDraft.State?>(null)
+    val draft = _draft.asStateFlow()
+
+    private val _checking = MutableStateFlow(true)
+    /** The published lists are still being looked up; Save waits for them. */
+    val checking = _checking.asStateFlow()
+
+    /** Edits made while [checking], replayed onto the looked-up lists. */
+    private var editsWhileChecking: MutableList<(RelayDraft.State) -> RelayDraft.State>? = mutableListOf()
+
+    private val _notPublished = MutableStateFlow<List<String>>(emptyList())
+    /** Lists the last Save kept on this device: the newest copy couldn't be read at Save. */
+    val notPublished = _notPublished.asStateFlow()
+
+    private var blockedJob: CoroutineJob? = null
+    private var blockedPending = false
+
+    data class FollowInfo(
+        val suggestions: List<RelayMatrix.FollowSuggestion> = emptyList(),
+        val withLists: Int = 0,
+        val follows: Int = 0,
+    )
+
+    private val _follow = MutableStateFlow(FollowInfo())
+    val follow = _follow.asStateFlow()
+
+    init {
+        // Rows and speed dots at once, from what this phone has: the lookup
+        // waits on its slowest relay, up to 6 s (sweep 11-01).
+        val opening = configStore.config.value.let { cfg ->
+            RelayDraft.start(RelayMatrix.lists(cfg), nostrService.cachedOwnerRelayLists(), pinned(cfg))
+        }
+        _draft.value = opening
+        probe(RelayMatrix.needingProbe(opening.layout.map { it.url }, _results.value.keys))
+        viewModelScope.launch {
+            val published = runCatching { nostrService.lookupOwnerRelayLists() }.getOrElse { RelayDraft.Published() }
+            val cfg = configStore.config.value
+            val looked = RelayDraft.start(RelayMatrix.lists(cfg), published, pinned(cfg))
+            val state = RelayDraft.replay(looked, editsWhileChecking.orEmpty())
+            editsWhileChecking = null
+            _draft.value = state
+            _checking.value = false
+            probe(RelayMatrix.needingProbe(state.layout.map { it.url }, _results.value.keys))
+            refreshSuggestions()
+        }
+    }
+
+    /** The lists the screen shows: the draft once loaded, else the config. */
+    private fun currentLists(): RelayMatrix.Lists =
+        _draft.value?.draft ?: RelayMatrix.lists(configStore.config.value)
+
+    /** Walks every follow's relay list, so it runs when asked, not per frame. */
+    fun refreshSuggestions() {
+        val cfg = configStore.config.value
+        val follows = feedService.followedPubkeys.value
+        val outbox = nostrService.outboxRelays.value
+        _follow.value = FollowInfo(
+            suggestions = RelayMatrix.followSuggestions(
+                follows, outbox, currentLists(), cfg.blockedRelays, pinned(cfg)),
+            withLists = RelayMatrix.followsWithRelayLists(follows, outbox),
+            follows = follows.size,
+        )
+    }
+
+    /** Never connect: blocked now (kind 10006), out of the lists on Save. */
+    fun block(url: String) {
+        val cfg = configStore.config.value
+        setBlocked(RelayMatrix.blocking(url, currentLists(), cfg.blockedRelays).second)
+        edit { RelayDraft.remove(it, RelayMatrix.key(url)) }
+    }
+
+    fun unblock(url: String) = setBlocked(RelayMatrix.unblocking(url, configStore.config.value.blockedRelays))
+
+    private fun setBlocked(blocked: List<String>) {
+        if (blocked == configStore.config.value.blockedRelays) return
+        configStore.update { it.copy(blockedRelays = blocked) }
+        WebSocketClient.blocklistChanged()
+        refreshSuggestions()
+        blockedPending = true
+        blockedJob?.cancel()
+        blockedJob = viewModelScope.launch {
+            delay(2_000)
+            publishBlocked()
+        }
+    }
+
+    private fun publishBlocked() {
+        if (!blockedPending) return
+        blockedPending = false
+        nostrService.publishBlockedRelayList()
+    }
+
+    fun ownRelay(cfg: HavenConfig): String = cfg.macRelayWssURL
+
+    fun pinned(cfg: HavenConfig): List<String> = RelayDraft.pinned(cfg)
+
+    /** Changes the draft; nothing is written until [save]. */
+    fun edit(change: (RelayDraft.State) -> RelayDraft.State) {
+        val state = _draft.value ?: return
+        val next = change(state)
+        if (next == state) return
+        editsWhileChecking?.add(change)
+        _draft.value = next
+        // Only relays with no speed yet, so the timed rows keep their dots.
+        probe(RelayMatrix.needingProbe(next.layout.map { it.url }, _results.value.keys))
+    }
+
+    fun toggle(key: String, job: Job) = edit { RelayDraft.toggle(it, key, job) }
+    fun remove(key: String) = edit { RelayDraft.remove(it, key) }
+    fun undo(key: String) = edit { RelayDraft.undo(it, key) }
+    fun add(url: String, jobs: Set<Job>) = edit { RelayDraft.add(it, url, jobs) }
+    fun setOwnJob(url: String, job: Job, on: Boolean) = edit { RelayDraft.setJob(it, url, job, on) }
+
+    fun resetSearch() = edit {
+        RelayDraft.resetSearch(it, com.nostrvault.data.model.DEFAULT_SEARCH_RELAYS, pinned(configStore.config.value))
+    }
+
+    fun plan(): RelayDraft.Plan? {
+        val state = _draft.value ?: return null
+        // The Vaults' entries are their switches' (Desktop Vaults P7): Save carries them, never adds the old slot.
+        return RelayDraft.plan(state, ownRelay = "", ownInbox = "")
+    }
+
+    /** The one place the relay lists are written and published. */
+    fun save() {
+        val state = _draft.value ?: return
+        val plan = plan() ?: return
+        configStore.update { cfg ->
+            RelayMatrix.applying(state.draft, cfg).let {
+                if (plan.dmRelays != null) it.copy(dmRelaysUpdatedAt = System.currentTimeMillis() / 1000) else it
+            }.let {
+                // Edited here: kept until a newer relay list is published elsewhere.
+                val edited = state.draft.read != state.start.read || state.draft.write != state.start.write
+                if (edited) it.copy(relayListUpdatedAt = System.currentTimeMillis() / 1000) else it
+            }
+        }
+        _notPublished.value = emptyList()
+        val p = state.published
+        val notPublished = { name: String -> { ok: Boolean -> if (!ok) _notPublished.update { it + name } } }
+        // Save edits the newest copy, fetched now; the published copy the screen opened with is what it changed.
+        plan.relayListTags?.let {
+            nostrService.publishOwnerRelayListTags(
+                it, before = p.relayListBefore, openedAt = p.relayListAt,
+                onDone = notPublished("Relay list"),
+            )
+        }
+        plan.dmRelays?.let { nostrService.publishDMRelayList(it, before = p.dmsBefore, openedAt = p.dmListAt, onDone = notPublished("DM inbox")) }
+        _draft.value = RelayDraft.saved(state, plan)
+    }
+
+    // ── Probe ────────────────────────────────────────────────────
+
+
+    fun probe(urls: List<String>) {
+        for (url in urls) {
+            val key = RelayMatrix.key(url)
+            if (_results.value[key] == RelayProbeResult.Probing) continue
+            _results.value = _results.value + (key to RelayProbeResult.Probing)
+            viewModelScope.launch {
+                // One retry before calling a relay down.
+                var result = measure(url)
+                if (result is RelayProbeResult.Unreachable) {
+                    delay(1_500)
+                    result = measure(url)
+                }
+                _results.value = _results.value + (key to result)
+            }
+        }
+    }
+
+    private suspend fun measure(url: String): RelayProbeResult = withContext(Dispatchers.IO) {
+        val answered = CompletableDeferred<Long>()
+        val start = System.nanoTime()
+        val socket = try {
+            WebSocketClient.sharedClient.newWebSocket(
+                Request.Builder().url(url).build(),
+                object : WebSocketListener() {
+                    override fun onOpen(webSocket: WebSocket, response: Response) {
+                        webSocket.send("""["REQ","nv-probe",{"kinds":[0],"limit":1}]""")
+                    }
+                    override fun onMessage(webSocket: WebSocket, text: String) {
+                        answered.complete(System.nanoTime())
+                    }
+                    override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                        answered.completeExceptionally(RelayProbeFailure(response?.code, t))
+                    }
+                },
+            )
+        } catch (e: Exception) {
+            return@withContext RelayProbeResult.Unreachable(RelayFailReason.text(null, e))
+        }
+        var why = RelayFailReason.noAnswer(6)
+        val end = try {
+            withTimeoutOrNull(6_000) { answered.await() }
+        } catch (e: Exception) {
+            why = (e as? RelayProbeFailure)?.let { RelayFailReason.text(it.httpStatus, it.cause) } ?: RelayFailReason.text(null, e)
+            null
+        }
+        socket.cancel()
+        if (end == null) RelayProbeResult.Unreachable(why)
+        else RelayProbeResult.Answered(((end - start) / 1_000_000).toInt())
+    }
+
+    override fun onCleared() {
+        blockedJob?.cancel()
+        publishBlocked()
+        super.onCleared()
+    }
+}
