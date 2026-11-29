@@ -1,0 +1,21 @@
+/* Settings › Appearance › Posts › Uncarded (net/post-style.js, Logen 2026-11-29): every list of posts (Feed, profile
+   tabs, threads, Vault, Search, Bookmarks, Notifications) drops the cards. Posts sit flat, edge to edge, and where the
+   gap between two cards was there is one thin line in the accent with a soft glow. Carded, the default, is app.css's
+   card and this file does nothing. :root[data-post-style] outranks the desktop's .desk-list and lit-card rules too. */
+/* A list's own rows only: a post drawn inside another (a thread line opened in place) is already flat and keeps its
+   own spacing. */
+:root[data-post-style="uncarded"] :is(.note, .article):not(:is(.note, .article) *) {
+  position: relative; margin: 0; border: 0; border-radius: 0; background: none; box-shadow: none; padding: 14px var(--gutter); }
+:root[data-post-style="uncarded"] .desk-list :is(.note, .article):not(:is(.note, .article) *) { padding: 12px var(--gutter); }
+:root[data-post-style="uncarded"] .desk-app .desk-list .note:hover { box-shadow: none; }
+/* The line: on the post's bottom edge, glowing upward so a measured Feed card's paint containment never clips it. The
+   focused note's wrapper draws its own (below). */
+:root[data-post-style="uncarded"] :is(.note, .article):not(:is(.note, .article, .note-card.focused) *)::after {
+  content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 1px; pointer-events: none;
+  background: rgb(var(--accent-rgb) / .85); box-shadow: 0 -1px 6px rgb(var(--accent-rgb) / .55), 0 -2px 14px rgb(var(--accent-rgb) / .22); }
+/* The thread's focused note keeps a quiet accent wash in place of its bordered card, with the same line under it. */
+:root[data-post-style="uncarded"] .note-card.focused {
+  position: relative; margin: 0; border: 0; border-radius: 0; background: rgb(var(--accent-rgb) / .06); box-shadow: none; }
+:root[data-post-style="uncarded"] .note-card.focused::after {
+  content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 1px; pointer-events: none;
+  background: rgb(var(--accent-rgb) / .85); box-shadow: 0 -1px 6px rgb(var(--accent-rgb) / .55), 0 -2px 14px rgb(var(--accent-rgb) / .22); }
