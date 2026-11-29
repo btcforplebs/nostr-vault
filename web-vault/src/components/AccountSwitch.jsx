@@ -1,8 +1,9 @@
 // Switch Account (iPhone BottomTabBar accountSwitchButton): holding the avatar opens the list of this browser's
 // accounts, and picking one switches to it (signer/accounts.js switchAccount reloads into it). A tap still does what it
 // did. As on the phones (DockHoldMenu), a 120 ms hold or a 6 px slide opens it, and sliding onto a row and letting go
-// picks that row. A right-click and the context-menu key also open it. With one account there is nothing to switch
-// to, so the hold does nothing, as on the iPhone.
+// picks that row. A right-click and the context-menu key also open it. Above the accounts are App settings, Mesh
+// settings and Relay settings, as on the phones' profile menu (ProfileMenuSettings), so the menu opens with one account
+// too (W-O11, Logen's yes to RESEARCH/NV_RELAYS_PAGE_PLAN_2026_11_29.md question 2).
 import { createPortal } from "preact/compat"
 import { useEffect, useRef, useState } from "preact/hooks"
 import { loadAccounts } from "../session.js"
@@ -20,7 +21,15 @@ export const SLIDE_OPEN_PX = 6
 export const TAP_GRACE_MS = 300
 /** Extra width either side of a row that still counts as on it (DockHoldMenu.rowSideSlop). */
 export const ROW_SIDE_SLOP_PX = 28
-const ROWS = ".account-switch [role=menuitemradio]"
+const ROWS = ".account-switch [role=menuitemradio], .account-switch [role=menuitem]"
+
+/** The settings rows, top to bottom (iPhone ProfileMenuSettings, plus Relay settings). Mesh settings is the web's
+ *  Who Can Reach You page, the mesh panel. */
+export const MENU_SETTINGS = [
+  { id: "app", title: "App settings", href: "#/settings", icon: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" },
+  { id: "mesh", title: "Mesh settings", href: "#/settings/relay-access", icon: "M5 12a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM19 8a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM17 20a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM6.8 9.2l10.4-3.4M6.6 11.4l8.8 5.6" },
+  { id: "relays", title: "Relay settings", href: "#/settings/relays", icon: "M5 7a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM19 7a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM12 21a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM6.5 6.5L17.5 6.5M6 7l5 10M18 7l-5 10" },
+]
 
 /** The menu row under (x, y), with the side slop, or null. */
 export function rowAt(x, y, doc = globalThis.document) {
@@ -100,7 +109,7 @@ export function useAccountSwitch(ctx, { place = "above" } = {}) {
   const handlers = useRef(null)
   handlers.current ??= holdHandlers(() => setOpen(true), { onDismiss: () => setOpen(false) })
   useEffect(() => () => handlers.current.onPointerCancel(), [])
-  const holdProps = loadAccounts().length > 1 ? handlers.current : {}
+  const holdProps = handlers.current
   const list = open && <AccountMenu ctx={ctx} place={place} onClose={() => setOpen(false)} />
   // Above the tab bar it goes on <body>: the bar's backdrop-filter makes it the containing block of anything fixed
   // inside it, and its overflow: hidden then clipped the menu out of sight while it still took the hold.
@@ -114,12 +123,12 @@ function AccountMenu({ ctx, place, onClose }) {
   const [busy, setBusy] = useState("")
   const accounts = loadAccounts()
   useEffect(() => {
-    ref.current?.querySelector("[role=menuitemradio]")?.focus()
+    ref.current?.querySelector("[role=menuitem], [role=menuitemradio]")?.focus()
     const away = e => { if (!ref.current?.contains(e.target)) onClose() }
     const key = e => {
       if (e.key === "Escape") { e.preventDefault(); onClose() }
       if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-        const items = [...(ref.current?.querySelectorAll("[role=menuitemradio]") ?? [])]
+        const items = [...(ref.current?.querySelectorAll("[role=menuitemradio], [role=menuitem]") ?? [])]
         const at = items.indexOf(document.activeElement)
         items[(at + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length]?.focus()
         e.preventDefault()
@@ -138,6 +147,13 @@ function AccountMenu({ ctx, place, onClose }) {
   }
   return (
     <div class={`account-switch ${place}`} role="menu" aria-label="Switch Account" ref={ref}>
+      {MENU_SETTINGS.map(m => (
+        <button key={m.id} type="button" role="menuitem" class="account-switch-setting" onClick={() => { onClose(); location.hash = m.href }}>
+          <span class="account-switch-icon"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={m.icon} /></svg></span>
+          <span class="account-switch-name">{m.title}</span>
+        </button>
+      ))}
+      <div class="account-switch-divider" aria-hidden="true" />
       <div class="account-switch-title" aria-hidden="true">Switch Account</div>
       {accounts.map(a => <AccountItem key={a.pubkey} account={a} active={a.pubkey === ctx.session.pubkey} busy={busy === a.pubkey} disabled={!!busy} onPick={() => pick(a)} />)}
       {err && <p class="account-switch-error" role="alert">{err}</p>}
