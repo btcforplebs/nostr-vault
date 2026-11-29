@@ -2,71 +2,30 @@ import Foundation
 import Combine
 
 extension DMService {
+    /// The relays a message to `pubkey` goes to (DMSendRelays: their
+    /// message inbox, else their relay list's inbox, else your write relays;
+    /// at most 3, never loopback). An unknown message inbox is fetched and
+    /// waited on first: a general (kind 10002) list is only a fallback for
+    /// someone who has published no DM list, so it must not win just
+    /// because it arrived first.
     func fetchRecipientDMRelays(_ pubkey: String) async -> [String] {
-        // Someone else's advertised 127.0.0.1 resolves to OUR machine, so
-        // publishing there drops their DM into our own relay — the write
-        // succeeds and the message is simply lost. Older builds advertised
-        // exactly that, so these entries are out there and must be dropped.
-        // Filtering can empty a list; falling through to the next source is
-        // what keeps that from silently sending nowhere.
-        func reachable(_ relays: [String]) -> [String] {
-            relays.filter { !NostrService.isLoopbackRelay($0) }
-        }
+        let nostr = NostrService.shared
+        let known = DMSendRelays.reachable(nostr.dmRelayLists[pubkey] ?? [])
+        if !known.isEmpty { return known }
 
-        // NIP-17: Check kind 10050 (DM relay preferences) first
-        if let dmRelays = NostrService.shared.dmRelayLists[pubkey] {
-            let usable = reachable(dmRelays)
-            if !usable.isEmpty {
-                #if DEBUG
-                print("📋 Using NIP-17 DM relays for \(pubkey.prefix(8)): \(usable)")
-                #endif
-                return usable
-            }
-            if !dmRelays.isEmpty {
-                #if DEBUG
-                print("⚠️ \(pubkey.prefix(8)) advertises only loopback DM relays — falling back")
-                #endif
-            }
-        }
-
-        // No DM relay list known yet: fetch, and wait for it. A general
-        // (kind 10002) list is only a fallback for someone who has published
-        // no DM list, so it must not win just because it arrived first — the
-        // two are fetched together and whichever landed first used to decide.
-        NostrService.shared.fetchRelayList(for: pubkey)
-
+        nostr.fetchRelayList(for: pubkey)
         // Wait up to 4 seconds for the DM relay list to arrive
         for _ in 0..<8 {
             try? await Task.sleep(nanoseconds: 500_000_000) // 0.5s
-
-            if let dmRelays = NostrService.shared.dmRelayLists[pubkey] {
-                let usable = reachable(dmRelays)
-                if !usable.isEmpty {
-                    #if DEBUG
-                    print("📋 Fetched NIP-17 DM relays for \(pubkey.prefix(8)): \(usable)")
-                    #endif
-                    return usable
-                }
-            }
+            if !DMSendRelays.reachable(nostr.dmRelayLists[pubkey] ?? []).isEmpty { break }
         }
 
-        // Fallback to kind 10002 (general read relays)
-        if let readRelays = NostrService.shared.relayLists[pubkey] {
-            let usable = reachable(readRelays)
-            if !usable.isEmpty {
-                #if DEBUG
-                print("📋 Using kind 10002 relay list for \(pubkey.prefix(8)): \(usable)")
-                #endif
-                return usable
-            }
-        }
-
-        // Fallback: use common relays where most users have inbox
-        let fallbackRelays = ConfigService.shared.config.writeRelays
+        let picked = DMSendRelays.pick(dmInbox: nostr.dmRelayLists[pubkey], inbox: nostr.relayLists[pubkey],
+                                       ownWrite: ConfigService.shared.config.writeRelays)
         #if DEBUG
-        print("⚠️ No relay list for \(pubkey.prefix(8)), using fallback relays")
+        print("📋 DM relays for \(pubkey.prefix(8)): \(picked)")
         #endif
-        return fallbackRelays
+        return picked
     }
 
     /// Publishes an event to the local /chat relay.
