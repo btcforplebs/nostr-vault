@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/nbd-wtf/go-nostr"
 )
@@ -70,6 +71,18 @@ func TestBlastrFollowsOwnersRelayList(t *testing.T) {
 	if got := blastrRelays(); !slices.Equal(got, []string{"wss://new.example.com"}) {
 		t.Fatalf("newer list: got %v", got)
 	}
+
+	// A relay banned while the list is read stays listed: the ban is
+	// temporary and the dial gate skips it at send time, but this list is
+	// cached by ID, so a ban filtered here would outlive itself (#2778 review).
+	banned := nostr.NormalizeURL("wss://new.example.com")
+	relayBans.Store(banned, time.Now())
+	t.Cleanup(func() { relayBans.Delete(banned) })
+	forgetOwnerBlastr()
+	if got := blastrRelays(); !slices.Equal(got, []string{"wss://new.example.com"}) {
+		t.Fatalf("banned at read time: want it kept, got %v", got)
+	}
+	relayBans.Delete(banned)
 
 	// A list with no usable write relay: the file's list again, not nothing.
 	list(sk, 400, nostr.Tag{"r", "wss://only-read.example.com", "read"}, nostr.Tag{"r", "ws://10.0.0.2"})

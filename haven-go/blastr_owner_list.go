@@ -16,8 +16,9 @@ import (
 // dead) and missed the ones they did. With BlastrFromOwnerList set (the box
 // sets HAVEN_BLASTR_FROM_OWNER_LIST=1), the blastr relays are the write
 // relays of the owner's newest kind 10002 in this vault: "r" tags with no
-// marker or marked "write" (NIP-65), public wss:// by host name only, none
-// banned. The file's list is the fallback while no 10002 is stored or none
+// marker or marked "write" (NIP-65), public wss:// by host name only. A
+// banned relay stays listed; the pool's dial gate skips it while banned.
+// The file's list is the fallback while no 10002 is stored or none
 // of its write relays qualifies. A new 10002 (a Save on any device, kept
 // here by the owner catch-up) is picked up within ownerBlastrTTL.
 
@@ -72,7 +73,9 @@ func ownerBlastrRelays(ctx context.Context) []string {
 
 // ownerWriteRelays picks a kind 10002's write relays (no marker, or
 // "write"), as outboxRelayKey normalises them, once each, at most
-// ownerBlastrMax, none banned.
+// ownerBlastrMax. Bans are not filtered here: this result is cached per
+// list ID, and a 24 h ban would outlive itself. The pool's dial gate
+// (poolDialGate) skips a banned relay at send time instead.
 func ownerWriteRelays(ev *nostr.Event) []string {
 	var out []string
 	seen := map[string]bool{}
@@ -84,7 +87,7 @@ func ownerWriteRelays(ev *nostr.Event) []string {
 			continue
 		}
 		key, ok := outboxRelayKey(tag[1])
-		if !ok || seen[key] || relayBanned(key) {
+		if !ok || seen[key] {
 			continue
 		}
 		seen[key] = true
