@@ -7,6 +7,7 @@ import { neventEncode } from "nostr-tools/nip19"
 import { pool, publishRelays } from "./pool.js"
 import { appendClientTag } from "./client-tag.js"
 import { checkSigned } from "./sync.js"
+import { sendToInboxes } from "./inbox-targets.js"
 import { repostInner, repostedId, verifiedCopy } from "./thread.js"
 import { keepDeletedCopy } from "./recently-deleted.js"
 import { sendDelaySeconds, startCountdown } from "./send-delay.js"
@@ -99,9 +100,11 @@ export function actionTarget(event) {
  * once one took it, keep it in Haven's outbox.
  * Done at the first network relay's OK, as the iPhone fills the heart at once: waiting for every relay held it to the
  * slowest one's timeout (5 s). The rest finish in the background; `settled` has every relay's answer.
- * -> { event, relay: url, settled: Promise<[{ url, ok, message }]> }; throws when signing fails or no relay took it.
+ * -> { event, relay: url, settled: Promise<[{ url, ok, message }]>, inbox: Promise (inbox-targets.js sendToInboxes) };
+ * throws when signing fails or no relay took it. `deleted`: for a kind 5, the events it deletes, so the deletion reaches
+ * the same inboxes they did (sendToInboxes).
  */
-export async function publishAction(ctx, unsigned) {
+export async function publishAction(ctx, unsigned, { deleted = [] } = {}) {
   const template = { ...unsigned, tags: appendClientTag(unsigned.tags, unsigned.kind) }
   const event = checkSigned(await ctx.signer.signEvent(template), template, ctx.session.pubkey)
   const { network, local } = publishRelays(ctx.account.relays.write)
@@ -113,7 +116,9 @@ export async function publishAction(ctx, unsigned) {
   if (first < 0) throw new Error(`No relay took it (0 of ${network.length})`)
   // Kept in Haven only once it went out: this copy is what shows it as sent after a reload.
   await ctx.vault.outbox.event(event).catch(() => {})
-  return { event, relay: urls[first], settled }
+  // Then a copy to the inboxes of the people it tags (NIP-65), in the background: it never holds the heart.
+  const inbox = sendToInboxes(event, { vault: ctx.vault, relays: ctx.account.relays.read ?? [], sentTo: urls, deleted })
+  return { event, relay: urls[first], settled, inbox }
 }
 
 /** The index of the first of these sends to succeed, or -1 once every one has failed (or there are none). */
@@ -269,15 +274,18 @@ export async function unlike(ctx, note) {
   put(note.id, "like", "busy")
   try {
     let ids = likeIds.get(note.id) ?? []
+    // The likes being taken back, so each kind 5 reaches the inboxes the like went to: the copies found on the relays,
+    // else one standing in for them (a like tags only the note's author, reactionTemplate).
+    let likes = [{ kind: 7, pubkey: ctx.session.pubkey, tags: [["p", note.pubkey]] }]
     if (!ids.length) {
       const relays = [...new Set([...ctx.account.relays.read, ...ctx.account.relays.write])]
       const found = await pool.querySync(relays, { kinds: [7], authors: [ctx.session.pubkey], "#e": [note.id] }, { maxWait: 6000 })
       ids = found.filter(ev => ev.pubkey === ctx.session.pubkey && !deleted.has(ev.id)).map(ev => ev.id)
-      if (ids.length) addLikes(note.id, ids)
+      if (ids.length) { addLikes(note.id, ids); likes = found.filter(ev => ids.includes(ev.id)) }
     }
     if (!ids.length) throw new Error("Your like wasn't found on your relays")
     for (const id of ids) {
-      await publishAction(ctx, deletionTemplate(id, 7))
+      await publishAction(ctx, deletionTemplate(id, 7), { deleted: likes.map(ev => (ev.id ? ev : { ...ev, id })) })
       likeIds.set(note.id, (likeIds.get(note.id) ?? []).filter(x => x !== id))
       markDeleted([id])
     }
@@ -293,7 +301,7 @@ export async function unlike(ctx, note) {
 /** Ask relays to delete one of this account's own posts (NostrService.deleteNote). Hidden here at once. */
 export async function deleteNote(ctx, note) {
   if (note.pubkey !== ctx.session.pubkey) throw new Error("Only your own posts can be deleted")
-  await publishAction(ctx, deletionTemplate(note.id, note.kind))
+  await publishAction(ctx, deletionTemplate(note.id, note.kind), { deleted: [note] })
   await keepDeletedCopy(ctx, note).catch(() => {}) // Recently Deleted: Haven drops the post once the kind 5 lands
   markDeleted([note.id])
 }
