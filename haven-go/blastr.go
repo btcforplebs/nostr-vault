@@ -118,6 +118,13 @@ func publishWithRetry(ctx context.Context, relayURL string, ev *nostr.Event, tim
 		if err == nil {
 			return publishAccepted
 		}
+		if strings.HasPrefix(err.Error(), "msg: auth-required:") {
+			// The connection already signed in once, or can't (not the
+			// owner's relay, no owner key): sending again now gets the same
+			// answer. Not a rejection, so the note stays queued for later.
+			slog.Debug("🔑 relay wants sign-in, not retrying now", "relay", relayURL, "id", ev.ID, "reason", err)
+			return publishFailed
+		}
 		if isRejection(err) {
 			slog.Debug("🚫 relay rejected event, not retrying", "relay", relayURL, "id", ev.ID, "reason", err)
 			return publishRejected
