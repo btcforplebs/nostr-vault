@@ -156,10 +156,40 @@ final class RelayStatusBookTests: XCTestCase {
         XCTAssertEqual(b[r]?.log.count, 1)
         XCTAssertEqual(b[r]?.log.first?.repeats, 2)
         XCTAssertEqual(b[r]?.log.first?.at, now)
-        for i in 0..<150 { b.notice(r, "n\(i)") }
+        for i in 0..<150 { b.notice(r, word(i)) }
         XCTAssertEqual(b[r]?.log.count, RelayStatusBook.logLines)
-        XCTAssertEqual(b[r]?.log.first?.text, "Notice: n50")
-        XCTAssertEqual(b[r]?.log.last?.text, "Notice: n149")
+        XCTAssertEqual(b[r]?.log.first?.text, "Notice: \(word(50))")
+        XCTAssertEqual(b[r]?.log.last?.text, "Notice: \(word(149))")
+    }
+
+    /// A different word for each n with no digits in it, so no two fold together.
+    private func word(_ n: Int) -> String {
+        String(String(n, radix: 26).map { c in c.isNumber ? Array("qrstuvwxyz")[Int(String(c))!] : c })
+    }
+
+    func testARelayGoingRoundTheSameLinesKeepsOneEach() {
+        var b = book()
+        let r = "wss://a.example"
+        for i in 0..<40 {
+            b.dialing(r)
+            b.opened(r, handshakeMs: 100 + i)
+            b.closed(r, why: "timed out")
+            b.dialing(r)
+            b.failed(r, why: "connection refused")
+        }
+        XCTAssertEqual(b[r]?.log.map(\.repeats), [40, 40, 40])
+        XCTAssertEqual(b[r]?.log.map(\.text), ["Connected · 139 ms", "Dropped: timed out", "Not answering: connection refused"])
+    }
+
+    func testFoldsOnlyRecentLinesAlikeButForNumbers() {
+        let t0 = Date(timeIntervalSince1970: 1), t1 = Date(timeIntervalSince1970: 2)
+        var log: [RelayStatusBook.LogLine] = []
+        for t in ["A", "B", "C", "D", "E", "F"] { log = RelayStatusBook.adding(t, at: t0, to: log) }
+        XCTAssertEqual(RelayStatusBook.adding("A", at: t1, to: log).count, 7)
+        let b = RelayStatusBook.adding("B", at: t1, to: log)
+        XCTAssertEqual(b.map(\.text), ["A", "C", "D", "E", "F", "B"])
+        XCTAssertEqual(b.last, RelayStatusBook.LogLine(at: t1, text: "B", repeats: 2))
+        XCTAssertEqual(RelayStatusBook.adding("Closed: y", at: t1, to: [.init(at: t0, text: "Closed: x")]).count, 2)
     }
 
     func testLongWordsAreClippedToOneLine() {

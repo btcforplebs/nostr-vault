@@ -7,8 +7,8 @@ import { LivePool } from "../src/net/pool.js"
 import { sendList } from "../src/net/list-edit.js"
 import { authedSubscribe } from "../src/net/dm-read-auth.js"
 import {
-  getRelayStatus, getRelayStatuses, subscribe, resetRelayStatus, LOG_MAX, TEXT_MAX,
-  relayConnecting, relayConnected, relayClosed, relayFailed, relayNotice, relayClosedReq, relaySignIn,
+  getRelayStatus, getRelayStatuses, subscribe, resetRelayStatus, LOG_MAX, LOG_FOLD, TEXT_MAX, addLogLine,
+  relayConnecting, relayConnected, relayClosed, relayFailed, relayNotice, relayClosedReq, relaySignIn, relaySkipped,
 } from "../src/net/relay-status.js"
 
 const tick = () => new Promise(r => setTimeout(r, 0))
@@ -139,15 +139,42 @@ test("a list save a relay refused (OK false) is that relay's last error", async 
 
 test("the log keeps the last LOG_MAX lines, counts a repeated line once, and clips long relay text", () => {
   resetRelayStatus()
-  for (let i = 0; i < LOG_MAX + 20; i++) relayNotice(A, `n${i}`)
+  const word = i => i.toString(26).replace(/\d/g, d => "qrstuvwxyz"[d]) // no digits, so no two lines fold
+  for (let i = 0; i < LOG_MAX + 20; i++) relayNotice(A, word(i))
   const log = getRelayStatus(A).log
   assert.equal(log.length, LOG_MAX)
-  assert.equal(log[0].text, "Notice: n20")
+  assert.equal(log[0].text, `Notice: ${word(20)}`)
   relayNotice(A, "same"); relayNotice(A, "same"); relayNotice(A, "same")
   assert.equal(getRelayStatus(A).log.at(-1).n, 3)
   assert.equal(getRelayStatus(A).log.length, LOG_MAX)
   relayClosedReq(A, "x".repeat(TEXT_MAX * 3))
   assert.ok(getRelayStatus(A).log.at(-1).text.length < TEXT_MAX + 30)
+})
+
+test("a relay going round the same few lines keeps one line each, counted, newest last", () => {
+  resetRelayStatus()
+  for (let i = 0; i < 40; i++) {
+    relayConnecting(A)
+    relayFailed(A, new Error("timed out"), Date.now() + (i + 1) * 1000) // "(skipped for N s)" changes every time
+    relaySkipped(A, "its last connect failed")
+  }
+  const log = getRelayStatus(A).log
+  assert.deepEqual(log.map(l => l.n), [40, 40, 40])
+  assert.deepEqual(log.map(l => l.text.split(":")[0]), ["Connecting", "Connect failed", "Skipped"])
+  assert.match(log[1].text, /skipped for 40 s/) // the newest numbers
+})
+
+test("addLogLine folds only within the last LOG_FOLD lines, and only lines alike but for numbers", () => {
+  let log = []
+  for (const t of ["A", "B", "C", "D", "E", "F"]) log = addLogLine(log, t, 1)
+  assert.equal(addLogLine(log, "A", 2).length, 7) // A is LOG_FOLD + 1 back: a new line
+  assert.equal(LOG_FOLD, 5)
+  const b = addLogLine(log, "B", 2)
+  assert.equal(b.length, 6)
+  assert.deepEqual(b.at(-1), { at: 2, text: "B", n: 2 })
+  assert.deepEqual(b.map(l => l.text), ["A", "C", "D", "E", "F", "B"])
+  assert.equal(addLogLine([{ at: 1, text: "Connected in 80 ms", n: 1 }], "Connected in 95 ms").at(-1).n, 2)
+  assert.equal(addLogLine([{ at: 1, text: "Closed: x", n: 1 }], "Closed: y").length, 2)
 })
 
 test("subscribe: one call per tick however many changes, a new object per changed relay, and unsubscribe", async () => {

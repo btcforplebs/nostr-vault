@@ -11,6 +11,9 @@ import { normalizeURL } from "nostr-tools/utils"
 
 /** Log lines kept per relay; the oldest goes first. */
 export const LOG_MAX = 100
+/** A new line the same as one of the last LOG_FOLD lines folds into it (count up, moved to the end) instead of
+ *  adding a line, so a relay going round the same few lines (Connecting, Connect failed, Skipped) keeps one each. */
+export const LOG_FOLD = 5
 /** Longest text kept from a relay (NOTICE, CLOSED or OK reason): it is the relay's own words, of any length. */
 export const TEXT_MAX = 300
 
@@ -31,17 +34,24 @@ function notify() {
   queueMicrotask(() => { queued = false; for (const cb of [...listeners]) { try { cb() } catch {} } })
 }
 
-/** Change one relay: `patch` its fields, and add `line` to its log (a line the same as the last one only counts up). */
+/** Lines that differ only in their numbers ("Connected in 80 ms", "skipped for 29 s") count as the same line. */
+const sameLine = (a, b) => a.replace(/\d+/g, "#") === b.replace(/\d+/g, "#")
+
+/** `log` with `text` added: a repeat of one of the last LOG_FOLD lines counts that line up and moves it to the end,
+ *  with the newest words (their numbers) and time; anything else is a new line. At most LOG_MAX lines. */
+export function addLogLine(log, text, now = Date.now()) {
+  for (let i = log.length - 1; i >= Math.max(0, log.length - LOG_FOLD); i--) {
+    if (sameLine(log[i].text, text)) return [...log.slice(0, i), ...log.slice(i + 1), { at: now, text, n: log[i].n + 1 }]
+  }
+  return [...log, { at: now, text, n: 1 }].slice(-LOG_MAX)
+}
+
+/** Change one relay: `patch` its fields, and add `line` to its log (a repeat of a recent line only counts up). */
 function update(url, patch, line) {
   const k = key(url)
   if (!k) return
   const old = book.get(k) ?? blank(k)
-  let log = old.log
-  if (line) {
-    const text = clip(line), now = Date.now(), last = log[log.length - 1]
-    if (last?.text === text) log = [...log.slice(0, -1), { ...last, at: now, n: last.n + 1 }]
-    else log = [...log, { at: now, text, n: 1 }].slice(-LOG_MAX)
-  }
+  const log = line ? addLogLine(old.log, clip(line)) : old.log
   book.set(k, { ...old, ...patch, log })
   notify()
 }
