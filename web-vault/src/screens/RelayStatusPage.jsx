@@ -1,11 +1,18 @@
 // One relay's page (RESEARCH/NV_RELAYS_PAGE_PLAN_2026_11_29.md §3, W-O10), opened by tapping a row on Settings ›
 // Relays ("#/settings/relays/<url>"): Status, Sign-in, Jobs and Log, then Remove relay. The words are net/
-// relay-row-status.js's. Jobs edit RelaysPage's draft, as the grid does: nothing is published until Save. Signing in
-// from here waits on W-O9. Twin of iPhone/Mac RelayStatusPage.swift and Android RelayStatusScreen.kt.
+// relay-row-status.js's. Jobs edit RelaysPage's draft, as the grid does: nothing is published until Save. `Sign in now`
+// (W-O9, net/relay-auth.js) shows on one of your own relays that asked to sign in when the app won't sign by itself:
+// a bunker account, or a sign-in the signer declined. A tap signs in once and re-sends the reads it refused. Twin of iPhone/Mac RelayStatusPage.swift and Android RelayStatusScreen.kt.
 import { useEffect, useState } from "preact/hooks"
 import { getRelayStatus, subscribe } from "../net/relay-status.js"
 import { isRecommended } from "../net/relay-warnings.js"
 import { STATUS_WORDS as W, rowStatus, signInLine, logLines, logText, clock } from "../net/relay-row-status.js"
+import { canSignInNow, signInNow } from "../net/relay-auth.js"
+import { pool } from "../net/pool.js"
+
+/** The Sign-in section's button (plan §4 question 1, Logen 2026-11-29). */
+export const SIGN_IN_NOW = "Sign in now"
+const ASKED = new Set(["asked", "declined", "refused"])
 
 /** Re-render when any relay's live status changes (relay-status.js batches them per tick). */
 export function useRelayStatusBook() {
@@ -34,9 +41,16 @@ export function RelayStatusName({ url, status }) {
  * your Messages list; `probe`: its probe result; `onCheck()`: probe it again; `setJob(job, on)`, `onRemove()`: edit
  * the draft (absent when read-only or locked).
  */
-export function RelayStatusPage({ url, row, inMessages, probe, onCheck, setJob, onRemove, locked, checking }) {
+export function RelayStatusPage({ url, row, inMessages, probe, onCheck, setJob, onRemove, locked, checking, net = pool }) {
   const get = useRelayStatusBook()
   const live = get(url)
+  const [signing, setSigning] = useState(false)
+  const offerSignIn = ASKED.has(live.signIn) && canSignInNow(url)
+  const signInTap = async () => {
+    if (signing) return
+    setSigning(true)
+    try { await signInNow(url, net) } finally { setSigning(false) }
+  }
   const status = rowStatus({ on: true, probe, live })
   const signIn = signInLine(live)
   const lines = logLines(live.log)
@@ -66,6 +80,7 @@ export function RelayStatusPage({ url, row, inMessages, probe, onCheck, setJob, 
       <section class="settings-group">
         <div class="section-label">{W.signIn}</div>
         <div class="settings-row static"><span class={`relay-probe ${signIn.tone}`}><span class="relay-dot" aria-hidden="true" />{signIn.text}</span></div>
+        {offerSignIn && <div class="settings-note row"><button type="button" disabled={signing} aria-busy={signing || undefined} onClick={signInTap}>{SIGN_IN_NOW}</button></div>}
         <p class="settings-note muted small">{W.signInFooter}</p>
       </section>
 

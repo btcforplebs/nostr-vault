@@ -5,7 +5,7 @@ import test, { after, beforeEach } from "node:test"
 import assert from "node:assert/strict"
 import { generateSecretKey, getPublicKey, finalizeEvent, verifyEvent } from "nostr-tools/pure"
 import { LivePool, pool } from "../src/net/pool.js"
-import { setRelayAuth, sawEvent, isOwnRelay, signInMode, signInNow, canSignInNow, resetRelayAuth, SIGN_IN_FAILED } from "../src/net/relay-auth.js"
+import { setRelayAuth, sawEvent, isOwnRelay, signInMode, signInNow, canSignInNow, resetRelayAuth, publishSignedIn, SIGN_IN_FAILED } from "../src/net/relay-auth.js"
 import { getRelayStatus, resetRelayStatus } from "../src/net/relay-status.js"
 
 after(() => pool.destroy())
@@ -229,4 +229,14 @@ check("a reconnect is a new connection and signs in once more", async () => {
     assert.equal(count.n, 2)
     assert.equal(log.filter(e => e[0] === "OPEN").length, 2)
   } finally { p.destroy() }
+})
+
+check("a list going out counts only when its signature checks out (Tron, #2807)", async () => {
+  signIn()
+  const relay = { url: OWN }
+  const forged = { ...finalizeEvent({ kind: 10002, created_at: 50, tags: [["r", LOOKUP]], content: "" }, A), sig: "0".repeat(128) }
+  await publishSignedIn(relay, forged, async () => "")
+  assert.ok(!isOwnRelay(LOOKUP), "a forged list adds nothing")
+  await publishSignedIn(relay, finalizeEvent({ kind: 10002, created_at: 51, tags: [["r", LOOKUP]], content: "" }, A), async () => "")
+  assert.ok(isOwnRelay(LOOKUP), "the user's own signed list does")
 })

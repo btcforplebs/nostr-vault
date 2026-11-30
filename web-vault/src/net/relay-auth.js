@@ -170,7 +170,11 @@ export function subscribeSignedIn(relay, filters, params, open) {
  * more after the sign-in's OK; otherwise the refusal goes to the caller (a bunker relay is marked for Sign in now).
  */
 export function publishSignedIn(relay, event, send) {
-  sawEvent(event)
+  // A list going out counts only once its signature checks out: a forged 10002 handed to publish must not add a
+  // relay to the ones signed in to (Tron, #2807). Incoming events are verified by the pool before onevent.
+  // Checked on a plain copy: nostr-tools caches "verified" on the event object itself, and a copy made with {...ev}
+  // carries that mark over to whatever fields it was given.
+  if ((event?.kind === 10002 || event?.kind === 10050) && verifyEvent(JSON.parse(JSON.stringify(event)))) sawEvent(event)
   return send(event).catch(async err => {
     if (!String(err?.message ?? "").startsWith("auth-required") || DM_KINDS.has(event?.kind)) throw err
     const url = norm(relay.url), mode = signInMode(url)
