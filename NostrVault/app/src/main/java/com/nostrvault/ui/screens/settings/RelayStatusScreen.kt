@@ -24,6 +24,7 @@ import com.nostrvault.relay.RelayMatrix
 import com.nostrvault.relay.RelayMatrix.Job
 import com.nostrvault.relay.RelayStatusBook
 import com.nostrvault.relay.RelayStatusLine
+import com.nostrvault.service.RelayAuthResponder
 import com.nostrvault.service.RelayStatusRecorder
 import com.nostrvault.ui.theme.*
 import java.text.SimpleDateFormat
@@ -36,7 +37,10 @@ import java.util.Locale
  * Jobs and a Log of what this app run saw, then Never connect / Remove relay.
  * Shares [viewModel] with [RelaysSimpleScreen], so job switches wait for its
  * Save. The log is memory only ([RelayStatusRecorder]) and never sent anywhere.
- * Signing in from here ("Sign in now") waits for D-O9.
+ * "Sign in now" shows on one of your own relays that asked to sign in when
+ * the app won't sign by itself (a bunker or Amber account, or a sign-in the
+ * signer didn't sign): a tap signs in once ([RelayAuthResponder.signInNow]).
+ * Twin of web's RelayStatusPage.jsx (#2807).
  * The Apple twin is `Views/Settings/RelayStatusPage.swift` (A-O10).
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -58,6 +62,10 @@ fun RelayStatusScreen(
     val clipboard = LocalClipboardManager.current
     val clock = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
     val log = RelayStatusLine.logLines(status) { clock.format(Date(it)) }
+    // Re-read with the book: a sign-in the signer declined turns the button on.
+    val signInNow = remember(statuses, key) { RelayStatusLine.showsSignInNow(status, RelayAuthResponder.canSignInNow(url)) }
+    var signInNowNote by remember(key) { mutableStateOf<String?>(null) }
+    LaunchedEffect(status?.signIn) { if (status?.signIn != RelayStatusBook.SignIn.ASKED) signInNowNote = null }
 
     LaunchedEffect(key) { if (probe == null) viewModel.probe(listOf(url)) }
 
@@ -109,6 +117,16 @@ fun RelayStatusScreen(
 
             item { PageHeader("Sign-in") }
             item { ValueRow("Sign-in", RelayStatusLine.signInText(status)) }
+            if (signInNow) {
+                item {
+                    Button(
+                        onClick = { signInNowNote = RelayStatusLine.signInNowResult(RelayAuthResponder.signInNow(url)) },
+                        colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = OnAccent),
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    ) { Text(RelayStatusLine.SIGN_IN_NOW) }
+                }
+                signInNowNote?.let { note -> item { Footer(note) } }
+            }
             item { Footer("Some relays, often paid ones, ask you to prove who you are before they let you read or post.") }
 
             if (row != null) {

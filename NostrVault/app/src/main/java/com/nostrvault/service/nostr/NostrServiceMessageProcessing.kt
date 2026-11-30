@@ -281,6 +281,8 @@ import com.nostrvault.service.NostrService.Companion.TAG
             override fun signsSilently(): Boolean =
                 service.configStore.config.value.activeSigningMode() == "local" && !service.isReadOnlyAccount()
 
+            override fun canSign(): Boolean = !service.isReadOnlyAccount()
+
             override suspend fun sign(url: String, challenge: String, account: String, silentOnly: Boolean): Pair<String, String>? {
                 if (account.isEmpty() || service.activeHexPubkey != account) return null
                 val event = service.signEventAsync(

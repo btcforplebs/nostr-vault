@@ -54,6 +54,16 @@ class RelayStatusLineTest {
         assertEquals("Refused: paid only", RelayStatusLine.signInText(status(signIn = SignIn.REFUSED).copy(signInDetail = "paid only")))
     }
 
+    @Test fun signInNowOnlyWhileAskedAndTheAppWontSignItself() {
+        assertTrue(RelayStatusLine.showsSignInNow(status(signIn = SignIn.ASKED), canSignInNow = true))
+        assertFalse("the app signs by itself", RelayStatusLine.showsSignInNow(status(signIn = SignIn.ASKED), canSignInNow = false))
+        assertFalse(RelayStatusLine.showsSignInNow(status(signIn = SignIn.SIGNED_IN), canSignInNow = true))
+        assertFalse("refused by the relay: a tap won't help", RelayStatusLine.showsSignInNow(status(signIn = SignIn.REFUSED), canSignInNow = true))
+        assertFalse(RelayStatusLine.showsSignInNow(status(signIn = SignIn.NOT_ASKED), canSignInNow = true))
+        assertFalse(RelayStatusLine.showsSignInNow(null, canSignInNow = true))
+        assertEquals("Sign in now", RelayStatusLine.SIGN_IN_NOW)
+    }
+
     @Test fun summaryCountsAndColours() {
         assertEquals("2 of 3 relays online" to Dot.YELLOW, RelayStatusLine.summary(mapOf("a" to true, "b" to true, "c" to false)))
         assertEquals("2 of 2 relays online" to Dot.GREEN, RelayStatusLine.summary(mapOf("a" to true, "b" to true)))
