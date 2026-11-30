@@ -3,6 +3,8 @@ package com.nostrvault.data.remote
 import android.util.Log
 import com.nostrvault.BuildConfig
 import com.nostrvault.relay.RelayBlocklist
+import com.nostrvault.service.RelayAuthLink
+import com.nostrvault.service.RelayAuthResponder
 import com.nostrvault.service.RelayStatusRecorder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -56,6 +58,12 @@ class WebSocketClient(
      * redial when the app is back on screen ([parkedForBackground]).
      */
     private val keepUpInBackground: Boolean = false,
+    /**
+     * Answer the relay's NIP-42 AUTH on this socket ([RelayAuthResponder]):
+     * the feed's and the post/lookup pool's sockets. The DM and Vault sockets
+     * sign in on their own and leave this off.
+     */
+    answersAuth: Boolean = false,
 ) : RelayConnection {
     companion object {
         private const val TAG = "WebSocketClient"
@@ -227,6 +235,8 @@ class WebSocketClient(
     private var watchdogJob: Job? = null
     private var probes = 0
 
+    private val auth: RelayAuthLink? = if (answersAuth) RelayAuthResponder.link(url, ::send) else null
+
     /** What this client last told [RelayStatusRecorder]: a dial under way, a socket open. */
     private val statusDialing = java.util.concurrent.atomic.AtomicBoolean(false)
     private val statusOpen = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -282,6 +292,7 @@ class WebSocketClient(
         reconnectJob?.cancel()
         watchdogJob?.cancel()
         unlend()
+        auth?.release()
         synchronized(socketLock) {
             val open = webSocket
             webSocket = null
@@ -292,10 +303,12 @@ class WebSocketClient(
     }
 
     override fun send(message: String): Boolean {
-        synchronized(socketLock) {
-            return webSocket?.send(message) ?: false
-        }
+        val sent = synchronized(socketLock) { webSocket?.send(message) ?: false }
+        if (sent) auth?.sent(message)
+        return sent
     }
+
+    override fun awaitsAuthRetry(id: String): Boolean = auth?.awaitsRetry(id) ?: false
 
     /** Whether [ws] is still this client's socket; callbacks from an older one are ignored. */
     private fun isCurrent(ws: WebSocket): Boolean = synchronized(socketLock) { webSocket === ws }
@@ -356,6 +369,9 @@ class WebSocketClient(
             }
             dialStartedMs = System.currentTimeMillis()
             if (!statusDialing.getAndSet(true)) RelayStatusRecorder.dialing(url)
+            // A fresh NIP-42 state per socket, from the dial: OkHttp queues
+            // frames sent before the handshake, and they ride this socket.
+            auth?.newSocket()
             // Callbacks take socketLock in isCurrent/release, so none can run
             // before this assignment lands.
             webSocket = client.newWebSocket(request, object : WebSocketListener() {
@@ -389,6 +405,8 @@ class WebSocketClient(
                     return
                 }
                 RelayStatusRecorder.frame(url, text)
+                // Before the collectors: the pool asks [awaitsAuthRetry] when it reads this frame.
+                auth?.receive(text)
                 _messages.tryEmit(text)
             }
 
@@ -559,6 +577,8 @@ interface RelayConnection {
     val lent: Boolean get() = false
     /** Bumps on every new socket; null when the connection never changes under the pool. */
     val generation: StateFlow<Int>? get() = null
+    /** The relay refused [id] with "auth-required:" and this socket is signing in to send it again. */
+    fun awaitsAuthRetry(id: String): Boolean = false
 }
 
 /**
@@ -573,4 +593,5 @@ class LentConnection(private val owner: RelayConnection) : RelayConnection {
     override fun disconnect() {}
     override val lent: Boolean get() = true
     override val generation: StateFlow<Int>? get() = owner.generation
+    override fun awaitsAuthRetry(id: String): Boolean = owner.awaitsAuthRetry(id)
 }

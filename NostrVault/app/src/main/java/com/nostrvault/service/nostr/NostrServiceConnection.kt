@@ -13,6 +13,7 @@ import com.nostrvault.service.NostrService.Companion.TAG
     fun NostrService.initialize() {
         if (BuildConfig.DEBUG) Log.d(TAG, "initialize: ownerHexPubkey=${ownerHexPubkey.take(16)}... (from ownerNpub=${configStore.config.value.ownerNpub.take(20)}...)")
         loadProfilesFromDisk()
+        installRelayAuth()
         observeAccountSwitch()
         observeMuteList()
     }
@@ -47,6 +48,10 @@ import com.nostrvault.service.NostrService.Companion.TAG
                 temporaryClients.clear()
             }
             closeMetadataPool()
+            // Pooled look-up sockets keep the account they were dialled (and
+            // maybe signed in) as; reusing one for the new account would tie
+            // the two together for that relay.
+            lookupPool.closeAll()
 
             // 4. Clear event state
             events = emptyList()

@@ -59,6 +59,8 @@ class LookupSocketPool(
                 // lookups verify each event inline; give it room so a burst
                 // doesn't drop frames (an EOSE included).
                 messageBuffer = 4096,
+                // Posts and lookups to your own relays sign in when asked.
+                answersAuth = true,
             )
         },
         lender = { url -> WebSocketClient.lend(url)?.let(::LentConnection) },
@@ -375,11 +377,16 @@ class LookupSocketPool(
     private suspend fun dispatch(entry: Entry, msg: String) {
         val (type, wireId) = route(msg) ?: return
         val sub = synchronized(lock) { entry.subs[wireId] } ?: return
+        // Refused until we sign in, and the socket is signing in (RelayAuthResponder):
+        // wait for the answer to the resend. A timeout still reports this refusal.
+        val signingIn = (type == "OK" || type == "CLOSED") && entry.connection.awaitsAuthRetry(wireId)
         if (type == "OK") {
             sub.reply = okReply(msg)
+            if (signingIn && sub.reply?.first == false) return
             sub.done.complete(Outcome.OK)
             return
         }
+        if (type == "CLOSED" && signingIn) return
         val forCaller = if (wireId == sub.id) msg else msg.replaceFirst(quote(wireId), quote(sub.id))
         try {
             sub.onMessage(forCaller)

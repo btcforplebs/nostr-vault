@@ -188,6 +188,8 @@ import com.nostrvault.service.FeedService.Companion.STAGGER_RELAY_MS
             // Lookups, live rings, posts, threads and profiles ride it
             // (LookupSocketPool) instead of dialling the relay again.
             lendable = true,
+            // Signs in to your own relays when they ask (RelayAuthResponder).
+            answersAuth = true,
         )
         // Replacing an existing client for this URL: tear down its collectors first.
         teardownFeedClient(relayUrl)

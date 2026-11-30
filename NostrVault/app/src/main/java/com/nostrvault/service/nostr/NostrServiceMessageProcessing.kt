@@ -231,7 +231,9 @@ import com.nostrvault.service.NostrService.Companion.TAG
                     }
                 }
                 "AUTH" -> {
-                    // NIP-42 auth challenge — handled by specific services
+                    // NIP-42: answered on the socket itself. Feed and post/lookup
+                    // sockets: RelayAuthResponder (installRelayAuth below); DM
+                    // reads: DMReadAuth; the Vault: VaultSessionCore.
                 }
             }
         } catch (e: Exception) {
@@ -247,3 +249,57 @@ import com.nostrvault.service.NostrService.Companion.TAG
         }
         scheduleBufferFlush()
     }
+
+    /**
+     * Gives [RelayAuthResponder] the active account, its own relay lists and
+     * its signer (Relays page plan D-O9). Own lists = Your relays (read and
+     * write, with your Vaults) and Messages (the DM inbox list); look-up
+     * relays and other people's relays are never signed in to.
+     */
+    internal fun NostrService.installRelayAuth() {
+        val service = this
+        RelayAuthResponder.install(object : RelayAuthResponder.Policy {
+            private var listsFor: com.nostrvault.relay.HavenConfig? = null
+            private var ownKeys: Set<String> = emptySet()
+
+            override val account: String get() = service.activeHexPubkey
+
+            override fun isOwnRelay(url: String): Boolean {
+                val cfg = service.configStore.config.value
+                val keys = synchronized(this) {
+                    if (listsFor !== cfg) {
+                        ownKeys = RelayAuthPolicy.ownRelayKeys(cfg)
+                        listsFor = cfg
+                    }
+                    ownKeys
+                }
+                return com.nostrvault.relay.RelayStatusBook.key(url) in keys
+            }
+
+            // Bunker and Amber accounts are never prompted on their own: they get "Sign in now".
+            // A read-only npub also reports "local" (no key): it never signs in.
+            override fun signsSilently(): Boolean =
+                service.configStore.config.value.activeSigningMode() == "local" && !service.isReadOnlyAccount()
+
+            override suspend fun sign(url: String, challenge: String, account: String, silentOnly: Boolean): Pair<String, String>? {
+                if (account.isEmpty() || service.activeHexPubkey != account) return null
+                val event = service.signEventAsync(
+                    kind = 22242, content = "",
+                    tags = listOf(listOf("relay", url), listOf("challenge", challenge)),
+                    silentOnly = silentOnly,
+                ) ?: return null
+                // Proving another identity would tie two accounts together for the relay.
+                if (event.pubkey != account || service.activeHexPubkey != account) return null
+                return event.id to serializeEvent(event)
+            }
+        })
+    }
+
+/** Pure half of [installRelayAuth], for tests. */
+internal object RelayAuthPolicy {
+    fun ownRelayKeys(cfg: com.nostrvault.relay.HavenConfig): Set<String> =
+        (cfg.activeFeedRelays + cfg.activeBlastrRelays + cfg.dmInboxRelays)
+            .map(com.nostrvault.relay.RelayStatusBook::key)
+            .filter { it.isNotEmpty() }
+            .toSet()
+}
