@@ -25,10 +25,13 @@ protocol LookupConnection: AnyObject {
     /// The relay refused `subId` with "auth-required:" and this socket is
     /// signing in to send it again (NIP-42, `RelayAuthResponder`, A-O9).
     func awaitsAuthRetry(_ subId: String) -> Bool
+    /// The account this socket signed in (NIP-42) as, else nil.
+    var signedInAccount: String? { get }
 }
 
 extension LookupConnection {
     func awaitsAuthRetry(_ subId: String) -> Bool { false }
+    var signedInAccount: String? { nil }
 }
 
 /// One socket per relay for the app's small one-shot lookups (profiles,
@@ -119,6 +122,8 @@ final class LookupSocketPool {
     private let maxSockets: Int
 
     private var entries: [String: Entry] = [:]
+    /// The active account (NIP-42 sign-in, A-O9).
+    private let currentAccount: () -> String
     private var cooldownUntil: [String: Date] = [:]
     /// Relays whose current or last socket failed before connecting.
     private var handshakeFailed = Set<String>()
@@ -132,8 +137,10 @@ final class LookupSocketPool {
          now: @escaping () -> Date = Date.init,
          idle: TimeInterval = LookupSocketPool.defaultIdle,
          cooldown: TimeInterval = LookupSocketPool.defaultCooldown,
-         maxSockets: Int = LookupSocketPool.defaultMaxSockets) {
+         maxSockets: Int = LookupSocketPool.defaultMaxSockets,
+         currentAccount: @escaping () -> String = { RelayAuthResponder.shared.currentPolicy.account }) {
         self.makeConnection = makeConnection
+        self.currentAccount = currentAccount
         self.schedule = schedule
         self.now = now
         self.idle = idle
@@ -228,7 +235,12 @@ final class LookupSocketPool {
             if until > now() { return nil }
             cooldownUntil[key] = nil
         }
-        if let entry = entries[key] { return entry }
+        if let entry = entries[key] {
+            // A socket signed in as another account is never reused, whichever
+            // account-switch handler runs first (Tron, #2814).
+            guard let who = entry.connection.signedInAccount, who != currentAccount() else { return entry }
+            shut(entry)
+        }
         if entries.count >= maxSockets && !evictIdle() { return nil }
         let entry = Entry(key: key, connection: makeConnection())
         handshakeFailed.remove(key)

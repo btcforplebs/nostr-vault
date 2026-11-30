@@ -14,6 +14,7 @@ final class LookupSocketPoolTests: XCTestCase {
         var sent: [String] = []
         var closed = false
         var lastFailureTimedOut = false
+        var signedInAccount: String?
         func open(_ url: URL) { opened = url; stateSubject.send(.connecting) }
         func send(_ text: String) { sent.append(text) }
         func close() { closed = true }
@@ -42,6 +43,8 @@ final class LookupSocketPoolTests: XCTestCase {
     private var sockets: [FakeSocket] = []
     private var clock = Clock()
 
+    private var account = "a"
+
     private func makePool(maxSockets: Int = 32) -> LookupSocketPool {
         sockets = []
         clock = Clock()
@@ -49,7 +52,26 @@ final class LookupSocketPoolTests: XCTestCase {
             makeConnection: { [unowned self] in let s = FakeSocket(); self.sockets.append(s); return s },
             schedule: { [unowned self] delay, work in self.clock.schedule(delay, work) },
             now: { [unowned self] in self.clock.now },
-            idle: 20, cooldown: 120, maxSockets: maxSockets)
+            idle: 20, cooldown: 120, maxSockets: maxSockets,
+            currentAccount: { [unowned self] in self.account })
+    }
+
+    /// Tron #2814: a socket signed in as the previous account is closed, not
+    /// reused, even before NostrService's switch handler closes the pool.
+    func testSocketSignedInAsAnotherAccountIsNotReused() {
+        let pool = makePool()
+        pool.query(url: damus, subId: "m1", filters: filter, timeout: 5, onMessage: { _ in })
+        sockets[0].connect()
+        sockets[0].signedInAccount = "a"
+        pool.query(url: damus, subId: "m2", filters: filter, timeout: 5, onMessage: { _ in })
+        XCTAssertEqual(sockets.count, 1, "same account: reused")
+        account = "b"
+        pool.query(url: damus, subId: "m3", filters: filter, timeout: 5, onMessage: { _ in })
+        XCTAssertTrue(sockets[0].closed)
+        XCTAssertEqual(sockets.count, 2)
+        // Unsigned sockets are reused across accounts as before.
+        pool.query(url: damus, subId: "m4", filters: filter, timeout: 5, onMessage: { _ in })
+        XCTAssertEqual(sockets.count, 2)
     }
 
     private let damus = URL(string: "wss://relay.damus.io")!
