@@ -192,7 +192,9 @@ extension RelayProcessManager {
                 }
                 self.logStore.append(LogEntry(timestamp: Date(), level: "INFO", message: "C-Shared Import sequence started"))
 
+                let signInKey = RelaySignInKeySync.ownerSource()
                 DispatchQueue.global().async {
+                    RelaySignInKeySync.push(signInKey)
                     // 1 = importing mode. Returns when the import cycle is
                     // over, whatever happened; Go keeps that cycle's
                     // IMPORT_RESULT line for us (no log-pipe timing guess).

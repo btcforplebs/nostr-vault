@@ -240,6 +240,7 @@ import kotlinx.coroutines.withTimeoutOrNull
                 StartupMarks.markOnce("engine called")
                 // An earlier service's stop still queued would tear this run down (RelayStopper).
                 RelayForegroundService.awaitPendingStop()
+                RelaySignInKey.push(config)
                 HavenBridge.startRelay(importMode = false)
                 StartupMarks.markOnce("engine returned")
             }

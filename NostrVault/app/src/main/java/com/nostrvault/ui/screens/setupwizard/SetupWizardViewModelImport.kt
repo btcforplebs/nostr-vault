@@ -10,6 +10,7 @@ import com.nostrvault.relay.BlossomArchive
 import com.nostrvault.relay.HavenBridge
 import com.nostrvault.relay.RelayConfiguration
 import com.nostrvault.relay.RelayForegroundService
+import com.nostrvault.relay.RelaySignInKey
 import com.nostrvault.service.ListMerge
 import com.nostrvault.service.PickedZip
 import com.nostrvault.service.syncOwnerServerList
@@ -97,6 +98,7 @@ import java.net.URL
 
                     // startRelay(importMode = true) is blocking -- pollJob
                     // feeds Go log output to _importStatus while this runs
+                    RelaySignInKey.push(config)
                     HavenBridge.startRelay(importMode = true)
 
                     // Only haven-go's result line may call it done (#1720 twin).

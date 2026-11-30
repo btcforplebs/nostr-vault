@@ -8,6 +8,7 @@ import com.nostrvault.relay.LogStore
 import com.nostrvault.relay.RelayConfiguration
 import com.nostrvault.relay.RelayForegroundService
 import com.nostrvault.relay.RelayLogParser
+import com.nostrvault.relay.RelaySignInKey
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -194,6 +195,7 @@ class RelayImportService @Inject constructor(
                     // Go's lock first would be torn down by it (RelayStopper).
                     RelayForegroundService.awaitPendingStop()
                     // This blocks until import completes
+                    RelaySignInKey.push(config)
                     HavenBridge.startRelay(importMode = true)
 
                     pollJob.cancel()
