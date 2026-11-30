@@ -34,6 +34,42 @@ final class DMReadAuthTests: XCTestCase {
         XCTAssertFalse(auth.isAwaitingChallenge)
     }
 
+    /// Bunker (Logen 11-30): the read never asks the signer by itself. It
+    /// says `.ask` once, and only "Sign in now" signs, once.
+    func testBunkerAsksOnceAndSignsOnlyOnTap() {
+        var auth = DMReadAuth(mayAuth: true, auto: false)
+        auth.sent(subId: "ext-nip17-a", req: req)
+        auth.sent(subId: "ext-nip04-in-b", req: "r2")
+        XCTAssertFalse(auth.maySignManually)
+        XCTAssertEqual(auth.receive(type: "AUTH", json: ["AUTH", "c1"]), .none)
+        XCTAssertEqual(auth.receive(type: "CLOSED", json: ["CLOSED", "ext-nip17-a", "auth-required: x"]), .ask)
+        XCTAssertEqual(auth.receive(type: "CLOSED", json: ["CLOSED", "ext-nip04-in-b", "auth-required: x"]), .none)
+        XCTAssertFalse(auth.isAuthenticating)
+        XCTAssertTrue(auth.maySignManually)
+        XCTAssertEqual(auth.signManually(), .sign(challenge: "c1"))
+        XCTAssertEqual(auth.signManually(), .none, "one tap signs once")
+        auth.authSent(id: "a1")
+        XCTAssertEqual(auth.receive(type: "OK", json: ["OK", "a1", true, ""]), .resend([req, "r2"]))
+    }
+
+    /// Bunker, CLOSED before the challenge: the read still waits for it, then asks.
+    func testBunkerClosedBeforeChallengeAsks() {
+        var auth = DMReadAuth(mayAuth: true, auto: false)
+        auth.sent(subId: "ext-nip17-a", req: req)
+        XCTAssertEqual(auth.receive(type: "CLOSED", json: ["CLOSED", "ext-nip17-a", "auth-required: x"]), .none)
+        XCTAssertTrue(auth.isAwaitingChallenge)
+        XCTAssertEqual(auth.receive(type: "AUTH", json: ["AUTH", "c2"]), .ask)
+    }
+
+    /// A relay we may not AUTH to is never signed, not even by a tap.
+    func testNotOwnRelayNeverSignsManually() {
+        var auth = DMReadAuth(mayAuth: false, auto: false)
+        auth.sent(subId: "ext-nip17-a", req: req)
+        _ = auth.receive(type: "AUTH", json: ["AUTH", "c1"])
+        XCTAssertEqual(auth.receive(type: "CLOSED", json: ["CLOSED", "ext-nip17-a", "auth-required: x"]), .none)
+        XCTAssertEqual(auth.signManually(), .none)
+    }
+
     /// A relay we won't AUTH to is never waited on.
     func testSkippedRelayIsNotAwaitingChallenge() {
         var auth = DMReadAuth(mayAuth: false)
