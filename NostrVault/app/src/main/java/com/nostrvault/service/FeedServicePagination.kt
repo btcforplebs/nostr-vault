@@ -64,7 +64,7 @@ import com.nostrvault.service.FeedService.Companion.NOTE_FETCH_TIMEOUT_MS
                     // The live REQ's own scope (authors, topics), so a page
                     // brings this feed's notes, not every feed's.
                     val pageFilter = pageScope(mode, relayUrl) ?: continue
-                    val client = WebSocketClient(url = relayUrl, scope = scope, trustLocalhost = relayUrl.contains("localhost") || relayUrl.contains("127.0.0.1"))
+                    val client = WebSocketClient(url = relayUrl, scope = scope, trustLocalhost = relayUrl.contains("localhost") || relayUrl.contains("127.0.0.1"), answersAuth = true)
                     clients.add(client)
 
                     // Track the collector so it can be cancelled on cleanup —

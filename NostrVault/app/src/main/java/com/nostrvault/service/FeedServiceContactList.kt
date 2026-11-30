@@ -214,7 +214,7 @@ import java.util.concurrent.ConcurrentHashMap
 
             for (relayUrl in relayUrls) {
                 scope.launch(Dispatchers.IO) {
-                    val client = WebSocketClient(url = relayUrl, scope = scope, trustLocalhost = relayUrl.contains("localhost") || relayUrl.contains("127.0.0.1"))
+                    val client = WebSocketClient(url = relayUrl, scope = scope, trustLocalhost = relayUrl.contains("localhost") || relayUrl.contains("127.0.0.1"), answersAuth = true)
                     val subId = "contacts-${UUID.randomUUID().toString().take(8)}"
                     tally.sent(subId, relayUrl)
 
@@ -322,6 +322,7 @@ internal fun isOwnSignedContactList(event: JsonObject, ownerHex: String, verify:
                         url = relayUrl,
                         scope = scope,
                         trustLocalhost = relayUrl.contains("localhost") || relayUrl.contains("127.0.0.1"),
+                        answersAuth = true,
                     )
                     val subId = "k3scan-${UUID.randomUUID().toString().take(8)}"
                     // Parsed off Main (kind-3s are large); `collected` is concurrent.
