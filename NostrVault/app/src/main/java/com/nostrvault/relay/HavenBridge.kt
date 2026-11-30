@@ -150,6 +150,22 @@ object HavenBridge {
 
     private external fun reloadRelayListsNative(): Int
 
+    private external fun setRelaySignInKeyNative(sk: String): Int
+
+    /**
+     * The owner's key for the engine's own NIP-42 sign-in ("" for none): 0 taken or cleared, 1 not a
+     * valid key, -1 this libhaven has no sign-in. Use [RelaySignInKey.push]. Maps to Go: SetRelaySignInKeyC()
+     */
+    fun setRelaySignInKey(sk: String): Int {
+        if (!isLoaded) return -1
+        return try {
+            setRelaySignInKeyNative(sk)
+        } catch (e: UnsatisfiedLinkError) {
+            Log.w(TAG, "setRelaySignInKey unavailable: ${e.message}")
+            -1
+        }
+    }
+
     /**
      * The running relay takes its Write, DM and seed relay lists from their files again, without a
      * restart: 1 reloaded, 0 unchanged, 2 a file couldn't be read, 3 no relay runs, -1 this libhaven
