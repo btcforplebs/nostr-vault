@@ -58,6 +58,16 @@ object RelayAuthResponder {
 
     fun install(policy: Policy) { this.policy = policy }
 
+    /**
+     * Set by DMService: on "Sign in now", start one DM read of the relay that
+     * signs once; true when one started. The DM read never signs in by itself
+     * for a bunker or Amber account, so this is its only way in.
+     */
+    @Volatile var dmReadSignInNow: ((String) -> Boolean)? = null
+
+    /** Whether the active account signs in without asking anyone (a key in the app). */
+    fun signsSilently(): Boolean = policy?.signsSilently() == true
+
     internal fun policy(): Policy? = policy
 
     fun link(url: String, send: (String) -> Boolean): RelayAuthLink {
@@ -84,6 +94,8 @@ object RelayAuthResponder {
         for (link in links[RelayStatusBook.key(url)].orEmpty()) {
             if (link.signInNow()) started = true
         }
+        // The DM read's short-lived sockets (DMReadAuth): one read of this relay that signs once.
+        if (dmReadSignInNow?.invoke(url) == true) started = true
         return started
     }
 
@@ -115,6 +127,7 @@ object RelayAuthResponder {
 
     internal fun resetForTests() {
         policy = null
+        dmReadSignInNow = null
         links.clear()
         givenUp.clear()
     }

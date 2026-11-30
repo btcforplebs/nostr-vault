@@ -100,6 +100,17 @@ class RelayAuthResponderTest {
     }
 
     @Test
+    fun `Sign in now also starts the DM read's one signing read`() {
+        policy.silent = false
+        val asked = mutableListOf<String>()
+        RelayAuthResponder.dmReadSignInNow = { url -> asked += url; true }
+        assertTrue("no feed socket waits, but the DM read starts one", RelayAuthResponder.signInNow(own))
+        assertEquals(listOf(own), asked)
+        assertFalse("never for a relay outside your lists", RelayAuthResponder.signInNow(other))
+        assertEquals(listOf(own), asked)
+    }
+
+    @Test
     fun `look-up and other relays are never signed in to`() {
         val s = socket(other)
         s.send(req)

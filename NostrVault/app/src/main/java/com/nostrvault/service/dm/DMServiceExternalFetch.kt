@@ -24,85 +24,124 @@ import com.nostrvault.service.DMService.Companion.TAG
         if (!externalFetchRunning.compareAndSet(false, true)) return
         scope.launch(Dispatchers.IO) {
             val ownerHex = nostrService.activeHexPubkey
-            val dmRelays = nostrService.dmRelayLists.value[ownerHex] ?: emptyList()
-            val inboxRelays = nostrService.relayLists.value[ownerHex] ?: emptyList()
-            // Fall back to configured DM relays + Read relays so a fetch still happens
-            // when our own kind 10050/10002 isn't cached yet (e.g. a fresh setup
-            // or an account that never published a relay list) — otherwise
-            // pull-to-refresh queried zero relays and nothing ever loaded.
-            val configured = ownDMInboxRelays(ownerHex)
-            val read = configStore.config.value.readRelays
-            // DM inbox relays first, so a long Read list can't push them past the cap
-            // (iOS #1506). Every relay here is the account's own, so each may get an AUTH.
-            val allRelays = DMReadAuth.fetchRelays(listOf(configured, dmRelays, inboxRelays, read), EXTERNAL_FETCH_MAX_RELAYS)
+            val allRelays = externalFetchRelays(ownerHex)
 
             if (allRelays.isEmpty()) return@launch
 
-            val since = if (lastExternalFetchTimestamp > 0) {
-                lastExternalFetchTimestamp / 1000 - (EXTERNAL_FETCH_OVERLAP_MS / 1000)
-            } else {
-                System.currentTimeMillis() / 1000 - (7 * 24 * 60 * 60) // 7 days
-            }
+            val since = externalSince()
 
             val generation = switchGeneration
 
             for (relayUrl in allRelays) {
-                launch {
-                    try {
-                        val client = WebSocketClient(url = relayUrl, scope = scope)
-                        val subId = "dm-ext-${UUID.randomUUID().toString().take(8)}"
-                        val auth = DMReadAuthLink(relayUrl, ownerHex, DMReadAuth.mayAuth(ownerHex, relayUrl))
-
-                        // Cancelled after the pass: a collector never ends by itself, and
-                        // left running it held this pass open (externalFetchRunning) for good.
-                        val collector = launch {
-                            client.messages.collect { msg ->
-                                if (switchGeneration != generation) return@collect
-                                if (msg.startsWith("[\"EVENT\"")) {
-                                    launch(Dispatchers.Default) {
-                                        handleExternalDmMessage(msg, generation)
-                                    }
-                                } else {
-                                    routeReadAuthFrame(msg, auth, client)
-                                }
-                            }
-                        }
-
-                        try {
-                            client.connect()
-
-                            // NIP-17 (kind 1059). A gift wrap's created_at is
-                            // randomized up to 2 days into the past, so the 1-hour
-                            // overlap above would miss most new ones.
-                            val wrapSince = minOf(since, System.currentTimeMillis() / 1000 - GIFT_WRAP_BACKDATE_SECONDS)
-                            // A limit, so a relay holding a flood of wraps can't
-                            // send all of them every pass; the live sockets cover the rest.
-                            val nip17Filter = """{"kinds":[1059],"#p":["$ownerHex"],"since":$wrapSince,"limit":$EXTERNAL_FETCH_LIMIT}"""
-                            sendReadReq(client, auth, "$subId-17", nip17Filter)
-
-                            // NIP-04 incoming (kind 4)
-                            val nip04InFilter = """{"kinds":[4],"#p":["$ownerHex"],"since":$since,"limit":$EXTERNAL_FETCH_LIMIT}"""
-                            sendReadReq(client, auth, "$subId-04in", nip04InFilter)
-
-                            // NIP-04 outgoing (kind 4)
-                            val nip04OutFilter = """{"kinds":[4],"authors":["$ownerHex"],"since":$since,"limit":$EXTERNAL_FETCH_LIMIT}"""
-                            sendReadReq(client, auth, "$subId-04out", nip04OutFilter)
-
-                            delay(10_000)
-                            // A relay that asked for AUTH gets 10 s more, once.
-                            if (auth.mayExtend()) delay(10_000)
-                        } finally {
-                            client.disconnect()
-                            collector.cancel()
-                        }
-                    } catch (e: Exception) {
-                        Log.w(TAG, "External DM fetch from $relayUrl failed: ${e.message}")
-                    }
-                }
+                launch { readExternalRelay(relayUrl, ownerHex, since, generation) }
             }
 
             lastExternalFetchTimestamp = System.currentTimeMillis()
         }.invokeOnCompletion { externalFetchRunning.set(false) }
+    }
+
+    /**
+     * Where the external DM read looks. Falls back to configured DM relays + Read
+     * relays so a fetch still happens when our own kind 10050/10002 isn't cached
+     * yet (e.g. a fresh setup or an account that never published a relay list).
+     * DM inbox relays first, so a long Read list can't push them past the cap
+     * (iOS #1506). Every relay here is the account's own, so each may get an AUTH.
+     */
+    private fun DMService.externalFetchRelays(ownerHex: String): List<String> {
+        val dmRelays = nostrService.dmRelayLists.value[ownerHex] ?: emptyList()
+        val inboxRelays = nostrService.relayLists.value[ownerHex] ?: emptyList()
+        val configured = ownDMInboxRelays(ownerHex)
+        val read = configStore.config.value.readRelays
+        return DMReadAuth.fetchRelays(listOf(configured, dmRelays, inboxRelays, read), EXTERNAL_FETCH_MAX_RELAYS)
+    }
+
+    private fun DMService.externalSince(): Long =
+        if (lastExternalFetchTimestamp > 0) {
+            lastExternalFetchTimestamp / 1000 - (EXTERNAL_FETCH_OVERLAP_MS / 1000)
+        } else {
+            System.currentTimeMillis() / 1000 - (7 * 24 * 60 * 60) // 7 days
+        }
+
+    /**
+     * The relay page's "Sign in now" for a DM read relay (Logen 2026-11-30:
+     * button-only for bunker and Amber accounts): one read of [url] that signs
+     * in once, asking the signer if need be. False when [url] isn't one the
+     * DM read uses.
+     */
+    internal fun DMService.signInNowForDmRead(url: String): Boolean {
+        val ownerHex = nostrService.activeHexPubkey
+        if (ownerHex.isBlank()) return false
+        val key = DMReadAuth.relayKey(url)
+        val relayUrl = externalFetchRelays(ownerHex).firstOrNull { DMReadAuth.relayKey(it) == key } ?: return false
+        DMReadAuth.approveOnce(ownerHex, relayUrl)
+        val generation = switchGeneration
+        val since = externalSince()
+        scope.launch(Dispatchers.IO) { readExternalRelay(relayUrl, ownerHex, since, generation) }
+        return true
+    }
+
+    /** One pass of the external DM read on [relayUrl]: 10 s, 10 s more once while signing in. */
+    private suspend fun DMService.readExternalRelay(relayUrl: String, ownerHex: String, since: Long, generation: Int) = coroutineScope {
+        try {
+            val client = WebSocketClient(url = relayUrl, scope = scope)
+            val subId = "dm-ext-${UUID.randomUUID().toString().take(8)}"
+            val auth = newReadAuthLink(relayUrl, ownerHex)
+
+            // Cancelled after the pass: a collector never ends by itself, and
+            // left running it held this pass open (externalFetchRunning) for good.
+            val collector = launch {
+                client.messages.collect { msg ->
+                    if (switchGeneration != generation) return@collect
+                    if (msg.startsWith("[\"EVENT\"")) {
+                        launch(Dispatchers.Default) {
+                            handleExternalDmMessage(msg, generation)
+                        }
+                    } else {
+                        routeReadAuthFrame(msg, auth, client)
+                    }
+                }
+            }
+
+            try {
+                client.connect()
+
+                // NIP-17 (kind 1059). A gift wrap's created_at is
+                // randomized up to 2 days into the past, so the 1-hour
+                // overlap above would miss most new ones.
+                val wrapSince = minOf(since, System.currentTimeMillis() / 1000 - GIFT_WRAP_BACKDATE_SECONDS)
+                // A limit, so a relay holding a flood of wraps can't
+                // send all of them every pass; the live sockets cover the rest.
+                val nip17Filter = """{"kinds":[1059],"#p":["$ownerHex"],"since":$wrapSince,"limit":$EXTERNAL_FETCH_LIMIT}"""
+                sendReadReq(client, auth, "$subId-17", nip17Filter)
+
+                // NIP-04 incoming (kind 4)
+                val nip04InFilter = """{"kinds":[4],"#p":["$ownerHex"],"since":$since,"limit":$EXTERNAL_FETCH_LIMIT}"""
+                sendReadReq(client, auth, "$subId-04in", nip04InFilter)
+
+                // NIP-04 outgoing (kind 4)
+                val nip04OutFilter = """{"kinds":[4],"authors":["$ownerHex"],"since":$since,"limit":$EXTERNAL_FETCH_LIMIT}"""
+                sendReadReq(client, auth, "$subId-04out", nip04OutFilter)
+
+                delay(10_000)
+                // A relay that asked for AUTH gets 10 s more, once.
+                if (auth.mayExtend()) delay(10_000)
+            } finally {
+                client.disconnect()
+                collector.cancel()
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "External DM fetch from $relayUrl failed: ${e.message}")
+        }
+    }
+
+    /**
+     * A DM read's NIP-42 link: signs by itself only with the key in the app
+     * ([RelayAuthResponder.signsSilently]); a bunker or Amber account signs only
+     * on a "Sign in now" tap ([DMReadAuth.takeApproval]).
+     */
+    private fun newReadAuthLink(url: String, ownerHex: String): DMReadAuthLink {
+        val tapped = DMReadAuth.takeApproval(ownerHex, url)
+        return DMReadAuthLink(url, ownerHex, DMReadAuth.mayAuth(ownerHex, url), RelayAuthResponder.signsSilently(), tapped)
     }
 
     /**
@@ -142,7 +181,7 @@ import com.nostrvault.service.DMService.Companion.TAG
                         launch {
                             val client = WebSocketClient(url = url, scope = this, autoReconnect = false)
                             // Every relay here is your own (10002 + DM inbox).
-                            val auth = DMReadAuthLink(url, ownerHex, DMReadAuth.mayAuth(ownerHex, url))
+                            val auth = newReadAuthLink(url, ownerHex)
                             try {
                                 val subId = "bf-${UUID.randomUUID().toString().take(6)}"
                                 val done = CompletableDeferred<Unit>()
@@ -213,8 +252,9 @@ import com.nostrvault.service.DMService.Companion.TAG
         RelayStatusRecorder.dmReadAuth(auth.url, step)
         when (step) {
             DMReadAuth.Step.None -> Unit
+            is DMReadAuth.Step.Ask -> Log.d(TAG, "DM read: ${auth.url} asks to sign in; waiting for Sign in now")
             is DMReadAuth.Step.Sign -> scope.launch(Dispatchers.IO) {
-                val signed = signReadAuth(auth.url, step.challenge, auth.account)
+                val signed = signDmReadAuth(nostrService, auth.url, step.challenge, auth.account, silentOnly = !auth.tapped)
                 if (signed == null) {
                     applyReadAuth(auth.signFailed(), auth, client)
                 } else {
@@ -233,9 +273,6 @@ import com.nostrvault.service.DMService.Companion.TAG
             }
         }
     }
-
-    private suspend fun DMService.signReadAuth(url: String, challenge: String, account: String): NostrEvent? =
-        signDmReadAuth(nostrService, url, challenge, account)
 
     private suspend fun DMService.handleExternalDmMessage(message: String, generation: Int) {
         try {
@@ -334,23 +371,25 @@ import com.nostrvault.service.DMService.Companion.TAG
  * sign or the active account is no longer [account] (proving the wrong
  * identity would tie two accounts together for the relay).
  *
- * Always silentOnly: this AUTH runs on foreground and pull-to-refresh, with
- * nobody asking for it, so it must never open Amber's approval screen. A
- * signer that can't sign silently gets null, and the relay is given up on for
- * the session (DMReadAuth.signFailed). DMReadAuthSignTest pins this.
+ * silentOnly unless the user tapped "Sign in now": a read on foreground and
+ * pull-to-refresh, with nobody asking, must never open Amber's approval screen
+ * (a bunker or Amber account doesn't even get here without a tap, see
+ * DMReadAuth.signsByItself). A signer that can't sign gets null, and the relay
+ * is given up on for the session (DMReadAuth.signFailed). DMReadAuthSignTest pins this.
  */
 internal suspend fun signDmReadAuth(
     nostrService: NostrService,
     url: String,
     challenge: String,
     account: String,
+    silentOnly: Boolean = true,
 ): NostrEvent? {
     if (account.isEmpty() || nostrService.activeHexPubkey != account) return null
     val auth = runCatching {
         nostrService.signEventAsync(
             kind = 22242, content = "",
             tags = listOf(listOf("relay", url), listOf("challenge", challenge)),
-            silentOnly = true,
+            silentOnly = silentOnly,
         )
     }.getOrNull() ?: return null
     if (auth.pubkey != account || nostrService.activeHexPubkey != account) return null
