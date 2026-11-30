@@ -235,10 +235,14 @@ extension NostrService {
         guard let data = try? JSONSerialization.data(withJSONObject: msg),
               let str = String(data: data, encoding: .utf8) else { return }
 
+        let eventId = eventDict["id"] as? String
         for urlStr in relays {
             guard let url = URL(string: urlStr) else { continue }
             let client = WebSocketClient()
             client.isTemporary = true
+            // NIP-42 on your own relays (RelayAuthResponder, A-O9): an
+            // "auth-required:" refusal is signed for and the EVENT sent again.
+            client.answerRelayAuth()
             var hasReported = false
 
             client.messageSubject
@@ -250,9 +254,14 @@ extension NostrService {
                           json.count >= 3,
                           let type = json[0] as? String,
                           type == "OK" else { return }
-                    hasReported = true
+                    // This event's OK only: the relay also answers our AUTH with one.
+                    if let eventId, (json[1] as? String) != eventId { return }
                     let success = json[2] as? Bool ?? false
                     let relayMsg = json.count >= 4 ? (json[3] as? String ?? "") : ""
+                    // Refused until we sign in, and signing is under way: wait
+                    // for the answer to the resend (the 10 s cap still holds).
+                    if !success, let eventId, client.awaitsAuthRetry(eventId) { return }
+                    hasReported = true
                     onRelayResult?(urlStr, success, relayMsg)
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
                         client.disconnect()

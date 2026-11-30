@@ -36,7 +36,13 @@ extension WebSocketClient: LookupConnection {
 extension LookupSocketPool {
     /// The app's pool: profiles, replaceable lists, zap history and the
     /// dashboard, and live rings share one socket per relay through it.
-    static let shared = LookupSocketPool(makeConnection: { WebSocketClient() })
+    /// Its sockets answer NIP-42 on your own relays (A-O9); a socket signed
+    /// in as one account is closed when the account switches.
+    static let shared = LookupSocketPool(makeConnection: {
+        let client = WebSocketClient()
+        client.answerRelayAuth()
+        return client
+    })
 }
 
 private extension WebSocketClient.ConnectionState {

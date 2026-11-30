@@ -58,6 +58,8 @@ class NostrService: ObservableObject {
     /// when they disconnect, rather than relying on Combine sink captures.
     var temporaryClients: Set<WebSocketClient> = []
     private var configCancellable: AnyCancellable? // Stored separately so resetConnections() doesn't destroy it
+    /// Keeps `RelayAuthResponder`'s policy current (A-O9); outside `cancellables` for the same reason.
+    var relayAuthCancellable: AnyCancellable?
     var statusDowngradeTask: Task<Void, Never>?
     let processingQueue = DispatchQueue(label: "com.haven.nostr-processing", qos: .userInitiated)
 
@@ -147,6 +149,7 @@ class NostrService: ObservableObject {
         // their files, up to 16 MB per account, go too.
         Self.removeOldVaultSnapshots()
         prefetchWhitelistedProfiles()
+        installRelayAuth()
         // The whole mute list, private part included, after this init returns.
         DispatchQueue.main.async { MuteListStore.shared.start() }
 

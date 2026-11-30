@@ -130,6 +130,31 @@ class WebSocketClient: NSObject, ObservableObject, URLSessionWebSocketDelegate, 
 
     private var url: URL?
 
+    /// NIP-42 for this socket (`answerRelayAuth`): feed, older-page, own
+    /// follow-list, fetch and post sockets. DM and Vault sockets sign in on
+    /// their own and leave it nil. Set before `connect`.
+    private var auth: RelayAuthLink?
+
+    /// Answer the relay's NIP-42 AUTH on this socket (`RelayAuthResponder`):
+    /// only for relays in the account's own lists. Call before `connect`.
+    func answerRelayAuth() {
+        stateQueue.sync {
+            guard auth == nil else { return }
+            auth = RelayAuthLink { [weak self] text in self?.send(text: text) }
+        }
+    }
+
+    /// The relay refused `id` with "auth-required:" and this socket is
+    /// signing in to send it again: wait for the answer to the resend.
+    func awaitsAuthRetry(_ id: String) -> Bool {
+        stateQueue.sync { auth }?.awaitsRetry(id) ?? false
+    }
+
+    /// The account this socket signed in as (or is signing in as), else nil.
+    var signedInAccount: String? {
+        stateQueue.sync { auth }?.signedAccount
+    }
+
     /// What this socket last told `RelayStatusRecorder`, so each dial is
     /// reported opened, failed, closed or dropped exactly once. Guarded by
     /// `stateQueue`.
@@ -216,6 +241,9 @@ class WebSocketClient: NSObject, ObservableObject, URLSessionWebSocketDelegate, 
             self.dialStart = Date()
             self.statusPhase = .dialing
             RelayStatusRecorder.shared.dialing(self.statusURL)
+            // A fresh NIP-42 state per socket, from the dial: frames sent
+            // before the handshake ride this socket too.
+            self.auth?.newSocket(url: self.statusURL)
 
             var request = URLRequest(url: url)
             request.setValue(RelayUserAgent.value, forHTTPHeaderField: "User-Agent")
@@ -279,6 +307,7 @@ class WebSocketClient: NSObject, ObservableObject, URLSessionWebSocketDelegate, 
     private func disconnectLocked() {
         isClosing = true
         statusEndLocked(why: nil)
+        auth?.closed()
         stopPingTimerLocked()
         webSocketTask?.cancel(with: .goingAway, reason: nil)
         webSocketTask = nil
@@ -301,6 +330,8 @@ class WebSocketClient: NSObject, ObservableObject, URLSessionWebSocketDelegate, 
     func send(text: String) {
         stateQueue.async { [weak self] in
             guard let self = self, let task = self.webSocketTask else { return }
+            // Before the send: the relay's CLOSED / OK for it can't come first.
+            self.auth?.sent(text)
             task.send(.string(text)) { error in
                 if let error = error {
                     #if DEBUG
@@ -404,6 +435,7 @@ class WebSocketClient: NSObject, ObservableObject, URLSessionWebSocketDelegate, 
     private func receiveMessagesLocked() {
         guard let task = webSocketTask else { return }
         let relay = statusURL
+        let auth = self.auth
         task.receive { [weak self] result in
             guard let self = self else { return }
             switch result {
@@ -416,6 +448,8 @@ class WebSocketClient: NSObject, ObservableObject, URLSessionWebSocketDelegate, 
                     }
                     #endif
                     RelayStatusRecorder.shared.frame(relay, text)
+                    // Before the subscribers: a post's sink asks awaitsAuthRetry.
+                    auth?.receive(text)
                     // Dispatch to main thread — PassthroughSubject.send() is not
                     // thread-safe and subscribers observe on MainActor.
                     DispatchQueue.main.async { [weak self] in
@@ -424,6 +458,7 @@ class WebSocketClient: NSObject, ObservableObject, URLSessionWebSocketDelegate, 
                 case .data(let data):
                     if let text = String(data: data, encoding: .utf8) {
                         RelayStatusRecorder.shared.frame(relay, text)
+                        auth?.receive(text)
                         DispatchQueue.main.async { [weak self] in
                             self?.messageSubject.send(text)
                         }

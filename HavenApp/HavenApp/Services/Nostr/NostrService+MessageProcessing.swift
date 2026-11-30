@@ -40,6 +40,8 @@ extension NostrService {
             }
         }
 
+        // AUTH, CLOSED and OK: a fetch socket made with answerRelayAuth()
+        // answers NIP-42 itself (RelayAuthResponder, A-O9) before this runs.
         if type != "EVENT" { return }
 
         guard json.count >= 3, let eventDict = json[2] as? [String: Any] else { return }
@@ -310,5 +312,63 @@ extension NostrService {
         }
 
         return urls.compactMap(NoteMediaURL.normalized)
+    }
+}
+
+// MARK: - NIP-42 on feed and post sockets (A-O9)
+
+extension NostrService {
+    /// Gives `RelayAuthResponder` the active account, its own relay lists and
+    /// its signer (Relays page plan A-O9), and keeps them current. Own lists
+    /// = Your relays (read and write, with your Vaults) and Messages (the DM
+    /// inbox list), from the config: it takes a relay list from the network
+    /// only once its signature checks out (`applyRelayList`, 10050 in
+    /// `processEvent`). Look-up relays, other people's relays and this
+    /// device's loopback relay (the Vault signs in as the owner on its own)
+    /// are never signed in to.
+    func installRelayAuth() {
+        RelayAuthResponder.shared.install { url, challenge, account in
+            await NostrService.shared.signRelayAuth(url: url, challenge: challenge, as: account)
+        }
+        RelayAuthResponder.shared.update(Self.relayAuthPolicy())
+        relayAuthCancellable = ConfigService.shared.$config
+            .receive(on: DispatchQueue.main)
+            .map { _ in Self.relayAuthPolicy() }
+            .removeDuplicates()
+            .sink { RelayAuthResponder.shared.update($0) }
+    }
+
+    static func relayAuthPolicy() -> RelayAuthResponder.Policy {
+        let config = ConfigService.shared.config
+        let own = (config.activeFeedRelays + config.activeBlastrRelays + config.dmInboxRelays)
+            .filter { !isLoopbackRelay($0) }
+            .map(RelayStatusBook.key)
+            .filter { !$0.isEmpty }
+        let readOnly = FeedService.activeAccountIsReadOnly
+        return RelayAuthResponder.Policy(
+            account: ConfigService.shared.activeAccountHexPubkey,
+            ownKeys: Set(own),
+            // A read-only npub reports "local" with no key: it never signs.
+            signsSilently: config.activeSigningMode() == "local" && !readOnly,
+            canSign: !readOnly)
+    }
+
+    /// A kind 22242 for `url`, signed as `account` and checked before it
+    /// goes out: this kind, this account, a valid signature, this challenge
+    /// and this relay. Nil when the signer won't sign or the active account
+    /// is no longer `account` (proving the wrong identity would tie two
+    /// accounts together for the relay).
+    func signRelayAuth(url: String, challenge: String, as account: String) async -> (id: String, message: String)? {
+        guard !account.isEmpty, activeHexPubkey == account else { return nil }
+        let tags = [["relay", url], ["challenge", challenge]]
+        guard let auth = await signEventAsync(kind: 22242, content: "", tags: tags),
+              activeHexPubkey == account, auth.kind == 22242, auth.pubkey == account,
+              auth.tags.contains(["relay", url]), auth.tags.contains(["challenge", challenge]) else { return nil }
+        let dict: [String: Any] = ["id": auth.id, "pubkey": auth.pubkey, "created_at": auth.created_at,
+                                   "kind": auth.kind, "tags": auth.tags, "content": auth.content, "sig": auth.sig]
+        guard NostrEventVerifier.isValid(dict),
+              let data = try? JSONSerialization.data(withJSONObject: ["AUTH", dict] as [Any]),
+              let message = String(data: data, encoding: .utf8) else { return nil }
+        return (auth.id, message)
     }
 }
