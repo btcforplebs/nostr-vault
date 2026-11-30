@@ -122,6 +122,7 @@ extern int CopySyncNotesOnlyC(char* peer, char* base);
 extern char* CopyHeldPeersC(void);
 extern char* CopyRefusedPeersC(void);
 extern int SetMeshDevicesC(char* devices);
+extern int SetRelaySignInKeyC(char* sk);
 extern int CancelImportJobC(char* name);
 extern char* GetNotifyLogC(void);
 extern char* GetLogLinesC(void);
@@ -198,6 +199,15 @@ Java_com_nostrvault_relay_HavenBridge_trimMemory(JNIEnv *env, jobject thiz) {
 JNIEXPORT jint JNICALL
 Java_com_nostrvault_relay_HavenBridge_reloadRelayListsNative(JNIEnv *env, jobject thiz) {
     return ReloadRelayListsC();
+}
+
+// The owner's key for the engine's own NIP-42 sign-in (haven-go relay_signin.go); "" clears it.
+JNIEXPORT jint JNICALL
+Java_com_nostrvault_relay_HavenBridge_setRelaySignInKeyNative(JNIEnv *env, jobject thiz, jstring sk) {
+    const char *cSk = GET_CSTR(env, sk);
+    int rc = SetRelaySignInKeyC((char *)(cSk ? cSk : ""));
+    REL_CSTR(env, sk, cSk);
+    return rc;
 }
 
 JNIEXPORT void JNICALL

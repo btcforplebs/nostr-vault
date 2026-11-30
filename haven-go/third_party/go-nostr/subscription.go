@@ -46,6 +46,9 @@ type Subscription struct {
 	eosed  atomic.Bool
 	cancel context.CancelCauseFunc
 
+	// HAVEN PATCH: the REQ was sent again after a NIP-42 sign-in (relay_autoauth.go).
+	authResent atomic.Bool
+
 	// this keeps track of the events we've received before the EOSE that we must dispatch before
 	// closing the EndOfStoredEvents channel
 	storedwg sync.WaitGroup

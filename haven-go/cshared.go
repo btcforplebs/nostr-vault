@@ -265,10 +265,7 @@ func StartRelayC(importMode bool) {
 			nostr.WithPenaltyBox(),
 			poolDialGate(),
 			poolDialSucceeded(),
-			nostr.WithRelayOptions(
-				nostr.WithRequestHeader{
-					"User-Agent": []string{config.UserAgent},
-				}),
+			enginePoolRelayOptions(),
 		)
 		pool = cycle.pool // shared code (blast, import.go) reads the global
 
@@ -469,10 +466,7 @@ func runImportCycle() {
 		nostr.WithPenaltyBox(),
 		poolDialGate(),
 		poolDialSucceeded(),
-		nostr.WithRelayOptions(
-			nostr.WithRequestHeader{
-				"User-Agent": []string{config.UserAgent},
-			}),
+		enginePoolRelayOptions(),
 	)
 	pool = c.pool
 	relayLC.current.Store(c)

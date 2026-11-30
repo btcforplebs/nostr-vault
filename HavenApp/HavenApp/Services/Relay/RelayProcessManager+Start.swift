@@ -295,7 +295,9 @@ extension RelayProcessManager {
 
         // Launch the C-Shared relay on a background thread
         startupMark("engine called")
+        let signInKey = RelaySignInKeySync.ownerSource()
         DispatchQueue.global().async { [weak self] in
+            RelaySignInKeySync.push(signInKey)
             // 0 = false (not in import mode)
             StartRelayC(0)
             

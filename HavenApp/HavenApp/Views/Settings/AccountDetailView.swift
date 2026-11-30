@@ -231,6 +231,9 @@ struct AccountDetailView: View {
             configService.setSigningMode("nip46", forNpub: npub)
         }
         configService.save()
+        if isOwner {
+            RelaySignInKeySync.refresh() // the engine must forget the deleted key now, not at the next start
+        }
     }
 
     private func disconnectRemoteSigner() {

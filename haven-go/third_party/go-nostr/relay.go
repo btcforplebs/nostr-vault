@@ -43,6 +43,10 @@ type Relay struct {
 	// custom things that aren't often used
 	//
 	AssumeValid bool // this will skip verifying signatures for events received from this relay
+
+	// HAVEN PATCH: NIP-42 sign-in once per connection (relay_autoauth.go).
+	autoAuth      *WithAutoAuth
+	autoAuthState autoAuthState
 }
 
 type writeRequest struct {
@@ -306,7 +310,7 @@ func (r *Relay) ConnectWithTLS(ctx context.Context, tlsConfig *tls.Config) error
 					subscription.dispatchEose()
 				}
 			case *ClosedEnvelope:
-				if subscription, ok := r.Subscriptions.Load(subIdToSerial(env.SubscriptionID)); ok {
+				if subscription, ok := r.Subscriptions.Load(subIdToSerial(env.SubscriptionID)); ok && !r.closedAuthRequired(subscription, env.Reason) {
 					subscription.handleClosed(env.Reason)
 				}
 			case *CountEnvelope:
@@ -339,6 +343,9 @@ func (r *Relay) Write(msg []byte) <-chan error {
 
 // Publish sends an "EVENT" command to the relay r as in NIP-01 and waits for an OK response.
 func (r *Relay) Publish(ctx context.Context, event Event) error {
+	if r.autoAuth != nil {
+		return r.publishSigningIn(ctx, event)
+	}
 	return r.publish(ctx, event.ID, &EventEnvelope{Event: event})
 }
 
