@@ -302,6 +302,9 @@ import com.nostrvault.service.FeedService.Companion.OUTBOX_RELAY_LIST_SETTLE_MS
 
     /** The service's long-lived collectors, started from its init block (where they always were). */
     internal fun FeedService.startObservers() {
+        // Reposts are the account's own too: cleared on every switch and
+        // refilled from that account's kind 6 / 16 (OwnReposts).
+        with(OwnReposts) { startOwnRepostRefill() }
         scope.launch {
             _notes.drop(1).collect { snapshotDirty = true }
         }
