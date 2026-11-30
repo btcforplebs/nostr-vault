@@ -289,4 +289,14 @@ final class RelayAuthResponderTests: XCTestCase {
         Thread.sleep(forTimeInterval: 0.15)
         XCTAssertTrue(wire.frames.isEmpty)
     }
+
+    func testDMReadNotSignedStaysAsked() {
+        let recorder = RelayStatusRecorder()
+        recorder.dmReadAuth(own, .sign(challenge: "ch"))
+        recorder.dmReadAuth(own, .giveUp(DMReadAuth.notSigned))
+        XCTAssertEqual(recorder.status(own)?.signIn, .asked, "a read-only account is not refused")
+        recorder.dmReadAuth(lookup, .sign(challenge: "ch"))
+        recorder.dmReadAuth(lookup, .giveUp("AUTH refused: no"))
+        XCTAssertEqual(recorder.status(lookup)?.signIn, .refused)
+    }
 }

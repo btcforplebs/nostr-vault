@@ -155,6 +155,10 @@ extension NostrService {
         // ping timers are cancelled via the normal disconnectLocked() path.
         for client in temporaryClients { client.disconnect() }
         temporaryClients.removeAll()
+        // Pooled look-up sockets keep the account they were dialled (and
+        // maybe signed in, A-O9) as; reusing one for the new account would
+        // tie the two together for that relay.
+        LookupSocketPool.shared.closeAll()
 
         // Cancel stale connection-state sinks from the previous account's
         // WebSocket clients. Without this, orphaned sinks fire
