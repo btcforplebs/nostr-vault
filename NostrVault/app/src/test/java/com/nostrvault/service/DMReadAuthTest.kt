@@ -130,6 +130,42 @@ class DMReadAuthTest {
         assertFalse(link.resentRecently)
     }
 
+    // Button-only for bunker and Amber (Logen 2026-11-30)
+
+    @Test fun `a bunker or Amber account is never signed for, only marked as asking`() {
+        val auth = DMReadAuth(mayAuth = true, signsByItself = false).also { it.sent("dm-ext-a-17", req) }
+        assertEquals(DMReadAuth.Step.None, auth.receive(f("""["AUTH","c1"]""")))
+        assertEquals(DMReadAuth.Step.Ask("c1"), auth.receive(closedAuth))
+        assertFalse("nothing is being signed", auth.isAuthenticating)
+        assertEquals("asked once per connection", DMReadAuth.Step.None, auth.receive(closedAuth))
+        assertEquals(DMReadAuth.Step.None, auth.receive(f("""["AUTH","c2"]""")))
+    }
+
+    @Test fun `a bunker read is not kept open for a sign-in nobody started`() {
+        val link = DMReadAuthLink("wss://nostr.wine", "a".repeat(64), mayAuth = true, signsByItself = false)
+        link.sent("dm-ext-a-17", req)
+        link.receive(f("""["AUTH","c1"]"""))
+        assertEquals(DMReadAuth.Step.Ask("c1"), link.receive(closedAuth))
+        assertFalse(link.mayExtend())
+    }
+
+    @Test fun `a Sign in now tap lets one read sign, asking the signer`() {
+        val me = "a".repeat(64)
+        val url = "wss://relay.damus.io"
+        assertFalse("no tap, no approval", DMReadAuth.takeApproval(me, url))
+        DMReadAuth.giveUp(me, url)
+        DMReadAuth.approveOnce(me, "WSS://Relay.Damus.io/")
+        assertTrue("a tap forgets the give-up", DMReadAuth.mayAuth(me, url))
+        assertTrue(DMReadAuth.takeApproval(me, url))
+        assertFalse("one read only", DMReadAuth.takeApproval(me, url))
+
+        val link = DMReadAuthLink(url, me, mayAuth = true, signsByItself = false, tapped = true)
+        link.sent("dm-ext-a-17", req)
+        link.receive(f("""["AUTH","c1"]"""))
+        assertEquals(DMReadAuth.Step.Sign("c1"), link.receive(closedAuth))
+        assertTrue(link.tapped)
+    }
+
     // Fetch order
 
     @Test fun `DM inbox relays come before read relays under the cap`() {

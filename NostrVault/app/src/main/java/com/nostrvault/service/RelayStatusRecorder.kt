@@ -49,7 +49,7 @@ object RelayStatusRecorder {
     fun dmReadAuth(url: String, step: DMReadAuth.Step) {
         when (step) {
             DMReadAuth.Step.None -> Unit
-            is DMReadAuth.Step.Sign -> record { signInAsked(url) }
+            is DMReadAuth.Step.Sign, is DMReadAuth.Step.Ask -> record { signInAsked(url) }
             is DMReadAuth.Step.Resend -> signedIn(url)
             is DMReadAuth.Step.GiveUp -> signInRefused(url, step.why)
         }

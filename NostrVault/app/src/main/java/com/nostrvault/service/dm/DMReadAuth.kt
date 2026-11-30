@@ -19,13 +19,21 @@ import kotlinx.serialization.json.jsonPrimitive
  * caller remembers that for the rest of the app session ([mayAuth] false), so
  * a remote signer is not asked again on every foreground.
  *
+ * Only an account whose key is in the app signs by itself ([signsByItself]).
+ * A bunker or Amber account is never asked on its own (Logen, 2026-11-30):
+ * the relay is marked "Asks to sign in" ([Step.Ask]) and the relay page's
+ * "Sign in now" runs one read of that relay that signs once
+ * ([approveOnce], DMService.signInNowForDmRead).
+ *
  * Free of Android types so plain unit tests can run it.
  */
-class DMReadAuth(val mayAuth: Boolean) {
+class DMReadAuth(val mayAuth: Boolean, val signsByItself: Boolean = true) {
     sealed class Step {
         data object None : Step()
         /** Sign a kind 22242 for this challenge and hand its id to [authSent]. */
         data class Sign(val challenge: String) : Step()
+        /** The relay wants a sign-in this account doesn't do by itself: show "Asks to sign in", sign nothing. */
+        data class Ask(val challenge: String) : Step()
         /** The AUTH was accepted: send these REQs again. */
         data class Resend(val reqs: List<String>) : Step()
         /** Stop asking this relay for the session. */
@@ -43,6 +51,7 @@ class DMReadAuth(val mayAuth: Boolean) {
     var challenge: String? = null
         private set
     private var phase: Phase = Phase.Idle
+    private var asked = false
     private val reqs = HashMap<String, String>() // sub id -> REQ text
     private val waiting = ArrayList<String>() // sub ids closed for auth, in order
 
@@ -123,6 +132,11 @@ class DMReadAuth(val mayAuth: Boolean) {
     private fun startIfReady(): Step {
         val ch = challenge
         if (!mayAuth || phase != Phase.Idle || waiting.isEmpty() || ch == null) return Step.None
+        if (!signsByItself) {
+            if (asked) return Step.None
+            asked = true
+            return Step.Ask(ch)
+        }
         phase = Phase.Signing
         return Step.Sign(ch)
     }
@@ -165,13 +179,35 @@ class DMReadAuth(val mayAuth: Boolean) {
             givenUp.add("$account|${relayKey(relay)}")
         }
 
-        internal fun resetForTests() = givenUp.clear()
+        /** "account|relay key" pairs the user tapped "Sign in now" for, not yet used by a read. */
+        private val approved = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+        /** The user tapped "Sign in now" for [relay]: the next read of it may sign once, and a give-up is forgotten. */
+        fun approveOnce(account: String, relay: String) {
+            if (account.isEmpty()) return
+            givenUp.remove("$account|${relayKey(relay)}")
+            approved.add("$account|${relayKey(relay)}")
+        }
+
+        /** True once after [approveOnce]: this read signs (asking the signer if need be). */
+        fun takeApproval(account: String, relay: String): Boolean =
+            account.isNotEmpty() && approved.remove("$account|${relayKey(relay)}")
+
+        internal fun resetForTests() { givenUp.clear(); approved.clear() }
     }
 }
 
 /** One DM-reading connection's NIP-42 state, shared by its collector, signer and timers. */
-class DMReadAuthLink(val url: String, val account: String, mayAuth: Boolean, private val clock: () -> Long = System::currentTimeMillis) {
-    private val state = DMReadAuth(mayAuth)
+class DMReadAuthLink(
+    val url: String,
+    val account: String,
+    mayAuth: Boolean,
+    signsByItself: Boolean = true,
+    /** Made by a "Sign in now" tap: the signer may show its approval screen. */
+    val tapped: Boolean = false,
+    private val clock: () -> Long = System::currentTimeMillis,
+) {
+    private val state = DMReadAuth(mayAuth, signsByItself || tapped)
     private var resentAt = 0L
     private var extended = false
 
