@@ -830,6 +830,9 @@ class ConfigService: ObservableObject {
             }
         }
         save()
+        if npub == config.ownerNpub {
+            RelaySignInKeySync.refresh() // the engine's own sign-in key follows the owner's mode
+        }
     }
 
     /// Syncs the global NIP-46 fields from a per-account bunker config so NIP46Service can connect.

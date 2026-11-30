@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -51,19 +52,31 @@ var (
 // relaySignInKey: the owner's secret key, hex; empty without one. Memory only.
 var relaySignInKey atomic.Pointer[string]
 
-// setRelaySignInKey keeps sk (hex) for the sign-in; "" forgets it. A new key
-// clears the refusals, as the apps' Sign in now does.
+// setRelaySignInKey keeps sk (hex) for the sign-in; "" forgets it. The same
+// key again clears the refusals, as the apps' Sign in now does; any other
+// change (a new key, a key removed, an owner switch) empties the status book,
+// which outlives StartRelayC, so no relay keeps a "refused" or "signed-in"
+// earned under the old key.
 func setRelaySignInKey(sk string) error {
-	if sk == "" {
+	if sk != "" && !validSecretKeyHex(sk) {
 		relaySignInKey.Store(nil)
-		return nil
-	}
-	if !validSecretKeyHex(sk) {
-		relaySignInKey.Store(nil)
+		relaySignIns.reset()
 		return errors.New("invalid secret key")
 	}
-	relaySignInKey.Store(&sk)
-	relaySignIns.forgetRefusals()
+	old := ""
+	if p := relaySignInKey.Load(); p != nil {
+		old = *p
+	}
+	if sk == "" {
+		relaySignInKey.Store(nil)
+	} else {
+		relaySignInKey.Store(&sk)
+	}
+	if sk != "" && sk == old {
+		relaySignIns.forgetRefusals()
+	} else {
+		relaySignIns.reset()
+	}
 	return nil
 }
 
@@ -71,10 +84,22 @@ func setRelaySignInKey(sk string) error {
 // (a var so a test's fake relay on ws://127.0.0.1 can count as public).
 var relaySignInPublicKey = func(raw string) (string, bool) {
 	key, ok := outboxRelayKey(raw)
-	if !ok || strings.HasSuffix(strings.SplitN(strings.TrimPrefix(key, "wss://"), "/", 2)[0], ".fips") {
+	if !ok || isFipsRelayKey(key) {
 		return "", false
 	}
 	return key, true
+}
+
+// isFipsRelayKey: key (an outboxRelayKey) is a mesh address. The hostname is
+// parsed, so a port ("wss://abc.fips:443") or a trailing dot can't hide it;
+// the mesh never gets the account key.
+func isFipsRelayKey(key string) bool {
+	u, err := url.Parse(key)
+	if err != nil {
+		return true
+	}
+	host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
+	return host == "fips" || strings.HasSuffix(host, ".fips")
 }
 
 // relaySignInOwnKey is url's list key when it is one of the owner's own
@@ -180,19 +205,19 @@ func signRelayAuth(ctx context.Context, url string, ev *nostr.Event) error {
 	if !own {
 		return errSignInNotOwnRelay
 	}
+	sk := ""
+	if p := relaySignInKey.Load(); p != nil {
+		sk = *p
+	}
+	if sk == "" { // before the refusals: with no key it needs sign-in, whatever an old key earned
+		relaySignIns.mark(key, relaySignInNeeded, "")
+		return errSignInNoKey
+	}
 	if relaySignIns.refused(key) {
 		return errSignInGaveUp
 	}
 	if c := ev.Tags.Find("challenge"); len(c) < 2 || c[1] == "" {
 		return errSignInNoChallenge
-	}
-	sk := ""
-	if p := relaySignInKey.Load(); p != nil {
-		sk = *p
-	}
-	if sk == "" {
-		relaySignIns.mark(key, relaySignInNeeded, "")
-		return errSignInNoKey
 	}
 	if pk, err := nostr.GetPublicKey(sk); err != nil || config.OwnerPubKey == "" || pk != config.OwnerPubKey {
 		relaySignIns.mark(key, relaySignInNeeded, "")

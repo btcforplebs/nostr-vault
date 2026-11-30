@@ -19,6 +19,16 @@ enum RelaySignInKeySync {
         return source
     }
 
+    /// Re-hands the running engine the owner's key after it changed under it:
+    /// Remove Local Key, or the owner's signing mode switched. Without this Go
+    /// keeps signing AUTHs with a deleted key until the next StartRelayC, which
+    /// on a Mac can be days (Tron #2813). Android restarts the engine instead.
+    @MainActor
+    static func refresh() {
+        let source = ownerSource()
+        DispatchQueue.global(qos: .utility).async { push(source) }
+    }
+
     /// Call off the main thread, right before StartRelayC: a locked key is
     /// derived here. nil hands over "" (needs sign-in).
     nonisolated static func push(_ source: SigningKeySource?) {
