@@ -26,4 +26,25 @@ final class InteractionStateAccountTests: XCTestCase {
         XCTAssertFalse(EngagementTracker.accepts(state, forKey: "owner"))
         XCTAssertFalse(EngagementTracker.accepts(state, forKey: "npub1second"))
     }
+
+    /// Reposts belong to the account that made them: A's reposts must not
+    /// show as B's after a switch (Logen, iOS 75).
+    func testRepostsAreSavedPerAccount() throws {
+        let a = "npub1reposttesta", b = "npub1reposttestb"
+        defer {
+            for key in [a, b] { try? FileManager.default.removeItem(at: EngagementTracker.interactionStateURL(forKey: key)) }
+        }
+        let saved = EngagementTracker.InteractionState(
+            likedEventIds: [], zappedEventIds: [:], repostedEventIds: ["note1"], account: a)
+        try JSONEncoder().encode(saved).write(to: EngagementTracker.interactionStateURL(forKey: a))
+
+        XCTAssertEqual(EngagementTracker.loadInteractionState(forKey: a).repostedEventIds, ["note1"])
+        XCTAssertEqual(EngagementTracker.loadInteractionState(forKey: b).repostedEventIds, [])
+    }
+
+    /// Files written before reposts were saved start with none.
+    func testOldFileHasNoReposts() throws {
+        let state = try decode(#"{"likedEventIds":["a"],"zappedEventIds":{},"account":"owner"}"#)
+        XCTAssertEqual(state.repostedEventIds, [])
+    }
 }

@@ -201,6 +201,7 @@ class PendingPostManager: ObservableObject {
                     self.finishConfirmation(confirmationId, outcome: outcome)
                 }
                 FeedService.shared.repostedEventIds.insert(originalId)
+                FeedService.shared.saveInteractionState()
             } else {
                 self.finishConfirmation(confirmationId, outcome: nil)
             }

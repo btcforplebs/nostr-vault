@@ -34,17 +34,21 @@ enum EngagementTracker {
         /// Reactions this account removed. Relays may keep serving them after
         /// the deletion, and seeing one again must not bring the like back.
         let retractedReactionIds: Set<String>
+        /// Notes this account reposted. Missing in files written before it
+        /// existed; those start with none.
+        let repostedEventIds: Set<String>
         /// The account key this was saved for. Missing in files written before
         /// it existed, which may hold another account's likes.
         let account: String?
 
         init(likedEventIds: Set<String>, zappedEventIds: [String: Int],
              myReactions: [String: MyReaction] = [:], retractedReactionIds: Set<String> = [],
-             account: String? = nil) {
+             repostedEventIds: Set<String> = [], account: String? = nil) {
             self.likedEventIds = likedEventIds
             self.zappedEventIds = zappedEventIds
             self.myReactions = myReactions
             self.retractedReactionIds = retractedReactionIds
+            self.repostedEventIds = repostedEventIds
             self.account = account
         }
 
@@ -54,6 +58,7 @@ enum EngagementTracker {
             likedEventIds = try container.decode(Set<String>.self, forKey: .likedEventIds)
             myReactions = try container.decodeIfPresent([String: MyReaction].self, forKey: .myReactions) ?? [:]
             retractedReactionIds = try container.decodeIfPresent(Set<String>.self, forKey: .retractedReactionIds) ?? []
+            repostedEventIds = try container.decodeIfPresent(Set<String>.self, forKey: .repostedEventIds) ?? []
             // Migrate from old Set<String> format if needed
             if let dict = try? container.decode([String: Int].self, forKey: .zappedEventIds) {
                 zappedEventIds = dict
