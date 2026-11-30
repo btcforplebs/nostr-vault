@@ -1,0 +1,209 @@
+// Signing in to the user's own relays (NIP-42) on feed, list and post traffic: W-O9 of
+// RESEARCH/NV_RELAYS_PAGE_PLAN_2026_11_29.md. Logen's rule (2026-11-29, question 1):
+// - only relays in the user's own lists: Your relays (their kind 10002) and Messages (their kind 10050). Never a
+//   look-up relay, never someone else's relay: a relay outside both lists is never signed in to here;
+// - with a key in the app (a browser extension or a key kept here) it is automatic;
+// - with a bunker (NIP-46) every sign-in is a prompt on the user's other device, so nothing is asked automatically.
+//   The relay is marked "asked" in relay-status.js and the Relays page offers `Sign in now` (signInNow).
+//
+// The rule from dm-read-auth.js: one sign-in per connection, never a loop. One AUTH is tried per connection, whatever
+// the challenge, and shared by every REQ and EVENT on it; a REQ or EVENT the relay refused is sent once more after the
+// relay's OK, and never again: a relay that still says auth-required gets its refusal passed to the caller. A
+// connection whose AUTH failed isn't tried again; a reconnect is a new connection and may try once. A sign-in the
+// user declined isn't asked again for that relay until `Sign in now`.
+//
+// DM reads and sends (kinds 4 and 1059) keep their own sign-in (dm-read-auth.js, dms.js authFor) and are left to it.
+// Nothing here opens a socket except signInNow, which the user asked for. The result goes to relay-status.js.
+import { makeAuthEvent } from "nostr-tools/nip42"
+import { verifyEvent } from "nostr-tools/pure"
+import { normalizeURL } from "nostr-tools/utils"
+import { relaySignIn } from "./relay-status.js"
+import { AUTH_WAIT, CHALLENGE_WAIT } from "./dm-read-auth.js"
+
+/** How a REQ ends when its relay wanted a sign-in we couldn't make (the words nostr-tools uses for it too). */
+export const SIGN_IN_FAILED = "auth was required and attempted, but failed"
+/** Marks a REQ re-sent after a sign-in: it is never re-sent again. */
+const RESENT = Symbol("re-sent after sign-in")
+const DM_KINDS = new Set([4, 1059])
+
+const norm = u => { try { return normalizeURL(u) } catch { return "" } }
+const sleep = ms => new Promise(r => setTimeout(r, ms))
+function within(ms, work) {
+  let t
+  return Promise.race([work, new Promise((_, reject) => { t = setTimeout(() => reject(new Error("sign-in not answered")), ms) })]).finally(() => clearTimeout(t))
+}
+
+// Who is signed in. Until main.jsx hands over the signer, the active account from localStorage, so the account's own
+// lists that arrive at boot (sync.js fetchAccount runs before the first render) are already recognised as its own.
+const bootPubkey = () => { try { return JSON.parse(globalThis.localStorage?.getItem("nv-session") ?? "null")?.pubkey ?? "" } catch { return "" } }
+let me = bootPubkey(), session = null, signer = null
+const blankLists = () => ({ relays: { at: -1, urls: new Set() }, messages: { at: -1, urls: new Set() } })
+let lists = blankLists()
+const declined = new Set() // relays whose sign-in the signer didn't sign: quiet until signInNow
+const tries = new WeakMap() // relay -> { conn, who, p }: the one sign-in on its current connection
+const held = new Map() // relay url -> Set of REQs waiting for `Sign in now` (bunker accounts)
+
+/** main.jsx: the account signed in now and its signer (null when signed out). A new account starts afresh. */
+export function setRelayAuth({ session: s = null, signer: g = null } = {}) {
+  const pk = s?.pubkey ?? ""
+  if (pk !== me) { lists = blankLists(); declined.clear(); held.clear() }
+  me = pk; session = s; signer = g
+}
+
+/** pool.js shows every event that comes in or goes out: the user's own kind 10002 or 10050 (newest wins) is a list. */
+export function sawEvent(ev) {
+  if (ev?.kind !== 10002 && ev?.kind !== 10050) return
+  if (!me || ev.pubkey !== me || !Array.isArray(ev.tags)) return
+  const which = ev.kind === 10002 ? "relays" : "messages", tag = ev.kind === 10002 ? "r" : "relay"
+  if (!(ev.created_at > lists[which].at)) return
+  const urls = ev.tags.filter(t => t[0] === tag && /^wss?:\/\//.test(t[1] ?? "")).map(t => norm(t[1])).filter(Boolean)
+  lists[which] = { at: ev.created_at, urls: new Set(urls) }
+}
+
+/** In Your relays or Messages. */
+export const isOwnRelay = url => { const k = norm(url); return !!k && (lists.relays.urls.has(k) || lists.messages.urls.has(k)) }
+
+/** How this relay gets signed in to: "auto", "button" (a bunker: the user taps Sign in now), or null (never). */
+export function signInMode(url) {
+  if (!me || !signer || signer.readOnly || session?.method === "readonly" || session?.pubkey !== me) return null
+  if (!isOwnRelay(url)) return null
+  return session.method === "nip46" ? "button" : "auto"
+}
+/** For the Relays page: show `Sign in now` for this relay. */
+export const canSignInNow = url => signInMode(url) === "button" || (signInMode(url) === "auto" && declined.has(norm(url)))
+
+// The relay sends its challenge on connect; a CLOSED can beat it by a moment (as dm-read-auth.js challengeOf).
+async function challengeOf(relay) {
+  for (let i = 0; i * 50 < CHALLENGE_WAIT && !relay.challenge; i++) await sleep(50)
+  return relay.challenge
+}
+
+/** The signed AUTH must be exactly the one asked for, by this account. */
+function checkAuth(ev, url, challenge, who) {
+  const tags = ev?.tags ?? []
+  const ok = ev?.kind === 22242 && ev.content === "" && ev.pubkey === who && verifyEvent(ev) &&
+    tags.some(t => t[0] === "challenge" && t[1] === challenge) && tags.some(t => t[0] === "relay" && norm(t[1]) === url)
+  if (!ok) throw new Error("the signer sent back something other than this sign-in")
+  return ev
+}
+
+/** One sign-in on the relay's current connection, shared by everything on it. -> whether it is signed in. */
+function signOnce(relay) {
+  const conn = relay.connectionPromise, url = norm(relay.url)
+  if (!conn) return Promise.resolve(false)
+  const t = tries.get(relay)
+  if (t?.conn === conn) return t.who === me ? t.p : Promise.resolve(false) // signed in as another account: can't again
+  const who = me, g = signer, wait = session?.method === "nip46" ? AUTH_WAIT.nip46 : AUTH_WAIT.other
+  const p = (async () => {
+    // Something else on this connection (a DM read) already sent its AUTH: nostr-tools keeps one; use its answer.
+    if (relay.authPromise) {
+      try { await within(wait, relay.authPromise); relaySignIn(url, "signed-in"); return true } catch { return false }
+    }
+    const challenge = await challengeOf(relay)
+    if (!challenge || relay.connectionPromise !== conn) return false
+    relaySignIn(url, "asked", "signing in")
+    let signed
+    try { signed = checkAuth(await within(wait, g.signEvent(makeAuthEvent(relay.url, challenge))), url, challenge, who) }
+    catch { declined.add(url); relaySignIn(url, "declined"); return false }
+    try { await within(wait, relay.auth(async () => signed)); relaySignIn(url, "signed-in"); return true }
+    catch (err) { relaySignIn(url, "refused", String(err?.message ?? err)); return false }
+  })()
+  tries.set(relay, { conn, who, p })
+  return p
+}
+
+const dmOnly = filters => Array.isArray(filters) && filters.length > 0 && filters.every(f => Array.isArray(f?.kinds) && f.kinds.length > 0 && f.kinds.every(k => DM_KINDS.has(k)))
+
+/**
+ * pool.js's relay.subscribe: `open(filters, params)` opens the REQ, and calls params.onclose(reason, byRelay). A REQ the
+ * relay closes with auth-required is answered by mode: "auto" signs in once and re-sends it; "button" holds it until
+ * `Sign in now` (a one-shot read still ends on its own EOSE timer); otherwise the close goes to the caller as it came.
+ * -> the subscription the caller holds: closing it closes the re-sent REQ too.
+ */
+export function subscribeSignedIn(relay, filters, params, open) {
+  if (!params || params[RESENT] || dmOnly(filters)) return open(filters, params)
+  let state = "live", again = null // live -> waiting (signing in, or held) -> resent | done
+  const url = norm(relay.url)
+  const end = reason => {
+    if (state === "done") return
+    state = "done"
+    held.get(url)?.delete(resend)
+    params.onclose?.(reason)
+  }
+  // Once only, on the relay the sign-in went through (a `Sign in now` may have opened a fresh one).
+  function resend(target) {
+    if (state !== "waiting") return
+    state = "resent"
+    held.get(url)?.delete(resend)
+    try { again = target.subscribe(filters, { ...params, [RESENT]: true, onclose: end }) } catch (err) { state = "waiting"; end(String(err?.message ?? err)) }
+  }
+  const sub = open(filters, {
+    ...params,
+    onclose: (reason, byRelay) => {
+      if (state !== "live") return
+      const mode = byRelay && String(reason ?? "").startsWith("auth-required") ? signInMode(url) : null
+      if (!mode || declined.has(url)) return end(reason)
+      state = "waiting"
+      if (mode === "button") {
+        relaySignIn(url, "asked", "tap Sign in now")
+        if (!held.has(url)) held.set(url, new Set())
+        held.get(url).add(resend)
+        return
+      }
+      // The re-sent REQ gets its own EOSE wait: the first one's timer would end a one-shot read during the sign-in.
+      clearTimeout(sub?.eoseTimeoutHandle)
+      signOnce(relay).then(ok => { if (ok) resend(relay); else end(SIGN_IN_FAILED) }, () => end(SIGN_IN_FAILED))
+    },
+  })
+  // Only a REQ this file took over is closed differently; any other close is nostr-tools' own, as before.
+  const close = sub.close.bind(sub)
+  sub.close = reason => {
+    if (again) return again.close(reason)
+    if (state === "waiting") return end(reason ?? "closed by caller")
+    return close(reason)
+  }
+  return sub
+}
+
+/**
+ * pool.js's relay.publish: `send(event)` sends it. An EVENT refused with auth-required on an "auto" relay is sent once
+ * more after the sign-in's OK; otherwise the refusal goes to the caller (a bunker relay is marked for Sign in now).
+ */
+export function publishSignedIn(relay, event, send) {
+  // A list going out counts only once its signature checks out: a forged 10002 handed to publish must not add a
+  // relay to the ones signed in to (Tron, #2807). Incoming events are verified by the pool before onevent.
+  // Checked on a plain copy: nostr-tools caches "verified" on the event object itself, and a copy made with {...ev}
+  // carries that mark over to whatever fields it was given.
+  if ((event?.kind === 10002 || event?.kind === 10050) && verifyEvent(JSON.parse(JSON.stringify(event)))) sawEvent(event)
+  return send(event).catch(async err => {
+    if (!String(err?.message ?? "").startsWith("auth-required") || DM_KINDS.has(event?.kind)) throw err
+    const url = norm(relay.url), mode = signInMode(url)
+    if (mode === "button") relaySignIn(url, "asked", "tap Sign in now")
+    if (mode !== "auto" || declined.has(url)) throw err
+    if (!(await signOnce(relay))) throw err
+    return send(event)
+  })
+}
+
+/**
+ * The Relays page's `Sign in now`: sign in to `url` once (asking the bunker, or a signer that was declined before),
+ * then re-send the REQs it refused meanwhile. `net` is the pool. -> whether it is signed in.
+ */
+export async function signInNow(url, net) {
+  const key = norm(url)
+  if (!signInMode(key)) return false
+  declined.delete(key)
+  let relay = net.relays.get(key)
+  try {
+    if (!relay?.connected) relay = await net.ensureRelay(key)
+    // This connection already had its one try and it failed: only a fresh connection can try again.
+    const t = tries.get(relay)
+    if (t?.conn === relay.connectionPromise && !(await t.p)) { net.close([key]); relay = await net.ensureRelay(key) }
+  } catch { return false }
+  if (!(await signOnce(relay))) return false
+  for (const resend of [...(held.get(key) ?? [])]) resend(relay)
+  return true
+}
+
+/** Tests: forget everything. */
+export function resetRelayAuth() { setRelayAuth({}); me = ""; lists = blankLists(); declined.clear(); held.clear() }

@@ -120,3 +120,63 @@ test("the relay page: Status, Sign-in, Jobs, Log with Copy log and Check now, in
   assert.equal(checked, 1)
   render(null, el)
 })
+
+// W-O9: a bunker account is never prompted by itself. Its own relay that asked shows `Sign in now`; one tap signs in
+// once, the read the relay refused is sent again, and the feed's note arrives. All in memory: no network.
+test("Sign in now: shown for a bunker on its own relay that asked, one tap signs in once and the read comes through", async () => {
+  const { generateSecretKey, getPublicKey, finalizeEvent, verifyEvent } = await import("nostr-tools/pure")
+  const { LivePool, pool } = await import("../src/net/pool.js")
+  const auth = await import("../src/net/relay-auth.js")
+  const { SIGN_IN_NOW } = await import("../src/screens/RelayStatusPage.jsx")
+  const sk = generateSecretKey(), me = getPublicKey(sk), OWN = "wss://own-paid.example/", OTHER = "wss://lookup-paid.example/"
+  const note = finalizeEvent({ kind: 1, created_at: 1, tags: [], content: "feed" }, generateSecretKey())
+  const sent = []
+  class AuthSocket {
+    static CONNECTING = 0; static OPEN = 1; static CLOSING = 2; static CLOSED = 3
+    constructor(url) { this.url = url; this.readyState = 0; this.authed = false; setTimeout(() => { this.readyState = 1; this.onopen?.(); this.reply(["AUTH", "chal"]) }) }
+    reply(m) { setTimeout(() => this.readyState === 1 && this.onmessage?.({ data: JSON.stringify(m) })) }
+    send(raw) {
+      const [type, a] = JSON.parse(raw)
+      sent.push(type)
+      if (type === "AUTH") { const ok = verifyEvent(a) && a.pubkey === me; this.authed ||= ok; return this.reply(["OK", a.id, ok, ""]) }
+      if (type === "REQ") return this.authed ? (this.reply(["EVENT", a, note]), this.reply(["EOSE", a])) : this.reply(["CLOSED", a, "auth-required: sign in"])
+    }
+    close() { this.readyState = 3; this.onclose?.({}) }
+  }
+  let signs = 0
+  const signer = { signEvent: async t => { signs++; return finalizeEvent(t, sk) } }
+  auth.resetRelayAuth(); book.resetRelayStatus()
+  auth.setRelayAuth({ session: { method: "nip46", pubkey: me }, signer })
+  auth.sawEvent(finalizeEvent({ kind: 10002, created_at: 5, tags: [["r", OWN]], content: "" }, sk))
+  const p = new LivePool({ websocketImplementation: AuthSocket })
+  const until = async f => { for (let i = 0; i < 150 && !f(); i++) await new Promise(r => setTimeout(r, 20)) }
+  const page = (url, el) => render(h(RelayStatusPage, { url, row: null, inMessages: false, probe: { ms: 50 }, onCheck: () => {}, net: p }), el)
+  const button = el => all(el).find(n => n.localName === "button" && n.textContent === SIGN_IN_NOW)
+  try {
+    const got = []
+    const feed = p.subscribeMany([OWN, OTHER], { kinds: [1] }, { onevent: ev => got.push(ev.id) })
+    await until(() => book.getRelayStatus(OWN).signIn === "asked" && book.getRelayStatus(OTHER).signIn === "asked")
+    await new Promise(r => setTimeout(r, 100))
+    assert.equal(signs, 0, "a bunker is not prompted by itself")
+
+    const other = document.createElement("div")
+    page(OTHER, other)
+    assert.equal(button(other), undefined, "never offered on a relay outside your lists")
+    render(null, other)
+
+    const el = document.createElement("div")
+    page(OWN, el)
+    const b = button(el)
+    assert.ok(b, "offered on your own relay")
+    b.l[Object.keys(b.l)[0]]({ type: "click" })
+    await until(() => got.length > 0)
+    assert.deepEqual(got, [note.id], "the refused read was sent again and the note arrived")
+    assert.equal(signs, 1)
+    assert.equal(sent.filter(t => t === "AUTH").length, 1)
+    await until(() => !button(el))
+    assert.equal(button(el), undefined, "gone once signed in")
+    assert.equal(book.getRelayStatus(OWN).signIn, "signed-in")
+    feed.close()
+    render(null, el)
+  } finally { p.destroy(); pool.destroy(); auth.resetRelayAuth() }
+})

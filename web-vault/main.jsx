@@ -19,6 +19,7 @@ import { resetEverything } from "./src/net/reset-all.js"
 import { putProfile } from "./src/net/profiles.js"
 import { forgetAnswers } from "./src/net/search.js"
 import { setActionContext } from "./src/net/actions.js"
+import { setRelayAuth } from "./src/net/relay-auth.js"
 import { setQuoteSource } from "./src/net/quotes.js"
 import { setMeshPeople } from "./src/net/fips-media.js"
 import { SetupBringOver } from "./src/screens/SetupBringOver.jsx"
@@ -119,6 +120,8 @@ function App() {
   const [session, setSession] = useState(loadSession)
   const [signer, setSigner] = useState(() => session && signerFor(session, pool))
   const signerNow = useRef(signer); signerNow.current = signer // box mode signs the box relay's AUTH with whichever signer is current
+  // NIP-42 on the user's own relays signs with whichever account and signer are current (relay-auth.js, W-O9).
+  useEffect(() => { setRelayAuth({ session, signer }) }, [session, signer])
   const [vault, setVault] = useState(null)
   const [account, setAccount] = useState(null)
   const [error, setError] = useState("")

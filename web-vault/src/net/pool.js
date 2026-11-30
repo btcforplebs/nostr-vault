@@ -8,6 +8,7 @@ import { blocklist } from "./never-connect.js"
 import { relayBudget } from "./relay-budget.js"
 import { HIDDEN_PARK_MS, hiddenSockets } from "./hidden-sockets.js"
 import * as status from "./relay-status.js"
+import { publishSignedIn, sawEvent, subscribeSignedIn } from "./relay-auth.js"
 
 // Hosts the iPhone app strips from saved lists because they stopped answering (HavenConfig.deadRelayHosts).
 export const DEAD_RELAY_HOSTS = new Set(["nos.lol", "nostr.mom", "offchain.pub"])
@@ -317,14 +318,24 @@ export class LivePool extends SimplePool {
     // A subscribeMap's relays skip only what it has delivered verified (verifiedOnce), not nostr-tools' set of every
     // id that arrived. Every pool relay comes through ensureRelay, which watches it before subscribeMap subscribes.
     const subscribe = r.subscribe.bind(r)
-    r.subscribe = (filters, params) => {
-      const p = params?.[SEEN_VERIFIED] ? { ...params, alreadyHaveEvent: params[SEEN_VERIFIED] } : params
+    // The REQ itself; onclose also hears whether the relay closed it (relay-auth.js answers an auth-required there).
+    const open = (filters, p) => {
       const onclose = p?.onclose
       let byRelay = false
-      const sub = subscribe(filters, { ...p, onclose: reason => { if (byRelay) status.relayClosedReq(r.url, reason); onclose?.(reason) } })
+      const sub = subscribe(filters, { ...p, onclose: reason => { if (byRelay) status.relayClosedReq(r.url, reason); onclose?.(reason, byRelay) } })
       byRelayClose(sub, () => { byRelay = true })
       return sub
     }
+    r.subscribe = (filters, params) => {
+      const p = params?.[SEEN_VERIFIED] ? { ...params, alreadyHaveEvent: params[SEEN_VERIFIED] } : params
+      // The user's own relay lists (kinds 10002, 10050) as they come in: relay-auth.js signs in only to those relays.
+      const onevent = p?.onevent
+      const q = onevent ? { ...p, onevent: ev => { if (ev?.kind === 10002 || ev?.kind === 10050) sawEvent(ev); onevent(ev) } } : p
+      return subscribeSignedIn(r, filters, q, open)
+    }
+    // An EVENT refused with auth-required on one of the user's own relays is sent once more after the sign-in (relay-auth.js).
+    const publishOne = r.publish.bind(r)
+    r.publish = event => publishSignedIn(r, event, publishOne)
     const notice = r.onnotice
     r.onnotice = msg => { status.relayNotice(r.url, msg); notice?.call(r, msg) }
     const keep = () => { if (r.ws && r.ws.readyState !== 3) this.closing.add(r.ws) }
