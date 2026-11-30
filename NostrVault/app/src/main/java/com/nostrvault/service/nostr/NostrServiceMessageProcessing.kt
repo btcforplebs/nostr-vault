@@ -277,7 +277,9 @@ import com.nostrvault.service.NostrService.Companion.TAG
             }
 
             // Bunker and Amber accounts are never prompted on their own: they get "Sign in now".
-            override fun signsSilently(): Boolean = service.configStore.config.value.activeSigningMode() == "local"
+            // A read-only npub also reports "local" (no key): it never signs in.
+            override fun signsSilently(): Boolean =
+                service.configStore.config.value.activeSigningMode() == "local" && !service.isReadOnlyAccount()
 
             override suspend fun sign(url: String, challenge: String, account: String, silentOnly: Boolean): Pair<String, String>? {
                 if (account.isEmpty() || service.activeHexPubkey != account) return null

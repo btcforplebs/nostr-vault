@@ -203,6 +203,21 @@ class RelayAuthResponderTest {
     }
 
     @Test
+    fun `a socket dialled for another account stays quiet and gives no one up`() {
+        val s = socket() // dialled as aa
+        policy.account0 = "bb"
+        s.send(req)
+        s.relay("""["AUTH","c"]""")
+        s.relay("""["CLOSED","feed-following","auth-required: sign in"]""")
+        assertTrue(policy.signedFor.isEmpty())
+        assertTrue(s.wire.none { it.startsWith("[\"AUTH\"") })
+        assertEquals(RelayStatusBook.SignIn.ASKED, RelayStatusRecorder.status(own)?.signIn)
+        assertTrue("bb is not given up", RelayAuthResponder.signsAutomatically(own))
+        policy.account0 = "aa"
+        assertTrue("aa is not given up", RelayAuthResponder.signsAutomatically(own))
+    }
+
+    @Test
     fun `CLOSE forgets a REQ so it is not resent`() {
         val st = RelayAuthState()
         st.sent(req)

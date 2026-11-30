@@ -163,12 +163,17 @@ class RelayAuthLink internal constructor(val url: String, private val send: (Str
             is RelayAuthState.Step.Sign -> {
                 val who = synchronized(this) { account }
                 RelayAuthResponder.scope.launch {
-                    val signed = RelayAuthResponder.policy()?.let { p ->
-                        if (who.isEmpty() || p.account != who) null
-                        else runCatching { p.sign(url, step.challenge, who, silent) }.getOrNull()
+                    val p = RelayAuthResponder.policy()
+                    // A socket dialled for another account (or none) never signs and
+                    // never writes a give-up: it goes back to Idle and stays quiet.
+                    if (p == null || who.isEmpty() || p.account != who) {
+                        synchronized(this@RelayAuthLink) { if (conn == connection) state.signAborted() }
+                        return@launch
                     }
+                    val signed = runCatching { p.sign(url, step.challenge, who, silent) }.getOrNull()
                     val next = synchronized(this@RelayAuthLink) {
                         if (conn != connection) return@launch
+                        if (signed == null && p.account != who) { state.signAborted(); return@launch }
                         if (signed == null) state.signFailed() else { state.authSent(signed.first); null }
                     }
                     if (next != null) apply(next, conn, silent) else send("[\"AUTH\",${signed!!.second}]")
@@ -272,6 +277,11 @@ class RelayAuthState(private val keep: Int = KEEP) {
 
     fun authSent(id: String) {
         if (phase == Phase.Signing) phase = Phase.Sent(id)
+    }
+
+    /** Signing was not tried (the socket belongs to another account): back to Idle, no give-up. */
+    fun signAborted() {
+        if (phase == Phase.Signing) phase = Phase.Idle
     }
 
     fun signFailed(): Step {

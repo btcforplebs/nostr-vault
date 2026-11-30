@@ -48,6 +48,10 @@ import com.nostrvault.service.NostrService.Companion.TAG
                 temporaryClients.clear()
             }
             closeMetadataPool()
+            // Pooled look-up sockets keep the account they were dialled (and
+            // maybe signed in) as; reusing one for the new account would tie
+            // the two together for that relay.
+            lookupPool.closeAll()
 
             // 4. Clear event state
             events = emptyList()
