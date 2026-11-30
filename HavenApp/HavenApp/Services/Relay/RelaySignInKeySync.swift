@@ -26,8 +26,11 @@ enum RelaySignInKeySync {
     @MainActor
     static func refresh() {
         let source = ownerSource()
-        DispatchQueue.global(qos: .utility).async { push(source) }
+        refreshQueue.async { push(source) }
     }
+
+    /// Serial, so two quick mode flips (local → bunker → local) land in order.
+    private static let refreshQueue = DispatchQueue(label: "RelaySignInKeySync.refresh", qos: .utility)
 
     /// Call off the main thread, right before StartRelayC: a locked key is
     /// derived here. nil hands over "" (needs sign-in).
