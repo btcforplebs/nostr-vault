@@ -168,8 +168,8 @@ class RelayAuthResponderTest {
         policy.refuse = true
         val s = socket()
         s.relay("""["AUTH","c"]""")
-        assertEquals(RelayStatusBook.SignIn.REFUSED, RelayStatusRecorder.status(own)?.signIn)
-        assertEquals("not signed", RelayStatusRecorder.status(own)?.signInDetail)
+        // Not signed is not a refusal: the relay still reads "Asks to sign in" (Sign in now).
+        assertEquals(RelayStatusBook.SignIn.ASKED, RelayStatusRecorder.status(own)?.signIn)
         assertFalse(RelayAuthResponder.signsAutomatically(own))
         policy.refuse = false
         assertTrue("the user can still ask", RelayAuthResponder.signInNow(own))
@@ -199,7 +199,7 @@ class RelayAuthResponderTest {
         policy.account0 = "bb" // switched after this socket opened as aa
         s.relay("""["AUTH","c"]""")
         assertTrue(policy.signedFor.isEmpty())
-        assertEquals(RelayStatusBook.SignIn.REFUSED, RelayStatusRecorder.status(own)?.signIn)
+        assertEquals(RelayStatusBook.SignIn.ASKED, RelayStatusRecorder.status(own)?.signIn)
     }
 
     @Test

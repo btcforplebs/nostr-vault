@@ -180,7 +180,7 @@ class RelayAuthLink internal constructor(val url: String, private val send: (Str
                 step.frames.forEach { send(it) }
             }
             is RelayAuthState.Step.GiveUp -> {
-                RelayStatusRecorder.signInRefused(url, step.why)
+                if (step.byRelay) RelayStatusRecorder.signInRefused(url, step.why)
                 Log.d(TAG, "Sign-in to $url given up: ${step.why}")
                 RelayAuthResponder.giveUp(synchronized(this) { account }, url)
             }
@@ -202,8 +202,12 @@ class RelayAuthState(private val keep: Int = KEEP) {
         data class Sign(val challenge: String) : Step()
         /** The relay accepted the AUTH: send these refused frames again. */
         data class Resend(val frames: List<String>) : Step()
-        /** Stop signing in to this relay for the app run. */
-        data class GiveUp(val why: String) : Step()
+        /**
+         * Stop signing in to this relay for the app run. [byRelay]: the relay
+         * said no; false when we never signed (no key, signer declined), which
+         * leaves the relay at "Asks to sign in" rather than "Sign-in refused".
+         */
+        data class GiveUp(val why: String, val byRelay: Boolean = true) : Step()
     }
 
     private sealed class Phase {
@@ -273,7 +277,7 @@ class RelayAuthState(private val keep: Int = KEEP) {
     fun signFailed(): Step {
         if (phase != Phase.Signing) return Step.None
         phase = Phase.Done(refused = false)
-        return Step.GiveUp("not signed")
+        return Step.GiveUp("not signed", byRelay = false)
     }
 
     /** "Sign in now": a challenge is here and this socket hasn't signed or been refused. */
