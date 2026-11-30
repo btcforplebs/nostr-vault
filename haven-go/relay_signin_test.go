@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -338,7 +339,7 @@ func TestRelaySignInOwnListPolicy(t *testing.T) {
 	config.DmRelays = []string{"wss://dm-file.example.com/"}
 	config.ImportSeedRelays = []string{"wss://purplepag.es"}
 	config.DesktopVaultURLs = []string{"wss://vault.example.com"}
-	config.BlastrRelays = append(config.BlastrRelays, "wss://vault.example.com", "wss://npub1abc.fips", "ws://plain.example.com", "wss://192.168.1.5")
+	config.BlastrRelays = append(config.BlastrRelays, "wss://vault.example.com", "wss://npub1abc.fips", "wss://abc.fips", "wss://abc.fips:443", "wss://npub1x.fips.:443", "wss://ABC.FIPS:7777/", "ws://plain.example.com", "wss://192.168.1.5")
 	resetLiveRelayLists()
 	forgetOwnerRelayLists()
 	save := func(key string, kind int, tags ...nostr.Tag) {
@@ -362,6 +363,10 @@ func TestRelaySignInOwnListPolicy(t *testing.T) {
 		"wss://stranger.example.com":   false, // someone else's list
 		"wss://vault.example.com":      false, // the owner's own Vault
 		"wss://npub1abc.fips":          false, // mesh
+		"wss://abc.fips":               false, // mesh (Tron #2813: a port or trailing dot must not hide it)
+		"wss://abc.fips:443":           false,
+		"wss://npub1x.fips.:443":       false,
+		"wss://ABC.FIPS:7777/":         false,
 		"ws://plain.example.com":       false,
 		"wss://192.168.1.5":            false,
 		"wss://write.example.com/?t=x": false,
@@ -370,5 +375,56 @@ func TestRelaySignInOwnListPolicy(t *testing.T) {
 		if _, got := relaySignInOwnKey(ctx, url); got != want {
 			t.Errorf("%s: own = %v, want %v", url, got, want)
 		}
+	}
+}
+
+// Tron #2813: the status book outlives StartRelayC, so a key change must not
+// leave a "refused" or "signed-in" from the old key, and with no key a relay
+// that refused earlier needs sign-in, not "refused".
+func TestRelaySignInKeyChangeResetsBook(t *testing.T) {
+	const relay = "wss://paid.example.com"
+	sk := signInSetup(t, relay)
+	ctx := context.Background()
+	auth := func() error {
+		ev := &nostr.Event{Kind: nostr.KindClientAuthentication, CreatedAt: nostr.Now(), Tags: nostr.Tags{{"relay", relay}, {"challenge", "c"}}}
+		return signRelayAuth(ctx, relay, ev)
+	}
+	if err := setRelaySignInKey(sk); err != nil {
+		t.Fatal(err)
+	}
+	relaySignIns.mark(relay, relaySignInRefused, "restricted")
+	relaySignIns.mark("wss://other.example.com", relaySignInOK, "")
+	if err := auth(); !errors.Is(err, errSignInGaveUp) {
+		t.Fatalf("refused relay with the same key: %v, want gave up", err)
+	}
+	// The same key again (Sign in now) forgets the refusal only.
+	if err := setRelaySignInKey(sk); err != nil {
+		t.Fatal(err)
+	}
+	if st := relaySignIns.state("wss://other.example.com"); st.State != relaySignInOK {
+		t.Fatalf("same key wiped signed-in: %+v", st)
+	}
+	relaySignIns.mark(relay, relaySignInRefused, "restricted")
+	// Key removed (local → bunker): the book empties, and the relay needs sign-in.
+	if err := setRelaySignInKey(""); err != nil {
+		t.Fatal(err)
+	}
+	if st := relaySignIns.state("wss://other.example.com"); st.State != "" {
+		t.Fatalf("old owner's signed-in survived key removal: %+v", st)
+	}
+	relaySignIns.mark(relay, relaySignInRefused, "restricted") // even if marked again under no key
+	if err := auth(); !errors.Is(err, errSignInNoKey) {
+		t.Fatalf("no key: %v, want no key", err)
+	}
+	if st := relaySignIns.state(relay); st.State != relaySignInNeeded {
+		t.Fatalf("no key: state %q, want %q", st.State, relaySignInNeeded)
+	}
+	// A different key empties the book too.
+	relaySignIns.mark(relay, relaySignInOK, "")
+	if err := setRelaySignInKey(nostr.GeneratePrivateKey()); err != nil {
+		t.Fatal(err)
+	}
+	if st := relaySignIns.state(relay); st.State != "" {
+		t.Fatalf("new key kept old entry: %+v", st)
 	}
 }
