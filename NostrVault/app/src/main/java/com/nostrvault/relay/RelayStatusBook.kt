@@ -164,18 +164,31 @@ class RelayStatusBook(
         }
     }
 
-    private fun RelayStatus.logged(at: Long, text: String): RelayStatus {
-        val last = log.lastOrNull()
-        val lines = if (last != null && last.text == text) {
-            log.dropLast(1) + last.copy(atMs = at, repeats = last.repeats + 1)
-        } else {
-            (log + LogLine(at, text)).takeLast(LOG_LINES)
-        }
-        return copy(log = lines)
-    }
+    private fun RelayStatus.logged(at: Long, text: String): RelayStatus = copy(log = addLogLine(log, text, at))
 
     companion object {
         const val LOG_LINES = 100
+        /** A new line the same as one of the last [LOG_FOLD] lines folds into it. */
+        const val LOG_FOLD = 5
+
+        private val DIGITS = Regex("[0-9]+")
+
+        /** Lines that differ only in their numbers ("Connected · 80 ms") count as the same line. */
+        fun sameLine(a: String, b: String): Boolean = DIGITS.replace(a, "#") == DIGITS.replace(b, "#")
+
+        /**
+         * [log] with [text] added: a repeat of one of the last [LOG_FOLD] lines counts that line up and moves it to
+         * the end, with the newest words and time, so a relay going round the same few lines (Connected, Dropped,
+         * Not answering) keeps one line each. At most [LOG_LINES].
+         */
+        fun addLogLine(log: List<LogLine>, text: String, at: Long): List<LogLine> {
+            for (i in log.indices.reversed().take(LOG_FOLD)) {
+                if (sameLine(log[i].text, text)) {
+                    return log.filterIndexed { j, _ -> j != i } + LogLine(at, text, log[i].repeats + 1)
+                }
+            }
+            return (log + LogLine(at, text)).takeLast(LOG_LINES)
+        }
         const val MAX_RELAYS = 300
         private const val MAX_TEXT = 300
 

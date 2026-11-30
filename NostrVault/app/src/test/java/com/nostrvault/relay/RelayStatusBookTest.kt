@@ -68,11 +68,39 @@ class RelayStatusBookTest {
 
     @Test
     fun logKeepsTheLast100Lines() {
-        repeat(150) { book.notice(url, "n$it") }
+        repeat(150) { book.notice(url, word(it)) }
         val log = book[url]!!.log
         assertEquals(RelayStatusBook.LOG_LINES, log.size)
-        assertEquals("Notice: n50", log.first().text)
-        assertEquals("Notice: n149", log.last().text)
+        assertEquals("Notice: ${word(50)}", log.first().text)
+        assertEquals("Notice: ${word(149)}", log.last().text)
+    }
+
+    /** A different word for each n with no digits in it, so no two fold together. */
+    private fun word(n: Int) = n.toString(26).map { if (it.isDigit()) "qrstuvwxyz"[it - '0'] else it }.joinToString("")
+
+    @Test
+    fun aRelayGoingRoundTheSameLinesKeepsOneEach() {
+        repeat(40) { i ->
+            book.dialing(url)
+            book.opened(url, handshakeMs = 100L + i)
+            book.closed(url, why = "timed out")
+            book.dialing(url)
+            book.failed(url, why = "connection refused")
+        }
+        val log = book[url]!!.log
+        assertEquals(listOf(40, 40, 40), log.map { it.repeats })
+        assertEquals(listOf("Connected · 139 ms", "Dropped: timed out", "Not answering: connection refused"), log.map { it.text })
+    }
+
+    @Test
+    fun foldsOnlyRecentLinesAlikeButForNumbers() {
+        var log = emptyList<RelayStatusBook.LogLine>()
+        for (t in listOf("A", "B", "C", "D", "E", "F")) log = RelayStatusBook.addLogLine(log, t, 1L)
+        assertEquals(7, RelayStatusBook.addLogLine(log, "A", 2L).size)
+        val b = RelayStatusBook.addLogLine(log, "B", 2L)
+        assertEquals(listOf("A", "C", "D", "E", "F", "B"), b.map { it.text })
+        assertEquals(RelayStatusBook.LogLine(2L, "B", 2), b.last())
+        assertEquals(2, RelayStatusBook.addLogLine(listOf(RelayStatusBook.LogLine(1L, "Closed: x")), "Closed: y", 2L).size)
     }
 
     @Test

@@ -278,15 +278,37 @@ struct RelayStatusBook {
     }
 }
 
-private extension RelayStatusBook.RelayStatus {
-    /// Adds a log line; the same words as the last line only count it up.
-    mutating func logged(_ at: Date, _ text: String) {
-        if var last = log.last, last.text == text {
-            last.repeats += 1
-            log[log.count - 1] = RelayStatusBook.LogLine(at: at, text: text, repeats: last.repeats)
-        } else {
-            log.append(RelayStatusBook.LogLine(at: at, text: text))
-            if log.count > RelayStatusBook.logLines { log.removeFirst(log.count - RelayStatusBook.logLines) }
+extension RelayStatusBook {
+    /// A new line the same as one of the last `logFold` lines folds into it.
+    static let logFold = 5
+
+    /// Lines that differ only in their numbers ("Connected · 80 ms") count as the same line.
+    static func sameLine(_ a: String, _ b: String) -> Bool {
+        func shape(_ s: String) -> String { s.replacingOccurrences(of: "[0-9]+", with: "#", options: .regularExpression) }
+        return shape(a) == shape(b)
+    }
+
+    /// `log` with `text` added: a repeat of one of the last `logFold` lines
+    /// counts that line up and moves it to the end, with the newest words
+    /// and time, so a relay going round the same few lines (Connected,
+    /// Dropped, Not answering) keeps one line each. At most `logLines`.
+    static func adding(_ text: String, at: Date, to log: [LogLine]) -> [LogLine] {
+        var log = log
+        for i in stride(from: log.count - 1, through: max(0, log.count - logFold), by: -1) where sameLine(log[i].text, text) {
+            let repeats = log[i].repeats + 1
+            log.remove(at: i)
+            log.append(LogLine(at: at, text: text, repeats: repeats))
+            return log
         }
+        log.append(LogLine(at: at, text: text))
+        if log.count > logLines { log.removeFirst(log.count - logLines) }
+        return log
+    }
+}
+
+private extension RelayStatusBook.RelayStatus {
+    /// Adds a log line; a repeat of a recent line only counts it up.
+    mutating func logged(_ at: Date, _ text: String) {
+        log = RelayStatusBook.adding(text, at: at, to: log)
     }
 }
