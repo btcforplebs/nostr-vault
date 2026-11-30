@@ -12,13 +12,14 @@
 // connection whose AUTH failed isn't tried again; a reconnect is a new connection and may try once. A sign-in the
 // user declined isn't asked again for that relay until `Sign in now`.
 //
-// DM reads and sends (kinds 4 and 1059) keep their own sign-in (dm-read-auth.js, dms.js authFor) and are left to it.
+// DM reads and sends (kinds 4 and 1059) keep their own sign-in (dm-read-auth.js, dms.js authFor) and are left to it;
+// with a bunker the DM reads wait for `Sign in now` too, which re-sends them (resendHeldReads).
 // Nothing here opens a socket except signInNow, which the user asked for. The result goes to relay-status.js.
 import { makeAuthEvent } from "nostr-tools/nip42"
 import { verifyEvent } from "nostr-tools/pure"
 import { normalizeURL } from "nostr-tools/utils"
 import { relaySignIn } from "./relay-status.js"
-import { AUTH_WAIT, CHALLENGE_WAIT } from "./dm-read-auth.js"
+import { AUTH_WAIT, CHALLENGE_WAIT, resendHeldReads } from "./dm-read-auth.js"
 
 /** How a REQ ends when its relay wanted a sign-in we couldn't make (the words nostr-tools uses for it too). */
 export const SIGN_IN_FAILED = "auth was required and attempted, but failed"
@@ -202,6 +203,7 @@ export async function signInNow(url, net) {
   } catch { return false }
   if (!(await signOnce(relay))) return false
   for (const resend of [...(held.get(key) ?? [])]) resend(relay)
+  resendHeldReads(key, relay) // the DM reads a bunker account held for it (dm-read-auth.js)
   return true
 }
 

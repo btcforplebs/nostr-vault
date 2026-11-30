@@ -12,9 +12,10 @@ import { ago } from "../components/time.js"
 import { useBlocks } from "../components/useBlocks.js"
 import { MentionPicker } from "../components/MentionPicker.jsx"
 import { askDmProfiles } from "../net/dm-profiles.js"
-import { DEFAULT_RELAYS, PROFILE_RELAYS, uniq } from "../net/pool.js"
+import { DEFAULT_RELAYS, PROFILE_RELAYS, pool, uniq } from "../net/pool.js"
 import { markRead, onRead, unreadCounts } from "../net/dm-read.js"
 import { forgetDeclinedAuth, getAuthProblems, onAuthProblems } from "../net/dm-read-auth.js"
+import { signInNow } from "../net/relay-auth.js"
 import { conversations, extraRelays, ownDmRelays, needResync, RELAY_CACHE_MS, loadedRecently, forgetUnopened, getMessages, lastPreview, loadMessages, onMessages, openMore, claimResync, onResyncNeeded, watchMessages } from "../net/dms.js"
 import { SkeletonList } from "../components/Loading.jsx"
 import { hiddenFromUnread, useDmTrust } from "../components/useDmTrust.js"
@@ -133,21 +134,33 @@ export function BunkerNote({ ctx }) {
 const hostOf = url => { try { return new URL(url).host } catch { return url } }
 
 /** A relay that wanted a sign-in before showing messages and didn't get one (dm-read-auth.js): say which, in our
- *  words, with Sign in again to ask again (the only way it is asked again: a declined sign-in isn't asked on its own). */
-export function AuthTrouble({ refresh }) {
+ *  words, with Sign in again to ask again (the only way it is asked again: a declined sign-in isn't asked on its own).
+ *  With a bunker nothing signs by itself ("held"): `Sign in now` signs in once to each such relay (relay-auth.js),
+ *  as the relay's own page does, and the reads held for it go again. */
+export function AuthTrouble({ refresh, net = pool }) {
   const [problems, setProblems] = useState(getAuthProblems)
+  const [signing, setSigning] = useState(false)
   useEffect(() => onAuthProblems(() => setProblems(getAuthProblems())), [])
   if (!problems.length) return null
+  const heldUrls = problems.filter(p => p.kind === "held").map(p => p.url)
+  const signIn = async () => {
+    if (signing) return
+    setSigning(true)
+    try { for (const url of heldUrls) await signInNow(url, net).catch(() => false) } finally { setSigning(false) }
+  }
   return (
     <div class="status-line error" role="alert">
       {problems.map(({ url, kind }) => (
         <span key={url} class="dm-auth-problem">
-          {kind === "declined"
+          {kind === "held"
+            ? `${hostOf(url)} asks you to sign in before it shows your messages. `
+            : kind === "declined"
             ? `${hostOf(url)} asks you to sign in before it shows your messages, and your signer didn't. `
             : `${hostOf(url)} turned down your sign-in, so messages kept there can't be read here. `}
         </span>
       ))}
-      <button type="button" class="small" onClick={refresh}>Sign in again</button>
+      {heldUrls.length > 0 && <button type="button" class="small" disabled={signing} onClick={signIn}>Sign in now</button>}
+      {heldUrls.length < problems.length && <button type="button" class="small" onClick={refresh}>Sign in again</button>}
     </div>
   )
 }

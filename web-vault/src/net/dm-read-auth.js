@@ -14,6 +14,13 @@
 // fresh socket; the live subscription on that relay was getting nothing from it anyway.
 // When the signer doesn't sign (the user declined), that relay isn't asked about again until forgetDeclinedAuth(),
 // which the explicit Refresh / Try again call: coming back to the tab must not bring the prompt back.
+//
+// A bunker (NIP-46) account never signs here by itself (Logen, df3ddfa2): every sign-in is a prompt on the user's
+// other device. A read the relay closed with auth-required ends at once as HELD, the relay is marked "asked" and the
+// Relays page offers `Sign in now` (relay-auth.js signInNow), which signs in once and hands the connection to
+// resendHeldReads: the live subscriptions still open read on it again, and onReadSignedIn's listeners (dms.js) make
+// the screens look again, for what the one-shot loads missed.
+// A key in the browser or a NIP-07 extension keeps signing by itself.
 import { makeAuthEvent } from "nostr-tools/nip42"
 import { normalizeURL } from "nostr-tools/utils"
 import { relaySignIn } from "./relay-status.js"
@@ -21,6 +28,8 @@ import { relaySignIn } from "./relay-status.js"
 /** How a relay's REQ ends when its AUTH was refused or never answered. */
 export const AUTH_FAILED = "auth was required and attempted, but failed"
 export const NOT_SIGNED = "auth-required: not signed"
+/** How a bunker account's read ends when the relay asked for a sign-in: it waits for `Sign in now`. */
+export const HELD = "auth-required: tap Sign in now"
 /** A live subscription stops reopening a relay after this many refused AUTHs (each one is a signature). */
 export const MAX_REFUSED = 2
 /** How long a live subscription waits before opening a relay again, by try. */
@@ -42,6 +51,25 @@ const setProblem = (url, kind) => {
   if (kind) problems.set(url, kind); else problems.delete(url)
   for (const cb of problemListeners) cb()
 }
+// relay -> Set of reopen(relay): live reads waiting for `Sign in now` (bunker accounts).
+const held = new Map()
+const holdRead = (url, reopen) => {
+  if (!held.has(url)) held.set(url, new Set())
+  held.get(url).add(reopen)
+  return () => held.get(url)?.delete(reopen)
+}
+const signedInListeners = new Set()
+/** `cb([url])` once `Sign in now` signed in to a relay. -> off() */
+export function onReadSignedIn(cb) { signedInListeners.add(cb); return () => signedInListeners.delete(cb) }
+/** relay-auth.js signInNow: `relay` is signed in now; the reads held for it read again on it. */
+export function resendHeldReads(url, relay) {
+  const key = norm(url)
+  setProblem(key, null)
+  for (const reopen of [...(held.get(key) ?? [])]) reopen(relay)
+  const urls = [key]
+  for (const cb of signedInListeners) { try { cb(urls) } catch {} }
+}
+
 /** Refresh / Try again: ask the signer again about relays it didn't sign for, and forget what the screens said. */
 export function forgetDeclinedAuth() {
   declined.clear()
@@ -107,11 +135,11 @@ async function authOnce(relay, url, sign, who, authWait, drop) {
  * closed; `onclose([{ url, reason }])` once every relay has closed. -> { close() }, which closes every REQ, the
  * re-sent ones included.
  */
-export function authedSubscribe(net, urls, filter, { onevent, oneose, onclose, maxWait = 8000, sign, who = "", authWait = AUTH_WAIT.other, drop = dropConnection(net), retry } = {}) {
+export function authedSubscribe(net, urls, filter, { onevent, oneose, onclose, maxWait = 8000, sign, who = "", authWait = AUTH_WAIT.other, drop = dropConnection(net), retry, button = false } = {}) {
   const list = [...new Set(urls.map(norm).filter(Boolean))]
   // `answered`: the connection this relay's REQ was AUTHed on. Refused again on it means no further AUTH can help.
   // `tries`: reopenings since the relay last answered; `refusals`: AUTH_FAILED ends, which stop it at MAX_REFUSED.
-  const relays = new Map(list.map(url => [url, { sub: null, eosed: false, done: false, reason: "", answered: null, tries: 0, refusals: 0, timer: null }]))
+  const relays = new Map(list.map(url => [url, { sub: null, eosed: false, done: false, reason: "", answered: null, tries: 0, refusals: 0, timer: null, release: null }]))
   const seen = new Set()
   let closed = false, eoseSent = false, closeSent = false
   const check = () => {
@@ -151,6 +179,7 @@ export function authedSubscribe(net, urls, filter, { onevent, oneose, onclose, m
         if (!why.startsWith("auth-required")) return end(url, r, why)
         if (declined.has(url)) return end(url, r, NOT_SIGNED)
         if (r.answered && r.answered === relay.connectionPromise) return end(url, r, AUTH_FAILED) // already AUTHed on this connection
+        if (button) return hold(url, r)
         authOnce(relay, url, sign, who, authWait, drop).then(ok => {
           if (!ok) return end(url, r, declined.has(url) ? NOT_SIGNED : AUTH_FAILED)
           if (ok.conn === r.answered) return end(url, r, AUTH_FAILED)
@@ -161,6 +190,20 @@ export function authedSubscribe(net, urls, filter, { onevent, oneose, onclose, m
       },
     })
     r.sub = sub
+  }
+  // A bunker account: nothing is signed here. The read ends now (a one-shot load isn't kept waiting) and, while this
+  // subscription is open, reads again on the connection `Sign in now` signed in.
+  const hold = (url, r) => {
+    relaySignIn(url, "asked", "tap Sign in now")
+    setProblem(url, "held")
+    r.release?.()
+    r.release = holdRead(url, target => {
+      r.release?.(); r.release = null
+      if (closed) return
+      r.done = false; r.reason = ""; r.tries = 0; r.answered = target.connectionPromise
+      open(url, target, r)
+    })
+    finalEnd(r, HELD)
   }
   if (!list.length) queueMicrotask(check)
   function start(url) {
@@ -184,7 +227,7 @@ export function authedSubscribe(net, urls, filter, { onevent, oneose, onclose, m
   return {
     close() {
       closed = true
-      for (const r of relays.values()) { clearTimeout(r.timer); const s = r.sub; r.sub = null; try { s?.close() } catch {} }
+      for (const r of relays.values()) { clearTimeout(r.timer); r.release?.(); r.release = null; const s = r.sub; r.sub = null; try { s?.close() } catch {} }
     },
   }
 }
@@ -193,13 +236,19 @@ export function authedSubscribe(net, urls, filter, { onevent, oneose, onclose, m
 const dropConnection = net => (url, relay) => { if (!net.relays || net.relays.get(norm(url)) === relay) net.close([url]) }
 
 /** A query that answers AUTH and always ends: the events in by EOSE everywhere, or by the time an AUTH and a full
- *  wait could take. -> events */
-export function queryWithAuth(net, urls, filter, { maxWait = 8000, authWait = AUTH_WAIT.other, sign, who, drop = dropConnection(net) } = {}) {
-  return new Promise(resolve => {
+ *  wait could take. -> events. Rejects when every relay was held for `Sign in now` (a bunker account): nothing was
+ *  read, so the caller mustn't count those relays as read. */
+export function queryWithAuth(net, urls, filter, { maxWait = 8000, authWait = AUTH_WAIT.other, sign, who, drop = dropConnection(net), button = false } = {}) {
+  return new Promise((resolve, reject) => {
     const events = []
     let done = false, sub = null
-    const finish = () => { if (done) return; done = true; clearTimeout(timer); sub?.close(); resolve(events) }
+    // EOSE waits a microtask: when the relays all ended in one go, their closes (and why) come right after it.
+    const finish = ends => {
+      if (done) return
+      done = true; clearTimeout(timer); sub?.close()
+      if (ends?.length && ends.every(e => e.reason === HELD)) reject(new Error(HELD)); else resolve(events)
+    }
     const timer = setTimeout(finish, maxWait + 2 * authWait + 2000) // a sign and an AUTH answer, each up to authWait
-    sub = authedSubscribe(net, urls, filter, { maxWait, authWait, sign, who, drop, onevent: ev => events.push(ev), oneose: finish, onclose: finish })
+    sub = authedSubscribe(net, urls, filter, { maxWait, authWait, sign, who, drop, button, onevent: ev => events.push(ev), oneose: () => queueMicrotask(() => finish()), onclose: finish })
   })
 }

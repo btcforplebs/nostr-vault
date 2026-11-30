@@ -16,7 +16,7 @@ import { deviceKey, routeClient } from "../haven/vault.js"
 import { pool, DEFAULT_RELAYS, isLoopback, relayLists, uniq } from "./pool.js"
 import { extensionCrypto, WRONG_ACCOUNT } from "../signer/nip07.js"
 import { checkSigned } from "./sync.js"
-import { AUTH_WAIT, LIVE_RETRY, authedSubscribe, forgetDeclinedAuth, queryWithAuth } from "./dm-read-auth.js"
+import { AUTH_WAIT, LIVE_RETRY, authedSubscribe, forgetDeclinedAuth, onReadSignedIn, queryWithAuth } from "./dm-read-auth.js"
 import { chunkBytesFor, dmCache } from "./dm-cache.js"
 import { settleWatch } from "./settle-early.js"
 import { fileContentOf, isFileLink, isVideoLink } from "./dm-file.js"
@@ -343,7 +343,8 @@ export function loadMessages(ctx, relays, opts = {}) {
 }
 
 // The DM reads answer AUTH (dm-read-auth.js): a Haven inbox hands its wraps only to its owner. `net` is for tests.
-const readSigning = ctx => ({ sign: (url, template) => authFor(ctx, url)(template), who: ctx.session?.pubkey, authWait: ctx.session?.method === "nip46" ? AUTH_WAIT.nip46 : AUTH_WAIT.other })
+// A bunker account signs in only from `Sign in now` (`button`, Logen df3ddfa2); once it has, the screens look again.
+const readSigning = ctx => ({ sign: (url, template) => authFor(ctx, url)(template), who: ctx.session?.pubkey, authWait: ctx.session?.method === "nip46" ? AUTH_WAIT.nip46 : AUTH_WAIT.other, button: ctx.session?.method === "nip46" })
 async function load({ vault, session, signer }, relays, { crypto, net = pool, wait = 8000, chat, clock = Date.now, cache = {}, full = false,
   query = (r, f, o) => queryWithAuth(net, r, f, { ...o, ...readSigning({ session, signer }) }) } = {}) {
   const me = session.pubkey
@@ -529,6 +530,7 @@ const resyncListeners = new Set()
 export function onResyncNeeded(cb) { resyncListeners.add(cb); return () => resyncListeners.delete(cb) }
 /** Tell the screens to look again on `urls` (relays they weren't reading: a dropped socket, or an inbox found late). */
 export const needResync = urls => { for (const cb of resyncListeners) cb(urls) }
+onReadSignedIn(needResync) // `Sign in now` signed in to an inbox a bunker account's reads were held on
 
 // A send shows at once as a "pending:<n>" bubble (the iPhone's optimistic append, DMService sendNIP17DM), becomes the
 // real message once one of their relays took it, and stays as a failed bubble (`failed`: our sentence) when none did,
