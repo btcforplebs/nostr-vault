@@ -11,6 +11,7 @@ extension FeedService {
         self.zappedEventIds = result.zappedEventIds
         self.myReactions = result.myReactions
         self.retractedReactionIds = result.retractedReactionIds
+        self.repostedEventIds = result.repostedEventIds
         #if DEBUG
         print("FeedService: Loaded \(result.likedEventIds.count) likes, \(result.zappedEventIds.count) zaps for account \(key.prefix(8))")
         #endif
@@ -44,6 +45,7 @@ extension FeedService {
                 zappedEventIds: zappedEventIds,
                 myReactions: myReactions,
                 retractedReactionIds: retractedReactionIds,
+                repostedEventIds: repostedEventIds,
                 account: loadedSnapshotNpub
             ),
             forKey: loadedSnapshotNpub

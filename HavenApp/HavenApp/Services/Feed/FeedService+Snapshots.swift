@@ -66,10 +66,12 @@ extension FeedService {
         noteStats = snap.noteStats
         likedEventIds = snap.likedEventIds
         zappedEventIds = snap.zappedEventIds
-        // Which emoji went with each like lives only in the account's file.
+        // Which emoji went with each like, and which notes this account
+        // reposted, live only in the account's file.
         let saved = EngagementTracker.loadInteractionState(forKey: key)
         myReactions = saved.myReactions
         retractedReactionIds = saved.retractedReactionIds
+        repostedEventIds = saved.repostedEventIds
         contactListContent = snap.contactListContent
         contactListPTags = snap.contactListPTags
         lastFetchedContactCount = snap.lastFetchedContactCount
@@ -107,6 +109,7 @@ extension FeedService {
         likedEventIds.removeAll()
         myReactions.removeAll()
         retractedReactionIds.removeAll()
+        repostedEventIds.removeAll()
         zappedEventIds.removeAll()
         contactListContent = ""
         contactListPTags.removeAll()
