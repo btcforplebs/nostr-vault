@@ -283,6 +283,8 @@ extension FeedService {
         for url in relays {
             let c = WebSocketClient()
             c.isTemporary = true
+            // Your own follow list, from your own relays: NIP-42 (A-O9).
+            c.answerRelayAuth()
             clients.append(c)
 
             c.messageSubject

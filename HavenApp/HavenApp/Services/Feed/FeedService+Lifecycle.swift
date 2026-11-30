@@ -46,7 +46,10 @@ extension FeedService {
         // This prevents unnecessary relay disconnections when switching between accounts
         // that have cached state. We'll disconnect later if needed during refresh().
         let hasSnapshot = accountSnapshots[newKey] != nil || diskSnapshotExists(forKey: newKey)
-        if !hasSnapshot {
+        // A socket signed in (NIP-42) as the previous account would carry this
+        // account's REQs and tie the two together for that relay: new sockets.
+        let signedIn = feedClients.values.contains { $0.signedInAccount != nil }
+        if !hasSnapshot || signedIn {
             // No snapshot — will need fresh data, so disconnect now.
             disconnectFeedClients()
         } else {

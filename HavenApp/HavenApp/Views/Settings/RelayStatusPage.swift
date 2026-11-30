@@ -4,7 +4,8 @@ import SwiftUI
 /// page plan A-O10, RESEARCH/NV_RELAYS_PAGE_PLAN_2026_11_29.md §3): Status,
 /// Sign-in, Jobs and a Log of what this app run saw, then Never connect and
 /// Remove relay. Job switches edit the Relays page's draft, so they wait
-/// for its Save. Signing in from here waits for A-O9. Twin of Android's
+/// for its Save. "Sign in now" answers the relay's waiting challenge
+/// (`RelayAuthResponder`, A-O9). Twin of Android's
 /// `RelayStatusScreen.kt` (D-O10).
 struct RelayStatusPage: View {
     let url: String
@@ -58,6 +59,12 @@ struct RelayStatusPage: View {
 
                 Section {
                     LabeledContent("Sign-in", value: RelayStatusLine.signInText(status))
+                    // A-O9: a bunker account is never prompted on its own; a
+                    // declined signer isn't asked again until this tap.
+                    if status?.signIn == .asked, RelayAuthResponder.shared.canSignInNow(url) {
+                        Button("Sign in now") { RelayAuthResponder.shared.signInNow(url) }
+                            .tint(.havenPurple)
+                    }
                 } header: {
                     Text("Sign-in")
                 } footer: {

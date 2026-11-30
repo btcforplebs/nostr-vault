@@ -1,0 +1,487 @@
+import Foundation
+
+/// NIP-42 sign-in on the feed and post sockets (Relays page plan A-O9,
+/// RESEARCH/NV_RELAYS_PAGE_PLAN_2026_11_29.md §4). Until now only the DM
+/// read (`DMReadAuth`) and the own Vault answered a relay's AUTH; a paid
+/// relay in your own list kept the feed empty and refused your posts
+/// without a word. Twin of Android's `RelayAuthResponder.kt` (D-O9 #2808)
+/// and web's `net/relay-auth.js` (W-O9 #2807).
+///
+/// The rules (Logen, via Tod 2026-11-29):
+/// - Sign in only to relays in your own lists (Your relays + Messages, with
+///   your Vaults). Never to look-up relays or a follow's relay.
+/// - Automatically only when the key is in the app. A bunker account is
+///   never prompted on its own: the relay shows "Asks to sign in" and the
+///   relay page's "Sign in now" calls `signInNow`. A read-only account never
+///   signs and is never shown as refused.
+/// - One AUTH per connection, never a loop (DMReadAuth's rule): a relay that
+///   turns the AUTH down, or refuses again after accepting it, is given up
+///   on for this app run, and a signer that didn't sign is not asked again.
+/// - A socket signs only as the account it was dialled for.
+///
+/// Results go into `RelayStatusRecorder`, and the REQs and EVENTs the relay
+/// refused with "auth-required:" are sent again after its OK. Sockets made
+/// with `WebSocketClient.answerRelayAuth()` feed every frame they send and
+/// receive through a `RelayAuthLink`.
+///
+/// Free of app types (the app installs a `Policy` and a signer), so
+/// `MediaLogicTests` compiles it.
+final class RelayAuthResponder: @unchecked Sendable {
+    static let shared = RelayAuthResponder()
+
+    /// What the responder knows about the active account. Set on the main
+    /// queue by `NostrService.installRelayAuth` whenever the config changes.
+    struct Policy: Equatable {
+        /// The active account's hex pubkey, or "".
+        var account: String = ""
+        /// `RelayStatusBook.key`s of the active account's own relays.
+        var ownKeys: Set<String> = []
+        /// The key is in the app: sign in without asking anyone.
+        var signsSilently = false
+        /// The account can sign at all (key or bunker): not read-only.
+        var canSign = false
+    }
+
+    /// Signs a kind 22242 for `url` and `challenge` as `account`: the event's
+    /// id and the whole `["AUTH", …]` frame, or nil (declined, no key, the
+    /// account changed).
+    typealias Signer = @Sendable (_ url: String, _ challenge: String, _ account: String) async -> (id: String, message: String)?
+
+    private let lock = NSLock()
+    private var policy = Policy()
+    private var signer: Signer?
+    private var links: [String: [Weak]] = [:]
+    /// "account|relay key" pairs whose sign-in failed this app run.
+    private var givenUp = Set<String>()
+
+    private struct Weak { weak var link: RelayAuthLink? }
+
+    init() {}
+
+    func install(signer: @escaping Signer) {
+        lock.lock(); self.signer = signer; lock.unlock()
+    }
+
+    func update(_ policy: Policy) {
+        lock.lock(); self.policy = policy; lock.unlock()
+    }
+
+    var currentPolicy: Policy {
+        lock.lock(); defer { lock.unlock() }
+        return policy
+    }
+
+    var currentSigner: Signer? {
+        lock.lock(); defer { lock.unlock() }
+        return signer
+    }
+
+    func isOwnRelay(_ url: String) -> Bool {
+        let key = RelayStatusBook.key(url)
+        lock.lock(); defer { lock.unlock() }
+        return !key.isEmpty && policy.ownKeys.contains(key)
+    }
+
+    /// Whether this account signs in to `url` without anyone asking.
+    func signsAutomatically(_ url: String) -> Bool {
+        let key = RelayStatusBook.key(url)
+        lock.lock(); defer { lock.unlock() }
+        let account = policy.account
+        return !account.isEmpty && policy.signsSilently && policy.ownKeys.contains(key)
+            && !givenUp.contains("\(account)|\(key)")
+    }
+
+    /// The relay page shows "Sign in now": an own relay, an account that can
+    /// sign, and an open connection with a challenge it hasn't answered.
+    func canSignInNow(_ url: String) -> Bool {
+        let key = RelayStatusBook.key(url)
+        lock.lock()
+        let allowed = !policy.account.isEmpty && policy.canSign && policy.ownKeys.contains(key)
+        let open = (links[key] ?? []).compactMap(\.link)
+        lock.unlock()
+        return allowed && open.contains { $0.mayShowSignInNow }
+    }
+
+    /// The relay page's "Sign in now": sign in on every open connection to
+    /// `url` that has a challenge waiting, asking a bunker if need be. Clears
+    /// an earlier give-up for this relay (the user asked). True when at least
+    /// one connection started signing.
+    @discardableResult
+    func signInNow(_ url: String) -> Bool {
+        let key = RelayStatusBook.key(url)
+        lock.lock()
+        let p = policy
+        let allowed = !p.account.isEmpty && p.canSign && p.ownKeys.contains(key)
+        if allowed { givenUp.remove("\(p.account)|\(key)") }
+        let open = (links[key] ?? []).compactMap(\.link)
+        lock.unlock()
+        guard allowed else { return false }
+        var started = false
+        for link in open where link.signInNow() { started = true }
+        return started
+    }
+
+    func giveUp(account: String, url: String) {
+        guard !account.isEmpty else { return }
+        let key = RelayStatusBook.key(url)
+        lock.lock(); givenUp.insert("\(account)|\(key)"); lock.unlock()
+    }
+
+    func register(_ link: RelayAuthLink, url: String) {
+        let key = RelayStatusBook.key(url)
+        lock.lock()
+        var list = (links[key] ?? []).filter { $0.link != nil && $0.link !== link }
+        list.append(Weak(link: link))
+        links[key] = list
+        lock.unlock()
+    }
+
+    func release(_ link: RelayAuthLink) {
+        lock.lock()
+        for (key, list) in links {
+            let kept = list.filter { $0.link != nil && $0.link !== link }
+            links[key] = kept.isEmpty ? nil : kept
+        }
+        lock.unlock()
+    }
+
+    /// Tests only.
+    func reset() {
+        lock.lock()
+        policy = Policy(); signer = nil; links = [:]; givenUp = []
+        lock.unlock()
+    }
+}
+
+/// One socket's NIP-42 glue, shared by its receive callback, its senders and
+/// the signer. `newSocket` starts a fresh state for each socket dialled.
+final class RelayAuthLink: @unchecked Sendable {
+    private let responder: RelayAuthResponder
+    private let recorder: RelayStatusRecorder
+    private let send: (String) -> Void
+    private let lock = NSLock()
+    private var state = RelayAuthState()
+    /// Bumped by `newSocket` and `closed`; a signature for an older socket is dropped.
+    private var connection = 0
+    private var url = ""
+    /// The account this socket was dialled for.
+    private var account = ""
+
+    init(responder: RelayAuthResponder = .shared, recorder: RelayStatusRecorder = .shared, send: @escaping (String) -> Void) {
+        self.responder = responder
+        self.recorder = recorder
+        self.send = send
+    }
+
+    deinit { responder.release(self) }
+
+    /// A new socket to `url` is being dialled. URLSession may queue frames
+    /// sent before the handshake, and they ride this socket: so from the dial.
+    func newSocket(url: String) {
+        lock.lock()
+        state = RelayAuthState()
+        connection += 1
+        self.url = url
+        account = responder.currentPolicy.account
+        lock.unlock()
+        responder.register(self, url: url)
+    }
+
+    /// Our own disconnect: nothing waits on this socket any more.
+    func closed() {
+        lock.lock()
+        state = RelayAuthState()
+        connection += 1
+        lock.unlock()
+    }
+
+    /// The account this socket signed in as (or is signing in as), else nil.
+    var signedAccount: String? {
+        lock.lock(); defer { lock.unlock() }
+        return state.hasSigned ? account : nil
+    }
+
+    /// A frame this client sends: REQs and EVENTs are kept for a resend, CLOSE forgets one.
+    func sent(_ text: String) {
+        guard RelayAuthState.isKept(text) else { return }
+        lock.lock(); state.sent(text); lock.unlock()
+    }
+
+    /// A frame from the relay; only AUTH, CLOSED and OK are read.
+    func receive(_ text: String) {
+        guard RelayAuthState.isRead(text), let frame = RelayFrame.parse(text) else { return }
+        let url = currentURL
+        let auto = { [responder] in responder.signsAutomatically(url) }
+        lock.lock()
+        let step = state.receive(type: frame.type, json: frame.json, auto: auto)
+        let conn = connection
+        lock.unlock()
+        apply(step, conn: conn)
+    }
+
+    /// True while the relay refused `id` for sign-in and this socket is still
+    /// signing in: the caller keeps waiting for the answer to the resend.
+    func awaitsRetry(_ id: String) -> Bool {
+        let url = currentURL
+        let auto = { [responder] in responder.signsAutomatically(url) }
+        lock.lock(); defer { lock.unlock() }
+        return state.awaitsRetry(id, auto: auto)
+    }
+
+    var mayShowSignInNow: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return state.maySignManually
+    }
+
+    func signInNow() -> Bool {
+        lock.lock()
+        let step = state.signManually()
+        let conn = connection
+        lock.unlock()
+        guard case .sign = step else { return false }
+        apply(step, conn: conn)
+        return true
+    }
+
+    private var currentURL: String {
+        lock.lock(); defer { lock.unlock() }
+        return url
+    }
+
+    private func abortSign(conn: Int) {
+        lock.lock()
+        if conn == connection { state.signAborted() }
+        lock.unlock()
+    }
+
+    private func finishSign(_ signed: (id: String, message: String)?, conn: Int, who: String) {
+        lock.lock()
+        guard conn == connection else { lock.unlock(); return }
+        guard let signed else {
+            // The account switched while signing: not a failure of this one.
+            let next = responder.currentPolicy.account != who ? RelayAuthState.Step.none : state.signFailed()
+            if case .none = next { state.signAborted() }
+            lock.unlock()
+            apply(next, conn: conn)
+            return
+        }
+        state.authSent(id: signed.id)
+        lock.unlock()
+        send(signed.message)
+    }
+
+    private func apply(_ step: RelayAuthState.Step, conn: Int) {
+        lock.lock()
+        let who = account, url = self.url
+        lock.unlock()
+        switch step {
+        case .none:
+            return
+        case .sign(let challenge):
+            let responder = self.responder
+            Task { [weak self] in
+                guard let self else { return }
+                // A socket dialled for another account (or none) never signs
+                // and never gives anyone up: back to Idle, quiet.
+                guard !who.isEmpty, responder.currentPolicy.account == who, let signer = responder.currentSigner else {
+                    self.abortSign(conn: conn)
+                    return
+                }
+                let signed = await signer(url, challenge, who)
+                self.finishSign(signed, conn: conn, who: who)
+            }
+        case .resend(let frames):
+            recorder.signedIn(url)
+            #if DEBUG
+            print("RelayAuth: signed in to \(url): sending \(frames.count) refused frame(s) again")
+            #endif
+            frames.forEach(send)
+        case .giveUp(let why, let byRelay):
+            // Not signed (no key, signer declined) stays "Asks to sign in":
+            // the relay never said no.
+            if byRelay { recorder.signInRefused(url, why: why) }
+            #if DEBUG
+            print("RelayAuth: sign-in to \(url) given up: \(why)")
+            #endif
+            responder.giveUp(account: who, url: url)
+        }
+    }
+}
+
+/// The NIP-42 answer on one socket, free of signing so plain unit tests run
+/// it. Feed it every REQ / EVENT / CLOSE sent (`sent`) and every AUTH /
+/// CLOSED / OK received (`receive`).
+struct RelayAuthState {
+    enum Step: Equatable {
+        case none
+        /// Sign a kind 22242 for this challenge, then `authSent` its id (or `signFailed`).
+        case sign(challenge: String)
+        /// The relay accepted the AUTH: send these refused frames again.
+        case resend([String])
+        /// Stop signing in to this relay for the app run. `byRelay`: the
+        /// relay said no; false when we never signed (no key, signer
+        /// declined), which leaves the relay at "Asks to sign in".
+        case giveUp(String, byRelay: Bool)
+    }
+
+    private enum Phase: Equatable {
+        case idle, signing, sent(String), accepted
+        /// `refused`: the relay said no (a manual retry won't help on this socket).
+        case done(refused: Bool)
+    }
+
+    static let keep = 200
+    static let authRequired = "auth-required"
+
+    private(set) var challenge: String?
+    private var phase = Phase.idle
+    /// REQ sub id or EVENT id -> the frame; `order` oldest first, at most `keep`.
+    private var frames: [String: String] = [:]
+    private var order: [String] = []
+    private var waiting: [String] = []
+
+    init() {}
+
+    /// Signing, sent or accepted: this socket carries an identity.
+    var hasSigned: Bool {
+        switch phase {
+        case .signing, .sent, .accepted: return true
+        default: return false
+        }
+    }
+
+    /// "Sign in now" would do something on this socket.
+    var maySignManually: Bool {
+        challenge != nil && (phase == .idle || phase == .done(refused: false))
+    }
+
+    mutating func sent(_ text: String) {
+        if text.hasPrefix("[\"EVENT\"") {
+            guard let json = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [Any],
+                  json.count >= 2, let event = json[1] as? [String: Any], let id = event["id"] as? String else { return }
+            keep(id, text)
+        } else if let subId = Self.subId(text, prefix: "[\"REQ\",") {
+            keep(subId, text)
+        } else if let subId = Self.subId(text, prefix: "[\"CLOSE\",") {
+            frames[subId] = nil
+            order.removeAll { $0 == subId }
+            waiting.removeAll { $0 == subId }
+        }
+    }
+
+    mutating func receive(type: String, json: [Any], auto: () -> Bool) -> Step {
+        func str(_ i: Int) -> String? { json.count > i ? json[i] as? String : nil }
+        switch type {
+        case "AUTH":
+            guard let value = str(1), !value.isEmpty, phase == .idle else { return .none }
+            challenge = value
+            return startIfAllowed(auto)
+        case "CLOSED":
+            return refused(str(1), reason: str(2), auto: auto)
+        case "OK":
+            let accepted = json.count > 2 ? (json[2] as? Bool) : nil
+            if case .sent(let authId) = phase, str(1) == authId {
+                guard accepted == true else {
+                    phase = .done(refused: true)
+                    let note = str(3) ?? ""
+                    return .giveUp(note.isEmpty ? "refused" : "refused: \(note)", byRelay: true)
+                }
+                phase = .accepted
+                let again = waiting.compactMap { frames[$0] }
+                waiting = []
+                return .resend(again)
+            }
+            if accepted == false { return refused(str(1), reason: str(3), auto: auto) }
+            return .none
+        default:
+            return .none
+        }
+    }
+
+    mutating func authSent(id: String) {
+        if phase == .signing { phase = .sent(id) }
+    }
+
+    /// Signing was not tried (the socket belongs to another account): back to Idle, no give-up.
+    mutating func signAborted() {
+        if phase == .signing { phase = .idle }
+    }
+
+    mutating func signFailed() -> Step {
+        guard phase == .signing else { return .none }
+        phase = .done(refused: false)
+        return .giveUp("not signed", byRelay: false)
+    }
+
+    /// "Sign in now": a challenge is here and this socket hasn't signed or been refused.
+    mutating func signManually() -> Step {
+        guard let challenge, maySignManually else { return .none }
+        phase = .signing
+        return .sign(challenge: challenge)
+    }
+
+    func awaitsRetry(_ id: String, auto: () -> Bool) -> Bool {
+        guard waiting.contains(id) else { return false }
+        switch phase {
+        case .signing, .sent: return true
+        // Refused before the challenge came: it is on its way.
+        case .idle: return challenge == nil && auto()
+        default: return false
+        }
+    }
+
+    private mutating func refused(_ id: String?, reason: String?, auto: () -> Bool) -> Step {
+        guard let id, let reason, reason.hasPrefix(Self.authRequired), frames[id] != nil else { return .none }
+        switch phase {
+        case .accepted:
+            phase = .done(refused: true)
+            return .giveUp("still refused after sign-in: \(reason)", byRelay: true)
+        case .done:
+            return .none
+        case .idle, .signing, .sent:
+            if !waiting.contains(id) { waiting.append(id) }
+            return startIfAllowed(auto)
+        }
+    }
+
+    /// `auto` is asked last: it reads the account's lists and signer.
+    private mutating func startIfAllowed(_ auto: () -> Bool) -> Step {
+        guard phase == .idle, let challenge, auto() else { return .none }
+        phase = .signing
+        return .sign(challenge: challenge)
+    }
+
+    private mutating func keep(_ id: String, _ text: String) {
+        if frames[id] != nil { order.removeAll { $0 == id } }
+        frames[id] = text
+        order.append(id)
+        while order.count > Self.keep {
+            let oldest = order.removeFirst()
+            frames[oldest] = nil
+        }
+    }
+
+    /// The sub id of a REQ / CLOSE frame, read without parsing the filters.
+    static func subId(_ text: String, prefix: String) -> String? {
+        guard text.hasPrefix(prefix) else { return nil }
+        var rest = text.dropFirst(prefix.count).drop { $0 == " " }
+        guard rest.first == "\"" else { return nil }
+        rest = rest.dropFirst()
+        guard let end = rest.firstIndex(where: { $0 == "\"" || $0 == "\\" }), rest[end] == "\"" else {
+            // An escaped id: read it properly.
+            guard let json = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [Any] else { return nil }
+            return json.count > 1 ? json[1] as? String : nil
+        }
+        return String(rest[..<end])
+    }
+
+    /// A sent frame worth reading: REQ, EVENT or CLOSE (one prefix check for the rest).
+    static func isKept(_ text: String) -> Bool {
+        text.hasPrefix("[\"REQ\"") || text.hasPrefix("[\"EVENT\"") || text.hasPrefix("[\"CLOSE\"")
+    }
+
+    /// A received frame worth reading: AUTH, CLOSED or OK.
+    static func isRead(_ text: String) -> Bool {
+        text.hasPrefix("[\"AUTH\"") || text.hasPrefix("[\"CLOSED\"") || text.hasPrefix("[\"OK\"")
+    }
+}

@@ -77,6 +77,9 @@ final class RelayStatusRecorder: ObservableObject, @unchecked Sendable {
         case .none: return
         case .sign: record { $0.signInAsked(url) }
         case .resend: signedIn(url)
+        // The app never signed (read-only account, signer declined, account
+        // switched): the relay still asks, it didn't refuse (A-O9, as #2808).
+        case .giveUp(let why) where why == DMReadAuth.notSigned: record { $0.signInAsked(url) }
         case .giveUp(let why): signInRefused(url, why: why)
         }
     }

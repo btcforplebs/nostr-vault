@@ -25,6 +25,9 @@ struct DMReadAuth {
 
     private enum Phase: Equatable { case idle, signing, sent(String), accepted, done }
 
+    /// The give-up reason when the app never signed: not a refusal by the relay.
+    static let notSigned = "not signed"
+
     let mayAuth: Bool
     private(set) var challenge: String?
     private var phase: Phase = .idle
@@ -102,7 +105,7 @@ struct DMReadAuth {
     mutating func signFailed() -> Step {
         guard phase == .signing else { return .none }
         phase = .done
-        return .giveUp("not signed")
+        return .giveUp(Self.notSigned)
     }
 
     private mutating func startIfReady() -> Step {

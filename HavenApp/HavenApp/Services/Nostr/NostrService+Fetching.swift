@@ -86,6 +86,8 @@ extension NostrService {
             clients[urlString]?.disconnect()
 
             let client = WebSocketClient()
+            // NIP-42 on your own relays (RelayAuthResponder, A-O9).
+            client.answerRelayAuth()
             clients[urlString] = client
 
             client.messageSubject

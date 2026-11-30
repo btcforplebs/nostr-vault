@@ -131,6 +131,9 @@ extension FeedService {
         }
 
         let c = WebSocketClient()
+        // NIP-42 on your own relays (RelayAuthResponder, A-O9): a paid relay
+        // refuses the feed REQ until it hears who you are.
+        c.answerRelayAuth()
         feedClients[key] = c
         watchRelayState(c, key: key)
 
@@ -211,6 +214,7 @@ extension FeedService {
         let key = "page-\(url.absoluteString)"
         let c = WebSocketClient()
         c.isTemporary = true
+        c.answerRelayAuth()
         // The previous page's client is done: loadMore waits for its EOSEs or
         // the page timeout. Overwritten without a disconnect, its socket stayed
         // open, kept alive by its sinks: one more socket per relay for every
