@@ -75,7 +75,7 @@ final class RelayStatusRecorder: ObservableObject, @unchecked Sendable {
     func dmReadAuth(_ url: String, _ step: DMReadAuth.Step) {
         switch step {
         case .none: return
-        case .sign: record { $0.signInAsked(url) }
+        case .sign, .ask: record { $0.signInAsked(url) }
         case .resend: signedIn(url)
         // The app never signed (read-only account, signer declined, account
         // switched): the relay still asks, it didn't refuse (A-O9, as #2808).

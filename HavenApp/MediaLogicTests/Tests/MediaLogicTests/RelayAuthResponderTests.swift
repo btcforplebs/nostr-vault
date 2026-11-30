@@ -299,4 +299,37 @@ final class RelayAuthResponderTests: XCTestCase {
         recorder.dmReadAuth(lookup, .giveUp("AUTH refused: no"))
         XCTAssertEqual(recorder.status(lookup)?.signIn, .refused)
     }
+
+    /// Bunker DM read (Logen 11-30): marked "Asks to sign in"; Sign in now
+    /// shows even with no feed socket open, and one tap allows one DM read.
+    func testBunkerDMReadWaitsForSignInNow() {
+        let (responder, recorder, _, _, _) = setUp(signsSilently: false)
+        let dmOnly = "wss://inbox.example"   // a DM relay, not in the feed's own list
+        recorder.dmReadAuth(dmOnly, .ask)
+        XCTAssertEqual(recorder.status(dmOnly)?.signIn, .asked)
+        XCTAssertFalse(responder.canSignInNow(dmOnly))
+        let taps = Wire()
+        responder.dmReadAsked(account: me, url: dmOnly) { url, _ in taps.add(url) }
+        XCTAssertTrue(responder.canSignInNow(dmOnly))
+        XCTAssertFalse(responder.takeDMReadAllowance(account: me, url: dmOnly), "nothing signs before the tap")
+        XCTAssertTrue(responder.signInNow(dmOnly))
+        XCTAssertEqual(taps.frames, [dmOnly])
+        XCTAssertFalse(responder.canSignInNow(dmOnly))
+        XCTAssertFalse(responder.signInNow(dmOnly), "one tap signs in once")
+        XCTAssertTrue(responder.takeDMReadAllowance(account: me, url: dmOnly + "/"))
+        XCTAssertFalse(responder.takeDMReadAllowance(account: me, url: dmOnly))
+    }
+
+    func testReadOnlyDMReadHasNoButton() {
+        let (responder, _, _, _, _) = setUp(signsSilently: false, canSign: false)
+        responder.dmReadAsked(account: me, url: own) { _, _ in XCTFail("read-only never signs") }
+        XCTAssertFalse(responder.canSignInNow(own))
+        XCTAssertFalse(responder.signInNow(own))
+    }
+
+    func testDMReadAskForAnotherAccountHasNoButton() {
+        let (responder, _, _, _, _) = setUp(signsSilently: false)
+        responder.dmReadAsked(account: String(repeating: "b", count: 64), url: own) { _, _ in XCTFail("other account") }
+        XCTAssertFalse(responder.canSignInNow(own))
+    }
 }

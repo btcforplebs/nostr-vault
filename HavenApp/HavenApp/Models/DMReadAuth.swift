@@ -11,12 +11,20 @@ import Foundation
 /// caller remembers that for the rest of the app session (`mayAuth` false) so
 /// a remote signer is not asked again on every foreground.
 ///
+/// Only an account with its key in the app signs by itself (`auto`). For a
+/// bunker the read never sends the signer a request on its own (Logen,
+/// 11-30): it says `.ask` once, the relay shows "Asks to sign in", and the
+/// relay page's "Sign in now" calls `signManually`.
+///
 /// Free of app types so `MediaLogicTests` can compile it.
 struct DMReadAuth {
     enum Step: Equatable {
         case none
         /// Sign a kind 22242 for this challenge and hand its id to `authSent`.
         case sign(challenge: String)
+        /// The relay wants a sign-in this account doesn't do by itself
+        /// (bunker): show "Asks to sign in" and wait for "Sign in now".
+        case ask
         /// The AUTH was accepted: send these REQs again.
         case resend([String])
         /// Stop asking this relay for the session.
@@ -29,12 +37,31 @@ struct DMReadAuth {
     static let notSigned = "not signed"
 
     let mayAuth: Bool
+    /// Sign without a tap: the key is in the app.
+    let auto: Bool
     private(set) var challenge: String?
     private var phase: Phase = .idle
+    private var asked = false
     private var reqs: [String: String] = [:]   // sub id -> REQ text
     private var waiting: [String] = []          // sub ids closed for auth, in order
 
-    init(mayAuth: Bool) { self.mayAuth = mayAuth }
+    init(mayAuth: Bool, auto: Bool = true) {
+        self.mayAuth = mayAuth
+        self.auto = auto
+    }
+
+    /// "Sign in now" would sign on this connection: a challenge is here, a
+    /// REQ waits for it and nothing was signed yet.
+    var maySignManually: Bool {
+        mayAuth && phase == .idle && !waiting.isEmpty && challenge != nil
+    }
+
+    /// "Sign in now": sign the waiting challenge, once.
+    mutating func signManually() -> Step {
+        guard maySignManually, let challenge else { return .none }
+        phase = .signing
+        return .sign(challenge: challenge)
+    }
 
     /// True while an AUTH is being signed or answered: the connection should
     /// stay open a little longer than a plain read.
@@ -110,6 +137,11 @@ struct DMReadAuth {
 
     private mutating func startIfReady() -> Step {
         guard mayAuth, phase == .idle, !waiting.isEmpty, let challenge else { return .none }
+        guard auto else {
+            guard !asked else { return .none }
+            asked = true
+            return .ask
+        }
         phase = .signing
         return .sign(challenge: challenge)
     }

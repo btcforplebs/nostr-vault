@@ -53,6 +53,13 @@ final class RelayAuthResponder: @unchecked Sendable {
     private var links: [String: [Weak]] = [:]
     /// "account|relay key" pairs whose sign-in failed this app run.
     private var givenUp = Set<String>()
+    /// "account|relay key": a DM read (`DMReadAuth`) was asked to sign in and
+    /// the account doesn't sign by itself (bunker). "Sign in now" covers it.
+    private var dmAsked = Set<String>()
+    /// "account|relay key": a "Sign in now" tap the next DM read signs with, once.
+    private var dmAllowed = Set<String>()
+    /// Signs the DM read in now, or starts one that will (DMService installs it).
+    private var dmSignIn: (@Sendable (_ url: String, _ account: String) -> Void)?
 
     private struct Weak { weak var link: RelayAuthLink? }
 
@@ -96,10 +103,13 @@ final class RelayAuthResponder: @unchecked Sendable {
     func canSignInNow(_ url: String) -> Bool {
         let key = RelayStatusBook.key(url)
         lock.lock()
-        let allowed = !policy.account.isEmpty && policy.canSign && policy.ownKeys.contains(key)
+        let id = "\(policy.account)|\(key)"
+        let canSign = !policy.account.isEmpty && policy.canSign
+        let allowed = canSign && policy.ownKeys.contains(key)
+        let dm = canSign && dmAsked.contains(id)
         let open = (links[key] ?? []).compactMap(\.link)
         lock.unlock()
-        return allowed && open.contains { $0.mayShowSignInNow }
+        return dm || (allowed && open.contains { $0.mayShowSignInNow })
     }
 
     /// The relay page's "Sign in now": sign in on every open connection to
@@ -111,14 +121,41 @@ final class RelayAuthResponder: @unchecked Sendable {
         let key = RelayStatusBook.key(url)
         lock.lock()
         let p = policy
-        let allowed = !p.account.isEmpty && p.canSign && p.ownKeys.contains(key)
-        if allowed { givenUp.remove("\(p.account)|\(key)") }
-        let open = (links[key] ?? []).compactMap(\.link)
+        let id = "\(p.account)|\(key)"
+        let canSign = !p.account.isEmpty && p.canSign
+        let allowed = canSign && p.ownKeys.contains(key)
+        if allowed { givenUp.remove(id) }
+        // The DM read's relays are your own too (DMReadAuth.mayAuth): the
+        // one tap lets it sign once, now or on its next connection.
+        let dm = canSign && dmAsked.remove(id) != nil
+        if dm { dmAllowed.insert(id) }
+        let dmSignIn = dm ? self.dmSignIn : nil
+        let open = allowed ? (links[key] ?? []).compactMap(\.link) : []
         lock.unlock()
-        guard allowed else { return false }
         var started = false
         for link in open where link.signInNow() { started = true }
+        if let dmSignIn {
+            dmSignIn(url, p.account)
+            started = true
+        }
         return started
+    }
+
+    /// A DM read was asked to sign in to `url` and didn't (bunker account).
+    func dmReadAsked(account: String, url: String, signIn: @escaping @Sendable (_ url: String, _ account: String) -> Void) {
+        let key = RelayStatusBook.key(url)
+        guard !account.isEmpty, !key.isEmpty else { return }
+        lock.lock()
+        dmAsked.insert("\(account)|\(key)")
+        dmSignIn = signIn
+        lock.unlock()
+    }
+
+    /// True once after "Sign in now" for this DM relay: the DM read may sign.
+    func takeDMReadAllowance(account: String, url: String) -> Bool {
+        let key = RelayStatusBook.key(url)
+        lock.lock(); defer { lock.unlock() }
+        return dmAllowed.remove("\(account)|\(key)") != nil
     }
 
     func giveUp(account: String, url: String) {
@@ -149,6 +186,7 @@ final class RelayAuthResponder: @unchecked Sendable {
     func reset() {
         lock.lock()
         policy = Policy(); signer = nil; links = [:]; givenUp = []
+        dmAsked = []; dmAllowed = []; dmSignIn = nil
         lock.unlock()
     }
 }

@@ -59,8 +59,9 @@ struct RelayStatusPage: View {
 
                 Section {
                     LabeledContent("Sign-in", value: RelayStatusLine.signInText(status))
-                    // A-O9: a bunker account is never prompted on its own; a
-                    // declined signer isn't asked again until this tap.
+                    // A-O9: a bunker account is never prompted on its own (the
+                    // feed, the post and the DM read); a declined signer isn't
+                    // asked again until this tap.
                     if status?.signIn == .asked, RelayAuthResponder.shared.canSignInNow(url) {
                         Button("Sign in now") { RelayAuthResponder.shared.signInNow(url) }
                             .tint(.havenPurple)

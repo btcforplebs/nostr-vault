@@ -44,7 +44,7 @@ extension DMService {
             client.isTemporary = true
             externalClients.append(client)
             let auth = readAuthLink(url: urlStr, account: ownPubkey,
-                                    own: DMReadAuth.mayAuth(urlStr, own: ownRelayKeys))
+                                    own: DMReadAuth.mayAuth(urlStr, own: ownRelayKeys), client: client)
 
             client.messageSubject
                 .receive(on: processingQueue)
@@ -211,7 +211,7 @@ extension DMService {
             var subs = Set<AnyCancellable>()
             var finished = false
             // Every relay here is your own (10002 + DM inbox).
-            let auth = readAuthLink(url: url.absoluteString, account: ownPubkey, own: true)
+            let auth = readAuthLink(url: url.absoluteString, account: ownPubkey, own: true, client: client)
             func finish() {
                 guard !finished else { return }
                 finished = true
@@ -263,9 +263,42 @@ extension DMService {
     /// once per relay per connection and never again after a failure.
     static var readAuthGivenUp = Set<String>()
 
-    func readAuthLink(url: String, account: String, own: Bool) -> DMReadAuthLink {
-        DMReadAuthLink(url: url, account: account,
-                       mayAuth: own && !Self.readAuthGivenUp.contains("\(account)|\(url)"))
+    /// Open DM-read connections by "account|relay key", for "Sign in now".
+    static let openReadAuthLinks = NSMapTable<NSString, DMReadAuthLink>.strongToWeakObjects()
+
+    func readAuthLink(url: String, account: String, own: Bool, client: WebSocketClient) -> DMReadAuthLink {
+        let mayAuth = own && !Self.readAuthGivenUp.contains("\(account)|\(url)")
+        // Only a key in the app signs by itself. A bunker waits for the
+        // relay page's "Sign in now" (Logen 11-30): its tap is used here once.
+        let policy = RelayAuthResponder.shared.currentPolicy
+        let auto = (policy.account == account && policy.signsSilently)
+            || (mayAuth && RelayAuthResponder.shared.takeDMReadAllowance(account: account, url: url))
+        let link = DMReadAuthLink(url: url, account: account, mayAuth: mayAuth, auto: auto)
+        link.client = client
+        Self.openReadAuthLinks.setObject(link, forKey: Self.openKey(account: account, url: url))
+        return link
+    }
+
+    private static func openKey(account: String, url: String) -> NSString {
+        "\(account)|\(RelayStatusBook.key(url))" as NSString
+    }
+
+    /// The relay page's "Sign in now" for a relay the DM read was asked to
+    /// sign in to: sign the open read that waits, else read again now (the
+    /// tap's allowance signs that read).
+    func signInDMReadNow(url: String, account: String) {
+        guard account == loadedAccountPubkey, !account.isEmpty else { return }
+        let key = RelayStatusBook.key(url)
+        Self.readAuthGivenUp = Self.readAuthGivenUp.filter {
+            !($0.hasPrefix("\(account)|") && RelayStatusBook.key(String($0.dropFirst(account.count + 1))) == key)
+        }
+        if let link = Self.openReadAuthLinks.object(forKey: Self.openKey(account: account, url: url)),
+           let client = link.client, client.connectionState == .connected, link.state.maySignManually,
+           RelayAuthResponder.shared.takeDMReadAllowance(account: account, url: url) {
+            apply(link.state.signManually(), auth: link, client: client)
+            return
+        }
+        if externalClients.isEmpty { fetchFromExternalRelays() }
     }
 
     /// Sends a REQ and remembers it, so it can be sent again after AUTH.
@@ -301,6 +334,11 @@ extension DMService {
         switch step {
         case .none:
             break
+        case .ask:
+            // Bunker: no request by itself. The relay page's "Sign in now" comes back here.
+            RelayAuthResponder.shared.dmReadAsked(account: auth.account, url: auth.url) { url, account in
+                Task { @MainActor in DMService.shared.signInDMReadNow(url: url, account: account) }
+            }
         case .sign(let challenge):
             // A bunker is never asked from the background. Not a failure (a
             // failure gives the relay up for the session): this fetch just
@@ -379,14 +417,15 @@ final class DMReadAuthLink {
     let url: String
     let account: String
     var state: DMReadAuth
+    weak var client: WebSocketClient?
     var connected = false
     var resentAt: Date?
     private var extended = false
 
-    init(url: String, account: String, mayAuth: Bool) {
+    init(url: String, account: String, mayAuth: Bool, auto: Bool = true) {
         self.url = url
         self.account = account
-        self.state = DMReadAuth(mayAuth: mayAuth)
+        self.state = DMReadAuth(mayAuth: mayAuth, auto: auto)
     }
 
     var resentRecently: Bool { resentAt.map { Date().timeIntervalSince($0) < 8 } ?? false }
