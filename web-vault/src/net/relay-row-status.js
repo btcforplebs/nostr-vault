@@ -76,8 +76,9 @@ export function onlineSummary(statuses) {
   return { n, m, text: STATUS_WORDS.count(n, m), tone }
 }
 
-/** The relay page's Sign-in line for a relay-status.js signIn. W-O9 (signing in on the feed and post sockets) is not
- *  built yet, so there's no "Sign in now" button; the DM inbox's sign-ins already show here. */
+/** The relay page's Sign-in line for a relay-status.js signIn: the feed and post sockets' sign-ins (relay-auth.js, W-O9)
+ *  and the DM inbox's (dm-read-auth.js). "asked" and "declined" read as Asks to sign in; the page adds its
+ *  Sign in now button when canSignInNow(url) says so. */
 export function signInLine(live) {
   const s = live?.signIn ?? "none"
   if (s === "signed-in") return { tone: "ok", text: STATUS_WORDS.signedIn }
