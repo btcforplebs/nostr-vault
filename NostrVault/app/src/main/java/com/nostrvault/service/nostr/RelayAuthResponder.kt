@@ -43,6 +43,8 @@ object RelayAuthResponder {
         fun isOwnRelay(url: String): Boolean
         /** True when the app signs without asking anyone (a key in the app). */
         fun signsSilently(): Boolean
+        /** False for a read-only npub: nothing here can sign, so "Sign in now" is never offered. */
+        fun canSign(): Boolean = true
         /** A kind 22242 for [url] and [challenge] signed as [account]: (id, event JSON), or null. */
         suspend fun sign(url: String, challenge: String, account: String, silentOnly: Boolean): Pair<String, String>?
     }
@@ -83,6 +85,19 @@ object RelayAuthResponder {
             if (link.signInNow()) started = true
         }
         return started
+    }
+
+    /**
+     * The relay page shows "Sign in now" for [url] (with the book at "Asks to
+     * sign in"): one of your own relays, an account that can sign, and the
+     * app won't sign by itself — a bunker or Amber account, or a sign-in the
+     * signer didn't sign this app run. Twin of web's `canSignInNow` (#2807).
+     */
+    fun canSignInNow(url: String): Boolean {
+        val p = policy ?: return false
+        val account = p.account
+        if (account.isEmpty() || !p.canSign() || !p.isOwnRelay(url)) return false
+        return !p.signsSilently() || giveUpKey(account, url) in givenUp
     }
 
     /** Whether this account signs in to [url] without anyone asking. */

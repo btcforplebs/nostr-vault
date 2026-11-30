@@ -28,6 +28,8 @@ class RelayAuthResponderTest {
     private val post = """["EVENT",{"id":"ev1","kind":1,"content":"hi"}]"""
 
     private class FakePolicy(var silent: Boolean = true, var account0: String = "aa") : RelayAuthResponder.Policy {
+        var signs = true
+        override fun canSign() = signs
         val signedFor = mutableListOf<Triple<String, String, Boolean>>()
         var refuse = false
         override val account: String get() = account0
@@ -174,6 +176,29 @@ class RelayAuthResponderTest {
         policy.refuse = false
         assertTrue("the user can still ask", RelayAuthResponder.signInNow(own))
         assertEquals(2, policy.signedFor.size)
+    }
+
+    @Test
+    fun `Sign in now is offered to a bunker or Amber account on its own relays only`() {
+        policy.silent = false
+        assertTrue(RelayAuthResponder.canSignInNow(own))
+        assertFalse("never for a look-up or follow's relay", RelayAuthResponder.canSignInNow(other))
+        policy.signs = false
+        assertFalse("a read-only npub can't sign", RelayAuthResponder.canSignInNow(own))
+        policy.signs = true
+        policy.account0 = ""
+        assertFalse("no account", RelayAuthResponder.canSignInNow(own))
+    }
+
+    @Test
+    fun `a key in the app gets Sign in now only after its signer didn't sign`() {
+        assertFalse("signs by itself: no button", RelayAuthResponder.canSignInNow(own))
+        policy.refuse = true
+        socket().relay("""["AUTH","c"]""")
+        assertTrue("declined this run: the button brings it back", RelayAuthResponder.canSignInNow(own))
+        policy.refuse = false
+        assertTrue(RelayAuthResponder.signInNow(own))
+        assertFalse("the tap cleared the give-up", RelayAuthResponder.canSignInNow(own))
     }
 
     @Test

@@ -88,6 +88,22 @@ object RelayStatusLine {
         SignIn.REFUSED -> status.signInDetail?.takeIf { it.isNotBlank() }?.let { "Refused: $it" } ?: "Sign-in refused"
     }
 
+    /** The Sign-in section's button (plan §4 question 1, Logen 2026-11-29); same words as web's SIGN_IN_NOW. */
+    const val SIGN_IN_NOW = "Sign in now"
+
+    /**
+     * Show [SIGN_IN_NOW]: the relay asked to sign in and is still waiting
+     * ([SignIn.ASKED], not signed in or refused), and [canSignInNow] says the
+     * app won't sign by itself (RelayAuthResponder.canSignInNow).
+     */
+    fun showsSignInNow(status: RelayStatusBook.RelayStatus?, canSignInNow: Boolean): Boolean =
+        status?.signIn == SignIn.ASKED && canSignInNow
+
+    /** The line under the button after a tap: [started] = a connection began signing. */
+    fun signInNowResult(started: Boolean): String =
+        if (started) "Signing in… your signer may ask you to approve it."
+        else "No connection to this relay is waiting to sign in right now. Try again when it asks."
+
     /** Log lines newest first, "14:02 Connected", a repeat as "(×3)"; [time] formats a clock time. */
     fun logLines(status: RelayStatusBook.RelayStatus?, time: (Long) -> String): List<String> =
         status?.log.orEmpty().asReversed().map { l ->
