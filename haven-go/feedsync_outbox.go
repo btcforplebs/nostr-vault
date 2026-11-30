@@ -198,8 +198,10 @@ func outboxRelayKey(raw string) (string, bool) {
 	return "wss://" + host + port + strings.TrimSuffix(u.Path, "/"), true
 }
 
-// privateUseSuffixes are names that never reach the public internet.
-var privateUseSuffixes = []string{".localhost", ".local", ".onion", ".internal", ".lan", ".home", ".home.arpa", ".corp", ".intranet", ".private", ".test", ".invalid", ".arpa"}
+// privateUseSuffixes are names that never reach the public internet. .fips
+// is the mesh: a follow's .fips relay is not a public outbox relay, and the
+// owner's own .fips Write relay is reached over the mesh, never the pool.
+var privateUseSuffixes = []string{".localhost", ".local", ".onion", ".fips", ".internal", ".lan", ".home", ".home.arpa", ".corp", ".intranet", ".private", ".test", ".invalid", ".arpa"}
 
 func publicRelayHost(host string) bool {
 	if host == "" || !strings.Contains(host, ".") || strings.ContainsAny(host, ":%[]") {
