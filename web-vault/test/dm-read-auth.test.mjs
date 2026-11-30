@@ -323,3 +323,65 @@ test("a forged copy of a wrap sent first does not hide the real one", async () =
     assert.deepEqual([...getMessages().messages.values()].map(m => m.content), ["the real message"])
   } finally { net.destroy() }
 })
+
+// A bunker account (NIP-46) is never asked to sign by itself (Logen, df3ddfa2): the relay is marked as asking to sign
+// in, and the Relays page's `Sign in now` signs in once and re-sends the held reads.
+const bunker = { method: "nip46", pubkey: pk(A) }
+const ownInbox = () => finalizeEvent({ kind: 10050, created_at: Math.floor(Date.now() / 1000), tags: [["relay", RELAY]], content: "" }, A)
+
+test("a bunker account's load never signs by itself: it ends at once, the relay asks to sign in", async () => {
+  const { getRelayStatus, resetRelayStatus } = await import("../src/net/relay-status.js")
+  const { getAuthProblems } = await import("../src/net/dm-read-auth.js")
+  resetRelayStatus(); forgetDeclinedAuth()
+  const log = [], count = { n: 0 }
+  const net = new SimplePool({ websocketImplementation: havenInbox(pk(A), [], log) })
+  resetMessages(pk(A))
+  try {
+    const t0 = Date.now()
+    await loadMessages({ vault: {}, session: bunker, signer: signerOf(A, { count }) }, [RELAY], { crypto: cryptoOf(A), chat: fakeChat(), net, wait: 500 })
+    assert.ok(Date.now() - t0 < 3000, "the load doesn't wait out a bunker's sign-in time")
+    assert.equal(count.n, 0, "the bunker was never asked")
+    assert.equal(log.filter(e => e[0] === "AUTH").length, 0)
+    assert.equal(getRelayStatus(RELAY).signIn, "asked")
+    assert.deepEqual(getAuthProblems(), [{ url: RELAY + "/", kind: "held" }])
+  } finally { net.destroy(); forgetDeclinedAuth() }
+})
+
+test("a bunker's live read waits for Sign in now: one tap signs in once and the wraps come through", async () => {
+  const { setRelayAuth, sawEvent, resetRelayAuth, canSignInNow, signInNow } = await import("../src/net/relay-auth.js")
+  const { resetRelayStatus } = await import("../src/net/relay-status.js")
+  const { onResyncNeeded } = await import("../src/net/dms.js")
+  resetRelayStatus(); forgetDeclinedAuth(); resetRelayAuth()
+  const wrap = await wrapFor(rumorFor(pk(B), pk(A), "after the tap"), { signer: signerOf(B), crypto: cryptoOf(B), me: pk(B) }, pk(A))
+  const log = [], count = { n: 0 }
+  const signer = signerOf(A, { count })
+  const net = new SimplePool({ websocketImplementation: havenInbox(pk(A), [wrap], log) })
+  setRelayAuth({ session: bunker, signer }); sawEvent(ownInbox())
+  resetMessages(pk(A))
+  const resyncs = []
+  const off = onResyncNeeded(urls => resyncs.push(urls))
+  const close = watchMessages({ vault: {}, session: bunker, signer }, [RELAY], { crypto: cryptoOf(A), chat: fakeChat(), net })
+  try {
+    await until(() => log.some(e => e[0] === "REQ"))
+    await new Promise(r => setTimeout(r, 300))
+    assert.equal(count.n, 0, "nothing signed before the tap")
+    assert.equal(getMessages().messages.size, 0)
+    assert.ok(canSignInNow(RELAY), "the Relays page offers Sign in now")
+    assert.equal(await signInNow(RELAY, net), true)
+    await until(() => getMessages().messages.size > 0)
+    assert.deepEqual([...getMessages().messages.values()].map(m => m.content), ["after the tap"])
+    assert.equal(count.n, 1, "one tap, one signature")
+    assert.equal(log.filter(e => e[0] === "AUTH").length, 1)
+    assert.deepEqual(resyncs, [[RELAY + "/"]], "the screens look again once")
+  } finally { close(); off(); net.destroy(); resetRelayAuth(); forgetDeclinedAuth() }
+})
+
+test("a key in the browser still signs the DM read by itself", async () => {
+  const log = [], count = { n: 0 }
+  const net = new SimplePool({ websocketImplementation: havenInbox(pk(A), [], log) })
+  resetMessages(pk(A)); forgetDeclinedAuth()
+  try {
+    await loadMessages({ vault: {}, session: { method: "local", pubkey: pk(A) }, signer: signerOf(A, { count }) }, [RELAY], { crypto: cryptoOf(A), chat: fakeChat(), net, wait: 300 })
+    assert.equal(count.n, 1)
+  } finally { net.destroy() }
+})
