@@ -158,6 +158,7 @@ final class MusicFeedState: ObservableObject {
     /// player, another tab): switches to the Music feed first if it isn't
     /// showing, so the page has somewhere to open.
     func reveal(_ page: Page) {
+        AudioTabState.shared.tab = .music
         if FeedService.shared.feedMode == .music {
             open(page)
         } else {

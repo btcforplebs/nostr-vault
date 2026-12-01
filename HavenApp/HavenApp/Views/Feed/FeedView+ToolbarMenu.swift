@@ -101,7 +101,7 @@ extension FeedView {
             } else if feedService.feedMode == .hashtags {
                 trustScopeMenuItems
             } else if feedService.feedMode == .music {
-                MusicToolbarMenuItems()
+                AudioToolbarMenuItems()
             } else if feedService.feedMode == .live {
                 Button { liveService.setScope(.following) } label: {
                     Label("Following", systemImage: liveService.scope == .following ? "checkmark" : "person.2")
