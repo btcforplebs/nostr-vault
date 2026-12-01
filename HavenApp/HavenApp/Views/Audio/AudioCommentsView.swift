@@ -106,14 +106,21 @@ struct AudioCommentsView: View {
                 Text(c.content)
                     .font(.appSystem(size: 14))
                     .textSelection(.enabled)
-                if !isReply {
-                    Button("Reply") {
-                        replyingTo = c
-                        boxFocused = true
+                HStack(spacing: 12) {
+                    if !isReply {
+                        Button("Reply") {
+                            replyingTo = c
+                            boxFocused = true
+                        }
+                        .font(.appSystem(size: 12, weight: .semibold))
+                        .buttonStyle(.plain)
+                        .foregroundColor(.accentText)
                     }
-                    .font(.appSystem(size: 12, weight: .semibold))
-                    .buttonStyle(.plain)
-                    .foregroundColor(.accentText)
+                    if c.pubkey != nostr.activeHexPubkey {
+                        // Pays the commenter and names the comment and its song or episode (B8).
+                        AudioZapPill(pubkey: c.pubkey, artist: name(c.pubkey), inset: 8,
+                                     item: AudioZapItem(target: loader.target, commentId: c.id), compact: true)
+                    }
                 }
             }
         }

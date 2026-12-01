@@ -105,13 +105,23 @@ struct NowPlayingView: View {
         #endif
         .presentationDetents([.large])
         .modifier(MusicSheetHost(sheet: $sheet))
-        .task(id: player.current?.wavlake?.id) {
+        .task(id: player.current?.id) {
             artistHex = nil
+            if let current = player.current, let zap = Self.nostrSongZap(current) {
+                NostrService.shared.fetchMissingProfiles(for: [zap.author])
+            }
             guard let song = player.current?.wavlake,
                   let hex = await MusicArtistKey.hex(for: song) else { return }
             NostrService.shared.fetchMissingProfiles(for: [hex])
             withAnimation(Motion.toggle) { artistHex = hex }
         }
+    }
+
+    /// A Nostr song's author and address, for its zap (Audio plan B8).
+    static func nostrSongZap(_ track: PlayerTrack) -> (author: String, item: AudioZapItem)? {
+        guard case .nostrTrack(let address)? = track.source,
+              let target = AudioCommentTarget(trackAddress: address), let author = target.author else { return nil }
+        return (author, AudioZapItem(target: target))
     }
 
     // MARK: Pieces
@@ -296,6 +306,8 @@ struct NowPlayingView: View {
                 if let artistHex {
                     AudioZapPill(pubkey: artistHex, artist: song.artist, inset: inset)
                 }
+            } else if let zap = Self.nostrSongZap(track) {
+                AudioZapPill(pubkey: zap.author, artist: track.artist, inset: inset, item: zap.item)
             } else if let host = track.hostPubkey {
                 if let stream = player.liveStream {
                     actionButton("Watch", icon: "play.rectangle", showsWord: showsWords, inset: inset) { sheet = .live(stream) }

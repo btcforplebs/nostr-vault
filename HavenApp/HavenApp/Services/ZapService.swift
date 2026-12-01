@@ -86,7 +86,8 @@ class ZapService: ObservableObject {
     ///   a stream's zaps by its address, so a receipt with only `e` and `p` is
     ///   invisible on the stream it paid for.
     /// - Parameter extraReceiptRelays: see `receiptRelays(me:recipient:extra:)`.
-    func zapNote(noteId: String, notePubkey: String, lud16: String, amountSats: Int? = nil, message: String = "", addressTag: String? = nil, extraReceiptRelays: [String] = []) async throws {
+    /// - Parameter item: the song or podcast item an Audio zap names (`AudioZapItem`).
+    func zapNote(noteId: String, notePubkey: String, lud16: String, amountSats: Int? = nil, message: String = "", addressTag: String? = nil, extraReceiptRelays: [String] = [], item: AudioZapItem? = nil) async throws {
         let amountSats = amountSats ?? (ConfigService.shared.config.quickZapSats)
         guard amountSats > 0 else {
             throw ZapError.paymentFailed("Zap amount must be greater than 0")
@@ -97,7 +98,7 @@ class ZapService: ObservableObject {
         let amountMsat = amountSats * 1000
         
         let recipientName = NostrService.shared.profiles[notePubkey]?.bestName ?? String(notePubkey.prefix(8))
-        let pendingKey = ZapPendingGuard.key(noteId: noteId, address: addressTag, pubkey: notePubkey)
+        let pendingKey = ZapPendingGuard.key(noteId: noteId, address: addressTag ?? item?.pendingItem, pubkey: notePubkey)
         if pending.isPending(pendingKey) {
             RelayProcessManager.shared.addLog("Zap: last zap to \(lud16) not confirmed yet; asking before zapping again", level: "INFO")
             guard await ZapRepeatPrompt.confirm(recipientName: recipientName) else { throw ZapError.notRepeated }
@@ -129,24 +130,11 @@ class ZapService: ObservableObject {
             let relayList = Self.receiptRelays(me: NostrService.shared.activeHexPubkey, recipient: notePubkey,
                                                 extra: extraReceiptRelays)
 
-            var tags: [[String]] = [
-                ["p", notePubkey],
-                ["relays"] + relayList,
-                ["amount", String(amountMsat)]
-            ]
-            
-            if !noteId.isEmpty {
-                tags.append(["e", noteId])
-            }
+            let tags = ZapRequestTags.build(recipient: notePubkey, relays: relayList, amountMsat: amountMsat,
+                                            noteId: noteId, addressTag: addressTag,
+                                            addressRelay: extraReceiptRelays.first ?? LiveChat.streamRelay,
+                                            itemTags: item?.tags ?? [], lnurl: lud16)
 
-            if let addressTag, !addressTag.isEmpty {
-                tags.append(["a", addressTag, extraReceiptRelays.first ?? LiveChat.streamRelay])
-            }
-            
-            // Add lnurl tag — strip internal sentinel prefix if present
-            let lnurlTag = lud16.lowercased().hasPrefix("lnurl:") ? String(lud16.dropFirst(6)) : lud16
-            tags.append(["lnurl", lnurlTag])
-            
             guard let signedZapReq = await NostrService.shared.signEventAsync(kind: 9734, content: ZapComment.content(message), tags: tags) else {
                 RelayProcessManager.shared.addLog("Zap: Failed to sign Zap Request", level: "ERROR")
                 throw ZapError.signFailed
