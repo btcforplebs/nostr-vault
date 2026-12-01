@@ -23,7 +23,10 @@ import kotlinx.coroutines.flow.map
         // A repost is answered as the note it carries: findNote on the
         // original's id can return the wrapper, whose kind (6) would make this
         // a NIP-22 comment and, for a bare repost, name the reposter.
-        val parentNote = feedService.quoteTarget(parentId) ?: return emptyList<List<String>>() to 1
+        // Not in memory (a draft resumed after a restart): answer the note the
+        // draft names rather than post a new top-level note.
+        val parentNote = feedService.quoteTarget(parentId)
+            ?: ComposeDraftRefs.standInParent(parentId, resumedDraft)
 
         val tags = mutableListOf<List<String>>()
 
@@ -99,7 +102,7 @@ import kotlinx.coroutines.flow.map
             }
         }
 
-        return tags to eventKind
+        return ComposeDraftRefs.withoutEmptyAuthors(tags) to eventKind
     }
 
     /** Fills the empty relay hints in [tags] in place ([com.nostrvault.relay.OutboxHints]). */

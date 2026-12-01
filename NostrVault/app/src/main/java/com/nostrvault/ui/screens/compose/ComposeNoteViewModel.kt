@@ -77,7 +77,7 @@ class ComposeNoteViewModel @Inject constructor(
     private val initialText: String? = savedStateHandle["text"]
 
     /** Stable draft ID for this compose session. */
-    private val draftId: String = resumeDraftId ?: java.util.UUID.randomUUID().toString()
+    internal val draftId: String = resumeDraftId ?: java.util.UUID.randomUUID().toString()
     private var autoSaveJob: Job? = null
     /** Posted or discarded: leaving must not send the draft to the relay again. */
     private var draftSessionClosed = false
@@ -224,7 +224,7 @@ class ComposeNoteViewModel @Inject constructor(
     internal fun quoteTarget(): FeedNote? = quoteToNoteId?.let { feedService.quoteTarget(it) }
 
     /** The event id the quote cites (also what a draft stores). */
-    private fun quoteCitedId(): String? = quoteTarget()?.id ?: quoteToNoteId
+    internal fun quoteCitedId(): String? = quoteTarget()?.id ?: quoteToNoteId
 
     /**
      * Whether this composer was opened to resume an existing draft. When true the
@@ -236,6 +236,8 @@ class ComposeNoteViewModel @Inject constructor(
     /** All saved drafts for the active account, backing the in-composer picker. */
     val drafts: StateFlow<List<Draft>> = draftService.drafts
 
+    /** The draft this composer reopened, as saved: names the notes it answers or quotes. */
+    internal val resumedDraft: Draft? = resumeDraftId?.let { draftService.findDraft(it) }
 
     init {
         initialText?.takeIf { it.isNotBlank() }?.let { _content.value = it }
@@ -247,46 +249,30 @@ class ComposeNoteViewModel @Inject constructor(
         draftService.refreshFromRelay()
 
         // Restore content from a resumed draft
-        if (resumeDraftId != null) {
-            val draft = draftService.findDraft(resumeDraftId)
-            if (draft != null) {
-                _content.value = convertNostrToMentions(draft.content)
-            }
-        }
+        resumedDraft?.let { _content.value = convertNostrToMentions(it.content) }
 
         if (replyToNoteId != null) {
             // Replying to a repost answers the note it carries, and its author.
-            val parentNote = feedService.quoteTarget(replyToNoteId)
-            if (parentNote != null) {
-                val profiles = nostrService.profiles.value
-                val profile = profiles[parentNote.pubkey]
-                _replyingToName.value = profile?.bestName ?: parentNote.pubkey.take(8)
-                _replyParent.value = parentNote
-                _replyParentPicture.value = profile?.pictureURL
-                _replyParentPreview.value = com.nostrvault.ui.components.NostrMentions
-                    .toPlainText(parentNote.content, profiles, parentNote.mediaURLs.toSet())
-                    .trim()
-            }
+            // A resumed draft's parent may not be loaded: fetch it for the header.
+            feedService.quoteTarget(replyToNoteId)?.let(::showReplyParent)
+                ?: whenLoaded(replyToNoteId, ::showReplyParent)
         }
-        if (quoteToNoteId != null) {
-            val quoted = quoteTarget()
-            showQuoted(quoted)
-            // A bare repost carries only the original's id and author: fetch the
-            // original so the preview can show its text.
-            if (quoted != null && quoted.content.isEmpty()) {
-                feedService.fetchMissingNote(quoted.id)
-                viewModelScope.launch {
-                    feedService.parentNotesCache.first { cache ->
-                        cache[quoted.id]?.let { it.id == quoted.id && it.kind != 6 } == true
-                    }
-                    showQuoted(quoteTarget())
-                }
-            }
-            // nostr: reference is appended to content at publish time, not pre-populated
-        }
+        // nostr: reference is appended to content at publish time, not pre-populated
+        quoteToNoteId?.let(::loadQuoted)
     }
 
-    private fun showQuoted(quoted: FeedNote?) {
+    private fun showReplyParent(parentNote: FeedNote) {
+        val profiles = nostrService.profiles.value
+        val profile = profiles[parentNote.pubkey]
+        _replyingToName.value = profile?.bestName ?: parentNote.pubkey.take(8)
+        _replyParent.value = parentNote
+        _replyParentPicture.value = profile?.pictureURL
+        _replyParentPreview.value = com.nostrvault.ui.components.NostrMentions
+            .toPlainText(parentNote.content, profiles, parentNote.mediaURLs.toSet())
+            .trim()
+    }
+
+    internal fun showQuoted(quoted: FeedNote?) {
         _quotedNote.value = quoted
         _quotedProfile.value = quoted?.let { nostrService.profiles.value[it.pubkey] }
     }
@@ -616,15 +602,7 @@ class ComposeNoteViewModel @Inject constructor(
         hasUnsavedEdit = false
         val text = _content.value
         if (text.isBlank()) return
-        draftService.saveDraft(
-            Draft(
-                id = draftId,
-                content = convertMentionsToNostr(text),
-                replyToId = replyToNoteId,
-                quoteId = quoteCitedId(),
-            ),
-            syncToRelay = false,
-        )
+        draftService.saveDraft(draftOf(convertMentionsToNostr(text)), syncToRelay = false)
     }
 
     /** A photo or video picker is about to open: the stop it causes isn't leaving. */
@@ -688,15 +666,7 @@ class ComposeNoteViewModel @Inject constructor(
         autoSaveJob?.cancel()
         draftSessionClosed = true
         val sentVersion = if (text.isNotBlank()) {
-            draftService.saveDraft(
-                Draft(
-                    id = draftId,
-                    content = convertMentionsToNostr(text),
-                    replyToId = replyToNoteId,
-                    quoteId = quoteCitedId(),
-                ),
-                syncToRelay = false,
-            ).updatedAt
+            draftService.saveDraft(draftOf(convertMentionsToNostr(text)), syncToRelay = false).updatedAt
         } else {
             null
         }
@@ -774,7 +744,7 @@ class ComposeNoteViewModel @Inject constructor(
                     // No relay hint: this app's relay, embedded or external,
                     // only ever runs on this phone (see normalizeExternalRelayURL),
                     // and naming it would point every other client at itself.
-                    val quotedPubkey = quoteTarget()?.pubkey ?: ""
+                    val quotedPubkey = quotedPubkey().orEmpty()
                     tags.add(listOf("q", quotedId, "", quotedPubkey))
                     if (quotedPubkey.isNotEmpty() && tags.none { it.size >= 2 && it[0] == "p" && it[1] == quotedPubkey }) {
                         tags.add(listOf("p", quotedPubkey))
@@ -877,13 +847,7 @@ class ComposeNoteViewModel @Inject constructor(
                     // the banner keeps the text and Edit reopens it (iOS
                     // PendingPostManager.startPost(draftId:)).
                     autoSaveJob?.cancel()
-                    val keptDraft = Draft(
-                        id = draftId,
-                        content = editableContent,
-                        pubkey = event.pubkey,
-                        replyToId = replyToNoteId,
-                        quoteId = quotedId,
-                    )
+                    val keptDraft = draftOf(editableContent, pubkey = event.pubkey)
                     pendingPostManager.startPost(
                         event = event,
                         content = editableContent,
@@ -914,14 +878,7 @@ class ComposeNoteViewModel @Inject constructor(
                 // may not have run), and show a banner in case the switch closed
                 // this screen.
                 if (text.isNotBlank()) {
-                    draftService.saveDraft(
-                        Draft(
-                            id = draftId,
-                            content = convertMentionsToNostr(text),
-                            replyToId = replyToNoteId,
-                            quoteId = quoteCitedId(),
-                        )
-                    )
+                    draftService.saveDraft(draftOf(convertMentionsToNostr(text)))
                 }
                 val message = if (text.isNotBlank()) PostingAccount.NOTE_MESSAGE else PostingAccount.MESSAGE
                 notificationManager.showError(message)
