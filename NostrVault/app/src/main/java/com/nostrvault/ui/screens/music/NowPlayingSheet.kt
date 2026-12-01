@@ -106,8 +106,9 @@ fun NowPlayingSheet(actions: MusicActions, onDismiss: () -> Unit) {
                     Text(formatTime(duration / 1000), color = SecondaryText, fontSize = 12.sp)
                 }
             }
-            // Shuffle and repeat flank the usual three; live has only play/pause.
-            Row(
+            // Episodes and web pages skip by seconds (Audio plan B2); songs keep
+            // shuffle and repeat around the usual three; live has only play/pause.
+            if (t.skipsBySeconds && !t.isLive) com.nostrvault.ui.screens.audio.AudioSkipTransport(t) else Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = if (t.isLive) Arrangement.Center else Arrangement.SpaceBetween,
                 modifier = Modifier.fillMaxWidth(),
@@ -159,12 +160,7 @@ fun NowPlayingSheet(actions: MusicActions, onDismiss: () -> Unit) {
                         leadingIcon = { Icon(Icons.Filled.Share, null) })
                     // Zap the artist, once their key is known and their profile takes zaps.
                     artistHex?.takeIf { takesZaps(profiles[it]) }?.let { hex ->
-                        AssistChip(
-                            onClick = { zapModel.zap(hex) },
-                            label = { Text("Zap ${zapModel.defaultZapSats}") },
-                            leadingIcon = { Icon(Icons.Filled.Bolt, null, tint = Color(0xFFFF9800)) },
-                            modifier = Modifier.semantics { contentDescription = "Zap ${song.artist} ${zapModel.defaultZapSats} sats" },
-                        )
+                        com.nostrvault.ui.screens.audio.AudioZapPill(hex = hex, name = song.artist, zapModel = zapModel)
                     }
                     song.artistNpub?.let(actions.npubToHex)?.let { hex ->
                         AssistChip(onClick = { onDismiss(); actions.onOpenProfile(hex) }, label = { Text("On Nostr") },

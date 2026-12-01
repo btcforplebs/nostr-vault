@@ -24,6 +24,7 @@ internal object WebPageSource : WebPagePlayer.Commands {
         val track = PlayerTrack(
             id = WebPagePlayer.ID, title = page.title, artist = page.artist, artworkUrl = page.artworkUrl,
             audioUrl = "", durationSec = page.durationMs?.let { (it / 1000).toInt() }, isLive = page.live, isWeb = true,
+            source = com.nostrvault.service.audio.AudioSource.Web,
         )
         if (!active) {
             active = true

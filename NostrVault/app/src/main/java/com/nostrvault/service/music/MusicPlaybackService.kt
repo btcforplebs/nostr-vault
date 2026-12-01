@@ -34,6 +34,10 @@ class MusicPlaybackService : MediaSessionService() {
             .setHandleAudioBecomingNoisy(true)
             // Keep the CPU and Wi-Fi awake while streaming with the screen off.
             .setWakeMode(C.WAKE_MODE_NETWORK)
+            // Episodes skip back 15 s and forward 30 s, from the app, the
+            // notification or the lock screen alike (Audio plan B2).
+            .setSeekBackIncrementMs(15_000)
+            .setSeekForwardIncrementMs(30_000)
             // A minimized video clip plays from the viewers' cache.
             .setMediaSourceFactory(MusicMediaSources(this))
             .build()

@@ -115,15 +115,15 @@ fun MiniPlayerBar(actions: MusicActions, modifier: Modifier = Modifier) {
             }
             // Sharing the row with a floating button leaves no room for skip;
             // play and ✕ stay, and skip lives in the full player. iOS: compact.
-            if (t.isWeb && !t.isLive && com.nostrvault.ui.navigation.FloatingButtonRow.reservedWidth == 0.dp) {
-                // Episodes on a web page: back 15 s and forward 30 s in place of next.
-                IconButton(onClick = { MusicPlayer.skipWeb(-15.0) }, modifier = Modifier.size(44.dp)) {
+            if (t.skipsBySeconds && !t.isLive && com.nostrvault.ui.navigation.FloatingButtonRow.reservedWidth == 0.dp) {
+                // Episodes and web pages: back 15 s and forward 30 s in place of next (Audio plan B2).
+                IconButton(onClick = { MusicPlayer.skipBy(-15.0) }, modifier = Modifier.size(44.dp)) {
                     Icon(Icons.Filled.Replay, contentDescription = "Back 15 seconds", tint = PrimaryText)
                 }
-                IconButton(onClick = { MusicPlayer.skipWeb(30.0) }, modifier = Modifier.size(44.dp)) {
+                IconButton(onClick = { MusicPlayer.skipBy(30.0) }, modifier = Modifier.size(44.dp)) {
                     Icon(Icons.Filled.FastForward, contentDescription = "Forward 30 seconds", tint = PrimaryText)
                 }
-            } else if (!t.isLive && !t.isVideo && !t.isWeb && com.nostrvault.ui.navigation.FloatingButtonRow.reservedWidth == 0.dp) {
+            } else if (!t.isLive && !t.isVideo && !t.skipsBySeconds && com.nostrvault.ui.navigation.FloatingButtonRow.reservedWidth == 0.dp) {
                 IconButton(onClick = MusicPlayer::next, enabled = hasNext, modifier = Modifier.size(44.dp)) {
                     Icon(Icons.Filled.SkipNext, contentDescription = "Next song", tint = if (hasNext) PrimaryText else SecondaryText.copy(alpha = 0.35f))
                 }
