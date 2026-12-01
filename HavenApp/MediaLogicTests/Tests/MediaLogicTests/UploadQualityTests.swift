@@ -66,7 +66,7 @@ final class UploadQualityTests: XCTestCase {
             ("Views/Live/LiveChatAttachMenu.swift", 1),           // live chat photos
             ("Services/SharePortal/Handlers/MediaPostShareHandler.swift", 1), // share photos + videos
             ("Views/MediaGallery/MediaGalleryView.swift", 2),     // shared into the Vault (iOS + Mac)
-            ("Views/DMThreadView.swift", 1),                      // DM photos
+            ("Views/DM/DMAttachmentTray.swift", 1),               // DM photos
         ]
         for (path, uses) in readers {
             let src = try source(path)

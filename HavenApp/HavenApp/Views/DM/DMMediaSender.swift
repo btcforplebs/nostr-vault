@@ -1,0 +1,57 @@
+import Foundation
+
+/// Sends the photos and videos of one DM. In a NIP-17 chat each goes locked as
+/// its own kind 15 file message (DMFile): encrypted here, only ciphertext
+/// uploaded, the key inside the sealed message. Over NIP-04 there is no file
+/// message, so the one item is uploaded and its link goes in the text.
+@MainActor
+struct DMMediaSender {
+    let dmService: DMService
+    let configService: ConfigService
+    let nostrService: NostrService
+    let to: String
+
+    /// One item as a kind 15 stamped `stamp`. `stage` names what it is doing
+    /// (compressing, sending a video), for the line above the message box.
+    func sendLocked(_ item: DMPickedMedia, at stamp: Int64, stage: @escaping (String?) -> Void) async throws {
+        if case .video(let video) = item.source {
+            // Compressed with the feed's export, then sealed and hashed off the main thread (up to 100 MB).
+            stage("Compressing video…")
+            let clip = try await video.compressed()
+            defer { try? FileManager.default.removeItem(at: clip) }
+            let size = (try? FileManager.default.attributesOfItem(atPath: clip.path))?[.size] as? Int ?? 0
+            guard DMFile.videoFits(byteCount: size) else { throw DMFileTransfer.TransferError.videoTooLarge(size) }
+            let plain = try Data(contentsOf: clip)
+            stage("Sending video (\(DMFileTransfer.megabytes(plain.count)))…")
+            let enc = try await Task.detached(priority: .userInitiated) { try DMFile.encrypt(plain) }.value
+            try await upload(plain, enc, mime: "video/mp4", at: stamp)
+            return
+        }
+        stage(nil)
+        let photo = try await item.preparedPhoto()
+        let enc = try DMFile.encrypt(photo.data)
+        try await upload(photo.data, enc, mime: photo.mimeType, at: stamp)
+    }
+
+    private func upload(_ plain: Data, _ enc: DMFile.Encrypted, mime: String, at stamp: Int64) async throws {
+        let url = try await DMFileTransfer.upload(enc, configService: configService, nostrService: nostrService)
+        DMFileTransfer.keep(plain, for: DMFile.Sealed(url: url, key: enc.key, nonce: enc.nonce, x: enc.x,
+                                                      ox: enc.ox, mime: mime))
+        try await dmService.sendDMFile(url: url, encrypted: enc, mime: mime, to: to, at: stamp)
+    }
+
+    /// NIP-04: the item goes up through the same upload as a post's media and
+    /// the link it gets is what the message carries.
+    func legacyLink(_ item: DMPickedMedia) async throws -> URL {
+        if case .video(let video) = item.source {
+            let url = try await ModePostPublisher.upload(
+                fileURL: video.file, mimeType: video.mimeType,
+                configService: configService, nostrService: nostrService).url
+            return DMAttachment.videoLink(url, extension: video.fileExtension)
+        }
+        let photo = try await item.preparedPhoto()
+        return try await ModePostPublisher.upload(
+            data: photo.data, mimeType: photo.mimeType,
+            configService: configService, nostrService: nostrService).url
+    }
+}
