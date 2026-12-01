@@ -44,6 +44,9 @@
 @container (max-width: 320px) { .profile-tabs .tab-count { display: none; } }
 /* Following and Followers on one line, 18 apart as on the iPhone (followCountsRow). */
 .profile-header .counts span + span { margin-left: 18px; }
+/* Followers as "N in your web · M total": a tap opens the one line on why (FOLLOWERS_NOTE). */
+.profile-header .counts .followers-count { margin-left: 18px; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.profile-header .followers-why { margin: 6px 0 0; padding: 0 var(--gutter); font: var(--t-sub); color: var(--text-2); }
 
 /* Share profile (components/ShareProfile.jsx): the QR, the link, Copy / Share / Done. */
 .share-profile { display: grid; justify-items: center; gap: 12px; text-align: center; }

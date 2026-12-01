@@ -3,7 +3,8 @@ import { npubEncode } from "nostr-tools/nip19"
 import { Avatar } from "./Avatar.jsx"
 import { Badges } from "./Badges.jsx"
 import { useProfile } from "./useProfile.js"
-import { fetchFollowersInWeb, keptFollowers, webKey } from "../net/followers.js"
+import { fetchFollowers, fetchFollowersInWeb, keptFollowers, webKey } from "../net/followers.js"
+import { FOLLOWERS_NOTE, followersLabel } from "./outside-web.js"
 import { MediaLightbox } from "./MediaLightbox.jsx"
 import { imageItem } from "../net/note-media.js"
 import { NoteText } from "./NoteText.jsx"
@@ -17,10 +18,15 @@ if (import.meta.env) import("../styles/profile.css")
  *  FOLLOWS YOU badge at the right edge, bio, chips, counts, then `children` (Edit Profile or Follow, and WoT).
  *  Following and Followers count only people inside your web (Logen 2026-11-27, your own profile and everyone
  *  else's): `follows` is the caller's in-web count, and `webKeys` (the gate's web, webKeysOf) are who Followers counts,
- *  asked for after the header is drawn (net/followers.js fetchFollowersInWeb); "—" until a relay counts it. */
-export function ProfileHeader({ pubkey, follows, webKeys = [], you = true, relation = "", children }) {
+ *  asked for after the header is drawn (net/followers.js fetchFollowersInWeb); "—" until a relay counts it. Followers
+ *  reads "N in your web · M total" (Logen 2026-12-01): "+" after N while `webReady` is false or relays are still
+ *  counting, M every follower a relay counts (fetchFollowers), left out until one does; a tap says why (FOLLOWERS_NOTE). */
+export function ProfileHeader({ pubkey, follows, webKeys = [], webReady = true, you = true, relation = "", children }) {
   const p = useProfile(pubkey)
   const followers = useFollowers(pubkey, webKeys)
+  const total = useTotalFollowers(pubkey)
+  const label = followersLabel({ inWeb: followers.n, total, partial: !webReady || !followers.done, fmt })
+  const [why, setWhy] = useState(false)
   const npub = npubEncode(pubkey)
   // Offline, the banner URL fails: drop the img so the gradient shows, not a broken-image icon. Keyed on the URL so a newer one gets its chance.
   const [badBanner, setBadBanner] = useState("")
@@ -60,7 +66,8 @@ export function ProfileHeader({ pubkey, follows, webKeys = [], you = true, relat
         <button class={`chip${copied === "npub" ? " copied" : ""}`} type="button" title="Copy npub" onClick={() => copy("npub", npub)}>
           {copied === "npub" ? <Icon d={CHECK} /> : <Icon d="M15 7a4 4 0 1 0-3.9 4.9L4 19v2h3v-2h2v-2h2l1.4-1.4" />}{copied === "npub" ? "Copied" : `${npub.slice(0, 12)}…${npub.slice(-7)}`}</button>
       </div>
-      <div class="counts"><span><b>{follows != null ? fmt(follows) : "—"}</b> Following</span><span><b>{followers != null ? fmt(followers) : "—"}</b> Followers</span></div>
+      <div class="counts"><span><b>{follows != null ? fmt(follows) : "—"}</b> Following</span><button type="button" class="followers-count" aria-expanded={why} onClick={() => setWhy(w => !w)}><b>{label.inWeb}</b> in your web{label.total && ` · ${label.total} total`}</button></div>
+      {why && <p class="followers-why">{FOLLOWERS_NOTE}</p>}
       {children}
       {full && <MediaLightbox items={[imageItem(full)]} author={pubkey} onClose={() => setFull(null)} />}
     </header>
@@ -80,14 +87,30 @@ function Relation({ kind }) {
 function useFollowers(pk, webKeys) {
   const web = webKey(webKeys)
   const [n, setN] = useState(() => keptFollowers(pk, Date.now(), web) ?? null)
+  const [done, setDone] = useState(() => keptFollowers(pk, Date.now(), web) != null)
   useEffect(() => {
     const kept = keptFollowers(pk, Date.now(), web)
-    if (kept != null) { setN(kept); return }
+    if (kept != null) { setN(kept); setDone(true); return }
     let live = true
-    fetchFollowersInWeb(pk, webKeys, c => { if (live) setN(c) })
+    setDone(false)
+    fetchFollowersInWeb(pk, webKeys, c => { if (live) setN(c) }).catch(() => {}).finally(() => { if (live) setDone(true) })
     return () => { live = false }
   }, [pk, web])
   useEffect(() => { setN(keptFollowers(pk, Date.now(), web) ?? null) }, [pk])
+  return { n, done }
+}
+
+/** Every follower of pk a relay counts (net/followers.js fetchFollowers), or null until one does. */
+function useTotalFollowers(pk) {
+  const [n, setN] = useState(() => keptFollowers(pk) ?? null)
+  useEffect(() => {
+    const kept = keptFollowers(pk)
+    setN(kept ?? null)
+    if (kept != null) return
+    let live = true
+    fetchFollowers(pk, c => { if (live) setN(c) }).catch(() => {})
+    return () => { live = false }
+  }, [pk])
   return n
 }
 

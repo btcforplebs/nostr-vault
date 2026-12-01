@@ -67,7 +67,9 @@ test("both profile pages count Following and Followers in your web and gate what
   }
   const header = read("components/ProfileHeader.jsx")
   assert.match(header, /fetchFollowersInWeb\(pk, webKeys/)
-  assert.doesNotMatch(header, /fetchFollowers\(pk/, "the raw count of every kind 3 is gone from the header")
+  // Logen 2026-12-01: the raw count of every kind 3 comes back only as the "M total" beside the in-web number
+  // (profile-followers-label.test.mjs), never as the number itself.
+  assert.match(header, /followersLabel\(\{ inWeb: followers\.n, total,/, "the in-web count is the number, the raw count only its total")
 })
 
 test("a repost, quote, reply-to and mention of someone outside your web: a short line, nothing of theirs fetched", () => {
@@ -89,5 +91,5 @@ test("the desktop napplet's own-profile card counts Following and Followers insi
   assert.match(pane, /fetchFollowersInWeb\(me, keys, mineChanged\)/)
   assert.match(pane, /const follows = liveCtx\.account\.follows\.filter\(pk => w\.inside\(pk\)\)\.length/)
   assert.match(pane, /useEffect\(\(\) => \{ live\.current\?\.mineChanged\?\.\(\) \}, \[web\.gate\]\)/, "asks again as the web grows")
-  assert.doesNotMatch(pane, /fetchFollowers\(me/, "no raw count of every kind 3")
+  assert.match(pane, /followers: followers \?\? null, followersTotal: keptFollowers\(me\) \?\? null/, "the raw count only as the card's total (Logen 2026-12-01)")
 })
