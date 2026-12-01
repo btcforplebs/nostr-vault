@@ -183,6 +183,8 @@ fun NowPlayingSheet(actions: MusicActions, onDismiss: () -> Unit) {
                         )
                     }
                 }
+                // An episode: pay its podcaster and name the episode (NIP-73), as the episode page does.
+                t.podcast?.let { com.nostrvault.ui.screens.audio.AudioEpisodeZapPill(it, zapModel) }
                 t.hostPubkey?.let { host ->
                     AssistChip(onClick = { onDismiss(); actions.onOpenProfile(host) }, label = { Text("Host") },
                         leadingIcon = { Icon(Icons.Filled.Person, null) })

@@ -46,6 +46,8 @@ data class PlayerTrack(
     val rate: Float = 1f,
     /** Where to start, ahead of any remembered place (AudioResumeStore), in ms. */
     val resumeAtMs: Long? = null,
+    /** An episode's show, so the player can zap its podcaster ([com.nostrvault.data.podcast.PlayerPodcast]). */
+    val podcast: com.nostrvault.data.podcast.PlayerPodcast? = null,
 ) {
     /** Back 15 / forward 30 instead of previous / next. */
     val skipsBySeconds: Boolean get() = source?.skipsBySeconds == true
