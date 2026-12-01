@@ -61,7 +61,13 @@ export function QuotedNote({ q, short, depth = 0, memoryOnly = false, trusted })
 
   if (skip) return <div class="quote quote-missing">{OUTSIDE_TEXT.quote}</div>
   if (ev === undefined && late) return <div class="quote quote-missing">Quoted note unavailable</div>
-  if (ev === undefined) return <div class="quote quote-pending"><span class="quote-ref">{short}</span> Loading…</div>
+  // Sized like a loaded two-line quote (24px avatar head + two text lines) so the card doesn't jump when the note lands.
+  if (ev === undefined) return (
+    <div class="quote quote-pending" aria-label="Loading quoted note">
+      <div class="note-head"><span class="quote-pending-avatar" /><span class="quote-ref">{short}</span> Loading…</div>
+      <div class="quote-pending-lines" aria-hidden="true"><span /><span /></div>
+    </div>
+  )
   if (ev === null) return <div class="quote quote-missing"><span class="quote-ref">{short}</span> Note not found</div>
   if (blocked && isBlockedNote(ev, blocked)) return <div class="quote quote-missing">Quote from someone you blocked</div>
   if (outside?.(ev.pubkey)) return <div class="quote quote-missing">{OUTSIDE_TEXT.quote}</div>
