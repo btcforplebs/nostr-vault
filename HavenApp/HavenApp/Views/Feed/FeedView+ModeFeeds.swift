@@ -320,9 +320,12 @@ extension FeedView {
             )
             .onAppear { nostrService.fetchMissingProfiles(for: [note.pubkey]) }
             #if os(iOS)
-            // Same as the main timeline: a tap opens the note.
-            NoteNavigationLink(note: note) { row }
-                .buttonStyle(.plain)
+            // Same as the main timeline: a tap opens the note, and the parent
+            // preview inside opens the parent with its own tap.
+            row
+                .contentShape(Rectangle())
+                .onTapGesture { openNoteDetail(note) }
+                .environment(\.openNote, openNoteAction)
             #else
             row.onTapGesture { showingNoteId = note.id }
             #endif

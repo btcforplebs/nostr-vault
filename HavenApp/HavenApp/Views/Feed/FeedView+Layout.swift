@@ -124,6 +124,12 @@ extension FeedView {
         #endif
     }
 
+    /// Hands `openNoteDetail` to notes nested in a feed row (parent preview,
+    /// quote) so each opens its own note with its own tap.
+    var openNoteAction: OpenNoteAction {
+        OpenNoteAction(stack: "feed") { openNoteDetail($0) }
+    }
+
     /// Whole conversations instead of loose rows.
     var isThreadedModeActive: Bool {
         layoutModeForCurrentFeed == .threaded && currentFeedSupportsThreading

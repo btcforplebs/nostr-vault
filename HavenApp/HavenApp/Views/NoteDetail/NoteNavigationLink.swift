@@ -12,6 +12,7 @@ struct NoteNavigationLink<Label: View>: View {
     @ViewBuilder var label: () -> Label
 
     @Environment(\.noteDetailSelection) private var selection
+    @Environment(\.openNote) private var openNote
 
     var body: some View {
         if let selection {
@@ -25,6 +26,16 @@ struct NoteNavigationLink<Label: View>: View {
                 .contentShape(Rectangle())
                 .onTapGesture {
                     selection.select(note)
+                }
+        } else if let openNote {
+            // A screen that opens notes itself (the iPhone feed) hands this
+            // down so a note inside a tappable row -- the parent preview, a
+            // quote -- gets a tap of its own. A NavigationLink nested in the
+            // row's tap target never wins it, so the row's note opened instead.
+            label()
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    openNote(note)
                 }
         } else {
             NavigationLink(value: note) {
@@ -51,7 +62,23 @@ struct PushNoteAction: Equatable {
     static func == (lhs: Self, rhs: Self) -> Bool { lhs.stack == rhs.stack }
 }
 
+/// Opens a note on the screen that set it, instead of a nested
+/// `NavigationLink`. Set on rows that are themselves tap targets; nil
+/// everywhere else.
+///
+/// Equal by `stack` alone, like `PushNoteAction`: a fresh closure on each
+/// redraw must not redraw every row reading it.
+struct OpenNoteAction: Equatable {
+    let stack: String
+    let open: (FeedNote) -> Void
+
+    func callAsFunction(_ note: FeedNote) { open(note) }
+
+    static func == (lhs: Self, rhs: Self) -> Bool { lhs.stack == rhs.stack }
+}
+
 extension EnvironmentValues {
+    @Entry var openNote: OpenNoteAction? = nil
     @Entry var pushNoteID: PushNoteAction? = nil
 }
 

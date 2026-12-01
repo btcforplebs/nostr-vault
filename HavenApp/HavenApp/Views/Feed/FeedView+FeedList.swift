@@ -222,10 +222,13 @@ extension FeedView {
 
                             #if os(iOS)
                             heldRow(note.id) {
-                                NoteNavigationLink(note: note) {
-                                    feedNoteRowContent(note: note, profile: profile, rowData: rowData, parentIsNext: parentIsNext)
-                                }
-                                .buttonStyle(.plain)
+                                // A tap, not a NavigationLink: the parent preview
+                                // inside opens the parent with its own tap, and a
+                                // link here would take that tap for the reply.
+                                feedNoteRowContent(note: note, profile: profile, rowData: rowData, parentIsNext: parentIsNext)
+                                    .contentShape(Rectangle())
+                                    .onTapGesture { openNoteDetail(note) }
+                                    .environment(\.openNote, openNoteAction)
                             }
                             .transition(newPostsDropping ? NewPostsDropIn.transition : .opacity)
                             .onAppear { prefetchAhead(ofNote: note.id) }
