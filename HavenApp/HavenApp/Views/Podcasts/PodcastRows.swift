@@ -99,6 +99,15 @@ struct PodcastPeopleLine {
         if others <= 0 { return "\(verb) by \(name)" }
         return "\(verb) by \(name) and \(others) other\(others == 1 ? "" : "s")"
     }
+
+    /// "Alice" or "Alice and 3 others", for a shelf tile.
+    @MainActor
+    static func names(_ people: PodcastDiscoveryPeople) -> String {
+        guard let first = people.pubkeys.first else { return "" }
+        let name = NostrService.shared.profiles[first]?.bestName ?? "someone"
+        let others = people.count - 1
+        return others <= 0 ? name : "\(name) and \(others) other\(others == 1 ? "" : "s")"
+    }
 }
 
 enum PodcastFormat {

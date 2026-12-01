@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// "My shows": the shows in your kind 10054 as one row of covers, ending in
-/// "+ Add" (RSS link). The list is private unless "Share my shows" is on
-/// (top-right menu; Logen 2026-12-01, call C).
+/// "Your shows": the shows in your kind 10054 as one row of covers, ending in
+/// "+ Add" (RSS link), last on the page. The list is private unless "Share
+/// my shows" is on, in Settings > Privacy only (Logen 2026-12-01).
 struct PodcastMyShowsSection: View {
     @ObservedObject private var store = PodcastSubscriptionStore.shared
     @ObservedObject private var tabs = PodcastsTabState.shared
@@ -13,7 +13,7 @@ struct PodcastMyShowsSection: View {
         let items = visibleItems
         if tabs.query.isEmpty || !items.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
-                PodcastSectionHeader(title: "My shows", section: .myShows, count: items.count)
+                PodcastSectionHeader(title: "Your shows", section: .myShows, count: items.count)
                 if store.privatePartUnreadable {
                     Label("Some of your shows are private and can't be opened on this device.",
                           systemImage: "lock.trianglebadge.exclamationmark")
@@ -39,11 +39,9 @@ struct PodcastMyShowsSection: View {
         }
     }
 
-    /// Subscriptions that match the search, in the chosen order.
+    /// Subscriptions that match the search, in list order.
     private var visibleItems: [PodcastSubscription] {
-        let filter = tabs.filter
-        let matched = store.list.all.filter { filter.matches(searchTexts($0)) }
-        return filter.sorted(matched, latestShare: { _ in 0 }, newest: newestEpisode)
+        store.list.all.filter { tabs.filter.matches(searchTexts($0)) }
     }
 
     private func searchTexts(_ item: PodcastSubscription) -> [String?] {
@@ -54,16 +52,6 @@ struct PodcastMyShowsSection: View {
         case .show(let pubkey):
             let show = shows.show(pubkey)
             return [show?.title, show?.summary]
-        }
-    }
-
-    private func newestEpisode(_ item: PodcastSubscription) -> Date? {
-        switch item {
-        case .feed(let url):
-            return feeds.feed(url)?.episodes.compactMap(\.published).max()
-        case .show(let pubkey):
-            return shows.show(pubkey)?.episodes.map(\.published).max()
-                .map { Date(timeIntervalSince1970: TimeInterval($0)) }
         }
     }
 
@@ -91,7 +79,7 @@ struct PodcastMyShowsSection: View {
         .accessibilityLabel("Add a show by RSS link")
     }
 
-    static let tileSize: CGFloat = 110
+    static let tileSize: CGFloat = 120
 }
 
 /// One subscription as a cover, with its title from the feed or show.

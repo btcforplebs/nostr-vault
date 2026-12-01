@@ -1,75 +1,24 @@
 import Foundation
 
-/// Which sections the Podcasts page shows (top-right menu, "Show").
-enum PodcastsShowFilter: String, CaseIterable, Identifiable, Sendable {
-    case all
-    case mine
-    case follows
-    case hop2
-
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .all: return "All"
-        case .mine: return "My shows"
-        case .follows: return "Follows"
-        case .hop2: return "Hop 2"
-        }
-    }
-
-    var icon: String {
-        switch self {
-        case .all: return "square.grid.2x2"
-        case .mine: return "star"
-        case .follows: return "person.2"
-        case .hop2: return "person.3"
-        }
-    }
-}
-
-/// How discovery rows and new episodes are ordered (top-right menu, "Sort").
-enum PodcastsSortOrder: String, CaseIterable, Identifiable, Sendable {
-    /// Discovery's own order: your web first, then more people, then newest.
-    case mostShared
-    /// Newest share first (`people.latest`), no fetch.
-    case recentlyShared
-    /// Newest episode first, for rows whose episodes are already loaded;
-    /// rows not loaded yet keep "Most shared" order after them.
-    case newestEpisode
-
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .mostShared: return "Most shared"
-        case .recentlyShared: return "Recently shared"
-        case .newestEpisode: return "Newest episode"
-        }
-    }
-}
-
-/// The page's sections, top to bottom.
+/// The page's shelves, top to bottom (Music-style plan §2).
 enum PodcastsPageSection: String, CaseIterable, Sendable {
-    case myShows
-    case newEpisodes
     case follows
-    case hop2
-    case mentioned
+    case people
+    case newShows
+    case newEpisodes
+    case myShows
 
-    /// How many rows show before "Show all" (Tom's plan §2). Nil: no cap.
+    /// How many items show before "Show all". Nil: no cap (a sideways shelf).
     var cap: Int? {
         switch self {
-        case .myShows: return nil
-        case .newEpisodes: return 5
         case .follows: return 8
-        case .hop2: return 5
-        case .mentioned: return 3
+        case .newEpisodes: return 5
+        case .people, .newShows, .myShows: return nil
         }
     }
 }
 
-/// One discovered show, Nostr or RSS, so both sort and split together.
+/// One discovered show, Nostr or RSS, so both order and split together.
 enum PodcastDiscoveryRow: Hashable, Sendable, Identifiable {
     case show(DiscoveredNostrShow)
     case feed(DiscoveredPodcastFeed)
@@ -89,25 +38,11 @@ enum PodcastDiscoveryRow: Hashable, Sendable, Identifiable {
     }
 }
 
-/// The Podcasts page's Show / Sort / search rules, kept pure so the three
+/// The Podcasts page's search, split and cap rules, kept pure so the three
 /// platforms pin the same cases (Android `PodcastsPageFilter.kt`, web
-/// `podcasts-page-filter.js`).
+/// `podcasts-page-model.js`).
 struct PodcastsPageFilter: Equatable, Sendable {
-    var show: PodcastsShowFilter = .all
-    var sort: PodcastsSortOrder = .mostShared
     var query: String = ""
-
-    /// Anything other than the defaults: the menu icon fills.
-    var isFiltered: Bool { show != .all || sort != .mostShared }
-
-    func isVisible(_ section: PodcastsPageSection) -> Bool {
-        switch show {
-        case .all: return true
-        case .mine: return section == .myShows || section == .newEpisodes
-        case .follows: return section == .follows
-        case .hop2: return section == .hop2
-        }
-    }
 
     // MARK: - Search
 
@@ -142,32 +77,10 @@ struct PodcastsPageFilter: Equatable, Sendable {
         }
     }
 
-    /// Your web's rows and Hop 2's rows.
-    static func split(_ rows: [PodcastDiscoveryRow]) -> (follows: [PodcastDiscoveryRow], hop2: [PodcastDiscoveryRow]) {
+    /// Your web's rows ("Shared by your follows") and Hop 2's rows ("New
+    /// shows to try").
+    static func split(_ rows: [PodcastDiscoveryRow]) -> (follows: [PodcastDiscoveryRow], newShows: [PodcastDiscoveryRow]) {
         (rows.filter { $0.people.ring == .web }, rows.filter { $0.people.ring == .circle })
-    }
-
-    /// Orders rows already in Most-shared order. `newest` is a row's newest
-    /// episode date when it is known without a fetch.
-    func sorted<T>(_ rows: [T], latestShare: (T) -> Int64, newest: (T) -> Date?) -> [T] {
-        switch sort {
-        case .mostShared:
-            return rows
-        case .recentlyShared:
-            return Self.stableSorted(rows) { a, b in
-                let x = latestShare(a), y = latestShare(b)
-                return x == y ? nil : x > y
-            }
-        case .newestEpisode:
-            return Self.stableSorted(rows) { a, b in
-                switch (newest(a), newest(b)) {
-                case let (x?, y?): return x == y ? nil : x > y
-                case (.some, nil): return true
-                case (nil, .some): return false
-                case (nil, nil): return nil
-                }
-            }
-        }
     }
 
     // MARK: - New episodes

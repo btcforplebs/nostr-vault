@@ -8,31 +8,22 @@ enum PodcastsPage: Hashable {
     case addFeed
 }
 
-/// The Podcasts tab's Show / Sort choice and search, which sections are
-/// expanded ("Show all"), and the pages opened over it. Show and Sort are
-/// remembered across launches; the search, expansions and pages are not.
+/// The Podcasts tab's search, which shelves are expanded ("Show all"), and
+/// the pages opened over it. None of it is remembered across launches.
 @MainActor
 final class PodcastsTabState: ObservableObject {
     static let shared = PodcastsTabState()
-    static let showKey = "podcasts.show"
-    static let sortKey = "podcasts.sort"
 
-    @Published var show: PodcastsShowFilter {
-        didSet { UserDefaults.standard.set(show.rawValue, forKey: Self.showKey) }
-    }
-    @Published var sort: PodcastsSortOrder {
-        didSet { UserDefaults.standard.set(sort.rawValue, forKey: Self.sortKey) }
-    }
     @Published var query = ""
     @Published var expanded: Set<PodcastsPageSection> = []
     @Published var path: [PodcastsPage] = []
 
-    var filter: PodcastsPageFilter { PodcastsPageFilter(show: show, sort: sort, query: query) }
+    var filter: PodcastsPageFilter { PodcastsPageFilter(query: query) }
 
     private init() {
-        let d = UserDefaults.standard
-        show = d.string(forKey: Self.showKey).flatMap(PodcastsShowFilter.init(rawValue:)) ?? .all
-        sort = d.string(forKey: Self.sortKey).flatMap(PodcastsSortOrder.init(rawValue:)) ?? .mostShared
+        // Show / Sort were removed with the filter menu (Music-style plan §3).
+        UserDefaults.standard.removeObject(forKey: "podcasts.show")
+        UserDefaults.standard.removeObject(forKey: "podcasts.sort")
     }
 
     func open(_ page: PodcastsPage) { path.append(page) }

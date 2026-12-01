@@ -1,9 +1,10 @@
 import SwiftUI
 
-/// The Audio feed's Podcasts tab: one page of sections (My shows, New
-/// episodes, From your follows, Hop 2, Mentioned) under a search field, with
-/// Show / Sort in the top-right menu (`PodcastsToolbarButtons`). Show and
-/// episode pages, and Add RSS link, open in place with a Back button.
+/// The Audio feed's Podcasts tab, laid out like Music: under a search field,
+/// shelves for Shared by your follows, Podcasters to follow, New shows to
+/// try, New episodes and Your shows (RESEARCH/NV_PODCASTS_MUSIC_STYLE_2026_12_01.md
+/// §2). No filter menu; the shelves are the order. Show and episode pages,
+/// and Add RSS link, open in place with a Back button.
 struct PodcastsTabView: View {
     @ObservedObject private var tabs = PodcastsTabState.shared
     @ObservedObject private var store = PodcastSubscriptionStore.shared
@@ -12,18 +13,15 @@ struct PodcastsTabView: View {
 
     var body: some View {
         ScrollViewReader { proxy in
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 18) {
                 Color.clear.frame(height: 0).id(Self.topAnchor)
                 if let page = tabs.path.last {
                     pageView(page).id(page)
                 } else {
                     searchField
-                    let filter = tabs.filter
-                    if filter.isVisible(.myShows) { PodcastMyShowsSection() }
-                    if filter.isVisible(.newEpisodes) { PodcastNewEpisodesSection() }
-                    if filter.isVisible(.follows) || filter.isVisible(.hop2) || filter.isVisible(.mentioned) {
-                        PodcastFollowsSection()
-                    }
+                    PodcastFollowsSection()
+                    PodcastNewEpisodesSection()
+                    PodcastMyShowsSection()
                 }
             }
             .padding(.horizontal, 16)
@@ -76,8 +74,8 @@ struct PodcastsTabView: View {
     }
 }
 
-/// A section title with "Show all" / "Show less" at the right when the
-/// section has more rows than its cap.
+/// A shelf title with "Show all N" / "Show less" at the right when the
+/// shelf has more items than its cap, like Music's.
 struct PodcastSectionHeader: View {
     let title: String
     var caption: String? = nil
@@ -93,7 +91,7 @@ struct PodcastSectionHeader: View {
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
                 if tabs.query.isEmpty, PodcastsPageFilter.hasMore(count, section) {
-                    Button(tabs.isExpanded(section) ? "Show less" : "Show all") {
+                    Button(tabs.isExpanded(section) ? "Show less" : "Show all \(count)") {
                         withAnimation(Motion.toggle) { tabs.toggleExpanded(section) }
                     }
                     .buttonStyle(.plain)
