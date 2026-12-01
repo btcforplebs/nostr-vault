@@ -140,7 +140,7 @@ extension ProfileContent {
             next.subtract([.articles, .divines, .music])
             if !extras.articles.isEmpty { next.insert(.articles) }
             if !extras.reels.isEmpty { next.insert(.divines) }
-            if !extras.tracks.isEmpty { next.insert(.music) }
+            if !extras.tracks.isEmpty || !extras.nostrTracks.isEmpty { next.insert(.music) }
         }
         if !shop.isLoading {
             if shop.listings.isEmpty { next.remove(.shop) } else { next.insert(.shop) }
@@ -155,7 +155,7 @@ extension ProfileContent {
         case .shop: return shop.listings.count
         case .articles: return extras.articles.count
         case .divines: return extras.reels.count
-        case .music: return extras.tracks.count
+        case .music: return extras.tracks.count + extras.nostrTracks.count
         // Only tagged notes from inside your web are counted, folded or not.
         case .tagged: return loader.buckets.tagged.count
         default: return loader.notes(for: section).count
@@ -226,9 +226,20 @@ extension ProfileContent {
         .padding(16)
     }
 
+    /// Wavlake songs, then the songs they posted on Nostr (Audio plan B3).
     private var musicSection: some View {
-        MusicTrackList(tracks: extras.tracks, sheet: $musicSheet)
-            .padding(16)
+        VStack(alignment: .leading, spacing: 12) {
+            if !extras.tracks.isEmpty {
+                MusicTrackList(tracks: extras.tracks, sheet: $musicSheet)
+            }
+            if !extras.nostrTracks.isEmpty {
+                if !extras.tracks.isEmpty {
+                    MusicSectionHeader(title: "On Nostr") { EmptyView() }
+                }
+                NostrTrackList(tracks: extras.nostrTracks)
+            }
+        }
+        .padding(16)
     }
 
     private var shopSection: some View {

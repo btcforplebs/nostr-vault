@@ -122,6 +122,8 @@ struct MusicBrowserView: View {
         case .trending:
             let window = feed.trendingWindow.title.lowercased()
             let recents = visible(feed.recentArtists)
+            // Songs your follows posted on Nostr (Audio plan B3).
+            NostrMusicSection()
             if !recents.isEmpty {
                 header("Your artists") { EmptyView() }
                 artistRow(recents)
@@ -151,6 +153,7 @@ struct MusicBrowserView: View {
         case .following:
             let artists = visible(listing.artists)
             let songs = visible(tracks)
+            NostrMusicSection()
             if !artists.isEmpty {
                 header("Artists you follow") { EmptyView() }
                 artistRow(artists)
