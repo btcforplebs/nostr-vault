@@ -238,7 +238,12 @@ final class CallMedia: NSObject, ObservableObject, CallMediaDriving {
         fipsCallId = callId
         Task { @MainActor in
             let result = await fipsLink.open(deviceNpub: device, callId: callId, dial: current.isCaller)
-            guard self.peer === peer else { return }
+            // Hung up while the door was opening: release's revoke may have run
+            // before the engine made the grant, so revoke again now.
+            guard self.peer === peer, self.fipsCallId == callId else {
+                fipsLink.revoke(callId: callId)
+                return
+            }
             switch result {
             case .failure(let failure):
                 self.service?.mediaFailed(failure.reason)
