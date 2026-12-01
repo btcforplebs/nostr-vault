@@ -35,7 +35,12 @@ fun AudioBrowserScreen(actions: MusicActions, contentPadding: PaddingValues) {
             contentColor = LocalNostrVaultColors.current.primary,
         ) {
             AudioTab.entries.forEach { t ->
-                Tab(selected = tab == t, onClick = { AudioTabState.select(t) }, text = { Text(t.title) })
+                // The tab not showing is grey, as on Apple's segmented picker.
+                Tab(
+                    selected = tab == t, onClick = { AudioTabState.select(t) }, text = { Text(t.title) },
+                    selectedContentColor = LocalNostrVaultColors.current.primary,
+                    unselectedContentColor = com.nostrvault.ui.theme.SecondaryText,
+                )
             }
         }
         // The tabs sit under the top bar, so the tab's own content starts below them.
