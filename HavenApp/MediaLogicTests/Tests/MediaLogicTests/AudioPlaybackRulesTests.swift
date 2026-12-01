@@ -9,7 +9,8 @@ final class AudioPlaybackRulesTests: XCTestCase {
         XCTAssertTrue(AudioSource.web.skipsBySeconds)
         XCTAssertFalse(AudioSource.wavlake.skipsBySeconds)
         XCTAssertFalse(AudioSource.nostrTrack(address: "36787:ab:d").skipsBySeconds)
-        XCTAssertTrue(AudioSource.web.allowsSpeed)
+        XCTAssertTrue(AudioSource.episode(guid: "g").allowsSpeed)
+        XCTAssertFalse(AudioSource.web.allowsSpeed, "the page driver has no speed")
         XCTAssertFalse(AudioSource.wavlake.allowsSpeed)
     }
 

@@ -17,14 +17,17 @@ import UIKit
 /// - One page at a time: opening any other link closes the minimized page
 ///   first, so a hidden mesh page never lives beside a new one.
 ///
-/// iPhone and iPad only for now; the Mac waits (Logen 2026-12-01). The pill
-/// itself, polling into the app-wide player and the lock screen, is PR 3.
+/// The page becomes the app-wide player's one item (`MusicPlayerService.playWeb`),
+/// so the mini player, the lock screen and the one-at-a-time rule come from
+/// there; tapping the mini player reopens the page. iPhone and iPad only for
+/// now; the Mac waits (Logen 2026-12-01).
 @MainActor
 final class WebAudioSession: ObservableObject {
     static let shared = WebAudioSession()
 
-    /// Off until the pill (PR 3) can reopen a minimized page: without it a
-    /// minimized page would play with no way back to it.
+    /// Off until the device spike (NV_WEB_AUDIO_PILL §6) passes on the
+    /// iPhone 12 mini: background play, Now Playing ownership and resume
+    /// without a gesture are not proven on a device yet.
     static var minimizeEnabled = false
 
     /// The minimized page, if any.
@@ -33,6 +36,11 @@ final class WebAudioSession: ObservableObject {
     @Published private(set) var state: WebMediaDriver.State?
 
     private var pollTask: Task<Void, Never>?
+    /// Counts commands sent to the page. A poll that set out before the
+    /// latest command answers with the page as it was, and would flip the
+    /// pill's button back for a moment (seen in the sim spike), so its
+    /// answer is dropped.
+    private var commandCount = 0
     #if os(iOS)
     private var parking: UIView?
     #endif
@@ -62,6 +70,7 @@ final class WebAudioSession: ObservableObject {
         if let old = self.model, old !== model { close() }
         self.model = model
         self.state = state
+        MusicPlayerService.shared.playWeb(state, pageTitle: model.title, host: Self.host(of: model))
         dismiss { [weak self] in
             guard let self, self.model === model else { return }
             self.park(model.webView)
@@ -74,6 +83,7 @@ final class WebAudioSession: ObservableObject {
     func takeForReopen() -> InAppBrowserModel? {
         guard let model else { return nil }
         stopPolling()
+        MusicPlayerService.shared.detachWebSource()
         unpark()
         self.model = nil
         state = nil
@@ -84,6 +94,7 @@ final class WebAudioSession: ObservableObject {
     func close() {
         guard let model else { return }
         stopPolling()
+        MusicPlayerService.shared.detachWebSource()
         self.model = nil
         state = nil
         unpark()
@@ -93,13 +104,20 @@ final class WebAudioSession: ObservableObject {
     func play() { send(.play) }
     func pause() { send(.pause) }
     func skip(by seconds: Double) { send(.seekBy, seconds) }
+    func seek(to seconds: Double) { send(.seekTo, seconds) }
+
+    /// The site's host, the pill's stand-in for an artist.
+    static func host(of model: InAppBrowserModel) -> String {
+        URL(string: model.address)?.host ?? ""
+    }
 
     private func send(_ command: WebMediaDriver.Command, _ seconds: Double? = nil) {
         guard let model else { return }
+        commandCount += 1
         Task { [weak self] in
             let state = await Self.run(command, seconds, on: model.webView)
             guard let self, self.model === model else { return }
-            if let state { self.state = state }
+            if let state { self.publish(state, from: model) }
         }
     }
 
@@ -122,11 +140,19 @@ final class WebAudioSession: ObservableObject {
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: Self.pollInterval)
                 guard !Task.isCancelled, let self, self.model === model else { return }
+                let sentAfter = self.commandCount
                 let state = await Self.run(.state, on: model.webView)
                 guard !Task.isCancelled, self.model === model else { return }
-                self.state = state
+                if self.commandCount == sentAfter { self.publish(state, from: model) }
             }
         }
+    }
+
+    /// A page answer reaches the player (pill, lock screen).
+    private func publish(_ state: WebMediaDriver.State?, from model: InAppBrowserModel) {
+        guard let state else { return }
+        self.state = state
+        MusicPlayerService.shared.webStateChanged(state, pageTitle: model.title, host: Self.host(of: model))
     }
 
     private func stopPolling() {
@@ -159,5 +185,14 @@ final class WebAudioSession: ObservableObject {
         parking?.removeFromSuperview()
         parking = nil
         #endif
+    }
+}
+
+extension WebAudioRules {
+    /// The player's item for a minimized page.
+    static func track(_ state: WebMediaDriver.State?, pageTitle: String, host: String) -> PlayerTrack {
+        let info = info(state, pageTitle: pageTitle, host: host)
+        return PlayerTrack(id: "web:page", title: info.title, artist: info.artist, artworkURL: info.artworkURL,
+                           audioURL: nil, duration: info.duration, isLive: info.isLive, source: .web)
     }
 }

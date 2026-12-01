@@ -100,7 +100,8 @@ extension MusicPlayerService {
     /// set again each time.
     func refreshAudioCommandStates() {
         let center = MPRemoteCommandCenter.shared()
-        let skips = current?.skipsBySeconds == true
+        // Live (a web radio page) has no seconds to skip.
+        let skips = current?.skipsBySeconds == true && current?.isLive != true
         center.skipBackwardCommand.preferredIntervals = [NSNumber(value: AudioPlaybackRules.skipBackSeconds)]
         center.skipForwardCommand.preferredIntervals = [NSNumber(value: AudioPlaybackRules.skipForwardSeconds)]
         center.skipBackwardCommand.isEnabled = skips

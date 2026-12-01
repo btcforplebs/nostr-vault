@@ -48,7 +48,7 @@ struct MiniPlayerBar: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.isButton)
-                .accessibilityHint("Opens the player")
+                .accessibilityHint(track.source == .web ? "Opens the page" : "Opens the player")
                 .accessibilityAction { openPlayer() }
                 if player.isBuffering && player.isPlaying {
                     ProgressView().controlSize(.small).frame(width: 44, height: 44)
@@ -62,7 +62,7 @@ struct MiniPlayerBar: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel(player.isPlaying ? "Pause" : "Play")
                 }
-                if track.skipsBySeconds && !compact {
+                if track.skipsBySeconds && !track.isLive && !compact {
                     // Episodes and web pages: back 15 s and forward 30 s
                     // in place of next (Audio plan B2).
                     AudioSkipButton(forward: false)
@@ -87,7 +87,7 @@ struct MiniPlayerBar: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(track.isVideo ? "Stop video" : "Stop music")
+                .accessibilityLabel(track.isVideo ? "Stop video" : track.source == .web ? "Close page" : "Stop music")
             }
             .padding(.leading, 4)
             .frame(height: Self.height)
@@ -126,7 +126,12 @@ extension MiniPlayerBar {
         #if os(macOS)
         showingFull = true
         #else
-        player.showsPlayer = true
+        // A minimized web page opens again as the page, not as the player.
+        if player.current?.source == .web {
+            InAppBrowser.reopenMinimized()
+        } else {
+            player.showsPlayer = true
+        }
         #endif
     }
 }
