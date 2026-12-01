@@ -30,3 +30,18 @@ export const OUTSIDE_TEXT = {
  */
 export const profileVeil = ({ blocked = false, inside = false, ready = true, shown = false } = {}) =>
   blocked ? "none" : inside || shown ? "tabs" : ready ? "banner" : "checking"
+
+/** What a tap on a profile's Followers count says (Logen 2026-12-01, the same words on Apple and Android). */
+export const FOLLOWERS_NOTE = "Only people in your web of trust are counted, so bots and spam are left out."
+
+/**
+ * A profile's Followers count as "N in your web · M total" (Logen 2026-12-01): `inWeb` is the in-web count
+ * (net/followers.js fetchFollowersInWeb), "+" after it while that is `partial` (the web still loading, or relays still
+ * counting); `total` is every follower a relay counts (fetchFollowers), never shown below the in-web count, and left
+ * out when no relay counted it. `fmt` writes a number. -> { inWeb: "494+" | "—", total: "1.5k" | "" }
+ */
+export function followersLabel({ inWeb = null, total = null, partial = false, fmt = String } = {}) {
+  const n = Number.isInteger(inWeb) ? inWeb : null
+  const m = Number.isInteger(total) ? Math.max(total, n ?? 0) : null
+  return { inWeb: n == null ? "—" : fmt(n) + (partial ? "+" : ""), total: m == null ? "" : fmt(m) }
+}

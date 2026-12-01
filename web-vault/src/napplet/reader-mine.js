@@ -20,12 +20,14 @@ const https = v => (/^https:\/\//i.test(v ?? "") ? String(v).slice(0, 2048) : ""
 const http = v => (/^https?:\/\//i.test(v ?? "") ? String(v).slice(0, 2048) : "")
 
 /** napplet:profile/mine: the header as the site's ProfileHeader draws it, as plain strings and numbers. */
-export function mineAnswer({ me, npub, profile: p, follows, followers, readOnly }) {
+export function mineAnswer({ me, npub, profile: p, follows, followers, followersTotal, followersPartial, readOnly }) {
   return {
     pubkey: me, npub,
     name: str(p?.display_name || p?.name, 80), nip05: str(p?.nip05, 120).replace(/^_@/, ""), about: str(p?.about, 2000),
     picture: https(p?.picture), banner: https(p?.banner), website: http(p?.website), lud16: str(p?.lud16, 120),
     following: Number.isInteger(follows) ? follows : null, followers: Number.isInteger(followers) ? followers : null,
+    // Followers as "N in your web · M total" (Logen 2026-12-01): every follower a relay counts, and "+" while counting.
+    followersTotal: Number.isInteger(followersTotal) ? followersTotal : null, followersPartial: !!followersPartial,
     canEdit: !readOnly,
   }
 }

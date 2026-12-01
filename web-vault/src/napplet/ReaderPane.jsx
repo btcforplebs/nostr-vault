@@ -51,7 +51,7 @@ import { loadBookmarks, onBookmarks, entries as bookmarkEntries } from "../net/b
 import { fetchEntries } from "../net/bookmark-notes.js"
 import { npubEncode } from "nostr-tools/nip19"
 import { getProfile, fetchProfiles } from "../net/profiles.js"
-import { fetchFollowersInWeb, keptFollowers, webKey, webKeysOf } from "../net/followers.js"
+import { fetchFollowers, fetchFollowersInWeb, keptFollowers, webKey, webKeysOf } from "../net/followers.js"
 import { useWebTrust } from "../components/useWebTrust.js"
 import { fetchShop } from "../net/profile-tabs.js"
 import { priceLabel } from "../readers/market.js"
@@ -166,6 +166,8 @@ export function ReaderPane({ ctx, open = null, hidden = false, beside = null, op
     live.current.mineChanged = mineChanged
     let askedFollowers = "" // the web (webKey) the in-web Followers count was last asked for
     let lastFollowers = null // the last in-web count, shown while a wider web is being counted
+    let countingFollowers = false // the in-web ask still out: the card shows "+" after the number
+    let askedTotal = false // every follower a relay counts (fetchFollowers), asked once per pane
     // Your bookmarks in the Reader (plan step 6a, reader-bookmarks.js): the list opened here, signed notes handed over.
     const offBookmarks = bookmarkIntents({
       bus, me: wire.me, verify: verifyEvent, onChange: onBookmarks,
@@ -205,11 +207,17 @@ export function ReaderPane({ ctx, open = null, hidden = false, beside = null, op
         if (!getProfile(me)) await fetchProfiles(liveCtx.vault, [me], uniq([...liveCtx.account.relays.read, ...DEFAULT_RELAYS, ...PROFILE_RELAYS])).catch(() => {})
         // Asked again once the web grows (the follows' lists coming in): the card keeps the last number meanwhile.
         const w = webRef.current, keys = webKeysOf(w.gate), wk = webKey(keys)
-        if (askedFollowers !== wk && keptFollowers(me, Date.now(), wk) == null) { askedFollowers = wk; fetchFollowersInWeb(me, keys, mineChanged).catch(() => {}) }
+        if (askedFollowers !== wk && keptFollowers(me, Date.now(), wk) == null) {
+          askedFollowers = wk
+          countingFollowers = true
+          fetchFollowersInWeb(me, keys, mineChanged).catch(() => {}).finally(() => { if (askedFollowers === wk) { countingFollowers = false; mineChanged() } })
+        }
+        if (!askedTotal && keptFollowers(me) == null) { askedTotal = true; fetchFollowers(me, mineChanged).catch(() => {}) }
         const followers = keptFollowers(me, Date.now(), wk) ?? lastFollowers
         if (followers != null) lastFollowers = followers
         const follows = liveCtx.account.follows.filter(pk => w.inside(pk)).length
-        return { me, npub: npubEncode(me), profile: getProfile(me), follows, followers: followers ?? null, readOnly: !!liveCtx.signer?.readOnly }
+        return { me, npub: npubEncode(me), profile: getProfile(me), follows, followers: followers ?? null, followersTotal: keptFollowers(me) ?? null,
+          followersPartial: !w.gate?.ready || countingFollowers, readOnly: !!liveCtx.signer?.readOnly }
       },
       shop: () => fetchShop(liveCtx.session.pubkey, uniq([...liveCtx.account.relays.write, ...DEFAULT_RELAYS])),
       priceOf: priceLabel,
