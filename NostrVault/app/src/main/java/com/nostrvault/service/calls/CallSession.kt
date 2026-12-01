@@ -41,6 +41,11 @@ class CallSession(
     init {
         scope.launch {
             for ((send, user) in outbox) {
+                // Candidates go out side by side; everything else in order (an answer before its candidates).
+                if (send.kind == NipAcKind.ICE) {
+                    scope.launch { runCatching { sender(send, user) } }
+                    continue
+                }
                 val ok = runCatching { sender(send, user) }.getOrDefault(false)
                 if (!ok && send.kind == NipAcKind.OFFER) {
                     input { if (it.state.callId == send.callId) it.onConnectFailed(NOT_SENT) else emptyList() }
@@ -89,7 +94,10 @@ class CallSession(
         outbox.close()
     }
 
-    override fun onLocalCandidate(candidate: IceCandidate) { scope.launch { input { it.onLocalCandidate(candidate) } } }
+    override fun onLocalCandidate(candidate: IceCandidate) {
+        log("local candidate ${candidate.candidate.substringAfter(" typ ").substringBefore(' ')}${if (CandidatePolicy.outgoing(candidate) == null) " (kept here)" else ""}")
+        scope.launch { input { it.onLocalCandidate(candidate) } }
+    }
     override fun onConnected() { scope.launch { input { it.onPeerConnected() } } }
     override fun onFailed(detail: String) { scope.launch { input { it.onConnectFailed(detail) } } }
 
@@ -115,7 +123,10 @@ class CallSession(
                     CallEffect.StartRingback -> { alerts.startRingback(); emptyList() }
                     CallEffect.StopRingback -> { alerts.stopRingback(); emptyList() }
                     is CallEffect.ApplyRemoteAnswer -> { media.applyAnswer(e.sdp); emptyList() }
-                    is CallEffect.AddRemoteCandidate -> { media.addRemoteCandidate(e.candidate); emptyList() }
+                    is CallEffect.AddRemoteCandidate -> {
+                        log("remote candidate ${e.candidate.candidate.substringAfter(" typ ").substringBefore(' ')}")
+                        media.addRemoteCandidate(e.candidate); emptyList()
+                    }
                     is CallEffect.Renegotiate -> machine.renegotiationAnswer(media.answerRenegotiation(e.offerSdp))
                     is CallEffect.StartTimer -> { startTimer(e); emptyList() }
                     is CallEffect.CancelTimer -> { timers.remove(e.timer)?.cancel(); emptyList() }
