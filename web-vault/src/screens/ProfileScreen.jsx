@@ -19,6 +19,7 @@ import { readOwn, storeAll, syncOwn } from "../net/sync.js"
 import { markOwnAsked, ownSince, watchProfile } from "../net/profile-live.js"
 import { NOTE_KINDS, anyConnected, fetchTagged, ownOlder, syncOwnPage } from "../net/person.js"
 import { fetchShop } from "../net/profile-tabs.js"
+import { personSongs } from "../readers/nostr-music.js"
 import { parseHash } from "../desktop/routes.js"
 import { DEFAULT_RELAYS, uniq } from "../net/pool.js"
 import "../styles/person.css"
@@ -35,6 +36,7 @@ export function ProfileScreen({ ctx }) {
   const me = session.pubkey
   const [articles, setArticles] = useState(null)
   const [shop, setShop] = useState(null)
+  const [songs, setSongs] = useState(null)
   const [round, setRound] = useState(0) // bumped by a refresh: the streams and articles load again
   const [editing, setEditing] = useState(false)
   const { blocked } = useBlocks(ctx)
@@ -69,6 +71,8 @@ export function ProfileScreen({ ctx }) {
     let live = true
     setShop(null)
     ;(navigator.onLine ? fetchShop(me, writeRelays) : Promise.resolve([])).catch(() => []).then(l => live && setShop(l))
+    // Songs you posted on Nostr (Audio plan B3): a Music tab only if there are some.
+    if (navigator.onLine) personSongs(me, [...writeRelays, ...account.relays.read]).then(s => live && setSongs(s))
     return () => { live = false }
   }, [round])
   const refresh = e => { e?.preventDefault(); setRound(r => r + 1) }
@@ -121,7 +125,7 @@ export function ProfileScreen({ ctx }) {
           <ShareProfileButton pubkey={me} own />
         </div>
       </ProfileHeader>
-      <ProfileTabs notes={notes} tagged={tagged} articles={articles} shop={shop} own pubkey={me} blocked={blocked} inside={web.inside} />
+      <ProfileTabs notes={notes} tagged={tagged} articles={articles} shop={shop} songs={songs} own pubkey={me} blocked={blocked} inside={web.inside} />
     </main>
     </OutsideWeb.Provider>
   )

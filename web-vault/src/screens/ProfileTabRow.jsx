@@ -16,6 +16,7 @@ const TAB_ICONS = {
   tagged: "M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0zM16 12v1.5a2.5 2.5 0 0 0 5 0V12a9 9 0 1 0-3.5 7.1",
   articles: "M6 3h9l4 4v14H6zM14 3v5h5M9 12h7M9 15h7M9 18h4",
   shop: "M5 8h14l-1 13H6zM9 8V6a3 3 0 0 1 6 0v2",
+  music: "M9 18V5l11-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM20 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z", // music.note
   more: "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z", // square.grid.2x2
 }
 const CHEVRON = "M7 10l5 5 5-5"

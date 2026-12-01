@@ -1,0 +1,94 @@
+// Audio plan B3 (web): songs posted on Nostr, from the same live samples as iPhone NostrTrackTests and Android
+// NostrTrackTest, the per-author relay plan, blocks and mutes, and the profile Music tab.
+import { test } from "node:test"
+import assert from "node:assert/strict"
+import { followsSongs, latestSongs, musicRelayPlan, parseSong, personSongs, seconds, songItem, visibleSongs, withoutWavlake } from "../src/readers/nostr-music.js"
+import { muteSet } from "../src/net/blocks.js"
+import { visibleTabs, isNoteTab } from "../src/net/profile-tabs.js"
+
+const hash = "66b2b0bf783599cc4e61abd4a277fcb89594001b12bd3444a802dc99e9b25b16"
+const blossom = [
+  ["d", "count-me-incorrectly-66b2b0bf783599cc"], ["artist", "Chaoticka"],
+  ["url", `https://blossom.primal.net/${hash}.mp3`], ["image", "https://blossom.primal.net/a58f.png"], ["duration", "178"],
+  ["imeta", `url https://blossom.primal.net/${hash}.mp3`, "m audio/mpeg"], ["imeta", "url https://blossom.primal.net/a58f.png", "m image/png"],
+  ["fallback", `https://cdn.nostrcheck.me/${hash}.mp3`], ["title", "Count Me Incorrectly"], ["t", "Punk"],
+]
+const ev = (tags, { kind = 36787, created_at = 100, id = "e1", pubkey = "AB" } = {}) => ({ kind, created_at, id, pubkey, tags, content: "" })
+
+test("a Blossom song", () => {
+  const s = parseSong(ev(blossom))
+  assert.equal(s.title, "Count Me Incorrectly")
+  assert.equal(s.artist, "Chaoticka")
+  assert.deepEqual(s.fallbacks, [`https://cdn.nostrcheck.me/${hash}.mp3`], "the image imeta is not a fallback")
+  assert.equal(s.duration, 178)
+  assert.equal(s.address, "36787:ab:count-me-incorrectly-66b2b0bf783599cc")
+  assert.deepEqual(s.hashtags, ["punk"])
+  assert.equal(s.wavlakeId, null)
+})
+
+test("a paywalled Wavlake song is a preview with its page", () => {
+  const s = parseSong(ev([
+    ["d", "D6880D49-8480-48c3-a729-08ebd4dfbee1"], ["title", "Let It Land"], ["access_mode", "paywall"],
+    ["url", "https://stream.wavlake.com/v1/audio/d6880d49-8480-48c3-a729-08ebd4dfbee1?preview=true"], ["client", "wavlake"],
+    ["alt", "Music track: Let It Land. Full song: https://wavlake.com/track/naddr1qvzq"],
+  ]))
+  assert.ok(s.isPreview)
+  assert.ok(s.audioUrl.endsWith("?preview=true"))
+  assert.equal(s.pageUrl, "https://wavlake.com/track/naddr1qvzq")
+  assert.equal(s.wavlakeId, "d6880d49-8480-48c3-a729-08ebd4dfbee1")
+})
+
+test("a zapstr song with its length in milliseconds; not-songs are dropped", () => {
+  const s = parseSong(ev([["d", "nova"], ["title", "The Last Will"], ["media", "https://r.ai/m.mp3"], ["url", "https://r.ai/m.mp3"], ["duration", "179775"]], { kind: 31337 }))
+  assert.equal(s.duration, 180)
+  assert.deepEqual(s.fallbacks, [])
+  assert.equal(parseSong(ev([["d", "b988"]], { kind: 31337 })), null, "a reused 31337")
+  assert.equal(parseSong(ev([["d", "x"], ["title", "Pic"], ["url", "https://e.com/a.jpg"]], { kind: 31337 })), null)
+  assert.equal(parseSong(ev(blossom.filter(t => t[0] !== "title"))), null)
+  assert.equal(parseSong(ev([["d", "x"], ["title", "T"], ["url", "ipfs://abc.mp3"]])), null)
+  assert.equal(parseSong(ev([["url", "https://a.b/n.m4a"], ["subject", "Audio Note"]], { kind: 1808 })), null, "voice notes")
+  assert.equal(seconds("84.5"), 85)
+  assert.equal(seconds("0"), null)
+})
+
+test("the newest version of each address, newest first; Wavlake's own songs once", () => {
+  const old = parseSong(ev(blossom, { created_at: 100, id: "a" }))
+  const neu = parseSong(ev(blossom.map(t => (t[0] === "title" ? ["title", "Count Me In"] : t)), { created_at: 200, id: "b" }))
+  const other = parseSong(ev([["d", "y"], ["title", "Y"], ["url", "https://e.com/y.mp3"]], { created_at: 150, id: "c" }))
+  assert.deepEqual(latestSongs([old, other, neu]).map(s => s.title), ["Count Me In", "Y"])
+  const wl = parseSong(ev([["d", "ABC"], ["title", "W"], ["client", "wavlake"], ["url", "https://stream.wavlake.com/v1/audio/abc"]]))
+  assert.deepEqual(withoutWavlake([wl, other], new Set(["abc"])).map(s => s.title), ["Y"])
+})
+
+test("blocks and mutes hide songs", () => {
+  const s = parseSong(ev(blossom, { pubkey: "a".repeat(64) }))
+  assert.equal(visibleSongs([s], new Set(["a".repeat(64)])).length, 0, "blocked author")
+  assert.equal(visibleSongs([s], muteSet([], [["word", "incorrectly"]])).length, 0, "muted word in the title")
+  assert.equal(visibleSongs([s], muteSet([], [["t", "punk"]])).length, 0, "muted hashtag")
+  assert.equal(visibleSongs([s], muteSet([], [["word", "class"]])).length, 1)
+})
+
+test("a listed author is asked only on its own relays; an unlisted one on your read relays", () => {
+  const plan = musicRelayPlan(["a", "b", "c"], new Map([["a", ["wss://relay.btcforplebs.com"]], ["b", ["wss://relay.example.org"]]]),
+    ["wss://relay.btcforplebs.com", "wss://relay.primal.net"])
+  assert.deepEqual(plan.get("wss://relay.btcforplebs.com"), ["a", "c"])
+  assert.deepEqual(plan.get("wss://relay.primal.net"), ["c"])
+  assert.deepEqual(plan.get("wss://relay.example.org"), ["b"])
+})
+
+test("follows' songs are asked per relay for that relay's authors only, others' events dropped", async () => {
+  const asked = []
+  const query = async (urls, f) => { asked.push([urls[0], f.authors]); return [ev(blossom, { pubkey: f.authors[0] }), ev(blossom, { pubkey: "stranger", id: "s" })] }
+  const songs = await followsSongs({ follows: ["a"], readRelays: ["wss://relay.primal.net"], query, fetchLists: async () => new Map() })
+  assert.deepEqual(asked, [["wss://relay.primal.net", ["a"]]])
+  assert.deepEqual(songs.map(s => s.pubkey), ["a"])
+  assert.equal(songItem(songs[0]).source.kind, "nostrTrack")
+})
+
+test("the profile Music tab shows only with songs, and is not a note tab", async () => {
+  const songs = await personSongs("p", ["wss://r"], { query: async () => [ev(blossom, { pubkey: "p" })] })
+  assert.equal(songs.length, 1)
+  assert.ok(visibleTabs([], [], false, songs).some(t => t.id === "music"))
+  assert.ok(!visibleTabs([], [], false, []).some(t => t.id === "music"))
+  assert.ok(!isNoteTab("music"))
+})

@@ -1,0 +1,130 @@
+// Songs posted on Nostr (Audio plan B3; iPhone NostrTrack + NostrMusicSource, Android NostrTrack.kt +
+// NostrMusicViewModel): kind 36787 (the music-track kind Wavlake, gruuv, sunami, nostria and Amethyst write) and
+// zapstr-style 31337 with an audio link. Kind 1808 is left out: it is mostly voice notes now, not songs.
+// Your follows' songs are read from each author's own relays (Logen 2026-12-01): a listed author only on relays in
+// their NIP-65 list, one with no list on your read relays. No per-author cap; blocks and mutes apply; the pool checks
+// every signature (pool.js verifyRelayEvent).
+import { outboxKey, outboxPlan } from "../net/feed-outbox-plan.js"
+import { followOutboxes } from "../net/relay-suggestions.js"
+import { isMutedNote } from "../net/blocks.js"
+import { pool, uniq } from "../net/pool.js"
+
+export const SONG_KINDS = [36787, 31337]
+const AUDIO_EXT = new Set(["mp3", "m4a", "aac", "ogg", "oga", "opus", "flac", "wav", "mp4"])
+
+const webUrl = raw => {
+  const s = String(raw ?? "").trim()
+  try { const u = new URL(s); return (u.protocol === "https:" || u.protocol === "http:") && u.hostname ? s : null } catch { return null }
+}
+const hostOf = s => { try { return new URL(s).hostname.toLowerCase() } catch { return "" } }
+const isAudioPath = s => { try { return AUDIO_EXT.has(new URL(s).pathname.split(".").pop().toLowerCase()) } catch { return false } }
+const imeta = tag => Object.fromEntries(tag.slice(1).map(p => [p.slice(0, p.indexOf(" ")), p.slice(p.indexOf(" ") + 1)]).filter(([k]) => k).reverse())
+
+/** Seconds from a `duration` tag: "178", "84.5", or milliseconds ("179775", seen on 31337). */
+export function seconds(raw) {
+  const v = Number(String(raw ?? "").trim())
+  if (!Number.isFinite(v) || v <= 0) return null
+  const s = v > 36_000 ? v / 1000 : v
+  return s >= 1 ? Math.round(s) : null
+}
+
+/** A song, or null for anything that isn't a playable one (no `d`, no title, no http(s) audio link, a reused 31337).
+ *  -> { id: event id, kind, pubkey, d, address, createdAt, title, artist, album, audioUrl, fallbacks, art, duration,
+ *       wavlakeId, isPreview, pageUrl, hashtags } */
+export function parseSong(ev) {
+  if (!SONG_KINDS.includes(ev?.kind)) return null
+  const tags = Array.isArray(ev.tags) ? ev.tags : []
+  const first = name => tags.find(t => t?.[0] === name && String(t[1] ?? "").trim())?.[1]?.trim() ?? null
+  const d = first("d")
+  if (!d) return null
+  const links = []
+  const add = raw => { const u = webUrl(raw); if (u && !links.includes(u)) links.push(u) }
+  add(first("url")); add(first("media"))
+  for (const t of tags) if (t?.[0] === "imeta") {
+    const f = imeta(t)
+    if (f.url && (f.m ? f.m.startsWith("audio/") : isAudioPath(f.url))) add(f.url)
+  }
+  for (const t of tags) if (t?.[0] === "fallback") add(t[1])
+  const audio = links.find(u => isAudioPath(u) || hostOf(u).endsWith("wavlake.com")) ?? (ev.kind === 36787 ? links[0] : null)
+  const title = first("title") ?? first("subject")
+  if (!audio || !title) return null
+  const wavlake = first("client") === "wavlake" || hostOf(audio).endsWith("wavlake.com")
+  const preview = first("access_mode") === "paywall" || audio.includes("preview=true")
+  const alt = first("alt"), at = alt?.indexOf("https://") ?? -1
+  const pubkey = String(ev.pubkey).toLowerCase()
+  return {
+    id: ev.id, kind: ev.kind, pubkey, d, address: `${ev.kind}:${pubkey}:${d}`, createdAt: ev.created_at ?? 0,
+    title, artist: first("artist"), album: first("album"), audioUrl: audio, fallbacks: links.filter(u => u !== audio),
+    art: webUrl(first("image") ?? first("cover") ?? first("thumb")), duration: seconds(first("duration")),
+    wavlakeId: wavlake ? d.toLowerCase() : null, isPreview: preview,
+    pageUrl: preview && at >= 0 ? webUrl(alt.slice(at).split(/\s+/)[0]) : null,
+    hashtags: tags.filter(t => t?.[0] === "t" && t[1]).map(t => String(t[1]).trim().toLowerCase().replace(/^#/, "")),
+  }
+}
+
+/** The newest version of each address, newest first. */
+export function latestSongs(songs) {
+  const by = new Map()
+  for (const s of songs) {
+    const had = by.get(s.address)
+    if (!had || s.createdAt > had.createdAt || (s.createdAt === had.createdAt && s.id < had.id)) by.set(s.address, s)
+  }
+  return [...by.values()].sort((a, b) => b.createdAt - a.createdAt || (a.id < b.id ? -1 : 1))
+}
+
+/** Drops the songs Wavlake's own catalog already shows (by track id). */
+export const withoutWavlake = (songs, ids) => (ids?.size ? songs.filter(s => !s.wavlakeId || !ids.has(s.wavlakeId)) : songs)
+
+/** Out: songs by someone blocked, and songs the mute list hides (a muted word in title/artist/album, a muted
+ *  hashtag, the event as a muted thread). `blocked` is the web's block Set carrying mutes (blocks.js muteSet). */
+export function visibleSongs(songs, blocked) {
+  if (!blocked) return songs
+  return songs.filter(s => !blocked.has(s.pubkey) && !isMutedNote({
+    id: s.id, pubkey: s.pubkey, kind: 1, content: [s.title, s.artist, s.album].filter(Boolean).join(" "),
+    tags: s.hashtags.map(h => ["t", h]),
+  }, blocked))
+}
+
+/** Which relays to ask for whose songs: a listed author only on relays in their list (your read relays it names,
+ *  else outboxPlan's picks), an author with no usable list on your read relays. `lists`: Map pubkey -> write relays.
+ *  -> Map url -> [pubkey] (sorted) */
+export function musicRelayPlan(authors, lists, readRelays) {
+  const reads = uniq(readRelays).filter(r => outboxKey(r))
+  const out = new Map()
+  const put = (url, pk) => { if (!out.has(url)) out.set(url, new Set()); out.get(url).add(pk) }
+  for (const pk of new Set(authors)) {
+    const listed = new Set((lists.get(pk) ?? []).map(outboxKey).filter(Boolean))
+    if (!listed.size) { reads.forEach(r => put(r, pk)); continue }
+    for (const r of reads) if (listed.has(outboxKey(r))) put(r, pk)
+  }
+  for (const [url, pks] of outboxPlan(authors, lists, reads)) pks.forEach(pk => put(url, pk))
+  return new Map([...out].map(([u, s]) => [u, [...s].sort()]))
+}
+
+/** Your follows' songs. `query`/`fetchLists` are for tests. -> songs, newest first (unfiltered: blocks and mutes are
+ *  applied when drawing, so a new block doesn't refetch) */
+export async function followsSongs({ vault, follows, readRelays, query = (r, f, o) => pool.querySync(r, f, o), fetchLists = followOutboxes }) {
+  const authors = uniq(follows)
+  if (!authors.length) return []
+  const lists = await Promise.resolve(fetchLists({ vault, follows: authors, relays: readRelays })).catch(() => new Map())
+  const plan = musicRelayPlan(authors, lists ?? new Map(), readRelays)
+  const asks = []
+  for (const [url, pks] of plan) for (let i = 0; i < pks.length; i += 300) {
+    asks.push(Promise.resolve(query([url], { kinds: SONG_KINDS, authors: pks.slice(i, i + 300), limit: 500 }, { maxWait: 8000 })).catch(() => []))
+  }
+  const evs = (await Promise.all(asks)).flat()
+  return latestSongs(evs.filter(e => authors.includes(e?.pubkey)).map(parseSong).filter(Boolean))
+}
+
+/** One person's songs (the profile Music tab): their write relays and yours. */
+export async function personSongs(pubkey, relays, { query = (r, f, o) => pool.querySync(r, f, o) } = {}) {
+  const evs = await Promise.resolve(query(uniq(relays), { kinds: SONG_KINDS, authors: [pubkey], limit: 200 }, { maxWait: 8000 })).catch(() => [])
+  return latestSongs(evs.filter(e => e?.pubkey === pubkey).map(parseSong).filter(Boolean))
+}
+
+/** A song as a player item (player.js, MusicScreen Tracks). */
+export const songItem = (s, name = "") => ({
+  id: `nostr:${s.address}`, title: s.title, artist: s.artist ?? name ?? "Nostr", art: s.art, mediaUrl: s.audioUrl,
+  duration: s.duration, albumTitle: s.album, pageUrl: s.pageUrl, author: s.pubkey,
+  source: { kind: "nostrTrack", id: s.address },
+})

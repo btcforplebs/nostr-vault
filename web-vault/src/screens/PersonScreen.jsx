@@ -20,6 +20,7 @@ import { fetchPersonArticles, fetchPersonLists, fetchTagged, keepPersonNotes, op
 import { watchProfile } from "../net/profile-live.js"
 import { DEFAULT_RELAYS, PROFILE_RELAYS, uniq } from "../net/pool.js"
 import { fetchShop } from "../net/profile-tabs.js"
+import { personSongs } from "../readers/nostr-music.js"
 import { WOT_GLOBE } from "../components/wot-glyph.js"
 import "../styles/person.css"
 
@@ -36,6 +37,7 @@ export function PersonScreen({ ctx, pubkey }) {
   const [lists, setLists] = useState(null) // { relays, contacts } once their lists came back
   const [articles, setArticles] = useState(null)
   const [shop, setShop] = useState(null)
+  const [songs, setSongs] = useState(null)
   const [status, setStatus] = useState("")
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState("")
@@ -60,6 +62,7 @@ export function PersonScreen({ ctx, pubkey }) {
   useEffect(() => {
     let live = true
     setShop(null)
+    setSongs(null)
     fetchProfiles(vault, [pubkey], uniq([...hints, ...PROFILE_RELAYS])).catch(() => {})
     listsP.then(l => {
       if (!live) return
@@ -68,6 +71,8 @@ export function PersonScreen({ ctx, pubkey }) {
       if (navigator.onLine) fetchPersonArticles(pubkey, l.relays.write).catch(() => []).then(a => live && setArticles(a))
       // Their listings (SellerListingsLoader): the Shop tab shows only if they sell something.
       if (navigator.onLine) fetchShop(pubkey, l.relays.write).catch(() => []).then(s => live && setShop(s))
+      // Songs they posted on Nostr (Audio plan B3): their write relays and yours. A Music tab only if there are some.
+      if (navigator.onLine) personSongs(pubkey, [...l.relays.write, ...account.relays.read]).then(s => live && setSongs(s))
     })
     return () => { live = false }
   }, [pubkey])
@@ -173,7 +178,7 @@ export function PersonScreen({ ctx, pubkey }) {
       {veil === "banner" && <OutsideWebBanner name={name} onShow={() => setShownFor(pubkey)} />}
       {veil === "checking" && <div class="status-line">Checking your web…</div>}
       {status && veil === "tabs" && <div class="status-line">{status}</div>}
-      {veil === "tabs" && <ProfileTabs notes={notes} tagged={tagged} articles={articles} shop={shop} pubkey={pubkey} blocked={blocked} inside={web.inside} />}
+      {veil === "tabs" && <ProfileTabs notes={notes} tagged={tagged} articles={articles} shop={shop} songs={songs} pubkey={pubkey} blocked={blocked} inside={web.inside} />}
     </main>
     </OutsideWeb.Provider>
   )
