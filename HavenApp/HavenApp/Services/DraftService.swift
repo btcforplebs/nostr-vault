@@ -258,7 +258,8 @@ class DraftService: ObservableObject {
         }
 
         if let quoted = quoteTo {
-            tags.append(["q", quoted.id, ConfigService.shared.config.publicRelayHint, quoted.pubkey])
+            tags += DraftQuote.tags(id: quoted.id, pubkey: quoted.pubkey, kind: quoted.kind,
+                                    relayHint: ConfigService.shared.config.publicRelayHint)
         }
 
         for pk in taggedPubkeys {
@@ -482,6 +483,12 @@ extension Draft {
         return FeedNote(id: id, pubkey: pubkey, content: "", createdAt: updatedAt,
                         tags: DraftReplyParent.standInTags(replyToId: id, rootId: rootId, parentPubkey: pubkey, tags: tags),
                         kind: 1)
+    }
+
+    /// The quoted note built from this draft's saved tags (`DraftQuote`), so a
+    /// resumed quote keeps its `q` tag even before the real note loads.
+    var standInQuote: FeedNote? {
+        DraftQuote.standIn(quoteId: quoteId, quotePubkey: quotePubkey, tags: tags, createdAt: updatedAt)
     }
 }
 
