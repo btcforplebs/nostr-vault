@@ -6,14 +6,14 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Nostr Vault on a Raspberry Pi — Nostr Vault Docs</title>
-    <meta name="description" content="Run your Nostr Vault on a Raspberry Pi 4 or 5 with no screen: 64-bit Raspberry Pi OS, a USB SSD instead of the SD card, the install steps, the address to open and the ports it uses.">
+    <meta name="description" content="Run Nostr Vault headless on a Raspberry Pi 4 or 5 with 64-bit Raspberry Pi OS and a USB SSD: install it, open the vault, and the ports it uses.">
     <link rel="canonical" href="https://nostrvault.app/docs/start/raspberry-pi/">
     <meta name="theme-color" content="#000000">
     <meta property="og:type" content="article">
     <meta property="og:site_name" content="Nostr Vault">
     <meta property="og:url" content="https://nostrvault.app/docs/start/raspberry-pi/">
     <meta property="og:title" content="Nostr Vault on a Raspberry Pi — Nostr Vault Docs">
-    <meta property="og:description" content="Run your Nostr Vault on a Raspberry Pi 4 or 5 with no screen: 64-bit Raspberry Pi OS, a USB SSD instead of the SD card, the install steps, the address to open and the ports it uses.">
+    <meta property="og:description" content="Run Nostr Vault headless on a Raspberry Pi 4 or 5 with 64-bit Raspberry Pi OS and a USB SSD: install it, open the vault, and the ports it uses.">
     <meta property="og:image" content="https://nostrvault.app/assets/og-image.jpg">
     <meta name="twitter:card" content="summary_large_image">
     <link rel="icon" type="image/png" href="/assets/haven_icon.png">
@@ -138,22 +138,19 @@
         <main class="docs-main">
             <p class="eyebrow">Get started</p>
             <h1>Nostr Vault on a Raspberry Pi</h1>
-            <div class="docs-onpage" role="navigation" aria-label="On this page"><p>On this page</p><ul><li><a href="#hardware">What to use</a></li><li><a href="#install">Install</a></li><li><a href="#ports">Ports and your router</a></li><li><a href="#tips">Keeping it healthy</a></li></ul></div>
 
             <article class="docs-article">
-                <p>A Raspberry Pi on a shelf makes a good always-on vault: it uses little power, stays on, and your phones reach it
-                    at home and over the mesh. This page adds the Pi details to <a href="/docs/start/linux/">Get started on
-                    Linux</a>.</p>
+                <p>A Raspberry Pi makes a low-power, always-on vault that your phones reach at home and over the mesh. These are
+                    the Pi details for <a href="/docs/start/linux/">Get started on Linux</a>.</p>
 
                 <h2 id="hardware">What to use</h2>
                 <ul>
                     <li><strong>A Raspberry Pi 4 or 5.</strong> The vault is capped at 1.5 GB of memory and the mesh at
                         512 MB, so a model with more memory leaves room for other things.</li>
-                    <li><strong>Raspberry Pi OS 12 (Bookworm), 64-bit.</strong> The 32-bit system won't install: the vault needs
-                        arm64. Raspberry Pi OS Lite, with no desktop, is fine.</li>
-                    <li><strong>A USB SSD for the vault.</strong> A vault writes all the time. An SD card wears out and is slow; a
-                        USB SSD lasts much longer. Plug it in before you install and give its folder to
-                        <code>nostr-vault-setup --data</code>.</li>
+                    <li><strong>Raspberry Pi OS 12 (Bookworm), 64-bit.</strong> 32-bit won't install (the vault needs arm64). Raspberry
+                        Pi OS Lite, with no desktop, is fine.</li>
+                    <li><strong>A USB SSD for the vault.</strong> A vault writes all the time; an SD card is slow and
+                        wears out. Plug the SSD in before you install and give its folder to <code>nostr-vault-setup --data</code>.</li>
                     <li><strong>A wired network</strong> if you can. Wi-Fi works too.</li>
                 </ul>
 
@@ -162,12 +159,12 @@
                     <li>Set up the Pi with Raspberry Pi Imager, turn on SSH, and log in from your computer:
                         <code>ssh you@raspberrypi.local</code>.</li>
                     <li>Download <code>…_arm64.deb</code> from the release and install it as in
-                        <a href="/docs/start/linux/#install">Get started on Linux</a>, with <code>--no-install-recommends</code> on a
-                        Pi with no desktop so it installs only the vault, not the window.</li>
+                        <a href="/docs/start/linux/#install">Get started on Linux</a>, adding <code>--no-install-recommends</code>
+                        on a Pi with no desktop so it skips the window.</li>
                     <li>Run <code>sudo nostr-vault-setup --owner npub1… --data /media/you/ssd/nostr-vault</code> with your account's
                         npub and a folder on your SSD.</li>
-                    <li>When it's done it prints the address. Open <code>http://raspberrypi.local:8080/</code> (or the IP address it
-                        printed) on your phone or computer, sign in, and pair the box with your phone: see
+                    <li>Open <code>http://raspberrypi.local:8080/</code> (or the address it printed) on your phone or
+                        computer, sign in, and pair the box with your phone: see
                         <a href="/docs/mesh/linux-box/#pair">A Linux box in My Devices</a>.</li>
                 </ol>
 
@@ -176,13 +173,13 @@
                     <li>The vault answers on port <strong>8080</strong> on your network. Pick another with
                         <code>sudo nostr-vault-setup --port …</code>.</li>
                     <li>The engine (3355) and the mesh door (8081) listen only on the Pi itself.</li>
-                    <li>Nothing opens a port on your router. Away from home, your own devices reach the Pi over the mesh, and the Pi
+                    <li>Nothing opens a port on your router. Away from home, your own devices reach the Pi over the mesh, and it
                         answers only them.</li>
                 </ul>
 
                 <h2 id="tips">Keeping it healthy</h2>
                 <ul>
-                    <li>The vault starts by itself when the Pi boots. If the Pi loses power, it comes back on its own.</li>
+                    <li>The vault starts when the Pi boots, including after a power cut.</li>
                     <li>Watch it with <code>journalctl -fu nostr-vault -u nostr-vault-mesh</code>, or open the box's page in
                         Settings for memory, disk and mesh status.</li>
                     <li>Running out of room? Plug in a bigger drive and use <strong>Move vault to…</strong> on the box's page.</li>

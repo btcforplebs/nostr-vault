@@ -138,19 +138,16 @@
         <main class="docs-main">
             <p class="eyebrow">Get started</p>
             <h1>Get started on Mac</h1>
-            <div class="docs-onpage" role="navigation" aria-label="On this page"><p>On this page</p><ul><li><a href="#install">Install</a></li><li><a href="#pick-a-way-in">Pick a way in</a></li><li><a href="#new">Create an account</a></li><li><a href="#existing">Bring the account you have</a></li><li><a href="#who-told-you">Who told you about Nostr Vault?</a></li><li><a href="#browse">Just look around</a></li><li><a href="#find-your-way-around">Find your way around</a></li><li><a href="#next">Next</a></li></ul></div>
 
             <article class="docs-article">
-                <p>On a Mac, Nostr Vault lives in the menu bar and runs your own Nostr relay. With <span class="ui">Start Vault Automatically</span> on, the relay starts when the
-                    app opens; otherwise click <span class="ui">Start</span> in the menu bar panel. Leave it running and your Mac becomes
-                    the always-on home for your notes and media.</p>
+                <p>On a Mac, Nostr Vault lives in the menu bar and runs your own Nostr relay. Leave it running and your Mac is the
+                    always-on home for your notes and media.</p>
 
                 <h2 id="install">Install</h2>
-                <p>Nostr Vault needs <strong>macOS 14</strong> (Sonoma) or later. Get it from the
-                    <a href="https://apps.apple.com/us/app/nostr-vault/id6759681282">Mac App Store</a>, the same listing as on
-                    iPhone and iPad.</p>
-                <p>The first time it opens, a <strong>Welcome to Nostr Vault</strong> window says <em>Nostr Vault lives in your menu
-                    bar</em>. Click <span class="ui">Get Started</span>. Setup opens next.</p>
+                <p>Needs <strong>macOS 14</strong> (Sonoma) or later. Get it from the
+                    <a href="https://apps.apple.com/us/app/nostr-vault/id6759681282">Mac App Store</a> (the same listing as iPhone
+                    and iPad).</p>
+                <p>The first time it opens, <strong>Welcome to Nostr Vault</strong> says <em>Nostr Vault lives in your menu bar</em>. Click <span class="ui">Get Started</span> to open setup.</p>
 
                 <div class="shots mac">
                     <figure><img src="/docs/img/mac/welcome-window.webp" alt="The first window after install" width="1000" height="1364" loading="lazy"><figcaption>The first window after install</figcaption></figure>
@@ -159,7 +156,7 @@
                 <h2 id="pick-a-way-in">Pick a way in</h2>
                 <ul>
                     <li><span class="ui">Create an account</span> if you're new to Nostr.</li>
-                    <li><span class="ui">Bring an account</span> to bring your account, your notes and your media.</li>
+                    <li><span class="ui">Bring an account</span> to bring your account, notes and media.</li>
                     <li><span class="ui">Just look around</span> to read with your public key only.</li>
                 </ul>
 
@@ -168,14 +165,18 @@
                 </div>
 
                 <h2 id="new">Create an account</h2>
-                <p>The same steps as on the iPhone: a photo and name on <strong>Edit Profile</strong> (both optional), then
-                    <span class="ui">Next</span>, <a href="#who-told-you">who told you</a>, see your key on <strong>This key is you</strong>, write down or
-                    copy it on <strong>Back up your key</strong> and tick <span class="ui">I backed up my key</span>, choose a
-                    password on <strong>Lock it in</strong>, then <span class="ui">Start Exploring</span>. Your posts go out to our
-                    recommended relays; change them in Settings &rarr; Relays. The details are on
-                    <a href="/docs/start/iphone/#new">Get started on iPhone</a>.</p>
-                <p>About the password on <strong>Lock it in</strong>: it locks your key in the vault on this Mac, never leaves it,
-                    and can't be reset by us. If you forget it, your backup is your only way back in.</p>
+                <p>The same steps as on <a href="/docs/start/iphone/#new">iPhone</a>:</p>
+                <ol class="steps">
+                    <li><strong>Edit Profile</strong>: a photo and name (both optional), then <span class="ui">Next</span>.</li>
+                    <li><a href="#who-told-you">Who told you</a>.</li>
+                    <li><strong>This key is you</strong>: see your key.</li>
+                    <li><strong>Back up your key</strong>: write it down or copy it, and tick
+                        <span class="ui">I backed up my key</span>.</li>
+                    <li><strong>Lock it in</strong>: choose a password. It locks your key in the vault on this Mac, never leaves it,
+                        and we can't reset it. If you forget it, your backup is the only way back in.</li>
+                    <li><span class="ui">Start Exploring</span>.</li>
+                </ol>
+                <p>Your posts go out to our recommended relays; change them in Settings &rarr; Relays.</p>
 
                 <h2 id="existing">Bring the account you have</h2>
                 <ol class="steps">
@@ -186,21 +187,21 @@
                             <li><span class="ui">Remote Signer</span>: <span class="ui">Connect with Clave on your iPhone</span> shows a
                                 code to scan with Clave. Or paste a bunker link from any signer app. Your key stays in the signer.</li>
                         </ul>
-                        No account yet? <span class="ui">New to Nostr? Generate Keys</span> makes one here. A key made this way skips
-                        the servers step and the profile, so set your relays later in Settings &rarr; Relays.</li>
+                        No account yet? <span class="ui">New to Nostr? Generate Keys</span> makes one here. It skips the servers step
+                        and the profile, so set your relays later in Settings &rarr; Relays.</li>
                     <li><strong>Your Vault.</strong> Your vault runs on this Mac either way. A
-                        <span class="ui">Relay Domain (optional)</span> makes it reachable from your other devices.
-                        Leave it blank for local only, or tap <span class="ui">Skip — configure later</span>.</li>
+                        <span class="ui">Relay Domain (optional)</span> makes it reachable from your other devices. Leave it blank for
+                        local only, or click <span class="ui">Skip — configure later</span>.</li>
                     <li><strong>New to Nostr Vault?</strong> <span class="ui">Yes, bring my notes from my relays</span> goes on to
                         the import. <span class="ui">Copy from my other vault</span> links this Mac to your other device with two scans
-                        and copies your vault across over the mesh, the same way as on the
-                        <a href="/docs/start/iphone/#existing">iPhone</a>. If it can't be reached, your notes come from your relays. A backup .zip is restored later from the
-                        Vault tab (<span class="ui">Restore from a backup</span>).</li>
-                    <li><strong>Bring Your Notes Home.</strong> Copies your notes from public relays to this Mac, and also reads
-                        the write relays you published yourself (it says <em>Also reading from your servers</em>). Tap
-                        <span class="ui">Import Notes</span>, or <span class="ui">Skip — I'll start fresh</span>.</li>
-                    <li><strong>Mirror Your Media.</strong> Copies your photos and videos from a media server, or from a
-                        backup, to this Mac. Tap <span class="ui">Sync Media</span> or <span class="ui">Skip Media</span>.</li>
+                        and copies your vault over the mesh, as on <a href="/docs/start/iphone/#existing">iPhone</a>. If that device
+                        can't be reached, your notes come from your relays. Restore a backup .zip later from the Vault tab
+                        (<span class="ui">Restore from a backup</span>).</li>
+                    <li><strong>Bring Your Notes Home.</strong> Copies your notes from public relays, including the write relays you
+                        published (<em>Also reading from your servers</em>). Click <span class="ui">Import Notes</span>, or
+                        <span class="ui">Skip — I'll start fresh</span>.</li>
+                    <li><strong>Mirror Your Media.</strong> Copies your photos and videos from a media server or a backup to this Mac.
+                        Click <span class="ui">Sync Media</span> or <span class="ui">Skip Media</span>.</li>
                     <li><strong>Lightning (NWC).</strong> Paste a Nostr Wallet Connect link to send zaps, or
                         <span class="ui">Skip — set up later</span>.</li>
                     <li><strong>You're All Set.</strong> Click <span class="ui">Launch Nostr Vault</span>.</li>
@@ -214,44 +215,46 @@
                 </div>
 
                 <h2 id="who-told-you">Who told you about Nostr Vault?</h2>
-                <p>Setup for a new account asks who told you about Nostr Vault, just before the last screen. Paste
-                    their profile link or npub, check their profile card and follow them, then pick from the people they talk with
-                    most (click someone to see them, then Follow). <span class="ui">Skip, nobody told me</span> leaves it out. On a Mac a profile
-                    link can't fill this in for you, so paste it. Details on
+                <p>New accounts see this just before the last screen. Paste their profile link or npub (on a Mac a link you opened
+                    can't fill it in), check their profile card and follow them, then pick from the people they talk with most (click
+                    someone, then Follow). <span class="ui">Skip, nobody told me</span> leaves it out. Details on
                     <a href="/docs/start/iphone/#who-told-you">Get started on iPhone</a>.</p>
 
                 <h2 id="browse">Just look around</h2>
-                <p><strong>Enter Your Public Key</strong> (your npub or name@domain), answer <strong>New to Nostr
-                    Vault?</strong>, import your notes if you like, and
-                    <strong>Ready to Browse</strong> opens the app. Re-run setup later to post, DM and zap.</p>
+                <p><strong>Enter Your Public Key</strong> (npub or name@domain), answer <strong>New to Nostr Vault?</strong>, import
+                    your notes if you like, and <strong>Ready to Browse</strong> opens the app. Re-run setup later to post, DM and
+                    zap.</p>
 
                 <h2 id="find-your-way-around">Find your way around</h2>
                 <p><strong>The menu bar panel.</strong> Click the Nostr Vault icon in the menu bar.</p>
                 <ul>
-                    <li>The top line says whether your vault is running, for how long, and how many devices are connected. If
-                        it isn't running it says <em>Phones and the web can't reach it now</em>.</li>
-                    <li>Tiles show what's <span class="ui">Stored</span>, your mesh, and the <span class="ui">Outbox</span> when
-                        posts are waiting to go out.</li>
-                    <li><span class="ui">Open Nostr Vault</span> opens the full window. <span class="ui">New Note</span> starts a
-                        post (&#8984;N). <span class="ui">Start</span> or <span class="ui">Restart</span> starts your relay.</li>
-                    <li>At the bottom: your account picture to switch accounts, the gear (<span class="ui">Settings (⌘,)</span>),
-                        and the power button (<span class="ui">Quit Nostr Vault</span>), which asks first, because quitting stops
-                        your vault.</li>
+                    <li>The top line says whether your vault is running, for how long, and how many devices are connected. If it
+                        isn't running it says <em>Phones and the web can't reach it now</em>.</li>
+                    <li>Tiles show what's <span class="ui">Stored</span>, your mesh, and the <span class="ui">Outbox</span> when posts
+                        are waiting to go out.</li>
+                    <li><span class="ui">Open Nostr Vault</span> opens the full window. <span class="ui">New Note</span> starts a post
+                        (&#8984;N). <span class="ui">Start</span> or <span class="ui">Restart</span> starts your relay.</li>
+                    <li>At the bottom: your account picture to switch accounts, the gear (<span class="ui">Settings (⌘,)</span>), and
+                        the power button (<span class="ui">Quit Nostr Vault</span>), which asks first, because quitting stops your
+                        vault.</li>
                 </ul>
-                <p><strong>The window.</strong> A slim rail down the left has <span class="ui">Feed</span>,
-                    <span class="ui">Search</span>, <span class="ui">Profile</span>,
-                    <span class="ui">WoT</span> and <span class="ui">Vault</span>, with <span class="ui">Settings</span> at the bottom.
-                    Since 3.3.0 Media, Emoji and the relay console live inside Vault, laid out like the phone's Vault; the Go menu's
-                    &#8984;5 to &#8984;7 still jump straight to them. A note you open shows in a
-                    Thread column beside the list. With no note open, <span class="ui">Your space</span> sits on the right.</p>
+                <p><strong>The window.</strong> A slim rail on the left has <span class="ui">Feed</span>,
+                    <span class="ui">Search</span>, <span class="ui">Profile</span>, <span class="ui">WoT</span> and
+                    <span class="ui">Vault</span>, with <span class="ui">Settings</span> at the bottom. Since 3.3.0 Media, Emoji and
+                    the relay console are inside Vault, as on the phone; &#8984;5 to &#8984;7 in the Go menu still jump to them. An
+                    open note shows in a Thread column beside the list. With no note open, <span class="ui">Your space</span> sits on
+                    the right.</p>
                 <p><strong>Settings</strong> has six pages: <span class="ui">Account</span>, <span class="ui">Your Vault</span>,
                     <span class="ui">Relays &amp; Media</span>, <span class="ui">Backups</span>, <span class="ui">Reading</span> and
-                    Help. Each page holds several sections, with a bar at the top to jump to one.</p>
-                <p>To keep your vault running, open <span class="path">Settings &rarr; Your Vault</span>; it starts with
-                    <span class="ui">Startup</span>. Turn on <span class="ui">Launch at Login</span> and
-                    <span class="ui">Start Vault Automatically</span>. <span class="ui">Run in background</span>, on the same page
-                    and in the menu bar panel, keeps only the vault running (your relay, media, mesh and sync): the window closes and
-                    the feed and pictures leave memory until you open it again from the menu bar. It turns on Launch at Login too.</p>
+                    Help, each with a bar at the top to jump to a section.</p>
+
+                <h2 id="keep-your-vault-running">Keep your vault running</h2>
+                <p>Open <span class="path">Settings &rarr; Your Vault</span> &rarr; <span class="ui">Startup</span> and turn on
+                    <span class="ui">Launch at Login</span> and <span class="ui">Start Vault Automatically</span> (the relay starts
+                    when the app opens; otherwise click <span class="ui">Start</span> in the menu bar panel).</p>
+                <p><span class="ui">Run in background</span>, on the same page and in the menu bar panel, keeps only the vault
+                    running (relay, media, mesh and sync): the window closes and the feed and pictures leave memory until you open it
+                    again from the menu bar. It turns on Launch at Login too.</p>
 
                 <h2 id="next">Next</h2>
                 <ul>

@@ -6,8 +6,8 @@
   "order": 8,
   "eyebrow": "Mesh and your devices",
   "h1": "A small vault in a <span>browser tab</span>.",
-  "lede": "nostrvault.app/relay/ turns a browser tab into a small vault on the mesh. Your iPhone can send your new notes to it, and only the devices you pair can read them.",
-  "description": "The Nostr Vault browser vault at nostrvault.app/relay/: a browser tab that keeps your notes and serves them to your own devices over the mesh. Pairing, signing once, Start mesh, the screensaver, My Devices, the web app's live Media and slow relays, and limits.",
+  "lede": "Turn a browser tab at nostrvault.app/relay/ into a small mesh vault that keeps your new notes for your paired devices.",
+  "description": "Set up the Nostr Vault browser vault at nostrvault.app/relay/: a browser tab that keeps your notes and serves them to your paired devices over the mesh, and its limits.",
   "checked": "Nostr Vault 3.2.2 and the web app",
   "labels": {
     "web": ["Save owners", "Start mesh", "Stop mesh", "Start screensaver", "Show photo", "Report", "Sign with extension", "Sign with key", "Forget account", "An npub can't sign.", "New"],
@@ -21,123 +21,111 @@
 <section id="what">
 <p class="eyebrow">The basics</p>
 <h2>What the browser vault is</h2>
-<p>The browser vault keeps your notes like any vault, but it runs inside
-    a web page, at <code>nostrvault.app/relay/</code>. It stores notes in the browser's own storage on that
-    device and joins the mesh, so your own devices can reach it by its key. New to the mesh? Read
+<p>A vault that runs in a web page at <code>nostrvault.app/relay/</code>. It stores notes in that browser's storage
+    and joins the mesh, so your own devices can reach it by its key. New to the mesh? Read
     <a class="inline" href="/docs/mesh/">The mesh</a> first.</p>
-<p>The page keeps no Nostr key of yours. You sign once to show which account is yours, and the key you sign
-    with is not kept. Your notes arrive already signed, and the page checks each signature. A good spot for it is an old phone or tablet on a charger.</p>
+<p>The page keeps no Nostr key. You sign once to show which account is yours, and that key isn't kept. Notes arrive
+    already signed and the page checks each signature. An old phone or tablet on a charger is a good host.</p>
 </section>
 
 <section id="pair">
 <p class="eyebrow">Set it up</p>
 <h2>Pair your iPhone with the page</h2>
 <ol>
-    <li>On your iPhone, open <strong>Mesh</strong> and turn the mesh on. Under
-        <strong>This Device</strong>, tap <strong>Copy</strong>. That's the phone's mesh address.</li>
-    <li>On the device that will run the page, open <code>nostrvault.app/relay/</code>. Paste the address
-        into the box under the Mesh heading (one address per line).</li>
-    <li>Show the page which Nostr account is yours by signing once: tap <strong>Sign with extension</strong>, or
-        paste an nsec, an ncryptsec (with its password below) or a <code>bunker://</code> link and tap
-        <strong>Sign with key</strong>. The key signs one proof and isn't saved anywhere. A typed npub is refused
-        ("An npub can't sign."), because anyone can type an npub. Without a signed account the page turns your
-        notes away and keeps 0. <strong>Forget account</strong> clears it.</li>
+    <li>On your iPhone, open <strong>Mesh</strong> and turn the mesh on. Under <strong>This Device</strong>, tap
+        <strong>Copy</strong> (the phone's mesh address).</li>
+    <li>On the device that will run the page, open <code>nostrvault.app/relay/</code> and paste the address into the
+        box under the Mesh heading (one address per line).</li>
+    <li>Sign once to show which account is yours: tap <strong>Sign with extension</strong>, or paste an nsec, an
+        ncryptsec (with its password below) or a <code>bunker://</code> link and tap <strong>Sign with key</strong>.
+        The key signs one proof and isn't saved. An npub is refused ("An npub can't sign."), since anyone can type
+        one. Without a signed account the page keeps 0 notes. <strong>Forget account</strong> clears it.</li>
     <li>Tap <strong>Save owners</strong>. The page reloads.</li>
-    <li>Tap <strong>Start mesh</strong>. The status's first line shows the page's own <em>mesh address</em>.
-        There's no Copy button, so select the address and copy it.</li>
-    <li>On the iPhone, go to <span class="path">My Devices &rarr; Add a device</span>. Under
-        <strong>Paste instead</strong>, paste the page's address, tap <strong>Use</strong>, and pick
-        <strong>Browser vault</strong>.</li>
+    <li>Tap <strong>Start mesh</strong>. The first status line shows the page's <em>mesh address</em>. There's no
+        Copy button: select it and copy.</li>
+    <li>On the iPhone, go to <span class="path">My Devices &rarr; Add a device</span>. Under <strong>Paste
+        instead</strong>, paste the page's address, tap <strong>Use</strong>, and pick <strong>Browser
+        vault</strong>.</li>
 </ol>
-<p>The phone then connects for the page. If it doesn't, open the page's entry in My Devices and tap
-    <strong>Connect this phone</strong>. <strong>Copy this phone's mesh address</strong> is there too.</p>
-<p>A link of the form <code>nostrvault.app/relay/#owner=npub1&hellip;</code> also adds an owner. The npub in it is
-    the phone's mesh address (from <strong>This Device</strong>), not your Nostr account. The page
-    asks you to confirm each address first, because an owner can write to the page and read everything on it.
-    Only accept your own.</p>
+<p>The phone then connects. If it doesn't, open the page's entry in My Devices and tap <strong>Connect this
+    phone</strong>. <strong>Copy this phone's mesh address</strong> is there too.</p>
+<p>A link like <code>nostrvault.app/relay/#owner=npub1&hellip;</code> also adds an owner. That npub is the phone's
+    mesh address (from <strong>This Device</strong>), not your Nostr account. The page asks you to confirm each one,
+    because an owner can write to the page and read everything on it. Only accept your own.</p>
 </section>
 
 <section id="keeps">
 <p class="eyebrow">What it does</p>
 <h2>What it keeps and serves</h2>
 <ul>
-    <li><strong>Your new notes.</strong> While the iPhone app is open, each new note you post also goes to
-        the page. <strong>Send my latest notes</strong> sends your 20 most recent notes from the phone. The
-        result line says how many the page kept. In this testing build, check that number: if it says 0 kept, the page did not take your notes.</li>
-    <li><strong>Checked notes only.</strong> The page checks each note's signature and turns away notes from
-        authors it isn't set up for.</li>
-    <li><strong>Owners only, for notes.</strong> The page serves notes on the mesh only to the addresses saved
-        as owners. Anyone else asking for notes is dropped without an answer.</li>
-    <li><strong>A public photo door.</strong> Like the apps, <strong>Start mesh</strong> also opens a public photo door
-        on the mesh to anyone, and it answers only for photos that a public note names.</li>
-    <li><strong>Photos, read only.</strong> Under <strong>Show photo</strong>, you can paste a photo's
-        fingerprint (sha256) or a <code>.fips</code> link and the page fetches it from a paired vault. It shows
-        the photo only if the fingerprint matches. Photos aren't stored on the page.</li>
+    <li><strong>Your new notes.</strong> While the iPhone app is open, each note you post also goes to the page.
+        <strong>Send my latest notes</strong> sends your 20 most recent. The result line says how many were kept; in
+        this testing build, check it: 0 kept means the page didn't take them.</li>
+    <li><strong>Checked notes only.</strong> It checks each signature and turns away authors it isn't set up
+        for.</li>
+    <li><strong>Notes for owners only.</strong> It serves notes only to saved owner addresses. Anyone else is dropped
+        without an answer.</li>
+    <li><strong>A public photo door.</strong> Like the apps, <strong>Start mesh</strong> opens a public photo door to
+        anyone on the mesh, answering only for photos a public note names.</li>
+    <li><strong>Photos, read only.</strong> Under <strong>Show photo</strong>, paste a photo's fingerprint (sha256) or
+        a <code>.fips</code> link to fetch it from a paired vault. It shows only if the fingerprint matches. Photos
+        aren't stored on the page.</li>
 </ul>
-<p>The page reaches your phone through the public mesh entry points (seeds). Once both ends are connected
-    it tries a direct link. On the iPhone, leave the middle server under <strong>Advanced</strong> on its
-    public setting. A browser vault has no same-network route, so with <strong>None</strong> it most likely can't
-    reach your phone at all.</p>
+<p>The page reaches your phone through the public mesh entry points (seeds), then tries a direct link. On the iPhone,
+    leave the middle server under <strong>Advanced</strong> on its public setting: a browser vault has no
+    same-network route, so with <strong>None</strong> it most likely can't reach your phone.</p>
 </section>
 
 <section id="screensaver">
 <p class="eyebrow">Keep it awake</p>
 <h2>The screensaver</h2>
-<p><strong>Start screensaver</strong> fills the screen with a black "relay running" view: a count, the
-    uptime, whether the screen is kept awake (the wake lock), and whether the seed is up. Tap anywhere to
-    leave it. After a reload it comes back on its own, and the wake lock is taken again when the tab is
-    visible.</p>
-<p>The count on this screen is the page's own test notes, not your notes. <strong>Report</strong> shows
-    storage, uptime gaps and a signature self-test, if you want the details.</p>
+<p><strong>Start screensaver</strong> shows a black "relay running" screen: a count, uptime, whether the screen is
+    kept awake (wake lock), and whether the seed is up. Tap to leave. It comes back after a reload, and retakes the
+    wake lock when the tab is visible.</p>
+<p>The count is the page's own test notes, not yours. <strong>Report</strong> shows storage, uptime gaps and a
+    signature self-test.</p>
 </section>
 
 <section id="closed">
 <p class="eyebrow">When it stops</p>
 <h2>When the tab closes</h2>
 <ul>
-    <li>The relay only runs while the page is open and the screen is on. Closed, locked or in the
-        background, nothing reaches it.</li>
-    <li>Notes the phone sends while the page is down are not queued. Tap <strong>Send my latest notes</strong>
-        once it's back.</li>
-    <li>Stored notes stay in the browser and are there when you reopen the page. The page rejoins the mesh by
-        itself after a reload, a crash or the browser putting the tab to sleep, and again when you come back to
-        it. <strong>Stop mesh</strong> takes the page off the mesh, and it stays off, even after a reload, until
-        you tap <strong>Start mesh</strong>.</li>
-    <li>The signed account is checked again on every load. One saved by an older page, from a typed npub, is
-        dropped: sign once more.</li>
-    <li>The page's mesh key lives in the browser's site data. Clear that data and the page gets a new
-        address, so pair it again.</li>
+    <li>It only runs while the page is open and the screen on. Closed, locked or in the background, nothing reaches
+        it.</li>
+    <li>Notes sent while it's down aren't queued. Tap <strong>Send my latest notes</strong> once it's back.</li>
+    <li>Stored notes stay in the browser. The page rejoins the mesh by itself after a reload, crash or tab sleep, and
+        when you come back to it. <strong>Stop mesh</strong> keeps it off the mesh, even after reloads, until you tap
+        <strong>Start mesh</strong>.</li>
+    <li>The signed account is rechecked on every load. One saved by an older page from a typed npub is dropped: sign
+        again.</li>
+    <li>The page's mesh key is in the browser's site data. Clearing it gives the page a new address; pair again.</li>
 </ul>
 </section>
 
 <section id="devices">
 <p class="eyebrow">Your devices list</p>
 <h2>In My Devices</h2>
-<p>The page shows up in <strong>My Devices</strong> as a <strong>Browser vault</strong>, the role whose job
-    reads "Gets your new notes while this app is open." Each phone has one browser vault, whichever account
-    is signed in; adding a new one replaces the old.</p>
-<p>To stop sending, open its entry and tap <strong>Remove from My Devices</strong>. Anything already on the
-    page stays there.</p>
-<p>Android and Mac add it the same way: <span class="path">My Devices &rarr; Add a device</span>, then
-    <strong>Paste instead</strong> with the page's address, and pick <strong>Browser vault</strong>. In this build,
-    only the iPhone app sends notes to the page.</p>
+<p>The page shows in <strong>My Devices</strong> as a <strong>Browser vault</strong> ("Gets your new notes while this
+    app is open."). Each phone has one browser vault, whatever account is signed in; adding a new one replaces the
+    old.</p>
+<p>To stop sending, open its entry and tap <strong>Remove from My Devices</strong>. Notes already on the page stay.</p>
+<p>Android and Mac add it the same way (<span class="path">My Devices &rarr; Add a device</span>, <strong>Paste
+    instead</strong>, <strong>Browser vault</strong>), but in this build only the iPhone app sends notes to it.</p>
 </section>
 
 <section id="web-app">
 <p class="eyebrow">The web app's own vault</p>
 <h2>Live Media and slow relays in the web app</h2>
-<p>The web app at nostrvault.app keeps its own vault in the browser too (This browser's copy). Two 3.2.2
-    changes are about it:</p>
+<p>The web app at nostrvault.app also keeps a vault in the browser (This browser's copy). Since 3.2.2:</p>
 <ul>
-    <li><strong>Live Media.</strong> When this browser's vault is your home vault, files your paired devices
-        send to it show up in the Media tab while the tab is open, as <strong>New</strong> tiles. A file your
-        media servers already list stays as it was. The web app only reads these file notes; it doesn't write
-        them. A file that lives only on the mesh, with no https link, gets no tile.</li>
-    <li><strong>A dead relay no longer slows you down.</strong> A relay that takes the connection but never
-        answers used to hold every quote and read for about 5 seconds. Now a one-off read waits at most 1.5
-        seconds for a relay that isn't connected yet, a quote stops at the first good copy, and a relay that
-        failed is skipped for a minute, then longer each time, up to 10 minutes. The dead
-        nostr-pub.wellorder.net is gone from the default relays, so new accounts start with four.</li>
+    <li><strong>Live Media.</strong> When this browser's vault is your home vault, files your paired devices send it
+        appear in the Media tab as <strong>New</strong> tiles while the tab is open. Files your media servers already
+        list stay as they were. The web app only reads these file notes, never writes them. A mesh-only file with no
+        https link gets no tile.</li>
+    <li><strong>Dead relays don't slow you down.</strong> A one-off read waits at most 1.5 seconds (was about 5) for a
+        relay that isn't connected yet, a quote stops at the first good copy, and a failed relay is skipped for a
+        minute, then longer each time, up to 10 minutes. The dead nostr-pub.wellorder.net is gone from the defaults,
+        so new accounts start with four relays.</li>
 </ul>
 </section>
 
@@ -145,17 +133,16 @@
 <p class="eyebrow">Be candid</p>
 <h2>Limits and privacy</h2>
 <ul>
-    <li><strong>The tab must stay open.</strong> A browser can pause or close a page at any time. Not every
-        browser can hold the screen awake; the screensaver says whether it can.</li>
-    <li><strong>Storage is the browser's.</strong> The page asks the browser to keep its data, but the
-        browser decides. Report shows whether it agreed and how much room there is.</li>
-    <li><strong>Seeds see IPs.</strong> To connect, your phone joins the middle server, which sees its IP
-        address the way any server does. The same goes for the page's device.</li>
+    <li><strong>The tab must stay open.</strong> A browser can pause or close it any time. Not every browser can keep
+        the screen awake; the screensaver says if it can.</li>
+    <li><strong>Storage is the browser's.</strong> The page asks to keep its data, but the browser decides. Report
+        shows whether it agreed and how much room there is.</li>
+    <li><strong>Seeds see IPs.</strong> The middle server sees your phone's IP address, and the page device's, like
+        any server.</li>
     <li><strong>Not in your profile.</strong> The page isn't listed in your profile, and its mesh key is its own,
         never your Nostr key.</li>
 </ul>
 <div class="note">
-    <p>The browser vault is early. Treat it as an extra copy of your
-        notes, not your only one.</p>
+    <p>The browser vault is early. Treat it as an extra copy of your notes, not your only one.</p>
 </div>
 </section>

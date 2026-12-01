@@ -6,8 +6,8 @@
   "order": 6,
   "eyebrow": "Media and sharing",
   "h1": "Share your profile <span>with a code or a link</span>.",
-  "lede": "Show a friend a QR code, or send them a link. Either one opens your profile in Nostr Vault, so they can follow you in one tap.",
-  "description": "Share profile in Nostr Vault: a QR code and a nostrvault.app/p/ link for any profile, Copy link and Share, and what happens when someone scans or opens the link.",
+  "lede": "Show a QR code or send a link so friends can follow you in one tap.",
+  "description": "Share any profile as a QR code or a nostrvault.app/p/ link, and see what happens when someone scans or opens it, including during setup.",
   "labels": {
     "ios": ["Share profile", "Edit Profile", "Copy link", "Copied", "Share", "Done", "Search", "Who told you about Nostr Vault?", "Scan their profile code", "Skip, nobody told me", "Not them? Try another"],
     "mac": ["Share profile", "Edit Profile", "Copy link", "Copied", "Share", "Search", "Who told you about Nostr Vault?", "Skip, nobody told me", "Not them? Try another"],
@@ -26,14 +26,13 @@
     <li><strong>Anyone else's profile:</strong> open the <strong>&hellip;</strong> menu and tap
         <strong>Share profile</strong>.</li>
 </ul>
-<p>The sheet shows a large QR code with the person's name and picture, and three ways to pass it on:</p>
+<p>The sheet shows a QR code with the person's name and picture. Then:</p>
 <ul>
-    <li><strong>Show the code.</strong> Someone points a phone camera, or the scanner in Nostr Vault, at it.</li>
-    <li><strong>Copy link</strong> puts the link on your clipboard and says <strong>Copied</strong>.</li>
-    <li><strong>Share</strong> opens the system share sheet, so you can send the link in a message, an email or
-        another app.</li>
+    <li><strong>Show the code</strong> to someone's phone camera or the scanner in Nostr Vault.</li>
+    <li><strong>Copy link</strong> copies the link and says <strong>Copied</strong>.</li>
+    <li><strong>Share</strong> opens the system share sheet.</li>
 </ul>
-<p>The link looks like <code>https://nostrvault.app/p/npub1&hellip;</code>. It carries only the public key, never
+<p>The link looks like <code>https://nostrvault.app/p/npub1&hellip;</code>. It holds only the public key, never
     a secret key.</p>
 </section>
 
@@ -41,35 +40,35 @@
 <p class="eyebrow">The other side</p>
 <h2>Opening a profile link</h2>
 <ul>
-    <li><strong>Scanned or pasted in Nostr Vault.</strong> The code from the setup scanner, or a link pasted into
-        <strong>Search</strong>, opens the profile straight away. Search also takes a bare npub, an nprofile or a
+    <li><strong>In Nostr Vault:</strong> a code from the setup scanner, or a link pasted into
+        <strong>Search</strong>, opens the profile. Search also takes a bare npub, an nprofile or a
         <code>nostr:</code> link.</li>
-    <li><strong>Opened in a browser</strong> (a tapped link, or a code scanned with the phone camera). The page shows
-        the profile's name, picture and bio, with <strong>Open in Nostr Vault</strong> to jump into the app,
-        <strong>Get Nostr Vault</strong> if they don't have it, and <strong>Open in another Nostr app</strong>.</li>
-    <li><strong>New to Nostr Vault?</strong> If they open the link and then install and set up the app, the person
-        who shared it is already filled in on the <strong>Who told you about Nostr Vault?</strong> step. See
-        <a class="inline" href="#who-told-you">below</a>.</li>
+    <li><strong>In a browser</strong> (tapped link or camera scan): the page shows the name, picture and bio, with
+        <strong>Open in Nostr Vault</strong>, <strong>Get Nostr Vault</strong> and <strong>Open in another Nostr
+        app</strong>.</li>
+    <li><strong>New to Nostr Vault:</strong> if they open the link, then install and set up the app, the sharer
+        is already filled in on the <strong>Who told you about Nostr Vault?</strong> step
+        (<a class="inline" href="#who-told-you">below</a>).</li>
 </ul>
 </section>
 
 <section id="who-told-you">
 <p class="eyebrow">During setup</p>
 <h2>Who told you about Nostr Vault?</h2>
-<p>A new account starts with an empty feed. One setup step fixes that with the person who brought you here.</p>
+<p>This setup step fills your empty feed from the person who brought you here.</p>
 <ol class="steps">
-    <li>Tap <strong>Scan their profile code</strong>, or paste their profile link or npub and continue. Tap
-        <strong>Skip, nobody told me</strong> to leave the step out.</li>
-    <li>Their profile card shows, so you can check it's them. Tap <strong>Follow</strong> with their name, or
+    <li>Tap <strong>Scan their profile code</strong>, or paste their profile link or npub and continue. To leave
+        the step out, tap <strong>Skip, nobody told me</strong>.</li>
+    <li>Check their profile card. Tap <strong>Follow</strong> with their name, or
         <strong>Not them? Try another</strong>.</li>
-    <li>Next come the people they follow and who follow them, the ones they talk with most first. Nobody is
-        picked for you: tap someone to see their profile, and tap <strong>Follow</strong> there.</li>
-    <li>Tap the button that says how many you'll follow. You follow them and everyone you picked, as one follow
-        list, once setup finishes.</li>
+    <li>You see the people they follow and who follow them, the ones they talk with most first. Nobody is
+        picked for you: tap someone to see their profile, then tap <strong>Follow</strong> there.</li>
+    <li>Tap the button that says how many you'll follow. They're all followed, as one follow list, once setup
+        finishes.</li>
 </ol>
-<p>When you create an account, the step comes after your profile and the servers step on iPhone, and straight
-    after your profile on Android. When you bring an account you can post with, it comes after the relay check
-    (Android: right after you enter your key). On Android the buttons read Skip and Not them? Change. Read-only accounts skip it. Details for each device:
+<p>New account: the step comes after your profile and the servers step on iPhone, right after your profile on
+    Android. Account you can post with: after the relay check (Android: right after you enter your key). On
+    Android the buttons read Skip and Not them? Change. Read-only accounts skip it. Per device:
     <a class="inline" href="/docs/start/iphone/#who-told-you">iPhone</a>,
     <a class="inline" href="/docs/start/android/#who-told-you">Android</a>,
     <a class="inline" href="/docs/start/mac/#who-told-you">Mac</a>.</p>
@@ -78,10 +77,10 @@
 <section id="platforms">
 <h2>On each device</h2>
 <ul>
-    <li><strong>iPhone, iPad and Android</strong> have everything on this page. A profile link opened before setup
+    <li><strong>iPhone, iPad and Android</strong>: everything on this page. A profile link opened before setup
         fills in the Who told you step.</li>
-    <li><strong>Mac</strong> has Share profile, and a link pasted into Search opens the profile. Links don't open the
+    <li><strong>Mac</strong>: Share profile, and a link pasted into Search opens the profile. Links don't open the
         Mac app from a browser, so paste the link into the Who told you step yourself.</li>
-    <li><strong>Web</strong> has <strong>Share profile</strong> (QR code, Copy link, Share) on every profile.</li>
+    <li><strong>Web</strong>: <strong>Share profile</strong> (QR code, Copy link, Share) on every profile.</li>
 </ul>
 </section>

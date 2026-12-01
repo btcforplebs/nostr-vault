@@ -6,8 +6,8 @@
   "order": 1,
   "eyebrow": "Media and sharing",
   "h1": "Where your <span>photos</span> go.",
-  "lede": "A note on Nostr is text. The photos in it live on media servers, and the note links to them. This page explains which servers Nostr Vault uses, how to change them, and how to keep your own copies.",
-  "description": "Media servers (Blossom) in Nostr Vault: where photos go when you post, Upload Quality (Standard or Original), adding and removing servers, Auto-Mirror and Import media, the live Media tab across your devices, cache settings, and uploading from the share sheet.",
+  "lede": "Choose where your photos are stored, and keep your own copies.",
+  "description": "How Nostr Vault stores photos on Blossom media servers: add or remove servers, set Upload Quality, keep your own copies with Auto-Mirror and Import media, and upload from the share sheet.",
   "checked": "Nostr Vault 3.3.0",
   "labels": {
     "ios": ["Import media", "Import", "Keep it full", "Picture or video post", "Keep a private copy", "Follow, mute or add to a list", "Save for later", "Pay or zap", "Send privately", "Add to the upload queue", "Picture in Picture", "Media Servers", "Add to my media servers", "Save", "Waiting to send", "Try sending now", "Auto-Mirror Media", "Offline Copies", "Autoplay Videos", "Feed", "Back up media", "Clear cache", "Added for You", "Your Vaults on the Mesh", "Magic Paste", "Files", "Pick from your media", "Add to the upload queue", "Suggested", "Delete from media servers", "Delete everywhere", "Copy", "Share", "Upload Quality", "Standard", "Original"],
@@ -21,131 +21,117 @@
 <section id="servers">
 <p class="eyebrow">The basics</p>
 <h2>What a media server is</h2>
-<p>Relays only carry text. A photo or video is too big for that, so it goes to a <strong>media server</strong>
-    instead, and your note holds a link to it. Nostr media servers speak a shared language called
-    <strong>Blossom</strong>, so any Nostr app can read from them.</p>
-<p>A photo on a Blossom server is named by its fingerprint (a hash of the file). The same photo has the same
-    name on every server, so it can be copied between servers and still be checked.</p>
-<p>Your account publishes a list of your media servers. Other apps read that list to find your files.</p>
+<p>Relays carry only text. Photos and videos go to a <strong>media server</strong>, and your note links to them.
+    Nostr media servers use a shared standard called <strong>Blossom</strong>, so any Nostr app can read from them.</p>
+<p>A Blossom file is named by its fingerprint (a hash of the file), so the same photo has the same name on every
+    server and can be copied between servers and still be checked.</p>
+<p>Your account publishes a list of your media servers so other apps can find your files.</p>
 </section>
 
 <section id="posting">
 <p class="eyebrow">When you post</p>
 <h2>Where a photo goes when you post</h2>
 <ol class="steps">
-    <li>The app first saves the photo on this device, in your vault.</li>
-    <li>It then uploads it to all of your outside media servers at once.</li>
-    <li>As soon as one of them has it, the note is sent. The other servers keep uploading in the background.</li>
+    <li>The app saves the photo in your vault on this device.</li>
+    <li>It uploads it to all your outside media servers at once.</li>
+    <li>When one server has it, the note is sent. The others keep uploading in the background.</li>
 </ol>
-<p>If no outside server takes the photo, the post is not lost. It waits under
-    <span class="path">Settings &rarr; Media Servers</span> in <strong>Waiting to send</strong>, and sends
-    itself when a server answers. Tap <strong>Try sending now</strong> to retry straight away, or tap the bin
-    next to a post to drop it.</p>
+<p>If no outside server takes the photo, the post waits under
+    <span class="path">Settings &rarr; Media Servers</span> in <strong>Waiting to send</strong> and sends itself
+    when a server answers. Tap <strong>Try sending now</strong> to retry, or the bin to drop it.</p>
 <div class="note">
-    <p><strong>Posting a photo still needs a public media server.</strong> A photo that is only on your phone
-        can't be seen by anyone else, so the app won't post it without an outside server.</p>
+    <p><strong>Posting a photo needs a public media server.</strong> The app won't post a photo that is only on
+        your phone.</p>
 </div>
 </section>
 
 <section id="upload-quality">
 <p class="eyebrow">Smaller uploads</p>
 <h2>Upload Quality</h2>
-<p>Since 3.3.0 the app shrinks photos and videos before it uploads them, so posts go up faster, load faster for
-    everyone, and fit on more media servers. One setting decides it: <span class="ui">Upload Quality</span>, with two
-    choices.</p>
+<p>Since 3.3.0 the app shrinks photos and videos before upload. <span class="ui">Upload Quality</span> has two
+    choices:</p>
 <ul>
-    <li><strong>Standard</strong> (the default): a photo's long edge is brought down to at most 2048 pixels and it is
-        saved as a JPEG, which also drops everything the camera wrote into it (model, serial number, date, location).
-        On iPhone, iPad, Mac and Android a video is made 720p (1280&times;720, or 720&times;1280 upright) at up to
-        5 Mbps. Files that are already small go up as they are, a screenshot or other PNG stays a PNG, and GIFs and
-        other moving pictures are never changed.</li>
-    <li><strong>Original</strong>: photos and videos go up as they are. The files are bigger, and some media servers
-        refuse large ones.</li>
+    <li><strong>Standard</strong> (default): photos go to at most 2048 pixels on the long edge, saved as JPEG,
+        which drops camera data (model, serial number, date, location). On iPhone, iPad, Mac and Android, videos
+        go to 720p (1280&times;720, or 720&times;1280 upright) at up to 5 Mbps. Small files go up as they are,
+        PNGs stay PNG, and GIFs and other moving pictures are never changed.</li>
+    <li><strong>Original</strong>: files go up as they are. They're bigger, and some servers refuse large ones.</li>
 </ul>
-<p>The location is removed either way. Original is never a way to post where a photo was taken.</p>
-<p>It covers the photos and videos you post in a note, share to Nostr Vault from another app, send in live chat or
-    send in a message. There is no switch on each photo: change the setting before you post. Profile pictures,
-    banners, article covers and listing photos keep their own sizes whatever you pick.</p>
+<p>Location is removed either way.</p>
+<p>It applies to photos and videos in notes, shares from other apps, live chat and messages. There's no
+    per-photo switch: set it before you post. Profile pictures, banners, article covers and listing photos keep
+    their own sizes.</p>
 <div class="note">
     <p><strong>The Media tab always keeps the original.</strong> Files you add on the Media tab (Vault &rarr; Media on
-        the web) are your own copies, so they are never shrunk.</p>
+        the web) are never shrunk.</p>
 </div>
 <p>Where to find it:</p>
 <ul>
-    <li><strong>iPhone, iPad and Mac:</strong> <span class="path">Settings &rarr; Media Servers</span>, in the
-        Upload Quality section.</li>
+    <li><strong>iPhone, iPad and Mac:</strong> <span class="path">Settings &rarr; Media Servers</span>, Upload
+        Quality section.</li>
     <li><strong>Android:</strong> <span class="path">Settings &rarr; Media &amp; Cache &rarr; Upload Quality</span>.</li>
-    <li><strong>The web app</strong> and <strong>Nostr Vault for Linux</strong> (whose window is the web app):
-        <span class="path">Settings &rarr; Media &amp; Cache</span>, under Uploads. The web app shrinks photos only:
-        videos go up as they are, because a browser can't re-encode them. A HEIC photo that the browser can't open
-        (Chrome and Firefox) also goes up as it is. The choice is kept in this browser.</li>
+    <li><strong>Web app</strong> and <strong>Nostr Vault for Linux</strong>:
+        <span class="path">Settings &rarr; Media &amp; Cache</span>, under Uploads. Photos only: videos, and HEIC
+        photos the browser can't open (Chrome, Firefox), go up as they are. Saved per browser.</li>
 </ul>
 </section>
 
 <section id="manage">
 <p class="eyebrow">Your list</p>
 <h2>Add or remove a media server</h2>
-<p>Open <span class="path">Settings &rarr; Media Servers</span>. It sits in the Relays group, under Relays.</p>
+<p>Open <span class="path">Settings &rarr; Media Servers</span> (in the Relays group, under Relays).</p>
 <ul>
-    <li><strong>Add:</strong> type the server's address (for example <code>blossom.example.com</code>) in the
-        box and tap the add button next to it. If you leave out <code>https://</code>, the app adds it.</li>
-    <li><strong>Remove:</strong> tap the red button next to a server (a minus sign on iPhone and Mac, a bin
-        on Android).</li>
+    <li><strong>Add:</strong> type the address (for example <code>blossom.example.com</code>) and tap the add
+        button. <code>https://</code> is added for you.</li>
+    <li><strong>Add a known server:</strong> under <strong>Suggested</strong>, tap Add. Each server sets its own
+        prices and limits.</li>
+    <li><strong>Remove:</strong> tap the red button next to a server (minus on iPhone and Mac, bin on Android).</li>
 </ul>
-<p>Under <strong>Suggested</strong>, tap Add next to a well-known server to add it. Prices and limits are set by
-    each server.</p>
-<p>Each change is saved and your updated list is published to your relays.</p>
-<p>Every <a class="inline" href="/docs/mesh/desktop-vaults/">desktop Vault</a> with a web address is used as a media
-    server too: uploads also go to it. On iPhone, iPad and Android it shows at the top under
-    <span class="ui">Added for You</span>, and you don't add it by hand. Whether other apps see it is that Vault's own
-    <span class="ui">Media servers</span> switch, so its entry shows under <span class="ui">From your desktop
-    Vaults</span>, read only here.</p>
-<p>A desktop Vault's mesh address is listed only by its own <span class="ui">Media over the Mesh</span> switch (Beta,
-    off by default), on its page under Desktop Vaults or, on a Mac, under Public on the web. Other vaults on the mesh,
-    such as a mobile vault, are listed only if you choose to: under <span class="ui">Your Vaults on the Mesh</span>
-    (on Android, <span class="ui">YOUR VAULTS</span>), tap <span class="ui">Add to my media servers</span>. Linking a device
-    doesn't list it. Nothing is published until you tap <span class="ui">Save</span>; leaving with unsaved changes asks
-    first.</p>
-<p><strong>In the web app</strong>, the same page is <span class="path">Settings &rarr; Media Servers</span>.
-    Use <strong>Add</strong> and <strong>Remove</strong>, or add one from Suggested. Each saved server is checked
-    when the page opens, and <strong>Test</strong> checks it again. After a change, tap <strong>Save and
-    publish</strong>, or <strong>Discard changes</strong>. The web app uploads to the server marked <em>first</em> first. If you
-    have never published a list, it starts from two default servers. It also needs at least one server in
-    the list.</p>
-<p><strong>Android</strong> (since 3.2.3) has the same one page as the iPhone: each server shows a health dot and a
-    status line with <strong>Test</strong>, the page tests them all when it opens, and <strong>Your Media</strong>
-    shows how many files are stored, how many wait to copy, and copies them to your servers. The old second media
-    servers page under Advanced is gone.</p>
-<p>There is no button to reorder servers. In the web app, a server you add goes to the end of the list.</p>
+<p>Each change is saved and published to your relays.</p>
+<p>Every <a class="inline" href="/docs/mesh/desktop-vaults/">desktop Vault</a> with a web address is also used
+    as a media server. On iPhone, iPad and Android it shows at the top under
+    <span class="ui">Added for You</span>; you don't add it. Whether other apps see it is set by that Vault's own
+    <span class="ui">Media servers</span> switch, so it shows read-only under <span class="ui">From your desktop
+    Vaults</span>.</p>
+<p>A desktop Vault's mesh address is listed only if its <span class="ui">Media over the Mesh</span> switch is on
+    (Beta, off by default; on its page under Desktop Vaults, or on a Mac under Public on the web). To list another
+    vault on the mesh, such as a mobile vault: under <span class="ui">Your Vaults on the Mesh</span> (Android:
+    <span class="ui">YOUR VAULTS</span>), tap <span class="ui">Add to my media servers</span>, then
+    <span class="ui">Save</span>. Linking a device doesn't list it. Leaving with unsaved changes asks first.</p>
+<p><strong>Web app:</strong> <span class="path">Settings &rarr; Media Servers</span>. Use <strong>Add</strong>,
+    <strong>Remove</strong> or Suggested, then <strong>Save and publish</strong> or <strong>Discard changes</strong>. Servers are checked when the page opens; <strong>Test</strong> checks again. Uploads go to the
+    server marked <em>first</em> first. With no published list, it starts from two default servers. It needs at
+    least one server.</p>
+<p><strong>Android</strong> (since 3.2.3): each server has a health dot, a status line and <strong>Test</strong>;
+    all are tested when the page opens. <strong>Your Media</strong> shows how many files are stored and how many
+    wait to copy, and copies them to your servers. The old media servers page under Advanced is gone.</p>
+<p>Servers can't be reordered. On the web, a new server goes to the end.</p>
 </section>
 
 <section id="mirror">
 <p class="eyebrow">Copies you own</p>
 <h2>Mirroring</h2>
-<p>Mirroring brings your own photos back into your vault on this device, so they work offline and you keep a copy
-    if a server goes away. It looks in two places: the file lists of your media servers, and the photo and video links
-    in your own notes, wherever they are hosted.</p>
+<p>Mirroring copies your own photos into your vault on this device, so they work offline and survive a server
+    going away. It reads your media servers' file lists and the photo and video links in your own notes, wherever
+    they're hosted.</p>
 <ul>
-    <li><strong>Auto-Mirror Media</strong> (on the Media Servers page, under <span class="ui">Offline Copies</span>)
-        does it for you. It is off until you turn it on. It runs when you open the app.</li>
-    <li>To run it by hand, use <strong>Import media</strong> on the Vault dashboard. Since 3.2.3 that's the only
-        button for it on every app: Android's old Mirror Now on the Media Servers page is gone.</li>
+    <li><strong>Auto-Mirror Media</strong> (Media Servers page, under <span class="ui">Offline Copies</span>): off
+        by default. Runs when you open the app.</li>
+    <li><strong>Import media</strong> on the Vault dashboard runs it by hand. Since 3.2.3 it's the only manual
+        button on every app (Android's Mirror Now is gone).</li>
 </ul>
-<p>A run keeps to a few rules, so it never floods your phone, your servers or your signer:</p>
+<p>Limits per run:</p>
 <ul>
-    <li><strong>Nothing twice.</strong> A photo already in your vault is never downloaded again. The app knows a file's
-        fingerprint before it downloads, from the link, from the note, or from an earlier run. A photo you deleted from
-        your vault isn't brought back.</li>
-    <li><strong>Few signatures.</strong> Your own account saves into its own vault without asking your signer for each
-        file: your signer is asked once per run. On iPhone, iPad and Mac, another account you are signed in to signs once
-        per 50 files.</li>
-    <li><strong>Once every 3 hours</strong> at most, counted from when a run starts, so reopening the app halfway
-        through doesn't start another one. Import media always runs.</li>
+    <li><strong>Nothing twice.</strong> A file already in your vault isn't downloaded again, and a photo you
+        deleted from your vault isn't brought back.</li>
+    <li><strong>Few signatures.</strong> Your signer is asked once per run for your own account. On iPhone, iPad
+        and Mac, another signed-in account signs once per 50 files.</li>
+    <li><strong>Once every 3 hours</strong> at most, counted from when a run starts. Import media always runs.</li>
     <li><strong>200 files per run.</strong> The rest come next run, and the result says how many are left. A big
-        backlog comes in at up to 1,600 files a day by itself, or 200 more each time you tap Import media.</li>
+        backlog arrives at up to 1,600 files a day on its own, or 200 more per Import media tap.</li>
 </ul>
-<p>Auto-Mirror only brings files to this device. Sending them on to your other devices is what
-    <a href="/docs/mesh/sync/#full-copy">full copy</a> does.</p>
+<p>Auto-Mirror copies only to this device. To send files to your other devices, use
+    <a href="/docs/mesh/sync/#full-copy">full copy</a>.</p>
 </section>
 
 <section id="delete">
@@ -153,15 +139,11 @@
 <h2>Deleting a photo</h2>
 <p>In Media, hold a photo:</p>
 <ul>
-    <li><strong>Delete from media servers</strong> removes it from your outside media servers, any server in your
-        published list and the server in its link. It keeps the copy on this device and on your mobile or desktop vault.</li>
-    <li><strong>Delete everywhere</strong> removes those copies too, and offers to delete the posts that use
-        it.</li>
-</ul>
-<ul>
-    <li><strong>Delete from this device</strong> (since 3.3.1, iPhone, iPad, Mac and Android) frees space here and
-        keeps the file on your media servers. Before it deletes, the app asks the servers right then, and goes ahead
-        only if one of them answers with the same file. If none does, nothing is deleted.</li>
+    <li><strong>Delete from media servers</strong>: removes it from your outside servers, every server in your
+        published list and the server in its link. Keeps the copy on this device and your mobile or desktop vault.</li>
+    <li><strong>Delete everywhere</strong>: removes those copies too, and offers to delete posts that use it.</li>
+    <li><strong>Delete from this device</strong> (since 3.3.1; iPhone, iPad, Mac, Android): frees space here and
+        keeps it on your servers. It deletes only if a server confirms it has the same file right then.</li>
 </ul>
 <p>The web app has only Delete from media servers.</p>
 </section>
@@ -169,130 +151,116 @@
 <section id="cache">
 <p class="eyebrow">Other people's photos</p>
 <h2>Media &amp; Cache</h2>
-<p>When you look at photos and videos in the feed, the app keeps temporary copies so they load faster next
-    time.</p>
-<p><strong>iPhone, iPad and Mac</strong> keep it simple: copies are kept for 7 days, and profile pictures are
-    fetched ahead once a day on Wi-Fi. <span class="ui">Autoplay Videos</span> is under
-    <span class="path">Settings &rarr; Feed</span>, and <span class="ui">Clear cache</span> is on the Vault dashboard.
-    There is no Media &amp; Cache page.</p>
-<p><strong>Android</strong> has the page: <span class="path">Settings &rarr; Media &amp; Cache</span>, in the Feed
-    &amp; Display group. The web app has a Media &amp; Cache page too, with Autoplay Videos and
-    <a class="inline" href="#upload-quality">Upload Quality</a>; it keeps no copies of its own (your browser caches
-    them).</p>
+<p>The app keeps temporary copies of feed photos and videos so they load faster.</p>
+<p><strong>iPhone, iPad and Mac:</strong> copies are kept 7 days, and profile pictures are fetched ahead once a
+    day on Wi-Fi. <span class="ui">Autoplay Videos</span> is in <span class="path">Settings &rarr; Feed</span>, and
+    <span class="ui">Clear cache</span> is on the Vault dashboard. There's no Media &amp; Cache page.</p>
+<p><strong>Web app:</strong> its Media &amp; Cache page has Autoplay Videos and
+    <a class="inline" href="#upload-quality">Upload Quality</a>. Your browser does the caching.</p>
+<p><strong>Android:</strong> <span class="path">Settings &rarr; Media &amp; Cache</span>, in the Feed &amp; Display
+    group:</p>
 <ul>
-    <li><strong>Autoplay Videos</strong> plays videos as you scroll.</li>
-    <li><strong>Prefetch Profile Pictures</strong> loads profile pictures ahead of time for smoother
-        scrolling.</li>
-    <li><strong>Disable Media Cache</strong> stops saving copies, so media downloads again each time.</li>
-    <li><strong>Keep Media For</strong> sets how long copies are kept: 1, 3, 7, 14 or 30 days, or Never (they
-        don't expire). It starts at 3 days.</li>
-    <li><strong>Clear Media Cache</strong> deletes the temporary copies to free space. Your vault and your
-        media servers are not touched.</li>
+    <li><strong>Autoplay Videos</strong>: plays videos as you scroll.</li>
+    <li><strong>Prefetch Profile Pictures</strong>: loads profile pictures ahead for smoother scrolling.</li>
+    <li><strong>Disable Media Cache</strong>: stops keeping copies; media downloads every time.</li>
+    <li><strong>Keep Media For</strong>: 1, 3, 7, 14 or 30 days, or Never (no expiry). Default 3 days.</li>
+    <li><strong>Clear Media Cache</strong>: deletes the temporary copies. Your vault and media servers aren't
+        touched.</li>
+    <li><strong>Use Local Blossom Cache</strong>: loads media through a Blossom cache app on the same phone, when one
+        is running. Uploads never go through it.</li>
 </ul>
-<p>On Android there is one more switch, <strong>Use Local Blossom Cache</strong>. It loads media through a
-    Blossom cache app on the same phone, when one is running. Uploads never go through it.</p>
 </section>
 
 <section id="htree">
 <p class="eyebrow">New in 3.3.0</p>
 <h2>htree photos</h2>
-<p>Some Nostr apps, such as Iris, post photos by an <code>htree://</code> (hashtree) address instead of a web
-    link. Nostr Vault shows those photos in the feed and in Media, and saves them to your vault like any other
-    photo, up to 2 MiB each. (All apps.)</p>
+<p>Some apps, such as Iris, post photos with an <code>htree://</code> (hashtree) address. Nostr Vault shows them
+    in the feed and Media and saves them to your vault, up to 2 MiB each. (All apps.)</p>
 </section>
 
 <section id="storage-sweep">
 <p class="eyebrow">Space on your device</p>
 <h2>Leftover files clear themselves</h2>
-<p>Uploads, imports, downloads and backups make temporary files while they run. If the app was closed half way,
-    those files used to stay and could take gigabytes. Since 3.3.0 the app clears its own leftovers:</p>
+<p>Since 3.3.0 the app deletes temporary files left by uploads, imports, downloads and backups that were cut off
+    (these could reach gigabytes):</p>
 <ul>
-    <li><strong>iPhone, iPad and Mac</strong> clear the app's own temporary files each time it opens. A backup zip
-        is removed as soon as its share sheet closes.</li>
-    <li><strong>Android</strong> does the same with its cache folder when the app starts, and a new dashboard export
-        clears the earlier export zips first.</li>
-    <li><strong>The vault itself</strong> (on every app and on a Linux box) clears a copy it built for another
-        device once that copy is a day old, when it starts and every hour after.</li>
+    <li><strong>iPhone, iPad and Mac:</strong> each time the app opens. A backup zip goes as soon as its share sheet
+        closes.</li>
+    <li><strong>Android:</strong> its cache folder when the app starts. A new dashboard export clears earlier export
+        zips first.</li>
+    <li><strong>The vault</strong> (every app and Linux box): a copy built for another device, once it's a day old;
+        checked at start and hourly.</li>
 </ul>
-<p>Only files the app made itself, untouched for 24 hours and not in use, are removed. Your vault, your media,
-    thumbnails and the media cache are never touched by this. Clear the media cache yourself under
-    <a class="inline" href="#cache">Media &amp; Cache</a>.</p>
+<p>Only the app's own files, untouched for 24 hours and not in use, are removed. Your vault, media, thumbnails
+    and media cache are never touched. To clear the cache, see <a class="inline" href="#cache">Media &amp; Cache</a>.</p>
 </section>
 
 <section id="media-tab">
 <p class="eyebrow">Across your devices</p>
 <h2>The Media tab</h2>
-<p>The Media tab shows the photos and videos in your vault. It is live: each file appears the moment it lands, from
-    Auto-Mirror, a feed Mirror, Import media or another of your devices, with no pull to refresh.</p>
+<p>The Media tab shows the photos and videos in your vault. Files appear as they land (from Auto-Mirror, a feed
+    Mirror, Import media or another device), with no pull to refresh.</p>
 <ul>
-    <li>Files you add on the Media tab (<span class="ui">Photos</span>, <span class="ui">Files</span>, or
-        <span class="ui">Magic Paste</span> of a picture or link) reach your mobile or desktop vault and the Media tabs
-        of your other devices, the same as photos you post.</li>
-    <li>With <a href="/docs/mesh/sync/#full-copy">Keep a full copy on this phone</a> on (the default), every file from
+    <li>Files you add here (<span class="ui">Photos</span>, <span class="ui">Files</span>, or
+        <span class="ui">Magic Paste</span> of a picture or link) reach your mobile or desktop vault and your other
+        devices' Media tabs.</li>
+    <li>With <a href="/docs/mesh/sync/#full-copy">Keep a full copy on this phone</a> on (default), every file from
         your other devices shows here. Off, a file loads when you open it.</li>
-    <li>Delete everywhere removes it from your other devices' Media tabs too.</li>
-    <li>When you add media to a post, the picker is the Media tab itself: the same dated mosaic, and a tap attaches
-        the file with no new upload. On Android it opens full height, and on the web the browser's file chooser is
-        the second option. (All apps, since 3.3.1.)</li>
-    <li>Since 3.3.1 Media sorts by <strong>Largest</strong> and <strong>Smallest</strong> as well as by date, and
-        shows each file's size. The web app has a Grid/List switch. Grids load small thumbnails, and video tiles show
-        a still frame without loading the video.</li>
-    <li><strong>iPhone, iPad and Mac:</strong> drag the scroll indicator on the right to jump to any month.</li>
-    <li><strong>iPhone, iPad and Mac</strong> lay the Media tab out as a mosaic, each tile sized to its photo before
-        the photo loads, so the grid doesn't jump.</li>
-    <li><strong>iPhone and iPad:</strong> a photo or clip you open, in the feed, a message, the Media tab or a profile,
-        has the same buttons along the bottom: <strong>Copy</strong> (the photo or clip itself), <strong>Save</strong>,
-        <strong>Share</strong> and &bull;&bull;&bull;, which holds the link, Mirror and Delete when they apply.</li>
+    <li>Delete everywhere also removes it from your other devices' Media tabs.</li>
+    <li>Adding media to a post opens the Media tab as the picker; a tap attaches the file with no new upload.
+        Android opens it full height; the web also offers the browser's file chooser. (All apps, since 3.3.1.)</li>
+    <li>Since 3.3.1 you can sort by <strong>Largest</strong> and <strong>Smallest</strong> as well as date, and each
+        file shows its size. The web has a Grid/List switch. Grids load small thumbnails; video tiles show a still
+        frame.</li>
+    <li><strong>iPhone, iPad and Mac:</strong> a mosaic layout that doesn't jump as photos load. Drag the scroll
+        indicator on the right to jump to any month.</li>
+    <li><strong>iPhone and iPad:</strong> any opened photo or clip (feed, message, Media tab, profile) has
+        <strong>Copy</strong> (the file itself), <strong>Save</strong>, <strong>Share</strong> and
+        &bull;&bull;&bull; (link, Mirror and Delete when they apply).</li>
 </ul>
 </section>
 
 <section id="share">
 <p class="eyebrow">From other apps</p>
 <h2>Uploading from the share sheet</h2>
-<p>You can send photos, videos, links and text to Nostr Vault from your gallery or any other app, using the
-    system share button. Pick Nostr Vault and it offers what fits what you shared:</p>
+<p>In your gallery or any app, tap the system share button and pick Nostr Vault. It offers what fits:</p>
 <ul>
-    <li><span class="ui">Picture or video post</span>: a new post with the photo or video.</li>
-    <li><span class="ui">Keep a private copy</span>: an encrypted copy only you can open, listed under Private
-        copies.</li>
+    <li><span class="ui">Picture or video post</span>: a new post with it.</li>
+    <li><span class="ui">Keep a private copy</span>: an encrypted copy only you can open, under Private copies.</li>
     <li><span class="ui">Save for later</span>: a bookmark, in Vault &rarr; Bookmarks.</li>
-    <li>A shared profile: <span class="ui">Follow, mute or add to a list</span> (Android:
-        <span class="ui">Open profile</span>).</li>
+    <li>A profile: <span class="ui">Follow, mute or add to a list</span> (Android: <span class="ui">Open profile</span>).</li>
     <li>A Lightning invoice or address: <span class="ui">Pay or zap</span> (Android: <span class="ui">Pay</span>).</li>
     <li><span class="ui">Send privately</span>: a direct message to someone you talk to.</li>
 </ul>
-<p>Plain uploads still work. The two phones handle them differently:</p>
+<p>Plain uploads:</p>
 <div class="docs-table-wrap">
 <table>
     <thead>
         <tr><th>Phone</th><th>What happens</th></tr>
     </thead>
     <tbody>
-        <tr><td>Android</td><td>Pick Nostr Vault in the share sheet. The upload to Blossom starts straight away,
-            one file at a time, with a notification while it runs.</td></tr>
-        <tr><td>iPhone</td><td>Pick Nostr Vault, then tap <strong>Add to the upload queue</strong>. The
-            files are added to a queue. Open Nostr Vault or tap its notification to finish the upload.</td></tr>
+        <tr><td>Android</td><td>Pick Nostr Vault. The Blossom upload starts at once, one file at a time, with a
+            notification while it runs.</td></tr>
+        <tr><td>iPhone</td><td>Pick Nostr Vault, then tap <strong>Add to the upload queue</strong>. Open Nostr Vault
+            or tap its notification to finish the upload.</td></tr>
     </tbody>
 </table>
 </div>
-<p>On iPhone the upload happens in the app, not in the share sheet. That keeps your key out of the share
-    sheet, and a big video doesn't depend on the sheet staying open.</p>
+<p>On iPhone the upload runs in the app, which keeps your key out of the share sheet and lets big videos finish
+    after the sheet closes.</p>
 </section>
 
 <section id="import-media">
 <p class="eyebrow">Bring your media home</p>
 <h2>Import media</h2>
-<p>On iPhone, iPad, Mac and Android, <span class="path">Vault Dashboard &rarr; Keep it full &rarr; Import media</span>
-    runs the same import as Auto-Mirror, by hand: it copies the photos and videos on your media servers and in your
-    notes into your vault. Tap <span class="ui">Import</span>. It runs once by itself after your notes first come in,
-    and takes up to 200 files each time.</p>
+<p>On iPhone, iPad, Mac and Android: <span class="path">Vault Dashboard &rarr; Keep it full &rarr; Import media</span>,
+    then tap <span class="ui">Import</span>. It copies the photos and videos on your media servers and in your notes
+    into your vault, up to 200 files each time. It runs once by itself after your notes first load.</p>
 <ul>
-    <li>Each file is written straight to disk as it downloads, so big videos come in without running the app out
-        of memory. Big files go one at a time.</li>
-    <li>It checks free space first, and skips a file there's no room for.</li>
-    <li>It works for read-only accounts too.</li>
-    <li>The web app can't take files from your media servers; <strong>Back up media</strong> saves them to a file
-        instead.</li>
+    <li>Files stream to disk, so big videos don't run out of memory. Big files go one at a time.</li>
+    <li>It checks free space and skips files that don't fit.</li>
+    <li>It works for read-only accounts.</li>
+    <li>The web app can't import from media servers; <strong>Back up media</strong> saves them to a file instead.</li>
 </ul>
 </section>
 
@@ -303,11 +271,10 @@
 <ul>
     <li><strong>iPhone and iPad:</strong> the <span class="ui">Picture in Picture</span> button next to mute on a feed
         video, or the PiP button in the full-screen and live player. A live stream reopened from the mini player
-        can go to PiP too, and closing PiP leaves it playing in the mini player. The PiP window keeps clear of the
-        dock.</li>
+        can go to PiP, and closing PiP leaves it in the mini player. PiP keeps clear of the dock.</li>
     <li><strong>Mac:</strong> the PiP button in the full-screen player.</li>
     <li><strong>Android:</strong> <span class="ui">Picture in picture</span> next to Full screen on a live stream,
-        or the PiP chip on a feed video. Going to the home screen while a stream plays also opens it in PiP.</li>
+        or the PiP chip on a feed video. Going home while a stream plays also opens PiP.</li>
     <li><strong>Web:</strong> the PiP button on the live stream player.</li>
 </ul>
 </section>
@@ -315,9 +282,8 @@
 <section id="mesh">
 <p class="eyebrow">Your own device</p>
 <h2>Your device as a photo server</h2>
-<p>Your phone or Mac can also serve your photos to others over the mesh. That is
-    covered on <a href="/docs/mesh/">The mesh</a>. It adds to your media servers and doesn't replace them,
-    so you still need a public one to post.</p>
-<p>The web app can already load photos over the mesh. The <strong>Load photos over the mesh</strong> switch
-    on its Media Servers page turns that off. It is on by default.</p>
+<p>Your phone or Mac can serve your photos over the mesh (see <a href="/docs/mesh/">The mesh</a>). This adds to
+    your media servers; you still need a public one to post.</p>
+<p>The web app loads photos over the mesh by default. Turn it off with <strong>Load photos over the mesh</strong>
+    on its Media Servers page.</p>
 </section>

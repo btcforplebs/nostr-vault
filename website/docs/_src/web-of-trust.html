@@ -6,8 +6,8 @@
   "order": 3,
   "eyebrow": "Using the app",
   "h1": "Your <span>web of trust</span>",
-  "lede": "The people you follow, and the people they follow, decide who can reach you. Nostr Vault draws that web as a globe and uses it to keep spam out of your vault, your notifications and your feeds.",
-  "description": "Nostr Vault's web of trust: one web per account, one gate for every feed with per-feed Reach, nuclear unfollow and private block, the WoT tab globe, layers (Following, Vouched, Further out), Find someone, trust paths, My Web, what is folded from outside your web, and Follow Distance and Minimum Followers explained.",
+  "lede": "See who is in your web, why, and keep spam out of your vault, notifications and feeds.",
+  "description": "Nostr Vault lets in only people your follows follow. Explore your web on the WoT globe, see trust paths, rebuild your web, and block or nuclear unfollow people.",
   "checked": "Nostr Vault 3.2.2 and the web app",
   "labels": {
     "ios": ["WoT", "Web of Trust", "Everyone", "Following", "Vouched", "Hop 3", "Needs a desktop Vault", "A desktop Vault unlocks the far rings", "Found by your desktop Vault", "Pair a desktop Vault to see distant connections", "Not now", "Rebuild your web", "Talk with you", "Follow you back", "Find someone", "My Web", "See their web", "Open in WoT", "Profile", "Who Can Reach You", "Follow Distance", "Minimum Followers", "Refresh Trust List", "Your Web of Trust", "New in your web", "Who you can see", "With you", "Upkeep", "Plebs vs Zombies", "Outside your web", "Live stars", "Friends of friends", "Likes, reposts and zaps", "Reach", "Your web", "Your web + a few one hop out", "Nuclear unfollow", "Private block", "Show list", "Undo", "Blocked", "Block privately", "Public", "Private"],
@@ -19,116 +19,100 @@
 
 <section id="what">
 <h2>What it is</h2>
-<p>Nostr has no central moderator. Instead, Nostr Vault trusts who you trust. Your web has three rings:</p>
+<p>Nostr has no central moderator, so Nostr Vault trusts who you trust. Your web has three rings:</p>
 <ul>
-    <li><strong>Following</strong>: the people you follow.</li>
-    <li><strong>Vouched</strong>: people that 10 or more of your follows follow.</li>
+    <li><strong>Following</strong>: people you follow.</li>
+    <li><strong>Vouched</strong>: people 10 or more of your follows follow.</li>
     <li><strong>Further out</strong>: people your follows follow, but fewer than 10 of them.</li>
 </ul>
-<p>Your vault rebuilds the web on its own, once a day unless you change
-    Refresh Trust List. If you follow very few people, it borrows from your
-    follows' follows so a new account isn't empty.</p>
+<p>Your vault rebuilds the web once a day (change it with Refresh Trust List). If you follow very few people, it
+    borrows from your follows' follows so a new account isn't empty.</p>
 </section>
 
 <section id="per-account">
 <p class="eyebrow">New in 3.2.2</p>
 <h2>One web per account</h2>
-<p>With more than one account on a device, each one now has its own web, built from its own follows. Before
-    3.2.2 the app pooled every account's follows into one web, so someone followed by one of your follows and
-    two of another account's follows counted as vouched for you. To you they were three hops out.</p>
+<p>Each account on a device has its own web, built from its own follows. (Before 3.2.2 all accounts' follows were
+    pooled, so someone could count as vouched for an account that was three hops from them.)</p>
 <ul>
-    <li><strong>The open account</strong> sees its own web in feeds, the Vault list, notifications and the WoT
-        globe: you, your follows, and people enough of <em>your own</em> follows follow.</li>
-    <li><strong>Your other accounts</strong> get their alerts, their account badge and their Vault lines judged
-        by their own web too.</li>
-    <li><strong>The vault's inbox</strong> lets someone in for an account only if they're in that account's own
-        web (since 3.3.0). Each account also has its own Follow Distance and Minimum Followers: see
+    <li><strong>The open account</strong> uses its own web for feeds, the Vault list, notifications and the WoT
+        globe.</li>
+    <li><strong>Your other accounts</strong> have their alerts, badge and Vault lines judged by their own web.</li>
+    <li><strong>The vault's inbox</strong> (since 3.3.0) lets someone in for an account only if they're in that
+        account's web. Each account has its own Follow Distance and Minimum Followers: see
         <a class="inline" href="/docs/web-of-trust/follow-distance/">Follow Distance</a>.</li>
 </ul>
-<p>Until the open account's web has been built, and for a new account with fewer follows than Minimum
-    Followers, the app shows the shared web instead.</p>
+<p>Until the open account's web is built, or while a new account follows fewer people than Minimum Followers,
+    the app uses the shared web.</p>
 </section>
 
 <section id="globe">
 <p class="eyebrow">The WoT tab</p>
 <h2>The globe</h2>
-<p>Open the <strong>WoT</strong> tab. You're in the middle. Your follows sit on the first ring, Vouched people
-    on the next, and everyone else is a faint outer shell. Each person always sits in the same spot, because
-    their place comes from their key.</p>
+<p>Open the <strong>WoT</strong> tab. You're in the middle, your follows on the first ring, Vouched people on the
+    next, and everyone else in a faint outer shell. Each person always sits in the same spot (set by their key).</p>
 <ul>
     <li><strong>Layers.</strong> The menu at the top left picks <strong>Everyone</strong>,
-        <strong>Following</strong> or <strong>Vouched</strong> (the Hop 2 layer), each with a count, and
+        <strong>Following</strong> or <strong>Vouched</strong> (Hop 2), each with a count, or
         <strong>Hop 3</strong>, <strong>Hop 4</strong> and <strong>Hop 5</strong> (<a href="#far-rings">the far
-        rings</a>). Vouched shows up once your vault has counted your web. (All apps; the web app also keeps
+        rings</a>). Vouched appears once your vault has counted your web. (All apps; the web also has
         <strong>Further out</strong>.)</li>
-    <li><strong>Filters.</strong> <strong>Talk with you</strong> keeps people you've replied to, reposted, liked
-        or zapped, or who did that to you. <strong>Follow you back</strong> keeps follows who follow you too.</li>
-    <li><strong>Find someone.</strong> Tap the magnifier and type a name. Your follows come first, then your
-        web, then everyone else.</li>
-    <li><strong>Live stars.</strong> New posts from your web fly in as stars while you watch. Your follows and
-        the rest of your web fly as plain stars; from further out, only zaps fly. Nobody you blocked or muted ever
-        flies. My Web has three switches for it: <strong>Live stars</strong>, <strong>Friends of friends</strong>
-        and <strong>Likes, reposts and zaps</strong> (on the Mac, the antenna menu in the WoT bar). (iPhone, iPad,
-        Mac and Android.)</li>
+    <li><strong>Filters.</strong> <strong>Talk with you</strong>: people you've replied to, reposted, liked or
+        zapped, or who did that to you. <strong>Follow you back</strong>: follows who follow you.</li>
+    <li><strong>Find someone.</strong> Tap the magnifier and type a name. Your follows come first, then your web,
+        then everyone else.</li>
+    <li><strong>Live stars.</strong> New posts from your web fly in as stars. From further out, only zaps fly.
+        Blocked and muted people never fly. Switches in My Web: <strong>Live stars</strong>, <strong>Friends of friends</strong> and <strong>Likes, reposts and zaps</strong> (Mac: the antenna menu in the WoT bar).
+        (iPhone, iPad, Mac and Android.)</li>
 </ul>
 
 <h3 id="far-rings">The far rings: Hop 3, Hop 4 and Hop 5</h3>
-<p>Past your web are faint rings for the people three, four and five hops out. Your phone can't rank that many
-    people itself, so a <a href="/docs/mesh/desktop-vaults/">desktop Vault</a> (a Mac or a Linux box) ranks them and
-    sends the scores to your phone over the mesh. A Mac does this for itself.</p>
+<p>Rings for people three, four and five hops out need a <a href="/docs/mesh/desktop-vaults/">desktop Vault</a>
+    (Mac or Linux box) to rank them; it sends the scores to your phone over the mesh. A Mac does this for itself.</p>
 <ul>
     <li><strong>Picking a hop.</strong> Pick <strong>Hop 3</strong>, <strong>Hop 4</strong> or <strong>Hop 5</strong>
-        in the layer menu and the globe zooms out to that ring: your inner globe shrinks in place in the middle and
-        the hop becomes its own spinning sphere around it, the same size as the Hop 2 globe. Drag and it turns with
-        the inner globe. Its best-ranked people sit on the sphere's skin with their faces showing, all the way out
-        to the edge. Tap one to open their card; the globe draws the path from them in through each layer to you. Each hop shows its best-ranked people, up to 300, labelled
-        <strong>Found by your desktop Vault</strong>. With more than one desktop paired, My Web names the one that
-        ranked them.</li>
-    <li><strong>Greyed hops.</strong> Until a desktop Vault's scores are on this device, the hops are greyed with a
-        lock and <strong>Needs a desktop Vault</strong>. Tapping one says <strong>A desktop Vault unlocks the far
-        rings</strong>. With no desktop Vault, a card offers <strong>Pair a desktop Vault</strong> to see distant
-        connections; <strong>Not now</strong> puts it away, and
-        <span class="path">Settings &rarr; Feed &rarr; Discovery Reach</span> brings it back. A paired Vault that
-        hasn't sent its scores yet shows faint rings with nobody on them.</li>
-    <li><strong>The haze.</strong> The people ranked after the hop's top 300 show as a faint haze of dots just
-        under the sphere's skin. Each dot keeps its place. Haze dots can't be tapped.</li>
+        in the layer menu. The inner globe shrinks to the middle and the hop becomes its own sphere around it; drag
+        to turn both. The top-ranked people, up to 300, show their faces, labelled <strong>Found by your desktop Vault</strong>. Tap one to open their card and see the path from them to you. With more than one desktop
+        paired, My Web names the one that ranked them.</li>
+    <li><strong>Greyed hops.</strong> Until a desktop Vault's scores arrive, hops show a lock and <strong>Needs a desktop Vault</strong>; tapping one says <strong>A desktop Vault unlocks the far rings</strong>. With no
+        desktop Vault, a card offers <strong>Pair a desktop Vault</strong> to see distant connections;
+        <strong>Not now</strong> hides it, and <span class="path">Settings &rarr; Feed &rarr; Discovery Reach</span>
+        brings it back. A paired Vault that hasn't sent scores yet shows empty rings.</li>
+    <li><strong>The haze.</strong> People ranked below the top 300 show as faint dots under the sphere. They can't
+        be tapped.</li>
 </ul>
-<p>The globe always draws on a dark sky, also in Light mode. On iPhone, iPad, Mac and Android it rests 20 seconds
-    after your last touch, so it costs no battery while you just look at it, and wakes when you touch it or someone
-    new arrives (on Android since 3.3.1). The web app's globe draws nothing while it is still.</p>
+<p>The globe always uses a dark sky, even in Light mode. On iPhone, iPad, Mac and Android it rests 20 seconds after
+    your last touch to save battery, and wakes when you touch it or someone new arrives (Android since 3.3.1). The
+    web globe draws nothing while still.</p>
 </section>
 
 <section id="path">
 <p class="eyebrow">Why someone is here</p>
 <h2>Trust paths and their web</h2>
 <p>Tap a face to open their card. The line under their name says how they reach you, for example
-    "You follow them · 1 hop" or "Followed by Ann, Bo + more you follow · 2 hops". If no one you follow follows
-    them, it says "Not in your web".</p>
-<p>From the card you can follow or unfollow, open their <strong>Profile</strong>, or tap
-    <strong>See their web</strong> to put them in the middle and see the globe from their side. A globe opened
-    from a profile or a post has <strong>Open in WoT</strong> instead, which takes you to the WoT tab.</p>
+    "You follow them · 1 hop" or "Followed by Ann, Bo + more you follow · 2 hops", or "Not in your web".</p>
+<p>From the card: follow or unfollow, open their <strong>Profile</strong>, or tap <strong>See their web</strong>
+    to see the globe from their side. A globe opened from a profile or post has <strong>Open in WoT</strong>
+    instead, which goes to the WoT tab.</p>
 <p>A post's Event Info shows the same trust path for its author.</p>
 </section>
 
 <section id="my-web">
 <p class="eyebrow">The numbers</p>
 <h2>My Web and rebuilding</h2>
-<p>Tap <strong>My Web</strong> for the whole picture:</p>
+<p>Tap <strong>My Web</strong>:</p>
 <ul>
-    <li><strong>New in your web</strong>: faces of people who joined your web since you last looked. Tap one to
-        open their card on the globe. The first time you open it on a device, it only notes who's already
-        there.</li>
-    <li><strong>Who you can see</strong>: how many people are in your whole web, how many you follow, how many
-        are Vouched and how many are further out. Tap a row to show that layer on the globe.</li>
+    <li><strong>New in your web</strong>: people who joined since you last looked. Tap one to open their card. The
+        first time on a device it only notes who's already there.</li>
+    <li><strong>Who you can see</strong>: counts for your whole web, follows, Vouched and further out. Tap a row to
+        show that layer.</li>
     <li><strong>With you</strong>: who talks with you and who follows you back.</li>
-    <li><strong>Upkeep</strong>: when the web was last rebuilt, and <strong>Rebuild your web</strong>.
-        On iPhone and Android, <strong>Plebs vs Zombies</strong> opens a site that helps you clean up your
-        follows.</li>
+    <li><strong>Upkeep</strong>: when the web was last rebuilt, and <strong>Rebuild your web</strong>. On iPhone and
+        Android, <strong>Plebs vs Zombies</strong> opens a site that helps clean up your follows.</li>
 </ul>
-<p>Just followed a lot of people? Tap <strong>Rebuild your web</strong> (in My Web, or at the bottom of the
-    layer menu). The globe shows each step: reading your follow list, reading your follows' lists, counting.
-    A full rebuild can take a few minutes. If it fails or the vault isn't running, the globe keeps your
-    last saved web.</p>
+<p>After following many people, tap <strong>Rebuild your web</strong> (in My Web or at the bottom of the layer
+    menu). The globe shows each step; a full rebuild can take a few minutes. If it fails or the vault isn't running,
+    your last saved web is kept.</p>
 </section>
 
 <section id="reach">
@@ -136,72 +120,68 @@
 <h2>What your web decides</h2>
 <ul>
     <li><strong>Who can reach your vault.</strong> Only people in your web can post to your vault's inbox.
-        Strangers can still reply to or quote your own posts.</li>
-    <li><strong>Notifications.</strong> Replies, likes, reposts and mentions notify you only from people in
-        your web. In the Vault list, likes and reposts from outside your web fold into one "N from outside your
-        web" line; tap it to see them under <strong>Outside your web</strong>. They don't add to the account's
-        unread count. A message alerts if it's from your web or someone you've written to; others wait under
-        Requests.</li>
-    <li><strong>Zaps.</strong> On iPhone, iPad and Mac a zap is judged by who paid. From your web you see the
-        whole zap. From outside it, you see the amount without its comment, and it doesn't alert you (it's still
-        in the Vault's Zaps). From someone you blocked, nothing.</li>
-    <li><strong>Followers.</strong> Your Followers list shows the followers in your web. The rest are under
-        &bull;&bull;&bull; &rarr; <strong>Outside your web</strong>, and only followers in your web count toward
+        Anyone can still reply to or quote your own posts.</li>
+    <li><strong>Notifications.</strong> Replies, likes, reposts and mentions notify you only from your web. In the
+        Vault list, likes and reposts from outside fold into one "N from outside your web" line; tap it to see them
+        under <strong>Outside your web</strong>. They don't add to unread counts. A message alerts if it's from your
+        web or someone you've written to; others wait under Requests.</li>
+    <li><strong>Zaps.</strong> On iPhone, iPad and Mac a zap is judged by who paid. From your web: the whole zap.
+        From outside: the amount without its comment, and no alert (it's still in the Vault's Zaps). From someone
+        blocked: nothing.</li>
+    <li><strong>Followers.</strong> Your Followers list shows followers in your web; the rest are under
+        &bull;&bull;&bull; &rarr; <strong>Outside your web</strong>. Only followers in your web count for
         new-follower alerts and the red dot.</li>
-    <li><strong>Feeds, replies and live chat.</strong> Since 3.2.3 every feed goes through one gate on iPhone,
-        iPad, Mac and the web: no stranger reaches a feed, not even by tagging you, and blocked and muted people
-        are left out by the same rule. A post's replies and quotes and a live stream's chat use it too. Global
-        and the other discovery feeds still show everyone when you switch them to Everyone (that unlocks once
-        you follow 5 people). See <a class="inline" href="/docs/feeds/#reach">Feeds</a>.</li>
-    <li><strong>Profiles.</strong> Since 3.3.1 a profile shows only your web too. Reposts, quotes, replies and
-        tagged notes from people outside it are folded or named, not drawn, and Following and Followers count only
-        people in your web, on your own profile and on everyone else's. On the web, a profile of someone outside
-        your web says so and hides their notes and media until you tap <strong>Show anyway</strong>.</li>
-    <li><strong>Search.</strong> Your follows and your web rank above everyone else. People and notes from
-        outside your web fold under one line at the end.</li>
-    <li><strong>Mesh photos.</strong> Photos load over the mesh only from people you follow, not from your
-        wider web.</li>
+    <li><strong>Feeds, replies and live chat.</strong> Since 3.2.3, on iPhone, iPad, Mac and the web, no stranger
+        reaches a feed, not even by tagging you, and blocked and muted people are left out. Replies, quotes and live
+        chat use the same rule. Global and the other discovery feeds still show everyone when switched to Everyone
+        (unlocks once you follow 5 people). See <a class="inline" href="/docs/feeds/#reach">Feeds</a>.</li>
+    <li><strong>Profiles.</strong> Since 3.3.1 profiles show only your web: reposts, quotes, replies and tagged notes
+        from outside are folded or named, and Following and Followers count only people in your web, on every
+        profile. On the web, a profile of someone outside your web hides their notes and media until you tap
+        <strong>Show anyway</strong>.</li>
+    <li><strong>Search.</strong> Your follows and your web rank first. Results from outside fold under one line at
+        the end.</li>
+    <li><strong>Mesh photos.</strong> Photos load over the mesh only from people you follow.</li>
 </ul>
 </section>
 
 <section id="block">
 <p class="eyebrow">New in 3.2.3</p>
 <h2>Block, private block and nuclear unfollow</h2>
-<p>A profile's &bull;&bull;&bull; menu has three ways to keep someone out of your web. They're on iPhone, iPad,
-    Mac, Android and the web.</p>
+<p>A profile's &bull;&bull;&bull; menu has three options (iPhone, iPad, Mac, Android and the web):</p>
 <ul>
-    <li><strong>Block</strong> hides them everywhere. Your block list is public, so others can see who you
-        blocked.</li>
-    <li><strong>Private block</strong> hides them the same way, but writes them only into the encrypted part
-        of your block list. Nobody else can see it. It needs a key or signer that can encrypt.</li>
-    <li><strong>Nuclear unfollow</strong> is for someone who got into your web through your follows. The app
-        finds everyone you follow who follows them and lights them on the globe. Tap <strong>Show list</strong>
-        to see them, all ticked; untick anyone you want to keep. It always asks first, and asks a second time at
-        25 people or more. Then it saves a backup of your follow list and publishes one new list without the
-        people you ticked. <strong>Undo</strong> puts the backup back. It doesn't block or mute anyone.</li>
+    <li><strong>Block</strong> hides them everywhere. Your block list is public.</li>
+    <li><strong>Private block</strong> hides them the same way, but only in the encrypted part of your block list,
+        so nobody else can see it. Needs a key or signer that can encrypt.</li>
+    <li><strong>Nuclear unfollow</strong> removes the follows that brought someone into your web:
+        <ol>
+            <li>The app lights up everyone you follow who follows them.</li>
+            <li>Tap <strong>Show list</strong>; all are ticked. Untick anyone to keep.</li>
+            <li>Confirm (it asks twice at 25 people or more).</li>
+            <li>It backs up your follow list and publishes a new one without the ticked people.
+                <strong>Undo</strong> restores the backup.</li>
+        </ol>
+        It doesn't block or mute anyone.</li>
 </ul>
-<p>Blocked people, public or private, are taken out of your web, so they don't reach feeds, replies, zaps or
-    the globe. <span class="path">Settings &rarr; Blocked</span> lists them in two parts, <strong>Public</strong>
-    and <strong>Private</strong>, and <strong>Block privately</strong> there blocks someone new privately.</p>
+<p>Blocked people, public or private, leave your web: no feeds, replies, zaps or globe.
+    <span class="path">Settings &rarr; Blocked</span> lists them under <strong>Public</strong> and
+    <strong>Private</strong>; <strong>Block privately</strong> there blocks someone new privately.</p>
 </section>
 
 <section id="settings">
 <p class="eyebrow">Settings</p>
 <h2>Who Can Reach You</h2>
-<p>On iPhone and Android, open <span class="path">Settings &rarr; Your Vault &rarr; Who Can Reach You</span>.</p>
+<p>On iPhone and Android: <span class="path">Settings &rarr; Your Vault &rarr; Who Can Reach You</span>.</p>
 <ul>
-    <li><strong>Follow Distance</strong> is how far out your web reaches. At Only you it's just you and your
-        other accounts, at 1 hop it's you and your follows,
-        at 2 hops (the default) it adds the people they follow, the same "2 hops" a trust card shows. It
-        never goes further, so nobody three hops out is in your web.</li>
-    <li><strong>Minimum Followers</strong> is how many of your follows must follow someone in that outer ring
-        before they're in. The default is 3. Your own follows are always in. It's counted from the open
-        account's follows.</li>
-    <li><strong>Refresh Trust List</strong> is how often the web is rebuilt.</li>
+    <li><strong>Follow Distance</strong>: how far your web reaches. Only you (you and your other accounts), 1 hop
+        (plus your follows) or 2 hops (default; plus people they follow). Never further.</li>
+    <li><strong>Minimum Followers</strong>: how many of your follows must follow someone in the outer ring before
+        they're in. Default 3. Your follows are always in. Counted from the open account's follows.</li>
+    <li><strong>Refresh Trust List</strong>: how often the web is rebuilt.</li>
 </ul>
-<p>Details on <a class="inline" href="/docs/vault/who-can-reach-you/">Who Can Reach You</a>. Each step in plain
-    words, and the <strong>Discovery Reach</strong> slider in <span class="path">Settings &rarr; Feed</span>:
-    <a class="inline" href="/docs/web-of-trust/follow-distance/">Follow Distance</a>.</p>
+<p>More: <a class="inline" href="/docs/vault/who-can-reach-you/">Who Can Reach You</a>, and
+    <a class="inline" href="/docs/web-of-trust/follow-distance/">Follow Distance</a> for each step and the
+    <strong>Discovery Reach</strong> slider in <span class="path">Settings &rarr; Feed</span>.</p>
 </section>
 
 <section id="platforms">
@@ -210,10 +190,10 @@
     <li><strong>iPhone, iPad and Android</strong> have everything on this page.</li>
     <li><strong>The web app</strong> has a WoT tab with the <strong>Globe</strong>, the Everyone, Following,
         Vouched and Further out layers, <strong>Find someone</strong>, <strong>Follow you back</strong>, trust
-        cards with <strong>See their web</strong>, and <strong>My Web</strong> with <strong>Rebuild your
-        web</strong>. It builds your web in the browser from follow lists, so it has no Talk with you filter and
-        no trust settings. In Notifications, likes and reposts from outside your web fold under one
-        "Show N from outside your web" line, and search folds its outside results the same way.</li>
+        cards with <strong>See their web</strong>, and <strong>My Web</strong> with <strong>Rebuild your web</strong>.
+        It builds your web in the browser, so it has no Talk with you filter and no trust settings. Notifications
+        fold outside likes and reposts under one "Show N from outside your web" line, and search folds outside
+        results the same way.</li>
 </ul>
-<p class="note">Replay it in the app: <span class="path">Settings &rarr; Help &rarr; Tutorials &rarr; Your Web of Trust</span>.</p>
+<p class="note">Replay it: <span class="path">Settings &rarr; Help &rarr; Tutorials &rarr; Your Web of Trust</span>.</p>
 </section>

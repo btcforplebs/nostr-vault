@@ -6,14 +6,14 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Get started on Linux — Nostr Vault Docs</title>
-    <meta name="description" content="Install Nostr Vault on a Linux machine: the .deb for Debian, Ubuntu and Raspberry Pi OS, the .rpm for Fedora, the Arch package, the Alpine apk, the Flatpak for desktops (arm64 or amd64), Nix and NixOS, the desktop window and tray, and what works today.">
+    <meta name="description" content="Install Nostr Vault on Linux (.deb, .rpm, Arch, Alpine, Flatpak or NixOS), set the owner npub, link the box to your phone, and run it day to day.">
     <link rel="canonical" href="https://nostrvault.app/docs/start/linux/">
     <meta name="theme-color" content="#000000">
     <meta property="og:type" content="article">
     <meta property="og:site_name" content="Nostr Vault">
     <meta property="og:url" content="https://nostrvault.app/docs/start/linux/">
     <meta property="og:title" content="Get started on Linux — Nostr Vault Docs">
-    <meta property="og:description" content="Install Nostr Vault on a Linux machine: the .deb for Debian, Ubuntu and Raspberry Pi OS, the .rpm for Fedora, the Arch package, the Alpine apk, the Flatpak for desktops (arm64 or amd64), Nix and NixOS, the desktop window and tray, and what works today.">
+    <meta property="og:description" content="Install Nostr Vault on Linux (.deb, .rpm, Arch, Alpine, Flatpak or NixOS), set the owner npub, link the box to your phone, and run it day to day.">
     <meta property="og:image" content="https://nostrvault.app/assets/og-image.jpg">
     <meta name="twitter:card" content="summary_large_image">
     <link rel="icon" type="image/png" href="/assets/haven_icon.png">
@@ -138,23 +138,22 @@
         <main class="docs-main">
             <p class="eyebrow">Get started</p>
             <h1>Get started on Linux</h1>
-            <div class="docs-onpage" role="navigation" aria-label="On this page"><p>On this page</p><ul><li><a href="#needs">What you need</a></li><li><a href="#install">Install the .deb (Debian, Ubuntu, Raspberry Pi OS)</a></li><li><a href="#other">Fedora, Arch and Alpine</a></li><li><a href="#flatpak">Flatpak, for desktops (no mesh)</a></li><li><a href="#nix">NixOS (flake and module)</a></li><li><a href="#desktop">On a desktop: the window</a></li><li><a href="#open">Open your vault and link it</a></li><li><a href="#offline">If your phone shows the box Offline</a></li><li><a href="#day-to-day">Day to day</a></li><li><a href="#beta">What works, and what's not there yet</a></li></ul></div>
 
             <article class="docs-article">
-                <p>Nostr Vault for Linux turns a Linux machine into your always-on vault: a Raspberry Pi, a mini PC, a home server
-                    or a desktop. It runs on the machine itself, with no Docker, and starts when the machine does. On a desktop it
-                    also has a window and a tray icon, like the Mac app. Your phones and computers reach it on your home network and
-                    over the <a href="/docs/mesh/">mesh</a>.</p>
+                <p>Nostr Vault for Linux makes a Raspberry Pi, mini PC, home server or desktop your always-on vault. It runs on the
+                    machine itself, with no Docker, and starts on boot. On a desktop it also has a window and a tray icon, like the
+                    Mac app. Your phones and computers reach it on your home network and over the <a href="/docs/mesh/">mesh</a>.</p>
                 <div class="note">
                     <p><strong>3.3.1 is the current Linux release.</strong> Every package is on the GitHub release
-                        <a href="https://github.com/btcforplebs/nostr-vault/releases/tag/v3.3.1-linux">v3.3.1-linux</a>. What works and what doesn't yet is at the <a href="#beta">end of this page</a>.</p>
+                        <a href="https://github.com/btcforplebs/nostr-vault/releases/tag/v3.3.1-linux">v3.3.1-linux</a>. See also
+                        <a href="#beta">what's not there yet</a>.</p>
                 </div>
 
                 <h2 id="needs">What you need</h2>
                 <ul>
                     <li>A 64-bit machine: <strong>arm64</strong> (a Raspberry Pi 4 or 5) or <strong>amd64</strong> (x86-64). A
                         32-bit system is refused.</li>
-                    <li>One of these systems, each with its own package in the release:
+                    <li>One of these systems:
                         <ul>
                             <li><strong>Debian 12</strong> or newer, <strong>Ubuntu 22.04</strong> or newer, or <strong>Raspberry Pi
                                 OS 12</strong> (64-bit): the <code>.deb</code>.</li>
@@ -167,28 +166,31 @@
                         </ul></li>
                     <li>Your <strong>npub</strong>, the public key of the account that owns the vault. The machine never gets your
                         secret key.</li>
-                    <li>Room to store your notes and media. A USB SSD is much better than an SD card; see
+                    <li>Room for your notes and media. A USB SSD is much better than an SD card; see
                         <a href="/docs/start/raspberry-pi/">Raspberry Pi</a>.</li>
                 </ul>
 
                 <h2 id="install">Install the .deb (Debian, Ubuntu, Raspberry Pi OS)</h2>
-                <p>Open a terminal on the machine (or ssh into it) and download the file for your machine from the
+                <p>In a terminal on the machine (or over ssh), download the file for your machine from the
                     <a href="https://github.com/btcforplebs/nostr-vault/releases/tag/v3.3.1-linux">3.3.1 release</a>:
-                    <code>…_arm64.deb</code> for a Raspberry Pi or other ARM board, <code>…_amd64.deb</code> for a normal PC. Then:</p>
+                    <code>…_arm64.deb</code> for a Raspberry Pi or other ARM board, <code>…_amd64.deb</code> for a normal PC. Check it
+                    against <code>SHA256SUMS</code> in the release: <code>sha256sum -c --ignore-missing SHA256SUMS</code>. Then:</p>
                 <pre style="overflow-x:auto;white-space:pre-wrap;word-break:break-all"><code>sudo apt install ./nostr-vault_3.3.1+7533_arm64.deb
                 sudo nostr-vault-setup --owner npub1…</code></pre>
-                <p>On a machine with no screen, add <code>--no-install-recommends</code> to the first line so apt skips the window's
-                    libraries. <code>nostr-vault-setup</code> also takes <code>--data /path</code> for where the vault lives (a USB
-                    SSD is much better than an SD card) and <code>--port</code> (8080 to start). It starts the vault and prints the
-                    address to open, for example <code>http://192.168.1.20:8080/</code>. Use the file name you downloaded: the
-                    number after <code>3.3.1+</code> is the build.</p>
-                <p>Check the file first against <code>SHA256SUMS</code> in the release:
-                    <code>sha256sum -c --ignore-missing SHA256SUMS</code>.</p>
+                <ul>
+                    <li>Use the file name you downloaded: the number after <code>3.3.1+</code> is the build.</li>
+                    <li>No screen? Add <code>--no-install-recommends</code> to the first line so apt skips the window's
+                        libraries.</li>
+                    <li><code>nostr-vault-setup</code> also takes <code>--data /path</code> for where the vault lives and
+                        <code>--port</code> (8080 to start).</li>
+                </ul>
+                <p>It starts the vault and prints the address to open, for example <code>http://192.168.1.20:8080/</code>.</p>
 
                 <h2 id="other">Fedora, Arch and Alpine</h2>
                 <p>Download the package for your system and machine from the
                     <a href="https://github.com/btcforplebs/nostr-vault/releases/tag/v3.3.1-linux">3.3.1 release</a>
-                    (<code>x86_64</code> for a normal PC, <code>aarch64</code> for ARM), then install it and set the owner:</p>
+                    (<code>x86_64</code> for a normal PC, <code>aarch64</code> for ARM) and check it against <code>SHA256SUMS</code>.
+                    Then install it and set the owner:</p>
                 <pre style="overflow-x:auto;white-space:pre-wrap;word-break:break-all"><code># Fedora
                 sudo dnf install ./nostr-vault-3.3.1+7533-1.x86_64.rpm
                 # Arch Linux
@@ -197,32 +199,34 @@
                 apk add --allow-untrusted ./nostr-vault-3.3.1_p7533-r0.x86_64.apk
 
                 sudo nostr-vault-setup --owner npub1…   # on Alpine, as root: nostr-vault-setup --owner npub1…</code></pre>
-                <p>Each one is the same vault as the <code>.deb</code>, with the mesh, and runs the vault and the mesh as their own
-                    users, <code>nvvault</code> and <code>nvmesh</code>. On Fedora the package labels its programs for SELinux, so they
-                    run as an ordinary service. The <code>.rpm</code> and Arch package have the window and tray like the
-                    <code>.deb</code> (on Arch, <code>pacman -U</code> brings the window's packages with it on Arch); the Alpine
-                    apk has none, so open the vault from another device. On Alpine the services are
-                    OpenRC's: <code>rc-service nostr-vault stop</code>, and the logs are in <code>/var/log/nostr-vault/</code>.</p>
-                <p>The Alpine apk is signed with a throwaway key made for this build, so <code>apk</code> needs
-                    <code>--allow-untrusted</code>. Check the file against <code>SHA256SUMS</code> in the release first.</p>
+                <ul>
+                    <li>Each is the same vault as the <code>.deb</code>, with the mesh, and runs the vault and the mesh as their own
+                        users, <code>nvvault</code> and <code>nvmesh</code>.</li>
+                    <li>Fedora: the package labels its programs for SELinux, so they run as an ordinary service.</li>
+                    <li>The <code>.rpm</code> and Arch package have the window and tray (on Arch, <code>pacman -U</code> brings the
+                        window's packages with it).</li>
+                    <li>Alpine: no window or tray, so open the vault from another device. Services are OpenRC's
+                        (<code>rc-service nostr-vault stop</code>); logs are in <code>/var/log/nostr-vault/</code>. The apk is signed
+                        with a throwaway key made for this build, so <code>apk</code> needs <code>--allow-untrusted</code>.</li>
+                </ul>
 
                 <h2 id="flatpak">Flatpak, for desktops (no mesh)</h2>
                 <p>Download <code>nostr-vault-…-x86_64.flatpak</code> (or <code>aarch64</code>) from the
                     <a href="https://github.com/btcforplebs/nostr-vault/releases/tag/v3.3.1-linux">3.3.1 release</a>, then:</p>
                 <pre style="overflow-x:auto;white-space:pre-wrap;word-break:break-all"><code>flatpak install --user ./nostr-vault-3.3.1+7533-x86_64.flatpak</code></pre>
-                <p>Open <strong>Nostr Vault</strong> from your apps. The Flatpak is different from the packages above:</p>
+                <p>Open <strong>Nostr Vault</strong> from your apps. Unlike the packages above:</p>
                 <ul>
-                    <li><strong>No mesh.</strong> Device sync is off in the Flatpak for now. Your phones reach this vault on your
-                        home network only, not away from home.</li>
-                    <li><strong>The vault and the tray only</strong>, and it runs <strong>only while you're logged in</strong>. It
-                        starts at login (your desktop asks once) and keeps running when you close the window; quit it from the tray
-                        or with Ctrl+Q.</li>
-                    <li>It is not on Flathub. Updates come from installing a newer bundle.</li>
+                    <li><strong>No mesh.</strong> Device sync is off for now. Your phones reach this vault on your home network only,
+                        not away from home.</li>
+                    <li><strong>The vault and the tray only</strong>, running <strong>only while you're logged in</strong>. It starts
+                        at login (your desktop asks once) and keeps running when you close the window; quit it from the tray or with
+                        Ctrl+Q.</li>
+                    <li>Not on Flathub. Update by installing a newer bundle.</li>
                 </ul>
-                <p>For a vault that runs on boot and syncs over the mesh, use the native package for your system instead.</p>
+                <p>For a vault that runs on boot and syncs over the mesh, use your system's native package.</p>
 
                 <h2 id="nix">NixOS (flake and module)</h2>
-                <p>On NixOS, add the flake and turn on its module instead of installing a package. In your system flake:</p>
+                <p>Add the flake and turn on its module. In your system flake:</p>
                 <pre style="overflow-x:auto;white-space:pre-wrap;word-break:break-all"><code>inputs.nostr-vault.url = "github:btcforplebs/nostr-vault/v3.3.1-linux";
 
                 # in your nixosSystem modules:
@@ -234,65 +238,71 @@
                     openFirewall = true;   # 8080 on your network
                   };
                 }</code></pre>
-                <p>Then <code>sudo nixos-rebuild switch</code>. It is the same vault and mesh as the packages above, for
-                    <code>x86_64-linux</code> and <code>aarch64-linux</code>, with the vault and the mesh as their own users,
-                    <code>nvvault</code> and <code>nvmesh</code>, and its data in <code>/var/lib/nostr-vault</code>. Other options:
-                    <code>port</code>, <code>dataDir</code>, <code>mesh.enable</code> and <code>environmentFile</code> for secrets
-                    (a path outside the Nix store); the full list is in
-                    <a href="https://github.com/btcforplebs/nostr-vault/tree/master/nix">nix/README.md</a>. It has no window or tray,
-                    so open the vault from another device. Logs: <code>journalctl -fu nostr-vault -u nostr-vault-mesh</code>. To
-                    update, point the input at a newer release and rebuild. Nostr Vault is not in nixpkgs yet.</p>
+                <p>Then <code>sudo nixos-rebuild switch</code>.</p>
+                <ul>
+                    <li>Same vault and mesh as the packages, for <code>x86_64-linux</code> and <code>aarch64-linux</code>, with
+                        <code>nvvault</code> and <code>nvmesh</code> users and data in <code>/var/lib/nostr-vault</code>.</li>
+                    <li>Other options: <code>port</code>, <code>dataDir</code>, <code>mesh.enable</code> and
+                        <code>environmentFile</code> for secrets (a path outside the Nix store). Full list in
+                        <a href="https://github.com/btcforplebs/nostr-vault/tree/master/nix">nix/README.md</a>.</li>
+                    <li>No window or tray; open the vault from another device.</li>
+                    <li>Logs: <code>journalctl -fu nostr-vault -u nostr-vault-mesh</code>.</li>
+                    <li>Update: point the input at a newer release and rebuild. Not in nixpkgs yet.</li>
+                </ul>
 
                 <h2 id="desktop">On a desktop: the window</h2>
-                <p>You can skip the terminal on a desktop. Install the package, then open <strong>Nostr Vault</strong> from your
-                    apps. The first page, <strong>Welcome to Nostr Vault</strong>, asks the same two questions: <strong>Your
-                    npub</strong> and <strong>Where your vault lives</strong>. Click <strong>Start my vault</strong>. Your computer
-                    asks for your password once, to set the vault up as a service, and the window opens the vault when it's
-                    ready.</p>
-                <p>The window is the web app, served by your own vault: Feed, Vault, My Devices and Settings. Closing it doesn't
-                    stop the vault. The tray icon shows the vault's status (for example <strong>Vault running · 2 devices on the
-                    mesh</strong>) and has <strong>Open Nostr Vault</strong>, <strong>New Note</strong>, Feed, Vault, My Devices,
-                    Settings and <strong>Copy box npub</strong>. Notes you post from the window say <strong>Nostr Vault on
-                    Linux</strong>; the same vault opened in a web browser posts as <strong>Nostr Vault on Web</strong>.
-                    A wide window shows the same screens as the phone app and the website.</p>
-                <p><strong>A black or blank window?</strong> First check the vault itself: open <code>http://127.0.0.1:8080/</code>
-                    in your web browser. If the vault shows there, only the window is stuck. The window checks that it draws: if
-                    nothing shows within about 45 seconds it starts over with another way of drawing (up to three), keeps the one
-                    that works for next time, and if none does it shows a page with <strong>Open in browser</strong> and
-                    <strong>Try the window again</strong>. That can take a couple of minutes the first time; you don't need to change
-                    anything. Updating the .deb, .rpm or Arch package also restarts an open window on the new version. To choose yourself, quit the
-                    window from the tray (or run <code>pkill -f nostr-vault-desktop</code>), then start it with
-                    <code>WEBKIT_DISABLE_DMABUF_RENDERER=1 nostr-vault-desktop</code>; setting that yourself turns the automatic
-                    choice off. If the window ever says <strong>The window
-                    stopped drawing</strong>, click <strong>Reload</strong>. If the page crashes again right away, the window stops
-                    trying and keeps that message up until you click <strong>Reload</strong> (or press Ctrl+R); open the vault in
-                    your browser meanwhile. Your vault keeps running either way.</p>
-                <p><strong>The window closed when you pasted?</strong> WebKitGTK 2.54.0 and 2.54.1, the web view the window is
-                    built on, crash on a paste when the clipboard is empty. Some distros still ship 2.54.1 (Omarchy did in November
-                    2026). Nostr Vault doesn't pass a paste to the web view while the clipboard is empty, so the window stays open.
-                    If a window freezes or closes, its log is <code>~/.cache/nostr-vault-desktop/window.log</code>: it
-                    says where the window was stuck. Please send it with your report.</p>
+                <p>No terminal needed on a desktop:</p>
+                <ol class="steps">
+                    <li>Install the package, then open <strong>Nostr Vault</strong> from your apps.</li>
+                    <li><strong>Welcome to Nostr Vault</strong> asks <strong>Your npub</strong> and <strong>Where your vault
+                        lives</strong>. Click <strong>Start my vault</strong>.</li>
+                    <li>Type your password once, to set the vault up as a service. The window opens the vault when it's ready.</li>
+                </ol>
+                <p>The window is the web app, served by your own vault: Feed, Vault, My Devices and Settings, laid out as on the phone
+                    app and the website. Closing it doesn't stop the vault. The tray icon shows the vault's status (for example
+                    <strong>Vault running · 2 devices on the mesh</strong>) and has <strong>Open Nostr Vault</strong>,
+                    <strong>New Note</strong>, Feed, Vault, My Devices, Settings and <strong>Copy box npub</strong>. Notes posted from
+                    the window say <strong>Nostr Vault on Linux</strong>; from the same vault in a web browser, <strong>Nostr Vault on
+                    Web</strong>.</p>
+                <p><strong>A black or blank window?</strong></p>
+                <ul>
+                    <li>Open <code>http://127.0.0.1:8080/</code> in your web browser. If the vault shows there, only the window is
+                        stuck. Your vault keeps running either way.</li>
+                    <li>The window fixes itself: if nothing shows within about 45 seconds it retries with another way of drawing (up
+                        to three) and keeps the one that works. If none does, it shows <strong>Open in browser</strong> and
+                        <strong>Try the window again</strong>. The first time can take a couple of minutes.</li>
+                    <li>Updating the .deb, .rpm or Arch package restarts an open window on the new version.</li>
+                    <li>To choose yourself, quit the window from the tray (or <code>pkill -f nostr-vault-desktop</code>), then run
+                        <code>WEBKIT_DISABLE_DMABUF_RENDERER=1 nostr-vault-desktop</code>. Setting it yourself turns the automatic
+                        choice off.</li>
+                    <li><strong>The window stopped drawing</strong>: click <strong>Reload</strong>. If the page crashes again right
+                        away, the message stays until you click <strong>Reload</strong> (or press Ctrl+R); use your browser
+                        meanwhile.</li>
+                </ul>
+                <p><strong>The window closed when you pasted?</strong> WebKitGTK 2.54.0 and 2.54.1, the web view the window uses,
+                    crash on a paste with an empty clipboard. Some distros still ship 2.54.1 (Omarchy did in November 2026). Nostr
+                    Vault doesn't pass a paste to the web view while the clipboard is empty, so the window stays open. If a window
+                    freezes or closes, send <code>~/.cache/nostr-vault-desktop/window.log</code> with your report; it says where the
+                    window was stuck.</p>
 
                 <h2 id="open">Open your vault and link it</h2>
                 <ol class="steps">
-                    <li>On a phone or computer on the same network, open the address <code>nostr-vault-setup</code> printed. Sign in with your Nostr
-                        account, the one whose npub you gave.</li>
+                    <li>On a phone or computer on the same network, open the address <code>nostr-vault-setup</code> printed. Sign in
+                        with the account whose npub you gave.</li>
                     <li>In Settings, <span class="ui">This Box</span> &rarr; <span class="ui">Status, storage, mesh, devices and
                         updates</span> shows the box's own page. Copy <strong>This box</strong> under
                         <span class="ui">My Devices</span>.</li>
                     <li>Under <span class="ui">My Devices</span> on the box's page, tap <span class="ui">Add a device</span> and scan
-                        the code with your phone. The steps are on <a href="/docs/mesh/linux-box/#pair">A Linux box in My
-                        Devices</a>.</li>
+                        the code with your phone. Steps: <a href="/docs/mesh/linux-box/#pair">A Linux box in My Devices</a>.</li>
                 </ol>
                 <div class="done"><p><strong>You're done when</strong> your phone shows the box in reach under Your Devices, and the
                     box's page lists your phone as <strong>Approved</strong>.</p></div>
 
                 <h2 id="offline">If your phone shows the box Offline</h2>
-                <p>Linked, but your phone shows the box <span class="ui">Offline</span> or <span class="ui">Not in reach</span>?
-                    The mesh runs on <strong>UDP</strong>, and a firewall on the box that blocks UDP stops it, even though linking
-                    worked. (From 3.3.1 the phone says <span class="ui">On the mesh through a public seed · slower</span> when it still
-                    reaches the box that way.) The box listens on UDP port
-                    <strong>47821</strong> (from 3.3.1), so open it:</p>
+                <p>Linked, but your phone shows <span class="ui">Offline</span> or <span class="ui">Not in reach</span>? The mesh runs
+                    on <strong>UDP</strong>, and a firewall blocking UDP on the box stops it even though linking worked. (From 3.3.1
+                    the phone says <span class="ui">On the mesh through a public seed · slower</span> when it still reaches the box
+                    that way.) From 3.3.1 the box listens on UDP port <strong>47821</strong>. Open it:</p>
                 <ol class="steps">
                     <li><code>sudo ufw allow 47821/udp</code> on Ubuntu, Zorin and Mint, or
                         <code>sudo firewall-cmd --permanent --add-port=47821/udp</code> and
@@ -300,8 +310,8 @@
                     <li>To use another port, add <code>NV_MESH_UDP_PORT=</code> and the port to
                         <code>/etc/nostr-vault/vault.env</code>, then run <code>sudo systemctl restart nostr-vault-mesh</code>.</li>
                 </ol>
-                <p>Your phone and the box also need to be able to reach each other: a guest Wi-Fi or a VPN can stop them. More
-                    checks are on <a href="/docs/mesh/my-devices/#offline">My Devices: If your device shows Offline</a>.</p>
+                <p>A guest Wi-Fi or a VPN can also keep your phone and the box apart. More checks:
+                    <a href="/docs/mesh/my-devices/#offline">My Devices: If your device shows Offline</a>.</p>
 
                 <h2 id="day-to-day">Day to day</h2>
                 <ul>
@@ -310,37 +320,30 @@
                         <code>sudo systemctl start nostr-vault</code></li>
                     <li><strong>Settings:</strong> <code>sudo nostr-vault-setup --show</code>; change them with
                         <code>sudo nostr-vault-setup --owner … --data … --port …</code></li>
-                    <li><strong>Update:</strong> install the newer package from its release the same way (<code>apt install</code>,
-                        <code>dnf install</code>, <code>pacman -U</code>, <code>apk add</code>). Your data, owner and port stay. <span class="ui">Check for update and install</span> on the box's page says the same for now.
-                        On a desktop, the window and tray from before the update keep running the old version: log out and back in,
-                        or run <code>pkill -f nostr-vault-desktop</code>, before you open <strong>Nostr Vault</strong> again.</li>
+                    <li><strong>Update:</strong> install the newer package the same way (<code>apt install</code>,
+                        <code>dnf install</code>, <code>pacman -U</code>, <code>apk add</code>). Your data, owner and port stay.
+                        <span class="ui">Check for update and install</span> on the box's page says the same for now. On a desktop,
+                        the old window and tray keep running the old version: log out and back in, or run
+                        <code>pkill -f nostr-vault-desktop</code>, before you open <strong>Nostr Vault</strong> again.</li>
                     <li><strong>Move the vault</strong> to another drive with <strong>Move vault to…</strong> on the box's page.
                         Giving <code>nostr-vault-setup --data</code> a different folder starts an empty vault there instead.</li>
                 </ul>
 
                 <h2 id="beta">What works, and what's not there yet</h2>
-                <p><strong>Works now:</strong></p>
-                <ul>
-                    <li>Your vault as a relay and media server on your network, started on boot, with the web app on
-                        <code>http://&lt;machine&gt;:8080/</code>.</li>
-                    <li>The mesh, in the native packages (<code>.deb</code>, <code>.rpm</code>, Arch, Alpine) and on NixOS: your phones and Macs
-                        reach the box away from home once it's in My Devices. The mesh runs as its own user, makes its own mesh key
-                        and only lets in your own devices.</li>
-                    <li>Native packages for Debian, Ubuntu, Raspberry Pi OS, Fedora, Arch and Alpine, a Flatpak for desktops, and a
-                        Nix flake with a NixOS module.</li>
-                    <li>The desktop window and tray, on a machine with a desktop.</li>
-                    <li>The box's page: status, storage and <strong>Move vault to…</strong>, the mesh, your devices, and
-                        <a href="/docs/mesh/sync/#public-web">Public on the web</a> for a box with its own web address.</li>
-                    <li>The box is one of your <a href="/docs/mesh/desktop-vaults/">Desktop Vaults</a>. You pair and remove devices on the box's own page (<a href="/docs/mesh/linux-box/#pair">how</a>), and it ranks
-                        your far rings for your paired phones.</li>
-                </ul>
+                <p><strong>Works now:</strong> the vault as a relay and media server on your network, started on boot, with the web
+                    app on <code>http://&lt;machine&gt;:8080/</code>; the mesh in the native packages and on NixOS, so your phones and
+                    Macs reach the box away from home once it's in My Devices (it makes its own mesh key and lets in only your own
+                    devices); the desktop window and tray; and the box's page: status, storage and <strong>Move vault to…</strong>, the
+                    mesh, your devices, and <a href="/docs/mesh/sync/#public-web">Public on the web</a> for a box with its own web
+                    address. The box is one of your <a href="/docs/mesh/desktop-vaults/">Desktop Vaults</a>: pair and remove devices
+                    on its own page (<a href="/docs/mesh/linux-box/#pair">how</a>), and it ranks your far rings for your paired
+                    phones.</p>
                 <p><strong>Not yet:</strong></p>
                 <ul>
                     <li>No in-app updates. Install the newer package to update.</li>
-                    <li>The download is checked against a sha256 from the same release. That catches a broken download, not a forged
-                        one, because releases aren't signed yet.</li>
-                    <li>The Flatpak has no mesh: device sync is off in it for now, and it runs only while you're logged in.</li>
-                    <li>The Alpine apk is signed with a throwaway key, so it needs <code>apk add --allow-untrusted</code>.</li>
+                    <li>Releases aren't signed yet. The sha256 check catches a broken download, not a forged one.</li>
+                    <li>The Flatpak has no mesh and runs only while you're logged in.</li>
+                    <li>The Alpine apk needs <code>apk add --allow-untrusted</code>.</li>
                 </ul>
                 <p>Something wrong? Open an issue on <a href="https://github.com/btcforplebs/nostr-vault/issues">GitHub</a> with the
                     output of <code>journalctl -u nostr-vault -u nostr-vault-mesh --since today</code>.</p>

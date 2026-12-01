@@ -6,9 +6,9 @@
   "order": 3,
   "eyebrow": "Your vault",
   "h1": "Keep a copy <span>you can restore</span>.",
-  "lede": "Save your vault's notes and media as files, roll your follow list back to an earlier version, and bring back a post you deleted by mistake.",
+  "lede": "Save your notes and media as files, roll back a list, or bring back a deleted post.",
   "checked": "Nostr Vault 3.2.2",
-  "description": "How to back up and restore Nostr Vault: export and import notes and media in Backup & Restore, restore an old follow list from Following Backup, un-delete posts in Recently Deleted, and the web backup.",
+  "description": "Back up and restore your vault's notes and media, restore an old follow list or other list, and un-delete posts you deleted by mistake.",
   "labels": {
     "ios": ["Backup & Restore", "Export Notes", "Import Notes", "Import Media", "Keep it full", "Export notes", "Following Backup", "Restore This List", "Scan Relays", "Up to 50 are kept", "Recently Deleted", "Un-delete", "Delete Forever", "Back up media", "List backups", "Merge", "Look up and back up my lists", "Old versions of your lists"],
     "android": ["Backup & Restore", "Notes (JSONL)", "Media", "Export Notes", "Import Notes", "Export Media", "Import Media", "Restore This List", "Un-delete", "Delete Forever", "List backups", "Merge", "Look up and back up my lists", "Old versions of your lists"],
@@ -22,88 +22,88 @@
 <p class="eyebrow">Notes and media</p>
 <h2>Backup &amp; Restore</h2>
 <p>Open <span class="path">Settings &rarr; Backup &amp; Restore</span> (in the Your Vault group on iPhone, iPad
-    and Android; on the Mac, <span class="path">Settings &rarr; Backups &rarr; Backup &amp; Restore</span>). It has two
-    parts, and each one is its own file.</p>
+    and Android; on the Mac, <span class="path">Settings &rarr; Backups &rarr; Backup &amp; Restore</span>).
+    Notes and media are separate files.</p>
 <ul>
-    <li><strong>Notes.</strong> <strong>Export Notes</strong> (on the Mac, <strong>Save JSONL Backup</strong>) saves
-        everything in your vault as a .zip: your notes, private notes, messages (still encrypted), the notes that
-        mention you and your feed cache. <strong>Import Notes</strong> puts a notes backup back.</li>
-    <li><strong>Media.</strong> On iPhone, iPad and Mac, save your photos and videos with <strong>Back up media</strong>
-        on the Vault dashboard, under <strong>Keep it full</strong>; <strong>Import Media</strong> here puts a media
-        backup back. On Android this page has both <strong>Export Media</strong> and <strong>Import Media</strong>.</li>
+    <li><strong>Notes.</strong> <strong>Export Notes</strong> (Mac: <strong>Save JSONL Backup</strong>) saves
+        your notes, private notes, messages (still encrypted), notes that mention you and your feed cache as a
+        .zip. <strong>Import Notes</strong> restores it.</li>
+    <li><strong>Media.</strong> iPhone, iPad and Mac: save photos and videos with <strong>Back up media</strong>
+        on the Vault dashboard under <strong>Keep it full</strong>; restore with <strong>Import Media</strong>
+        here. Android: this page has both <strong>Export Media</strong> and <strong>Import Media</strong>.</li>
 </ul>
-<p>On iPhone the file goes to the share sheet, so you can save it to Files or send it to your Mac. On the Mac
-    and Android you pick where to save it.</p>
-<p>A restore adds to what's already in the vault. Anything it already has is skipped, and nothing is deleted.
-    The vault pauses for a moment while notes are saved or restored. If any note or file fails to restore, it says so
-    instead of reporting success, and a file that isn't a media backup is turned down.</p>
+<p>Start the vault before you back up media. The Vault dashboard also has <strong>Export notes</strong> under
+    <strong>Keep it full</strong>.</p>
+<p>iPhone sends the file to the share sheet (save to Files or send to your Mac). Mac and Android ask where to
+    save it.</p>
+<p>A restore only adds: anything already in the vault is skipped, nothing is deleted. The vault pauses briefly
+    while saving or restoring. If any note or file fails, it says so, and a file that isn't a media backup is
+    turned down.</p>
 <div class="note">
-    <p><strong>Your keys are not in the backup.</strong> A backup holds notes and media only. Keep your key (or
-        your signer) safe on its own; see Accounts &amp; Keys in the app.</p>
-    <p>Your wallet connection and signer links aren't in your phone's own device backup either: they stay in the
-        phone's secure storage, on that phone only. On iPhone, iPad and Mac your message cache is left out of the
-        device backup too. On a new phone, connect your wallet and signer again.</p>
+    <p><strong>Your keys are not in the backup.</strong> Keep your key (or signer) safe on its own; see
+        Accounts &amp; Keys in the app.</p>
+    <p>Your wallet connection and signer links aren't in your phone's device backup either; they stay in that
+        phone's secure storage. On iPhone, iPad and Mac the message cache is also left out of the device backup.
+        On a new phone, connect your wallet and signer again.</p>
 </div>
-<p>Start the vault before you back up media. The Vault dashboard has both under <strong>Keep it full</strong>:
-    <strong>Export notes</strong> and <strong>Back up media</strong>.</p>
 </section>
 
 <section id="following">
 <p class="eyebrow">Your follow list</p>
 <h2>Following Backup</h2>
-<p>A follow list on Nostr is one list that gets replaced every time it changes. A buggy app can wipe it.
-    Nostr Vault keeps a snapshot each time your list changes, up to 50, on your device.</p>
+<p>A buggy app can wipe your follow list. Nostr Vault keeps a snapshot on your device each time it changes,
+    up to 50.</p>
 <ol>
     <li>Open <span class="path">Settings &rarr; Following Backup</span>.</li>
-    <li>Pick a snapshot. It shows who you no longer follow and who was added since. You can re-follow one
-        person, or tap <strong>Restore This List</strong> to put the whole list back.</li>
+    <li>Pick a snapshot. It shows who you no longer follow and who was added since.</li>
+    <li>Re-follow one person, or tap <strong>Restore This List</strong> to put the whole list back.</li>
     <li>Confirm. The restored list replaces your current one and is published to your relays.</li>
 </ol>
-<p>If your list was wiped somewhere else, <strong>Scan Relays</strong> looks for older copies of it on your
+<p>If your list was wiped somewhere else, <strong>Scan Relays</strong> looks for older copies on your
     relays.</p>
 </section>
 
 <section id="lists">
 <p class="eyebrow">Every list you keep</p>
 <h2>List backups</h2>
-<p>Your vault also keeps the old versions of your other lists: mutes, bookmarks, relays, follow sets and more.
-    Open <strong>List backups</strong> from the Vault dashboard or Settings (on the web, <strong>Recover a
-    List</strong>). Each version says which app saved it and what changed. If a list suddenly shrinks, a banner
-    warns you, and <span class="ui">Merge</span> puts the old entries back alongside the new ones, so nothing you
-    added since is lost.</p>
+<p>Your vault also keeps old versions of your other lists: mutes, bookmarks, relays, follow sets and more.</p>
+<ol>
+    <li>Open <strong>List backups</strong> from the Vault dashboard or Settings (web: <strong>Recover a
+        List</strong>). Each version shows which app saved it and what changed.</li>
+    <li>If a list suddenly shrinks, a banner warns you. <span class="ui">Merge</span> puts the old entries back
+        next to the new ones, so nothing added since is lost.</li>
+</ol>
 <p><span class="ui">Look up and back up my lists</span> (on by default, on the Vault dashboard; on Android also
-    while you set up) goes further back: it asks history relays for older copies of your lists, the way the
-    Lazarus spec finds them, and saves them in your list history. A follow list another app emptied months ago can
-    still come back. It runs from the Vault's Still to bring in card, as <span class="ui">Old versions of your
-    lists</span>.</p>
+    during setup) asks history relays for older copies of your lists, the way the Lazarus spec finds them, and
+    saves them in your list history. A follow list another app emptied months ago can still come back. It runs
+    from the Vault's Still to bring in card, as <span class="ui">Old versions of your lists</span>.</p>
 </section>
 
 <section id="deleted">
 <p class="eyebrow">Undo a delete</p>
 <h2>Recently Deleted</h2>
-<p>Posts you delete on a device stay in <span class="path">Settings &rarr; Recently Deleted</span> on that
-    device for 30 days.</p>
+<p>Posts you delete stay in <span class="path">Settings &rarr; Recently Deleted</span> on that device for 30
+    days, in the apps and the web app.</p>
 <ul>
     <li><strong>Un-delete</strong> posts it again as a new post. Likes and replies on the old post don't come
         back.</li>
     <li><strong>Delete Forever</strong> removes the copy now.</li>
 </ul>
-<p>Profiles, lists and articles aren't kept here. Recently Deleted is in the apps and the web app.</p>
+<p>Profiles, lists and articles aren't kept here.</p>
 </section>
 
 <section id="web">
 <p class="eyebrow">In the browser</p>
 <h2>Backups on the web</h2>
-<p>The web app keeps its vault in your browser, so back it up if it holds anything you don't have elsewhere.</p>
+<p>The web app's vault lives in your browser. Back it up if it holds anything you don't have elsewhere.</p>
 <ul>
-    <li><span class="path">Settings &rarr; Backup &amp; Restore</span>: <strong>Export notes</strong> saves your
-        notes, private notes, messages, the notes that mention you and feed cache as the same .zip the phone apps
-        make, so either one restores the other. Then tap <strong>Save backup file</strong> to keep it. Photos and
-        videos aren't in it.</li>
+    <li><span class="path">Settings &rarr; Backup &amp; Restore</span>: tap <strong>Export notes</strong>, then
+        <strong>Save backup file</strong>. It's the same .zip the phone apps make (notes, private notes,
+        messages, mentions, feed cache), so either restores the other. No photos or videos.</li>
     <li><span class="path">Vault Dashboard &rarr; Keep it full &rarr; Back up media</span> saves this browser's
         photos and videos as a .zip. The web app can't import media.</li>
-    <li><strong>Import notes</strong> reads that .zip back. It also reads a .jsonl backup from an older web app.
-        Nothing is published either way.</li>
+    <li><strong>Import notes</strong> reads that .zip back, or a .jsonl backup from an older web app. Nothing
+        is published either way.</li>
 </ul>
 <div class="docs-table-wrap">
 <table>

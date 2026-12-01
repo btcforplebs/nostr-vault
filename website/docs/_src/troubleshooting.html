@@ -6,8 +6,8 @@
   "order": 1,
   "eyebrow": "Help",
   "h1": "When something <span>isn't working</span>",
-  "lede": "One heading per problem: what you see, why it happens, and what to tap.",
-  "description": "Fixes for common Nostr Vault problems: empty feed, signer not answering, read-only account, photo posts failing, relays not answering, mesh devices not in reach, Check sync stopping, Mobile vault mode paused.",
+  "lede": "Find what you see, then tap the fix.",
+  "description": "Fixes for common Nostr Vault problems: an empty feed, a signer that never answers, photo posts that fail, relays down, devices not in reach, and sync that stops early.",
   "labels": {
     "ios": ["Fill Your Feed", "Media Servers", "Reveal Key", "Accounts & Keys", "My Devices", "Not in reach", "Link a device", "This Device", "Desktop vault · full history", "Sync now", "Copy was interrupted", "Mobile vault mode", "Mobile vault mode paused", "Share With Others", "Use recommended relays", "Build your wider network", "Show message text", "Open Links in Nostr Vault"],
     "android": ["Media Servers", "Start Vault Automatically", "My Devices", "This Device", "Desktop vault · full history", "Mobile vault mode", "Use recommended relays",
@@ -18,27 +18,24 @@
 
 <section id="empty-feed">
 <h2>My feed is empty</h2>
-<p>You see "No Following Feed". Nostr has no algorithm, so a new account starts with nothing: you see posts from
-    people you follow.</p>
-<p><strong>Fix:</strong> follow a few people. <strong>Fill Your Feed</strong> helps you find them by topic, and
-    five follows builds your web of trust, which fills Discover and Global too. Replay it from
+<p>You see "No Following Feed". A new account follows nobody, so there's nothing to show. Global and Media
+    also stay empty until your web of trust is built.</p>
+<p><strong>Fix:</strong> follow a few people. <strong>Fill Your Feed</strong> finds them by topic; five follows
+    build your web of trust, which fills Discover and Global too. Replay it from
     <span class="path">Settings &rarr; Help &rarr; Tutorials</span>. More on <a class="inline" href="/docs/feeds/#new-account">Feeds</a>.</p>
-<p>Global and Media also stay empty until your web is built. That's on purpose: they show nothing rather than
-    everyone.</p>
 </section>
 
 <section id="underrated">
 <h2>Underrated is empty</h2>
-<p>You see "Underrated needs your wider web". Underrated picks posts from people one step out, so it needs your
-    wider network: the people your follows follow.</p>
+<p>You see "Underrated needs your wider web". Underrated needs the people your follows follow.</p>
 <p><strong>Fix:</strong> tap <strong>Build your wider network</strong> and give it a few minutes. New accounts
-    build it by themselves after setup; an account set up before 3.2.2 may need the tap once.</p>
+    build it after setup; an account set up before 3.2.2 may need the tap once.</p>
 </section>
 
 <section id="read-only">
 <h2>I can't post, like or follow</h2>
 <p>You see "Read-only for now", "No private key stored for this account" or "This account is read-only. Add its
-    key to follow." You signed in with an npub or a name@domain, which lets you look but not sign.</p>
+    key to follow." You signed in with an npub or name@domain, which can't sign.</p>
 <p><strong>Fix:</strong> add the account's key or connect a signer in
     <span class="path">Settings &rarr; Accounts &amp; Keys</span>.</p>
 </section>
@@ -46,45 +43,44 @@
 <section id="signer">
 <h2>My signer never answers</h2>
 <p>You see "Your signer didn't answer in time", "Clave didn't answer" or, on Android, "Amber signing was cancelled
-    or timed out". Your signer app has a request waiting that you haven't approved, or it can't reach its relay.</p>
-<p><strong>Fix:</strong> open the signer app, approve the pending request, then tap Retry in Nostr Vault. If it
-    says "Couldn't reach your signer's relay", check your connection. "This signer is for a different account"
-    means the signer holds another key than the account you picked.</p>
+    or timed out". A request is waiting in your signer app, or the signer can't reach its relay.</p>
+<p><strong>Fix:</strong> open the signer app, approve the request, then tap Retry in Nostr Vault.
+    "Couldn't reach your signer's relay": check your connection. "This signer is for a different account": the
+    signer holds a different key than the account you picked.</p>
 </section>
 
 <section id="photo-post">
 <h2>My photo post didn't send</h2>
-<p>You see "Your post wasn't sent: no outside media server is set up". A photo has to sit on a public media
-    server so other people can see it, even with the mesh.</p>
+<p>You see "Your post wasn't sent: no outside media server is set up". Photos need a public media server,
+    even with the mesh.</p>
 <p><strong>Fix:</strong> add a server in <span class="path">Settings &rarr; Relays &rarr; Media Servers</span>,
     then post again.</p>
-<p>If it says your Mac didn't take the photo, check that Nostr Vault is open on your Mac. "Saved on this device"
-    means the post will send itself as soon as the server answers.</p>
+<p>"Your Mac didn't take the photo": check that Nostr Vault is open on your Mac. "Saved on this device": the
+    post sends itself once the server answers.</p>
 </section>
 
 <section id="relays">
 <h2>A relay isn't answering</h2>
-<p>In the relay list you see "<em>relay</em> isn't answering". It didn't answer just now. Relays go down.</p>
-<p><strong>Fix:</strong> leave it a while. If it stays down, remove it, then tap <strong>Save</strong>: nothing in
-    the relay list changes until you save. "No relay for your posts" means none of your relays has My posts on:
-    turn one on under <strong>Your relays</strong>, or tap <strong>Use recommended relays</strong>, then
+<p>In the relay list you see "<em>relay</em> isn't answering". Relays go down sometimes.</p>
+<p><strong>Fix:</strong> wait a while. If it stays down, remove it and tap <strong>Save</strong> (nothing changes
+    until you save). "No relay for your posts": none of your relays has My posts on. Turn one on under <strong>Your relays</strong>, or tap <strong>Use recommended relays</strong>, then
     <strong>Save</strong>. <a class="inline" href="/docs/relays/#warnings">All the relay warnings</a>.</p>
 </section>
 
 <section id="android-update">
 <h2>Android: my vault went quiet after an update</h2>
 <p>Installing an update stops the app, and with it your vault.</p>
-<p><strong>Fix:</strong> open the app once after updating. Keep <strong>Start Vault Automatically</strong> on:
-    newer builds then start the relay again by themselves after an update.</p>
+<p><strong>Fix:</strong> open the app once after updating. Keep <strong>Start Vault Automatically</strong> on;
+    newer builds then restart the relay after an update.</p>
 </section>
 
 <section id="dot">
 <h2>A device on My Devices is never in reach</h2>
 <p>Under <span class="path">Mesh settings &rarr; My Devices</span> a device stays "Not in
-    reach" (Android shows when it was last seen). A mobile or desktop vault only answers devices that are on its own
-    My Devices list, and a Mac with an empty list doesn't start the mesh at all.</p>
-<p><strong>Fix:</strong> link the two again with <span class="ui">Link a device</span>: two scans, and both
-    devices add each other. Check that Mesh is on, on both, and that Nostr Vault is open on the Mac. See
+    reach" (Android shows when it was last seen). A vault only answers devices on its own My Devices list, and a
+    Mac with an empty list doesn't start the mesh.</p>
+<p><strong>Fix:</strong> link the two again with <span class="ui">Link a device</span> (two scans; both add each
+    other). Check Mesh is on on both, and Nostr Vault is open on the Mac. See
     <a class="inline" href="/docs/mesh/my-devices/#add">Link a device</a>.</p>
 </section>
 
@@ -92,44 +88,40 @@
 <h2>Check sync stops early</h2>
 <p>On iPhone and Android, <strong>Sync now</strong> on your Mac's card in <span class="path">Settings &rarr; Your Devices</span>
     (it used to be called Check desktop vault sync) ends on "Stopped · N still missing", "Copy didn't
-    finish" with a reason, or "Copy was interrupted". The button is greyed out while a copy is running or when
-    your vault isn't running.</p>
-<p><strong>Fix:</strong> read the reason line. "Copy was interrupted" means the app closed during the copy; it
-    picks up again the next time the relay starts. Anything that couldn't be copied is tried again once a day,
-    and tapping the button starts a new run.</p>
+    finish" with a reason, or "Copy was interrupted". The button is greyed out while a copy runs or when your vault
+    isn't running.</p>
+<p><strong>Fix:</strong> read the reason line. "Copy was interrupted": the app closed mid-copy; it resumes when
+    the relay next starts. Anything not copied is retried once a day; tap the button to start a new run.</p>
 </section>
 
 <section id="mesh-photos">
 <h2>Someone's photos don't load over the mesh</h2>
-<p>Your app only asks the mesh for photos from people you follow, and only if they list their own vault as a
-    media server. Files over 32 MB always come from the normal web address. This is about whose photos your
-    app loads. It doesn't change who can see yours.</p>
-<p><strong>Fix:</strong> follow them, and check they have the mesh turned on. Otherwise the photo loads from
-    its web address as usual.</p>
+<p>Your app only asks the mesh for photos from people you follow who list their own vault as a media server.
+    Files over 32 MB always come from the web address. (This doesn't change who can see yours.)</p>
+<p><strong>Fix:</strong> follow them, and check they have the mesh on. Otherwise the photo loads from its web
+    address as usual.</p>
 </section>
 
 <section id="kiosk">
 <h2>Mobile vault mode paused</h2>
 <p>On iPhone you get "Mobile vault mode paused". Leaving the app pauses Mobile vault mode.</p>
-<p><strong>Fix:</strong> tap the notification or open the app again; Mobile vault mode turns back on by itself. If it
-    won't start, add your other phone or your Mac under My Devices first. If it says the mesh downloaded today's
-    limit, others can read again at the time it shows; your own devices are never limited. See <a class="inline" href="/docs/mesh/#kiosk">Mobile vault mode</a>.</p>
+<p><strong>Fix:</strong> tap the notification or open the app; Mobile vault mode turns back on. If it won't start,
+    add your other phone or your Mac under My Devices first. If it says the mesh hit today's limit, others can
+    read again at the time shown; your own devices are never limited. See <a class="inline" href="/docs/mesh/#kiosk">Mobile vault mode</a>.</p>
 </section>
 
 <section id="message-text">
 <h2>Message alerts don't show what was said</h2>
-<p>A message alert says "Message from <em>name</em>" and nothing more. That's on purpose, so a message can't be
-    read off a locked screen.</p>
+<p>A message alert says only "Message from <em>name</em>", so nobody reads it off a locked screen.</p>
 <p><strong>Fix:</strong> turn on <span class="path">Settings &rarr; Notifications &rarr; Show message text</span>.
     The pill inside the app always shows the text.</p>
 </section>
 
 <section id="links">
 <h2>A link opens inside the app, not in my browser</h2>
-<p>Links open in Nostr Vault's own browser, so you come back to where you were.</p>
 <p><strong>Fix:</strong> to use your normal browser, turn off
     <span class="path">Settings &rarr; Privacy &rarr; Open Links in Nostr Vault</span>. A <code>.fips</code> link
-    always opens in the app: it can only load over the mesh.</p>
+    always opens in the app (it only loads over the mesh).</p>
 </section>
 
 <section id="more">

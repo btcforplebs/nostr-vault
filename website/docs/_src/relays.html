@@ -6,8 +6,8 @@
   "order": 2.7,
   "eyebrow": "Using the app",
   "h1": "Your <span>relays</span>",
-  "lede": "Relays carry your posts and messages. Nostr Vault picks good ones for you, and you can change them any time.",
-  "description": "Nostr Vault relays in plain words: Your relays and Messages, the Recommended relays, Use recommended relays, the warnings, the status dots and each relay's own page (sign-in, Log, Check now), Relay settings in the profile menu, Advanced (My posts, Mentions, Messages), and how Nostr Vault reads people from their own relays and sends replies to theirs.",
+  "lede": "Pick the relays that carry your posts and messages, and check that they work.",
+  "description": "How to add, remove and save relays in Nostr Vault, read the warnings and status dots, sign in to paid relays, and give relays separate jobs under Advanced.",
   "checked": "the apps and web app on master, November 2026",
   "labels": {
     "ios": ["Relays", "Your relays", "Messages", "Recommended", "Add a relay", "Use recommended relays", "Advanced", "My posts", "Mentions", "Published", "This device only", "Relay settings", "Signed in", "Asks to sign in", "Sign-in refused", "Not answering", "Sign in now", "Copy log", "Check now", "Speed from this device", "Last error", "Never connect", "Remove relay"],
@@ -20,50 +20,47 @@
 
 <section id="what">
 <h2>What a relay is</h2>
-<p>A relay is a server that holds Nostr posts and passes them on. When you post, your app sends the post to a few
-    relays. When you open your feed, it asks relays for the posts of the people you follow.</p>
-<p>You use several relays at once, so if one goes down, the others still have your posts. You can change relays any
-    time without losing your account or your follows. Your vault keeps its own copy of everything you post.</p>
-<p>Photos and videos don't go to relays. They go to <a class="inline" href="/docs/media/">media servers</a>.</p>
+<p>A relay is a server that holds Nostr posts and passes them on. Your app posts to a few relays and reads your feed
+    from them. With several, one going down doesn't matter. You can change relays any time without losing your
+    account or follows, and your vault keeps its own copy of everything you post.</p>
+<p>Photos and videos go to <a class="inline" href="/docs/media/">media servers</a>, not relays.</p>
 </section>
 
 <section id="simple">
 <p class="eyebrow">The simple view</p>
 <h2>Your relays and Messages</h2>
-<p>Open <span class="path">Settings &rarr; Relays</span>. You see two lists:</p>
+<p>Open <span class="path">Settings &rarr; Relays</span>. There are two lists:</p>
 <ul>
-    <li><strong>Your relays</strong>: your posts go here, and people reach you here. Other apps find you through
-        this list. Each relay has one switch. The relays Nostr Vault recommends have a
-        <span class="ui">Recommended</span> badge.</li>
-    <li><strong>Messages</strong>: where private messages arrive. Two is safer than one.
-        <a class="inline" href="/docs/messages/#relays">More on message relays</a>.</li>
+    <li><strong>Your relays</strong>: where your posts go and where people (and other apps) find you. One switch per
+        relay. Recommended ones have a <span class="ui">Recommended</span> badge.</li>
+    <li><strong>Messages</strong>: where private messages arrive. Keep two or more
+        (<a class="inline" href="/docs/messages/#relays">more</a>).</li>
 </ul>
-<p>To add a relay, tap <strong>Add a relay</strong> and type its address, for example <code>relay.example.com</code>.
-    You can leave out <code>wss://</code>.</p>
-<p><strong>Use recommended relays</strong> puts back the recommended set: relay.primal.net and
-    relay.btcforplebs.com. Relays you added are turned off, not deleted, so you can switch them back on.</p>
+<p>To add one, tap <strong>Add a relay</strong> and type its address, such as <code>relay.example.com</code>
+    (<code>wss://</code> is optional).</p>
+<p><strong>Use recommended relays</strong> restores relay.primal.net and relay.btcforplebs.com. Relays you added are
+    switched off, not deleted.</p>
 </section>
 
 <section id="save">
 <h2>Saving</h2>
-<p>Nothing changes until you save. Saving publishes your lists, so your other devices and other Nostr apps use
+<p>Nothing changes until you save. Saving publishes your lists so your other devices and other Nostr apps use
     them.</p>
 <ul>
-    <li><strong>iPhone, iPad, Mac and Android:</strong> <strong>Save</strong> publishes your relays and your message
-        inbox together.</li>
+    <li><strong>iPhone, iPad, Mac and Android:</strong> <strong>Save</strong> publishes your relays and message inbox
+        together.</li>
     <li><strong>Web:</strong> Your relays and Messages each have their own <strong>Save and publish</strong>.</li>
 </ul>
 </section>
 
 <section id="warnings">
 <h2>The warnings at the top</h2>
-<p>If something in your lists needs fixing, a line at the top says so:</p>
 <ul>
-    <li><strong>No relay for your posts.</strong> Turn one on, or nobody can read what you post.</li>
-    <li><strong>No relay for mentions.</strong> Replies and tags from other people won't reach you.</li>
-    <li><strong>Only one relay for mentions.</strong> Add a second, so replies still reach you if it goes down.</li>
-    <li><strong>No relay for messages.</strong> People can't send you private messages.</li>
-    <li><strong>Only one relay for messages.</strong> Add a second, so messages still arrive if it goes down.</li>
+    <li><strong>No relay for your posts.</strong> Turn one on, or nobody can read your posts.</li>
+    <li><strong>No relay for mentions.</strong> Replies and tags won't reach you.</li>
+    <li><strong>Only one relay for mentions.</strong> Add a second in case it goes down.</li>
+    <li><strong>No relay for messages.</strong> Nobody can send you private messages.</li>
+    <li><strong>Only one relay for messages.</strong> Add a second in case it goes down.</li>
     <li><strong>More than 4 relays for your posts.</strong> Other apps only check a few; 2 or 3 is plenty.</li>
     <li><strong>No relay for search.</strong> Search won't find people or posts. (Apps only: the web has no search
         relays.)</li>
@@ -73,114 +70,101 @@
 <section id="status">
 <p class="eyebrow">Is it working?</p>
 <h2>The dots and "N of M relays online"</h2>
-<p>The top of the Relays page says how many of your relays this device can reach right now, for example
-    <span class="ui">5 of 6 relays online</span>. Only relays you have switched on count. Its dot is green when all
-    of them answer, yellow when some do, and red when none do.</p>
-<p>Each relay has a dot and a short line under its name:</p>
+<p>The top of the page shows how many switched-on relays this device can reach, such as
+    <span class="ui">5 of 6 relays online</span>: green dot if all answer, yellow if some, red if none.</p>
+<p>Each relay's dot and line:</p>
 <ul>
-    <li><strong>Green, <span class="ui">Online · 120 ms</span>:</strong> it answers, and that is how long it took
-        from this device.</li>
-    <li><strong>Yellow, <span class="ui">Slow · 720 ms</span> or <span class="ui">Connecting</span>:</strong> it
-        answers slowly (over half a second), or the app is still reaching it.</li>
-    <li><strong>Yellow, <span class="ui">Asks to sign in</span>:</strong> the relay wants to know who you are before it
-        lets you read or post. See <a class="inline" href="#sign-in">Signing in</a>.</li>
-    <li><strong>Red, <span class="ui">Not answering</span>:</strong> the app can't reach it. The reason follows when
-        there is one, for example a timeout. One red relay is fine: your other relays still carry your posts.</li>
-    <li><strong>Red, <span class="ui">Sign-in refused</span>:</strong> the relay turned your sign-in down, often because
-        it is a paid relay and this account hasn't paid.</li>
+    <li><strong>Green, <span class="ui">Online · 120 ms</span>:</strong> answering, with its speed from this
+        device.</li>
+    <li><strong>Yellow, <span class="ui">Slow · 720 ms</span> or <span class="ui">Connecting</span>:</strong> slower
+        than half a second, or still connecting.</li>
+    <li><strong>Yellow, <span class="ui">Asks to sign in</span>:</strong> it wants to know who you are first. See
+        <a class="inline" href="#sign-in">Signing in</a>.</li>
+    <li><strong>Red, <span class="ui">Not answering</span>:</strong> unreachable, with the reason when known (such as a
+        timeout). One red relay is fine; the others still carry your posts.</li>
+    <li><strong>Red, <span class="ui">Sign-in refused</span>:</strong> it turned your sign-in down, often a paid relay
+        this account hasn't paid for.</li>
     <li><strong>Grey:</strong> not checked yet, or switched off.</li>
 </ul>
-<p>A relay that signed you in also gets a <span class="ui">Signed in</span> badge next to its name.</p>
+<p>A relay you're signed in to has a <span class="ui">Signed in</span> badge.</p>
 </section>
 
 <section id="relay-page">
 <h2>A relay's own page</h2>
-<p>Tap a relay's name (not its switch) to open its page:</p>
+<p>Tap a relay's name (not its switch):</p>
 <ul>
-    <li><strong>Status:</strong> online or not, <span class="ui">Speed from this device</span>, and since when it has
-        been connected, or its <span class="ui">Last error</span>.</li>
+    <li><strong>Status:</strong> online or not, <span class="ui">Speed from this device</span>, and connected since,
+        or its <span class="ui">Last error</span>.</li>
     <li><strong>Sign-in:</strong> not asked, signed in, asks to sign in, or refused with the relay's own words.</li>
-    <li><strong>Jobs:</strong> the same My posts, Mentions and Messages switches as <a class="inline"
+    <li><strong>Jobs:</strong> the My posts, Mentions and Messages switches from <a class="inline"
         href="#advanced">Advanced</a>. Changes wait for Save on the Relays page.</li>
-    <li><strong>Log:</strong> what this device saw from the relay, newest first: connects, drops, its notices, refused
-        posts and sign-ins. When the same thing happens again and again, it shows once with a count, like
-        <code>(×12)</code>. The log stays on this device, only for as long as the app is open, and is never sent
-        anywhere.</li>
-    <li><span class="ui">Copy log</span> copies the relay's address and its log, to paste into a message when you ask
-        for help. <span class="ui">Check now</span> times the relay again straight away.</li>
+    <li><strong>Log:</strong> connects, drops, notices, refused posts and sign-ins, newest first. Repeats show once
+        with a count, like <code>(×12)</code>. Kept on this device only while the app is open, never sent.</li>
+    <li><span class="ui">Copy log</span> copies the address and log, to paste when asking for help.
+        <span class="ui">Check now</span> times the relay again.</li>
     <li>At the bottom: <span class="ui">Remove relay</span>, and on the apps <span class="ui">Never connect</span>,
-        which also blocks it everywhere in the app.</li>
+        which blocks it everywhere in the app.</li>
 </ul>
 </section>
 
 <section id="sign-in">
 <h2>Signing in to a relay</h2>
-<p>Some relays, often paid ones, ask you to prove who you are before they let you read or post (NIP-42). Nostr Vault
-    only signs in to relays in your own <strong>Your relays</strong> and <strong>Messages</strong> lists, once per
+<p>Some relays, often paid ones, make you prove who you are before reading or posting (NIP-42). Nostr Vault only
+    signs in to relays in your <strong>Your relays</strong> and <strong>Messages</strong> lists, once per
     connection.</p>
-<ul>
-    <li><strong>Web:</strong> with your key in the browser or a signer extension, it signs in by itself. With a
-        bunker (remote signer), the relay shows <span class="ui">Asks to sign in</span> and its page has a
-        <span class="ui">Sign in now</span> button: tap it and approve the request in your bunker. Tap it again
-        if you said no the first time.</li>
-    <li><strong>Android:</strong> with your key on the device, it signs in by itself. With a bunker or Amber, the
-        relay shows <span class="ui">Asks to sign in</span> and its page has a <span class="ui">Sign in now</span>
-        button: tap it and approve the request in your bunker or Amber. Tap it again if you said no the first time.</li>
-    <li><strong>iPhone, iPad and Mac:</strong> with your key on the device, it signs in by itself. With a bunker,
-        the relay shows <span class="ui">Asks to sign in</span> and its page has a <span class="ui">Sign in now</span>
-        button: tap it and approve the request in your bunker. Tap it again if you said no the first time.</li>
-</ul>
+<p>With your key on the device (or in the browser or a signer extension on the web), it signs in by itself. With a
+    bunker, or Amber on Android:</p>
+<ol>
+    <li>The relay shows <span class="ui">Asks to sign in</span>. Open its page.</li>
+    <li>Tap <span class="ui">Sign in now</span>.</li>
+    <li>Approve the request in your bunker or Amber. If you said no, tap it again.</li>
+</ol>
 </section>
 
 <section id="relay-settings">
 <h2>Relay settings in the profile menu</h2>
-<p>You can open the Relays page without going through Settings:</p>
+<p>A shortcut to the Relays page, <span class="ui">Relay settings</span>:</p>
 <ul>
-    <li><strong>iPhone:</strong> hold your profile picture in the tab bar and pick <span class="ui">Relay
-        settings</span>.</li>
-    <li><strong>iPad:</strong> tap your profile picture at the top of the sidebar and pick <span class="ui">Relay settings</span>.</li>
-    <li><strong>Mac:</strong> click your profile picture at the top of the sidebar and pick
-        <span class="ui">Relay settings</span>.</li>
-    <li><strong>Android:</strong> hold your account picture and pick <span class="ui">Relay settings</span>.</li>
-    <li><strong>Web:</strong> hold (or right-click) your profile picture and pick <span class="ui">Relay
-        settings</span>. It is there with one account too.</li>
+    <li><strong>iPhone:</strong> hold your profile picture in the tab bar.</li>
+    <li><strong>iPad and Mac:</strong> tap (Mac: click) your profile picture at the top of the sidebar.</li>
+    <li><strong>Android:</strong> hold your account picture.</li>
+    <li><strong>Web:</strong> hold or right-click your profile picture. It's there with one account too.</li>
 </ul>
 </section>
 
 <section id="advanced">
 <p class="eyebrow">Advanced</p>
 <h2>My posts, Mentions and Messages</h2>
-<p>Turn on <strong>Advanced</strong> to give each relay its own jobs. Inbox and Outbox are the Nostr names for
-    Mentions and My posts.</p>
+<p>Turn on <strong>Advanced</strong> to give each relay its own jobs:</p>
 <ul>
-    <li><strong>My posts</strong> (your outbox): where your posts are published. Others read you here.</li>
-    <li><strong>Mentions</strong> (your inbox): where people reach you with replies and tags.</li>
-    <li><strong>Messages</strong> (your DM inbox): where private messages arrive.</li>
+    <li><strong>My posts</strong> (outbox): where your posts are published and others read you.</li>
+    <li><strong>Mentions</strong> (inbox): where replies and tags reach you.</li>
+    <li><strong>Messages</strong> (DM inbox): where private messages arrive.</li>
     <li><strong>Search</strong> and <strong>Import</strong> (iPhone, iPad, Mac and Android): where the app looks
-        things up, and where it copies your older posts from. These are used by this device only.</li>
+        things up and copies your older posts from. This device only.</li>
 </ul>
-<p>My posts without Mentions: your posts go here, but replies to you won't.</p>
-<p>On the apps, the grid has two parts. <span class="ui">Published</span> is your relay list (NIP-65, kind 10002)
-    and your DM inbox (kind 10050). <span class="ui">This device only</span> is used by this device to look people up
-    and fill gaps, and is never published. Look-ups also ask primus.nostr1.com, a read-only index of people.</p>
-<p>The web also has <strong>Never Connect</strong>: relays the app won't open a connection to, even when someone
-    you follow uses them.</p>
+<p>A relay with My posts but not Mentions gets your posts, but replies to you won't go there.</p>
+<p>On the apps, <span class="ui">Published</span> holds your relay list (NIP-65, kind 10002) and DM inbox (kind
+    10050). <span class="ui">This device only</span> is for looking people up and filling gaps, and is never
+    published. Look-ups also ask primus.nostr1.com, a read-only index of people.</p>
+<p>The web also has <strong>Never Connect</strong>: relays the app never connects to, even when someone you follow
+    uses them.</p>
 </section>
 
 <section id="outbox">
 <p class="eyebrow">How it works</p>
 <h2>Reading people where they post, reaching them where they read</h2>
-<p>Everyone on Nostr has their own relays, so Nostr Vault follows each person's lists (the outbox model):</p>
+<p>Nostr Vault follows each person's own relay lists (the outbox model):</p>
 <ul>
-    <li><strong>Your feed</strong> reads each person you follow from their own My posts relays, not only from yours.
-        It adds at most 8 extra relays, picked to reach the most people.</li>
-    <li><strong>A reply, like, repost or quote</strong> goes to your My posts relays, and a copy goes to the Mentions
-        relays of every person it tags (up to 3 relays each, 12 people), so they see it.</li>
-    <li><strong>A thread</strong> also reads its replies from the Mentions relays of the person who wrote it.</li>
+    <li><strong>Your feed</strong> reads each person from their My posts relays, adding at most 8 extra relays,
+        picked to reach the most people.</li>
+    <li><strong>A reply, like, repost or quote</strong> goes to your My posts relays, plus the Mentions relays of
+        everyone it tags (up to 3 relays each, 12 people).</li>
+    <li><strong>A thread</strong> also reads replies from its author's Mentions relays.</li>
     <li><strong>A private message</strong> goes to at most 3 of the other person's message relays.</li>
 </ul>
-<p>A <a class="inline" href="/docs/start/linux/">Linux box</a> vault posts to your own My posts relays too, and
-    picks up a change you save on any device.</p>
+<p>A <a class="inline" href="/docs/start/linux/">Linux box</a> vault posts to your My posts relays too, and picks up
+    changes you save on any device.</p>
 </section>
 
 <h2>Next</h2>

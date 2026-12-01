@@ -138,12 +138,10 @@
         <main class="docs-main">
             <p class="eyebrow">Keys and accounts</p>
             <h1>Signers</h1>
-            <div class="docs-onpage" role="navigation" aria-label="On this page"><p>On this page</p><ul><li><a href="#which-signer-where">Which signer, where</a></li><li><a href="#setup">Sign in with a signer during setup</a></li><li><a href="#add">Add a signer to an account you already have</a></li><li><a href="#web">On the web</a></li><li><a href="#tips">Good to know</a></li></ul></div>
 
             <article class="docs-article">
-                <p>A signer is a separate app that holds your secret key. When Nostr Vault wants to post, like or send a message as
-                    you, it asks the signer, and the signer approves. Your key never enters Nostr Vault, so a problem in Nostr Vault
-                    can't leak it.</p>
+                <p>A signer is a separate app that holds your secret key and approves each post, like or message Nostr Vault sends
+                    as you. Your key never enters Nostr Vault, so Nostr Vault can't leak it.</p>
 
                 <h2 id="which-signer-where">Which signer, where</h2>
                 <div class="docs-table-wrap"><table>
@@ -192,23 +190,28 @@
                 <p>The signer has to hold this account's key. A signer for a different account is refused.</p>
 
                 <h2 id="web">On the web</h2>
-                <p>An account you already have signs on the web with a signer: a browser extension, a signer app on your phone
-                    (<span class="ui">Sign in with Amber or a signer app</span> shows a code to scan), or a bunker link in
-                    <span class="ui">Or paste a bunker link</span> and <span class="ui">Connect bunker</span>. It never asks for that
-                    account's secret key. (An account made with Create an account on the web keeps its key in that browser, locked
-                    with your password: see <a href="/docs/start/web/#create">Use Nostr Vault in a browser</a>.) A bunker's connection to the browser is stored encrypted, and removing the account or signing out
-                    asks the bunker to drop it.</p>
+                <p>An existing account signs in on the web with a signer; the web never asks for its secret key:</p>
+                <ul>
+                    <li>A browser extension: <span class="ui">Sign in with extension</span>.</li>
+                    <li>A signer app on your phone: <span class="ui">Sign in with Amber or a signer app</span> shows a code to
+                        scan.</li>
+                    <li>A bunker link: paste it in <span class="ui">Or paste a bunker link</span> and tap
+                        <span class="ui">Connect bunker</span>. The connection is stored encrypted, and removing the account or signing
+                        out asks the bunker to drop it.</li>
+                </ul>
+                <p>An account made with Create an account on the web keeps its key in that browser, locked with your password (see
+                    <a href="/docs/start/web/#create">Use Nostr Vault in a browser</a>).</p>
 
                 <h2 id="tips">Good to know</h2>
                 <ul>
-                    <li>Posts, likes and messages are signed by the signer, which may ask you to approve each one. If nothing happens, open the signer and check
+                    <li>The signer may ask you to approve each post, like and message. If nothing happens, open the signer and look
                         for a pending request.</li>
-                    <li>Sending to your own devices doesn't need the signer. Since 3.2.2, with a bunker (or Amber on Android) the posts, photos and
-                        files you send reach the devices in Your Devices without a tap: the phone signs those sends with its own
-                        mesh key. Only a copy to a public media server still asks your signer.</li>
-                    <li>To stop using a signer, open the account and tap <span class="ui">Disconnect Remote Signer</span>. Revoke the
-                        connection in the signer app too.</li>
-                    <li>Back up your secret key in the signer app. Nostr Vault can't show it to you, because it never has it.</li>
+                    <li>Sending to your own devices doesn't need the signer. Since 3.2.2, with a bunker (or Amber on Android), posts,
+                        photos and files reach the devices in Your Devices without a tap, signed with the phone's own mesh key. Only a
+                        copy to a public media server asks your signer.</li>
+                    <li>To stop using a signer, open the account and tap <span class="ui">Disconnect Remote Signer</span>, then revoke
+                        the connection in the signer app.</li>
+                    <li>Back up your secret key in the signer app. Nostr Vault never has it, so it can't show it.</li>
                 </ul>
             </article>
             <p class="docs-checked">Checked against Nostr Vault 3.2.2 and the web app.</p>

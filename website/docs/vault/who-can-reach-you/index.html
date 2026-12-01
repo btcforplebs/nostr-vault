@@ -6,14 +6,14 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Who Can Reach You — Nostr Vault Docs</title>
-    <meta name="description" content="Nostr Vault's Who Can Reach You settings: Follow Distance, Minimum Followers and Refresh Trust List decide which people can send to your vault's inbox and messages. Spam control by Web of Trust.">
+    <meta name="description" content="Use Follow Distance, Minimum Followers and Refresh Trust List to decide who can send mentions and messages to your vault. Your Web of Trust is its spam filter.">
     <link rel="canonical" href="https://nostrvault.app/docs/vault/who-can-reach-you/">
     <meta name="theme-color" content="#000000">
     <meta property="og:type" content="article">
     <meta property="og:site_name" content="Nostr Vault">
     <meta property="og:url" content="https://nostrvault.app/docs/vault/who-can-reach-you/">
     <meta property="og:title" content="Who Can Reach You — Nostr Vault Docs">
-    <meta property="og:description" content="Nostr Vault's Who Can Reach You settings: Follow Distance, Minimum Followers and Refresh Trust List decide which people can send to your vault's inbox and messages. Spam control by Web of Trust.">
+    <meta property="og:description" content="Use Follow Distance, Minimum Followers and Refresh Trust List to decide who can send mentions and messages to your vault. Your Web of Trust is its spam filter.">
     <meta property="og:image" content="https://nostrvault.app/assets/og-image.jpg">
     <meta name="twitter:card" content="summary_large_image">
     <link rel="icon" type="image/png" href="/assets/haven_icon.png">
@@ -138,33 +138,31 @@
         <main class="docs-main">
             <p class="eyebrow">Your vault</p>
             <h1>Decide <span>who can reach you</span>.</h1>
-            <p class="docs-lede">Your vault only takes mentions and messages from people you trust, measured by who you follow. Who Can Reach You sets how far that trust goes.</p>
-            <div class="docs-onpage" role="navigation" aria-label="On this page"><p>On this page</p><ul><li><a href="#what-it-controls">What it controls</a></li><li><a href="#follow-distance-minimum-followers-refresh-trust-list">Follow Distance, Minimum Followers, Refresh Trust List</a></li><li><a href="#who-can-see-what">Who can see what</a></li><li><a href="#phone-mac-and-web">Phone, Mac and web</a></li></ul></div>
+            <p class="docs-lede">Choose how far your trust reaches before mentions and messages get in.</p>
 
             <article class="docs-article">
                 <section id="what">
                 <p class="eyebrow">The basics</p>
                 <h2 id="what-it-controls">What it controls</h2>
-                <p>Your vault has an inbox, where notes that mention you land, and a chat store for your direct messages.
-                    Anyone on Nostr can try to send to them. Who Can Reach You keeps out everyone who isn't close to you in
-                    your follows. This is your Web of Trust, and it's the vault's spam filter.</p>
+                <p>Your vault's inbox (mentions) and direct messages only take people close to you in your follows: your
+                    Web of Trust.</p>
                 <ul>
                     <li><strong>Mentions and messages</strong> from people outside your trust list are turned away.</li>
                     <li><strong>Replies and quotes of your own posts</strong> still get in, from anyone.</li>
                     <li><strong>Your messages</strong> can only be read by people on the list who sign in.</li>
-                    <li><strong>Your own notes</strong> aren't affected. You can always post.</li>
+                    <li><strong>Your own notes</strong> aren't affected.</li>
                 </ul>
-                <p>Open it from <span class="path">Settings &rarr; Your Vault &rarr; Who Can Reach You</span>, or tap
-                    <strong>Who can reach you</strong> on the Vault Dashboard (Vault tab &rarr; Vault button), which shows how many people can reach your inbox right
-                    now.</p>
+                <p>Open <span class="path">Settings &rarr; Your Vault &rarr; Who Can Reach You</span>, or tap
+                    <strong>Who can reach you</strong> on the Vault Dashboard (Vault tab &rarr; Vault button), which shows how
+                    many people can reach your inbox now.</p>
                 </section>
 
                 <section id="settings">
                 <p class="eyebrow">The settings</p>
                 <h2 id="follow-distance-minimum-followers-refresh-trust-list">Follow Distance, Minimum Followers, Refresh Trust List</h2>
                 <h3>Follow Distance</h3>
-                <p>How far from you someone can be and still reach you. Lower is more private. A hop is one follow away from
-                    you, and you are never a hop, so the setting reads the same as a trust card.</p>
+                <p>How far from you someone can be and still reach you. Lower is more private. A hop is one follow away;
+                    the steps match the trust cards.</p>
                 <div class="docs-table-wrap">
                 <table>
                     <tr><th>Follow Distance</th><th>Who can reach you</th><th>On a trust card</th></tr>
@@ -174,37 +172,34 @@
                         Minimum Followers).</td><td>2 hops</td></tr>
                 </table>
                 </div>
-                <p>The control stops at 2 hops. An older, higher setting shows as 2 hops, which is how the relay always ran
-                    it. Nobody three hops out (a friend of a friend of a friend) gets into your inbox at any setting, unless they
-                    reply to or quote your own posts.</p>
-                <p>The Vault Dashboard counts the same way: at the default its line reads "People within 2 hops of you",
-                    meaning your follows and their follows. A trust card calls that same friend of a friend "2 hops".</p>
+                <p>The control stops at 2 hops; an older, higher setting shows as 2 hops. Nobody three hops out reaches your
+                    inbox at any setting, unless they reply to or quote your posts.</p>
+                <p>At the default the Vault Dashboard reads "People within 2 hops of you": your follows and their follows.</p>
 
                 <h3>Minimum Followers</h3>
-                <p>At 2 hops, how many of the people you follow must also follow someone before they can reach you.
-                    The default is 3: a friend of a friend gets in once 3 of your follows follow them. Raise it to keep out more
-                    strangers, lower it to let more friends of friends in. 0 and 1 both mean one follow is enough. It has no
-                    effect at Only you or 1 hop, and your own follows always count, whatever it's set to.</p>
-                <p>A new account that follows fewer people than Minimum Followers would let almost nobody in, so the vault
-                    widens it to its follows' follows until the account follows more.</p>
+                <p>At 2 hops, how many of your follows must also follow someone before they can reach you. Default 3.
+                    Raise it to keep out more strangers, lower it to let more in. 0 and 1 both mean one follow is enough. No
+                    effect at Only you or 1 hop; your own follows always count.</p>
+                <p>If an account follows fewer people than Minimum Followers, the vault lets in all its follows' follows
+                    until it follows more.</p>
 
                 <h3>With more than one account</h3>
                 <p>Since 3.3.0 each account has its own Follow Distance and Minimum Followers, and its inbox only lets in
-                    people from that account's own follows. Switch account to see or change its values. Your own accounts on
-                    the device can always reach each other. Refresh Trust List is one setting for the whole device. See
+                    people from its own follows. Switch account to see or change its values. Your own accounts on the device
+                    can always reach each other. Refresh Trust List is one setting for the whole device. See
                     <a class="inline" href="/docs/web-of-trust/follow-distance/#per-account">Follow Distance</a>.</p>
 
                 <h3>Refresh Trust List</h3>
-                <p>How often the vault rebuilds the list from your follows: <strong>Every hour</strong>,
-                    <strong>Every 12 hours</strong>, <strong>Every day</strong> (default) or <strong>Every week</strong>.
-                    Someone you just followed can reach you after the next rebuild.</p>
+                <p>How often the vault rebuilds the list: <strong>Every hour</strong>, <strong>Every 12 hours</strong>,
+                    <strong>Every day</strong> (default) or <strong>Every week</strong>. Someone you just followed can reach you
+                    after the next rebuild.</p>
 
                 </section>
 
                 <section id="who-sees-what">
                 <p class="eyebrow">At a glance</p>
                 <h2 id="who-can-see-what">Who can see what</h2>
-                <p>There's no setting for who can see your vault. This is what each kind of visitor gets.</p>
+                <p>This isn't a setting; it's fixed.</p>
                 <div class="docs-table-wrap">
                 <table>
                     <tr><th></th><th>Your devices</th><th>Anyone on the mesh</th><th>Anyone on the web</th></tr>
@@ -214,27 +209,26 @@
                     <tr><td>Messages</td><td>Yes</td><td>No</td><td>Only people who sign in and are within your Follow Distance</td></tr>
                 </table>
                 </div>
-                <p>Your devices are the ones in <a class="inline" href="/docs/mesh/my-devices/">My Devices</a>. Your other accounts
-                    on this device have their own space in the vault, and only those that can sign here read private notes and
-                    messages: see <a class="inline" href="/docs/vault/#accounts">Every account on this device</a>.</p>
+                <p>Your devices are the ones in <a class="inline" href="/docs/mesh/my-devices/">My Devices</a>. Of your other
+                    accounts on this device, only those that can sign here read private notes and messages: see
+                    <a class="inline" href="/docs/vault/#accounts">Every account on this device</a>.</p>
                 </section>
 
                 <section id="platforms">
                 <p class="eyebrow">Where to find it</p>
                 <h2 id="phone-mac-and-web">Phone, Mac and web</h2>
                 <ul>
-                    <li><strong>iPhone and Mac</strong> have the same screen. On the Mac it's in the Settings sidebar.</li>
-                    <li><strong>Android</strong> has the same settings, and restarts the vault for you when you change one.</li>
-                    <li><strong>The web</strong> has no Follow Distance. Its trust list is always 2 hops, as its Vault Dashboard
-                        says. <span class="path">Settings &rarr; Who Can Reach You</span> has Minimum Followers and Refresh Trust
-                        List, kept in that browser. Its Who Can Reach You settings row opens the browser vault's
-                        mesh panel, where <strong>Who can reach this vault</strong> is a list of your own vaults' mesh
-                        addresses.</li>
+                    <li><strong>iPhone and Mac</strong>: same screen. On the Mac it's in the Settings sidebar.</li>
+                    <li><strong>Android</strong>: same settings; the vault restarts for you when you change one.</li>
+                    <li><strong>Web</strong>: no Follow Distance; the trust list is always 2 hops.
+                        <span class="path">Settings &rarr; Who Can Reach You</span> has Minimum Followers and Refresh Trust
+                        List, kept in that browser. Its Who Can Reach You row opens the mesh panel, where
+                        <strong>Who can reach this vault</strong> lists your own vaults' mesh addresses.</li>
                 </ul>
                 <div class="note">
-                    <p><strong>Not getting a mention you expected?</strong> The sender may be too far from you. Follow them, or
-                        raise Follow Distance, then wait for the next trust list refresh. What each step means, and the Discovery
-                        Reach slider: <a class="inline" href="/docs/web-of-trust/follow-distance/">Follow Distance</a>.</p>
+                    <p><strong>Not getting a mention you expected?</strong> The sender may be too far from you. Follow them or
+                        raise Follow Distance, then wait for the next refresh. More, including the Discovery Reach slider:
+                        <a class="inline" href="/docs/web-of-trust/follow-distance/">Follow Distance</a>.</p>
                 </div>
                 </section>
             </article>

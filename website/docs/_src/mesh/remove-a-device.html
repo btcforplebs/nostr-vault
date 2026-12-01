@@ -4,7 +4,7 @@
   "nav": "Remove a device",
   "section": "mesh",
   "order": 6,
-  "description": "Take a device off My Devices so it can no longer reach your vault, and what to do when a phone with Nostr Vault is lost or stolen.",
+  "description": "Take a device off My Devices so it can no longer reach your vault, and what to do if a phone with Nostr Vault is lost or stolen.",
   "checked": "Nostr Vault 3.2.2",
   "labels": {
     "ios": ["My Devices", "Remove from My Devices", "Accounts & Keys", "Disconnect Remote Signer"],
@@ -13,15 +13,13 @@
   }
 }
 -->
-<p>Removing a device from My Devices stops it reaching this device's vault. Do it on every device that has it on its
-    list.</p>
+<p>A removed device can no longer reach this device's vault. Remove it on every device that has it on its list.</p>
 
 <h2>Remove a device</h2>
 <ol class="steps">
     <li>Open <span class="path">Settings &rarr; Your Devices &rarr; Mesh</span> and tap the device under
-        <span class="ui">My Devices</span>. On the Mac, use the remove button on its row.</li>
-    <li>Tap <span class="ui">Remove from My Devices</span> and confirm (on Android, <span class="ui">Remove</span>).
-        With the Mac's minus button it goes at once.</li>
+        <span class="ui">My Devices</span>. On the Mac, use the minus button on its row; it goes at once.</li>
+    <li>Tap <span class="ui">Remove from My Devices</span> and confirm (Android: <span class="ui">Remove</span>).</li>
     <li>Repeat on each of your other devices.</li>
 </ol>
 <div class="shots">
@@ -30,24 +28,24 @@
 
 <p>What changes:</p>
 <ul>
-    <li>It can no longer reach this device's vault, or learn its address.</li>
-    <li>New notes and media stop going to it. If it's on your media server list, it stays there until you remove it under <span class="path">Settings &rarr; Media Servers</span> &rarr; <span class="ui">Your Vaults</span>.</li>
-    <li>Anything it already has stays on it. Removing a device doesn't wipe it.</li>
-    <li>If it was a Mac and you have another one linked, the other Mac takes over its role.</li>
+    <li>It can't reach this device's vault or learn its address.</li>
+    <li>New notes and media stop going to it. If it's in your media server list, remove it there too under
+        <span class="path">Settings &rarr; Media Servers</span> &rarr; <span class="ui">Your Vaults</span>.</li>
+    <li>It keeps what it already has. Removing doesn't wipe it.</li>
+    <li>If it was a Mac and another Mac is linked, that Mac takes over its role.</li>
 </ul>
 
 <h2 id="lost">A lost or stolen phone</h2>
 <ol class="steps">
-    <li><strong>Remove it from My Devices</strong> on your Mac, your mobile vault and your other phones, as above.</li>
-    <li><strong>Signer:</strong> if the phone signed through a signer app, revoke its connection in the signer. Your key
-        was never on the phone.</li>
-    <li><strong>Local key:</strong> if your secret key was on the phone, it's locked with your key password. Someone with
-        the phone still needs that password. If you think they have it, treat the key as exposed: a Nostr key can't be
-        changed, so make a new account and tell people to follow it.</li>
+    <li><strong>Remove it from My Devices</strong> on your Mac, mobile vault and other phones.</li>
+    <li><strong>Signer:</strong> if the phone used a signer app, revoke its connection there. Your key was never on the
+        phone.</li>
+    <li><strong>Local key:</strong> a key on the phone is locked with your key password. If you think someone has the
+        password, treat the key as exposed: a Nostr key can't be changed, so make a new account and tell people to
+        follow it.</li>
     <li><strong>Set up the new phone</strong>: sign in with your key or signer
         (<a href="/docs/start/iphone/#existing">iPhone</a>, <a href="/docs/start/android/#existing">Android</a>), then
-        add it to My Devices on your other devices. Your notes come back from your relays, your Mac or your mobile
-        vault.</li>
+        add it to My Devices on your other devices. Your notes come back from your relays, Mac or mobile vault.</li>
 </ol>
-<div class="note"><p>Your public posts are on public relays and stay there. A lost phone loses only what nothing else
-    holds a copy of, which is why a mobile or desktop vault is worth having.</p></div>
+<div class="note"><p>Your public posts stay on public relays. You lose only what no other device or vault holds a
+    copy of.</p></div>
