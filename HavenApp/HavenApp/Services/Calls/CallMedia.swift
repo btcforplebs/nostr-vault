@@ -6,8 +6,8 @@ import AVFoundation
 /// `start` and torn down by `release`, which every way a call ends reaches
 /// exactly once (`CallStateMachine`) and which is safe to call again.
 ///
-/// Today every call takes the STUN-only path (`CallPath`); the FIPS path is
-/// switched off until the engine's call grants land. What may leave about
+/// Native ↔ native voice calls take the FIPS path when both sides offer it
+/// (`CallPath`); everything else is STUN-only. What may leave about
 /// this device's network is decided by `CallCandidatePolicy` in the state
 /// machine, so this file hands it every candidate and SDP as WebRTC made it.
 /// Android twin: CallMedia.kt (D3).
@@ -28,9 +28,11 @@ final class CallMedia: NSObject, ObservableObject, CallMediaDriving {
     private var session: CallSession?
     private var disconnectGrace: Task<Void, Never>?
     private let audio = CallAudioSession()
-    /// The engine's call door (F2). Nil until it exists; see `CallPath`.
-    var fipsLink: CallFipsLink?
-    private(set) var path: CallPath = .stunOnly
+    /// The engine's call door (F2, `CallFipsEngine`); see `CallPath`.
+    var fipsLink: CallFipsLink? = CallFipsEngine.shared
+    /// The call whose engine door is open, to revoke on release.
+    private var fipsCallId: String?
+    private var fipsWatch: Task<Void, Never>?
 
     static let lostReason = "Connection lost."
     static let micOffReason = "Microphone access is off. Turn it on in Settings to make calls."
@@ -55,7 +57,6 @@ final class CallMedia: NSObject, ObservableObject, CallMediaDriving {
 
     func applyAnswer(_ sdp: String) {
         guard let peer else { return }
-        if session?.isCaller == true, case .stunOnly = path { choosePath(remote: service?.session?.remoteFips) }
         peer.setRemoteDescription(RTCSessionDescription(type: .answer, sdp: sdp)) { [weak self] error in
             Task { @MainActor in
                 guard let self, self.peer === peer else { return }
@@ -86,15 +87,17 @@ final class CallMedia: NSObject, ObservableObject, CallMediaDriving {
 
     func addRemoteCandidates(_ candidates: [NIPACIceCandidate]) {
         // The FIPS path's only candidate is the engine's loopback door.
-        guard let peer, case .stunOnly = path else { return }
+        guard let peer, service?.session?.path.isFips != true else { return }
         for c in candidates {
             peer.add(RTCIceCandidate(sdp: c.candidate, sdpMLineIndex: c.sdpMLineIndex, sdpMid: c.sdpMid)) { _ in }
         }
     }
 
     func releaseCall() {
-        if let callId = session?.callId { fipsLink?.revoke(callId: callId) }
-        path = .stunOnly
+        if let callId = fipsCallId { fipsLink?.revoke(callId: callId) }
+        fipsCallId = nil
+        fipsWatch?.cancel()
+        fipsWatch = nil
         disconnectGrace?.cancel()
         disconnectGrace = nil
         // The screen lets go at once; the WebRTC teardown runs off the main
@@ -140,9 +143,8 @@ final class CallMedia: NSObject, ObservableObject, CallMediaDriving {
 
     private func build(_ session: CallSession, camera: Bool) {
         let factory = CallWebRTC.factory
-        // Callee: the caller's tag is known now. Caller: decided on the answer.
-        if !session.isCaller { choosePath(remote: session.remoteFips) }
-        guard let peer = factory.peerConnection(with: CallWebRTC.configuration(fips: path != .stunOnly), constraints: CallWebRTC.constraints(),
+        // Callee: the path was decided at Accept. Caller: on the answer.
+        guard let peer = factory.peerConnection(with: CallWebRTC.configuration(fips: session.path.isFips), constraints: CallWebRTC.constraints(),
                                                 delegate: self) else {
             service?.mediaFailed("The call couldn't be set up.")
             return
@@ -222,33 +224,45 @@ final class CallMedia: NSObject, ObservableObject, CallMediaDriving {
         return formats.filter { width($0) >= 640 }.min(by: { width($0) < width($1) }) ?? formats.last
     }
 
-    // MARK: - FIPS path (off until F1 + F2)
+    // MARK: - FIPS path
 
-    private func choosePath(remote: NIPACFipsTag?) {
-        guard let session else { return }
-        // The peer's device must have signed this call for this account, or
-        // a caller could point our engine at someone else's device.
-        let verified = remote.map { fipsLink?.verify($0, callId: session.callId, accountPubkey: session.peer) ?? false } ?? false
-        path = CallPath.pick(localFipsReady: fipsLink?.isReady ?? false, remote: verified ? remote : nil)
-        guard case .fips(let device) = path else { return }
-        // Accepted (callee) or answered (caller): only now may the engine
-        // punch, and only to this one device key.
-        fipsLink?.allow(deviceNpub: device, callId: session.callId,
-                        ttlSeconds: CallSettings.ringSeconds() + 30)
+    /// After Accept (callee) or the answer (caller), on the FIPS path only:
+    /// the engine may now punch to that one device key, and WebRTC gets one
+    /// candidate, the engine's 127.0.0.1 door, added here and never sent.
+    /// No door, or a link that never goes direct or drops, ends the call
+    /// with the engine's reason ("No direct path."); never a seed, never STUN.
+    private func openFipsDoorIfNeeded(on peer: RTCPeerConnection) {
+        guard let fipsLink, let current = service?.session, case .fips(let device) = current.path,
+              fipsCallId == nil else { return }
+        let callId = current.callId
+        fipsCallId = callId
+        Task { @MainActor in
+            let result = await fipsLink.open(deviceNpub: device, callId: callId, dial: current.isCaller)
+            guard self.peer === peer else { return }
+            switch result {
+            case .failure(let failure):
+                self.service?.mediaFailed(failure.reason)
+            case .success(let port):
+                let line = "candidate:1 1 udp 2130706431 127.0.0.1 \(port) typ host"
+                peer.add(RTCIceCandidate(sdp: line, sdpMLineIndex: 0, sdpMid: "0")) { _ in }
+                self.watchFipsLink(callId: callId, peer: peer)
+            }
+        }
     }
 
-    /// The FIPS path hands WebRTC one candidate: the engine's 127.0.0.1
-    /// door to the peer. It is added here only, never sent.
-    private func openFipsDoorIfNeeded(on peer: RTCPeerConnection) {
-        guard case .fips(let device) = path, let session, let fipsLink else { return }
-        let callId = session.callId
-        Task { @MainActor in
-            guard let port = await fipsLink.open(deviceNpub: device, callId: callId), self.peer === peer else {
-                if self.peer === peer { self.service?.mediaFailed(CallStateMachine.connectFailedReason) }
-                return
+    /// The engine says when the punch gave up or a direct link dropped.
+    private func watchFipsLink(callId: String, peer: RTCPeerConnection) {
+        fipsWatch?.cancel()
+        fipsWatch = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                guard let self, self.peer === peer, let link = self.fipsLink else { return }
+                if let reason = await link.failure(callId: callId) {
+                    guard self.peer === peer else { return }
+                    self.service?.mediaFailed(reason)
+                    return
+                }
             }
-            let line = "candidate:1 1 udp 2130706431 127.0.0.1 \(port) typ host"
-            peer.add(RTCIceCandidate(sdp: line, sdpMLineIndex: 0, sdpMid: "0")) { _ in }
         }
     }
 

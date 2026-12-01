@@ -41,6 +41,8 @@ final class CallService: ObservableObject {
     /// WebRTC (A3). A test can swap in another driver.
     var media: CallMediaDriving? = CallMedia.shared
     weak var ringer: CallRinging? = CallRinger.shared
+    /// The engine side of the FIPS path (`CallPath`).
+    var fipsLink: CallFipsLink? = CallFipsEngine.shared
 
     let signaling = CallSignaling()
     /// The active account's hex pubkey the machine runs for (glare, R6).
@@ -79,12 +81,23 @@ final class CallService: ObservableObject {
 
     func call(_ peer: String, type: CallMediaType) {
         refreshSettings()
-        run(machine.initiate(peer: peer, type: type))
+        let callId = UUID().uuidString.lowercased()
+        run(machine.initiate(peer: peer, type: type, callId: callId, ownFips: ownFips(callId: callId, type: type)))
     }
 
-    func accept() { run(machine.accept()) }
+    func accept() {
+        guard let session = machine.session else { return }
+        run(machine.accept(ownFips: ownFips(callId: session.callId, type: session.type)))
+    }
     func decline() { run(machine.reject()) }
     func hangup() { run(machine.hangup()) }
+
+    /// This device's `fips` tag when it may take the FIPS path for this call.
+    private func ownFips(callId: String, type: CallMediaType) -> NIPACFipsTag? {
+        guard let link = fipsLink,
+              CallPath.mayOffer(engineReady: link.isReady, type: type, callId: callId) else { return nil }
+        return link.ownTag(callId: callId, accountPubkey: machine.ownPubkey)
+    }
 
     // MARK: - From the media layer
 
@@ -101,7 +114,9 @@ final class CallService: ObservableObject {
     private func receive(_ event: NIPACEvent) {
         refreshSettings()
         let now = Int64(Date().timeIntervalSince1970)
-        run(machine.receive(event, now: now, trusted: Self.mayRing))
+        let link = fipsLink
+        run(machine.receive(event, now: now, trusted: Self.mayRing,
+                            verifyFips: { tag, callId, sender in link?.verify(tag, callId: callId, accountPubkey: sender) ?? false }))
     }
 
     /// Logen: the callee must follow the caller. Blocked or muted people

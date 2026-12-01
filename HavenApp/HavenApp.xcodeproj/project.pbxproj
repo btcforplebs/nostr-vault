@@ -911,6 +911,7 @@
 		51AFD9FFCB02E5638830DEF3 /* HavenConfig+VaultWhitelist.swift in Sources */ = {isa = PBXBuildFile; fileRef = F15FF0204E747F1C394AD0BB /* HavenConfig+VaultWhitelist.swift */; };
 		51B97456F51C47EEA17B69BA /* VaultActivityBeside.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD4B45DE383F6C996BFC0A51 /* VaultActivityBeside.swift */; };
 		51C497337C343316D3135D02 /* ProfileShareTarget.swift in Sources */ = {isa = PBXBuildFile; fileRef = E8F22A484AF66D3490824187 /* ProfileShareTarget.swift */; };
+		51E5929F408073184CE87087 /* CallFipsEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = E65CD55394FDEDD309DD354D /* CallFipsEngine.swift */; };
 		51ED58D5C396F531FC08B75B /* HavenConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3056CC16711F7E38B7FE86D /* HavenConfig.swift */; };
 		5225EC4BD08C0F185F7B7B30 /* ConnectSignerSheetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D90F258B03CA96463A4353B3 /* ConnectSignerSheetView.swift */; };
 		52354B9B9006C7923DD76781 /* MediaMosaicColumns.swift in Sources */ = {isa = PBXBuildFile; fileRef = 042742C979389E4F4D6BB56C /* MediaMosaicColumns.swift */; };
@@ -1702,6 +1703,7 @@
 		983E81479BB7A8A339A8C2B0 /* LiveVaultModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = E34F684D84B863A32B13A13E /* LiveVaultModel.swift */; };
 		98403BF75A4FE842A9748931 /* CopyAccountsSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A4CAA77B6208DA3C7EB9678 /* CopyAccountsSync.swift */; };
 		9843970E4AFB5058A6BB47DD /* AddAccountSheetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6986294C2B9AC5332FFCB4DB /* AddAccountSheetView.swift */; };
+		98828902EBB606BD120C2AD1 /* CallFipsEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = E65CD55394FDEDD309DD354D /* CallFipsEngine.swift */; };
 		988F4B014B37AFF96E1896AA /* EveryoneBanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE754D297405B0C13943D892 /* EveryoneBanner.swift */; };
 		98A659532B2E94490D20323B /* KeyCopyButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4CB279C69122756581C1AAC2 /* KeyCopyButton.swift */; };
 		98A99ED17D681E7ADA2508A4 /* UserStatusPublisher.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C7A2A3CB521D10A7E697FAB /* UserStatusPublisher.swift */; };
@@ -4240,6 +4242,7 @@
 		E555C9A2CBCD365E4DA64152 /* AudioComments.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioComments.swift; sourceTree = "<group>"; };
 		E5847FCB8D5923D4758DFB15 /* NWCService+Balance.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "NWCService+Balance.swift"; sourceTree = "<group>"; };
 		E6123D97505D017C00A6C40C /* MyDevicesCheckGate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MyDevicesCheckGate.swift; sourceTree = "<group>"; };
+		E65CD55394FDEDD309DD354D /* CallFipsEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallFipsEngine.swift; sourceTree = "<group>"; };
 		E662ABBCA6DC83B396C0F5CE /* UseNostrKeyStep.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UseNostrKeyStep.swift; sourceTree = "<group>"; };
 		E680C50EB51C30D009823043 /* DeletedPostsStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeletedPostsStore.swift; sourceTree = "<group>"; };
 		E6994FBE1A1A518CB8E69AF9 /* MenuBarView+Overlays.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MenuBarView+Overlays.swift"; sourceTree = "<group>"; };
@@ -5930,6 +5933,7 @@
 			children = (
 				C22B1E28BBA4696C38FFA0FC /* CallAudioSession.swift */,
 				F71818E789761D1DF3F4EF3F /* CallCandidatePolicy.swift */,
+				E65CD55394FDEDD309DD354D /* CallFipsEngine.swift */,
 				C71266BD3609787AD5E93F53 /* CallGiftWrap.swift */,
 				9B91FE2FAC5E303DF5A94417 /* CallIceBuffer.swift */,
 				9394E673F265A905D0867D8C /* CallMedia.swift */,
@@ -6934,6 +6938,7 @@
 				E2343244EE1406F24D418E5C /* CallAudioSession.swift in Sources */,
 				4F265AC3C5DEB93D79C47A89 /* CallBar.swift in Sources */,
 				9E4A1B0D508C320180C65F91 /* CallCandidatePolicy.swift in Sources */,
+				98828902EBB606BD120C2AD1 /* CallFipsEngine.swift in Sources */,
 				4A29ABF0E807D9A3BC92ADAC /* CallGiftWrap.swift in Sources */,
 				93ADD15D7A38A9D3B9ED1B0F /* CallIceBuffer.swift in Sources */,
 				32A750C6FF420F2335CC48CE /* CallMedia.swift in Sources */,
@@ -8382,6 +8387,7 @@
 				D17D3BDC1B4CF73DD3578F99 /* CallAudioSession.swift in Sources */,
 				38E23BEA36718544FE0FCF96 /* CallBar.swift in Sources */,
 				BB3B6A0A40BA8C6A1AF43FEA /* CallCandidatePolicy.swift in Sources */,
+				51E5929F408073184CE87087 /* CallFipsEngine.swift in Sources */,
 				1F07E6DFFDA89BA2A01FC803 /* CallGiftWrap.swift in Sources */,
 				10AC04882A5667D43244B134 /* CallIceBuffer.swift in Sources */,
 				DB6D18780358348874AC09AF /* CallMedia.swift in Sources */,
