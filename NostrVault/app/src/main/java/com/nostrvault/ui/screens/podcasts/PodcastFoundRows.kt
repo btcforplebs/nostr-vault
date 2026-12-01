@@ -18,8 +18,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
@@ -32,87 +30,46 @@ import androidx.compose.ui.unit.sp
 import com.nostrvault.data.model.FeedProfile
 import com.nostrvault.data.podcast.DiscoveredPodcastFeed
 import com.nostrvault.data.podcast.PodcastDiscoveryIndex
-import com.nostrvault.data.podcast.PodcastFeedLoader
 import com.nostrvault.data.podcast.PodcastId
 import com.nostrvault.data.podcast.PodcastMention
 import com.nostrvault.data.podcast.PodcastShowRef
-import com.nostrvault.ui.screens.music.MusicSectionTitle
-import com.nostrvault.ui.screens.music.MusicSpinner
 import com.nostrvault.ui.theme.Ink
 import com.nostrvault.ui.theme.PrimaryText
 import com.nostrvault.ui.theme.SecondaryText
 
 /**
- * "From your follows": shows your follows and Hop 2 list, publish and talk
- * about, from B5's discovery (WoT gate already applied). Listed feeds show
- * their own title and cover once fetched; episodes people only mentioned
- * (usually Fountain notes, no audio link on Nostr) link out.
- * Apple twin: PodcastFollowsSection.swift.
+ * A show your follows or Hop 2 shared: a Nostr show, or an RSS feed someone
+ * listed or linked. A feed's title and cover come from the feed itself,
+ * fetched as the row appears; a feed whose publisher asked apps not to list it
+ * (`itunes:block`) is left out by [PodcastsPageFilter]. Apple twin: PodcastFoundRow.
  */
 @Composable
-fun PodcastFollowsSection(model: PodcastsViewModel) {
-    val result by model.discovery.result.collectAsState()
-    val loading by model.discovery.isLoading.collectAsState()
-    val profiles by model.profiles.collectAsState()
-    LaunchedEffect(Unit) { model.discovery.loadIfNeeded() }
-    LaunchedEffect(result) {
-        model.loadProfiles(
-            result.shows.mapNotNull { it.people.pubkeys.firstOrNull() } +
-                result.feeds.mapNotNull { it.people.pubkeys.firstOrNull() } +
-                result.mentions.mapNotNull { it.people.pubkeys.firstOrNull() },
-        )
-    }
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        if (result.isEmpty) {
-            PodcastEmptyState(
-                icon = { Icon(Icons.Filled.Mic, contentDescription = null, tint = SecondaryText, modifier = Modifier.size(30.dp)) },
-                title = if (loading) "Looking for shows…" else "No shows yet",
-                text = "Shows people you follow list, publish or talk about on Nostr appear here.",
-            )
-        } else {
-            if (result.shows.isNotEmpty() || result.feeds.isNotEmpty()) {
-                MusicSectionTitle("Shows")
-                result.shows.forEach { show ->
-                    PodcastShowRow(
-                        title = show.title ?: "Podcast on Nostr",
-                        subtitle = PodcastPeopleLine.text(show.people, "Shared", profiles),
-                        art = show.imageUrl?.let(PodcastDiscoveryIndex::httpUrl),
-                        badge = "Nostr",
-                    ) { PodcastsTabState.open(PodcastsPage.Show(PodcastShowRef.Nostr(show.pubkey))) }
-                }
-                result.feeds.forEach { feed -> PodcastDiscoveredFeedRow(feed, model, profiles) }
-            }
-            if (result.mentions.isNotEmpty()) {
-                MusicSectionTitle("Mentioned")
-                result.mentions.forEach { PodcastMentionRow(it, profiles) }
-            }
+fun PodcastFoundRow(row: PodcastsFound, model: PodcastsViewModel, profiles: Map<String, FeedProfile>) {
+    when (row) {
+        is PodcastsFound.Nostr -> PodcastShowRow(
+            title = row.show.title ?: "Podcast on Nostr",
+            subtitle = PodcastPeopleLine.text(row.show.people, "Shared", profiles),
+            art = row.show.imageUrl?.let(PodcastDiscoveryIndex::httpUrl),
+            badge = "Nostr",
+        ) { PodcastsTabState.open(PodcastsPage.Show(PodcastShowRef.Nostr(row.show.pubkey))) }
+        is PodcastsFound.Feed -> {
+            val feed = row.feed
+            // Fetched as the row scrolls into view; the page's list is lazy, so rows below the fold wait.
+            LaunchedEffect(feed.url) { model.loadFeed(feed.url) }
+            val parsed = row.parsed
+            val verb = if (DiscoveredPodcastFeed.Source.FAVORITES in feed.sources) "Listed" else "Linked"
+            PodcastShowRow(
+                title = parsed?.title?.takeIf { it.isNotBlank() } ?: PodcastFormat.host(feed.url),
+                subtitle = PodcastPeopleLine.text(feed.people, verb, profiles),
+                art = parsed?.imageUrl?.let(PodcastDiscoveryIndex::httpUrl),
+            ) { PodcastsTabState.open(PodcastsPage.Show(PodcastShowRef.Feed(feed.url))) }
         }
-        if (loading) MusicSpinner()
     }
-}
-
-/**
- * An RSS feed someone listed or linked. Its title and cover come from the feed
- * itself, fetched as the row appears; a feed whose publisher asked apps not to
- * list it (`itunes:block`) is left out.
- */
-@Composable
-private fun PodcastDiscoveredFeedRow(feed: DiscoveredPodcastFeed, model: PodcastsViewModel, profiles: Map<String, FeedProfile>) {
-    val states by model.feeds.states.collectAsState()
-    LaunchedEffect(feed.url) { model.loadFeed(feed.url) }
-    val parsed = (states[com.nostrvault.data.podcast.PodcastSubscription.feedKey(feed.url)] as? PodcastFeedLoader.State.Loaded)?.feed
-    if (parsed?.isBlocked == true) return
-    val verb = if (DiscoveredPodcastFeed.Source.FAVORITES in feed.sources) "Listed" else "Linked"
-    PodcastShowRow(
-        title = parsed?.title?.takeIf { it.isNotBlank() } ?: PodcastFormat.host(feed.url),
-        subtitle = PodcastPeopleLine.text(feed.people, verb, profiles),
-        art = parsed?.imageUrl?.let(PodcastDiscoveryIndex::httpUrl),
-    ) { PodcastsTabState.open(PodcastsPage.Show(PodcastShowRef.Feed(feed.url))) }
 }
 
 /** An episode or show people mentioned with NIP-73 tags; usually no audio on Nostr, so it opens its web page. */
 @Composable
-private fun PodcastMentionRow(mention: PodcastMention, profiles: Map<String, FeedProfile>) {
+fun PodcastMentionRow(mention: PodcastMention, profiles: Map<String, FeedProfile>) {
     val uri = LocalUriHandler.current
     val link = mention.hint?.let(PodcastDiscoveryIndex::httpUrl)
     val isEpisode = mention.podcastId is PodcastId.Episode
