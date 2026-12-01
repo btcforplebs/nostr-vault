@@ -6,7 +6,7 @@ import UIKit
 /// Zaps the artist the default amount; long-press picks one. The same zap
 /// as a profile's Zap pill: to the person, not to a note. Hidden while the
 /// artist's profile has no lightning address.
-struct ArtistZapPill: View {
+struct AudioZapPill: View {
     let pubkey: String
     let artist: String
     var inset: CGFloat = 14
@@ -74,7 +74,7 @@ struct ArtistZapPill: View {
                 await MainActor.run { burst = true }
             } catch {
                 #if DEBUG
-                print("ArtistZapPill: Zap failed: \(error)")
+                print("AudioZapPill: Zap failed: \(error)")
                 #endif
             }
         }

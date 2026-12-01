@@ -294,7 +294,7 @@ struct NowPlayingView: View {
                     MusicArtistKey.share(song, into: $sheet)
                 }
                 if let artistHex {
-                    ArtistZapPill(pubkey: artistHex, artist: song.artist, inset: inset)
+                    AudioZapPill(pubkey: artistHex, artist: song.artist, inset: inset)
                 }
             } else if let host = track.hostPubkey {
                 if let stream = player.liveStream {
