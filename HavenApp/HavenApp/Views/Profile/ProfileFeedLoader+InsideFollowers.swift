@@ -41,6 +41,19 @@ extension ProfileFeedLoader {
             ? "—" : ProfileFormat.shortInt(count) + "+"
     }
 
+    /// Every follower, in your web or not, for "· M total" (Logen
+    /// 2026-12-01). Nil while nothing is known: the header then leaves it out.
+    var followersTotal: FollowerTotal? {
+        let inside = usesOwnLedger ? (ownLedgerCount ?? insideFollowers.count) : insideFollowers.count
+        return FollowerTotal.pick(vertex: vertexFollowerCount, relayCount: relayFollowerCount,
+                                  streamed: followersCount, inside: inside)
+    }
+
+    /// "1.3K" or "900+": the total's own text, nil when unknown.
+    var followersTotalText: String? {
+        followersTotal.map { ProfileFormat.shortInt($0.count) + ($0.partial ? "+" : "") }
+    }
+
     /// Your own ledger, less followers outside your web. Runs off main.
     static func insideLedgerCount(owner: String, gate: WebGate.Web) async -> Int? {
         await Task.detached(priority: .userInitiated) {
