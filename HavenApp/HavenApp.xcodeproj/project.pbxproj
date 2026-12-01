@@ -566,6 +566,7 @@
 		3208D3B22DE1AA8D963D030B /* LeaveNostrForeverView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B08D21E9A541EB40D045D137 /* LeaveNostrForeverView.swift */; };
 		32174E530F51223398BEAAE9 /* MarketplaceFeedService.swift in Sources */ = {isa = PBXBuildFile; fileRef = AECAA69E57DB3F7947D9032C /* MarketplaceFeedService.swift */; };
 		321F6C9A4B91AB71059FD83E /* PrivateCopiesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8FA86449BB36268EF0B29217 /* PrivateCopiesView.swift */; };
+		3225874960749828C1CFC25B /* AudioTopBarGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = A873211A72C9B601324AE498 /* AudioTopBarGate.swift */; };
 		323C9A8D4BB10E1CCE5CBCC9 /* PodcastPlayback.swift in Sources */ = {isa = PBXBuildFile; fileRef = EECB364622917D869ACFD49E /* PodcastPlayback.swift */; };
 		3242652E93E3319F20522E09 /* VaultEngagement.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10FAB057E10D3468126BB35 /* VaultEngagement.swift */; };
 		3245F13DE8F79F62D48AA7DE /* MediaTileFace.swift in Sources */ = {isa = PBXBuildFile; fileRef = 386C4E65A0BCCD9FB26A0289 /* MediaTileFace.swift */; };
@@ -1844,6 +1845,7 @@
 		A4A71FFD80B4FAC684A73957 /* PodcastFollowsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 23E9103F9DAE3A50BE7E1BC9 /* PodcastFollowsSection.swift */; };
 		A4BAA99F88D98EE2DD56E3E3 /* LiveStreamFullScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D84FADCC2EC4A2CB21D6008 /* LiveStreamFullScreen.swift */; };
 		A4CC418BB19F41A7C051EF00 /* EngagementTracker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 01EFA5F14E595113B47E8FC2 /* EngagementTracker.swift */; };
+		A4E8C9F0F9B13C6F0BAF7395 /* AudioTopBarGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = A873211A72C9B601324AE498 /* AudioTopBarGate.swift */; };
 		A508E036FAB3F12B766FA245 /* PairShowQRView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2CD384C3591A5893EF389394 /* PairShowQRView.swift */; };
 		A5260DF54304F7D0526CBCC2 /* ConfigService+RemoveAccount.swift in Sources */ = {isa = PBXBuildFile; fileRef = 44DC7DB305AB98F165B93248 /* ConfigService+RemoveAccount.swift */; };
 		A52B7BB20299FC9CE9034A80 /* RecipeShareHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6AA56C80CEA5467926CDEEA4 /* RecipeShareHandler.swift */; };
@@ -3914,6 +3916,7 @@
 		A83D457E26F0DF095EFF3FAB /* ProfileNoteList.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileNoteList.swift; sourceTree = "<group>"; };
 		A847A4A1309C29C8E4E27F93 /* RelayLogPump.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayLogPump.swift; sourceTree = "<group>"; };
 		A85E435417789F6ABE84846C /* FeedActions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedActions.swift; sourceTree = "<group>"; };
+		A873211A72C9B601324AE498 /* AudioTopBarGate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioTopBarGate.swift; sourceTree = "<group>"; };
 		A881B1453D48D90B2F1242FA /* RelayAccessSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayAccessSettingsView.swift; sourceTree = "<group>"; };
 		A8E283F2A760528B684CF8EA /* WotMiniPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WotMiniPanel.swift; sourceTree = "<group>"; };
 		A8FEFBCD65FD1B5DD5E43FD3 /* BlossomSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BlossomSettingsView.swift; sourceTree = "<group>"; };
@@ -5104,6 +5107,7 @@
 				5F4CFCA4535A83D3503D9586 /* AudioSkipTransport.swift */,
 				DD1B69769661A394E902EC75 /* AudioTabState.swift */,
 				9BE86AF971585A31DD090E76 /* AudioToolbarButtons.swift */,
+				A873211A72C9B601324AE498 /* AudioTopBarGate.swift */,
 				43FFB476C2061075F76562FA /* AudioZapPill.swift */,
 				4EF5B528274C736181249882 /* NostrMusicSection.swift */,
 				F94E5D63642FCC484E662257 /* NostrTrackList.swift */,
@@ -6900,6 +6904,7 @@
 				6EACC954E5C4121CD7BE1C3E /* AudioSkipTransport.swift in Sources */,
 				4ABEA102E3ABED0556248167 /* AudioTabState.swift in Sources */,
 				7CFA89B98D9AA2A6E0AE2D46 /* AudioToolbarButtons.swift in Sources */,
+				A4E8C9F0F9B13C6F0BAF7395 /* AudioTopBarGate.swift in Sources */,
 				2C044A4ED5F3C309B1E8B4E2 /* AudioZapItem.swift in Sources */,
 				EAF2064708915C9061099DA9 /* AudioZapPill.swift in Sources */,
 				71DE4A482D94D5FC8A9C6B16 /* AuthorQuickMenu.swift in Sources */,
@@ -8358,6 +8363,7 @@
 				D24CE81F1F4BEE38138E68E7 /* AudioSkipTransport.swift in Sources */,
 				E46043E1D4503AC589AFA39E /* AudioTabState.swift in Sources */,
 				96D3A6F604F7602D70D0CAD5 /* AudioToolbarButtons.swift in Sources */,
+				3225874960749828C1CFC25B /* AudioTopBarGate.swift in Sources */,
 				B07D9AD6E446B0F8A67012AE /* AudioZapItem.swift in Sources */,
 				F2E4A96B0D295FF45E75BD2C /* AudioZapPill.swift in Sources */,
 				DB1158550F7E716883D5BF64 /* AuthorQuickMenu.swift in Sources */,
