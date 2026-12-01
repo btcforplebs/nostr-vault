@@ -40,6 +40,7 @@ import com.nostrvault.ui.theme.lightOr
  */
 @Composable
 fun MiniPlayerBar(actions: MusicActions, modifier: Modifier = Modifier) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val track by MusicPlayer.current.collectAsState()
     val playing by MusicPlayer.isPlaying.collectAsState()
     val buffering by MusicPlayer.isBuffering.collectAsState()
@@ -74,11 +75,15 @@ fun MiniPlayerBar(actions: MusicActions, modifier: Modifier = Modifier) {
                 onClickLabel = when {
                     minimizedStream != null -> "Open the live stream"
                     t.isVideo -> "Open the video"
+                    t.isWeb -> "Open the page"
                     else -> "Open the player"
                 },
             ) {
                 if (minimizedStream != null) {
                     com.nostrvault.ui.components.LiveStreamRouter.open(minimizedStream)
+                } else if (t.isWeb) {
+                    // A minimized web page opens again as the page, not reloaded (Audio plan B9).
+                    com.nostrvault.service.music.WebPageSource.reopen(context)
                 } else if (t.isVideo) {
                     // A minimized clip opens full screen again at the bar's time.
                     com.nostrvault.ui.components.SharedVideoRouter.open()
@@ -110,13 +115,21 @@ fun MiniPlayerBar(actions: MusicActions, modifier: Modifier = Modifier) {
             }
             // Sharing the row with a floating button leaves no room for skip;
             // play and ✕ stay, and skip lives in the full player. iOS: compact.
-            if (!t.isLive && !t.isVideo && com.nostrvault.ui.navigation.FloatingButtonRow.reservedWidth == 0.dp) {
+            if (t.isWeb && !t.isLive && com.nostrvault.ui.navigation.FloatingButtonRow.reservedWidth == 0.dp) {
+                // Episodes on a web page: back 15 s and forward 30 s in place of next.
+                IconButton(onClick = { MusicPlayer.skipWeb(-15.0) }, modifier = Modifier.size(44.dp)) {
+                    Icon(Icons.Filled.Replay, contentDescription = "Back 15 seconds", tint = PrimaryText)
+                }
+                IconButton(onClick = { MusicPlayer.skipWeb(30.0) }, modifier = Modifier.size(44.dp)) {
+                    Icon(Icons.Filled.FastForward, contentDescription = "Forward 30 seconds", tint = PrimaryText)
+                }
+            } else if (!t.isLive && !t.isVideo && !t.isWeb && com.nostrvault.ui.navigation.FloatingButtonRow.reservedWidth == 0.dp) {
                 IconButton(onClick = MusicPlayer::next, enabled = hasNext, modifier = Modifier.size(44.dp)) {
                     Icon(Icons.Filled.SkipNext, contentDescription = "Next song", tint = if (hasNext) PrimaryText else SecondaryText.copy(alpha = 0.35f))
                 }
             }
             IconButton(onClick = MusicPlayer::stop, modifier = Modifier.size(44.dp)) {
-                Icon(Icons.Filled.Close, contentDescription = "Stop music", tint = SecondaryText)
+                Icon(Icons.Filled.Close, contentDescription = if (t.isWeb) "Close page" else "Stop music", tint = SecondaryText)
             }
         }
         if (!t.isLive && duration > 0) {
