@@ -34,6 +34,8 @@ class CallSessionTest {
     private class FakeAlerts : CallAlerts {
         var ringing = false
         var releases = 0
+        val states = mutableListOf<String>()
+        override fun onState(state: CallState) { states += state::class.simpleName!! }
         override fun startRinging(state: CallState.Incoming) { ringing = true }
         override fun stopRinging() { ringing = false }
         override fun release() { releases++; ringing = false }
@@ -74,6 +76,8 @@ class CallSessionTest {
         s.hangup(); runCurrent()
         assertEquals(NipAcKind.HANGUP, sent.last().kind)
         assertEquals(1, media.releases); assertEquals(1, alerts.releases)
+        // The foreground service follows the call: it hears every state, in order.
+        assertEquals(listOf("Offering", "Connecting", "Connected", "Ended"), alerts.states)
         advanceTimeBy(CallSettings.ENDED_SHOW_MS + 10); runCurrent()
         assertEquals(CallState.Idle, s.state.value)
     }

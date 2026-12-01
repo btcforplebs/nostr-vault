@@ -33,6 +33,16 @@
     <!-- Camera (QR scanning, profile photos) — optional so the app still
          installs on camera-less devices (ChromeOS, some tablets). -->
     <uses-permission android:name="android.permission.CAMERA" />
+
+    <!-- Calls (NIP-AC, service/calls): the microphone, audio routing, and the
+         foreground service that keeps a call going with the app in the background. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
+    <uses-feature
+        android:name="android.hardware.microphone"
+        android:required="false" />
     <uses-feature
         android:name="android.hardware.camera"
         android:required="false" />
@@ -249,6 +259,13 @@
                 <action android:name="androidx.media3.session.MediaSessionService" />
             </intent-filter>
         </service>
+
+        <!-- A call in progress (service/calls/CallService): keeps the microphone
+             (and camera for video) while the app is in the background. -->
+        <service
+            android:name=".service.calls.CallService"
+            android:foregroundServiceType="microphone|camera"
+            android:exported="false" />
 
         <!-- Holds the foreground while RelayImportService imports notes;
              the relay service is stopped for the length of the import. -->

@@ -101,7 +101,10 @@ class CallSession(
 
     /** Runs [effects] in order. Must hold [mutex]. A media step that throws ends the call with its message. */
     private suspend fun apply(effects: List<CallEffect>, userInitiated: Boolean) {
-        if (machine.state != _state.value) log("state ${describe(machine.state)}")
+        if (machine.state != _state.value) {
+            log("state ${describe(machine.state)}")
+            runCatching { alerts.onState(machine.state) }
+        }
         _state.value = machine.state
         for (e in effects) {
             val more: List<CallEffect> = try {
@@ -126,7 +129,10 @@ class CallSession(
             }
             if (more.isNotEmpty()) apply(more, userInitiated)
         }
-        if (machine.state != _state.value) log("state ${describe(machine.state)}")
+        if (machine.state != _state.value) {
+            log("state ${describe(machine.state)}")
+            runCatching { alerts.onState(machine.state) }
+        }
         _state.value = machine.state
     }
 

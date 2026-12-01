@@ -29,6 +29,7 @@ class CallController @Inject constructor(
     private val signaling: CallSignaling,
     private val settingsStore: CallSettingsStore,
     private val feedService: dagger.Lazy<FeedService>,
+    private val alerts: AndroidCallAlerts,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val lock = Mutex()
@@ -36,9 +37,8 @@ class CallController @Inject constructor(
     private val _state = MutableStateFlow<CallState>(CallState.Idle)
     val state: StateFlow<CallState> = _state.asStateFlow()
 
-    // The WebRTC side (D1/D3) is injected here once it exists; until then every call fails with a reason.
+    // The WebRTC side (D3) is injected here once it exists; until then every call fails with a reason.
     private val media: CallMediaPort = CallMediaPort.None
-    private val alerts: CallAlerts = CallAlerts.None
     private var stateJob: kotlinx.coroutines.Job? = null
 
     private var started = false
