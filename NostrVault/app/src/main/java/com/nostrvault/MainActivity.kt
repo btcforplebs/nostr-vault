@@ -99,6 +99,7 @@ class MainActivity : FragmentActivity() {
     @Inject lateinit var relayImportService: com.nostrvault.service.RelayImportService
     @Inject lateinit var fipsMeshManager: FipsMeshManager
     @Inject lateinit var copyAccountsSync: com.nostrvault.fips.CopyAccountsSync
+    @Inject lateinit var callController: com.nostrvault.service.calls.CallController
 
     /** The one notification question's answer: push on only if allowed (NotificationAsk). */
     private val notificationPermissionLauncher =
@@ -200,6 +201,7 @@ class MainActivity : FragmentActivity() {
                     // complete, so a user who just finished the wizard heard no
                     // DMs until they opened the DM tab or reopened the app.
                     dmService.startIfNeeded()
+                    callController.start()
                 }
             }
 
@@ -531,6 +533,8 @@ class MainActivity : FragmentActivity() {
             // time the app returns to the foreground.
             dmService.startIfNeeded()
             dmService.syncOnForeground()
+            // Calls ring on the same message inbox relays (NIP-AC, service/calls).
+            callController.start()
         }
     }
 
