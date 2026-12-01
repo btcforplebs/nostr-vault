@@ -30,12 +30,26 @@ final class NIPACEventTests: XCTestCase {
         XCTAssertEqual(NIPACKind.allCases.map(\.rawValue), [25050, 25051, 25052, 25053, 25054, 25055])
     }
 
+    let sig128 = String(repeating: "ab", count: 64)
+
     func testFipsTagIsAppendedAndParsed() {
-        let fips = NIPACFipsTag(deviceNpub: "npub1device", signature: "sig")
+        let fips = NIPACFipsTag(deviceNpub: "npub1device", signature: sig128)
         let o = NIPACOutgoing(kind: .answer, callId: callId, content: "", recipients: [bob], wrapTo: [bob], extraTags: [fips.tag])
         XCTAssertEqual(NIPACFipsTag(tags: o.tags), fips)
-        XCTAssertNil(NIPACFipsTag(tags: [["fips", "not-an-npub", "sig"]]))
-        XCTAssertEqual(NIPACFipsTag.signedMessage(callId: "id", accountPubkey: "AB"), Data("idab".utf8))
+        XCTAssertNil(NIPACFipsTag(tags: [["fips", "not-an-npub", sig128]]))
+        XCTAssertNil(NIPACFipsTag(tags: [["fips", "npub1device", "short"]]), "a signature is 64 bytes")
+    }
+
+    /// The proof event's id matches nostr-tools' getEventHash for the same
+    /// event, so web and Android sign and check the same bytes.
+    func testFipsProofIdMatchesNostrTools() {
+        let device = "79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
+        XCTAssertEqual(NIPACFipsTag.proofId(deviceHex: device, callId: callId, accountPubkey: bob.uppercased()),
+                       "bcefd7ef3145e0a95f0e9138a2bfc90b52f62c29374b5f554d0d04987d7e9afc")
+        let tag = NIPACFipsTag(deviceNpub: "npub1x", signature: "22cb14d82c062a148e42cbdee0869b1b5172365f19112f118451ebd7ba35936f16af4e32d864a3cdd9c67e3dc5c15e44e4da4f70c835666a6f8962c3d72525f8")
+        let json = tag.proofEventJSON(deviceHex: device, callId: callId, accountPubkey: bob)!
+        XCTAssertTrue(json.contains("\"created_at\":0") && json.contains("\"kind\":21242"))
+        XCTAssertTrue(json.contains("bcefd7ef3145e0a95f0e9138a2bfc90b52f62c29374b5f554d0d04987d7e9afc"))
     }
 
     // MARK: - Parsing

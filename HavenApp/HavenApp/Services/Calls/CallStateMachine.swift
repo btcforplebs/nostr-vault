@@ -51,8 +51,13 @@ struct CallSession: Equatable {
     let isCaller: Bool
     /// The caller's SDP offer, kept while ringing (callee only).
     var remoteOffer: String?
-    /// The peer's `fips` tag, for the FIPS path (A3, behind a switch).
+    /// The peer's `fips` tag, and whether its device proof checked out.
     var remoteFips: NIPACFipsTag?
+    var remoteFipsVerified = false
+    /// This device's tag, on the offer (caller) or the answer (callee).
+    var ownFips: NIPACFipsTag?
+    /// Decided at Accept (callee) or on the answer (caller): `CallPath.pick`.
+    var path: CallPath = .stunOnly
 }
 
 enum CallTimer: Equatable {
@@ -123,18 +128,29 @@ struct CallStateMachine {
 
     // MARK: - Your actions
 
-    mutating func initiate(peer: String, type: CallMediaType, callId: String = UUID().uuidString.lowercased()) -> [CallEffect] {
+    /// `ownFips`: this device's tag when it may take the FIPS path
+    /// (`CallPath.mayOffer`); it goes on the offer.
+    mutating func initiate(peer: String, type: CallMediaType, callId: String = UUID().uuidString.lowercased(),
+                           ownFips: NIPACFipsTag? = nil) -> [CallEffect] {
         let peer = peer.lowercased()
         guard phase == .idle, peer != ownPubkey, !peer.isEmpty else { return [] }
-        let new = CallSession(callId: callId, peer: peer, type: type, isCaller: true)
+        var new = CallSession(callId: callId, peer: peer, type: type, isCaller: true)
+        new.ownFips = ownFips
         startSession(new)
         phase = .offering
         remoteCandidates.openSession(peer: peer)
         return [.startMedia(new), .schedule(.ring, callId: callId, seconds: settings.ringSeconds)]
     }
 
-    mutating func accept() -> [CallEffect] {
-        guard phase == .incoming, let session else { return [] }
+    /// `ownFips`: this device's tag when it may take the FIPS path. Taken
+    /// only if the caller's verified tag is there too; then it goes on the
+    /// answer, else nothing about the device leaves.
+    mutating func accept(ownFips: NIPACFipsTag? = nil) -> [CallEffect] {
+        guard phase == .incoming, var session else { return [] }
+        session.path = CallPath.pick(ownTagged: ownFips != nil, remote: session.remoteFips,
+                                     remoteVerified: session.remoteFipsVerified)
+        session.ownFips = session.path.isFips ? ownFips : nil
+        self.session = session
         phase = .connecting
         // Candidates that came in while ringing move into the session (B8).
         remoteCandidates.openSession(peer: session.peer)
@@ -179,13 +195,14 @@ struct CallStateMachine {
             offerSent = true
             return [.send(NIPACOutgoing(kind: .offer, callId: session.callId, content: clean,
                                         recipients: [session.peer], wrapTo: [session.peer],
-                                        callType: session.type))]
+                                        callType: session.type, extraTags: session.ownFips.map { [$0.tag] } ?? []))]
         case .connecting where !session.isCaller && !answerSent:
             answerSent = true
             // Wrapped to you too: your other devices stop ringing (answered
             // elsewhere). The SDP has no address in it (scrubbed above).
             return [.send(NIPACOutgoing(kind: .answer, callId: session.callId, content: clean,
-                                        recipients: [session.peer], wrapTo: [session.peer, ownPubkey]))]
+                                        recipients: [session.peer], wrapTo: [session.peer, ownPubkey],
+                                        extraTags: session.ownFips.map { [$0.tag] } ?? []))]
                 + flushHeldCandidates()
         case .connecting, .connected:
             guard owesRenegotiationAnswer else { return [] }
@@ -214,7 +231,8 @@ struct CallStateMachine {
     /// A local ICE candidate. Held until the answer is sent or received; only
     /// public server-reflexive UDP ever leaves (`CallCandidatePolicy`).
     mutating func localCandidate(_ candidate: NIPACIceCandidate) -> [CallEffect] {
-        guard phase.isActive, let session, let allowed = CallCandidatePolicy.outgoing(candidate) else { return [] }
+        guard phase.isActive, let session, !session.path.isFips,
+              let allowed = CallCandidatePolicy.outgoing(candidate) else { return [] }
         guard mayTrickle else {
             if heldLocalCandidates.count < Self.heldCandidateCap { heldLocalCandidates.append(allowed) }
             return []
@@ -254,7 +272,8 @@ struct CallStateMachine {
             // Rang out: nothing is sent, so an unanswered caller learns nothing.
             return end(.missed)
         case (.connect, .connecting):
-            return mediaFailed(Self.connectFailedReason)
+            // The engine's words on the FIPS path; it never falls back.
+            return mediaFailed(session?.path.isFips == true ? CallFipsFailure.noDirectPath.reason : Self.connectFailedReason)
         case (.idle, .ended):
             clearSession()
             phase = .idle
@@ -268,7 +287,10 @@ struct CallStateMachine {
 
     /// An unwrapped, signature-checked NIP-AC event. `trusted` says whether
     /// its sender may ring you (you follow them, not blocked or muted).
-    mutating func receive(_ event: NIPACEvent, now: Int64, trusted: (String) -> Bool) -> [CallEffect] {
+    /// `verifyFips`: whether a `fips` tag's device proof holds for that call
+    /// and sender (`CallFipsLink.verify`); none means no FIPS path.
+    mutating func receive(_ event: NIPACEvent, now: Int64, trusted: (String) -> Bool,
+                          verifyFips: (NIPACFipsTag, String, String) -> Bool = { _, _, _ in false }) -> [CallEffect] {
         // Stale (or too far ahead) events never act (S12).
         guard abs(now - event.createdAt) <= Int64(settings.staleSeconds) else { return [] }
         // The same event from several relays acts once (S13).
@@ -279,9 +301,10 @@ struct CallStateMachine {
         if event.sender == ownPubkey { return receiveFromSelf(event) }
         guard event.recipients.contains(ownPubkey) else { return [] }
 
+        let fipsOK = event.fips.map { verifyFips($0, event.callId, event.sender) } ?? false
         switch event.kind {
-        case .offer: return receiveOffer(event, trusted: trusted)
-        case .answer: return receiveAnswer(event)
+        case .offer: return receiveOffer(event, trusted: trusted, fipsOK: fipsOK)
+        case .answer: return receiveAnswer(event, fipsOK: fipsOK)
         case .iceCandidate: return receiveCandidate(event, trusted: trusted)
         case .hangup: return receiveHangup(event)
         case .reject: return receiveReject(event)
@@ -303,7 +326,7 @@ struct CallStateMachine {
         }
     }
 
-    private mutating func receiveOffer(_ event: NIPACEvent, trusted: (String) -> Bool) -> [CallEffect] {
+    private mutating func receiveOffer(_ event: NIPACEvent, trusted: (String) -> Bool, fipsOK: Bool) -> [CallEffect] {
         // Strangers, group calls: dropped without a word (S2).
         guard !event.isGroupCall, trusted(event.sender),
               let type = event.callType, !endedCallIds.contains(event.callId) else { return [] }
@@ -314,21 +337,26 @@ struct CallStateMachine {
             return [.send(NIPACOutgoing(kind: .reject, callId: event.callId, content: "busy",
                                         recipients: [event.sender], wrapTo: [event.sender]))]
         }
-        let new = CallSession(callId: event.callId, peer: event.sender, type: type, isCaller: false,
+        var new = CallSession(callId: event.callId, peer: event.sender, type: type, isCaller: false,
                               remoteOffer: event.content, remoteFips: event.fips)
+        new.remoteFipsVerified = fipsOK
         startSession(new)
         phase = .incoming
         return [.ring(new), .schedule(.ring, callId: new.callId, seconds: settings.ringSeconds)]
     }
 
-    private mutating func receiveAnswer(_ event: NIPACEvent) -> [CallEffect] {
+    private mutating func receiveAnswer(_ event: NIPACEvent, fipsOK: Bool) -> [CallEffect] {
         guard var current = session, isFromPeer(event, current) else { return [] }
         switch phase {
         case .offering:
             phase = .connecting
             answerReceived = true
             current.remoteFips = event.fips
+            current.remoteFipsVerified = fipsOK
+            current.path = CallPath.pick(ownTagged: current.ownFips != nil, remote: event.fips, remoteVerified: fipsOK)
             session = current
+            // The engine carries it: nothing WebRTC gathered leaves.
+            if current.path.isFips { heldLocalCandidates = [] }
             return [.applyAnswer(event.content),
                     .schedule(.connect, callId: current.callId, seconds: settings.connectSeconds)]
                 + flushHeldCandidates()
@@ -345,7 +373,7 @@ struct CallStateMachine {
     private mutating func receiveCandidate(_ event: NIPACEvent, trusted: (String) -> Bool) -> [CallEffect] {
         guard let candidate = NIPACIceCandidate.parse(event.content) else { return [] }
         if let current = session, current.peer == event.sender {
-            guard current.callId == event.callId, phase.isActive else { return [] }
+            guard current.callId == event.callId, phase.isActive, !current.path.isFips else { return [] }
         } else if !trusted(event.sender) {
             // Only someone who may ring you gets anything held for later.
             return []
@@ -379,7 +407,7 @@ struct CallStateMachine {
 
     /// Caller: after the answer came. Callee: after the answer went.
     private var mayTrickle: Bool {
-        guard let session, phase == .connecting || phase == .connected else { return false }
+        guard let session, phase == .connecting || phase == .connected, !session.path.isFips else { return false }
         return session.isCaller ? answerReceived : answerSent
     }
 

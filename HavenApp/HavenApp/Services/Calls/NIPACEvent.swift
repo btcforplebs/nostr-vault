@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 
 // NIP-AC (nips #2301) call signaling: kinds 25050-25055, each signed by the
 // account and sent inside an ephemeral kind 21059 gift wrap (CallGiftWrap).
@@ -103,10 +104,18 @@ struct NIPACEvent: Equatable {
 
 /// The extra tag NV puts on offers and answers so the two FIPS engines can
 /// punch between device keys: `["fips", "<device npub>", "<device sig>"]`.
-/// Other NIP-AC clients ignore it. Parsed here; the signature is checked by
-/// `CallMedia` (A3) before any device key is allowed, and the FIPS path
-/// stays off until the engine's call grants land.
+/// Other NIP-AC clients ignore it.
+///
+/// The signature is the device key's Schnorr signature over the id of the
+/// proof event (`proofEvent`): kind 21242, `created_at` 0, tags
+/// `[["call-id", <call-id>], ["p", <account hex>]]`, content "". So the
+/// device agreed to this one call for this one account, and every platform
+/// signs and checks it with the NIP-01 tools it already has (Android twin:
+/// NipAcEvent.kt; web: nipac.js). Without it a caller could name someone
+/// else's device and point our engine at it.
 struct NIPACFipsTag: Equatable {
+    static let proofKind = 21242
+
     let deviceNpub: String
     let signature: String
 
@@ -117,18 +126,35 @@ struct NIPACFipsTag: Equatable {
 
     init?(tags: [[String]]) {
         guard let tag = tags.first(where: { $0.count >= 3 && $0[0] == "fips" }),
-              tag[1].hasPrefix("npub1"), !tag[2].isEmpty else { return nil }
+              tag[1].hasPrefix("npub1"), tag[2].count == 128 else { return nil }
         self.deviceNpub = tag[1]
-        self.signature = tag[2]
+        self.signature = tag[2].lowercased()
     }
 
     var tag: [String] { ["fips", deviceNpub, signature] }
 
-    /// What the device signs: the UTF-8 call-id followed by the UTF-8
-    /// lowercase hex account pubkey (hashed with SHA-256 by the signer).
-    /// Android and web must build the same bytes.
-    static func signedMessage(callId: String, accountPubkey: String) -> Data {
-        Data(callId.utf8) + Data(accountPubkey.lowercased().utf8)
+    /// The proof event's unsigned fields for `deviceHex`.
+    static func proofTags(callId: String, accountPubkey: String) -> [[String]] {
+        [["call-id", callId], ["p", accountPubkey.lowercased()]]
+    }
+
+    /// NIP-01 id of the proof event: what the device signs.
+    static func proofId(deviceHex: String, callId: String, accountPubkey: String) -> String? {
+        let array: [Any] = [0, deviceHex.lowercased(), 0, proofKind,
+                            proofTags(callId: callId, accountPubkey: accountPubkey), ""]
+        guard let data = try? JSONSerialization.data(withJSONObject: array, options: [.withoutEscapingSlashes]) else { return nil }
+        return NIPACHash.sha256Hex(data)
+    }
+
+    /// The whole proof event as JSON, for a NIP-01 verifier.
+    func proofEventJSON(deviceHex: String, callId: String, accountPubkey: String) -> String? {
+        guard let id = Self.proofId(deviceHex: deviceHex, callId: callId, accountPubkey: accountPubkey) else { return nil }
+        let event: [String: Any] = [
+            "id": id, "pubkey": deviceHex.lowercased(), "created_at": 0, "kind": Self.proofKind,
+            "tags": Self.proofTags(callId: callId, accountPubkey: accountPubkey), "content": "", "sig": signature,
+        ]
+        guard let data = try? JSONSerialization.data(withJSONObject: event) else { return nil }
+        return String(data: data, encoding: .utf8)
     }
 }
 
@@ -146,5 +172,11 @@ struct NIPACIceCandidate: Codable, Equatable {
 
     static func parse(_ json: String) -> NIPACIceCandidate? {
         try? JSONDecoder().decode(NIPACIceCandidate.self, from: Data(json.utf8))
+    }
+}
+
+enum NIPACHash {
+    static func sha256Hex(_ data: Data) -> String {
+        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
 }
