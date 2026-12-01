@@ -19,7 +19,7 @@ struct AudioBrowserView: View {
 
             switch tabs.tab {
             case .music: MusicBrowserView()
-            case .podcasts: AudioPodcastsPlaceholder()
+            case .podcasts: PodcastsTabView()
             }
         }
     }
