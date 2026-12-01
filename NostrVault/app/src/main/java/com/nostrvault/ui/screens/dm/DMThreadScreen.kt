@@ -113,7 +113,7 @@ class DMThreadViewModel @Inject constructor(
         }
         openedFor = hex
         messageField.clearText()
-        setAttachedImage(null)
+        tray.discardAll()
         _closedBySwitch.value = true
     }
 
@@ -136,8 +136,13 @@ class DMThreadViewModel @Inject constructor(
     private val _isSending = MutableStateFlow(false)
     val isSending = _isSending.asStateFlow()
 
-    private val _attachedImage = MutableStateFlow<Uri?>(null)
-    val attachedImage = _attachedImage.asStateFlow()
+    /** The photos and videos for the next message, up to 10 (DMMultiAttach). */
+    private val tray = DMAttachmentTray<Uri>(DMPastedImage::discard)
+    internal val attachments = tray.items
+
+    /** "Sending 2 of 5…" while a run of photos goes out. */
+    private val _sendStage = MutableStateFlow<String?>(null)
+    val sendStage = _sendStage.asStateFlow()
 
     /** Why this account can't use DMs, or null when it can. See DMService.dmUnavailable. */
     val dmUnavailable: StateFlow<String?> = dmService.dmUnavailable
@@ -175,11 +180,14 @@ class DMThreadViewModel @Inject constructor(
 
     fun setMessageText(text: String) { messageField.setTextAndPlaceCursorAtEnd(text) }
 
-    fun setAttachedImage(uri: Uri?) {
-        if (_attachedImage.value != uri) DMPastedImage.discard(_attachedImage.value)
-        _attachedImage.value = uri
+    /** Picked in order, up to 10; in NIP-04 one, replacing the one there. */
+    fun attach(uris: List<Uri>) {
+        if (uris.isEmpty() || _isSending.value) return
+        val added = tray.add(uris, _useNIP04.value)
+        if (added < uris.size) _sendError.value = "A message holds at most ${DMMultiAttach.MAX_ITEMS} photos or videos, so $added were added."
     }
-    fun clearAttachedImage() = setAttachedImage(null)
+    fun removeAttachment(id: Long) = tray.remove(id)
+    fun pickRoom() = tray.room(_useNIP04.value)
 
     /** A photo pasted, dropped or sent from the keyboard: copied, then attached like a picked one. */
     fun attachPastedImage(uri: Uri) {
@@ -189,7 +197,9 @@ class DMThreadViewModel @Inject constructor(
             if (copy == null) {
                 _sendError.value = "Couldn't read that photo."
             } else {
-                setAttachedImage(copy)
+                if (tray.add(listOf(copy), _useNIP04.value) == 0) {
+                    _sendError.value = "A message holds at most ${DMMultiAttach.MAX_ITEMS} photos or videos."
+                }
             }
         }
     }
@@ -199,7 +209,7 @@ class DMThreadViewModel @Inject constructor(
 
     override fun onCleared() {
         left = true
-        DMPastedImage.discard(_attachedImage.value)
+        if (!_isSending.value) tray.discardAll()
     }
 
     fun toggleProtocol() { _useNIP04.value = !_useNIP04.value }
@@ -211,8 +221,8 @@ class DMThreadViewModel @Inject constructor(
 
     fun sendMessage() {
         val text = messageField.text.toString().trim()
-        val image = _attachedImage.value
-        if ((text.isBlank() && image == null) || _isSending.value) return
+        val items = tray.items.value
+        if ((text.isBlank() && items.isEmpty()) || _isSending.value) return
         val account = openedFor
         if (!stillSameAccount(account)) return
         // Before the box is cleared: the text stays so the key can be taken out.
@@ -225,78 +235,64 @@ class DMThreadViewModel @Inject constructor(
         dmService.launchDetached {
             _isSending.value = true
             messageField.clearText()
-            _attachedImage.value = null
+            tray.clearFailures()
             var wordsSent = false
+            var failed = 0
             try {
-                // A NIP-17 photo or video is locked (kind 15, DMLockedPhoto): its words go first as
-                // their own message, the file one second after so it sorts below them.
-                if (image != null && !_useNIP04.value) {
-                    if (!stillSameAccount(account)) return@launchDetached
-                    DMLockedPhoto.send(context, image, text, counterpartyPubkey, blossomService, dmService) { wordsSent = true }
-                    DMPastedImage.discard(image)
-                    return@launchDetached
+                if (!_useNIP04.value) {
+                    // NIP-17: words as a kind 14, then each photo or video locked as its own kind 15, in
+                    // order (DMMultiSend); one that fails stays on the tray in red and the rest still go.
+                    failed = DMMultiSend.run(
+                        context, text, items, counterpartyPubkey, blossomService, dmService,
+                        stillOk = { stillSameAccount(account) },
+                        onWordsSent = { wordsSent = true },
+                        onProgress = { _sendStage.value = it },
+                        onSent = { tray.sent(it.id); DMPastedImage.discard(it.media) },
+                        onFailed = { item, reason -> tray.markFailed(item.id, reason) },
+                    )
+                } else {
+                    sendLegacy(text, items.firstOrNull(), account)
                 }
-                // The photo goes up first: a message naming a URL no server
-                // holds would reach them as a dead link (as iOS).
-                val imageUrl = image?.let { uploadImage(it) ?: throw DMPhotoUploadException() }
-                val content = buildString {
-                    append(text)
-                    if (imageUrl != null) {
-                        if (text.isNotEmpty()) append("\n")
-                        append(imageUrl)
-                    }
+                if (left && failed > 0) {
+                    val name = nostrService.profiles.value[counterpartyPubkey]?.bestName ?: counterpartyPubkey.take(8)
+                    notificationManager.showError(DMSendFailure.leftChatMediaFailure(name, failed))
+                    tray.discardAll()
                 }
-                // An account switch during the upload: it was written as the old account.
-                if (!stillSameAccount(account)) return@launchDetached
-                if (content.isNotEmpty()) {
-                    dmService.sendMessage(counterpartyPubkey, content, _useNIP04.value)
-                }
-                DMPastedImage.discard(image)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 if (left) {
                     // The chat was left: nowhere to hand it back, so say it didn't go.
-                    DMPastedImage.discard(image)
+                    tray.discardAll()
                     val name = nostrService.profiles.value[counterpartyPubkey]?.bestName ?: counterpartyPubkey.take(8)
-                    notificationManager.showError(DMSendFailure.leftChatFailure(name, image != null, e))
+                    notificationManager.showError(DMSendFailure.leftChatFailure(name, items.isNotEmpty(), e))
                     return@launchDetached
                 }
                 // Hand the message back unless something new was typed meanwhile (not words already sent).
                 if (messageField.text.isEmpty() && !wordsSent) messageField.setTextAndPlaceCursorAtEnd(text)
-                if (_attachedImage.value == null) _attachedImage.value = image else DMPastedImage.discard(image)
                 _sendError.value = DMSendFailure.message(e)
             } finally {
+                _sendStage.value = null
                 _isSending.value = false
             }
         }
     }
 
-    private suspend fun uploadImage(uri: Uri): String? = withContext(Dispatchers.IO) {
-        try {
-            val input = context.contentResolver.openInputStream(uri) ?: return@withContext null
-            val tempFile = File.createTempFile("dm_upload_", ".tmp", context.cacheDir)
-            tempFile.outputStream().use { out -> input.use { it.copyTo(out) } }
-            val contentType = context.contentResolver.getType(uri)
-                ?: DMPastedImage.mimeType(uri)
-                ?: "image/jpeg"
-            // A GIF keeps only its frames (NIP-04 sends it as a plain link; NIP-17 locks it, DMLockedPhoto).
-            if (stripGifInPlace(tempFile) == false) {
-                tempFile.delete()
-                return@withContext null
+    /** NIP-04 has no file message: the one photo or video is uploaded and its link goes in the text. */
+    private suspend fun sendLegacy(text: String, item: DMPickedItem<Uri>?, account: String) {
+        // The photo goes up first: a message naming a URL no server holds would reach them as a dead link (as iOS).
+        val imageUrl = item?.let { DMMultiSend.legacyLink(context, it.media, blossomService) ?: throw DMPhotoUploadException() }
+        val content = buildString {
+            append(text)
+            if (imageUrl != null) {
+                if (text.isNotEmpty()) append("\n")
+                append(imageUrl)
             }
-            if (!MediaPrivacy.removeLocation(tempFile, contentType)) {
-                tempFile.delete()
-                return@withContext null
-            }
-            val sha256 = blossomService.computeSHA256(tempFile)
-            val url = blossomService.uploadAndMirror(tempFile, sha256, contentType, toHomeVault = false)
-            tempFile.delete()
-            // A video's link carries its extension, so the other app shows a video.
-            if (url != null && DMVideo.isVideoMime(contentType)) DMAttachment.videoLink(url, DMVideo.extension(contentType)) else url
-        } catch (_: Exception) {
-            null
         }
+        // An account switch during the upload: it was written as the old account.
+        if (!stillSameAccount(account)) return
+        if (content.isNotEmpty()) dmService.sendMessage(counterpartyPubkey, content, true)
+        item?.let { tray.sent(it.id); DMPastedImage.discard(it.media) }
     }
 }
 
@@ -325,15 +321,20 @@ fun DMThreadScreen(
     val isSending by viewModel.isSending.collectAsState()
     val useNIP04 by viewModel.useNIP04.collectAsState()
     val hasNIP04Messages by viewModel.hasNIP04Messages.collectAsState()
-    val attachedImage by viewModel.attachedImage.collectAsState()
+    val attachments by viewModel.attachments.collectAsState()
+    val sendStage by viewModel.sendStage.collectAsState()
     val sendError by viewModel.sendError.collectAsState()
     val dmUnavailable by viewModel.dmUnavailable.collectAsState()
     val listState = rememberLazyListState()
     val colors = LocalNostrVaultColors.current
 
+    // Up to 10 at once, in the order picked (DMMultiAttach); NIP-04 takes one.
+    val imagesPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickMultipleVisualMedia(DMMultiAttach.MAX_ITEMS),
+    ) { uris -> viewModel.attach(uris) }
     val imagePicker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia(),
-    ) { uri -> uri?.let { viewModel.setAttachedImage(it) } }
+    ) { uri -> uri?.let { viewModel.attach(listOf(it)) } }
 
     sendError?.let { DMSendFailedDialog(it, onDismiss = viewModel::clearSendError) }
 
@@ -427,17 +428,18 @@ fun DMThreadScreen(
                     MessageInputBar(
                         field = viewModel.messageField,
                         isSending = isSending,
-                        attachedImage = attachedImage,
+                        attachments = attachments,
+                        sendStage = sendStage,
+                        canPick = viewModel.pickRoom() > 0,
                         onPasteImage = viewModel::attachPastedImage,
                         onNoClipboardPhoto = viewModel::noClipboardPhoto,
                         onSend = viewModel::sendMessage,
                         onPickImage = {
-                            imagePicker.launch(
-                                // Photos and videos from one button (Logen 2026-11-06).
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo),
-                            )
+                            // Photos and videos from one button (Logen 2026-11-06).
+                            val request = PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
+                            if (useNIP04) imagePicker.launch(request) else imagesPicker.launch(request)
                         },
-                        onClearImage = viewModel::clearAttachedImage,
+                        onRemove = viewModel::removeAttachment,
                     )
                 }
             }
@@ -714,45 +716,28 @@ private fun MessageBubble(
 private fun MessageInputBar(
     field: TextFieldState,
     isSending: Boolean,
-    attachedImage: Uri?,
+    attachments: List<DMPickedItem<Uri>>,
+    sendStage: String?,
+    canPick: Boolean,
     onPasteImage: (Uri) -> Unit,
     onNoClipboardPhoto: () -> Unit,
     onSend: () -> Unit,
     onPickImage: () -> Unit,
-    onClearImage: () -> Unit,
+    onRemove: (Long) -> Unit,
 ) {
     val colors = LocalNostrVaultColors.current
-    val canSend = (field.text.isNotBlank() || attachedImage != null) && !isSending
+    val canSend = (field.text.isNotBlank() || attachments.isNotEmpty()) && !isSending
 
     Surface(
         color = SecondaryGroupedBg,
         tonalElevation = 2.dp,
     ) {
         Column(modifier = Modifier.navigationBarsPadding()) {
-            // Attached image preview
-            attachedImage?.let { uri ->
-                Box(modifier = Modifier.padding(start = 12.dp, top = 8.dp)) {
-                    DMAttachmentThumbnail(
-                        uri = uri,
-                        modifier = Modifier
-                            .size(64.dp)
-                            .clip(RoundedCornerShape(10.dp)),
-                    )
-                    IconButton(
-                        onClick = onClearImage,
-                        enabled = !isSending,
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .size(22.dp),
-                    ) {
-                        Icon(
-                            imageVector = NostrVaultIcons.Dismiss,
-                            contentDescription = "Remove image",
-                            tint = PrimaryText,
-                            modifier = Modifier.size(16.dp),
-                        )
-                    }
-                }
+            sendStage?.let {
+                Text(it, color = SecondaryText, fontSize = 13.sp, modifier = Modifier.padding(start = 16.dp, top = 8.dp))
+            }
+            if (attachments.isNotEmpty()) {
+                DMAttachmentRow(attachments, isSending, onRemove)
             }
 
             Row(
@@ -762,7 +747,7 @@ private fun MessageInputBar(
                     .padding(horizontal = 12.dp, vertical = 8.dp),
             ) {
                 DMPhotoButton(
-                    enabled = !isSending,
+                    enabled = !isSending && canPick,
                     onPick = onPickImage,
                     onPaste = onPasteImage,
                     onNoPhoto = onNoClipboardPhoto,
@@ -776,10 +761,14 @@ private fun MessageInputBar(
 
                 Spacer(Modifier.width(8.dp))
 
-                // iOS: a white arrow in a filled circle, purple when it can send.
-                IconButton(
-                    onClick = onSend,
-                    enabled = canSend,
+                // iOS: a white arrow in a filled circle, purple when it can send; "Send 5" / "Retry 2" for several.
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .widthIn(min = 48.dp)
+                        .clip(CircleShape)
+                        .clickable(enabled = canSend, role = androidx.compose.ui.semantics.Role.Button, onClick = onSend),
                 ) {
                     if (isSending) {
                         CircularProgressIndicator(
@@ -788,22 +777,11 @@ private fun MessageInputBar(
                             color = colors.primary,
                         )
                     } else {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .size(34.dp)
-                                .background(
-                                    if (canSend) colors.primary else SecondaryText.copy(alpha = 0.25f),
-                                    CircleShape,
-                                ),
-                        ) {
-                            Icon(
-                                imageVector = NostrVaultIcons.ArrowUp,
-                                contentDescription = "Send",
-                                tint = OnAccent,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
+                        DMSendButtonFace(
+                            DMMultiAttach.label(attachments.size, attachments.count { it.failure != null }),
+                            enabled = canSend,
+                            accent = colors.primary,
+                        )
                     }
                 }
             }

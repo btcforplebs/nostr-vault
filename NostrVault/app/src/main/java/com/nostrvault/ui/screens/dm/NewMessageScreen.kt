@@ -93,8 +93,13 @@ class NewMessageViewModel @Inject constructor(
     private val _isSending = MutableStateFlow(false)
     val isSending: StateFlow<Boolean> = _isSending.asStateFlow()
 
-    private val _attachedImage = MutableStateFlow<Uri?>(null)
-    val attachedImage: StateFlow<Uri?> = _attachedImage.asStateFlow()
+    /** The photos and videos for the message, up to 10, sent in order (DMMultiAttach, as in a chat). */
+    private val tray = DMAttachmentTray<Uri>(DMPastedImage::discard)
+    internal val attachments: StateFlow<List<DMPickedItem<Uri>>> = tray.items
+
+    /** "Sending 2 of 5…" while a run of photos goes out. */
+    private val _sendStage = MutableStateFlow<String?>(null)
+    val sendStage: StateFlow<String?> = _sendStage.asStateFlow()
 
     /** Set when a send fails; the screen shows it in the "Failed to Send" alert. */
     private val _sendError = MutableStateFlow<String?>(null)
@@ -126,8 +131,8 @@ class NewMessageViewModel @Inject constructor(
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
     val canSend: StateFlow<Boolean> =
-        combine(_messageText, _selectedRecipient, _attachedImage, recipientBlocked) { msg, recipient, image, blocked ->
-            recipient != null && !blocked && (msg.trim().isNotEmpty() || image != null)
+        combine(_messageText, _selectedRecipient, tray.items, recipientBlocked) { msg, recipient, items, blocked ->
+            recipient != null && !blocked && (msg.trim().isNotEmpty() || items.isNotEmpty())
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
     init {
@@ -153,67 +158,48 @@ class NewMessageViewModel @Inject constructor(
 
     fun setMessageText(text: String) { _messageText.value = text }
 
-    fun setAttachedImage(uri: Uri?) { _attachedImage.value = uri }
-    fun clearAttachedImage() { _attachedImage.value = null }
+    fun attach(uris: List<Uri>) {
+        if (uris.isEmpty() || _isSending.value) return
+        val added = tray.add(uris, nip04 = false)
+        if (added < uris.size) _sendError.value = "A message holds at most ${DMMultiAttach.MAX_ITEMS} photos or videos, so $added were added."
+    }
+    fun removeAttachment(id: Long) = tray.remove(id)
+    fun pickRoom() = tray.room(nip04 = false)
+
+    override fun onCleared() {
+        if (!_isSending.value) tray.discardAll()
+    }
 
     fun send(onSent: (String) -> Unit) {
         val recipient = _selectedRecipient.value ?: return
         val text = _messageText.value.trim()
-        val image = _attachedImage.value
-        if ((text.isEmpty() && image == null) || _isSending.value) return
+        val items = tray.items.value
+        if ((text.isEmpty() && items.isEmpty()) || _isSending.value) return
 
         viewModelScope.launch {
             _isSending.value = true
-            try {
-                // A photo or video is locked (kind 15, DMLockedPhoto) like one sent from the thread.
-                if (image != null) {
-                    DMLockedPhoto.send(context, image, text, recipient, blossomService, dmService) {
-                        _messageText.value = "" // the words went: a failed photo must not send them twice
-                    }
-                } else {
-                    // A photo that failed to upload stops the send, as iOS does,
-                    // instead of sending the text alone or a blank DM.
-                    val imageUrl = image?.let { uploadImage(it) ?: throw DMPhotoUploadException() }
-                    val content = buildString {
-                        append(text)
-                        if (imageUrl != null) {
-                            if (text.isNotEmpty()) append("\n")
-                            append(imageUrl)
-                        }
-                    }
-                    if (content.isNotEmpty()) {
-                        dmService.sendDM(content, recipient)
-                    }
-                }
+            tray.clearFailures()
+            val failed = try {
+                // Words as a kind 14, then each photo or video locked as its own kind 15, in order
+                // (DMMultiSend, as in a chat); one that fails stays on the tray in red, with Retry.
+                DMMultiSend.run(
+                    context, text, items, recipient, blossomService, dmService,
+                    onWordsSent = { _messageText.value = "" }, // the words went: a retry must not send them twice
+                    onProgress = { _sendStage.value = it },
+                    onSent = { tray.sent(it.id); DMPastedImage.discard(it.media) },
+                    onFailed = { item, reason -> tray.markFailed(item.id, reason) },
+                )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                // The text and photo were never cleared, so they stay in the box.
+                // The words didn't go: they and the photos stay in the box.
                 _sendError.value = DMSendFailure.message(e)
                 return@launch
             } finally {
+                _sendStage.value = null
                 _isSending.value = false
             }
-            onSent(recipient)
-        }
-    }
-
-    private suspend fun uploadImage(uri: Uri): String? = withContext(Dispatchers.IO) {
-        try {
-            val input = context.contentResolver.openInputStream(uri) ?: return@withContext null
-            val tempFile = File.createTempFile("dm_upload_", ".tmp", context.cacheDir)
-            tempFile.outputStream().use { out -> input.use { it.copyTo(out) } }
-            val contentType = context.contentResolver.getType(uri) ?: "image/jpeg"
-            if (!MediaPrivacy.removeLocation(tempFile, contentType)) {
-                tempFile.delete()
-                return@withContext null
-            }
-            val sha256 = blossomService.computeSHA256(tempFile)
-            val url = blossomService.uploadAndMirror(tempFile, sha256, contentType, toHomeVault = false)
-            tempFile.delete()
-            url
-        } catch (_: Exception) {
-            null
+            if (failed == 0) onSent(recipient)
         }
     }
 }
@@ -231,7 +217,8 @@ fun NewMessageScreen(
     val messageText by viewModel.messageText.collectAsState()
     val isSending by viewModel.isSending.collectAsState()
     val canSend by viewModel.canSend.collectAsState()
-    val attachedImage by viewModel.attachedImage.collectAsState()
+    val attachments by viewModel.attachments.collectAsState()
+    val sendStage by viewModel.sendStage.collectAsState()
     val sendError by viewModel.sendError.collectAsState()
     val recipientBlocked by viewModel.recipientBlocked.collectAsState()
     val dmUnavailable by viewModel.dmUnavailable.collectAsState()
@@ -239,9 +226,10 @@ fun NewMessageScreen(
 
     sendError?.let { DMSendFailedDialog(it, onDismiss = viewModel::clearSendError) }
 
+    // Up to 10 at once, in the order picked (DMMultiAttach).
     val imagePicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.PickVisualMedia(),
-    ) { uri -> uri?.let { viewModel.setAttachedImage(it) } }
+        ActivityResultContracts.PickMultipleVisualMedia(DMMultiAttach.MAX_ITEMS),
+    ) { uris -> viewModel.attach(uris) }
 
     // iOS MessageComposerView: Cancel and the title on top, the recipient
     // card, the message, then a Send capsule at the bottom right. The photo
@@ -326,33 +314,11 @@ fun NewMessageScreen(
                     }
                 }
 
-                attachedImage?.let { uri ->
-                    Box(modifier = Modifier.padding(horizontal = 12.dp)) {
-                        AsyncImage(
-                            model = uri,
-                            contentDescription = "Attached image",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(max = 200.dp)
-                                .clip(RoundedCornerShape(10.dp)),
-                        )
-                        IconButton(
-                            onClick = { viewModel.clearAttachedImage() },
-                            enabled = !isSending,
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(8.dp)
-                                .size(24.dp),
-                        ) {
-                            Icon(
-                                imageVector = NostrVaultIcons.Dismiss,
-                                contentDescription = "Remove image",
-                                tint = Color.White,
-                                modifier = Modifier.size(22.dp),
-                            )
-                        }
-                    }
+                sendStage?.let {
+                    Text(it, color = SecondaryText, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp))
+                }
+                if (attachments.isNotEmpty()) {
+                    DMAttachmentRow(attachments, isSending, viewModel::removeAttachment)
                 }
             }
 
@@ -373,11 +339,11 @@ fun NewMessageScreen(
                             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo),
                         )
                     },
-                    enabled = !isSending,
+                    enabled = !isSending && viewModel.pickRoom() > 0,
                 ) {
                     Icon(
                         imageVector = NostrVaultIcons.Media,
-                        contentDescription = "Attach photo or video",
+                        contentDescription = "Attach photos or videos",
                         tint = colors.primary,
                     )
                 }
@@ -397,7 +363,12 @@ fun NewMessageScreen(
                             .clickable(enabled = canSend, role = Role.Button) { viewModel.send(onMessageSent) }
                             .padding(horizontal = 18.dp, vertical = 10.dp),
                     ) {
-                        Text("Send", color = OnAccent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        val label = when (val l = DMMultiAttach.label(attachments.size, attachments.count { it.failure != null })) {
+                            DMMultiAttach.SendLabel.Arrow -> "Send"
+                            is DMMultiAttach.SendLabel.Send -> "Send ${l.count}"
+                            is DMMultiAttach.SendLabel.Retry -> "Retry ${l.count}"
+                        }
+                        Text(label, color = OnAccent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                         Spacer(Modifier.width(6.dp))
                         Icon(
                             imageVector = NostrVaultIcons.Send,
