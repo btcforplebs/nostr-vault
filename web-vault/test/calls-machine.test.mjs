@@ -281,3 +281,11 @@ test("an offer that couldn't be sent ends the call with a reason", async () => {
   assert.equal(m.state.phase, "ended"); assert.equal(m.state.reason, "failed"); assert.match(m.state.detail, /relays/)
   m.reset()
 })
+
+test("the peer giving up on connecting ends this side with the reason too", async () => {
+  const r = rig(); await calling(r); r.m.receive(r.sig("answer"))
+  r.m.receive(r.sig("hangup", { content: "error" }))
+  assert.equal(r.m.state.reason, "failed"); assert.equal(r.m.state.detail, NO_DIRECT_PATH)
+  const s = rig(); await connectedCallee(s); s.m.receive(s.sig("hangup", { content: "error" }))
+  assert.equal(s.m.state.reason, "peer_hangup")
+})
