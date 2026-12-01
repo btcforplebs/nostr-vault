@@ -34,6 +34,8 @@ struct PlayerTrack: Identifiable, Hashable {
     var rate: Float = 1
     /// Where to start, ahead of any remembered place (AudioResumeStore).
     var resumeAt: Double? = nil
+    /// An episode's show, so the player can zap its podcaster (PlayerPodcast).
+    var podcast: PlayerPodcast? = nil
 }
 
 extension PlayerTrack {

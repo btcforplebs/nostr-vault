@@ -308,6 +308,8 @@ struct NowPlayingView: View {
                 }
             } else if let zap = Self.nostrSongZap(track) {
                 AudioZapPill(pubkey: zap.author, artist: track.artist, inset: inset, item: zap.item)
+            } else if let podcast = track.podcast {
+                AudioEpisodeZapPill(podcast: podcast, inset: inset)
             } else if let host = track.hostPubkey {
                 if let stream = player.liveStream {
                     actionButton("Watch", icon: "play.rectangle", showsWord: showsWords, inset: inset) { sheet = .live(stream) }
