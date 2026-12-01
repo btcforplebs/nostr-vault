@@ -302,6 +302,7 @@ struct NowPlayingView: View {
                 }
                 actionButton("Host", icon: "person.crop.circle", showsWord: showsWords, inset: inset) { sheet = .profile(host) }
             }
+            AudioCommentsButton(target: AudioCommentsButton.target(for: track), showsWord: showsWords, inset: inset)
         }
         .fixedSize()
     }

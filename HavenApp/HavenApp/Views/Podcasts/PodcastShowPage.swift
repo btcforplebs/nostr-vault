@@ -22,6 +22,8 @@ struct PodcastShowPage: View {
         var linkedNpub: String?
         var isBlocked = false
         var episodes: [PodcastEpisodeRef]
+        /// The show's NIP-73 ID, which show comments and likes name.
+        var podcastID: PodcastID?
     }
 
     var body: some View {
@@ -35,6 +37,10 @@ struct PodcastShowPage: View {
                         .foregroundColor(.secondary)
                 }
                 episodes(content.episodes)
+                if let id = content.podcastID {
+                    Divider()
+                    AudioCommentsView(target: .podcast(id, hint: nil))
+                }
             } else if let failure {
                 Label(failure, systemImage: "exclamationmark.triangle")
                     .font(.appSystem(size: 14))
@@ -55,7 +61,8 @@ struct PodcastShowPage: View {
                            author: feed.author, summary: feed.summary.map(PodcastText.plain),
                            art: feed.imageURL.flatMap(PodcastEpisodeRef.httpURL),
                            license: feed.license, linkedNpub: feed.linkedNpub, isBlocked: feed.isBlocked,
-                           episodes: feed.playableEpisodes.compactMap { PodcastEpisodeRef(episode: $0, feed: feed, feedURL: url) })
+                           episodes: feed.playableEpisodes.compactMap { PodcastEpisodeRef(episode: $0, feed: feed, feedURL: url) },
+                           podcastID: feed.id ?? .show(PodcastID.feedGUID(forFeedURL: url)))
         case .nostr(let pubkey):
             guard let s = nostrShows.show(pubkey) else { return nil }
             return Content(title: s.title ?? "Podcast on Nostr", author: nil,
