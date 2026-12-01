@@ -36,6 +36,11 @@ final class WebAudioSession: ObservableObject {
     @Published private(set) var state: WebMediaDriver.State?
 
     private var pollTask: Task<Void, Never>?
+    /// Counts commands sent to the page. A poll that set out before the
+    /// latest command answers with the page as it was, and would flip the
+    /// pill's button back for a moment (seen in the sim spike), so its
+    /// answer is dropped.
+    private var commandCount = 0
     #if os(iOS)
     private var parking: UIView?
     #endif
@@ -108,6 +113,7 @@ final class WebAudioSession: ObservableObject {
 
     private func send(_ command: WebMediaDriver.Command, _ seconds: Double? = nil) {
         guard let model else { return }
+        commandCount += 1
         Task { [weak self] in
             let state = await Self.run(command, seconds, on: model.webView)
             guard let self, self.model === model else { return }
@@ -134,9 +140,10 @@ final class WebAudioSession: ObservableObject {
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: Self.pollInterval)
                 guard !Task.isCancelled, let self, self.model === model else { return }
+                let sentAfter = self.commandCount
                 let state = await Self.run(.state, on: model.webView)
                 guard !Task.isCancelled, self.model === model else { return }
-                self.publish(state, from: model)
+                if self.commandCount == sentAfter { self.publish(state, from: model) }
             }
         }
     }
