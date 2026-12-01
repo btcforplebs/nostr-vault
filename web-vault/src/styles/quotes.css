@@ -10,5 +10,11 @@
 .quote-title { display: block; margin-top: 6px; font: var(--t-headline); }
 .quote-pending, .quote-missing { color: var(--text-2); cursor: default; }
 .quote-ref { font: 13px var(--mono); color: var(--text-3); }
+/* The loading card holds a loaded quote's height: .note-head (24px avatar) + .note-text's 6px gap and two --t-sub lines. */
+.quote-pending .note-head { gap: 8px; }
+.quote-pending-avatar { flex: none; width: 24px; height: 24px; border-radius: 50%; background: var(--s3); }
+.quote-pending-lines { display: grid; margin-top: 6px; font: var(--t-sub); } /* grid: the bars' margins must not collapse */
+.quote-pending-lines span { display: block; height: .9em; margin: .225em 0; border-radius: 4px; background: var(--s3); }
+.quote-pending-lines span + span { width: 60%; }
 .mention { color: var(--accent-light); text-decoration: none; font-weight: 600; }
 .mention:hover { text-decoration: underline; }

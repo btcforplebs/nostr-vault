@@ -176,8 +176,8 @@ extension FeedNoteRow {
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Loading original note")
                 .fixedSize(horizontal: false, vertical: true)
-                .opacity(parentSkeletonShimmer ? 0.5 : 1.0)
-                .animation(Motion.shimmer, value: parentSkeletonShimmer)
+                // Opacity only (see QuotedNoteSkeleton): the loop must not pick up layout moves.
+                .animation(Motion.shimmer) { $0.opacity(parentSkeletonShimmer ? 0.5 : 1.0) }
                 .onAppear {
                     if Motion.shimmer != nil { parentSkeletonShimmer = true }
                     actions.fetchMissingNote(pId)

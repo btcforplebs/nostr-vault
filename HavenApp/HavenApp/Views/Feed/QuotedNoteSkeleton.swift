@@ -34,8 +34,9 @@ struct QuotedNoteSkeleton: View {
             RoundedRectangle(cornerRadius: 8)
                 .stroke(Color.borderStrong, lineWidth: 1)
         )
-        .opacity(shimmer ? 0.5 : 1.0)
-        .animation(Motion.shimmer, value: shimmer)
+        // Scoped to opacity: a value-keyed repeatForever also loops any layout move made in
+        // the same transaction (the row settling as it scrolls in), so the card bobbed.
+        .animation(Motion.shimmer) { $0.opacity(shimmer ? 0.5 : 1.0) }
         .onAppear { if Motion.shimmer != nil { shimmer = true } }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Loading quoted note")
