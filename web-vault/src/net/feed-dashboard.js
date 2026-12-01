@@ -17,7 +17,7 @@ const RELAY_CAP = 6
 const HEX64 = /^[0-9a-f]{64}$/
 
 /** The tiles' feeds, in the iPhone's order, with its names (FeedMode.displayName: Reels shows as diVines). */
-export const TILE_NAMES = { polls: "Polls", marketplace: "Marketplace", articles: "Articles", reels: "diVines", recipes: "Recipes", music: "Music" }
+export const TILE_NAMES = { polls: "Polls", marketplace: "Marketplace", articles: "Articles", reels: "diVines", recipes: "Recipes", music: "Audio" }
 
 /** FeedDashboardView.compact: 999, 1.2k, 12k, 1.2M. */
 export function compact(n) {
