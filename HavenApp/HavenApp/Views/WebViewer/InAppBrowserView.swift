@@ -11,6 +11,9 @@ import WebKit
 struct InAppBrowserView: View {
     @ObservedObject var model: InAppBrowserModel
     var onClose: () -> Void
+    /// Shrinks a page that plays into the player (iPhone and iPad; Audio
+    /// plan B9). Nil hides the button.
+    var onMinimize: (() -> Void)? = nil
 
     @State private var editing = ""
     @FocusState private var addressFocused: Bool
@@ -52,6 +55,15 @@ struct InAppBrowserView: View {
             Button("Done", action: onClose)
                 .fontWeight(.semibold)
                 .keyboardShortcut(.cancelAction)
+            if let onMinimize {
+                Button(action: onMinimize) {
+                    Image(systemName: "chevron.down")
+                        .font(.body.weight(.semibold))
+                        .frame(width: 28, height: 28)
+                }
+                .accessibilityLabel("Minimize")
+                .accessibilityHint("Keeps the page playing in the player")
+            }
             badge
             addressField
             Button(action: model.reloadOrStop) {

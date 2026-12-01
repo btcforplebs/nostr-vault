@@ -50,8 +50,19 @@ enum InAppBrowser {
 
     #if os(iOS)
     static func open(_ url: URL) {
+        // One page at a time: a minimized page closes before a new one opens.
+        WebAudioSession.shared.close()
+        present(InAppBrowserModel(url: url))
+    }
+
+    /// Shows the minimized page again, on the same model: no reload.
+    static func reopenMinimized() {
+        guard let model = WebAudioSession.shared.takeForReopen() else { return }
+        present(model)
+    }
+
+    private static func present(_ model: InAppBrowserModel) {
         guard let top = topViewController() else { return }
-        let model = InAppBrowserModel(url: url)
         weak var host: UIViewController?
         let close = {
             model.close()
@@ -62,20 +73,32 @@ enum InAppBrowser {
             // nostr: comes back into the app through its URL scheme.
             UIApplication.shared.open(link)
         }
-        let controller = UIHostingController(rootView: InAppBrowserView(model: model, onClose: close))
+        // Minimize keeps a page that plays (WebAudioSession); one that
+        // never played closes as Done does.
+        let minimize: (() -> Void)? = WebAudioSession.minimizeEnabled ? {
+            Task {
+                await WebAudioSession.shared.minimize(model) { done in
+                    if let host { host.dismiss(animated: true, completion: done) } else { done() }
+                }
+            }
+        } : nil
+        let controller = UIHostingController(rootView: InAppBrowserView(model: model, onClose: close, onMinimize: minimize))
         controller.modalPresentationStyle = .fullScreen
         controller.overrideUserInterfaceStyle = .dark
         host = controller
         top.present(controller, animated: true)
     }
 
-    private static func topViewController() -> UIViewController? {
+    /// The app's own window, not the banner window that floats above it.
+    static func appWindow() -> UIWindow? {
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         let scene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
-        // The app's own window, not the banner window that floats above it.
-        let window = scene?.windows.first { $0.isKeyWindow }
+        return scene?.windows.first { $0.isKeyWindow }
             ?? scene?.windows.first { $0.windowLevel == .normal && !$0.isHidden }
-        guard var top = window?.rootViewController else { return nil }
+    }
+
+    private static func topViewController() -> UIViewController? {
+        guard var top = appWindow()?.rootViewController else { return nil }
         while let next = top.presentedViewController, !next.isBeingDismissed { top = next }
         return top
     }
