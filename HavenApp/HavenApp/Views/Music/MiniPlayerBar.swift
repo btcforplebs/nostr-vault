@@ -62,7 +62,12 @@ struct MiniPlayerBar: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel(player.isPlaying ? "Pause" : "Play")
                 }
-                if !track.playsOnce && !compact {
+                if track.skipsBySeconds && !compact {
+                    // Episodes and web pages: back 15 s and forward 30 s
+                    // in place of next (Audio plan B2).
+                    AudioSkipButton(forward: false)
+                    AudioSkipButton(forward: true)
+                } else if !track.playsOnce && !compact {
                     Button(action: player.next) {
                         Image(systemName: "forward.fill")
                             .font(.appSystem(size: 15, weight: .bold))

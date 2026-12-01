@@ -28,13 +28,19 @@ struct PlayerTrack: Identifiable, Hashable {
     var wavlake: WavlakeTrack? = nil
     /// A live stream's host, for opening their profile.
     var hostPubkey: String? = nil
+    /// Where it comes from (Audio plan B2); nil for live and clips.
+    var source: AudioSource? = nil
+    /// Its speed, used where the source allows one (episodes, web pages).
+    var rate: Float = 1
+    /// Where to start, ahead of any remembered place (AudioResumeStore).
+    var resumeAt: Double? = nil
 }
 
 extension PlayerTrack {
     init(_ track: WavlakeTrack) {
         self.init(id: track.id, title: track.title, artist: track.artist,
                   artworkURL: track.artworkURL, audioURL: track.audioURL, duration: track.duration,
-                  albumTitle: track.albumTitle, pageURL: track.pageURL, wavlake: track)
+                  albumTitle: track.albumTitle, pageURL: track.pageURL, wavlake: track, source: .wavlake)
     }
 }
 
@@ -55,6 +61,8 @@ final class MusicPlayerService: ObservableObject {
     /// Seconds into the current track, refreshed twice a second while playing.
     @Published private(set) var elapsed: Double = 0
     @Published private(set) var duration: Double = 0
+    /// The current item's speed: 1 unless its source allows one.
+    @Published private(set) var rate: Float = 1
 
     /// The stream behind a minimized live item, so the full player can
     /// bring its video back.
@@ -82,8 +90,11 @@ final class MusicPlayerService: ObservableObject {
     var videoHandOff: VideoHandOff?
     /// A minimized clip is seeking to the viewer's time before it plays: it
     /// already counts as playing (the session and the bar's button), so the
-    /// paused player in the meantime must not flip that back.
+    /// paused player in the meantime must not flip that back. An episode
+    /// seeking to where it was left waits the same way.
     private var awaitsHandOffSeek = false
+    /// Where the item being loaded starts, once (AudioResumeStore).
+    private var pendingResume: (id: String, seconds: Double)?
 
     var current: PlayerTrack? { queue.indices.contains(index) ? queue[index] : nil }
     /// The player behind a live item. The stream window shows its video
@@ -258,6 +269,7 @@ final class MusicPlayerService: ObservableObject {
     }
 
     func pause() {
+        noteResumePosition(flush: true)
         pausedByInterruption = false
         interruptedWhilePlaying = false
         player.pause()
@@ -286,11 +298,25 @@ final class MusicPlayerService: ObservableObject {
     func seek(to seconds: Double) {
         player.seek(to: CMTime(seconds: max(0, seconds), preferredTimescale: 600))
         elapsed = max(0, seconds)
+        noteResumePosition()
+        updateNowPlaying()
+    }
+
+    /// Sets the speed of an item whose source allows one, and keeps it
+    /// with the item in the queue.
+    func setSpeed(_ newRate: Float) {
+        guard current?.allowsSpeed == true else { return }
+        rate = newRate
+        queue[index].rate = newRate
+        player.defaultRate = newRate
+        if isPlaying { player.rate = newRate }
         updateNowPlaying()
     }
 
     /// Stops and clears the queue; the mini player goes away.
     func stop() {
+        noteResumePosition(flush: true)
+        pendingResume = nil
         player.pause()
         player.replaceCurrentItem(with: nil)
         queue = []
@@ -312,8 +338,11 @@ final class MusicPlayerService: ObservableObject {
     private func loadCurrent(autoplay: Bool) {
         guard let track = current, let url = MediaCacheService.offMeshURL(track.audioURL) else { return }
         let item = handedOverItem(for: track, url: url) ?? makeItem(url: url, isLive: track.isLive)
-        // A minimized clip picks up at the viewer's time, then plays.
-        let seeksFirst = autoplay && waitsForHandOffSeek(track)
+        pendingResume = track.isLive || track.isVideo ? nil
+            : AudioResumeStore.shared.start(for: track).map { (track.id, $0) }
+        // A minimized clip picks up at the viewer's time, then plays; so does
+        // an episode at the place it was left.
+        let seeksFirst = autoplay && (waitsForHandOffSeek(track) || pendingResume != nil)
         awaitsHandOffSeek = seeksFirst
         statusObservation = item.observe(\.status, options: [.new]) { [weak self] item, _ in
             let seconds = item.duration.seconds
@@ -321,7 +350,7 @@ final class MusicPlayerService: ObservableObject {
                 guard let self else { return }
                 if seconds.isFinite, seconds > 0 { self.duration = seconds }
                 if item.status == .readyToPlay, self.player.currentItem === item,
-                   let start = self.takeHandOffStart(for: track) {
+                   let start = self.takeHandOffStart(for: track) ?? self.takeResumeStart(for: track) {
                     self.elapsed = start
                     self.player.seek(to: CMTime(seconds: start, preferredTimescale: 600),
                                      toleranceBefore: .zero, toleranceAfter: .zero) { _ in
@@ -335,6 +364,7 @@ final class MusicPlayerService: ObservableObject {
                 }
                 if item.status == .failed, self.player.currentItem === item {
                     self.awaitsHandOffSeek = false
+                    self.pendingResume = nil
                     self.dropHandOffStart(for: track)
                 }
                 // Past an unplayable song, but never round again under repeat
@@ -357,10 +387,12 @@ final class MusicPlayerService: ObservableObject {
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.trackEnded() }
         }
-        elapsed = 0
+        elapsed = pendingResume?.seconds ?? 0
         duration = Double(track.duration ?? 0)
-        // A clip reopened full screen can set its speed on this player.
-        player.defaultRate = 1
+        // A clip reopened full screen can set its speed on this player;
+        // anything without a speed of its own plays at 1×.
+        rate = track.allowsSpeed ? AudioPlaybackRules.clampedSpeed(track.rate) : 1
+        player.defaultRate = rate
         refreshRemoteCommandStates()
         // Whatever played before must not run the clip from 0:00 meanwhile.
         if seeksFirst { player.pause() }
@@ -404,6 +436,7 @@ final class MusicPlayerService: ObservableObject {
         // A minimized clip plays once: left to loop, it would run on with
         // the screen off.
         if current?.isVideo == true { return stop() }
+        if let track = current { AudioResumeStore.shared.finish(track) }
         if repeatMode == .one, current?.isLive != true {
             seek(to: 0)
             resume()
@@ -417,8 +450,22 @@ final class MusicPlayerService: ObservableObject {
 
     private func tick(_ time: CMTime) {
         let seconds = time.seconds
-        guard seconds.isFinite else { return }
+        guard seconds.isFinite, !awaitsHandOffSeek else { return }
         elapsed = seconds
+        if isPlaying { noteResumePosition() }
+    }
+
+    /// Keeps the current episode's place (AudioResumeStore).
+    private func noteResumePosition(flush: Bool = false) {
+        guard let track = current, !awaitsHandOffSeek else { return }
+        AudioResumeStore.shared.note(track, seconds: elapsed, duration: duration, flush: flush)
+    }
+
+    /// Where the item being loaded starts, once.
+    private func takeResumeStart(for track: PlayerTrack) -> Double? {
+        guard let pending = pendingResume, pending.id == track.id else { return nil }
+        pendingResume = nil
+        return pending.seconds > 0.5 ? pending.seconds : nil
     }
 
     // MARK: - Audio session
@@ -509,6 +556,7 @@ final class MusicPlayerService: ObservableObject {
             Task { @MainActor in self?.seek(to: event.positionTime) }
             return .success
         }
+        configureAudioCommands()
     }
 
     /// Next, Previous and the scrub bar, for the track as it is now. Left
@@ -521,6 +569,7 @@ final class MusicPlayerService: ObservableObject {
         commands.changePlaybackPositionCommand.isEnabled = seekable
         commands.nextTrackCommand.isEnabled = hasNext
         commands.previousTrackCommand.isEnabled = seekable
+        refreshAudioCommandStates()
     }
 
     /// Also called by VideoNowPlaying when a full-screen clip gives the
@@ -535,7 +584,8 @@ final class MusicPlayerService: ObservableObject {
             MPMediaItemPropertyTitle: track.title,
             MPMediaItemPropertyArtist: track.artist,
             MPNowPlayingInfoPropertyElapsedPlaybackTime: elapsed,
-            MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? 1.0 : 0.0,
+            MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? Double(rate) : 0.0,
+            MPNowPlayingInfoPropertyDefaultPlaybackRate: Double(rate),
         ]
         if let album = track.albumTitle { info[MPMediaItemPropertyAlbumTitle] = album }
         if track.isLive {
