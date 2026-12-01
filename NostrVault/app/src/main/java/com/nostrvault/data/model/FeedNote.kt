@@ -83,6 +83,29 @@ data class FeedNote(
             Companion.isNoiseOrSpam(content, tags)
     }
 
+    /**
+     * Whether a card draws the reply icon for this note. Display only:
+     * [isReply] stays false for every repost, because the Replies toggle,
+     * the web gate and the profile Replies tab count a repost as a repost.
+     * A repost that carries a reply (embedded, or bare once
+     * [withRepostedOriginal] has run) still says it is one. A bare wrapper
+     * holds only its own `e`/`p` target, so it shows nothing.
+     */
+    val showsReplyMarker: Boolean by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        if (kind != 6) return@lazy isReply
+        content.isNotEmpty() && (originalKind ?: 1) == 1 &&
+            tags.any { it.size >= 2 && it[0] == "e" && (it.size < 4 || it[3] != "mention") }
+    }
+
+    /** Who the reply icon names: the parent's author. Display only, like [showsReplyMarker]. */
+    val shownReplyToPubkey: String? by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        when {
+            kind != 6 -> replyToPubkey
+            showsReplyMarker -> NIP10Thread.parentAuthor(1, tags)
+            else -> null
+        }
+    }
+
     /** A kind 6 repost that only points at the original: empty content plus an `e` tag. */
     val isBareRepost: Boolean
         get() = kind == 6 && content.isEmpty() && repostedEventId != null

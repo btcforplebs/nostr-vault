@@ -25,7 +25,7 @@ internal fun rememberCardProfiles(
         buildList {
             add(note.pubkey)
             note.repostedBy?.let(::add)
-            note.replyToPubkey?.let(::add)
+            note.shownReplyToPubkey?.let(::add)
             addAll(NostrMentions.mentionedPubkeys(note.content))
         }.distinct()
     }
