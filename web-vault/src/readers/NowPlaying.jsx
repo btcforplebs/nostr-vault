@@ -9,7 +9,8 @@ import * as wl from "./wavlake.js"
 import { UpNext } from "./UpNext.jsx"
 import { ArtistZap } from "./ArtistZap.jsx"
 import { DOWN, Glyph, QUEUE, REPEAT, REPEAT_LABEL, SHUFFLE } from "./PlayerIcons.jsx"
-import { current, cycleRepeat, hasNext, next, previous, seek, stop, toggle, toggleShuffle } from "./player.js"
+import { current, cycleRepeat, cycleSpeed, hasNext, next, previous, seek, skip, stop, toggle, toggleShuffle } from "./player.js"
+import { SKIP_BACK, SKIP_FORWARD, allowsSpeed, skipsBySeconds, speedLabel } from "./audio-playback.js"
 import { backToVideo } from "./VideoReopen.jsx"
 
 /** The pages the artist and album links open: { artist } / { album } in the shape MusicScreen's pages take. */
@@ -33,7 +34,9 @@ export function NowPlaying({ state: s, onClose, onOpen, onOpenLive }) {
   if (!t) return null
   const total = s.duration || t.duration || 0
   const { artist, album } = pagesOf(t)
-  const song = !t.live && !t.video
+  // Episodes and web pages skip by seconds (Audio plan B2); songs keep shuffle / previous / next / repeat.
+  const talk = skipsBySeconds(t)
+  const song = !t.live && !t.video && !talk
   return (
     <div class="now-playing" role="dialog" aria-modal="true" aria-label="Now Playing" tabindex="-1" ref={box}>
       {t.art && <img class="now-playing-backdrop" src={t.art} alt="" aria-hidden="true" referrerpolicy="no-referrer" />}
@@ -64,7 +67,10 @@ export function NowPlaying({ state: s, onClose, onOpen, onOpenLive }) {
           {song && <button type="button" class={`icon ${s.shuffled ? "on" : ""}`} onClick={() => toggleShuffle()} aria-pressed={s.shuffled} aria-label="Shuffle" title="Shuffle"><Glyph d={SHUFFLE} /></button>}
           {song && <button type="button" class="icon" onClick={previous} aria-label="Previous">⏮</button>}
           <button type="button" class="icon play big" onClick={toggle} aria-label={s.playing ? "Pause" : "Play"}>{s.playing ? "⏸" : "▶"}</button>
+          {talk && allowsSpeed(t) && <button type="button" class={`small speed ${s.rate !== 1 ? "on" : ""}`} onClick={cycleSpeed} aria-label={`Speed ${speedLabel(s.rate)}`}>{speedLabel(s.rate)}</button>}
+          {talk && <button type="button" class="icon" onClick={() => skip(-SKIP_BACK)} aria-label={`Back ${SKIP_BACK} seconds`}>↺{SKIP_BACK}</button>}
           {song && <button type="button" class="icon" onClick={next} aria-label="Next" disabled={!hasNext(s)}>⏭</button>}
+          {talk && <button type="button" class="icon" onClick={() => skip(SKIP_FORWARD)} aria-label={`Forward ${SKIP_FORWARD} seconds`}>{SKIP_FORWARD}↻</button>}
           {song && <button type="button" class={`icon ${s.repeat !== "off" ? "on" : ""}`} onClick={cycleRepeat} aria-label={REPEAT_LABEL[s.repeat]} title={REPEAT_LABEL[s.repeat]}><Glyph d={REPEAT} one={s.repeat === "one"} /></button>}
         </div>
         <div class="now-playing-actions">
