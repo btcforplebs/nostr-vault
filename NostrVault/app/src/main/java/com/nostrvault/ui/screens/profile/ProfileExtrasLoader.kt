@@ -42,6 +42,11 @@ class ProfileExtrasLoader(
     private val _tracks = MutableStateFlow<List<WavlakeTrack>>(emptyList())
     val tracks: StateFlow<List<WavlakeTrack>> = _tracks.asStateFlow()
 
+    /** Songs this person posted on Nostr (36787 / 31337, Audio plan B3), minus ones Wavlake already shows. */
+    private val _nostrTracks = MutableStateFlow<List<com.nostrvault.service.audio.NostrTrack>>(emptyList())
+    val nostrTracks: StateFlow<List<com.nostrvault.service.audio.NostrTrack>> = _nostrTracks.asStateFlow()
+    private var receivedSongs: List<com.nostrvault.service.audio.NostrTrack> = emptyList()
+
     private var loadedPubkey: String? = null
     private val jobs = mutableListOf<Job>()
 
@@ -52,6 +57,7 @@ class ProfileExtrasLoader(
         // A refresh of the same person keeps their tabs until new answers land.
         if (loadedPubkey != pubkey) {
             _articles.value = emptyList(); _reels.value = emptyList(); _tracks.value = emptyList()
+            _nostrTracks.value = emptyList(); receivedSongs = emptyList()
         }
         loadedPubkey = pubkey
         jobs += scope.launch(Dispatchers.Default) { loadEvents(pubkey, relays) }
@@ -66,10 +72,21 @@ class ProfileExtrasLoader(
         )
         if (loadedPubkey != pubkey) return
         // No answer at all is a failed fetch, not proof the tabs are empty.
-        if (events.isEmpty() && (_articles.value.isNotEmpty() || _reels.value.isNotEmpty())) return
+        if (events.isEmpty() && (_articles.value.isNotEmpty() || _reels.value.isNotEmpty() || _nostrTracks.value.isNotEmpty())) return
         val notes = events.mapNotNull { ev -> noteFrom(ev, pubkey) }
         _articles.value = ProfileExtras.articles(notes)
         _reels.value = ProfileExtras.reels(notes)
+        receivedSongs = notes.mapNotNull { n ->
+            com.nostrvault.service.audio.NostrTrack.parse(n.kind, n.id, n.pubkey, n.createdAt.time / 1000, n.tags)
+        }
+        publishSongs()
+    }
+
+    /** The newest version of each song, without the ones Wavlake's catalog shows here. */
+    private fun publishSongs() {
+        _nostrTracks.value = com.nostrvault.service.audio.NostrTrack.removingWavlake(
+            com.nostrvault.service.audio.NostrTrack.latest(receivedSongs), _tracks.value.map { it.id.lowercase() }.toSet(),
+        )
     }
 
     private fun noteFrom(ev: JsonObject, pubkey: String): FeedNote? {
@@ -94,6 +111,7 @@ class ProfileExtrasLoader(
         val page = MusicFeedState.artistPage(artist.id) ?: return
         if (loadedPubkey != pubkey) return
         _tracks.value = page.tracks
+        publishSongs()
     }
 }
 
@@ -104,6 +122,8 @@ object ProfileExtras {
     fun filters(pubkey: String): List<String> = listOf(
         """{"kinds":[$ARTICLE_KIND],"authors":["$pubkey"],"limit":100}""",
         """{"kinds":[${Reel.VIDEO_KINDS.joinToString(",")}],"authors":["$pubkey"],"limit":100}""",
+        // Songs they posted on Nostr (Audio plan B3).
+        """{"kinds":[${com.nostrvault.service.audio.NostrTrack.KINDS.joinToString(",")}],"authors":["$pubkey"],"limit":200}""",
     )
 
     /** `kind:pubkey:d`, the address every version of one event shares. */

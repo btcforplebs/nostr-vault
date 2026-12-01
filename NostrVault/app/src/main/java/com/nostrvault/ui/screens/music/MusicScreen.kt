@@ -323,6 +323,10 @@ fun MusicScreen(actions: MusicActions, contentPadding: PaddingValues) {
                 if (query.isBlank()) {
                     val windowWord = window.title.lowercase()
                     if (musicScope == MusicScope.Trending) {
+                        // Songs your follows posted on Nostr (Audio plan B3).
+                        item(key = "nostr-follows") {
+                            com.nostrvault.ui.screens.audio.NostrMusicSection(actions, shownTrending.map { it.id.lowercase() }.toSet())
+                        }
                         if (shownRecents.isNotEmpty()) item(key = "your-artists") {
                             ArtistRow("Your artists", shownRecents)
                         }

@@ -147,6 +147,11 @@ class ProfileViewModel @Inject constructor(
     val articles = extras.articles
     val reels = extras.reels
     val tracks = extras.tracks
+    val nostrTracks = extras.nostrTracks
+    /** Wavlake and Nostr songs together, for whether the Music tab shows. */
+    private val allSongs: kotlinx.coroutines.flow.StateFlow<List<Any>> =
+        kotlinx.coroutines.flow.combine(tracks, nostrTracks) { a, b -> a + b }
+            .stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, emptyList())
 
     private fun loadExtras(pubkey: String, force: Boolean = false) {
         val config = configStore.config.value
@@ -309,7 +314,7 @@ class ProfileViewModel @Inject constructor(
     // first suspension, while the constructor is still running.
 
     init {
-        tabReveal.bind(_selectedSection, articles, reels, tracks, shop.isLoading, shop.listings)
+        tabReveal.bind(_selectedSection, articles, reels, allSongs, shop.isLoading, shop.listings)
         if (_pubkey.value.isNotEmpty()) {
             loadProfile()
             shop.load(_pubkey.value)
