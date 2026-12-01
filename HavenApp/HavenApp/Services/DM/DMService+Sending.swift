@@ -41,26 +41,26 @@ extension DMService {
         return ConfigService.shared.hasCredential(forNpub: activeNpub)
     }
 
-    func sendDM(content: String, to recipientHexPubkey: String, useNIP04: Bool = false) async throws {
+    /// `stamp` sets the NIP-17 message's time, so a run of photos sent after it sorts below it (DMMultiAttach).
+    func sendDM(content: String, to recipientHexPubkey: String, useNIP04: Bool = false, at stamp: Int64? = nil) async throws {
         // Checked on the plaintext, before either encryption (SecretKeyLeak).
         guard !SecretKeyLeak.containsSecretKey(content) else { throw SecretKeyLeak.Blocked() }
         if useNIP04 {
             try await sendNIP04DM(content: content, to: recipientHexPubkey)
         } else {
-            try await sendNIP17DM(content: content, to: recipientHexPubkey)
+            try await sendNIP17DM(content: content, to: recipientHexPubkey, rumorTimestamp: stamp)
         }
     }
 
     /// A locked photo (DMFile) as a NIP-17 kind 15 file message: `url` names the ciphertext, the key and nonce go
-    /// in the sealed rumor's tags, and this device keeps it as its `#nv-dm=` link. `after` (the words sent just
-    /// before it, as their own kind 14) puts it one second later so it sorts below them, as the web does.
-    func sendDMFile(url: URL, encrypted: DMFile.Encrypted, mime: String, to recipientHexPubkey: String, after: Bool = false) async throws {
-        let now = Int64(Date().timeIntervalSince1970)
+    /// in the sealed rumor's tags, and this device keeps it as its `#nv-dm=` link. `stamp` (from
+    /// DMMultiAttach.nextStamp) puts it a second after the words or file before it, so a run sorts in order.
+    func sendDMFile(url: URL, encrypted: DMFile.Encrypted, mime: String, to recipientHexPubkey: String, at stamp: Int64? = nil) async throws {
         let shown = DMFile.link(DMFile.Sealed(url: url, key: encrypted.key, nonce: encrypted.nonce, x: encrypted.x,
                                               ox: encrypted.ox, mime: mime))
         try await sendNIP17DM(content: url.absoluteString, to: recipientHexPubkey, rumorKind: 15,
                               fileTags: DMFile.tags(encrypted, mime: mime), shown: shown,
-                              rumorTimestamp: after ? now + 1 : now)
+                              rumorTimestamp: stamp)
     }
 
     /// Send a NIP-17 encrypted DM (default, recommended)

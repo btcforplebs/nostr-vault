@@ -29,9 +29,10 @@ struct DMThreadView: View {
     /// The account this chat was opened as. A switch closes the chat and
     /// drops the draft, and Send refuses (A5, 2026-11-18).
     @State private var openedAsAccount: String?
-    /// The photo picked for the next message, already prepared for upload.
-    @State private var pickedPhotoItem: PhotosPickerItem?
-    @State private var attachment: PickedAttachment?
+    /// What the photo picker just handed over, moved onto the tray at once.
+    @State private var pickedPhotoItems: [PhotosPickerItem] = []
+    /// The photos and videos for the next message, up to 10 (DMMultiAttach).
+    @State private var tray = DMAttachmentTray()
     /// A photo is being dragged over the conversation.
     @State private var isDropTargeted = false
     @State private var showingMediaUrl: IdentifiableURL?
@@ -44,19 +45,8 @@ struct DMThreadView: View {
 
     private var draftAccount: String { openedAsAccount ?? configService.activeAccountHexPubkey }
 
-    /// A photo or video waiting to go out with the next message. GIFs keep
-    /// their bytes so they still move; other photos are re-encoded as a JPEG,
-    /// which also drops the location the camera wrote into it. A video stays
-    /// a file on disk (`video`), and the upload strips its location.
-    private struct PickedAttachment {
-        var data = Data()
-        let mimeType: String
-        let preview: Image?
-        var video: DMVideoAttachment?
-    }
-
     private var canSend: Bool {
-        !isBlocked && !isSending && (attachment != nil || !messageInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        !isBlocked && !isSending && (!tray.isEmpty || !messageInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
     }
 
     /// Someone you blocked: the inbox hides the chat, so it shows no history
@@ -217,56 +207,24 @@ struct DMThreadView: View {
                         .accessibilityElement(children: .combine)
                     }
 
-                    if let attachment {
-                        HStack {
-                            ZStack(alignment: .topTrailing) {
-                                Group {
-                                    if let preview = attachment.preview {
-                                        preview.resizable().scaledToFill()
-                                    } else {
-                                        Color.secondary.opacity(0.2)
-                                    }
-                                }
-                                .frame(width: 64, height: 64)
-                                .clipShape(RoundedRectangle(cornerRadius: 10))
-                                .overlay {
-                                    if attachment.video != nil {
-                                        Image(systemName: "play.circle.fill")
-                                            .font(.appSystem(size: 22))
-                                            .foregroundStyle(.white, .black.opacity(0.4))
-                                    }
-                                }
-
-                                Button {
-                                    discardAttachment()
-                                } label: {
-                                    Image(systemName: "xmark.circle.fill")
-                                        .font(.appSystem(size: 18))
-                                        .foregroundStyle(.white, .black.opacity(0.6))
-                                }
-                                .buttonStyle(.plain)
-                                .padding(3)
-                                .disabled(isSending)
-                                .accessibilityLabel(attachment.video == nil ? "Remove photo" : "Remove video")
-                            }
-                            Spacer()
-                        }
-                        .padding(.horizontal, 14)
-                        .padding(.bottom, 6)
+                    if !tray.isEmpty {
+                        DMAttachmentRow(items: tray.items, isSending: isSending) { tray.remove($0) }
                     }
 
                     // Message input
                     HStack(alignment: .bottom, spacing: 10) {
                         // Photos and videos from one button (Logen 2026-11-06).
-                        PhotosPicker(selection: $pickedPhotoItem, matching: .any(of: [.images, .videos])) {
+                        // Up to 10 at once, sent in the order picked (DMMultiAttach); NIP-04 takes one.
+                        PhotosPicker(selection: $pickedPhotoItems, maxSelectionCount: max(1, tray.room(nip04: useNIP04)),
+                                     selectionBehavior: .ordered, matching: .any(of: [.images, .videos])) {
                             Image(systemName: "photo")
                                 .font(.appSystem(size: 17, weight: .medium))
                                 .foregroundColor(.accentText)
                                 .frame(width: 34, height: 34)
                         }
                         .buttonStyle(.plain)
-                        .disabled(isSending)
-                        .accessibilityLabel("Attach photo or video")
+                        .disabled(isSending || tray.room(nip04: useNIP04) == 0)
+                        .accessibilityLabel("Attach photos or videos")
                         #if os(iOS)
                         // A photo copied in another app, without a keyboard for ⌘V:
                         // press and hold (or right-click) the photo button.
@@ -305,12 +263,8 @@ struct DMThreadView: View {
                                 ProgressView()
                                     .frame(width: 34, height: 34)
                             } else {
-                                Image(systemName: "arrow.up")
-                                    .font(.appSystem(size: 15, weight: .bold))
-                                    .foregroundColor(.onAccent)
-                                    .frame(width: 34, height: 34)
-                                    .background(canSend ? Color.havenPurple : Color.secondary.opacity(0.25))
-                                    .clipShape(Circle())
+                                DMSendButtonLabel(label: DMMultiAttach.label(items: tray.items.count, failed: tray.failedCount),
+                                                  enabled: canSend)
                             }
                         }
                         .buttonStyle(.plain)
@@ -332,8 +286,10 @@ struct DMThreadView: View {
             // A photo or video dragged in from Photos, Files or Safari goes out
             // with the next message, the same as one picked with the button.
             .onDrop(of: DroppedMedia.acceptedTypes, isTargeted: $isDropTargeted) { providers in
-                guard !isSending, let provider = providers.first else { return false }
-                Task { await attachDropped(provider) }
+                // Every file dropped, up to the 10 a message holds.
+                let fits = DMMultiAttach.accepted(providers, current: tray.items.count, nip04: useNIP04)
+                guard !isSending, !fits.isEmpty else { return false }
+                Task { await attachDropped(fits) }
                 return true
             }
             .dropTargetHighlight(isDropTargeted, cornerRadius: 0)
@@ -392,16 +348,16 @@ struct DMThreadView: View {
                     Text(sendError)
                 }
             }
-            .onChange(of: pickedPhotoItem) { _, item in
-                guard let item else { return }
-                pickedPhotoItem = nil
-                Task { await attachPhoto(item) }
+            .onChange(of: pickedPhotoItems) { _, items in
+                guard !items.isEmpty else { return }
+                pickedPhotoItems = []
+                Task { await attachPhotos(items) }
             }
             .mediaViewer(item: $showingMediaUrl, namespace: mediaZoom)
             .onChange(of: configService.activeAccountHexPubkey) { _, active in
                 guard DMChatAccountGuard.mustClose(openedAs: openedAsAccount, active: active) else { return }
                 messageInput = ""
-                discardAttachment()
+                tray.discardAll()
                 dismiss()
             }
             .onAppear {
@@ -424,7 +380,7 @@ struct DMThreadView: View {
             .onDisappear {
                 presence.isOnScreen = false
                 // The words stay as a draft; a picked video's temp file goes (B9).
-                if !isSending { discardAttachment() }
+                if !isSending { tray.discardAll() }
                 if dmService.visibleConversation == counterpartyPubkey {
                     dmService.visibleConversation = nil
                 }
@@ -465,46 +421,24 @@ struct DMThreadView: View {
         }
     }
 
-    private func attachPhoto(_ item: PhotosPickerItem) async {
-        if DMVideoAttachment.isVideo(item) {
-            guard let video = await DMVideoAttachment.load(item) else {
-                sendError = "Couldn't read that video."
-                return
+    @MainActor
+    private func attachPhotos(_ items: [PhotosPickerItem]) async {
+        for item in DMMultiAttach.accepted(items, current: useNIP04 ? 0 : tray.items.count, nip04: useNIP04) {
+            switch await DMAttachmentTray.media(from: item) {
+            case .success(let media): tray.add(media, nip04: useNIP04)
+            case .failure(let error): sendError = error.message
             }
-            await attachVideo(video)
-            return
-        }
-        guard let data = try? await item.loadTransferable(type: Data.self) else {
-            sendError = "Couldn't read that photo."
-            return
-        }
-        prepareAttachment(data, isGIF: item.supportedContentTypes.contains(where: { $0.conforms(to: .gif) }))
-    }
-
-    @MainActor
-    private func attachDropped(_ provider: NSItemProvider) async {
-        switch await DroppedMedia.load(provider, acceptingVideo: true) {
-        case .image(let data, let type)?:
-            prepareAttachment(data, isGIF: type.conforms(to: .gif))
-        case .video(let file, let type)?:
-            await attachVideo(DMVideoAttachment(file: file, type: type))
-        case nil:
-            sendError = "Couldn't read that photo or video."
         }
     }
 
     @MainActor
-    private func attachVideo(_ video: DMVideoAttachment) async {
-        let poster = await video.poster()
-        discardAttachment()
-        attachment = PickedAttachment(mimeType: video.mimeType, preview: poster, video: video)
-    }
-
-    /// Removes the attachment, and a video's copy on disk with it.
-    @MainActor
-    private func discardAttachment() {
-        attachment?.video?.discard()
-        attachment = nil
+    private func attachDropped(_ providers: [NSItemProvider]) async {
+        for provider in providers {
+            switch await DMAttachmentTray.media(from: provider) {
+            case .success(let media): tray.add(media, nip04: useNIP04)
+            case .failure(let error): sendError = error.message
+            }
+        }
     }
 
     private func pasteClipboardImage() {
@@ -513,47 +447,17 @@ struct DMThreadView: View {
             sendError = "There's no photo on the clipboard."
             return
         }
-        // getImageData hands a GIF back in its own bytes; its header says so.
-        let isGIF = data.prefix(3) == Data("GIF".utf8)
-        prepareAttachment(data, isGIF: isGIF)
-    }
-
-    @MainActor
-    private func prepareAttachment(_ data: Data, isGIF: Bool) {
-        // As the web's preparePhoto: at most 50 MB, a GIF told by its own header (a JPEG named .gif is redrawn),
-        // and a GIF keeps its frames with every comment, XMP, ICC and app block stripped (GIFStrip).
-        guard data.count <= 50 * 1024 * 1024 else {
-            sendError = "That photo is too big to send (at most 50 MB)."
-            return
+        switch DMAttachmentTray.photo(data) {
+        case .success(let media):
+            if !tray.add(media, nip04: useNIP04) { sendError = "A message holds at most \(DMMultiAttach.maxItems) photos or videos." }
+        case .failure(let error): sendError = error.message
         }
-        let prepared: PickedAttachment?
-        if GIFStrip.isGIF(data) {
-            prepared = (try? GIFStrip.strip(data)).map { PickedAttachment(data: $0, mimeType: "image/gif", preview: Self.image(from: $0)) }
-        } else if let photo = DMPhotoQuality.prepared(data, quality: UploadQuality.current) {
-            prepared = PickedAttachment(data: photo.data, mimeType: photo.mimeType, preview: Self.image(from: photo.data))
-        } else {
-            prepared = nil
-        }
-        guard let prepared else {
-            sendError = "Couldn't read that photo."
-            return
-        }
-        discardAttachment()
-        attachment = prepared
-    }
-
-    private static func image(from data: Data) -> Image? {
-        #if canImport(UIKit)
-        return UIImage(data: data).map { Image(uiImage: $0) }
-        #else
-        return NSImage(data: data).map { Image(nsImage: $0) }
-        #endif
     }
 
     private func sendMessage() {
         let trimmed = messageInput.trimmingCharacters(in: .whitespacesAndNewlines)
-        let photo = attachment
-        guard !trimmed.isEmpty || photo != nil, !isSending else { return }
+        let items = tray.items
+        guard !trimmed.isEmpty || !items.isEmpty, !isSending else { return }
         guard DMChatAccountGuard.maySend(openedAs: openedAsAccount,
                                          active: configService.activeAccountHexPubkey) else {
             sendError = "You switched account. Open the chat again to send from this one."
@@ -568,7 +472,7 @@ struct DMThreadView: View {
         isSending = true
         let messageToSend = trimmed
         messageInput = ""
-        attachment = nil
+        tray.clearFailures()
         #if os(iOS)
         // Tapping send while the keyboard holds an uncommitted word (an inline
         // prediction or autocorrect suggestion) makes UIKit commit it after the
@@ -582,97 +486,99 @@ struct DMThreadView: View {
         }
         #endif
 
-        Task {
-            // Set once a locked photo's words went out on their own: a failure after that gives back only the photo.
-            var wordsSent = false
-            do {
-                // The photo or video goes up first: a message that names a
-                // URL no server holds would reach them as a dead link.
-                var mediaURL: URL?
-                if let video = photo?.video, !useNIP04 {
-                    // A NIP-17 video goes locked like a photo (DMFile, kind 15): compressed with the feed's export,
-                    // then encrypted here; only ciphertext is uploaded, the key travels inside the sealed message.
-                    await MainActor.run { sendStage = "Compressing video…" }
-                    let clip = try await video.compressed()
-                    defer { try? FileManager.default.removeItem(at: clip) }
-                    let size = (try? FileManager.default.attributesOfItem(atPath: clip.path))?[.size] as? Int ?? 0
-                    guard DMFile.videoFits(byteCount: size) else { throw DMFileTransfer.TransferError.videoTooLarge(size) }
-                    let plain = try Data(contentsOf: clip)
-                    await MainActor.run { sendStage = "Sending video (\(DMFileTransfer.megabytes(plain.count)))…" }
-                    // Up to 100 MB: sealed and hashed off the main thread so the thread keeps scrolling.
-                    let enc = try await Task.detached(priority: .userInitiated) { try DMFile.encrypt(plain) }.value
-                    let url = try await DMFileTransfer.upload(enc, configService: configService, nostrService: nostrService)
-                    DMFileTransfer.keep(plain, for: DMFile.Sealed(url: url, key: enc.key, nonce: enc.nonce, x: enc.x,
-                                                                  ox: enc.ox, mime: "video/mp4"))
-                    if !messageToSend.isEmpty {
-                        try await dmService.sendDM(content: messageToSend, to: counterpartyPubkey)
-                        wordsSent = true
-                    }
-                    try await dmService.sendDMFile(url: url, encrypted: enc, mime: "video/mp4",
-                                                   to: counterpartyPubkey, after: wordsSent)
-                    await MainActor.run {
-                        isSending = false
-                        sendStage = nil
-                        video.discard()
-                    }
-                    return
-                } else if let video = photo?.video {
-                    // NIP-04 has no file message: the video stays a link, as before.
-                    let url = try await ModePostPublisher.upload(
-                        fileURL: video.file, mimeType: video.mimeType,
-                        configService: configService, nostrService: nostrService).url
-                    mediaURL = DMAttachment.videoLink(url, extension: video.fileExtension)
-                } else if let photo, !useNIP04 {
-                    // A NIP-17 photo goes locked (DMFile, kind 15): encrypted here, only ciphertext uploaded, the
-                    // key inside the sealed message. Its words, if any, go first as their own message, as the web.
-                    let enc = try DMFile.encrypt(photo.data)
-                    let url = try await DMFileTransfer.upload(enc, configService: configService, nostrService: nostrService)
-                    DMFileTransfer.keep(photo.data, for: DMFile.Sealed(url: url, key: enc.key, nonce: enc.nonce, x: enc.x,
-                                                                       ox: enc.ox, mime: photo.mimeType))
-                    if !messageToSend.isEmpty {
-                        try await dmService.sendDM(content: messageToSend, to: counterpartyPubkey)
-                        wordsSent = true
-                    }
-                    try await dmService.sendDMFile(url: url, encrypted: enc, mime: photo.mimeType,
-                                                   to: counterpartyPubkey, after: wordsSent)
-                    await MainActor.run { isSending = false }
-                    return
-                } else if let photo {
-                    // NIP-04 has no file message: the photo stays a link, as before.
-                    mediaURL = try await ModePostPublisher.upload(
-                        data: photo.data, mimeType: photo.mimeType,
-                        configService: configService, nostrService: nostrService).url
-                }
-                let content = DMAttachment.content(text: messageToSend, mediaURL: mediaURL)
-                try await dmService.sendDM(content: content, to: counterpartyPubkey, useNIP04: useNIP04)
-                await MainActor.run {
-                    isSending = false
-                    photo?.video?.discard()
-                }
-            } catch {
-                #if DEBUG
-                print("Failed to send DM: \(error)")
-                #endif
-                let sentWords = wordsSent
-                await MainActor.run {
-                    guard presence.isOnScreen else {
-                        // Closed meanwhile: the screen's state is gone, so the
-                        // words wait as the chat's draft and a pill says so (B5).
-                        DMSendFailedAway.report(words: sentWords ? "" : messageToSend,
-                                                hadMedia: photo != nil, account: draftAccount,
-                                                counterparty: counterpartyPubkey,
-                                                name: nostrService.profiles[counterpartyPubkey]?.bestName)
-                        photo?.video?.discard()
-                        return
-                    }
-                    isSending = false
-                    sendStage = nil
-                    if !sentWords { messageInput = messageToSend }
-                    if attachment == nil { attachment = photo } else { photo?.video?.discard() }
-                    sendError = error.localizedDescription
-                }
+        let sender = DMMediaSender(dmService: dmService, configService: configService,
+                                   nostrService: nostrService, to: counterpartyPubkey)
+        Task { @MainActor in
+            if useNIP04 {
+                await sendLegacy(messageToSend, item: items.first, sender: sender)
+            } else {
+                await sendLocked(messageToSend, items: items, sender: sender)
             }
         }
+    }
+
+    /// NIP-17: the words first as their own kind 14, then each photo or video
+    /// as its own kind 15, one after another in the order picked. One that
+    /// fails stays on the tray in red and the rest still go; Retry sends the
+    /// ones left. Words that fail stop the run before any photo goes.
+    @MainActor
+    private func sendLocked(_ words: String, items: [DMPickedMedia], sender: DMMediaSender) async {
+        var last: Int64?
+        func stamp() -> Int64 {
+            let next = DMMultiAttach.nextStamp(now: Int64(Date().timeIntervalSince1970), after: last)
+            last = next
+            return next
+        }
+        if !words.isEmpty {
+            do {
+                try await dmService.sendDM(content: words, to: counterpartyPubkey, at: stamp())
+            } catch {
+                finishSend(words: words, failed: items.count, error: error)
+                return
+            }
+        }
+        var failed = 0
+        for (index, item) in items.enumerated() {
+            let count = DMMultiAttach.progress(index: index, of: items.count)
+            sendStage = count
+            do {
+                try await sender.sendLocked(item, at: stamp()) { stage in
+                    let line = [count, stage].compactMap { $0 }.joined(separator: " ")
+                    sendStage = line.isEmpty ? nil : line
+                }
+                tray.sent(item.id)
+                item.discard()
+            } catch {
+                #if DEBUG
+                print("Failed to send DM file: \(error)")
+                #endif
+                failed += 1
+                tray.markFailed(item.id, reason: error.localizedDescription)
+            }
+        }
+        finishSend(words: "", failed: failed, error: nil)
+    }
+
+    /// NIP-04 has no file message: the one photo or video is uploaded and its
+    /// link goes in the text, as before.
+    @MainActor
+    private func sendLegacy(_ words: String, item: DMPickedMedia?, sender: DMMediaSender) async {
+        do {
+            var link: URL?
+            if let item { link = try await sender.legacyLink(item) }
+            let content = DMAttachment.content(text: words, mediaURL: link)
+            try await dmService.sendDM(content: content, to: counterpartyPubkey, useNIP04: true)
+            if let item {
+                tray.sent(item.id)
+                item.discard()
+            }
+            finishSend(words: "", failed: 0, error: nil)
+        } catch {
+            if let item { tray.markFailed(item.id, reason: error.localizedDescription) }
+            finishSend(words: words, failed: item == nil ? 0 : 1, error: error)
+        }
+    }
+
+    /// Words that didn't go come back into the box (or the draft, if you left);
+    /// photos that didn't go stay on the tray in red, with Retry.
+    @MainActor
+    private func finishSend(words: String, failed: Int, error: Error?) {
+        sendStage = nil
+        guard presence.isOnScreen else {
+            // Closed meanwhile: the words wait as the chat's draft and a pill says so (B5).
+            if !words.isEmpty || failed > 0 {
+                DMSendFailedAway.report(words: words, hadMedia: failed > 0, account: draftAccount,
+                                        counterparty: counterpartyPubkey,
+                                        name: nostrService.profiles[counterpartyPubkey]?.bestName)
+            }
+            tray.discardAll()
+            isSending = false
+            return
+        }
+        isSending = false
+        if !words.isEmpty { messageInput = words }
+        // A lone failed photo says why in its own red line; words get the alert.
+        if let error, !words.isEmpty { sendError = error.localizedDescription }
     }
 }
 
