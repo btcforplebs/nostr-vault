@@ -7,10 +7,14 @@
 import { rememberRecent, trackArtist } from "./wavlake.js"
 import { attachHls, playMode } from "./hls.js"
 import { holdBlob, releaseBlob } from "./blob-hold.js"
+import { SKIP_BACK, SKIP_FORWARD, allowsSpeed, clampedSpeed, nextSpeed, resumeStore, skipTarget, skipsBySeconds } from "./audio-playback.js"
 const listeners = new Set()
 let audio = null
 let stopHls = null // the hls.js feeding a minimized stream, when the browser can't play HLS itself
-const EMPTY = { queue: [], index: -1, playing: false, time: 0, duration: 0, error: "", shuffled: false, repeat: "off", unshuffled: [] }
+const EMPTY = { queue: [], index: -1, playing: false, time: 0, duration: 0, error: "", shuffled: false, repeat: "off", unshuffled: [], rate: 1 }
+// Where each episode was left (Audio plan B2), made on first use so tests and the build never touch storage early.
+let resume = null
+const places = () => (resume ??= resumeStore())
 let state = { ...EMPTY }
 export const REPEATS = ["off", "all", "one"]
 
@@ -25,8 +29,8 @@ export function element(make = () => new Audio()) {
   audio = make()
   audio.preload = "none"
   audio.addEventListener("play", () => set({ playing: true, error: "" }))
-  audio.addEventListener("pause", () => set({ playing: false }))
-  audio.addEventListener("timeupdate", () => set({ time: audio.currentTime || 0 }))
+  audio.addEventListener("pause", () => { set({ playing: false }); notePlace(true) })
+  audio.addEventListener("timeupdate", () => { set({ time: audio.currentTime || 0 }); notePlace(false) })
   audio.addEventListener("durationchange", () => set({ duration: Number.isFinite(audio.duration) ? audio.duration : 0 }))
   audio.addEventListener("ended", ended)
   audio.addEventListener("error", () => { if (!current()?.live || !stopHls) set({ playing: false, error: current()?.live ? "The stream didn't load." : current()?.video ? "The video didn't load." : "This song didn't load." }) })
@@ -37,13 +41,18 @@ function load(index) {
   const t = state.queue[index]
   if (!t) return
   const a = element()
-  set({ index, time: t.at ?? 0, duration: t.duration ?? 0, error: "" })
+  // An episode picks up where it was left (Audio plan B2), as a minimized video does at its time.
+  const start = t.video ? t.at ?? 0 : (!t.live && places().start(t)) || 0
+  const rate = allowsSpeed(t) ? clampedSpeed(t.rate ?? 1) : 1
+  set({ index, time: start, duration: t.duration ?? 0, error: "", rate })
+  a.defaultPlaybackRate = rate
+  a.playbackRate = rate
   stopHls?.(); stopHls = null
   nowPlaying(t)
-  if (!t.live && !t.video) rememberRecent(trackArtist(t))
-  if (t.video && t.at > 0) {
+  if (!t.live && !t.video && !skipsBySeconds(t)) rememberRecent(trackArtist(t))
+  if (start > 0) {
     // A position before the file's length is known is lost: seek once there is one.
-    a.addEventListener?.("loadedmetadata", () => { if (current() === t) a.currentTime = t.at }, { once: true })
+    a.addEventListener?.("loadedmetadata", () => { if (current() === t) { a.currentTime = start; a.playbackRate = rate } }, { once: true })
   }
   if (t.live && playMode(a) === "hlsjs") {
     // hls.js loads itself and the stream first: playing before that plays nothing, so play once there is something.
@@ -64,6 +73,42 @@ function nowPlaying(t, ms = globalThis.navigator?.mediaSession) {
   for (const [action, f] of [["play", toggle], ["pause", toggle], ["nexttrack", next], ["previoustrack", previous]]) {
     try { ms.setActionHandler(action, f) } catch {}
   }
+  // Episodes and web pages: the lock screen skips back 15 / forward 30 (Audio plan B2); songs keep next/previous.
+  const skips = skipsBySeconds(t)
+  for (const [action, by] of [["seekbackward", -SKIP_BACK], ["seekforward", SKIP_FORWARD]]) {
+    try { ms.setActionHandler(action, skips ? () => skip(by) : null) } catch {}
+  }
+}
+
+/** Keeps the current episode's place (written every 10 s, and on pause). */
+function notePlace(flush) {
+  const t = current()
+  if (!t || t.live || t.video || !audio) return
+  places().note(t, audio.currentTime || 0, Number.isFinite(audio.duration) ? audio.duration : t.duration ?? 0, flush)
+}
+
+/** Back or forward `seconds` within the item, never past either end. */
+export function skip(seconds) {
+  const t = current()
+  if (!t || t.live) return
+  const a = element()
+  const total = Number.isFinite(a.duration) && a.duration > 0 ? a.duration : t.duration ?? 0
+  a.currentTime = skipTarget(a.currentTime || 0, seconds, total)
+  set({ time: a.currentTime })
+  notePlace(false)
+}
+
+/** 1× → 1.25× → 1.5× → 1.75× → 2× → 1×, for episodes; kept with the item in the queue. */
+export function cycleSpeed() {
+  const t = current()
+  if (!allowsSpeed(t)) return
+  const rate = nextSpeed(state.rate)
+  const a = element()
+  a.defaultPlaybackRate = rate
+  a.playbackRate = rate
+  const queue = state.queue.slice()
+  queue[state.index] = { ...t, rate }
+  set({ queue, rate })
 }
 
 /** Play `tracks` from `at`: the list becomes the queue, so Next walks on through it. Pressing the song already
@@ -162,6 +207,7 @@ export const hasNext = (s = state) => !current(s)?.live && !current(s)?.video &&
 
 /** Stops and clears the queue; the player bar goes away. Repeat stays as chosen, as on the iPhone. */
 export function stop() {
+  notePlace(true)
   const a = element()
   a.pause()
   stopHls?.(); stopHls = null
@@ -176,6 +222,7 @@ function release(queue) { for (const t of queue) if (t.video && !state.queue.inc
 
 function ended() {
   if (current()?.live || current()?.video) return stop() // the stream ended; a video plays once
+  if (current()) places().finish(current()) // played to the end: next time starts over
   const a = element()
   if (state.repeat === "one") { a.currentTime = 0; const p = a.play(); if (p?.catch) p.catch(() => {}); return }
   next()
@@ -206,4 +253,4 @@ export function previous() {
 export function seek(seconds) { const a = element(); if (current() && !current().live) a.currentTime = Math.max(0, seconds) }
 
 /** For tests: forget the element and the queue. */
-export function resetPlayer() { stopHls?.(); stopHls = null; audio = null; const gone = state.queue; state = { ...EMPTY }; release(gone); for (const f of listeners) f(state) }
+export function resetPlayer() { stopHls?.(); stopHls = null; audio = null; resume = null; const gone = state.queue; state = { ...EMPTY }; release(gone); for (const f of listeners) f(state) }

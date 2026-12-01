@@ -6,7 +6,8 @@
 import { useEffect, useState } from "preact/hooks"
 import { AuthorName } from "../components/NoteCard.jsx"
 import { NowPlaying } from "./NowPlaying.jsx"
-import { current, hasNext, next, onPlayer, playerState, stop, toggle } from "./player.js"
+import { current, hasNext, next, onPlayer, playerState, skip, stop, toggle } from "./player.js"
+import { SKIP_BACK, SKIP_FORWARD, skipsBySeconds } from "./audio-playback.js"
 import { backToVideo } from "./VideoReopen.jsx"
 
 // How many screen-hosted bars are up (Music, Live): the floating bar stays hidden while any is.
@@ -44,7 +45,11 @@ export function PlayerBar({ onOpen, onOpenLive, floating = false }) {
         </button>
         <button type="button" class="icon play" onClick={toggle} aria-label={s.playing ? "Pause" : "Play"}>{s.playing ? "⏸" : "▶"}</button>
         {t.video && <button type="button" class="small music-back" onClick={() => backToVideo(s)}>Back to the video</button>}
-        {!t.live && !t.video && <button type="button" class="icon" onClick={next} aria-label="Next" disabled={!hasNext(s)}>⏭</button>}
+        {skipsBySeconds(t) && !t.live ? <>
+          {/* Episodes and web pages: back 15 / forward 30 in place of next (Audio plan B2). */}
+          <button type="button" class="icon" onClick={() => skip(-SKIP_BACK)} aria-label={`Back ${SKIP_BACK} seconds`}>↺{SKIP_BACK}</button>
+          <button type="button" class="icon" onClick={() => skip(SKIP_FORWARD)} aria-label={`Forward ${SKIP_FORWARD} seconds`}>{SKIP_FORWARD}↻</button>
+        </> : !t.live && !t.video && <button type="button" class="icon" onClick={next} aria-label="Next" disabled={!hasNext(s)}>⏭</button>}
         <button type="button" class="icon" onClick={stop} aria-label="Stop and close the player">✕</button>
         <span class="music-progress" aria-hidden="true"><span style={{ width: `${progress * 100}%` }} /></span>
       </div>
