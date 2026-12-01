@@ -216,6 +216,10 @@ class ProfileViewModel @Inject constructor(
     private val _followersCount = MutableStateFlow<Int?>(null)
     val followersCount: StateFlow<Int?> = _followersCount.asStateFlow()
 
+    /** "N in your web · M total" (see [FollowerLabel]). */
+    private val _followerLabel = MutableStateFlow(FollowerLabel())
+    internal val followerLabel: StateFlow<FollowerLabel> = _followerLabel.asStateFlow()
+
     private val _followingCount = MutableStateFlow<Int?>(null)
     val followingCount: StateFlow<Int?> = _followingCount.asStateFlow()
 
@@ -301,6 +305,9 @@ class ProfileViewModel @Inject constructor(
     @Volatile private var linkedFollowers: List<String> = emptyList()
     @Volatile private var countedWeb: Set<String> = emptySet()
     private var followerCountJob: kotlinx.coroutines.Job? = null
+    private var followerTotalJob: kotlinx.coroutines.Job? = null
+    /** Everyone who follows this profile (Vertex, relay COUNT or your ledger); null when unknown. */
+    @Volatile private var followerTotal: Int? = null
 
     // Dedup + stream state
     private val seenNoteIds = mutableSetOf<String>()
@@ -363,6 +370,8 @@ class ProfileViewModel @Inject constructor(
         _profileNotes.value = emptyList()
         _taggedNotes.value = emptyList()
         _followersCount.value = null
+        followerTotal = null
+        _followerLabel.value = FollowerLabel()
         ownLedgerLoaded = false
         _followingCount.value = null
         _followsMe.value = false
@@ -453,16 +462,18 @@ class ProfileViewModel @Inject constructor(
                 // (spam left out), counted inside your web only, so the header
                 // matches the Vault's Followers tab.
                 launch {
-                    val inWeb = webFollowers.own(pk)
+                    val ledger = webFollowers.own(pk)
                     synchronized(this@ProfileViewModel) {
-                        if (inWeb != null && _pubkey.value == pk) {
+                        if (ledger != null && _pubkey.value == pk) {
                             ownLedgerLoaded = true
-                            _followersCount.value = inWeb
+                            _followersCount.value = ledger.inWeb
+                            raiseFollowerTotal(ledger.all)
                         }
                     }
                 }
             }
             countFollowersInWeb(pk)
+            fetchFollowerTotal(pk)
 
             // Fetch metadata if missing.
             if (nostrService.profiles.value[pk] == null) {
@@ -506,7 +517,28 @@ class ProfileViewModel @Inject constructor(
         synchronized(this) {
             if (_pubkey.value != pk || ownLedgerLoaded) return
             _followersCount.value = webFollowers.others(linkedFollowers, followerPubkeys.toList(), countedWeb)
+            relabelFollowers()
         }
+    }
+
+    /** The "· M total" half: the largest count any source gives (see [ProfileWebFollowers.totals]). */
+    private fun fetchFollowerTotal(pk: String) {
+        followerTotalJob?.cancel()
+        followerTotalJob = viewModelScope.launch {
+            webFollowers.totals(pk) { n -> synchronized(this@ProfileViewModel) { if (_pubkey.value == pk) raiseFollowerTotal(n) } }
+        }
+    }
+
+    /** Callers hold the lock. */
+    private fun raiseFollowerTotal(n: Int) {
+        followerTotal = maxOf(followerTotal ?: 0, n)
+        relabelFollowers()
+    }
+
+    /** Callers hold the lock. */
+    private fun relabelFollowers() {
+        val seen = if (ownLedgerLoaded) 0 else (linkedFollowers.asSequence() + followerPubkeys.asSequence()).distinct().count()
+        _followerLabel.value = FollowerLabel.of(_followersCount.value, ownLedgerLoaded, seen, followerTotal)
     }
 
     private fun startStream(pk: String) {

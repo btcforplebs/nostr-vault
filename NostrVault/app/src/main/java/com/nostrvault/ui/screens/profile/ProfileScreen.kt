@@ -118,6 +118,7 @@ fun ProfileScreen(
     val canPageOlderNotes by viewModel.canPageOlderNotes.collectAsState()
     val canPageOlderTagged by viewModel.canPageOlderTagged.collectAsState()
     val followersCount by viewModel.followersCount.collectAsState()
+    val followerLabel by viewModel.followerLabel.collectAsState()
     val followingCount by viewModel.followingCount.collectAsState()
     // States, not values: each card reads only its own profiles (rememberCardProfiles).
     val profilesState = viewModel.profiles.collectAsState()
@@ -359,7 +360,7 @@ fun ProfileScreen(
             item {
                 ProfileFollowCounts(
                     following = followingCount,
-                    followers = followersCount,
+                    followers = followerLabel,
                     onOpenFollowList = { tab -> onOpenFollowList(tab, followersCount) },
                 )
             }
