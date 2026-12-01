@@ -238,6 +238,8 @@ export function createCallMachine({ me, send, isFollowed = () => false, isBlocke
       }
       case "hangup": {
         if (!ours || sig.from !== state.peer) return "ignored"
+        // Their side gave up connecting ("error" from fail()): this side says why too, not just "Call ended".
+        if (sig.content === "error" && state.phase !== "connected") { end("failed", state.phase === "connecting" ? NO_DIRECT_PATH : ""); return "ended" }
         end(state.phase === "ringing" ? "cancelled" : "peer_hangup")
         return "ended"
       }
