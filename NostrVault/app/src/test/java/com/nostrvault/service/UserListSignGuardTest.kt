@@ -104,6 +104,8 @@ class UserListSignGuardTest {
                 "com/nostrvault/service/NwcBackupService.kt" to setOf("NwcBackup.KIND"),
                 "com/nostrvault/service/PollStore.kt" to setOf("NIP88Poll.RESPONSE_KIND"),
                 "com/nostrvault/service/blossom/BlossomServiceMirroring.kt" to setOf("AUTH_KIND"),
+                // Calls: only NIP-AC kinds 25050-25055 (AndroidCallCrypto refuses any other kind).
+                "com/nostrvault/service/calls/AndroidCallCrypto.kt" to setOf("kind"),
                 "com/nostrvault/service/blossom/BlossomServiceUploadAuth.kt" to setOf("AUTH_KIND"),
                 "com/nostrvault/service/dm/DMServiceCrypto.kt" to setOf("sealEventJson"),
                 // Emoji page Add / Remove set: a 10030 with one `a` tag more or less, through ListVersionSave
