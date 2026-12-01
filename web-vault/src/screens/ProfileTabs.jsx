@@ -9,6 +9,8 @@ import { ArticleCard } from "../components/ArticleCard.jsx"
 import { MediaGrid } from "../components/MediaGrid.jsx"
 import { OlderButton, SkeletonRows } from "../components/FeedExtras.jsx"
 import { SkeletonGrid } from "../components/Loading.jsx"
+import { Tracks } from "../readers/MusicScreen.jsx"
+import { songItem, visibleSongs } from "../readers/nostr-music.js"
 import { AUTO_PAGES, QUIET_PAGES, emptyText, isNoteTab, latestArticles, mergeOlder, shopEmptyText, splitProfileNotes, taggedNotes, visibleTabs } from "../net/profile-tabs.js"
 import { ListingView, MarketTile } from "../readers/MarketplaceScreen.jsx"
 import { ProfileTabRow, TabIcon } from "./ProfileTabRow.jsx"
@@ -73,21 +75,23 @@ export function useNoteStream(open, older, deps) {
   return { items, opening, paging, hasMore, loadOlder, reload, prepend }
 }
 
-export function ProfileTabs({ notes, tagged, articles, shop, own = false, pubkey, blocked, inside }) {
+export function ProfileTabs({ notes, tagged, articles, shop, songs = null, own = false, pubkey, blocked, inside }) {
   const [tab, setTab] = useState("notes")
   const [listing, setListing] = useState(null)
   const split = useMemo(() => splitProfileNotes(notes.items), [notes.items])
   const tags = useMemo(() => taggedNotes(tagged.items, pubkey, blocked, inside), [tagged.items, pubkey, blocked, inside])
   const arts = useMemo(() => (articles ? latestArticles(articles) : []), [articles])
   const listings = shop ?? []
-  const tabs = visibleTabs(arts, listings, own)
+  // Their songs on Nostr (Audio plan B3), minus blocks and mutes; a tab only once there are some.
+  const tunes = useMemo(() => visibleSongs(songs ?? [], blocked).map(s => songItem(s)), [songs, blocked])
+  const tabs = visibleTabs(arts, listings, own, tunes)
   const on = tabs.some(t => t.id === tab) ? tab : "notes"
   const stream = on === "tagged" ? tagged : notes
-  const list = on === "shop" ? listings : on === "articles" ? arts : on === "tagged" ? tags : split[on]
+  const list = on === "shop" ? listings : on === "music" ? tunes : on === "articles" ? arts : on === "tagged" ? tags : split[on]
   const olderLeft = stream.hasMore && stream.items.length > 0
   const loading = (stream.opening && !list.length) || stream.paging
   const tabCount = id => ({
-    n: id === "shop" ? listings.length : id === "articles" ? arts.length : id === "tagged" ? tags.length : split[id]?.length ?? 0,
+    n: id === "shop" ? listings.length : id === "music" ? tunes.length : id === "articles" ? arts.length : id === "tagged" ? tags.length : split[id]?.length ?? 0,
     more: isNoteTab(id) && (id === "tagged" ? tagged : notes).hasMore,
   })
 
@@ -116,6 +120,7 @@ export function ProfileTabs({ notes, tagged, articles, shop, own = false, pubkey
           {olderLeft && <button type="button" class="more" onClick={stream.loadOlder}>Look further back</button>}
         </>
       ) : on === "media" ? <MediaGrid tiles={list} />
+        : on === "music" ? <Tracks tracks={list} />
         : on === "articles" ? list.map(a => <ArticleCard key={a.id} event={a} />)
         : list.map(n => <NoteCardMemo key={n.id} event={n} memoryOnly={on === "tagged"} />)}
       {list.length > 0 && isNoteTab(on) && !stream.opening && <OlderButton onOlder={stream.loadOlder} state={stream.paging ? "busy" : stream.hasMore ? "" : "end"} />}

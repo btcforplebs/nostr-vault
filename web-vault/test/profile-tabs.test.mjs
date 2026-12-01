@@ -13,7 +13,7 @@ const note = (content, at, tags = []) => finalizeEvent({ kind: 1, created_at: at
 const article = (d, at, title) => finalizeEvent({ kind: 30023, created_at: at, tags: [["d", d], ["title", title]], content: "body" }, sk)
 
 test("the tabs are the iPhone's, in its order; Articles only once the profile has some", () => {
-  assert.deepEqual(PROFILE_TABS.map(t => t.label), ["Notes", "Media", "Replies", "Reposts", "Tagged", "Articles", "Shop"])
+  assert.deepEqual(PROFILE_TABS.map(t => t.label), ["Notes", "Media", "Replies", "Reposts", "Tagged", "Articles", "Music", "Shop"])
   assert.deepEqual(visibleTabs([]).map(t => t.id), ["notes", "media", "replies", "reposts", "tagged"])
   assert.deepEqual(visibleTabs(null).map(t => t.id), ["notes", "media", "replies", "reposts", "tagged"])
   assert.deepEqual(visibleTabs([article("a", 1, "t")]).map(t => t.id).at(-1), "articles")

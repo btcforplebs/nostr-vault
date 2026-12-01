@@ -17,11 +17,13 @@ export const PROFILE_TABS = [
   { id: "reposts", label: "Reposts" },
   { id: "tagged", label: "Tagged" },
   { id: "articles", label: "Articles", late: true },
+  // Songs they posted on Nostr (Audio plan B3, readers/nostr-music.js): only once they have some.
+  { id: "music", label: "Music", late: true },
   { id: "shop", label: "Shop", late: true },
 ]
 
 /** The tabs filled from the profile's note streams (ProfileSection.isNoteTab); Tagged pages its own stream. */
-export const isNoteTab = id => id !== "articles" && id !== "shop"
+export const isNoteTab = id => id !== "articles" && id !== "shop" && id !== "music"
 
 /** Tabs drawn in the row itself; the rest open from its fourth, More, as a list (Logen 2026-11-27). */
 export const ROW_TABS = 3
@@ -31,8 +33,9 @@ export const splitTabRow = tabs => ({ row: tabs.slice(0, ROW_TABS), more: tabs.s
 
 /** The tabs on show: the late ones (Articles, Shop) only when the profile has some; Shop always on your own
  *  (`shopAlways`), as the iPhone's MyProfileView. */
-export const visibleTabs = (articles, listings, shopAlways = false) => PROFILE_TABS.filter(t =>
-  !t.late || (t.id === "shop" ? shopAlways || (listings?.length ?? 0) > 0 : (articles?.length ?? 0) > 0))
+export const visibleTabs = (articles, listings, shopAlways = false, songs = []) => PROFILE_TABS.filter(t =>
+  !t.late || (t.id === "shop" ? shopAlways || (listings?.length ?? 0) > 0
+    : t.id === "music" ? (songs?.length ?? 0) > 0 : (articles?.length ?? 0) > 0))
 
 /** What an empty Shop says: still loading, or nothing listed (yours or theirs). */
 export const shopEmptyText = ({ loading, own }) => (loading ? "Loading…" : own ? "You haven't listed anything yet" : "Nothing for sale")
