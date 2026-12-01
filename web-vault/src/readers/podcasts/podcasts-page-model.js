@@ -1,20 +1,12 @@
-// The Podcasts page's search, sections, caps and sorts (Podcasts page plan 2026-12-01; iPhone PodcastsPageModel.swift,
-// Android PodcastsPageModel.kt). Pure, so node tests pin the same cases as the apps.
+// The Podcasts page's search, shelves and caps (Podcasts page plan 2026-12-01, Music-style shelves by
+// NV_PODCASTS_MUSIC_STYLE_2026_12_01.md; iPhone PodcastsPageModel.swift, Android PodcastsPageModel.kt). Pure, so node
+// tests pin the same cases as the apps. The shelves are the order: no Show or Sort choice.
 //
 // Search filters only what the app already has (your shows and shows people share): no directory, no proxy.
 // A row: { key, people: { pubkeys, ring: "web" | "circle", latest } } plus whatever the page draws.
 
-/** How many rows a section shows before "Show all". */
-export const CAPS = Object.freeze({ newEpisodes: 5, follows: 8, hop2: 5, mentioned: 3 })
-
-/** Which sections the Show choice keeps. */
-export function sectionsFor(show) {
-  const all = show === "all"
-  return {
-    mine: all || show === "mine", newEpisodes: all || show === "mine",
-    follows: all || show === "follows", hop2: all || show === "hop2", mentioned: all,
-  }
-}
+/** How many rows a section shows before "Show all": a shelf's covers, and New episodes' list rows. */
+export const CAPS = Object.freeze({ newEpisodes: 5, shelf: 12 })
 
 const norm = s => String(s ?? "").toLocaleLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "")
 
@@ -38,25 +30,8 @@ export function mergeRanked(a, b) {
   return out.concat(a.slice(i), b.slice(j))
 }
 
-/** Rows split by ring: your follows (and you) and Hop 2. */
+/** Rows split by ring: "Shared by your follows" (web) and "New shows to try" (circle). */
 export const byRing = rows => ({ follows: rows.filter(r => r.people.ring === "web"), hop2: rows.filter(r => r.people.ring === "circle") })
-
-/**
- * Rows in the chosen order. The input is in Most shared order.
- * - recent: newest share first (people.latest), no fetch;
- * - newest: rows whose newest episode is known (`newestOf(row)`, unix s) first, newest first; rows not loaded yet keep
- *   their Most shared order underneath (fetching every feed costs too much, plan §2).
- */
-export function sortRows(rows, sort, newestOf = () => null) {
-  const at = rows.map((r, i) => [r, i])
-  if (sort === "recent") return at.sort(([a, i], [b, j]) => (b.people?.latest ?? 0) - (a.people?.latest ?? 0) || i - j).map(([r]) => r)
-  if (sort === "newest") {
-    const n = new Map(rows.map(r => [r, newestOf(r)]))
-    const known = r => Number.isFinite(n.get(r)) && n.get(r) > 0
-    return at.sort(([a, i], [b, j]) => (known(b) - known(a)) || (known(a) ? n.get(b) - n.get(a) : 0) || i - j).map(([r]) => r)
-  }
-  return rows
-}
 
 /** The rows a section shows: the first `cap`, or all of them. */
 export function capped(list, cap, open) {
@@ -72,3 +47,10 @@ export function newestEpisodes(items) {
     .map(([e]) => e)
     .filter(e => !seen.has(e.playKey) && seen.add(e.playKey))
 }
+
+/** The rows a shelf may draw: a feed this browser couldn't load is dropped, since a blank cover reads as broken. */
+export const loadable = rows => rows.filter(r => !r.failed)
+
+/** The newest episodes of your follows' Nostr shows (ring web), `perShow` each, for New episodes. shows: discovery's. */
+export const followsNostrEpisodes = (shows, perShow = 3) =>
+  (shows ?? []).filter(s => s.people?.ring === "web").flatMap(s => (s.episodes ?? []).slice(0, perShow).map(e => ({ ep: e, show: s })))

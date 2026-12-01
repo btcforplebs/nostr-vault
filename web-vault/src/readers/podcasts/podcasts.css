@@ -1,4 +1,4 @@
-/* Podcasts tab (Audio plan B6): sections, show and episode pages, the Share my shows switch. */
+/* Podcasts tab (Audio plan B6): shelves, show and episode pages. */
 .podcast-sections { padding: 4px var(--gutter) 0; }
 .podcast-badge { flex: none; padding: 2px 8px; border-radius: 999px; background: var(--accent-pale); color: var(--accent-light); }
 .podcast-episode-row { display: flex; align-items: center; gap: 4px; }
@@ -6,37 +6,18 @@
 .podcast-play { flex: none; min-width: 40px; min-height: 40px; border-radius: 50%; border: 1px solid var(--hair); background: var(--s1);
   color: var(--text); cursor: pointer; }
 .podcast-episodes li.on .podcast-play { color: var(--accent-light); border-color: var(--accent-line); }
-.podcast-mention { text-decoration: none; }
 .podcast-summary { margin: 8px var(--gutter); white-space: pre-line; overflow-wrap: anywhere; color: var(--text-2); font: var(--t-sub); }
 .podcast-note { margin: 4px var(--gutter); }
 .podcast-unavailable { margin: 24px var(--gutter); padding: 16px; border-radius: var(--radius); background: var(--s1); border: 1px solid var(--hair); display: grid; gap: 8px; }
 .podcast-unavailable p { margin: 0; }
 .podcast-url { overflow-wrap: anywhere; }
 .podcast-episode-actions, .podcast-subscribe { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.podcast-share { margin: 12px var(--gutter); padding: 12px 14px; border-radius: var(--radius); background: var(--s1); border: 1px solid var(--hair); }
-.podcast-share p { margin: 6px 0 0; }
-.podcast-share-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-weight: 600; }
 .podcast-add { display: grid; gap: 10px; padding: 8px var(--gutter); }
 .podcast-add p { margin: 0; }
 .podcast-more { display: block; margin: 8px auto; }
 .podcast-comments { padding: 0 var(--gutter); }
-/* Podcasts page plan 2026-12-01: search row with the filter button, the My shows strip, the filter menu. */
-.podcast-top { grid-template-columns: 1fr auto; align-items: center; }
-.podcast-filter { position: relative; }
-.podcast-filter-button { min-width: 44px; min-height: 44px; border-radius: var(--radius); border: 1px solid var(--hair); background: var(--s1);
-  color: var(--text-2); display: grid; place-items: center; cursor: pointer; }
-.podcast-filter-button.on { color: var(--accent-light); border-color: var(--accent-line); background: var(--accent-pale); }
-.podcast-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; width: min(300px, calc(100vw - 2 * var(--gutter)));
-  max-height: 70vh; overflow-y: auto; padding: 6px 0; border-radius: var(--radius); background: var(--s1); border: 1px solid var(--hair);
-  box-shadow: 0 8px 28px rgb(0 0 0 / 0.35); }
-.podcast-menu > button { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 40px; padding: 0 14px; border: 0; background: none;
-  color: var(--text); font: var(--t-body); text-align: left; cursor: pointer; }
-.podcast-menu > button:hover, .podcast-menu > button:focus-visible { background: var(--s2); outline: none; }
-.podcast-menu .check { width: 16px; color: var(--accent-light); }
-.podcast-menu-head { margin: 6px 14px 2px; color: var(--text-2); font: 600 12px/1.3 var(--font); text-transform: uppercase; letter-spacing: .04em; }
-.podcast-menu-sep { height: 1px; margin: 6px 0; background: var(--hair); }
-.podcast-menu-note { margin: 2px 14px 4px 38px; }
-.podcast-menu .podcast-share { margin: 6px 10px; }
+/* Podcasts page plan 2026-12-01 + Music-style shelves: the Your shows strip and its + Add tile. */
 .podcast-strip { padding-bottom: 4px; }
 .podcast-add-tile { color: var(--text); }
 .podcast-add-art { display: grid; place-items: center; font-size: 40px; color: var(--accent-light); border: 1px dashed var(--accent-line); background: none; }
+.podcast-people .avatar { width: 120px; height: 120px; border-radius: 50%; }

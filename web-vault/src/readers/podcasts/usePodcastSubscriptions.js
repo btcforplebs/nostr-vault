@@ -1,6 +1,6 @@
 // Your subscriptions as the Podcasts page draws them (Podcasts page plan 2026-12-01): each show's ref, title, art and
 // newest episodes, from the kind 10054 store and the feed loader (titles and art held for half an hour, one fetch per
-// feed). My shows and New episodes both read this, so the feeds are asked once.
+// feed). Your shows and New episodes both read this, so the feeds are asked once.
 import { useEffect, useState } from "preact/hooks"
 import { hostLabel, episodeFromFeed, episodeFromNostr } from "./podcast-episode-ref.js"
 import { playableEpisodes } from "./podcast-feed.js"

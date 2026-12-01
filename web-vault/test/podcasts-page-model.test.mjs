@@ -1,20 +1,13 @@
-// Podcasts page plan 2026-12-01 (web): search, sections, caps and sorts. The same cases as the iPhone and Android
+// Podcasts page plan 2026-12-01 + Music-style shelves (web): search, shelves and caps. The same cases as the iPhone and Android
 // PodcastsPageModel tests.
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { CAPS, byRing, capped, matchesQuery, mergeRanked, mostShared, newestEpisodes, sectionsFor, sortRows } from "../src/readers/podcasts/podcasts-page-model.js"
+import { CAPS, byRing, capped, followsNostrEpisodes, loadable, matchesQuery, mergeRanked, mostShared, newestEpisodes } from "../src/readers/podcasts/podcasts-page-model.js"
 
 const row = (key, ring, n, latest) => ({ key, people: { pubkeys: Array.from({ length: n }, (_, i) => `${key}${i}`), ring, latest } })
 
-test("caps match the plan: 5 new episodes, 8 follows, 5 Hop 2, 3 mentioned", () => {
-  assert.deepEqual({ ...CAPS }, { newEpisodes: 5, follows: 8, hop2: 5, mentioned: 3 })
-})
-
-test("Show keeps the right sections; Mentioned only under All", () => {
-  assert.deepEqual(sectionsFor("all"), { mine: true, newEpisodes: true, follows: true, hop2: true, mentioned: true })
-  assert.deepEqual(sectionsFor("mine"), { mine: true, newEpisodes: true, follows: false, hop2: false, mentioned: false })
-  assert.deepEqual(sectionsFor("follows"), { mine: false, newEpisodes: false, follows: true, hop2: false, mentioned: false })
-  assert.deepEqual(sectionsFor("hop2"), { mine: false, newEpisodes: false, follows: false, hop2: true, mentioned: false })
+test("caps: 5 new episodes, 12 covers per shelf before Show all", () => {
+  assert.deepEqual({ ...CAPS }, { newEpisodes: 5, shelf: 12 })
 })
 
 test("search: every word in some field, any case, accents ignored; empty matches all", () => {
@@ -46,17 +39,21 @@ test("byRing splits follows (web) from Hop 2 (circle)", () => {
   assert.deepEqual(r.hop2.map(x => x.key), ["b"])
 })
 
-test("sort shared keeps the input; recent is newest share first, ties keep order", () => {
-  const rows = [row("a", "web", 3, 10), row("b", "web", 2, 30), row("c", "web", 1, 30)]
-  assert.deepEqual(sortRows(rows, "shared").map(r => r.key), ["a", "b", "c"])
-  assert.deepEqual(sortRows(rows, "recent").map(r => r.key), ["b", "c", "a"])
-  assert.deepEqual(rows.map(r => r.key), ["a", "b", "c"], "the input is not changed")
+test("loadable drops feeds this browser couldn't load, keeps the rest in order", () => {
+  const rows = [{ key: "a" }, { key: "b", failed: true }, { key: "c", failed: false }]
+  assert.deepEqual(loadable(rows).map(r => r.key), ["a", "c"])
 })
 
-test("sort newest: loaded rows newest-episode first; unloaded rows keep Most shared order underneath", () => {
-  const rows = ["a", "b", "c", "d", "e"].map(k => row(k, "web", 1, 1))
-  const newest = { b: 100, d: 300, e: 0 } // e: a 0 / missing date counts as not known
-  assert.deepEqual(sortRows(rows, "newest", r => newest[r.key] ?? null).map(r => r.key), ["d", "b", "a", "c", "e"])
+test("follows' Nostr episodes: only ring web shows, the newest few each", () => {
+  const ep = n => ({ eventId: n })
+  const shows = [
+    { pubkey: "w", people: { ring: "web" }, episodes: [ep(1), ep(2), ep(3), ep(4)] },
+    { pubkey: "c", people: { ring: "circle" }, episodes: [ep(5)] },
+    { pubkey: "x", people: { ring: "web" } },
+  ]
+  assert.deepEqual(followsNostrEpisodes(shows).map(x => `${x.show.pubkey}${x.ep.eventId}`), ["w1", "w2", "w3"])
+  assert.equal(followsNostrEpisodes(shows, 1).length, 1)
+  assert.deepEqual(followsNostrEpisodes(undefined), [])
 })
 
 test("capped shows the first n with more, or everything when open", () => {

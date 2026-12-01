@@ -165,7 +165,7 @@ function Page({ ctx, page }) {
       {page === "feed" && <FeedSettingsPage />}
       {page === "appearance" && <AppearancePage />}
       {page === "media" && <MediaCachePage />}
-      {page === "privacy" && <PrivacyPage />}
+      {page === "privacy" && <PrivacyPage ctx={ctx} />}
       {page === "notifications" && <NotificationsPage />}
       {page === "calls" && <CallsPage />}
       {page === "recently-deleted" && <RecentlyDeletedPage ctx={ctx} />}

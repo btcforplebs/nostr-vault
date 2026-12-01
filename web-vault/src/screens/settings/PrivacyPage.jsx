@@ -1,7 +1,9 @@
 // Settings › Privacy (iPhone PrivacySettingsView): the two lookups that send a request signed by your key to a third
 // party, with the phone's words. The web makes neither (net/followers.js counts followers from your relays; a locked
-// article links out to Fanfares, readers/ArticlesScreen.jsx), so both show off and can't be turned on yet.
+// article links out to Fanfares, readers/ArticlesScreen.jsx), so both show off and can't be turned on yet. Then
+// Podcasts' "Share my shows" (PodcastSharingSection.jsx), which the web does have.
 import { SettingInfo } from "../../components/SettingInfo.jsx"
+import { PodcastSharingSection } from "./PodcastSharingSection.jsx"
 import { Section } from "./Section.jsx"
 
 /** The page's sections: a label, its note, and the one switch (always off on the web). */
@@ -19,11 +21,12 @@ const Row = ({ title, info }) => (
   </label>
 )
 
-export function PrivacyPage() {
+export function PrivacyPage({ ctx }) {
   return (
     <>
       {PRIVACY_SECTIONS.map(s => <Section key={s.label} label={s.label} note={s.note}><Row title={s.title} info={s.info} /></Section>)}
       <p class="settings-note muted small" id="privacy-web-note">{WEB_NOTE}</p>
+      {ctx?.session?.pubkey && <PodcastSharingSection ctx={ctx} />}
     </>
   )
 }
