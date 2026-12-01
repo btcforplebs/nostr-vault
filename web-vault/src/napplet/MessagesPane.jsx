@@ -15,6 +15,8 @@ import { usePaneNapplet } from "./usePaneNapplet.js"
 import { VaultPagesMenu } from "../screens/VaultPagesMenu.jsx"
 import { searchName } from "../screens/MessagesTools.jsx"
 import { dmLinkOf, openPayload } from "./dm-open.js"
+import { callHandlers } from "./call-intent.js"
+import { canCall, getCall, onCall, placeCall } from "../net/calls/call-service.js"
 import "./napplet.css"
 
 const HEX = /^[0-9a-f]{64}$/
@@ -32,7 +34,9 @@ export function MessagesPane({ ctx, open = null, vaultMenu = false }) {
   const openRef = useRef(open)
   openRef.current = open
   const { live, note } = usePaneNapplet(ctx, host, {
-    dTag: MESSAGES_DTAG, actions: { dm: ["open", "refresh"] },
+    dTag: MESSAGES_DTAG, actions: { dm: ["open", "refresh", "calls"] },
+    // Call and Video in the napplet's conversation header (call-intent.js), by the classic Call buttons' rules.
+    handlers: callHandlers({ me, canCall, getCall, placeCall, blocked: () => blockedRef.current }),
     extra: { dm: {
       blocked: () => blockedRef.current, trusted: () => trustedRef.current, unread: msgs => unreadCounts(msgs, me, blockedRef.current),
       // Search by the names the classic page searches by; your follows' photos load without a tap, as there; a
@@ -59,6 +63,10 @@ export function MessagesPane({ ctx, open = null, vaultMenu = false }) {
     const off = onProfiles(() => { if (t) return; t = setTimeout(() => { t = null; const l = live.current; if (l) l.invoke({ archetype: "dm", action: "refresh", payload: {} }) }, 1000) })
     return () => { off(); clearTimeout(t) }
   }, [])
+
+  // A call starting or ending, or a sign-in becoming able to call: the napplet asks call/state again. A block too.
+  useEffect(() => onCall(() => live.current?.invoke({ archetype: "dm", action: "calls", payload: {} })), [])
+  useEffect(() => { live.current?.invoke({ archetype: "dm", action: "calls", payload: {} }) }, [blocked])
 
   const sent = useRef(open)
   useEffect(() => {

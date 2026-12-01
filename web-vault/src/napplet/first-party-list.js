@@ -34,7 +34,7 @@ export const FIRST_PARTY_LIST = [
   { dTag: WOT_DTAG, title: "Web of Trust", file: "wot", maths: true, pane: true, domains: ["resource", "intent", "theme"], intents: ["wot/show"],
     summary: "Your web of trust as a globe, drawn from what the shell computes." },
   // Plan P7: Messages (MessagesPane.jsx) over NAP-DM; keys, decryption and sealing stay in the shell (dm-dispatch.js).
-  { dTag: MESSAGES_DTAG, title: "Messages", file: "messages", pane: true, domains: ["dm", "resource", "intent", "theme"], intents: ["dm/open", "dm/refresh"],
+  { dTag: MESSAGES_DTAG, title: "Messages", file: "messages", pane: true, domains: ["dm", "resource", "intent", "theme"], intents: ["dm/open", "dm/refresh", "dm/calls"],
     summary: "Your direct messages, through the shell's NAP-DM: it holds the keys, this only sees text." },
   // One plan step 4: today's Your space cards as cards (widgets). The shell answers what each draws (widget-answers.js)
   // through shell-answered intents, so the rules stay the panels' own; the card's header is the shell's.
