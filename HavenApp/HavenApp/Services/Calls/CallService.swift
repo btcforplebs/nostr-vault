@@ -1,9 +1,9 @@
 import Foundation
 import Combine
 
-/// What carries a call's media. `CallMedia` (A3, WebRTC) implements it; until
-/// then there is none and `CallService` ends any call that reaches media
-/// with a reason instead of hanging.
+/// What carries a call's media: `CallMedia` (WebRTC). Without one,
+/// `CallService` ends any call that reaches media with a reason instead of
+/// hanging.
 @MainActor
 protocol CallMediaDriving: AnyObject {
     /// Caller: create the offer. Callee: apply `session.remoteOffer`, answer.
@@ -13,7 +13,7 @@ protocol CallMediaDriving: AnyObject {
     func addRemoteCandidates(_ candidates: [NIPACIceCandidate])
     /// Stop every track, close the peer connection, restore audio. Must be
     /// safe to call more than once.
-    func release()
+    func releaseCall()
 }
 
 /// Ring and incoming-call UI hooks (A4 fills them in).
@@ -37,10 +37,13 @@ final class CallService: ObservableObject {
     @Published private(set) var phase: CallPhase = .idle
     @Published private(set) var session: CallSession?
 
-    var media: CallMediaDriving?
+    /// WebRTC (A3). A test can swap in another driver.
+    var media: CallMediaDriving? = CallMedia.shared
     weak var ringer: CallRinging?
 
     let signaling = CallSignaling()
+    /// The active account's hex pubkey the machine runs for (glare, R6).
+    var ownPubkey: String { machine.ownPubkey }
     private var machine = CallStateMachine(ownPubkey: "")
     private var timers: [String: Task<Void, Never>] = [:]
     /// Calls whose `release` already ran (one per call, belt and braces).
@@ -136,7 +139,7 @@ final class CallService: ObservableObject {
             released.remove(session.callId)
             guard let media else {
                 // No media layer in this build: end now, with a reason.
-                run(machine.mediaFailed("Calls can't connect in this version yet."))
+                run(machine.mediaFailed("Calls aren't available on this device."))
                 return
             }
             media.start(session, service: self)
@@ -153,7 +156,7 @@ final class CallService: ObservableObject {
             for task in timers.values { task.cancel() }
             timers = [:]
             ringer?.stopRinging()
-            media?.release()
+            media?.releaseCall()
         }
     }
 
