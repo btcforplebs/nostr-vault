@@ -18,6 +18,10 @@ class CandidatePolicyTest {
         assertNull(CandidatePolicy.outgoing(cand("2001:4860:4860::8888", "host")))
     }
 
+    @Test fun `prflx candidates never leave (as web)`() {
+        assertNull(CandidatePolicy.outgoing(cand("8.8.4.4", "prflx")))
+    }
+
     @Test fun `relay candidates never leave (no TURN)`() {
         assertNull(CandidatePolicy.outgoing(cand("8.8.4.4", "relay", raddr = "8.8.8.8")))
     }

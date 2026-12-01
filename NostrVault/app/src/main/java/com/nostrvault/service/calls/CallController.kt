@@ -30,6 +30,8 @@ class CallController @Inject constructor(
     private val settingsStore: CallSettingsStore,
     private val feedService: dagger.Lazy<FeedService>,
     private val alerts: AndroidCallAlerts,
+    /** The WebRTC side, also read by the call screens (video, mute, speaker). */
+    val media: CallMedia,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val lock = Mutex()
@@ -37,8 +39,6 @@ class CallController @Inject constructor(
     private val _state = MutableStateFlow<CallState>(CallState.Idle)
     val state: StateFlow<CallState> = _state.asStateFlow()
 
-    // The WebRTC side (D3) is injected here once it exists; until then every call fails with a reason.
-    private val media: CallMediaPort = CallMediaPort.None
     private var stateJob: kotlinx.coroutines.Job? = null
 
     private var started = false
@@ -52,7 +52,13 @@ class CallController @Inject constructor(
             configStore.activeAccountHexPubkey.collectLatest { switchTo(nostrService.activeHexPubkey) }
         }
         scope.launch {
-            signaling.signals.collect { sig -> lock.withLock { session }?.takeIf { it.self in sig.recipients || it.self == sig.sender }?.onSignal(sig) }
+            signaling.signals.collect { sig ->
+                val s = lock.withLock { session }?.takeIf { it.self in sig.recipients || it.self == sig.sender } ?: return@collect
+                s.onSignal(sig)
+                // Look up the caller's relays while it rings (never for a stranger), so the answer isn't held up by it.
+                val now = s.state.value
+                if (now is CallState.Incoming && now.peer == sig.sender) signaling.warmUp(sig.sender)
+            }
         }
     }
 
@@ -78,8 +84,11 @@ class CallController @Inject constructor(
     }
 
     /** Starts a call. Null when it started, else why not. */
-    suspend fun call(peer: String, type: CallType): String? =
-        lock.withLock { session }?.call(peer, type) ?: "Calls need an account with a key on this device."
+    suspend fun call(peer: String, type: CallType): String? {
+        val s = lock.withLock { session } ?: return "Calls need an account with a key on this device."
+        signaling.warmUp(peer)
+        return s.call(peer, type)
+    }
 
     suspend fun accept() { lock.withLock { session }?.accept() }
     suspend fun reject() { lock.withLock { session }?.reject() }

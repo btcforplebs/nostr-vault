@@ -7,7 +7,7 @@ package com.nostrvault.service.calls
  * - `host` candidates are dropped: they are this phone's own interface addresses (Wi-Fi LAN, mDNS
  *   `.local` names, IPv6 interface addresses).
  * - `relay` candidates are dropped: there is no TURN server, and a relay candidate would mean one.
- * - `srflx` / `prflx` (the address a STUN server saw) are kept only when that address is public, and
+ * - `srflx` (the address a STUN server saw) is kept only when that address is public, and
  *   their `raddr`/`rport` (the LAN address behind the NAT) are blanked to `0.0.0.0 0`.
  * - SDP we send carries no candidate lines at all, and its `c=` / `a=rtcp` addresses are zeroed.
  *
@@ -25,7 +25,7 @@ object CandidatePolicy {
         val typIndex = parts.indexOf("typ")
         if (typIndex < 0 || typIndex + 1 >= parts.size) return null
         when (parts[typIndex + 1]) {
-            "srflx", "prflx" -> Unit
+            "srflx" -> Unit // prflx only comes from the peer's checks: never sent (as web)
             else -> return null // host, relay, anything unknown
         }
         if (!isPublicAddress(parts[4])) return null
