@@ -1,44 +1,54 @@
 import SwiftUI
 
-/// "From your follows": shows your follows and Hop 2 list, publish and talk
-/// about, from B5's discovery (WoT gate already applied). Feeds people
-/// listed show their own title and cover once fetched; episodes people only
-/// mentioned (usually Fountain notes, no audio link on Nostr) link out.
+/// Discovery's sections, from B5 (WoT gate already applied): "From your
+/// follows" (`ring == .web`), "Hop 2" (`ring == .circle`) and "Mentioned",
+/// each capped with "Show all", filtered by the search and ordered by Sort.
+/// Feeds people listed show their own title and cover once fetched;
+/// episodes people only mentioned (usually Fountain notes, no audio link on
+/// Nostr) link out.
 struct PodcastFollowsSection: View {
     @ObservedObject private var discovery = PodcastDiscovery.shared
     @ObservedObject private var tabs = PodcastsTabState.shared
     @ObservedObject private var nostr = NostrService.shared
+    @ObservedObject private var feeds = PodcastFeedLoader.shared
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             let result = discovery.result
+            let filter = tabs.filter
             if result.isEmpty {
-                emptyState
+                if filter.query.isEmpty { emptyState }
             } else {
-                if !result.shows.isEmpty || !result.feeds.isEmpty {
-                    MusicSectionHeader(title: "Shows") { EmptyView() }
-                    LazyVStack(alignment: .leading, spacing: 4) {
-                        ForEach(result.shows) { show in
-                            Button { tabs.open(.show(.nostr(show.pubkey))) } label: {
-                                PodcastShowRow(title: show.title ?? "Podcast on Nostr",
-                                               subtitle: PodcastPeopleLine.text(show.people, verb: "Shared"),
-                                               art: show.imageURL.flatMap(PodcastEpisodeRef.httpURL),
-                                               badge: "Nostr")
+                let rows = PodcastsPageFilter.merged(shows: result.shows, feeds: result.feeds)
+                    .filter { filter.matches(searchTexts($0)) }
+                let split = PodcastsPageFilter.split(rows)
+                if filter.isVisible(.follows) {
+                    rowsSection("From your follows", nil, .follows, sorted(split.follows))
+                }
+                if filter.isVisible(.hop2) {
+                    rowsSection("Hop 2", "People your follows follow", .hop2, sorted(split.hop2))
+                }
+                if filter.isVisible(.mentioned) {
+                    let mentions = result.mentions.filter {
+                        filter.matches([$0.hint.flatMap { URL(string: $0)?.host }, $0.hint])
+                    }
+                    if !mentions.isEmpty {
+                        VStack(alignment: .leading, spacing: 4) {
+                            PodcastSectionHeader(title: "Mentioned", section: .mentioned, count: mentions.count)
+                            LazyVStack(alignment: .leading, spacing: 4) {
+                                ForEach(PodcastsPageFilter.capped(mentions, .mentioned, expanded: expanded(.mentioned))) { mention in
+                                    PodcastMentionRow(mention: mention)
+                                }
                             }
-                            .buttonStyle(.plain)
-                        }
-                        ForEach(result.feeds) { feed in
-                            PodcastDiscoveredFeedRow(feed: feed)
                         }
                     }
                 }
-                if !result.mentions.isEmpty {
-                    MusicSectionHeader(title: "Mentioned") { EmptyView() }
-                    LazyVStack(alignment: .leading, spacing: 4) {
-                        ForEach(result.mentions) { mention in
-                            PodcastMentionRow(mention: mention)
-                        }
-                    }
+                if !filter.query.isEmpty, rows.isEmpty, noMyShowMatches {
+                    Text("No shows match “\(filter.query)”.")
+                        .font(.appSystem(size: 14))
+                        .foregroundColor(.secondary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 24)
                 }
             }
             if discovery.isLoading {
@@ -48,6 +58,76 @@ struct PodcastFollowsSection: View {
         .task { discovery.loadIfNeeded() }
         .onChange(of: discovery.result) { _, result in fetchNames(result) }
         .onAppear { fetchNames(discovery.result) }
+    }
+
+    @ViewBuilder
+    private func rowsSection(_ title: String, _ caption: String?, _ section: PodcastsPageSection,
+                             _ rows: [PodcastDiscoveryRow]) -> some View {
+        if !rows.isEmpty {
+            VStack(alignment: .leading, spacing: 4) {
+                PodcastSectionHeader(title: title, caption: caption, section: section, count: rows.count)
+                LazyVStack(alignment: .leading, spacing: 4) {
+                    ForEach(PodcastsPageFilter.capped(rows, section, expanded: expanded(section))) { row in
+                        switch row {
+                        case .show(let show):
+                            Button { tabs.open(.show(.nostr(show.pubkey))) } label: {
+                                PodcastShowRow(title: show.title ?? "Podcast on Nostr",
+                                               subtitle: PodcastPeopleLine.text(show.people, verb: "Shared"),
+                                               art: show.imageURL.flatMap(PodcastEpisodeRef.httpURL),
+                                               badge: "Nostr")
+                            }
+                            .buttonStyle(.plain)
+                        case .feed(let feed):
+                            PodcastDiscoveredFeedRow(feed: feed)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// "Show all" is on, or a search is showing every match.
+    private func expanded(_ section: PodcastsPageSection) -> Bool {
+        tabs.isExpanded(section) || !tabs.query.isEmpty
+    }
+
+    /// The search found nothing in My shows either, so one line says so.
+    private var noMyShowMatches: Bool {
+        PodcastSubscriptionStore.shared.list.all.allSatisfy { item in
+            switch item {
+            case .feed(let url):
+                let feed = feeds.feed(url)
+                return !tabs.filter.matches([feed?.title, feed?.author, PodcastFormat.host(url)])
+            case .show(let pubkey):
+                let show = PodcastNostrShowLoader.shared.show(pubkey)
+                return !tabs.filter.matches([show?.title, show?.summary])
+            }
+        }
+    }
+
+    private func sorted(_ rows: [PodcastDiscoveryRow]) -> [PodcastDiscoveryRow] {
+        tabs.filter.sorted(rows, latestShare: { $0.people.latest }, newest: newestEpisode)
+    }
+
+    private func searchTexts(_ row: PodcastDiscoveryRow) -> [String?] {
+        switch row {
+        case .show(let show):
+            let hosts = show.hosts.map { nostr.profiles[$0]?.bestName }
+            return [show.title, show.summary] + hosts
+        case .feed(let feed):
+            let parsed = feeds.feed(feed.url)
+            return [parsed?.title, parsed?.author, PodcastFormat.host(feed.url)]
+        }
+    }
+
+    /// Known without a fetch: a Nostr show's episodes, or a feed already loaded.
+    private func newestEpisode(_ row: PodcastDiscoveryRow) -> Date? {
+        switch row {
+        case .show(let show):
+            return show.episodes.map(\.published).max().map { Date(timeIntervalSince1970: TimeInterval($0)) }
+        case .feed(let feed):
+            return feeds.feed(feed.url)?.episodes.compactMap(\.published).max()
+        }
     }
 
     private var emptyState: some View {
@@ -70,6 +150,7 @@ struct PodcastFollowsSection: View {
         let people = result.shows.compactMap(\.people.pubkeys.first)
             + result.feeds.compactMap(\.people.pubkeys.first)
             + result.mentions.compactMap(\.people.pubkeys.first)
+            + result.shows.flatMap(\.hosts)
         let missing = Set(people).filter { nostr.profiles[$0] == nil }
         if !missing.isEmpty { nostr.fetchMissingProfiles(for: Array(missing)) }
     }
