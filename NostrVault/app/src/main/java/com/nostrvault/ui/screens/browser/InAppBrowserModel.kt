@@ -2,9 +2,11 @@ package com.nostrvault.ui.screens.browser
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.MutableContextWrapper
 import android.graphics.Color
 import android.os.Handler
 import android.os.Looper
+import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.PermissionRequest
 import android.webkit.WebChromeClient
@@ -61,7 +63,18 @@ class InAppBrowserModel(context: Context, door: (String) -> MeshSiteIngress) {
     private val guardInstalled = WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT) && MeshProxy.isSupported
     private val client = FipsWebViewClient(fetcher, guardInstalled)
 
-    val webView: WebView = WebView(context).apply {
+    /**
+     * The WebView's context: the browser activity while it shows, the application while the page is minimized
+     * ([WebAudioSession]), so a finished activity is not kept alive by a playing page. Select pop-ups and JS
+     * dialogs need an activity, so it goes back to one on [attach].
+     */
+    private val host = MutableContextWrapper(context)
+
+    /** Minimized: the activity's onPause must not pause the page's media. */
+    var minimized = false
+        private set
+
+    val webView: WebView = WebView(host).apply {
         setBackgroundColor(Color.BLACK)
         settings.apply {
             javaScriptEnabled = true
@@ -178,7 +191,24 @@ class InAppBrowserModel(context: Context, door: (String) -> MeshSiteIngress) {
      * Another screen covers the browser (activity onPause): animations and media pause. Scripts keep running, so a
      * second browser closes this one ([InAppBrowserActivity]).
      */
-    fun pause() = webView.onPause()
+    fun pause() {
+        if (!minimized) webView.onPause()
+    }
+
+    /** Minimize: off the screen and off the activity, still running and still loud enough to keep its renderer. */
+    fun detach() {
+        minimized = true
+        (webView.parent as? ViewGroup)?.removeView(webView)
+        host.baseContext = host.applicationContext
+        webView.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
+    }
+
+    /** Reopened in a new browser activity: the same page, not reloaded. */
+    fun attach(activity: Context) {
+        minimized = false
+        host.baseContext = activity
+        webView.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, true)
+    }
 
     /** The browser is closing: stop loads, and keep nothing it stored. */
     fun close() {
