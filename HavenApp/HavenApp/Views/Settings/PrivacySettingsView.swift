@@ -36,6 +36,8 @@ struct PrivacySettingsView: View {
             } footer: {
                 Text("Off, a locked Fanfares article opens when you tap Already unlocked?")
             }
+
+            PodcastSharingSettingsSection()
         }
         .warmFormBackground()
     }

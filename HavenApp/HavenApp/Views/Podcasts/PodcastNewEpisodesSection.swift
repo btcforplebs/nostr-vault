@@ -1,12 +1,14 @@
 import SwiftUI
 
-/// "New episodes": the latest episodes across your shows, newest first,
-/// from the feeds and shows My shows already loads (no extra reads).
+/// "New episodes": the latest episodes across your shows and your follows'
+/// Nostr shows, newest first, from what Your shows and discovery already
+/// loaded (no extra reads; RSS shows people only listed aren't fetched).
 struct PodcastNewEpisodesSection: View {
     @ObservedObject private var store = PodcastSubscriptionStore.shared
     @ObservedObject private var tabs = PodcastsTabState.shared
     @ObservedObject private var feeds = PodcastFeedLoader.shared
     @ObservedObject private var shows = PodcastNostrShowLoader.shared
+    @ObservedObject private var discovery = PodcastDiscovery.shared
 
     /// Episodes taken from each show before merging: enough to fill
     /// "Show all" without walking whole back catalogues.
@@ -42,6 +44,10 @@ struct PodcastNewEpisodesSection: View {
                 refs += show.episodes.sorted { $0.published > $1.published }.prefix(Self.perShow)
                     .compactMap { PodcastEpisodeRef(nostr: $0, show: show) }
             }
+        }
+        for show in discovery.result.shows where show.people.ring == .web {
+            refs += show.episodes.sorted { $0.published > $1.published }.prefix(Self.perShow)
+                .compactMap { PodcastEpisodeRef(nostr: $0, show: show) }
         }
         let query = tabs.query
         return PodcastsPageFilter.newEpisodes(refs).filter {
