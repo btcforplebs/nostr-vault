@@ -31,11 +31,12 @@ class MusicZapViewModel @Inject constructor(
     /** So the pill can tell whether the artist takes zaps (a lightning address on their profile). */
     fun loadProfile(hex: String) = nostrService.fetchMissingProfiles(listOf(hex))
 
-    fun zap(hex: String, amount: Int = defaultZapSats) {
+    /** Pays [hex]; [item] names the song or podcast item it is for (Audio plan B8). */
+    fun zap(hex: String, amount: Int = defaultZapSats, item: com.nostrvault.data.audio.AudioZapItem? = null) {
         viewModelScope.launch {
             // The zap pill reports the result (docs/pills.md).
             notificationManager.zapping(com.nostrvault.ui.screens.feed.zapRecipientName(profiles.value, hex), amount) {
-                zapSendService.zapNote(noteId = "", notePubkey = hex, amountSats = amount)
+                zapSendService.zapNote(noteId = item?.commentId ?: "", notePubkey = hex, amountSats = amount, item = item)
             }
         }
     }
