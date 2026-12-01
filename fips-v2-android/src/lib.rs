@@ -13,6 +13,7 @@
 #[path = "../../fips-v2/src/stack.rs"]
 mod stack;
 
+pub mod call;
 mod node;
 mod lan_addrs;
 pub mod own_devices;
@@ -470,6 +471,7 @@ pub fn start(nsec: &str, opts: &StartOptions) -> Result<()> {
             } else {
                 None
             };
+            call::attach(address, mtu, to_mesh.clone());
             let addresses = own.addresses.clone();
             let filter = std::thread::Builder::new().name("fips-own-only".into()).spawn(move || {
                 own_devices::filter(from_mesh, address, addresses, to_stack, to_strangers)
@@ -784,6 +786,7 @@ fn control_request_within(
 /// Stop the node, and the stack with it.
 pub fn stop() {
     let Some(mut run) = state().take() else { return };
+    call::detach();
     // Stacks first, so their resets still have a node to leave through.
     if let Some(s) = run.strangers.take() {
         s.stop();

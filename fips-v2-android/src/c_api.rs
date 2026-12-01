@@ -128,3 +128,38 @@ pub extern "C" fn NvFipsFreeString(s: *mut c_char) {
         drop(unsafe { CString::from_raw(s) });
     }
 }
+
+/// Allow the direct punch to `npub` for `call_id`, after Accept, and open the
+/// call door. `dial` non-zero on the caller side. Blocks up to 10 s: call
+/// off the main thread. 0, or a negative code (-11 another call is open).
+#[unsafe(no_mangle)]
+pub extern "C" fn NvFipsCallAllow(npub: *const c_char, call_id: *const c_char, dial: i32) -> i32 {
+    let Some(npub) = arg(npub) else { return ERR_BAD_NPUB };
+    let Some(call_id) = arg(call_id) else { return ERR_CONFIG };
+    guarded(ERR_START, move || match call::call_allow(&npub, &call_id, dial != 0) {
+        Ok(()) => 0,
+        Err(code) => code,
+    })
+}
+
+/// The loopback UDP port for `call_id`'s media (> 0), or a negative code
+/// (-12 not the open call).
+#[unsafe(no_mangle)]
+pub extern "C" fn NvFipsCallOpen(call_id: *const c_char) -> i32 {
+    let Some(call_id) = arg(call_id) else { return ERR_CONFIG };
+    guarded(ERR_START, move || call::call_open(&call_id).map_or_else(|c| c, i32::from))
+}
+
+/// End `call_id`: door closed, grant revoked, link dropped. 0 also when the
+/// call was already gone. Blocks up to 10 s: call off the main thread.
+#[unsafe(no_mangle)]
+pub extern "C" fn NvFipsCallRevoke(call_id: *const c_char) -> i32 {
+    let Some(call_id) = arg(call_id) else { return ERR_CONFIG };
+    guarded(ERR_START, move || call::call_revoke(&call_id))
+}
+
+/// `{"calls":[{call_id, npub, state, reason, rx_bytes, tx_bytes, dropped}]}`.
+#[unsafe(no_mangle)]
+pub extern "C" fn NvFipsCallsJSON() -> *mut c_char {
+    out(guarded("{\"calls\":[]}".to_string(), call::calls_json))
+}
