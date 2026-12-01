@@ -51,6 +51,10 @@ fun AudioCommentsButton(target: AudioCommentTarget?) {
 /** The player's item, when it has something comments can point at. */
 fun audioCommentTarget(track: PlayerTrack): AudioCommentTarget? = when (val s = track.source) {
     is AudioSource.NostrTrack -> AudioCommentTarget.track(s.address)
-    is AudioSource.Episode -> s.guid.takeIf { it.isNotEmpty() }?.let { AudioCommentTarget.Podcast(PodcastId.Episode(it), null) }
+    // The episode's own guid and web page when the player knows its show; an episode with no guid has nothing to point at.
+    is AudioSource.Episode -> when (val p = track.podcast) {
+        null -> s.guid.takeIf { it.isNotEmpty() }?.let { AudioCommentTarget.Podcast(PodcastId.Episode(it), null) }
+        else -> p.podcastId?.let { AudioCommentTarget.Podcast(it, p.link) }
+    }
     else -> null
 }

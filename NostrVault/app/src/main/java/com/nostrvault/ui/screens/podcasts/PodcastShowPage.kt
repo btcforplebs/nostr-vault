@@ -27,7 +27,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.nostrvault.data.audio.AudioCommentTarget
+import com.nostrvault.data.audio.AudioZapItem
 import com.nostrvault.data.podcast.PodcastDiscoveryIndex
+import com.nostrvault.data.podcast.PodcastId
+import com.nostrvault.data.podcast.PodcasterZap
+import com.nostrvault.ui.screens.audio.AudioCommentsView
 import com.nostrvault.data.podcast.PodcastEpisodeRef
 import com.nostrvault.data.podcast.PodcastFeedLoader
 import com.nostrvault.data.podcast.PodcastShowRef
@@ -50,12 +55,14 @@ private data class ShowContent(
     val linkedNpub: String? = null,
     val isBlocked: Boolean = false,
     val episodes: List<PodcastEpisodeRef>,
+    /** The show's NIP-73 ID, which show comments, likes and zaps name. */
+    val podcastId: PodcastId? = null,
 )
 
 /**
  * A show's page: cover, title, Subscribe, notes, then its episodes newest
  * first. An RSS show is read from its own feed; a Nostr show from its key's
- * events. Apple twin: PodcastShowPage.swift (comments and zaps come with B7/B8).
+ * events. Apple twin: PodcastShowPage.swift with B7 comments and B8 zaps.
  */
 @Composable
 fun PodcastShowPage(show: PodcastShowRef, model: PodcastsViewModel, onBack: () -> Unit) {
@@ -80,6 +87,7 @@ fun PodcastShowPage(show: PodcastShowRef, model: PodcastsViewModel, onBack: () -
                     art = feed.imageUrl?.let(PodcastDiscoveryIndex::httpUrl),
                     license = feed.license, linkedNpub = feed.linkedNpub, isBlocked = feed.isBlocked,
                     episodes = feed.playableEpisodes.mapNotNull { PodcastEpisodeRef.of(it, feed, show.url) },
+                    podcastId = PodcasterZap.showId(feed, show.url),
                 )
             }
             is PodcastFeedLoader.State.Failed -> { content = null; failure = state.message }
@@ -117,6 +125,10 @@ fun PodcastShowPage(show: PodcastShowRef, model: PodcastsViewModel, onBack: () -
                         }
                     }
                 }
+                content.podcastId?.let { id ->
+                    HorizontalDivider()
+                    AudioCommentsView(AudioCommentTarget.Podcast(id, null))
+                }
             }
             failure != null -> {
                 Text(failure, color = SecondaryText, fontSize = 14.sp)
@@ -150,8 +162,10 @@ private fun Header(c: ShowContent, show: PodcastShowRef, model: PodcastsViewMode
                 modifier = Modifier.clickable { notesExpanded = !notesExpanded },
             )
         }
-        // A claim the feed makes, never shown as verified (B4).
-        c.linkedNpub?.let { Text("Linked by the feed: ${it.take(16)}…", color = SecondaryText, fontSize = 12.sp) }
+        // A feed's npub is its own claim, read out as "linked by the feed" (B4, B8).
+        PodcasterZap.podcaster(show, c.linkedNpub)?.let { who ->
+            PodcasterZapRow(who, AudioZapItem(c.podcastId?.let { AudioCommentTarget.Podcast(it, null) }))
+        }
         c.license?.let { Text("License: $it", color = SecondaryText, fontSize = 12.sp) }
     }
 }

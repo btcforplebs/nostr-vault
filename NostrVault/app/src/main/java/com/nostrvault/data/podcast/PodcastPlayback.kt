@@ -19,6 +19,7 @@ object PodcastPlayback {
         durationSec = episode.duration,
         pageUrl = episode.link,
         source = AudioSource.Episode(episode.playKey),
+        podcast = PlayerPodcast.of(episode),
     )
 
     fun isCurrent(episode: PodcastEpisodeRef): Boolean = MusicPlayer.current.value?.id == episode.playerId

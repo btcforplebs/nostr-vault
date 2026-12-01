@@ -43,7 +43,7 @@ fun PodcastsTabScreen(modifier: Modifier = Modifier) {
     // A new page starts at its top.
     LaunchedEffect(path.size) { scroll.scrollTo(0) }
     Column(
-        modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = 16.dp, vertical = 12.dp),
+        modifier.fillMaxSize().verticalScroll(scroll).padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = BOTTOM_CLEARANCE),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         when (page) {
@@ -67,3 +67,6 @@ fun PodcastsTabScreen(modifier: Modifier = Modifier) {
         }
     }
 }
+
+/** Room under the last row for the floating bottom bar and the mini player, as the Music tab leaves. */
+private val BOTTOM_CLEARANCE = 140.dp
