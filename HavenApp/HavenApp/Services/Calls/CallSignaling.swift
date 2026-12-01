@@ -38,6 +38,9 @@ final class CallSignaling {
         if account == self.account, Set(relays) == Set(clients.keys) { return }
         stop()
         guard !account.isEmpty else { return }
+        #if DEBUG
+        print("📞 Call listener for \(account.prefix(8)) on \(relays)")
+        #endif
         self.account = account
         for url in relays { connect(url) }
     }
@@ -71,6 +74,10 @@ final class CallSignaling {
             }
             .store(in: &subs)
 
+        // `connect` itself reports `.disconnected` before `.connecting`: only a
+        // socket that was up (or failed) is redialled, or every dial looked
+        // like a drop and the socket was replaced every 5 s.
+        var wasConnected = false
         client.$connectionState
             .dropFirst()
             .removeDuplicates()
@@ -79,9 +86,15 @@ final class CallSignaling {
                 guard let self, let client, self.generation == generation, self.clients[url] === client else { return }
                 switch state {
                 case .connected:
+                    wasConnected = true
                     self.reconnectAttempts[url] = 0
                     self.subscribe(client)
-                case .disconnected, .error:
+                case .error:
+                    wasConnected = false
+                    self.scheduleReconnect(url)
+                case .disconnected:
+                    guard wasConnected else { return }
+                    wasConnected = false
                     self.scheduleReconnect(url)
                 default:
                     break
@@ -98,6 +111,9 @@ final class CallSignaling {
         let since = Int64(Date().timeIntervalSince1970) - Int64(CallSettings.staleSeconds())
         let filter: [String: Any] = ["kinds": [NIPACWrap.kind], "#p": [account], "since": since]
         guard let data = try? JSONSerialization.data(withJSONObject: ["REQ", "nv-calls", filter] as [Any]) else { return }
+        #if DEBUG
+        print("📞 Call listener subscribed")
+        #endif
         client.send(text: String(decoding: data, as: UTF8.self))
     }
 

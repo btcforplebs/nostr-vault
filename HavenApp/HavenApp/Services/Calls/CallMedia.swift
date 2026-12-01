@@ -97,21 +97,32 @@ final class CallMedia: NSObject, ObservableObject, CallMediaDriving {
         path = .stunOnly
         disconnectGrace?.cancel()
         disconnectGrace = nil
-        capturer?.stopCapture()
-        capturer = nil
-        localVideo?.isEnabled = false
-        audioTrack?.isEnabled = false
-        localVideo = nil
-        remoteVideo = nil
-        audioTrack = nil
-        peer?.delegate = nil
-        peer?.close()
-        peer = nil
+        // The screen lets go at once; the WebRTC teardown runs off the main
+        // thread. Its calls wait on WebRTC's own threads, which a wedged
+        // audio device can hold for good (sim with a Continuity mic as the
+        // Mac's input, 2026-12-01): on main that froze the app after hang-up.
+        let capturer = self.capturer, localVideo = self.localVideo, audioTrack = self.audioTrack
+        let peer = self.peer
+        self.capturer = nil
+        self.localVideo = nil
+        self.remoteVideo = nil
+        self.audioTrack = nil
+        self.peer = nil
         session = nil
         isMuted = false
         isCameraOn = false
+        peer?.delegate = nil
+        Self.teardown.async {
+            capturer?.stopCapture()
+            localVideo?.isEnabled = false
+            audioTrack?.isEnabled = false
+            peer?.close()
+        }
         audio.end()
     }
+
+    /// Serial, so one call's teardown finishes before the next one's.
+    private static let teardown = DispatchQueue(label: "nv.calls.teardown")
 
     // MARK: - Your controls (A4)
 
