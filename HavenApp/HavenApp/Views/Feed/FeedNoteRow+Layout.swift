@@ -241,13 +241,13 @@ extension FeedNoteRow {
                         }
 
                         // Reply indicator - subtle
-                        if note.isReply {
+                        if replyMarkerNote.showsReplyMarker {
                             HStack(spacing: 3) {
                                 Image(systemName: "arrowshape.turn.up.left.fill")
                                     .font(.appSystem(size: 9, weight: .semibold))
                                     .foregroundColor(Color.accentText.opacity(0.6))
 
-                                if let rPubkey = note.replyToPubkey {
+                                if let rPubkey = replyMarkerNote.shownReplyToPubkey {
                                     let name = rowData.replyToName ?? shortKey(rPubkey)
                                     Text("reply to \(name)")
                                         .font(.appSystem(size: 10, weight: .regular, design: .monospaced))
@@ -320,13 +320,13 @@ extension FeedNoteRow {
                     .padding(.top, 4)
 
                     // Reply indicator - subtle
-                    if note.isReply {
+                    if replyMarkerNote.showsReplyMarker {
                         HStack(spacing: 3) {
                             Image(systemName: "arrowshape.turn.up.left.fill")
                                 .font(.appSystem(size: 9, weight: .semibold))
                                 .foregroundColor(Color.accentText.opacity(0.6))
 
-                            if let rPubkey = note.replyToPubkey {
+                            if let rPubkey = replyMarkerNote.shownReplyToPubkey {
                                 let name = rowData.replyToName ?? shortKey(rPubkey)
                                 Text("reply to \(name)")
                                     .font(.appSystem(size: 10, weight: .regular, design: .monospaced))

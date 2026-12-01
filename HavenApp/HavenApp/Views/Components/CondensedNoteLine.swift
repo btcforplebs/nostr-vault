@@ -308,7 +308,7 @@ struct CondensedNoteLine: View, Equatable {
             Spacer(minLength: 4)
 
             // A reply marker is noise inside a thread — the rail already says it.
-            if note.isReply && depth == 0 {
+            if FeedNote.replyMarkerSource(for: note, original: original).showsReplyMarker && depth == 0 {
                 Image(systemName: "arrowshape.turn.up.left.fill")
                     .font(.appSystem(size: 10))
                     .foregroundColor(Color.accentText.opacity(0.7))
