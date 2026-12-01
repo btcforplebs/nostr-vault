@@ -263,3 +263,7 @@ body:not(:has(.tabbar)) .music-player.floating { bottom: calc(16px + env(safe-ar
 
 /* Notes and articles an article quotes, drawn in place as cards. */
 .md-quotes { display: flex; flex-direction: column; gap: 8px; margin: 12px 0; }
+
+/* Audio (plan B1): the Music / Podcasts tabs above the Music browser. */
+.audio-tabs { padding: 10px 16px 0; }
+.audio-podcasts .empty { text-align: center; padding: 48px 24px; }

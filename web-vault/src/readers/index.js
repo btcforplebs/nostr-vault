@@ -3,7 +3,7 @@
 import { ArticlesScreen } from "./ArticlesScreen.jsx"
 import { RecipesScreen } from "./RecipesScreen.jsx"
 import { LiveScreen } from "./LiveScreen.jsx"
-import { MusicScreen } from "./MusicScreen.jsx"
+import { AudioScreen } from "./AudioScreen.jsx"
 import { MarketplaceScreen } from "./MarketplaceScreen.jsx"
 import { PollsScreen } from "./PollsScreen.jsx"
 import { ReelsScreen } from "./ReelsScreen.jsx"
@@ -15,5 +15,6 @@ export const READERS = [
   { id: "marketplace", label: "Marketplace", Screen: MarketplaceScreen },
   { id: "live", label: "Live", Screen: LiveScreen },
   { id: "polls", label: "Polls", Screen: PollsScreen },
-  { id: "music", label: "Music", Screen: MusicScreen },
+  // Audio (plan B1): Music + Podcasts tabs. The id stays "music", so a saved Music choice still loads.
+  { id: "music", label: "Audio", Screen: AudioScreen },
 ]
