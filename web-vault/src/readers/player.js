@@ -7,7 +7,7 @@
 import { rememberRecent, trackArtist } from "./wavlake.js"
 import { attachHls, playMode } from "./hls.js"
 import { holdBlob, releaseBlob } from "./blob-hold.js"
-import { SKIP_BACK, SKIP_FORWARD, allowsSpeed, clampedSpeed, nextSpeed, resumeStore, skipTarget, skipsBySeconds } from "./audio-playback.js"
+import { SKIP_BACK, SKIP_FORWARD, allowsSpeed, clampedSpeed, itemNoun, loadErrorText, nextSpeed, resumeStore, skipTarget, skipsBySeconds } from "./audio-playback.js"
 const listeners = new Set()
 let audio = null
 let stopHls = null // the hls.js feeding a minimized stream, when the browser can't play HLS itself
@@ -33,7 +33,7 @@ export function element(make = () => new Audio()) {
   audio.addEventListener("timeupdate", () => { set({ time: audio.currentTime || 0 }); notePlace(false) })
   audio.addEventListener("durationchange", () => set({ duration: Number.isFinite(audio.duration) ? audio.duration : 0 }))
   audio.addEventListener("ended", ended)
-  audio.addEventListener("error", () => { if (!current()?.live || !stopHls) set({ playing: false, error: current()?.live ? "The stream didn't load." : current()?.video ? "The video didn't load." : "This song didn't load." }) })
+  audio.addEventListener("error", () => { if (!current()?.live || !stopHls) set({ playing: false, error: loadErrorText(current()) }) })
   return audio
 }
 
@@ -63,7 +63,7 @@ function load(index) {
   }
   a.src = t.mediaUrl
   const p = a.play()
-  if (p?.catch) p.catch(e => { if (e?.name !== "AbortError") set({ playing: false, error: "Press play to start the song." }) })
+  if (p?.catch) p.catch(e => { if (e?.name !== "AbortError") set({ playing: false, error: `Press play to start the ${itemNoun(current())}.` }) })
 }
 
 /** The phone's lock screen and the desktop's media keys (Media Session), as the iPhone's lock-screen controls. */
