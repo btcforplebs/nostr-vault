@@ -114,6 +114,37 @@ object FipsBridge {
         if (isAvailable) nativeStop()
     }
 
+    /**
+     * Calls, after Accept only (see [FipsCall]). Lets the engine punch a direct
+     * link to the other side's mesh [deviceNpub] for [callId] (their public IP,
+     * never a LAN address) and opens the call door. [dial] on the caller's
+     * side. 0, or a negative code ([ERR_BUSY]: another call is open). Blocks up
+     * to 10 s: call it off the main thread.
+     */
+    fun callAllow(deviceNpub: String, callId: String, dial: Boolean): Int =
+        if (!isAvailable) ERR_UNAVAILABLE else nativeCallAllow(deviceNpub, callId, dial)
+
+    /** The loopback UDP port (> 0) the call's WebRTC uses as its one candidate, or a negative code. */
+    fun callOpen(callId: String): Int =
+        if (!isAvailable) ERR_UNAVAILABLE else nativeCallOpen(callId)
+
+    /** End [callId]: door closed, grant revoked, link dropped. 0 also when already gone. Blocks up to 10 s. */
+    fun callRevoke(callId: String): Int =
+        if (!isAvailable) 0 else nativeCallRevoke(callId)
+
+    /** The open call, if any, with its link state and failure reason. */
+    fun calls(): List<FipsCall> {
+        if (!isAvailable) return emptyList()
+        return parseCalls(nativeCallsJSON() ?: return emptyList())
+    }
+
+    internal fun parseCalls(raw: String): List<FipsCall> = try {
+        json.decodeFromString<FipsCalls>(raw).calls
+    } catch (e: Exception) {
+        Log.w(TAG, "unparseable calls: $raw")
+        emptyList()
+    }
+
     // Mirrors the ERR_* constants in fips-v2-android/src/lib.rs.
     const val ERR_CONFIG = -1
     const val ERR_UNSUPPORTED = -2
@@ -127,6 +158,10 @@ object FipsBridge {
     const val ERR_NOT_OWN = -9
     /** `ingress` over the mesh before the node has a tree parent: no route yet, ask again. */
     const val ERR_NO_TREE = -10
+    /** `callAllow` while another call is open. */
+    const val ERR_BUSY = -11
+    /** `callOpen` for a call id that is not the open call. */
+    const val ERR_NO_CALL = -12
     const val ERR_UNAVAILABLE = -100
 
     private external fun nativeStart(nsec: String, optionsJson: String): Int
@@ -139,6 +174,10 @@ object FipsBridge {
     // The result JSON, or the negative code as text.
     private external fun nativeRelayPush(relayNpub: String, eventsJson: String, timeoutMs: Int): String?
     private external fun nativeStop()
+    private external fun nativeCallAllow(npub: String, callId: String, dial: Boolean): Int
+    private external fun nativeCallOpen(callId: String): Int
+    private external fun nativeCallRevoke(callId: String): Int
+    private external fun nativeCallsJSON(): String?
 }
 
 /** [FipsBridge.relayPush]: the library's result [json] on success, else a negative [error]. */
