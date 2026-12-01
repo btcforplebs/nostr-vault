@@ -196,7 +196,17 @@ struct NowPlayingView: View {
     }
 
     /// Shuffle and repeat flank the usual three; live has only play/pause.
+    /// Episodes and web pages skip by seconds instead (AudioSkipTransport).
+    @ViewBuilder
     private func transport(_ track: PlayerTrack) -> some View {
+        if track.skipsBySeconds {
+            AudioSkipTransport()
+        } else {
+            songTransport(track)
+        }
+    }
+
+    private func songTransport(_ track: PlayerTrack) -> some View {
         HStack(spacing: 0) {
             modeButton(icon: "shuffle", isOn: player.isShuffled, label: "Shuffle",
                        value: player.isShuffled ? "On" : "Off", action: player.toggleShuffle)
