@@ -181,18 +181,56 @@ extension ProfileContent {
     /// One line under the links. The Notes and Media counts already sit on
     /// their tabs, so only the two that open somewhere else are here.
     var followCountsRow: some View {
-        HStack(spacing: 18) {
-            Button { openFollowList(.following) } label: {
-                followCount(loader.followingCountShown.map(ProfileFormat.shortInt) ?? "—", label: "Following")
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 18) {
+                Button { openFollowList(.following) } label: {
+                    followCount(loader.followingCountShown.map(ProfileFormat.shortInt) ?? "—", label: "Following")
+                }
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    Button { openFollowList(.followers) } label: {
+                        followCount(loader.followersShownText, label: "in your web")
+                    }
+                    Button { showsWebCountNote.toggle() } label: { followersTotalLabel }
+                        .accessibilityHint("Explains which followers are counted")
+                }
+                Spacer(minLength: 0)
             }
-            Button { openFollowList(.followers) } label: {
-                followCount(loader.followersShownText, label: "Followers")
+            .buttonStyle(.plain)
+            .padding(.horizontal, 16)
+            .padding(.top, 12)
+            if showsWebCountNote {
+                Text("Only people in your web of trust are counted, so bots and spam are left out.")
+                    .font(.appSystem(size: 12))
+                    .foregroundColor(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 4)
+                    .onTapGesture { showsWebCountNote = false }
             }
-            Spacer(minLength: 0)
         }
-        .buttonStyle(.plain)
-        .padding(.horizontal, 16)
-        .padding(.top, 12)
+    }
+
+    /// "· 1.3K total" beside the in-web number, or just an info mark while
+    /// the total is unknown. Tapping it explains the in-web number.
+    private var followersTotalLabel: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 4) {
+            if let total = loader.followersTotalText {
+                Text("·").foregroundColor(.secondary)
+                Text(total)
+                    .font(.appSystem(size: 14, weight: .bold))
+                    .monospacedDigit()
+                    .foregroundColor(.primary)
+                Text("total").foregroundColor(.secondary)
+            }
+            Image(systemName: "info.circle")
+                .font(.appSystem(size: 11))
+                .foregroundColor(.secondary)
+        }
+        .font(.appSystem(size: 13))
+        .lineLimit(1)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
     }
 
     private func followCount(_ value: String, label: String) -> some View {
