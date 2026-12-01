@@ -1,0 +1,112 @@
+package com.nostrvault.ui.screens.audio
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.nostrvault.data.local.ConfigStore
+import com.nostrvault.data.model.FeedProfile
+import com.nostrvault.relay.HavenBridge
+import com.nostrvault.service.NostrService
+import com.nostrvault.service.fetchRelayLists
+import com.nostrvault.service.audio.NostrMusicRelayPlan
+import com.nostrvault.service.audio.NostrTrack
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.longOrNull
+import javax.inject.Inject
+
+/**
+ * Songs your follows posted on Nostr (Audio plan B3): kinds 36787 and 31337, read from each author's own relays
+ * ([NostrMusicRelayPlan]), for follows you have not blocked. No per-author cap (Logen 2026-12-01). Songs Wavlake's
+ * own catalog already shows are dropped by track id. iOS: Services/Audio/NostrMusicSource.swift.
+ */
+@HiltViewModel
+class NostrMusicViewModel @Inject constructor(
+    private val nostrService: NostrService,
+    private val configStore: ConfigStore,
+) : ViewModel() {
+    private val _tracks = MutableStateFlow<List<NostrTrack>>(emptyList())
+    val tracks: StateFlow<List<NostrTrack>> = _tracks.asStateFlow()
+    val profiles: StateFlow<Map<String, FeedProfile>> = nostrService.profiles
+
+    private var received: List<NostrTrack> = emptyList()
+    private var loadedKey: String? = null
+    private var loadedAt = 0L
+
+    /** Loads (or reuses for 10 min) the songs of [follows] minus [blocked]; [wavlakeIds] are already shown. */
+    fun load(follows: Set<String>, blocked: Set<String>, wavlakeIds: Set<String>) {
+        val authors = follows.filter { it.lowercase() !in blocked.map(String::lowercase) }
+        val key = authors.sorted().hashCode().toString()
+        val now = System.currentTimeMillis()
+        if (key == loadedKey && now - loadedAt < FRESH_MS) { publish(blocked, wavlakeIds); return }
+        if (key != loadedKey) { received = emptyList(); _tracks.value = emptyList() }
+        loadedKey = key
+        loadedAt = now
+        if (authors.isEmpty()) return
+        nostrService.fetchRelayLists(authors)
+        val plan = NostrMusicRelayPlan.plan(
+            authors = authors, writeRelays = nostrService.outboxRelays.value,
+            readRelays = configStore.config.value.readRelays,
+        )
+        viewModelScope.launch {
+            val events = withContext(Dispatchers.IO) {
+                plan.flatMap { (relay, who) -> who.chunked(AUTHORS_PER_REQUEST).map { relay to it } }
+                    .map { (relay, chunk) ->
+                        async {
+                            nostrService.queryRawEvents(listOf(filter(chunk)), listOf(relay), timeoutMs = 8_000L)
+                        }
+                    }.awaitAll().flatten()
+            }
+            if (loadedKey != key) return@launch
+            val parsed = withContext(Dispatchers.Default) { events.distinctBy { (it["id"] as? JsonPrimitive)?.contentOrNull }.mapNotNull(::trackFrom) }
+            if (parsed.isEmpty() && received.isNotEmpty()) return@launch   // nothing answered: keep what is shown
+            received = parsed
+            publish(blocked, wavlakeIds)
+        }
+    }
+
+    /** Judges again (a block, Wavlake's lists arriving) without a new fetch. */
+    fun publish(blocked: Set<String>, wavlakeIds: Set<String>) {
+        val shown = received.filter { it.pubkey !in blocked.map(String::lowercase) }
+        _tracks.value = NostrTrack.removingWavlake(NostrTrack.latest(shown), wavlakeIds)
+    }
+
+    fun loadProfiles(pubkeys: Collection<String>) {
+        val missing = pubkeys.filter { it !in profiles.value }
+        if (missing.isNotEmpty()) nostrService.fetchMissingProfiles(missing)
+    }
+
+    companion object {
+        private const val FRESH_MS = 10 * 60 * 1000L
+        /** Authors per REQ: some relays refuse long author lists. */
+        private const val AUTHORS_PER_REQUEST = 300
+        private const val PER_RELAY_LIMIT = 500
+
+        fun filter(authors: List<String>): String =
+            """{"kinds":[${NostrTrack.KINDS.joinToString(",")}],"authors":[${authors.joinToString(",") { "\"$it\"" }}],"limit":$PER_RELAY_LIMIT}"""
+
+        /** A signature-checked song event, or null. */
+        fun trackFrom(ev: JsonObject): NostrTrack? {
+            fun str(k: String) = (ev[k] as? JsonPrimitive)?.contentOrNull
+            val id = str("id") ?: return null
+            val pubkey = str("pubkey") ?: return null
+            val kind = str("kind")?.toIntOrNull() ?: return null
+            val createdAt = (ev["created_at"] as? JsonPrimitive)?.longOrNull ?: return null
+            val tags = (ev["tags"] as? JsonArray)?.map { tag ->
+                (tag as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()
+            } ?: return null
+            val track = NostrTrack.parse(kind, id, pubkey, createdAt, tags) ?: return null
+            return if (HavenBridge.verifyEvent(ev.toString())) track else null
+        }
+    }
+}

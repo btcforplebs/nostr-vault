@@ -138,6 +138,7 @@ fun ProfileScreen(
     val articles by viewModel.articles.collectAsState()
     val reels by viewModel.reels.collectAsState()
     val tracks by viewModel.tracks.collectAsState()
+    val nostrTracks by viewModel.nostrTracks.collectAsState()
     var reelIndex by remember { mutableStateOf<Int?>(null) }
     // This screen already shows [pubkey]; tapping its own name must not open it again.
     val openOtherProfile: (String) -> Unit = remember(pubkey, onProfileClick) {
@@ -413,7 +414,7 @@ fun ProfileScreen(
                         ProfileSection.SHOP to shopListings.size,
                         ProfileSection.ARTICLES to articles.size,
                         ProfileSection.DIVINES to reels.size,
-                        ProfileSection.MUSIC to tracks.size,
+                        ProfileSection.MUSIC to tracks.size + nostrTracks.size,
                     ),
                     // Shop only shows when this person sells something, or on
                     // the Profile tab where it holds the Sell button; the
@@ -461,6 +462,15 @@ fun ProfileScreen(
                                 else com.nostrvault.service.music.MusicPlayer.play(tracks, index)
                             },
                         )
+                    }
+                }
+                // Songs they posted on Nostr (Audio plan B3).
+                if (nostrTracks.isNotEmpty() && tracks.isNotEmpty()) item(key = "nostr-songs-title") {
+                    Box(Modifier.padding(horizontal = 16.dp)) { com.nostrvault.ui.screens.music.MusicSectionTitle("On Nostr") }
+                }
+                itemsIndexed(nostrTracks, key = { _, t -> "nostr-track-" + t.address }) { index, track ->
+                    Box(Modifier.padding(horizontal = 16.dp)) {
+                        com.nostrvault.ui.screens.audio.NostrTrackRow(track, nostrTracks, index, profiles = emptyMap())
                     }
                 }
             } else if (selectedSection == ProfileSection.SHOP) {
