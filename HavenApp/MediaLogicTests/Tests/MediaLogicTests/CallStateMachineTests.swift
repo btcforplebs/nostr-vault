@@ -136,9 +136,9 @@ final class CallStateMachineTests: XCTestCase {
         let fx = m.reject()
         XCTAssertEqual(m.phase, .ended(.rejected))
         let out = sends(fx)
-        XCTAssertEqual(out.map(\.kind), [.reject, .reject])
-        XCTAssertEqual(out.map(\.wrapTo), [[bob], [me]])
-        XCTAssertEqual(out[1].recipients, [me])
+        XCTAssertEqual(out.map(\.kind), [.reject])
+        XCTAssertEqual(out[0].wrapTo, [bob, me], "signed once, wrapped to Bob and to your other devices")
+        XCTAssertEqual(out[0].recipients, [bob])
         XCTAssertEqual(releases(fx), 1)
     }
 
@@ -221,6 +221,22 @@ final class CallStateMachineTests: XCTestCase {
         XCTAssertEqual(m.phase, .incoming)
         _ = m.receive(event(.reject, from: me, to: [me]), now: now, trusted: follows)
         XCTAssertEqual(m.phase, .ended(.rejectedElsewhere))
+    }
+
+    func testSelfAnswerSignedOnceWithPeerInP_answeredElsewhere() {
+        // Web (and this app) sign the answer once with the caller in `p` and
+        // wrap the same event to themselves.
+        var m = ringing()
+        _ = m.receive(event(.answer, from: me, to: [bob]), now: now, trusted: follows)
+        XCTAssertEqual(m.phase, .ended(.answeredElsewhere))
+    }
+
+    func testResentOfferForAnEndedCallNeverRingsAgain() {
+        var m = ringing()
+        _ = m.reject()
+        _ = m.timerFired(.idle, callId: callId)
+        XCTAssertTrue(m.receive(event(.offer), now: now, trusted: follows).isEmpty)
+        XCTAssertEqual(m.phase, .idle)
     }
 
     func testS17_selfAnswerWhileOfferingIgnored() {
@@ -369,11 +385,10 @@ final class CallStateMachineTests: XCTestCase {
         XCTAssertTrue(m.localCandidate(srflx).isEmpty, "held until the answer is out")
         let out = sends(m.localDescriptionReady("v=0\r\nc=IN IP4 192.168.1.20\r\na=candidate:1 1 udp 1 192.168.1.20 5 typ host\r\n"))
         // Both held candidates (one from while ringing) go out after the answer.
-        XCTAssertEqual(out.map(\.kind), [.answer, .answer, .iceCandidate, .iceCandidate])
+        XCTAssertEqual(out.map(\.kind), [.answer, .iceCandidate, .iceCandidate])
         XCTAssertFalse(out[0].content.contains("192.168"))
         XCTAssertFalse(out[0].content.contains("a=candidate"))
-        XCTAssertEqual(out[1].wrapTo, [me], "your other devices hear it was answered")
-        XCTAssertEqual(out[1].content, "", "the self copy carries no SDP")
+        XCTAssertEqual(out[0].wrapTo, [bob, me], "your other devices hear it was answered")
     }
 
     func testHostAndRelayCandidatesNeverLeave() {

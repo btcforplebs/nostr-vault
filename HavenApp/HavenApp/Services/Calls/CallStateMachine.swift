@@ -108,6 +108,8 @@ struct CallStateMachine {
     private var owesRenegotiationAnswer = false
     private var seen: [String] = []
     private var seenSet: Set<String> = []
+    /// Calls that ended here: a re-sent offer for one never rings again.
+    private var endedCallIds: [String] = []
 
     init(ownPubkey: String, settings: Settings = Settings()) {
         self.ownPubkey = ownPubkey.lowercased()
@@ -142,11 +144,10 @@ struct CallStateMachine {
 
     mutating func reject() -> [CallEffect] {
         guard phase == .incoming, let session else { return [] }
-        let toPeer = NIPACOutgoing(kind: .reject, callId: session.callId, content: "",
-                                   recipients: [session.peer], wrapTo: [session.peer])
-        let toSelf = NIPACOutgoing(kind: .reject, callId: session.callId, content: "",
-                                   recipients: [ownPubkey], wrapTo: [ownPubkey])
-        return [.send(toPeer), .send(toSelf)] + end(.rejected)
+        // Signed once, wrapped to the peer and to you (your other devices stop).
+        return [.send(NIPACOutgoing(kind: .reject, callId: session.callId, content: "",
+                                    recipients: [session.peer], wrapTo: [session.peer, ownPubkey]))]
+            + end(.rejected)
     }
 
     /// Hang up from any state: a ringing call is declined, idle is a no-op.
@@ -181,12 +182,11 @@ struct CallStateMachine {
                                         callType: session.type))]
         case .connecting where !session.isCaller && !answerSent:
             answerSent = true
-            let toPeer = NIPACOutgoing(kind: .answer, callId: session.callId, content: clean,
-                                       recipients: [session.peer], wrapTo: [session.peer])
-            // Your other devices stop ringing (answered elsewhere).
-            let toSelf = NIPACOutgoing(kind: .answer, callId: session.callId, content: "",
-                                       recipients: [ownPubkey], wrapTo: [ownPubkey])
-            return [.send(toPeer), .send(toSelf)] + flushHeldCandidates()
+            // Wrapped to you too: your other devices stop ringing (answered
+            // elsewhere). The SDP has no address in it (scrubbed above).
+            return [.send(NIPACOutgoing(kind: .answer, callId: session.callId, content: clean,
+                                        recipients: [session.peer], wrapTo: [session.peer, ownPubkey]))]
+                + flushHeldCandidates()
         case .connecting, .connected:
             guard owesRenegotiationAnswer else { return [] }
             owesRenegotiationAnswer = false
@@ -273,9 +273,11 @@ struct CallStateMachine {
         guard abs(now - event.createdAt) <= Int64(settings.staleSeconds) else { return [] }
         // The same event from several relays acts once (S13).
         guard remember(event.id) else { return [] }
-        guard event.recipients.contains(ownPubkey) else { return [] }
-
+        // Your other devices' answer/reject is signed once with the peer in
+        // `p` and wrapped to you too (as web does), so self events are read
+        // before the "addressed to you" check.
         if event.sender == ownPubkey { return receiveFromSelf(event) }
+        guard event.recipients.contains(ownPubkey) else { return [] }
 
         switch event.kind {
         case .offer: return receiveOffer(event, trusted: trusted)
@@ -304,7 +306,7 @@ struct CallStateMachine {
     private mutating func receiveOffer(_ event: NIPACEvent, trusted: (String) -> Bool) -> [CallEffect] {
         // Strangers, group calls: dropped without a word (S2).
         guard !event.isGroupCall, trusted(event.sender),
-              let type = event.callType else { return [] }
+              let type = event.callType, !endedCallIds.contains(event.callId) else { return [] }
         guard phase == .idle else {
             // The caller re-sending its offer for the call that rings here.
             if event.callId == session?.callId { return [] }
@@ -405,6 +407,8 @@ struct CallStateMachine {
         guard phase.isActive, let session else { return [] }
         let wasRinging = phase == .incoming
         phase = .ended(reason)
+        endedCallIds.append(session.callId)
+        if endedCallIds.count > 64 { endedCallIds.removeFirst() }
         remoteCandidates.closeSession()
         heldLocalCandidates = []
         return (wasRinging ? [.stopRinging] : [])
