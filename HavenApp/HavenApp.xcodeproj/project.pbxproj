@@ -103,6 +103,7 @@
 		08E5B9D792CEEF0BBB4B3796 /* ActivityTargetFetcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3B9646E91993C4D774E5F139 /* ActivityTargetFetcher.swift */; };
 		090916803D10991F913A0536 /* FeedService+NoteOperations.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D83DCFAA64AE6EE183AAB63 /* FeedService+NoteOperations.swift */; };
 		0929AFB67CD25929E6EA3742 /* WebGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = F848192E0B5A6F19F740ACDB /* WebGate.swift */; };
+		0976D1E2E16098B57DA0AEF0 /* WebMediaDriver.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0E954DDA6E5AFEA4818CE3A /* WebMediaDriver.swift */; };
 		09966BFEF20CC4935928C389 /* LiveNowModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 083AB9E96216A0440D26D501 /* LiveNowModel.swift */; };
 		09C6776E6A1A0482E77F8C14 /* HtreeLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = A698A0B00E4898A4D240AC3E /* HtreeLink.swift */; };
 		09CB11E9A2910514821C1006 /* UploadAuthCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1450181E9BA44C1EA1E766D5 /* UploadAuthCache.swift */; };
@@ -2674,6 +2675,7 @@
 		F809F887E228DC7489ED5613 /* IconFilterButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E31B27EC2F18B0F61C3A10A /* IconFilterButton.swift */; };
 		F821231B9CCC459A4A2BAF00 /* DMSearch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 981FAE57C3F293056913DDA7 /* DMSearch.swift */; };
 		F82AF218DCBE421090A1879B /* EmojiSetBrowse.swift in Sources */ = {isa = PBXBuildFile; fileRef = 94C5B4438C6888188C882EDE /* EmojiSetBrowse.swift */; };
+		F832A7F0F2FE928E4CAE5109 /* WebMediaDriver.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0E954DDA6E5AFEA4818CE3A /* WebMediaDriver.swift */; };
 		F84ABA8D644EABA363E8A432 /* SearchRecommendationsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3F9425ED11E6941459090BF /* SearchRecommendationsSection.swift */; };
 		F84FE0FB5ECCEBFEDB0A17E2 /* DMDrafts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 822410AD281E73BA6C0862C1 /* DMDrafts.swift */; };
 		F8585D39FDCCC4F0D89EE6AF /* FeedReachSettingsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 774373EF6E3A648B43B496F3 /* FeedReachSettingsSection.swift */; };
@@ -4134,6 +4136,7 @@
 		EF46EC38139B1B7E27E8114C /* FeedMenuEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedMenuEditor.swift; sourceTree = "<group>"; };
 		EF5467C5412FB74901660F13 /* RelayProcessManager+MimeDetection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "RelayProcessManager+MimeDetection.swift"; sourceTree = "<group>"; };
 		EFC519F29A70073D2E13FFEC /* HavenConfig+ActiveRelays.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "HavenConfig+ActiveRelays.swift"; sourceTree = "<group>"; };
+		F0E954DDA6E5AFEA4818CE3A /* WebMediaDriver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebMediaDriver.swift; sourceTree = "<group>"; };
 		F10FAB057E10D3468126BB35 /* VaultEngagement.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VaultEngagement.swift; sourceTree = "<group>"; };
 		F1255DBAAFB357995BFAAC5F /* ImportSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImportSettingsView.swift; sourceTree = "<group>"; };
 		F140B3EDEE3D455A5CAD2705 /* PinFeedModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PinFeedModel.swift; sourceTree = "<group>"; };
@@ -6129,6 +6132,7 @@
 				8B42CC290A5A895907ABCD84 /* InAppBrowserModel.swift */,
 				7BC945DC9BF085B8667806D2 /* InAppBrowserNavigation.swift */,
 				56A9C462933D5D9AA46C4EBA /* InAppBrowserView.swift */,
+				F0E954DDA6E5AFEA4818CE3A /* WebMediaDriver.swift */,
 			);
 			path = WebViewer;
 			sourceTree = "<group>";
@@ -7892,6 +7896,7 @@
 				8B7DE819748CDFED025B94BD /* WebGate+InsideKeys.swift in Sources */,
 				3E29BA26158C9979FC763CE2 /* WebGate+Zaps.swift in Sources */,
 				0929AFB67CD25929E6EA3742 /* WebGate.swift in Sources */,
+				F832A7F0F2FE928E4CAE5109 /* WebMediaDriver.swift in Sources */,
 				7FD9D8FB6010447F28657CEB /* WebSocketClient+LookupConnection.swift in Sources */,
 				4F12CB28845F57A334AECA84 /* WebSocketClient.swift in Sources */,
 				3F5A4D6AD2BDD2CECDF2D268 /* WelcomeStepView.swift in Sources */,
@@ -9249,6 +9254,7 @@
 				6273D0EE3A57F69400DF5AD7 /* WebGate+InsideKeys.swift in Sources */,
 				7EA9041C51350B538154F138 /* WebGate+Zaps.swift in Sources */,
 				68AFE6A8E06823D333CA5D58 /* WebGate.swift in Sources */,
+				0976D1E2E16098B57DA0AEF0 /* WebMediaDriver.swift in Sources */,
 				A35F90A84D9356F573F9576C /* WebSocketClient+LookupConnection.swift in Sources */,
 				8ADB489FAB643EBB11BB577E /* WebSocketClient.swift in Sources */,
 				E67D7091060430CABF7FDD5F /* WelcomeStepView.swift in Sources */,
