@@ -8,6 +8,8 @@ import { AuthorName } from "../components/NoteCard.jsx"
 import * as wl from "./wavlake.js"
 import { UpNext } from "./UpNext.jsx"
 import { ArtistZap } from "./ArtistZap.jsx"
+import { AudioComments } from "./AudioComments.jsx"
+import { playerTarget } from "./audio-comments.js"
 import { DOWN, Glyph, QUEUE, REPEAT, REPEAT_LABEL, SHUFFLE } from "./PlayerIcons.jsx"
 import { current, cycleRepeat, cycleSpeed, hasNext, next, previous, seek, skip, stop, toggle, toggleShuffle } from "./player.js"
 import { SKIP_BACK, SKIP_FORWARD, allowsSpeed, skipsBySeconds, speedLabel } from "./audio-playback.js"
@@ -24,6 +26,7 @@ export function pagesOf(t) {
 export function NowPlaying({ state: s, onClose, onOpen, onOpenLive }) {
   const t = current(s)
   const [queue, setQueue] = useState(false)
+  const [comments, setComments] = useState(false)
   const box = useRef(null)
   useEffect(() => {
     box.current?.focus()
@@ -81,9 +84,12 @@ export function NowPlaying({ state: s, onClose, onOpen, onOpenLive }) {
             ? <>{onOpenLive && <button type="button" class="small" onClick={() => onOpenLive(t.stream)}>Back to the stream</button>}
                 <button type="button" class="small" onClick={stop}>Stop</button></>
             : <><button type="button" class={`small ${queue ? "on" : ""}`} onClick={() => setQueue(!queue)} aria-pressed={queue}><Glyph d={QUEUE} size={16} /> Up Next</button>
-                <ArtistZap track={t} /></>}
+                <ArtistZap track={t} />
+                {playerTarget(t) && <button type="button" class={`small ${comments ? "on" : ""}`} onClick={() => setComments(!comments)} aria-pressed={comments}>Comments</button>}</>}
         </div>
         {queue && song && <UpNext state={s} />}
+        {/* Comments and likes on a Nostr song or an episode (Audio plan B7). */}
+        {comments && playerTarget(t) && <AudioComments target={playerTarget(t)} />}
       </div>
     </div>
   )

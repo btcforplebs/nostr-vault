@@ -267,3 +267,12 @@ body:not(:has(.tabbar)) .music-player.floating { bottom: calc(16px + env(safe-ar
 /* Audio (plan B1): the Music / Podcasts tabs above the Music browser. */
 .audio-tabs { padding: 10px 16px 0; }
 .audio-podcasts .empty { text-align: center; padding: 48px 24px; }
+
+/* Audio comments (plan B7). */
+.audio-comments { margin-top: 16px; display: grid; gap: 10px; }
+.audio-comments-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.audio-comments-box { display: grid; gap: 6px; }
+.audio-comments-box textarea { width: 100%; resize: vertical; }
+.audio-comment-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.audio-comment p { margin: 2px 0; white-space: pre-wrap; }
+.audio-reply { margin-left: 28px; margin-top: 8px; }
