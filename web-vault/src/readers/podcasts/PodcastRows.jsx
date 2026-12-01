@@ -27,7 +27,7 @@ export function ShowRow({ title, subtitle, art, badge, onOpen }) {
 }
 
 /** Episodes newest first: the title opens the episode page, the play button plays from here down the list. */
-export function EpisodeList({ episodes, onOpen }) {
+export function EpisodeList({ episodes, onOpen, showTitles = false }) {
   const [s, setS] = useState(playerState)
   useEffect(() => onPlayer(setS), [])
   const now = current(s)
@@ -36,7 +36,7 @@ export function EpisodeList({ episodes, onOpen }) {
     <ol class="music-tracks podcast-episodes">
       {episodes.map((ep, i) => {
         const on = now?.id === items[i].id
-        const meta = [dateLabel(ep.published), durationLabel(ep.duration)].filter(Boolean).join(" · ")
+        const meta = [showTitles && ep.showTitle, dateLabel(ep.published), durationLabel(ep.duration)].filter(Boolean).join(" · ")
         return (
           <li key={ep.playKey} class={on ? "on" : ""}>
             <div class="podcast-episode-row">
