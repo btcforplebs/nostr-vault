@@ -30,5 +30,18 @@
 .call-bar-dot { width: 8px; height: 8px; border-radius: 50%; background: #fff; animation: call-pulse 1.6s ease-in-out infinite; }
 @keyframes call-pulse { 50% { opacity: 0.35; } }
 .call-buttons { display: inline-flex; gap: 6px; align-items: center; }
+/* The conversation header with Call and Video: the name gets the room and shortens with an ellipsis; the buttons never
+   squeeze or push Profile off the screen. On a narrow phone, where Back, Call, Video and Profile leave the name no room
+   in one row, the name takes a row of its own under them, as wide as the screen. */
+.dm-screen .screen-head:has(> .call-buttons) { gap: 6px; }
+.dm-screen .screen-head:has(> .call-buttons) > .dm-title { flex: 0 1 auto; min-width: 0; max-width: none; margin-right: auto; }
+.dm-screen .screen-head > .dm-title > :not(.author-name) { flex: none; }
+.dm-screen .screen-head > .call-buttons, .dm-screen .screen-head > .call-buttons button { flex: none; }
+@media (max-width: 500px) {
+  .dm-screen .screen-head:has(> .call-buttons) { flex-wrap: wrap; row-gap: 8px; }
+  .dm-screen .screen-head:has(> .call-buttons) > .dm-title { order: 3; flex: 1 0 100%; margin-right: 0; }
+  .dm-screen .screen-head > .call-buttons { margin-left: auto; flex-wrap: wrap; justify-content: flex-end; }
+  .dm-screen .screen-head > .call-buttons .call-error { flex-basis: 100%; text-align: right; }
+}
 .call-buttons .call-error { margin: 0; }
 @media (prefers-reduced-motion: reduce) { .call-bar-dot { animation: none; } }
