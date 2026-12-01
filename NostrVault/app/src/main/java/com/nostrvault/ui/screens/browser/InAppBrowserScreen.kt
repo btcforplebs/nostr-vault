@@ -58,6 +58,8 @@ import com.nostrvault.ui.theme.Surface0
 fun InAppBrowserScreen(
     model: InAppBrowserModel,
     onClose: () -> Unit,
+    /** Shrinks a page that plays into the player (Audio plan B9). Null hides the button. */
+    onMinimize: (() -> Unit)? = null,
     onShare: (String) -> Unit,
     onOpenInBrowser: (String) -> Unit,
 ) {
@@ -67,6 +69,9 @@ fun InAppBrowserScreen(
     Column(Modifier.fillMaxSize().background(Surface0).statusBarsPadding().navigationBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = onClose) { Text("Done", color = PrimaryText) }
+            onMinimize?.let {
+                IconButton(onClick = it) { Icon(NostrVaultIcons.ChevronDown, contentDescription = "Minimize", tint = PrimaryText) }
+            }
             Badge(model.kind) { badgeInfo = true }
             Spacer(Modifier.width(6.dp))
             AddressBar(model, Modifier.weight(1f))

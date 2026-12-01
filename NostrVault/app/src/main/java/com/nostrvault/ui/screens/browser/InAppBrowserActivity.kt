@@ -26,15 +26,20 @@ class InAppBrowserActivity : ComponentActivity() {
     @Inject lateinit var door: MeshSiteDoor
 
     private var model: InAppBrowserModel? = null
+    /** The page went to [WebAudioSession]: finishing must not close it. */
+    private var handedOff = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         val url = intent.getStringExtra(EXTRA_URL)
-        if (url == null) { finish(); return }
+        val reopened = if (intent.getBooleanExtra(EXTRA_REOPEN, false)) WebAudioSession.takeForReopen() else null
+        if (url == null && reopened == null) { finish(); return }
+        // One page at a time: a minimized page closes before another opens.
+        if (reopened == null) WebAudioSession.close()
         open?.get()?.takeIf { it !== this }?.retire()
         open = WeakReference(this)
-        val model = InAppBrowserModel(this, door::ingress).also { this.model = it }
+        val model = (reopened?.also { it.attach(this) } ?: InAppBrowserModel(this, door::ingress)).also { this.model = it }
         model.onExternal = { link ->
             finish()
             // nostr: comes back into the app through its own intent filter; mailto:, lightning: go to their apps.
@@ -45,16 +50,31 @@ class InAppBrowserActivity : ComponentActivity() {
                 InAppBrowserScreen(
                     model = model,
                     onClose = ::finish,
+                    onMinimize = if (WebAudioSession.minimizeEnabled) ({ minimize(model) }) else null,
                     onShare = { share(it) },
                     onOpenInBrowser = { NostrWebLinks.openInSystemBrowser(this, it) },
                 )
             }
         }
-        model.open(url)
+        if (reopened == null && url != null) model.open(url)
+    }
+
+    /** Keeps a page that plays ([WebAudioSession]); one that never played closes as Done does. */
+    private fun minimize(page: InAppBrowserModel) {
+        WebAudioSession.minimize(page) { kept ->
+            if (kept) {
+                handedOff = true
+                // The WebView leaves this screen before the activity goes.
+                setContent {}
+                model = null
+            }
+            finish()
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        WebAudioSession.close()
         intent.getStringExtra(EXTRA_URL)?.let { model?.open(it) }
     }
 
@@ -91,12 +111,18 @@ class InAppBrowserActivity : ComponentActivity() {
 
     companion object {
         private const val EXTRA_URL = "url"
+        private const val EXTRA_REOPEN = "reopen"
 
         /** The browser open now (main thread only). */
         private var open: WeakReference<InAppBrowserActivity>? = null
 
         fun intent(context: Context, url: String): Intent =
             Intent(context, InAppBrowserActivity::class.java).putExtra(EXTRA_URL, url)
+                .apply { if (context !is android.app.Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+
+        /** Shows the minimized page again (the pill's tap), on the same model: no reload. */
+        fun reopenIntent(context: Context): Intent =
+            Intent(context, InAppBrowserActivity::class.java).putExtra(EXTRA_REOPEN, true)
                 .apply { if (context !is android.app.Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
     }
 }
