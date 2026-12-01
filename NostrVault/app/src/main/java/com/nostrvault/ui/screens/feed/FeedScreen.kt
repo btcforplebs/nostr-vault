@@ -185,6 +185,7 @@ fun FeedScreen(
         if (!musicReveal) return@LaunchedEffect
         com.nostrvault.ui.screens.music.MusicFeedState.consumeReveal()
         if (feedMode != FeedMode.MUSIC) viewModel.setFeedMode(FeedMode.MUSIC)
+        com.nostrvault.ui.screens.audio.AudioTabState.select(com.nostrvault.ui.screens.audio.AudioTab.MUSIC)
     }
 
     // Reset expanded note when feed mode or layout mode changes
@@ -472,7 +473,7 @@ fun FeedScreen(
                     onShowGlobal = { viewModel.setScope(FeedMode.REELS, global = true) },
                 )
             } else if (feedMode == FeedMode.MUSIC) {
-                com.nostrvault.ui.screens.music.MusicScreen(
+                com.nostrvault.ui.screens.audio.AudioBrowserScreen(
                     actions = com.nostrvault.ui.screens.music.MusicActions(
                         onShare = onComposeText,
                         onOpenProfile = onProfileClick,

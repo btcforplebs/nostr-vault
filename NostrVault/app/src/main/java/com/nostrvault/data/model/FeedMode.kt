@@ -80,11 +80,12 @@ enum class FeedMode(val displayName: String) {
     POLLS("Polls"),
 
     /**
-     * Wavlake music: trending and search, played in the background by
-     * MusicPlaybackService. Not a view of the note list either; the note
-     * subscription idles while this mode is showing.
+     * Audio (Audio plan B1): Music (Wavlake trending and search, played in the
+     * background by MusicPlaybackService) and Podcasts tabs. Not a view of the
+     * note list either; the note subscription idles while this mode is showing.
+     * Shown as "Audio"; saved choices store the enum name, so "MUSIC" still loads.
      */
-    MUSIC("Music"),
+    MUSIC("Audio"),
 }
 
 /**

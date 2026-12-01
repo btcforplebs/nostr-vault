@@ -79,6 +79,7 @@ class NostrVaultApp : Application(), ImageLoaderFactory {
         com.nostrvault.service.deleted.DeletedPostsStore.shared = deletedPostsStore
         com.nostrvault.service.music.MusicPlayer.init(this)
         com.nostrvault.ui.screens.music.MusicFeedState.init(this)
+        com.nostrvault.ui.screens.audio.AudioTabState.init(this)
         com.nostrvault.data.model.FeedMenuSettings.init(this)
         com.nostrvault.tutorials.TutorialCenter.init(this)
         com.nostrvault.tutorials.TutorialCenter.walletLinked = { !configStore.config.value.nwcURI.isNullOrBlank() }

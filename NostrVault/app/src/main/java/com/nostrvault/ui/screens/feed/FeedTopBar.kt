@@ -193,7 +193,7 @@ internal fun FeedTopBar(
             // feeds get only Following / Global and the shield: reposts,
             // replies and auto-load are all about kind-1 traffic.
             FoldBlocked(whenFolded = true, modifier = Modifier.chromeFold(leadingGap = 4.dp)) { Row(verticalAlignment = Alignment.CenterVertically) { when (feedMode) {
-                FeedMode.MUSIC -> com.nostrvault.ui.screens.music.MusicToolbarButtons()
+                FeedMode.MUSIC -> com.nostrvault.ui.screens.audio.AudioToolbarButtons()
                 // The hashtag sheet's rule: follows, then your Web of Trust or everyone.
                 FeedMode.HASHTAGS -> TrustScopeButton(everyone = globalShowsEveryone, onClick = onToggleTrustScope)
                 // One rule for every feed with the choice: Following, Global
