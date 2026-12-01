@@ -34,7 +34,7 @@ test("else the artist's own page, asked once per artist; no key on the page is n
 
 test("Now Playing shows the artist zap for songs, not streams; it is the person zap button, hidden without a lightning address", () => {
   const np = readFileSync(new URL("../src/readers/NowPlaying.jsx", import.meta.url), "utf8")
-  assert.match(np, /Up Next<\/button>\n\s*<ArtistZap track=\{t\} \/><\/>\}/)
+  assert.match(np, /Up Next<\/button>\n\s*<ArtistZap track=\{t\} \/>(<\/>\}|\n\s*\{playerTarget\(t\) && )/)
   const az = readFileSync(new URL("../src/readers/ArtistZap.jsx", import.meta.url), "utf8")
   assert.match(az, /if \(!hex \|\| !\(profile\?\.lud16 \|\| profile\?\.lud06\)\) return null/)
   assert.match(az, /<ZapButton pubkey=\{hex\} \/>/)
