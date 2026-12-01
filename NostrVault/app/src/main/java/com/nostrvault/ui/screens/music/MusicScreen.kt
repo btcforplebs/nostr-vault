@@ -349,6 +349,10 @@ fun MusicScreen(actions: MusicActions, contentPadding: PaddingValues) {
                         }
                         item(key = "header") { MusicSectionTitle("Trending songs $windowWord") }
                     } else {
+                        // Songs your follows posted on Nostr, here too (Audio plan B3, as on Apple).
+                        item(key = "nostr-follows") {
+                            com.nostrvault.ui.screens.audio.NostrMusicSection(actions, shownTrending.map { it.id.lowercase() }.toSet())
+                        }
                         if (shownFollowed.isNotEmpty()) item(key = "followed-artists") {
                             ArtistRow("Artists you follow", shownFollowed)
                         }

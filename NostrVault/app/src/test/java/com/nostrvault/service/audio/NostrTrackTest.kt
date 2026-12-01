@@ -113,4 +113,18 @@ class NostrTrackTest {
         assertEquals("only the author with no list yet", listOf("c"), plan["wss://relay.primal.net"])
         assertEquals(listOf("b"), plan["wss://relay.example.org"])
     }
+
+    @Test
+    fun theMuteListHidesASong() {
+        val t = parse(blossom + listOf(listOf("t", "Punk"), listOf("t", "#folk")))!!
+        assertEquals(listOf("punk", "folk"), t.hashtags)
+        fun rules(words: List<String> = emptyList(), tags: List<String> = emptyList(), threads: List<String> = emptyList()) =
+            com.nostrvault.data.model.MuteRules(com.nostrvault.data.model.MutedThings(words = words, hashtags = tags, threads = threads))
+        assertFalse(NostrTrack.isMuted(t, com.nostrvault.data.model.MuteRules.NONE))
+        assertTrue("a muted word in the title", NostrTrack.isMuted(t, rules(words = listOf("incorrectly"))))
+        assertTrue("a muted word in the artist", NostrTrack.isMuted(t, rules(words = listOf("chaoticka"))))
+        assertFalse("whole words only", NostrTrack.isMuted(t, rules(words = listOf("count me in"))))
+        assertTrue("a muted hashtag", NostrTrack.isMuted(t, rules(tags = listOf("punk"))))
+        assertTrue("the event as a muted thread", NostrTrack.isMuted(t, rules(threads = listOf("e1"))))
+    }
 }
