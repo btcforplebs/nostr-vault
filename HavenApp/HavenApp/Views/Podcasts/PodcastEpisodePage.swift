@@ -46,6 +46,10 @@ struct PodcastEpisodePage: View {
                     .font(.appSystem(size: 14))
                     .textSelection(.enabled)
             }
+            if let id = episode.podcastID {
+                Divider()
+                AudioCommentsView(target: .podcast(id, hint: episode.link))
+            }
         }
     }
 
