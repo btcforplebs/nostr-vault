@@ -159,12 +159,7 @@ fun NowPlayingSheet(actions: MusicActions, onDismiss: () -> Unit) {
                         leadingIcon = { Icon(Icons.Filled.Share, null) })
                     // Zap the artist, once their key is known and their profile takes zaps.
                     artistHex?.takeIf { takesZaps(profiles[it]) }?.let { hex ->
-                        AssistChip(
-                            onClick = { zapModel.zap(hex) },
-                            label = { Text("Zap ${zapModel.defaultZapSats}") },
-                            leadingIcon = { Icon(Icons.Filled.Bolt, null, tint = Color(0xFFFF9800)) },
-                            modifier = Modifier.semantics { contentDescription = "Zap ${song.artist} ${zapModel.defaultZapSats} sats" },
-                        )
+                        com.nostrvault.ui.screens.audio.AudioZapPill(hex = hex, name = song.artist, zapModel = zapModel)
                     }
                     song.artistNpub?.let(actions.npubToHex)?.let { hex ->
                         AssistChip(onClick = { onDismiss(); actions.onOpenProfile(hex) }, label = { Text("On Nostr") },
