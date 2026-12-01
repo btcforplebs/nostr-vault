@@ -4,7 +4,7 @@ import assert from "node:assert/strict"
 import { npubEncode } from "nostr-tools/nip19"
 import { durationLabel, episodeFromFeed, episodeFromNostr, episodeItem, feedPodcaster, peopleLine, plainText } from "../src/readers/podcasts/podcast-episode-ref.js"
 import { fetchFeed, fetchableUrl, forgetShows, LOAD_ERRORS, loadShow, nostrShowFrom, showState } from "../src/readers/podcasts/podcast-feed-loader.js"
-import { savedPodcastSection, savePodcastSection } from "../src/readers/podcasts/podcasts-tab-state.js"
+import { DEFAULT_VIEW, isDefaultView, savedPodcastView, savePodcastView } from "../src/readers/podcasts/podcasts-tab-state.js"
 import { allowsSpeed, skipsBySeconds } from "../src/readers/audio-playback.js"
 
 const feed = { title: "Show", imageUrl: "https://img/show.jpg" }
@@ -122,11 +122,14 @@ test("a Nostr show from its own events: newest metadata, podstr newest per d, so
   assert.deepEqual(s.episodes.map(e => e.title), ["A2"])
 })
 
-test("the section is remembered; anything unknown opens From your follows", () => {
+test("the Show and Sort choices are remembered; anything unknown falls back to All, Most shared", () => {
   const m = new Map(), store = { getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, v) }
-  assert.equal(savedPodcastSection(store), "follows")
-  savePodcastSection("subscribed", store)
-  assert.equal(savedPodcastSection(store), "subscribed")
-  m.set("nv-podcasts-section", "x")
-  assert.equal(savedPodcastSection(store), "follows")
+  assert.deepEqual(savedPodcastView(store), DEFAULT_VIEW)
+  savePodcastView({ show: "hop2", sort: "newest" }, store)
+  assert.deepEqual(savedPodcastView(store), { show: "hop2", sort: "newest" })
+  assert.equal(isDefaultView(savedPodcastView(store)), false)
+  m.set("nv-podcasts-view", JSON.stringify({ show: "x", sort: "recent" }))
+  assert.deepEqual(savedPodcastView(store), { show: "all", sort: "recent" })
+  m.set("nv-podcasts-view", "{not json")
+  assert.deepEqual(savedPodcastView(store), DEFAULT_VIEW)
 })
