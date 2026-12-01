@@ -911,6 +911,7 @@
 		54A2F3C079D53B05D9B02125 /* RecipeReviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CFD1A3AF031A0C2AF3F16E77 /* RecipeReviewView.swift */; };
 		54B75BA4071B1FC8318BE345 /* MeshReach.swift in Sources */ = {isa = PBXBuildFile; fileRef = B653F347FB7F37F72FDEEE00 /* MeshReach.swift */; };
 		54C0A8DD3924CDC531D58971 /* NWCService+Balance.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5847FCB8D5923D4758DFB15 /* NWCService+Balance.swift */; };
+		54F97D972DBA6B8091D42A07 /* WebRTC in Frameworks */ = {isa = PBXBuildFile; productRef = D5809F021341232EF628B956 /* WebRTC */; };
 		5505125CFE72327600465A23 /* ProfileMetadataMerge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E77ED4BBAC80594F90F2E40 /* ProfileMetadataMerge.swift */; };
 		5514476A15F2AEEE055AB6B4 /* HashtagFeedView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F4A4333DC0FDB846ED35D74 /* HashtagFeedView.swift */; };
 		552053CBD5AFD1A42B1058FF /* VideoThumbnailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D0D1824D5ECD6975EAF3F98 /* VideoThumbnailView.swift */; };
@@ -1422,6 +1423,7 @@
 		8477C8B840447BDF794400FE /* UploadShareHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF6F98928C8180139589F245 /* UploadShareHandler.swift */; };
 		8497CE907C47180A048006AE /* VaultContentsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = C479523C73672690926ABDA0 /* VaultContentsSection.swift */; };
 		84B35BE62D8E6FA6CA3910FB /* HTMLEntities.swift in Sources */ = {isa = PBXBuildFile; fileRef = 412B53053D0F6CC69B7152AC /* HTMLEntities.swift */; };
+		84BB25D2607F7EBDCF32393E /* CallWebRTC.swift in Sources */ = {isa = PBXBuildFile; fileRef = D54353D2D3E394DC3D544657 /* CallWebRTC.swift */; };
 		84C275292A48D2D98C281975 /* TrustWebView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE4905A56A56DDD6B06457D9 /* TrustWebView.swift */; };
 		84C86BF7BA4433D27B798FC1 /* PrivateCopyRecord.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A7A3CF8810AB625AAA69F06 /* PrivateCopyRecord.swift */; };
 		84CEF5ED3CC7EB657B8046A1 /* NIP46Service+Methods.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D9953C03BA85F5AE78844A7 /* NIP46Service+Methods.swift */; };
@@ -1760,6 +1762,7 @@
 		A42BB0A69E3B9BCFCD1F7D55 /* NostrService+FilterQuery.swift in Sources */ = {isa = PBXBuildFile; fileRef = 53310FE0EAE603E4DDC5EA39 /* NostrService+FilterQuery.swift */; };
 		A42CB5C975C2F3ADAE17DC9B /* MediaPagerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 95ECDB003F4997CEABAC3644 /* MediaPagerView.swift */; };
 		A436B1BB31644F27B9A151CC /* FeedVisibleRows.swift in Sources */ = {isa = PBXBuildFile; fileRef = FBB8668F5703C081765EC7C1 /* FeedVisibleRows.swift */; };
+		A48F920B274A38D5BD818EBB /* WebRTC in Frameworks */ = {isa = PBXBuildFile; productRef = BF36BC86E6F82078149C13F5 /* WebRTC */; };
 		A497F168AB85DD029F0035BF /* MeshMediaRouter+Live.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0338A6FA5F31523F34060CC /* MeshMediaRouter+Live.swift */; };
 		A49FC40BE10691F314548972 /* FipsURL.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C48773D215B6C7086533AEF /* FipsURL.swift */; };
 		A4A4A36358D5DF5225F268F6 /* DMChatAccountGuard.swift in Sources */ = {isa = PBXBuildFile; fileRef = DCC4C205308FD0F164CF43E7 /* DMChatAccountGuard.swift */; };
@@ -2688,6 +2691,7 @@
 		F8FA6B0E694BF0C80E2E1707 /* ProfileShareHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D321A8DE1CDEFF237C6323E /* ProfileShareHandler.swift */; };
 		F909E9664DAB54DA38575736 /* WelcomeWindowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34B22EE405098B9706D5B1D8 /* WelcomeWindowView.swift */; };
 		F92E912DC9EBF56167EF289E /* FollowListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7E0BC988FC3F464AE8DAD87 /* FollowListView.swift */; };
+		F947B50C394533DC7E15EDD9 /* CallWebRTC.swift in Sources */ = {isa = PBXBuildFile; fileRef = D54353D2D3E394DC3D544657 /* CallWebRTC.swift */; };
 		F95DE8B762D3F68564933066 /* ListEntryLabel.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB9124BBAC50593007162E55 /* ListEntryLabel.swift */; };
 		F98EAB4CE3D44CB2687613D6 /* TrustGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 434118C984FE32826200D64A /* TrustGate.swift */; };
 		F99646F54DC239F5F24541F8 /* HavenConfig+ProtocolSelection.swift in Sources */ = {isa = PBXBuildFile; fileRef = A82D2DA5E47C4D49ACEDBF0F /* HavenConfig+ProtocolSelection.swift */; };
@@ -3998,6 +4002,7 @@
 		D49413971796142180D204C0 /* DMCatchUp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DMCatchUp.swift; sourceTree = "<group>"; };
 		D4FBCB45EE5F7F14C5CCFF74 /* DMService+MessageProcessing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "DMService+MessageProcessing.swift"; sourceTree = "<group>"; };
 		D538F539037CD8BD316AEAE2 /* NpubValidation+Typed.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "NpubValidation+Typed.swift"; sourceTree = "<group>"; };
+		D54353D2D3E394DC3D544657 /* CallWebRTC.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallWebRTC.swift; sourceTree = "<group>"; };
 		D5460B7C49B26B953617B6D0 /* CashuWalletService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CashuWalletService.swift; sourceTree = "<group>"; };
 		D5D2CE6DFCDE4E46DC7C6BB3 /* ZapInvoiceCheck.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ZapInvoiceCheck.swift; sourceTree = "<group>"; };
 		D5EBFDB16A8828F3C12C4343 /* HavenApp-iOS.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = "HavenApp-iOS.app"; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -4228,6 +4233,7 @@
 				0731D8B3DE085946811D3C1A /* libhaven.a in Frameworks */,
 				C8BF90EF7401FB5C2772C5E4 /* libnvfips.a in Frameworks */,
 				76917C64740ED4AF16FE2C5B /* ImagePlayground.framework in Frameworks */,
+				A48F920B274A38D5BD818EBB /* WebRTC in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -4238,6 +4244,7 @@
 				4B8B584EB02021A488F995CF /* libhaven_ios.a in Frameworks */,
 				086F056B5209B2DBDFD9A3C7 /* libnvfips.a in Frameworks */,
 				E217800AD1467E10CD6DC2C3 /* ImagePlayground.framework in Frameworks */,
+				54F97D972DBA6B8091D42A07 /* WebRTC in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -5720,6 +5727,7 @@
 				CC14527A7157B4EFBFE64DEC /* CallSettings.swift */,
 				3663F9616496B3EE36EB5A16 /* CallSignaling.swift */,
 				8EA078394F74D0ED8A76B60D /* CallStateMachine.swift */,
+				D54353D2D3E394DC3D544657 /* CallWebRTC.swift */,
 				A002B1830C234CE767AA96C0 /* NIPACEvent.swift */,
 			);
 			path = Calls;
@@ -6285,6 +6293,7 @@
 			);
 			name = "HavenApp-iOS";
 			packageProductDependencies = (
+				D5809F021341232EF628B956 /* WebRTC */,
 			);
 			productName = "HavenApp-iOS";
 			productReference = D5EBFDB16A8828F3C12C4343 /* HavenApp-iOS.app */;
@@ -6325,6 +6334,7 @@
 			);
 			name = HavenApp;
 			packageProductDependencies = (
+				BF36BC86E6F82078149C13F5 /* WebRTC */,
 			);
 			productName = HavenApp;
 			productReference = 51EA54117C5443C0DA93781D /* HavenApp.app */;
@@ -6366,6 +6376,9 @@
 			);
 			mainGroup = 80B1027B0530E6A11574AD02;
 			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				765A71148F5AF754A4BCF0C5 /* XCRemoteSwiftPackageReference "WebRTC" */,
+			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 5A21732AE3ED1711ABA42459 /* Products */;
 			projectDirPath = "";
@@ -6689,6 +6702,7 @@
 				97F107B1A527C68E2FE6A146 /* CallSettings.swift in Sources */,
 				E1C834007205A9B0464D33BD /* CallSignaling.swift in Sources */,
 				C36A2DC419591EBC70115812 /* CallStateMachine.swift in Sources */,
+				84BB25D2607F7EBDCF32393E /* CallWebRTC.swift in Sources */,
 				0EC410FD4C4FE34861C8312F /* CaretFollower.swift in Sources */,
 				1559FCAE50E10A21E7F71AA8 /* CashuBridge.swift in Sources */,
 				793F50A08C0881B8A24A143B /* CashuNewWalletGate.swift in Sources */,
@@ -8086,6 +8100,7 @@
 				7F65665B6FC196BF34938207 /* CallSettings.swift in Sources */,
 				EA114D9F9BDA265017ADF930 /* CallSignaling.swift in Sources */,
 				152FA68D8F7D5C0B7F668E63 /* CallStateMachine.swift in Sources */,
+				F947B50C394533DC7E15EDD9 /* CallWebRTC.swift in Sources */,
 				79426B290B20945CBB68F3DF /* CaretFollower.swift in Sources */,
 				D91E9E9D532B4F4ABD011F91 /* CashuBridge.swift in Sources */,
 				4BAE253A72A17C30DC066012 /* CashuNewWalletGate.swift in Sources */,
@@ -9377,8 +9392,9 @@
 				INFOPLIST_FILE = HavenApp/App/Info.plist;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
 				INFOPLIST_KEY_LSUIElement = YES;
-				INFOPLIST_KEY_NSCameraUsageDescription = "Nostr Vault uses the camera to scan the code on your other device when you link it.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Nostr Vault uses the camera to scan the code on your other device when you link it, and for video calls.";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Nostr Vault uses the microphone for voice and video calls.";
 				INFOPLIST_KEY_NSPrincipalClass = NSApplication;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -9440,8 +9456,9 @@
 				INFOPLIST_FILE = HavenApp/App/Info.plist;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
 				INFOPLIST_KEY_LSUIElement = YES;
-				INFOPLIST_KEY_NSCameraUsageDescription = "Nostr Vault uses the camera to scan the code on your other device when you link it.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Nostr Vault uses the camera to scan the code on your other device when you link it, and for video calls.";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Nostr Vault uses the microphone for voice and video calls.";
 				INFOPLIST_KEY_NSPrincipalClass = NSApplication;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -9752,6 +9769,30 @@
 			defaultConfigurationName = Debug;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		765A71148F5AF754A4BCF0C5 /* XCRemoteSwiftPackageReference "WebRTC" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/stasel/WebRTC";
+			requirement = {
+				kind = exactVersion;
+				version = 158.0.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		BF36BC86E6F82078149C13F5 /* WebRTC */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 765A71148F5AF754A4BCF0C5 /* XCRemoteSwiftPackageReference "WebRTC" */;
+			productName = WebRTC;
+		};
+		D5809F021341232EF628B956 /* WebRTC */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 765A71148F5AF754A4BCF0C5 /* XCRemoteSwiftPackageReference "WebRTC" */;
+			productName = WebRTC;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = AE43EF833F554F033032D12B /* Project object */;
 }

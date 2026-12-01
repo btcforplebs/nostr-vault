@@ -1,14 +1,15 @@
 {
+  "originHash" : "8d024ac8341fa904bae46c7ae1cf5e120defc5000f67fdbf85db0a6623703bfc",
   "pins" : [
     {
-      "identity" : "swift-secp256k1",
+      "identity" : "webrtc",
       "kind" : "remoteSourceControl",
-      "location" : "https://github.com/21-DOT-DEV/swift-secp256k1.git",
+      "location" : "https://github.com/stasel/WebRTC",
       "state" : {
-        "revision" : "e70a10e036a55fffea31568f0af92d69b6d449cd",
-        "version" : "0.23.2"
+        "revision" : "3b7fca3bf68209386d7c9818235bd178281f90af",
+        "version" : "158.0.0"
       }
     }
   ],
-  "version" : 2
+  "version" : 3
 }
