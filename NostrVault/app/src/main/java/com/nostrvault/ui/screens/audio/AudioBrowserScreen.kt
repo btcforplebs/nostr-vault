@@ -18,6 +18,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import com.nostrvault.ui.screens.music.MusicActions
 import com.nostrvault.ui.screens.music.MusicScreen
 import com.nostrvault.ui.screens.music.MusicToolbarButtons
+import com.nostrvault.ui.screens.podcasts.PodcastsTabScreen
 import com.nostrvault.ui.theme.LocalNostrVaultColors
 
 /**
@@ -51,7 +52,7 @@ fun AudioBrowserScreen(actions: MusicActions, contentPadding: PaddingValues) {
         )
         when (tab) {
             AudioTab.MUSIC -> MusicScreen(actions = actions, contentPadding = below)
-            AudioTab.PODCASTS -> Column(Modifier.padding(below)) { AudioPodcastsPlaceholder() }
+            AudioTab.PODCASTS -> PodcastsTabScreen(Modifier.padding(below))
         }
     }
 }
