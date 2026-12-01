@@ -19,6 +19,14 @@ extension FeedNoteRow {
         return note
     }
 
+    /// The note whose reply icon this row shows: a reposted reply says it
+    /// is one, from its embedded tags or from the original a bare repost
+    /// fetched. Display only; `note.isReply` keeps a repost out of the
+    /// reply filters.
+    var replyMarkerNote: FeedNote {
+        FeedNote.replyMarkerSource(for: note, original: rowData.resolvedOriginal)
+    }
+
     /// When the note this row shows was written. A repost shows its original's
     /// time, not the moment it was reposted.
     var postedAt: Date {

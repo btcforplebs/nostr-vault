@@ -153,6 +153,35 @@ struct FeedNote: Identifiable, Hashable, Equatable, Codable {
         HtreeFetcher.register(self.mediaURLs, author: resolvedPubkey)
     }
 
+    /// Whether a row draws the reply icon for this note. Display only:
+    /// `isReply` stays false for every repost, because the Replies toggle,
+    /// the web gate and the profile Replies tab all count a repost as a
+    /// repost. A repost that embeds a reply still says it is one. A bare
+    /// repost carries only its own `e`/`p` target, so it shows nothing here;
+    /// the row asks the fetched original instead (see `replyMarkerSource`).
+    var showsReplyMarker: Bool {
+        guard kind == 6 else { return isReply }
+        guard !content.isEmpty else { return false }
+        return tags.contains { tag in
+            tag.count >= 2 && tag[0] == "e" && (tag.count < 4 || tag[3] != "mention")
+        }
+    }
+
+    /// Who the reply icon names: the parent's author, for a reply and for a
+    /// repost that embeds one. Display only, like `showsReplyMarker`.
+    var shownReplyToPubkey: String? {
+        guard kind == 6 else { return replyToPubkey }
+        guard showsReplyMarker else { return nil }
+        return NIP10Thread.parentAuthor(kind: 1, tags: tags)
+    }
+
+    /// The note whose reply marker a row shows: for an empty-content repost
+    /// the original it carries once found, everywhere else the note itself.
+    static func replyMarkerSource(for note: FeedNote, original: FeedNote?) -> FeedNote {
+        if note.kind == 6 && note.content.isEmpty, let original { return original }
+        return note
+    }
+
     var replyCount: Int {
         tags.filter { $0.count >= 2 && $0[0] == "e" }.count
     }
