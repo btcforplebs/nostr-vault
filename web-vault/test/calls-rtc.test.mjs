@@ -43,14 +43,14 @@ class FakePC {
   set(state) { this.connectionState = state; this.onconnectionstatechange?.() }
 }
 
-function rig({ deny = false } = {}) {
+function rig({ deny = false, RTC = FakePC } = {}) {
   const sent = [], streams = []
   let t = 0; const pending = new Map(); let seq = 0
   const timers = { set: (f, ms) => { const id = ++seq; pending.set(id, { f, at: t + ms }); return id }, clear: id => pending.delete(id) }
   const advance = ms => { t += ms; for (const [id, x] of [...pending]) if (x.at <= t && pending.has(id)) { pending.delete(id); x.f() } }
   const opened = []
   const media = createCallMedia({
-    RTC: FakePC, MediaStreamCtor: FakeStream, timers, onStreams: s => streams.push(s),
+    RTC, MediaStreamCtor: FakeStream, timers, onStreams: s => streams.push(s),
     getUserMedia: async c => { if (deny) throw new Error("Permission denied"); const s = new FakeStream([new FakeTrack("audio"), ...(c.video ? [new FakeTrack("video")] : [])]); opened.push(s); return s },
   })
   const m = createCallMachine({ me: ME, send: async (type, o) => { sent.push({ type, ...o }) }, isFollowed: () => true, clock: () => 1_800_000_000_000 + t, timers, hooks: media.hooks() })
@@ -198,4 +198,12 @@ test("renegotiation: video on sends a 25055; their offer is answered with a 2505
   await r.media.setVideo(false); await r.flush()
   assert.ok(!pc.getSenders().some(s => s.track?.kind === "video"))
   assert.equal(r.media.setMuted(true), true); assert.ok(r.media.local.getAudioTracks().every(t => !t.enabled))
+})
+
+test("ICE that connected a moment before the machine reached connecting still counts", async () => {
+  // ICE reports connected (its one event) while the callee is still ringing, before machine.accept().
+  class EarlyPC extends FakePC { async setLocalDescription(d) { await super.setLocalDescription(d); this.connectionState = "connected"; this.onconnectionstatechange?.() } }
+  const r = rig({ RTC: EarlyPC }); await ringing(r)
+  await r.media.accept()
+  assert.equal(r.m.state.phase, "connected")
 })

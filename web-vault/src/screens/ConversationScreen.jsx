@@ -21,6 +21,7 @@ import { useChatScroll } from "../components/chat-scroll.js"
 import { canGoBack } from "../components/nav-depth.js"
 import { useKeyboardFrame } from "../components/keyboard-frame.js"
 import { SECRET_KEY_BLOCKED, containsSecretKey } from "../net/secret-key-leak.js"
+import { CallButtons } from "../components/calls/CallButtons.jsx"
 
 /** Return sends, as on the Mac app and every desktop chat; Shift or Option + Return is a new line. On a touch screen
  *  Return is a new line and Send is the button, as on the iPhone. Never mid-composition (an IME's Return picks a word). */
@@ -113,6 +114,7 @@ export function ConversationScreen({ ctx, peer }) {
       <header class="screen-head">
         <button class="small" onClick={() => backToMessages()}>Back</button>
         <h2 class="dm-title"><Avatar pubkey={peer} size={24} load={follows} /><AuthorName pubkey={peer} /></h2>
+        {!note && <CallButtons peer={peer} me={me} blocked={isBlocked} />}
         <a class="small button" href={`#/profile/${peer}`}>Profile</a>
       </header>
       {note && <div class="status-line">Your messages can't be read here ({note}).</div>}

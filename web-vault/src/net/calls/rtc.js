@@ -81,6 +81,7 @@ export function createCallMedia({ RTC = globalThis.RTCPeerConnection, getUserMed
     }
     p.onconnectionstatechange = watch
     p.oniceconnectionstatechange = watch
+    p.__nvWatch = watch // looked at again once the machine is in connecting: ICE may have connected a moment before
     return p
   }
 
@@ -130,6 +131,7 @@ export function createCallMedia({ RTC = globalThis.RTCPeerConnection, getUserMed
       if (seq !== callSeq || machine.state.phase !== "ringing") return false
       machine.accept(answer.sdp) // drains the candidates that came while ringing into onIce
       await addPending()
+      pc?.__nvWatch?.()
       return true
     } catch (e) {
       machine.fail("The call couldn't start.")
@@ -142,7 +144,7 @@ export function createCallMedia({ RTC = globalThis.RTCPeerConnection, getUserMed
     const seq = callSeq
     try {
       await pc.setRemoteDescription({ type: "answer", sdp })
-      if (seq === callSeq) await addPending()
+      if (seq === callSeq) { await addPending(); pc?.__nvWatch?.() }
     } catch { if (seq === callSeq) machine?.fail("The call couldn't start.") }
   }
 

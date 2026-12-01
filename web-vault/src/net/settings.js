@@ -49,6 +49,7 @@ export const SETTINGS_ICONS = {
   palette: "M12 21a9 9 0 1 1 9-9c0 2-1.5 3-3 3h-2a2 2 0 0 0-1.5 3.3A1.6 1.6 0 0 1 12 21zM7.5 11h.01M10 7.5h.01M14 7.5h.01M16.5 11h.01",
   photo: "M4 5h16v14H4zM4 15l4-4 5 5M13 13l2-2 5 5M15.5 9h.01",
   bell: "M6 16V11a6 6 0 1 1 12 0v5l1.5 2h-15zM10 20a2 2 0 0 0 4 0",
+  phone: "M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2",
   hand: "M8 13V5.5a1.5 1.5 0 0 1 3 0V12M11 11V4a1.5 1.5 0 0 1 3 0v8M14 11.5V5.5a1.5 1.5 0 0 1 3 0V14a7 7 0 0 1-12.5 4.3L3 15.8a1.6 1.6 0 0 1 2.5-2L8 16",
 }
 
@@ -70,6 +71,7 @@ export const SETTINGS_GROUPS = [
   ] },
   { title: "Notifications", rows: [
     { id: "notifications", title: "Notifications", icon: "bell", color: "#ff453a", href: "#/settings/notifications" },
+    { id: "calls", title: "Calls", icon: "phone", color: "#30d158", href: "#/settings/calls" },
   ] },
   { title: "Relays", rows: [
     { id: "relays", title: "Relays", icon: "relays", color: "var(--accent)", href: "#/settings/relays" },

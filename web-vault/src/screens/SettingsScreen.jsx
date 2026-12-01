@@ -28,6 +28,7 @@ import { MediaCachePage } from "./settings/MediaCachePage.jsx"
 import { PrivacyPage } from "./settings/PrivacyPage.jsx"
 import { FeedSettingsPage } from "./settings/FeedSettingsPage.jsx"
 import { NotificationsPage } from "./settings/NotificationsPage.jsx"
+import { CallsPage } from "./settings/CallsPage.jsx"
 import { RelayAccessPage } from "./settings/RelayAccessPage.jsx"
 import { BlockSomeone } from "./settings/BlockSomeone.jsx"
 import { MutedWordsPage } from "./settings/MutedWordsPage.jsx"
@@ -166,6 +167,7 @@ function Page({ ctx, page }) {
       {page === "media" && <MediaCachePage />}
       {page === "privacy" && <PrivacyPage />}
       {page === "notifications" && <NotificationsPage />}
+      {page === "calls" && <CallsPage />}
       {page === "recently-deleted" && <RecentlyDeletedPage ctx={ctx} />}
       {page === "following-backup" && <FollowingBackupPage ctx={ctx} />}
       {page === "recover-list" && <RecoverListPage ctx={ctx} />}
