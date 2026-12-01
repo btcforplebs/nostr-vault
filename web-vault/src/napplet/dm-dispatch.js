@@ -33,6 +33,11 @@ const HEX = /^[0-9a-f]{64}$/
 export const PAGE = 50, MAX_PAGE = 200, MAX_TEXT = 20000, MAX_DM_SUBS = 4, MAX_QUERY = 200, MAX_IDS = 20
 export const MAX_PHOTO = 50 * 1024 * 1024 // a picked photo before it's redrawn; what goes up is far smaller
 export const MAX_VIDEO = 100 * 1024 * 1024 // a video goes up as it is, encrypted (+16 bytes): dm-file.js MAX_FILE
+// Several photos picked at once go as one send each, in order. A message's time is whole seconds, so two in the same
+// second could sort either way on their side: a send waits until the clock is past the newest one it sent that
+// person (the kind 15 of a "words + photo" is stamped +1 s, net/dms.js), never longer than this.
+export const MAX_SPACING_MS = 2500
+const sleep = ms => new Promise(r => setTimeout(r, ms))
 
 export const statusOf = m => (m.failed ? "failed" : m.pending ? "sent" : null)
 /** A message as NAP-DM has it. */
@@ -48,13 +53,26 @@ const offset = c => { const n = Number(c); return Number.isInteger(n) && n >= 0 
  * profile(pk) -> { name, picture } | null, searchName(pk) -> text, follows(pk) -> bool, lookup(pks) (fetch names),
  * findPeople(query) -> Promise<[pk]> (dm-people.js),
  * onChange(cb) -> off, send(peer, text, photo?) -> Promise<message>, retry(id) -> Promise<message>, discard(id), markRead(list), ask({ napplet, what, detail }) -> bool,
- * randomId() }
+ * randomId(), now() -> ms and sleep(ms) (tests) }
  */
 export function dmHandler({ grant, who, deps, push }) {
   const subs = new Map() // subscriptionId -> { conversationId, seen: Set, off }
   const priv = seesPrivate(grant)
   const out = (m, body) => ({ type: `${m.type}.result`, id: m.id, ...body })
   const refuse = (m, error) => out(m, { error })
+  // peer -> the newest created_at a send from here stamped: the next one to them waits until the clock is past it.
+  const lastAt = new Map()
+  const spaced = async peer => {
+    const last = lastAt.get(peer)
+    if (last === undefined) return
+    const wait = Math.min(MAX_SPACING_MS, (last + 1) * 1000 - (deps.now?.() ?? Date.now()))
+    if (wait > 0) await (deps.sleep ?? sleep)(wait)
+  }
+  const stamped = (peer, r) => {
+    const at = Number(r.message?.createdAt)
+    if (Number.isFinite(at)) lastAt.set(peer, Math.max(lastAt.get(peer) ?? 0, at))
+    return r
+  }
 
   const participant = pk => {
     const p = deps.profile(pk)
@@ -125,11 +143,12 @@ export function dmHandler({ grant, who, deps, push }) {
     const shownText = photo ? `${text ? `${text}\n` : ""}(${video ? "video" : "photo"})` : text // as the classic thread shows one in flight
     if (!grant.firstParty && !(await deps.ask({ napplet: who, what: "dm-send", detail: { to: to[0], name: deps.profile(to[0])?.name ?? "", content: shownText } })))
       return out(m, { ok: false, message: { id: `refused:${deps.randomId()}`, conversationId: to[0], senderPubkey: deps.me, createdAt: Math.floor(Date.now() / 1000), content: shownText, status: "failed", error: "the user said no" } })
+    await spaced(to[0])
     try {
       const sent = await deps.send(to[0], text, photo)
-      return out(m, { ok: true, message: dmMessage(sent, deps.me) })
+      return stamped(to[0], out(m, { ok: true, message: dmMessage(sent, deps.me) }))
     } catch (e) {
-      return out(m, { ok: false, message: { id: e?.failedId ?? `failed:${deps.randomId()}`, conversationId: to[0], senderPubkey: deps.me, createdAt: Math.floor(Date.now() / 1000), content: shownText, status: "failed", error: String(e?.message ?? e) } })
+      return stamped(to[0], out(m, { ok: false, message: { id: e?.failedId ?? `failed:${deps.randomId()}`, conversationId: to[0], senderPubkey: deps.me, createdAt: Math.floor(Date.now() / 1000), content: shownText, status: "failed", error: String(e?.message ?? e) } }))
     }
   }
 
@@ -141,8 +160,9 @@ export function dmHandler({ grant, who, deps, push }) {
     if (m.discard === true) { deps.discard(old.id); return out(m, { ok: true, message: { ...dmMessage(old, deps.me), removed: true } }) }
     if (!grant.firstParty && !(await deps.ask({ napplet: who, what: "dm-send", detail: { to: peer, name: deps.profile(peer)?.name ?? "", content: String(old.content ?? "") } })))
       return out(m, { ok: false, message: { ...dmMessage(old, deps.me), error: "the user said no" } })
+    await spaced(peer)
     try {
-      return out(m, { ok: true, message: dmMessage(await deps.retry(old.id), deps.me) })
+      return stamped(peer, out(m, { ok: true, message: dmMessage(await deps.retry(old.id), deps.me) }))
     } catch (e) {
       return out(m, { ok: false, message: { ...dmMessage(old, deps.me), id: e?.failedId ?? old.id, status: "failed", error: String(e?.message ?? e) } })
     }

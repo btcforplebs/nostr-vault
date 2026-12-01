@@ -357,3 +357,45 @@ test("messages napplet: New message's hint", () => {
   assert.match(box.peopleHint("zork", false, [], false), /No one found for “zork”\. Paste their npub/)
   assert.match(html, /n\.dm\.conversations\(\{ people: v\.trim\(\)\.slice\(0, 200\) \}\)/)
 })
+
+test("dm: sends to one person wait until the clock is past the last one sent (several photos keep their order), never long", async () => {
+  const { calls, messages } = rig()
+  let clock = 70_000.4 * 1000; const slept = [] // a fake clock: words + photo stamp the photo +1 s, as net/dms.js does
+  const h = dmHandler({ grant: defaultGrant({ firstParty: true }), who: {}, push: () => {}, deps: {
+    me: ME, messages: () => messages, blocked: () => new Set(), profile: () => null, randomId: () => "x",
+    now: () => clock, sleep: async ms => { slept.push(ms); clock += ms },
+    send: async (peer, text) => { calls.sent.push(text); return msg(`s${calls.sent.length}`, ME, peer, Math.floor(clock / 1000) + (text ? 1 : 0), text) },
+  } })
+  const pic = new Blob([new Uint8Array([1])], { type: "image/jpeg" })
+  const a = await h.handle({ type: "dm.send", id: "1", recipients: [ANN], content: "look", photo: pic })
+  assert.equal(slept.length, 0)
+  const b = await h.handle({ type: "dm.send", id: "2", recipients: [ANN], content: "", photo: pic })
+  assert.ok(b.message.createdAt > a.message.createdAt, `${b.message.createdAt} > ${a.message.createdAt}`)
+  const c = await h.handle({ type: "dm.send", id: "3", recipients: [ANN], content: "", photo: pic })
+  assert.ok(c.message.createdAt > b.message.createdAt)
+  assert.ok(slept.every(ms => ms > 0 && ms <= 2500), String(slept))
+  await h.handle({ type: "dm.send", id: "4", recipients: [BOB], content: "other person" })
+  assert.equal(slept.length, 2, "another person's chat doesn't wait")
+})
+
+test("messages napplet: up to 10 photos/videos at once, Send N / Retry N, Sending i of N", () => {
+  const html = fs.readFileSync(new URL("../napplets/messages/index.html", import.meta.url), "utf8")
+  const box = {}
+  vm.runInNewContext(`${html.slice(html.indexOf("// ---- pure"), html.indexOf("// ---- end pure ----"))}\n;Object.assign(box, { takeFiles, sendLabel, sendingLine, MAX_FILES })`, { box })
+  const f = (type, size = 10) => ({ type, size })
+  const twelve = Array.from({ length: 12 }, () => f("image/png"))
+  assert.equal(box.MAX_FILES, 10)
+  assert.equal(box.takeFiles(0, twelve).add.length, 10)
+  assert.match(box.takeFiles(0, twelve).note, /At most 10 at once; 2 left out/)
+  assert.equal(box.takeFiles(8, twelve).add.length, 2)
+  const mixed = box.takeFiles(0, [f("image/jpeg"), f("text/plain"), f("video/mp4", 200 * 1024 * 1024), f("video/mp4")])
+  assert.equal(mixed.add.length, 2)
+  assert.match(mixed.note, /too big/)
+  assert.equal(box.sendLabel([{}], false), "Send")
+  assert.equal(box.sendLabel([{}, {}, {}], false), "Send 3")
+  assert.equal(box.sendLabel([{ failed: true }, { failed: true }], false), "Retry 2")
+  assert.equal(box.sendLabel([{ failed: true }], true), "Send")
+  assert.equal(box.sendingLine(2, 5, false), "Sending 2 of 5…")
+  assert.equal(box.sendingLine(1, 1, true), "Sending video…")
+  assert.match(html, /id="file" accept="image\/\*,video\/\*" multiple/)
+})

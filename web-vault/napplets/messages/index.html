@@ -53,9 +53,12 @@
   .b .again { display: flex; gap: 10px; margin-top: 4px; font-size: 12px; }
   .b .again button { min-height: 28px; padding: 0 10px; font-size: 12px; background: rgb(0 0 0 / .25); border-color: transparent; color: inherit; }
   #pick { padding: 0 12px; min-width: 44px; min-height: 42px; }
-  #attach { position: relative; display: inline-block; margin: 0 12px; }
-  #attach img { display: block; max-height: 96px; max-width: 160px; border-radius: 12px; }
-  #attach button { position: absolute; top: -8px; right: -8px; min-height: 26px; min-width: 26px; padding: 0; background: var(--s1); }
+  #attachRow { display: flex; gap: 12px; overflow-x: auto; padding: 10px 12px 2px; }
+  .att { position: relative; flex: none; }
+  .att img, .att video { display: block; height: 72px; width: 72px; object-fit: cover; border-radius: 12px; background: var(--s2); }
+  .att.failed img, .att.failed video { outline: 2px solid var(--danger); outline-offset: -2px; }
+  .att .why { position: absolute; left: 0; right: 0; bottom: 0; padding: 2px 4px; border-radius: 0 0 12px 12px; background: rgb(0 0 0 / .7); color: var(--danger); font-size: 10px; line-height: 1.2; text-align: center; }
+  .att button { position: absolute; top: -8px; right: -8px; min-height: 26px; min-width: 26px; padding: 0; background: var(--s1); }
   #thread.drop #bubbles { outline: 2px dashed var(--accent); outline-offset: -8px; }
 </style>
 </head>
@@ -80,8 +83,8 @@
   <div class="note" id="older" hidden><button id="olderBtn">Older messages</button></div>
   <div id="bubbles" role="log" aria-live="polite"></div>
   <div class="note" id="tnote" role="status" hidden></div>
-  <div id="attachRow" hidden><span id="attach"><img id="attachImg" alt="Photo to send"><video id="attachVid" muted playsinline preload="metadata" aria-label="Video to send" hidden></video><button type="button" id="unattach" aria-label="Remove photo">×</button></span></div>
-  <div class="compose" id="form"><button type="button" id="pick" aria-label="Attach photo or video">Photo</button><input type="file" id="file" accept="image/*,video/*" hidden><textarea id="text" rows="1" placeholder="Message" aria-label="Message"></textarea><button type="button" class="primary" id="send" disabled>Send</button></div>
+  <div id="attachRow" role="list" aria-label="Photos and videos to send" hidden></div>
+  <div class="compose" id="form"><button type="button" id="pick" aria-label="Attach photo or video">Photo</button><input type="file" id="file" accept="image/*,video/*" multiple hidden><textarea id="text" rows="1" placeholder="Message" aria-label="Message"></textarea><button type="button" class="primary" id="send" disabled>Send</button></div>
 </section>
 <script>
 /*@nv-theme*/
@@ -168,13 +171,32 @@ const bubbleKey = (m, load) => `${m.id}|${m.status ?? ""}|${m.retrying ? 1 : 0}|
  *  On a touch screen (an iPad) Return is a new line and Send is the button; never mid-composition (an IME's Return
  *  picks a word, and Safari reports it as keyCode 229 with isComposing false). */
 const sendsOnEnter = (e, touch) => e.key === "Enter" && !e.shiftKey && !e.altKey && !e.isComposing && e.keyCode !== 229 && !touch
+// Several photos and videos at once (picked, pasted or dropped), up to MAX_FILES; each goes as its own message, in order.
+const MAX_FILES = 10
+const isVideo = f => /^video\//.test(f?.type ?? "")
+/** Why a file can't go, or "" (dm-dispatch.js MAX_PHOTO / MAX_VIDEO; a video goes up encrypted, +16 bytes). */
+const fileProblem = f => isVideo(f) ? (f.size > 100 * 1024 * 1024 - 16 ? "That video is too big to send (at most 100 MB). Try a shorter clip." : "")
+  : (f.type && !/^image\//.test(f.type)) || f.size > 50 * 1024 * 1024 ? "That isn't a photo this can send (an image, at most 50 MB)." : ""
+/** Files added to the row: photos and videos only, up to MAX_FILES in all. -> { add, note } (note says what was left out). */
+function takeFiles(have, files) {
+  const media = [...files].filter(f => !f.type || /^(image|video)\//.test(f.type))
+  const ok = media.filter(f => !fileProblem(f)), room = Math.max(0, MAX_FILES - have)
+  const add = ok.slice(0, room)
+  const note = ok.length > room ? `At most ${MAX_FILES} at once; ${ok.length - room} left out.` : media.length > ok.length ? fileProblem(media.find(fileProblem)) : ""
+  return { add, note }
+}
+/** The send button: "Send", "Send 5", or "Retry 2" once only failed ones are left (and nothing is typed). */
+const sendLabel = (items, typed) => !typed && items.length && items.every(x => x.failed) ? `Retry ${items.length}` : items.length > 1 ? `Send ${items.length}` : "Send"
+/** The bubble while a batch goes: "Sending 2 of 5…", or the one-file line. */
+const sendingLine = (i, total, video) => total > 1 ? `Sending ${i} of ${total}…` : video ? "Sending video…" : "Sending photo…"
 // ---- end pure ----
 
 const n = window.napplet || {}
 const $ = id => document.getElementById(id)
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e }
 let me = "", convs = [], showReq = false, open = null, msgs = [], cursor = null, sending = false
-let query = "", found = null, photo = null, photoUrl = "", pending = null // pending: { to, text } a photo going out
+// items: the row of photos and videos to send ({ file, url, failed?, error?, failedId? }); pending: { to, text, video, i, total } one going out
+let query = "", found = null, items = [], pending = null
 const pics = new Map(), labels = new Map(), follows = new Map()
 const nameOf = pk => labels.get(pk) || `${pk.slice(0, 10)}…`
 const hue = pk => parseInt(pk.slice(0, 6), 16) % 360
@@ -269,7 +291,9 @@ function drawThread(toEnd) {
   const anchorTop = anchor?.getBoundingClientRect().top
   const out = []; let day = ""
   const keep = new Map()
+  const waiting = new Set(items.map(x => x.failedId).filter(Boolean)) // failed ones back in the row: Retry there, not twice
   for (const m of msgs) {
+    if (waiting.has(m.id)) continue
     const d = dayOf(m.createdAt); if (d !== day) { day = d; out.push(el("div", "day", d)) }
     const mine = m.senderPubkey === me
     const key = bubbleKey(m, mine || follows.get(open))
@@ -289,7 +313,7 @@ function drawThread(toEnd) {
     out.push(b)
   }
   drawn = keep
-  if (pending && pending.to === open) { const b = el("div", "b mine pending"); if (pending.text) b.append(pending.text); b.append(el("time", "", pending.video ? "Sending video…" : "Sending photo…")); out.push(b) }
+  if (pending && pending.to === open) { const b = el("div", "b mine pending"); if (pending.text) b.append(pending.text); b.append(el("time", "", sendingLine(pending.i, pending.total, pending.video))); out.push(b) }
   $("bubbles").replaceChildren(...(out.length ? out : [el("div", "day", "No messages yet. Say hello.")]))
   if (toEnd) scrollTo(0, document.body.scrollHeight)
   else if (anchor?.isConnected) { const d = anchor.getBoundingClientRect().top - anchorTop; if (Math.abs(d) >= 1) scrollBy(0, d) }
@@ -352,27 +376,48 @@ function photoOf(url) {
 }
 $("olderBtn").onclick = async () => { const at = open; const page = await n.dm.messages({ conversationId: at, cursor, limit: 50 }).catch(() => null); if (!page || open !== at) return; msgs = mergeThread(msgs, page.messages); cursor = page.cursor ?? null; drawThread(false) }
 $("back").onclick = () => { open = null; show("inbox"); loadList() }
-const syncSend = () => { $("send").disabled = sending || (!$("text").value.trim() && !photo) }
-// One photo per message (the classic thread's rule): picked, pasted or dropped. The shell redraws it without its
-// metadata and uploads it when it's sent.
-function setPhoto(f) {
-  if (!f) return
-  $("tnote").hidden = true
-  const video = /^video\//.test(f.type ?? "")
-  if (video ? f.size > 100 * 1024 * 1024 - 16 : (f.type && !/^image\//.test(f.type)) || f.size > 50 * 1024 * 1024) { $("tnote").textContent = video ? "That video is too big to send (at most 100 MB). Try a shorter clip." : "That isn't a photo this can send (one image, at most 50 MB)."; $("tnote").hidden = false; return }
-  clearPhoto(); photo = f; photoUrl = URL.createObjectURL(f)
-  $("attachImg").hidden = video; $("attachVid").hidden = !video
-  if (video) $("attachVid").src = photoUrl; else $("attachImg").src = photoUrl
-  $("attachRow").hidden = false; syncSend()
+const syncSend = () => {
+  const typed = !!$("text").value.trim()
+  $("send").disabled = sending || (!typed && !items.length)
+  $("send").textContent = sendLabel(items, typed)
 }
-function clearPhoto() { if (photoUrl) URL.revokeObjectURL(photoUrl); photo = null; photoUrl = ""; $("attachRow").hidden = true; $("attachImg").removeAttribute("src"); $("attachVid").removeAttribute("src"); syncSend() }
+// Up to MAX_FILES photos and videos, picked, pasted or dropped, in a row with an ✕ each. The shell redraws each photo
+// without its metadata and uploads it when its turn comes; they go one at a time, in order.
+function drawItems() {
+  $("attachRow").replaceChildren(...items.map(x => {
+    const box = el("div", `att${x.failed ? " failed" : ""}`), video = isVideo(x.file)
+    box.setAttribute("role", "listitem")
+    const v = el(video ? "video" : "img")
+    if (video) { v.muted = true; v.playsInline = true; v.preload = "metadata"; v.setAttribute("aria-label", "Video to send") } else v.alt = "Photo to send"
+    v.src = x.url
+    const rm = el("button", "", "×"); rm.type = "button"; rm.setAttribute("aria-label", `Remove ${video ? "video" : "photo"}`); rm.onclick = () => removeItem(x)
+    box.append(v, rm)
+    if (x.failed) { box.title = x.error || "Not sent"; box.append(el("span", "why", "Not sent")) }
+    return box
+  }))
+  $("attachRow").hidden = !items.length
+  syncSend()
+}
+function addFiles(files) {
+  const { add, note } = takeFiles(items.length, files)
+  $("tnote").textContent = note; $("tnote").hidden = !note
+  if (!add.length) return
+  items = [...items, ...add.map(file => ({ file, url: URL.createObjectURL(file) }))]
+  drawItems()
+}
+/** ✕ on one: gone from the row; a failed one the shell kept is removed there too (its bubble would come back). */
+function removeItem(x) {
+  items = items.filter(y => y !== x); URL.revokeObjectURL(x.url); drawItems()
+  if (x.failedId && open) n.dm.send({ recipients: [open], conversationId: open, content: "", retry: x.failedId, discard: true }).catch(() => {})
+}
+function clearPhoto() { for (const x of items) URL.revokeObjectURL(x.url); items = []; drawItems() }
 $("pick").onclick = () => $("file").click()
-$("file").onchange = () => { setPhoto($("file").files[0]); $("file").value = "" }
-$("unattach").onclick = () => clearPhoto()
-$("text").addEventListener("paste", e => { const f = [...(e.clipboardData?.files ?? [])].find(x => !x.type || /^(image|video)\//.test(x.type)); if (f) { e.preventDefault(); setPhoto(f) } })
+$("file").onchange = () => { addFiles($("file").files); $("file").value = "" }
+const mediaIn = list => [...(list ?? [])].filter(x => !x.type || /^(image|video)\//.test(x.type))
+$("text").addEventListener("paste", e => { const fs = mediaIn(e.clipboardData?.files); if (fs.length) { e.preventDefault(); addFiles(fs) } })
 $("thread").addEventListener("dragover", e => { if ([...(e.dataTransfer?.types ?? [])].includes("Files")) { e.preventDefault(); $("thread").classList.add("drop") } })
 $("thread").addEventListener("dragleave", () => $("thread").classList.remove("drop"))
-$("thread").addEventListener("drop", e => { $("thread").classList.remove("drop"); const f = [...(e.dataTransfer?.files ?? [])].find(x => !x.type || /^(image|video)\//.test(x.type)); if (f) { e.preventDefault(); setPhoto(f) } })
+$("thread").addEventListener("drop", e => { $("thread").classList.remove("drop"); const fs = mediaIn(e.dataTransfer?.files); if (fs.length) { e.preventDefault(); addFiles(fs) } })
 $("text").oninput = () => { syncSend(); $("text").style.height = "auto"; $("text").style.height = `${Math.min(160, $("text").scrollHeight)}px` }
 // No <form>: the frame's sandbox has no allow-forms, so a submit never reaches its handler.
 const coarse = () => globalThis.matchMedia?.("(pointer: coarse)").matches ?? false
@@ -396,23 +441,55 @@ async function tryAgain(m, discard = false) {
   drawThread(!discard)
 }
 async function sendNow() {
-  const text = $("text").value.trim(), ph = photo; if ((!text && !ph) || sending || !open) return
-  sending = true; syncSend()
+  const text = $("text").value.trim(), batch = items; if ((!text && !batch.length) || sending || !open) return
+  sending = true
   const to = open
-  // A photo uploads first: its bubble shows at once ("Sending photo…") and the box clears, as on the classic thread.
-  if (ph) { pending = { to, text, video: /^video\//.test(ph.type ?? "") }; $("text").value = ""; photo = null; $("attachRow").hidden = true; drawThread(true) }
-  let ok = false, kept = false // kept: the shell holds the failed message, so its bubble has Try again
-  try {
-    const r = await n.dm.send({ recipients: [to], conversationId: to, content: text, ...(ph ? { photo: ph } : {}) })
-    ok = r.ok; kept = !r.ok && !!r.message?.id && !/^(failed|refused):/.test(r.message.id)
+  // Photos upload first: the bubble shows at once ("Sending 2 of 5…") and the box clears, as on the classic thread.
+  // The words go with the first one (a kind 14, then its kind 15); each next one is its own kind 15, one at a time.
+  if (batch.length) { $("text").value = ""; items = []; drawItems() }
+  else syncSend()
+  const back = [] // failed ones, back to the row with their reason
+  let words = text
+  // Words alone first when nothing new carries them (no photos, or the first is a Try again of a kept one).
+  const steps = text && (!batch.length || batch[0].failedId) ? [null, ...batch] : batch
+  for (const x of steps) {
+    const ph = x?.file
+    if (x) { pending = { to, text: words, video: isVideo(ph), i: batch.indexOf(x) + 1, total: batch.length }; if (open === to) drawThread(true) }
+    let r
+    try {
+      r = x?.failedId
+        ? await n.dm.send({ recipients: [to], conversationId: to, content: "", retry: x.failedId })
+        : await n.dm.send({ recipients: [to], conversationId: to, content: words, ...(ph ? { photo: ph } : {}) })
+    } catch (err) { r = { ok: false, message: null, error: err?.message } }
+    const kept = !r.ok && !!r.message?.id && !/^(failed|refused):/.test(r.message.id)
     pending = null
-    if (open === to) { msgs = mergeThread(msgs, [r.message]); drawThread(true) }
-    if ((r.ok || kept) && !ph) $("text").value = ""
-    if (!r.ok && r.message?.error && open === to) { $("tnote").textContent = r.message.error; $("tnote").hidden = false }
-  } catch (err) { pending = null; if (open === to) { msgs = mergeThread(msgs, [{ id: `failed:${Date.now()}`, conversationId: to, senderPubkey: me, createdAt: Math.floor(Date.now() / 1000), content: ph ? `${text ? `${text}\n` : ""}(${/^video\//.test(ph.type ?? "") ? "video" : "photo"})` : text, status: "failed" }]); drawThread(true) } }
-  // Not sent and not kept by the shell: the photo and its words come back to the box, ready to try again.
-  if (ph) { if (!ok && !kept && open === to && !photo) { setPhoto(ph); if (!$("text").value) $("text").value = text } else if (photoUrl && !photo) clearPhoto() }
-  sending = false; syncSend()
+    if (!x) { // words alone, as before
+      if (open === to) { msgs = mergeThread(msgs, [r.message ?? { id: `failed:${Date.now()}`, conversationId: to, senderPubkey: me, createdAt: Math.floor(Date.now() / 1000), content: text, status: "failed" }]); drawThread(true) }
+      if (r.ok || kept) $("text").value = ""
+      if (!r.ok && open === to) { $("tnote").textContent = r.message?.error || r.error || "Not sent. Try again later."; $("tnote").hidden = false }
+      if (!r.ok && !kept && batch.length && open === to && !$("text").value) $("text").value = text
+      words = ""
+      continue
+    }
+    if (r.ok) { URL.revokeObjectURL(x.url); if (open === to && r.message) msgs = mergeThread(msgs, [r.message]) }
+    else {
+      // Kept by the shell: its failed bubble waits behind the row's Retry. Not kept (refused before it began): its
+      // words ride with the next one, or come back to the box at the end.
+      back.push({ ...x, failed: true, error: r.message?.error || r.error || "Not sent", failedId: kept ? r.message.id : undefined })
+      if (kept && open === to) msgs = mergeThread(msgs, [r.message])
+    }
+    // The words went once the first one's kind 14 did (a kept failure is the file alone); not again.
+    if (r.ok || kept) words = ""
+  }
+  if (words && batch.length && open === to && !$("text").value) $("text").value = words
+  if (back.length && open === to) {
+    items = [...back, ...items]
+    const k = back.length
+    $("tnote").textContent = k === 1 ? `1 of ${batch.length} wasn't sent: ${back[0].error}` : `${k} of ${batch.length} weren't sent. ${back[0].error}`
+    $("tnote").hidden = false
+  } else for (const x of back) URL.revokeObjectURL(x.url)
+  sending = false
+  if (open === to) { drawItems(); drawThread(true) } else syncSend()
 }
 $("newBtn").onclick = () => { $("to").value = ""; $("go").disabled = true; drawPeople([], false); show("new"); $("to").focus() }
 $("newBack").onclick = () => { peopleSeq++; show("inbox") }
