@@ -3,7 +3,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import {
-  RESUME_LIMIT, allowsSpeed, clampedSpeed, nextSpeed, positionOf, recordPosition, remembersPosition, resumeStore,
+  RESUME_LIMIT, allowsSpeed, itemNoun, loadErrorText, clampedSpeed, nextSpeed, positionOf, recordPosition, remembersPosition, resumeStore,
   skipTarget, skipsBySeconds, speedLabel,
 } from "../src/readers/audio-playback.js"
 import { element, playList, playerState, skip, cycleSpeed, resetPlayer } from "../src/readers/player.js"
@@ -88,4 +88,13 @@ test("an episode in the player skips, changes speed and keeps it; a song stays a
   cycleSpeed()
   assert.equal(playerState().rate, 1, "songs have no speed")
   resetPlayer()
+})
+
+test("a failed episode says episode, not song; songs, streams and videos keep their words", () => {
+  assert.equal(loadErrorText(ep("e")), "This episode didn't load.")
+  assert.equal(itemNoun(ep("e")), "episode")
+  assert.equal(loadErrorText(songT("s")), "This song didn't load.")
+  assert.equal(itemNoun(songT("s")), "song")
+  assert.equal(loadErrorText({ live: true, source: { kind: "episode" } }), "The stream didn't load.")
+  assert.equal(loadErrorText({ video: true }), "The video didn't load.")
 })

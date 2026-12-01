@@ -15,6 +15,11 @@ export const allowsSpeed = t => t?.source?.kind === "episode"
 /** An episode picks up where it was left; songs start over. */
 export const remembersPosition = t => t?.source?.kind === "episode"
 
+/** What the player calls the item: "episode" for a podcast episode, "song" for the rest it plays as music. */
+export const itemNoun = t => (t?.source?.kind === "episode" ? "episode" : "song")
+/** The player's message when the item fails to load. */
+export const loadErrorText = t => (t?.live ? "The stream didn't load." : t?.video ? "The video didn't load." : `This ${itemNoun(t)} didn't load.`)
+
 /** The next speed after `rate`, back to 1× after 2×; a speed off the list goes to the next one above it. */
 export const nextSpeed = rate => SPEEDS.find(s => s > rate + 0.001) ?? SPEEDS[0]
 /** A rate the player may use: on the list, otherwise 1×. */

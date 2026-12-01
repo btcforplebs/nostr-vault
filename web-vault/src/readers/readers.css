@@ -271,6 +271,7 @@ body:not(:has(.tabbar)) .music-player.floating { bottom: calc(16px + env(safe-ar
 /* Audio comments (plan B7). */
 .audio-comments { margin-top: 16px; display: grid; gap: 10px; }
 .audio-comments-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.audio-comments-head .music-head { margin: 0; } /* the heading lines up with the comment text, at the page inset */
 .audio-comments-box { display: grid; gap: 6px; }
 .audio-comments-box textarea { width: 100%; resize: vertical; }
 .audio-comment-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
