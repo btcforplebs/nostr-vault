@@ -7,6 +7,7 @@ struct PodcastEpisodePage: View {
     let onBack: () -> Void
     @ObservedObject private var player = MusicPlayerService.shared
     @ObservedObject private var tabs = PodcastsTabState.shared
+    @ObservedObject private var feeds = PodcastFeedLoader.shared
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -41,6 +42,10 @@ struct PodcastEpisodePage: View {
                     .buttonStyle(.bordered)
                 }
             }
+            if let podcaster = PodcasterZapRow.podcaster(for: episode.show, linkedNpub: linkedNpub) {
+                PodcasterZapRow(podcaster: podcaster,
+                                item: AudioZapItem(target: episode.podcastID.map { .podcast($0, hint: episode.link) }))
+            }
             if let summary = episode.summary, !summary.isEmpty {
                 Text(summary)
                     .font(.appSystem(size: 14))
@@ -51,6 +56,16 @@ struct PodcastEpisodePage: View {
                 AudioCommentsView(target: .podcast(id, hint: episode.link))
             }
         }
+        .task {
+            // The feed names the podcaster; the page may open before it's loaded.
+            if case .feed(let url) = episode.show, feeds.feed(url) == nil { await feeds.load(url, force: false) }
+        }
+    }
+
+    /// The npub the episode's feed names, once the feed is loaded.
+    private var linkedNpub: String? {
+        if case .feed(let url) = episode.show { return feeds.feed(url)?.linkedNpub }
+        return nil
     }
 
     private var playButton: some View {

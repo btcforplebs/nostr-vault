@@ -3,13 +3,20 @@ import SwiftUI
 import UIKit
 #endif
 
-/// Zaps the artist the default amount; long-press picks one. The same zap
-/// as a profile's Zap pill: to the person, not to a note. Hidden while the
-/// artist's profile has no lightning address.
+/// Zaps an artist, a podcaster or a commenter the default amount;
+/// long-press picks one. Pays the person, and names the song (`a`) or the
+/// podcast item (NIP-73 `i`/`k`) it is for (Audio plan B8, `AudioZapItem`).
+/// Hidden while the person's profile has no lightning address.
 struct AudioZapPill: View {
     let pubkey: String
+    /// The name read out by VoiceOver.
     let artist: String
     var inset: CGFloat = 14
+    var item: AudioZapItem? = nil
+    /// A podcaster the feed names: read out as "linked by the feed", never verified.
+    var linkedByFeed = false
+    /// Just the bolt and the amount, for a comment row.
+    var compact = false
     @EnvironmentObject private var nostrService: NostrService
     @EnvironmentObject private var configService: ConfigService
     @State private var picker: ZapSheetContext?
@@ -30,12 +37,12 @@ struct AudioZapPill: View {
         if let address = lightningAddress {
             HStack(spacing: 5) {
                 Image(systemName: "bolt.fill")
-                Text("Zap \(defaultSats)").lineLimit(1)
+                Text(compact ? "\(defaultSats)" : "Zap \(defaultSats)").lineLimit(1)
             }
-            .font(.appSystem(size: 14, weight: .semibold))
+            .font(.appSystem(size: compact ? 12 : 14, weight: .semibold))
             .foregroundColor(.orange)
             .padding(.horizontal, inset)
-            .padding(.vertical, 8)
+            .padding(.vertical, compact ? 4 : 8)
             .background(Capsule().fill(Color.orange.opacity(0.15)))
             .overlay { ZapBurstView(isAnimating: $burst) }
             .contentShape(Capsule())
@@ -47,7 +54,9 @@ struct AudioZapPill: View {
             }
             .onTapGesture { zap(address) }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Zap \(artist) \(defaultSats) sats")
+            .accessibilityLabel(linkedByFeed
+                ? "Zap \(artist), podcaster linked by the feed, \(defaultSats) sats"
+                : "Zap \(artist) \(defaultSats) sats")
             .accessibilityHint("Long-press to choose an amount")
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { zap(address) }
@@ -70,7 +79,8 @@ struct AudioZapPill: View {
     private func zap(_ address: String, amount: Int? = nil, comment: String = "") {
         Task {
             do {
-                try await ZapService.shared.zapNote(noteId: "", notePubkey: pubkey, lud16: address, amountSats: amount, message: comment)
+                try await ZapService.shared.zapNote(noteId: item?.commentId ?? "", notePubkey: pubkey, lud16: address,
+                                                   amountSats: amount, message: comment, item: item)
                 await MainActor.run { burst = true }
             } catch {
                 #if DEBUG

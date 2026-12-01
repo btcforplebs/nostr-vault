@@ -113,10 +113,9 @@ struct PodcastShowPage: View {
                     .lineLimit(notesExpanded ? nil : 4)
                     .onTapGesture { notesExpanded.toggle() }
             }
-            if let npub = c.linkedNpub {
-                Label("Podcaster on Nostr, linked by the feed: \(npub.prefix(12))…", systemImage: "link")
-                    .font(.appSystem(size: 12))
-                    .foregroundColor(.secondary)
+            if let podcaster = PodcasterZapRow.podcaster(for: show, linkedNpub: c.linkedNpub) {
+                PodcasterZapRow(podcaster: podcaster,
+                                item: AudioZapItem(target: c.podcastID.map { .podcast($0, hint: nil) }))
             }
             if let license = c.license {
                 Text("License: \(license)").font(.appSystem(size: 12)).foregroundColor(.secondary)
