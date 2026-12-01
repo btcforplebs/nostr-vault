@@ -150,11 +150,12 @@ const VAULT_FIRST_KINDS = new Set([10030])
  * Right before signing it reads the list again: if the relays don't answer it refuses, and if a newer copy than
  * `previous` turned up (another app saved meanwhile) it refuses with that copy, so the edit is made again on top of
  * it rather than signed over it. Its time is after the old copy's, so relays take it as the newer one even with a slow
- * clock. Kept in Haven once a relay took it.
+ * clock. Kept in Haven once a relay took it. `content`: a new private part (already encrypted); left out, the old
+ * copy's content goes back as it was.
  * -> { event, relays: [{ url, ok, message, pending }] } (sendList); throws ListNotSaved, or when signing fails or no
  * relay took it.
  */
-export async function publishList(ctx, kind, tags, { previous, also = [], latest, graceMs = PUBLISH_GRACE_MS } = {}) {
+export async function publishList(ctx, kind, tags, { previous, also = [], latest, graceMs = PUBLISH_GRACE_MS, content } = {}) {
   // An empty relay list or DM inbox is never signed: nobody could find your relays or reach your DMs (Tron #1991).
   const relayTag = { 10002: "r", 10050: "relay" }[kind]
   if (relayTag && !(tags ?? []).some(t => t[0] === relayTag && t[1]))
@@ -171,7 +172,7 @@ export async function publishList(ctx, kind, tags, { previous, also = [], latest
     const undo = await keepUndoCopy(ctx, fresh.event)
     if (undo) throw new ListNotSaved(`Not saved: the list you have now couldn't be kept first (${undo}), so nothing was changed.`, fresh.event, true)
   }
-  const template = { kind, content: previous?.content ?? "", tags, created_at: Math.max(now(), (previous?.created_at ?? 0) + 1) }
+  const template = { kind, content: content ?? previous?.content ?? "", tags, created_at: Math.max(now(), (previous?.created_at ?? 0) + 1) }
   const event = checkSigned(await ctx.signer.signEvent(template), template, ctx.session.pubkey)
   if (vaultFirst) {
     const kept = await ctx.vault.outbox.event(event).catch(e => ({ ok: false, message: String(e?.message ?? e) }))

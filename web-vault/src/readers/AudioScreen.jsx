@@ -1,9 +1,10 @@
 // The Audio feed (Audio plan B1; iPhone AudioBrowserView, Android AudioBrowserScreen): Music and Podcasts tabs over
-// one shared player. The Music tab is the Wavlake browser exactly as it was; Podcasts is a placeholder until the web
-// podcast step (its RSS reads need their own answer to CORS, plan §8).
+// one shared player. The Music tab is the Wavlake browser exactly as it was; Podcasts is the web podcast step (B6),
+// whose RSS reads need the feed's host to allow browsers (plan §8, no proxy).
 import { useState } from "preact/hooks"
 import { MusicScreen } from "./MusicScreen.jsx"
 import { AUDIO_TABS, saveAudioTab, savedAudioTab } from "./audio-tabs.js"
+import { PodcastsTab } from "./podcasts/PodcastsTab.jsx"
 
 export function AudioScreen({ ctx }) {
   const [tab, setTab] = useState(savedAudioTab)
@@ -15,15 +16,7 @@ export function AudioScreen({ ctx }) {
           <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} class={tab === t.id ? "on" : ""} onClick={() => pick(t.id)}>{t.label}</button>
         ))}
       </div>
-      {tab === "music" ? <MusicScreen ctx={ctx} /> : <AudioPodcastsPlaceholder />}
-    </div>
-  )
-}
-
-function AudioPodcastsPlaceholder() {
-  return (
-    <div class="reader-feed audio-podcasts">
-      <p class="empty"><strong>Podcasts are coming soon</strong><br />Shows from people you follow will appear here.</p>
+      {tab === "music" ? <MusicScreen ctx={ctx} /> : <PodcastsTab ctx={ctx} />}
     </div>
   )
 }
