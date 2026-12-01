@@ -55,6 +55,7 @@ import "./src/styles/dms.css"
 import "./src/styles/settings.css"
 import "./src/styles/boot-sheets.js" // after app.css: the sheets the boot components would add later (styles/boot-sheets.js)
 import { NotifyWatch } from "./src/components/useNotifyWatch.js"
+import { CallOverlay } from "./src/components/calls/CallOverlay.jsx"
 import { isDashboardOpen } from "./src/net/dashboard-route.js"
 
 // The old napplet preview switch (?napplets=1 in a bookmark, the stored tick) is gone: the layout decides (plan step 11).
@@ -309,6 +310,7 @@ function App() {
   return (
     <div class={desk ? "app desk-app" : "app"}>
       <NotifyWatch ctx={ctx} />
+      {!signer?.readOnly && <CallOverlay ctx={ctx} />}
       {desk ? <DesktopShell ctx={ctx} mode={mode} hash={location.hash} lastList={lastList} /> : <PhoneScreens ctx={ctx} route={route} arg={arg} other={other} />}
       {/* A box has its own mesh and no in-page relay: #/relay and #/box open the Vault Dashboard instead (boxRedirect). */}
       {!BOX && <div class="relay-host" hidden={route !== "relay"}>{relayShown && <RelayScreen ctx={ctx} log={log} />}</div>}
