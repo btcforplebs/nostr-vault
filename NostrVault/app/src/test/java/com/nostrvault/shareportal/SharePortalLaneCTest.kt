@@ -100,12 +100,17 @@ class SharePortalLaneCTest {
                 "com/nostrvault/service/nostr/NostrServiceListPublishing.kt",
                 // Share Portal Save for later: one r tag on the 10003, Tron review (private bookmarks).
                 "com/nostrvault/service/nostr/NostrServiceBookmarkShare.kt",
+                // Podcasts (Audio B6): the account's own kind 10054, private items NIP-44 to self.
+                "com/nostrvault/data/podcast/PodcastSubscriptionStore.kt",
             ),
             callers,
         )
         val share = java.io.File(root, "com/nostrvault/service/nostr/NostrServiceBookmarkShare.kt").readText()
         assertTrue("only kind 10003", share.contains("publishMergedList(\n        BookmarkShareTags.KIND,"))
         assertEquals(10003, BookmarkShareTags.KIND)
+        val podcasts = java.io.File(root, "com/nostrvault/data/podcast/PodcastSubscriptionStore.kt").readText()
+        assertTrue("only kind 10054", podcasts.contains("kind = PodcastSubscriptionList.KIND,"))
+        assertEquals(10054, com.nostrvault.data.podcast.PodcastSubscriptionList.KIND)
     }
 
     @Test fun bookmarkPrivatePartFixtures() {
