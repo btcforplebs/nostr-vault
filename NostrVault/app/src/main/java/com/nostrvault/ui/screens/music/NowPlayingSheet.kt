@@ -106,8 +106,9 @@ fun NowPlayingSheet(actions: MusicActions, onDismiss: () -> Unit) {
                     Text(formatTime(duration / 1000), color = SecondaryText, fontSize = 12.sp)
                 }
             }
-            // Shuffle and repeat flank the usual three; live has only play/pause.
-            Row(
+            // Episodes and web pages skip by seconds (Audio plan B2); songs keep
+            // shuffle and repeat around the usual three; live has only play/pause.
+            if (t.skipsBySeconds && !t.isLive) com.nostrvault.ui.screens.audio.AudioSkipTransport(t) else Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = if (t.isLive) Arrangement.Center else Arrangement.SpaceBetween,
                 modifier = Modifier.fillMaxWidth(),

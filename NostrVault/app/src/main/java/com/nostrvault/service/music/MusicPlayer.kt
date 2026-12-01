@@ -40,7 +40,17 @@ data class PlayerTrack(
     val isVideo: Boolean = false,
     /** A minimized web page (Audio plan B9): driven through the page, reopened in the browser. */
     val isWeb: Boolean = false,
+    /** Where it comes from (Audio plan B2); null for live and clips. */
+    val source: com.nostrvault.service.audio.AudioSource? = null,
+    /** Its speed, used where the source allows one (episodes). */
+    val rate: Float = 1f,
+    /** Where to start, ahead of any remembered place (AudioResumeStore), in ms. */
+    val resumeAtMs: Long? = null,
 ) {
+    /** Back 15 / forward 30 instead of previous / next. */
+    val skipsBySeconds: Boolean get() = source?.skipsBySeconds == true
+    val allowsSpeed: Boolean get() = source?.allowsSpeed == true
+
     companion object {
         private const val VIDEO_ID_PREFIX = "video:"
 
@@ -50,7 +60,7 @@ data class PlayerTrack(
         fun of(t: WavlakeTrack) = PlayerTrack(
             id = t.id, title = t.title, artist = t.artist, artworkUrl = t.albumArtUrl,
             audioUrl = t.mediaUrl, durationSec = t.duration, albumTitle = t.albumTitle,
-            pageUrl = t.pageUrl, wavlake = t,
+            pageUrl = t.pageUrl, wavlake = t, source = com.nostrvault.service.audio.AudioSource.Wavlake,
         )
     }
 }
@@ -81,6 +91,9 @@ object MusicPlayer {
     val positionMs: StateFlow<Long> = _positionMs.asStateFlow()
     private val _durationMs = MutableStateFlow(0L)
     val durationMs: StateFlow<Long> = _durationMs.asStateFlow()
+    /** The current item's speed: 1 unless its source allows one. */
+    private val _rate = MutableStateFlow(1f)
+    val rate: StateFlow<Float> = _rate.asStateFlow()
     private val _hasNext = MutableStateFlow(false)
     val hasNext: StateFlow<Boolean> = _hasNext.asStateFlow()
 
@@ -130,6 +143,7 @@ object MusicPlayer {
     fun init(context: Context) {
         appContext = context.applicationContext
         WebPageSource.install()
+        com.nostrvault.service.audio.AudioResumeStore.init(context)
     }
 
     // MARK: a minimized web page (Audio plan B9)
@@ -167,8 +181,7 @@ object MusicPlayer {
         if (_current.value?.isWeb == true) com.nostrvault.ui.screens.browser.WebAudioSession.close()
     }
 
-    /** Back or forward within a page (±15/30 on the mini player). */
-    fun skipWeb(seconds: Double) = com.nostrvault.ui.screens.browser.WebAudioSession.skip(seconds)
+
 
     /** Connects to the service on first use, then runs [action]. */
     private fun withController(action: (MediaController) -> Unit) {
@@ -204,6 +217,17 @@ object MusicPlayer {
             sync()
         }
 
+        /** A new item: its own speed, and an episode picks up where it was left (Audio plan B2). */
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            val c = controller ?: return
+            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) lastItem?.let { finishResume(it) }
+            val t = queue.getOrNull(c.currentMediaItemIndex)
+            lastItem = t
+            applyItemSettings(c, t)
+            val start = t?.let { com.nostrvault.service.audio.AudioResumeStore.startMs(it.id, it.source, it.resumeAtMs) }
+            if (start != null && c.currentPosition < 1000) c.seekTo(start)
+        }
+
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
             pausedByInterruption = !playWhenReady &&
                 reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS &&
@@ -233,12 +257,31 @@ object MusicPlayer {
         c.play()
     }
 
+    /** The item that last became current, so the end of an episode forgets its place. */
+    private var lastItem: PlayerTrack? = null
+
+    private fun applyItemSettings(c: MediaController, t: PlayerTrack?) {
+        val r = if (t?.allowsSpeed == true) com.nostrvault.service.audio.AudioPlaybackRules.clampedSpeed(t.rate) else 1f
+        _rate.value = r
+        if (c.playbackParameters.speed != r) c.setPlaybackSpeed(r)
+    }
+
+    private fun finishResume(t: PlayerTrack) = com.nostrvault.service.audio.AudioResumeStore.finish(t.id, t.source)
+
+    /** Keeps the current episode's place. */
+    private fun noteResume(flush: Boolean = false) {
+        val c = controller ?: return
+        val t = _current.value ?: return
+        com.nostrvault.service.audio.AudioResumeStore.note(t.id, t.source, c.currentPosition, c.duration, flush)
+    }
+
     private val ticker = object : Runnable {
         override fun run() {
             val c = controller ?: return
             _positionMs.value = c.currentPosition.coerceAtLeast(0)
             val d = c.duration
             if (d > 0) _durationMs.value = d
+            if (c.isPlaying) noteResume()
             if (c.isPlaying) main.postDelayed(this, 500)
         }
     }
@@ -317,8 +360,12 @@ object MusicPlayer {
         _isShuffled.value = false
         unshuffledQueue = emptyList()
         _current.value = tracks.getOrNull(startIndex)
+        val first = tracks.getOrNull(startIndex)
+        lastItem = first
+        val startMs = first?.let { com.nostrvault.service.audio.AudioResumeStore.startMs(it.id, it.source, it.resumeAtMs) } ?: 0L
         withController { c ->
-            c.setMediaItems(tracks.map(::item), startIndex.coerceIn(0, tracks.lastIndex), 0L)
+            c.setMediaItems(tracks.map(::item), startIndex.coerceIn(0, tracks.lastIndex), startMs)
+            applyItemSettings(c, first)
             applyRepeat(c)
             c.prepare()
             c.play()
@@ -396,6 +443,7 @@ object MusicPlayer {
 
     fun togglePlayPause() = withController { c ->
         if (c.isPlaying) {
+            noteResume(flush = true)
             c.pause()
         } else {
             // A failed item is loaded again; a live one then rejoins the
@@ -404,7 +452,28 @@ object MusicPlayer {
             c.play()
         }
     }
-    fun pause() = withController { it.pause() }
+    fun pause() = withController { noteResume(flush = true); it.pause() }
+
+    /** 1x → 1.25x → 1.5x → 1.75x → 2x → 1x, for episodes. */
+    fun cycleSpeed() = withController { c ->
+        val idx = c.currentMediaItemIndex
+        val t = queue.getOrNull(idx)?.takeIf { it.allowsSpeed } ?: return@withController
+        val next = com.nostrvault.service.audio.AudioPlaybackRules.nextSpeed(_rate.value)
+        queue = queue.toMutableList().also { it[idx] = t.copy(rate = next) }
+        _current.value = queue[idx]
+        applyItemSettings(c, queue[idx])
+    }
+
+    /** Back or forward [seconds] within the item, never past either end (a web page through the page). */
+    fun skipBy(seconds: Double) {
+        val t = _current.value ?: return
+        if (t.isLive) return
+        if (t.isWeb) { com.nostrvault.ui.screens.browser.WebAudioSession.skip(seconds); return }
+        withController { c ->
+            c.seekTo(com.nostrvault.service.audio.AudioPlaybackRules.skipTarget(c.currentPosition, seconds, c.duration.takeIf { it > 0 }))
+            sync()
+        }
+    }
     fun next() = withController { if (it.hasNextMediaItem()) it.seekToNextMediaItem() }
 
     /** Back to the previous song, or to the start of this one after a few seconds. */
@@ -417,6 +486,7 @@ object MusicPlayer {
 
     /** Stops and clears the queue; the mini player goes away. */
     fun stop() {
+        noteResume(flush = true)
         // ✕ on a web page closes it: paused, blanked and let go.
         if (_current.value?.isWeb == true) {
             com.nostrvault.ui.screens.browser.WebAudioSession.close()
