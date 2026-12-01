@@ -192,6 +192,10 @@ internal fun NavGraphBuilder.settingsRoutes(
         )
     }
 
+    composable(Screen.CallSettings.route) {
+        com.nostrvault.ui.screens.calls.CallSettingsScreen(onBack = { navController.popBackStack() })
+    }
+
     composable(Screen.NotificationSettings.route) {
         NotificationSettingsScreen(
             onBack = { navController.popBackStack() },

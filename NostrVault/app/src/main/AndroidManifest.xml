@@ -40,6 +40,8 @@
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
+    <!-- An incoming call's screen over the lock screen (falls back to a heads-up notification). -->
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-feature
         android:name="android.hardware.microphone"
         android:required="false" />
@@ -265,6 +267,9 @@
         <service
             android:name=".service.calls.CallService"
             android:foregroundServiceType="microphone|camera"
+            android:exported="false" />
+        <receiver
+            android:name=".service.calls.CallActionReceiver"
             android:exported="false" />
 
         <!-- Holds the foreground while RelayImportService imports notes;

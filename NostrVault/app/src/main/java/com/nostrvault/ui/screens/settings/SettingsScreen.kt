@@ -1,6 +1,7 @@
 package com.nostrvault.ui.screens.settings
 
 import com.nostrvault.BuildConfig
+import androidx.compose.material.icons.filled.Call
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -167,6 +168,7 @@ val SETTINGS_GROUPS: List<SettingsGroup> = listOf(
     )),
     SettingsGroup("Notifications", listOf(
         SettingsRow("Notifications", NostrVaultIcons.Notifications, SettingsTile.Red, Screen.NotificationSettings),
+        SettingsRow("Calls", androidx.compose.material.icons.Icons.Filled.Call, SettingsTile.Green, Screen.CallSettings),
     )),
     SettingsGroup("Relays", listOf(
         SettingsRow("Relays", NostrVaultIcons.SettingsRelays, SettingsTile.Haven, Screen.Relays),

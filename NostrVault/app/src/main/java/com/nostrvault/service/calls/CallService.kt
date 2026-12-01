@@ -18,12 +18,6 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.nostrvault.MainActivity
 import com.nostrvault.R
-import dagger.hilt.android.AndroidEntryPoint
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
-import javax.inject.Inject
 
 /**
  * The foreground service of a call in progress (NIP-AC "Platform Integration"): keeps the microphone,
@@ -32,20 +26,10 @@ import javax.inject.Inject
  * release ([AndroidCallAlerts.release]). A ringing call has no service: nothing is recorded before
  * Accept.
  */
-@AndroidEntryPoint
 class CallService : Service() {
-    @Inject lateinit var controller: CallController
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        when (intent?.action) {
-            ACTION_HANGUP -> {
-                scope.launch { controller.hangup() }
-                return START_NOT_STICKY
-            }
-        }
         val video = intent?.getBooleanExtra(EXTRA_VIDEO, false) == true
         val title = intent?.getStringExtra(EXTRA_TITLE) ?: getString(R.string.app_name)
         if (!has(this, Manifest.permission.RECORD_AUDIO)) {
@@ -75,8 +59,8 @@ class CallService : Service() {
             this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val hangup = PendingIntent.getService(
-            this, 1, Intent(this, CallService::class.java).setAction(ACTION_HANGUP),
+        val hangup = PendingIntent.getBroadcast(
+            this, 1, CallActionReceiver.intent(this, CallActionReceiver.ACTION_HANGUP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
@@ -90,16 +74,10 @@ class CallService : Service() {
             .build()
     }
 
-    override fun onDestroy() {
-        super.onDestroy()
-        scope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
-    }
-
     companion object {
         private const val TAG = "Calls"
         const val CHANNEL_ID = "calls_ongoing"
         private const val NOTIFICATION_ID = 7_301
-        private const val ACTION_HANGUP = "com.nostrvault.calls.HANGUP"
         private const val EXTRA_VIDEO = "video"
         private const val EXTRA_TITLE = "title"
 
