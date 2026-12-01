@@ -14,9 +14,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -30,9 +28,7 @@ import com.nostrvault.ui.theme.PrimaryText
  * place over it. Episodes play in the app's one player. Apple twin: PodcastsTabView.swift.
  */
 @Composable
-fun PodcastsTabScreen(modifier: Modifier = Modifier) {
-    val context = LocalContext.current
-    remember { PodcastsTabState.init(context) }
+fun PodcastsTabScreen(onOpenProfile: (String) -> Unit, modifier: Modifier = Modifier) {
     val model: PodcastsViewModel = hiltViewModel()
     val path by PodcastsTabState.path.collectAsState()
     val account by model.activeAccount.collectAsState()
@@ -43,7 +39,7 @@ fun PodcastsTabScreen(modifier: Modifier = Modifier) {
     // Held here, so Back from a show returns to the same place on the sections page.
     val homeList = rememberLazyListState()
     if (page == null) {
-        PodcastsHomePage(model, homeList, modifier)
+        PodcastsHomePage(model, homeList, onOpenProfile, modifier)
         return
     }
     // Each page starts at its top; the sections page keeps its own place for Back.

@@ -21,21 +21,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nostrvault.data.podcast.PodcastShowRef
-import com.nostrvault.ui.screens.music.Artwork
+import com.nostrvault.ui.screens.music.CollectionTile
 import com.nostrvault.ui.theme.Ink
 import com.nostrvault.ui.theme.PrimaryText
 import com.nostrvault.ui.theme.SecondaryText
 
-private val TILE = 96.dp
+private val TILE = PODCAST_SHELF_TILE
 
 /**
- * "My shows": your subscriptions as one sideways row of covers, then a + tile
- * for an RSS link. Replaces the old Subscribed list; "Share my shows" moved to
- * the top-right menu. Apple twin: PodcastMyShowsStrip.swift.
+ * "Your shows": your subscriptions as one sideways shelf of covers, as Music's
+ * Your artists, then a + tile for an RSS link. "Share my shows" lives in
+ * Settings → Privacy (Logen 2026-12-01). Apple twin: PodcastMyShowsStrip.swift.
  */
 @Composable
 fun PodcastMyShowsStrip(shows: List<PodcastsMyShow>, unreadable: Boolean, searching: Boolean) {
@@ -45,15 +44,11 @@ fun PodcastMyShowsStrip(shows: List<PodcastsMyShow>, unreadable: Boolean, search
         }
         LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             items(shows, key = { it.key }) { show ->
-                Column(
-                    Modifier.width(TILE).clickable(role = Role.Button) {
-                        PodcastsTabState.open(PodcastsPage.Show(PodcastShowRef.of(show.item)))
-                    },
-                ) {
-                    Artwork(show.art, TILE, RoundedCornerShape(10.dp))
-                    Text(show.title, color = PrimaryText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(if (show.isNostr) "Nostr" else show.author ?: "", color = SecondaryText, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
+                CollectionTile(
+                    title = show.title,
+                    subtitle = if (show.isNostr) "Nostr" else show.author ?: "",
+                    art = show.art, shape = RoundedCornerShape(10.dp), size = TILE,
+                ) { PodcastsTabState.open(PodcastsPage.Show(PodcastShowRef.of(show.item))) }
             }
             if (!searching) item(key = "add") {
                 Column(Modifier.width(TILE).clickable(role = Role.Button, onClickLabel = "Add RSS link") { PodcastsTabState.open(PodcastsPage.AddFeed) }) {

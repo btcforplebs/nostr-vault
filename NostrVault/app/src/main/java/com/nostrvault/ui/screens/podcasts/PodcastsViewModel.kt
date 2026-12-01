@@ -8,6 +8,8 @@ import com.nostrvault.data.podcast.PodcastDiscovery
 import com.nostrvault.data.podcast.PodcastFeedLoader
 import com.nostrvault.data.podcast.PodcastNostrShowLoader
 import com.nostrvault.data.podcast.PodcastSubscriptionStore
+import com.nostrvault.data.podcast.podcastGate
+import com.nostrvault.service.FeedService
 import com.nostrvault.service.NostrService
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.StateFlow
@@ -22,6 +24,7 @@ class PodcastsViewModel @Inject constructor(
     val nostrShows: PodcastNostrShowLoader,
     val store: PodcastSubscriptionStore,
     private val nostrService: NostrService,
+    private val feedService: FeedService,
     configStore: ConfigStore,
 ) : ViewModel() {
     val profiles: StateFlow<Map<String, FeedProfile>> = nostrService.profiles
@@ -30,6 +33,13 @@ class PodcastsViewModel @Inject constructor(
     fun refreshStore() { viewModelScope.launch { store.refresh() } }
     fun loadFeed(url: String, force: Boolean = false) { viewModelScope.launch { feeds.load(url, force) } }
     fun loadShow(pubkey: String, force: Boolean = false) { viewModelScope.launch { nostrShows.load(pubkey, force) } }
+
+    /** Who "Podcasters to follow" leaves out: you, your follows and your blocks, as discovery judges them. */
+    fun peopleSkip(): PodcastsPeopleSkip = PodcastsPeopleSkip(
+        me = nostrService.activeHexPubkey.ifEmpty { null },
+        follows = feedService.followedPubkeys.value.mapTo(HashSet()) { it.lowercase() },
+        blocked = feedService.podcastGate().blocked,
+    )
 
     fun loadProfiles(pubkeys: Collection<String>) {
         val missing = pubkeys.filter { it !in profiles.value }.distinct()

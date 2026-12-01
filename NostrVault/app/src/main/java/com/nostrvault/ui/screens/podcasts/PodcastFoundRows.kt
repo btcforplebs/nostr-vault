@@ -1,44 +1,27 @@
 package com.nostrvault.ui.screens.podcasts
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
-import androidx.compose.material.icons.filled.GraphicEq
-import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nostrvault.data.model.FeedProfile
 import com.nostrvault.data.podcast.DiscoveredPodcastFeed
 import com.nostrvault.data.podcast.PodcastDiscoveryIndex
-import com.nostrvault.data.podcast.PodcastId
-import com.nostrvault.data.podcast.PodcastMention
 import com.nostrvault.data.podcast.PodcastShowRef
-import com.nostrvault.ui.theme.Ink
 import com.nostrvault.ui.theme.PrimaryText
 import com.nostrvault.ui.theme.SecondaryText
 
 /**
- * A show your follows or Hop 2 shared: a Nostr show, or an RSS feed someone
+ * A show your follows or Hop 2 shared, as a row in a shelf's "Show all" list: a Nostr show, or an RSS feed someone
  * listed or linked. A feed's title and cover come from the feed itself,
  * fetched as the row appears; a feed whose publisher asked apps not to list it
  * (`itunes:block`) is left out by [PodcastsPageFilter]. Apple twin: PodcastFoundRow.
@@ -64,33 +47,6 @@ fun PodcastFoundRow(row: PodcastsFound, model: PodcastsViewModel, profiles: Map<
                 art = parsed?.imageUrl?.let(PodcastDiscoveryIndex::httpUrl),
             ) { PodcastsTabState.open(PodcastsPage.Show(PodcastShowRef.Feed(feed.url))) }
         }
-    }
-}
-
-/** An episode or show people mentioned with NIP-73 tags; usually no audio on Nostr, so it opens its web page. */
-@Composable
-fun PodcastMentionRow(mention: PodcastMention, profiles: Map<String, FeedProfile>) {
-    val uri = LocalUriHandler.current
-    val link = mention.hint?.let(PodcastDiscoveryIndex::httpUrl)
-    val isEpisode = mention.podcastId is PodcastId.Episode
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        modifier = Modifier.fillMaxWidth()
-            .clickable(enabled = link != null, role = Role.Button) { link?.let { runCatching { uri.openUri(it) } } }
-            .padding(vertical = 4.dp),
-    ) {
-        Box(Modifier.size(40.dp).background(Ink.copy(alpha = 0.08f), RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) {
-            Icon(if (isEpisode) Icons.Filled.GraphicEq else Icons.Filled.Mic, contentDescription = null, tint = SecondaryText)
-        }
-        Column(Modifier.weight(1f)) {
-            Text(
-                link?.let(PodcastFormat::host) ?: if (isEpisode) "An episode" else "A show",
-                color = PrimaryText, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
-            Text(PodcastPeopleLine.text(mention.people, "Mentioned", profiles), color = SecondaryText, fontSize = 13.sp, maxLines = 1)
-        }
-        if (link != null) Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, tint = SecondaryText, modifier = Modifier.size(16.dp))
     }
 }
 
