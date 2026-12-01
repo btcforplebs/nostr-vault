@@ -47,7 +47,9 @@ export function NowPlaying({ state: s, onClose, onOpen, onOpenLive }) {
         <div class="now-playing-top">
           <button type="button" class="icon" onClick={onClose} aria-label="Close Now Playing"><Glyph d={DOWN} size={26} /></button>
           <span class="muted small">{t.live ? "Live stream" : t.video ? "Video" : "Now Playing"}</span>
-          {!song ? <span class="now-playing-spacer" /> : <a class="small" href={wl.trackPage(t.id)} target="_blank" rel="noopener noreferrer" aria-label="Open on Wavlake">Wavlake ↗</a>}
+          {/* A Wavlake song links its Wavlake page; a Nostr song only its own page (a paywalled preview's), never a made-up one. */}
+          {!song || (t.source?.kind === "nostrTrack" && !t.pageUrl) ? <span class="now-playing-spacer" />
+            : <a class="small" href={t.source?.kind === "nostrTrack" ? t.pageUrl : wl.trackPage(t.id)} target="_blank" rel="noopener noreferrer" aria-label="Open on Wavlake">Wavlake ↗</a>}
         </div>
         {t.art ? <img class="now-playing-art" src={t.art} alt="" referrerpolicy="no-referrer" /> : <div class="now-playing-art music-art" />}
         <div class="now-playing-text">
