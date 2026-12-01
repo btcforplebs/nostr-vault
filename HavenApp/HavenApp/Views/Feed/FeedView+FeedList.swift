@@ -170,7 +170,7 @@ extension FeedView {
                         } else if feedService.feedMode == .hashtags {
                             hashtagsFeedView
                         } else if feedService.feedMode == .music {
-                            MusicBrowserView()
+                            AudioBrowserView()
                         } else if feedService.feedMode == .live {
                             liveGridView
                         } else {

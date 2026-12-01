@@ -481,6 +481,8 @@ extension FeedMode {
         switch self {
         case .discovery: return "Discover"
         case .reels: return "diVines"
+        // Raw value stays "Music" so saved feed choices still load.
+        case .music: return "Audio"
         default: return rawValue
         }
     }

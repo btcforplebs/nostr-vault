@@ -178,7 +178,7 @@ extension FeedView {
                 // network or everyone, as on the hashtag sheet.
                 trustScopeButton
             } else if feedService.feedMode == .music {
-                MusicToolbarButtons()
+                AudioToolbarButtons()
             } else if feedService.feedMode == .live {
                 Button(action: { liveService.setScope(.following) }) {
                     Image(systemName: liveService.scope == .following ? "person.2.fill" : "person.2")
