@@ -258,7 +258,7 @@ fun CondensedNoteLine(
                             maxLines = 1,
                         )
                         Spacer(Modifier.weight(1f))
-                        if (note.isReply && depth == 0) {
+                        if (note.showsReplyMarker && depth == 0) {
                             // A reply marker is noise inside a thread — the rail already says it.
                             Icon(
                                 imageVector = NostrVaultIcons.Reply,

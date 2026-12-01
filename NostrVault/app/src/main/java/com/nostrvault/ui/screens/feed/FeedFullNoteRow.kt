@@ -138,7 +138,7 @@ private fun FeedFullNoteRowContent(
         buildList {
             add(note.pubkey)
             note.repostedBy?.let(::add)
-            note.replyToPubkey?.let(::add)
+            note.shownReplyToPubkey?.let(::add)
             addAll(NostrMentions.mentionedPubkeys(note.content))
         }.distinct()
     }
@@ -204,7 +204,7 @@ private fun FeedFullNoteRowContent(
         isZapped = isZapped,
         isReposted = isReposted,
         repostedByProfile = note.repostedBy?.let { cardProfiles[it] },
-        replyToProfile = note.replyToPubkey?.let { cardProfiles[it] },
+        replyToProfile = note.shownReplyToPubkey?.let { cardProfiles[it] },
         repostPlaceholder = repostPlaceholder,
         parentNote = parentNote,
         parentIsNext = isParentNext,

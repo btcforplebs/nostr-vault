@@ -409,7 +409,7 @@ fun NoteCard(
                     // Reply indicator — subtle (iOS): purple arrow at 60%, then
                     // "reply to X" in 10pt monospace. The arrow shows even
                     // before the target is known.
-                    if (note.isReply) {
+                    if (note.showsReplyMarker) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
                                 imageVector = NostrVaultIcons.Reply,
@@ -417,7 +417,7 @@ fun NoteCard(
                                 tint = colors.primary.copy(alpha = 0.6f),
                                 modifier = Modifier.size(10.dp),
                             )
-                            note.replyToPubkey?.let { target ->
+                            note.shownReplyToPubkey?.let { target ->
                                 Spacer(Modifier.width(3.dp))
                                 Text(
                                     text = "reply to ${(replyToProfile ?: profiles[target])?.bestName ?: shortKey(target)}",
