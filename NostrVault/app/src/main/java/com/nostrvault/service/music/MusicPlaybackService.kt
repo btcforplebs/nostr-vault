@@ -16,6 +16,9 @@ import androidx.media3.session.MediaSessionService
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class MusicPlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
+    private var exo: ExoPlayer? = null
+    /** The minimized web page's player while a page is the source (Audio plan B9). */
+    private var web: WebPagePlayer? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -38,7 +41,30 @@ class MusicPlaybackService : MediaSessionService() {
         // notification or the lock screen alike, and an item that fell behind
         // the live window is reloaded at the live edge.
         player.addListener(LiveRejoinListener(player))
+        exo = player
         session = MediaSession.Builder(this, player).build()
+        instance = this
+    }
+
+    /**
+     * A minimized web page plays: the session's player becomes a [WebPagePlayer] reporting [page], so Media3 keeps
+     * the foreground service, notification and lock screen for it. ExoPlayer stops first: one thing at a time.
+     */
+    fun showWebPage(page: WebPagePlayer.Page, commands: WebPagePlayer.Commands) {
+        val s = session ?: return
+        val pagePlayer = web ?: WebPagePlayer(commands).also { web = it }
+        if (s.player !== pagePlayer) {
+            exo?.run { stop(); clearMediaItems() }
+            s.player = pagePlayer
+        }
+        pagePlayer.update(page)
+    }
+
+    /** The page went back to the browser or closed: ExoPlayer has the session again. */
+    fun endWebPage() {
+        val s = session ?: return
+        web?.clear()
+        exo?.let { if (s.player !== it) s.player = it }
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
@@ -50,11 +76,19 @@ class MusicPlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
-        session?.run {
-            player.release()
-            release()
-        }
+        if (instance === this) instance = null
+        session?.release()
+        exo?.release()
+        web?.release()
+        exo = null
+        web = null
         session = null
         super.onDestroy()
+    }
+
+    companion object {
+        /** The running service (main thread), for the web page swap. */
+        var instance: MusicPlaybackService? = null
+            private set
     }
 }

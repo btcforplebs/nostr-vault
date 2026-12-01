@@ -38,6 +38,8 @@ data class PlayerTrack(
     val hostPubkey: String? = null,
     /** A video clip minimized from a full-screen viewer: plays once, sound only, from the video cache. */
     val isVideo: Boolean = false,
+    /** A minimized web page (Audio plan B9): driven through the page, reopened in the browser. */
+    val isWeb: Boolean = false,
 ) {
     companion object {
         private const val VIDEO_ID_PREFIX = "video:"
@@ -127,7 +129,46 @@ object MusicPlayer {
 
     fun init(context: Context) {
         appContext = context.applicationContext
+        WebPageSource.install()
     }
+
+    // MARK: a minimized web page (Audio plan B9)
+
+    /** A page that plays was minimized: it becomes the one item. [swap] puts its player in the session. */
+    internal fun startWeb(track: PlayerTrack, swap: () -> Unit) {
+        _liveStream.value = null
+        queue = listOf(track)
+        _isShuffled.value = false
+        unshuffledQueue = emptyList()
+        _current.value = track
+        withController { swap(); sync() }
+    }
+
+    /** The page's latest title, art and length. */
+    internal fun updateWeb(track: PlayerTrack) {
+        if (_current.value?.isWeb != true) return
+        if (queue.firstOrNull() != track) {
+            queue = listOf(track)
+            _current.value = track
+        }
+    }
+
+    /** The page went back to the browser or closed. */
+    internal fun clearWeb() {
+        if (_current.value?.isWeb != true && queue.firstOrNull()?.isWeb != true) return
+        queue = emptyList()
+        _current.value = null
+        _isPlaying.value = false
+        main.removeCallbacks(ticker)
+    }
+
+    /** One thing at a time: anything else that plays closes a minimized page first. */
+    private fun closeWebPage() {
+        if (_current.value?.isWeb == true) com.nostrvault.ui.screens.browser.WebAudioSession.close()
+    }
+
+    /** Back or forward within a page (±15/30 on the mini player). */
+    fun skipWeb(seconds: Double) = com.nostrvault.ui.screens.browser.WebAudioSession.skip(seconds)
 
     /** Connects to the service on first use, then runs [action]. */
     private fun withController(action: (MediaController) -> Unit) {
@@ -253,6 +294,7 @@ object MusicPlayer {
      * sound never plays twice. iOS: MusicPlayerService.playVideo.
      */
     fun playVideo(track: PlayerTrack, positionMs: Long) {
+        closeWebPage()
         _liveStream.value = null
         queue = listOf(track)
         _isShuffled.value = false
@@ -269,6 +311,7 @@ object MusicPlayer {
 
     fun playTracks(tracks: List<PlayerTrack>, startIndex: Int = 0) {
         if (tracks.isEmpty()) return
+        closeWebPage()
         _liveStream.value = null
         queue = tracks
         _isShuffled.value = false
@@ -374,6 +417,11 @@ object MusicPlayer {
 
     /** Stops and clears the queue; the mini player goes away. */
     fun stop() {
+        // ✕ on a web page closes it: paused, blanked and let go.
+        if (_current.value?.isWeb == true) {
+            com.nostrvault.ui.screens.browser.WebAudioSession.close()
+            return
+        }
         queue = emptyList()
         _isShuffled.value = false
         unshuffledQueue = emptyList()
