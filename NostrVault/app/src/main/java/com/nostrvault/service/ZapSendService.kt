@@ -95,6 +95,8 @@ class ZapSendService @Inject constructor(
         message: String = "",
         addressTag: String? = null,
         extraReceiptRelays: List<String> = emptyList(),
+        /** The song or podcast item the zap names (Audio plan B8), next to the person it pays. */
+        item: com.nostrvault.data.audio.AudioZapItem? = null,
     ): Result<Unit> {
         // The account that tapped Zap: its "Pay zaps with" wallet pays.
         val payingAccount = if (zapPayer != null) nostrService.activeHexPubkey else ""
@@ -108,7 +110,7 @@ class ZapSendService @Inject constructor(
         if (config.nwcURI.isNullOrBlank()) {
             return Result.failure(ZapError.NoWallet())
         }
-        val pendingKey = PendingZaps.key(noteId, notePubkey)
+        val pendingKey = com.nostrvault.data.audio.ZapRequestTags.pendingKey(noteId, item?.pendingItem, notePubkey)
         if (!pendingZaps.mayZap(pendingKey)) {
             return Result.failure(ZapError.StillPending())
         }
@@ -163,14 +165,12 @@ class ZapSendService @Inject constructor(
                 if (addressTag != null && extraReceiptRelays.isEmpty()) addAll(LiveChatService.STREAMING_RELAYS)
             }.distinct()
             receiptRelays = relayList
-            val tags = buildList {
-                add(listOf("p", notePubkey))
-                add(listOf("relays") + relayList)
-                add(listOf("amount", amountMsat.toString()))
-                if (noteId.isNotEmpty()) add(listOf("e", noteId))
-                addressTag?.let { add(listOf("a", it, extraReceiptRelays.firstOrNull() ?: LiveChatService.STREAMING_RELAYS.first())) }
-                if (lnurlTag.isNotEmpty()) add(listOf("lnurl", lnurlTag))
-            }
+            val tags = com.nostrvault.data.audio.ZapRequestTags.build(
+                recipient = notePubkey, relays = relayList, amountMsat = amountMsat, noteId = noteId,
+                addressTag = addressTag,
+                addressRelay = extraReceiptRelays.firstOrNull() ?: LiveChatService.STREAMING_RELAYS.first(),
+                itemTags = item?.tags.orEmpty(), lnurl = lnurlTag,
+            )
             val signed = try {
                 nostrService.signEventAsync(kind = 9734, content = com.nostrvault.util.ZapComment.content(message), tags = tags)
             } catch (e: Exception) {

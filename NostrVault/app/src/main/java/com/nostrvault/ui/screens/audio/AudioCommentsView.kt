@@ -141,8 +141,16 @@ private fun CommentRow(
                 Text(com.nostrvault.util.RelativeTime.abbreviated(c.createdAt, System.currentTimeMillis() / 1000), color = SecondaryText, fontSize = 12.sp)
             }
             Text(c.content, color = PrimaryText, fontSize = 14.sp)
-            if (!isReply) TextButton(onClick = onReply, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
-                Text("Reply", color = LocalNostrVaultColors.current.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (!isReply) TextButton(onClick = onReply, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
+                    Text("Reply", color = LocalNostrVaultColors.current.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                }
+                // Pays the commenter and names the comment and its song or episode (B8).
+                if (c.pubkey != me && com.nostrvault.ui.screens.music.takesZaps(profiles[c.pubkey])) {
+                    val zapModel: com.nostrvault.ui.screens.music.MusicZapViewModel = androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel()
+                    AudioZapPill(c.pubkey, name(c.pubkey, profiles), zapModel,
+                        item = com.nostrvault.data.audio.AudioZapItem(target, c.id), compact = true)
+                }
             }
         }
     }

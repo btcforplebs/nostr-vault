@@ -172,6 +172,17 @@ fun NowPlayingSheet(actions: MusicActions, onDismiss: () -> Unit) {
                     AssistChip(onClick = { onDismiss(); com.nostrvault.ui.components.LiveStreamRouter.open(stream) }, label = { Text("Watch") },
                         leadingIcon = { Icon(Icons.Filled.OndemandVideo, null) })
                 }
+                // A Nostr song: pay its author and name the song's address (Audio plan B8).
+                (t.source as? com.nostrvault.service.audio.AudioSource.NostrTrack)?.let { src ->
+                    com.nostrvault.data.audio.AudioCommentTarget.track(src.address)?.let { target ->
+                        val author = target.author.orEmpty()
+                        LaunchedEffect(author) { zapModel.loadProfile(author) }
+                        if (takesZaps(profiles[author])) com.nostrvault.ui.screens.audio.AudioZapPill(
+                            hex = author, name = t.artist, zapModel = zapModel,
+                            item = com.nostrvault.data.audio.AudioZapItem(target),
+                        )
+                    }
+                }
                 t.hostPubkey?.let { host ->
                     AssistChip(onClick = { onDismiss(); actions.onOpenProfile(host) }, label = { Text("Host") },
                         leadingIcon = { Icon(Icons.Filled.Person, null) })
