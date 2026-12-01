@@ -411,9 +411,12 @@ struct CallStateMachine {
         if endedCallIds.count > 64 { endedCallIds.removeFirst() }
         remoteCandidates.closeSession()
         heldLocalCandidates = []
+        // A failure's reason stays up long enough to read.
+        let shown: Int
+        if case .connectFailed = reason { shown = max(settings.endedSeconds, 5) } else { shown = settings.endedSeconds }
         return (wasRinging ? [.stopRinging] : [])
             + [.release(callId: session.callId),
-               .schedule(.idle, callId: session.callId, seconds: settings.endedSeconds)]
+               .schedule(.idle, callId: session.callId, seconds: shown)]
     }
 
     private mutating func startSession(_ new: CallSession) {

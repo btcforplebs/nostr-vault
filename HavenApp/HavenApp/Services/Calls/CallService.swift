@@ -31,15 +31,16 @@ protocol CallRinging: AnyObject {
 final class CallService: ObservableObject {
     static let shared = CallService()
 
-    /// Off until the call UI ships (A4): no listener, no relay sockets.
-    static var isAvailable = false
+    /// Calls are on (A4). False would mean no listener, no relay sockets
+    /// and no call buttons.
+    static let isAvailable = true
 
     @Published private(set) var phase: CallPhase = .idle
     @Published private(set) var session: CallSession?
 
     /// WebRTC (A3). A test can swap in another driver.
     var media: CallMediaDriving? = CallMedia.shared
-    weak var ringer: CallRinging?
+    weak var ringer: CallRinging? = CallRinger.shared
 
     let signaling = CallSignaling()
     /// The active account's hex pubkey the machine runs for (glare, R6).
@@ -59,6 +60,7 @@ final class CallService: ObservableObject {
     /// listener). A different account ends any call first.
     func startIfAvailable(account: String) {
         guard Self.isAvailable, !account.isEmpty else { return }
+        CallPresenter.shared.install()
         if machine.ownPubkey != account.lowercased() {
             run(machine.reset())
             machine = CallStateMachine(ownPubkey: account, settings: CallSettings.machineSettings())

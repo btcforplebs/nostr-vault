@@ -60,6 +60,7 @@ struct SettingsView: View {
         case feed = "Feed"
         case appearance = "Appearance"
         case pushNotifications = "Notifications"
+        case calls = "Calls"
         case relays = "Relays"
         case blossom = "Media Servers"
         case devices = "Your Devices"
@@ -102,6 +103,7 @@ struct SettingsView: View {
             case .feed: return "newspaper"
             case .appearance: return "paintpalette"
             case .pushNotifications: return "bell.badge"
+            case .calls: return "phone"
             case .relays: return "point.3.connected.trianglepath.dotted"
             case .blossom: return "server.rack"
             case .devices: return "laptopcomputer.and.iphone"
@@ -141,7 +143,7 @@ struct SettingsView: View {
         return [
             ("Account", [.accounts, .blocked, .recentlyDeleted, .followingBackup, .listBackups, .wallet, .privacy]),
             ("Feed & Display", [.feed, .appearance]),
-            ("Notifications", [.pushNotifications]),
+            ("Notifications", [.pushNotifications, .calls]),
             ("Relays", [.relays, .blossom]),
             ("Your Vault", relayTabs),
             ("Help", [.tutorials]),
@@ -230,7 +232,7 @@ struct SettingsView: View {
             case .vault: return [.startup, .devices, .relayAccess, .desktopVaults, .fipsMesh, .advanced]
             case .relaysMedia: return [.relays, .blossom]
             case .backups: return [.backup, .followingBackup, .listBackups, .recentlyDeleted, .importNotes]
-            case .reading: return [.feed, .appearance, .pushNotifications, .proofOfWork]
+            case .reading: return [.feed, .appearance, .pushNotifications, .calls, .proofOfWork]
             case .help: return [.tutorials, .logs]
             }
         }
@@ -815,6 +817,7 @@ struct SettingsView: View {
         case .feed: return .pink
         case .relays: return .havenPurple
         case .pushNotifications: return .red
+        case .calls: return .green
         case .importNotes: return .orange
         case .relayAccess: return .blue
         case .fipsMesh: return .teal
@@ -878,6 +881,7 @@ struct SettingsView: View {
             case .feed: FeedSettingsView()
             case .relays: RelayMatrixView()
             case .pushNotifications: PushNotificationSettingsView()
+            case .calls: CallSettingsView()
             case .importNotes: ImportSettingsView()
             case .relayAccess: RelayAccessSettingsView()
             case .fipsMesh:
