@@ -62,9 +62,17 @@ export function ParentCard({ ev, trusted }) {
   const media = mediaUrls(ev).filter(u => mediaType(u) !== "video") // a .fips photo link has no extension
   const shown = !!media[0] && (ok || !!fipsRef(media[0]))
   const text = plainText(ev.content)
-  const open = e => { if (e.target.closest("a, button")) return; e.stopPropagation(); location.hash = `#/thread/${ev.id}` }
+  // Owns its clicks, so the reply card around it never opens the reply instead. A ⌘/Ctrl-click or a middle-click
+  // opens the parent in a new tab, as the card does for its own note.
+  const open = e => {
+    if (e.target.closest("a, button")) return
+    if (e.type === "auxclick" && e.button !== 1) return
+    e.stopPropagation()
+    if (e.metaKey || e.ctrlKey || e.button === 1) { window.open(`#/thread/${ev.id}`, "_blank", "noopener"); return }
+    location.hash = `#/thread/${ev.id}`
+  }
   return (
-    <div class="parent-preview" role="link" tabIndex={0} aria-label="Open the note this replies to" onClick={open} onKeyDown={e => e.key === "Enter" && open(e)}>
+    <div class="parent-preview" role="link" tabIndex={0} aria-label="Open the note this replies to" onClick={open} onAuxClick={open} onKeyDown={e => e.key === "Enter" && open(e)}>
       <div class="parent-rail"><AvatarMenu pubkey={ev.pubkey} load={ok} /><span class="parent-line" aria-hidden="true" /></div>
       <div class="parent-main">
         <div class="parent-head">
