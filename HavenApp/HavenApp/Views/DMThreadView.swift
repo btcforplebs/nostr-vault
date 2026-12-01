@@ -312,6 +312,10 @@ struct DMThreadView: View {
                     .buttonStyle(.plain)
                     .accessibilityHint("Opens their profile")
                 }
+                // Voice and video calls (NIP-AC, Views/Calls).
+                ToolbarItem(placement: .primaryAction) {
+                    DMCallButtons(peer: counterpartyPubkey, isBlocked: isBlocked)
+                }
             }
             .sheet(item: $showingProfile) { p in
                 ProfileView(pubkey: p.id, onDismiss: { showingProfile = nil })
