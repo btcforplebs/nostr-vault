@@ -7,7 +7,7 @@ extension PlayerTrack {
         self.init(id: episode.playerID, title: episode.title, artist: episode.showTitle,
                   artworkURL: episode.artworkURL, audioURL: episode.audioURL, duration: episode.duration,
                   pageURL: episode.link.flatMap(URL.init(string:)),
-                  source: .episode(guid: episode.playKey))
+                  source: .episode(guid: episode.playKey), podcast: PlayerPodcast(episode))
     }
 }
 
