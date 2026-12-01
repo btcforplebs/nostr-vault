@@ -4,6 +4,7 @@
 // them (PostEngagementQuery), a receipt from anyone but the recipient's own zap service left out (ZapValidationService).
 // Unlike the iPhone, a receipt whose zap service can't be looked up is left out too (fails closed): anyone can publish
 // a 9735, so one nobody can check proves nothing.
+import { withItemTags } from "../readers/audio-zap-item.js"
 import { queryMany } from "./query-many.js"
 import { pool, DEFAULT_RELAYS, PROFILE_RELAYS, isLoopback, uniq } from "./pool.js"
 import { checkSigned } from "./sync.js"
@@ -181,16 +182,18 @@ export const receiptRelays = account =>
   uniq([...account.relays.read, ...account.relays.write, ...DEFAULT_RELAYS].map(u => u.trim().replace(/\/+$/, ""))).filter(isPublicRelay).slice(0, 10)
 
 /** The kind 9734 zap request, tagged as the iPhone tags it. A profile zap has no `e` tag. */
-export const zapRequestTemplate = ({ recipient, noteId, address, amountMsat, relays, lnurl, content = "" }) => ({
+/** `itemTags`: the song or podcast item an Audio zap names (Audio plan B8, readers/audio-zap-item.js), before `lnurl`;
+ *  without them the request is exactly as before. */
+export const zapRequestTemplate = ({ recipient, noteId, address, amountMsat, relays, lnurl, content = "", itemTags = [] }) => ({
   kind: 9734, created_at: Math.floor(Date.now() / 1000), content: zapComment(content),
-  tags: [["p", recipient], ["relays", ...relays], ["amount", String(amountMsat)], ...(noteId ? [["e", noteId]] : []), ...(address ? [["a", address]] : []), ["lnurl", lnurl]],
+  tags: withItemTags([["p", recipient], ["relays", ...relays], ["amount", String(amountMsat)], ...(noteId ? [["e", noteId]] : []), ...(address ? [["a", address]] : []), ["lnurl", lnurl]], itemTags),
 })
 
 /**
  * Zap `recipient` (and `note`, when it is a note zap) `sats` from the connected wallet. Nothing is paid unless the
  * invoice asks for exactly the amount the user chose. -> { preimage }
  */
-export async function zap(ctx, { recipient, note, sats, address, comment }, { fetchImpl = globalThis.fetch, pay = payInvoice, wallet = walletState(), lnOf = pk => lightningAddressOf(ctx, pk) } = {}) {
+export async function zap(ctx, { recipient, note, sats, address, comment, item }, { fetchImpl = globalThis.fetch, pay = payInvoice, wallet = walletState(), lnOf = pk => lightningAddressOf(ctx, pk) } = {}) {
   if (wallet.status !== "ready") throw new Error("Connect a wallet first.")
   if (!(Number.isInteger(sats) && sats >= 1 && sats <= MAX_ZAP_SATS)) throw new Error("A zap is 1 to 10,000,000 sats.")
   const ln = await lnOf(recipient)
@@ -200,7 +203,9 @@ export async function zap(ctx, { recipient, note, sats, address, comment }, { fe
   if (amountMsat < lnurl.minMsat || amountMsat > lnurl.maxMsat)
     throw new Error(`Their zap service takes ${Math.ceil(lnurl.minMsat / 1000)} to ${Math.floor(lnurl.maxMsat / 1000)} sats.`)
   // `address`: a live stream's (NIP-53), so its chat shows the zap and names the payer; `comment`, said with it.
-  const template = zapRequestTemplate({ recipient, noteId: note?.id, address, amountMsat, relays: receiptRelays(ctx.account), lnurl: lnurl.lnurl, content: zapComment(comment) })
+  // `item`: what an Audio zap is about (Audio plan B8): the song (a), the podcast item (i/k), the comment (e).
+  const noteId = note?.id ?? item?.commentId ?? undefined
+  const template = zapRequestTemplate({ recipient, noteId, address, amountMsat, relays: receiptRelays(ctx.account), lnurl: lnurl.lnurl, content: zapComment(comment), itemTags: item?.tags ?? [] })
   const request = checkSigned(await ctx.signer.signEvent(template), template, ctx.session.pubkey)
   const cb = new URL(lnurl.callback)
   cb.searchParams.set("amount", String(amountMsat))
