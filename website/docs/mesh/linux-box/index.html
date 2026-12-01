@@ -6,14 +6,14 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>A Linux box in My Devices — Nostr Vault Docs</title>
-    <meta name="description" content="Pair a Nostr Vault Linux box with your phone or Mac from the box's own page (or by its mesh address on an older beta), what the box's own page shows, how the box keeps its own key, and what runs on it.">
+    <meta name="description" content="Pair a Nostr Vault Linux box with your phone or Mac, use the box's own page, and see what keys and services run on it.">
     <link rel="canonical" href="https://nostrvault.app/docs/mesh/linux-box/">
     <meta name="theme-color" content="#000000">
     <meta property="og:type" content="article">
     <meta property="og:site_name" content="Nostr Vault">
     <meta property="og:url" content="https://nostrvault.app/docs/mesh/linux-box/">
     <meta property="og:title" content="A Linux box in My Devices — Nostr Vault Docs">
-    <meta property="og:description" content="Pair a Nostr Vault Linux box with your phone or Mac from the box's own page (or by its mesh address on an older beta), what the box's own page shows, how the box keeps its own key, and what runs on it.">
+    <meta property="og:description" content="Pair a Nostr Vault Linux box with your phone or Mac, use the box's own page, and see what keys and services run on it.">
     <meta property="og:image" content="https://nostrvault.app/assets/og-image.jpg">
     <meta name="twitter:card" content="summary_large_image">
     <link rel="icon" type="image/png" href="/assets/haven_icon.png">
@@ -138,96 +138,91 @@
         <main class="docs-main">
             <p class="eyebrow">Mesh and your devices</p>
             <h1>A Linux box in My Devices</h1>
-            <div class="docs-onpage" role="navigation" aria-label="On this page"><p>On this page</p><ul><li><a href="#pair">Pair from the box's page</a></li><li><a href="#link">Linux beta 10 and earlier: link the box by its address</a></li><li><a href="#page">The box's page</a></li><li><a href="#keys">Keys: what the box holds</a></li><li><a href="#services">What runs on the box</a></li></ul></div>
 
             <article class="docs-article">
-                <p>A Linux box (see <a href="/docs/start/linux/">Get started on Linux</a>) joins your devices like a Mac does and is
-                    one of your <a href="/docs/mesh/desktop-vaults/">Desktop Vaults</a>. It has no camera, so the box shows a code and
-                    your phone scans it.</p>
+                <p>A Linux box (see <a href="/docs/start/linux/">Get started on Linux</a>) joins your devices like a Mac and is one of
+                    your <a href="/docs/mesh/desktop-vaults/">Desktop Vaults</a>. It has no camera, so the box shows a code and your
+                    phone scans it.</p>
 
                 <h2 id="pair">Pair from the box's page</h2>
-                <p>The box keeps its own list of paired devices (Linux 3.3.0 and newer).</p>
+                <p>Linux 3.3.0 and newer keep their own list of paired devices.</p>
                 <ol class="steps">
                     <li>On the box's page (Settings &rarr; <span class="ui">This Box</span>), under <span class="ui">My Devices</span>,
-                        tap <span class="ui">Add a device</span>. The box shows a pairing code for your phone. Only show it to your own
-                        device; <span class="ui">Show a new code</span> makes another.</li>
+                        tap <span class="ui">Add a device</span>. Show the code only to your own device;
+                        <span class="ui">Show a new code</span> makes another.</li>
                     <li>On your phone, start <a href="/docs/mesh/my-devices/#add">Link a device</a> and scan the code.</li>
                     <li>Both screens show four <span class="ui">Check words</span>. If they match, tap They match on the phone, then
-                        tap <strong>They match: add this &hellip;</strong> on the box, which also confirms what the phone will be. The box
-                        never accepts a device on its own.</li>
+                        <strong>They match: add this &hellip;</strong> on the box, which also confirms the phone's role. The box never
+                        adds a device by itself.</li>
                 </ol>
                 <ul>
-                    <li>Your Nostr key is never used and nothing is published. The box keeps a copy of your vault from each device you
-                        pair.</li>
-                    <li><span class="ui">Remove</span> next to a device takes it off at once: it can't copy from the box again, even
-                        after a restart. This is the only way to take a device off the box: your media server list no longer decides.</li>
-                    <li>After an update from a beta, the box first trusts the devices it already let in, then only its own list.</li>
-                    <li>A paired box serves your far-ring rankings to the devices paired with it
+                    <li>Your Nostr key isn't used and nothing is published. The box keeps a copy of your vault from each paired
+                        device.</li>
+                    <li><span class="ui">Remove</span> next to a device takes it off at once, even after a restart. This is the only way
+                        to take a device off the box; your media server list no longer decides.</li>
+                    <li>After updating from a beta, the box keeps the devices it already let in, then uses only its own list.</li>
+                    <li>The box serves your far-ring rankings to devices paired with it
                         (<a href="/docs/mesh/desktop-vaults/#rankings">more</a>).</li>
                 </ul>
 
                 <h2 id="link">Linux beta 10 and earlier: link the box by its address</h2>
                 <ol class="steps">
-                    <li>Get the box's address. On the box's page (Settings &rarr; <span class="ui">This Box</span>) copy
-                        <span class="ui">This box</span> under <span class="ui">My Devices</span>. On a desktop, the tray's
-                        <strong>Copy box npub</strong> does the same.</li>
+                    <li>On the box's page (Settings &rarr; <span class="ui">This Box</span>), copy <span class="ui">This box</span>
+                        under <span class="ui">My Devices</span>. On a desktop, the tray's <strong>Copy box npub</strong> works too.</li>
                     <li>On your phone or Mac, open <span class="path">Settings &rarr; Your Devices</span> (or Mesh settings) and tap
                         <span class="ui">Add a device</span>.</li>
                     <li>Tap <span class="ui">Paste instead</span> and paste the address.</li>
-                    <li>Under <span class="ui">This is</span>, choose what the box does. <span class="ui">Mobile vault · new posts</span>
-                        is the default, and what the box's page suggests: it keeps your new posts and media.
-                        <span class="ui">Desktop vault · full history</span> keeps all your history and syncs both ways, like a
-                        Mac.</li>
-                    <li>Give it a name if you like, and tap <span class="ui">Add</span>.</li>
+                    <li>Under <span class="ui">This is</span>, pick <span class="ui">Mobile vault · new posts</span> (default, keeps your
+                        new posts and media) or <span class="ui">Desktop vault · full history</span> (all your history, syncs both ways,
+                        like a Mac).</li>
+                    <li>Optionally give it a name, and tap <span class="ui">Add</span>.</li>
                 </ol>
-                <p>This adds the box on that device only. Do it on each phone or Mac that should use the box. On beta 10 and
-                    earlier the box lets in the devices your account lists in your media servers, so there's nothing to approve on the
-                    box itself.</p>
+                <p>Repeat on each phone or Mac that should use the box. On beta 10 and earlier the box lets in devices your account
+                    lists in your media servers, so there's nothing to approve on the box.</p>
                 <div class="done"><p><strong>You're done when</strong> the box's page shows your device as
-                    <span class="ui">Approved</span> (<span class="ui">Waiting</span> until it has reached the box), and the box
-                    shows in reach under Your Devices.</p></div>
+                    <span class="ui">Approved</span> (<span class="ui">Waiting</span> until it reaches the box), and the box shows in
+                    reach under Your Devices.</p></div>
 
                 <h2 id="page">The box's page</h2>
                 <p>Open the vault's address (for example <code>http://raspberrypi.local:8080/</code>), sign in as the owner, and go
-                    to Settings &rarr; <span class="ui">This Box</span>. Only the owner's account can read it.</p>
+                    to Settings &rarr; <span class="ui">This Box</span>. Only the owner can see it.</p>
                 <ul>
-                    <li><span class="ui">Status</span>: how long it has run, its version, memory and disk.</li>
-                    <li><span class="ui">Storage</span>: the vault folder, space used and free, and
-                        <span class="ui">Move vault to…</span> another folder or drive. The box stops serving while it copies.</li>
-                    <li><span class="ui">Mesh</span>: whether the mesh is connected, how many peers, and the box's
+                    <li><span class="ui">Status</span>: uptime, version, memory and disk.</li>
+                    <li><span class="ui">Storage</span>: vault folder, space used and free, and <span class="ui">Move vault to…</span>
+                        another folder or drive. The box stops serving while it copies.</li>
+                    <li><span class="ui">Mesh</span>: connected or not, peer count, and the box's
                         <span class="ui">Mesh address</span>.</li>
-                    <li><span class="ui">My Devices</span>: the box's own address, each of your devices, <span class="ui">Add a
-                        device</span> and <span class="ui">Remove</span> (<a href="#pair">above</a>).</li>
+                    <li><span class="ui">My Devices</span>: the box's address, your devices, <span class="ui">Add a device</span> and
+                        <span class="ui">Remove</span> (<a href="#pair">above</a>).</li>
                     <li><span class="ui">Public on the web</span>: for a box with its own web address,
-                        <span class="ui">Make this vault public on the web</span> puts it in your relay list and DM inbox, after your
-                        other Vaults. Other boxes and Macs can be public too. A box with no web address is reached only by your own
-                        devices over the mesh. More on <a href="/docs/mesh/sync/#public-web">Public on the web</a>.</li>
-                    <li><strong>Where its posts go:</strong> the box sends what you post through it to your own relays (the ones with
-                        My posts on in your relay list), and picks up a change you save on any device within a minute. Until your
-                        relay list has reached the box, it uses the recommended relays. More on <a href="/docs/relays/">relays</a>.</li>
-                    <li><span class="ui">Update</span>: <span class="ui">Check for update and install</span>. Updates are manual for
-                        now: install the newer package on the box.</li>
+                        <span class="ui">Make this vault public on the web</span> adds it to your relay list and DM inbox after your
+                        other Vaults. Without a web address, only your devices reach it, over the mesh. See
+                        <a href="/docs/mesh/sync/#public-web">Public on the web</a>.</li>
+                    <li><strong>Where its posts go:</strong> to your own relays (the ones with My posts on in your relay list). A change
+                        saved on any device reaches the box within a minute; until then it uses the recommended relays. See
+                        <a href="/docs/relays/">relays</a>.</li>
+                    <li><span class="ui">Update</span>: <span class="ui">Check for update and install</span>. Updates are manual for now:
+                        install the newer package on the box.</li>
                 </ul>
 
                 <h2 id="keys">Keys: what the box holds</h2>
                 <ul>
-                    <li>The box never holds your secret key. It knows only your npub, which says whose vault it is.</li>
-                    <li>On its first start it makes its own mesh key, readable only by the mesh service. That key is how your
-                        devices recognise the box.</li>
-                    <li>Your own devices reach the whole vault. Anyone else on the mesh reaches only a small, rate-limited door.
-                        Nothing publishes your home IP address.</li>
+                    <li>Never your secret key. Only your npub, to know whose vault it is.</li>
+                    <li>Its own mesh key, made on first start and readable only by the mesh service. Your devices recognise the box by
+                        it.</li>
+                    <li>Your devices reach the whole vault. Anyone else on the mesh gets a small, rate-limited door. Your home IP isn't
+                        published.</li>
                 </ul>
 
                 <h2 id="services">What runs on the box</h2>
-                <p>For the curious: the package installs three system services.</p>
                 <ul>
-                    <li><code>nostr-vault</code> runs <strong>havend</strong>, the vault: your relay, the media server, the web app and
-                        the box's page, on port 8080. It runs the relay engine on the machine itself, on port 3355.</li>
+                    <li><code>nostr-vault</code> runs <strong>havend</strong>, the vault: your relay, media server, web app and the
+                        box's page on port 8080, plus the relay engine on port 3355.</li>
                     <li><code>nostr-vault-mesh</code> runs the mesh, with the same settings as the Mac app.</li>
                     <li><code>nostr-vault-prepare</code> sets up the vault folder once at start.</li>
                 </ul>
-                <p>Each runs as its own user with no special rights, on a read-only system with only its own folders writable.
-                    Settings are in <code>/etc/nostr-vault/vault.env</code> (no secrets in it). The details are in
+                <p>Each runs as its own unprivileged user on a read-only system, with only its own folders writable. Settings are in
+                    <code>/etc/nostr-vault/vault.env</code> (no secrets). Details:
                     <a href="https://github.com/btcforplebs/nostr-vault/blob/master/linux/native/README.md">linux/native/README.md</a>.</p>
             </article>
             <p class="docs-checked">Checked against Nostr Vault 3.3.0 on every platform.</p>

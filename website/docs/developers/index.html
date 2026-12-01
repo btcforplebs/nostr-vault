@@ -6,14 +6,14 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Build the mesh into your client — Nostr Vault Docs</title>
-    <meta name="description" content="How another Nostr client can read photos over the FIPS mesh: the fipsmesh:// address form in kind 10063, plain Blossom GETs, and the NIP-F1 draft.">
+    <meta name="description" content="Read photos over the FIPS mesh from your own Nostr client: the fipsmesh:// entry in kind 10063, plain Blossom GETs, the NIP-F1 draft, and how to build Nostr Vault.">
     <link rel="canonical" href="https://nostrvault.app/docs/developers/">
     <meta name="theme-color" content="#000000">
     <meta property="og:type" content="article">
     <meta property="og:site_name" content="Nostr Vault">
     <meta property="og:url" content="https://nostrvault.app/docs/developers/">
     <meta property="og:title" content="Build the mesh into your client — Nostr Vault Docs">
-    <meta property="og:description" content="How another Nostr client can read photos over the FIPS mesh: the fipsmesh:// address form in kind 10063, plain Blossom GETs, and the NIP-F1 draft.">
+    <meta property="og:description" content="Read photos over the FIPS mesh from your own Nostr client: the fipsmesh:// entry in kind 10063, plain Blossom GETs, the NIP-F1 draft, and how to build Nostr Vault.">
     <meta property="og:image" content="https://nostrvault.app/assets/og-image.jpg">
     <meta name="twitter:card" content="summary_large_image">
     <link rel="icon" type="image/png" href="/assets/haven_icon.png">
@@ -140,19 +140,22 @@
             <h1>Build the mesh into your client</h1>
 
             <article class="docs-article">
-                <p>The mesh address is one new entry form, <code>fipsmesh://&lt;npub&gt;/</code>, in lists you already use:
-                    the media server list (<code>kind:10063</code>) and, later, the relay list (<code>kind:10002</code>). In a
-                    relay list it goes in its own <code>fipsmesh</code> tag, not an <code>r</code> entry, so clients without mesh
-                    support never try to connect to it; Nostr Vault doesn't publish that tag yet. Linking a device never writes
-                    the media server list: Nostr Vault adds a <code>fipsmesh</code> entry only when you turn on a desktop Vault's
-                    <a href="/docs/mesh/desktop-vaults/#mesh-media">Media over the Mesh</a> switch (Beta, off by default; on a Mac,
-                    under Public on the web), or add a vault yourself under
-                    <span class="path">Media Servers &rarr; Your Vaults on the Mesh</span> and save. Mesh entries always go after the
-                    https servers, and a list of mesh entries only is refused. No new event kinds. Requests are plain Blossom <code>GET /&lt;sha256&gt;</code>, with the same hash
-                    check.</p>
-                <p>A client that doesn't know the form skips it and carries on with the other servers in the list. A client that
-                    does can ask the device for the photo by its fingerprint, the same way it asks any media server, and throws the
-                    photo away if the fingerprint doesn't match.</p>
+                <p>The mesh adds one entry form, <code>fipsmesh://&lt;npub&gt;/</code>, to lists you already use. No new event
+                    kinds.</p>
+                <ul>
+                    <li><strong>Media server list (<code>kind:10063</code>).</strong> Mesh entries always go after the https servers;
+                        a list of mesh entries only is refused.</li>
+                    <li><strong>Relay list (<code>kind:10002</code>), later.</strong> It goes in its own <code>fipsmesh</code> tag, not
+                        an <code>r</code> entry, so clients without mesh support never connect to it. Nostr Vault doesn't publish that
+                        tag yet.</li>
+                    <li><strong>Requests</strong> are plain Blossom <code>GET /&lt;sha256&gt;</code> with the same hash check: a
+                        client throws the photo away if the hash doesn't match.</li>
+                    <li><strong>Clients that don't know the form</strong> skip it and use the other servers in the list.</li>
+                </ul>
+                <p>Linking a device never writes the media server list. Nostr Vault adds a <code>fipsmesh</code> entry only when
+                    you turn on a desktop Vault's <a href="/docs/mesh/desktop-vaults/#mesh-media">Media over the Mesh</a> switch
+                    (Beta, off by default; on a Mac, under Public on the web), or add a vault under
+                    <span class="path">Media Servers &rarr; Your Vaults on the Mesh</span> and save.</p>
                 <a class="dev-card" href="https://github.com/btcforplebs/nostr-vault/blob/master/docs/NIP-F1.md">
                     <span class="tag tag-test">Draft, not yet submitted</span>
                     <h3>NIP-F1: Nostr over the FIPS Mesh</h3>
@@ -160,18 +163,16 @@
                         each part.</p>
                     <span class="teaser-cta">Read the draft &rarr;</span>
                 </a>
-                <p>How it works for people using the app is on <a href="/docs/mesh/">The mesh</a>.</p>
+                <p>For people using the app: <a href="/docs/mesh/">The mesh</a>.</p>
 
                 <h2 id="nips">Other NIPs worth knowing</h2>
-                <p><strong>NIP-F1 in Nostr Vault is Beta.</strong> The app's <strong>What is this? (NIP-F1)</strong> link lands
-                    here. Mesh entries in your public lists are optional: every list still works for clients that skip them. Nostr
-                    Vault publishes the media entry (<code>kind:10063</code>) only from the Media over the Mesh switch, off by default.
-                    The relay entry (<code>kind:10002</code> <code>fipsmesh</code> tag) is planned and not published yet. Details:
+                <p><strong>NIP-F1 in Nostr Vault is Beta</strong> (the app's <strong>What is this? (NIP-F1)</strong> link lands
+                    here). Implementation details:
                     <a href="https://github.com/btcforplebs/nostr-vault/blob/master/docs/NIP-F1-IMPLEMENTATION.md">NIP-F1-IMPLEMENTATION.md</a>.</p>
                 <ul>
                     <li><strong>Drafts (NIP-37).</strong> Drafts are <code>kind:31234</code> with only <code>d</code> and
                         <code>k</code> tags outside; the draft itself is NIP-44 encrypted to your own key. Older plaintext drafts
-                        are re-saved encrypted once. They go to your own vault, not to public relays.</li>
+                        are re-saved encrypted once. Drafts go to your own vault, not to public relays.</li>
                     <li><strong>File notes (NIP-94).</strong> Your vault keeps a <code>kind:1063</code> note for each file in your
                         media, on its own <code>/files</code> relay. Only you and the readers you name can read it.</li>
                     <li><strong>Encrypted files in messages (NIP-17 <code>kind:15</code>).</strong> Test vectors are in
@@ -180,7 +181,7 @@
                 </ul>
 
                 <h2 id="build">Build Nostr Vault</h2>
-                <p>Everything is in one repository, <a href="https://github.com/btcforplebs/nostr-vault">btcforplebs/nostr-vault</a>:</p>
+                <p>One repository, <a href="https://github.com/btcforplebs/nostr-vault">btcforplebs/nostr-vault</a>:</p>
                 <ul>
                     <li><code>HavenApp/</code>: the iPhone, iPad and Mac app (Swift). <code>just ios-build</code> or
                         <code>just macos-build</code>.</li>

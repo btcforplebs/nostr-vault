@@ -107,7 +107,7 @@ function navOrder(pages) {
     return out;
 }
 
-// Give each <h2> an id, and collect them for "On this page".
+// Give each <h2> an id (for links and the search index), and collect them.
 function anchorHeadings(body) {
     const heads = [];
     const html = body.replace(/<h2(\s[^>]*)?>([\s\S]*?)<\/h2>/g, (all, attrs = '', inner) => {
@@ -146,16 +146,13 @@ ${s.pages.map((p) => `                    <a class="docs-card" href="${p.url}">
 function renderPage(page, sections, flat, aliases) {
     const { meta } = page;
     const isHome = meta.section === 'home';
-    let { html: body, heads } = anchorHeadings(page.body.trim());
+    let { html: body } = anchorHeadings(page.body.trim());
     if (isHome) body = body.replace('<!--toc-->', renderToc(sections));
     const i = flat.indexOf(page);
     const prev = i > 0 ? flat[i - 1] : null;
     const next = i >= 0 && i < flat.length - 1 ? flat[i + 1] : null;
     const canonical = `https://nostrvault.app${page.url}`;
     const fullTitle = isHome ? 'Docs — Nostr Vault' : `${meta.title} — Nostr Vault Docs`;
-    const onPage = !isHome && heads.length >= 3
-        ? `\n            <div class="docs-onpage" role="navigation" aria-label="On this page"><p>On this page</p><ul>${heads.map((h) => `<li><a href="#${h.id}">${esc(h.text)}</a></li>`).join('')}</ul></div>`
-        : '';
     const banner = meta.needs ? `\n            <div class="docs-banner" role="note">${BANNERS[meta.needs]}</div>` : '';
     const pager = (prev || next) && !isHome ? `
             <div class="docs-pager" role="navigation" aria-label="Next and previous">
@@ -226,7 +223,7 @@ function renderPage(page, sections, flat, aliases) {
 
         <main class="docs-main${isHome ? ' docs-home' : ''}">
             <p class="eyebrow">${esc(meta.eyebrow || (isHome ? 'Docs' : (SECTIONS.find((s) => s.key === meta.section) || {}).title || 'Docs'))}</p>
-            <h1>${meta.h1 || esc(meta.title)}</h1>${meta.lede ? `\n            <p class="docs-lede">${meta.lede}</p>` : ''}${banner}${onPage}
+            <h1>${meta.h1 || esc(meta.title)}</h1>${meta.lede ? `\n            <p class="docs-lede">${meta.lede}</p>` : ''}${banner}
 
             <article class="docs-article">
 ${body.split('\n').map((l) => (l ? `                ${l}` : l)).join('\n')}

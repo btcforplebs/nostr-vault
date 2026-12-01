@@ -6,14 +6,14 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>FAQ — Nostr Vault Docs</title>
-    <meta name="description" content="Nostr Vault FAQ: which version is current, is there a Linux version, can I use my existing Nostr account, which relays my posts go to, do I need a Mac, is my home IP public, who can see my photos, losing a phone, what the web app does, is it free.">
+    <meta name="description" content="Quick answers about Nostr Vault: current version, Linux, using your existing account, relays, whether you need a Mac, privacy of your IP and photos, a lost phone, and the web app.">
     <link rel="canonical" href="https://nostrvault.app/docs/faq/">
     <meta name="theme-color" content="#000000">
     <meta property="og:type" content="article">
     <meta property="og:site_name" content="Nostr Vault">
     <meta property="og:url" content="https://nostrvault.app/docs/faq/">
     <meta property="og:title" content="FAQ — Nostr Vault Docs">
-    <meta property="og:description" content="Nostr Vault FAQ: which version is current, is there a Linux version, can I use my existing Nostr account, which relays my posts go to, do I need a Mac, is my home IP public, who can see my photos, losing a phone, what the web app does, is it free.">
+    <meta property="og:description" content="Quick answers about Nostr Vault: current version, Linux, using your existing account, relays, whether you need a Mac, privacy of your IP and photos, a lost phone, and the web app.">
     <meta property="og:image" content="https://nostrvault.app/assets/og-image.jpg">
     <meta name="twitter:card" content="summary_large_image">
     <link rel="icon" type="image/png" href="/assets/haven_icon.png">
@@ -139,46 +139,48 @@
             <p class="eyebrow">Help</p>
             <h1>Questions, <span>answered</span></h1>
             <p class="docs-lede">Short answers to what people ask most.</p>
-            <div class="docs-onpage" role="navigation" aria-label="On this page"><p>On this page</p><ul><li><a href="#which-version-is-current">Which version is current?</a></li><li><a href="#is-there-a-linux-version">Is there a Linux version?</a></li><li><a href="#is-it-free-is-it-open-source">Is it free? Is it open source?</a></li><li><a href="#what-is-the-vault">What is the vault?</a></li><li><a href="#can-i-use-my-existing-nostr-account">Can I use my existing Nostr account?</a></li><li><a href="#which-relays-do-my-posts-go-to">Which relays do my posts go to?</a></li><li><a href="#do-i-need-a-mac">Do I need a Mac?</a></li><li><a href="#why-does-posting-a-photo-still-need-a-server">Why does posting a photo still need a server?</a></li><li><a href="#is-my-home-ip-public">Is my home IP public?</a></li><li><a href="#who-can-see-my-photos-over-the-mesh">Who can see my photos over the mesh?</a></li><li><a href="#what-if-i-lose-my-phone">What if I lose my phone?</a></li><li><a href="#why-do-links-open-inside-the-app">Why do links open inside the app?</a></li><li><a href="#why-don-t-message-alerts-show-the-text">Why don't message alerts show the text?</a></li><li><a href="#what-can-the-web-app-do">What can the web app do?</a></li></ul></div>
 
             <article class="docs-article">
                 <section id="version">
                 <h2 id="which-version-is-current">Which version is current?</h2>
-                <p>3.3.1, on iPhone, iPad, Mac, Android, the web and Linux. The Android and Linux builds are on
-                    <a href="https://github.com/btcforplebs/nostr-vault/releases">GitHub</a>; the App Store and Zapstore show the
-                    version they have on their own pages. 3.0 added the mesh, which connects your own devices directly; 3.1.0 added a
-                    new composer and your own choice of relays; 3.2.0 links your devices with two scans and copies your whole vault
-                    to a new one; 3.2.2 opens links inside the app, adds Your Devices in Settings and keeps your drafts encrypted;
-                    3.2.3 adds private blocks, nuclear unfollow, one web-of-trust gate on every feed, light mode and Nostr Vault for
-                    Linux in beta; 3.3.0 adds Desktop Vaults, a trust rank out to six hops and the first stable Linux release; 3.3.1 adds muted words,
-                    profiles that keep to your web and post media picked from your Vault. See
-                    <a class="inline" href="/docs/whats-new/#v3-3-1">What's new</a>.</p>
+                <p>3.3.1, on iPhone, iPad, Mac, Android, the web and Linux. Android and Linux builds are on
+                    <a href="https://github.com/btcforplebs/nostr-vault/releases">GitHub</a>; the App Store and Zapstore show their
+                    own version.</p>
+                <ul>
+                    <li><strong>3.0</strong>: the mesh, which connects your own devices directly.</li>
+                    <li><strong>3.1.0</strong>: new composer, your own choice of relays.</li>
+                    <li><strong>3.2.0</strong>: link devices with two scans; copy your whole vault to a new one.</li>
+                    <li><strong>3.2.2</strong>: links open in the app, Your Devices in Settings, encrypted drafts.</li>
+                    <li><strong>3.2.3</strong>: private blocks, nuclear unfollow, one web-of-trust gate on every feed, light mode,
+                        Linux in beta.</li>
+                    <li><strong>3.3.0</strong>: Desktop Vaults, trust rank out to six hops, first stable Linux release.</li>
+                    <li><strong>3.3.1</strong>: muted words, profiles that keep to your web, post media picked from your Vault.</li>
+                </ul>
+                <p>See <a class="inline" href="/docs/whats-new/#v3-3-1">What's new</a>.</p>
                 </section>
 
                 <section id="linux">
                 <h2 id="is-there-a-linux-version">Is there a Linux version?</h2>
-                <p>Yes, stable since 3.3.0 (in beta from 3.2.3). It turns a Raspberry Pi, a mini PC, a home server or a desktop into your always-on
-                    vault, with a window and tray icon on a desktop. There are packages for Debian, Ubuntu and Raspberry Pi OS (.deb),
-                    Fedora (.rpm), Arch and Alpine, a Flatpak for desktops, and a Nix flake with a NixOS module, for arm64 and amd64. See <a class="inline" href="/docs/start/linux/">Get started on
-                    Linux</a>.</p>
+                <p>Yes, stable since 3.3.0 (beta from 3.2.3). It turns a Raspberry Pi, mini PC, home server or desktop into an
+                    always-on vault, with a window and tray icon on a desktop. Packages: .deb (Debian, Ubuntu, Raspberry Pi OS),
+                    .rpm (Fedora), Arch, Alpine, Flatpak, and a Nix flake with a NixOS module, for arm64 and amd64. See
+                    <a class="inline" href="/docs/start/linux/">Get started on Linux</a>.</p>
                 </section>
 
                 <section id="free">
                 <h2 id="is-it-free-is-it-open-source">Is it free? Is it open source?</h2>
-                <p>Yes to both. The app is free and the code is MIT licensed, on
-                    <a href="https://github.com/btcforplebs/nostr-vault">GitHub</a>.</p>
+                <p>Yes to both. Free, MIT licensed, on <a href="https://github.com/btcforplebs/nostr-vault">GitHub</a>.</p>
                 </section>
 
                 <section id="vault">
                 <h2 id="what-is-the-vault">What is the vault?</h2>
-                <p>Your vault is a personal Nostr relay and a media server, running on your phone. It keeps your notes, your
-                    messages and your photos on the device. Nobody on the network can connect to it, unless you share it with
-                    your own devices over the mesh.</p>
+                <p>A personal Nostr relay and media server on your phone, holding your notes, messages and photos. Nobody on the
+                    network can connect to it unless you share it with your own devices over the mesh.</p>
                 </section>
 
                 <section id="existing-account">
                 <h2 id="can-i-use-my-existing-nostr-account">Can I use my existing Nostr account?</h2>
-                <p>Yes. Tap <strong>Bring an account</strong> instead of <strong>Create an account</strong> (on the web,
+                <p>Yes. Tap <strong>Bring an account</strong> instead of <strong>Create an account</strong> (web:
                     <strong>No, I already use Nostr</strong>).</p>
                 <ul>
                     <li><strong>iPhone and Mac:</strong> paste your nsec, an encrypted key (ncryptsec) or a bunker link, or
@@ -186,80 +188,79 @@
                     <li><strong>Android:</strong> paste a key or bunker link, <strong>Use Amber</strong>, or
                         <strong>Use a signer app</strong>.</li>
                     <li><strong>Web:</strong> <strong>Sign in with extension</strong> or <strong>Connect bunker</strong>. The web
-                        app never takes the nsec of an account you already have.</li>
+                        app never takes the nsec of an existing account.</li>
                 </ul>
-                <p>An npub or name@domain also works, read-only: you can look around but not post.</p>
+                <p>An npub or name@domain works read-only: you can look around but not post.</p>
                 </section>
 
                 <section id="relays">
                 <h2 id="which-relays-do-my-posts-go-to">Which relays do my posts go to?</h2>
-                <p>The relays with <strong>My posts</strong> on in <span class="path">Settings &rarr; Relays</span> (in the simple
-                    view, the relays switched on under <strong>Your relays</strong>), and only those. If your account already has a
-                    relay list, the app uses it. A new account starts on the recommended relays, relay.primal.net and
-                    relay.btcforplebs.com, and you can change them. A reply or mention also goes to the Mentions relays of the people
-                    it tags, so they see it. Your own vault always keeps a copy.</p>
-                <p>Edits to your relays are kept only when you tap <strong>Save</strong> (on the web, <strong>Save and
-                    publish</strong>), which also publishes your relay list for other apps.
-                    <a class="inline" href="/docs/relays/">More on relays</a>.</p>
+                <p>Only the relays with <strong>My posts</strong> on in <span class="path">Settings &rarr; Relays</span> (simple
+                    view: those switched on under <strong>Your relays</strong>). An existing relay list is used as is. A new
+                    account starts on relay.primal.net and relay.btcforplebs.com; you can change them. Replies and mentions also go
+                    to the Mentions relays of the people tagged. Your vault always keeps a copy.</p>
+                <p>Relay edits are kept only when you tap <strong>Save</strong> (web: <strong>Save and publish</strong>), which
+                    also publishes your relay list for other apps. <a class="inline" href="/docs/relays/">More on relays</a>.</p>
                 </section>
 
                 <section id="mac">
                 <h2 id="do-i-need-a-mac">Do I need a Mac?</h2>
-                <p>No. Your phone runs its own vault. A Mac or a <a class="inline" href="/docs/start/linux/">Linux box</a> is an optional extra: as <strong>Desktop vault &middot; full history</strong> it can hold a
-                    full copy and serve your photos while it's on. You can have several: see
-                    <a class="inline" href="/docs/mesh/desktop-vaults/">Desktop Vaults</a>. A spare phone in <strong>Mobile vault mode</strong> can do the same
-                    job.</p>
+                <p>No. Your phone runs its own vault. A Mac or <a class="inline" href="/docs/start/linux/">Linux box</a> is
+                    optional: as <strong>Desktop vault &middot; full history</strong> it holds a full copy and serves your photos
+                    while it's on. You can have several (<a class="inline" href="/docs/mesh/desktop-vaults/">Desktop Vaults</a>).
+                    A spare phone in <strong>Mobile vault mode</strong> can do the same job.</p>
                 </section>
 
                 <section id="server">
                 <h2 id="why-does-posting-a-photo-still-need-a-server">Why does posting a photo still need a server?</h2>
-                <p>Other people need to be able to see it, from any app, whether or not your phone is on. So a photo you post
-                    also goes to a public media server. The mesh is an extra, faster place to fetch it from, not a
+                <p>So anyone can see it, from any app, even when your phone is off. The mesh is an extra, faster source, not a
                     replacement. <a class="inline" href="/docs/troubleshooting/#photo-post">If posting fails</a>.</p>
                 </section>
 
                 <section id="ip">
                 <h2 id="is-my-home-ip-public">Is my home IP public?</h2>
-                <p>No. Once you add a device, only your own devices learn your phone's address. Anyone else gets your public
-                    photos and never your address, but the mesh's middle server does see it. You can change or turn off the
-                    middle server under the mesh's Advanced settings.</p>
+                <p>No. Once you add a device, only your own devices learn your phone's address. Others get your public photos,
+                    never your address. The mesh's middle server does see it; you can change or turn it off in the mesh's
+                    Advanced settings.</p>
                 </section>
 
                 <section id="photos">
                 <h2 id="who-can-see-my-photos-over-the-mesh">Who can see my photos over the mesh?</h2>
-                <p>Your own devices get everything. Anyone else gets only photos that are in your posts, and only within limits:
-                    1 MB/s in total, 1 GB a day on an iPhone (1 GB per sharing session on other devices) and 256 MB per file. Nobody else can read your notes. Your posted photos are
-                    on public media servers too, so treat them as public.</p>
+                <p>Your own devices get everything. Anyone else gets only photos in your posts, within limits: 1 MB/s in total,
+                    1 GB a day on an iPhone (1 GB per sharing session on other devices), 256 MB per file. Nobody else can read
+                    your notes. Posted photos are on public media servers too, so treat them as public.</p>
                 </section>
 
                 <section id="lost-phone">
                 <h2 id="what-if-i-lose-my-phone">What if I lose my phone?</h2>
-                <p>On each of your other devices, open the lost phone under My Devices and tap
-                    <strong>Remove from My Devices</strong>. The mesh restarts and the lost phone is cut off at once. The phone's
-                    mesh address is its own key, not your Nostr key.</p>
-                <p>Your Nostr account is your key. Keep a copy of it somewhere safe before you need it:
+                <ol>
+                    <li>On each of your other devices, open the lost phone under My Devices and tap
+                        <strong>Remove from My Devices</strong>. The mesh restarts and the phone is cut off at once. (Its mesh
+                        address is its own key, not your Nostr key.)</li>
+                </ol>
+                <p>Your Nostr account is your key. Save a copy before you need it:
                     <span class="path">Settings &rarr; Accounts &amp; Keys &rarr; Reveal Key</span>.</p>
                 </section>
 
                 <section id="links">
                 <h2 id="why-do-links-open-inside-the-app">Why do links open inside the app?</h2>
-                <p>So you come back to where you were, and so a <code>.fips</code> site loads over the mesh instead of the open
-                    internet. If you'd rather use your normal browser, turn off <span class="path">Settings &rarr; Privacy &rarr;
-                    Open Links in Nostr Vault</span>. <a class="inline" href="/docs/feeds/#links">More</a>.</p>
+                <p>So you come back to where you were, and so a <code>.fips</code> site loads over the mesh. To use your normal
+                    browser, turn off <span class="path">Settings &rarr; Privacy &rarr; Open Links in Nostr Vault</span>.
+                    <a class="inline" href="/docs/feeds/#links">More</a>.</p>
                 </section>
 
                 <section id="message-text">
                 <h2 id="why-don-t-message-alerts-show-the-text">Why don't message alerts show the text?</h2>
-                <p>So a message can't be read off a locked screen. The alert says who it's from. To see the words too, turn on
+                <p>So nobody reads it off a locked screen; the alert shows who it's from. To see the words, turn on
                     <span class="path">Settings &rarr; Notifications &rarr; Show message text</span>.</p>
                 </section>
 
                 <section id="web">
                 <h2 id="what-can-the-web-app-do">What can the web app do?</h2>
-                <p>The web app at <a href="https://nostrvault.app/vault/">nostrvault.app/vault/</a> reads your feeds, posts,
-                    including photos, and has a WoT tab and Edit Feeds. It signs in with a browser extension, a bunker or
-                    read-only, and <strong>Create an account</strong> makes a new account with a key kept in this browser. It keeps
-                    a copy of your notes in the browser, which the browser may clear; your phone's vault is the real one.</p>
+                <p><a href="https://nostrvault.app/vault/">nostrvault.app/vault/</a> reads your feeds, posts (with photos), and
+                    has a WoT tab and Edit Feeds. Sign in with a browser extension, a bunker or read-only;
+                    <strong>Create an account</strong> makes a new account with its key kept in this browser. It keeps a copy of
+                    your notes in the browser, which the browser may clear; your phone's vault is the real one.</p>
                 </section>
             </article>
             <div class="docs-pager" role="navigation" aria-label="Next and previous">

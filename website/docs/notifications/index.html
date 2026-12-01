@@ -6,14 +6,14 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>How notifications arrive — Nostr Vault Docs</title>
-    <meta name="description" content="How Nostr Vault notifications work without APNs or FCM push on iPhone, Android, Mac and the web app: what wakes the app, when alerts arrive while it is open, in the background or closed, what to allow, and the limits.">
+    <meta name="description" content="Nostr Vault makes notifications on your device without APNs or FCM. When alerts arrive on iPhone, Android, Mac and the web, and what to allow on each.">
     <link rel="canonical" href="https://nostrvault.app/docs/notifications/">
     <meta name="theme-color" content="#000000">
     <meta property="og:type" content="article">
     <meta property="og:site_name" content="Nostr Vault">
     <meta property="og:url" content="https://nostrvault.app/docs/notifications/">
     <meta property="og:title" content="How notifications arrive — Nostr Vault Docs">
-    <meta property="og:description" content="How Nostr Vault notifications work without APNs or FCM push on iPhone, Android, Mac and the web app: what wakes the app, when alerts arrive while it is open, in the background or closed, what to allow, and the limits.">
+    <meta property="og:description" content="Nostr Vault makes notifications on your device without APNs or FCM. When alerts arrive on iPhone, Android, Mac and the web, and what to allow on each.">
     <meta property="og:image" content="https://nostrvault.app/assets/og-image.jpg">
     <meta name="twitter:card" content="summary_large_image">
     <link rel="icon" type="image/png" href="/assets/haven_icon.png">
@@ -138,126 +138,112 @@
         <main class="docs-main">
             <p class="eyebrow">Using the app</p>
             <h1>How notifications <span>arrive</span></h1>
-            <p class="docs-lede">Nostr Vault doesn't use Apple's or Google's push servers. Your own vault makes your notifications, so they only come while it can run. Here is what that means on each device.</p>
-            <div class="docs-onpage" role="navigation" aria-label="On this page"><p>On this page</p><ul><li><a href="#why-there-is-no-push">Why there is no push</a></li><li><a href="#iphone-when-ios-lets-it-run">iPhone: when iOS lets it run</a></li><li><a href="#android-your-vault-keeps-running">Android: your vault keeps running</a></li><li><a href="#mac-always-on-while-it-s-running">Mac: always on while it's running</a></li><li><a href="#web-only-while-a-tab-is-open">Web: only while a tab is open</a></li></ul></div>
+            <p class="docs-lede">Your own vault makes your notifications, with no Apple or Google push, so they arrive only while it can run.</p>
 
             <article class="docs-article">
                 <section id="why">
                 <h2 id="why-there-is-no-push">Why there is no push</h2>
-                <p>Most apps get their alerts from a company server, which hands them to Apple (APNs) or Google (FCM) to send to
-                    your phone. That server sees who wrote to you and when. Nostr Vault has no such server. The relay inside the app
-                    collects what tags you, and the app makes the notification itself on your device.</p>
-                <p>So an alert can only come while that relay is running. How often it can run is different on each device.</p>
+                <p>Most apps send alerts through a company server and Apple (APNs) or Google (FCM), which sees who wrote to you and
+                    when. Nostr Vault has no such server: the relay inside the app collects what tags you and makes the alert on your
+                    device. So alerts only come while that relay runs, and how often it can run depends on the device.</p>
                 <p>On every device:</p>
                 <ul>
                     <li>Only people in your <a class="inline" href="/docs/web-of-trust/">web of trust</a> set off an alert. New
-                        followers from outside it are counted ("3 new followers") instead of named. If your web isn't built yet,
-                        strangers set off no alerts at all. With more than one account, each account's alerts follow its own
-                        web.</li>
+                        followers from outside it are counted ("3 new followers"), not named. Until your web is built, strangers set
+                        off no alerts. Each account follows its own web.</li>
                     <li>A message alert says who it's from, not what it says, unless you turn on <strong>Show message
-                        text</strong>. The text never goes into a web alert.</li>
-                    <li>You choose the kinds under <span class="path">Settings &rarr; Notifications</span>
-                        (<a class="inline" href="/docs/messages/#settings">more</a>). Likes and reposts are off until you turn
-                        them on.</li>
-                    <li>While the app is open, new things show as a pill at the top, not as a system alert.</li>
-                    <li>With more than one account, each alert shows which account it's for, and each account's alerts are grouped
-                        together. In the account switcher, each other account shows how many new things it has.</li>
-                    <li>Something older than 24 hours never sets off an alert. When the vault catches up after being away, the first
-                        five items alert and the rest fold into one summary.</li>
+                        text</strong>. Web alerts never include the text.</li>
+                    <li>Choose the kinds under <span class="path">Settings &rarr; Notifications</span>
+                        (<a class="inline" href="/docs/messages/#settings">more</a>). Likes and reposts are off until you turn them
+                        on.</li>
+                    <li>While the app is open, new things show as a pill at the top, not a system alert.</li>
+                    <li>With more than one account, each alert shows its account and alerts are grouped per account. The account
+                        switcher shows each other account's new count.</li>
+                    <li>Nothing older than 24 hours alerts. When the vault catches up, the first five items alert and the rest fold
+                        into one summary.</li>
                 </ul>
                 </section>
 
                 <section id="iphone">
                 <p class="eyebrow">iPhone and iPad</p>
                 <h2 id="iphone-when-ios-lets-it-run">iPhone: when iOS lets it run</h2>
-                <p><strong>What wakes it:</strong> iOS's Background App Refresh. The app asks to be woken every 15 minutes at the
-                    earliest. iOS decides when that actually happens, based on how often you use the app, your battery and your
-                    connection. There is also a longer check that iOS only runs while the phone is charging and online.</p>
+                <p><strong>What wakes it:</strong> iOS Background App Refresh, at most every 15 minutes; iOS decides when, based on
+                    your usage, battery and connection. A longer check runs only while charging and online.</p>
                 <ul>
-                    <li><strong>Open:</strong> things arrive right away and show as a pill at the top. They are also listed in
-                        Notification Center.</li>
-                    <li><strong>In the background:</strong> the app keeps going for about 30 seconds after you leave it, then iOS
-                        pauses it. After that, alerts come only when iOS wakes the app. That can be minutes later or much longer.</li>
-                    <li><strong>Swiped away:</strong> this stops your vault. iOS may not wake an app you swiped away until you open
-                        it again, so alerts wait until then.</li>
-                    <li><strong>With a Mac:</strong> if your Mac is your vault, each wake asks it for what came in while the phone
-                        was asleep. The Mac is always listening, so less is missed.</li>
+                    <li><strong>Open:</strong> things arrive right away as a pill, and are listed in Notification Center.</li>
+                    <li><strong>In the background:</strong> the app runs about 30 seconds after you leave, then iOS pauses it. Alerts
+                        then wait for iOS to wake it: minutes or much longer.</li>
+                    <li><strong>Swiped away:</strong> stops your vault. iOS may not wake it until you open it again.</li>
+                    <li><strong>With a Mac vault:</strong> each wake asks the Mac what came in while the phone slept, so less is
+                        missed.</li>
                 </ul>
-                <p><strong>What to allow:</strong> notifications (the app asks during setup), and
-                    <span class="path">iOS Settings &rarr; General &rarr; Background App Refresh</span> on for Nostr Vault. The app
-                    doesn't check that second one for you. Low Power Mode pauses Background App Refresh.</p>
-                <p><strong>The honest limit:</strong> an iPhone without a mobile or desktop vault is not instant. If you need alerts right away,
-                    keep a mobile or desktop vault running or open the app.</p>
+                <p><strong>What to allow:</strong> notifications (asked during setup), and
+                    <span class="path">iOS Settings &rarr; General &rarr; Background App Refresh</span> on for Nostr Vault (the app
+                    doesn't check this). Low Power Mode pauses Background App Refresh.</p>
+                <p><strong>The limit:</strong> without a mobile or desktop vault running, iPhone alerts aren't instant. For instant
+                    alerts, keep one running or open the app.</p>
                 </section>
 
                 <section id="android">
                 <p class="eyebrow">Android</p>
                 <h2 id="android-your-vault-keeps-running">Android: your vault keeps running</h2>
-                <p><strong>What wakes it:</strong> nothing has to. Your vault runs as a service you can see: the
-                    <strong>Your Vault</strong> notification, which says <strong>Vault running</strong> and has a
-                    <strong>Stop Vault</strong> button. It listens to your relays all the time and checks for anything it missed
-                    every 15 minutes.</p>
+                <p><strong>What wakes it:</strong> nothing has to. The vault runs as a visible service: the <strong>Your
+                    Vault</strong> notification says <strong>Vault running</strong> and has a <strong>Stop Vault</strong> button. It
+                    listens to your relays all the time and checks for misses every 15 minutes.</p>
                 <ul>
-                    <li><strong>Open:</strong> new things show as a pill. Pills you didn't look at are filed quietly under
-                        <strong>Missed while open</strong>.</li>
-                    <li><strong>In the background or swiped away:</strong> alerts come right away, because the vault keeps
-                        running.</li>
-                    <li><strong>After a restart or an app update:</strong> the vault starts again by itself, as long as
-                        <strong>Start Vault Automatically</strong> is on (it is unless you turned it off, under
-                        <span class="path">Settings &rarr; Your Vault</span>). Message alerts start again with it, without opening
-                        the app, unless you sign with Amber: Amber needs the app in front to open your inbox.</li>
-                    <li><strong>Force stopped or Stop Vault:</strong> no alerts until you open the app again.</li>
-                    <li><strong>Using another app's relay</strong> (such as Citrine) instead of the built-in one: Nostr Vault makes
-                        no alerts.</li>
+                    <li><strong>Open:</strong> new things show as a pill. Unseen pills are filed under <strong>Missed while
+                        open</strong>.</li>
+                    <li><strong>In the background or swiped away:</strong> alerts come right away.</li>
+                    <li><strong>After a restart or app update:</strong> the vault restarts by itself if <strong>Start Vault
+                        Automatically</strong> is on (default; under <span class="path">Settings &rarr; Your Vault</span>). Message
+                        alerts resume without opening the app, unless you sign with Amber, which needs the app in front to open your
+                        inbox.</li>
+                    <li><strong>Force stopped or Stop Vault:</strong> no alerts until you open the app.</li>
+                    <li><strong>Using another app's relay</strong> (such as Citrine) instead of the built-in one: no alerts.</li>
                 </ul>
-                <p><strong>What to allow:</strong> notifications. On Android 13 and newer, Android asks once, just after
-                    setup, and turning on <span class="path">Settings &rarr; Notifications</span>
-                    asks again if you said no.</p>
-                <p><strong>The honest limit:</strong> some phones' battery savers close background apps anyway, and the app
-                    doesn't ask to be left alone. If alerts stop, set Nostr Vault's battery use to Unrestricted in Android's
-                    settings. If the vault keeps failing, it stops restarting itself after four tries in six hours; opening the app
-                    starts it again.</p>
+                <p><strong>What to allow:</strong> notifications. On Android 13 and newer it asks once after setup; turning on
+                    <span class="path">Settings &rarr; Notifications</span> asks again if you said no.</p>
+                <p><strong>The limit:</strong> some phones' battery savers close background apps anyway, and the app doesn't ask to
+                    be exempt. If alerts stop, set Nostr Vault's battery use to Unrestricted in Android settings. A vault that keeps
+                    failing stops restarting after four tries in six hours; opening the app starts it again.</p>
                 </section>
 
                 <section id="mac">
                 <p class="eyebrow">Mac</p>
                 <h2 id="mac-always-on-while-it-s-running">Mac: always on while it's running</h2>
-                <p><strong>What wakes it:</strong> nothing has to. Nostr Vault lives in the menu bar, with no Dock icon, and your
-                    vault keeps running when you close its window. It listens to your relays all the time while the vault is running.</p>
+                <p><strong>What wakes it:</strong> nothing has to. Nostr Vault lives in the menu bar (no Dock icon) and keeps
+                    running when you close its window, listening to your relays the whole time.</p>
                 <ul>
-                    <li><strong>Running:</strong> alerts come right away, as normal Mac notifications. You won't get a banner
-                        while the Nostr Vault window is in front of you.</li>
-                    <li><strong>Asleep:</strong> nothing arrives while the Mac sleeps. When it wakes, the vault catches up.</li>
-                    <li><strong>Quit:</strong> no alerts until you open it again.</li>
+                    <li><strong>Running:</strong> alerts come right away as Mac notifications, but no banner while the Nostr Vault
+                        window is in front.</li>
+                    <li><strong>Asleep:</strong> nothing arrives; the vault catches up on wake.</li>
+                    <li><strong>Quit:</strong> no alerts until you open it.</li>
                 </ul>
-                <p><strong>What to allow:</strong> notifications (the app asks as setup finishes). To have your vault running
-                    after a restart, turn on <strong>Launch at Login</strong> under
-                    <span class="path">Settings &rarr; Your Vault &rarr; Startup</span>. It is off until you turn it on.
-                    <strong>Start Vault Automatically</strong> is there too.</p>
-                <p><strong>The honest limit:</strong> a Mac is the best always-on vault you have, but only while it's awake. It
-                    also helps your iPhone: each time iOS wakes the phone, it asks the Mac what came in.</p>
+                <p><strong>What to allow:</strong> notifications (asked as setup finishes). To run after a restart, turn on
+                    <strong>Launch at Login</strong> (off by default) under <span class="path">Settings &rarr; Your Vault &rarr;
+                    Startup</span>. <strong>Start Vault Automatically</strong> is there too.</p>
+                <p><strong>The limit:</strong> a Mac is your best always-on vault, but only while awake. It also helps your iPhone:
+                    each iOS wake asks the Mac what came in.</p>
                 </section>
 
                 <section id="web">
                 <p class="eyebrow">Web app</p>
                 <h2 id="web-only-while-a-tab-is-open">Web: only while a tab is open</h2>
-                <p><strong>What wakes it:</strong> nothing. There is no Web Push. While Nostr Vault is open in a tab, it asks your
-                    relays what tags you about once a minute, or every five minutes while the tab is in the background. It checks
-                    again as soon as you come back to the tab.</p>
+                <p><strong>What wakes it:</strong> nothing; there is no Web Push. While a tab is open it checks your relays about
+                    once a minute (every five minutes in a background tab), and again when you return to the tab.</p>
                 <ul>
-                    <li><strong>Open:</strong> the tab's title shows how many new things are in your Vault list. If you're looking
-                        at that list, no alert pops up.</li>
-                    <li><strong>In a background tab:</strong> each new thing is a browser notification. More than three at once
-                        become one ("5 new in your Vault"). Clicking one opens it in the app.</li>
-                    <li><strong>Every tab closed:</strong> nothing arrives. The next time you open the app, your Vault list has it
-                        all, but there is no alert for it.</li>
+                    <li><strong>Open:</strong> the tab title shows your new Vault list count. No alert pops up while you're looking
+                        at that list.</li>
+                    <li><strong>Background tab:</strong> each new thing is a browser notification; more than three at once become one
+                        ("5 new in your Vault"). Click to open it in the app.</li>
+                    <li><strong>All tabs closed:</strong> nothing arrives. Your Vault list has it all next time, without alerts.</li>
                 </ul>
-                <p><strong>What to allow:</strong> after you first sign in, the web app asks once whether to notify you
-                    while it's open; <span class="ui">Turn on</span> is when your browser asks for permission. Or turn on the
-                    <strong>Notifications</strong> switch under <span class="path">Settings &rarr; Notifications</span>. The kinds to alert on are listed below the switch. On iPhone and iPad, add Nostr
-                    Vault to the Home Screen first: Safari can't show notifications from an ordinary tab.</p>
-                <p><strong>The honest limit:</strong> the web app is for checking in, not for being reached. Message alerts need a
-                    signer that can open messages, so a read-only sign-in gets none.</p>
+                <p><strong>What to allow:</strong> after your first sign-in the app asks once; <span class="ui">Turn on</span> brings
+                    up the browser's permission prompt. Or turn on the <strong>Notifications</strong> switch under
+                    <span class="path">Settings &rarr; Notifications</span>, where the kinds are listed below it. On iPhone and iPad,
+                    add Nostr Vault to the Home Screen first: Safari can't notify from an ordinary tab.</p>
+                <p><strong>The limit:</strong> the web app is for checking in, not being reached. Message alerts need a signer that
+                    can open messages, so a read-only sign-in gets none.</p>
                 </section>
             </article>
             <p class="docs-checked">Checked against the apps and web app on master, October 2026.</p>

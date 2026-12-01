@@ -6,8 +6,8 @@
   "order": 3.5,
   "eyebrow": "Using the app",
   "h1": "How far your <span>web of trust</span> reaches",
-  "lede": "Why Nostr Vault only lets in people your friends follow, and how to choose how far out that trust goes.",
-  "description": "Why Nostr needs a web of trust: anyone can make thousands of new keys and flood your mentions, DMs and feeds. Nostr Vault lets in only people your friends follow. Follow Distance (Only you, 1 hop, 2 hops) sets how far out that trust goes, Minimum Followers guards the second ring, each account has its own, and a desktop Vault can rank people further out for Discovery Reach.",
+  "lede": "Choose how far out your web of trust reaches, and who can get into your inbox.",
+  "description": "Follow Distance (Only you, 1 hop, 2 hops) and Minimum Followers set who can reach you in Nostr Vault, per account. A desktop Vault ranks people further out for Discovery Reach.",
   "checked": "Nostr Vault 3.3.0 and the web app",
   "labels": {
     "ios": ["Who Can Reach You", "Follow Distance", "Only you", "1 hop", "Minimum Followers", "Discovery Reach", "Underrated", "Discover"],
@@ -21,20 +21,18 @@
 <section id="problem">
 <p class="eyebrow">The problem</p>
 <h2>Anyone can be anyone on Nostr</h2>
-<p>Nostr is open. Nobody signs you up, so nobody can stop anyone else from signing up either. A new account is
-    just a new key, and a script can make a thousand of them in a minute. Every one of those keys can mention you,
-    send you a message and turn up in your feeds. Left alone, that is how an open network fills up with spam.</p>
-<p>What a spammer can't make is friends. Your friends won't follow a key that appeared a minute ago. So Nostr
-    Vault lets in the people your friends actually follow and keeps everyone else out. That circle of trust is
-    your web of trust, and you decide how far out it reaches.</p>
+<p>A Nostr account is just a key, and a script can make a thousand in a minute. Each one can mention you,
+    message you and turn up in your feeds.</p>
+<p>A spammer can't make friends, though: your friends won't follow a key made a minute ago. So Nostr Vault lets
+    in people your friends follow and keeps everyone else out. That is your web of trust, and you decide how far it
+    reaches.</p>
 </section>
 
 <section id="hops">
 <p class="eyebrow">How it works</p>
 <h2>Rings of follows, counted in hops</h2>
-<p>Picture yourself in the middle. The people you follow are the first ring around you, 1 hop out. The people
-    they follow are the second ring, 2 hops out. Each ring is far bigger than the one inside it: you might follow
-    200 people, and between them they might follow 50,000.</p>
+<p>People you follow are 1 hop out. People they follow are 2 hops out. Each ring is far bigger than the last: you
+    might follow 200 people who together follow 50,000.</p>
 
 <figure class="rings" style="margin: 26px auto 28px; max-width: 520px;">
 <svg viewBox="0 0 520 400" role="img" aria-labelledby="rings-title rings-desc" style="width: 100%; height: auto; display: block;">
@@ -61,46 +59,44 @@
 <figcaption style="margin-top: 8px; color: var(--text-secondary); font-size: 0.85rem; text-align: center;">Spam keys sit outside every ring, because nobody you know follows them.</figcaption>
 </figure>
 
-<p>The setting that draws the line is called Follow Distance. You'll find it in Settings, under Who Can Reach You,
-    on iPhone, iPad, Mac and Android. It decides who can reach your inbox and messages, and the same rings shape
-    your feeds, notifications and the WoT globe.</p>
+<p>The line is set by <strong>Follow Distance</strong>, in Settings under <strong>Who Can Reach You</strong>, on
+    iPhone, iPad, Mac and Android. It decides who can reach your inbox and messages; the same rings shape your
+    feeds, notifications and the WoT globe.</p>
 </section>
 
 <section id="steps">
 <p class="eyebrow">Choosing your distance</p>
 <h2>What each step gives you, and what it costs</h2>
-<p><strong>Only you</strong> is the quietest. Nobody but you and your own accounts on the device can reach your
-    inbox. You'll never see spam there, but you also won't hear from friends, even the ones you follow.</p>
-<p><strong>1 hop</strong> lets in the people you follow. Your inbox is everyone you chose and nobody you didn't.
-    The cost is that a friend of a friend, someone you've never followed, can't get a message to you.</p>
-<p><strong>2 hops</strong> is where the app starts. It adds the people your follows follow, which is how most
-    new people find you. To stop one careless follow from letting a stranger in, someone in that outer ring also
-    needs a few of your follows behind them: 3 by default. That number is the Minimum Followers setting, just
-    below Follow Distance. Raise it and fewer friends of friends get in; lower it and more do.</p>
-<p>Two things stay the same at every step. Anyone can still reply to or quote your own posts, and your own
-    posting is never limited. If a mention you expected never arrives, the sender is probably outside your rings:
-    follow them, or lower Minimum Followers, and they'll be let in when your web next rebuilds.</p>
+<ul>
+    <li><strong>Only you</strong>: only you and your other accounts on the device can reach your inbox. No spam,
+        but no friends either.</li>
+    <li><strong>1 hop</strong>: adds the people you follow. A friend of a friend you don't follow can't message
+        you.</li>
+    <li><strong>2 hops</strong> (default): adds the people your follows follow. Someone in this outer ring also
+        needs a few of your follows behind them: 3 by default, set by <strong>Minimum Followers</strong> just below
+        Follow Distance. Raise it to let in fewer friends of friends; lower it to let in more.</li>
+</ul>
+<p>At every step, anyone can still reply to or quote your own posts, and your own posting is never limited.</p>
+<p>Missing a mention you expected? The sender is probably outside your rings. Follow them or lower Minimum
+    Followers; they're let in at the next rebuild of your web.</p>
 </section>
 
 <section id="per-account">
 <p class="eyebrow">More than one account</p>
 <h2>Each account draws its own rings</h2>
-<p>Every account on the device has its own Follow Distance and Minimum Followers, and its rings are built from its
-    own follows only. Changing the setting changes the account you're on, and the new rings are ready once the
-    vault has rebuilt them. Your own accounts can always reach each other.</p>
+<p>Each account has its own Follow Distance and Minimum Followers, built from its own follows. A change applies to
+    the account you're on, once the vault rebuilds its rings. Your own accounts can always reach each other.</p>
 </section>
 
 <section id="far-rings">
 <p class="eyebrow">Past 2 hops</p>
 <h2>A desktop Vault can see further</h2>
-<p>Your inbox stops at 2 hops, but there's a world of good people beyond it. A phone can't sort through the
-    hundreds of thousands out there; a <a class="inline" href="/docs/mesh/desktop-vaults/">desktop Vault</a> on a
-    Mac or Linux box can. It gives people up to 6 hops out a score based on who in your web follows them, and
-    sends the scores to your phone over the mesh.</p>
-<p>Those scores feed the Discovery Reach slider in Settings &rarr; Feed. The best-scored far-off people then show up
-    in Underrated and Discover, and as Hop 3, Hop 4 and Hop 5 on the WoT globe. It's for finding people only:
-    nobody far out reaches your inbox this way. More in <a class="inline" href="/docs/web-of-trust/#far-rings">The
-    far rings</a>.</p>
-<p>The web app doesn't have Follow Distance yet. It always uses 2 hops, with its own Minimum Followers in that
-    browser.</p>
+<p>Your inbox stops at 2 hops. A <a class="inline" href="/docs/mesh/desktop-vaults/">desktop Vault</a> (Mac or
+    Linux box) can score people up to 6 hops out, by who in your web follows them, and send the scores to your
+    phone over the mesh.</p>
+<p>The scores feed the <strong>Discovery Reach</strong> slider in <span class="path">Settings &rarr; Feed</span>.
+    The best-scored people show up in <strong>Underrated</strong> and <strong>Discover</strong>, and as Hop 3, Hop 4
+    and Hop 5 on the WoT globe. This is for finding people only: nobody far out reaches your inbox. More in
+    <a class="inline" href="/docs/web-of-trust/#far-rings">The far rings</a>.</p>
+<p>The web app has no Follow Distance yet. It always uses 2 hops, with its own Minimum Followers per browser.</p>
 </section>

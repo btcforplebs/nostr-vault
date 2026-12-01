@@ -6,14 +6,14 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Share links — Nostr Vault Docs</title>
-    <meta name="description" content="How Nostr Vault share links work: Share and Copy Link make a nostrvault.app/thread/ link that opens the post in any browser as a guest, with a link preview card. Plus sharing photos into the app.">
+    <meta name="description" content="Share or copy a nostrvault.app link that opens a post in any browser, even without an account. Also: sharing photos and videos into Nostr Vault.">
     <link rel="canonical" href="https://nostrvault.app/docs/share-links/">
     <meta name="theme-color" content="#000000">
     <meta property="og:type" content="article">
     <meta property="og:site_name" content="Nostr Vault">
     <meta property="og:url" content="https://nostrvault.app/docs/share-links/">
     <meta property="og:title" content="Share links — Nostr Vault Docs">
-    <meta property="og:description" content="How Nostr Vault share links work: Share and Copy Link make a nostrvault.app/thread/ link that opens the post in any browser as a guest, with a link preview card. Plus sharing photos into the app.">
+    <meta property="og:description" content="Share or copy a nostrvault.app link that opens a post in any browser, even without an account. Also: sharing photos and videos into Nostr Vault.">
     <meta property="og:image" content="https://nostrvault.app/assets/og-image.jpg">
     <meta name="twitter:card" content="summary_large_image">
     <link rel="icon" type="image/png" href="/assets/haven_icon.png">
@@ -138,69 +138,64 @@
         <main class="docs-main">
             <p class="eyebrow">Media and sharing</p>
             <h1>Share a post <span>anyone can open</span>.</h1>
-            <p class="docs-lede">A Nostr Vault share link opens the post in any web browser. The person you send it to needs no account and nothing to install to read it.</p>
-            <div class="docs-onpage" role="navigation" aria-label="On this page"><p>On this page</p><ul><li><a href="#share-or-copy-a-link">Share or copy a link</a></li><li><a href="#the-link-preview">The link preview</a></li><li><a href="#opening-a-link-with-or-without-an-account">Opening a link, with or without an account</a></li><li><a href="#sharing-photos-into-nostr-vault">Sharing photos into Nostr Vault</a></li></ul></div>
+            <p class="docs-lede">Send a link that opens the post in any browser, no account needed.</p>
 
             <article class="docs-article">
                 <section id="share">
                 <p class="eyebrow">Sharing a post</p>
                 <h2 id="share-or-copy-a-link">Share or copy a link</h2>
-                <p>Open the <strong>&hellip;</strong> menu on any post.</p>
+                <p>Open the <strong>&hellip;</strong> menu on any post, then:</p>
                 <ul>
-                    <li><strong>Share</strong> opens your phone's or browser's share sheet, so you can send the link in a message,
-                        an email or another app. Where a browser has no share sheet, it copies the link. On Android it's titled
-                        <strong>Share Note</strong>.</li>
-                    <li><strong>Copy Link</strong> (Android and web: <strong>Copy link</strong>) puts the link on your
-                        clipboard and shows <strong>Link copied</strong>.</li>
+                    <li><strong>Share</strong> (Android: <strong>Share Note</strong>) opens the share sheet. In a browser with no
+                        share sheet, it copies the link.</li>
+                    <li><strong>Copy Link</strong> (Android and web: <strong>Copy link</strong>) copies it and shows
+                        <strong>Link copied</strong>.</li>
                 </ul>
-                <p>The link looks like <code>https://nostrvault.app/thread/nevent1&hellip;</code>. The
-                    <code>nevent</code> part names the post and its author, so the link works without any account and doesn't
-                    depend on one relay.</p>
-                <p>Articles, videos and other posts have a Share button too, and give the same kind of link. A live stream's
-                    link ends in <code>naddr1&hellip;</code> instead. Its &hellip; menu also has <strong>Share as a note</strong>,
-                    which starts a note saying "Live now: <em>host</em>" with the stream's live card.</p>
+                <p>The link looks like <code>https://nostrvault.app/thread/nevent1&hellip;</code>. It names the post and its
+                    author, so it needs no account and doesn't depend on one relay.</p>
+                <p>Articles, videos and other posts have a Share button with the same kind of link. A live stream's link ends
+                    in <code>naddr1&hellip;</code>. Its &hellip; menu also has <strong>Share as a note</strong>, which starts a
+                    note saying "Live now: <em>host</em>" with the stream's live card.</p>
                 </section>
 
                 <section id="preview">
                 <p class="eyebrow">In a chat or a feed</p>
                 <h2 id="the-link-preview">The link preview</h2>
-                <p>When you paste the link in a chat app or a social site, it shows a preview card: the author's name
-                    ("&hellip; on Nostr"), the start of the post, and the photo if the post has one.</p>
+                <p>Pasted in a chat app or social site, the link shows a card: the author's name ("&hellip; on Nostr"), the
+                    start of the post, and its photo if it has one.</p>
                 </section>
 
                 <section id="guest">
                 <p class="eyebrow">What they see</p>
                 <h2 id="opening-a-link-with-or-without-an-account">Opening a link, with or without an account</h2>
-                <p>The link opens the post in the Nostr Vault web app, in any normal browser.</p>
+                <p>The link opens the post in the Nostr Vault web app, in any browser.</p>
                 <ul>
-                    <li><strong>No account?</strong> They read the post and its replies as a guest. A bar at the bottom says
+                    <li><strong>No account:</strong> they read the post and replies as a guest. A bar says
                         <strong>Viewing as a guest</strong>, with <strong>Get the app</strong> and <strong>Sign in</strong>.
-                        They can open profiles and come back to the post. Hashtags and messages ask them to sign in.</li>
-                    <li><strong>Want to reply or like?</strong> Liking, replying, reposting and zapping need them to sign in.
-                        After signing in, the web app opens on the same post.</li>
-                    <li><strong>Already signed in</strong> to the web app in that browser? The post opens in their account.</li>
+                        They can open profiles and come back. Hashtags and messages ask them to sign in.</li>
+                    <li><strong>To like, reply, repost or zap</strong> they sign in; the web app then opens on the same post.</li>
+                    <li><strong>Already signed in</strong> in that browser: the post opens in their account.</li>
                 </ul>
-                <p>A guest visit keeps nothing. Nothing is signed, and nothing is saved in the browser once the tab is closed.</p>
-                <p>Photos load from their usual media server. If one can't be loaded there, the browser fetches it from the
-                    author's own device over the mesh. See <a class="inline" href="/docs/mesh/">The mesh</a>.</p>
+                <p>A guest visit signs nothing and keeps nothing once the tab is closed.</p>
+                <p>Photos load from their usual media server. If that fails, the browser fetches them from the author's own
+                    device over <a class="inline" href="/docs/mesh/">the mesh</a>.</p>
                 <div class="note">
                     <p><strong>Deleted posts.</strong> If the author deletes the post, the link says
-                        <strong>This post was deleted by its author.</strong> Anyone who already saw it may still have a copy, as
-                        with anything you post publicly on Nostr.</p>
+                        <strong>This post was deleted by its author.</strong> Anyone who already saw it may still have a copy.</p>
                 </div>
                 </section>
 
                 <section id="share-in">
                 <p class="eyebrow">The other direction</p>
                 <h2 id="sharing-photos-into-nostr-vault">Sharing photos into Nostr Vault</h2>
-                <p>You can also send photos and videos from your Photos app or gallery to Nostr Vault, to upload them to your
-                    media server (Blossom).</p>
+                <p>Send photos and videos from your Photos app or gallery to Nostr Vault to upload them to your media server
+                    (Blossom).</p>
                 <ul>
                     <li><strong>iPhone:</strong> pick up to 20 photos and 20 videos, tap Share, choose Nostr Vault, then
-                        <strong>Add to the upload queue</strong>. Open Nostr Vault, or tap the
-                        <strong>Ready to upload to your media servers</strong> notification, to finish the upload.</li>
-                    <li><strong>Android:</strong> share one or more photos or videos to Nostr Vault. The upload starts right
-                        away and shows <strong>Uploading to your media servers&hellip;</strong>. Set up your account first.</li>
+                        <strong>Add to the upload queue</strong>. To finish, open Nostr Vault or tap the
+                        <strong>Ready to upload to your media servers</strong> notification.</li>
+                    <li><strong>Android:</strong> set up your account first. Share one or more photos or videos to Nostr Vault;
+                        the upload starts at once and shows <strong>Uploading to your media servers&hellip;</strong>.</li>
                 </ul>
                 <p>Uploading needs a public media server; see <span class="path">Settings &rarr; Media Servers</span>.</p>
                 </section>

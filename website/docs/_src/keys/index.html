@@ -4,7 +4,7 @@
   "nav": "Keys and accounts",
   "section": "keys",
   "order": 1,
-  "description": "What your Nostr keys are, where Nostr Vault keeps them, and how to add accounts, switch between them, back up your secret key and remove a key.",
+  "description": "Find your Nostr keys in Nostr Vault, add and switch accounts, back up your secret key, change how an account signs, and remove a key or account.",
   "checked": "Nostr Vault 3.2.2 and the web app",
   "labels": {
     "ios": ["Accounts & Keys", "Add Account", "Npub", "Owner", "Remote Signer", "Local Key", "Switch to This Account", "Sign With",
@@ -20,21 +20,21 @@
 }
 -->
 <p>A Nostr account is a pair of keys. Nostr Vault keeps them on your device, or leaves the secret one with a signer
-    app, and never on a server.</p>
+    app, never on a server.</p>
 
 <h2>Two keys</h2>
 <ul>
-    <li><strong>Public key</strong> (starts with <code>npub</code>): your name on Nostr. Share it freely. With only
-        this, an app can show your feed but can't post as you.</li>
-    <li><strong>Secret key</strong> (starts with <code>nsec</code>): your password to Nostr. Anyone who has it can post
-        as you, forever. Nobody can reset it or recover it for you, not even us.</li>
+    <li><strong>Public key</strong> (<code>npub</code>): your name on Nostr. Share it freely. Alone, it can show your
+        feed but not post as you.</li>
+    <li><strong>Secret key</strong> (<code>nsec</code>): your password to Nostr. Anyone who has it can post as you,
+        forever. Nobody can reset or recover it, not even us.</li>
 </ul>
-<p>Nostr Vault can sign for you in two ways:</p>
+<p>Nostr Vault signs for you in one of two ways:</p>
 <ul>
-    <li><strong>A local key.</strong> Your secret key, locked with a password you choose (at least 8 characters), and
-        kept on this device only. A key locked this way starts with <code>ncryptsec</code>. This password locks your secret key.
-        It stays on this device only and is never sent to us or any server. We cannot recover or reset it. If you forget it, your saved secret key is your only way back in.</li>
-    <li><strong>A signer.</strong> A separate app holds your secret key and approves each post. Nostr Vault never sees
+    <li><strong>A local key:</strong> your secret key on this device only, locked with a password you choose (at least
+        8 characters). A locked key starts with <code>ncryptsec</code>. The password never leaves this device and we
+        can't reset it. If you forget it, your saved secret key is your only way back in.</li>
+    <li><strong>A signer:</strong> a separate app holds your secret key and approves each post. Nostr Vault never sees
         the key. See <a href="/docs/keys/signers/">Signers</a>.</li>
 </ul>
 
@@ -46,19 +46,18 @@
     <tr><td>Web</td><td>Settings &rarr; <span class="path">Accounts &amp; Keys</span></td></tr>
 </table></div>
 <p>Each account shows how it signs: <span class="ui">Local Key</span>, <span class="ui">Remote Signer</span>,
-    <span class="ui">Amber</span> (Android), or <span class="ui">No signing key</span> (read-only). The first account you set up is the
-    <span class="ui">Owner</span>: it's the one your vault belongs to.</p>
-<p>Tap an account to manage it. On iPhone, iPad and Mac it opens its own page; on Android its row opens in place.</p>
+    <span class="ui">Amber</span> (Android), or <span class="ui">No signing key</span> (read-only). The first account
+    you set up is the <span class="ui">Owner</span>, the one your vault belongs to.</p>
+<p>Tap an account to manage it: its own page on iPhone, iPad and Mac; its row opens in place on Android.</p>
 
 <h2 id="watch-only">Watch-only accounts</h2>
-<p>An account with only its npub can read, but not post, like or send messages. In your vault:</p>
+<p>An account with only its npub can read, but not post, like or message. In your vault:</p>
 <ul>
-    <li><strong>iPhone, iPad and Mac</strong> give it its own space, so the vault keeps its notes and uploads and
-        shares them like yours. It can't read your private notes or add to them.</li>
+    <li><strong>iPhone, iPad and Mac</strong> give it its own space: the vault keeps, uploads and shares its notes
+        like yours. It can't read or add to your private notes.</li>
     <li><strong>Android</strong> keeps it out of the vault until it has a key or signer on the phone.</li>
 </ul>
-<p>Add a key or signer and it reads the private side like the owner. Remove the key or signer again and it goes
-    back to watch-only. See <a class="inline" href="/docs/vault/#accounts">Every account on this device</a>.</p>
+<p>Add a key or signer and it reads the private side like the owner; remove it and it's watch-only again. See <a class="inline" href="/docs/vault/#accounts">Every account on this device</a>.</p>
 
 <div class="shots">
     <figure><img src="/docs/img/ios/accounts.webp" alt="Accounts &amp; Keys on iPhone" width="900" height="1957" loading="lazy"><figcaption>Accounts &amp; Keys on iPhone</figcaption></figure>
@@ -71,9 +70,8 @@
     <li>In <span class="ui">Accounts &amp; Keys</span>, tap <span class="ui">Add Account</span>.</li>
     <li>Paste the account's key.
         <ul>
-            <li><strong>iPhone, iPad and Mac</strong> take its npub. Then open the new account and tap
-                <span class="ui">Import Private Key</span> or <span class="ui">Connect Remote Signer</span> to post with
-                it.</li>
+            <li><strong>iPhone, iPad and Mac</strong> take its npub. To post with it, open the new account and tap
+                <span class="ui">Import Private Key</span> or <span class="ui">Connect Remote Signer</span>.</li>
             <li><strong>Android</strong> takes an npub, an nsec or an ncryptsec, or
                 <span class="ui">Connect Remote Signer (NIP-46)</span>.</li>
             <li><strong>Web</strong> signs in with the account's own extension or bunker. The account you're using
@@ -87,21 +85,21 @@
 
 <h2 id="switch">Switch accounts</h2>
 <ul>
-    <li><strong>iPhone:</strong> hold your picture in the middle of the tab bar and pick an account. It only opens
-        when you have more than one.</li>
+    <li><strong>iPhone:</strong> hold your picture in the middle of the tab bar and pick an account (only with more
+        than one).</li>
     <li><strong>Mac:</strong> click your picture at the top of the rail and pick an account.</li>
     <li><strong>Everywhere:</strong> open the account in <span class="ui">Accounts &amp; Keys</span> and tap
         <span class="ui">Switch to This Account</span>.</li>
 </ul>
-<p>A post is always sent from the account that was active when you tapped Post.</p>
+<p>A post always goes from the account that was active when you tapped Post.</p>
 
 <h2 id="backup">Back up your secret key</h2>
-<p>Do this once, right after you make an account, and keep the key in a password manager.</p>
+<p>Do this once, right after you make an account.</p>
 <ol class="steps">
     <li>Open the account in <span class="ui">Accounts &amp; Keys</span>.</li>
-    <li>Tap <span class="ui">Reveal Key</span> (Android: <span class="ui">Reveal Private Key</span>). The app checks
-        it's you with Face ID, Touch ID or your device passcode, then asks for the key's password.</li>
-    <li>Copy the key into your password manager. Don't paste it into a chat, a note or a screenshot.</li>
+    <li>Tap <span class="ui">Reveal Key</span> (Android: <span class="ui">Reveal Private Key</span>).</li>
+    <li>Confirm with Face ID, Touch ID or your device passcode, then enter the key's password.</li>
+    <li>Copy the key into a password manager. Never into a chat, a note or a screenshot.</li>
 </ol>
 <div class="shots">
     <figure><img src="/docs/img/ios/reveal-key.webp" alt="Reveal Private Key, still locked" width="900" height="1957" loading="lazy"><figcaption>Reveal Private Key, still locked</figcaption></figure>
@@ -110,16 +108,16 @@
 <div class="note"><p>With a signer, there's no key to reveal here. Back it up in the signer app.</p></div>
 
 <h2 id="secrets">Other secrets the app keeps</h2>
-<p>Your wallet connection and your signer links are secrets too: whoever has them can spend from your wallet or ask your signer to sign. Since 3.2.2 they're no longer
-    in the app's settings file. On iPhone, iPad and Mac they're in the Keychain, on this device only. On Android
-    they're in the phone's encrypted key store. They move there by themselves the first time you open 3.2.2.</p>
+<p>Your wallet connection and signer links are secrets too: whoever has them can spend from your wallet or ask
+    your signer to sign. Since 3.2.2 they're out of the settings file: in the Keychain on this device (iPhone, iPad and
+    Mac) or the phone's encrypted key store (Android). They moved there by themselves the first time you opened
+    3.2.2.</p>
 
 <h2 id="method">Change how an account signs</h2>
 <ul>
     <li><span class="ui">Import Private Key</span> adds a local key to an account that only had a public key or a
         signer. Tick <span class="ui">Encrypt with Password</span> to lock it.</li>
-    <li><span class="ui">Connect Remote Signer</span> adds a signer. It must hold this account's key; a signer for
-        another account is refused.</li>
+    <li><span class="ui">Connect Remote Signer</span> adds a signer. It must hold this account's key.</li>
     <li>With both, <span class="ui">Sign With</span> (Android: <span class="ui">Signing</span>) picks which one
         signs.</li>
 </ul>
@@ -131,34 +129,32 @@
     <li><span class="ui">Disconnect Remote Signer</span> drops the signer's connection. Reconnecting needs a fresh
         bunker link.</li>
     <li><strong>iPhone, iPad and Mac:</strong> <span class="ui">Delete Account</span>, at the bottom of the account's
-        page, deletes the account, and any key or signer for it, from this device. For your main account it deletes
-        this device's vault too. Type DELETE to confirm (<span class="ui">Type DELETE to confirm</span>). Nothing is
-        sent to relays, so your account and posts carry on everywhere else, and you need the key again to sign back
-        in.</li>
-    <li><strong>Android and web:</strong> <span class="ui">Remove Account</span> does the same: it takes the account,
-        and any key or signer for it, off this device. Nothing on the relays changes.</li>
+        page, deletes the account and its key or signer from this device (for your main account, this device's vault
+        too). Confirm at <span class="ui">Type DELETE to confirm</span>.</li>
+    <li><strong>Android and web:</strong> <span class="ui">Remove Account</span> does the same.</li>
 </ul>
+<p>Nothing is sent to relays: your account and posts carry on everywhere else, and you need the key to sign back
+    in.</p>
 
 <h2 id="leave">Leave Nostr Forever</h2>
 <p>On iPhone, iPad and Mac only, <span class="path">Settings &rarr; Advanced &rarr; Danger Zone &rarr; Leave Nostr
     Forever</span> closes your main account for good, not just on this device:</p>
 <ul>
-    <li>It publishes an empty profile, marked deleted, and a NIP-62 request asking every relay to erase the
-        account's events, to every relay the account uses and to your vault. Then it wipes everything on this
-        device.</li>
-    <li>Three warning screens come first. On the last, type the account's name (or the first 12 characters of its
+    <li>Get through three warning screens. On the last, type the account's name (or the first 12 characters of its
         npub) and hold <span class="ui">Hold to Leave Nostr Forever</span> for three seconds.</li>
-    <li>A relay may ignore the request, and copies other people or apps saved can't be called back. If no relay
-        takes it, you can try again or delete from this device only.</li>
+    <li>It sends an empty profile marked deleted, plus a NIP-62 request to erase the account's events, to every
+        relay the account uses and to your vault. Then it wipes this device.</li>
+    <li>A relay may ignore the request, and copies others saved can't be called back. If no relay takes it, try
+        again or delete from this device only.</li>
 </ul>
 <div class="note"><p>This can't be undone. Your key still exists, but the account shows as deleted. To stop using
     Nostr Vault on one device only, use <span class="ui">Delete Account</span> instead.</p></div>
 
 <h2 id="relay-list">Your relay list</h2>
-<p>Your relay list (NIP-65) tells other Nostr apps which relays you read from and write to, so they can find your
-    posts and reach you. There is no separate publish button any more: the list is published only when you tap
-    <span class="ui">Save</span> in Settings → <span class="ui">Relays</span> (on the web,
-    <span class="ui">Save and publish</span>). Your DM inbox list is published by the same Save.</p>
+<p>Your relay list (NIP-65) tells other Nostr apps where to find your posts and reach you. It's published only
+    when you tap <span class="ui">Save</span> in Settings → <span class="ui">Relays</span> (web:
+    <span class="ui">Save and publish</span>), together with your DM inbox list. There's no separate publish
+    button.</p>
 
 <h2>Next</h2>
 <ul>
