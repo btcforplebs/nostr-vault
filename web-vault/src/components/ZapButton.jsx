@@ -27,13 +27,13 @@ let zapsShown = 0
 
 /** zap(), with its pill from "Zapping" to "Zapped" or "Zap failed". Each zap keeps its own pill, as two zaps in a row
  *  each get theirs on the iPhone. Throws what zap() threw. `pay` is for tests. */
-export async function zapWithFeedback(ctx, { recipient, note, sats, name, comment = "" }, pay = zap) {
+export async function zapWithFeedback(ctx, { recipient, note, sats, name, comment = "", item = null }, pay = zap) {
   const key = `zap:${++zapsShown}`, who = name || recipient.slice(0, 8)
   showToast({ key, ...zapFeedback("sending", who, sats) })
   try {
     // An article (any addressable note) is zapped by its address too, so clients counting by address see it.
     const address = note ? addressOf(note) ?? undefined : undefined
-    await pay(ctx, { recipient, note, sats, ...(comment ? { comment } : {}), ...(address ? { address } : {}) })
+    await pay(ctx, { recipient, note, sats, ...(comment ? { comment } : {}), ...(address ? { address } : {}), ...(item ? { item } : {}) })
     showToast({ key, ...zapFeedback("sent", who, sats) })
   } catch (e) {
     showToast({ key, ...zapFeedback("failed", who, sats) })
@@ -55,7 +55,8 @@ export function useWallet() {
  * profile shows nothing. `note` zaps that note's author for it; `pubkey` alone zaps the person. `pickFirst`: a tap opens
  * the amounts with your default filled in, as the iPhone's article reader does (ArticleReaderView zapSheetContext).
  */
-export function ZapButton({ note, pubkey, pickFirst = false }) {
+/** `item`: what an Audio zap is about (Audio plan B8, readers/audio-zap-item.js audioZapItem). */
+export function ZapButton({ note, pubkey, pickFirst = false, item = null }) {
   const ctx = actionContext()
   const wallet = useWallet()
   const id = note?.id
@@ -98,7 +99,7 @@ export function ZapButton({ note, pubkey, pickFirst = false }) {
     setPicking(false)
     setState("busy")
     try {
-      await zapWithFeedback(ctx, { recipient, note, sats: amount, name: profile?.name, comment })
+      await zapWithFeedback(ctx, { recipient, note, sats: amount, name: profile?.name, comment, ...(item ? { item } : {}) })
       setState("sent")
     } catch (e) {
       setState({ error: String(e?.message ?? e) })

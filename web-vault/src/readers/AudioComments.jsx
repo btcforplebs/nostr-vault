@@ -9,6 +9,7 @@ import { useGateWeb } from "../components/useGateWeb.js"
 import { AuthorName } from "../components/NoteCard.jsx"
 import { followOutboxes } from "../net/relay-suggestions.js"
 import { fetchProfiles } from "../net/profiles.js"
+import { AudioZap } from "./AudioZap.jsx"
 import { commentTemplate, likeTemplate, loadCommentEvents, tallyComments } from "./audio-comments.js"
 
 export function AudioComments({ target }) {
@@ -84,20 +85,22 @@ export function AudioComments({ target }) {
         ? <p class="muted small">{loading ? "Loading comments…" : "No comments from your web yet."}</p>
         : <ul class="audio-comment-list">{tally.comments.map(c => (
             <li key={c.id}>
-              <Comment c={c} onReply={canSign ? () => setReplyTo(c) : null} />
-              {(tally.replies.get(c.id) ?? []).map(r => <div class="audio-reply" key={r.id}><Comment c={r} /></div>)}
+              <Comment c={c} onReply={canSign ? () => setReplyTo(c) : null} zapTarget={c.pubkey !== me ? target : null} />
+              {(tally.replies.get(c.id) ?? []).map(r => <div class="audio-reply" key={r.id}><Comment c={r} zapTarget={r.pubkey !== me ? target : null} /></div>)}
             </li>
           ))}</ul>}
     </section>
   )
 }
 
-function Comment({ c, onReply = null }) {
+function Comment({ c, onReply = null, zapTarget = null }) {
   return (
     <div class="audio-comment">
       <span class="small"><strong><AuthorName pubkey={c.pubkey} /></strong> <span class="muted">{new Date(c.createdAt * 1000).toLocaleDateString()}</span></span>
       <p>{c.content}</p>
       {onReply && <button type="button" class="link small" onClick={onReply}>Reply</button>}
+      {/* Pays the commenter and names the comment and its song or episode (B8). */}
+      {zapTarget && <AudioZap pubkey={c.pubkey} target={zapTarget} commentId={c.id} />}
     </div>
   )
 }
