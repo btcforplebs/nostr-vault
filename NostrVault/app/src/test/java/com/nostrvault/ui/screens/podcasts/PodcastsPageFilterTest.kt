@@ -17,8 +17,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * The Podcasts page's search, Show, Sort and "Show all" caps
- * (RESEARCH/NV_PODCASTS_PAGE_UX_2026_12_01.md §2). Apple: PodcastsPageFilterTests.swift.
+ * The Podcasts page's shelves, search and "Show all" caps
+ * (RESEARCH/NV_PODCASTS_MUSIC_STYLE_2026_12_01.md §2). Apple: PodcastsPageFilterTests.swift.
  */
 class PodcastsPageFilterTest {
     private val web = PodcastDiscoveryRing.WEB
@@ -45,10 +45,9 @@ class PodcastsPageFilterTest {
         found: PodcastDiscoveryResult = PodcastDiscoveryResult(),
         feeds: Map<String, PodcastFeed> = emptyMap(),
         query: String = "",
-        show: PodcastsShow = PodcastsShow.ALL,
-        sort: PodcastsSort = PodcastsSort.MOST_SHARED,
         expanded: Set<String> = emptySet(),
-    ) = PodcastsPageFilter.build(mine, found, { feeds[it] }, query, show, sort, expanded)
+        skip: PodcastsPeopleSkip = PodcastsPeopleSkip(),
+    ) = PodcastsPageFilter.build(mine, found, { feeds[it] }, query, expanded, skip = skip)
 
     @Test
     fun searchNeedsEveryWordIgnoringCase() {
@@ -60,45 +59,46 @@ class PodcastsPageFilterTest {
 
     @Test
     fun discoveredRowsSplitByRingAndCap() {
-        val shows = (1..10).map { nostr(it, "Web $it", web) } + (11..17).map { nostr(it, "Hop $it", hop2) }
+        val shows = (1..14).map { nostr(it, "Web $it", web) } + (15..28).map { nostr(it, "Hop $it", hop2) }
         val page = build(found = PodcastDiscoveryResult(shows = shows))
-        assertEquals(8, page.follows.rows.size)
-        assertEquals(10, page.follows.total)
+        assertEquals(12, page.follows.rows.size)
+        assertEquals(14, page.follows.total)
         assertTrue(page.follows.hasMore)
-        assertEquals(5, page.hop2.rows.size)
-        assertEquals(7, page.hop2.total)
-        assertTrue(page.hop2.rows.all { it.people.ring == hop2 })
+        assertEquals(12, page.tryNew.rows.size)
+        assertEquals(14, page.tryNew.total)
+        assertTrue(page.tryNew.rows.all { it.people.ring == hop2 })
 
         val open = build(found = PodcastDiscoveryResult(shows = shows), expanded = setOf(PodcastsPageFilter.Section.FOLLOWS))
-        assertEquals(10, open.follows.rows.size)
+        assertEquals(14, open.follows.rows.size)
         assertFalse(open.follows.hasMore)
-        assertEquals(5, open.hop2.rows.size)
+        assertEquals(12, open.tryNew.rows.size)
     }
 
     @Test
-    fun showChoiceHidesOtherSections() {
-        val found = PodcastDiscoveryResult(
-            shows = listOf(nostr(1, "A", web), nostr(2, "B", hop2)),
-            mentions = listOf(
-                PodcastMention(PodcastId.Episode("x"), hint = "https://fountain.fm/x", people = people(web, 1)),
-                PodcastMention(PodcastId.Episode("y"), hint = "https://fountain.fm/y", people = people(hop2, 1)),
-            ),
+    fun peopleShelfRanksSharersSignersAndHostsYouDontFollow() {
+        val me = "%064x".format(900)
+        val friend = "%064x".format(901)
+        val host = "%064x".format(902)
+        val shows = listOf(
+            nostr(1, "A", web).let { it.copy(hosts = listOf(host, friend), people = PodcastDiscoveryPeople(listOf(me, friend), web)) },
+            nostr(2, "B", hop2).let { it.copy(hosts = listOf(host), people = PodcastDiscoveryPeople(listOf("%064x".format(903)), hop2)) },
         )
-        val mine = listOf(PodcastsMyShow(PodcastSubscription.Feed("https://m/feed"), "Mine"))
-        val onlyMine = build(mine, found, show = PodcastsShow.MINE)
-        assertEquals(1, onlyMine.myShows.size)
-        assertEquals(0, onlyMine.follows.total + onlyMine.hop2.total + onlyMine.mentions.total)
+        val people = build(found = PodcastDiscoveryResult(shows = shows), skip = PodcastsPeopleSkip(me = me, follows = setOf(friend))).people
+        // host is in both shows; the two show keys and B's sharer once each; me and the follow are left out.
+        assertEquals(PodcastPerson(host, 2), people.first())
+        assertEquals(listOf("%064x".format(1), "%064x".format(903), "%064x".format(2)), people.drop(1).map { it.pubkey })
+        assertFalse(people.any { it.pubkey == me || it.pubkey == friend })
+        assertEquals(4, people.size)
+    }
 
-        val follows = build(mine, found, show = PodcastsShow.FOLLOWS)
-        assertTrue(follows.myShows.isEmpty())
-        assertFalse(follows.showMine)
-        assertEquals(1, follows.follows.total)
-        assertEquals(0, follows.hop2.total)
-        assertEquals("x", follows.mentions.rows.single().podcastId.guid)
-
-        val hop = build(mine, found, show = PodcastsShow.HOP2)
-        assertEquals(1, hop.hop2.total)
-        assertEquals("y", hop.mentions.rows.single().podcastId.guid)
+    @Test
+    fun mentionsAreNotOnThePage() {
+        val found = PodcastDiscoveryResult(
+            mentions = listOf(PodcastMention(PodcastId.Episode("x"), hint = "https://fountain.fm/x", people = people(web, 1))),
+        )
+        val page = build(found = found)
+        assertTrue(page.isEmpty)
+        assertTrue(page.discoveryEmpty)
     }
 
     @Test
@@ -122,22 +122,6 @@ class PodcastsPageFilterTest {
     }
 
     @Test
-    fun sortsRecentlySharedAndNewestEpisode() {
-        val found = PodcastDiscoveryResult(
-            shows = listOf(
-                nostr(1, "Most", web, latest = 10, episodeAt = null),
-                nostr(2, "Recent", web, latest = 300, episodeAt = 50),
-                nostr(3, "NewEp", web, latest = 20, episodeAt = 900),
-            ),
-        )
-        val titles = { s: PodcastsSort -> build(found = found, sort = s).follows.rows.map { (it as PodcastsFound.Nostr).show.title } }
-        assertEquals(listOf("Most", "Recent", "NewEp"), titles(PodcastsSort.MOST_SHARED))
-        assertEquals(listOf("Recent", "NewEp", "Most"), titles(PodcastsSort.RECENTLY_SHARED))
-        // Rows with no known episode keep Most shared order below the dated ones.
-        assertEquals(listOf("NewEp", "Recent", "Most"), titles(PodcastsSort.NEWEST_EPISODE))
-    }
-
-    @Test
     fun newEpisodesAreNewestFirstAcrossShowsAndCapped() {
         val a = parsed("Alpha", 100, 400, 700)
         val b = parsed("Beta", 200, 500, 800, 900)
@@ -151,7 +135,14 @@ class PodcastsPageFilterTest {
         assertEquals(7, page.newEpisodes.total)
         assertEquals(listOf(900L, 800L, 700L, 500L, 400L), page.newEpisodes.rows.map { it.published })
         assertEquals(listOf("Beta 2"), build(mine, query = "beta 2").newEpisodes.rows.map { it.title })
-        // My shows sort by their newest episode under Newest episode; an unloaded show stays last.
-        assertEquals(listOf("Beta", "Alpha", "Podcast on Nostr"), build(mine, sort = PodcastsSort.NEWEST_EPISODE).myShows.map { it.title })
+    }
+
+    @Test
+    fun newEpisodesAddFollowsNostrShowsButNotHop2() {
+        val a = parsed("Alpha", 100, 400)
+        val mine = PodcastsMyShow.of(listOf(PodcastSubscription.Feed("https://a/feed")), feed = { a }, nostr = { null })
+        val found = PodcastDiscoveryResult(shows = listOf(nostr(1, "Web", web, episodeAt = 500), nostr(2, "Hop", hop2, episodeAt = 900)))
+        val page = build(mine, found)
+        assertEquals(listOf(500L, 400L, 100L), page.newEpisodes.rows.map { it.published })
     }
 }

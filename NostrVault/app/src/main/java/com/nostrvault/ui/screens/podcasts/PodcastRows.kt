@@ -109,6 +109,14 @@ object PodcastPeopleLine {
         if (others <= 0) return "$verb by $name"
         return "$verb by $name and $others other${if (others == 1) "" else "s"}"
     }
+
+    /** A shelf tile's subtitle: "Alice" or "Alice and 33 others". */
+    fun who(people: PodcastDiscoveryPeople, profiles: Map<String, FeedProfile>): String {
+        val first = people.pubkeys.firstOrNull() ?: return ""
+        val name = profiles[first]?.bestName?.takeIf { it.isNotBlank() } ?: "Someone"
+        val others = people.count - 1
+        return if (others <= 0) name else "$name and $others other${if (others == 1) "" else "s"}"
+    }
 }
 
 /** Dates, lengths and hosts as the tab writes them. Apple twin: PodcastFormat. */

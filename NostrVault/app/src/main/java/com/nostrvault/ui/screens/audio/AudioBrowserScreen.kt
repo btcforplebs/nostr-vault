@@ -19,7 +19,6 @@ import com.nostrvault.ui.screens.music.MusicActions
 import com.nostrvault.ui.screens.music.MusicScreen
 import com.nostrvault.ui.screens.music.MusicToolbarButtons
 import com.nostrvault.ui.screens.podcasts.PodcastsTabScreen
-import com.nostrvault.ui.screens.podcasts.PodcastsToolbarButtons
 import com.nostrvault.ui.theme.LocalNostrVaultColors
 
 /**
@@ -53,17 +52,14 @@ fun AudioBrowserScreen(actions: MusicActions, contentPadding: PaddingValues) {
         )
         when (tab) {
             AudioTab.MUSIC -> MusicScreen(actions = actions, contentPadding = below)
-            AudioTab.PODCASTS -> PodcastsTabScreen(Modifier.padding(below))
+            AudioTab.PODCASTS -> PodcastsTabScreen(actions.onOpenProfile, Modifier.padding(below))
         }
     }
 }
 
-/** The Audio feed's toolbar: Music's controls on the Music tab, the Show/Sort menu on the Podcasts tab. iOS: AudioToolbarButtons. */
+/** The Audio feed's toolbar: Music's controls on the Music tab; Podcasts has none, like Music's shelves. iOS: AudioToolbarButtons. */
 @Composable
 fun AudioToolbarButtons() {
     val tab by AudioTabState.tab.collectAsState()
-    when (tab) {
-        AudioTab.MUSIC -> MusicToolbarButtons()
-        AudioTab.PODCASTS -> PodcastsToolbarButtons()
-    }
+    if (tab == AudioTab.MUSIC) MusicToolbarButtons()
 }

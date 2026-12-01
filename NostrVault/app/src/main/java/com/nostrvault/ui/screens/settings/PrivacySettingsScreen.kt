@@ -77,6 +77,10 @@ fun PrivacySettingsScreen(
 
             OpenLinksSection()
 
+            Spacer(Modifier.height(20.dp))
+
+            PodcastShareSettingsSection()
+
             Spacer(Modifier.height(32.dp))
         }
     }
