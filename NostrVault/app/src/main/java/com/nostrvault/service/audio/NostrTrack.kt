@@ -28,6 +28,8 @@ data class NostrTrack(
     val isPreview: Boolean,
     /** Where the full song lives, for a preview. */
     val pageUrl: String?,
+    /** Its `t` tags, lowercase, so a muted hashtag hides it. */
+    val hashtags: List<String> = emptyList(),
 ) {
     /** `kind:pubkey:d`, the address comments and zaps point at. */
     val address: String get() = "$kind:$pubkey:$d"
@@ -69,6 +71,8 @@ data class NostrTrack(
                 wavlakeId = if (isWavlake) d.lowercase() else null,
                 isPreview = preview,
                 pageUrl = if (preview) fullSongPage(first("alt")) else null,
+                hashtags = tags.filter { it.size >= 2 && it[0] == "t" }.map { it[1].trim().lowercase().removePrefix("#") }
+                    .filter { it.isNotEmpty() }.distinct(),
             )
         }
 
@@ -84,6 +88,17 @@ data class NostrTrack(
             tracks.groupBy { it.address }
                 .map { (_, versions) -> versions.maxWith(compareBy<NostrTrack> { it.createdAt }.thenByDescending { it.eventId }) }
                 .sortedWith(compareByDescending<NostrTrack> { it.createdAt }.thenBy { it.eventId })
+
+        /**
+         * Hidden by the mute list: a muted word in its title, artist or album, a muted hashtag, or its event id as
+         * a muted thread. iOS: the WebGate subject in NostrMusicSource.
+         */
+        fun isMuted(track: NostrTrack, mutes: com.nostrvault.data.model.MuteRules): Boolean =
+            !mutes.isEmpty && mutes.hides(
+                id = track.eventId,
+                content = listOfNotNull(track.title, track.artist, track.album).joinToString(" "),
+                tags = track.hashtags.map { listOf("t", it) },
+            )
 
         /** Drops the songs Wavlake's own catalog already shows (by track id). */
         fun removingWavlake(tracks: List<NostrTrack>, ids: Set<String>): List<NostrTrack> {

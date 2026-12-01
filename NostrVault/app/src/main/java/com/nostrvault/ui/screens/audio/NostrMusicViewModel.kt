@@ -3,6 +3,7 @@ package com.nostrvault.ui.screens.audio
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nostrvault.data.local.ConfigStore
+import com.nostrvault.data.model.muteRulesForActiveAccount
 import com.nostrvault.data.model.FeedProfile
 import com.nostrvault.relay.HavenBridge
 import com.nostrvault.service.NostrService
@@ -27,7 +28,7 @@ import javax.inject.Inject
 
 /**
  * Songs your follows posted on Nostr (Audio plan B3): kinds 36787 and 31337, read from each author's own relays
- * ([NostrMusicRelayPlan]), for follows you have not blocked. No per-author cap (Logen 2026-12-01). Songs Wavlake's
+ * ([NostrMusicRelayPlan]), for follows you have not blocked, minus songs your mute list hides. No per-author cap (Logen 2026-12-01). Songs Wavlake's
  * own catalog already shows are dropped by track id. iOS: Services/Audio/NostrMusicSource.swift.
  */
 @HiltViewModel
@@ -77,7 +78,9 @@ class NostrMusicViewModel @Inject constructor(
 
     /** Judges again (a block, Wavlake's lists arriving) without a new fetch. */
     fun publish(blocked: Set<String>, wavlakeIds: Set<String>) {
-        val shown = received.filter { it.pubkey !in blocked.map(String::lowercase) }
+        val mutes = configStore.config.value.muteRulesForActiveAccount()
+        val lowerBlocked = blocked.map(String::lowercase).toSet()
+        val shown = received.filter { it.pubkey !in lowerBlocked && !NostrTrack.isMuted(it, mutes) }
         _tracks.value = NostrTrack.removingWavlake(NostrTrack.latest(shown), wavlakeIds)
     }
 
