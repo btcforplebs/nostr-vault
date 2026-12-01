@@ -22,8 +22,12 @@ enum AudioSource: Hashable {
         }
     }
 
-    /// Speed is offered only where skipping by seconds is.
-    var allowsSpeed: Bool { skipsBySeconds }
+    /// Speed is for episodes. A web page keeps its own speed control: the
+    /// page driver only plays, pauses and seeks (Audio plan B9).
+    var allowsSpeed: Bool {
+        if case .episode = self { return true }
+        return false
+    }
 
     /// An episode picks up where you left it. A web page keeps its own
     /// place, and songs start over.

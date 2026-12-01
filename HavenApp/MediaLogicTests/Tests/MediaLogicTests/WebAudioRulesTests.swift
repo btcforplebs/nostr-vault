@@ -26,3 +26,37 @@ final class WebAudioRulesTests: XCTestCase {
         XCTAssertTrue(WebAudioRules.keepsOnMinimize(nil, pagePlays: true))
     }
 }
+
+/// Audio plan B9 PR 3: what the pill and the lock screen show for a page.
+final class WebPillInfoTests: XCTestCase {
+    private func state(title: String = "", artist: String = "", artwork: String? = nil,
+                       duration: Double? = 1800, live: Bool = false) -> WebMediaDriver.State {
+        WebMediaDriver.State(found: true, playing: true, hasPlayed: true, currentTime: 10, duration: duration,
+                             live: live, kind: "audio", title: title, artist: artist, album: "", artwork: artwork,
+                             mediaCount: 1, crossOriginFrames: 0)
+    }
+
+    func testMediaSessionWins() {
+        let info = WebAudioRules.info(state(title: "Episode 12", artist: "The Show", artwork: "https://a/l.jpg"),
+                                      pageTitle: "Fountain", host: "fountain.fm")
+        XCTAssertEqual(info, WebPillInfo(title: "Episode 12", artist: "The Show",
+                                         artworkURL: URL(string: "https://a/l.jpg"), duration: 1800, isLive: false))
+    }
+
+    func testFallsBackToPageTitleAndHost() {
+        let info = WebAudioRules.info(state(), pageTitle: "  My page ", host: "example.com")
+        XCTAssertEqual(info.title, "My page")
+        XCTAssertEqual(info.artist, "example.com")
+        XCTAssertEqual(WebAudioRules.info(nil, pageTitle: "", host: "").title, "Web page")
+        XCTAssertEqual(WebAudioRules.info(state(), pageTitle: "", host: "radio.example").artist, "",
+                       "the host is the title then, not shown twice")
+    }
+
+    func testOnlyWebArtworkAndLiveHasNoLength() {
+        XCTAssertNil(WebAudioRules.info(state(artwork: "data:image/png;base64,AAA"), pageTitle: "", host: "h").artworkURL)
+        XCTAssertNil(WebAudioRules.info(state(artwork: "javascript:alert(1)"), pageTitle: "", host: "h").artworkURL)
+        let live = WebAudioRules.info(state(duration: nil, live: true), pageTitle: "Radio", host: "h")
+        XCTAssertTrue(live.isLive)
+        XCTAssertNil(live.duration)
+    }
+}

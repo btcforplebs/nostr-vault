@@ -176,6 +176,8 @@ final class MusicPlayerService: ObservableObject {
 
     func play(tracks: [PlayerTrack], startAt startIndex: Int = 0) {
         guard tracks.indices.contains(startIndex) else { return }
+        // One thing at a time: a minimized web page closes.
+        if current?.source == .web { WebAudioSession.shared.close() }
         liveStream = nil
         isShuffled = false
         unshuffledQueue = []
@@ -235,6 +237,13 @@ final class MusicPlayerService: ObservableObject {
     func resume() {
         guard let track = current else { return }
         pausedByInterruption = false
+        if track.source == .web {
+            activateSession()
+            WebAudioSession.shared.play()
+            isPlaying = true
+            updateNowPlaying()
+            return
+        }
         // A live stream picks up where the broadcast is now. Its paused item
         // was left behind the live window — another app playing video stops
         // ours, and on coming back `play()` on that item did nothing — so it
@@ -272,6 +281,7 @@ final class MusicPlayerService: ObservableObject {
         noteResumePosition(flush: true)
         pausedByInterruption = false
         interruptedWhilePlaying = false
+        if current?.source == .web { WebAudioSession.shared.pause() }
         player.pause()
         isPlaying = false
         updateNowPlaying()
@@ -296,7 +306,11 @@ final class MusicPlayerService: ObservableObject {
     }
 
     func seek(to seconds: Double) {
-        player.seek(to: CMTime(seconds: max(0, seconds), preferredTimescale: 600))
+        if current?.source == .web {
+            WebAudioSession.shared.seek(to: max(0, seconds))
+        } else {
+            player.seek(to: CMTime(seconds: max(0, seconds), preferredTimescale: 600))
+        }
         elapsed = max(0, seconds)
         noteResumePosition()
         updateNowPlaying()
@@ -315,6 +329,8 @@ final class MusicPlayerService: ObservableObject {
 
     /// Stops and clears the queue; the mini player goes away.
     func stop() {
+        // ✕ on a web page closes it: paused, blanked and let go.
+        if current?.source == .web { WebAudioSession.shared.close() }
         noteResumePosition(flush: true)
         pendingResume = nil
         player.pause()
@@ -331,6 +347,65 @@ final class MusicPlayerService: ObservableObject {
         duration = 0
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
         deactivateSession()
+    }
+
+    // MARK: - A minimized web page (Audio plan B9)
+
+    /// A minimized page that plays becomes the player's one item: the pill,
+    /// the lock screen and the one-at-a-time rule come from here, and the
+    /// page itself is driven through `WebAudioSession`.
+    func playWeb(_ state: WebMediaDriver.State?, pageTitle: String, host: String) {
+        if current?.source != .web {
+            player.pause()
+            player.replaceCurrentItem(with: nil)
+            liveStream = nil
+            videoHandOff = nil
+            awaitsHandOffSeek = false
+            pendingResume = nil
+            isShuffled = false
+            unshuffledQueue = []
+            queue = [WebAudioRules.track(state, pageTitle: pageTitle, host: host)]
+            index = 0
+            rate = 1
+            elapsed = state?.currentTime ?? 0
+            duration = state?.duration ?? 0
+            activateSession()
+            refreshRemoteCommandStates()
+            loadArtwork(for: queue[0])
+        }
+        webStateChanged(state, pageTitle: pageTitle, host: host)
+    }
+
+    /// The page's latest answer (polled every half second).
+    func webStateChanged(_ state: WebMediaDriver.State?, pageTitle: String, host: String) {
+        guard let state, let old = current, old.source == .web else { return }
+        let track = WebAudioRules.track(state, pageTitle: pageTitle, host: host)
+        let changed = track != old
+        if changed { queue[index] = track }
+        if track.artworkURL != old.artworkURL { loadArtwork(for: track) }
+        if track.isLive != old.isLive { refreshRemoteCommandStates() }
+        let expected = elapsed + (isPlaying ? 0.5 * Double(rate) : 0)
+        let jumped = abs(state.currentTime - expected) > 1.5
+        elapsed = state.currentTime
+        duration = state.duration ?? 0
+        let playingChanged = state.playing != isPlaying
+        if playingChanged { isPlaying = state.playing }
+        // The system runs the lock screen's clock on its own between these.
+        if changed || jumped || playingChanged { updateNowPlaying() }
+    }
+
+    /// The page went back to the browser screen: off the player, the page
+    /// itself untouched.
+    func detachWebSource() {
+        guard current?.source == .web else { return }
+        artworkTask?.cancel()
+        artwork = nil
+        queue = []
+        index = 0
+        isPlaying = false
+        elapsed = 0
+        duration = 0
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
     }
 
     // MARK: - Loading
