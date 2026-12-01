@@ -1,5 +1,5 @@
 import Foundation
-import WebRTC
+@preconcurrency import WebRTC
 
 /// The one libwebrtc factory and the peer connection settings every call
 /// uses (Logen, go 26ee9eed): STUN only, no TURN entry at all. Candidates
@@ -25,10 +25,12 @@ enum CallWebRTC {
         return factory
     }()
 
-    static func configuration() -> RTCConfiguration {
+    /// `fips`: the engine punches, so WebRTC asks no STUN server and only
+    /// reaches the peer through the engine's loopback door (`CallPath`).
+    static func configuration(fips: Bool = false) -> RTCConfiguration {
         let config = RTCConfiguration()
         config.sdpSemantics = .unifiedPlan
-        config.iceServers = [RTCIceServer(urlStrings: stunServers)]
+        config.iceServers = fips ? [] : [RTCIceServer(urlStrings: stunServers)]
         config.iceTransportPolicy = .all
         config.continualGatheringPolicy = .gatherContinually
         config.bundlePolicy = .maxBundle
