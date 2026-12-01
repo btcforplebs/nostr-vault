@@ -148,7 +148,20 @@ extension ComposeView {
             let found = feed.findNote(id: quoteId)
                 ?? feed.notes.first(where: { $0.id == quoteId })
                 ?? feed.notes.first(where: { $0.kind == 6 && $0.repostedEventId == quoteId })
-            draftQuoteTo = found.map { feed.quoteTarget(for: $0) }
+            if let found {
+                draftQuoteTo = feed.quoteTarget(for: found)
+            } else {
+                // Not in feed memory (e.g. after a restart): keep the quote
+                // with a stand-in from the saved q tag, so the next autosave
+                // doesn't drop it, then swap in the real note once it loads.
+                draftQuoteTo = draft.standInQuote
+                let draftId = draft.id
+                Task { @MainActor in
+                    guard let note = await DraftParentLoader.load(quoteId),
+                          self.draftId == draftId, self.draftQuoteTo?.id == quoteId else { return }
+                    self.draftQuoteTo = feed.quoteTarget(for: note)
+                }
+            }
         } else {
             draftQuoteTo = nil
         }
