@@ -219,11 +219,11 @@ function PageBar({ onBack, href }) {
   return <div class="reader-bar"><button type="button" class="small" onClick={onBack}>‹ Back</button><a class="reader-web small" href={href} target="_blank" rel="noopener noreferrer">Open on Wavlake</a></div>
 }
 
-/** A sideways row of covers (artists round). */
-function Row({ items }) {
+/** A sideways row of covers (artists round). `face` (a node) stands in for the art, e.g. a person's Avatar. */
+export function Row({ items }) {
   return <div class="music-row">{items.map(i => (
     <button key={i.key} type="button" class="music-tile" onClick={i.open}>
-      {i.art ? <img class={i.round ? "round" : ""} src={i.art} alt="" loading="lazy" referrerpolicy="no-referrer" /> : <div class={`music-art${i.round ? " round" : ""}`} />}
+      {i.face ? i.face : i.art ? <img class={i.round ? "round" : ""} src={i.art} alt="" loading="lazy" referrerpolicy="no-referrer" /> : <div class={`music-art${i.round ? " round" : ""}`} />}
       <span class="music-tile-title">{i.title}</span>{i.sub && <span class="muted small">{i.sub}</span>}
     </button>
   ))}</div>

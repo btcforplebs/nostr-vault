@@ -1,6 +1,6 @@
 // "New episodes" (Podcasts page plan 2026-12-01; iPhone PodcastNewEpisodesSection, Android
-// PodcastNewEpisodesSection.kt): the latest episodes across your shows, newest first, from the feeds My shows already
-// loads (no new reads). 5 shown, then "Show all".
+// PodcastNewEpisodesSection.kt): the latest episodes across your shows and your follows' Nostr shows, newest first,
+// from the feeds Your shows already loads and the discovery result (no new reads). 5 shown, then "Show all".
 import { EpisodeList } from "./PodcastRows.jsx"
 import { CAPS, capped } from "./podcasts-page-model.js"
 import { ShowAll } from "./ShowAll.jsx"

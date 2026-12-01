@@ -1,12 +1,13 @@
-// "My shows" (Podcasts page plan 2026-12-01; iPhone PodcastMyShowsSection, Android PodcastMyShowsSection.kt): your
-// subscriptions as one row of covers, newest-episode order when that sort is on, with "+ Add" (an RSS link) last.
+// "Your shows" (NV_PODCASTS_MUSIC_STYLE_2026_12_01.md §2, last on the page like Music's Your artists; iPhone
+// PodcastMyShowsSection, Android PodcastMyShowsSection.kt): your subscriptions as one row of covers, with "+ Add" (an
+// RSS link) last. A show that can't load here stays and says so: it's yours, and its page is where you unsubscribe.
 import { Waiting } from "../../components/Loading.jsx"
 import { Cover } from "./PodcastRows.jsx"
 
 export function PodcastMyShows({ s, rows, searching, readOnly, onOpenShow, onAdd }) {
-  if (!s.at && !rows.length) return <><h3 class="music-head">My shows</h3><Waiting>Reading your shows…</Waiting></>
+  if (!s.at && !rows.length) return <><h3 class="music-head">Your shows</h3><Waiting>Reading your shows…</Waiting></>
   return <>
-    <h3 class="music-head">My shows</h3>
+    <h3 class="music-head">Your shows</h3>
     {s.unreadable && <p class="muted small podcast-note">Some of your shows are private and can't be opened with this sign-in.</p>}
     <div class="music-row podcast-strip">
       {rows.map(r => (

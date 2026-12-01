@@ -48,7 +48,7 @@ test("the index lists pages, as the iPhone; its old inline sections moved to the
   for (const gone of ["NotifySwitch", "LineLimitSteppers", "SendDelayPicker", "AutoplaySwitch", "PostButtonsSwitch", "DefaultReactionRow", "NostrVaultLogoSwitch"])
     assert.doesNotMatch(screen, new RegExp(`<${gone} `), gone)
   for (const [page, comp] of [["feed", "FeedSettingsPage"], ["appearance", "AppearancePage"], ["media", "MediaCachePage"], ["privacy", "PrivacyPage"], ["notifications", "NotificationsPage"]])
-    assert.match(screen, new RegExp(`page === "${page}" && <${comp} />`))
+    assert.match(screen, new RegExp(`page === "${page}" && <${comp}( ctx={ctx})? />`))
   assert.match(screen, /const ORDER = \["Account", "Feed & Display", "Notifications", "Relays"/)
 })
 
