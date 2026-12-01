@@ -2,6 +2,7 @@ package com.nostrvault.data.model
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DraftEventsTest {
@@ -60,6 +61,26 @@ class DraftEventsTest {
 
         val plain = DraftEvents.tags(Draft(id = "n", content = "c"))
         assertEquals(listOf(listOf("d", "n"), listOf("k", "1")), plain)
+    }
+
+    /** The authors go with the draft: q names the quoted author, the reply tag and p tags name both. */
+    @Test fun authorsRoundTrip() {
+        val a = "a".repeat(64); val b = "b".repeat(64)
+        val d = Draft(id = "r", content = "c", replyToId = "p1", rootId = "root1", replyPubkey = a, quoteId = "q1", quotePubkey = b)
+        val tags = DraftEvents.tags(d)
+        assertTrue(listOf("e", "p1", "", "reply", a) in tags)
+        assertTrue(listOf("q", "q1", "", b) in tags)
+        assertTrue(listOf("p", a) in tags && listOf("p", b) in tags)
+        val back = DraftEvents.fromEvent("c", me, tags, 5)!!
+        assertEquals(a, back.replyPubkey)
+        assertEquals(b, back.quotePubkey)
+
+        // An iPhone draft: plain reply tag, author only in a p tag.
+        val ios = DraftEvents.fromEvent("c", me, listOf(listOf("d", "i"), listOf("e", "p1", "", "reply"),
+            listOf("q", "q1", "", b), listOf("p", b), listOf("p", a)), 5)!!
+        assertEquals(a, ios.replyPubkey)
+        // Not a reply: no reply author.
+        assertNull(DraftEvents.fromEvent("c", me, listOf(listOf("d", "n"), listOf("p", a)), 5)!!.replyPubkey)
     }
 
     @Test fun mergeKeepsNewerAndLocalOnly() {

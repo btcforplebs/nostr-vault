@@ -22,6 +22,8 @@ data class Draft(
     val pubkey: String = "",
     val replyToId: String? = null,
     val rootId: String? = null,
+    /** Author of the note answered: lets a resumed reply build its tags before that note loads. */
+    val replyPubkey: String? = null,
     val quoteId: String? = null,
     val quotePubkey: String? = null,
     val tags: List<List<String>> = emptyList(),
@@ -58,11 +60,16 @@ object DraftEvents {
         add(listOf("d", draft.id))
         add(listOf("k", "1"))
         val reply = draft.replyToId
+        val replyPubkey = draft.replyPubkey?.takeIf { it.isNotEmpty() }
         if (reply != null) {
             add(listOf("e", draft.rootId ?: reply, "", "root"))
-            add(listOf("e", reply, "", "reply"))
+            // NIP-10: the 5th element names the answered note's author.
+            add(if (replyPubkey != null) listOf("e", reply, "", "reply", replyPubkey) else listOf("e", reply, "", "reply"))
         }
-        draft.quoteId?.let { add(listOf("q", it, "", draft.quotePubkey ?: "")) }
+        val quotePubkey = draft.quotePubkey?.takeIf { it.isNotEmpty() }
+        draft.quoteId?.let { add(listOf("q", it, "", quotePubkey ?: "")) }
+        // The authors the note will tag, as the post does (iOS drafts carry them too).
+        listOfNotNull(replyPubkey, quotePubkey).distinct().forEach { add(listOf("p", it)) }
     }
 
     /**
@@ -84,14 +91,21 @@ object DraftEvents {
         fun marked(marker: String) = tags.firstOrNull { it.size >= 4 && it[0] == "e" && it[3] == marker }?.get(1)
         fun legacy(name: String) = tags.firstOrNull { it.size >= 2 && it[0] == name }?.get(1)
         val q = tags.firstOrNull { it.size >= 2 && it[0] == "q" }
+        val quotePubkey = q?.getOrNull(3)?.takeIf { it.isNotEmpty() } ?: legacy("qp")
+        val replyTag = tags.firstOrNull { it.size >= 4 && it[0] == "e" && it[3] == "reply" }
+        val replyToId = replyTag?.get(1) ?: legacy("reply")
+        // The reply tag's author, else a p tag that isn't the quoted author's (an iPhone draft).
+        val replyPubkey = if (replyToId == null) null else replyTag?.getOrNull(4)?.takeIf { it.isNotEmpty() }
+            ?: tags.firstOrNull { it.size >= 2 && it[0] == "p" && it[1].isNotEmpty() && it[1] != quotePubkey }?.get(1)
         return Draft(
             id = id,
             content = content,
             pubkey = pubkey,
-            replyToId = marked("reply") ?: legacy("reply"),
+            replyToId = replyToId,
             rootId = marked("root") ?: legacy("root"),
+            replyPubkey = replyPubkey,
             quoteId = q?.get(1),
-            quotePubkey = q?.getOrNull(3)?.takeIf { it.isNotEmpty() } ?: legacy("qp"),
+            quotePubkey = quotePubkey,
             tags = tags,
             updatedAt = createdAt * 1000,
         )
