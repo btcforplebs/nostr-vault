@@ -57,7 +57,7 @@ final class CallMedia: NSObject, ObservableObject, CallMediaDriving {
 
     func applyAnswer(_ sdp: String) {
         guard let peer else { return }
-        peer.setRemoteDescription(RTCSessionDescription(type: .answer, sdp: sdp)) { [weak self] error in
+        peer.setRemoteDescription(RTCSessionDescription(type: .answer, sdp: remoteSDP(sdp))) { [weak self] error in
             Task { @MainActor in
                 guard let self, self.peer === peer else { return }
                 if error != nil { self.service?.mediaFailed("The call couldn't be set up."); return }
@@ -69,7 +69,7 @@ final class CallMedia: NSObject, ObservableObject, CallMediaDriving {
 
     func applyRenegotiation(_ sdp: String) {
         guard let peer, let session, let service else { return }
-        let offer = RTCSessionDescription(type: .offer, sdp: sdp)
+        let offer = RTCSessionDescription(type: .offer, sdp: remoteSDP(sdp))
         if peer.signalingState == .haveLocalOffer {
             // Glare (R6): the higher pubkey's offer wins; the loser rolls back.
             if CallStateMachine.winsGlare(own: service.ownPubkey, peer: session.peer) { return }
@@ -83,6 +83,13 @@ final class CallMedia: NSObject, ObservableObject, CallMediaDriving {
             return
         }
         answer(offer, on: peer)
+    }
+
+    /// The peer's SDP as WebRTC may see it. On the FIPS path the only
+    /// candidate is the engine's door, so any address the peer put in its
+    /// offer or answer is taken out before it can become a remote candidate.
+    private func remoteSDP(_ sdp: String, fips: Bool? = nil) -> String {
+        (fips ?? (service?.session?.path.isFips == true)) ? CallCandidatePolicy.scrubSDP(sdp) : sdp
     }
 
     func addRemoteCandidates(_ candidates: [NIPACIceCandidate]) {
@@ -172,7 +179,7 @@ final class CallMedia: NSObject, ObservableObject, CallMediaDriving {
                 Task { @MainActor in self?.setLocal(sdp, on: peer) }
             }
         } else if let offer = session.remoteOffer {
-            answer(RTCSessionDescription(type: .offer, sdp: offer), on: peer)
+            answer(RTCSessionDescription(type: .offer, sdp: remoteSDP(offer, fips: session.path.isFips)), on: peer)
         } else {
             service?.mediaFailed("The call couldn't be set up.")
         }
@@ -299,7 +306,8 @@ final class CallMedia: NSObject, ObservableObject, CallMediaDriving {
             disconnectGrace = nil
             service?.mediaConnected()
         case .failed:
-            service?.mediaFailed(CallStateMachine.connectFailedReason)
+            let fips = service?.session?.path.isFips == true
+            service?.mediaFailed(fips ? CallFipsFailure.noDirectPath.reason : CallStateMachine.connectFailedReason)
         case .disconnected:
             // Wi-Fi blips recover on their own; a link gone 8 s is lost.
             disconnectGrace?.cancel()
