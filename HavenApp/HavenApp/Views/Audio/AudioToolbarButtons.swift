@@ -1,12 +1,15 @@
 import SwiftUI
 
-/// The Audio feed's toolbar: Music's controls on the Music tab, nothing yet
-/// on the Podcasts tab.
+/// The Audio feed's toolbar: Music's controls on the Music tab, the
+/// Podcasts filter menu on the Podcasts tab.
 struct AudioToolbarButtons: View {
     @ObservedObject private var tabs = AudioTabState.shared
 
     var body: some View {
-        if tabs.tab == .music { MusicToolbarButtons() }
+        switch tabs.tab {
+        case .music: MusicToolbarButtons()
+        case .podcasts: PodcastsToolbarButtons()
+        }
     }
 }
 
@@ -15,6 +18,9 @@ struct AudioToolbarMenuItems: View {
     @ObservedObject private var tabs = AudioTabState.shared
 
     var body: some View {
-        if tabs.tab == .music { MusicToolbarMenuItems() }
+        switch tabs.tab {
+        case .music: MusicToolbarMenuItems()
+        case .podcasts: PodcastsToolbarMenuItems()
+        }
     }
 }
