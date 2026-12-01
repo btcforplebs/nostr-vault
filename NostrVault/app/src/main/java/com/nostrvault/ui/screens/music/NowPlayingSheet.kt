@@ -176,6 +176,8 @@ fun NowPlayingSheet(actions: MusicActions, onDismiss: () -> Unit) {
                     AssistChip(onClick = { onDismiss(); actions.onOpenProfile(host) }, label = { Text("Host") },
                         leadingIcon = { Icon(Icons.Filled.Person, null) })
                 }
+                // Comments and likes on a Nostr song or an episode (Audio plan B7).
+                com.nostrvault.ui.screens.audio.AudioCommentsButton(com.nostrvault.ui.screens.audio.audioCommentTarget(t))
                 if (!t.isLive) MusicModeButton(
                     icon = Icons.AutoMirrored.Filled.QueueMusic, isOn = showingQueue, label = "Up Next",
                     value = if (showingQueue) "Showing" else "Hidden", onClick = { showingQueue = !showingQueue },
