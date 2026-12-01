@@ -15,8 +15,4 @@ class CallPermissionsTest {
         assertFalse(CallPermissions.canCall { false })
         assertTrue(CallPermissions.canCall { it == "android.permission.RECORD_AUDIO" })
     }
-
-    @Test fun `ringing stays off until the call screens land`() {
-        assertFalse(CallFeature.RINGS)
-    }
 }

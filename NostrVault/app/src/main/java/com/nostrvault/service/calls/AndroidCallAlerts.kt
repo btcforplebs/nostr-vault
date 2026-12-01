@@ -1,6 +1,10 @@
 package com.nostrvault.service.calls
 
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
 import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.Ringtone
@@ -11,6 +15,7 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.util.Log
+import androidx.core.app.NotificationCompat
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -20,18 +25,21 @@ import javax.inject.Singleton
  * vibration for an incoming call from someone you follow, a ringback tone while your call rings out,
  * and [CallService] while a call has the microphone. [release] stops all of it, every time.
  *
- * Ringing stays off until the call screens exist ([CallFeature.RINGS]), so a call never rings with
- * nothing on screen to answer it.
+ * A ringing call also posts a call notification with a full-screen intent (the incoming call screen,
+ * over the lock screen) and Decline; it goes away with the ring.
  */
 @Singleton
-class AndroidCallAlerts @Inject constructor(@ApplicationContext private val context: Context) : CallAlerts {
+class AndroidCallAlerts @Inject constructor(
+    @ApplicationContext private val context: Context,
+    private val nostrService: com.nostrvault.service.NostrService,
+) : CallAlerts {
     private var ringtone: Ringtone? = null
     private var tone: ToneGenerator? = null
     private var serviceFor: String? = null
 
     override fun startRinging(state: CallState.Incoming) {
-        if (!CallFeature.RINGS) return
         stopRinging()
+        postIncoming(state)
         runCatching {
             val uri = RingtoneManager.getActualDefaultRingtoneUri(context, RingtoneManager.TYPE_RINGTONE)
                 ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
@@ -50,6 +58,7 @@ class AndroidCallAlerts @Inject constructor(@ApplicationContext private val cont
     }
 
     override fun stopRinging() {
+        runCatching { context.getSystemService(NotificationManager::class.java).cancel(INCOMING_ID) }
         runCatching { ringtone?.stop() }
         ringtone = null
         runCatching { vibrator()?.cancel() }
@@ -86,6 +95,45 @@ class AndroidCallAlerts @Inject constructor(@ApplicationContext private val cont
         CallService.stop(context)
     }
 
+    private fun postIncoming(state: CallState.Incoming) {
+        runCatching {
+            val nm = context.getSystemService(NotificationManager::class.java)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && nm.getNotificationChannel(INCOMING_CHANNEL) == null) {
+                nm.createNotificationChannel(
+                    NotificationChannel(INCOMING_CHANNEL, "Incoming calls", NotificationManager.IMPORTANCE_HIGH).apply {
+                        description = "Calls from people you follow"
+                        setSound(null, null) // the ringtone plays itself, and stops with the call
+                        enableVibration(false)
+                    },
+                )
+            }
+            val name = nostrService.profiles.value[state.peer]?.bestName ?: "Someone you follow"
+            val open = PendingIntent.getActivity(
+                context, 2,
+                Intent(context, com.nostrvault.MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+            val decline = PendingIntent.getBroadcast(
+                context, 3, CallActionReceiver.intent(context, CallActionReceiver.ACTION_DECLINE),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+            val n = NotificationCompat.Builder(context, INCOMING_CHANNEL)
+                .setSmallIcon(com.nostrvault.R.drawable.ic_notification)
+                .setContentTitle(name)
+                .setContentText(if (state.type == CallType.VIDEO) "Incoming video call" else "Incoming voice call")
+                .setCategory(NotificationCompat.CATEGORY_CALL)
+                .setPriority(NotificationCompat.PRIORITY_MAX)
+                .setOngoing(true)
+                .setAutoCancel(false)
+                .setContentIntent(open)
+                .setFullScreenIntent(open, true)
+                .addAction(0, "Decline", decline)
+                .addAction(0, "Answer", open)
+                .build()
+            nm.notify(INCOMING_ID, n)
+        }.onFailure { Log.w(TAG, "incoming call notification: ${it.message}") }
+    }
+
     private fun vibrator(): Vibrator? =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             context.getSystemService(VibratorManager::class.java)?.defaultVibrator
@@ -96,11 +144,7 @@ class AndroidCallAlerts @Inject constructor(@ApplicationContext private val cont
 
     private companion object {
         const val TAG = "Calls"
+        const val INCOMING_CHANNEL = "calls_incoming"
+        const val INCOMING_ID = 7_302
     }
-}
-
-/** Switches for parts of calls that land in later PRs. */
-object CallFeature {
-    /** Incoming calls ring (sound + vibration). On with the call screens (D4). */
-    const val RINGS = false
 }

@@ -405,6 +405,8 @@ fun DMThreadScreen(
                         }
                     }
                 },
+                // Voice / video call (NIP-AC, ui/screens/calls); off with no key on this device.
+                actions = { com.nostrvault.ui.screens.calls.DMCallActions(counterpartyPubkey, enabled = dmUnavailable == null) },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = WindowBackground,
                     titleContentColor = PrimaryText,

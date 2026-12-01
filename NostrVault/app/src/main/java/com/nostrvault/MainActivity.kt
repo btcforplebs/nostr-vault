@@ -322,6 +322,8 @@ class MainActivity : FragmentActivity() {
                             // The account's key went into memory only: say so, never fall back to the config file.
                             val ownerKeyNotSaved by configStore.ownerKeyNotSaved.collectAsState()
                             com.nostrvault.ui.components.OwnerKeyNotSavedDialog(ownerKeyNotSaved)
+                            // Calls (NIP-AC): the incoming call, the call screen, or the call bar; over everything.
+                            com.nostrvault.ui.screens.calls.CallOverlay()
                         }
                     }
                 }
