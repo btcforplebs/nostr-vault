@@ -50,6 +50,8 @@ interface CallAlerts {
     fun stopRinging() {}
     fun startRingback() {}
     fun stopRingback() {}
+    /** Every state the call passes through, so the foreground service can follow it. */
+    fun onState(state: CallState) {}
     /** Part of every release: stop all sound and vibration, end the call's foreground service. */
     fun release() {}
 
