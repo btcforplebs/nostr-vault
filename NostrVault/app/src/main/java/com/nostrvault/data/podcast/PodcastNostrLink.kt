@@ -1,6 +1,7 @@
 package com.nostrvault.data.podcast
 
 import com.nostrvault.relay.HavenBridge
+import com.nostrvault.util.findAllOnce
 
 /**
  * Finds an npub a podcast feed names for its podcaster. No standard settles
@@ -36,7 +37,7 @@ object PodcastNostrLink {
 
     /** The first well-formed npub in [text], lowercased, checksum checked. */
     fun first(text: String): String? =
-        pattern.findAll(text)
+        pattern.findAllOnce(text)
             .map { it.value.lowercase() }
             .firstOrNull { HavenBridge.decodeNpub(it) != null }
 }

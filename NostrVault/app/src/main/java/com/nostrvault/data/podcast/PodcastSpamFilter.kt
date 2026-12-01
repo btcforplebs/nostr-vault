@@ -1,5 +1,6 @@
 package com.nostrvault.data.podcast
 
+import com.nostrvault.util.findAllOnce
 import java.net.URI
 
 /**
@@ -84,7 +85,7 @@ object PodcastFeedLink {
             if (tag.size < 2 || tag[0] != "r") continue
             feedUrl(tag[1])?.let { if (it !in out) out.add(it) }
         }
-        for (m in linkPattern.findAll(event.content)) {
+        for (m in linkPattern.findAllOnce(event.content)) {
             feedUrl(m.value)?.let { if (it !in out) out.add(it) }
         }
         return out
