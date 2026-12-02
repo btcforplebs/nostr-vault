@@ -1,7 +1,7 @@
 // A live stream inside a note (nostr:naddr of a 30311), as the iPhone's LiveStreamEmbedView: the Live feed's tile, so
 // a stream looks the same wherever it shows up. On air, a tap opens the same player full screen over the note;
 // once it has ended, the tile says ENDED, is dimmed and offers nothing to play. Read at each draw, so an embed
-// scrolled back to after its stream ended stops offering it.
+// scrolled back to after its stream ended stops offering it; a stream already open stays open until it's closed.
 import { createPortal } from "preact/compat"
 import { useEffect, useRef, useState } from "preact/hooks"
 import { actionContext } from "../net/actions.js"
@@ -21,7 +21,7 @@ export function LiveEmbed({ stream, now = Math.floor(Date.now() / 1000), load = 
   return (
     <div class="live-embed" onClick={e => e.stopPropagation()}>
       <LiveTile stream={stream} ended={!live} load={load} onOpen={() => setPlaying(true)} />
-      {playing && live && ctx && <LiveSheet ctx={ctx} stream={stream} onClose={() => setPlaying(false)} />}
+      {playing && ctx && <LiveSheet ctx={ctx} stream={stream} onClose={() => setPlaying(false)} />}
     </div>
   )
 }
