@@ -100,7 +100,7 @@ extension MenuBarView {
     /// does the Vault: its six-tab bar is wider than the reading width.
     static func pageReadsNarrow(_ tab: Tab) -> Bool {
         switch tab {
-        case .feed, .search, .profile: return true
+        case .feed, .messages, .profile: return true
         case .notes, .media, .emoji, .relay, .settings, .wot: return false
         }
     }
@@ -109,7 +109,7 @@ extension MenuBarView {
     /// squeeze (the media grid, Settings' own two columns, the globe).
     static func pageShowsSpace(_ tab: Tab) -> Bool {
         switch tab {
-        case .feed, .search, .profile, .notes: return true
+        case .feed, .messages, .profile, .notes: return true
         case .media, .emoji, .relay, .settings, .wot: return false
         }
     }

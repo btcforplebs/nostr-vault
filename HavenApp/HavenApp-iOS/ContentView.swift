@@ -98,14 +98,14 @@ struct ContentView: View {
             clearCoversForNotificationNote()
         }
         .onReceive(NotificationCenter.default.publisher(for: .havenOpenSearch)) { _ in
-            selectedTab = 1 // Search tab
+            openWOTSearch()
         }
         .onReceive(NotificationCenter.default.publisher(for: .havenOpenMedia)) { _ in
             selectedTab = 4 // Vault tab, Media half
             VaultSection.shared.showsMedia = true
         }
         .onReceive(NotificationCenter.default.publisher(for: .havenOpenDMInbox)) { note in
-            selectedTab = 4 // Vault tab: Messages is one of its pages
+            selectedTab = 1 // Messages tab
             DMInboxRoute.shared.open(note.object as? String)
         }
         .onReceive(NotificationCenter.default.publisher(for: .havenOpenMentions)) { notification in
@@ -160,6 +160,13 @@ struct ContentView: View {
 extension ContentView {
     /// A notification's post is about to open in the Feed tab: switch there
     /// and drop anything that would cover it.
+    /// The widget's Search: global search lives on the WoT page now.
+    fileprivate func openWOTSearch() {
+        SearchFocusRequest.request()
+        selectedTab = 3
+        NotificationCenter.default.post(name: .havenFocusSearch, object: nil)
+    }
+
     fileprivate func clearCoversForNotificationNote() {
         guard NotificationOpen.pending != nil else { return }
         selectedTab = 0
@@ -196,13 +203,11 @@ private struct IPadCommandKeys: ViewModifier {
                     }
                     .keyboardShortcut("r", modifiers: .command)
                     Button("Search") {
-                        // Search already showing hears the notification. A
-                        // Search tab not on screen (another tab, or a note
-                        // pushed over it) reads the request when it appears:
-                        // the switch shows it, and each layout pops its
-                        // Search stack on this notification.
+                        // Global search lives on the WoT page: switch there
+                        // and open it (a WoT page not built yet takes the
+                        // request when it appears).
                         SearchFocusRequest.request()
-                        selectedTab = 1
+                        selectedTab = 3
                         NotificationCenter.default.post(name: .havenFocusSearch, object: nil)
                     }
                     .keyboardShortcut("f", modifiers: .command)
@@ -210,7 +215,7 @@ private struct IPadCommandKeys: ViewModifier {
                     // lists them by name.
                     Button("Feed") { selectedTab = 0 }
                         .keyboardShortcut("1", modifiers: .command)
-                    Button("Search") { selectedTab = 1 }
+                    Button("Messages") { selectedTab = 1 }
                         .keyboardShortcut("2", modifiers: .command)
                     Button("Profile") { selectedTab = 2 }
                         .keyboardShortcut("3", modifiers: .command)

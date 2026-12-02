@@ -22,27 +22,7 @@ extension SearchView {
         return counts.sorted { $0.value > $1.value }.prefix(8).map { $0.key }
     }
 
-    private func computeSuggestedProfiles() -> [(String, FeedProfile)] {
-        // Profiles that appear most in the feed (most active posters)
-        var postCounts: [String: Int] = [:]
-        for note in feedService.notes {
-            postCounts[note.pubkey, default: 0] += 1
-        }
-        let ownPubkey = configService.activeAccountHexPubkey
-        let visible = Set(blockFilter.pubkeys(Array(postCounts.keys)))
-        return postCounts
-            .filter { $0.key != ownPubkey && visible.contains($0.key) }
-            .sorted { $0.value > $1.value }
-            .prefix(6)
-            .compactMap { pubkey, _ in
-                guard let profile = nostrService.profiles[pubkey],
-                      profile.name != nil || profile.displayName != nil else { return nil }
-                return (pubkey, profile)
-            }
-    }
-
-    /// Recomputes the empty-state discovery lists (trending hashtags + suggested
-    /// profiles) into cached state. The feed streams events continuously, so these
+    /// Recomputes the empty state's trending hashtags into cached state. The feed streams events continuously, so these
     /// are throttled to avoid the empty state reshuffling on every published change.
     func refreshDiscovery(force: Bool = false) {
         guard searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
@@ -55,8 +35,6 @@ extension SearchView {
             try? await Task.sleep(for: .milliseconds(1))
             guard searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
             cachedTrending = computeTrendingHashtags()
-            cachedSuggested = computeSuggestedProfiles()
-            refreshRecommendations()
         }
     }
 

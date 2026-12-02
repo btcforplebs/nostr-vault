@@ -46,7 +46,6 @@ struct VaultTabHoldItem<Label: View>: View {
         var news = section.newModes.union(relayManager.newActivityModes)
         // Read when the hold lands, not observed: watching all of DMService
         // rebuilt the tab on every message change (dock perf review 2026-11-29 #1).
-        if DMUnreadBadge.shared.count > 0 { news.insert(.messages) }
         // Rows are drawn bottom-up from the tab, so the last entry is the top row.
         return modes.map {
             DockHoldEntry(id: $0.rawValue, title: $0.title, symbol: $0.symbol,

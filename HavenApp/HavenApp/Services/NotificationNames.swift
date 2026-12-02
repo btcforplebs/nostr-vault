@@ -63,8 +63,8 @@ extension Notification.Name {
     /// Widget deep links. Search and Media had no existing route because
     /// nothing else needed to open them programmatically.
     static let havenOpenSearch = Notification.Name("com.haven.openSearch")
-    /// ⌘F on an iPad keyboard: the Search tab's field takes the keystrokes.
-    /// Posted with a `SearchFocusRequest` made, for a Search tab already showing.
+    /// ⌘F on an iPad keyboard, or the widget's Search: the WoT page opens its
+    /// global search. Posted with a `SearchFocusRequest` made.
     static let havenFocusSearch = Notification.Name("com.haven.focusSearch")
     /// ⌘R on an iPad keyboard: refresh what the tab is showing. `object` is
     /// the tab's index (Int), so only the showing tab's view acts on it.
@@ -92,10 +92,10 @@ extension Notification.Name {
     static let havenOpenNote = Notification.Name("com.haven.openNote")
 }
 
-/// ⌘F asked for the search field. A Search tab that isn't on screen when
-/// the notification goes out reads this when it appears; whichever side runs
+/// ⌘F asked for global search. A WoT page that isn't built when the
+/// notification goes out reads this when it appears; whichever side runs
 /// first clears it. A request left behind by a switch that never showed
-/// Search goes stale rather than popping the keyboard on a later visit.
+/// WoT goes stale rather than opening search on a later visit.
 enum SearchFocusRequest {
     /// Monotonic, so a wall-clock step can't age a request early or late.
     @MainActor private static var requestedAt: ContinuousClock.Instant?

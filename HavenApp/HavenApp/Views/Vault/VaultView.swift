@@ -274,7 +274,7 @@ struct VaultView: View {
             case .inWeb: return "Followers"
             case .outside: return "Followers Outside Your Web"
             }
-        case .bookmarks, .messages:
+        case .bookmarks:
             return ""
         }
     }
@@ -436,9 +436,9 @@ struct VaultView: View {
         }
         .onChange(of: modeInSight, initial: true) { old, mode in
             if let mode { relayManager.markRelayViewed(mode) }
-            // The Vault list and Messages show the unread DMs, so they see
-            // them too, as the dashboard does (VaultNewsDot).
-            if mode == .activity || mode == .messages {
+            // The Vault list shows the unread DMs, so it sees them too, as
+            // the dashboard does (VaultNewsDot).
+            if mode == .activity {
                 relayManager.markDMsSeen(unread: DMService.shared.totalUnreadCount)
             }
             if mode == .activity { activityVisit(arriving: true) } else if old == .activity { activityVisit(arriving: false) }
@@ -572,7 +572,6 @@ struct VaultView: View {
             withAnimation(Motion.toggle) { viewMode = .zaps }
         }
         .modifier(OpensBookmarksMode(viewMode: $viewMode))
-        .modifier(OpensMessagesMode(viewMode: $viewMode))
         .onReceive(NotificationCenter.default.publisher(for: .havenOpenRelayFollowers)) { _ in
             withAnimation(Motion.toggle) { viewMode = .followers }
         }

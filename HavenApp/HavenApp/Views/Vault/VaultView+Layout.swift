@@ -12,10 +12,7 @@ extension VaultView {
         ZStack {
             Color.platformWindowBackground.ignoresSafeArea()
 
-            // Messages is a page of its own: the inbox, in this stack and bar.
-            if viewMode == .messages {
-                DMInboxView()
-            } else {
+            Group {
             ScrollViewReader { proxy in
             ScrollView {
                 VStack(spacing: 0) {
@@ -53,8 +50,7 @@ extension VaultView {
             }
         }
         .overlay(alignment: .bottomTrailing) {
-            // The inbox has its own compose button in the bar.
-            if viewMode != .messages, showsFloatingVaultButton {
+            if showsFloatingVaultButton {
             ChromeFold(anchor: .bottomTrailing) {
                 Button(action: { showingRelayDashboard = true }) {
                     HStack(spacing: 6) {
@@ -118,10 +114,7 @@ extension VaultView {
 
                         Divider()
 
-                        if viewMode == .messages {
-                            DMInboxView()
-                                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        } else {
+                        Group {
                         ScrollView {
                             listContent
 
@@ -160,10 +153,7 @@ extension VaultView {
 
             Divider()
 
-            if viewMode == .messages {
-                DMInboxView()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
+            Group {
             ScrollView {
                 VStack(spacing: 0) {
                     listContent

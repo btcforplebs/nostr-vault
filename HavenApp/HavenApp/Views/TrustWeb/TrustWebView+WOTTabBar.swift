@@ -29,7 +29,7 @@ extension TrustWebView {
         }
         #else
         if isWOTTab {
-            // Global search lives here once the Search tab is gone.
+            // Global search lives here (the Search tab is gone).
             ToolbarItem(placement: .primaryAction) {
                 Button { toggleSearch() } label: { Image(systemName: "magnifyingglass") }
                     .keyboardShortcut("f", modifiers: .command)

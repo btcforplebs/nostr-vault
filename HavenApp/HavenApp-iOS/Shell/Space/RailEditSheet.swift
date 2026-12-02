@@ -98,7 +98,7 @@ enum RailSection {
     static func title(_ id: String) -> String {
         switch id {
         case "feed": return "Feed"
-        case "search": return "Search"
+        case "messages": return "Messages"
         case "profile": return "Profile"
         case "wot": return "WoT"
         case "vault": return "Vault"
@@ -109,7 +109,7 @@ enum RailSection {
     static func symbol(_ id: String) -> String {
         switch id {
         case "feed": return "person.2.wave.2"
-        case "search": return "magnifyingglass"
+        case "messages": return "bubble.left.and.bubble.right"
         case "profile": return "person.crop.circle"
         case "wot": return TrustMap.Layer.everyone.symbolName
         case "vault": return VaultDashboard.symbol

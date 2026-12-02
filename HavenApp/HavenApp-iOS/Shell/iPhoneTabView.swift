@@ -13,7 +13,7 @@ struct iPhoneTabView: View {
     private let nostrService = NostrService.shared
     private let feedService = FeedService.shared
 
-    @State private var searchPath = NavigationPath()
+    @State private var messagesPath = NavigationPath()
     @State private var profilePath = NavigationPath()
     @State private var mediaPath = NavigationPath()
     @State private var relayPath = NavigationPath()
@@ -137,7 +137,7 @@ struct iPhoneTabView: View {
             .padding(.trailing, max(12, buttonRow.reservedWidth))
             BottomTabBar(
                 selectedTab: $selectedTab,
-                searchPath: $searchPath,
+                messagesPath: $messagesPath,
                 profilePath: $profilePath,
                 mediaPath: $mediaPath,
                 relayPath: $relayPath,
@@ -263,7 +263,7 @@ struct iPhoneTabView: View {
     private func sideRail(onRight: Bool) -> some View {
         BottomTabBar(
             selectedTab: $selectedTab,
-            searchPath: $searchPath,
+            messagesPath: $messagesPath,
             profilePath: $profilePath,
             mediaPath: $mediaPath,
             relayPath: $relayPath,
@@ -294,20 +294,10 @@ struct iPhoneTabView: View {
             .toolbar(.hidden, for: .tabBar)
             .tag(0)
 
-            noteSplit("Pick a note from the results to read it here.") {
-                NavigationStack(path: $searchPath) {
-                    SearchView()
-                        .navigationTitle("")
-                        .navigationBarTitleDisplayMode(.inline)
-                        .toolbarBackground(.hidden, for: .navigationBar)
-                        .navigationDestination(for: FeedNote.self) { note in
-                            NoteDetailView(note: note)
-                        }
-                }
-            }
-            .onReceive(NotificationCenter.default.publisher(for: .havenFocusSearch)) { _ in
-                // ⌘F with a note pushed: pop so SearchView appears and takes the request.
-                if !searchPath.isEmpty { searchPath = NavigationPath() }
+            // Messages: the inbox and its Requests tray (Logen 2026-12-02:
+            // it took Search's place; global search lives on WoT).
+            NavigationStack(path: $messagesPath) {
+                DMInboxView()
             }
             .toolbar(.hidden, for: .tabBar)
             .tag(1)
