@@ -37,7 +37,7 @@ extension TrustWebView {
                              avatar: avatar, name: name, hasPicture: hasPicture, onTap: tapped,
                              focus: card,
                              focusBridges: cardPath?.all ?? [],
-                             onEmptyTap: { closeCard(); searchFocused = false },
+                             onEmptyTap: { closeCard() },
                              // Drifts, then sleeps 20 s after the last touch like
                              // every globe: a WOT tab left open must not keep
                              // the frame clock at 30 fps (Logen, 11/18).
@@ -83,13 +83,6 @@ extension TrustWebView {
                         .transition(.move(edge: .trailing).combined(with: .opacity))
                 } else {
                     trustCard(card).transition(.move(edge: .bottom).combined(with: .opacity))
-                }
-            }
-            if !isWOTTab, !query.trimmingCharacters(in: .whitespaces).isEmpty {
-                GeometryReader { geo in
-                    // With the keyboard up the floating tab bar rides on it,
-                    // over the bottom of the globe.
-                    searchResults(maxHeight: max(120, min(380, geo.size.height - (searchFocused ? tabBarHeight : 0) - 20)))
                 }
             }
         }

@@ -21,7 +21,7 @@ struct TrustWebView: View {
     @EnvironmentObject var nostrService: NostrService
     @Environment(\.floatingTabBarHeight) var tabBarHeight
     /// The app's own scheme (read here, outside the globe's forced dark).
-    @Environment(\.colorScheme) private var appScheme
+    @Environment(\.colorScheme) var appScheme
     @ObservedObject var buttonRow = FloatingButtonRow.shared
 
     /// One globe: who is at the core and what we know about their follows.
@@ -91,13 +91,6 @@ struct TrustWebView: View {
     /// vouches), and who of the drawn shell is Close. nil on an old cache.
     @State var vouches: [String: Int]?
     @State var closeHaze: Set<String> = []
-    @State var query = ""
-    /// Find someone's last answer, so body passes that change nothing
-    /// don't re-rank every cached profile.
-    @State var searchMemo = TrustWebSearchMemo()
-    @FocusState var searchFocused: Bool
-    @State var searchingRelays = false
-    @State var relaySearch: Task<Void, Never>?
     /// The WOT tab's layer picker: which part of your web is lit.
     @State var layer: TrustMap.Layer = .everyone
     /// The outer rings, for which hop layers are unlocked.
@@ -164,7 +157,9 @@ struct TrustWebView: View {
                 // Full bleed, like the feed: space runs under the status bar
                 // and the floating tab bar, and the bar's glass sits over it.
                 // On every width: the trust card does the explaining.
-                globeArea.overlay { globeTutorialAnchor }.overlay(alignment: .top) {
+                globeArea.overlay { globeTutorialAnchor }.overlay {
+                    if searchOpen { wotSearchPanel }
+                }.overlay(alignment: .top) {
                     wotTopRows(height: geo.size.height)
                         .frame(maxWidth: 560)
                         // The side-panel card owns the trailing edge; the rows
@@ -236,7 +231,6 @@ struct TrustWebView: View {
         .onReceive(FeedService.shared.$isLoadingContacts.combineLatest(FeedService.shared.$hasAttemptedContactLoad)) {
             contactsLoading = $0 || !$1
         }
-        .onChange(of: query) { _, text in searchRelays(text) }
         .onChange(of: layer) { _, _ in
             prepareLayerFaces()
             relightLayer()
@@ -262,7 +256,6 @@ struct TrustWebView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .wotTabReselected)) { _ in
             guard isWOTTab else { return }
-            clearSearch()
             searchOpen = false
             closeCard()
             myWebOpen = false

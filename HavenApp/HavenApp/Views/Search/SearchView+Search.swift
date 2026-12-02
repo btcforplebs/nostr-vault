@@ -147,7 +147,7 @@ extension SearchView {
                 // The profile covers the field: put the keyboard away with it.
                 UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
                 #endif
-                showingProfile = pubkey
+                openPerson(pubkey)
             }
             return
         }

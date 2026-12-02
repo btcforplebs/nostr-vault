@@ -33,7 +33,6 @@ extension TrustWebView {
     /// the globe (Logen, 10/23).
     func openRequested() {
         guard frames[me] != nil, let pubkey = WOTOpenRequest.shared.take() else { return }
-        clearSearch()
         searchOpen = false
         closeCard()
         myWebOpen = false
