@@ -29,6 +29,6 @@ test("the section reuses the panel's ask, rows and refresh", () => {
 
 test("nothing is drawn when nobody is live, and nothing is published", () => {
   const live = src("SearchLiveNow.jsx")
-  assert.match(live, /if \(!rows\.length\) return null/)
+  assert.match(live, /if \(!rows\.length\) return sheet \|\| null/, "nothing but a stream already open")
   assert.doesNotMatch(live, /\.publish\(|\bsign(Event)?\(/)
 })
