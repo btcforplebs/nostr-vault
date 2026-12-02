@@ -284,7 +284,7 @@ waitlog "$L" "the page spins" $((G + 30)) && ok "5a: the window sees its web pro
 if waitlog "$L" "starting over with JavaScript's JIT off" $((2 * G + 60)); then
   ok "5a: after the fresh cache it skips the drawing modes ($(grep -o 'skipping the other drawing modes ([^)]*)' "$L" | head -1)) for one step with JavaScript's JIT off"
 else no "5a: no JIT-off step"; grep -E "didn't draw|skipping|trying" "$L" | head; fi
-sleep 4; wp=$(webproc)
+sleep 12; wp=$(pgrep -u "$(id -u)" -f WebKitWebProcess | tail -1) # the newest: the step before's is killed at 5 s
 [ "$(wenv "$wp" JSC_useJIT)" = 0 ] && [ "$(wenv "$wp" LP_NATIVE_VECTOR_WIDTH)" = 256 ] \
   && ok "5a: its web process runs with JSC_useJIT=0 LP_NATIVE_VECTOR_WIDTH=256" || no "5a: web process '$wp' env: JSC_useJIT='$(wenv "$wp" JSC_useJIT)'"
 drawn "$OUT/$MODE-spin-5a-nojit.png" "5a: with the JIT off the window draws"
@@ -305,7 +305,8 @@ python3 -I "$SERVER" "$PORT" "$OUT/$MODE-spin-close-requests.log" "$tok" 999 & S
 start close1 env NV_PAINT_GIVE_UP_S=$G $CMD
 L="$OUT/$MODE-spin-close1.log"
 waitlog "$L" "moved WebKit's cache aside" $((G + 40)) || no "5b: the first step never ended"
-waitlog "$L" "drawing check" 15; sleep 5
+# Two checks into the second step (the first step's checks are in the log too), then closed.
+for i in $(seq 1 20); do [ "$(sed -n "/moved WebKit's cache aside/,\$p" "$L" | grep -c 'drawing check')" -ge 2 ] && break; sleep 1; done
 stop
 step=$(python3 -I -c 'import json, sys; t = json.load(open(sys.argv[1])).get("trying") or {}; print(t.get("mode", ""), t.get("env", {}).get("NV_DESKTOP_CACHE_RESET", ""), t.get("spent", 0))' "$RJ" 2>/dev/null)
 case "$step" in "$first done "*) [ "${step##* }" != 0 ] && [ "${step##* }" != 0.0 ] && ok "5b: closed in its second step, renderer.json keeps it: $step" \

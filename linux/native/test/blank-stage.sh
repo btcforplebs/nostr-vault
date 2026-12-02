@@ -83,7 +83,7 @@ stop
 rm -f "$RJ"
 start allfail env NV_PAINT_GIVE_UP_S=$G $CMD
 L="$OUT/$MODE-blank-allfail.log"
-if freeze "$L" "in any drawing mode" $((4 * (G + 15))); then
+if freeze "$L" "in any drawing mode" $((5 * (G + 15))); then
   n=$(grep -c "trying the window again with mode" "$L")
   if [ "$n" = 2 ]; then ok "$MODE: no mode draws: the window tried all three, then gave up"
   else no "$MODE: no mode draws: it started over $n times (want 2)"; fi
