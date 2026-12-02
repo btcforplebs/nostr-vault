@@ -77,6 +77,9 @@ final class ProfileFeedLoader: ObservableObject {
     /// Your own followers on your relay's ledger, spam left out: the rows
     /// your Followers list shows. Only set when `usesOwnLedger`.
     @Published var ownLedgerCount: Int?
+    /// Your own ledger, less followers outside your web: "N in web of
+    /// trust" while Follower Counts from Vertex is off. Own profile only.
+    @Published var ownInsideCount: Int?
 
     // MARK: - Bookkeeping
 

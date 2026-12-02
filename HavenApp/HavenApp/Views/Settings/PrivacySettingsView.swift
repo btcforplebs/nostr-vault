@@ -2,23 +2,14 @@ import SwiftUI
 
 /// Lookups that send a request signed by your key to a third party, naming
 /// whose profile or which article you are looking at. Each is off until
-/// turned on here. Android: PrivacySettingsScreen.kt.
+/// turned on here. Follower Counts from Vertex lives in Appearance, beside
+/// the profile counts it changes (Logen 8bc5402e). Android: PrivacySettingsScreen.kt.
 struct PrivacySettingsView: View {
     @EnvironmentObject var configService: ConfigService
     @AppStorage(InAppBrowser.openLinksKey) private var openLinksInApp = true
 
     var body: some View {
         Form {
-            Section {
-                Toggle(isOn: $configService.config.vertexLookups) {
-                    Text("Follower Counts from Vertex").settingInfo(.privacyVertex)
-                }
-            } header: {
-                Text("Profiles")
-            } footer: {
-                Text("Off, a profile's follower count comes from your relays, which may count fewer.")
-            }
-
             Section {
                 Toggle("Open Links in Nostr Vault", isOn: $openLinksInApp)
             } header: {

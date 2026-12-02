@@ -143,6 +143,23 @@ struct AppearanceSettingsView: View {
             }
 
             Section {
+                Toggle(isOn: $configService.config.vertexLookups) {
+                    Label {
+                        Text("Follower Counts from Vertex").settingInfo(.privacyVertex)
+                    } icon: {
+                        Image(systemName: "person.2")
+                    }
+                }
+                .onChange(of: configService.config.vertexLookups) { _, _ in
+                    configService.save()
+                }
+            } header: {
+                Text("Profiles")
+            } footer: {
+                Text("Off, a profile shows how many followers are in your web of trust. On, it shows Vertex's count of every follower across Nostr. Each profile you open is then asked of Vertex in a request signed by your key, so Vertex learns whose profiles you open.")
+            }
+
+            Section {
                 Toggle(isOn: $configService.config.hideNostrVaultBadge) {
                     Label {
                         Text("Hide Nostr Vault logo on posts")

@@ -180,15 +180,20 @@ extension ProfileContent {
 
     /// One line under the links. The Notes and Media counts already sit on
     /// their tabs, so only the two that open somewhere else are here. One
-    /// number each, from Vertex when it answers (Logen 2026-12-02); the
-    /// list each one opens repeats it.
+    /// number each (Logen 2026-12-02). Followers, per Logen 8bc5402e:
+    /// Follower Counts from Vertex off = followers inside your web of trust,
+    /// on = Vertex's count of every follower ("in network").
     var followCountsRow: some View {
         HStack(spacing: 18) {
             Button { openFollowList(.following) } label: {
                 followCount(loader.followingText, label: "Following")
             }
             Button { openFollowList(.followers) } label: {
-                followCount(loader.followersText, label: "Followers")
+                if configService.config.vertexLookups {
+                    followCount(loader.followersText, label: "in network")
+                } else {
+                    followCount(loader.webOfTrustText, label: "in web of trust")
+                }
             }
             Spacer(minLength: 0)
         }
