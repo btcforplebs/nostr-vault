@@ -14,10 +14,14 @@ sealed class Screen(val route: String) {
     data object Profile : Screen("profile/{pubkey}") {
         fun createRoute(pubkey: String) = "profile/$pubkey"
     }
-    /** A profile's Following / Followers lists, open on [tab]; [total] is the profile's follower count. */
-    data object FollowList : Screen("follows/{pubkey}?tab={tab}&total={total}") {
-        fun createRoute(pubkey: String, tab: String, total: Int?) =
-            "follows/$pubkey?tab=$tab&total=${total ?: -1}"
+    /**
+     * A profile's Following / Followers lists, open on [tab], with the
+     * profile header's numbers: [total] followers ([plus]: a relay count, so
+     * "+") and [following].
+     */
+    data object FollowList : Screen("follows/{pubkey}?tab={tab}&total={total}&plus={plus}&following={following}") {
+        fun createRoute(pubkey: String, tab: String, total: Int?, plus: Boolean, following: Int?) =
+            "follows/$pubkey?tab=$tab&total=${total ?: -1}&plus=$plus&following=${following ?: -1}"
     }
 
     // Detail screens

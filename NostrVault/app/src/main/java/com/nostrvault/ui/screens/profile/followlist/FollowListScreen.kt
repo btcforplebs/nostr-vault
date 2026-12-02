@@ -119,9 +119,19 @@ fun FollowListScreen(
     // The counts count what the lists show, so a blocked person is gone from
     // both the rows and the number.
     val followersShown = FollowListLogic.shownCount(followers.keys, dropped)
-    val followersLabel = followersTotal?.takeIf { it > followersShown }
-        ?.let { FollowListLogic.countText(it, more = false) }
+    val followingShown = FollowListLogic.shownCount(following, dropped)
+    // The tabs carry the profile header's numbers (Logen 2026-12-02: the
+    // popup matches the number it was opened from); what the lists hold
+    // only stands in when the header showed "—".
+    val followingLabel = viewModel.profileFollowing?.let { FollowListLogic.countText(it, more = false) }
+        ?: FollowListLogic.countText(followingShown, more = false)
+    val followersLabel = followersTotal?.let { FollowListLogic.countText(it, more = viewModel.profileFollowersPlus) }
         ?: FollowListLogic.countText(followersShown, more = haveMore)
+    val showing = when (tab) {
+        FollowListTab.FOLLOWING -> FollowListLogic.showingLine(followingShown, viewModel.profileFollowing, followingLabel)
+        FollowListTab.FOLLOWERS -> FollowListLogic.showingLine(followersShown, followersTotal, followersLabel)
+    }
+    val vertexHint = tab == FollowListTab.FOLLOWERS && !viewModel.isOwn && !viewModel.vertexOn
 
     Column(
         modifier = Modifier
@@ -161,10 +171,19 @@ fun FollowListScreen(
                 Spacer(Modifier.height(10.dp))
                 TabSwitch(
                     tab = tab,
-                    followingLabel = "Following ${FollowListLogic.countText(FollowListLogic.shownCount(following, dropped), more = false)}",
+                    followingLabel = "Following $followingLabel",
                     followersLabel = "Followers $followersLabel",
                     onSelect = { tab = it },
                 )
+                for (line in listOfNotNull(showing, FollowListLogic.VERTEX_HINT.takeIf { vertexHint })) {
+                    Text(
+                        line,
+                        color = SecondaryText,
+                        fontSize = 12.sp,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                    )
+                }
                 Spacer(Modifier.height(10.dp))
             }
         }

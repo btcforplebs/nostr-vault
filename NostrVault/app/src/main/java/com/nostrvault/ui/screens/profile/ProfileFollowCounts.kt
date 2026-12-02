@@ -15,54 +15,32 @@ import androidx.compose.ui.unit.sp
 import com.nostrvault.ui.theme.*
 
 /**
- * `1.0k Following  639 in your web · 1.5k total`. Following opens its list;
- * the followers label first says why it counts only your web, then offers
- * the list. The Notes and Media counts already sit on their tabs, so only
- * these two are here.
+ * `1.0k Following  1.5k Followers`: each opens the lists on its tab. The
+ * Notes and Media counts already sit on their tabs, so only these two are here.
  */
 @Composable
 internal fun ProfileFollowCounts(
-    following: Int?,
-    followers: FollowerLabel,
+    counts: FollowCounts,
     onOpenFollowList: (FollowListTab) -> Unit,
 ) {
-    var showWhy by remember { mutableStateOf(false) }
     Row(
         horizontalArrangement = Arrangement.spacedBy(18.dp),
         modifier = Modifier
             .fillMaxWidth()
             .padding(start = 16.dp, end = 16.dp, top = 12.dp),
     ) {
-        FollowCount(following?.let(ProfileCountText::short) ?: "—", "Following") {
-            onOpenFollowList(FollowListTab.FOLLOWING)
-        }
-        // Only followers inside your web (ProfileWebFollowers): your own from
-        // the relay's follower ledger, someone else's from what your web shows.
-        Box {
-            FollowCount(followerValue(followers), followerSuffix(followers)) { showWhy = true }
-            DropdownMenu(expanded = showWhy, onDismissRequest = { showWhy = false }) {
-                Text(
-                    FollowerLabel.WHY,
-                    color = SecondaryText,
-                    fontSize = 13.sp,
-                    modifier = Modifier.widthIn(max = 280.dp).padding(horizontal = 16.dp, vertical = 8.dp),
-                )
-                DropdownMenuItem(
-                    text = { Text("See followers") },
-                    onClick = { showWhy = false; onOpenFollowList(FollowListTab.FOLLOWERS) },
-                )
-            }
-        }
+        FollowCount(followingText(counts), "Following") { onOpenFollowList(FollowListTab.FOLLOWING) }
+        FollowCount(followersText(counts), "Followers") { onOpenFollowList(FollowListTab.FOLLOWERS) }
     }
 }
 
-/** "639", "48+" while more may be in your web, "—" before it is known. */
-internal fun followerValue(label: FollowerLabel): String =
-    label.inWeb?.let { ProfileCountText.short(it) + if (label.partial) "+" else "" } ?: "—"
+/** "1.0k", or "—" before it is known. */
+internal fun followingText(counts: FollowCounts): String =
+    counts.following?.let(ProfileCountText::short) ?: "—"
 
-/** "in your web · 1.5k total", or "in your web" when the total is unknown. */
-internal fun followerSuffix(label: FollowerLabel): String =
-    "in your web" + (label.total?.let { " · ${ProfileCountText.short(it)} total" } ?: "")
+/** "1.5k" from Vertex, "1.5k+" from relay counts, "—" before it is known. */
+internal fun followersText(counts: FollowCounts): String =
+    counts.followers?.let { ProfileCountText.short(it) + if (counts.followersPlus) "+" else "" } ?: "—"
 
 @Composable
 private fun FollowCount(value: String, label: String, onClick: () -> Unit) {

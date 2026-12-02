@@ -55,11 +55,4 @@ class ProfileWebRulesTest {
         // Viewing a blocked person's own profile still lists their own notes and reposts.
         assertEquals(notes, ProfileWebRules.withoutBlockedReposts(notes, setOf(owner), owner))
     }
-
-    @Test
-    fun followersCountOnlyTheWebAndOncePerPerson() {
-        val outside = { pk: String -> pk == stranger }
-        assertEquals(2, ProfileWebRules.followersInWeb(listOf(friend), listOf(friend, me, stranger), outside, webLoaded = true))
-        assertNull(ProfileWebRules.followersInWeb(listOf(friend), listOf(friend), outside, webLoaded = false))
-    }
 }

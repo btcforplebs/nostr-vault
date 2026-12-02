@@ -739,7 +739,7 @@ class NostrService @Inject constructor(
 
     internal val vertexCache = com.nostrvault.data.model.VertexReputation.Cache()
 
-    suspend fun fetchVertexFollowerCount(target: String, timeoutMs: Long = 6_000): Int? = fetchVertexFollowerCountImpl(target, timeoutMs)
+    suspend fun fetchVertexReputation(target: String, timeoutMs: Long = 6_000) = fetchVertexReputationImpl(target, timeoutMs)
 
     // ══════════════════════════════════════════════════════════════════
     // Fetch notes by ID

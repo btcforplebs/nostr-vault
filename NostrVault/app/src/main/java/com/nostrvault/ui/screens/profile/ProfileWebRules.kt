@@ -41,15 +41,4 @@ internal object ProfileWebRules {
         if (others.isEmpty()) return notes
         return notes.filter { !it.isProfileRepost || !FeedFilterEngine.involvesBlocked(it, others) }
     }
-
-    /**
-     * The Followers number on someone's profile: the followers known to be
-     * inside your web. [linked] are your follows who follow them (the
-     * relay's links file, exact); [sampled] are followers seen on relays.
-     * Null while the web hasn't loaded, so the header says "—", not 0.
-     */
-    fun followersInWeb(linked: Collection<String>, sampled: Collection<String>, isOutside: (String) -> Boolean, webLoaded: Boolean): Int? {
-        if (!webLoaded) return null
-        return (linked.asSequence() + sampled.asSequence()).distinct().count { !isOutside(it) }
-    }
 }

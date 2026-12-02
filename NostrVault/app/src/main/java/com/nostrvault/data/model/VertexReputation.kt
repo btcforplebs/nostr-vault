@@ -24,10 +24,19 @@ object VertexReputation {
     const val RESULT_KIND = 6312
     const val FEEDBACK_KIND = 7000
 
-    fun requestTags(target: String): List<List<String>> = listOf(listOf("param", "target", target))
+    /** Most followers Vertex lists after the target (its docs' maximum). */
+    const val TOP_LIMIT = 100
+
+    fun requestTags(target: String): List<List<String>> =
+        listOf(listOf("param", "target", target), listOf("param", "limit", TOP_LIMIT.toString()))
 
     sealed interface Reply {
-        data class Followers(val count: Int) : Reply
+        /**
+         * The target's [count] of followers and [follows] (how many it
+         * follows, null when absent), and its top followers by rank, at
+         * most [TOP_LIMIT].
+         */
+        data class Followers(val count: Int, val follows: Int? = null, val top: List<String> = emptyList()) : Reply
         /** Vertex refused; use the relay count instead. */
         data class Failed(val message: String) : Reply
     }
@@ -47,12 +56,16 @@ object VertexReputation {
         if (tags.none { it.size >= 2 && it[0] == "e" && it[1] == requestId }) return null
         return when (kind) {
             RESULT_KIND -> {
-                val first = runCatching { json.parseToJsonElement(content).jsonArray.firstOrNull() as? JsonObject }.getOrNull()
+                val entries = runCatching { json.parseToJsonElement(content).jsonArray }.getOrNull()
+                val first = entries?.firstOrNull() as? JsonObject
                 val followers = first?.get("followers")?.jsonPrimitive?.intOrNull
                 if (first?.get("pubkey")?.jsonPrimitive?.contentOrNull != target || followers == null || followers < 0) {
                     Reply.Failed("unreadable result")
                 } else {
-                    Reply.Followers(followers)
+                    val follows = first["follows"]?.jsonPrimitive?.intOrNull?.takeIf { it >= 0 }
+                    val top = entries.drop(1).mapNotNull { (it as? JsonObject)?.get("pubkey")?.jsonPrimitive?.contentOrNull }
+                        .filter { it.length == 64 && it != target }.distinct().take(TOP_LIMIT)
+                    Reply.Followers(followers, follows, top)
                 }
             }
             FEEDBACK_KIND -> {
@@ -70,14 +83,16 @@ object VertexReputation {
      * send every profile it opens to Vertex for nothing.
      */
     class Cache {
-        private val answers = HashMap<String, Pair<Int, Long>>()
+        private val answers = HashMap<String, Pair<Reply.Followers, Long>>()
         private var refusedAtMs: Long? = null
 
         @Synchronized
-        fun followers(target: String, nowMs: Long): Int? {
-            val (count, at) = answers[target] ?: return null
-            return count.takeIf { nowMs - at < ANSWER_LIFETIME_MS }
+        fun answer(target: String, nowMs: Long): Reply.Followers? {
+            val (reply, at) = answers[target] ?: return null
+            return reply.takeIf { nowMs - at < ANSWER_LIFETIME_MS }
         }
+
+        fun followers(target: String, nowMs: Long): Int? = answer(target, nowMs)?.count
 
         @Synchronized
         fun shouldAsk(nowMs: Long): Boolean {
@@ -89,7 +104,7 @@ object VertexReputation {
         fun record(reply: Reply, target: String, nowMs: Long) {
             when (reply) {
                 is Reply.Followers -> {
-                    answers[target] = reply.count to nowMs
+                    answers[target] = reply to nowMs
                     refusedAtMs = null
                 }
                 is Reply.Failed -> refusedAtMs = nowMs

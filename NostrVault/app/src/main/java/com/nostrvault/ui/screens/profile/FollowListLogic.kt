@@ -145,6 +145,17 @@ object FollowListLogic {
     fun shownCount(people: Collection<String>, dropped: Set<String>): Int =
         if (dropped.isEmpty()) people.size else people.count { it !in dropped }
 
+    /** Someone else's Followers tab while Vertex is off (Settings > Privacy). */
+    const val VERTEX_HINT = "Turn on Follower Counts from Vertex in Settings › Privacy to see their top followers."
+
+    /**
+     * "Showing 100 of 1.3k" under the tabs when the list holds fewer rows
+     * than the number on its tab ([label], as the tab writes it); null when
+     * it holds them all or the number is unknown.
+     */
+    fun showingLine(rows: Int, number: Int?, label: String): String? =
+        if (number != null && rows < number) "Showing ${countText(rows, more = false)} of $label" else null
+
     /** A count that may be short of the real number reads "48+". */
     fun countText(count: Int, more: Boolean): String {
         val short = when {
