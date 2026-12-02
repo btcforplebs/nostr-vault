@@ -28,8 +28,9 @@ export function element(make = () => new Audio()) {
   if (audio) return audio
   audio = make()
   audio.preload = "none"
-  audio.addEventListener("play", () => set({ playing: true, error: "" }))
-  audio.addEventListener("pause", () => { set({ playing: false }); notePlace(true) })
+  // Playing takes the lock screen and media keys back (a live window may have cleared them, see makeWayForLive).
+  audio.addEventListener("play", () => { set({ playing: true, error: "" }); if (current()) nowPlaying(current()); playbackState("playing") })
+  audio.addEventListener("pause", () => { set({ playing: false }); notePlace(true); if (current()) playbackState("paused") })
   audio.addEventListener("timeupdate", () => { set({ time: audio.currentTime || 0 }); notePlace(false) })
   audio.addEventListener("durationchange", () => set({ duration: Number.isFinite(audio.duration) ? audio.duration : 0 }))
   audio.addEventListener("ended", ended)
@@ -56,7 +57,10 @@ function load(index) {
   }
   if (t.live && playMode(a) === "hlsjs") {
     // hls.js loads itself and the stream first: playing before that plays nothing, so play once there is something.
+    // The song before goes quiet now, not when (or if) the stream arrives.
+    a.pause()
     a.removeAttribute?.("src")
+    a.load?.()
     a.addEventListener?.("loadedmetadata", () => { if (current() === t) a.play()?.catch?.(() => {}) }, { once: true })
     stopHls = attachHls(a, t.mediaUrl, () => set({ playing: false, error: "The stream didn't load." }))
     return
@@ -70,7 +74,8 @@ function load(index) {
 function nowPlaying(t, ms = globalThis.navigator?.mediaSession) {
   if (!ms || typeof MediaMetadata === "undefined") return
   ms.metadata = new MediaMetadata({ title: t.title, artist: t.artist, album: t.albumTitle ?? "", artwork: t.art ? [{ src: t.art }] : [] })
-  for (const [action, f] of [["play", toggle], ["pause", toggle], ["nexttrack", next], ["previoustrack", previous]]) {
+  // Play plays and Pause pauses: a toggle under the Play key would start a paused song over whatever else is on.
+  for (const [action, f] of [["play", play], ["pause", pause], ["nexttrack", next], ["previoustrack", previous]]) {
     try { ms.setActionHandler(action, f) } catch {}
   }
   // Episodes and web pages: the lock screen skips back 15 / forward 30 (Audio plan B2); songs keep next/previous.
@@ -78,6 +83,20 @@ function nowPlaying(t, ms = globalThis.navigator?.mediaSession) {
   for (const [action, by] of [["seekbackward", -SKIP_BACK], ["seekforward", SKIP_FORWARD]]) {
     try { ms.setActionHandler(action, skips ? () => skip(by) : null) } catch {}
   }
+}
+
+const ACTIONS = ["play", "pause", "nexttrack", "previoustrack", "seekbackward", "seekforward"]
+
+/** Lets go of the lock screen and media keys: no title, no handlers, so they no longer drive (or show) this player. */
+export function releaseSession(ms = globalThis.navigator?.mediaSession) {
+  if (!ms) return
+  ms.metadata = null
+  for (const action of ACTIONS) { try { ms.setActionHandler(action, null) } catch {} }
+  try { ms.playbackState = "none" } catch {}
+}
+
+function playbackState(value, ms = globalThis.navigator?.mediaSession) {
+  if (ms) try { ms.playbackState = value } catch {}
 }
 
 /** Keeps the current episode's place (written every 10 s, and on pause). */
@@ -215,6 +234,18 @@ export function stop() {
   const gone = state.queue
   set({ ...EMPTY, repeat: state.repeat })
   release(gone)
+  releaseSession()
+}
+
+/** A live window is opening: the bar goes quiet so the two never play together. A minimized stream
+ *  (this one, or another) stops, since its window is the place to watch it; a song, episode or video pauses and stays
+ *  in the bar, and gives the media keys up until it plays again. */
+export function makeWayForLive() {
+  const t = current()
+  if (!t) return
+  if (t.live) return stop()
+  if (!element().paused) pause()
+  releaseSession()
 }
 
 /** Lets go of the blob: URLs a queue held (playVideo), once it is no longer the player's. */
@@ -227,6 +258,15 @@ function ended() {
   if (state.repeat === "one") { a.currentTime = 0; const p = a.play(); if (p?.catch) p.catch(() => {}); return }
   next()
 }
+
+export function play() {
+  const a = element()
+  if (!current() || !a.paused) return
+  const p = a.play()
+  if (p?.catch) p.catch(() => {})
+}
+
+export function pause() { const a = element(); if (current() && !a.paused) a.pause() }
 
 export function toggle() {
   const a = element()
