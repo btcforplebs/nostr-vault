@@ -251,6 +251,8 @@ object MusicPlayer {
     /** Called from MainActivity's onStart/onStop. */
     fun setAppInForeground(foreground: Boolean) {
         appInForeground = foreground
+        // Back in front, the position moves again at its on-screen pace.
+        if (foreground) sync()
         if (!foreground || !pausedByInterruption) return
         pausedByInterruption = false
         val c = controller ?: return
@@ -284,9 +286,12 @@ object MusicPlayer {
             val d = c.duration
             if (d > 0) _durationMs.value = d
             if (c.isPlaying) noteResume()
-            if (c.isPlaying) main.postDelayed(this, 500)
+            if (c.isPlaying) tickDelayMs()?.let { main.postDelayed(this, it) }
         }
     }
+
+    /** The position tick for what is playing now, or null for none (MusicTick). */
+    private fun tickDelayMs(): Long? = MusicTick.delayMs(_current.value?.isLive == true, appInForeground)
 
     private fun sync() {
         val c = controller ?: return
@@ -301,7 +306,7 @@ object MusicPlayer {
         _durationMs.value = c.duration.takeIf { it > 0 }
             ?: ((queue.getOrNull(idx)?.durationSec ?: 0) * 1000L)
         main.removeCallbacks(ticker)
-        if (c.isPlaying) main.post(ticker)
+        if (c.isPlaying && tickDelayMs() != null) main.post(ticker)
     }
 
     private fun item(t: PlayerTrack): MediaItem = MediaItem.Builder()
@@ -366,6 +371,11 @@ object MusicPlayer {
         lastItem = first
         val startMs = first?.let { com.nostrvault.service.audio.AudioResumeStore.startMs(it.id, it.source, it.resumeAtMs) } ?: 0L
         withController { c ->
+            // A live stream in the mini player is heard, not seen: sound only
+            // from the start, not only once the bar is drawn (a stream left
+            // for the composer, with no bar, downloaded full video all night).
+            // The stream window turns the picture back on when it takes it.
+            if (first?.isLive == true) c.setSoundOnly(true)
             c.setMediaItems(tracks.map(::item), startIndex.coerceIn(0, tracks.lastIndex), startMs)
             applyItemSettings(c, first)
             applyRepeat(c)
