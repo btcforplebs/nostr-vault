@@ -17,6 +17,12 @@ struct FollowListView: View {
     /// the same number it was opened from.
     let followingTotal: FollowerTotal?
     let followersTotal: FollowerTotal?
+    /// The profile header's follower number as it read it ("103", "40+",
+    /// "—"), so the tab repeats it (Logen f4396781, matches Android).
+    let followersNumber: String?
+    /// Follower Counts from Vertex was on: the number counts everyone
+    /// ("In network"), not only your web ("In web of trust").
+    let followersNetwork: Bool
     /// True while the follower list is known to be partial.
     let followersHaveMore: Bool
     /// Finished follower pages, so the loader can ask again after an empty one.
@@ -50,6 +56,8 @@ struct FollowListView: View {
         followers: [String: Int64],
         followingTotal: FollowerTotal?,
         followersTotal: FollowerTotal?,
+        followersNumber: String? = nil,
+        followersNetwork: Bool = true,
         followersHaveMore: Bool,
         followerPagesDone: Int = 0,
         isViewersOwnFollowers: Bool,
@@ -63,6 +71,8 @@ struct FollowListView: View {
         self.followers = followers
         self.followingTotal = followingTotal
         self.followersTotal = followersTotal
+        self.followersNumber = followersNumber
+        self.followersNetwork = followersNetwork
         self.followersHaveMore = followersHaveMore
         self.followerPagesDone = followerPagesDone
         self.isViewersOwnFollowers = isViewersOwnFollowers
@@ -214,7 +224,7 @@ struct FollowListView: View {
         Picker("List", selection: $tab) {
             Text("Following \(followingTotal?.text ?? FollowerTotal.short(followingShown))")
                 .tag(FollowListTab.following)
-            Text("Followers \(followersTotal?.text ?? "—")")
+            Text("\(followersNetwork ? "In network" : "In web of trust") \(followersNumber ?? followersTotal?.text ?? "—")")
                 .tag(FollowListTab.followers)
         }
         .pickerStyle(.segmented)
@@ -229,7 +239,10 @@ struct FollowListView: View {
         case .following:
             return FollowerTotal.showingLine(listed: followingShown, total: followingTotal)
         case .followers:
-            return FollowerTotal.showingLine(listed: followersShown, total: followersTotal)
+            // The rows hold everyone the relays name, so only an "in
+            // network" number gets "Showing X of M" (as Android does).
+            return followersNetwork
+                ? FollowerTotal.showingLine(listed: followersShown, total: followersTotal) : nil
         }
     }
 
