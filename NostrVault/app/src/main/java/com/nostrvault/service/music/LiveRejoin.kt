@@ -22,8 +22,20 @@ fun Player.rejoinLiveEdge() {
  * live window is reloaded at the edge rather than left failed.
  */
 class LiveRejoinListener(private val player: Player) : Player.Listener {
+    /** Reloads in a row that ended behind the window again; reset once it plays. */
+    private var reloads = 0
+
     override fun onPlayerError(error: PlaybackException) {
-        if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) player.rejoinLiveEdge()
+        if (error.errorCode != PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) return
+        // A stream whose window never holds still would reload for ever:
+        // after a few tries it is left failed, and Play starts it again.
+        if (reloads >= MAX_RELOADS) return
+        reloads++
+        player.rejoinLiveEdge()
+    }
+
+    override fun onPlaybackStateChanged(playbackState: Int) {
+        if (playbackState == Player.STATE_READY) reloads = 0
     }
 
     override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
@@ -31,7 +43,12 @@ class LiveRejoinListener(private val player: Player) : Player.Listener {
             reason == Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST &&
             player.isCurrentMediaItemLive
         ) {
+            reloads = 0
             player.rejoinLiveEdge()
         }
+    }
+
+    companion object {
+        const val MAX_RELOADS = 3
     }
 }
