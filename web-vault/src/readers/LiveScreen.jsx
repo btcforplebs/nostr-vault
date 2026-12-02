@@ -10,7 +10,7 @@ import { useBlocks } from "../components/useBlocks.js"
 import { fetchProfiles, getProfile } from "../net/profiles.js"
 import { Scopes } from "./ArticlesScreen.jsx"
 import { EmptyState } from "./EmptyState.jsx"
-import { attachHls, playMode } from "./hls.js"
+import { attachLiveVideo, playMode } from "./hls.js"
 import { PipButton } from "../components/PipButton.jsx"
 import { PlayerBar } from "./PlayerBar.jsx"
 import { makeWayForLive, playLive } from "./player.js"
@@ -160,7 +160,7 @@ export function LiveVideo({ stream: s, link, mode: forced }) {
   const [mode, setMode] = useState(() => forced ?? playMode(globalThis.document?.createElement("video")))
   useEffect(() => {
     if (mode !== "hlsjs" || !ref.current) return
-    return attachHls(ref.current, s.streaming, () => setMode("none"))
+    return attachLiveVideo(ref.current, s.streaming, () => setMode("none"))
   }, [mode, s.streaming])
   if (mode === "none") return (
     <a class="live-out" href={link} target="_blank" rel="noopener noreferrer">

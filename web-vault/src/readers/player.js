@@ -62,7 +62,8 @@ function load(index) {
     a.removeAttribute?.("src")
     a.load?.()
     a.addEventListener?.("loadedmetadata", () => { if (current() === t) a.play()?.catch?.(() => {}) }, { once: true })
-    stopHls = attachHls(a, t.mediaUrl, () => set({ playing: false, error: "The stream didn't load." }))
+    // Sound only: the audio rendition (or the smallest picture), not the full video (perf review 2026-12-02 #2).
+    stopHls = attachHls(a, t.mediaUrl, () => set({ playing: false, error: "The stream didn't load." }), undefined, { soundOnly: true })
     return
   }
   a.src = t.mediaUrl
