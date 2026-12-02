@@ -240,6 +240,7 @@ final class MusicPlayerService: ObservableObject {
         guard let track = current, !AudioSessionManager.shared.callIsActive else { return }
         pausedByInterruption = false
         if track.source == .web {
+            stopOtherPiP()
             activateSession()
             WebAudioSession.shared.play()
             isPlaying = true
@@ -264,10 +265,20 @@ final class MusicPlayerService: ObservableObject {
             updateNowPlaying()
             return
         }
+        stopOtherPiP()
         activateSession()
         player.play()
         isPlaying = true
         updateNowPlaying()
+    }
+
+    /// One thing at a time: a PiP video with its own sound closes when this
+    /// player starts, unless PiP is showing this player's own stream
+    /// (livestream review S6). Closing it pauses that video.
+    private func stopOtherPiP() {
+        let pip = PiPManager.shared
+        guard pip.isPiPActive, !pip.isShowing(player: player) else { return }
+        pip.stop()
     }
 
     /// Set when another app took the sound from a playing live stream, so
@@ -378,6 +389,7 @@ final class MusicPlayerService: ObservableObject {
             rate = 1
             elapsed = state?.currentTime ?? 0
             duration = state?.duration ?? 0
+            stopOtherPiP()
             activateSession()
             refreshRemoteCommandStates()
             loadArtwork(for: queue[0])

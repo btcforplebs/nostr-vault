@@ -122,6 +122,11 @@ class AudioSessionManager {
     #else
     // macOS doesn't need audio session management
     func enableMixingWithOthers() {}
-    func enablePlayback() {}
+    /// No session to take on the Mac, but a video with sound still must not
+    /// play over the mini player's song or stream (livestream review S4).
+    func enablePlayback() {
+        if callIsActive { return }
+        if appAudioIsPlaying { pauseAppAudio?() }
+    }
     #endif
 }
