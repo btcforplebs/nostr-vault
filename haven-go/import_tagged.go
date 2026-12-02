@@ -125,7 +125,7 @@ func importTaggedRun(ctx context.Context, relays []string, onDone func(url strin
 		rep.stored++
 	}
 
-	filters := []nostr.Filter{{Tags: nostr.TagMap{"p": pTags}}, givenZapsFilter(pTags, nil)}
+	filters := []nostr.Filter{inboxTaggedFilter(pTags, nil), givenZapsFilter(pTags, nil)}
 	var (
 		mu sync.Mutex
 		wg sync.WaitGroup
