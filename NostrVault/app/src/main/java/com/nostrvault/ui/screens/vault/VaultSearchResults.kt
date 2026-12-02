@@ -48,7 +48,6 @@ import com.nostrvault.data.model.VaultSearchLogic.Section
 import com.nostrvault.data.model.VaultSearchLogic.Status
 import com.nostrvault.ui.components.VaultNoteCard
 import com.nostrvault.ui.navigation.LocalOpenHashtag
-import com.nostrvault.ui.screens.SearchProfileRow
 import com.nostrvault.ui.theme.Ink
 import com.nostrvault.ui.theme.LocalNostrVaultColors
 import com.nostrvault.ui.theme.NostrVaultIcons
@@ -63,7 +62,6 @@ private const val PREVIEW = 5
 private const val SECTION_CAP = 200
 
 private fun Section.icon(): ImageVector = when (this) {
-    Section.PEOPLE -> NostrVaultIcons.People
     Section.NOTES -> NostrVaultIcons.Articles
     Section.ARTICLES -> NostrVaultIcons.Articles
     Section.MEDIA -> NostrVaultIcons.Media
@@ -79,7 +77,6 @@ private fun Section.icon(): ImageVector = when (this) {
  */
 @Composable
 internal fun VaultSearchResults(
-    mineOnly: Boolean,
     status: Status,
     results: VaultSearchModel.Results,
     resultsQuery: String,
@@ -94,11 +91,7 @@ internal fun VaultSearchResults(
     LazyColumn(contentPadding = contentPadding, modifier = Modifier.fillMaxWidth()) {
         when {
             status == Status.IDLE -> item {
-                if (mineOnly) {
-                    Message("Search your notes", "Only what you posted from this account: notes, articles, media, hashtags and links.")
-                } else {
-                    Message("Search your Vault", "Notes, people, hashtags, links, articles and media stored on this device's relay.")
-                }
+                Message("Search your Vault", "Your own posts and replies, and the notes you liked, reposted or bookmarked.")
             }
             status == Status.SEARCHING && results.isEmpty -> item {
                 Row(
@@ -114,7 +107,7 @@ internal fun VaultSearchResults(
             else -> {
                 caveat(status)?.let { item { Caveat(it) } }
                 if (status != Status.SEARCHING && results.isEmpty) {
-                    item { Message(if (mineOnly) "None of your notes match" else "Nothing in your Vault matches", "“$resultsQuery”") }
+                    item { Message("Nothing of yours matches", "“$resultsQuery”") }
                 } else {
                     item {
                         LazyRow(
@@ -168,9 +161,6 @@ private fun LazyListScope.sectionItems(
         }
     }
     when (s) {
-        Section.PEOPLE -> items(results.people.take(limit), key = { "p-${it.pubkey}" }) { profile ->
-            SearchProfileRow(profile = profile, profiles = profiles, onClick = { onProfile(profile.pubkey) })
-        }
         Section.NOTES, Section.ARTICLES, Section.MEDIA -> items(results.notes(s).take(limit), key = { "n-${it.id}" }) { note ->
             VaultNoteCard(
                 note = note,

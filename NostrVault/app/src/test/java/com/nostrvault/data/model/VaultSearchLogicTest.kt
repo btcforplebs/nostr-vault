@@ -5,7 +5,6 @@ import com.nostrvault.data.model.VaultSearchLogic.Section
 import com.nostrvault.data.model.VaultSearchLogic.Status
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -126,65 +125,6 @@ class VaultSearchLogicTest {
     @Test
     fun noLinksInPlainText() {
         assertTrue(VaultSearchLogic.links(listOf("a" to "no links here")).isEmpty())
-    }
-
-    // ── People ──
-
-    private val jackNpub = "npub1sg6plzptd64u62a878hep2kev88swjh3tw00gjsfl8f237lmu63q0uf63m"
-    private val jackHex = "82341f882b6eabcd2ba7f1ef90aad961cf074af15b9ef44a09f9d2a8fbfbe6a2"
-
-    /**
-     * Stands in for `HavenBridge.decodeNpub` (native, not loadable in unit tests).
-     * Swift checks the npub checksum inside `VaultSearchLogic`; on Android the
-     * checksum check is `HavenBridge`'s job, so here only the exact npub the Swift
-     * test uses decodes, and anything else (a bad checksum included) is null.
-     * Callers lowercase before decoding.
-     */
-    private val decodeNpub: (String) -> String? = mapOf(jackNpub to jackHex)::get
-
-    /** Mirrors `testAPastedKeyNamesItsPerson` in VaultSearchLogicTests.swift. */
-    @Test
-    fun aPastedKeyNamesItsPerson() {
-        assertEquals(jackHex, VaultSearchLogic.pubkey(jackHex, decodeNpub))
-        assertEquals(jackHex, VaultSearchLogic.pubkey(" ${jackHex.uppercase()} ", decodeNpub))
-        assertEquals(jackHex, VaultSearchLogic.pubkey(jackNpub, decodeNpub))
-        assertEquals(jackHex, VaultSearchLogic.pubkey("nostr:$jackNpub", decodeNpub))
-        assertNull(VaultSearchLogic.pubkey(jackHex.dropLast(1), decodeNpub))
-        assertNull(VaultSearchLogic.pubkey("jack", decodeNpub))
-    }
-
-    /** Mirrors `testAHexKeyFindsThatProfile` in VaultSearchLogicTests.swift. */
-    @Test
-    fun aHexKeyFindsThatProfile() {
-        val noName = listOf<String?>(null, null, null, null)
-        assertTrue(VaultSearchLogic.keepsPerson(jackHex, noName, jackHex, decodeNpub))
-        assertTrue(VaultSearchLogic.keepsPerson(jackHex, noName, jackNpub, decodeNpub))
-        val other = "ab".repeat(32)
-        assertFalse(VaultSearchLogic.keepsPerson(other, listOf("jack", null, null, null), jackHex, decodeNpub))
-    }
-
-    /** Mirrors `testABareHexEventIdMakesNoPerson` in VaultSearchLogicTests.swift. */
-    @Test
-    fun aBareHexEventIdMakesNoPerson() {
-        val eventId = "5c83da77af1dec6d7289834998ad7aafbd9e2191396d75ec3cc27f5a77226f36"
-        assertNull(VaultSearchLogic.keyOnlyPerson(eventId, decodeNpub) { false })
-        assertEquals(jackHex, VaultSearchLogic.keyOnlyPerson(jackHex, decodeNpub) { it == jackHex })
-        assertEquals(jackHex, VaultSearchLogic.keyOnlyPerson(jackNpub, decodeNpub) { false })
-        assertEquals(jackHex, VaultSearchLogic.keyOnlyPerson("nostr:$jackNpub", decodeNpub) { false })
-    }
-
-    /** Mirrors `testNonASCIIHexDigitsAreNotAKey` in VaultSearchLogicTests.swift. */
-    @Test
-    fun nonAsciiHexDigitsAreNotAKey() {
-        assertNull(VaultSearchLogic.pubkey("１".repeat(64), decodeNpub))
-    }
-
-    /** Mirrors `testAShortQueryDoesNotMatchInsideTheKey` in VaultSearchLogicTests.swift. */
-    @Test
-    fun aShortQueryDoesNotMatchInsideTheKey() {
-        assertFalse(VaultSearchLogic.keepsPerson(jackHex, listOf("Jack", "jack", null, null), "abcd", decodeNpub))
-        assertTrue(VaultSearchLogic.keepsPerson(jackHex, listOf("Jack", "jack", null, null), "jack", decodeNpub))
-        assertTrue(VaultSearchLogic.keepsPerson(jackHex, listOf(null, null, null, "jack@cash.app"), "cash", decodeNpub))
     }
 
     // ── Query state ──

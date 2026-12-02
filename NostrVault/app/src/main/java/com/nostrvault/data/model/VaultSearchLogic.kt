@@ -4,14 +4,14 @@ import com.nostrvault.util.findAllOnce
 /**
  * What the Vault's search makes of the notes the local relay matched (iOS
  * `VaultSearchLogic.swift`): which kind of result each one is, the hashtags and
- * links they carry, who a pasted key names, and which query the results on
+ * links they carry, and which query the results on
  * screen are for. Pure, so it is tested on its own.
  */
 object VaultSearchLogic {
 
     /** The Vault's result sections, in the order they show. */
     enum class Section(val title: String) {
-        PEOPLE("People"), NOTES("Notes"), ARTICLES("Articles"), MEDIA("Media"), HASHTAGS("Hashtags"), LINKS("Links")
+        NOTES("Notes"), ARTICLES("Articles"), MEDIA("Media"), HASHTAGS("Hashtags"), LINKS("Links")
     }
 
     const val ARTICLE_KIND = 30023
@@ -113,49 +113,6 @@ object VaultSearchLogic {
             }
         }
         return raw.substring(0, end)
-    }
-
-    // ── People ──
-
-    private fun bareKey(query: String): String {
-        val text = query.trim().lowercase()
-        return if (text.startsWith("nostr:")) text.drop(6) else text
-    }
-
-    /**
-     * The public key a query names: 64 hex characters, or an `npub1…` that
-     * [decodeNpub] accepts (a good checksum), with or without `nostr:`.
-     * Lowercased hex.
-     */
-    fun pubkey(query: String, decodeNpub: (String) -> String?): String? {
-        val text = bareKey(query)
-        if (text.length == 64 && text.all { it in '0'..'9' || it in 'a'..'f' }) return text
-        if (text.startsWith("npub1")) return decodeNpub(text)?.lowercase()?.takeIf { it.length == 64 }
-        return null
-    }
-
-    /**
-     * The key to show a bare People row for when the walk found nobody. An npub
-     * is unambiguously a key. Bare hex may be a note id (also 64 hex), so it
-     * counts only when a store already holds that profile; otherwise the row
-     * would be a person who does not exist.
-     */
-    fun keyOnlyPerson(query: String, decodeNpub: (String) -> String?, hasProfile: (String) -> Boolean): String? {
-        val key = pubkey(query, decodeNpub) ?: return null
-        return if (bareKey(query).startsWith("npub1") || hasProfile(key)) key else null
-    }
-
-    /**
-     * Whether a profile the relay walk matched belongs under People. A query
-     * that is a key finds that one person. Any other query has to be in the
-     * names, about or NIP-05: the walk also matches it inside the hex key, so
-     * "ab" or "cafe" would otherwise list nearly everyone.
-     */
-    fun keepsPerson(pubkey: String, fields: List<String?>, query: String, decodeNpub: (String) -> String?): Boolean {
-        pubkey(query, decodeNpub)?.let { return pubkey.lowercase() == it }
-        val matcher = SearchTermMatcher.create(query) ?: return false
-        val lowered = fields.filterNotNull().map { it.lowercase() }
-        return matcher.terms.all { term -> lowered.any { it.contains(term) } }
     }
 
     // ── Query state ──

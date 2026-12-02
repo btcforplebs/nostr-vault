@@ -1,25 +1,21 @@
 package com.nostrvault.ui.screens.vault
 
 import com.nostrvault.data.model.FeedNote
-import com.nostrvault.data.model.FeedProfile
-import com.nostrvault.data.model.PeopleSearchRank
 import com.nostrvault.data.model.VaultSearchLogic
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertFalse
 import org.junit.Test
 
-/** [VaultSearchModel.sectionsFor]: what the Vault's search shows for the profiles and notes a walk matched. */
+/** [VaultSearchModel.sectionsFor]: what the Vault's search shows for your notes and the ones you engaged with. */
 class VaultSearchModelTest {
     // Made-up keys.
     private val alice = "a1".repeat(32)
     private val bob = "b2".repeat(32)
-    private val carol = "c3".repeat(32)
     private val mallory = "d4".repeat(32)
-    private val fakeNpub = "npub1fakeforthistestonly"
-
-    /** Stands in for `HavenBridge.decodeNpub`: only [fakeNpub] decodes, to [carol]. */
-    private val decodeNpub: (String) -> String? = mapOf(fakeNpub to carol)::get
 
     private fun note(
         id: String,
@@ -32,88 +28,36 @@ class VaultSearchModelTest {
 
     private fun sections(
         query: String,
-        profiles: List<FeedProfile> = emptyList(),
         found: List<FeedNote> = emptyList(),
-        cached: Map<String, FeedProfile> = emptyMap(),
         blocked: Set<String> = emptySet(),
-        follows: Set<String> = emptySet(),
         authorOf: (String) -> String? = { null },
-        authors: Set<String>? = null,
-    ) = VaultSearchModel.sectionsFor(
-        query, profiles, found, cached, blocked,
-        PeopleSearchRank.Circle(own = emptySet(), follows = follows, web = emptySet()),
-        decodeNpub, authorOf, authors,
-    )
+        authors: Set<String> = setOf(alice),
+    ) = VaultSearchModel.sectionsFor(query, found, blocked, authorOf, authors)
 
     @Test
-    fun aProfileMatchedOnlyThroughItsHexIsDropped() {
-        // alice's hex is "a1a1…": no "ab" in it either, so use a key that has one.
-        val abKey = "ab".repeat(32)
-        val r = sections("ab", profiles = listOf(FeedProfile(abKey, name = "Zed"), FeedProfile(bob, name = "Abby")))
-        assertEquals(listOf(bob), r.people.map { it.pubkey })
-    }
-
-    @Test
-    fun aKeyQueryKeepsExactlyThatPerson() {
-        val r = sections(
-            alice,
-            profiles = listOf(FeedProfile(alice, name = "Alice"), FeedProfile(bob, name = alice)),
-        )
-        assertEquals(listOf(alice), r.people.map { it.pubkey })
-    }
-
-    @Test
-    fun aPastedNpubWithNoStoredProfileGivesABareRow() {
-        val r = sections(fakeNpub)
-        assertEquals(listOf(FeedProfile(pubkey = carol)), r.people)
-    }
-
-    @Test
-    fun aPastedNpubUsesTheCachedProfileWhenThereIsOne() {
-        val stored = FeedProfile(carol, name = "Carol")
-        val r = sections("nostr:$fakeNpub", cached = mapOf(carol to stored))
-        assertEquals(listOf(stored), r.people)
-    }
-
-    @Test
-    fun bareHexGivesARowOnlyWhenAProfileIsCached() {
-        assertTrue(sections(carol).people.isEmpty())
-        val stored = FeedProfile(carol, name = "Carol")
-        assertEquals(listOf(stored), sections(carol, cached = mapOf(carol to stored)).people)
-    }
-
-    @Test
-    fun blockedPeopleAndTheirNotesAreRemoved() {
+    fun blockedPeoplesNotesAreRemovedButYoursStay() {
         val parent = "e".repeat(64)
         val r = sections(
             "hello",
-            profiles = listOf(FeedProfile(alice, name = "hello alice"), FeedProfile(mallory, name = "hello mallory")),
             found = listOf(
                 note("1".repeat(64), pubkey = alice),
                 note("2".repeat(64), pubkey = mallory),
                 note("3".repeat(64), pubkey = bob, tags = listOf(listOf("e", parent, "", "reply"))),
+                note("4".repeat(64), pubkey = bob),
+                // Your own reply to a blocked person's note is still yours.
+                note("5".repeat(64), pubkey = alice, tags = listOf(listOf("e", parent, "", "reply"))),
             ),
             blocked = setOf(mallory),
             authorOf = { if (it == parent) mallory else null },
         )
-        assertEquals(listOf(alice), r.people.map { it.pubkey })
-        assertEquals(listOf("1".repeat(64)), r.notes.map { it.id })
+        assertEquals(setOf("1".repeat(64), "4".repeat(64), "5".repeat(64)), r.notes.map { it.id }.toSet())
     }
 
     @Test
-    fun followsComeFirstInTheSharedPeopleOrder() {
-        val r = sections(
-            "pal",
-            profiles = listOf(
-                FeedProfile(alice, name = "zed pal"),
-                FeedProfile(bob, name = "Bea pal"),
-                FeedProfile(carol, name = "amy pal"),
-                FeedProfile(mallory, name = "Yan pal"),
-            ),
-            follows = setOf(alice, mallory),
-        )
-        // PeopleSearchRank: follows first; the same match and length, so by key.
-        assertEquals(listOf("zed pal", "Yan pal", "Bea pal", "amy pal"), r.people.map { it.bestName })
+    fun aNoteYouWroteAndLikedShowsOnce() {
+        val mine = note("1".repeat(64))
+        val r = sections("hello", found = listOf(mine, mine))
+        assertEquals(listOf("1".repeat(64)), r.notes.map { it.id })
     }
 
     @Test
@@ -143,7 +87,7 @@ class VaultSearchModelTest {
 
     @Test
     fun hashtagsAndLinksComeFromTheKeptNotesOnly() {
-        val kept = note("1".repeat(64), pubkey = alice, content = "hello #nostrkept https://kept.example/a", createdAt = 100)
+        val kept = note("1".repeat(64), pubkey = bob, content = "hello #nostrkept https://kept.example/a", createdAt = 100)
         val blockedNote = note("2".repeat(64), pubkey = mallory, content = "hello #nostrblocked https://blocked.example/b", createdAt = 200)
         val reaction = note("3".repeat(64), pubkey = bob, content = "hello #nostrreaction https://reaction.example/c", createdAt = 300, kind = 7)
         val r = sections("hello nostr", found = listOf(kept, blockedNote, reaction), blocked = setOf(mallory))
@@ -166,47 +110,32 @@ class VaultSearchModelTest {
     }
 
 
-    // ── My notes ──
+    // ── Likes, reposts ──
+
+    private fun event(json: String): JsonObject = Json.parseToJsonElement(json).jsonObject
 
     @Test
-    fun myNotesKeepsOnlyTheAccountsOwnNotesAndNoPeople() {
-        val r = sections(
-            "hello",
-            profiles = listOf(FeedProfile(bob, name = "hello bob")),
-            found = listOf(note("mine", pubkey = alice, createdAt = 1), note("theirs", pubkey = bob, createdAt = 2)),
-            authors = setOf(alice),
+    fun yourReactionsAndRepostsPointAtTheirLastETag() {
+        val root = "1".repeat(64)
+        val liked = "2".repeat(64)
+        val reposted = "3".repeat(64)
+        val disliked = "4".repeat(64)
+        val events = listOf(
+            event("""{"kind":7,"pubkey":"$alice","content":"+","tags":[["e","$root"],["e","$liked"],["p","$bob"]]}"""),
+            event("""{"kind":6,"pubkey":"$alice","content":"","tags":[["e","$reposted",""],["p","$bob"]]}"""),
+            event("""{"kind":7,"pubkey":"$alice","content":"-","tags":[["e","$disliked"]]}"""),
+            // Someone else's like, a reaction with no e tag, and a bad id are not yours to search.
+            event("""{"kind":7,"pubkey":"$bob","content":"+","tags":[["e","${"5".repeat(64)}"]]}"""),
+            event("""{"kind":7,"pubkey":"$alice","content":"+","tags":[["a","30023:$bob:x"]]}"""),
+            event("""{"kind":16,"pubkey":"$alice","content":"","tags":[["e","not-hex"]]}"""),
         )
-        assertTrue(r.people.isEmpty())
-        assertEquals(listOf("mine"), r.notes.map { it.id })
+        assertEquals(setOf(liked, reposted), VaultOwnEngaged.targetsOf(events, alice))
     }
 
     @Test
-    fun myNotesHasNoPastedKeyRow() {
-        assertTrue(sections(fakeNpub, authors = setOf(alice)).people.isEmpty())
-    }
-
-    @Test
-    fun myNotesHashtagsAndLinksComeOnlyFromOwnNotes() {
-        val r = sections(
-            "nostr",
-            found = listOf(
-                note("mine", pubkey = alice, content = "#nostr https://mine.example", tags = listOf(listOf("t", "nostr"))),
-                note("theirs", pubkey = bob, content = "#nostrich https://theirs.example", tags = listOf(listOf("t", "nostrich"))),
-            ),
-            authors = setOf(alice),
-        )
-        assertEquals(listOf("nostr"), r.hashtags)
-        assertEquals(listOf("https://mine.example"), r.links.map { it.url })
-    }
-
-    @Test
-    fun myNotesWithNoAccountShowsNothing() {
-        assertTrue(sections("hello", found = listOf(note("n")), authors = emptySet()).isEmpty)
-    }
-
-    @Test
-    fun notesScopeIsUnchanged() {
-        val r = sections("hello", found = listOf(note("a", pubkey = alice, createdAt = 1), note("b", pubkey = bob, createdAt = 2)))
-        assertEquals(listOf("b", "a"), r.notes.map { it.id })
+    fun theOwnEngagementFilterAsksForYourLikesAndReposts() {
+        val filter = Json.parseToJsonElement(VaultOwnEngaged.ownEngagementFilter(alice)).jsonObject
+        assertEquals("[6,7,16]", filter["kinds"].toString())
+        assertEquals("[\"$alice\"]", filter["authors"].toString())
     }
 }
