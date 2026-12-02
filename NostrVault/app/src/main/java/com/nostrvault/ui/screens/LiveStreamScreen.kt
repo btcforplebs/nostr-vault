@@ -215,7 +215,12 @@ fun LiveStreamScreen(
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            // The window closes and the stream carries on in the mini player:
+            // sound only again, even where no bar is drawn (the composer).
+            p.setSoundOnly(true)
+        }
     }
     // The mini player's own player does this itself (MusicPlayer.setAppInForeground).
     // This screen's own player stops off screen: a live stream left open
