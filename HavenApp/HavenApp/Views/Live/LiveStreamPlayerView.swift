@@ -106,6 +106,15 @@ struct LiveStreamPlayerView: View {
             nostrService.fetchMissingProfiles(for: [stream.hostPubkey])
             chat.connect(to: stream)
         }
+        #if os(iOS)
+        // Nobody sees the chat in the background (perf review #5).
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
+            chat.pauseInBackground(stream)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
+            chat.resumeInForeground()
+        }
+        #endif
         .onDisappear {
             chat.disconnect()
             if isFullScreen { LiveFullScreen.exit() }

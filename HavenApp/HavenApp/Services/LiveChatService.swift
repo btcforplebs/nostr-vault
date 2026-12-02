@@ -41,16 +41,41 @@ final class LiveChatService: ObservableObject {
         address = stream.address
         collected.removeAll()
         messages = []
+        openSockets(for: stream, since: nil)
+    }
 
+    /// The stream whose sockets `pauseInBackground` closed.
+    private var pausedStream: LiveStream?
+
+    /// The app went to the background: the sockets close and the rows stay.
+    /// Nobody can see the chat, and each relay's traffic woke the radio
+    /// (perf review #5: 6-10 sockets open with the screen locked).
+    func pauseInBackground(_ stream: LiveStream) {
+        guard address == stream.address, !clients.isEmpty else { return }
+        pausedStream = stream
+        closeSockets()
+    }
+
+    /// Back in front: the same stream's chat picks up from its newest row
+    /// (a minute's overlap; rows already shown are skipped by id).
+    func resumeInForeground() {
+        guard let stream = pausedStream, address == stream.address else { return }
+        pausedStream = nil
+        let newest = collected.values.map(\.createdAt).max()
+        openSockets(for: stream, since: newest.map { $0 - 60 })
+    }
+
+    private func openSockets(for stream: LiveStream, since: Int64?) {
         let relayURLs = Self.relayURLs(for: stream)
         guard !relayURLs.isEmpty else { return }
 
         let subId = "livechat-\(UUID().uuidString.prefix(8))"
-        let filter: [String: Any] = [
+        var filter: [String: Any] = [
             "kinds": [1311, 9735],
             "#a": [stream.address],
             "limit": 100
         ]
+        if let since { filter["since"] = since }
         // The one gate (`WebGate.chatRow`): chat from outside your web stays
         // out; the host, the stream's publisher and you always show. A zap
         // from outside keeps its amount, not its words.
@@ -89,10 +114,15 @@ final class LiveChatService: ObservableObject {
     func disconnect() {
         pendingPublish?.cancel()
         pendingPublish = nil
+        closeSockets()
+        pausedStream = nil
+        address = nil
+    }
+
+    private func closeSockets() {
         cancellables.removeAll()
         clients.forEach { $0.disconnect() }
         clients.removeAll()
-        address = nil
     }
 
     /// Publishes a chat message to the stream's own relays.
