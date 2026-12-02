@@ -63,7 +63,7 @@ struct MacFipsMeshSettingsView: View {
         } header: {
             Text("Mesh")
         } footer: {
-            Text("Your devices reach this vault over the mesh, with no public IP or domain. Anyone else can only open photos and files by their link, at up to 1 MB/s. They can't read your notes or change anything.")
+            Text("Your devices reach this vault over the mesh, with no public IP or domain. Anyone else can reach it at up to 1 MB/s. They can read your public notes and photos, never your messages, and they can't change anything.")
         }
     }
 
