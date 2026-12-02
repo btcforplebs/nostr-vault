@@ -179,7 +179,7 @@ extension SearchView {
 
     @ViewBuilder
     func userRow(pubkey: String, profile: FeedProfile) -> some View {
-        Button(action: { showingProfile = pubkey }) {
+        Button(action: { openPerson(pubkey) }) {
             HStack(spacing: 12) {
                 AvatarView(url: profile.pictureURL, pubkey: pubkey, size: 40)
 

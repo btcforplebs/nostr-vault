@@ -9,7 +9,7 @@ extension TrustWebView {
     /// the Vault Dashboard. It steps aside while a trust card or a profile
     /// is up (Logen, 10/14).
     var myWebHUD: some View {
-        let shown = card == nil && !wotSheetOpen && !searchFocused
+        let shown = card == nil && !wotSheetOpen && !searchOpen
         return ZStack(alignment: .bottomTrailing) {
             if shown {
                 ChromeFold(anchor: .bottomTrailing) { myWebButton }

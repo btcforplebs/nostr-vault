@@ -29,6 +29,13 @@ extension TrustWebView {
         }
         #else
         if isWOTTab {
+            // Global search lives here once the Search tab is gone.
+            ToolbarItem(placement: .primaryAction) {
+                Button { toggleSearch() } label: { Image(systemName: "magnifyingglass") }
+                    .keyboardShortcut("f", modifiers: .command)
+                    .help("Search")
+                    .accessibilityLabel(Text("Search"))
+            }
             ToolbarItem(placement: .primaryAction) {
                 Button { refresh() } label: { Image(systemName: "arrow.clockwise") }
                     .disabled(refreshStep != nil)
@@ -47,7 +54,7 @@ extension TrustWebView {
     /// Search, the filters, then the antenna.
     private func trailingPill(buttonWidth: CGFloat, spacing: CGFloat) -> some View {
         HStack(spacing: spacing) {
-            IconFilterButton(icon: "magnifyingglass", tooltip: "Find someone",
+            IconFilterButton(icon: "magnifyingglass", tooltip: "Search",
                              isSelected: searchOpen, color: .havenPurple) { toggleSearch() }
                 .tutorialAnchor(TutorialContent.wotSearch)
             Divider().frame(height: 20).padding(.horizontal, spacing == 0 ? 2 : 4)
@@ -140,14 +147,12 @@ extension TrustWebView {
         #endif
     }
 
-    private func toggleSearch() {
+    func toggleSearch() {
         if searchOpen {
-            clearSearch()
-            withAnimation(Motion.fade) { searchOpen = false }
+            closeSearch()
         } else {
             closeCard()
             withAnimation(Motion.fade) { searchOpen = true }
-            searchFocused = true
         }
     }
 
@@ -155,13 +160,6 @@ extension TrustWebView {
     /// moved off yourself, and the live pill.
     func wotTopRows(height: CGFloat) -> some View {
         VStack(alignment: .center, spacing: 8) {
-            if searchOpen {
-                searchField.padding(.horizontal)
-                if !query.trimmingCharacters(in: .whitespaces).isEmpty {
-                    searchResults(maxHeight: max(120, min(380, height - 90 - (searchFocused ? tabBarHeight : 0))))
-                        .padding(.top, -6)
-                }
-            }
             if crumbs.count > 1 { crumbRow }
             livePill
         }

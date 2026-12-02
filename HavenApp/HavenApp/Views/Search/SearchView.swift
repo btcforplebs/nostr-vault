@@ -53,6 +53,25 @@ struct SearchView: View {
     /// showing may take the request, or it is spent off screen.
     @State private var isShowing = false
 
+    /// Set when the WoT page hosts this search (it has no Search tab of its
+    /// own to live in): picking a person hands them to the globe instead of
+    /// opening their profile, and the start page is just Recent + Trending.
+    let wotPick: ((String) -> Void)?
+    /// Closes the WoT page's search panel.
+    let onClose: (() -> Void)?
+    var isOnWOT: Bool { wotPick != nil }
+
+    init(wotPick: ((String) -> Void)? = nil, onClose: (() -> Void)? = nil) {
+        self.wotPick = wotPick
+        self.onClose = onClose
+    }
+
+    /// A person was picked: the WoT page centres its globe on them; the
+    /// Search tab opens their profile.
+    func openPerson(_ pubkey: String) {
+        if let wotPick { wotPick(pubkey) } else { showingProfile = pubkey }
+    }
+
     enum ResultTypeFilter: CaseIterable {
         case all, users, notes, hashtags, links
 
@@ -121,6 +140,14 @@ struct SearchView: View {
         let url: String
         let title: String
         let noteId: String
+    }
+
+    private var inlineFilters: Bool {
+        #if os(macOS)
+        true
+        #else
+        isOnWOT
+        #endif
     }
 
     var body: some View {
@@ -202,12 +229,14 @@ struct SearchView: View {
                     .padding(.vertical, 10)
                     .background(Color.secondary.opacity(0.1))
                     .cornerRadius(10)
+                    .modifier(SearchCloseButton(onClose: onClose))
 
                     SearchFilterCaption(scope: $searchFilter, color: .havenPurple)
                         .animation(Motion.toggle, value: searchFilter)
 
-                    #if os(macOS)
-                    // macOS has no glass toolbar — keep the filters inline.
+                    // macOS has no glass toolbar, and the WoT page's bar is
+                    // its own: keep the filters inline there.
+                    if inlineFilters {
                     HStack(spacing: 12) {
                         // Result type filters
                         ScrollView(.horizontal, showsIndicators: false) {
@@ -236,7 +265,7 @@ struct SearchView: View {
                         // Who / when
                         SearchFilterMenu(scope: $searchFilter, color: .havenPurple)
                     }
-                    #endif
+                    }
                 }
                 .padding()
                 .background(Color.platformWindowBackground)
@@ -275,7 +304,7 @@ struct SearchView: View {
         }
         .overlay(alignment: .bottomTrailing) {
             // A read-only sign-in can't sign a post, so it gets no Post.
-            if configService.activeAccountCanSign {
+            if configService.activeAccountCanSign, !isOnWOT {
             ChromeFold(anchor: .bottomTrailing) {
                 Button(action: { showingCompose = true }) {
                     HStack(spacing: 6) {
@@ -308,6 +337,7 @@ struct SearchView: View {
         }
         .toolbar {
             // Left glass pill: result-type filters
+            if !isOnWOT {
             ToolbarItem(placement: .navigationBarLeading) {
                 HStack(spacing: 8) {
                     ForEach(ResultTypeFilter.allCases, id: \.self) { filter in
@@ -326,13 +356,14 @@ struct SearchView: View {
             ToolbarItem(placement: .navigationBarTrailing) {
                 SearchFilterMenu(scope: $searchFilter, color: .havenPurple)
             }
+            }
         }
         #endif
         .onChange(of: searchFilter) { _, _ in
             applySearchFilter()
         }
         .onReceive(NotificationCenter.default.publisher(for: .composeFromTabBar)) { note in
-            guard (note.object as? Int) == 1, configService.activeAccountCanSign else { return }
+            guard !isOnWOT, (note.object as? Int) == 1, configService.activeAccountCanSign else { return }
             showingCompose = true
         }
         .sheet(isPresented: $showingCompose) {
@@ -369,14 +400,17 @@ struct SearchView: View {
         // ⌘F on an iPad keyboard while Search is already showing; otherwise
         // the switch makes it appear and onAppear takes the request.
         .onReceive(NotificationCenter.default.publisher(for: .havenFocusSearch)) { _ in
-            if isShowing, SearchFocusRequest.take() { searchFieldFocused = true }
+            if isShowing, !isOnWOT, SearchFocusRequest.take() { searchFieldFocused = true }
         }
         .onDisappear { isShowing = false }
         .onAppear {
             isShowing = true
             InterestListService.shared.refreshIfNeeded()
             refreshDiscovery(force: true)
-            if SearchFocusRequest.take() {
+            if isOnWOT {
+                // Opening the panel is asking to type.
+                DispatchQueue.main.async { searchFieldFocused = true }
+            } else if SearchFocusRequest.take() {
                 // Focus set during the appear pass is dropped; the next turn holds.
                 DispatchQueue.main.async { searchFieldFocused = true }
             }
@@ -429,6 +463,26 @@ struct SearchView: View {
 /// stopped. A push or sheet on top keeps it alive.
 /// It cancels its own session, not whatever `NostrService` holds, so a new
 /// SearchView's search is never stopped by an old one going away.
+/// The WoT page's search panel gets a Close beside its field.
+private struct SearchCloseButton: ViewModifier {
+    let onClose: (() -> Void)?
+
+    func body(content: Content) -> some View {
+        if let onClose {
+            HStack(spacing: 10) {
+                content
+                Button("Close", action: onClose)
+                    .font(.appSystem(size: 14, weight: .semibold))
+                    .foregroundColor(.accentText)
+                    .buttonStyle(.plain)
+                    .keyboardShortcut(.cancelAction)
+            }
+        } else {
+            content
+        }
+    }
+}
+
 final class GlobalSearchLifetime: ObservableObject {
     /// Weak: `NostrService` owns the session, and the session's update
     /// closure captures this view — a strong reference here would be a cycle

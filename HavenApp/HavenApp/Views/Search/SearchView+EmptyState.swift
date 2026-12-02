@@ -6,7 +6,7 @@ extension SearchView {
     var emptyState: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
-                SearchLiveNowSection()
+                if !isOnWOT { SearchLiveNowSection() }
 
                 // Recent searches
                 if !recentSearches.isEmpty {
@@ -46,7 +46,7 @@ extension SearchView {
                     }
                 }
 
-                recommendationsSection
+                if !isOnWOT { recommendationsSection }
 
                 // Trending hashtags
                 let trending = cachedTrending
@@ -74,7 +74,7 @@ extension SearchView {
                 }
 
                 // Suggested profiles
-                let suggested = cachedSuggested
+                let suggested = isOnWOT ? [] : cachedSuggested
                 if !suggested.isEmpty {
                     VStack(alignment: .leading, spacing: 10) {
                         Text("Active in your feed")
@@ -115,7 +115,7 @@ extension SearchView {
 
                 // Fallback if nothing to show
                 if recentSearches.isEmpty && trending.isEmpty && suggested.isEmpty
-                    && cachedRecommendedPeople.isEmpty && cachedTopics.isEmpty && cachedPickedNotes.isEmpty {
+                    && (isOnWOT || (cachedRecommendedPeople.isEmpty && cachedTopics.isEmpty && cachedPickedNotes.isEmpty)) {
                     VStack(spacing: 16) {
                         Image(systemName: "magnifyingglass")
                             .font(.appSystem(size: 48, weight: .thin))
