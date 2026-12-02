@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<!-- Built by website/docs/_tools/build.mjs from website/docs/_src/beta.html. Edit the source, then run the build. -->
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Beta: try new features early — Nostr Vault Docs</title>
+    <meta name="description" content="How to join the Nostr Vault beta on TestFlight for iPhone, iPad and Mac, how to get an Android test build, and which features are being tested: the new Relays page, Podcasts, calls, several photos in one message, post style and Vertex follower counts.">
+    <link rel="canonical" href="https://nostrvault.app/docs/beta/">
+    <meta name="theme-color" content="#000000">
+    <meta property="og:type" content="article">
+    <meta property="og:site_name" content="Nostr Vault">
+    <meta property="og:url" content="https://nostrvault.app/docs/beta/">
+    <meta property="og:title" content="Beta: try new features early — Nostr Vault Docs">
+    <meta property="og:description" content="How to join the Nostr Vault beta on TestFlight for iPhone, iPad and Mac, how to get an Android test build, and which features are being tested: the new Relays page, Podcasts, calls, several photos in one message, post style and Vertex follower counts.">
+    <meta property="og:image" content="https://nostrvault.app/assets/og-image.jpg">
+    <meta name="twitter:card" content="summary_large_image">
+    <link rel="icon" type="image/png" href="/assets/haven_icon.png">
+    <link rel="apple-touch-icon" href="/assets/haven_icon.png">
+    <link rel="stylesheet" href="/style.css?v=20261101">
+    <link rel="stylesheet" href="/menu.css?v=20261025">
+    <link rel="stylesheet" href="/docs/docs.css?v=20261025">
+    <script src="/docs/docs.js?v=20261025" defer></script>
+    <script src="/menu.js?v=20261107" defer></script>
+</head>
+
+<body class="docs-body">
+
+    <nav>
+        <a class="logo" href="/" aria-label="Nostr Vault home">
+            <img src="/assets/haven_icon.png" alt="" width="32" height="32">
+            <span>NOSTR VAULT</span>
+        </a>
+        <div class="nav-links">
+            <a href="/#features">Features</a>
+            <a href="/#web">Web</a>
+            <a href="/#platforms">Download</a>
+            <a href="/docs/" aria-current="page">Docs</a>
+        </div>
+        <div class="actions">
+            <a href="/docs/" class="pill pill-docs">Docs</a>
+            <a href="/vault/" class="pill pill-web">Open web app</a>
+            <a href="https://github.com/btcforplebs/nostr-vault" class="pill pill-light">GitHub</a>
+        </div>
+    </nav>
+
+    <div class="docs-layout">
+        <aside class="docs-side" aria-label="Docs">
+            <button class="docs-menu" type="button" aria-expanded="false" aria-controls="docs-nav" hidden>Docs menu</button>
+            <div class="docs-search" hidden>
+                <input type="search" id="docs-q" placeholder="Search the docs" aria-label="Search the docs" autocomplete="off">
+                <ul class="docs-results" id="docs-results" role="listbox" hidden></ul>
+            </div>
+            <div class="docs-nav" id="docs-nav">
+                <p class="docs-nav-home"><a href="/docs/">Docs home</a></p>
+            <div class="docs-nav-group">
+                <p class="docs-nav-title">Get started</p>
+                <ul>
+                    <li><a href="/docs/start/iphone/">iPhone and iPad</a></li>
+                    <li><a href="/docs/start/android/">Android</a></li>
+                    <li><a href="/docs/start/mac/">Mac</a></li>
+                    <li><a href="/docs/start/web/">Web browser</a></li>
+                    <li><a href="/docs/start/linux/">Linux</a></li>
+                    <li><a href="/docs/start/raspberry-pi/">Raspberry Pi</a></li>
+                    <li><a href="/docs/start/umbrel/">Umbrel</a></li>
+                    <li><a href="/docs/start/start9/">Start9</a></li>
+                </ul>
+            </div>
+            <div class="docs-nav-group">
+                <p class="docs-nav-title">Keys and accounts</p>
+                <ul>
+                    <li><a href="/docs/keys/">Keys and accounts</a></li>
+                    <li><a href="/docs/keys/signers/">Signers</a></li>
+                    <li><a href="/docs/wallet/">Wallet</a></li>
+                </ul>
+            </div>
+            <div class="docs-nav-group">
+                <p class="docs-nav-title">Using the app</p>
+                <ul>
+                    <li><a href="/docs/feeds/">Feeds</a></li>
+                    <li><a href="/docs/messages/">Messages</a></li>
+                    <li><a href="/docs/notifications/">How notifications arrive</a></li>
+                    <li><a href="/docs/relays/">Relays</a></li>
+                    <li><a href="/docs/web-of-trust/">Web of trust</a></li>
+                    <li><a href="/docs/web-of-trust/follow-distance/">Follow Distance</a></li>
+                </ul>
+            </div>
+            <div class="docs-nav-group">
+                <p class="docs-nav-title">Mesh and your devices</p>
+                <ul>
+                    <li><a href="/docs/mesh/">The mesh</a></li>
+                    <li><a href="/docs/mesh/my-devices/">My Devices</a></li>
+                    <li><a href="/docs/mesh/sync/">Your Devices and sync</a></li>
+                    <li><a href="/docs/mesh/desktop-vaults/">Desktop Vaults</a></li>
+                    <li><a href="/docs/mesh/home-vault/">Mobile and desktop vaults</a></li>
+                    <li><a href="/docs/mesh/linux-box/">Linux box</a></li>
+                    <li><a href="/docs/mesh/photo-server/">Photo server</a></li>
+                    <li><a href="/docs/mesh/remove-a-device/">Remove a device</a></li>
+                    <li><a href="/docs/mesh/advanced/">Advanced mesh settings</a></li>
+                    <li><a href="/docs/browser-relay/">Browser vault</a></li>
+                </ul>
+            </div>
+            <div class="docs-nav-group">
+                <p class="docs-nav-title">Your vault</p>
+                <ul>
+                    <li><a href="/docs/vault/">Your vault</a></li>
+                    <li><a href="/docs/vault/who-can-reach-you/">Who Can Reach You</a></li>
+                    <li><a href="/docs/backup/">Backup and restore</a></li>
+                </ul>
+            </div>
+            <div class="docs-nav-group">
+                <p class="docs-nav-title">Media and sharing</p>
+                <ul>
+                    <li><a href="/docs/media/">Media servers</a></li>
+                    <li><a href="/docs/share-links/">Share links</a></li>
+                    <li><a href="/docs/share-links/profile/">Share your profile</a></li>
+                </ul>
+            </div>
+            <div class="docs-nav-group">
+                <p class="docs-nav-title">Help</p>
+                <ul>
+                    <li><a href="/docs/troubleshooting/">Troubleshooting</a></li>
+                    <li><a href="/docs/faq/">FAQ</a></li>
+                    <li><a href="/docs/whats-new/">What's new</a></li>
+                    <li><a href="/docs/beta/" aria-current="page">Beta</a></li>
+                    <li><a href="/docs/roadmap/">Roadmap</a></li>
+                </ul>
+            </div>
+            <div class="docs-nav-group">
+                <p class="docs-nav-title">Developers</p>
+                <ul>
+                    <li><a href="/docs/developers/">NIP-F1 and the mesh</a></li>
+                </ul>
+            </div>
+            </div>
+        </aside>
+
+        <main class="docs-main">
+            <p class="eyebrow">Help</p>
+            <h1>Try the <span>beta</span></h1>
+            <p class="docs-lede">Join the TestFlight beta on iPhone, iPad and Mac, and see which new features are being tested on each platform.</p>
+
+            <article class="docs-article">
+                <section id="about">
+                <h2 id="what-the-beta-is">What the beta is</h2>
+                <p>The beta is a test build of the next version. It has new features before the App Store and Zapstore do. It
+                    can also have bugs, so keep your key backed up (see <a class="inline" href="/docs/backup/">Backup</a>).</p>
+                <p>Most of these features are already in the <a class="inline" href="/docs/start/web/">web app</a>. The beta brings
+                    them to the iPhone, iPad, Mac and Android apps.</p>
+                </section>
+
+                <section id="testflight">
+                <h2 id="join-on-iphone-ipad-or-mac-testflight">Join on iPhone, iPad or Mac (TestFlight)</h2>
+                <ol>
+                    <li>Install Apple's <a href="https://apps.apple.com/app/testflight/id899247664">TestFlight</a> app on your
+                        iPhone, iPad or Mac.</li>
+                    <li>Open the beta link on that device:
+                        <a href="https://testflight.apple.com/join/kN3zE1H1">testflight.apple.com/join/kN3zE1H1</a>.</li>
+                    <li>Tap <strong>Accept</strong>, then <strong>Install</strong> (or <strong>Update</strong> if you already have
+                        Nostr Vault).</li>
+                </ol>
+                <p>The beta installs over the App Store app and keeps your accounts and vault. To leave, delete the app and install
+                    it again from the App Store.</p>
+                <div class="note">
+                    <p>Right now the TestFlight build is 3.3.1 (70), the same as the App Store. The features below arrive with the
+                        next TestFlight build. TestFlight shows a notice when it's ready.</p>
+                </div>
+                </section>
+
+                <section id="android">
+                <h2 id="android-test-build">Android test build</h2>
+                <p>There is no Android test build out right now. When there is one, this page links to it. Until then, Android
+                    gets these features in the next release on Zapstore and
+                    <a href="https://github.com/btcforplebs/nostr-vault/releases">GitHub</a>
+                    (see <a class="inline" href="/docs/start/android/">Get started on Android</a>).</p>
+                <p>Linux gets the web app's features with its next release; there is no Linux test build.</p>
+                </section>
+
+                <section id="features">
+                <h2 id="what-s-being-tested">What's being tested</h2>
+                <p>"Web" means the web app has it now. "Beta" means it's in testing on that platform.</p>
+                <div class="docs-table-wrap"><table>
+                    <thead>
+                        <tr><th>Feature</th><th>iPhone and iPad</th><th>Mac</th><th>Android</th><th>Web</th></tr>
+                    </thead>
+                    <tbody>
+                        <tr><td><a class="inline" href="#relays">New Relays page</a></td><td>Beta</td><td>Beta</td><td>Beta</td><td>Web</td></tr>
+                        <tr><td><a class="inline" href="#podcasts">Podcasts</a></td><td>Beta</td><td>Beta</td><td>Beta</td><td>Web</td></tr>
+                        <tr><td><a class="inline" href="#calls">Voice and video calls</a></td><td>Beta</td><td>Beta</td><td>Beta</td><td>Web</td></tr>
+                        <tr><td><a class="inline" href="#photos">Several photos in one message</a></td><td>Beta</td><td>Beta</td><td>Beta</td><td>Web</td></tr>
+                        <tr><td><a class="inline" href="#post-style">Post style</a></td><td>Beta</td><td>Beta</td><td>Beta</td><td>Web</td></tr>
+                        <tr><td><a class="inline" href="#vertex">Follower counts from Vertex</a></td><td>Beta</td><td>Beta</td><td>Beta</td><td>Web</td></tr>
+                    </tbody>
+                </table></div>
+
+                <h3 id="relays">New Relays page</h3>
+                <p>Each relay in <span class="path">Settings &rarr; Relays</span> gets a status dot (green online, yellow slow or
+                    connecting, red not answering, grey off). Tap a relay to open its own page with a log
+                    (<strong>Copy log</strong>, <strong>Check now</strong>). Relays that ask you to sign in show
+                    <strong>Sign in now</strong>. Hold (or right-click on a Mac) your profile picture for <strong>Relay settings</strong>. How it works today:
+                    <a class="inline" href="/docs/relays/">Relays</a>.</p>
+
+                <h3 id="podcasts">Podcasts</h3>
+                <p>Music becomes <strong>Audio</strong>, with <strong>Music</strong> and <strong>Podcasts</strong> tabs. Podcasts
+                    has search, <strong>Podcasters to follow</strong>, comments, likes and zaps on episodes. Your subscriptions stay
+                    private unless you turn on <strong>Share My Shows</strong> (Android and web: <strong>Share my shows</strong>). See
+                    <a class="inline" href="/docs/feeds/">Feeds</a>.</p>
+
+                <h3 id="calls">Voice and video calls</h3>
+                <p>In a message conversation, tap the phone button (<strong>Voice call</strong>) or the camera button
+                    (<strong>Video call</strong>). The other person's phone only rings if they follow you. Call options are in
+                    <span class="path">Settings &rarr; Calls</span>. See <a class="inline" href="/docs/messages/#calls">Messages</a>.</p>
+
+                <h3 id="photos">Several photos in one message</h3>
+                <p>Pick up to 10 photos or videos and send them in one message.</p>
+
+                <h3 id="post-style">Post style</h3>
+                <p>In <span class="path">Settings &rarr; Appearance</span>, under <strong>Posts</strong>, pick
+                    <strong>Carded</strong> (each post on its own card) or <strong>Uncarded</strong> (flat, with a thin line between
+                    posts).</p>
+
+                <h3 id="vertex">Follower counts from Vertex</h3>
+                <p>Profiles show one Followers number. Turn on <strong>Follower Counts from Vertex</strong> in
+                    <span class="path">Settings &rarr; Appearance</span> to count followers across the whole network instead of
+                    only your web of trust. It's off by default, because Vertex learns whose profiles you open. See
+                    <a class="inline" href="/docs/web-of-trust/">Web of trust</a>.</p>
+                </section>
+
+                <section id="ships">
+                <h2 id="when-a-feature-ships">When a feature ships</h2>
+                <p>When a feature reaches the App Store and Zapstore, it leaves this page. Its steps move into the main docs and
+                    it's listed in <a class="inline" href="/docs/whats-new/">What's new</a>. Plans further out are on the
+                    <a class="inline" href="/docs/roadmap/">Roadmap</a>.</p>
+                </section>
+            </article>
+            <div class="docs-pager" role="navigation" aria-label="Next and previous">
+                <a class="prev" href="/docs/whats-new/"><span>Previous</span>What's new</a>
+                <a class="next" href="/docs/roadmap/"><span>Next</span>Roadmap</a>
+            </div>
+        </main>
+    </div>
+
+    <footer>
+        <p>&copy; 2026 Nostr Vault. Built on top of the incredible work by <a href="https://github.com/bitvora/haven">bitvora</a>
+            and <a href="https://github.com/barrydeen/haven">barrydeen</a>.</p>
+        <p class="footer-small">Made by <a href="https://btcforplebs.com">btcforplebs</a> &middot; <a href="/privacy.html">Privacy Policy</a> &middot; <a href="https://github.com/btcforplebs/nostr-vault/blob/master/CHANGELOG.md">Changelog</a></p>
+    </footer>
+
+</body>
+
+</html>
