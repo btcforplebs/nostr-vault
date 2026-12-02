@@ -63,12 +63,6 @@ fun PrivacySettingsScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(16.dp),
         ) {
-            SectionLabel("Profiles")
-            ToggleRow("Follower Counts from Vertex", config.vertexLookups, viewModel::setVertexLookups, SettingsHelp.PRIVACY_VERTEX)
-            Caption("Off, a profile's follower count comes from your relays, which may count fewer.")
-
-            Spacer(Modifier.height(20.dp))
-
             SectionLabel("Articles")
             ToggleRow("Check Fanfares Articles", config.fanfaresAutoCheck, viewModel::setFanfaresAutoCheck, SettingsHelp.PRIVACY_FANFARES)
             Caption("Off, a locked Fanfares article opens when you tap Already paid?")

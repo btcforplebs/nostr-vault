@@ -125,11 +125,15 @@ fun FollowListScreen(
     // only stands in when the header showed "—".
     val followingLabel = viewModel.profileFollowing?.let { FollowListLogic.countText(it, more = false) }
         ?: FollowListLogic.countText(followingShown, more = false)
-    val followersLabel = followersTotal?.let { FollowListLogic.countText(it, more = viewModel.profileFollowersPlus) }
-        ?: FollowListLogic.countText(followersShown, more = haveMore)
+    // "In web of trust N" or "In network M", as the header said it. The
+    // rows hold everyone the relays name, so only an "in network" number
+    // gets the "Showing X of M" line.
+    val network = viewModel.profileNetwork
+    val followersLabel = viewModel.profileFollowersNumber?.let { FollowListLogic.countText(it, more = viewModel.profileFollowersPlus) }
+        ?: if (network) FollowListLogic.countText(followersShown, more = haveMore) else "—"
     val showing = when (tab) {
         FollowListTab.FOLLOWING -> FollowListLogic.showingLine(followingShown, viewModel.profileFollowing, followingLabel)
-        FollowListTab.FOLLOWERS -> FollowListLogic.showingLine(followersShown, followersTotal, followersLabel)
+        FollowListTab.FOLLOWERS -> if (network) FollowListLogic.showingLine(followersShown, followersTotal, followersLabel) else null
     }
     val vertexHint = tab == FollowListTab.FOLLOWERS && !viewModel.isOwn && !viewModel.vertexOn
 
@@ -172,7 +176,7 @@ fun FollowListScreen(
                 TabSwitch(
                     tab = tab,
                     followingLabel = "Following $followingLabel",
-                    followersLabel = "Followers $followersLabel",
+                    followersLabel = "${FollowListLogic.followersWord(network)} $followersLabel",
                     onSelect = { tab = it },
                 )
                 for (line in listOfNotNull(showing, FollowListLogic.VERTEX_HINT.takeIf { vertexHint })) {

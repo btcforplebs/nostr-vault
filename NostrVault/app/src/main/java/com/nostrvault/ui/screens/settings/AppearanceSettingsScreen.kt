@@ -127,6 +127,15 @@ class AppearanceViewModel @Inject constructor(
         configStore.update { it.copy(showNewPostsPill = on) }
     }
 
+    /** Follower counts from Vertex on profiles; off by default (a signed lookup, see the caption). */
+    val vertexLookups = configStore.config
+        .map { it.vertexLookups }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), configStore.config.value.vertexLookups)
+
+    fun setVertexLookups(on: Boolean) {
+        configStore.update { it.copy(vertexLookups = on) }
+    }
+
     val hideNostrVaultBadge = configStore.config
         .map { it.hideNostrVaultBadge }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), configStore.config.value.hideNostrVaultBadge)
@@ -421,6 +430,26 @@ fun AppearanceSettingsScreen(
                     ),
                 )
             }
+
+            Spacer(Modifier.height(32.dp))
+
+            // Follower counts from Vertex (moved here from Privacy, Logen 2026-12-02).
+            val vertexLookups by viewModel.vertexLookups.collectAsState()
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                SettingHeading("Follower Counts from Vertex", SettingsHelp.PRIVACY_VERTEX, Modifier.weight(1f))
+                Switch(
+                    checked = vertexLookups,
+                    onCheckedChange = viewModel::setVertexLookups,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = OnAccent,
+                        checkedTrackColor = LocalNostrVaultColors.current.primary,
+                    ),
+                )
+            }
+            Caption("Off, a profile shows how many people in your web of trust follow them. On, it shows how many follow them across the network; the request is signed by your key, so Vertex learns whose profiles you open.")
 
             if (!zapsOnly) {
                 Spacer(Modifier.height(32.dp))

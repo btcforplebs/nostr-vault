@@ -278,7 +278,7 @@ internal const val RELAY_LIST_BATCH_MS = 50L
     /**
      * [target]'s follower and following counts and top followers from
      * Vertex, the source npub.world uses. Null
-     * when Vertex isn't asked or can't answer: Settings > Privacy has it off
+     * when Vertex isn't asked or can't answer: Settings > Appearance has it off
      * (the default), no local key (a bunker or Amber would be asked to sign
      * for every profile opened), no credits, or no answer in time.
      * The request is signed by the active account and names [target].
