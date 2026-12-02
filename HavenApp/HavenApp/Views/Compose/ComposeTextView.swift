@@ -30,6 +30,11 @@ struct ComposeTextView {
         /// The current focus request has been carried out (UIKit), so a
         /// later update does not take focus again after the owner let go.
         var focusApplied = false
+        /// Focus changes the text view made itself (the system ending or
+        /// restoring editing, e.g. iPad Home and back) that have not reached
+        /// the binding yet. While any are in flight `isFocused` is stale, so
+        /// an update must not resign or take focus on it.
+        var ownFocusReports = 0
         init(_ parent: ComposeTextView) { self.parent = parent }
 
         func report(text: String, selection: NSRange) {
@@ -43,9 +48,12 @@ struct ComposeTextView {
         }
 
         func reportFocus(_ focused: Bool) {
-            guard parent.isFocused != focused else { return }
+            ownFocusReports += 1
             let binding = parent.$isFocused
-            DispatchQueue.main.async { binding.wrappedValue = focused }
+            DispatchQueue.main.async { [weak self] in
+                if binding.wrappedValue != focused { binding.wrappedValue = focused }
+                self?.ownFocusReports -= 1
+            }
         }
     }
 
@@ -92,6 +100,10 @@ extension ComposeTextView: UIViewRepresentable {
         // Focus is taken once per request. Hiding the keyboard reports the
         // lost focus a turn later, and the dock coming back re-runs this in
         // between: still `isFocused`, it pulled the keyboard straight back.
+        // The view's own focus change is still on its way to `isFocused`:
+        // resigning on the stale value took the keyboard the system had just
+        // given back, and the two fought over it (iPad, Home and back).
+        if coordinator.ownFocusReports > 0 { return }
         if isFocused {
             if !coordinator.focusApplied, view.window != nil {
                 coordinator.focusApplied = true
