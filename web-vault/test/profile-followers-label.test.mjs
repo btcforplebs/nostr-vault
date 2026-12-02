@@ -22,7 +22,7 @@ test("Vertex on: M in network, a dash until counted; the in-web count isn't show
 
 test("the site header and the Reader card draw two numbers: Following and one Followers number, no tap line", () => {
   const header = read("src/components/ProfileHeader.jsx")
-  assert.match(header, /<span><b>\{label\.n\}<\/b> \{label\.words\}<\/span>/)
+  assert.match(header, /<b>\{label\.n\}<\/b> \{label\.words\}<\/button>/, "a button now: it opens the list (FollowListPopup)")
   assert.match(header, /followersLabel\(\{ inWeb: followers\.n, total, vertex, partial: !webReady \|\| !followers\.done/)
   assert.match(header, /if \(!vertex \|\| totalSettled\(pk\)\) return/, "the total is asked only with Vertex on")
   assert.doesNotMatch(header, /total`|FOLLOWERS_NOTE|followers-why|aria-expanded/)

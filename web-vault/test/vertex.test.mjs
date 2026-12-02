@@ -18,7 +18,7 @@ test("the iPhone's relay, service key and kinds", () => {
   assert.equal(VERTEX_RELAY, "wss://relay.vertexlab.io")
   assert.equal(VERTEX_PUBKEY, "b0565a0d950477811f35ff76e5981ede67a90469a97feec13dc17f36290debfe")
   assert.deepEqual([REQUEST_KIND, RESULT_KIND, FEEDBACK_KIND], [5312, 6312, 7000])
-  assert.deepEqual(requestTemplate(T, () => 5000), { kind: 5312, created_at: 5, content: "", tags: [["param", "target", T]] })
+  assert.deepEqual(requestTemplate(T, () => 5000), { kind: 5312, created_at: 5, content: "", tags: [["param", "target", T], ["param", "limit", "100"]] })
 })
 
 test("the setting is off until turned on", () => {
@@ -29,7 +29,7 @@ test("the setting is off until turned on", () => {
 })
 
 test("reads only Vertex's own answer to our request, about our target", () => {
-  assert.deepEqual(vertexReply(result(1234), REQ, T), { followers: 1234 })
+  assert.deepEqual(vertexReply(result(1234), REQ, T), { followers: 1234, follows: null, top: [] })
   assert.equal(vertexReply(result(1234, { pubkey: "b".repeat(64) }), REQ, T), null, "someone else on its relay")
   assert.equal(vertexReply(result(1234, { e: "0".repeat(64) }), REQ, T), null, "another request")
   assert.deepEqual(vertexReply(result(1234, { target: "c".repeat(64) }), REQ, T), { failed: "unreadable result" })
@@ -56,7 +56,7 @@ test("asks Vertex with a local key and keeps the answer; listens before it sends
   assert.equal(await fetchVertexFollowers(T, localSigner(signed), { enabled: on, ensure: v.ensure, verify: () => true }), 4321)
   assert.deepEqual(v.subs[0].filters, [{ kinds: [6312, 7000], "#e": [REQ] }])
   assert.equal(v.sent.length, 1)
-  assert.deepEqual(signed[0].tags, [["param", "target", T]])
+  assert.deepEqual(signed[0].tags, [["param", "target", T], ["param", "limit", "100"]])
   assert.equal(keptVertex(T), 4321)
   assert.equal(await fetchVertexFollowers(T, localSigner(signed), { enabled: on, ensure: v.ensure, verify: () => true }), 4321)
   assert.equal(v.sent.length, 1, "a kept answer spends no second request")

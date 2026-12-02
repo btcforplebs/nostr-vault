@@ -19,6 +19,9 @@ const ASK_MS = 6000
 /** As the iPhone's VertexReputation.Cache: answers kept half an hour, and half an hour's pause after a refusal. */
 export const ANSWER_MS = 30 * 60 * 1000
 export const REFUSAL_PAUSE_MS = 30 * 60 * 1000
+/** How many of the profile's top followers (by Vertex rank) one answer lists after the profile itself: Vertex's most
+ *  (Tal 2026-12-02, 839bb3b9). The profile popup's Followers tab shows them as "Showing 100 of M". */
+export const TOP_LIMIT = 100
 
 // ---- the setting (Settings › Privacy › Follower Counts from Vertex) ----
 
@@ -43,19 +46,24 @@ globalThis.addEventListener?.("storage", e => { if (e.key === KEY || e.key === n
 
 // ---- one answer ----
 
-export const requestTemplate = (target, now = Date.now) => ({ kind: REQUEST_KIND, created_at: Math.floor(now() / 1000), content: "", tags: [["param", "target", target]] })
+export const requestTemplate = (target, now = Date.now) => ({ kind: REQUEST_KIND, created_at: Math.floor(now() / 1000), content: "", tags: [["param", "target", target], ["param", "limit", String(TOP_LIMIT)]] })
 
 /**
- * Reads one event from Vertex's relay (VertexReputation.reply). -> { followers } | { failed } | null when it isn't
+ * Reads one event from Vertex's relay (VertexReputation.reply). -> { followers, follows, top } | { failed } | null when it isn't
  * the answer to `requestId` (wrong author, wrong request, or a non-final status), so keep waiting.
  */
 export function vertexReply(ev, requestId, target) {
   if (ev?.pubkey !== VERTEX_PUBKEY || !ev.tags?.some(t => t.length >= 2 && t[0] === "e" && t[1] === requestId)) return null
   if (ev.kind === RESULT_KIND) {
-    let first
-    try { first = JSON.parse(ev.content)?.[0] } catch {}
+    let rows = []
+    try { rows = JSON.parse(ev.content) } catch {}
+    const first = Array.isArray(rows) ? rows[0] : null
     const n = first?.followers
-    return first?.pubkey === target && Number.isInteger(n) && n >= 0 ? { followers: n } : { failed: "unreadable result" }
+    if (first?.pubkey !== target || !Number.isInteger(n) || n < 0) return { failed: "unreadable result" }
+    // `follows`: how many the profile follows (Tao 2026-12-02); `top`: the entries after it, its top followers by rank.
+    const follows = Number.isInteger(first.follows) && first.follows >= 0 ? first.follows : null
+    const top = [...new Set(rows.slice(1).map(r => r?.pubkey).filter(k => typeof k === "string" && /^[0-9a-f]{64}$/.test(k) && k !== target))].slice(0, TOP_LIMIT)
+    return { followers: n, follows, top }
   }
   if (ev.kind === FEEDBACK_KIND) {
     const status = ev.tags.find(t => t.length >= 2 && t[0] === "status")
@@ -66,7 +74,7 @@ export function vertexReply(ev, requestId, target) {
 
 // ---- kept answers ----
 
-const answers = new Map() // target -> { count, at }
+const answers = new Map() // target -> { count, follows, top, at }
 let refusedAt = null
 
 /** A kept Vertex count for target, or undefined. */
@@ -76,7 +84,12 @@ export function keptVertex(target, now = Date.now()) {
 }
 const shouldAsk = now => refusedAt == null || now - refusedAt >= REFUSAL_PAUSE_MS
 function record(reply, target, now) {
-  if ("followers" in reply) { answers.set(target, { count: reply.followers, at: now }); refusedAt = null } else refusedAt = now
+  if ("followers" in reply) { answers.set(target, { count: reply.followers, follows: reply.follows ?? null, top: reply.top ?? [], at: now }); refusedAt = null } else refusedAt = now
+}
+/** The whole kept answer for target: { followers, follows (null when Vertex left it out), top: [pubkey] }, or undefined. */
+export function keptVertexAnswer(target, now = Date.now()) {
+  const hit = answers.get(target)
+  return hit && now - hit.at < ANSWER_MS ? { followers: hit.count, follows: hit.follows, top: hit.top } : undefined
 }
 /** For tests: forget every kept answer and refusal. */
 export function forgetVertex() { answers.clear(); refusedAt = null }

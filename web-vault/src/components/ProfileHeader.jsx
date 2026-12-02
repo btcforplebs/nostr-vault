@@ -4,7 +4,9 @@ import { Avatar } from "./Avatar.jsx"
 import { Badges } from "./Badges.jsx"
 import { useProfile } from "./useProfile.js"
 import { fetchFollowers, fetchFollowersInWeb, keptFollowers, totalSettled, webKey } from "../net/followers.js"
-import { vertexLookups } from "../net/vertex.js"
+import { keptVertexAnswer, vertexLookups } from "../net/vertex.js"
+import { followersEmptyText } from "./follow-counts.js"
+import { FollowListPopup } from "./FollowListPopup.jsx"
 import { followersLabel } from "./outside-web.js"
 import { MediaLightbox } from "./MediaLightbox.jsx"
 import { imageItem } from "../net/note-media.js"
@@ -22,13 +24,21 @@ if (import.meta.env) import("../styles/profile.css")
  *  asked for after the header is drawn (net/followers.js fetchFollowersInWeb); "—" until a relay counts it. Followers
  *  is one number (Logen 2026-12-02): "N in web of trust" with Follower Counts from Vertex off ("+" after N while
  *  `webReady` is false or relays are still counting), "M in network" with it on (Vertex's count, asked with `signer`,
- *  a key kept here, else the largest relay count until Vertex answers). */
-export function ProfileHeader({ pubkey, follows, webKeys = [], webReady = true, you = true, relation = "", signer = null, children }) {
+ *  a key kept here, else the largest relay count until Vertex answers). A tap on either number opens the list behind it
+ *  (FollowListPopup, Logen 098b4597) on that tab, with the same numbers: `followsList`, the people Following counts,
+ *  and Vertex's top followers when it is on. */
+export function ProfileHeader({ ctx = null, pubkey, follows, followsList = null, webKeys = [], webReady = true, you = true, relation = "", signer = null, children }) {
   const p = useProfile(pubkey)
   const followers = useFollowers(pubkey, webKeys)
   const vertex = vertexLookups()
   const total = useTotalFollowers(pubkey, signer, vertex)
   const label = followersLabel({ inWeb: followers.n, total, vertex, partial: !webReady || !followers.done, fmt })
+  const answer = vertex ? keptVertexAnswer(pubkey) ?? null : null // read on each draw: useTotalFollowers draws when Vertex answers
+  const counts = {
+    following: { n: follows ?? null, text: follows != null ? fmt(follows) : "—" },
+    followers: { n: vertex ? total : followers.n, text: label.n, words: label.words },
+  }
+  const [listing, setListing] = useState("") // "following" | "followers": the popup, open on that tab
   const npub = npubEncode(pubkey)
   // Offline, the banner URL fails: drop the img so the gradient shows, not a broken-image icon. Keyed on the URL so a newer one gets its chance.
   const [badBanner, setBadBanner] = useState("")
@@ -68,7 +78,12 @@ export function ProfileHeader({ pubkey, follows, webKeys = [], webReady = true, 
         <button class={`chip${copied === "npub" ? " copied" : ""}`} type="button" title="Copy npub" onClick={() => copy("npub", npub)}>
           {copied === "npub" ? <Icon d={CHECK} /> : <Icon d="M15 7a4 4 0 1 0-3.9 4.9L4 19v2h3v-2h2v-2h2l1.4-1.4" />}{copied === "npub" ? "Copied" : `${npub.slice(0, 12)}…${npub.slice(-7)}`}</button>
       </div>
-      <div class="counts"><span><b>{follows != null ? fmt(follows) : "—"}</b> Following</span><span><b>{label.n}</b> {label.words}</span></div>
+      <div class="counts">
+        <button type="button" class="follow-count" onClick={() => setListing("following")}><b>{counts.following.text}</b> Following</button>
+        <button type="button" class="follow-count" onClick={() => setListing("followers")}><b>{label.n}</b> {label.words}</button>
+      </div>
+      {listing && <FollowListPopup ctx={ctx} pubkey={pubkey} tab={listing} following={followsList ?? []} followers={answer?.top ?? []} counts={counts}
+        empty={followersEmptyText({ vertexOn: vertex, localKey: signer?.method === "local" && !signer.readOnly, asked: !!answer })} onClose={() => setListing("")} />}
       {children}
       {full && <MediaLightbox items={[imageItem(full)]} author={pubkey} onClose={() => setFull(null)} />}
     </header>

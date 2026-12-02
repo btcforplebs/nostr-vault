@@ -43,7 +43,20 @@
 /* Too narrow for the counts: icons alone (the iPhone's ViewThatFits). */
 @container (max-width: 320px) { .profile-tabs .tab-count { display: none; } }
 /* Following and Followers on one line, 18 apart as on the iPhone (followCountsRow). */
-.profile-header .counts span + span { margin-left: 18px; }
+/* Each number opens the list behind it (FollowListPopup). */
+.profile-header .counts .follow-count { padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; min-height: 0; }
+.profile-header .counts .follow-count + .follow-count { margin-left: 18px; }
+/* The follow list popup: the name, the two tabs with the header's numbers, then the people. */
+.follow-list-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.follow-list-head h3 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.follow-list-tabs { display: flex; gap: 4px; padding: 3px; border-radius: 10px; background: var(--s2); }
+.follow-list-tabs button { flex: 1; min-height: 32px; border: 0; border-radius: 8px; background: none; color: var(--text-2); font: var(--t-sub); }
+.follow-list-tabs button.on { background: var(--s1, var(--bg)); color: var(--text); }
+.follow-list-tabs b { color: var(--text); }
+.follow-list-showing { margin-top: -4px !important; }
+.follow-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; max-height: min(420px, 55dvh); overflow-y: auto; }
+.follow-list-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 6px 4px; border: 0; border-radius: 8px; background: none; color: inherit; text-align: left; font: inherit; }
+.follow-list-row:hover { background: var(--s2); }
 
 /* Share profile (components/ShareProfile.jsx): the QR, the link, Copy / Share / Done. */
 .share-profile { display: grid; justify-items: center; gap: 12px; text-align: center; }
