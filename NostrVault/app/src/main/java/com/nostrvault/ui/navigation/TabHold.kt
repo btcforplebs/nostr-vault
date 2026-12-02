@@ -30,17 +30,13 @@ internal sealed class TabHold {
         }
     }
 
-    class Vault(val onPick: (VaultPick) -> Unit) : TabHold() {
+    class Vault(val onPick: (VaultMode) -> Unit) : TabHold() {
         override val isOpen get() = VaultTabPicker.menu.isOpen
         override val isPressed get() = VaultTabPicker.menu.isPressed
         override val shownName get() = VaultTabPicker.shownMode?.displayName
         override fun actions(current: () -> TabHold?) =
-            VaultTabPicker.menu.listed.ifEmpty { VaultTabPicker.items(zapsOnly = false) }.map { pick ->
-                val name = when (pick) {
-                    is VaultPick.Page -> pick.mode.displayName
-                    VaultPick.Messages -> "Messages"
-                }
-                CustomAccessibilityAction(name) { (current() as? Vault)?.onPick?.invoke(pick); true }
+            VaultTabPicker.menu.listed.ifEmpty { VaultTabPicker.items(zapsOnly = false) }.map { mode ->
+                CustomAccessibilityAction(mode.displayName) { (current() as? Vault)?.onPick?.invoke(mode); true }
             }
     }
 

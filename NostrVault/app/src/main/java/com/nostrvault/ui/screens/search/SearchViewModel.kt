@@ -17,11 +17,8 @@ import com.nostrvault.data.model.SearchResultsOrder
 import com.nostrvault.data.model.SearchFilter
 import com.nostrvault.data.model.SearchSourceState
 import com.nostrvault.service.GlobalSearchSession
-import com.nostrvault.service.FeedFilterEngine
 import com.nostrvault.service.FeedService
 import com.nostrvault.service.OpenedNoteAuthors
-import com.nostrvault.service.InterestListService
-import com.nostrvault.service.SearchRecommendations
 import com.nostrvault.service.NostrService
 import com.nostrvault.service.ownSearchPubkeys
 import com.nostrvault.service.ZapSendService
@@ -66,14 +63,12 @@ class SearchViewModel @Inject constructor(
     private val feedService: FeedService,
     private val pendingPostManager: com.nostrvault.service.PendingPostManager,
     private val zapSendService: ZapSendService,
-    private val interestListService: InterestListService,
     private val notificationManager: com.nostrvault.ui.notification.NotificationManager,
 ) : ViewModel() {
 
     companion object {
         private const val TRENDING_THROTTLE_MS = 5_000L
         private const val MAX_TRENDING = 8
-        private const val MAX_SUGGESTED = 6
         private const val MAX_RECENT = 8
         private const val NOTE_FETCH_TIMEOUT_MS = 8_000L
         /** Same wait as iOS SearchView before a typed query searches. */
@@ -197,19 +192,6 @@ class SearchViewModel @Inject constructor(
     private val _trendingHashtags = MutableStateFlow<List<String>>(emptyList())
     val trendingHashtags = _trendingHashtags.asStateFlow()
 
-    private val _suggestedProfiles = MutableStateFlow<List<Pair<String, FeedProfile>>>(emptyList())
-    val suggestedProfiles = _suggestedProfiles.asStateFlow()
-
-    // "For you": ranked on device from the relay's trust graph and feed.
-    private val _recommendedPeople = MutableStateFlow<List<SearchRecommendations.Person>>(emptyList())
-    val recommendedPeople = _recommendedPeople.asStateFlow()
-
-    private val _topics = MutableStateFlow<List<String>>(emptyList())
-    val topics = _topics.asStateFlow()
-
-    private val _pickedNotes = MutableStateFlow<List<FeedNote>>(emptyList())
-    val pickedNotes = _pickedNotes.asStateFlow()
-
     // Bech32 direct lookup
     private val _directLookup = MutableSharedFlow<DirectLookupResult>(extraBufferCapacity = 1)
     val directLookup = _directLookup.asSharedFlow()
@@ -223,18 +205,7 @@ class SearchViewModel @Inject constructor(
 
     init {
         _recentSearches.value = configStore.config.value.recentSearches
-
-        interestListService.refreshIfNeeded()
         refreshDiscovery(force = true)
-
-        // Following or unfollowing a topic, or the trust graph landing,
-        // changes what "For you" picks.
-        viewModelScope.launch {
-            interestListService.hashtags.drop(1).collect { refreshDiscovery(force = true) }
-        }
-        viewModelScope.launch {
-            feedService.wotVouches.drop(1).collect { refreshDiscovery(force = true) }
-        }
 
         // Blocking someone from a result (or unblocking) re-applies at once.
         viewModelScope.launch {
@@ -242,10 +213,7 @@ class SearchViewModel @Inject constructor(
                 .map { it.blockedForActiveAccount() }
                 .distinctUntilChanged()
                 .drop(1)
-                .collect {
-                    if (session != null) _results.value = visible(rawResults)
-                    refreshDiscovery(force = true)
-                }
+                .collect { if (session != null) _results.value = visible(rawResults) }
         }
 
         // Refresh discovery when feed notes change (throttled)
@@ -474,7 +442,7 @@ class SearchViewModel @Inject constructor(
         configStore.update { it.copy(recentSearches = emptyList()) }
     }
 
-    // ── Discovery (Trending + Suggested) ────────────────────────────
+    // ── Discovery (Trending) ────────────────────────────────────────
 
     private fun refreshDiscovery(force: Boolean = false) {
         if (_query.value.trim().isNotEmpty()) return
@@ -484,45 +452,7 @@ class SearchViewModel @Inject constructor(
 
         viewModelScope.launch(Dispatchers.Default) {
             val hashtags = computeTrendingHashtags()
-            val suggested = computeSuggestedProfiles()
-            withContext(Dispatchers.Main.immediate) {
-                _trendingHashtags.value = hashtags
-                _suggestedProfiles.value = suggested
-            }
-        }
-        refreshRecommendations()
-    }
-
-    /** Recomputes "For you". Called from [refreshDiscovery], so it shares its throttle. */
-    private fun refreshRecommendations() {
-        if (feedService.wotVouches.value == null && !feedService.wotCacheRead.value) feedService.loadWotPubkeys()
-        val owner = configStore.activeAccountHexPubkey.value
-        val blocked = feedService.blockedHexForActiveAccount()
-        val following = feedService.followedPubkeys.value.toSet()
-        val vouches = feedService.wotVouches.value.orEmpty()
-        val followedTags = interestListService.hashtags.value
-        val notes = feedService.notes.value
-        val reacted = feedService.myReactions.value.keys
-
-        viewModelScope.launch(Dispatchers.Default) {
-            val people = SearchRecommendations.people(vouches, following, owner, blocked)
-            val engaged = notes.filter { it.pubkey == owner || it.id in reacted }.map { it.tags }
-            val topics = SearchRecommendations.interests(followedTags, engaged)
-            val picked = SearchRecommendations.notes(
-                notes.map { SearchRecommendations.Candidate(it.id, it.pubkey, it.tags, it.createdAt) },
-                interests = topics.toSet(), following = following, vouches = vouches,
-                owner = owner, blocked = blocked, seen = reacted,
-            )
-            val byId = HashMap<String, FeedNote>().apply { notes.forEach { putIfAbsent(it.id, it) } }
-            val pickedNotes = picked.mapNotNull { byId[it] }.filter {
-                !FeedFilterEngine.involvesBlocked(it, blocked) { id -> feedService.findNote(id)?.pubkey }
-            }
-            withContext(Dispatchers.Main.immediate) {
-                _recommendedPeople.value = people
-                _topics.value = topics
-                _pickedNotes.value = pickedNotes
-                if (people.isNotEmpty()) nostrService.fetchMissingProfiles(people.map { it.pubkey })
-            }
+            withContext(Dispatchers.Main.immediate) { _trendingHashtags.value = hashtags }
         }
     }
 
@@ -540,27 +470,5 @@ class SearchViewModel @Inject constructor(
             .sortedByDescending { it.value }
             .take(MAX_TRENDING)
             .map { it.key }
-    }
-
-    private fun computeSuggestedProfiles(): List<Pair<String, FeedProfile>> {
-        val postCounts = mutableMapOf<String, Int>()
-        for (note in feedService.notes.value) {
-            postCounts[note.pubkey] = (postCounts[note.pubkey] ?: 0) + 1
-        }
-        val ownPubkey = configStore.activeAccountHexPubkey.value
-        val profileMap = nostrService.profiles.value
-        val visible = SearchBlockFilter
-            .visiblePubkeys(postCounts.keys.toList(), feedService.blockedHexForActiveAccount()).toSet()
-        return postCounts
-            .filter { it.key != ownPubkey && it.key in visible }
-            .entries
-            .sortedByDescending { it.value }
-            .take(MAX_SUGGESTED)
-            .mapNotNull { (pubkey, _) ->
-                val profile = profileMap[pubkey]
-                if (profile != null && (!profile.name.isNullOrBlank() || !profile.displayName.isNullOrBlank())) {
-                    pubkey to profile
-                } else null
-            }
     }
 }

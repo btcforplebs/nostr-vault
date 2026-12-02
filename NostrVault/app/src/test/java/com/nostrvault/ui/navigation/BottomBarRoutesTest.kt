@@ -7,7 +7,7 @@ import org.junit.Test
 /** The bottom bar stays on the screens iOS pushes inside a tab, and only those. */
 class BottomBarRoutesTest {
     @Test fun tabsKeepTheBar() {
-        listOf(Screen.Feed, Screen.Search, Screen.Dashboard, Screen.WOT).forEach {
+        listOf(Screen.Feed, Screen.DMInbox, Screen.Dashboard, Screen.WOT).forEach {
             assertTrue(it.route, showsBottomBar(it.route))
         }
     }
@@ -26,7 +26,7 @@ class BottomBarRoutesTest {
     }
 
     @Test fun miniPlayerShowsWhereTheBarShows() {
-        listOf(Screen.Feed, Screen.Search, Screen.Dashboard, Screen.WOT,
+        listOf(Screen.Feed, Screen.DMInbox, Screen.Dashboard, Screen.WOT,
             Screen.NoteDetail, Screen.Profile, Screen.ArticleReader, Screen.AddressLink, Screen.FollowList).forEach {
             assertTrue(it.route, showsMiniPlayer(it.route))
         }
@@ -34,7 +34,7 @@ class BottomBarRoutesTest {
 
     @Test fun miniPlayerStaysOffEveryOtherScreen() {
         listOf(Screen.ComposeNote, Screen.ModeCompose, Screen.Drafts, Screen.Settings, Screen.AppearanceSettings,
-            Screen.DMInbox, Screen.DMThread, Screen.NewMessage, Screen.HashtagFeed, Screen.MediaViewer,
+            Screen.DMThread, Screen.NewMessage, Screen.HashtagFeed, Screen.MediaViewer,
             Screen.Wallet, Screen.BitcoinWallet, Screen.SetupWizard, Screen.FeedDashboard,
             Screen.RelayActivity, Screen.LogViewer).forEach {
             assertFalse(it.route, showsMiniPlayer(it.route))

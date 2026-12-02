@@ -5,29 +5,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import com.nostrvault.ui.theme.NostrVaultIcons
 import com.nostrvault.ui.theme.SecondaryText
-
-/**
- * Unread messages and the way to the inbox. Messages is a page in the Vault
- * menu, not a toolbar button (Logen 2026-11-03): the mode pill's dropdown
- * lists it with this count.
- */
-data class VaultMessages(val unread: Int, val open: () -> Unit) {
-    /** The menu row's count: null at 0, capped at "99+". */
-    val badge: String? get() = when {
-        unread <= 0 -> null
-        unread > 99 -> "99+"
-        else -> unread.toString()
-    }
-}
-
-/** Provided by the Vault tab, so its mode pill can offer Messages. */
-val LocalVaultMessages = compositionLocalOf<VaultMessages?> { null }
 
 /**
  * The Vault tab's right pill: search, then this mode's filters as bare

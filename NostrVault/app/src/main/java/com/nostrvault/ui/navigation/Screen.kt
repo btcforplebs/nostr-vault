@@ -7,7 +7,6 @@ package com.nostrvault.ui.navigation
 sealed class Screen(val route: String) {
     // Bottom nav tabs
     data object Feed : Screen("feed")
-    data object Search : Screen("search")
     /** The Web of Trust globe centred on you (iOS WOTTabView). */
     data object WOT : Screen("wot")
     data object DMInbox : Screen("dm_inbox")

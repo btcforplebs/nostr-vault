@@ -60,16 +60,16 @@ internal fun PendingDeepLinkEffect(
             feedService.cacheNote(FeedNote.fromEvent(it.id, it.pubkey, it.content, it.tags, it.createdAt, it.kind))
         }
         val focus = target.relayFocus
-        if (focus == null && target.route == Screen.Dashboard.route) {
-            // A widget's Media or Relay tap: switch to the Vault tab as the
-            // bottom bar does, so its view models and connection are reused
-            // rather than a second copy pushed on top.
-            navController.navigate(Screen.Dashboard.route) {
+        if (focus == null && (target.route == Screen.Dashboard.route || target.route == Screen.DMInbox.route)) {
+            // A widget's Media or Relay tap, or the dms link: switch to the
+            // Vault or Messages tab as the bottom bar does, so its view models
+            // and connection are reused rather than a second copy pushed on top.
+            navController.navigate(target.route) {
                 popUpTo(Screen.Feed.route) { saveState = true }
                 launchSingleTop = true
                 restoreState = true
             }
-            navController.popBackStack(Screen.Dashboard.route, inclusive = false)
+            navController.popBackStack(target.route, inclusive = false)
             return@LaunchedEffect
         }
         if (focus == null) {
