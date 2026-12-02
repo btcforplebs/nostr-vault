@@ -77,14 +77,20 @@ for i in $(seq 1 20); do grep -q "the window draws (mode" "$L" && break; sleep 1
 drewcheck "$(cat "$L")" True "$MODE: a page that draws, remembered mode $m2"
 stop
 
-# 3. No mode draws: after every one is tried, the window's GTK page opens the vault in the browser; remembered.
+# 3. No mode draws: after every one is tried (and one try with JavaScript's JIT off), the window's GTK page opens the
+# vault in the browser; remembered. A stopped web process uses no CPU: it must not be taken for a page that spins
+# (which skips the drawing modes), so this is also the spin check's control.
 rm -f "$RJ"
 start allfail env NV_PAINT_GIVE_UP_S=$G $CMD
 L="$OUT/$MODE-blank-allfail.log"
-if freeze "$L" "in any drawing mode" $((3 * (G + 15))); then
+if freeze "$L" "in any drawing mode" $((5 * (G + 15))); then
   n=$(grep -c "trying the window again with mode" "$L")
   if [ "$n" = 2 ]; then ok "$MODE: no mode draws: the window tried all three, then gave up"
   else no "$MODE: no mode draws: it started over $n times (want 2)"; fi
+  grep -q "starting over with JavaScript's JIT off" "$L" && ok "$MODE: before giving up it tried once with JavaScript's JIT off" \
+    || no "$MODE: it gave up without a JIT-off try"
+  grep -q "the page spins\|skipping the other drawing modes" "$L" && no "$MODE: a stopped (frozen) page was taken for one that spins" \
+    || ok "$MODE: a frozen page (no CPU) isn't taken for one that spins: every drawing mode was tried"
 else no "$MODE: no mode draws, and the window never gave up"; tail -20 "$L"; fi
 # It starts over into the browser page: kill the stopped web processes only after that (a web process that dies
 # before its handshake makes WebKit abort the process that started it, and the old image still has WebKit loaded).
