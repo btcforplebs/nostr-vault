@@ -4,7 +4,7 @@
 // there is none of those.
 import { useEffect, useState } from "preact/hooks"
 import { activePosters, trendingTags } from "../net/search.js"
-import { PersonRow } from "./SearchScreen.jsx"
+import { PersonRow } from "../components/PersonRow.jsx"
 import { Avatar } from "../components/Avatar.jsx"
 import { NoteCard } from "../components/NoteCard.jsx"
 import { useProfile } from "../components/useProfile.js"

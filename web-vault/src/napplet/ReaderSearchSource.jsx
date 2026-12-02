@@ -1,7 +1,7 @@
 // The Reader's Search source (reader-search.js): mounted while the desktop shows Search. It runs the Search screen's
 // own hooks and keeps the latest in `pipe`, with the controls the Reader's intents use. Renders nothing.
 import { useEffect, useState } from "preact/hooks"
-import { useSearch } from "../screens/SearchScreen.jsx"
+import { useSearch } from "../screens/useSearch.js"
 import { useSearchStart } from "../screens/SearchStart.jsx"
 import { clearRecent } from "../net/search.js"
 import { onProfiles } from "../net/profiles.js"
