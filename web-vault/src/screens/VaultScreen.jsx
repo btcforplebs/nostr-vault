@@ -17,7 +17,7 @@ import { imageItem } from "../net/note-media.js"
 import { fipsRef } from "../net/fips-ref.js"
 import { ago } from "../components/time.js"
 import { useBlocks } from "../components/useBlocks.js"
-import { useDmTrust } from "../components/useDmTrust.js"
+import { useTrustedWeb } from "../components/useDmTrust.js"
 import { readSince, unreadFrom, getVaultUnread } from "../net/notify-watch.js"
 import { Faces, Who as Names } from "../components/ActivityFaces.jsx"
 import { fetchProfiles } from "../net/profiles.js"
@@ -93,7 +93,7 @@ export function useVault(ctx, root) {
   const [status, setStatus] = useState("")
   const [loaded, setLoaded] = useState(!!k)
   const { blocked } = useBlocks(ctx)
-  const network = useDmTrust(ctx) // who counts as inside the network: notes from outside it stay out of the Vault list
+  const network = useTrustedWeb(ctx) // who counts as inside the network: notes from outside it stay out of the Vault list
   // Lines newer than the last look show a dot (VaultActivityList unreadSince): the Vault list's mark as this visit
   // found it, else when this browser started watching the account (notify-watch.js readSince).
   const unreadSince = useRef(unreadFrom(readSeen(me)?.activity ?? 0, readSince(me)))

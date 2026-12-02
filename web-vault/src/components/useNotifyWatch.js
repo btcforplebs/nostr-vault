@@ -5,7 +5,7 @@ import { fetchInbound, fetchFollowerLists, readInbound, readOwn, readLists, keep
 import { readSeen, onSeen } from "../net/vault-new.js"
 import { getProfile, fetchProfiles } from "../net/profiles.js"
 import { getBlocks } from "../net/blocks.js"
-import { useDmTrust } from "./useDmTrust.js"
+import { useTrustedWeb } from "./useDmTrust.js"
 import {
   pollDelay, pollOnReturn, notifyOn, permission, readMark, writeMark, readSince, unreadFrom, vaultLines, unreadLines, titleWith, noticesFor, lookingAtVault,
   setVaultUnread,
@@ -28,7 +28,7 @@ export function useNotifyWatch(ctx) {
   const live = useRef(ctx)
   live.current = ctx
   const network = useRef(new Set())
-  network.current = useDmTrust(ctx) // the Vault list's network: notes from outside it don't count or pop up
+  network.current = useTrustedWeb(ctx) // the Vault list's network: notes from outside it don't count or pop up
   useEffect(() => {
     if (!me) return
     const base = document.title.replace(/^\(\d+\+?\) /, "")

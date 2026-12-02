@@ -20,7 +20,7 @@ import { YourDevicesSection } from "../components/dashboard/YourDevicesSection.j
 import { PairDevice } from "./PairDevice.jsx"
 import { DashboardPane } from "../napplet/DashboardPane.jsx"
 import { useBlocks } from "../components/useBlocks.js"
-import { useDmTrust } from "../components/useDmTrust.js"
+import { useTrustedWeb } from "../components/useDmTrust.js"
 import { routeClient, deviceKey } from "../haven/vault.js"
 import { COUNT_ROUTES, countContents, scanMedia, readMedia } from "../net/vault-contents.js"
 import { readGreetings } from "../net/greeting-counts.js"
@@ -59,7 +59,7 @@ export function useVaultDashboard(ctx) {
   const [historyRelays, setHistoryRelays] = useState(HISTORY_DEFAULT_ON)
   const skip = useRef(null)
   const { blocked } = useBlocks(ctx)
-  const trusted = useDmTrust(ctx)
+  const trusted = useTrustedWeb(ctx)
   const [history, setHistory] = useState(() => readHistory(me))
   useEffect(() => onHistory(() => setHistory(readHistory(me))), [me])
   const [counts, setCounts] = useState({ contents: null, counting: true, failed: false })

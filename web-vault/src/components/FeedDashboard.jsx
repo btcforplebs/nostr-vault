@@ -8,7 +8,7 @@ import { useAutoLook } from "./auto-look.js"
 import { AuthorName } from "./NoteCard.jsx"
 import { fetchProfiles } from "../net/profiles.js"
 import { readLists, followersOf, followersInWeb } from "../net/vault-lists.js"
-import { useDmTrust } from "./useDmTrust.js"
+import { useTrustedWeb } from "./useDmTrust.js"
 import { globalTrust } from "../readers/trust.js"
 import { savePollScope } from "../readers/polls.js"
 import { saveScope as saveMarketScope } from "../readers/market.js"
@@ -47,7 +47,7 @@ const Icon = ({ d, size = 16 }) => <svg viewBox="0 0 24 24" width={size} height=
 
 export function FeedDashboard({ ctx, blocked = new Set(), onPick, onClose }) {
   const me = ctx.session?.pubkey, follows = ctx.account.follows, read = ctx.account.relays.read
-  const network = useDmTrust(ctx)
+  const network = useTrustedWeb(ctx)
   const key = `${me}:${follows.length}`
   const [snap, setSnap] = useState(() => (kept.key === key ? kept.snapshot : null))
   const [loading, setLoading] = useState(false)

@@ -2,14 +2,31 @@
 // wrap tagged to the user arrives whoever sent it; only the opened message names the person, and this check runs on
 // that real sender (dms.js `peer`).
 //
-// A conversation is in the inbox when the other person is in the user's Web of Trust (the user, their follows and
-// the people their follows follow: notifications.js trustedWeb over wot.js followLists, the set Notifications uses)
-// or when the user has written in it. Following the user is not trust: anyone can follow anyone. Everyone else waits
+// A conversation is in the inbox when the other person is in the user's Web of Trust out to the Follow Distance set
+// in Settings › Who Can Reach You (1 to 5 hops, default 2: trust-settings.js followDistance; dmTrusted below) or when
+// the user has written in it. Following the user is not trust: anyone can follow anyone. Everyone else waits
 // under Requests, unread but silent (no badge), and answering moves the conversation into the inbox.
 //
 // Fails closed: with no trust graph yet (an empty set), only conversations the user wrote in reach the inbox.
 
 import { isPublicKeyAccount } from "./secret-key-leak.js"
+
+/**
+ * Who Messages trusts at `hops` (Tod/Logen 12-02, one rule on every platform): 1 is your follows; 2 adds the people
+ * they follow (`web`, notifications.js trustedWeb over the follows' lists); 3 to 5 add everyone the desktop Vault's
+ * rank copy (rank-copy-store.js) puts that many hops out or nearer. Without a copy, 3 to 5 reach no further than 2.
+ * -> Set of hex keys
+ */
+export function dmTrusted({ follows = [], web = new Set(), hops = 2, copy = null }) {
+  if (hops <= 1) return new Set(follows)
+  if (hops === 2 || !copy) return web
+  const out = new Set(web)
+  for (const rows of [copy.people, copy.globe]) for (const [pk, row] of rows ?? []) if (row?.hop >= 1 && row.hop <= hops) out.add(pk)
+  return out
+}
+
+/** Whether `copy` can widen Messages past 2 hops (dmTrusted): the settings row says when it can't. */
+export const reachesPastTwo = copy => !!copy && (copy.people?.size || copy.globe?.size) > 0
 
 /** Whether a conversation with `counterparty` belongs in the inbox. `trusted` and `own` are Sets of hex keys. */
 export function isInbox(counterparty, youWrote, trusted, own) {
