@@ -72,6 +72,8 @@ struct RelayAccessSettingsView: View {
             } footer: {
                 if let perAccountNote { Text(perAccountNote) }
             }
+
+            MessageRequestsHopsSection()
         }
         .warmFormBackground()
         .groupedFormStyleCompat()
