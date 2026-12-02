@@ -40,10 +40,25 @@ import com.nostrvault.service.FeedService.Companion.MAX_INJECTED_IDS
         val inboxUrl = config.localInboxURL ?: return
 
         scope.launch(Dispatchers.IO) {
-            val client = WebSocketClient(url = inboxUrl, scope = scope, trustLocalhost = true)
-            client.connect()
-            client.send("[\"EVENT\",$eventJson]")
-            delay(300)
-            client.disconnect()
+            val client = WebSocketClient(url = inboxUrl, scope = scope, trustLocalhost = true, autoReconnect = false)
+            // Done is the relay's accepted OK, not the send: the Vault's store
+            // read then finds the note (InjectionNotifyGate, Apple #2932).
+            val stored = try {
+                withTimeoutOrNull(INJECTION_OK_TIMEOUT_MS) {
+                    // Listen before connecting; the flow does not replay.
+                    val answer = async(start = CoroutineStart.UNDISPATCHED) {
+                        client.messages.first { InjectionNotifyGate.answers(it, eventId) }
+                    }
+                    client.connect()
+                    client.connectionState.first { it == WebSocketClient.ConnectionState.CONNECTED }
+                    client.send("[\"EVENT\",$eventJson]")
+                    InjectionNotifyGate.isAcceptedOK(answer.await())
+                } ?: false
+            } finally {
+                client.disconnect()
+            }
+            if (stored) InjectionNotifyGate.answered(scope)
         }
     }
+
+    private const val INJECTION_OK_TIMEOUT_MS = 5_000L

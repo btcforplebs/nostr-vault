@@ -107,6 +107,9 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.longOrNull
 import javax.inject.Inject
 import com.nostrvault.relay.VaultStoreRead
+import com.nostrvault.relay.VaultStoreMarkers
+import com.nostrvault.service.InjectionNotifyGate
+import kotlinx.coroutines.flow.merge
 import com.nostrvault.data.model.VaultListSwap
 import com.nostrvault.ui.screens.dashboard.IconFilterButton
 import com.nostrvault.ui.components.RevealNewestEffect
@@ -158,6 +161,8 @@ class VaultActivityViewModel @Inject constructor(
         const val PAGE = 500
         const val OLDER_PAGE = 200
         const val QUERY_TIMEOUT_MS = 8_000L
+        /** A burst of stored-note markers makes one store read. */
+        const val STORE_MARKER_SETTLE_MS = 500L
         const val SHOW_STEP = 50
         /** The first page is twice a step, as on iOS; a filter change starts again at one step. */
         const val FIRST_SHOW = 100
@@ -298,6 +303,18 @@ class VaultActivityViewModel @Inject constructor(
                 delay(1_500)
                 refresh()
                 loadOtherAccounts()
+            }
+        }
+        // Your own and your whitelisted accounts' notes the catch-up stored,
+        // and the end of each round (a Vault tab entry's pull lands after its
+        // first store read), from the engine's log (VaultStoreMarkers), and
+        // the feed's injected mentions once the relay OKs them
+        // (InjectionNotifyGate). Both read the store, so they work with the
+        // live window down. Apple #2932.
+        viewModelScope.launch {
+            merge(VaultStoreMarkers.tick.drop(1), InjectionNotifyGate.ticks.drop(1)).collectLatest {
+                delay(STORE_MARKER_SETTLE_MS)
+                refresh()
             }
         }
         // Your accounts tagging each other came into the list or left it.
