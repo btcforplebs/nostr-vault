@@ -10,12 +10,13 @@
 // plus an optional `name` (the label when it was pinned). A pin is kept exactly as read, its value normalised: fields,
 // types and section ids this app doesn't know stay where they are and are not drawn.
 
-/** Every section id the format names, in the default order (docs "Default pins"). */
-export const SECTION_IDS = ["feed", "search", "profile", "wot", "vault", "messages", "notifications", "relay", "settings"]
+/** Every section id this app has, in the default order. Messages took Search's place (Logen 12-02); a saved layout's
+ *  Search pin becomes Messages in the same spot (normalizePins). */
+export const SECTION_IDS = ["feed", "messages", "profile", "wot", "vault", "notifications", "relay", "settings"]
 /** The sections the web's rail draws as rows. Settings is the rail's foot and the Dashboard (relay) is reached from the
  *  Vault, so those two stay in the layout without a row here. Notifications has its own row (parity #31), as the
  *  iPad's sidebar. */
-export const RAIL_SECTIONS = ["feed", "search", "profile", "wot", "vault", "messages", "notifications"]
+export const RAIL_SECTIONS = ["feed", "messages", "profile", "wot", "vault", "notifications"]
 export const VALUE_FIELD = { section: "id", list: "a", person: "p", hashtag: "t", relay: "url", feed: "id" }
 /** Feed pin ids are the iPhone's FeedMode, lower case; the web calls its Hashtag feed "hashtag". */
 export const feedPinToWeb = id => (id === "hashtags" ? "hashtag" : id)
@@ -103,6 +104,14 @@ export function normalizePins(saved, sections = SECTION_IDS) {
     if (isFavourite(p)) { if (favs >= MAX_FAVOURITES) continue; favs++ }
     seen.add(k)
     pins.push(p)
+  }
+  // Search left (Logen 12-02): Messages takes its spot, wherever the user had put it.
+  const search = pins.findIndex(p => p.type === "section" && p.id === "search")
+  if (search >= 0 && sections.includes("messages")) {
+    const was = pins.findIndex(p => p.type === "section" && p.id === "messages")
+    const msg = was >= 0 ? pins[was] : { type: "section", id: "messages" }
+    pins[search] = msg
+    if (was >= 0) pins.splice(was, 1)
   }
   sections.forEach((id, i) => {
     if (pins.some(p => p.type === "section" && p.id === id)) return

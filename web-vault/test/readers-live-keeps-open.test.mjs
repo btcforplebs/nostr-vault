@@ -22,8 +22,9 @@ test("L2: an embed's open sheet doesn't re-check the clock at every draw", () =>
   assert.doesNotMatch(src("readers/LiveEmbed.jsx"), /playing && live/)
 })
 
-test("L3: Search's open stream outlives an emptied list, and closing it is the only way it goes", () => {
-  const s = src("screens/SearchLiveNow.jsx")
-  assert.match(s, /if \(!rows\.length\) return sheet \|\| null/)
-  assert.doesNotMatch(s, /if \(!rows\.length\) return null/)
+test("L3: a ringed avatar's open stream is held by the app shell (LiveRingHost), not the avatar: closing it is the only way it goes", () => {
+  const s = src("components/LiveRingHost.jsx")
+  assert.match(s, /return playing && Sheet \? <Sheet ctx=\{ctx\} stream=\{playing\} onClose=\{\(\) => setPlaying\(null\)\} \/> : null/)
+  assert.equal(s.match(/setPlaying\(null\)/g).length, 1, "onClose is the only closer")
+  assert.doesNotMatch(src("components/Avatar.jsx"), /LiveSheet/, "the avatar only asks")
 })

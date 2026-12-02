@@ -58,8 +58,8 @@ test("Requests is a tray button at the top right with no count, not a row under 
   assert.match(src("styles/dms.css"), /\.dm-head-actions \{[^}]*margin-left: auto;/)
 })
 
-test("headers: Messages and the compose sheet keep their titles for screen readers only; titles never wrap into buttons", () => {
-  assert.match(src("screens/MessagesScreen.jsx"), /<h2 class=\{showRequests \? undefined : "sr-only"\}>/)
+test("headers: Messages (a tab now, no Vault menu) shows its title; the compose sheet's is for screen readers; titles never wrap into buttons", () => {
+  assert.match(src("screens/MessagesScreen.jsx"), /<h2>\{showRequests \? "Requests" : "Messages"\}<\/h2>/)
   assert.match(src("screens/ComposeScreen.jsx"), /<h2 class="sr-only">\{title\}<\/h2>/)
   assert.match(src("styles/compose.css"), /\.compose-post \{ grid-column: 3;/, "Post stays at the right with the title out of the grid")
   const app = src("styles/app.css")

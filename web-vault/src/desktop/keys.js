@@ -1,7 +1,7 @@
 // Desktop shortcuts (design §3, choice C1): single keys, off while typing, so nothing the browser owns (⌘1–9, ⌘N,
 // ⌘F, ⌘W) is taken. "g" then a letter goes to a screen. ⌘/Ctrl+Enter sends from a text field.
 
-export const GO = { f: "feed", s: "search", p: "profile", w: "wot", v: "vault", m: "messages", ",": "settings" }
+export const GO = { f: "feed", p: "profile", w: "wot", v: "vault", m: "messages", ",": "settings" }
 
 const SINGLE = {
   j: "next", k: "prev", Enter: "open", o: "open", Escape: "close", "/": "search",
@@ -11,8 +11,8 @@ const SINGLE = {
 /** The list shown in the shortcuts sheet, in its order: [keys, what it does]. */
 export const SHEET = [
   ["j / k", "Next / previous row"], ["Enter / o", "Open"], ["Esc", "Close a dialog, then the open page"],
-  ["/", "Search"], ["n / c", "New Post"], ["r", "Reply"], ["l", "Like"], ["z", "Zap"],
-  ["g f · g s · g p", "Feed · Search · Profile"], ["g w · g v · g m · g ,", "WoT · Vault · Messages · Settings"],
+  ["/", "Search (on WoT)"], ["n / c", "New Post"], ["r", "Reply"], ["l", "Like"], ["z", "Zap"],
+  ["g f · g p", "Feed · Profile"], ["g w · g v · g m · g ,", "WoT · Vault · Messages · Settings"],
   ["]", "Fold Your space"], ["⌘/Ctrl Enter", "Send (compose and messages)"], ["?", "This list"],
 ]
 

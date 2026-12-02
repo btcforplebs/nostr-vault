@@ -3,7 +3,8 @@
 // conversations are bold with a count, as on the iPhone (net/dm-read.js). People outside the user's Web of Trust
 // whom the user never wrote to wait under Requests (net/dm-trust.js, the iPhone's DMTrust): the tray button at the top
 // right opens them at #/messages/requests, and they never count towards an unread badge. The search runs on this
-// device only (MessagesTools.jsx, net/dm-search.js). The title is for screen readers only, so the buttons have room.
+// device only (MessagesTools.jsx, net/dm-search.js). Its own tab now (Logen 12-02), so the title shows: no Vault menu
+// takes its place.
 import { useEffect, useRef, useState } from "preact/hooks"
 import { decode } from "nostr-tools/nip19"
 import { Avatar } from "../components/Avatar.jsx"
@@ -22,7 +23,6 @@ import { hiddenFromUnread, useDmTrust } from "../components/useDmTrust.js"
 import { searchChats } from "../net/dm-search.js"
 import { RequestsButton, MessagesSearch, searchName } from "./MessagesTools.jsx"
 import { splitConversations } from "../net/dm-trust.js"
-import { VaultPagesMenu } from "./VaultPagesMenu.jsx"
 
 // The people strip under "New message" is the composer's @mention picker; its styles come with it.
 if (import.meta.env) import("../styles/compose.css")
@@ -175,9 +175,8 @@ export function SignerTrouble({ trouble, retry }) {
   )
 }
 
-/** `vaultMenu`: the phone's Messages page, one of the Vault's pages, wears the Vault menu top left (VaultPagesMenu.jsx).
- *  The desktop's Messages column (DesktopShell) doesn't: there Messages is a rail row. */
-export function MessagesScreen({ ctx, vaultMenu = false }) {
+/** Messages: a tab of its own on the phone (Logen 12-02, where Search was) and a rail row on the desktop. */
+export function MessagesScreen({ ctx }) {
   const { messages, note, trouble, retry, refresh, more, loaded } = useMessages(ctx)
   const { blocked } = useBlocks(ctx)
   const [to, setTo] = useState("")
@@ -213,8 +212,8 @@ export function MessagesScreen({ ctx, vaultMenu = false }) {
   return (
     <main class="screen">
       <header class="screen-head dm-head">
-        {showRequests ? <a class="small button" href="#/messages">‹ Messages</a> : vaultMenu && <VaultPagesMenu ctx={ctx} current="messages" />}
-        <h2 class={showRequests ? undefined : "sr-only"}>{showRequests ? "Requests" : "Messages"}</h2>
+        {showRequests && <a class="small button" href="#/messages">‹ Messages</a>}
+        <h2>{showRequests ? "Requests" : "Messages"}</h2>
         <span class="dm-head-actions">
           {!showRequests && total > 0 && <button type="button" class="small" onClick={() => markRead(me, [...messages.values()].filter(m => inboxPeers.has(m.peer)))}>Mark all read</button>}
           {!showRequests && <RequestsButton />}

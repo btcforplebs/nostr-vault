@@ -4,19 +4,18 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import fs from "node:fs"
-import { surfaceAnswer, fitHeight, countOf, liveNowData, thisDayData, noteRoute, openRoute, vaultData, devicesData, messagesData, wotData, MIN_FIT_PX } from "../src/desktop/space/widget-answers.js"
+import { surfaceAnswer, fitHeight, countOf, thisDayData, noteRoute, openRoute, vaultData, devicesData, messagesData, wotData, MIN_FIT_PX } from "../src/desktop/space/widget-answers.js"
 import { FIRST_PARTY_LIST } from "../src/napplet/first-party-list.js"
 import { PANEL_IDS } from "../src/desktop/space/panel-ids.js"
 import { manifestTemplate } from "../tools/napplet-release.mjs"
 import { surfaceOf, SIZE_PX } from "../src/desktop/space/columns.js"
-import { MAX_ROWS } from "../src/desktop/space/live-now.js"
 
 const read = p => fs.readFileSync(new URL(`../${p}`, import.meta.url), "utf8")
 const H = c => c.repeat(64)
 const WIDGETS = FIRST_PARTY_LIST.filter(n => n.widget)
 
 test("widgets: each draws one of our panels, once, is a pane (never in the Apps list) and has sizes columns.js knows", () => {
-  assert.deepEqual(WIDGETS.map(n => n.card).sort(), [...PANEL_IDS].sort(), "all six of today's cards (Logen's call 3: six separate cards)")
+  assert.deepEqual(WIDGETS.map(n => n.card).sort(), [...PANEL_IDS].sort(), "every one of our cards, one widget each (Logen's call 3; Live now went 12-02)")
   const cards = WIDGETS.map(n => n.card)
   assert.equal(new Set(cards).size, cards.length)
   for (const n of WIDGETS) {
@@ -37,7 +36,7 @@ test("widgets: the release manifest carries ['surface','widget',...sizes] and co
 })
 
 test("widgets: each napplet asks only for intents the shell answers, and reads nothing else", () => {
-  const served = new Set(["napplet:shell/surface", "napplet:card/height", "napplet:card/count", "napplet:space/livenow", "napplet:live/open", "napplet:space/thisday", "napplet:note/show",
+  const served = new Set(["napplet:shell/surface", "napplet:card/height", "napplet:card/count", "napplet:space/thisday", "napplet:note/show",
     "napplet:space/vault", "napplet:space/messages", "napplet:space/devices", "napplet:space/wot", "napplet:space/open"])
   for (const n of WIDGETS) {
     const html = read(`napplets/${n.file}/index.html`)
@@ -58,19 +57,6 @@ test("surface: size null is the card's own height; fit heights stay between one 
   assert.equal(countOf(3), 3)
   assert.equal(countOf(-1), 0)
   assert.equal(countOf(2.5), 0)
-})
-
-test("live now: only the drawn rows, each host's name and an https picture; the same empty line as the panel", () => {
-  const streams = Array.from({ length: MAX_ROWS + 2 }, (_, i) => ({ address: `30311:${H(String(i))}:s`, host: H(String(i)), title: i ? `Show ${i}` : "", url: "https://hls.example/x.m3u8", event: { secret: true } }))
-  const profiles = { [H("0")]: { name: "Zero", picture: "https://p.example/0.png" }, [H("1")]: { name: "One", picture: "http://p.example/1.png" } }
-  const d = liveNowData(streams, pk => profiles[pk], true)
-  assert.equal(d.count, MAX_ROWS + 2)
-  assert.equal(d.more, 2)
-  assert.equal(d.rows.length, MAX_ROWS)
-  assert.deepEqual(d.rows[0], { address: streams[0].address, host: H("0"), title: "", name: "Zero", picture: "https://p.example/0.png" })
-  assert.equal(d.rows[1].picture, "", "no plain-http pictures")
-  assert.ok(d.rows.every(r => !("event" in r) && !("url" in r)), "the stream's event and link stay in the shell")
-  assert.equal(liveNowData([], () => null, false).empty, "Follow people to see when they go live.")
 })
 
 test("on this day: years with notes only, each note its id, line and time; note/show takes only a note id", () => {

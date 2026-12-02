@@ -16,7 +16,7 @@ export function deskModeFor(width) {
 
 /** Screens with a list that a note, conversation or person opens over. WoT, the Dashboard (relay) and Settings (with
  *  Accounts and Wallet) are pages of their own. */
-export const SPLIT = new Set(["feed", "search", "profile", "vault", "messages", "notifications", "bookmarks", "emoji"])
+export const SPLIT = new Set(["feed", "profile", "vault", "messages", "notifications", "bookmarks", "emoji"])
 export const FULL = new Set(["wot", "relay", "settings", "accounts", "wallet", "apps"])
 
 const HEX = /^[0-9a-f]{64}$/
@@ -65,9 +65,15 @@ export function phoneRedirect(hash) {
   return null
 }
 
-/** The sidebar row a screen lights. Someone else's profile was reached from Search (or a card), so Search lights. */
+/** The WoT page with its global search open (Search left the tab bar and rail, Logen 12-02): the "/" key, and an old
+ *  #/search link. */
+export const WOT_FIND_HASH = "#/wot?find=1"
+/** An old #/search address (a bookmark, a link) -> the WoT page's search, or null for any other address. */
+export const searchRedirect = hash => (parseHash(hash).route === "search" ? WOT_FIND_HASH : null)
+
+/** The sidebar row a screen lights. Someone else's profile lights WoT, where people are found (Logen 12-02). */
 export function sideOf(route, otherProfile = false) {
-  if (otherProfile) return "search"
+  if (otherProfile) return "wot"
   if (route === "messages" || route === "dm") return "messages"
   if (route === "settings" || route === "accounts" || route === "wallet") return "settings"
   if (route === "notifications") return "notifications" // its own rail row (parity #31)

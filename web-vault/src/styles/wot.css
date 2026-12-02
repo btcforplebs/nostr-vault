@@ -152,3 +152,10 @@
 .wot-list-text { display: grid; min-width: 0; }
 .wot-list-text > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wot-list-empty { padding: 12px 8px; }
+
+/* Desktop: the global search over the WoT napplet pane (WotPane.jsx), a panel at the top left like the phone's. */
+.wot-pane { position: relative; }
+.wot-pane-find { position: absolute; top: 12px; left: 12px; z-index: 5; width: min(440px, calc(100% - 24px)); max-height: calc(100% - 24px); display: flex;
+  padding: 10px; border-radius: 16px; background: rgba(12, 12, 14, .92); border: 1px solid var(--hair); backdrop-filter: blur(14px); }
+.wot-pane-find .wot-search { min-height: 0; grid-template-rows: auto auto 1fr; }
+.wot-pane-find .wot-results { overflow: auto; min-height: 0; }

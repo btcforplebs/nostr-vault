@@ -1,9 +1,9 @@
 // The tab screens' chunks, fetched while the app sits idle once it's open, so the first click on a tab draws the
 // screen and not a page of placeholder rows while its code comes in (lazy.jsx). One at a time, after the feed has
 // had its turn; a data saver or a 2G link skips it, and a tab clicked first just loads as before.
-import { SearchScreen, ProfileScreen, NotificationsScreen, MessagesScreen, VaultScreen, WotScreen, ThreadScreen } from "./lazy-screens.js"
+import { ProfileScreen, NotificationsScreen, MessagesScreen, VaultScreen, WotScreen, ThreadScreen } from "./lazy-screens.js"
 
-export const WARM_ORDER = [SearchScreen, ProfileScreen, NotificationsScreen, MessagesScreen, ThreadScreen, VaultScreen, WotScreen]
+export const WARM_ORDER = [ProfileScreen, NotificationsScreen, MessagesScreen, ThreadScreen, VaultScreen, WotScreen]
 export const WARM_START_MS = 2500
 
 let started = false

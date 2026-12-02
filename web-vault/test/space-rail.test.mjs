@@ -15,7 +15,7 @@ test("folded, the dock is the rail alone; open, the rail sits after the panels",
 test("the rail: dashboard first, then one icon per shown panel, each with an icon", () => {
   assert.match(dock, /<RailButton d=\{DASHBOARD\} title="Your space" open=\{!folded && !single\} onClick=\{\(\) => tap\(null\)\} \/>/)
   assert.match(dock, /\{shown\.map\(\(\{ id \}\) => \(\s*<RailButton key=\{id\}/)
-  const { PANEL_IDS } = { PANEL_IDS: ["live-vault", "wot-mini", "messages", "my-devices", "live-now", "on-this-day"] }
+  const { PANEL_IDS } = { PANEL_IDS: ["live-vault", "wot-mini", "messages", "my-devices", "on-this-day"] }
   // The glyphs moved to card-icons.js (plan step 4: the widget cards' headers draw the same ones).
   assert.match(dock, /const RAIL_ICON = CARD_ICON/)
   const icons = src("desktop/space/card-icons.js")

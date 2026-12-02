@@ -24,6 +24,7 @@ import { WotGlobe } from "./WotGlobe.jsx"
 import { TrustCard } from "./WotCard.jsx"
 import { LayerMenu, WotToolbar } from "./WotTopBar.jsx"
 import { WotSearch } from "./WotSearch.jsx"
+import { spendFind } from "./wot-find.js"
 import { WotMyWeb, WotGlobeIcon } from "./WotMyWeb.jsx"
 import { WotList } from "./WotList.jsx"
 import { fetchPersonLists } from "../net/person.js"
@@ -59,7 +60,11 @@ export function WotScreen({ ctx, pubkey }) {
   const [missing, setMissing] = useState(0) // follows whose list didn't come back
   const [round, setRound] = useState(0) // Rebuild your web
   const [rebuilding, setRebuilding] = useState(false)
-  const [searchOpen, setSearchOpen] = useState(false)
+  // #/wot?find=1 ("/" and old #/search links) opens the search. Read once here, as the address-moved effect below
+  // puts everything away when the screen opens; it keeps the search open when that was asked for.
+  const findAsked = useRef(null)
+  if (findAsked.current === null) findAsked.current = spendFind()
+  const [searchOpen, setSearchOpen] = useState(findAsked.current)
   const [myWebOpen, setMyWebOpen] = useState(false)
   const [listOpen, setListOpen] = useState(false) // the web as a list (WotList.jsx), over the globe
   const [crumbs, setCrumbs] = useState([me]) // the trail: you, then each person whose web you went on to
@@ -118,9 +123,11 @@ export function WotScreen({ ctx, pubkey }) {
       return
     }
     setCrumbs([me])
-    setSearchOpen(false); setMyWebOpen(false); setListOpen(false)
+    setSearchOpen(findAsked.current); findAsked.current = false; setMyWebOpen(false); setListOpen(false)
     if (pubkey && pubkey !== me && !nuking) { setPicked(pubkey); setCentre(pubkey) } else { setPicked(null); setCentre(me) }
   }, [pubkey, theirWeb, nuking, me])
+  // Already open: "/" or an old #/search link again. After the effect above, so the search it asks for stays open.
+  useEffect(() => { if (spendFind()) { setSearchOpen(true); setPicked(null) } }) // the app redraws this screen on every address change
   const goTo = pk => { location.hash = pk === me ? "#/wot" : theirWebHash(pk) }
   const seeTheirWeb = pk => { setPicked(null); stepping.current = pk; goTo(pk) }
 

@@ -34,11 +34,11 @@ test("drop across: a card goes to the other column, before the card it was dropp
   assert.deepEqual(col(l, LEFT), ["messages"])
   assert.equal(l.panels.find(p => p.id === "messages").side, LEFT)
   assert.equal(l.at, 5)
-  l = dropCard(l, "live-now", LEFT, "messages", 6)
-  assert.deepEqual(col(l, LEFT), ["live-now", "messages"])
+  l = dropCard(l, "on-this-day", LEFT, "messages", 6)
+  assert.deepEqual(col(l, LEFT), ["on-this-day", "messages"])
   // Back to the right: the side field goes, so the entry is as it was.
   l = dropCard(l, "messages", RIGHT, "live-vault", 7)
-  assert.deepEqual(col(l, RIGHT), ["messages", "live-vault", "wot-mini", "my-devices", "on-this-day"])
+  assert.deepEqual(col(l, RIGHT), ["messages", "live-vault", "wot-mini", "my-devices"])
   assert.deepEqual(l.panels.find(p => p.id === "messages"), { id: "messages", on: true, open: true })
   // Dropped where it already is: the same object, nothing saved.
   assert.equal(dropCard(l, "messages", RIGHT, "live-vault"), l)
@@ -53,21 +53,21 @@ test("move across: the other column's end", () => {
 })
 
 test("up and down stay inside the card's own column", () => {
-  let l = moveAcross(base(), "messages", 1) // left: messages; right: the other five
+  let l = moveAcross(base(), "messages", 1) // left: messages; right: the other four
   assert.equal(moveInColumn(l, "messages", -1, drawable), l)
   assert.equal(moveInColumn(l, "messages", 1, drawable), l)
   l = moveInColumn(l, "my-devices", -1, drawable, 2)
-  assert.deepEqual(col(l, RIGHT), ["live-vault", "my-devices", "wot-mini", "live-now", "on-this-day"])
+  assert.deepEqual(col(l, RIGHT), ["live-vault", "my-devices", "wot-mini", "on-this-day"])
   assert.deepEqual(col(l, LEFT), ["messages"])
 })
 
 test("sizes: S, M or L; null back to the card's own; anything else refused", () => {
-  let l = setSize(base(), "live-now", "S", 3)
-  assert.equal(l.panels.find(p => p.id === "live-now").size, "S")
-  assert.equal(setSize(l, "live-now", "S"), l)
-  assert.equal(setSize(l, "live-now", "XL"), l)
-  l = setSize(l, "live-now", null, 4)
-  assert.deepEqual(l.panels.find(p => p.id === "live-now"), { id: "live-now", on: true, open: true })
+  let l = setSize(base(), "on-this-day", "S", 3)
+  assert.equal(l.panels.find(p => p.id === "on-this-day").size, "S")
+  assert.equal(setSize(l, "on-this-day", "S"), l)
+  assert.equal(setSize(l, "on-this-day", "XL"), l)
+  l = setSize(l, "on-this-day", null, 4)
+  assert.deepEqual(l.panels.find(p => p.id === "on-this-day"), { id: "on-this-day", on: true, open: true })
 })
 
 test("+ Add: ours comes back where it was in that column; an app goes at the column's end at M", () => {
@@ -88,8 +88,8 @@ test("taking an app's card off drops its entry (the app stays installed); ours s
   let l = addCard(base(), APP, RIGHT, 1)
   l = takeOff(l, APP, 2)
   assert.equal(l.panels.some(p => p.id === APP), false)
-  l = takeOff(l, "live-now", 3)
-  assert.deepEqual(l.panels.find(p => p.id === "live-now"), { id: "live-now", on: false, open: true })
+  l = takeOff(l, "on-this-day", 3)
+  assert.deepEqual(l.panels.find(p => p.id === "on-this-day"), { id: "on-this-day", on: false, open: true })
 })
 
 test("removing an app takes its card from the layout", () => {
@@ -99,12 +99,12 @@ test("removing an app takes its card from the layout", () => {
   assert.equal(dropApp(b, `${PUB}:clock`), b)
 })
 
-test("Reset: our six on the right, in order, three of them off; the left column empty; no app cards; the pins untouched", () => {
-  const changed = addCard(moveAcross(setSize(base(), "live-now", "L", 1), "messages", 2), APP, LEFT, 3)
+test("Reset: our five on the right, in order, three of them off; the left column empty; no app cards; the pins untouched", () => {
+  const changed = addCard(moveAcross(setSize(base(), "on-this-day", "L", 1), "messages", 2), APP, LEFT, 3)
   assert.equal(isDefaultColumns(changed, IDS), false)
   const r = resetColumns({ ...changed, pins: [{ type: "hashtag", t: "x" }] }, IDS, 4)
   assert.equal(isDefaultColumns(r, IDS), true)
-  assert.deepEqual(col(r, RIGHT), ["live-vault", "live-now", "on-this-day"])
+  assert.deepEqual(col(r, RIGHT), ["live-vault", "on-this-day"])
   // A fresh account's layout is the default one, so it shows no Reset (both columns.js rules use defaultPanels).
   assert.equal(isDefaultColumns(defaultLayout(IDS), IDS), true)
   assert.equal(isDefaultColumns(base(), IDS), false)
@@ -140,9 +140,9 @@ test("+ Add's groups: ours not shown, installed apps without a card (widgets fir
     { line: `${PUB}:w`, event: ev("w", true), runs: true },
     { line: `${PUB}:broken`, event: ev("broken"), runs: false },
   ]
-  const layout = addCard(takeOff(base(), "live-now", 1), appCardId(`${PUB}:on`), LEFT, 2)
+  const layout = addCard(takeOff(base(), "on-this-day", 1), appCardId(`${PUB}:on`), LEFT, 2)
   const g = addGroups({ layout, ids: IDS, installed, catalog, manifestOf: e => ({ title: e.tags[0][1] }) })
-  assert.deepEqual(g.ours, ["live-now"])
+  assert.deepEqual(g.ours, ["on-this-day"])
   assert.deepEqual(g.installed.map(a => a.line), [`${PUB}:notes`, `${PUB}:clock`])
   assert.deepEqual(g.catalog.map(e => e.line), [`${PUB}:w`, `${PUB}:new`])
 })

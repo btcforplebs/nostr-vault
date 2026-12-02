@@ -1,14 +1,9 @@
-// The Vault tab's top-left menu (iPhone VaultTabView's mode pill): the Vault's lists, then Messages, a page of its own as
-// Followers is (Logen, 2026-11-03: Messages left the toolbar, so no list wears the envelope any more), then the Vault
-// Dashboard. The Vault tab and the Messages page both wear it, so each opens the other. The Messages item
-// carries the unread count (useUnreadTotal, the Vault tab's own dot).
+// The Vault tab's top-left menu (iPhone VaultTabView's mode pill): the Vault's lists, then Bookmarks, Emoji and
+// Notifications, then the Vault Dashboard. Messages is a tab of its own now (Logen 12-02), not one of the Vault's pages.
 import { MODES } from "../net/vault-lists.js"
 import { openDashboard } from "../net/dashboard-route.js"
-import { useUnreadTotal, badgeCount } from "../components/useUnreadTotal.js"
 import { ICONS, Icon, Chevron, Menu, MenuItem } from "./vault-ui.jsx"
 
-/** Messages as one of the Vault's pages: its menu entry and where it opens. */
-export const MESSAGES_PAGE = { id: "messages", title: "Messages", href: "#/messages" }
 /** Bookmarks (kind 10003, BookmarksScreen.jsx), a page of its own too (parity N1). */
 export const BOOKMARKS_PAGE = { id: "bookmarks", title: "Bookmarks", href: "#/bookmarks" }
 /** Custom emoji (kind 10030 and its sets, emoji/EmojiScreen.jsx): a page like Media, for emoji images. */
@@ -16,13 +11,11 @@ export const EMOJI_PAGE = { id: "emoji", title: "Emoji", href: "#/emoji" }
 /** Notifications (NotificationsScreen.jsx), reached from the Vault on a phone (parity #31). */
 export const NOTIFICATIONS_PAGE = { id: "notifications", title: "Notifications", href: "#/notifications" }
 
-/** What the closed pill and the Messages item say, from the page open (`current`: a Vault mode or "messages"), the
- *  modes with news (`fresh`) and the unread message count. Pure, for the tests. */
-export function pagesMenuText(current, fresh, unread) {
-  const page = [MESSAGES_PAGE, BOOKMARKS_PAGE, EMOJI_PAGE, NOTIFICATIONS_PAGE].find(x => x.id === current) ?? MODES.find(x => x.id === current) ?? MODES[0]
-  const elsewhere = fresh.size > 0 || (current !== MESSAGES_PAGE.id && unread > 0)
-  const title = `Vault: ${page.title}${unread > 0 ? `, ${unread} unread ${unread === 1 ? "message" : "messages"}` : ""}`
-  return { page, elsewhere, title, count: unread > 0 ? badgeCount(unread) : null }
+/** What the closed pill says, from the page open (`current`: a Vault mode or page) and the modes with news (`fresh`).
+ *  Pure, for the tests. */
+export function pagesMenuText(current, fresh) {
+  const page = [BOOKMARKS_PAGE, EMOJI_PAGE, NOTIFICATIONS_PAGE].find(x => x.id === current) ?? MODES.find(x => x.id === current) ?? MODES[0]
+  return { page, elsewhere: fresh.size > 0, title: `Vault: ${page.title}` }
 }
 
 /**
@@ -30,16 +23,11 @@ export function pagesMenuText(current, fresh, unread) {
  * opens at #/vault/<mode>. No Refresh item: the Vault pages look again on their own (Logen 2026-11-04).
  */
 export function VaultPagesMenu({ ctx, current, fresh = new Set(), onPick }) {
-  const unread = useUnreadTotal(ctx)
-  const { page, elsewhere, title, count } = pagesMenuText(current, fresh, unread)
+  const { page, elsewhere, title } = pagesMenuText(current, fresh)
   const pick = id => (onPick ? onPick(id) : (location.hash = `#/vault/${id}`))
-  const onMessages = current === MESSAGES_PAGE.id
   return (
-    <Menu label={<><Icon d={ICONS[onMessages ? "envelope" : page.id]} /><b>{page.title}</b>{elsewhere && <span class="vault-new-dot" aria-label="new on another page" />}<Chevron /></>} title={title}>
+    <Menu label={<><Icon d={ICONS[page.id]} /><b>{page.title}</b>{elsewhere && <span class="vault-new-dot" aria-label="new on another page" />}<Chevron /></>} title={title}>
       {MODES.map(x => <MenuItem key={x.id} on={x.id === current} onClick={() => pick(x.id)}><Icon d={ICONS[x.id]} />{x.title}{fresh.has(x.id) && <span class="vault-new">New</span>}</MenuItem>)}
-      <MenuItem on={onMessages} onClick={() => { if (!onMessages) location.hash = MESSAGES_PAGE.href }}>
-        <Icon d={ICONS.envelope} />{MESSAGES_PAGE.title}{count && <span class="vault-count" aria-label={`${unread} unread`}>{count}</span>}
-      </MenuItem>
       <MenuItem on={current === BOOKMARKS_PAGE.id} onClick={() => { if (current !== BOOKMARKS_PAGE.id) location.hash = BOOKMARKS_PAGE.href }}>
         <Icon d={ICONS.bookmarks} />{BOOKMARKS_PAGE.title}
       </MenuItem>

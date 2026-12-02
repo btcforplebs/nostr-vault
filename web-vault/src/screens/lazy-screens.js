@@ -10,7 +10,6 @@ export const ComposeScreen = lazyScreen("ComposeScreen", () => import("./Compose
 export const ProfileScreen = lazyScreen("ProfileScreen", () => import("./ProfileScreen.jsx"))
 export const PersonScreen = lazyScreen("PersonScreen", () => import("./PersonScreen.jsx"))
 export const RelayScreen = lazyScreen("RelayScreen", () => import("./RelayScreen.jsx"))
-export const SearchScreen = lazyScreen("SearchScreen", () => import("./SearchScreen.jsx"))
 export const NotificationsScreen = lazyScreen("NotificationsScreen", () => import("./NotificationsScreen.jsx"))
 export const ThreadScreen = lazyScreen("ThreadScreen", () => import("./ThreadScreen.jsx"))
 export const MessagesScreen = lazyScreen("MessagesScreen", () => import("./MessagesScreen.jsx"))
