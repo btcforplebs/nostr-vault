@@ -37,6 +37,12 @@ refillable IndexedDB caches moved aside, and nothing else:
   - Before WebKit loads (pending_safe, from nv_paint.choose()), as the cache move. A database that can't be moved
     stays where it is and the rest still move; the log names each one moved, and each one that couldn't be.
 
+A page whose web process spins (SpinMeter: busy SPIN_CPU of a CPU for SPIN_S s and never answering; Guy's Radeon
+780M, Zen 4, 2026-12-02, where an Intel laptop on the same Zorin draws) spins in every drawing mode, so nv_paint skips
+the rest of them after the fresh cache. Before its browser page, one step with JavaScript's JIT off (apply_nojit,
+NOJIT_ENV: no machine code from JavaScriptCore, no AVX-512 in Mesa's software GL), in case the loop is in a machine
+code path only some CPUs take; renderer.json's "nojit" keeps it off for that WebKitGTK version once it draws.
+
 Stray WebKit processes (reap_strays): a web process that outlived its window (two sandboxed ones, 3 days old, at
 99.9% CPU on Guy's machine, under a bwrap whose window was long gone) holds CPU and memory forever. Every start of the
 window ends each one that is ours and that no running window owns, with its whole process tree:
@@ -71,8 +77,13 @@ SANDBOX = ("bwrap", "xdg-dbus-proxy")
 MARK = b"NV_DESKTOP_RENDERER="
 # The window's own variables, never handed to what it starts: the marker, the start-over chain's, and the drawing
 # mode's (WebKit's, set by nv_paint.set_mode; another app's WebKit must draw its own way).
-OWN_VARS = ("NV_DESKTOP_RENDERER", "NV_DESKTOP_TRIED", RESET, "NV_DESKTOP_SAFE_START",
-            "WEBKIT_DISABLE_DMABUF_RENDERER", "WEBKIT_DISABLE_COMPOSITING_MODE")
+NOJIT = "NV_DESKTOP_NOJIT"  # "1": this process's pages run with JavaScript's JIT off (apply_nojit)
+# What a JIT-off step sets for WebKit's web processes: JavaScriptCore runs every script in its interpreter (no
+# baseline/DFG/FTL or regular expression machine code), and Mesa's software GL (llvmpipe) uses 256-bit vectors, not
+# AVX-512. Each is a documented switch that only makes things slower, never wrong.
+NOJIT_ENV = {"JSC_useJIT": "0", "JSC_useRegExpJIT": "0", "LP_NATIVE_VECTOR_WIDTH": "256"}
+OWN_VARS = ("NV_DESKTOP_RENDERER", "NV_DESKTOP_TRIED", RESET, "NV_DESKTOP_SAFE_START", "NV_DESKTOP_STEP", NOJIT,
+            "WEBKIT_DISABLE_DMABUF_RENDERER", "WEBKIT_DISABLE_COMPOSITING_MODE") + tuple(NOJIT_ENV)
 PROGRAM = "nostr-vault-desktop"
 SAFE = "NV_DESKTOP_SAFE_START"  # "pending": move the saved data aside before WebKit loads; "done": this chain did
 IDB_FILE = "IndexedDB.sqlite3"  # one per database, in its own folder (with its -wal, -shm and blob files)
@@ -248,6 +259,91 @@ def safe_start():
             continue
         moved.append(name)
     return bak, sorted(moved), sorted(kept), failed
+
+
+# ---- a page whose web process spins: no drawing mode helps; one try with JavaScript's JIT off
+
+SPIN_CPU = 0.8  # a web process busy at least this share of one CPU ...
+SPIN_S = 10  # ... for this long, while its page never answers, spins (a hung GPU or a stopped process sleeps: ~0)
+
+
+def apply_nojit():
+    """The environment for a JIT-off step (NOJIT_ENV): WebKit's web processes read it as they start."""
+    os.environ[NOJIT] = "1"
+    os.environ.update(NOJIT_ENV)
+
+
+def drop_nojit():
+    if os.environ.pop(NOJIT, None):
+        for k in NOJIT_ENV:
+            os.environ.pop(k, None)
+
+
+def _web_ticks():
+    """CPU time (clock ticks, user + system) of each WebKit web process under this process: {pid: ticks}. Empty
+    where they can't be seen (a Flatpak's web processes are the portal's)."""
+    procs = {}
+    for p in os.listdir("/proc"):
+        if not p.isdigit():
+            continue
+        try:
+            with open(f"/proc/{p}/stat") as f:
+                head, rest = f.read().rsplit(")", 1)
+            fields = rest.split()
+            procs[int(p)] = (int(fields[1]), head.split("(", 1)[1], fields[0], int(fields[11]) + int(fields[12]))
+        except (OSError, IndexError, ValueError):
+            continue
+    me, out = os.getpid(), {}
+    for pid, (_pp, comm, st, ticks) in procs.items():
+        if not comm.startswith("WebKitWebProc") or st == "Z":
+            continue
+        p, seen = procs[pid][0], set()
+        while p > 1 and p not in seen and p in procs:
+            if p == me:
+                out[pid] = ticks
+                break
+            seen.add(p)
+            p = procs[p][0]
+    return out
+
+
+class SpinMeter:
+    """At each drawing check, the CPU time of the window's web processes; spinning(): one of them was busy at least
+    SPIN_CPU of a CPU for the last SPIN_S seconds."""
+
+    def __init__(self):
+        self.samples = []  # (monotonic time, {pid: ticks})
+        self.hz = os.sysconf("SC_CLK_TCK") if hasattr(os, "sysconf") else 100
+
+    def reset(self):
+        self.samples = []
+
+    def sample(self):
+        """Takes a sample -> the busiest web process's share of a CPU since the last one, or None."""
+        now, ticks = time.monotonic(), _web_ticks()
+        share = self._share(self.samples[-1], (now, ticks)) if self.samples else None
+        self.samples.append((now, ticks))
+        self.samples = [s for s in self.samples if now - s[0] <= SPIN_S + 10]
+        return share
+
+    def _share(self, a, b):
+        dt = b[0] - a[0]
+        both = [(b[1][p] - a[1][p]) / self.hz / dt for p in b[1] if p in a[1]] if dt > 0 else []
+        return max(both) if both else None
+
+    def spinning(self):
+        """The busiest share over the last SPIN_S s (or more), if it is SPIN_CPU or above; else None."""
+        if len(self.samples) < 2:
+            return None
+        last = self.samples[-1]
+        old = [s for s in self.samples if last[0] - s[0] >= SPIN_S]
+        if not old:
+            return None
+        share = self._share(old[-1], last)  # every step between counted too: a busy process is busy throughout
+        steps = [self._share(a, b) for a, b in zip(self.samples, self.samples[1:]) if a[0] >= old[-1][0]]
+        if share is None or share < SPIN_CPU or any(x is None or x < SPIN_CPU / 2 for x in steps):
+            return None
+        return share
 
 
 # ---- what the window starts: without its own variables

@@ -1,6 +1,6 @@
 """spin-stage.sh's stand-in vault: a web app whose first copy spins, and is kept in WebKit's cache for a year.
 
-  python3 -I spin-server.py <port> <request log> <sign-in token>
+  python3 -I spin-server.py <port> <request log> <sign-in token> [<spins>]
 
 "/" is never cached and loads /app.js. The first /app.js the server sends saves a sign-in (localStorage nv-session,
 holding the token) and then runs a loop that never ends: the page's web process at 100% CPU, making no system calls,
@@ -8,12 +8,15 @@ as on Guy's machine (2026-11-27). It is sent as cacheable for a year (immutable)
 cache in every later window, in every drawing mode, without asking again: only a window whose cache was cleared asks.
 Every later /app.js draws a page (a gradient and text: many colours) and reports the nv-session it finds to /saw, so
 the test can see that the sign-in survived the fresh cache. Each request is one line in the request log.
+With <spins>: the first <spins> /app.js loads spin, never cached (a page that spins whatever the cache), later ones
+draw.
 """
 import http.server
 import sys
 import urllib.parse
 
 PORT, LOG, TOKEN = int(sys.argv[1]), sys.argv[2], sys.argv[3]
+SPINS = int(sys.argv[4]) if len(sys.argv) > 4 else 0
 sent = {"app": 0}
 
 INDEX = b"""<!doctype html><html><head><meta charset="utf-8"><title>spin test</title></head>
@@ -49,7 +52,9 @@ class H(http.server.BaseHTTPRequestHandler):
             f.write(f"GET {urllib.parse.unquote(self.path)}\n")
         if path == "/app.js":
             sent["app"] += 1
-            if sent["app"] == 1:
+            if sent["app"] <= SPINS:
+                self.send(SPIN, "text/javascript", "no-store")
+            elif sent["app"] == 1:
                 self.send(SPIN, "text/javascript", "public, max-age=31536000, immutable")
             else:
                 self.send(GOOD, "text/javascript", "no-store")

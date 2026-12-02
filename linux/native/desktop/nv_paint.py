@@ -19,6 +19,15 @@ person looking at it shouldn't have to change a setting. So:
     the browser, and remembers that for this WebKitGTK version (an update tries again; so does its button).
   - Someone who set either WEBKIT_ variable themselves keeps it: the check runs, and on a failure the window shows
     the browser page instead of changing their setting.
+  - Each step of that ladder (and of nv_heal.py's: a fresh cache, a safe start, JavaScript's JIT off) is saved in
+    renderer.json ("trying": the mode, the chain's variables, the seconds of checking spent) as it starts, and at
+    every check. A window closed before its check ended carries on from there the next time it opens (within a day),
+    with only the time left, instead of starting the ladder again at the top (Guy's Zorin, 2026-12-02: closed at
+    20 s, every open began at dmabuf again).
+  - A page whose web process spins (busy nv_heal.SPIN_CPU of a CPU for nv_heal.SPIN_S s without answering: a script
+    or engine loop, not a hung GPU, which sleeps) spins in every drawing mode: after the fresh cache, the other
+    drawing modes are skipped. Before the browser page, a page that never answered gets one step with JavaScript's
+    JIT off (nv_heal.NOJIT_ENV); when that draws, it stays off for this WebKitGTK version.
 The .deb's postinst sends the window SIGUSR2 after an update (listen_for_update): it starts over on the new code.
 (SIGUSR2, not SIGUSR1: JavaScriptCore takes SIGUSR1 in this process to pause its threads for garbage collection, and
 a SIGUSR1 from outside froze the window's main thread on CI.)
@@ -42,6 +51,10 @@ DMABUF = "WEBKIT_DISABLE_DMABUF_RENDERER"
 COMPOSITING = "WEBKIT_DISABLE_COMPOSITING_MODE"
 OURS = "NV_DESKTOP_RENDERER"  # the mode this process runs in, set by choose() (and "user")
 TRIED = "NV_DESKTOP_TRIED"  # the modes that failed before this exec, comma-separated
+STEP_ENV = "NV_DESKTOP_STEP"  # "1": this process is a new step a failed check started (choose() saves it)
+STEP = "trying"  # renderer.json: the step under way (save_step), until its check ends
+CHAIN = (OURS, TRIED, nv_heal.RESET, nv_heal.SAFE, nv_heal.NOJIT)  # what a step carries over (never a "pending")
+STEP_MAX_AGE_S = 24 * 3600
 FIRST_CHECK_S = 2
 EVERY_S = 2
 try:
@@ -56,6 +69,7 @@ MIN_COLOURS = 8  # a drawn page has many (anti-aliased text); an empty view is o
 mode = None
 tried = []
 why = ""  # how choose() picked the mode, for the log
+spent = 0.0  # seconds of this step's check spent before the window was closed (resume)
 
 
 def nvidia():
@@ -112,14 +126,57 @@ def apply(m):
     os.environ[OURS] = m
 
 
+def save_step(secs=0.0):
+    """renderer.json's "trying": the step this process runs (its mode and chain variables), secs of it checked."""
+    if mode == "user" or os.environ.get(OURS) not in MODES:
+        return
+    st = load_state()
+    st[STEP] = {"mode": os.environ[OURS], "env": {k: os.environ[k] for k in CHAIN if os.environ.get(k)},
+                "spent": round(max(0.0, secs), 1), "at": int(time.time())}
+    save_state(st)
+
+
+def drop_step(st):
+    """Takes "trying" out of st (renderer.json's dict) -> whether it was there. The caller saves."""
+    return st.pop(STEP, None) is not None
+
+
+def resume():
+    """A fresh start (not an exec of this process): the step a closed window left unfinished, if any, carries on.
+    Never a "pending" heal: choose() saves a step only after pending_reset/pending_safe ran (so a second launch,
+    which hands off to the running window and exits, can't move anything that window has open)."""
+    global spent
+    if os.environ.get(OURS) or DMABUF in os.environ or COMPOSITING in os.environ:
+        return False
+    st = load_state()
+    t = st.get(STEP)
+    at = t.get("at") if isinstance(t, dict) else None
+    if not isinstance(at, (int, float)) or not 0 <= time.time() - at < STEP_MAX_AGE_S or t.get("mode") not in MODES:
+        return False
+    env = t.get("env") if isinstance(t.get("env"), dict) else {}
+    for k in CHAIN:
+        v = env.get(k)
+        if isinstance(v, str) and v and v != "pending":
+            os.environ[k] = v
+    os.environ[OURS] = t["mode"]
+    if os.environ.get(nv_heal.NOJIT):
+        nv_heal.apply_nojit()
+    s = t.get("spent")
+    spent = float(s) if isinstance(s, (int, float)) and 0 < s < 3600 else 0.0
+    return True
+
+
 def choose():
     """Before WebKit loads: the mode this process draws in."""
     global mode, tried, why
+    resumed = resume()
     nv_heal.pending_reset()  # before WebKit loads: nothing has its cache open yet
     nv_heal.pending_safe()  # (and nothing has its databases open)
+    new_step = os.environ.pop(STEP_ENV, None) == "1"
     own = os.environ.get(OURS)
     if own in MODES or own == "user":
-        mode, why = own, "carried over from before this process started over"
+        mode, why = own, ("carried on from the last time the window was open (its check hadn't ended)" if resumed
+                          else "carried over from before this process started over")
         tried = [t for t in os.environ.get(TRIED, "").split(",") if t in MODES]
         if own == "user":
             return
@@ -127,16 +184,23 @@ def choose():
         mode, why = "user", "set by hand (%s)" % ", ".join(
             f"{k}={os.environ[k]}" for k in (DMABUF, COMPOSITING) if k in os.environ)
         os.environ[OURS] = mode
+        if load_state().get("nojit"):
+            nv_heal.apply_nojit()
         return
     else:
-        saved = load_state().get("works")
+        st = load_state()
+        saved = st.get("works")
         if saved in MODES:
             mode, why = saved, "it worked last time"
         else:
             mode = ladder()[0]
             why = "the NVIDIA driver is loaded" if mode == "no-dmabuf" else "the default"
+        if st.get("nojit"):
+            nv_heal.apply_nojit()
         tried = []
     apply(mode)
+    if new_step:
+        save_step()  # the step starts: a window closed from here on carries on from it
 
 
 def webkit_version_string():
@@ -199,7 +263,9 @@ class Checker:
         self._hold_until = 0  # hold never waits past this (monotonic): a killed process stuck in the kernel stays
         self._frames = None  # the window's frame counter at the last check (frames_stalled)
         self._stalled = False
-        log(f"drawing mode {mode} ({why})" + (f"; failed before: {', '.join(tried)}" if tried else ""))
+        self.meter = nv_heal.SpinMeter()
+        log(f"drawing mode {mode} ({why})" + (f"; failed before: {', '.join(tried)}" if tried else "")
+            + ("; JavaScript's JIT off" if os.environ.get(nv_heal.NOJIT) else ""))
         if nv_heal.note:
             log(nv_heal.note)
         self.reap_leftovers()
@@ -277,12 +343,28 @@ class Checker:
         self.done = False
         self._frames, self._stalled = None, False
         self.deadline = time.monotonic() + GIVE_UP_S
-        failed = load_state().get("failed")
+        self.meter.reset()
+        st = load_state()
+        failed = st.get("failed")
         if mode != "user" and not tried and failed and failed == webkit_version_string():
             self.done = True
             self.log(f"no drawing mode worked with WebKitGTK {failed} last time: showing the browser page")
             self.show_browser_page(True)
             return
+        if st.get("nojit") and st["nojit"] != webkit_version_string():
+            old = st.pop("nojit")
+            save_state(st)
+            self.log(f"JavaScript's JIT was off for WebKitGTK {old}, not {webkit_version_string()}: the next start "
+                     "tries it on again")
+        global spent
+        if spent:
+            # At least long enough to tell a spin (nv_heal.SpinMeter): its samples from before the close are gone.
+            left = max(FIRST_CHECK_S + nv_heal.SPIN_S + EVERY_S, GIVE_UP_S - spent)
+            self.deadline = time.monotonic() + left
+            self.log(f"carrying on this step's drawing check: {spent:.0f} s of {GIVE_UP_S} s were spent before the "
+                     f"window was closed, {left:.0f} s left")
+        save_step(GIVE_UP_S - (self.deadline - time.monotonic()))
+        spent = 0.0
         from gi.repository import GLib
         GLib.timeout_add_seconds(FIRST_CHECK_S, self.poll)
 
@@ -304,6 +386,7 @@ class Checker:
             return False
         if not view.get_mapped():
             self.deadline = time.monotonic() + GIVE_UP_S  # not on screen (minimised): nothing to judge yet
+            self.meter.reset()
             return True
         if self.frames_stalled(view):
             # No frame since the last check, though one was asked for: the screen is off (DPMS), the session idle or
@@ -313,14 +396,18 @@ class Checker:
             if not self._stalled:
                 self.log("drawing check: the window's frame clock isn't ticking (screen off or idle): waiting")
             self._stalled = True
+            self.meter.reset()
             return True
         self._stalled = False
         d = self.drew_or_unknown(view)
-        self.log(f"drawing check: js={'yes' if self.js_ok else 'no'} drew={d}")
+        cpu = self.meter.sample()
+        self.log(f"drawing check: js={'yes' if self.js_ok else 'no'} drew={d}"
+                 + (f" web process cpu={cpu:.0%}" if cpu is not None else ""))
         if self.js_ok and d is not False:
             self.done = True
             self.worked()
             return False
+        save_step(GIVE_UP_S - (self.deadline - time.monotonic()))  # how far this step got, for a window closed now
         if time.monotonic() >= self.deadline:
             self.done = True
             self.failed("nothing drawn" if self.js_ok else "its page never answered")
@@ -443,6 +530,17 @@ class Checker:
     def worked(self):
         global tried
         self.log(f"the window draws (mode {mode})")
+        st = load_state()
+        changed = drop_step(st)
+        if os.environ.get(nv_heal.NOJIT):
+            ver = webkit_version_string()
+            self.log("it draws with JavaScript's JIT off")
+            if st.get("nojit") != ver:
+                st["nojit"] = ver
+                changed = True
+                self.log(f"remembered: JavaScript's JIT stays off with WebKitGTK {ver} (an update tries it on again)")
+        if changed:
+            save_state(st)
         if os.environ.pop(nv_heal.RESET, None) == "done":
             self.log("it draws with a fresh WebKit cache (the old one is kept in " + nv_heal.cache_dir() + ".bak-*)")
         safe_last = False
@@ -470,8 +568,18 @@ class Checker:
             save_state(st)
             self.log(f"remembered drawing mode {mode}")
 
+    def next_step(self):
+        """Start over in the next step (the environment set for it): choose() saves it as it starts."""
+        os.environ[STEP_ENV] = "1"
+        route = self.app.pending_route
+        self.restart(["--open", route] if route else [], failing=True)
+
     def failed(self, reason):
         st = load_state()
+        spin = self.meter.spinning() if not self.js_ok else None
+        if spin is not None:
+            self.log(f"its web process was busy {spin:.0%} of a CPU for the last {nv_heal.SPIN_S} s or more without "
+                     "answering: the page spins, and would in any drawing mode")
         if not self.js_ok and nv_heal.may_reset(st):
             # A page that never answers may be a copy of the web app that spins, kept in WebKit's cache: the same
             # copy spins in every drawing mode. First the same mode again with a fresh cache (nv_heal.py).
@@ -479,11 +587,14 @@ class Checker:
             save_state(st)
             self.log(f"the window didn't draw in mode {mode} ({reason}): starting over with WebKit's cache moved "
                      "aside, in the same mode")
-            route = self.app.pending_route
-            self.restart(["--open", route] if route else [], failing=True)
+            self.next_step()
             return
         done = tried + [mode]
         nxt = None if mode == "user" else next((m for m in ladder() if m not in done), None)
+        if spin is not None and nxt is not None:
+            self.log("skipping the other drawing modes (" + ", ".join(m for m in ladder() if m not in done)
+                     + "): its page spins, which no drawing mode changes")
+            nxt = None
         drew = st.get("works") == mode
         if not self.js_ok and (drew or nxt is None) and nv_heal.may_safe(st):
             # The fresh cache didn't help: maybe the web app's saved data spins it. Once, a safe start (nv_heal.py).
@@ -492,10 +603,18 @@ class Checker:
             nv_heal.ask_safe(st)
             save_state(st)
             self.log(f"the window didn't draw in mode {mode} ({reason}) after a fresh cache, "
-                     + ("in a mode that drew before" if drew else "and no other drawing mode drew")
+                     + ("in a mode that drew before" if drew else "and its web process spins" if spin is not None
+                   else "and no other drawing mode drew")
                      + ": starting over safe, with only its refillable caches moved aside, in the same mode")
-            route = self.app.pending_route
-            self.restart(["--open", route] if route else [], failing=True)
+            self.next_step()
+            return
+        if not self.js_ok and nxt is None and not os.environ.get(nv_heal.NOJIT):
+            # Guy's Radeon 780M (Zen 4, AVX-512) spins where an Intel laptop on the same Zorin draws: maybe a machine
+            # code path only that CPU takes. The interpreter takes none: slower, but it may draw (2026-12-02).
+            nv_heal.apply_nojit()
+            self.log(f"the window didn't draw in mode {mode} ({reason}): starting over with JavaScript's JIT off ("
+                     + " ".join(f"{k}={v}" for k, v in nv_heal.NOJIT_ENV.items()) + "), in the same mode")
+            self.next_step()
             return
         if mode == "user":
             self.log(f"the window didn't draw ({reason}); WebKit's drawing was set by hand, so it stays as set")
@@ -506,8 +625,10 @@ class Checker:
                      "browser page")
             st = load_state()
             st.pop("works", None)
+            drop_step(st)
             st["failed"] = webkit_version_string()
             save_state(st)
+            nv_heal.drop_nojit()  # the browser page runs no web process
             # Start over, and the new process shows the browser page (watch: "last time"), rather than ending this
             # page's web process here: a web process hung before its first message made WebKit abort this process
             # when it was ended (g_error "failed to receive credentials", Flatpak aarch64 CI 2026-11-25).
@@ -519,8 +640,7 @@ class Checker:
         self.log(f"the window didn't draw in mode {mode} ({reason}): trying the window again with mode {nxt}")
         apply(nxt)
         os.environ[TRIED] = ",".join(done)
-        route = self.app.pending_route
-        self.restart(["--open", route] if route else [], failing=True)
+        self.next_step()
 
     def show_browser_page(self, after_all):
         """A page drawn by GTK (no web process) in place of the web view: open the vault in the browser."""
@@ -576,7 +696,10 @@ class Checker:
         st = load_state()
         st.pop("failed", None)
         st.pop("works", None)
+        st.pop("nojit", None)
+        drop_step(st)
         save_state(st)
+        nv_heal.drop_nojit()
         for k in (OURS, TRIED, DMABUF, COMPOSITING):
             if mode != "user" or k in (OURS, TRIED):
                 os.environ.pop(k, None)

@@ -68,11 +68,11 @@ if [ "${NV_WT_CONTROL:-1}" = 1 ]; then
     fresh; serve noheal "$tok"
     start noheal env NV_DESKTOP_SHARE="$RUN/share-noheal" NV_PAINT_GIVE_UP_S=$G $CMD
     L="$OUT/$MODE-spin-noheal.log"; R="$OUT/$MODE-spin-noheal-requests.log"
-    waitlog "$L" "trying the window again with mode" $((G + 40))
+    waitlog "$L" "trying the window again with mode\|JavaScript's JIT off" $((G + 40))
     sleep $((G + 10))
     n=$(fetches "$R")
-    if [ "$n" = 1 ] && ! grep -q "^GET /saw" "$R" && grep -q "trying the window again with mode" "$L"; then
-      ok "control: without the fresh cache every new try loads the cached copy that spins (app.js asked for once; $(grep -c 'trying the window again with mode' "$L") new drawing modes, none drew it)"
+    if [ "$n" = 1 ] && ! grep -q "^GET /saw" "$R" && grep -q "trying the window again with mode\|JavaScript's JIT off" "$L"; then
+      ok "control: without the fresh cache every new try loads the cached copy that spins (app.js asked for once; $(grep -c "trying the window again with mode\|JavaScript's JIT off" "$L") new tries, none drew it)"
     else no "control: without the fresh cache app.js was asked for $n times, /saw $(grep -c '^GET /saw' "$R"): this test can't tell"; fi
     stop; unserve
   fi
@@ -211,8 +211,10 @@ fi
 # heard of), and only the feed, inbox and nv-napplet-apps kept in the .safe.
 #   a. renderer.json says this drawing mode drew before: the safe start comes right after the fresh cache, in the same
 #      mode, without the ladder.
-#   b. Nothing drew before (a first start, or a GPU hang looks the same): the drawing ladder runs first, and only when
-#      every mode has failed, the safe start (Tron, PR 2653 review: a hung GPU must not move saved data).
+#   b. Nothing drew before (a first start): the page's web process spins (100% CPU, no answer), which a hung GPU never
+#      does (it sleeps), so the drawing ladder is skipped and the safe start comes right after the fresh cache, in the
+#      first mode. (A hung web process that doesn't spin still walks the whole ladder first, Tron's PR 2653 rule: the
+#      blank stage's frozen page.)
 PKX=$(printf 'ab%.0s' $(seq 32))
 safe_run() { # <name> <seed: 1 = this mode drew before>
   fresh
@@ -250,16 +252,78 @@ safe_run() { # <name> <seed: 1 = this mode drew before>
     [ -z "$lad" ] && grep -q "in a mode that drew before" "$L" && ok "$1: it started safe in the mode that drew before, without the drawing ladder" \
       || no "$1: it went down the drawing ladder, or didn't say the mode drew before: $(grep -E 'trying the window again|starting over safe' "$L" | head -3)"
   else
-    [ -n "$lad" ] && [ -n "$sf" ] && [ "$lad" -lt "$sf" ] && grep -q "no other drawing mode drew" "$L" \
-      && ok "$1: with no mode that drew before, every drawing mode was tried first ($(grep -c 'trying the window again with mode' "$L") of them), then the safe start" \
-      || no "$1: the safe start came before the drawing ladder ran out (ladder line $lad, safe line $sf)"
-    waitlog "$L" "not remembering drawing mode" 20 && [ -z "$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1])).get("works", ""))' "$RJ" 2>/dev/null)" ] \
-      && ok "$1: the last rung isn't remembered, so the next start tries the first mode again" \
-      || no "$1: after a safe start at the end of the ladder, renderer.json remembers: $(cat "$RJ" 2>/dev/null)"
+    [ -z "$lad" ] && [ -n "$sf" ] && grep -q "skipping the other drawing modes" "$L" && grep -q "and its web process spins" "$L" \
+      && ok "$1: with no mode that drew before, the page spins: the other drawing modes are skipped, then the safe start" \
+      || no "$1: spinning page: ladder line '$lad', safe line '$sf', $(grep -c 'skipping the other drawing modes' "$L") skips"
+    first=$(python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import nv_paint; print(nv_paint.ladder()[0])' "$SHARE_DIR")
+    w=$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1])).get("works", ""))' "$RJ" 2>/dev/null)
+    waitlog "$L" "the window draws (mode" 20 && { [ -z "$w" ] || [ "$w" = "$first" ]; } \
+      && ok "$1: no lower rung is remembered ('${w:-none}'), so the next start draws in the first mode" \
+      || no "$1: after the safe start, renderer.json remembers: $(cat "$RJ" 2>/dev/null)"
   fi
   waitlog "$L" "it draws after a safe start" 20 && ok "$1: and says the safe start fixed it" || no "$1: it never passed its check after the safe start"
   stop; unserve
 }
 safe_run safe 1
 safe_run safe-first 0
+
+# 5. A page that spins whatever the cache, the saved data or the drawing mode (Guy's Radeon 780M Zorin, 2026-12-02:
+# the web process at 100% CPU in every mode; an Intel laptop on the same Zorin draws). spin-server.py's 4th argument:
+# the first N app.js loads spin (never cached), later ones draw.
+#   a. It spins twice: the fresh cache, then (the page spins: no other drawing mode) one step with JavaScript's JIT off,
+#      which draws and is remembered: the next start runs with the JIT off at once. No drawing mode is tried.
+#   b. It spins forever, and the window is closed partway (Guy closed it at 20 s, and every open began again at the
+#      top): the next open carries on from the step it was in, then the JIT-off step, then the browser page.
+first=$(python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import nv_paint; print(nv_paint.ladder()[0])' "$SHARE_DIR")
+fresh; : >"$OUT/$MODE-spin-jit-requests.log"
+python3 -I "$SERVER" "$PORT" "$OUT/$MODE-spin-jit-requests.log" "$tok" 2 & SPID=$!; sleep 1
+start jit env NV_PAINT_GIVE_UP_S=$G $CMD
+L="$OUT/$MODE-spin-jit.log"
+waitlog "$L" "the page spins" $((G + 30)) && ok "5a: the window sees its web process spin: $(grep -o 'busy [0-9]*% of a CPU' "$L" | head -1)" \
+  || { no "5a: the window never saw its web process spin"; grep "drawing check" "$L" | tail -5; }
+if waitlog "$L" "starting over with JavaScript's JIT off" $((2 * G + 60)); then
+  ok "5a: after the fresh cache it skips the drawing modes ($(grep -o 'skipping the other drawing modes ([^)]*)' "$L" | head -1)) for one step with JavaScript's JIT off"
+else no "5a: no JIT-off step"; grep -E "didn't draw|skipping|trying" "$L" | head; fi
+sleep 4; wp=$(webproc)
+[ "$(wenv "$wp" JSC_useJIT)" = 0 ] && [ "$(wenv "$wp" LP_NATIVE_VECTOR_WIDTH)" = 256 ] \
+  && ok "5a: its web process runs with JSC_useJIT=0 LP_NATIVE_VECTOR_WIDTH=256" || no "5a: web process '$wp' env: JSC_useJIT='$(wenv "$wp" JSC_useJIT)'"
+drawn "$OUT/$MODE-spin-5a-nojit.png" "5a: with the JIT off the window draws"
+grep -q "trying the window again with mode" "$L" && no "5a: it tried another drawing mode for a page that spins" \
+  || ok "5a: no drawing mode was tried (the page spins in every one)"
+waitlog "$L" "remembered: JavaScript's JIT stays off" 20 && [ -n "$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1])).get("nojit", ""))' "$RJ" 2>/dev/null)" ] \
+  && ok "5a: remembered: $(grep -o "JavaScript's JIT stays off with WebKitGTK [0-9.]*" "$L" | head -1)" || no "5a: the JIT-off step isn't remembered: $(cat "$RJ" 2>/dev/null)"
+stop
+start jit-again $CMD
+sleep 10; wp=$(webproc)
+[ "$(wenv "$wp" JSC_useJIT)" = 0 ] && grep -q "JavaScript's JIT off" "$OUT/$MODE-spin-jit-again.log" \
+  && ok "5a: the next start runs with the JIT off at once" || no "5a: the next start's web process '$wp' has JSC_useJIT='$(wenv "$wp" JSC_useJIT)'"
+drawn "$OUT/$MODE-spin-5a-again.png" "5a: and draws" >/dev/null || true
+stop; unserve
+
+fresh; : >"$OUT/$MODE-spin-close-requests.log"
+python3 -I "$SERVER" "$PORT" "$OUT/$MODE-spin-close-requests.log" "$tok" 999 & SPID=$!; sleep 1
+start close1 env NV_PAINT_GIVE_UP_S=$G $CMD
+L="$OUT/$MODE-spin-close1.log"
+waitlog "$L" "moved WebKit's cache aside" $((G + 40)) || no "5b: the first step never ended"
+waitlog "$L" "drawing check" 15; sleep 5
+stop
+step=$(python3 -I -c 'import json, sys; t = json.load(open(sys.argv[1])).get("trying") or {}; print(t.get("mode", ""), t.get("env", {}).get("NV_DESKTOP_CACHE_RESET", ""), t.get("spent", 0))' "$RJ" 2>/dev/null)
+case "$step" in "$first done "*) [ "${step##* }" != 0 ] && [ "${step##* }" != 0.0 ] && ok "5b: closed in its second step, renderer.json keeps it: $step" \
+  || no "5b: the step saved no time spent: $step" ;; *) no "5b: renderer.json's step after closing: '$step' ($(cat "$RJ" 2>/dev/null))" ;; esac
+start close2 env NV_PAINT_GIVE_UP_S=$G $CMD
+L="$OUT/$MODE-spin-close2.log"
+waitlog "$L" "drawing mode" 20
+grep -q "carried on from the last time the window was open" "$L" && grep -q "carrying on this step's drawing check" "$L" \
+  && ok "5b: the next open carries on: $(grep -o "carrying on this step's drawing check: [^,]*" "$L" | head -1)" \
+  || { no "5b: the next open started over: $(grep -o 'drawing mode [a-z-]* ([^)]*)' "$L" | head -1)"; }
+if waitlog "$L" "in any drawing mode" $((2 * G + 60)); then
+  grep -q "moved WebKit's cache aside" "$L" && no "5b: it moved the cache aside again" || ok "5b: no second cache move"
+  grep -q "starting over with JavaScript's JIT off" "$L" && ! grep -q "trying the window again with mode" "$L" \
+    && ok "5b: then the JIT-off step and the browser page, no drawing mode tried" || no "5b: $(grep -E 'JIT off|trying the window' "$L" | head -3)"
+else no "5b: never reached the browser page"; grep -E "didn't draw|skipping|trying|JIT" "$L" | head; fi
+waitlog "$L" "last time: showing the browser page" 30; thaw
+drawn "$OUT/$MODE-spin-5b-browser.png" "5b: its 'open in browser' page" >/dev/null || true
+[ -z "$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1])).get("trying", ""))' "$RJ" 2>/dev/null)" ] \
+  && ok "5b: no step left in renderer.json after the browser page" || no "5b: a step is left: $(cat "$RJ")"
+stop; unserve
 fresh
