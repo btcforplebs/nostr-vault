@@ -54,10 +54,10 @@ import com.nostrvault.service.LiveChatService
 import com.nostrvault.service.LiveFeedService
 import com.nostrvault.service.NostrService
 import com.nostrvault.service.ZapSendService
+import com.nostrvault.service.music.LiveOffScreen
 import com.nostrvault.service.music.LiveRejoinListener
 import com.nostrvault.service.music.MusicPlayer
 import com.nostrvault.service.music.PlayerTrack
-import com.nostrvault.service.music.rejoinLiveEdge
 import com.nostrvault.ui.components.AvatarImage
 import com.nostrvault.ui.components.UGCReportDialog
 import com.nostrvault.ui.components.claimSound
@@ -148,7 +148,11 @@ fun LiveStreamScreen(
     val ownPlayer = remember(stream?.streamingUrl, sharedPlayer) {
         if (sharedPlayer != null) return@remember null
         val url = stream?.streamingUrl ?: return@remember null
-        ExoPlayer.Builder(context).build().apply {
+        ExoPlayer.Builder(context)
+            // Headphones unplugged: the stream pauses rather than going on in
+            // the loudspeaker. The mini player's service player does the same.
+            .setHandleAudioBecomingNoisy(true)
+            .build().apply {
             setMediaItem(MediaItem.fromUri(url))
             prepare()
             playWhenReady = true
@@ -162,7 +166,22 @@ fun LiveStreamScreen(
     // A player left running behind a closed screen keeps the socket and the
     // audio session; releasing on dispose is not optional.
     // A shared player is the mini player's, which carries on.
-    DisposableEffect(ownPlayer) { onDispose { ownPlayer?.release() } }
+    // The own player gets its own media session while it is up, so headset
+    // keys and the PiP window's controls drive the stream, not the music
+    // service's paused song. The id keeps it apart from the service's session.
+    DisposableEffect(ownPlayer) {
+        val session = ownPlayer?.let { p ->
+            runCatching {
+                androidx.media3.session.MediaSession.Builder(context, p)
+                    .setId("live-stream-${System.identityHashCode(p)}")
+                    .build()
+            }.getOrNull()
+        }
+        onDispose {
+            session?.release()
+            ownPlayer?.release()
+        }
+    }
     val player: Player? = sharedPlayer ?: ownPlayer
     // Picture-in-picture (PiP plan lane C): the stream registers as the video
     // now playing, so the PiP button and swiping home put it in a PiP window.
@@ -218,35 +237,23 @@ fun LiveStreamScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
     // The mini player's own player does this itself (MusicPlayer.setAppInForeground).
-    // This screen's own player stops off screen: a live stream left open
-    // behind a locked phone downloaded 1.5–3 Mbps around the clock. Back on
-    // screen it rejoins the broadcast where it is now.
+    // This screen's own player stops off screen and rejoins the broadcast
+    // when it is back (LiveOffScreen).
     DisposableEffect(ownPlayer, lifecycleOwner) {
         val p = ownPlayer ?: return@DisposableEffect onDispose {}
-        var pausedByOtherApp = false
-        var pausedOffScreen = false
-        val listener = object : Player.Listener {
-            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-                pausedByOtherApp = !playWhenReady &&
-                    reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS
-            }
-        }
+        val offScreen = LiveOffScreen(p)
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP && p.playWhenReady) {
-                pausedOffScreen = true
-                p.pause()
-            } else if (event == Lifecycle.Event.ON_START && (pausedByOtherApp || pausedOffScreen)) {
-                pausedByOtherApp = false
-                pausedOffScreen = false
-                p.rejoinLiveEdge()
-                p.play()
+            when (event) {
+                Lifecycle.Event.ON_STOP -> offScreen.onStop()
+                Lifecycle.Event.ON_START -> offScreen.onStart()
+                else -> Unit
             }
         }
-        p.addListener(listener)
+        p.addListener(offScreen)
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
-            p.removeListener(listener)
+            p.removeListener(offScreen)
         }
     }
 
