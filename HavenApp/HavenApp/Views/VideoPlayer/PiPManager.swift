@@ -144,6 +144,10 @@ extension PiPManager: AVPictureInPictureControllerDelegate {
             if VideoPlayerCache.shared.activeFullScreenURL == activeURL {
                 VideoPlayerCache.shared.activeFullScreenURL = nil
                 AudioSessionManager.shared.enableMixingWithOthers()
+            } else if VideoPlayerCache.shared.activeFullScreenURL == nil {
+                // A feed video's PiP: nothing full screen took over, so
+                // other apps get their sound back too (review L6).
+                AudioSessionManager.shared.enableMixingWithOthers()
             }
         }
         teardown()

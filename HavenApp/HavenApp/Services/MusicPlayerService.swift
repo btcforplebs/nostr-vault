@@ -142,9 +142,12 @@ final class MusicPlayerService: ObservableObject {
                 guard let self else { return }
                 self.isBuffering = status == .waitingToPlayAtSpecifiedRate
                 // The stream window's own controls play and pause this player
-                // too; keep the mini player's button and the lock screen true.
+                // too, and iOS pauses it when headphones are unplugged; keep
+                // the mini player's button and the lock screen true (review
+                // S8). A web page plays elsewhere: this player sits idle.
                 let playing = status != .paused
-                if !self.awaitsHandOffSeek, self.current?.sharesPlayer == true, playing != self.isPlaying {
+                if !self.awaitsHandOffSeek, let current = self.current, current.source != .web,
+                   playing != self.isPlaying {
                     self.isPlaying = playing
                     self.updateNowPlaying()
                 }
@@ -509,6 +512,7 @@ final class MusicPlayerService: ObservableObject {
                     // handing the sound back to other apps.
                     self.isPlaying = false
                     self.updateNowPlaying()
+                    self.handSessionBack()
                 }
             }
         }
@@ -580,7 +584,15 @@ final class MusicPlayerService: ObservableObject {
         } else {
             isPlaying = false
             seek(to: 0)
+            handSessionBack()
         }
+    }
+
+    /// The queue is done: other apps get the sound back (review L9),
+    /// unless a full-screen video or PiP holds it now.
+    private func handSessionBack() {
+        guard VideoPlayerCache.shared.activeFullScreenURL == nil else { return }
+        AudioSessionManager.shared.enableMixingWithOthers()
     }
 
     /// The position tick: twice a second for the bar's clock, every ten in
