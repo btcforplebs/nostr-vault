@@ -58,3 +58,14 @@ test("each header number opens the popup on its tab, and the tabs carry the head
   assert.match(read("src/screens/ProfileScreen.jsx"), /follows=\{account\.follows\.filter\(pk => web\.inside\(pk\)\)\.length\} followsList=\{account\.follows\.filter\(pk => web\.inside\(pk\)\)\}/)
   assert.match(read("src/screens/PersonScreen.jsx"), /followsList=\{lists\?\.contacts \? followsOf\(lists\.contacts\)\.filter\(pk => web\.inside\(pk\)\) : null\}/)
 })
+
+test("the Following tab: 'not following anyone' for a read, empty list; 'hasn't been read' only when unread", async () => {
+  const { followingEmptyText } = await import("../src/components/follow-counts.js")
+  assert.equal(followingEmptyText([]), "Not following anyone.")
+  assert.equal(followingEmptyText(null), "Their follow list hasn't been read yet.")
+  assert.equal(followingEmptyText(undefined), "Their follow list hasn't been read yet.")
+  const popup = read("src/components/FollowListPopup.jsx"), header = read("src/components/ProfileHeader.jsx")
+  assert.match(popup, /followingEmptyText\(following\)/)
+  assert.match(header, /following=\{followsList\}/, "an unread list reaches the popup as null, not as []")
+  assert.doesNotMatch(popup, /following = \[\]/)
+})

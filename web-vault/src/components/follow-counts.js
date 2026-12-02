@@ -15,5 +15,9 @@ export function followersEmptyText({ vertexOn = false, localKey = false, asked =
   return asked ? "Vertex didn't list any followers." : "Asking Vertex…"
 }
 
+/** The Following tab's line when it has no rows: `list` null means the follow list hasn't been read yet; an empty
+ *  list that was read means they follow nobody (Tod 2026-12-02, e7535fdc). */
+export const followingEmptyText = list => (list == null ? "Their follow list hasn't been read yet." : "Not following anyone.")
+
 /** A tab's title: "In web of trust" from "in web of trust". */
 export const tabTitle = words => words.charAt(0).toUpperCase() + words.slice(1)

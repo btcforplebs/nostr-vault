@@ -82,7 +82,7 @@ export function ProfileHeader({ ctx = null, pubkey, follows, followsList = null,
         <button type="button" class="follow-count" onClick={() => setListing("following")}><b>{counts.following.text}</b> Following</button>
         <button type="button" class="follow-count" onClick={() => setListing("followers")}><b>{label.n}</b> {label.words}</button>
       </div>
-      {listing && <FollowListPopup ctx={ctx} pubkey={pubkey} tab={listing} following={followsList ?? []} followers={answer?.top ?? []} counts={counts}
+      {listing && <FollowListPopup ctx={ctx} pubkey={pubkey} tab={listing} following={followsList} followers={answer?.top ?? []} counts={counts}
         empty={followersEmptyText({ vertexOn: vertex, localKey: signer?.method === "local" && !signer.readOnly, asked: !!answer })} onClose={() => setListing("")} />}
       {children}
       {full && <MediaLightbox items={[imageItem(full)]} author={pubkey} onClose={() => setFull(null)} />}
