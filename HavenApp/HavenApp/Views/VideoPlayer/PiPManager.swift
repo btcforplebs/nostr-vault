@@ -99,6 +99,9 @@ final class PiPManager: NSObject, ObservableObject {
         isPiPActive && playerLayer === layer
     }
 
+    /// True while PiP shows `player`'s video.
+    func isShowing(player: AVPlayer) -> Bool { isPiPActive && playerLayer?.player === player }
+
     /// True while PiP plays `url`.
     func isShowing(_ url: URL) -> Bool { isPiPActive && activeURL == url }
 
