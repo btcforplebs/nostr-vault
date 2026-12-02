@@ -9,8 +9,9 @@
   "lede": "Find what you see, then tap the fix.",
   "description": "Fixes for common Nostr Vault problems: an empty feed, a signer that never answers, photo posts that fail, relays down, devices not in reach, and sync that stops early.",
   "labels": {
-    "ios": ["Fill Your Feed", "Media Servers", "Reveal Key", "Accounts & Keys", "My Devices", "Not in reach", "Link a device", "This Device", "Desktop vault · full history", "Sync now", "Copy was interrupted", "Mobile vault mode", "Mobile vault mode paused", "Share With Others", "Use recommended relays", "Build your wider network", "Show message text", "Open Links in Nostr Vault"],
-    "android": ["Media Servers", "Start Vault Automatically", "My Devices", "This Device", "Desktop vault · full history", "Mobile vault mode", "Use recommended relays",
+    "web": ["Use recommended relays", "No relay for your posts"],
+    "ios": ["Fill Your Feed", "Media Servers", "Reveal Key", "Accounts & Keys", "My Devices", "Not in reach", "Link a device", "This Device", "Desktop vault · full history", "Sync now", "Copy was interrupted", "Mobile vault mode", "Mobile vault mode paused", "Share With Others", "Fixes", "Remove", "Save", "No Write relay", "Build your wider network", "Show message text", "Open Links in Nostr Vault"],
+    "android": ["Media Servers", "Start Vault Automatically", "My Devices", "This Device", "Desktop vault · full history", "Mobile vault mode", "Fixes", "No Write relay",
                 "Sync now", "Copy was interrupted", "Build your wider network", "Show message text", "Open Links in Nostr Vault"]
   }
 }
@@ -53,7 +54,7 @@
 <h2>My photo post didn't send</h2>
 <p>You see "Your post wasn't sent: no outside media server is set up". Photos need a public media server,
     even with the mesh.</p>
-<p><strong>Fix:</strong> add a server in <span class="path">Settings &rarr; Relays &rarr; Media Servers</span>,
+<p><strong>Fix:</strong> add a server in <span class="path">Settings &rarr; Media Servers</span>,
     then post again.</p>
 <p>"Your Mac didn't take the photo": check that Nostr Vault is open on your Mac. "Saved on this device": the
     post sends itself once the server answers.</p>
@@ -61,10 +62,15 @@
 
 <section id="relays">
 <h2>A relay isn't answering</h2>
-<p>In the relay list you see "<em>relay</em> isn't answering". Relays go down sometimes.</p>
-<p><strong>Fix:</strong> wait a while. If it stays down, remove it and tap <strong>Save</strong> (nothing changes
-    until you save). "No relay for your posts": none of your relays has My posts on. Turn one on under <strong>Your relays</strong>, or tap <strong>Use recommended relays</strong>, then
-    <strong>Save</strong>. <a class="inline" href="/docs/relays/#warnings">All the relay warnings</a>.</p>
+<p>In <span class="path">Settings &rarr; Relays</span> a relay's dot is red. On the apps it says
+    <span class="ui">down</span>, and <strong>Fixes</strong> lists "<em>relay</em> isn't answering"; on the web it
+    says <span class="ui">Not answering</span>. Relays go down sometimes.</p>
+<p><strong>Fix:</strong> wait a while. If it stays down, remove it (apps: <strong>Remove</strong> in Fixes), then
+    save (nothing changes until you save).</p>
+<p>"No Write relay" (apps) or "No relay for your posts" (web): no relay carries your posts. On the apps, turn on
+    the Write dot for a relay in Yours. On the web, turn one on under <strong>Your relays</strong> or tap
+    <strong>Use recommended relays</strong>. Then save.
+    <a class="inline" href="/docs/relays/#warnings">All the relay warnings</a>.</p>
 </section>
 
 <section id="android-update">

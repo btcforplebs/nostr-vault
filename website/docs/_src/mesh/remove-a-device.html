@@ -5,11 +5,11 @@
   "section": "mesh",
   "order": 6,
   "description": "Take a device off My Devices so it can no longer reach your vault, and what to do if a phone with Nostr Vault is lost or stolen.",
-  "checked": "Nostr Vault 3.2.2",
+  "checked": "Nostr Vault 3.3.1 (iPhone, iPad, Mac 70; Android 131; Linux v3.3.1-linux) and the web app, December 2026",
   "labels": {
     "ios": ["My Devices", "Remove from My Devices", "Accounts & Keys", "Disconnect Remote Signer"],
     "android": ["My Devices", "Remove from My Devices", "Remove"],
-    "mac": ["My Devices"]
+    "mac": ["My Devices", "Your Vault", "Mesh", "Remove"]
   }
 }
 -->
@@ -17,9 +17,10 @@
 
 <h2>Remove a device</h2>
 <ol class="steps">
-    <li>Open <span class="path">Settings &rarr; Your Devices &rarr; Mesh</span> and tap the device under
-        <span class="ui">My Devices</span>. On the Mac, use the minus button on its row; it goes at once.</li>
-    <li>Tap <span class="ui">Remove from My Devices</span> and confirm (Android: <span class="ui">Remove</span>).</li>
+    <li>Open <span class="path">Settings &rarr; Your Devices</span> and tap the device.</li>
+    <li>Tap <span class="ui">Remove from My Devices</span>, then <span class="ui">Remove</span>.</li>
+    <li>On the Mac: open <span class="path">Settings &rarr; Your Vault &rarr; Mesh</span>, click the minus button on
+        the device's row under <span class="ui">My Devices</span>, then <span class="ui">Remove</span>.</li>
     <li>Repeat on each of your other devices.</li>
 </ol>
 <div class="shots">
@@ -29,10 +30,12 @@
 <p>What changes:</p>
 <ul>
     <li>It can't reach this device's vault or learn its address.</li>
-    <li>New notes and media stop going to it. If it's in your media server list, remove it there too under
-        <span class="path">Settings &rarr; Media Servers</span> &rarr; <span class="ui">Your Vaults</span>.</li>
+    <li>New notes and media stop going to it. If it's in your media server list, take it off under
+        <span class="path">Settings &rarr; Media Servers</span> &rarr; <span class="ui">Your Vaults on the Mesh</span>
+        (Android: <strong>Your Vaults</strong>; a removed mobile vault comes off there the next time you save).</li>
     <li>It keeps what it already has. Removing doesn't wipe it.</li>
-    <li>If it was a Mac and another Mac is linked, that Mac takes over its role.</li>
+    <li>If it was a Mac, it also leaves your <a href="/docs/mesh/desktop-vaults/">Desktop Vaults</a> (a Vault that
+        also has a web address keeps that). Your other Macs keep syncing as before; there is no main Mac.</li>
 </ul>
 
 <h2 id="lost">A lost or stolen phone</h2>

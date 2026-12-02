@@ -7,12 +7,12 @@
   "eyebrow": "Your vault",
   "h1": "Keep a copy <span>you can restore</span>.",
   "lede": "Save your notes and media as files, roll back a list, or bring back a deleted post.",
-  "checked": "Nostr Vault 3.2.2",
+  "checked": "Nostr Vault 3.3.1 (iPhone, iPad, Mac 70; Android 131; Linux v3.3.1-linux) and the web app, December 2026",
   "description": "Back up and restore your vault's notes and media, restore an old follow list or other list, and un-delete posts you deleted by mistake.",
   "labels": {
     "ios": ["Backup & Restore", "Export Notes", "Import Notes", "Import Media", "Keep it full", "Export notes", "Following Backup", "Restore This List", "Scan Relays", "Up to 50 are kept", "Recently Deleted", "Un-delete", "Delete Forever", "Back up media", "List backups", "Merge", "Look up and back up my lists", "Old versions of your lists"],
     "android": ["Backup & Restore", "Notes (JSONL)", "Media", "Export Notes", "Import Notes", "Export Media", "Import Media", "Restore This List", "Un-delete", "Delete Forever", "List backups", "Merge", "Look up and back up my lists", "Old versions of your lists"],
-    "mac": ["Backups", "Backup & Restore", "Save JSONL Backup", "Import Notes", "Import Media", "Back up media"],
+    "mac": ["Backups", "Backup & Restore", "Export Notes", "Import Notes", "Import Media", "Back up media", "Following Backup", "Recently Deleted"],
     "web": ["Recover a List", "Look up and back up my lists", "Old versions of your lists", "Backup & Restore", "Export notes", "Import notes", "Save backup file", "Back up media", "Restore This List", "Un-delete"]
   }
 }
@@ -25,7 +25,7 @@
     and Android; on the Mac, <span class="path">Settings &rarr; Backups &rarr; Backup &amp; Restore</span>).
     Notes and media are separate files.</p>
 <ul>
-    <li><strong>Notes.</strong> <strong>Export Notes</strong> (Mac: <strong>Save JSONL Backup</strong>) saves
+    <li><strong>Notes.</strong> <strong>Export Notes</strong> saves
         your notes, private notes, messages (still encrypted), notes that mention you and your feed cache as a
         .zip. <strong>Import Notes</strong> restores it.</li>
     <li><strong>Media.</strong> iPhone, iPad and Mac: save photos and videos with <strong>Back up media</strong>
@@ -54,7 +54,7 @@
 <p>A buggy app can wipe your follow list. Nostr Vault keeps a snapshot on your device each time it changes,
     up to 50.</p>
 <ol>
-    <li>Open <span class="path">Settings &rarr; Following Backup</span>.</li>
+    <li>Open <span class="path">Settings &rarr; Following Backup</span> (Mac: Settings &rarr; Backups).</li>
     <li>Pick a snapshot. It shows who you no longer follow and who was added since.</li>
     <li>Re-follow one person, or tap <strong>Restore This List</strong> to put the whole list back.</li>
     <li>Confirm. The restored list replaces your current one and is published to your relays.</li>
@@ -82,8 +82,8 @@
 <section id="deleted">
 <p class="eyebrow">Undo a delete</p>
 <h2>Recently Deleted</h2>
-<p>Posts you delete stay in <span class="path">Settings &rarr; Recently Deleted</span> on that device for 30
-    days, in the apps and the web app.</p>
+<p>Posts you delete stay in <span class="path">Settings &rarr; Recently Deleted</span> (Mac: Settings &rarr;
+    Backups) on that device for 30 days, in the apps and the web app.</p>
 <ul>
     <li><strong>Un-delete</strong> posts it again as a new post. Likes and replies on the old post don't come
         back.</li>

@@ -5,7 +5,7 @@
   "section": "start",
   "order": 8,
   "description": "Sideload Nostr Vault on a Start9 server (StartOS 0.4), set the owner npub, trust the server's certificate, pair your phone, and what a restore changes.",
-  "checked": "Nostr Vault 3.3.0 on StartOS 0.4.2.1"
+  "checked": "Nostr Vault v3.3.1-linux packages; StartOS steps checked on 3.3.0 with StartOS 0.4.2.1"
 }
 -->
 <p>On a Start9 server, Nostr Vault is the same box as <a href="/docs/start/linux/">Nostr Vault for Linux</a>, with
@@ -15,7 +15,7 @@
 <h2 id="install">Install (sideload)</h2>
 <ol class="steps">
     <li>Download the package for your server from the
-        <a href="https://github.com/btcforplebs/nostr-vault/releases/latest">latest release</a>:
+        <a href="https://github.com/btcforplebs/nostr-vault/releases/tag/v3.3.1-linux">3.3.1 release</a>:
         <code>nostr-vault-…_x86_64.s9pk</code> for most servers, or <code>nostr-vault-…_aarch64.s9pk</code> for a
         Raspberry Pi or another ARM server. The <code>…-startos.sha256</code> file beside them lists their checksums.</li>
     <li>In StartOS, click <span class="ui">Sideload</span> in the top bar and drop the file in.</li>
@@ -51,8 +51,8 @@
 
 <h2 id="update">Updates</h2>
 <p>To update, sideload the newer <code>.s9pk</code> the same way; StartOS offers <span class="ui">Update</span>
-    instead of Install. Your data, owner and paired devices stay. The box's own <span class="ui">Update</span> button
-    points you to StartOS.</p>
+    instead of Install. Your data, owner and paired devices stay. The box's own Update section points you to StartOS
+    too.</p>
 
 <h2 id="restore">Backups and restore</h2>
 <ul>

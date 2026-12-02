@@ -7,13 +7,13 @@
   "eyebrow": "Using the app",
   "h1": "Your <span>relays</span>",
   "lede": "Pick the relays that carry your posts and messages, and check that they work.",
-  "description": "How to add, remove and save relays in Nostr Vault, read the warnings and status dots, sign in to paid relays, and give relays separate jobs under Advanced.",
-  "checked": "the apps and web app on master, November 2026",
+  "description": "How to add, remove and save relays in Nostr Vault: the Read, Write, DMs, Search and Import jobs on iPhone, iPad, Mac and Android, and Your relays, Messages, status and sign-in on the web app.",
+  "checked": "Nostr Vault 3.3.1 (iPhone, iPad, Mac 70; Android 131) and the web app, December 2026",
   "labels": {
-    "ios": ["Relays", "Your relays", "Messages", "Recommended", "Add a relay", "Use recommended relays", "Advanced", "My posts", "Mentions", "Published", "This device only", "Relay settings", "Signed in", "Asks to sign in", "Sign-in refused", "Not answering", "Sign in now", "Copy log", "Check now", "Speed from this device", "Last error", "Never connect", "Remove relay"],
-    "mac": ["Relay settings", "Copy log", "Check now"],
-    "android": ["Relays", "Your relays", "Messages", "Recommended", "Add a relay", "Use recommended relays", "Advanced", "My posts", "Mentions", "Published", "This device only", "Relay settings", "Signed in", "Asks to sign in", "Sign-in refused", "Not answering", "Sign in now", "Copy log", "Check now", "Speed from this device", "Last error", "Never connect", "Remove relay"],
-    "web": ["Your relays", "Messages", "Recommended", "Add a relay", "Use recommended relays", "Advanced", "My posts", "Mentions", "Save and publish", "Never Connect", "Relay settings", "Signed in", "Asks to sign in", "Sign-in refused", "Not answering", "Sign in now", "Copy log", "Check now", "Speed from this device", "Last error", "Remove relay"]
+    "ios": ["Relays", "Your Relays", "Recommended", "Yours", "App defaults", "Read", "Write", "DMs", "Search", "Import", "Add Relay", "Save", "Save and Publish", "Save on This Device", "Keep Editing", "Speed from this device", "Used by", "Never Connect", "Remove Relay", "Fixes", "Defaults", "Trust New", "Your Follows Write To", "Fastest From This Device", "No Read relay", "No Write relay", "No DM relay", "Only one DM relay", "No Search relay"],
+    "mac": ["Relays", "Add Relay", "Save and Publish", "Save on This Device"],
+    "android": ["Relays", "Your Relays", "Recommended", "Yours", "App defaults", "Add Relay", "Save and publish", "Save on this device", "Keep editing", "Speed from this device", "Used by", "Never Connect", "Remove Relay", "Fixes", "Defaults", "Trust New", "Your Follows Write To", "Fastest From This Device", "No Read relay", "No Write relay", "No DM relay", "Only one DM relay", "No Search relay"],
+    "web": ["Your Relays", "Your relays", "Messages", "Recommended", "Add a relay", "Use recommended relays", "Save and publish", "Discard changes", "Advanced", "My posts", "Mentions", "Never Connect", "Unblock", "Relay settings", "Signed in", "Asks to sign in", "Sign-in refused", "Not answering", "Sign in now", "Copy log", "Check now", "Speed from this device", "Last error", "Remove relay"]
   }
 }
 -->
@@ -26,145 +26,148 @@
 <p>Photos and videos go to <a class="inline" href="/docs/media/">media servers</a>, not relays.</p>
 </section>
 
-<section id="simple">
-<p class="eyebrow">The simple view</p>
-<h2>Your relays and Messages</h2>
-<p>Open <span class="path">Settings &rarr; Relays</span>. There are two lists:</p>
+<section id="apps">
+<p class="eyebrow">iPhone, iPad, Mac and Android</p>
+<h2>The Relays screen</h2>
+<p>Open <span class="path">Settings &rarr; Relays</span> (Mac: <span class="path">Settings &rarr; Relays &amp;
+    Media &rarr; Relays</span>). The <span class="ui">Your Relays</span> tab has two lists:</p>
 <ul>
-    <li><strong>Your relays</strong>: where your posts go and where people (and other apps) find you. One switch per
-        relay. Recommended ones have a <span class="ui">Recommended</span> badge.</li>
-    <li><strong>Messages</strong>: where private messages arrive. Keep two or more
+    <li><strong>Yours</strong>: your published relay list and DM inbox, plus relays you add. Tagged
+        <span class="ui">YOURS</span>.</li>
+    <li><strong>App defaults</strong>: relays Nostr Vault adds so it works out of the box. Used on this device only,
+        never published. Tagged <span class="ui">DEFAULT</span>.</li>
+</ul>
+<p>If you have a vault with its own relay, it's pinned on top with a lock. It always reads and writes.</p>
+<p>Each row shows a dot and the relay's speed from this device: green, orange when slower than half a second, red
+    and <span class="ui">down</span> when it doesn't answer.</p>
+</section>
+
+<section id="jobs">
+<h2>The five jobs</h2>
+<p>Each row has five dots. Tap a dot to turn that job on or off:</p>
+<ul>
+    <li><strong>Read</strong>: load your feed, profiles and threads from here.</li>
+    <li><strong>Write</strong>: publish your posts here.</li>
+    <li><strong>DMs</strong>: inbox for private messages
         (<a class="inline" href="/docs/messages/#relays">more</a>).</li>
+    <li><strong>Search</strong>: send searches here.</li>
+    <li><strong>Import</strong>: pull your older posts into your vault from here.</li>
 </ul>
-<p>To add one, tap <strong>Add a relay</strong> and type its address, such as <code>relay.example.com</code>
-    (<code>wss://</code> is optional).</p>
-<p><strong>Use recommended relays</strong> restores relay.primal.net and relay.btcforplebs.com. Relays you added are
-    switched off, not deleted.</p>
+<p>Read and Write are your relay list (kind 10002), DMs your DM inbox (kind 10050). Search and Import stay on this
+    device.</p>
 </section>
 
-<section id="save">
-<h2>Saving</h2>
-<p>Nothing changes until you save. Saving publishes your lists so your other devices and other Nostr apps use
-    them.</p>
-<ul>
-    <li><strong>iPhone, iPad, Mac and Android:</strong> <strong>Save</strong> publishes your relays and message inbox
-        together.</li>
-    <li><strong>Web:</strong> Your relays and Messages each have their own <strong>Save and publish</strong>.</li>
-</ul>
-</section>
-
-<section id="warnings">
-<h2>The warnings at the top</h2>
-<ul>
-    <li><strong>No relay for your posts.</strong> Turn one on, or nobody can read your posts.</li>
-    <li><strong>No relay for mentions.</strong> Replies and tags won't reach you.</li>
-    <li><strong>Only one relay for mentions.</strong> Add a second in case it goes down.</li>
-    <li><strong>No relay for messages.</strong> Nobody can send you private messages.</li>
-    <li><strong>Only one relay for messages.</strong> Add a second in case it goes down.</li>
-    <li><strong>More than 4 relays for your posts.</strong> Other apps only check a few; 2 or 3 is plenty.</li>
-    <li><strong>No relay for search.</strong> Search won't find people or posts. (Apps only: the web has no search
-        relays.)</li>
-</ul>
-</section>
-
-<section id="status">
-<p class="eyebrow">Is it working?</p>
-<h2>The dots and "N of M relays online"</h2>
-<p>The top of the page shows how many switched-on relays this device can reach, such as
-    <span class="ui">5 of 6 relays online</span>: green dot if all answer, yellow if some, red if none.</p>
-<p>Each relay's dot and line:</p>
-<ul>
-    <li><strong>Green, <span class="ui">Online · 120 ms</span>:</strong> answering, with its speed from this
-        device.</li>
-    <li><strong>Yellow, <span class="ui">Slow · 720 ms</span> or <span class="ui">Connecting</span>:</strong> slower
-        than half a second, or still connecting.</li>
-    <li><strong>Yellow, <span class="ui">Asks to sign in</span>:</strong> it wants to know who you are first. See
-        <a class="inline" href="#sign-in">Signing in</a>.</li>
-    <li><strong>Red, <span class="ui">Not answering</span>:</strong> unreachable, with the reason when known (such as a
-        timeout). One red relay is fine; the others still carry your posts.</li>
-    <li><strong>Red, <span class="ui">Sign-in refused</span>:</strong> it turned your sign-in down, often a paid relay
-        this account hasn't paid for.</li>
-    <li><strong>Grey:</strong> not checked yet, or switched off.</li>
-</ul>
-<p>A relay you're signed in to has a <span class="ui">Signed in</span> badge.</p>
+<section id="add-remove">
+<h2>Add or remove a relay</h2>
+<ol>
+    <li>Tap <strong>+</strong> at the top.</li>
+    <li>Type its address, such as <code>relay.example.com</code>, and tap <span class="ui">Add</span>. It goes in
+        Yours with Read and Write.</li>
+</ol>
+<p>To remove one, tap the red minus next to it. It stays struck through until you save; tap the arrow to undo.</p>
+<p>The <span class="ui">Recommended</span> tab suggests relays: <span class="ui">Your Follows Write To</span> and
+    <span class="ui">Fastest From This Device</span>. Tap <span class="ui">Add</span> next to one.</p>
 </section>
 
 <section id="relay-page">
 <h2>A relay's own page</h2>
-<p>Tap a relay's name (not its switch):</p>
+<p>Tap a relay's name:</p>
 <ul>
-    <li><strong>Status:</strong> online or not, <span class="ui">Speed from this device</span>, and connected since,
-        or its <span class="ui">Last error</span>.</li>
-    <li><strong>Sign-in:</strong> not asked, signed in, asks to sign in, or refused with the relay's own words.</li>
-    <li><strong>Jobs:</strong> the My posts, Mentions and Messages switches from <a class="inline"
-        href="#advanced">Advanced</a>. Changes wait for Save on the Relays page.</li>
-    <li><strong>Log:</strong> connects, drops, notices, refused posts and sign-ins, newest first. Repeats show once
-        with a count, like <code>(×12)</code>. Kept on this device only while the app is open, never sent.</li>
-    <li><span class="ui">Copy log</span> copies the address and log, to paste when asking for help.
-        <span class="ui">Check now</span> times the relay again.</li>
-    <li>At the bottom: <span class="ui">Remove relay</span>, and on the apps <span class="ui">Never connect</span>,
-        which blocks it everywhere in the app.</li>
+    <li><span class="ui">Speed from this device</span>, or why it isn't answering.</li>
+    <li>A switch for each job, with what it does.</li>
+    <li><span class="ui">Used by</span>: the parts of the app that use it, such as Feed or Your posts.</li>
+    <li><span class="ui">Never Connect</span> (public relays): removes it and blocks it everywhere in the app. Blocked
+        relays show in a Never Connect list with <span class="ui">Unblock</span>.</li>
+    <li><span class="ui">Remove Relay</span>.</li>
 </ul>
+</section>
+
+<section id="save">
+<h2>Saving</h2>
+<p>Nothing changes until you save.</p>
+<ol>
+    <li>Tap <span class="ui">Save</span> at the bottom. It shows how many changes you made.</li>
+    <li>Check the list: what changes in your relay list, your DM inbox, and on this device only.</li>
+    <li>Tap <span class="ui">Save and Publish</span> (Android: <span class="ui">Save and publish</span>). If you only
+        changed App defaults, Search or Import, it says <span class="ui">Save on This Device</span>.</li>
+</ol>
+<p>Publishing sends your lists to your relays, so your other devices and other Nostr apps use them. If your relays
+    didn't send your current list, Nostr Vault saves on this device only rather than replace a list set in another
+    app.</p>
+<p>Leaving with unsaved changes asks whether to discard them.</p>
+</section>
+
+<section id="warnings">
+<h2>Fixes and warnings</h2>
+<p><strong>iPhone, iPad, Mac and Android:</strong> when something needs attention, an orange
+    <span class="ui">to fix</span> chip shows at the top. Tap it to open <span class="ui">Fixes</span> on the
+    Recommended tab:</p>
+<ul>
+    <li><strong>No Read relay</strong> or <strong>No Write relay</strong>: your feed or posts fall back to the
+        app's own relays.</li>
+    <li><strong>No DM relay</strong>: people can't message you.</li>
+    <li><strong>Only one DM relay</strong>: add a second in case it goes down.</li>
+    <li><strong>No Search relay</strong>: search won't find anything. Tap <span class="ui">Defaults</span>.</li>
+    <li><strong><em>relay</em> isn't answering</strong>: tap <span class="ui">Remove</span> if it stays down.</li>
+    <li><strong><em>relay</em> changed its certificate</strong> (your own vault): tap
+        <span class="ui">Trust New</span> only if you reset or reinstalled it.</li>
+</ul>
+<p><strong>Web:</strong> warnings show at the top of the page, such as "No relay for your posts", "Only one relay
+    for mentions", "Only one relay for messages" and "More than 4 relays for your posts".</p>
+</section>
+
+<section id="simple">
+<p class="eyebrow">Web app</p>
+<h2>Your relays and Messages</h2>
+<p>Open <span class="path">Settings &rarr; Relays</span>. The <span class="ui">Your Relays</span> tab has two
+    lists:</p>
+<ul>
+    <li><strong>Your relays</strong>: where your posts go and where people find you. One switch per relay.
+        Recommended ones have a <span class="ui">Recommended</span> badge.</li>
+    <li><strong>Messages</strong>: where private messages arrive. Keep two or more.</li>
+</ul>
+<p>To add one, type its address and tap <span class="ui">Add a relay</span>.
+    <span class="ui">Use recommended relays</span> restores relay.primal.net and relay.btcforplebs.com; relays you
+    added are turned off, not deleted.</p>
+<p>Each list has its own <span class="ui">Save and publish</span>, and <span class="ui">Discard changes</span>.</p>
+</section>
+
+<section id="status">
+<h2>Status on the web</h2>
+<p>The top shows how many relays answer, such as <span class="ui">5 of 6 relays online</span>. Each relay's line
+    says <span class="ui">Online · 120 ms</span>, <span class="ui">Slow</span>, <span class="ui">Connecting</span>,
+    <span class="ui">Asks to sign in</span>, <span class="ui">Not answering</span> or
+    <span class="ui">Sign-in refused</span>. A relay you're signed in to has a <span class="ui">Signed in</span>
+    badge.</p>
+<p>Click a relay to open its page: status, <span class="ui">Speed from this device</span> or
+    <span class="ui">Last error</span>, sign-in, its jobs, and a log kept for this visit only.
+    <span class="ui">Copy log</span> copies it for asking for help; <span class="ui">Check now</span> times the relay
+    again. <span class="ui">Remove relay</span> is at the bottom.</p>
 </section>
 
 <section id="sign-in">
-<h2>Signing in to a relay</h2>
-<p>Some relays, often paid ones, make you prove who you are before reading or posting (NIP-42). Nostr Vault only
-    signs in to relays in your <strong>Your relays</strong> and <strong>Messages</strong> lists, once per
-    connection.</p>
-<p>With your key on the device (or in the browser or a signer extension on the web), it signs in by itself. With a
-    bunker, or Amber on Android:</p>
+<h2>Signing in to a relay (web)</h2>
+<p>Some relays, often paid ones, ask you to prove who you are before reading or posting. With your key in the
+    browser or a signer extension, the web app signs in by itself. With a bunker:</p>
 <ol>
     <li>The relay shows <span class="ui">Asks to sign in</span>. Open its page.</li>
-    <li>Tap <span class="ui">Sign in now</span>.</li>
-    <li>Approve the request in your bunker or Amber. If you said no, tap it again.</li>
+    <li>Click <span class="ui">Sign in now</span>.</li>
+    <li>Approve the request in your bunker.</li>
 </ol>
 </section>
 
-<section id="relay-settings">
-<h2>Relay settings in the profile menu</h2>
-<p>A shortcut to the Relays page, <span class="ui">Relay settings</span>:</p>
-<ul>
-    <li><strong>iPhone:</strong> hold your profile picture in the tab bar.</li>
-    <li><strong>iPad and Mac:</strong> tap (Mac: click) your profile picture at the top of the sidebar.</li>
-    <li><strong>Android:</strong> hold your account picture.</li>
-    <li><strong>Web:</strong> hold or right-click your profile picture. It's there with one account too.</li>
-</ul>
-</section>
-
 <section id="advanced">
-<p class="eyebrow">Advanced</p>
-<h2>My posts, Mentions and Messages</h2>
-<p>Turn on <strong>Advanced</strong> to give each relay its own jobs:</p>
-<ul>
-    <li><strong>My posts</strong> (outbox): where your posts are published and others read you.</li>
-    <li><strong>Mentions</strong> (inbox): where replies and tags reach you.</li>
-    <li><strong>Messages</strong> (DM inbox): where private messages arrive.</li>
-    <li><strong>Search</strong> and <strong>Import</strong> (iPhone, iPad, Mac and Android): where the app looks
-        things up and copies your older posts from. This device only.</li>
-</ul>
-<p>A relay with My posts but not Mentions gets your posts, but replies to you won't go there.</p>
-<p>On the apps, <span class="ui">Published</span> holds your relay list (NIP-65, kind 10002) and DM inbox (kind
-    10050). <span class="ui">This device only</span> is for looking people up and filling gaps, and is never
-    published. Look-ups also ask primus.nostr1.com, a read-only index of people.</p>
-<p>The web also has <strong>Never Connect</strong>: relays the app never connects to, even when someone you follow
-    uses them.</p>
+<h2>Advanced (web)</h2>
+<p>Turn on <span class="ui">Advanced</span> to give each relay its own jobs: <strong>My posts</strong> (where your
+    posts are published) and <strong>Mentions</strong> (where replies and tags reach you). It also shows
+    <strong>Never Connect</strong>: relays the app never connects to, even when someone you follow uses them.</p>
 </section>
 
-<section id="outbox">
-<p class="eyebrow">How it works</p>
-<h2>Reading people where they post, reaching them where they read</h2>
-<p>Nostr Vault follows each person's own relay lists (the outbox model):</p>
-<ul>
-    <li><strong>Your feed</strong> reads each person from their My posts relays, adding at most 8 extra relays,
-        picked to reach the most people.</li>
-    <li><strong>A reply, like, repost or quote</strong> goes to your My posts relays, plus the Mentions relays of
-        everyone it tags (up to 3 relays each, 12 people).</li>
-    <li><strong>A thread</strong> also reads replies from its author's Mentions relays.</li>
-    <li><strong>A private message</strong> goes to at most 3 of the other person's message relays.</li>
-</ul>
-<p>A <a class="inline" href="/docs/start/linux/">Linux box</a> vault posts to your My posts relays too, and picks up
-    changes you save on any device.</p>
+<section id="relay-settings">
+<h2>Relay settings in the profile menu (web)</h2>
+<p>Hold or right-click your profile picture and choose <span class="ui">Relay settings</span>.</p>
+<p><strong>Coming soon</strong> on iPhone, iPad, Mac and Android: the web's Relays page, with status, sign-in and
+    a page for each relay.</p>
 </section>
 
 <h2>Next</h2>

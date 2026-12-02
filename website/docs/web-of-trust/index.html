@@ -252,7 +252,7 @@
                     <li><strong>Zaps.</strong> On iPhone, iPad and Mac a zap is judged by who paid. From your web: the whole zap.
                         From outside: the amount without its comment, and no alert (it's still in the Vault's Zaps). From someone
                         blocked: nothing.</li>
-                    <li><strong>Followers.</strong> Your Followers list shows followers in your web; the rest are under
+                    <li><strong>Followers.</strong> The Vault's Followers page shows followers in your web; the rest are under
                         &bull;&bull;&bull; &rarr; <strong>Outside your web</strong>. Only followers in your web count for
                         new-follower alerts and the red dot.</li>
                     <li><strong>Feeds, replies and live chat.</strong> Since 3.2.3, on iPhone, iPad, Mac and the web, no stranger
@@ -260,9 +260,11 @@
                         chat use the same rule. Global and the other discovery feeds still show everyone when switched to Everyone
                         (unlocks once you follow 5 people). See <a class="inline" href="/docs/feeds/#reach">Feeds</a>.</li>
                     <li><strong>Profiles.</strong> Since 3.3.1 profiles show only your web: reposts, quotes, replies and tagged notes
-                        from outside are folded or named, and Following and Followers count only people in your web, on every
+                        from outside are folded or named, and the Followers number counts only followers in your web, on every
                         profile. On the web, a profile of someone outside your web hides their notes and media until you tap
-                        <strong>Show anyway</strong>.</li>
+                        <strong>Show anyway</strong>, and <span class="path">Settings &rarr; Appearance &rarr; Follower Counts from
+                        Vertex</span> (off by default) shows the count across the network instead.
+                        <strong>Coming soon</strong> on iPhone, iPad, Mac and Android: that network count.</li>
                     <li><strong>Search.</strong> Your follows and your web rank first. Results from outside fold under one line at
                         the end.</li>
                     <li><strong>Mesh photos.</strong> Photos load over the mesh only from people you follow.</li>
@@ -295,7 +297,9 @@
                 <section id="settings">
                 <p class="eyebrow">Settings</p>
                 <h2 id="who-can-reach-you">Who Can Reach You</h2>
-                <p>On iPhone and Android: <span class="path">Settings &rarr; Your Vault &rarr; Who Can Reach You</span>.</p>
+                <p>On iPhone, iPad, Mac and Android: <span class="path">Settings &rarr; Your Vault &rarr; Who Can Reach You</span>.
+                    The web app's Who Can Reach You has Minimum Followers and Refresh Trust List, kept in the browser, but no
+                    Follow Distance.</p>
                 <ul>
                     <li><strong>Follow Distance</strong>: how far your web reaches. Only you (you and your other accounts), 1 hop
                         (plus your follows) or 2 hops (default; plus people they follow). Never further.</li>
@@ -315,14 +319,14 @@
                     <li><strong>The web app</strong> has a WoT tab with the <strong>Globe</strong>, the Everyone, Following,
                         Vouched and Further out layers, <strong>Find someone</strong>, <strong>Follow you back</strong>, trust
                         cards with <strong>See their web</strong>, and <strong>My Web</strong> with <strong>Rebuild your web</strong>.
-                        It builds your web in the browser, so it has no Talk with you filter and no trust settings. Notifications
+                        It builds your web in the browser, so it has no Talk with you filter and no Follow Distance. Notifications
                         fold outside likes and reposts under one "Show N from outside your web" line, and search folds outside
                         results the same way.</li>
                 </ul>
                 <p class="note">Replay it: <span class="path">Settings &rarr; Help &rarr; Tutorials &rarr; Your Web of Trust</span>.</p>
                 </section>
             </article>
-            <p class="docs-checked">Checked against Nostr Vault 3.2.2 and the web app.</p>
+            <p class="docs-checked">Checked against Nostr Vault 3.3.1 (iPhone, iPad, Mac 70; Android 131) and the web app, December 2026.</p>
             <div class="docs-pager" role="navigation" aria-label="Next and previous">
                 <a class="prev" href="/docs/relays/"><span>Previous</span>Relays</a>
                 <a class="next" href="/docs/web-of-trust/follow-distance/"><span>Next</span>Follow Distance</a>
