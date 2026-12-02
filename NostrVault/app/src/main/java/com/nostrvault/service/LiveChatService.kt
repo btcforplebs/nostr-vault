@@ -79,6 +79,24 @@ class LiveChatService @Inject constructor(
             "wss://relay.primal.net",
             "wss://relay.zap.stream",
         )
+
+        /**
+         * Rejoining after the app was in the background asks only for lines
+         * from a little before the newest one kept, so the backlog is not
+         * fetched again; the overlap covers clocks that disagree.
+         */
+        const val REJOIN_OVERLAP_SEC = 60L
+
+        /** The chat REQ for [address], from [since] (unix seconds) when rejoining. */
+        fun chatReq(subId: String, address: String, since: Long?): String =
+            """["REQ","$subId",{"kinds":[$CHAT_KIND,$ZAP_RECEIPT_KIND],""" +
+                """"#a":["$address"],""" +
+                (since?.let { """"since":$it,""" } ?: "") +
+                """"limit":$BACKLOG}]"""
+
+        /** Where a rejoin starts, from the lines kept; null (the whole backlog) when there are none. */
+        fun rejoinSince(kept: List<ChatEntry>): Long? =
+            kept.maxOfOrNull { it.createdAt }?.let { (it - REJOIN_OVERLAP_SEC).coerceAtLeast(0) }
     }
 
     /** One chat line: a message someone typed, or a zap that landed. */
@@ -105,6 +123,9 @@ class LiveChatService @Inject constructor(
     private val clients = java.util.concurrent.CopyOnWriteArrayList<WebSocketClient>()
     private var job: Job? = null
     private var address: String? = null
+    /** The stream joined now, and the one left for the background with its lines kept. */
+    private var joined: LiveStream? = null
+    private var parked: Pair<LiveStream, List<ChatEntry>>? = null
 
     /**
      * Sats from a BOLT-11 invoice's human-readable prefix.
@@ -128,14 +149,37 @@ class LiveChatService @Inject constructor(
         (stream.chatRelays + STREAMING_RELAYS + configStore.config.value.activeFeedRelays)
             .distinct()
 
-    fun join(stream: LiveStream) {
+    fun join(stream: LiveStream) = join(stream, kept = emptyList())
+
+    /**
+     * The app went to the background with the chat open: its sockets close,
+     * since nobody can see the chat, and its lines are kept for [resume].
+     */
+    fun park() {
+        val s = joined ?: return
+        val kept = _messages.value
+        closeSockets()
+        parked = s to kept
+    }
+
+    /** Back in front: the parked chat opens again, asking only for what it missed. */
+    fun resume() {
+        val (s, kept) = parked ?: return
+        parked = null
+        join(s, kept)
+    }
+
+    private fun join(stream: LiveStream, kept: List<ChatEntry>) {
         if (address == stream.address && clients.isNotEmpty()) return
-        leave()
+        closeSockets()
+        parked = null
         address = stream.address
-        _messages.value = emptyList()
+        joined = stream
+        _messages.value = kept
+        val since = rejoinSince(kept)
 
         val subId = "chat-${System.currentTimeMillis().toString(36)}"
-        val seen = mutableMapOf<String, ChatEntry>()
+        val seen = kept.associateByTo(mutableMapOf()) { it.id }
         val seenLock = Mutex()
         var publishPending = false
 
@@ -171,10 +215,7 @@ class LiveChatService @Inject constructor(
                 launch {
                     client.connectionState.collect { state ->
                         if (state == WebSocketClient.ConnectionState.CONNECTED) {
-                            client.send(
-                                """["REQ","$subId",{"kinds":[$CHAT_KIND,$ZAP_RECEIPT_KIND],""" +
-                                    """"#a":["${stream.address}"],"limit":$BACKLOG}]"""
-                            )
+                            client.send(chatReq(subId, stream.address, since))
                         }
                     }
                 }
@@ -189,6 +230,12 @@ class LiveChatService @Inject constructor(
     }
 
     fun leave() {
+        closeSockets()
+        parked = null
+    }
+
+    private fun closeSockets() {
+        joined = null
         job?.cancel()
         job = null
         clients.forEach { it.disconnect() }

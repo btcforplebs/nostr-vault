@@ -134,10 +134,24 @@ fun LiveStreamScreen(
     }
     val shownMessages = if (showOutsideChat) unblockedChat else insideChat
 
-    // Chat is joined for exactly as long as this screen is up.
-    DisposableEffect(stream?.address) {
+    // Chat is joined for exactly as long as this screen is up, and its
+    // sockets close while the app is off screen, where nobody sees it (they
+    // stayed open, 16 of them, behind a locked phone).
+    val chatLifecycle = LocalLifecycleOwner.current
+    DisposableEffect(stream?.address, chatLifecycle) {
         stream?.let { viewModel.join(it) }
-        onDispose { viewModel.leave() }
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_STOP -> viewModel.parkChat()
+                Lifecycle.Event.ON_START -> viewModel.resumeChat()
+                else -> Unit
+            }
+        }
+        chatLifecycle.lifecycle.addObserver(observer)
+        onDispose {
+            chatLifecycle.lifecycle.removeObserver(observer)
+            viewModel.leave()
+        }
     }
 
     // The mini player's own player, when this is the stream it has
