@@ -13,7 +13,7 @@ import { EmptyState } from "./EmptyState.jsx"
 import { attachLiveVideo, playMode } from "./hls.js"
 import { PipButton } from "../components/PipButton.jsx"
 import { PlayerBar } from "./PlayerBar.jsx"
-import { liveAt, playLive, stop } from "./player.js"
+import { makeWayForLive, playLive } from "./player.js"
 import { LIVE_SCOPES, fetchStreams, loadScope, saveScope, startScope, streamLink } from "./live.js"
 import { LiveChat, chatTime, useLiveChat } from "./LiveChat.jsx"
 import { FollowHost, LiveMoreMenu } from "./LiveActions.jsx"
@@ -48,7 +48,10 @@ export function LiveScreen({ ctx }) {
       if (list?.length) fetchProfiles(vault, list.map(s => s.host), account.relays.read, { save: false }).catch(() => {})
     } catch { if (n === seq.current) { setStatus(""); setFailed(true); setStreams([]) } }
   }
-  useEffect(() => { setOpen(null); setStreams(null); load() }, [scope, follows.length, blocked.size])
+  // A new scope closes the stream; a new follow list (Follow on the host, in the window) or block list only reloads
+  // the grid behind it, so following someone you're watching doesn't throw you out of their stream.
+  useEffect(() => { setOpen(null) }, [scope])
+  useEffect(() => { setStreams(null); load() }, [scope, follows.length, blocked.size])
 
   if (open) return <LivePlayer ctx={ctx} stream={open} onBack={() => setOpen(null)} />
   // A minimized stream (or a song) plays on in the bar; "Back to the stream" opens its window again.
@@ -114,8 +117,8 @@ export function LivePlayer({ ctx, stream: s, onBack }) {
   const [full, setFull] = useState(false)
   const [chatOver, setChatOver] = useState(true)
   const chat = useLiveChat(ctx, s)
-  // Back from minimized: the window takes the sound over, so it isn't playing twice.
-  useEffect(() => { if (liveAt(s.address)) stop() }, [s.address])
+  // The window takes the sound over: a minimized stream stops and a song pauses, so nothing plays twice.
+  useEffect(() => { makeWayForLive() }, [s.address])
   useEffect(() => {
     const f = () => setFull(document.fullscreenElement === stage.current && !!stage.current)
     document.addEventListener("fullscreenchange", f)
@@ -150,7 +153,8 @@ export function LivePlayer({ ctx, stream: s, onBack }) {
   )
 }
 
-/** The video: Safari's own HLS player, hls.js elsewhere, and the link out when neither can play it. */
+/** The video: Safari's own HLS player, hls.js elsewhere, and the link out when neither can play it, or when the
+ *  stream fails to load in either (a dead stream shows the link, not a black box). */
 export function LiveVideo({ stream: s, link, mode: forced }) {
   const ref = useRef(null)
   const [mode, setMode] = useState(() => forced ?? playMode(globalThis.document?.createElement("video")))
@@ -167,7 +171,8 @@ export function LiveVideo({ stream: s, link, mode: forced }) {
   // The PiP button floats it over other tabs and apps (PiP plan lane D).
   return (
     <div class="live-video-wrap">
-      <video ref={ref} class="live-video" src={mode === "native" ? s.streaming : undefined} poster={s.image ?? undefined} controls autoplay playsinline />
+      <video ref={ref} class="live-video" src={mode === "native" ? s.streaming : undefined} poster={s.image ?? undefined} controls autoplay playsinline
+        onError={mode === "native" ? () => setMode("none") : undefined} />
       <PipButton target={ref} />
     </div>
   )

@@ -1130,6 +1130,7 @@
 		64353876FABFAB7F823B12FA /* ZapFlightView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D073E928415EAF56E0DB8924 /* ZapFlightView.swift */; };
 		646EE92F0154912BB6D70A75 /* MediaCacheService+DiskCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = 933A5866D724C6642AC6533B /* MediaCacheService+DiskCache.swift */; };
 		64A6BBBAE3FDF0DD455E8DB8 /* ProfileWriteBatch.swift in Sources */ = {isa = PBXBuildFile; fileRef = C511A09C35088E157D6599AB /* ProfileWriteBatch.swift */; };
+		64B5B5AA6ACA0D7357B331EE /* CallMediaPause.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B40ADBF31EE79A7C5D03F2 /* CallMediaPause.swift */; };
 		64C711DC2F00F4CEEB963B0E /* BlockedSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F278E9BCFC93BB667E56D3D /* BlockedSettingsView.swift */; };
 		64C88B71D715C015AA189978 /* NotificationAsk.swift in Sources */ = {isa = PBXBuildFile; fileRef = 15F574998943FBDB5B63F2FC /* NotificationAsk.swift */; };
 		64D2AF480E978EDB43455605 /* MarkdownBodyView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F9CA2E376AE6090E021D6EB3 /* MarkdownBodyView.swift */; };
@@ -1865,6 +1866,7 @@
 		A61414C2A90F91F8790B68D6 /* GatedLockCopy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9065299A41018D52E9DF6512 /* GatedLockCopy.swift */; };
 		A61DD90B38EF1308202E31B9 /* ArticleClipShareHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = ECB765BB1B85F451DDEABBFF /* ArticleClipShareHandler.swift */; };
 		A64500F2C79B7858B6CBC5B4 /* PairScanView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F461D9255F75109239BEE9D1 /* PairScanView.swift */; };
+		A64CBDE2287706708BD5BFC2 /* CallMediaPause.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B40ADBF31EE79A7C5D03F2 /* CallMediaPause.swift */; };
 		A6507DB0C00EA44728AC6F5E /* AccountUnreadStore+ListRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = 815D5743884602474E33A86A /* AccountUnreadStore+ListRules.swift */; };
 		A667412213DA79A948F6F2ED /* ShellLayout+Space.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1D86B4CAED70F8DF0C9EE68 /* ShellLayout+Space.swift */; };
 		A678FE9A7FAA5FF881A1CB8C /* Bolt11.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC971B12438093F727E8967F /* Bolt11.swift */; };
@@ -3881,6 +3883,7 @@
 		A27CE4B2C8531D50AE8C0E54 /* MediaCacheService+Thumbnails.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MediaCacheService+Thumbnails.swift"; sourceTree = "<group>"; };
 		A294586C6E51A688A12CD2FE /* NostrService+Connection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "NostrService+Connection.swift"; sourceTree = "<group>"; };
 		A294B831F0A06B650CF1C3E8 /* AutoMirrorGuard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutoMirrorGuard.swift; sourceTree = "<group>"; };
+		A2B40ADBF31EE79A7C5D03F2 /* CallMediaPause.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallMediaPause.swift; sourceTree = "<group>"; };
 		A2FAE9D93A33F91E3E22BEDA /* SuggestedMediaServers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SuggestedMediaServers.swift; sourceTree = "<group>"; };
 		A3192A668A74BAFF6F4B60FC /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
 		A385719722D447ECB47AA2D8 /* NVSharedStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NVSharedStore.swift; sourceTree = "<group>"; };
@@ -5975,6 +5978,7 @@
 				C71266BD3609787AD5E93F53 /* CallGiftWrap.swift */,
 				9B91FE2FAC5E303DF5A94417 /* CallIceBuffer.swift */,
 				9394E673F265A905D0867D8C /* CallMedia.swift */,
+				A2B40ADBF31EE79A7C5D03F2 /* CallMediaPause.swift */,
 				1F35828A29AAEC60122CE251 /* CallPath.swift */,
 				CFAD82A4B856ED3C83F050C7 /* CallRinger.swift */,
 				F8A0BA8ACEF967041F928A51 /* CallService.swift */,
@@ -6984,6 +6988,7 @@
 				4A29ABF0E807D9A3BC92ADAC /* CallGiftWrap.swift in Sources */,
 				93ADD15D7A38A9D3B9ED1B0F /* CallIceBuffer.swift in Sources */,
 				32A750C6FF420F2335CC48CE /* CallMedia.swift in Sources */,
+				64B5B5AA6ACA0D7357B331EE /* CallMediaPause.swift in Sources */,
 				C83E9759D015BCDD921F3D5C /* CallOverlayView.swift in Sources */,
 				B41E0599F33B49DF946CBA95 /* CallPath.swift in Sources */,
 				7A5101AD3AF91233A74ABD69 /* CallPresenter.swift in Sources */,
@@ -8443,6 +8448,7 @@
 				1F07E6DFFDA89BA2A01FC803 /* CallGiftWrap.swift in Sources */,
 				10AC04882A5667D43244B134 /* CallIceBuffer.swift in Sources */,
 				DB6D18780358348874AC09AF /* CallMedia.swift in Sources */,
+				A64CBDE2287706708BD5BFC2 /* CallMediaPause.swift in Sources */,
 				A5BD48856AC2FD9855449A18 /* CallOverlayView.swift in Sources */,
 				0F3E5C4D0926CB7DFCBC92B2 /* CallPath.swift in Sources */,
 				86169060E503D6972F517857 /* CallPresenter.swift in Sources */,

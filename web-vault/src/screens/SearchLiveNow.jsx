@@ -38,7 +38,9 @@ export function useLiveNow(ctx, blocked) {
 export function SearchLiveNow({ ctx, streams }) {
   const [playing, setPlaying] = useState(null)
   const { rows, more } = rowsOf(streams)
-  if (!rows.length) return null
+  const sheet = playing && <LiveSheet ctx={ctx} stream={playing} onClose={() => setPlaying(null)} />
+  // The open stream outlives the list: it stays open when nobody is left live, and doesn't come back by itself later.
+  if (!rows.length) return sheet || null
   return (
     <section class="search-live" aria-label="Live now">
       <div class="section-label"><span class="search-live-dot" aria-hidden="true" />Live now</div>
@@ -53,7 +55,7 @@ export function SearchLiveNow({ ctx, streams }) {
         </button>
       ))}
       {more > 0 && <div class="section-label search-live-more">+{more} more live</div>}
-      {playing && <LiveSheet ctx={ctx} stream={playing} onClose={() => setPlaying(null)} />}
+      {sheet}
     </section>
   )
 }

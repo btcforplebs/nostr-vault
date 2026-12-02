@@ -78,6 +78,13 @@ final class PiPManager: NSObject, ObservableObject {
 
     func stop() { controller?.stopPictureInPicture() }
 
+    /// A call began: the window stays, its video paused, so Play picks it
+    /// up after the call (`CallMediaPause`).
+    func pausePlayer() {
+        guard isPiPActive else { return }
+        playerLayer?.player?.pause()
+    }
+
     /// A feed video's PiP button: its layer goes to PiP with sound on.
     @MainActor
     func startInline(layer: AVPlayerLayer, url: URL, player: AVPlayer) {
@@ -91,6 +98,9 @@ final class PiPManager: NSObject, ObservableObject {
     func ownsLayer(_ layer: AVPlayerLayer) -> Bool {
         isPiPActive && playerLayer === layer
     }
+
+    /// True while PiP shows `player`'s video.
+    func isShowing(player: AVPlayer) -> Bool { isPiPActive && playerLayer?.player === player }
 
     /// True while PiP plays `url`.
     func isShowing(_ url: URL) -> Bool { isPiPActive && activeURL == url }

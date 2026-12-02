@@ -23,6 +23,11 @@ class AudioSessionManager {
     /// telling it, so it went on showing "playing" with nothing coming out.
     var pauseAppAudio: (() -> Void)?
 
+    /// A call holds the session (`CallMediaPause`). Video surfaces leave it
+    /// alone until it ends: taking it for `.playback`, or handing it back
+    /// with a deactivate, cut the call's microphone and sound.
+    var callIsActive = false
+
     #if os(iOS)
     private var interruptionObserver: NSObjectProtocol?
 
@@ -62,6 +67,7 @@ class AudioSessionManager {
         // hit constantly by inline feed players spinning up during scroll; PiPManager
         // restores the mixing session itself when PiP ends.
         if PiPManager.shared.isPiPActive { return }
+        if callIsActive { return }
         // The mini player owns the session; see `appAudioIsPlaying`.
         if appAudioIsPlaying { return }
         do {
@@ -86,6 +92,7 @@ class AudioSessionManager {
 
     /// Configure audio session to take over audio (for unmuted full-screen videos)
     func enablePlayback() {
+        if callIsActive { return }
         do {
             let audioSession = AVAudioSession.sharedInstance()
             // Already in playback: only make sure it is active. Deactivating a
@@ -115,6 +122,11 @@ class AudioSessionManager {
     #else
     // macOS doesn't need audio session management
     func enableMixingWithOthers() {}
-    func enablePlayback() {}
+    /// No session to take on the Mac, but a video with sound still must not
+    /// play over the mini player's song or stream (livestream review S4).
+    func enablePlayback() {
+        if callIsActive { return }
+        if appAudioIsPlaying { pauseAppAudio?() }
+    }
     #endif
 }

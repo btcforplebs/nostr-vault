@@ -129,6 +129,7 @@ final class CallMedia: NSObject, ObservableObject, CallMediaDriving {
             peer?.close()
         }
         audio.end()
+        CallMediaPause.callEnded()
     }
 
     /// Serial, so one call's teardown finishes before the next one's.
@@ -157,6 +158,7 @@ final class CallMedia: NSObject, ObservableObject, CallMediaDriving {
             return
         }
         self.peer = peer
+        CallMediaPause.callBegan()
         audio.begin(video: session.type == .video)
 
         let source = factory.audioSource(with: RTCMediaConstraints(mandatoryConstraints: nil, optionalConstraints: nil))

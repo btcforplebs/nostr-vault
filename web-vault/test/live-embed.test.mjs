@@ -43,5 +43,5 @@ test("the quote card hands a stream to the embed, and the tile has an ENDED stat
   assert.match(live, /<span class="live-badge live-ended">ENDED<\/span>/)
   const embed = readFileSync(new URL("../src/readers/LiveEmbed.jsx", import.meta.url), "utf8")
   assert.match(embed, /<LiveTile stream=\{stream\} ended=\{!live\}/)
-  assert.match(embed, /\{playing && live && ctx && <LiveSheet/)
+  assert.match(embed, /\{playing && ctx && <LiveSheet/, "an open stream stays open; the tap is what checks it is live")
 })
