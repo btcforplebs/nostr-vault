@@ -1,0 +1,110 @@
+<!--page
+{
+  "title": "Beta: try new features early",
+  "nav": "Beta",
+  "section": "help",
+  "order": 9.2,
+  "eyebrow": "Help",
+  "h1": "Try the <span>beta</span>",
+  "lede": "Join the TestFlight beta on iPhone, iPad and Mac, and see which new features are being tested on each platform.",
+  "description": "How to join the Nostr Vault beta on TestFlight for iPhone, iPad and Mac, how to get an Android test build, and which features are being tested: the new Relays page, Podcasts, calls, several photos in one message, post style and Vertex follower counts.",
+  "labels": {
+    "ios": ["Relay settings", "Sign in now", "Check now", "Copy log", "Podcasts", "Podcasters to follow", "Share My Shows", "Voice call", "Video call", "Calls", "Posts", "Carded", "Uncarded", "Follower Counts from Vertex"],
+    "mac": ["Relay settings", "Sign in now", "Podcasts", "Calls", "Carded", "Uncarded", "Follower Counts from Vertex"],
+    "android": ["Relay settings", "Sign in now", "Check now", "Copy log", "Podcasts", "Podcasters to follow", "Share my shows", "Voice call", "Video call", "Carded", "Uncarded", "Follower Counts from Vertex"],
+    "web": ["Relay settings", "Podcasts", "Carded", "Uncarded", "Follower Counts from Vertex"]
+  }
+}
+-->
+
+<section id="about">
+<h2>What the beta is</h2>
+<p>The beta is a test build of the next version. It has new features before the App Store and Zapstore do. It
+    can also have bugs, so keep your key backed up (see <a class="inline" href="/docs/backup/">Backup</a>).</p>
+<p>Most of these features are already in the <a class="inline" href="/docs/start/web/">web app</a>. The beta brings
+    them to the iPhone, iPad, Mac and Android apps.</p>
+</section>
+
+<section id="testflight">
+<h2>Join on iPhone, iPad or Mac (TestFlight)</h2>
+<ol>
+    <li>Install Apple's <a href="https://apps.apple.com/app/testflight/id899247664">TestFlight</a> app on your
+        iPhone, iPad or Mac.</li>
+    <li>Open the beta link on that device:
+        <a href="https://testflight.apple.com/join/kN3zE1H1">testflight.apple.com/join/kN3zE1H1</a>.</li>
+    <li>Tap <strong>Accept</strong>, then <strong>Install</strong> (or <strong>Update</strong> if you already have
+        Nostr Vault).</li>
+</ol>
+<p>The beta installs over the App Store app and keeps your accounts and vault. To leave, delete the app and install
+    it again from the App Store.</p>
+<div class="note">
+    <p>Right now the TestFlight build is 3.3.1 (70), the same as the App Store. The features below arrive with the
+        next TestFlight build. TestFlight shows a notice when it's ready.</p>
+</div>
+</section>
+
+<section id="android">
+<h2>Android test build</h2>
+<p>There is no Android test build out right now. When there is one, this page links to it. Until then, Android
+    gets these features in the next release on Zapstore and
+    <a href="https://github.com/btcforplebs/nostr-vault/releases">GitHub</a>
+    (see <a class="inline" href="/docs/start/android/">Get started on Android</a>).</p>
+<p>Linux gets the web app's features with its next release; there is no Linux test build.</p>
+</section>
+
+<section id="features">
+<h2>What's being tested</h2>
+<p>"Web" means the web app has it now. "Beta" means it's in testing on that platform.</p>
+<div class="docs-table-wrap"><table>
+    <thead>
+        <tr><th>Feature</th><th>iPhone and iPad</th><th>Mac</th><th>Android</th><th>Web</th></tr>
+    </thead>
+    <tbody>
+        <tr><td><a class="inline" href="#relays">New Relays page</a></td><td>Beta</td><td>Beta</td><td>Beta</td><td>Web</td></tr>
+        <tr><td><a class="inline" href="#podcasts">Podcasts</a></td><td>Beta</td><td>Beta</td><td>Beta</td><td>Web</td></tr>
+        <tr><td><a class="inline" href="#calls">Voice and video calls</a></td><td>Beta</td><td>Beta</td><td>Beta</td><td>Web</td></tr>
+        <tr><td><a class="inline" href="#photos">Several photos in one message</a></td><td>Beta</td><td>Beta</td><td>Beta</td><td>Web</td></tr>
+        <tr><td><a class="inline" href="#post-style">Post style</a></td><td>Beta</td><td>Beta</td><td>Beta</td><td>Web</td></tr>
+        <tr><td><a class="inline" href="#vertex">Follower counts from Vertex</a></td><td>Beta</td><td>Beta</td><td>Beta</td><td>Web</td></tr>
+    </tbody>
+</table></div>
+
+<h3 id="relays">New Relays page</h3>
+<p>Each relay in <span class="path">Settings &rarr; Relays</span> gets a status dot (green online, yellow slow or
+    connecting, red not answering, grey off). Tap a relay to open its own page with a log
+    (<strong>Copy log</strong>, <strong>Check now</strong>). Relays that ask you to sign in show
+    <strong>Sign in now</strong>. Hold (or right-click on a Mac) your profile picture for <strong>Relay settings</strong>. How it works today:
+    <a class="inline" href="/docs/relays/">Relays</a>.</p>
+
+<h3 id="podcasts">Podcasts</h3>
+<p>Music becomes <strong>Audio</strong>, with <strong>Music</strong> and <strong>Podcasts</strong> tabs. Podcasts
+    has search, <strong>Podcasters to follow</strong>, comments, likes and zaps on episodes. Your subscriptions stay
+    private unless you turn on <strong>Share My Shows</strong> (Android and web: <strong>Share my shows</strong>). See
+    <a class="inline" href="/docs/feeds/">Feeds</a>.</p>
+
+<h3 id="calls">Voice and video calls</h3>
+<p>In a message conversation, tap the phone button (<strong>Voice call</strong>) or the camera button
+    (<strong>Video call</strong>). The other person's phone only rings if they follow you. Call options are in
+    <span class="path">Settings &rarr; Calls</span>. See <a class="inline" href="/docs/messages/#calls">Messages</a>.</p>
+
+<h3 id="photos">Several photos in one message</h3>
+<p>Pick up to 10 photos or videos and send them in one message.</p>
+
+<h3 id="post-style">Post style</h3>
+<p>In <span class="path">Settings &rarr; Appearance</span>, under <strong>Posts</strong>, pick
+    <strong>Carded</strong> (each post on its own card) or <strong>Uncarded</strong> (flat, with a thin line between
+    posts).</p>
+
+<h3 id="vertex">Follower counts from Vertex</h3>
+<p>Profiles show one Followers number. Turn on <strong>Follower Counts from Vertex</strong> in
+    <span class="path">Settings &rarr; Appearance</span> to count followers across the whole network instead of
+    only your web of trust. It's off by default, because Vertex learns whose profiles you open. See
+    <a class="inline" href="/docs/web-of-trust/">Web of trust</a>.</p>
+</section>
+
+<section id="ships">
+<h2>When a feature ships</h2>
+<p>When a feature reaches the App Store and Zapstore, it leaves this page. Its steps move into the main docs and
+    it's listed in <a class="inline" href="/docs/whats-new/">What's new</a>. Plans further out are on the
+    <a class="inline" href="/docs/roadmap/">Roadmap</a>.</p>
+</section>
