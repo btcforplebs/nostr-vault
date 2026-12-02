@@ -25,9 +25,17 @@ class TabTapStepsTest {
     }
 
     @Test fun otherTabsKeepTheirPushedScreensUnlit() {
-        // A note opened from Search or your profile lights nothing, as before.
-        assertEquals(note, selectedTabRoute(listOf(null, feed, Screen.Search.route, note)))
+        // A note opened from Messages or your profile lights nothing, as before.
+        assertEquals(note, selectedTabRoute(listOf(null, feed, Screen.DMInbox.route, note)))
         assertEquals(note, selectedTabRoute(listOf(null, feed, PROFILE_TAB_ROUTE, note)))
+    }
+
+    @Test fun someoneElsesProfileLightsWot() {
+        val profile = Screen.Profile.route
+        assertEquals(Screen.WOT.route, selectedTabRoute(listOf(null, feed, Screen.DMInbox.route, profile)))
+        assertEquals(Screen.WOT.route, selectedTabRoute(listOf(null, feed, Screen.WOT.route, profile)))
+        // Inside the Feed or Vault stack it stays theirs.
+        assertEquals(feed, selectedTabRoute(listOf(null, feed, profile)))
     }
 
     @Test fun tapOverANoteGoesBack() {
@@ -43,6 +51,6 @@ class TabTapStepsTest {
     @Test fun tapOnAnotherTabsNoteDoesNotGoBack() {
         // The Feed under the Vault is not the lit tab.
         assertFalse(tabTapGoesBack(feed, listOf(null, feed, vault, note)))
-        assertFalse(tabTapGoesBack(Screen.Search.route, listOf(null, feed, Screen.Search.route, note)))
+        assertFalse(tabTapGoesBack(Screen.DMInbox.route, listOf(null, feed, Screen.DMInbox.route, note)))
     }
 }

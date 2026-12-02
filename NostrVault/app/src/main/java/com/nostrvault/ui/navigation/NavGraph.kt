@@ -49,7 +49,7 @@ internal fun <T> pushMotion(): FiniteAnimationSpec<T> = Motion.fade()
  *  lateral "tab switch" (fade-through) rather than a hierarchical push. */
 private val TOP_LEVEL_ROUTES = setOf(
     Screen.Feed.route,
-    Screen.Search.route,
+    Screen.DMInbox.route,
     PROFILE_TAB_ROUTE,
     Screen.Dashboard.route,
     Screen.WOT.route,
@@ -90,7 +90,10 @@ internal fun selectedTabRoute(stack: List<String?>): String? {
     val top = stack.lastOrNull()
     if (top in TOP_LEVEL_ROUTES) return top
     val owner = stack.lastOrNull { it in TOP_LEVEL_ROUTES }
-    return if (owner in STACK_TABS) owner else top
+    if (owner in STACK_TABS) return owner
+    // Someone's profile is people, so the WoT tab lights for it (Logen
+    // 2026-12-02; it lit Search before Messages took that slot).
+    return if (top == Screen.Profile.route) Screen.WOT.route else top
 }
 
 /** True when a tap on [tab] goes back to it: it is lit, but a screen opened
@@ -163,8 +166,7 @@ fun NostrVaultNavHost(
         derivedStateOf { navBarAccounts(configState.value, profilesState.value, unreadState.value, activeHexState.value) }
     }
     val isOwner = config.activeAccountNpub.isNullOrBlank()
-    val unreadDMsState = dmUnreadCount.collectAsState()
-    val unreadDMs by unreadDMsState
+    val unreadDMs by dmUnreadCount.collectAsState()
     val relayActivity by hasNewRelayActivity.collectAsState()
     val vaultZapsOnly = config.zapsOnlyMode
     val switchAccounts = navAccounts.accounts
@@ -207,13 +209,6 @@ fun NostrVaultNavHost(
                 launchSingleTop = true
                 restoreState = true
             }
-        }
-    }
-    // The Vault hold menu's Messages row opens the inbox, as the Vault tab's envelope does.
-    fun openVaultPick(pick: VaultPick) {
-        when (pick) {
-            is VaultPick.Page -> openVaultMode(pick.mode)
-            VaultPick.Messages -> navController.navigate(Screen.DMInbox.route) { launchSingleTop = true }
         }
     }
     // Zaps Only hides Likes: a like then lights no Vault list.
@@ -313,7 +308,7 @@ fun NostrVaultNavHost(
                 detailRoutes(navController, feedService)
                 walletRoutes(navController)
                 settingsRoutes(navController, nostrService)
-                vaultRoutes(navController, logStore, feedService, unreadDMsState)
+                vaultRoutes(navController, logStore, feedService)
                 mediaRoutes(navController, configState)
                 sharePortalRoutes(navController)
             }
@@ -408,9 +403,9 @@ fun NostrVaultNavHost(
                         when (screen) {
                             Screen.Feed -> feedService.requestScrollToTop()
                             // The Vault tab's half on screen scrolls to the top;
-                            // the WOT globe goes back to you; the Profile and
-                            // Search tabs scroll to the top (iOS SearchScrollToTop).
-                            Screen.Dashboard, Screen.WOT, Screen.Profile, Screen.Search -> {
+                            // the WOT globe goes back to you; the Profile tab
+                            // scrolls to the top.
+                            Screen.Dashboard, Screen.WOT, Screen.Profile -> {
                                 TabReselect.request(screen)
                             }
                             else -> {
@@ -431,7 +426,7 @@ fun NostrVaultNavHost(
                     onCondensedAction = onCondensedAction,
                     onExpand = { ScrollChrome.expand(scope) },
                     nowPlaying = { com.nostrvault.ui.screens.music.CollapsedNowPlayingButton(musicActions) },
-                    onPickVaultMode = { pick -> openVaultPick(pick) },
+                    onPickVaultMode = { mode -> openVaultMode(mode) },
                     // As iOS: the hold menu has the settings rows, so it opens with one account too.
                     onPickAccount = { id -> pickFromAccountMenu(id) },
                     onPickFeedMode = { mode ->
@@ -486,8 +481,7 @@ fun NostrVaultNavHost(
         if (showBottomBar) {
             VaultTabPickerOverlay(
                 zapsOnly = vaultZapsOnly,
-                messagesUnread = unreadDMsState.value > 0,
-                onPick = { pick -> openVaultPick(pick) },
+                onPick = { mode -> openVaultMode(mode) },
             )
         }
         // Hold-the-Feed-tab list: over everything, the bar included.
@@ -553,7 +547,7 @@ internal fun navigateToTutorialRoute(navController: androidx.navigation.NavHostC
 /**
  * Screens whose scrolling folds the bottom bar, as on iPhone
  * (`scrollDirectionTracking`): Feed, both halves of Vault (Media included),
- * Search, a profile (yours or pushed) and the article reader. The WoT globe
+ * a profile (yours or pushed) and the article reader. The WoT globe
  * and the rest keep the bar shown.
  */
 internal fun foldsChromeOnScroll(route: String?): Boolean = route in FOLDING_ROUTES
@@ -561,7 +555,6 @@ internal fun foldsChromeOnScroll(route: String?): Boolean = route in FOLDING_ROU
 private val FOLDING_ROUTES = setOf(
     Screen.Feed.route,
     Screen.Dashboard.route,
-    Screen.Search.route,
     PROFILE_TAB_ROUTE,
     Screen.Profile.route,
     Screen.ArticleReader.route,

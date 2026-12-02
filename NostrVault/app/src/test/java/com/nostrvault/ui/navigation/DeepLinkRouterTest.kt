@@ -36,7 +36,8 @@ class DeepLinkRouterTest {
     @Test fun `app link destinations map to screens`() {
         assertEquals(Screen.Feed.route, route("nostrvault://feed"))
         assertEquals(Screen.DMInbox.route, route("nostrvault://dms"))
-        assertEquals(Screen.Search.route, route("nostrvault://search"))
+        // Search is the WoT page's now; old links land there.
+        assertEquals(Screen.WOT.route, route("nostrvault://search"))
         assertEquals(Screen.Dashboard.route, route("nostrvault://relay"))
         // Media and Relay are one Vault tab; the link picks its half.
         assertEquals(Screen.Dashboard.route, route("nostrvault://media"))

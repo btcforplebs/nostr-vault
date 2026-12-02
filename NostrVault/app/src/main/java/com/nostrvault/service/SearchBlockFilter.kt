@@ -21,8 +21,4 @@ object SearchBlockFilter {
             notes = results.notes.filter { !FeedFilterEngine.involvesBlocked(it, blocked, authorOf) },
         )
     }
-
-    /** Suggested-profile candidates with blocked people taken out, order kept. */
-    fun visiblePubkeys(pubkeys: List<String>, blocked: Set<String>): List<String> =
-        if (blocked.isEmpty()) pubkeys else pubkeys.filter { it !in blocked }
 }

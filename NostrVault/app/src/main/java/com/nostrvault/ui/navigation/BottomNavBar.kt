@@ -106,7 +106,9 @@ data class BottomNavItem(
 
 val bottomNavItems = listOf(
     BottomNavItem(Screen.Feed, "Feed", NostrVaultIcons.TabFeed),
-    BottomNavItem(Screen.Search, "Search", NostrVaultIcons.Search),
+    // Messages in Search's old slot (Logen 2026-12-02): the DM inbox and Requests.
+    // Searching everyone is the WoT page's search; your own stuff, the Vault's.
+    BottomNavItem(Screen.DMInbox, "Messages", NostrVaultIcons.Messages),
     BottomNavItem(Screen.Profile, "Profile", NostrVaultIcons.Profile), // center
     // WOT before Vault, as on iOS (#446). Nothing reads these by position:
     // routes pick the screen, so the order is only what the bar shows.
@@ -144,7 +146,7 @@ fun BottomNavBar(
     /** Hold the Feed tab and slide to a feed (iOS #239). Null keeps it a plain tab. */
     onPickFeedMode: ((FeedMode) -> Unit)? = null,
     /** Hold the Vault tab and slide to one of its pages (iOS #1505). Null keeps it a plain tab. */
-    onPickVaultMode: ((VaultPick) -> Unit)? = null,
+    onPickVaultMode: ((com.nostrvault.data.model.VaultMode) -> Unit)? = null,
 ) {
     val colors = LocalNostrVaultColors.current
     val isOled = LocalOledMode.current
@@ -276,7 +278,7 @@ private fun ExpandedNavRow(
     onAccountSwitcher: () -> Unit,
     onPickAccount: ((String) -> Unit)? = null,
     onPickFeedMode: ((FeedMode) -> Unit)? = null,
-    onPickVaultMode: ((VaultPick) -> Unit)? = null,
+    onPickVaultMode: ((com.nostrvault.data.model.VaultMode) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     // The glass pill is drawn by BottomNavBar, behind both forms.
@@ -305,7 +307,7 @@ private fun ExpandedNavRow(
                     activeAccountPubkey = activeAccountPubkey,
                     activeAvatarUrl = activeAvatarUrl,
                     activeDisplayName = activeDisplayName,
-                    // Messages live in the Vault tab now; its dot carries them.
+                    // Messages have their own tab and dot.
                     showBadge = false,
                     onClick = {
                         if (selected) {
@@ -331,7 +333,8 @@ private fun ExpandedNavRow(
                     label = item.label,
                     selected = selected,
                     selectedColor = primaryColor,
-                    showBadge = item.screen == Screen.Dashboard && (hasNewRelayActivity || hasUnreadDMs),
+                    showBadge = (item.screen == Screen.Dashboard && hasNewRelayActivity) ||
+                        (item.screen == Screen.DMInbox && hasUnreadDMs),
                     onClick = onTabClick,
                     hold = when (item.screen) {
                         Screen.Feed -> onPickFeedMode?.let { TabHold.Feed(it) }

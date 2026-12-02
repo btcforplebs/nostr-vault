@@ -19,9 +19,7 @@ internal fun NavGraphBuilder.vaultRoutes(
     navController: NavHostController,
     logStore: LogStore,
     feedService: FeedService,
-    unreadDMsState: State<Int>,
 ) {
-    val unreadDMs by unreadDMsState
 
     // ── Vault ─────────────────────────────────────────────
     composable(Screen.Dashboard.route) {
@@ -39,7 +37,6 @@ internal fun NavGraphBuilder.vaultRoutes(
             },
             logStore = logStore,
             feedService = feedService,
-            unreadDMs = unreadDMs,
         )
         }
     }

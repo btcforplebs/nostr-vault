@@ -59,8 +59,6 @@ import com.nostrvault.tutorials.TutorialContent
 import com.nostrvault.tutorials.TutorialID
 import com.nostrvault.tutorials.tutorialAnchor
 import com.nostrvault.ui.components.GlassPill
-import com.nostrvault.ui.components.LocalVaultMessages
-import com.nostrvault.ui.components.VaultMessages
 import com.nostrvault.ui.components.chromeFold
 import com.nostrvault.ui.navigation.Screen
 import com.nostrvault.ui.navigation.VaultSection
@@ -96,8 +94,6 @@ fun VaultTabScreen(
     onMediaClick: (Int) -> Unit,
     logStore: LogStore,
     feedService: FeedService,
-    /** Unread messages, for the ✉️ that leads each mode's right pill. */
-    unreadDMs: Int = 0,
     viewModel: DashboardViewModel = hiltViewModel(),
     activity: VaultActivityViewModel = hiltViewModel(),
 ) {
@@ -209,12 +205,11 @@ fun VaultTabScreen(
         if (activeTutorial == TutorialID.POCKET_RELAY && !showDashboard) openDashboard()
     }
 
-    val messages = VaultMessages(unread = unreadDMs, open = { onNavigate(Screen.DMInbox) })
     // The Vault's search (iOS VaultSearchBar): over the Vault list and the
     // relay's lists, not Media. Kept across a note or profile it opens.
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     val openSearch: (() -> Unit)? = if (showsMedia || showsEmoji) null else ({ searchOpen = true })
-    CompositionLocalProvider(LocalVaultMessages provides messages, LocalOpenVaultSearch provides openSearch) {
+    CompositionLocalProvider(LocalOpenVaultSearch provides openSearch) {
     if (showsEmoji) {
         halves.SaveableStateProvider("emoji") {
             val newModes by viewModel.newModes.collectAsState()
@@ -366,7 +361,6 @@ internal fun VaultModePill(
     modifier: Modifier = Modifier,
 ) {
     var expanded by remember { mutableStateOf(false) }
-    val messages = LocalVaultMessages.current
     // The lists' own dots, and what others sent that lit the Vault tab's dot.
     val relayNews by RelayForegroundService.newActivityModes.collectAsState()
     val allNew = newModes + relayNews.filterNot { zapsOnly && it == VaultMode.LIKES }
@@ -408,17 +402,6 @@ internal fun VaultModePill(
                         // "Vault" is the tab's own list, not one of the relay
                         // half's; every other pick leaves it.
                         if (m == VaultMode.ACTIVITY) VaultSection.showActivity() else onSelect(m)
-                    },
-                )
-            }
-            if (messages != null) {
-                DockHoldMenuRow(
-                    // With its unread count, as before (Logen 2026-11-03).
-                    spec = DockHoldRow(NostrVaultIcons.Messages, "Messages", current = false, badge = messages.badge),
-                    hovered = false,
-                    onClick = {
-                        expanded = false
-                        messages.open()
                     },
                 )
             }

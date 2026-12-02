@@ -285,6 +285,10 @@ private fun DMInboxList(
                 } else {
                     // iOS: one grouped surface, no separators between rows.
                     LazyColumn(
+                        // Clear of the floating tab bar: Messages is a tab.
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                            bottom = com.nostrvault.ui.navigation.FloatingNavBarInset.height.value + 16.dp,
+                        ),
                         modifier = Modifier.fillMaxSize(),
                     ) {
                         // Requests opens from the tray in the header (Logen c2bba1de); this heads its list.

@@ -107,27 +107,3 @@ internal fun SearchEmptyTabState(filter: SearchResultFilter, query: String) {
         Text("Other tabs have results.", color = searchSecondary(0.7f), fontSize = 12.sp)
     }
 }
-
-/** Nothing to suggest yet: top-aligned, as iOS draws it under its 60pt inset. */
-@Composable
-internal fun SearchFallbackState(modifier: Modifier = Modifier) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp)
-            .padding(top = 60.dp),
-    ) {
-        Icon(NostrVaultIcons.Search, contentDescription = null, tint = searchSecondary(0.5f), modifier = Modifier.size(48.dp))
-        Spacer(Modifier.height(16.dp))
-        Text("Search", color = PrimaryText, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.height(8.dp))
-        Text(
-            "Find users, notes, hashtags and links\nOr paste a note1 or nevent1 ID",
-            color = SecondaryText,
-            fontSize = 13.sp,
-            textAlign = TextAlign.Center,
-        )
-    }
-}

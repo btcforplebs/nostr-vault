@@ -44,8 +44,4 @@ class SearchBlockFilterTest {
     @Test fun `no blocks returns everything`() {
         assertEquals(results, SearchBlockFilter.apply(results, emptySet()))
     }
-
-    @Test fun `suggested candidates drop blocked and keep order`() {
-        assertEquals(listOf("a", "c"), SearchBlockFilter.visiblePubkeys(listOf("a", troll, "c"), blocked))
-    }
 }

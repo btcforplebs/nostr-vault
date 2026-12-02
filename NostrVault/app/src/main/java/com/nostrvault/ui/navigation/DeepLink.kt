@@ -109,7 +109,8 @@ object DeepLinkRouter {
             // iOS opens the Vault tab's Media half and pastes the clipboard into Blossom.
             "mediapaste" -> DeepLinkTarget(Screen.Dashboard.route, mediaPaste = true, vaultMedia = true)
             "dms" -> DeepLinkTarget(Screen.DMInbox.route)
-            "search" -> DeepLinkTarget(Screen.Search.route)
+            // Search is the WoT page's search now.
+            "search" -> DeepLinkTarget(Screen.WOT.route)
             // Media and Relay are one Vault tab now; each link opens its half.
             "relay" -> DeepLinkTarget(Screen.Dashboard.route)
             "media" -> DeepLinkTarget(Screen.Dashboard.route, vaultMedia = true)

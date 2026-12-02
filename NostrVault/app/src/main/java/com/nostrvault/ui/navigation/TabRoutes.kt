@@ -94,30 +94,6 @@ internal fun NavGraphBuilder.tabRoutes(
         )
     }
 
-    composable(Screen.Search.route) {
-        NoteSplitPane(navController, "Pick a note from the results to read it here.") { open ->
-        SearchScreen(
-            onNoteClick = open.note,
-            onArticleClick = open.article,
-            onProfileClick = { pubkey ->
-                navController.navigate(Screen.Profile.createRoute(pubkey))
-            },
-            onReply = { noteId ->
-                navController.navigate(Screen.ComposeNote.createRoute(replyToNoteId = noteId))
-            },
-            onQuote = { noteId ->
-                navController.navigate(Screen.ComposeNote.createRoute(quoteToNoteId = noteId))
-            },
-            onCompose = {
-                navController.navigate(Screen.ComposeNote.createRoute())
-            },
-            onAddressClick = { naddr ->
-                navController.navigate(Screen.AddressLink.createRoute(naddr))
-            },
-        )
-        }
-    }
-
     composable(Screen.WOT.route) {
         WOTTabScreen(
             onProfileClick = { pubkey ->
