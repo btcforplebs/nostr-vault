@@ -75,10 +75,8 @@ extension ProfileFeedLoader {
     private func fetchFollowerCount() {
         let target = pubkey
         if usesOwnLedger {
-            // Followers inside your web only (Logen 11-27).
-            let gate = feedService.feedGate
             Task { [weak self] in
-                let count = await Self.insideLedgerCount(owner: target, gate: gate)
+                let count = await Self.ledgerCount(owner: target)
                 guard let count, let self, self.ownLedgerCount != count else { return }
                 self.ownLedgerCount = count
             }
@@ -102,9 +100,10 @@ extension ProfileFeedLoader {
         Task { [weak self] in
             await withTaskGroup(of: Void.self) { group in
                 group.addTask { @MainActor [weak self] in
-                    guard let count = await NostrService.shared.fetchVertexFollowerCount(target: target),
-                          let self, self.vertexFollowerCount != count else { return }
-                    self.vertexFollowerCount = count
+                    guard let counts = await NostrService.shared.fetchVertexCounts(target: target),
+                          let self else { return }
+                    if self.vertexFollowerCount != counts.followers { self.vertexFollowerCount = counts.followers }
+                    if self.vertexFollowsCount != counts.follows { self.vertexFollowsCount = counts.follows }
                 }
                 for url in urls {
                     group.addTask { @MainActor [weak self] in

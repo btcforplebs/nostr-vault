@@ -1,63 +1,52 @@
 import Foundation
 
-/// The Followers number counts only followers inside your web, on your own
-/// profile and on everyone else's (Logen 11-27). The one gate decides who is
-/// inside (`WebGate.judge` on the follower), so the number, the list it
-/// opens and the Vault agree.
+/// The profile's Following and Followers numbers (Logen 2026-12-02): one
+/// each, from Vertex when it answers, which the header shows and the list
+/// repeats.
 ///
-/// - Your own: your relay's ledger, which is complete, less everyone outside.
-/// - Anyone else's: the followers loaded so far that are inside, plus your
-///   follows that follow them (the relay's links file, no fetch needed).
-///   Nobody can list everyone's contact lists, so it shows "+" until the
-///   follower list has been read to the end.
+/// - Your own: your relay's ledger, less spam, is what the list shows.
+/// - Anyone else: the follower lists loaded so far, plus your follows that
+///   follow them (the relay's links file, no fetch needed).
 extension ProfileFeedLoader {
-    /// Followers of this profile inside your web that are known now.
-    var insideFollowers: Set<String> {
-        let gate = feedService.feedGate
-        var out = Set<String>()
-        for key in followerPubkeys where WebGate.isInside(key, in: gate) { out.insert(key) }
-        if !usesOwnLedger {
-            for key in followsWhoFollow where WebGate.isInside(key, in: gate) { out.insert(key) }
-        }
-        return out
-    }
-
     /// Your follows that follow this profile, from the links file.
     var followsWhoFollow: Set<String> {
         feedService.trustedWebMemo.followers(of: pubkey, among: Set(feedService.followedPubkeys))
     }
 
-    /// The header's Followers number: "—" until something is known.
-    var followersShownText: String {
-        if usesOwnLedger {
-            if let ownLedgerCount { return ProfileFormat.shortInt(ownLedgerCount) }
-            // Your relay is stopped or still opening: the relays' sample.
-            let sampled = insideFollowers.count
-            return sampled == 0 ? "—" : ProfileFormat.shortInt(sampled) + "+"
-        }
-        let count = insideFollowers.count
-        if followersExhausted { return ProfileFormat.shortInt(count) }
-        return count == 0 && followerSeenAt.isEmpty && followsWhoFollow.isEmpty
-            ? "—" : ProfileFormat.shortInt(count) + "+"
+    /// The people the Followers list holds for someone else's profile.
+    var listedFollowers: Set<String> {
+        followerPubkeys.union(followerSeenAt.keys).union(followsWhoFollow)
     }
 
-    /// Every follower, in your web or not, for "· M total" (Logen
-    /// 2026-12-01). Nil while nothing is known: the header then leaves it out.
+    /// How many rows the Followers list holds.
+    var listedFollowersCount: Int {
+        usesOwnLedger ? (ownLedgerCount ?? 0) : listedFollowers.count
+    }
+
+    /// The one Followers number. Nil while nothing is known.
     var followersTotal: FollowerTotal? {
-        let inside = usesOwnLedger ? (ownLedgerCount ?? insideFollowers.count) : insideFollowers.count
-        return FollowerTotal.pick(vertex: vertexFollowerCount, relayCount: relayFollowerCount,
-                                  streamed: followersCount, inside: inside)
+        FollowerTotal.pick(vertex: vertexFollowerCount, relayCount: relayFollowerCount,
+                           ledger: usesOwnLedger ? ownLedgerCount : nil,
+                           streamed: followersCount, listed: listedFollowersCount)
     }
 
-    /// "1.3K" or "900+": the total's own text, nil when unknown.
-    var followersTotalText: String? {
-        followersTotal.map { ProfileFormat.shortInt($0.count) + ($0.partial ? "+" : "") }
+    /// "1.3k", "900+" or "—": the header's and the list's Followers text.
+    var followersText: String { followersTotal?.text ?? "—" }
+
+    /// The one Following number: Vertex's `follows` when it answers, else
+    /// the contact list's length.
+    var followingTotal: FollowerTotal? {
+        FollowerTotal.following(vertex: vertexFollowsCount, listed: followingCountShown)
     }
 
-    /// Your own ledger, less followers outside your web. Runs off main.
-    static func insideLedgerCount(owner: String, gate: WebGate.Web) async -> Int? {
+    /// "123" or "—": the header's and the list's Following text.
+    var followingText: String { followingTotal?.text ?? "—" }
+
+    /// Your own ledger, less spam: the rows your Followers list shows. Runs
+    /// off main.
+    static func ledgerCount(owner: String) async -> Int? {
         await Task.detached(priority: .userInitiated) {
-            FollowerSnapshot.load(owner: owner)?.current.filter { WebGate.isInside($0.pubkey, in: gate) }.count
+            FollowerSnapshot.load(owner: owner)?.current.filter { !$0.isSpam }.count
         }.value
     }
 }

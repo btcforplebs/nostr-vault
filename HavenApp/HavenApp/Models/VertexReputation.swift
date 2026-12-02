@@ -19,8 +19,15 @@ enum VertexReputation {
         [["param", "target", target]]
     }
 
+    /// A profile's counts from one 6312 answer: followers, and `follows`
+    /// (how many it follows) when the entry carries it.
+    struct Counts: Equatable {
+        let followers: Int
+        let follows: Int?
+    }
+
     enum Reply: Equatable {
-        case followers(Int)
+        case counts(Counts)
         /// Vertex refused; use the relay count instead.
         case failed(String)
     }
@@ -41,7 +48,8 @@ enum VertexReputation {
                   let followers = first["followers"] as? Int, followers >= 0 else {
                 return .failed("unreadable result")
             }
-            return .followers(followers)
+            let follows = (first["follows"] as? Int).flatMap { $0 >= 0 ? $0 : nil }
+            return .counts(Counts(followers: followers, follows: follows))
         case feedbackKind:
             guard let status = tags.first(where: { $0.count >= 2 && $0[0] == "status" }),
                   status[1] == "error" else { return nil }
@@ -58,12 +66,16 @@ enum VertexReputation {
         static let answerLifetime: TimeInterval = 30 * 60
         static let refusalPause: TimeInterval = 30 * 60
 
-        private var answers: [String: (count: Int, at: Date)] = [:]
+        private var answers: [String: (counts: Counts, at: Date)] = [:]
         private var refusedAt: Date?
 
-        func followers(for target: String, now: Date) -> Int? {
+        func counts(for target: String, now: Date) -> Counts? {
             guard let hit = answers[target], now.timeIntervalSince(hit.at) < Self.answerLifetime else { return nil }
-            return hit.count
+            return hit.counts
+        }
+
+        func followers(for target: String, now: Date) -> Int? {
+            counts(for: target, now: now)?.followers
         }
 
         func shouldAsk(now: Date) -> Bool {
@@ -73,8 +85,8 @@ enum VertexReputation {
 
         mutating func record(_ reply: Reply, for target: String, now: Date) {
             switch reply {
-            case .followers(let count):
-                answers[target] = (count, now)
+            case .counts(let counts):
+                answers[target] = (counts, now)
                 refusedAt = nil
             case .failed:
                 refusedAt = now

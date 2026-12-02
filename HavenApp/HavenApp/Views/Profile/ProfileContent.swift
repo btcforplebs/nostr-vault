@@ -84,7 +84,6 @@ struct ProfileContent<Badge: View, Actions: View, ShopHeader: View>: View {
     /// The viewer's follower ledger, read before the page opens.
     @State var viewerLedger: FollowerSnapshot?
     /// The "in your web" explanation under the follow counts is open.
-    @State var showsWebCountNote = false
 
     /// The late tabs on show. Set only when their loader finishes, so the
     /// tab bar re-spaces once instead of once per tab as each one arrives.

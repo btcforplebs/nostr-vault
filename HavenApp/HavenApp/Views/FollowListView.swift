@@ -13,6 +13,10 @@ struct FollowListView: View {
     let following: [String]
     /// Follower → when their list naming `subject` was published.
     let followers: [String: Int64]
+    /// The profile header's numbers, repeated on the tabs so the list says
+    /// the same number it was opened from.
+    let followingTotal: FollowerTotal?
+    let followersTotal: FollowerTotal?
     /// True while the follower list is known to be partial.
     let followersHaveMore: Bool
     /// Finished follower pages, so the loader can ask again after an empty one.
@@ -44,6 +48,8 @@ struct FollowListView: View {
         startOn tab: FollowListTab,
         following: [String],
         followers: [String: Int64],
+        followingTotal: FollowerTotal?,
+        followersTotal: FollowerTotal?,
         followersHaveMore: Bool,
         followerPagesDone: Int = 0,
         isViewersOwnFollowers: Bool,
@@ -55,6 +61,8 @@ struct FollowListView: View {
         self.subjectName = subjectName
         self.following = following
         self.followers = followers
+        self.followingTotal = followingTotal
+        self.followersTotal = followersTotal
         self.followersHaveMore = followersHaveMore
         self.followerPagesDone = followerPagesDone
         self.isViewersOwnFollowers = isViewersOwnFollowers
@@ -150,14 +158,22 @@ struct FollowListView: View {
         // Title, search and the switch stay put on a solid bar; rows and the
         // pinned group headers slide under it, never show through it.
         .safeAreaInset(edge: .top, spacing: 0) {
-            tabPicker
-                .frame(maxWidth: 720)
-                .padding(.horizontal, 16)
-                .padding(.top, 4)
-                .padding(.bottom, 10)
-                .frame(maxWidth: .infinity)
-                .background(Color.platformWindowBackground)
-                .overlay(alignment: .bottom) { Divider() }
+            VStack(alignment: .leading, spacing: 6) {
+                tabPicker
+                if let showing = showingLine {
+                    Text(showing)
+                        .font(.appSystem(size: 12))
+                        .foregroundColor(.secondary)
+                        .monospacedDigit()
+                }
+            }
+            .frame(maxWidth: 720)
+            .padding(.horizontal, 16)
+            .padding(.top, 4)
+            .padding(.bottom, 10)
+            .frame(maxWidth: .infinity)
+            .background(Color.platformWindowBackground)
+            .overlay(alignment: .bottom) { Divider() }
         }
     }
 
@@ -196,33 +212,35 @@ struct FollowListView: View {
 
     private var tabPicker: some View {
         Picker("List", selection: $tab) {
-            Text("Following \(FollowListLogic.countText(followingShown, more: false))")
+            Text("Following \(followingTotal?.text ?? FollowerTotal.short(followingShown))")
                 .tag(FollowListTab.following)
-            Text("Followers \(followersLabel)")
+            Text("Followers \(followersTotal?.text ?? "—")")
                 .tag(FollowListTab.followers)
         }
         .pickerStyle(.segmented)
         .labelsHidden()
     }
 
-    /// The counts beside the switch count what the lists show, so a blocked
-    /// person is gone from both the rows and the number.
+    /// "Showing 100 of 1.3k" when the open tab holds fewer people than its
+    /// number. Blocked people and spam are left out of the rows, so the
+    /// line counts what is on screen.
+    private var showingLine: String? {
+        switch tab {
+        case .following:
+            return FollowerTotal.showingLine(listed: followingShown, total: followingTotal)
+        case .followers:
+            return FollowerTotal.showingLine(listed: followersShown, total: followersTotal)
+        }
+    }
+
+    /// The rows each list shows, so a blocked person is gone from both the
+    /// rows and the "Showing" line.
     private var followingShown: Int {
         FollowListLogic.shownCount(following, dropped: dropped)
     }
 
-    /// Followers inside your web, as the profile counts them: people you
-    /// follow and the Web of Trust group, never the outside group.
     private var followersShown: Int {
-        let followed = Set(follows.followed)
-        return FollowListLogic.shownCount(
-            followers.keys.filter { followed.contains($0) || webOfTrust.contains($0) }, dropped: dropped)
-    }
-
-    /// Matches the count on the profile: what is loaded, with + while more
-    /// can load.
-    private var followersLabel: String {
-        FollowListLogic.countText(followersShown, more: followersHaveMore)
+        FollowListLogic.shownCount(Array(followers.keys), dropped: dropped)
     }
 
     private var sortMenu: some View {
