@@ -4,11 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -99,9 +96,9 @@ internal fun ColumnScope.WotGlobalSearch(
         }
     }
 
-    // Above the keyboard when it's up, else above the tab bar.
-    val ime = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
-    val bottom = maxOf(ime, bottomInset) + 8.dp
+    // Above the floating tab bar. The window already shrinks for the
+    // keyboard (the tab bar rides up on it), so the keyboard is not added.
+    val bottom = bottomInset + 8.dp
     Column(
         Modifier
             .weight(1f)
