@@ -80,6 +80,12 @@ extension ProfileFeedLoader {
                 guard let count, let self, self.ownLedgerCount != count else { return }
                 self.ownLedgerCount = count
             }
+            let gate = feedService.feedGate
+            Task { [weak self] in
+                let inside = await Self.insideLedgerCount(owner: target, gate: gate)
+                guard let inside, let self, self.ownInsideCount != inside else { return }
+                self.ownInsideCount = inside
+            }
         }
 
         var urls: [URL] = []

@@ -42,6 +42,32 @@ extension ProfileFeedLoader {
     /// "123" or "—": the header's and the list's Following text.
     var followingText: String { followingTotal?.text ?? "—" }
 
+    /// Followers inside your web known now (`WebGate.isInside`, the one
+    /// gate the Vault and lists use): the number shown while Follower
+    /// Counts from Vertex is off (Logen 8bc5402e).
+    var insideFollowers: Set<String> {
+        let gate = feedService.feedGate
+        return listedFollowers.filter { WebGate.isInside($0, in: gate) }
+    }
+
+    /// "103", "40+" or "—": "N in web of trust". Someone else's count shows
+    /// "+" until their follower list has been read to the end; your own
+    /// comes whole from your relay's ledger, the relays' sample with "+"
+    /// while it is still opening.
+    var webOfTrustText: String {
+        if usesOwnLedger, let ownInsideCount { return ProfileFormat.shortInt(ownInsideCount) }
+        let count = insideFollowers.count
+        if count == 0 && listedFollowers.isEmpty { return "—" }
+        return ProfileFormat.shortInt(count) + (followersExhausted && !usesOwnLedger ? "" : "+")
+    }
+
+    /// Your own ledger, less followers outside your web. Runs off main.
+    static func insideLedgerCount(owner: String, gate: WebGate.Web) async -> Int? {
+        await Task.detached(priority: .userInitiated) {
+            FollowerSnapshot.load(owner: owner)?.current.filter { WebGate.isInside($0.pubkey, in: gate) }.count
+        }.value
+    }
+
     /// Your own ledger, less spam: the rows your Followers list shows. Runs
     /// off main.
     static func ledgerCount(owner: String) async -> Int? {
