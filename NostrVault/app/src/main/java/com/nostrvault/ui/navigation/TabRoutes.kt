@@ -127,6 +127,13 @@ internal fun NavGraphBuilder.tabRoutes(
             onMessage = { pubkey ->
                 navController.navigate(Screen.NewMessage.createRoute(pubkey))
             },
+            searchNav = com.nostrvault.ui.components.WotSearchNav(
+                onNoteClick = { navController.navigate(Screen.NoteDetail.createRoute(it)) },
+                onArticleClick = { navController.navigate(Screen.ArticleReader.createRoute(it)) },
+                onReply = { navController.navigate(Screen.ComposeNote.createRoute(replyToNoteId = it)) },
+                onQuote = { navController.navigate(Screen.ComposeNote.createRoute(quoteToNoteId = it)) },
+                onAddressClick = { navController.navigate(Screen.AddressLink.createRoute(it)) },
+            ),
         )
     }
 

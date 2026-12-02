@@ -30,6 +30,7 @@ internal fun GlobalSearchBar(
     onClear: () -> Unit,
     onSubmit: () -> Unit,
     modifier: androidx.compose.ui.Modifier = androidx.compose.ui.Modifier,
+    autoFocus: Boolean = false,
 ) {
     val query by viewModel.query.collectAsState()
     val resultFilter by viewModel.resultFilter.collectAsState()
@@ -78,6 +79,7 @@ internal fun GlobalSearchBar(
             onClear = onClear,
             onSubmit = onSubmit,
             accent = colors.primary,
+            autoFocus = autoFocus,
         )
         SearchFilterCaption(filter = searchFilter, onClear = { viewModel.setFilter(SearchFilter.ALL) }, accent = colors.primary)
     }

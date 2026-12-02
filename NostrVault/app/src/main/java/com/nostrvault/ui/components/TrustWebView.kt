@@ -4,7 +4,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import com.nostrvault.relay.HavenBridge
-import com.nostrvault.service.ownSearchPubkeys
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -27,7 +26,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -69,6 +67,8 @@ internal fun TrustWebContent(
     onMessage: ((String) -> Unit)? = null,
     reselects: kotlinx.coroutines.flow.Flow<*>? = null,
     bottomInset: androidx.compose.ui.unit.Dp = 0.dp,
+    /** The WOT tab's search: where notes, articles and addresses it finds open. */
+    searchNav: WotSearchNav? = null,
 ) {
     val services = rememberTrustPathServices()
     val trust = services.trustPathService()
@@ -382,37 +382,10 @@ internal fun TrustWebContent(
     }
 
     // ── Search (WOT tab only) ──
-    var query by keptState("query") { "" }
-    var searchFocused by remember { mutableStateOf(false) }
-    var searchingRelays by remember { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
-    val pasted = remember(query) { TrustMap.pastedKey(query, HavenBridge::decodeNpub) }
-    val rankCopy = rememberRankCopy()
-    // Off the main thread: it ranks the whole profile cache, on every
-    // keystroke and every time the globe's taps fetch more profiles. The
-    // last hits stay up until the new ones are ready.
-    val own = remember(me) { nostrService.ownSearchPubkeys() + me.lowercase() }
-    val hits by produceState(emptyList<TrustMap.PersonHit>(), query, pasted, profiles, myFollows, web, rankCopy, own) {
-        if (pasted == null && query.isBlank()) {
-            value = emptyList()
-            return@produceState
-        }
-        val blocked = feedService.blockedHexForActiveAccount()
-        value = withContext(Dispatchers.Default) {
-            if (pasted != null) {
-                val circle = com.nostrvault.data.model.PeopleSearchRank.Circle(own, myFollows, web, rankCopy)
-                listOf(TrustMap.PersonHit(pasted, rowTier(pasted, circle)))
-            } else {
-                findSomeone(query, profiles.values, own, myFollows, web, rankCopy, blocked)
-            }
-        }
-    }
-
-    if (isWOTTab) WotRelaySearchEffect(query, pasted, nostrService) { searchingRelays = it }
 
     fun clearSearch() {
-        query = ""
         focusManager.clearFocus()
         keyboard?.hide()
     }
@@ -488,7 +461,7 @@ internal fun TrustWebContent(
     BackHandler(enabled = crumbs.size > 1) { jump(crumbs.size - 2) }
     // Registered after the crumbs' handler, so it goes first: a search in
     // progress is cleared before back moves the globe.
-    BackHandler(enabled = isWOTTab && (searchFocused || query.isNotEmpty())) { clearSearch() }
+    BackHandler(enabled = isWOTTab && searchOpen) { clearSearch(); searchOpen = false }
 
     val rootRingEmpty = isWOTTab && centerKey == me && frame != null && frame.ring.isEmpty()
     val followsPending = rootRingEmpty && (loadingFollows || !followsAttempted)
@@ -598,7 +571,7 @@ internal fun TrustWebContent(
             closeHaze = globeCloseHaze, lite = lite, ringFaces = ringFaces, layerFaces = outerFaces, filterLit = globeLit,
             paused = showingList || myWebOpen, isWOTTab = isWOTTab, layer = layer, profiles = profiles, name = ::name,
             tapped = ::tapped, card = card, cardPath = cardPath,
-            onEmptyTap = { closeCard(); if (searchFocused) focusManager.clearFocus() },
+            onEmptyTap = { closeCard() },
             followsPending = followsPending, mappingWeb = mappingWeb, accent = accent,
             onProfileClick = onProfileClick, openProfile = ::openProfile, feedService = feedService,
             closeCard = ::closeCard, onMessage = onMessage, center = ::center,
@@ -647,21 +620,12 @@ internal fun TrustWebContent(
                 },
                 onList = { showingList = true },
                 search = {
-                    TrustWebViewSearch(
-                        query = query,
-                        onQueryChange = { query = it },
-                        onFocusChange = { searchFocused = it },
-                        // Return opens the top match, as on iOS; nothing to open just puts the keyboard away.
-                        onSearch = { hits.firstOrNull()?.let { pick(it.pubkey) } ?: keyboard?.hide() },
-                        onClear = ::clearSearch,
-                        accent = accent,
-                        hits = hits,
-                        me = me,
-                        searchingRelays = searchingRelays,
-                        pasted = pasted,
-                        profiles = profiles,
-                        name = ::name,
-                        onPick = ::pick,
+                    WotGlobalSearch(
+                        onPerson = ::pick,
+                        onProfileClick = { openProfile(it) },
+                        nav = searchNav,
+                        // Read when the panel goes: a tab switch keeps the query, a close clears it.
+                        stillOpen = { searchOpen },
                         bottomInset = bottomInset,
                     )
                 },
@@ -676,7 +640,7 @@ internal fun TrustWebContent(
             )
             }
             // My Web, where other tabs have Post; it steps aside for a card, the list or search.
-            if (card == null && !searchFocused && !showingList) MyWebButton(
+            if (card == null && !searchOpen && !showingList) MyWebButton(
                 onClick = { closeCard(); myWebOpen = true },
                 modifier = Modifier.align(Alignment.BottomEnd).padding(end = 20.dp, bottom = FloatingButtonRow.rowBottom),
             )
