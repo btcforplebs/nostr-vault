@@ -40,9 +40,9 @@ const HEX = /^[0-9a-f]{64}$/
 const hostOf = url => { try { return new URL(url).hostname } catch { return "" } }
 
 /**
- * The Vault search (useVaultSearch's { text, found, busy }) -> { data, routes }: people as strings (a picture only from
- * someone you trust, `trusted`), notes, articles and media as the signed events, hashtags and links as strings. A person
- * opens their profile, a hashtag its feed, a link's note its thread, each by an id handed out here. `h`: { profileOf, npubOf }.
+ * The Vault search (useVaultSearch's { text, found, busy }) -> { data, routes }: your posts, replies, articles, media,
+ * reposts, likes and bookmarks as the signed events, hashtags and links as strings. A hashtag opens its feed, a link's
+ * note its thread, each by an id handed out here. `h`: { profileOf, npubOf }.
  */
 export function vaultSearchAnswer(s, trusted, h, routes = new Map()) {
   const text = String(s?.text ?? "")
@@ -52,14 +52,7 @@ export function vaultSearchAnswer(s, trusted, h, routes = new Map()) {
   data.sections = SECTIONS.map(sec => {
     const all = f[sec.id] ?? []
     let kind = "events", rows
-    if (sec.id === "people") {
-      kind = "people"
-      rows = all.filter(pk => HEX.test(pk)).slice(0, SEARCH_CAP).map(pk => {
-        routes.set(pk, `#/profile/${pk}`)
-        const p = h.profileOf(pk), npub = h.npubOf(pk), nip05 = typeof p?.nip05 === "string" ? p.nip05.replace(/^_@/, "") : ""
-        return { id: pk, name: nameOf(p) || `${npub.slice(0, 16)}…`, sub: String(nip05 || `${npub.slice(0, 12)}…${npub.slice(-6)}`).slice(0, 120), about: typeof p?.about === "string" ? cut(p.about.trim()) : "", picture: trusted(pk) ? https(p?.picture) : "" }
-      })
-    } else if (sec.id === "hashtags") {
+    if (sec.id === "hashtags") {
       kind = "tags"
       rows = all.filter(t => TAG.test(t)).slice(0, SEARCH_CAP).map(t => { routes.set(`tag:${t}`, `#/feed?tag=${encodeURIComponent(t.toLowerCase())}`); return { id: `tag:${t}`, tag: t } })
     } else if (sec.id === "links") {
