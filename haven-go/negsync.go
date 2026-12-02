@@ -542,7 +542,7 @@ func (s *outboxNegStore) Publish(ctx context.Context, ev nostr.Event) error {
 		log.Println("🚫 error importing synced owner event", ev.ID, ":", err)
 		return err
 	}
-	slog.Debug("📤 imported owner event (negentropy)", "kind", ev.Kind, "id", ev.ID)
+	logOwnerStored(ev.Kind, ev.ID, "negentropy")
 	if s.advance != nil {
 		s.advance(ev.CreatedAt)
 	}
