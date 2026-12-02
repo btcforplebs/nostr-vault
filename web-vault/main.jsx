@@ -33,7 +33,7 @@ import { startAppearance } from "./src/net/appearance.js"
 import { startAccent } from "./src/net/accent.js"
 import { startAccentIcon } from "./src/net/accent-icon.js"
 import { startPostStyle } from "./src/net/post-style.js"
-import { ComposeScreen, ProfileScreen, PersonScreen, SearchScreen, NotificationsScreen, ThreadScreen, MessagesScreen, ConversationScreen, VaultScreen, AccountsScreen, WalletScreen, WotScreen, BookmarksScreen, EmojiScreen, RelayScreen, DesktopShell, VaultDashboard } from "./src/screens/lazy-screens.js"
+import { ComposeScreen, ProfileScreen, PersonScreen, NotificationsScreen, ThreadScreen, MessagesScreen, ConversationScreen, VaultScreen, AccountsScreen, WalletScreen, WotScreen, BookmarksScreen, EmojiScreen, RelayScreen, DesktopShell, VaultDashboard } from "./src/screens/lazy-screens.js"
 import { setDeskLayout, forgetOldSwitch, DESK_NAPPLETS } from "./src/napplet/flag.js"
 import { warmScreens } from "./src/screens/warm-screens.js"
 import { GuestApp } from "./src/guest/GuestApp.jsx"
@@ -48,19 +48,20 @@ import { FloatingPlayer } from "./src/readers/FloatingPlayer.jsx"
 import { watchUpdates } from "./src/sw-update.js"
 import { VaultReady } from "./src/components/VaultReady.jsx"
 import { hasLocalData, markPrepared, prepareVault, wasPrepared } from "./src/net/vault-ready.js"
-import { deskModeFor, deskRedirect, phoneRedirect, isListHash, withParam } from "./src/desktop/routes.js"
+import { deskModeFor, deskRedirect, phoneRedirect, isListHash, withParam, searchRedirect } from "./src/desktop/routes.js"
 import "./src/styles/app.css"
 import "./src/styles/quotes.css"
 import "./src/styles/dms.css"
 import "./src/styles/settings.css"
 import "./src/styles/boot-sheets.js" // after app.css: the sheets the boot components would add later (styles/boot-sheets.js)
 import { NotifyWatch } from "./src/components/useNotifyWatch.js"
+import { LiveRingHost } from "./src/components/LiveRingHost.jsx"
 import { CallOverlay } from "./src/components/calls/CallOverlay.jsx"
 import { isDashboardOpen } from "./src/net/dashboard-route.js"
 
 // The old napplet preview switch (?napplets=1 in a bookmark, the stored tick) is gone: the layout decides (plan step 11).
 forgetOldSwitch()
-const ROUTES = ["feed", "search", "wot", "notifications", "compose", "profile", "relay", "thread", "messages", "dm", "vault", "bookmarks", "emoji", "settings", "accounts", "wallet", ...(BOX ? ["box"] : [])]
+const ROUTES = ["feed", "wot", "notifications", "compose", "profile", "relay", "thread", "messages", "dm", "vault", "bookmarks", "emoji", "settings", "accounts", "wallet", ...(BOX ? ["box"] : [])]
 // "#/thread/<id>" -> { route: "thread", arg: "<id>" }; "#/profile/<pubkey>" is someone else's profile.
 // One Vault W1: on a box, #/relay and #/box are the Vault Dashboard (src/box/mode.js boxDashboardRedirect).
 if (BOX && globalThis.location) {
@@ -89,6 +90,8 @@ if (loadSession() && !BOX) preloadHaven() // a box's vault is the box: no haven.
 // the phone's thread screen on a narrow one. `lastList` is the list screen a thread or Compose opens over.
 let lastList = null
 function settle(mode) {
+  const old = searchRedirect(location.hash) // Search left the tab bar (Logen 12-02): its address opens the WoT search
+  if (old) history.replaceState(history.state, "", old)
   const fix = mode === "phone" ? phoneRedirect(location.hash) : deskRedirect(location.hash, lastList)
   if (fix) history.replaceState(history.state, "", fix)
   // The dashboard sheet (?sheet=dashboard) is over the list, not part of it: a note opened later doesn't reopen it.
@@ -304,17 +307,18 @@ function App() {
   const ctx = { vault, session, signer, account, signOut, reloadAccount }
   setActionContext(ctx)
   setMeshPeople(session.pubkey, account.follows) // whose note photos may load over FIPS (MediaImage)
-  const other = route === "profile" && arg && arg !== session.pubkey // someone else's profile, reached from Search
+  const other = route === "profile" && arg && arg !== session.pubkey // someone else's profile: lights WoT
   const desk = mode !== "phone"
   // The relay screen stays mounted (its FIPS panel finds its elements once, by id), in the same place in both layouts.
   return (
     <div class={desk ? "app desk-app" : "app"}>
       <NotifyWatch ctx={ctx} />
+      <LiveRingHost ctx={ctx} />
       {!signer?.readOnly && <CallOverlay ctx={ctx} />}
       {desk ? <DesktopShell ctx={ctx} mode={mode} hash={location.hash} lastList={lastList} /> : <PhoneScreens ctx={ctx} route={route} arg={arg} other={other} />}
       {/* A box has its own mesh and no in-page relay: #/relay and #/box open the Vault Dashboard instead (boxRedirect). */}
       {!BOX && <div class="relay-host" hidden={route !== "relay"}>{relayShown && <RelayScreen ctx={ctx} log={log} />}</div>}
-      {!desk && (route === "feed" || route === "search" || route === "profile" && !other) && !signer?.readOnly && <PostButton />}
+      {!desk && (route === "feed" || route === "profile" && !other) && !signer?.readOnly && <PostButton />}
       {!desk && <TabBar ctx={ctx} route={tabOf(route, other)} pubkey={session.pubkey} />}
       <FloatingPlayer />
       {/* On a box the dashboard is the box's (One Vault W1), which the Dashboard napplet doesn't show. */}
@@ -335,10 +339,9 @@ function PhoneScreens({ ctx, route, arg, other }) {
       {route === "compose" && <ComposeScreen ctx={ctx} />}
       {route === "profile" && (other ? <PersonScreen key={arg} ctx={ctx} pubkey={arg} /> : <ProfileScreen ctx={ctx} />)}
       {route === "wot" && <WotScreen ctx={ctx} pubkey={/^[0-9a-f]{64}$/.test(arg) ? arg : undefined} />}
-      {route === "search" && <SearchScreen ctx={ctx} onProfile={pk => { location.hash = `#/profile/${pk}` }} />}
       {route === "notifications" && <NotificationsScreen ctx={ctx} vaultMenu />}
       {route === "thread" && <ThreadScreen key={arg} ctx={ctx} id={arg} />}
-      {route === "messages" && <MessagesScreen ctx={ctx} vaultMenu />}
+      {route === "messages" && <MessagesScreen ctx={ctx} />}
       {route === "bookmarks" && <BookmarksScreen ctx={ctx} />}
       {route === "emoji" && <EmojiScreen ctx={ctx} />}
       {route === "dm" && <ConversationScreen key={arg} ctx={ctx} peer={arg} />}

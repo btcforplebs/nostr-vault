@@ -6,7 +6,6 @@ import { LiveVault } from "./LiveVault.jsx"
 import { WotMini } from "./WotMini.jsx"
 import { MessagesPeek } from "./MessagesPeek.jsx"
 import { MyDevices } from "./MyDevices.jsx"
-import { LiveNow } from "./LiveNow.jsx"
 import { OnThisDay } from "./OnThisDay.jsx"
 
 export const PANELS = [
@@ -14,7 +13,6 @@ export const PANELS = [
   { id: "wot-mini", name: "Web of Trust", Panel: WotMini },
   { id: "messages", name: "Messages", Panel: MessagesPeek },
   { id: "my-devices", name: "My devices", Panel: MyDevices },
-  { id: "live-now", name: "Live now", Panel: LiveNow },
   { id: "on-this-day", name: "On this day", Panel: OnThisDay },
 ]
 export { PANEL_IDS } from "./panel-ids.js"

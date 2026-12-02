@@ -11,13 +11,13 @@ import { FeedScreen } from "../screens/FeedScreen.jsx"
 import { SettingsScreen } from "../screens/SettingsScreen.jsx"
 // Every other screen comes as its own chunk, when it is first shown (screens/lazy.jsx), the same wrappers the phone
 // layout uses: the boot bundle carries the desktop layout and the Feed, not Compose's editors or the Vault's gallery.
-import { ComposeScreen, ProfileScreen, PersonScreen, SearchScreen, NotificationsScreen, ThreadScreen, MessagesScreen, ConversationScreen, VaultScreen, AccountsScreen, WalletScreen, WotScreen, BookmarksScreen, EmojiScreen, ReaderPane, WotPane, MessagesPane, SettingsPane } from "../screens/lazy-screens.js"
+import { ComposeScreen, ProfileScreen, PersonScreen, NotificationsScreen, ThreadScreen, MessagesScreen, ConversationScreen, VaultScreen, AccountsScreen, WalletScreen, WotScreen, BookmarksScreen, EmojiScreen, ReaderPane, WotPane, MessagesPane, SettingsPane } from "../screens/lazy-screens.js"
 import { drawsHere as settingsInNapplet } from "../napplet/settings-answer.js"
 import { nappletsOn } from "../napplet/flag.js"
 import { readerOpenFor } from "../napplet/reader-intents.js"
 import { NAPPLET_KEY_EVENT, READER_CMD_EVENT, ROW_CMDS } from "../napplet/napplet-keys.js"
 import { compose } from "../net/actions.js"
-import { parseHash, withParam, sideOf, SPLIT, FULL } from "./routes.js"
+import { parseHash, withParam, sideOf, SPLIT, FULL, WOT_FIND_HASH } from "./routes.js"
 import { keyCommand, SHEET } from "./keys.js"
 import { noteById } from "./noteIndex.js"
 import { Sidebar } from "./Sidebar.jsx"
@@ -34,7 +34,7 @@ import "../styles/desktop.css"
 import "../styles/vault-light.css"
 
 const HEX = /^[0-9a-f]{64}$/
-const LABEL = { feed: "Feed", search: "Search", profile: "Profile", vault: "Vault", messages: "Messages", notifications: "Notifications", settings: "Settings", wot: "WoT", relay: "Who Can Reach You" }
+const LABEL = { feed: "Feed", profile: "Profile", vault: "Vault", messages: "Messages", notifications: "Notifications", settings: "Settings", wot: "WoT", relay: "Who Can Reach You" }
 const ROW = ".note, .dm-row, .person-row, .settings-row, .media-tile, .vault-thumb"
 const OVERLAY = "dialog[open], .dash-sheet, .ctx-menu, .side-pop, .vault-menu-list, .more-menu, .zap-picker, #mention-picker"
 
@@ -79,23 +79,19 @@ export function DesktopShell({ ctx, mode, hash, lastList }) {
   // With the napplets off (napplet/flag.js), all of these are the phone's own screens instead.
   const napplets = nappletsOn()
   const mine = napplets && view.route === "profile" && !other
-  // Bookmarks (plan step 6a, reader-bookmarks.js), Notifications (6b, reader-notifications.js) and Search (7,
-  // reader-search.js), whose source stays mounted once opened, so going back keeps the results.
+  // Bookmarks (plan step 6a, reader-bookmarks.js) and Notifications (6b, reader-notifications.js).
   const marks = napplets && view.route === "bookmarks"
   const notifs = napplets && view.route === "notifications"
-  const finding = napplets && view.route === "search"
   // And the Vault's list pages (plan step 8a, reader-vault.js). Media stays the Media napplet's page (VaultScreen).
   const vaultMode = view.route === "vault" ? (view.arg || null) : null
   const vaulting = napplets && view.route === "vault" && vaultMode !== "media"
-  const inReader = view.route === "feed" || mine || marks || notifs || finding || vaulting
-  // The Reader (or, napplets off, the Feed and Search screens) stays mounted once opened, so going back to it keeps
-  // the list, its results and where you were.
-  const [kept, setKept] = useState({ feed: inReader, finding, search: !napplets && view.route === "search" })
-  useEffect(() => { if (finding && !kept.finding) setKept(was => ({ ...was, finding: true })) }, [finding])
+  const inReader = view.route === "feed" || mine || marks || notifs || vaulting
+  // The Reader (or, napplets off, the Feed screen) stays mounted once opened, so going back to it keeps the list and
+  // where you were.
+  const [kept, setKept] = useState({ feed: inReader })
   useEffect(() => { if (inReader && !kept.feed) setKept(was => ({ ...was, feed: true })) }, [inReader])
-  useEffect(() => { if (!napplets && view.route === "search" && !kept.search) setKept(was => ({ ...was, search: true })) }, [view.route])
   // The screen a person was opened from names the crumb back to it.
-  const from = useRef("search")
+  const from = useRef("wot")
   if (!other && LABEL[view.route]) from.current = view.route
 
   const closeDetail = () => {
@@ -114,14 +110,12 @@ export function DesktopShell({ ctx, mode, hash, lastList }) {
   const readerOpen = mine ? { archetype: "profile", action: "open", payload: { pubkey: me } }
     : marks ? { archetype: "feed", action: "open", payload: { list: "bookmarks" } }
     : notifs ? { archetype: "feed", action: "open", payload: { list: "notifications" } }
-    : finding ? { archetype: "feed", action: "open", payload: { list: "search" } }
     : vaulting ? { archetype: "feed", action: "open", payload: { list: "vault" } }
     : readerOpenFor("feed", "", hash)
   const list = (
     <>
-      {kept.feed && <div class="desk-pane" hidden={listKey !== "feed"}>{napplets ? <ReaderPane ctx={ctx} open={readerOpen} notifications={notifs} search={!!kept.finding} vault={vaulting ? (vaultMode ?? true) : null} beside={openBeside} openId={note ?? ""} fullCompose /> : <FeedScreen ctx={ctx} />}</div>}
-      {kept.search && <div class="desk-pane" hidden={listKey !== "search"}><SearchScreen ctx={ctx} onProfile={pk => { location.hash = `#/profile/${pk}` }} /></div>}
-      {listKey !== "feed" && listKey !== "search" && (
+      {kept.feed && <div class="desk-pane" hidden={listKey !== "feed"}>{napplets ? <ReaderPane ctx={ctx} open={readerOpen} notifications={notifs} vault={vaulting ? (vaultMode ?? true) : null} beside={openBeside} openId={note ?? ""} fullCompose /> : <FeedScreen ctx={ctx} />}</div>}
+      {listKey !== "feed" && (
         <div class="desk-pane" key={listKey}>
           {other && <div class="desk-crumb"><button type="button" class="small" onClick={() => history.back()}>‹ {LABEL[from.current] ?? "Back"}</button></div>}
           {other ? <PersonScreen key={view.arg} ctx={ctx} pubkey={view.arg} />
@@ -311,13 +305,7 @@ function useShortcuts(o) {
           if (!r || (document.activeElement !== r && document.activeElement !== document.body)) return false
           return openRow(r)
         }
-        case "search": {
-          location.hash = "#/search"
-          // The Search pane mounts on its first visit, so the field may take a few frames to exist.
-          let tries = 0
-          const focus = () => { const el = document.querySelector(".desk-pane:not([hidden]) .search-form input"); if (el) el.focus(); else if (++tries < 30) requestAnimationFrame(focus) }
-          return requestAnimationFrame(focus)
-        }
+        case "search": location.hash = WOT_FIND_HASH; return // the WoT page's global search (Search left, Logen 12-02)
         case "go": location.hash = `#/${c.arg}`; return
         case "compose": if (s.ctx.signer?.readOnly) return false; location.hash = "#/compose"; return
         case "reply": {

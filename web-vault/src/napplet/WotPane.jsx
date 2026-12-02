@@ -20,6 +20,8 @@ import { usePaneNapplet } from "./usePaneNapplet.js"
 import { holdDark } from "../net/appearance.js"
 import { followersOfAmong } from "../net/nuclear-unfollow.js"
 import { NuclearPanel } from "../screens/WotNuclear.jsx"
+import { WotSearch } from "../screens/WotSearch.jsx"
+import { spendFind } from "../screens/wot-find.js"
 import "./napplet.css"
 
 const HEX = /^[0-9a-f]{64}$/
@@ -63,6 +65,12 @@ export function WotPane({ ctx, open = null, root = null, nuke = null }) {
   // (WotScreen.jsx), kept only while they're in the middle.
   const theirRoot = HEX.test(root ?? "") && root !== me ? root : null
   const [frame, setFrame] = useState(null) // { root, ring, lists }
+  // The global search over the globe (Logen 12-02, the phone's WotSearch.jsx): the napplet's Find asks for it
+  // (napplet:wot/find), as do the "/" key and an old #/search link (#/wot?find=1).
+  const [finding, setFinding] = useState(() => spendFind())
+  useEffect(() => { if (spendFind()) setFinding(true) })
+  // A person picked: in your web, the napplet turns to them and opens their card (#/wot/<hex>); anyone else, their profile.
+  const pickFound = pk => { setFinding(false); location.hash = web?.layerOf(pk) || pk === me ? `#/wot/${pk}` : `#/profile/${pk}` }
   useEffect(() => {
     setFrame(null)
     if (!theirRoot) return
@@ -99,6 +107,7 @@ export function WotPane({ ctx, open = null, root = null, nuke = null }) {
     handlers: [
       { id: "shell-profile", title: "Profile", archetype: "profile", actions: ["open"], conventions: [], deliver: p => { if (!HEX.test(p?.pubkey ?? "")) return { ok: false, error: "not a pubkey" }; location.hash = `#/profile/${p.pubkey}`; return { ok: true } } },
       { id: "shell-wot", title: "Web of Trust", archetype: "wot", actions: ["refresh"], conventions: [], deliver: () => { setRound(r => r + 1); return { ok: true } } },
+      { id: "shell-wot-find", title: "Search", archetype: "wot", actions: ["find"], conventions: [], deliver: () => { setFinding(true); return { ok: true } } },
       // See their web, and back to you: an address, so Back steps along the trail as on the classic tab.
       { id: "shell-wot-web", title: "Their web", archetype: "wot", actions: ["web"], conventions: [], deliver: p => {
         if (!HEX.test(p?.pubkey ?? "")) return { ok: false, error: "not a pubkey" }
@@ -151,6 +160,7 @@ export function WotPane({ ctx, open = null, root = null, nuke = null }) {
     <main class="screen wot-pane">
       {note && <p class="muted small napplet-note" role="status">{note}</p>}
       <div class="napplet-host wot-host" ref={host} />
+      {finding && <div class="wot-pane-find wot" data-theme="dark"><WotSearch ctx={ctx} web={web} me={me} profilesIn={profilesIn} onPick={pickFound} onClose={() => setFinding(false)} /></div>}
       {nukeTarget && <NuclearPanel key={nukeTarget} ctx={ctx} target={nukeTarget} cut={cut} missing={lists ? missingLists(follows) : 0} />}
     </main>
   )

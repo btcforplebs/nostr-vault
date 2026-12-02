@@ -104,7 +104,7 @@ export function ChatRow({ ctx, row: r, onMuted }) {
   const profile = o.profile
   return (
     <div class={r.zap ? "live-row zap" : "live-row"}>
-      {profile ? <a href={profile} class="live-face" aria-label={`Open ${nameOf(r.who)}'s profile`}><Avatar pubkey={r.who} size={22} load={false} /></a>
+      {profile ? <a href={profile} class="live-face" aria-label={`Open ${nameOf(r.who)}'s profile`}><Avatar pubkey={r.who} size={22} load={false} liveTap={false} /></a>
         : <span class="live-face live-bolt" aria-hidden="true">⚡</span>}
       {r.zap && <span class="live-sats">⚡ {r.sats > 0 ? formatSats(r.sats) : ""}</span>}
       {profile ? <a class="live-who" href={profile}><AuthorName pubkey={r.who} /></a> : <span class="live-who">{o.label}</span>}

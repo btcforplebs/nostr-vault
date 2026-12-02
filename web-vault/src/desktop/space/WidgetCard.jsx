@@ -1,7 +1,7 @@
 // One of our Your space panels drawn as a card (plan NV_WEB_ONE_PLAN.md step 4), while napplets are on (flag.js): the
 // shell draws the header (icon, name, count, collapse or the edit tools), our widget napplet draws the body in its own
 // walled-off frame (first-party.js widgetFor), and the shell answers what it asks (widget-answers.js) through
-// shell-answered intents. Live now and On this day are read on ask; the other four by the panels' own hooks
+// shell-answered intents. On this day is read on ask; the other four by the panels' own hooks
 // (widget-sources.jsx), which also set the header's badge, and their clicks open only routes the shell kept
 // (napplet:space/open). The footer link is the shell's. Same cost rules as an app card (AppCard.jsx): a frame slot
 // from frames.js, none while the columns are edited, and a collapsed card's frame closes after a minute. Napplets off: the panel itself (panels.js).
@@ -9,15 +9,11 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks"
 import { usePaneNapplet } from "../../napplet/usePaneNapplet.js"
 import { widgetFor } from "../../napplet/first-party.js"
 import { getBlocks } from "../../net/blocks.js"
-import { fetchProfiles, getProfile } from "../../net/profiles.js"
-import { DEFAULT_RELAYS, PROFILE_RELAYS, uniq } from "../../net/pool.js"
-import { LiveSheet } from "../../readers/LiveEmbed.jsx"
 import { Icon } from "../icons.jsx"
-import { liveNow } from "./live-now.js"
 import { readOnThisDay } from "./on-this-day.js"
 import { claimFrame, whenFree } from "./frames.js"
 import { CARD_ICON } from "./card-icons.js"
-import { surfaceAnswer, fitHeight, countOf, liveNowData, thisDayData, noteRoute, openRoute, sameBadge } from "./widget-answers.js"
+import { surfaceAnswer, fitHeight, countOf, thisDayData, noteRoute, openRoute, sameBadge } from "./widget-answers.js"
 import { SOURCES } from "./widget-sources.jsx"
 import { CLOSE_AFTER_MS } from "./AppCard.jsx"
 import "../../napplet/napplet.css"
@@ -63,7 +59,7 @@ function answersFor(id, ctx, state, ui, pipe) {
   const base = [
     { archetype: "shell", actions: ["surface"], deliver: () => ({ data: surfaceAnswer(state().size, state().side) }) },
     { archetype: "card", actions: ["height"], deliver: p => { ui.height(fitHeight(p?.height)); return {} } },
-    { archetype: "card", actions: ["count"], deliver: p => { const c = countOf(p?.count); ui.badge(c ? { text: String(c), label: id === "live-now" ? `${c} live` : String(c) } : null); return {} } },
+    { archetype: "card", actions: ["count"], deliver: p => { const c = countOf(p?.count); ui.badge(c ? { text: String(c), label: String(c) } : null); return {} } },
   ]
   if (SOURCE_ASK[id]) {
     return [...base,
@@ -72,27 +68,6 @@ function answersFor(id, ctx, state, ui, pipe) {
         const to = openRoute(pipe.routes, p?.id)
         if (!to) return { ok: false, error: "not a row this card shows" }
         location.hash = to
-        return {}
-      } },
-    ]
-  }
-  if (id === "live-now") {
-    const streams = new Map() // address -> stream, only the ones this card was handed
-    return [...base,
-      { archetype: "space", actions: ["livenow"], deliver: async () => {
-        await accountLoaded(ctx)
-        const follows = ctx.account.follows.filter(pk => pk !== me())
-        const list = follows.length ? await liveNow({ me: me(), follows, readRelays: ctx.account.relays.read, blocked: getBlocks().blocked }) : []
-        if (list.length) await fetchProfiles(ctx.vault, list.map(s => s.host), uniq([...ctx.account.relays.read, ...DEFAULT_RELAYS, ...PROFILE_RELAYS]), { save: false }).catch(() => {})
-        const data = liveNowData(list, getProfile, follows.length > 0)
-        streams.clear()
-        for (const s of list) if (data.rows.some(r => r.address === s.address)) streams.set(s.address, s)
-        return { data }
-      } },
-      { archetype: "live", actions: ["open"], deliver: p => {
-        const s = streams.get(p?.address)
-        if (!s) return { ok: false, error: "not a stream this card shows" }
-        ui.play(s)
         return {}
       } },
     ]
@@ -109,12 +84,6 @@ function answersFor(id, ctx, state, ui, pipe) {
     ]
   }
   return base
-}
-
-/** Waits (at most ACCOUNT_WAIT_MS) for the account's follows, so a card opened at start doesn't say "follow people". */
-const ACCOUNT_WAIT_MS = 15_000
-async function accountLoaded(ctx) {
-  for (const t0 = Date.now(); !ctx.account.loaded && Date.now() - t0 < ACCOUNT_WAIT_MS;) await new Promise(r => setTimeout(r, 250))
 }
 
 /** Tells the card to ask again (inc nv.card.again) when what it shows may have changed, as the panels re-read. */
@@ -156,10 +125,9 @@ export function WidgetCard({ ctx, id, name, open, editing, tools, size = null, s
   const setBadge = useMemo(() => next => setBadgeNow(was => (sameBadge(was, next) ? was : next)), [])
   const pipe = useMemo(makePipe, [])
   const Source = SOURCES[id]
-  const [playing, setPlaying] = useState(null)
   const now = useRef({ size, side })
   now.current = { size: full ? "L" : size, side }
-  const ui = useMemo(() => ({ height: setFit, badge: setBadge, play: setPlaying }), [])
+  const ui = useMemo(() => ({ height: setFit, badge: setBadge }), [])
   const put = useMemo(() => ({ data, routes, badge }) => { setBadge(badge); pipe.put(data, routes) }, [])
   useEffect(() => {
     if (open && !editing) { setWanted(true); return }
@@ -183,7 +151,7 @@ export function WidgetCard({ ctx, id, name, open, editing, tools, size = null, s
         <span class="sp-icon"><Icon d={CARD_ICON[id]} size={15} /></span>
         <h3>{name}</h3>
         {id === "live-vault" && <span class="sp-live" title="New lines come in while this page is open"><span class="sp-pulse" />Live</span>}
-        {badge && <span class={badge.cls ?? (id === "live-now" ? "ln-count" : "sp-count")} role="img" aria-label={badge.label}>{badge.text}</span>}
+        {badge && <span class={badge.cls ?? "sp-count"} role="img" aria-label={badge.label}>{badge.text}</span>}
         {tools}
       </header>
       {wanted && (
@@ -194,7 +162,6 @@ export function WidgetCard({ ctx, id, name, open, editing, tools, size = null, s
       )}
       {shown && CARD_FOOT[id] && <a class="sp-foot" href={CARD_FOOT[id][0]}>{CARD_FOOT[id][1]}</a>}
       {Source && <Source ctx={ctx} open={shown} put={put} />}
-      {playing && <LiveSheet ctx={ctx} stream={playing} onClose={() => setPlaying(null)} />}
     </section>
   )
 }

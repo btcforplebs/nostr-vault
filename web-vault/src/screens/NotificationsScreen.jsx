@@ -19,7 +19,7 @@ import { zapWords } from "../net/outside-switch.js"
 
 export { Faces, Who, MAX_FACES } from "../components/ActivityFaces.jsx"
 
-/** `vaultMenu`: on a phone it is one of the Vault's pages and wears the Vault menu top left (VaultPagesMenu.jsx), as Messages does. */
+/** `vaultMenu`: on a phone it is one of the Vault's pages and wears the Vault menu top left (VaultPagesMenu.jsx). */
 export function NotificationsScreen({ ctx, vaultMenu = false }) {
   const { session } = ctx
   const [filter, setFilter] = useState("all") // "all" | "mentions" (VaultToolbar: All / Mentions)

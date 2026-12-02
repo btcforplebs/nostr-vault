@@ -63,7 +63,7 @@ test("sidebar rows light for their screens", () => {
   assert.equal(sideOf("dm"), "messages")
   for (const r of ["settings", "accounts", "wallet"]) assert.equal(sideOf(r), "settings")
   assert.equal(sideOf("relay"), "vault")
-  assert.equal(sideOf("profile", true), "search")
+  assert.equal(sideOf("profile", true), "wot", "someone else's profile lights WoT (Logen 12-02)")
   assert.equal(sideOf("compose"), null)
 })
 

@@ -352,7 +352,10 @@ $("back").onclick = () => {
   note(!followsBackOn ? "Follow you back off" : k === 0 ? "None of your follows follow you back" : k === 1 ? "1 follows you back" : `${k.toLocaleString()} follow you back`, 2000)
   place()
 }
-$("find").onclick = () => { $("search").hidden = !$("search").hidden; if (!$("search").hidden) $("q").focus() }
+// Find opens the shell's global search over the globe (Logen 12-02); a shell that does not answer napplet:wot/find
+// still gets the in-web names panel.
+const toggleFind = () => { $("search").hidden = !$("search").hidden; if (!$("search").hidden) $("q").focus() }
+$("find").onclick = async () => { const r = await n.intent?.invoke("napplet:wot/find", { payload: {} }).catch(() => null); if (!r?.ok) toggleFind() }
 $("q").oninput = () => $("results").replaceChildren(...findPeople(web, names, $("q").value).map(pk => { const li = document.createElement("li"), b = document.createElement("button"); b.textContent = `${nameOf(pk)} · ${{ follow: scene?.whose ? `${scene.whose} follows` : "you follow", extended: "vouched", further: "further out" }[web.layerOf(pk)]}`; b.onclick = () => open(pk); li.append(b); return li }))
 $("again").onclick = () => { note("Reading your follows' lists again…"); n.intent?.invoke("napplet:wot/refresh", { payload: {} }).catch(() => {}) }
 let noteTimer = null

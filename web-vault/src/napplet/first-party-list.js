@@ -9,7 +9,6 @@ export const COMPOSE_DTAG = "nv-compose"
 export const MEDIA_DTAG = "nv-media"
 export const WOT_DTAG = "nv-wot"
 export const MESSAGES_DTAG = "nv-messages"
-export const LIVE_NOW_DTAG = "nv-live-now"
 export const ON_THIS_DAY_DTAG = "nv-on-this-day"
 export const LIVE_VAULT_DTAG = "nv-live-vault"
 export const WOT_MINI_DTAG = "nv-wot-mini"
@@ -38,8 +37,6 @@ export const FIRST_PARTY_LIST = [
     summary: "Your direct messages, through the shell's NAP-DM: it holds the keys, this only sees text." },
   // One plan step 4: today's Your space cards as cards (widgets). The shell answers what each draws (widget-answers.js)
   // through shell-answered intents, so the rules stay the panels' own; the card's header is the shell's.
-  { dTag: LIVE_NOW_DTAG, title: "Live now", file: "live-now", pane: true, widget: ["S", "M", "L"], card: "live-now", domains: ["resource", "intent", "inc", "theme"], intents: [],
-    summary: "Streams from people you follow that are on air." },
   { dTag: ON_THIS_DAY_DTAG, title: "On this day", file: "on-this-day", pane: true, widget: ["S", "M", "L"], card: "on-this-day", domains: ["intent", "inc", "theme"], intents: [],
     summary: "Your own notes from this date one and two years ago, read from your vault." },
   { dTag: LIVE_VAULT_DTAG, title: "Live Vault", file: "live-vault", pane: true, widget: ["S", "M", "L"], card: "live-vault", domains: ["resource", "intent", "inc", "theme"], intents: [],

@@ -58,6 +58,8 @@ button.small { min-height: 34px; padding: 0 14px; font: var(--t-foot); font-weig
 
 .avatar { border-radius: 50%; object-fit: cover; flex: none; display: block; background: var(--s2); }
 .avatar.ring { box-shadow: 0 0 0 3px var(--bg), 0 0 0 5px var(--accent-dark); }
+/* On air (components/useLiveRing.js): the red ring, as the iPhone's LiveAvatarRing; a click opens the stream. */
+.avatar.live-ring, .avatar.ring.live-ring { box-shadow: 0 0 0 2px #ff3b30; cursor: pointer; }
 
 /* Compose. */
 .compose { display: block; width: calc(100% - 2 * var(--gutter)); margin: 4px var(--gutter) 12px; min-height: 160px; resize: vertical;

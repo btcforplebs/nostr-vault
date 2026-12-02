@@ -16,10 +16,10 @@ const A = "a".repeat(64), B = "b".repeat(64)
 const keys = r => r.map(pinKey)
 const sections = r => r.filter(p => p.type === "section").map(p => p.id)
 
-test("the default pins are every section in the doc's order; the web's rail draws seven of them (Notifications has its own row, parity #31)", () => {
-  assert.deepEqual(SECTION_IDS, ["feed", "search", "profile", "wot", "vault", "messages", "notifications", "relay", "settings"])
+test("the default pins are every section, Messages where Search was (Logen 12-02); the rail draws six (Notifications has its own row, parity #31)", () => {
+  assert.deepEqual(SECTION_IDS, ["feed", "messages", "profile", "wot", "vault", "notifications", "relay", "settings"])
   assert.deepEqual(defaultPins(), SECTION_IDS.map(id => ({ type: "section", id })))
-  assert.deepEqual(RAIL_SECTIONS, ["feed", "search", "profile", "wot", "vault", "messages", "notifications"])
+  assert.deepEqual(RAIL_SECTIONS, ["feed", "messages", "profile", "wot", "vault", "notifications"])
   assert.deepEqual(shownPins(defaultPins()).map(p => p.id), RAIL_SECTIONS)
 })
 
@@ -58,12 +58,25 @@ test("normalizePins: bad entries and repeats drop out, unknown types and section
 
 test("sections can move, not go: a missing one comes back after the section before it", () => {
   const r = normalizePins([{ type: "section", id: "vault" }, { type: "hashtag", t: "x" }, { type: "section", id: "feed" }])
-  assert.equal(sections(r).length, 9, "every section is there")
-  // messages and the ones after it follow vault (the section before them that is there); search, profile and wot
-  // follow feed, the one before them.
-  assert.deepEqual(keys(r), ["section:vault", "section:messages", "section:notifications", "section:relay", "section:settings",
-    "hashtag:x", "section:feed", "section:search", "section:profile", "section:wot"])
+  assert.equal(sections(r).length, 8, "every section is there")
+  // notifications and the ones after it follow vault (the section before them that is there); messages, profile and
+  // wot follow feed, the one before them.
+  assert.deepEqual(keys(r), ["section:vault", "section:notifications", "section:relay", "section:settings",
+    "hashtag:x", "section:feed", "section:messages", "section:profile", "section:wot"])
   assert.equal(unpin(r, "section:vault"), r, "a section is never taken off")
+})
+
+test("a saved Search pin is Messages in its spot, once; Messages leaves where it was; a layout without Search keeps Messages put", () => {
+  const r = normalizePins([{ type: "section", id: "feed" }, { type: "section", id: "search", w: 1 }, { type: "hashtag", t: "x" }, { type: "section", id: "vault" }, { type: "section", id: "messages", n: 2 }])
+  assert.deepEqual(keys(r).filter(k => ["section:feed", "section:messages", "hashtag:x", "section:vault"].includes(k)), ["section:feed", "section:messages", "hashtag:x", "section:vault"])
+  assert.equal(keys(r)[1], "section:messages", "in Search's own spot, right after the Feed")
+  assert.equal(r.filter(p => p.id === "messages").length, 1)
+  assert.equal(r.find(p => p.id === "messages").n, 2, "the Messages pin as it was saved, moved")
+  assert.ok(!r.some(p => p.id === "search"))
+  const kept = normalizePins([{ type: "section", id: "vault" }, { type: "section", id: "messages" }, { type: "section", id: "feed" }])
+  const at = id => sections(kept).indexOf(id)
+  assert.ok(at("vault") < at("messages") && at("messages") < at("feed"), "no Search: Messages stays where the user put it")
+  assert.deepEqual(normalizePins(r), r, "settled: a second read changes nothing")
 })
 
 test("favourites past the 30th drop out; pin refuses a 31st, a repeat and a section", () => {
@@ -185,7 +198,9 @@ test("normalize is the doc's: what the iPad wrote survives a web round trip", ()
   const back = JSON.parse(JSON.stringify(normalize(ipad, PANEL_IDS)))
   // Every pin the iPad wrote, in its order (the sections it left out go back in between, per the doc).
   const wrote = new Set(ipad.pins.map(pinKey))
-  assert.deepEqual(back.pins.filter(p => wrote.has(pinKey(p))), ipad.pins)
+  // ...but Search, gone from the app (Logen 12-02), is Messages in the same spot.
+  const asNow = ipad.pins.map(p => (p.id === "search" ? { type: "section", id: "messages" } : p))
+  assert.deepEqual(back.pins.filter(p => wrote.has(pinKey(p)) || p.id === "messages"), asNow)
   assert.equal(back.deviceNote, "x")
   assert.equal(back.at, ipad.at)
 })

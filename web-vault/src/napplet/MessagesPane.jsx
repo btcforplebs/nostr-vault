@@ -12,7 +12,6 @@ import { DEFAULT_RELAYS, PROFILE_RELAYS, uniq } from "../net/pool.js"
 import { useMessages, SignerTrouble, AuthTrouble, OpenMore, BunkerNote } from "../screens/MessagesScreen.jsx"
 import { MESSAGES_DTAG } from "./first-party.js"
 import { usePaneNapplet } from "./usePaneNapplet.js"
-import { VaultPagesMenu } from "../screens/VaultPagesMenu.jsx"
 import { searchName } from "../screens/MessagesTools.jsx"
 import { dmLinkOf, openPayload } from "./dm-open.js"
 import { callHandlers } from "./call-intent.js"
@@ -21,7 +20,7 @@ import "./napplet.css"
 
 const HEX = /^[0-9a-f]{64}$/
 
-export function MessagesPane({ ctx, open = null, vaultMenu = false }) {
+export function MessagesPane({ ctx, open = null }) {
   const me = ctx.session.pubkey
   const { trouble, retry, refresh, more, messages } = useMessages(ctx)
   const { blocked } = useBlocks(ctx)
@@ -91,7 +90,6 @@ export function MessagesPane({ ctx, open = null, vaultMenu = false }) {
   return (
     <main class="screen messages-pane">
       {/* The phone's Messages page wears the Vault menu, as the classic one does; the desktop column doesn't. */}
-      {vaultMenu && <header class="screen-head"><VaultPagesMenu ctx={ctx} current="messages" /><h2 class="sr-only">Messages</h2></header>}
       <BunkerNote ctx={ctx} />
       <SignerTrouble trouble={trouble} retry={retry} />
       <AuthTrouble refresh={refresh} />
