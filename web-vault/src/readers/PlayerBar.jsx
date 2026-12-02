@@ -21,7 +21,7 @@ export function PlayerBar({ onOpen, onOpenLive, floating = false }) {
   const [s, setS] = useState(playerState)
   const [full, setFull] = useState(false)
   const [others, setOthers] = useState(hosted)
-  useEffect(() => onPlayer(setS), [])
+  useEffect(() => onPlayer(setS, { time: true }), []) // the progress line (and Now Playing's clock) follow the position
   useEffect(() => {
     if (floating) { hostListeners.add(setOthers); setOthers(hosted); return () => hostListeners.delete(setOthers) }
     hosted++; hostChanged()
