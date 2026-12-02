@@ -6,7 +6,7 @@ import assert from "node:assert/strict"
 import { FEEDBACK_KIND, REQUEST_KIND, RESULT_KIND, VERTEX_PUBKEY, VERTEX_RELAY, fetchVertexFollowers, forgetVertex, keptVertex, requestTemplate, setVertexLookups, vertexLookups, vertexReply } from "../src/net/vertex.js"
 import { fetchFollowers, keptFollowers, keptFromVertex, totalSettled } from "../src/net/followers.js"
 import { followersLabel } from "../src/components/outside-web.js"
-import { PRIVACY_SECTIONS, privacySwitch } from "../src/screens/settings/privacy-sections.js"
+import { PRIVACY_SECTIONS, VERTEX_SECTION, privacySwitch } from "../src/screens/settings/privacy-sections.js"
 import { settingsAnswer, settingsHandlers } from "../src/napplet/settings-answer.js"
 
 const T = "a".repeat(64), REQ = "f".repeat(64)
@@ -123,18 +123,19 @@ test("no Vertex answer: the largest relay count, as before; with the setting on 
   assert.equal(totalSettled(P, Date.now(), on), false, "on: Vertex is still asked")
 })
 
-test("never shown lower than the in-web count", () => {
-  assert.deepEqual(followersLabel({ inWeb: 600, total: 500 }), { inWeb: "600", total: "600" })
+test("on, the profile shows Vertex's count as M in network; off, the in-web count", () => {
+  assert.deepEqual(followersLabel({ inWeb: 600, total: 500, vertex: true }), { n: "500", words: "in network" })
+  assert.deepEqual(followersLabel({ inWeb: 600, total: 500 }), { n: "600", words: "in web of trust" })
 })
 
-test("Settings › Privacy: the Vertex switch is live, Fanfares stays off; the Reader's settings page matches", () => {
-  const [vertex, fanfares] = PRIVACY_SECTIONS
-  assert.deepEqual(privacySwitch(vertex, { vertex: () => true }), { on: true, can: true })
-  assert.deepEqual(privacySwitch(vertex, { vertex: () => false }), { on: false, can: true })
+test("Settings › Appearance: the Vertex switch is live; Privacy keeps only Fanfares, off; the Reader's settings page matches", () => {
+  const [fanfares] = PRIVACY_SECTIONS
+  assert.deepEqual(privacySwitch(VERTEX_SECTION, { vertex: () => true }), { on: true, can: true })
+  assert.deepEqual(privacySwitch(VERTEX_SECTION, { vertex: () => false }), { on: false, can: true })
   assert.deepEqual(privacySwitch(fanfares, { vertex: () => true }), { on: false, can: false })
   const W = { privacy: { sections: PRIVACY_SECTIONS, note: "n" } }
   const a = settingsAnswer("privacy", { vertex: true }, W)
-  assert.deepEqual(a.sections.map(s => [s.title, s.on, s.can]), [["Follower Counts from Vertex", true, true], ["Check Fanfares Articles", false, false]])
+  assert.deepEqual(a.sections.map(s => [s.title, s.on, s.can]), [["Check Fanfares Articles", false, false]])
   const set = []
   const h = settingsHandlers({ answer: () => a, keyPage: () => false, box: () => false, ctl: { set: (k, v) => set.push([k, v]) } })
   const deliver = h.find(x => x.actions[0] === "set").deliver

@@ -5,7 +5,7 @@ import { Badges } from "./Badges.jsx"
 import { useProfile } from "./useProfile.js"
 import { fetchFollowers, fetchFollowersInWeb, keptFollowers, totalSettled, webKey } from "../net/followers.js"
 import { vertexLookups } from "../net/vertex.js"
-import { FOLLOWERS_NOTE, followersLabel } from "./outside-web.js"
+import { followersLabel } from "./outside-web.js"
 import { MediaLightbox } from "./MediaLightbox.jsx"
 import { imageItem } from "../net/note-media.js"
 import { NoteText } from "./NoteText.jsx"
@@ -20,15 +20,15 @@ if (import.meta.env) import("../styles/profile.css")
  *  Following and Followers count only people inside your web (Logen 2026-11-27, your own profile and everyone
  *  else's): `follows` is the caller's in-web count, and `webKeys` (the gate's web, webKeysOf) are who Followers counts,
  *  asked for after the header is drawn (net/followers.js fetchFollowersInWeb); "—" until a relay counts it. Followers
- *  reads "N in your web · M total" (Logen 2026-12-01): "+" after N while `webReady` is false or relays are still
- *  counting, M every follower Vertex counts when Settings › Privacy has it on (with `signer`, a key kept here), else
- *  the largest relay count (fetchFollowers), left out until one answers; a tap says why (FOLLOWERS_NOTE). */
+ *  is one number (Logen 2026-12-02): "N in web of trust" with Follower Counts from Vertex off ("+" after N while
+ *  `webReady` is false or relays are still counting), "M in network" with it on (Vertex's count, asked with `signer`,
+ *  a key kept here, else the largest relay count until Vertex answers). */
 export function ProfileHeader({ pubkey, follows, webKeys = [], webReady = true, you = true, relation = "", signer = null, children }) {
   const p = useProfile(pubkey)
   const followers = useFollowers(pubkey, webKeys)
-  const total = useTotalFollowers(pubkey, signer)
-  const label = followersLabel({ inWeb: followers.n, total, partial: !webReady || !followers.done, fmt })
-  const [why, setWhy] = useState(false)
+  const vertex = vertexLookups()
+  const total = useTotalFollowers(pubkey, signer, vertex)
+  const label = followersLabel({ inWeb: followers.n, total, vertex, partial: !webReady || !followers.done, fmt })
   const npub = npubEncode(pubkey)
   // Offline, the banner URL fails: drop the img so the gradient shows, not a broken-image icon. Keyed on the URL so a newer one gets its chance.
   const [badBanner, setBadBanner] = useState("")
@@ -68,8 +68,7 @@ export function ProfileHeader({ pubkey, follows, webKeys = [], webReady = true, 
         <button class={`chip${copied === "npub" ? " copied" : ""}`} type="button" title="Copy npub" onClick={() => copy("npub", npub)}>
           {copied === "npub" ? <Icon d={CHECK} /> : <Icon d="M15 7a4 4 0 1 0-3.9 4.9L4 19v2h3v-2h2v-2h2l1.4-1.4" />}{copied === "npub" ? "Copied" : `${npub.slice(0, 12)}…${npub.slice(-7)}`}</button>
       </div>
-      <div class="counts"><span><b>{follows != null ? fmt(follows) : "—"}</b> Following</span><button type="button" class="followers-count" aria-expanded={why} onClick={() => setWhy(w => !w)}><b>{label.inWeb}</b> in your web{label.total && ` · ${label.total} total`}</button></div>
-      {why && <p class="followers-why">{FOLLOWERS_NOTE}</p>}
+      <div class="counts"><span><b>{follows != null ? fmt(follows) : "—"}</b> Following</span><span><b>{label.n}</b> {label.words}</span></div>
       {children}
       {full && <MediaLightbox items={[imageItem(full)]} author={pubkey} onClose={() => setFull(null)} />}
     </header>
@@ -102,14 +101,14 @@ function useFollowers(pk, webKeys) {
   return { n, done }
 }
 
-/** Every follower of pk: Vertex's count when the setting is on, else the largest relay count (net/followers.js
- *  fetchFollowers), or null until one answers. A kept relay count shows at once and Vertex is still asked when on. */
-function useTotalFollowers(pk, signer) {
-  const vertex = vertexLookups()
+/** Every follower of pk, asked only while Follower Counts from Vertex is on (`vertex`): Vertex's count, else the
+ *  largest relay count (net/followers.js fetchFollowers), or null until one answers. A kept count shows at once and
+ *  Vertex is still asked. */
+function useTotalFollowers(pk, signer, vertex) {
   const [n, setN] = useState(() => keptFollowers(pk) ?? null)
   useEffect(() => {
     setN(keptFollowers(pk) ?? null)
-    if (totalSettled(pk)) return
+    if (!vertex || totalSettled(pk)) return
     let live = true
     fetchFollowers(pk, c => { if (live) setN(c) }, { signer }).catch(() => {})
     return () => { live = false }

@@ -52,9 +52,11 @@ test("the index lists pages, as the iPhone; its old inline sections moved to the
   assert.match(screen, /const ORDER = \["Account", "Feed & Display", "Notifications", "Relays"/)
 })
 
-test("Privacy shows the iPhone's two lookups: Vertex works, Fanfares stays off and says why", () => {
+test("Privacy keeps Fanfares off and says why; Follower Counts from Vertex is a live switch in Appearance", () => {
   const p = src("screens/settings/privacy-sections.js") + src("screens/settings/PrivacyPage.jsx")
-  assert.match(p, /title: "Follower Counts from Vertex", info: "privacy.vertex", key: "vertex"/)
+  assert.match(p, /VERTEX_SECTION = \{ label: "Profiles", [^}]*title: "Follower Counts from Vertex", info: "privacy.vertex", key: "vertex" \}/)
+  assert.match(src("screens/settings/AppearancePage.jsx"), /<VertexSection ctx=\{ctx\} \/>/, "the switch sits in Appearance (Logen 2026-12-02)")
+  assert.doesNotMatch(src("screens/settings/PrivacyPage.jsx"), /setVertexLookups|VERTEX_KEY_NOTE/, "and not in Privacy")
   assert.match(p, /title: "Check Fanfares Articles", info: "privacy.fanfares" \}/, "Fanfares has no setting on the web")
   assert.match(p, /checked=\{false\} disabled/, "no switch that would do nothing")
   assert.match(p, /doesn't check Fanfares articles yet/)
