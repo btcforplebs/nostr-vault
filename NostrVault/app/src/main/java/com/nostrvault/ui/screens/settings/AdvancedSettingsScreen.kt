@@ -61,6 +61,8 @@ class AdvancedSettingsViewModel @Inject constructor(
     fun setWotDepth(v: Int) = save { it.withReach(it.reachFor(it.reachAccountNpub).copy(depth = v), it.reachAccountNpub) }
     fun setWotMinFollowers(v: Int) = save { it.withReach(it.reachFor(it.reachAccountNpub).copy(minFollowers = v), it.reachAccountNpub) }
     fun setWotRefresh(v: String) = save { it.copy(wotRefreshInterval = v) }
+    /** Message requests: app-side, shared by every account on this device. */
+    fun setDmTrustHops(v: Int) = save { it.copy(dmTrustHops = v.coerceIn(com.nostrvault.data.model.DMTrust.HOPS)) }
     fun setAutoStartRelay(v: Boolean) = save { it.copy(autoStartRelay = v) }
     fun setUseLocalBlossomCache(v: Boolean) = save { it.copy(useLocalBlossomCache = v) }
     fun setUploadQuality(v: String) = save { it.copy(uploadQuality = v) }

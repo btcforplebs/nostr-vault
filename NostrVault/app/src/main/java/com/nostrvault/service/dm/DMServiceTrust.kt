@@ -6,18 +6,33 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 
     /**
-     * The Relay tab's trusted set, re-read whenever the trust graph or your
-     * follows change. [FeedService] is only reached once collected.
+     * Everyone within the Message requests hops ([DMTrust.trustedWithin]),
+     * re-read whenever the trust graph, your follows, the rank file or the
+     * setting change. [FeedService] is only reached once collected.
      */
     internal fun DMService.trustedPubkeysFlow(): Flow<Set<String>> = flow {
         val feed = feedService.get()
         emitAll(
-            combine(feed.wotPubkeys, feed.followedPubkeys) { _, _ -> feed.relayTabTrustedPubkeys() }
+            combine(
+                feed.wotPubkeys,
+                feed.followedPubkeys,
+                feed.discoveryReach.copy,
+                feed.configStore.config.map { it.dmTrustHops }.distinctUntilChanged(),
+            ) { _, _, _, _ -> dmTrustedNow(feed) }
                 .distinctUntilChanged(),
         )
     }
+
+    /** [DMTrust.trustedWithin] for the account in use, read now. */
+    private fun dmTrustedNow(feed: FeedService): Set<String> = DMTrust.trustedWithin(
+        hops = feed.configStore.config.value.dmTrustHops,
+        follows = feed.followedPubkeys.value.toSet(),
+        web = feed.relayTabTrustedPubkeys(),
+        rank = feed.discoveryReach.copy.value,
+    )
 
     private fun DMService.ownKeys(): Set<String> =
         setOf(nostrService.activeHexPubkey).filterTo(mutableSetOf()) { it.isNotEmpty() }
@@ -35,6 +50,6 @@ import kotlinx.coroutines.flow.flow
     fun DMService.isInboxConversation(counterparty: String): Boolean {
         val youWrote = _conversations.value.firstOrNull { it.id == counterparty }
             ?.messages?.any { it.isFromMe } == true
-        val trusted = runCatching { feedService.get().relayTabTrustedPubkeys() }.getOrDefault(dmTrustedPubkeys.value)
+        val trusted = runCatching { dmTrustedNow(feedService.get()) }.getOrDefault(dmTrustedPubkeys.value)
         return DMTrust.isInbox(counterparty, youWrote, trusted, ownKeys())
     }

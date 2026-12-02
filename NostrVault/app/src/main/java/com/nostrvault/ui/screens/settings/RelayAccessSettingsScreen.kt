@@ -94,6 +94,7 @@ fun RelayAccessSettingsScreen(
             if (config.allAccountNpubs().size > 1) {
                 Caption("These two settings are for the account you are on. Each of your accounts has its own.")
             }
+            MessageRequestsHopsRow(config.dmTrustHops) { viewModel.setDmTrustHops(it) }
             PickerRow("Refresh Trust List", WOT_REFRESH_OPTIONS, config.wotRefreshInterval, SettingsHelp.RELAY_WOT_REFRESH) {
                 viewModel.setWotRefresh(it)
             }
