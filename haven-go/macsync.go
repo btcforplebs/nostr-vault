@@ -219,7 +219,7 @@ func (b *macBackfiller) targets(base, inbox string) []macTarget {
 	return []macTarget{
 		{"posts", base, b.outboxNeg, nostr.Filter{Authors: b.pTags},
 			func(ctx context.Context, ev *nostr.Event) bool { return storeHas(ctx, b.wdbOutbox, ev) }},
-		{"mentions", inbox, b.inboxNeg, nostr.Filter{Tags: nostr.TagMap{"p": b.pTags}},
+		{"mentions", inbox, b.inboxNeg, inboxTaggedFilter(b.pTags, nil),
 			func(ctx context.Context, ev *nostr.Event) bool {
 				return storeHas(ctx, b.wdbInbox, ev) || storeHas(ctx, b.wdbChat, ev)
 			}},

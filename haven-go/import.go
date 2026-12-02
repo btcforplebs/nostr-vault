@@ -279,10 +279,7 @@ func subscribeInboxAndChat(ctx context.Context) {
 	inboxCatchup := func(relayList []string, deep bool) bool {
 		since := fallbackInboxSince(lastSeen.Load(), firstFallback, deep, time.Now())
 		firstFallback = false
-		filter := nostr.Filter{
-			Tags:  nostr.TagMap{"p": pTags},
-			Since: &since,
-		}
+		filter := inboxTaggedFilter(pTags, &since)
 		log.Println("📢 inbox catch-up pull since", time.Unix(int64(since), 0).Format(time.RFC3339), "on", len(relayList), "relays")
 		return fetchAnswered(ctx, relayList, filter, func(ev nostr.RelayEvent) {
 			processInboxEvent(ctx, ev, wdbInbox, wdbChat, notifier, rejects, false)
@@ -333,7 +330,7 @@ func subscribeInboxAndChat(ctx context.Context) {
 		var fallback []string
 		if config.NegentropySyncEnabled {
 			since := syncSince()
-			inboxFilter := nostr.Filter{Tags: nostr.TagMap{"p": pTags}, Since: &since}
+			inboxFilter := inboxTaggedFilter(pTags, &since)
 			ownerFilter := nostr.Filter{Authors: pTags, Since: &since}
 			// One vector per store per round, reused across relays: the build
 			// materializes and JSON-decodes the whole windowed local set, which
@@ -604,10 +601,7 @@ func subscribeInboxAndChat(ctx context.Context) {
 		// +1: lastSeen's own second is already stored; replaying it on every
 		// reconnect is what made a flapping relay look healthy.
 		since := nostr.Timestamp(lastSeen.Load() + 1)
-		filter := nostr.Filter{
-			Tags:  nostr.TagMap{"p": pTags},
-			Since: &since,
-		}
+		filter := inboxTaggedFilter(pTags, &since)
 		opened := time.Now()
 		relays, sub, end := inbox.session(ctx)
 		eventsUntilDone(sub, pool.SubscribeMany(sub, relays, filter), func(ev nostr.RelayEvent) {
