@@ -109,8 +109,9 @@ struct LiveStreamPlayerView: View {
         .onDisappear {
             chat.disconnect()
             if isFullScreen { LiveFullScreen.exit() }
-            // A shared player is the mini player's, which carries on.
-            if miniPlayer == nil { releaseVideo() }
+            // A shared player is the mini player's, which carries on, back
+            // to sound only unless PiP shows it now.
+            if miniPlayer == nil { releaseVideo() } else { MusicPlayerService.shared.liveVideoShown(false) }
         }
         .sheet(isPresented: $showingReportDialog) {
             // Reporting also blocks, which is what the existing dialog does
@@ -152,7 +153,11 @@ struct LiveStreamPlayerView: View {
         // Sharing the mini player's, the sound is the video's and plays on.
         .onAppear {
             let mini = MusicPlayerService.shared
-            if miniPlayer == nil { mini.pause() } else if !mini.isPlaying { mini.resume() }
+            if miniPlayer == nil { mini.pause() } else {
+                // Its video loads for this window (sound only until now).
+                mini.liveVideoShown(true)
+                if !mini.isPlaying { mini.resume() }
+            }
         }
         .alert("Block this host?", isPresented: $showingBlockConfirm) {
             Button("Block", role: .destructive) {

@@ -103,8 +103,16 @@ final class MusicPlayerService: ObservableObject {
     /// rather than opening the stream a second time, so popping out and
     /// back in never stops the sound.
     var livePlayer: AVPlayer? { current?.isLive == true ? player : nil }
-    /// Live or a minimized clip: what the mini bar draws in its round artwork.
-    var visiblePlayer: AVPlayer? { current?.sharesPlayer == true ? player : nil }
+    /// A minimized clip, or a stream whose video is on: what the mini bar
+    /// draws in its round artwork. A stream only listened to has no video.
+    var visiblePlayer: AVPlayer? {
+        current?.isVideo == true || (current?.isLive == true && liveShowsVideo) ? player : nil
+    }
+    /// A live item loads its video only while the stream window or PiP
+    /// shows it; otherwise it loads the sound alone (perf review #1).
+    @Published private(set) var liveShowsVideo = false
+    /// Stream windows and PiP windows showing this player's live video.
+    private var liveVideoViewers = 0
     var hasNext: Bool {
         index + 1 < queue.count || (repeatMode == .all && !queue.isEmpty && current?.playsOnce != true)
     }
@@ -181,6 +189,8 @@ final class MusicPlayerService: ObservableObject {
         // One thing at a time: a minimized web page closes.
         if current?.source == .web { WebAudioSession.shared.close() }
         liveStream = nil
+        liveVideoViewers = 0
+        liveShowsVideo = false
         isShuffled = false
         unshuffledQueue = []
         queue = tracks
@@ -347,6 +357,20 @@ final class MusicPlayerService: ObservableObject {
         updateNowPlaying()
     }
 
+    /// A stream window or PiP started (or stopped) showing this player's
+    /// live video. The item is loaded again for the change, video and sound
+    /// or sound alone, which rejoins the broadcast: a second or two of
+    /// buffering, against ~6 Mbps of video nobody sees (perf review #1).
+    func liveVideoShown(_ shown: Bool) {
+        liveVideoViewers = max(0, liveVideoViewers + (shown ? 1 : -1))
+        let on = liveVideoViewers > 0
+        guard on != liveShowsVideo else { return }
+        liveShowsVideo = on
+        // Paused, the next Play loads the stream fresh anyway.
+        guard current?.isLive == true, isPlaying else { return }
+        loadCurrent(autoplay: true)
+    }
+
     /// Stops and clears the queue; the mini player goes away.
     func stop() {
         // ✕ on a web page closes it: paused, blanked and let go.
@@ -357,6 +381,8 @@ final class MusicPlayerService: ObservableObject {
         player.replaceCurrentItem(with: nil)
         queue = []
         liveStream = nil
+        liveVideoViewers = 0
+        liveShowsVideo = false
         videoHandOff = nil
         awaitsHandOffSeek = false
         isShuffled = false
@@ -511,20 +537,23 @@ final class MusicPlayerService: ObservableObject {
     /// low-latency playlists fail outright in AVPlayer, and plain live HLS
     /// plays everywhere, a couple of seconds further behind.
     ///
-    /// Live here is sound only, but a stream's HLS variants carry its video,
-    /// and AVPlayer picks the best one the network allows: 1.5–3 Mbps, 16–32 GB
-    /// a day, kept running by the audio background mode. `SoundOnlyStream`
-    /// holds it to the smallest variant (often audio only).
+    /// Live here is sound only unless a window shows it, but a stream's HLS
+    /// variants carry its video, and AVPlayer picks the best one the network
+    /// allows, kept running by the audio background mode. Sound only, the
+    /// master is cut down to its audio (`HLSSoundOnlyMaster`), and
+    /// `SoundOnlyStream` caps whatever variant is left.
     private func makeItem(url: URL, isLive: Bool) -> AVPlayerItem {
         let item: AVPlayerItem
-        if isLive, url.pathExtension.lowercased() == "m3u8", let wrapped = HLSLowLatencyStripper.wrap(url) {
+        let soundOnly = isLive && !liveShowsVideo
+        if isLive, url.pathExtension.lowercased() == "m3u8",
+           let wrapped = HLSLowLatencyStripper.wrap(url, soundOnly: soundOnly) {
             let asset = AVURLAsset(url: wrapped)
             asset.resourceLoader.setDelegate(HLSLowLatencyStripper.shared, queue: HLSLowLatencyStripper.shared.queue)
             item = AVPlayerItem(asset: asset)
         } else {
             item = AVPlayerItem(url: url)
         }
-        if isLive { SoundOnlyStream.limit(item) }
+        if soundOnly { SoundOnlyStream.limit(item) }
         return item
     }
 

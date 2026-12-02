@@ -120,12 +120,15 @@ final class PiPManager: NSObject, ObservableObject {
 extension PiPManager: AVPictureInPictureControllerDelegate {
     func pictureInPictureControllerWillStartPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {
         isPiPActive = true
+        // The mini player's stream: its video loads for the window.
+        if sharedPlayback { MainActor.assumeIsolated { MusicPlayerService.shared.liveVideoShown(true) } }
         onPiPWillStart?()
         onPiPWillStart = nil
     }
 
     func pictureInPictureControllerDidStopPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {
         isPiPActive = false
+        if sharedPlayback { MainActor.assumeIsolated { MusicPlayerService.shared.liveVideoShown(false) } }
         if PiPRules.pausesWhenClosed(sharedPlayback: sharedPlayback) {
             // PiP window closed: end playback and hand audio back to other apps.
             playerLayer?.player?.pause()
