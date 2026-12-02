@@ -156,6 +156,7 @@ class LogStore @Inject constructor() {
             RelayLogParser.collectStateChanges(line, batch)
         }
         addEntries(entries)
+        VaultStoreMarkers.apply(lines)
         when {
             batch.stopBooting -> _bootStatusMessage.value = ""
             batch.bootStatusMessage != null -> _bootStatusMessage.value = batch.bootStatusMessage!!
