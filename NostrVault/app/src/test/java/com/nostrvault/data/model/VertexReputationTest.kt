@@ -25,11 +25,25 @@ class VertexReputationTest {
     ) = VertexReputation.reply(kind, pubkey, tags, content, requestId, target)
 
     @Test fun `request names the target`() {
-        assertEquals(listOf(listOf("param", "target", target)), VertexReputation.requestTags(target))
+        assertEquals(listOf(listOf("param", "target", target), listOf("param", "limit", "100")), VertexReputation.requestTags(target))
     }
 
-    @Test fun `reads the target's followers from a real result`() {
-        assertEquals(Reply.Followers(16270), reply())
+    @Test fun `reads the target's followers, follows and top followers from a real result`() {
+        assertEquals(
+            Reply.Followers(
+                16270, follows = 1482,
+                top = listOf(
+                    "82341f882b6eabcd2ba7f1ef90aad961cf074af15b9ef44a09f9d2a8fbfbe6a2",
+                    "32e1827635450ebb3c5a7d12c1f8e7b2b514439ac10a67eef3d9fd9c5c68e245",
+                ),
+            ),
+            reply(),
+        )
+    }
+
+    @Test fun `a result without follows still gives the followers`() {
+        val content = """[{"pubkey":"$target","rank":0.1,"followers":12}]"""
+        assertEquals(Reply.Followers(12, follows = null, top = emptyList()), reply(content = content))
     }
 
     @Test fun `ignores events not from Vertex or for another request`() {
@@ -63,6 +77,8 @@ class VertexReputationTest {
         assertEquals(2754, cache.followers(target, t0 + 29 * 60_000))
         assertNull(cache.followers(target, t0 + 31 * 60_000))
         assertNull(cache.followers("other", t0))
+        cache.record(Reply.Followers(10, follows = 4, top = listOf("a")), target, t0)
+        assertEquals(Reply.Followers(10, follows = 4, top = listOf("a")), cache.answer(target, t0 + 1))
     }
 
     @Test fun `a refusal pauses asking for half an hour`() {

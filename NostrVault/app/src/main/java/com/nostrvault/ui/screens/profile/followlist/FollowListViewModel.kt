@@ -66,6 +66,15 @@ class FollowListViewModel @Inject constructor(
         ?.let { runCatching { FollowListTab.valueOf(it) }.getOrNull() } ?: FollowListTab.FOLLOWING
     /** The profile page's follower count, which can be ahead of the list while pages load. */
     private val profileFollowersTotal: Int? = savedStateHandle.get<String>("total")?.toIntOrNull()?.takeIf { it > 0 }
+    /** The profile page's follower count was a relay count, shown with "+". */
+    val profileFollowersPlus: Boolean = savedStateHandle.get<String>("plus") == "true"
+    /** The profile page's Following number (Vertex or their contact list); null when it showed "—". */
+    val profileFollowing: Int? = savedStateHandle.get<String>("following")?.toIntOrNull()?.takeIf { it >= 0 }
+    /**
+     * Settings > Privacy > Follower Counts from Vertex. Off, someone else's
+     * Followers tab says where to turn it on (web and Apple do the same).
+     */
+    val vertexOn: Boolean = configStore.config.value.vertexLookups
 
     val viewer: String = configStore.activeAccountHexPubkey.value
     val isOwn: Boolean = subject == viewer
@@ -153,6 +162,9 @@ class FollowListViewModel @Inject constructor(
             // can't be read.
             if (!loadLedger() || !isOwn) loadFollowerPage(until = null)
         }
+        // Vertex's top followers (up to 100) join the rows; the profile page
+        // usually asked already, so this is its cached answer.
+        if (vertexOn) viewModelScope.launch { nostrService.fetchVertexReputation(subject)?.let { addTop(it.top) } }
         // A queued tap has landed once the list agrees with it.
         viewModelScope.launch {
             feedService.followedPubkeys.collect { list ->
@@ -242,6 +254,15 @@ class FollowListViewModel @Inject constructor(
             val at = (ev["created_at"] as? JsonPrimitive)?.longOrNull ?: 0L
             next[pk] = maxOf(next[pk] ?: 0L, at)
         }
+        _followers.value = next
+    }
+
+    /** Followers Vertex named, when they published unknown: 0, so they sort last by Recent. */
+    @Synchronized
+    private fun addTop(top: List<String>) {
+        if (top.isEmpty()) return
+        val next = _followers.value.toMutableMap()
+        for (pk in top) if (pk != subject) next.putIfAbsent(pk, 0L)
         _followers.value = next
     }
 

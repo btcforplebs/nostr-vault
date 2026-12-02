@@ -276,17 +276,18 @@ internal const val RELAY_LIST_BATCH_MS = 50L
     }
 
     /**
-     * [target]'s follower count from Vertex, the source npub.world uses. Null
+     * [target]'s follower and following counts and top followers from
+     * Vertex, the source npub.world uses. Null
      * when Vertex isn't asked or can't answer: Settings > Privacy has it off
      * (the default), no local key (a bunker or Amber would be asked to sign
      * for every profile opened), no credits, or no answer in time.
      * The request is signed by the active account and names [target].
      * Mirrors iOS NostrService.fetchVertexFollowerCount.
      */
-    internal suspend fun NostrService.fetchVertexFollowerCountImpl(target: String, timeoutMs: Long = 6_000): Int? {
+    internal suspend fun NostrService.fetchVertexReputationImpl(target: String, timeoutMs: Long = 6_000): com.nostrvault.data.model.VertexReputation.Reply.Followers? {
         val vertex = com.nostrvault.data.model.VertexReputation
         val now = System.currentTimeMillis()
-        vertexCache.followers(target, now)?.let { return it }
+        vertexCache.answer(target, now)?.let { return it }
         val config = configStore.config.value
         if (!config.vertexLookups || !vertexCache.shouldAsk(now) || config.activeSigningMode() != "local") return null
         val request = withContext(Dispatchers.IO) {
@@ -327,5 +328,5 @@ internal const val RELAY_LIST_BATCH_MS = 50L
         } ?: return null // No answer in time says nothing about credits.
 
         vertexCache.record(reply, target, System.currentTimeMillis())
-        return (reply as? com.nostrvault.data.model.VertexReputation.Reply.Followers)?.count
+        return reply as? com.nostrvault.data.model.VertexReputation.Reply.Followers
     }

@@ -67,8 +67,8 @@ fun ProfileScreen(
     onSell: () -> Unit = {},
     /** Opens the composer with text in it (sharing a song from the Music tab). */
     onComposeText: (String) -> Unit = {},
-    /** Opens the Following / Followers lists on a tab, with the follower count shown here. */
-    onOpenFollowList: (FollowListTab, Int?) -> Unit = { _, _ -> },
+    /** Opens the Following / Followers lists on a tab, with the two numbers shown here. */
+    onOpenFollowList: (FollowListTab, FollowCounts) -> Unit = { _, _ -> },
     /** The note composer: the Profile tab's floating Post button. */
     onCompose: () -> Unit = {},
     /** Leaves this page for the Profile tab: your own profile opened from a note. */
@@ -117,9 +117,7 @@ fun ProfileScreen(
     val hasMoreTagged by viewModel.hasMoreTagged.collectAsState()
     val canPageOlderNotes by viewModel.canPageOlderNotes.collectAsState()
     val canPageOlderTagged by viewModel.canPageOlderTagged.collectAsState()
-    val followersCount by viewModel.followersCount.collectAsState()
-    val followerLabel by viewModel.followerLabel.collectAsState()
-    val followingCount by viewModel.followingCount.collectAsState()
+    val followCounts by viewModel.followCounts.collectAsState()
     // States, not values: each card reads only its own profiles (rememberCardProfiles).
     val profilesState = viewModel.profiles.collectAsState()
     val quotedState = viewModel.quotedNotesCache.collectAsState()
@@ -359,9 +357,8 @@ fun ProfileScreen(
 
             item {
                 ProfileFollowCounts(
-                    following = followingCount,
-                    followers = followerLabel,
-                    onOpenFollowList = { tab -> onOpenFollowList(tab, followersCount) },
+                    counts = followCounts,
+                    onOpenFollowList = { tab -> onOpenFollowList(tab, followCounts) },
                 )
             }
 

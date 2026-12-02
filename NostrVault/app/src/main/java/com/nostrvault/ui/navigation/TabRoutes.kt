@@ -161,6 +161,8 @@ internal fun NavGraphBuilder.tabRoutes(
             navArgument("pubkey") { type = NavType.StringType },
             navArgument("tab") { type = NavType.StringType; defaultValue = "FOLLOWING" },
             navArgument("total") { type = NavType.StringType; defaultValue = "-1" },
+            navArgument("plus") { type = NavType.StringType; defaultValue = "false" },
+            navArgument("following") { type = NavType.StringType; defaultValue = "-1" },
         ),
     ) {
         com.nostrvault.ui.screens.profile.FollowListScreen(
@@ -221,8 +223,8 @@ private fun ProfilePage(navController: NavHostController, pubkey: String, isTab:
         onMessageUser = { pk, draft ->
             navController.navigate(Screen.DMThread.createRoute(pk, draft))
         },
-        onOpenFollowList = { tab, total ->
-            navController.navigate(Screen.FollowList.createRoute(pubkey, tab.name, total))
+        onOpenFollowList = { tab, counts ->
+            navController.navigate(Screen.FollowList.createRoute(pubkey, tab.name, counts.followers, counts.followersPlus, counts.following))
         },
         onCompose = { navController.navigate(Screen.ComposeNote.createRoute()) },
         // iOS closes this profile, then switches to the Profile tab. As the

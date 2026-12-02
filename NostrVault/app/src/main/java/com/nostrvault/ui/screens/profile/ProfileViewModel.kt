@@ -212,16 +212,9 @@ class ProfileViewModel @Inject constructor(
     private val _isBlocked = MutableStateFlow(false)
     val isBlocked: StateFlow<Boolean> = _isBlocked.asStateFlow()
 
-    /** null until known → UI shows "∞" for other users (mirrors iOS). */
-    private val _followersCount = MutableStateFlow<Int?>(null)
-    val followersCount: StateFlow<Int?> = _followersCount.asStateFlow()
-
-    /** "N in your web · M total" (see [FollowerLabel]). */
-    private val _followerLabel = MutableStateFlow(FollowerLabel())
-    internal val followerLabel: StateFlow<FollowerLabel> = _followerLabel.asStateFlow()
-
-    private val _followingCount = MutableStateFlow<Int?>(null)
-    val followingCount: StateFlow<Int?> = _followingCount.asStateFlow()
+    /** `123 Following` and `1.3k Followers` (see [FollowCounts]). */
+    private val _followCounts = MutableStateFlow(FollowCounts())
+    internal val followCounts: StateFlow<FollowCounts> = _followCounts.asStateFlow()
 
     private val _isLoading = MutableStateFlow(true)
     val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
@@ -299,15 +292,16 @@ class ProfileViewModel @Inject constructor(
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ProfileCounts())
 
-    // Followers counted inside your web (see countFollowersInWeb). Declared
+    // Where the follow numbers come from (see fetchFollowCounts). Declared
     // before init, which reaches loadProfile().
-    private val webFollowers = ProfileWebFollowers(feedService, nostrService, configStore)
-    @Volatile private var linkedFollowers: List<String> = emptyList()
-    @Volatile private var countedWeb: Set<String> = emptySet()
-    private var followerCountJob: kotlinx.coroutines.Job? = null
-    private var followerTotalJob: kotlinx.coroutines.Job? = null
-    /** Everyone who follows this profile (Vertex, relay COUNT or your ledger); null when unknown. */
-    @Volatile private var followerTotal: Int? = null
+    private val followSources = ProfileWebFollowers(feedService, nostrService, configStore)
+    private var followCountsJob: kotlinx.coroutines.Job? = null
+    /** Vertex's answer for this profile; it wins over every other source. */
+    @Volatile private var vertexCounts: com.nostrvault.data.model.VertexReputation.Reply.Followers? = null
+    /** Their contact list's length. */
+    @Volatile private var contactCount: Int? = null
+    /** The largest follower count a relay COUNT or your ledger gave; null when none did. */
+    @Volatile private var countedFollowers: Int? = null
 
     // Dedup + stream state
     private val seenNoteIds = mutableSetOf<String>()
@@ -369,11 +363,10 @@ class ProfileViewModel @Inject constructor(
         seenNoteIds.clear(); seenTaggedIds.clear(); followerPubkeys.clear()
         _profileNotes.value = emptyList()
         _taggedNotes.value = emptyList()
-        _followersCount.value = null
-        followerTotal = null
-        _followerLabel.value = FollowerLabel()
-        ownLedgerLoaded = false
-        _followingCount.value = null
+        vertexCounts = null
+        contactCount = null
+        countedFollowers = null
+        _followCounts.value = FollowCounts()
         _followsMe.value = false
         _hasMoreNotes.value = true
         _hasMoreTagged.value = true
@@ -439,9 +432,6 @@ class ProfileViewModel @Inject constructor(
         startStream(pk)
     }
 
-    /** Set once your own follower ledger supplied the FOLLOWERS count. */
-    @Volatile private var ownLedgerLoaded = false
-
     /** Bumped by each load so an earlier load's fallback can't end a later one. */
     private var loadToken = 0
 
@@ -457,23 +447,17 @@ class ProfileViewModel @Inject constructor(
 
             // Own following count is known instantly from our contact list.
             if (own) {
-                _followingCount.value = feedService.followedPubkeys.value.count { it != pk }
-                // Your followers come from the relay's ledger, which is complete
-                // (spam left out), counted inside your web only, so the header
-                // matches the Vault's Followers tab.
+                synchronized(this@ProfileViewModel) {
+                    contactCount = feedService.followedPubkeys.value.count { it != pk }
+                    relabelFollowCounts()
+                }
+                // Your relay's ledger stands in for Vertex like a relay COUNT.
                 launch {
-                    val ledger = webFollowers.own(pk)
-                    synchronized(this@ProfileViewModel) {
-                        if (ledger != null && _pubkey.value == pk) {
-                            ownLedgerLoaded = true
-                            _followersCount.value = ledger.inWeb
-                            raiseFollowerTotal(ledger.all)
-                        }
-                    }
+                    val ledger = followSources.own(pk)
+                    if (ledger != null) synchronized(this@ProfileViewModel) { if (_pubkey.value == pk) raiseFollowerCount(ledger) }
                 }
             }
-            countFollowersInWeb(pk)
-            fetchFollowerTotal(pk)
+            fetchFollowCounts(pk)
 
             // Fetch metadata if missing.
             if (nostrService.profiles.value[pk] == null) {
@@ -500,45 +484,29 @@ class ProfileViewModel @Inject constructor(
         }
     }
 
-    /**
-     * Someone else's Followers: only those inside your web (Logen
-     * 2026-11-27), recounted as followers arrive and when the web loads or
-     * changes. Your own comes from the ledger instead, unless it can't be read.
-     */
-    private fun countFollowersInWeb(pk: String) {
-        followerCountJob?.cancel()
-        followerCountJob = viewModelScope.launch {
-            linkedFollowers = webFollowers.linked(pk)
-            feedService.webTrustSet.collect { web -> countedWeb = web; recountFollowers(pk) }
-        }
-    }
-
-    private fun recountFollowers(pk: String) {
-        synchronized(this) {
-            if (_pubkey.value != pk || ownLedgerLoaded) return
-            _followersCount.value = webFollowers.others(linkedFollowers, followerPubkeys.toList(), countedWeb)
-            relabelFollowers()
-        }
-    }
-
-    /** The "· M total" half: the largest count any source gives (see [ProfileWebFollowers.totals]). */
-    private fun fetchFollowerTotal(pk: String) {
-        followerTotalJob?.cancel()
-        followerTotalJob = viewModelScope.launch {
-            webFollowers.totals(pk) { n -> synchronized(this@ProfileViewModel) { if (_pubkey.value == pk) raiseFollowerTotal(n) } }
+    /** Vertex's two numbers, and relay COUNTs for when it is off or silent (see [FollowCounts]). */
+    private fun fetchFollowCounts(pk: String) {
+        followCountsJob?.cancel()
+        followCountsJob = viewModelScope.launch {
+            followSources.sources(
+                pk,
+                onVertex = { v -> synchronized(this@ProfileViewModel) { if (_pubkey.value == pk) { vertexCounts = v; relabelFollowCounts() } } },
+                onCount = { n -> synchronized(this@ProfileViewModel) { if (_pubkey.value == pk) raiseFollowerCount(n) } },
+            )
         }
     }
 
     /** Callers hold the lock. */
-    private fun raiseFollowerTotal(n: Int) {
-        followerTotal = maxOf(followerTotal ?: 0, n)
-        relabelFollowers()
+    private fun raiseFollowerCount(n: Int) {
+        countedFollowers = maxOf(countedFollowers ?: 0, n)
+        relabelFollowCounts()
     }
 
     /** Callers hold the lock. */
-    private fun relabelFollowers() {
-        val seen = if (ownLedgerLoaded) 0 else (linkedFollowers.asSequence() + followerPubkeys.asSequence()).distinct().count()
-        _followerLabel.value = FollowerLabel.of(_followersCount.value, ownLedgerLoaded, seen, followerTotal)
+    private fun relabelFollowCounts() {
+        val seen = followerPubkeys.size.takeIf { it > 0 }
+        val counted = listOfNotNull(countedFollowers, seen).maxOrNull()
+        _followCounts.value = FollowCounts.of(vertexCounts, contactCount, counted)
     }
 
     private fun startStream(pk: String) {
@@ -546,14 +514,16 @@ class ProfileViewModel @Inject constructor(
         s.onNote = { note -> addNote(note) }
         s.onTagged = { note -> addTagged(note) }
         s.onContacts = { following, followsMe ->
-            if (!_isOwnProfile.value) _followingCount.value = following
+            if (!_isOwnProfile.value) synchronized(this@ProfileViewModel) {
+                if (_pubkey.value == pk) { contactCount = following; relabelFollowCounts() }
+            }
             _followsMe.value = followsMe
         }
         s.onFollower = { followerPk ->
-            // Your ledger's count is exact; the relay sample only stands in
-            // when the ledger can't be read.
-            val added = synchronized(this@ProfileViewModel) { followerPubkeys.add(followerPk) }
-            if (added) recountFollowers(pk)
+            // Followers seen are a floor for the relay-count stand-in.
+            synchronized(this@ProfileViewModel) {
+                if (_pubkey.value == pk && followerPubkeys.add(followerPk)) relabelFollowCounts()
+            }
         }
         val load = ProfileFirstLoad().also { firstLoad = it }
         s.onEose = { subId, relayUrl ->
