@@ -145,8 +145,11 @@ object FollowListLogic {
     fun shownCount(people: Collection<String>, dropped: Set<String>): Int =
         if (dropped.isEmpty()) people.size else people.count { it !in dropped }
 
-    /** Someone else's Followers tab while Vertex is off (Settings > Privacy). */
-    const val VERTEX_HINT = "Turn on Follower Counts from Vertex in Settings › Privacy to see their top followers."
+    /** Someone else's Followers tab while Vertex is off (Settings > Appearance). */
+    const val VERTEX_HINT = "Turn on Follower Counts from Vertex in Settings › Appearance to see their top followers."
+
+    /** The follower tab's words before its number (Logen 2026-12-02): "In network" with Vertex, else "In web of trust". */
+    fun followersWord(network: Boolean): String = if (network) "In network" else "In web of trust"
 
     /**
      * "Showing 100 of 1.3k" under the tabs when the list holds fewer rows

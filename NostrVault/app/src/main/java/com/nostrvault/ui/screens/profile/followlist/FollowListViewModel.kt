@@ -71,7 +71,7 @@ class FollowListViewModel @Inject constructor(
     /** The profile page's Following number (Vertex or their contact list); null when it showed "—". */
     val profileFollowing: Int? = savedStateHandle.get<String>("following")?.toIntOrNull()?.takeIf { it >= 0 }
     /**
-     * Settings > Privacy > Follower Counts from Vertex. Off, someone else's
+     * Settings > Appearance > Follower Counts from Vertex. Off, someone else's
      * Followers tab says where to turn it on (web and Apple do the same).
      */
     val vertexOn: Boolean = configStore.config.value.vertexLookups
@@ -118,7 +118,13 @@ class FollowListViewModel @Inject constructor(
     private val _isOwnLedger = MutableStateFlow(false)
     val isOwnLedger: StateFlow<Boolean> = _isOwnLedger.asStateFlow()
 
-    private val _followersTotal = MutableStateFlow(profileFollowersTotal)
+    /** The profile page's follower number counted everyone ("in network"), not only your web. */
+    val profileNetwork: Boolean = savedStateHandle.get<String>("network") == "true"
+    /** The profile page's follower number, as its tab shows it; null when it showed "—". */
+    val profileFollowersNumber: Int? = savedStateHandle.get<String>("total")?.toIntOrNull()?.takeIf { it >= 0 }
+
+    /** Everyone who follows them, as far as the page knew: only an "in network" number caps paging. */
+    private val _followersTotal = MutableStateFlow(profileFollowersTotal.takeIf { profileNetwork })
     val followersTotal: StateFlow<Int?> = _followersTotal.asStateFlow()
 
     /** People who follow the viewer, for the "Follows you" tag. */
