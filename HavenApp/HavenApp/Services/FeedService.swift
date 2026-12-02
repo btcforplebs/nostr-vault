@@ -436,8 +436,10 @@ class FeedService: ObservableObject {
     let maxInjectedIds = 10_000
     /// True while FeedService is actively injecting events (used by NetworkSyncService to avoid overlap).
     @Published var isInjecting: Bool = false
-    /// Throttles the `.feedInjectionComplete` notification.
+    /// When `.feedInjectionComplete` last posted, and the post scheduled
+    /// after a relay OK (InjectionNotifyGate).
     var lastInjectionNotification: Date = .distantPast
+    var pendingInjectionNotification: Date?
 
     /// The cached feed has been restored from disk for the current account.
     var didRestoreCachedFeed = false

@@ -64,6 +64,9 @@ enum RelayLogParser {
         /// activity" red dot, which needs the kind to say where to look —
         /// deliberately excludes your own posts/blasts and private/outbox writes.
         var inboxActivityKinds: Set<Int> = []
+        /// A note by you or a whitelisted account was stored, or a catch-up
+        /// round finished (`vaultStoreMarkers`): the Vault re-reads the store.
+        var vaultStoreChanged = false
         var connectionsDelta: Int = 0
         var isLocked: Bool = false
         var isPortConflict: Bool = false
@@ -131,6 +134,12 @@ enum RelayLogParser {
         return String(line[..<end])
     }
 
+    /// Lines saying the store changed under the Vault list without an inbox
+    /// line (haven-go vault_markers.go): your own or a whitelisted account's
+    /// note stored by the catch-up, and the end of a catch-up round. Android
+    /// reads the same strings; change them on every side together.
+    static let vaultStoreMarkers = ["📤 owner note stored", "🔄 sync round done"]
+
     /// The `RELAY_START_FAILED|` line (haven-go cshared.go logStartFailed).
     static let startFailedMarker = "RELAY_START_FAILED|"
 
@@ -147,6 +156,7 @@ enum RelayLogParser {
             || batch.eventsStoredDelta != 0
             || batch.connectionsDelta != 0
             || !batch.inboxActivityKinds.isEmpty
+            || batch.vaultStoreChanged
             || !batch.notifyMarkers.isEmpty
             || !batch.listVersionMarkers.isEmpty
             || !batch.importJobLines.isEmpty
@@ -324,6 +334,9 @@ enum RelayLogParser {
         // the precise signal for the "new relay activity" red dot.
         if let kind = inboxActivityKind(in: line) {
             batch.inboxActivityKinds.insert(kind)
+        }
+        if vaultStoreMarkers.contains(where: { RelayLogBytes.contains(line, $0) }) {
+            batch.vaultStoreChanged = true
         }
 
         if RelayLogBytes.contains(line, startFailedMarker), let r = line.range(of: startFailedMarker) {

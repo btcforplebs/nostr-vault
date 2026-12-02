@@ -264,8 +264,12 @@ extension RelayProcessManager {
         }
         // What the notification is about (or anything else that just landed
         // in the inbox), on the Vault screen now: the store already holds it,
-        // whatever its date (Logen 11-14). Reads coalesce while one runs.
-        if !batch.notifyMarkers.isEmpty || !batch.inboxActivityKinds.isEmpty, state == .running {
+        // whatever its date (Logen 11-14). Your own and your whitelisted
+        // accounts' notes the catch-up stored, and the end of each round
+        // (so a Vault tab entry's pull shows once it lands), count too.
+        // Reads coalesce while one runs.
+        if !batch.notifyMarkers.isEmpty || !batch.inboxActivityKinds.isEmpty || batch.vaultStoreChanged,
+           state == .running {
             NostrService.shared.readVaultFromStore()
         }
         // Each account's count in the account switcher.
