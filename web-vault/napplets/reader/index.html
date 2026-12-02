@@ -153,8 +153,6 @@
   .chips button { min-height: 30px; font-size: 13px; padding: 0 10px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .counts { display: flex; gap: 16px; margin: 10px 14px 0; color: var(--muted); font-size: 14px; }
   .counts b { color: var(--text); }
-  .counts .followers-count { padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
-  .followers-why { margin: 6px 14px 0; color: var(--muted); font-size: 13px; }
   .mine .btns { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 14px 0; }
   .tabs { position: sticky; top: 52px; z-index: 1; display: flex; gap: 2px; overflow-x: auto; padding: 8px 10px; background: var(--bg); border-bottom: 1px solid var(--hair); }
   .tabs button { border: 0; background: none; color: var(--muted); min-height: 32px; padding: 0 12px; white-space: nowrap; }
@@ -1217,7 +1215,6 @@ async function mineOlder() {
   mine.until = mine.own.length ? mine.own[mine.own.length - 1].created_at - 1 : null
   if (mine.own.length === before) mine.more = false
 }
-let followersWhy = false // the Followers note stays open while the card is drawn again (a count landing)
 function mineHeader(d) {
   const h = el("section", "mine")
   const banner = el("div", "banner"); if (d.banner) { const i = el("img"); i.alt = ""; banner.append(i); picture(i, d.banner) }
@@ -1235,16 +1232,13 @@ function mineHeader(d) {
   h.append(chips)
   const counts = el("div", "counts"), num = v => (v == null ? "—" : v.toLocaleString())
   { const s = el("span"); s.append(el("b", "", num(d.following)), " Following"); counts.append(s) }
-  // Followers as "N in your web · M total" (Logen 2026-12-01, the site's outside-web.js followersLabel): "+" while it
-  // is still counting, M never below N and left out until a relay counts it; a tap says why, in the Apple/Android words.
-  const fw = el("button", "followers-count"); fw.type = "button"
-  const total = Number.isInteger(d.followersTotal) ? Math.max(d.followersTotal, d.followers ?? 0) : null
-  fw.append(el("b", "", d.followers == null ? "—" : num(d.followers) + (d.followersPartial ? "+" : "")), ` in your web${total == null ? "" : ` · ${num(total)} total`}`)
-  const why = el("p", "followers-why", "Only people in your web of trust are counted, so bots and spam are left out."); why.hidden = !followersWhy
-  fw.setAttribute("aria-expanded", String(followersWhy))
-  fw.onclick = () => { followersWhy = !followersWhy; why.hidden = !followersWhy; fw.setAttribute("aria-expanded", String(followersWhy)) }
-  counts.append(fw)
-  h.append(counts, why)
+  // Followers as one number (Logen 2026-12-02, the site's outside-web.js followersLabel): "N in web of trust" ("+"
+  // while it is still counting), or with Follower Counts from Vertex on, every follower Vertex counts as "M in network".
+  { const s = el("span")
+    if (d.followersVertex) s.append(el("b", "", num(d.followersTotal)), " in network")
+    else s.append(el("b", "", d.followers == null ? "—" : num(d.followers) + (d.followersPartial ? "+" : "")), " in web of trust")
+    counts.append(s) }
+  h.append(counts)
   const btns = el("div", "btns")
   const btn = (text, run, cls = "") => { const b = el("button", cls, text); b.type = "button"; b.onclick = run; btns.append(b) }
   if (d.canEdit) btn("Edit Profile", () => ask("napplet:profile/edit"), "primary")

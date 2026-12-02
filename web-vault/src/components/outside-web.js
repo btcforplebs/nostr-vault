@@ -31,17 +31,14 @@ export const OUTSIDE_TEXT = {
 export const profileVeil = ({ blocked = false, inside = false, ready = true, shown = false } = {}) =>
   blocked ? "none" : inside || shown ? "tabs" : ready ? "banner" : "checking"
 
-/** What a tap on a profile's Followers count says (Logen 2026-12-01, the same words on Apple and Android). */
-export const FOLLOWERS_NOTE = "Only people in your web of trust are counted, so bots and spam are left out."
-
 /**
- * A profile's Followers count as "N in your web · M total" (Logen 2026-12-01): `inWeb` is the in-web count
- * (net/followers.js fetchFollowersInWeb), "+" after it while that is `partial` (the web still loading, or relays still
- * counting); `total` is every follower a relay counts (fetchFollowers), never shown below the in-web count, and left
- * out when no relay counted it. `fmt` writes a number. -> { inWeb: "494+" | "—", total: "1.5k" | "" }
+ * A profile's one Followers number (Logen 2026-12-02): with Follower Counts from Vertex off (Settings › Appearance),
+ * the followers inside your web of trust (net/followers.js fetchFollowersInWeb) as "N in web of trust", "+" after N
+ * while that is `partial` (the web still loading, or relays still counting); on, every follower Vertex counts
+ * (fetchFollowers, the largest relay count until Vertex answers) as "M in network". "—" until one is counted.
+ * `fmt` writes a number. -> { n: "494+" | "—", words: "in web of trust" | "in network" }
  */
-export function followersLabel({ inWeb = null, total = null, partial = false, fmt = String } = {}) {
-  const n = Number.isInteger(inWeb) ? inWeb : null
-  const m = Number.isInteger(total) ? Math.max(total, n ?? 0) : null
-  return { inWeb: n == null ? "—" : fmt(n) + (partial ? "+" : ""), total: m == null ? "" : fmt(m) }
+export function followersLabel({ inWeb = null, total = null, vertex = false, partial = false, fmt = String } = {}) {
+  if (vertex) return { n: Number.isInteger(total) ? fmt(total) : "—", words: "in network" }
+  return { n: Number.isInteger(inWeb) ? fmt(inWeb) + (partial ? "+" : "") : "—", words: "in web of trust" }
 }

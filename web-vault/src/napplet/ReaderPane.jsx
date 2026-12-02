@@ -168,7 +168,7 @@ export function ReaderPane({ ctx, open = null, hidden = false, beside = null, op
     let askedFollowers = "" // the web (webKey) the in-web Followers count was last asked for
     let lastFollowers = null // the last in-web count, shown while a wider web is being counted
     let countingFollowers = false // the in-web ask still out: the card shows "+" after the number
-    let askedTotal = null // the Vertex setting the total (fetchFollowers: Vertex when on, else relays) was last asked under
+    let askedTotal = false // every follower Vertex counts (fetchFollowers), asked once per pane while Follower Counts from Vertex is on
     // Your bookmarks in the Reader (plan step 6a, reader-bookmarks.js): the list opened here, signed notes handed over.
     const offBookmarks = bookmarkIntents({
       bus, me: wire.me, verify: verifyEvent, onChange: onBookmarks,
@@ -213,12 +213,12 @@ export function ReaderPane({ ctx, open = null, hidden = false, beside = null, op
           countingFollowers = true
           fetchFollowersInWeb(me, keys, mineChanged).catch(() => {}).finally(() => { if (askedFollowers === wk) { countingFollowers = false; mineChanged() } })
         }
-        if (askedTotal !== vertexLookups() && !totalSettled(me)) { askedTotal = vertexLookups(); fetchFollowers(me, mineChanged, { signer: liveCtx.signer }).catch(() => {}) }
+        if (vertexLookups() && !askedTotal && !totalSettled(me)) { askedTotal = true; fetchFollowers(me, mineChanged, { signer: liveCtx.signer }).catch(() => {}) }
         const followers = keptFollowers(me, Date.now(), wk) ?? lastFollowers
         if (followers != null) lastFollowers = followers
         const follows = liveCtx.account.follows.filter(pk => w.inside(pk)).length
         return { me, npub: npubEncode(me), profile: getProfile(me), follows, followers: followers ?? null, followersTotal: keptFollowers(me) ?? null,
-          followersPartial: !w.gate?.ready || countingFollowers, readOnly: !!liveCtx.signer?.readOnly }
+          followersPartial: !w.gate?.ready || countingFollowers, followersVertex: vertexLookups(), readOnly: !!liveCtx.signer?.readOnly }
       },
       shop: () => fetchShop(liveCtx.session.pubkey, uniq([...liveCtx.account.relays.write, ...DEFAULT_RELAYS])),
       priceOf: priceLabel,

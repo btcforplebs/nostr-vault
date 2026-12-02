@@ -163,7 +163,7 @@ function Page({ ctx, page }) {
       {page === "blocked" && <><BlockSomeone ctx={ctx} /><Blocked ctx={ctx} /></>}
       {page === "muted-words" && <MutedWordsPage ctx={ctx} />}
       {page === "feed" && <FeedSettingsPage />}
-      {page === "appearance" && <AppearancePage />}
+      {page === "appearance" && <AppearancePage ctx={ctx} />}
       {page === "media" && <MediaCachePage />}
       {page === "privacy" && <PrivacyPage ctx={ctx} />}
       {page === "notifications" && <NotificationsPage />}

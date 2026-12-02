@@ -1,11 +1,15 @@
-// Settings › Privacy's words and switches (PrivacyPage.jsx), plain JS so the node tests read them.
+// Settings › Privacy's words and switches (PrivacyPage.jsx), plain JS so the node tests read them. Follower Counts from
+// Vertex moved to Settings › Appearance (Logen 2026-12-02, AppearancePage.jsx VertexSection), its words kept here.
 import { vertexLookups } from "../../net/vertex.js"
 
 /** The page's sections: a label, its note, and the one switch. `key`: the setting it changes; none = not on the web yet. */
 export const PRIVACY_SECTIONS = [
-  { label: "Profiles", note: "Off, a profile's follower count comes from your relays, which may count fewer.", title: "Follower Counts from Vertex", info: "privacy.vertex", key: "vertex" },
   { label: "Articles", note: "Off, a locked Fanfares article links out to Fanfares, where you open it.", title: "Check Fanfares Articles", info: "privacy.fanfares" },
 ]
+
+/** Settings › Appearance › Profiles: the Vertex switch (off by default). Off, a profile's followers are those in your
+ *  web of trust; on, every follower Vertex counts. */
+export const VERTEX_SECTION = { label: "Profiles", note: "Off, a profile shows how many people in your web of trust follow them. On, it shows how many follow them across the network.", title: "Follower Counts from Vertex", info: "privacy.vertex", key: "vertex" }
 
 export const WEB_NOTE = "Nostr Vault on the web doesn't check Fanfares articles yet, so that one stays off here."
 
