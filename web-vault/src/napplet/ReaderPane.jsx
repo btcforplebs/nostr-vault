@@ -51,7 +51,8 @@ import { loadBookmarks, onBookmarks, entries as bookmarkEntries } from "../net/b
 import { fetchEntries } from "../net/bookmark-notes.js"
 import { npubEncode } from "nostr-tools/nip19"
 import { getProfile, fetchProfiles } from "../net/profiles.js"
-import { fetchFollowers, fetchFollowersInWeb, keptFollowers, webKey, webKeysOf } from "../net/followers.js"
+import { fetchFollowers, fetchFollowersInWeb, keptFollowers, totalSettled, webKey, webKeysOf } from "../net/followers.js"
+import { vertexLookups } from "../net/vertex.js"
 import { useWebTrust } from "../components/useWebTrust.js"
 import { fetchShop } from "../net/profile-tabs.js"
 import { priceLabel } from "../readers/market.js"
@@ -167,7 +168,7 @@ export function ReaderPane({ ctx, open = null, hidden = false, beside = null, op
     let askedFollowers = "" // the web (webKey) the in-web Followers count was last asked for
     let lastFollowers = null // the last in-web count, shown while a wider web is being counted
     let countingFollowers = false // the in-web ask still out: the card shows "+" after the number
-    let askedTotal = false // every follower a relay counts (fetchFollowers), asked once per pane
+    let askedTotal = null // the Vertex setting the total (fetchFollowers: Vertex when on, else relays) was last asked under
     // Your bookmarks in the Reader (plan step 6a, reader-bookmarks.js): the list opened here, signed notes handed over.
     const offBookmarks = bookmarkIntents({
       bus, me: wire.me, verify: verifyEvent, onChange: onBookmarks,
@@ -212,7 +213,7 @@ export function ReaderPane({ ctx, open = null, hidden = false, beside = null, op
           countingFollowers = true
           fetchFollowersInWeb(me, keys, mineChanged).catch(() => {}).finally(() => { if (askedFollowers === wk) { countingFollowers = false; mineChanged() } })
         }
-        if (!askedTotal && keptFollowers(me) == null) { askedTotal = true; fetchFollowers(me, mineChanged).catch(() => {}) }
+        if (askedTotal !== vertexLookups() && !totalSettled(me)) { askedTotal = vertexLookups(); fetchFollowers(me, mineChanged, { signer: liveCtx.signer }).catch(() => {}) }
         const followers = keptFollowers(me, Date.now(), wk) ?? lastFollowers
         if (followers != null) lastFollowers = followers
         const follows = liveCtx.account.follows.filter(pk => w.inside(pk)).length

@@ -231,9 +231,9 @@
     return [group("Playback", rows), uploads, cache]
   }
   function privacy(d) {
-    const out = d.sections.map((s, i) => group(s.label, [toggle(s.title, s.info, `privacy.${i}`, false, null, true)], s.note))
+    const out = d.sections.map((s, i) => group(s.label, [s.can ? toggle(s.title, s.info, `privacy.${i}`, !!s.on, on => ask("set", { key: s.key, value: on })) : toggle(s.title, s.info, `privacy.${i}`, false, null, true)], s.note))
     const p = el("p", "settings-note muted small", d.note); p.id = "privacy-web-note"; out.push(p)
-    for (const i of out.flatMap(x => [...x.querySelectorAll("input")])) i.setAttribute("aria-describedby", "privacy-web-note")
+    for (const i of out.flatMap(x => [...x.querySelectorAll("input:disabled")])) i.setAttribute("aria-describedby", "privacy-web-note")
     return out
   }
   function notifications(d) {

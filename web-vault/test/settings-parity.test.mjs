@@ -52,13 +52,12 @@ test("the index lists pages, as the iPhone; its old inline sections moved to the
   assert.match(screen, /const ORDER = \["Account", "Feed & Display", "Notifications", "Relays"/)
 })
 
-test("Privacy shows the iPhone's two lookups, off, and says the web doesn't make them", () => {
-  const p = src("screens/settings/PrivacyPage.jsx")
-  assert.match(p, /title: "Follower Counts from Vertex", info: "privacy.vertex"/)
-  assert.match(p, /title: "Check Fanfares Articles", info: "privacy.fanfares"/)
-  assert.match(p, /PRIVACY_SECTIONS.map\(s => <Section [^\n]*<Row title=\{s.title\} info=\{s.info\} \/>/)
+test("Privacy shows the iPhone's two lookups: Vertex works, Fanfares stays off and says why", () => {
+  const p = src("screens/settings/privacy-sections.js") + src("screens/settings/PrivacyPage.jsx")
+  assert.match(p, /title: "Follower Counts from Vertex", info: "privacy.vertex", key: "vertex"/)
+  assert.match(p, /title: "Check Fanfares Articles", info: "privacy.fanfares" \}/, "Fanfares has no setting on the web")
   assert.match(p, /checked=\{false\} disabled/, "no switch that would do nothing")
-  assert.match(p, /doesn't make either lookup yet/)
+  assert.match(p, /doesn't check Fanfares articles yet/)
 })
 
 test("Media & Cache doesn't offer cache switches the web can't honour", () => {
