@@ -22,7 +22,8 @@ import { followLists, missingLists, buildWeb, buildWebSoon, builtWeb, filterWeb,
 import { layout, layerFaceCandidates, pictured, LAYER_FACES, RING_FACES } from "../net/wot-globe.js"
 import { WotGlobe } from "./WotGlobe.jsx"
 import { TrustCard } from "./WotCard.jsx"
-import { LayerMenu, WotToolbar, WotSearch } from "./WotTopBar.jsx"
+import { LayerMenu, WotToolbar } from "./WotTopBar.jsx"
+import { WotSearch } from "./WotSearch.jsx"
 import { WotMyWeb, WotGlobeIcon } from "./WotMyWeb.jsx"
 import { WotList } from "./WotList.jsx"
 import { fetchPersonLists } from "../net/person.js"
@@ -224,7 +225,7 @@ export function WotScreen({ ctx, pubkey }) {
           <WotToolbar searchOpen={searchOpen} onSearch={() => { setSearchOpen(!searchOpen); setPicked(null) }} followsBack={followsBackOn} onFollowsBack={flipFollowsBack}
             listOpen={listOpen} onList={() => { setListOpen(!listOpen); setPicked(null); setSearchOpen(false) }} />
         </div>
-        {searchOpen && <WotSearch web={web} me={me} blocked={blocked} profilesIn={profilesIn} onClose={() => setSearchOpen(false)} onPick={pk => { setSearchOpen(false); if (root !== me) goTo(me); setPicked(pk); setCentre(pk) }} />}
+        {searchOpen && <WotSearch ctx={ctx} web={web} me={me} profilesIn={profilesIn} onClose={() => setSearchOpen(false)} onPick={pk => { setSearchOpen(false); if (root !== me) goTo(me); setPicked(pk); setCentre(pk) }} />}
         {crumbs.length > 1 && (
           <nav class="wot-crumbs" aria-label="Whose web">
             {crumbs.map((pk, i) => [

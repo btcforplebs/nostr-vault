@@ -1,16 +1,9 @@
 // The Web of Trust tab's top bar, as the iPhone's (TrustWebView+WOTTabBar, +Search): on the left one glass pill, the
 // layer's icon + name + chevron, that opens the layers with their counts and Rebuild your web; on the right one glass
-// capsule with Find someone and the Follow you back filter. Talk with you and Live arrivals are left out: the browser
+// capsule with Search (WotSearch.jsx) and the Follow you back filter. Talk with you and Live arrivals are left out: the browser
 // keeps no history of who you talk with, and has no relay of its own streaming new notes to fly.
-import { useEffect, useMemo, useRef, useState } from "preact/hooks"
-import { npubEncode } from "nostr-tools/nip19"
-import { Avatar } from "../components/Avatar.jsx"
+import { useEffect, useRef, useState } from "preact/hooks"
 import { FEED_ICON } from "../components/FeedPickerMenu.jsx"
-import { getProfile, putProfile } from "../net/profiles.js"
-import { parseQuery, searchPeople } from "../net/search.js"
-import { fromRankCopy, nameMatcher, rankPeople } from "../net/people-rank.js"
-import { ownPubkeys } from "../session.js"
-import { rankCopyFor } from "../net/rank-copy-store.js"
 import { LAYERS } from "../net/wot.js"
 import { HOP_LAYERS } from "../net/wot-hop-layers.js"
 
@@ -102,11 +95,11 @@ export function LayerMenu({ layer, counts, onPick, onRebuild, rebuilding, missin
   )
 }
 
-/** The right capsule: Find someone, then Follow you back (a filter: the people it leaves out go dim). */
+/** The right capsule: Search, then Follow you back (a filter: the people it leaves out go dim). */
 export function WotToolbar({ searchOpen, onSearch, followsBack, onFollowsBack, listOpen = false, onList }) {
   return (
     <div class="wot-pill wot-tools" role="toolbar" aria-label="Web of Trust tools">
-      <button type="button" class={`wot-tool${searchOpen ? " on" : ""}`} aria-pressed={searchOpen} title="Find someone" aria-label="Find someone" onClick={onSearch}>
+      <button type="button" class={`wot-tool${searchOpen ? " on" : ""}`} aria-pressed={searchOpen} title="Search" aria-label="Search" onClick={onSearch}>
         <WotIcon name="search" />
       </button>
       <span class="wot-tool-divider" aria-hidden="true" />
@@ -119,76 +112,6 @@ export function WotToolbar({ searchOpen, onSearch, followsBack, onFollowsBack, l
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01" /></svg>
         </button>
       </>}
-    </div>
-  )
-}
-
-const RESULTS = 30
-const tagOf = (web, me, pk) => (pk === me ? "You" : web?.layerOf(pk) === "follow" ? "You follow" : web?.layerOf(pk) ? "In your web" : "")
-const nameOf = pk => getProfile(pk)?.name || npubEncode(pk).slice(0, 12) + "…"
-
-/** Find someone (TrustWebView+Search): your web's names first, then relays' after a pause; a key or npub goes straight
- *  to that person. Picking one opens their card. */
-export function WotSearch({ web, me, onPick, onClose, blocked = new Set(), profilesIn = 0 }) {
-  const [q, setQ] = useState("")
-  const [found, setFound] = useState([]) // pubkeys relays sent for this text
-  const [searching, setSearching] = useState(false)
-  const field = useRef(null)
-  useEffect(() => { field.current?.focus() }, [])
-  const text = q.trim(), parsed = parseQuery(text)
-  useEffect(() => {
-    setFound([])
-    if (parsed.type !== "search" || text.length < 2) { setSearching(false); return }
-    let live = true
-    setSearching(true)
-    // After 350 ms of no typing; relays get 6 s (searchRelays in +Search).
-    const t = setTimeout(() => {
-      searchPeople(text, { limit: 20 }) // the same people-only lookup the pickers use
-        .then(evs => { if (!live) return; for (const ev of evs) putProfile(ev); setFound(evs.map(ev => ev.pubkey)) })
-        .catch(() => {})
-        .finally(() => { if (live) setSearching(false) })
-    }, 350)
-    return () => { live = false; clearTimeout(t) }
-  }, [text])
-  // Your web's names, then what the relays sent, in one order: the shared people ranker (net/people-rank.js), the
-  // same one the Search tab uses. Blocked people are never offered, from either source.
-  // Built once per web, not per render: the parent redraws on every profile batch, and two 150k Sets plus a fold of
-  // every name each time was ~10x the old filter (Tron, #2689 read). "You" is every account added here (spec 1a).
-  const base = useMemo(() => {
-    const own = ownPubkeys()
-    return { me, own, follows: new Set(web?.follows ?? []), web: new Set([...(web?.extended ?? []), ...(web?.further ?? [])]),
-      everyone: [me, ...own, ...(web?.follows ?? []), ...(web?.extended ?? []), ...(web?.further ?? [])] }
-  }, [web, me])
-  const copy = rankCopyFor(me)
-  const results = useMemo(() => {
-    if (parsed.type === "profile") return [parsed.pubkey]
-    const c = { ...base, blocked, profileOf: getProfile, ...fromRankCopy(copy), match: "any" }
-    const match = nameMatcher(text)
-    const local = !text || parsed.type !== "search" ? [] : base.everyone.filter(pk => match(getProfile(pk)) <= 3)
-    return rankPeople([...local, ...found], text, c).slice(0, RESULTS)
-  }, [text, found, base, blocked, copy, profilesIn])
-  return (
-    <div class="wot-search">
-      <label class="wot-search-field">
-        <WotIcon name="search" size={16} />
-        <input ref={field} type="search" value={q} onInput={e => setQ(e.currentTarget.value)} placeholder="Find someone" aria-label="Find someone"
-          autocapitalize="off" autocorrect="off" spellcheck={false} onKeyDown={e => { if (e.key === "Escape") onClose() }} />
-        {q && <button type="button" class="wot-search-clear" aria-label="Clear" onClick={() => { setQ(""); field.current?.focus() }}><WotIcon name="clear" size={14} /></button>}
-      </label>
-      {text && <div class="wot-results" role="listbox" aria-label="People">
-        {results.map(pk => {
-          const p = getProfile(pk), tag = tagOf(web, me, pk)
-          return (
-            <button key={pk} type="button" role="option" class="wot-result" onClick={() => onPick(pk)}>
-              <Avatar pubkey={pk} size={32} />
-              <span class="wot-result-names"><b>{nameOf(pk)}</b>{p?.nip05 && <small>{p.nip05.replace(/^_@/, "")}</small>}</span>
-              {tag && <span class="wot-result-tag">{tag}</span>}
-            </button>
-          )
-        })}
-        {!results.length && <p class="wot-results-note">{searching ? "Searching relays…" : `No one called “${text}” yet.`}</p>}
-        {results.length > 0 && searching && <p class="wot-results-note">Searching relays…</p>}
-      </div>}
     </div>
   )
 }

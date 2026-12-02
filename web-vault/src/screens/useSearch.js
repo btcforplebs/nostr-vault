@@ -17,9 +17,10 @@ const storage = () => globalThis.localStorage
 /**
  * Search's data, as the screen draws it (and the desktop Reader's Search, napplet/reader-search.js): live results 300 ms
  * after the last key, a pasted profile shown at once, a pasted note opened, Return now. -> { text, setText, found,
- * sources, finished, filter, setFilter, recent, setRecent, submit(onProfile), clear, shown, blocked }
+ * sources, finished, filter, setFilter, recent, setRecent, submit(onProfile), clear, shown, blocked }. `localFor(text)` ->
+ * pubkeys already on hand to show with the people the sources send (the WoT page's own web, WotSearch.jsx).
  */
-export function useSearch(ctx) {
+export function useSearch(ctx, { localFor } = {}) {
   const [text, setText] = useState("")
   const [found, setFound] = useState(null) // null | { people: [pubkey], notes: [event], direct? } as the sources answered
   const [sources, setSources] = useState([]) // one chip per source: { id, label, state, count, reason }
@@ -79,10 +80,13 @@ export function useSearch(ctx) {
   }
   const clear = () => { ++seq.current; stop(); setText(""); setFound(null) }
 
+  // Names on hand show at once, before any source answers, and stay mixed in with what the sources send.
+  const local = useMemo(() => localFor?.(text) ?? [], [text, localFor])
+  const got = found ?? (local.length ? { people: [], notes: [] } : null)
   // A pasted npub still shows that profile, blocked or not: that is the way to find someone to unblock them.
-  const shown = found && shapeResults({
-    people: found.direct ? found.people : visiblePeople(found.people, blocked),
-    notes: visibleNotes(found.notes, blocked),
-  }, text, { me: ctx.session.pubkey, follows: ctx.account.follows, wot, filter: found.direct ? NO_FILTER : filter, fold: !found.direct, profileOf: getProfile, rankCopy: rankCopyFor(ctx.session.pubkey), own })
+  const shown = got && shapeResults({
+    people: got.direct ? got.people : visiblePeople(uniq([...got.people, ...local]), blocked),
+    notes: visibleNotes(got.notes, blocked),
+  }, text, { me: ctx.session.pubkey, follows: ctx.account.follows, wot, filter: got.direct ? NO_FILTER : filter, fold: !got.direct, profileOf: getProfile, rankCopy: rankCopyFor(ctx.session.pubkey), own })
   return { text, setText, found, sources, finished, filter, setFilter, recent, setRecent, submit, clear, shown, blocked }
 }

@@ -58,7 +58,7 @@
 .wot-search-field input { flex: 1; min-width: 0; height: 100%; border: 0; background: none; color: var(--text); font: var(--t-body); outline: none; }
 .wot-search-field input::-webkit-search-cancel-button { display: none; }
 .wot-search-clear { display: grid; place-items: center; width: 22px; height: 22px; min-height: 0; padding: 0; border: 0; border-radius: 50%; background: var(--text-3); color: #000; }
-.wot-results { max-height: min(380px, 45dvh); overflow-y: auto; padding: 4px; border-radius: 14px; border: 1px solid var(--hair);
+.wot-results { max-height: min(560px, 62dvh); overflow-y: auto; padding: 4px; border-radius: 14px; border: 1px solid var(--hair);
   background: rgb(40 40 42 / .72); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); }
 .wot-result { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 6px 8px; border: 0; border-radius: 10px; background: none; text-align: left; }
 .wot-result:hover { background: rgb(255 255 255 / .06); }
@@ -68,6 +68,15 @@
 .wot-result-names small { color: var(--text-2); font: 12px/1.3 var(--font); }
 .wot-result-tag { flex: none; padding: 3px 8px; border-radius: 999px; background: var(--accent-pale); color: var(--accent-light); font: 600 11px/1.2 var(--font); }
 .wot-results-note { margin: 0; padding: 10px; color: var(--text-2); font: var(--t-foot); }
+/* The global search on the WoT page (WotSearch.jsx): Search's result tabs and filter circle under the field, then
+   its results, chips and fold on the same thin material. */
+.wot-search-tabs { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.wot-search-tabs .search-tabs { height: 40px; }
+.wot-search-tabs .vault-pill-btn { width: 40px; height: 40px; }
+.wot-results .section-label { padding: 10px 8px 4px; }
+.wot-results .chips { padding: 0 8px 8px; }
+.wot-results .src-strip { padding: 4px 4px 8px; }
+.wot-results .empty { padding: 16px 8px; }
 
 /* The trail (TrustWebView+Breadcrumbs): small capsules, the current one filled with the accent. */
 .wot-crumbs { display: flex; align-items: center; gap: 4px; overflow-x: auto; scrollbar-width: none; max-width: 100% !important; }
