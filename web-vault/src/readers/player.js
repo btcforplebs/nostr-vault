@@ -8,7 +8,7 @@ import { rememberRecent, trackArtist } from "./wavlake.js"
 import { attachHls, playMode } from "./hls.js"
 import { holdBlob, releaseBlob } from "./blob-hold.js"
 import { SKIP_BACK, SKIP_FORWARD, allowsSpeed, clampedSpeed, itemNoun, loadErrorText, nextSpeed, resumeStore, skipTarget, skipsBySeconds } from "./audio-playback.js"
-const listeners = new Set()
+const listeners = new Map() // listener → wants the playing position (time) as it moves
 let audio = null
 let stopHls = null // the hls.js feeding a minimized stream, when the browser can't play HLS itself
 const EMPTY = { queue: [], index: -1, playing: false, time: 0, duration: 0, error: "", shuffled: false, repeat: "off", unshuffled: [], rate: 1 }
@@ -18,9 +18,22 @@ const places = () => (resume ??= resumeStore())
 let state = { ...EMPTY }
 export const REPEATS = ["off", "all", "one"]
 
-const set = patch => { state = { ...state, ...patch }; for (const f of listeners) f(state) }
+// The position moves 4× a second while anything plays. Only listeners that draw it (the bar's progress, Now Playing)
+// hear those ticks, nobody does for a live stream (no position) or while the page is hidden; showing the page
+// catches them up once
+// (perf review 2026-12-02 #6: every list on the page re-rendered and re-laid-out at 4 Hz, hidden too).
+const isTick = patch => { for (const k in patch) if (k !== "time") return false; return true }
+const pageHidden = () => globalThis.document?.visibilityState === "hidden"
+const set = patch => {
+  state = { ...state, ...patch }
+  const tick = isTick(patch)
+  if (tick && (pageHidden() || current()?.live)) return // a live stream shows no position
+  for (const [f, time] of listeners) if (!tick || time) f(state)
+}
+const catchUp = () => { if (!pageHidden()) for (const [f, time] of listeners) if (time) f(state) }
 export const playerState = () => state
-export function onPlayer(f) { listeners.add(f); return () => listeners.delete(f) }
+/** `f` hears every change; with `time`, also every move of the position (only what draws it should ask). */
+export function onPlayer(f, { time = false } = {}) { listeners.set(f, time); return () => listeners.delete(f) }
 export const current = (s = state) => s.queue[s.index] ?? null
 
 /** The page's audio element, made on first use. `make` is for tests. */
@@ -28,6 +41,7 @@ export function element(make = () => new Audio()) {
   if (audio) return audio
   audio = make()
   audio.preload = "none"
+  globalThis.document?.addEventListener?.("visibilitychange", catchUp)
   // Playing takes the lock screen and media keys back (a live window may have cleared them, see makeWayForLive).
   audio.addEventListener("play", () => { set({ playing: true, error: "" }); if (current()) nowPlaying(current()); playbackState("playing") })
   audio.addEventListener("pause", () => { set({ playing: false }); notePlace(true); if (current()) playbackState("paused") })
@@ -293,4 +307,4 @@ export function previous() {
 export function seek(seconds) { const a = element(); if (current() && !current().live) a.currentTime = Math.max(0, seconds) }
 
 /** For tests: forget the element and the queue. */
-export function resetPlayer() { stopHls?.(); stopHls = null; audio = null; resume = null; const gone = state.queue; state = { ...EMPTY }; release(gone); for (const f of listeners) f(state) }
+export function resetPlayer() { stopHls?.(); stopHls = null; audio = null; resume = null; const gone = state.queue; state = { ...EMPTY }; release(gone); for (const f of listeners.keys()) f(state) }
