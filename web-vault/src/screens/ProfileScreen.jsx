@@ -117,7 +117,7 @@ export function ProfileScreen({ ctx }) {
           <a class="vault-pill-btn" href="#/settings" aria-label="Settings" title="Settings"><Icon d={GEAR} /></a>
         </div>
       </header>
-      <ProfileHeader pubkey={me} follows={account.follows.filter(pk => web.inside(pk)).length} webKeys={webKeys} webReady={!!web.gate?.ready}>
+      <ProfileHeader pubkey={me} follows={account.follows.filter(pk => web.inside(pk)).length} webKeys={webKeys} webReady={!!web.gate?.ready} signer={ctx.signer}>
         <div class="person-actions">
           {/* A read-only sign-in can't sign a kind 0, so it gets no Edit Profile. */}
           {!ctx.signer?.readOnly && <button type="button" class="follow-btn" onClick={() => { setEditing(true); scrollTo({ top: 0 }) }}><Icon d={PERSON} />Edit Profile</button>}

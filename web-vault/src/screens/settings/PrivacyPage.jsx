@@ -1,30 +1,41 @@
 // Settings › Privacy (iPhone PrivacySettingsView): the two lookups that send a request signed by your key to a third
-// party, with the phone's words. The web makes neither (net/followers.js counts followers from your relays; a locked
-// article links out to Fanfares, readers/ArticlesScreen.jsx), so both show off and can't be turned on yet. Then
-// Podcasts' "Share my shows" (PodcastSharingSection.jsx), which the web does have.
+// party, with the phone's words. Follower Counts from Vertex works here as on the phone (net/vertex.js, this device
+// only, off by default) and needs a key kept in this browser; Fanfares isn't asked on the web (a locked article links
+// out to Fanfares, readers/ArticlesScreen.jsx), so that switch shows off and can't be turned on yet. Then Podcasts'
+// "Share my shows" (PodcastSharingSection.jsx), which the web does have.
+import { useState } from "preact/hooks"
 import { SettingInfo } from "../../components/SettingInfo.jsx"
+import { setVertexLookups } from "../../net/vertex.js"
+import { PRIVACY_SECTIONS, VERTEX_KEY_NOTE, WEB_NOTE, privacySwitch } from "./privacy-sections.js"
 import { PodcastSharingSection } from "./PodcastSharingSection.jsx"
 import { Section } from "./Section.jsx"
 
-/** The page's sections: a label, its note, and the one switch (always off on the web). */
-export const PRIVACY_SECTIONS = [
-  { label: "Profiles", note: "Off, a profile's follower count comes from your relays, which may count fewer.", title: "Follower Counts from Vertex", info: "privacy.vertex" },
-  { label: "Articles", note: "Off, a locked Fanfares article links out to Fanfares, where you open it.", title: "Check Fanfares Articles", info: "privacy.fanfares" },
-]
+export { PRIVACY_SECTIONS, WEB_NOTE, VERTEX_KEY_NOTE, privacySwitch }
 
-export const WEB_NOTE = "Nostr Vault on the web doesn't make either lookup yet, so both stay off here."
-
-const Row = ({ title, info }) => (
+const Row = ({ s, on, can, onChange }) => (
   <label class="settings-row static notify-switch">
-    <span class="settings-title">{title}<SettingInfo topic={info} /></span>
-    <input type="checkbox" role="switch" checked={false} disabled aria-describedby="privacy-web-note" />
+    <span class="settings-title">{s.title}<SettingInfo topic={s.info} /></span>
+    {can
+      ? <input type="checkbox" role="switch" checked={on} onChange={e => onChange(e.currentTarget.checked)} />
+      : <input type="checkbox" role="switch" checked={false} disabled aria-describedby="privacy-web-note" />}
   </label>
 )
 
 export function PrivacyPage({ ctx }) {
+  const [, bump] = useState(0)
+  const set = { vertex: v => setVertexLookups(v) }
+  const local = ctx?.signer?.method === "local"
   return (
     <>
-      {PRIVACY_SECTIONS.map(s => <Section key={s.label} label={s.label} note={s.note}><Row title={s.title} info={s.info} /></Section>)}
+      {PRIVACY_SECTIONS.map(s => {
+        const { on, can } = privacySwitch(s)
+        return (
+          <Section key={s.label} label={s.label} note={s.note}>
+            <Row s={s} on={on} can={can} onChange={v => { set[s.key](v); bump(n => n + 1) }} />
+            {s.key === "vertex" && on && !local && <p class="settings-note muted small">{VERTEX_KEY_NOTE}</p>}
+          </Section>
+        )
+      })}
       <p class="settings-note muted small" id="privacy-web-note">{WEB_NOTE}</p>
       {ctx?.session?.pubkey && <PodcastSharingSection ctx={ctx} />}
     </>

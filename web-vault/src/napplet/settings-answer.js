@@ -56,7 +56,7 @@ export function settingsAnswer(page, x, w) {
   }
   if (p === "media") return { page: p, title, autoplay: { on: !!x.autoplay, note: w.autoplayNote(!!x.autoplay), info: info("media.autoplay") },
     uploadQuality: { value: x.uploadQuality, choices: UPLOAD_QUALITY_CHOICES, note: `${uploadQualityNote(x.uploadQuality)} ${UPLOAD_QUALITY_FOOTER}` }, cacheNote: w.cacheNote }
-  if (p === "privacy") return { page: p, title, sections: w.privacy.sections.map(s => ({ label: s.label, note: s.note, title: s.title, info: info(s.info) })), note: w.privacy.note }
+  if (p === "privacy") return { page: p, title, sections: w.privacy.sections.map(s => ({ label: s.label, note: s.note, title: s.title, info: info(s.info), ...(s.key ? { key: s.key, on: !!x[s.key], can: true } : { on: false, can: false }) })), note: w.privacy.note }
   return { page: p, title, on: !!x.notify.on, info: info("notify.enable"), alertsInfo: info("notify.perAccount"),
     types: x.notify.on ? TYPES.map(t => ({ id: t.id, title: t.title, on: !!x.types[t.id] })) : [], note: x.notify.why || w.notifyNote }
 }
@@ -91,7 +91,7 @@ export function settingsHandlers(pipe) {
     h("set", p => {
       if (p.key === "sendDelay" && SEND_DELAY_CHOICES.includes(p.value)) { pipe.ctl.set("sendDelay", p.value); return ok }
       if (p.key === "uploadQuality" && UPLOAD_QUALITY_CHOICES.some(c => c.value === p.value)) { pipe.ctl.set("uploadQuality", p.value); return ok }
-      if ((p.key === "autoplay" || p.key === "notify") && typeof p.value === "boolean") { pipe.ctl.set(p.key, p.value); return ok }
+      if ((p.key === "autoplay" || p.key === "notify" || p.key === "vertex") && typeof p.value === "boolean") { pipe.ctl.set(p.key, p.value); return ok }
       if (p.key === "alert" && TYPES.some(t => t.id === p.value?.id) && typeof p.value?.on === "boolean") { pipe.ctl.set("alert", { id: p.value.id, on: p.value.on }); return ok }
       return { ok: false, error: "not a setting this page changes" }
     }),

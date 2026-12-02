@@ -145,7 +145,7 @@ export function PersonScreen({ ctx, pubkey }) {
   return (
     <OutsideWeb.Provider value={outside}>
     <main class="screen">
-      <ProfileHeader pubkey={pubkey} you={false} relation={relation(iFollow, followsMe)} follows={lists?.contacts ? followsOf(lists.contacts).filter(pk => web.inside(pk)).length : null} webKeys={webKeys} webReady={!!web.gate?.ready}>
+      <ProfileHeader pubkey={pubkey} you={false} relation={relation(iFollow, followsMe)} follows={lists?.contacts ? followsOf(lists.contacts).filter(pk => web.inside(pk)).length : null} webKeys={webKeys} webReady={!!web.gate?.ready} signer={ctx.signer}>
         <div class="person-actions">
           {/* Until the user's own list has been read there is nothing safe to build a new one on. */}
           <button class={shown ? "follow-btn on" : "follow-btn"} disabled={busy || ctx.signer?.readOnly} onClick={toggle} aria-busy={busy || want != null || undefined} aria-pressed={shown}>
