@@ -86,7 +86,7 @@ test("wiring: the bar opens Now Playing; Live has Minimize, the bar, and the win
   const live = readFileSync(new URL("../src/readers/LiveScreen.jsx", import.meta.url), "utf8")
   assert.match(live, /onClick=\{minimize\}[^>]*>Minimize<\/button>/)
   assert.match(live, /<PlayerBar onOpenLive=\{st => setOpen\(st\)\} \/>/)
-  assert.match(live, /useEffect\(\(\) => \{ if \(liveAt\(s\.address\)\) stop\(\) \}, \[s\.address\]\)/)
+  assert.match(live, /useEffect\(\(\) => \{ makeWayForLive\(\) \}, \[s\.address\]\)/)
   const np = readFileSync(new URL("../src/readers/NowPlaying.jsx", import.meta.url), "utf8")
   assert.match(np, /Back to the stream/)
   assert.match(np, /if \(e\.key === "Escape"\) onClose\(\)/)

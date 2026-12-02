@@ -13,7 +13,7 @@ import { EmptyState } from "./EmptyState.jsx"
 import { attachHls, playMode } from "./hls.js"
 import { PipButton } from "../components/PipButton.jsx"
 import { PlayerBar } from "./PlayerBar.jsx"
-import { liveAt, playLive, stop } from "./player.js"
+import { makeWayForLive, playLive } from "./player.js"
 import { LIVE_SCOPES, fetchStreams, loadScope, saveScope, startScope, streamLink } from "./live.js"
 import { LiveChat, chatTime, useLiveChat } from "./LiveChat.jsx"
 import { FollowHost, LiveMoreMenu } from "./LiveActions.jsx"
@@ -114,8 +114,8 @@ export function LivePlayer({ ctx, stream: s, onBack }) {
   const [full, setFull] = useState(false)
   const [chatOver, setChatOver] = useState(true)
   const chat = useLiveChat(ctx, s)
-  // Back from minimized: the window takes the sound over, so it isn't playing twice.
-  useEffect(() => { if (liveAt(s.address)) stop() }, [s.address])
+  // The window takes the sound over: a minimized stream stops and a song pauses, so nothing plays twice.
+  useEffect(() => { makeWayForLive() }, [s.address])
   useEffect(() => {
     const f = () => setFull(document.fullscreenElement === stage.current && !!stage.current)
     document.addEventListener("fullscreenchange", f)
