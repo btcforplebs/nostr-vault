@@ -124,6 +124,10 @@ final class MusicPlayerService: ObservableObject {
     private var endObserver: NSObjectProtocol?
     private var interruptionObserver: NSObjectProtocol?
     private var foregroundObserver: NSObjectProtocol?
+    private var sceneObservers: [NSObjectProtocol] = []
+    private var inBackground = false
+    /// The position tick's interval now; nil while there is none.
+    private var tickInterval: Double?
     private var statusObservation: NSKeyValueObservation?
     private var bufferingObservation: NSKeyValueObservation?
     private var artwork: MPMediaItemArtwork?
@@ -131,11 +135,7 @@ final class MusicPlayerService: ObservableObject {
 
     private init() {
         player.automaticallyWaitsToMinimizeStalling = true
-        timeObserver = player.addPeriodicTimeObserver(
-            forInterval: CMTime(seconds: 0.5, preferredTimescale: 600), queue: .main
-        ) { [weak self] time in
-            MainActor.assumeIsolated { self?.tick(time) }
-        }
+        refreshTick()
         bufferingObservation = player.observe(\.timeControlStatus, options: [.new]) { [weak self] player, _ in
             let status = player.timeControlStatus
             Task { @MainActor in
@@ -156,6 +156,15 @@ final class MusicPlayerService: ObservableObject {
             forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.resumeAfterReturning() }
+        }
+        for (name, background) in [(UIApplication.didEnterBackgroundNotification, true),
+                                   (UIApplication.willEnterForegroundNotification, false)] {
+            sceneObservers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.inBackground = background
+                    self?.refreshTick()
+                }
+            })
         }
         #endif
         AudioSessionManager.shared.pauseAppAudio = { [weak self] in
@@ -519,6 +528,7 @@ final class MusicPlayerService: ObservableObject {
         // Whatever played before must not run the clip from 0:00 meanwhile.
         if seeksFirst { player.pause() }
         player.replaceCurrentItem(with: item)
+        refreshTick()
         loadArtwork(for: track)
         if seeksFirst {
             // The sound is this clip's from the tap: the viewer letting go of
@@ -570,6 +580,24 @@ final class MusicPlayerService: ObservableObject {
         } else {
             isPlaying = false
             seek(to: 0)
+        }
+    }
+
+    /// The position tick: twice a second for the bar's clock, every ten in
+    /// the background (only an episode's place is kept; the lock screen runs
+    /// its own clock), none for a live stream, which has no position
+    /// (perf review #7).
+    private func refreshTick() {
+        let interval: Double? = current?.isLive == true ? nil : inBackground ? 10 : 0.5
+        guard interval != tickInterval else { return }
+        if let timeObserver { player.removeTimeObserver(timeObserver) }
+        timeObserver = nil
+        tickInterval = interval
+        guard let interval else { return }
+        timeObserver = player.addPeriodicTimeObserver(
+            forInterval: CMTime(seconds: interval, preferredTimescale: 600), queue: .main
+        ) { [weak self] time in
+            MainActor.assumeIsolated { self?.tick(time) }
         }
     }
 
