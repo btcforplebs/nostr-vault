@@ -455,7 +455,7 @@ func subscribeInboxAndChat(ctx context.Context) {
 		}
 		state.keepRejects(rejects)
 		state.save()
-		notifier.flush(announce)
+		finishRound(notifier, announce)
 		// A round materializes the full windowed local set per relay (the
 		// negentropy vector build); hand the spike back to the OS instead of
 		// letting darwin's lazy reclaim report it as resident until the next GC.
@@ -988,7 +988,7 @@ func processOwnerEvent(ctx context.Context, ev nostr.RelayEvent, wdbOutbox event
 	if outboxRelay != nil {
 		outboxRelay.BroadcastEvent(ev.Event)
 	}
-	slog.Debug("📤 imported owner event", "kind", ev.Kind, "id", ev.ID)
+	logOwnerStored(ev.Kind, ev.ID, "import")
 }
 
 // relaySyncCh signals the catch-up loop to pull immediately (e.g. from
