@@ -80,8 +80,8 @@ internal fun ShareSection(viewModel: FipsMeshViewModel, status: FipsStatus) {
 }
 
 /** No "Pause after" (iPhone #1023): own devices are never capped, everyone else gets fixed caps a day. */
-internal const val SHARE_FOOTER = "The devices in My Devices reach this vault in full. Anyone else on the mesh can read only " +
-    "the photos in your posts: at most 1 GB a day for all of them together (then they wait until the next day), and 256 MB each."
+internal const val SHARE_FOOTER = "The devices in My Devices reach this vault in full. Anyone else on the mesh can read your " +
+    "public notes and photos, never your messages: at most 1 GB a day for all of them together (then they wait until the next day), and 256 MB each."
 
 /** "Sharing · served 3 requests, 12 MB", or "Sharing paused" while others wait (iOS FipsMeshShareSection). */
 internal fun sharingLine(status: FipsStatus, paused: Boolean): String {

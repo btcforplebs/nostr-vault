@@ -201,7 +201,7 @@ final class FipsMeshService: ObservableObject {
             relays: FipsMeshSettings.finderRelays, meshDoorPort: door,
             seeds: FipsMeshSettings.middleServer == .publicSeeds,
             serveBytes: budget.sessionLimit) else {
-            lastError = "Add your other phone or your mobile vault under My Devices first: mobile vault mode serves your own devices in full, and anyone else only the photos you post."
+            lastError = "Add your other phone or your mobile vault under My Devices first: mobile vault mode serves your own devices in full, and anyone else only your public notes and photos, never your messages."
             return
         }
         // Always a cold start. NvFipsStart keeps a running engine and drops
