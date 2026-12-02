@@ -237,7 +237,7 @@ final class MusicPlayerService: ObservableObject {
     }
 
     func resume() {
-        guard let track = current else { return }
+        guard let track = current, !AudioSessionManager.shared.callIsActive else { return }
         pausedByInterruption = false
         if track.source == .web {
             activateSession()
@@ -257,6 +257,13 @@ final class MusicPlayerService: ObservableObject {
     }
 
     private func startPlayback() {
+        // Nothing of ours plays into a call (CallMediaPause).
+        if AudioSessionManager.shared.callIsActive {
+            awaitsHandOffSeek = false
+            isPlaying = false
+            updateNowPlaying()
+            return
+        }
         activateSession()
         player.play()
         isPlaying = true
@@ -551,6 +558,8 @@ final class MusicPlayerService: ObservableObject {
     /// from other apps. Music needs `.playback`, which is what keeps it
     /// going in the background and with the ring/silent switch on.
     private func activateSession() {
+        // The call owns the session until it ends (CallMediaPause).
+        if AudioSessionManager.shared.callIsActive { return }
         #if os(iOS)
         let session = AVAudioSession.sharedInstance()
         try? session.setCategory(.playback, mode: .default, options: [])
