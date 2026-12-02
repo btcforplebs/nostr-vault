@@ -12,17 +12,17 @@ import { useProfile } from "./useProfile.js"
 import { useWebTrust } from "./useWebTrust.js"
 import { fetchProfiles, getProfile } from "../net/profiles.js"
 import { DEFAULT_RELAYS, PROFILE_RELAYS, uniq } from "../net/pool.js"
-import { showingLine, tabTitle } from "./follow-counts.js"
+import { followingEmptyText, showingLine, tabTitle } from "./follow-counts.js"
 
 const PAGE = 100
 
-export function FollowListPopup({ ctx, pubkey, tab: first = "following", following = [], followers = [], counts, empty, onClose }) {
+export function FollowListPopup({ ctx, pubkey, tab: first = "following", following = null, followers = [], counts, empty, onClose }) {
   const [tab, setTab] = useState(first)
   const [shown, setShown] = useState(PAGE)
   const p = useProfile(pubkey)
   const web = useWebTrust(ctx)
   const name = p?.display_name || p?.name || npubEncode(pubkey).slice(0, 12) + "…"
-  const rows = tab === "following" ? following : followers
+  const rows = (tab === "following" ? following : followers) ?? [] // following: null until their list is read
   const visible = rows.slice(0, shown)
   const line = showingLine(rows.length, counts[tab])
   // Names for the rows on screen, kept in memory only: these are mostly strangers.
@@ -42,7 +42,7 @@ export function FollowListPopup({ ctx, pubkey, tab: first = "following", followi
       </div>
       {line && <p class="muted small follow-list-showing">{line}</p>}
       {!rows.length
-        ? <p class="muted small">{tab === "followers" ? empty : "Their follow list hasn't been read yet."}</p>
+        ? <p class="muted small">{tab === "followers" ? empty : followingEmptyText(following)}</p>
         : <ul class="follow-list">{visible.map(pk => (
           <li key={pk}><button type="button" class="follow-list-row" onClick={() => open(pk)}>
             <Avatar pubkey={pk} size={32} load={web.inside(pk)} /><AuthorName pubkey={pk} /></button></li>))}
