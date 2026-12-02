@@ -227,11 +227,16 @@ class DMService: ObservableObject {
         Task { @MainActor [weak self] in
             guard let self else { return }
             let feed = FeedService.shared
+            // Your web out to the Message Requests hop count (DMTrust).
+            let hops = UserDefaults.standard.publisher(for: \.dmTrustHops).map { DMTrust.hops(saved: $0) }
+                .removeDuplicates()
+            let rank = DiscoveryReachStore.shared.$copy
+                .map { copy in copy?.people.mapValues(\.hop) ?? [:] }
             feed.$wotPubkeys
-                .combineLatest(feed.$followedPubkeys)
+                .combineLatest(feed.$followedPubkeys, hops, rank)
                 .receive(on: DispatchQueue.main)
-                .sink { [weak self] wot, follows in
-                    self?.dmTrusted = wot.union(follows.map { $0.lowercased() })
+                .sink { [weak self] wot, follows, hops, rank in
+                    self?.dmTrusted = DMTrust.trusted(hops: hops, follows: follows, web: wot, rankHops: rank)
                 }
                 .store(in: &self.cancellables)
             // The saved graph, read and parsed off the main thread; the sink
@@ -315,4 +320,10 @@ extension Array {
     subscript(safe index: Int) -> Element? {
         indices.contains(index) ? self[index] : nil
     }
+}
+
+extension UserDefaults {
+    /// The Message Requests hop count, observable for `DMService`. Its key
+    /// is `DMTrust.hopsKey`; 0 when unset.
+    @objc dynamic var dmTrustHops: Int { integer(forKey: DMTrust.hopsKey) }
 }
