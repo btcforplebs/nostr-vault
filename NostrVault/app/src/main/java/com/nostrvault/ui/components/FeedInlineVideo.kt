@@ -115,13 +115,15 @@ internal fun InlineFeedVideo(
     DisposableEffect(key) { onDispose { FeedVideoAutoplay.remove(key) } }
     val isWinner by remember(key) { derivedStateOf { FeedVideoAutoplay.active == key } }
     val viewerOpen = FullScreenMediaRouter.request.collectAsState().value != null
+    // The live stream window covers the feed: a video under it stops decoding.
+    val liveOpen = LiveStreamRouter.playing.collectAsState().value != null
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val resumed = lifecycle.isAtLeast(Lifecycle.State.RESUMED)
     var failed by remember(url) { mutableStateOf(url in FeedVideoAutoplay.failed) }
 
     // Fast flings never build a player: it has to stay the winner a moment.
     var settled by remember(key) { mutableStateOf(false) }
-    val wantsToPlay = isWinner && !viewerOpen && resumed && !failed
+    val wantsToPlay = isWinner && !viewerOpen && !liveOpen && resumed && !failed
     LaunchedEffect(wantsToPlay) {
         settled = false
         if (wantsToPlay) {

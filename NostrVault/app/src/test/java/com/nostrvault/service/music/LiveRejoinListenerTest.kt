@@ -50,4 +50,22 @@ class LiveRejoinListenerTest {
         verify(exactly = 0) { p.seekToDefaultPosition() }
         verify(exactly = 0) { p.prepare() }
     }
+
+    @Test fun `reloads behind the window stop after three in a row`() {
+        val p = player(live = true, state = Player.STATE_IDLE)
+        val l = LiveRejoinListener(p)
+        val behind = PlaybackException("behind", null, PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW)
+        repeat(5) { l.onPlayerError(behind) }
+        verify(exactly = LiveRejoinListener.MAX_RELOADS) { p.prepare() }
+    }
+
+    @Test fun `playing again resets the reload count`() {
+        val p = player(live = true, state = Player.STATE_IDLE)
+        val l = LiveRejoinListener(p)
+        val behind = PlaybackException("behind", null, PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW)
+        repeat(3) { l.onPlayerError(behind) }
+        l.onPlaybackStateChanged(Player.STATE_READY)
+        l.onPlayerError(behind)
+        verify(exactly = 4) { p.prepare() }
+    }
 }
