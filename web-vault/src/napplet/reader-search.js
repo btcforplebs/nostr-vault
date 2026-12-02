@@ -1,5 +1,5 @@
 // Search in the Reader (plan NV_WEB_ONE_PLAN.md step 7): the shell searches with the Search screen's own rules
-// (screens/SearchScreen.jsx useSearch: Haven and every search relay at once, ranked, blocked people out, Who and When,
+// (screens/useSearch.js useSearch: Haven and every search relay at once, ranked, blocked people out, Who and When,
 // the outside fold) and works out the start (SearchStart.jsx useSearchStart: Live now, For you, Trending, Active), and
 // hands the Reader what it draws: people as plain strings, notes as the signed events. The Reader sends what is typed.
 //   napplet:search/query { text, filter? }  -> searches (the Reader waits 300 ms after the last key; Return: search/submit)

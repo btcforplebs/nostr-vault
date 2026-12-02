@@ -4,7 +4,7 @@ import { useRef, useState } from "preact/hooks"
 import { readonlySignIn, namesAKey } from "../signer/readonly.js"
 import { searchPeople } from "../net/search.js"
 import { putProfile } from "../net/profiles.js"
-import { PersonRow } from "../screens/SearchScreen.jsx"
+import { PersonRow } from "./PersonRow.jsx"
 import { GoButton } from "./GoButton.jsx"
 
 export function ReadOnlySignIn({ disabled, onSignedIn }) {

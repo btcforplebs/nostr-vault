@@ -6,7 +6,7 @@ import { namesAKey, resolvePubkey } from "../signer/readonly.js"
 import { searchPeople } from "../net/search.js"
 import { putProfile, fetchProfiles } from "../net/profiles.js"
 import { DEFAULT_RELAYS, PROFILE_RELAYS, uniq } from "../net/pool.js"
-import { PersonRow } from "./SearchScreen.jsx"
+import { PersonRow } from "../components/PersonRow.jsx"
 
 export const REFERRER_TITLE = "Who showed you this app?"
 // No vault exists yet while an account is being made: their profile is looked up on the relays only, kept in memory.

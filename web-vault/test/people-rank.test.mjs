@@ -105,5 +105,5 @@ test("your other accounts are You, and the Search tab keeps them inside your web
 test("every people box passes all your accounts as You", async () => {
   const { readFileSync } = await import("node:fs")
   const src = p => readFileSync(new URL(`../src/${p}`, import.meta.url), "utf8")
-  for (const f of ["screens/WotTopBar.jsx", "screens/SearchScreen.jsx", "components/MentionPicker.jsx", "screens/VaultSearch.jsx"]) assert.match(src(f), /ownPubkeys\(\)/, f)
+  for (const f of ["screens/WotTopBar.jsx", "screens/useSearch.js", "components/MentionPicker.jsx", "screens/VaultSearch.jsx"]) assert.match(src(f), /ownPubkeys\(\)/, f)
 })
