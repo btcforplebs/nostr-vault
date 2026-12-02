@@ -211,14 +211,14 @@ extension NostrService {
         }
     }
 
-    /// `target`'s follower count from Vertex, the source npub.world uses. Nil
+    /// `target`'s follower and following counts from Vertex, the source npub.world uses. Nil
     /// when Vertex isn't asked or can't answer: Settings > Privacy has it off
     /// (the default), no local key (a bunker would be asked to sign for every
     /// profile opened), no credits, or no answer in time. The request is
     /// signed by the active account and names `target`.
-    func fetchVertexFollowerCount(target: String, timeout: TimeInterval = 6) async -> Int? {
+    func fetchVertexCounts(target: String, timeout: TimeInterval = 6) async -> VertexReputation.Counts? {
         let now = Date()
-        if let cached = vertexCache.followers(for: target, now: now) { return cached }
+        if let cached = vertexCache.counts(for: target, now: now) { return cached }
         guard ConfigService.shared.config.vertexLookups,
               vertexCache.shouldAsk(now: now),
               ConfigService.shared.config.activeSigningMode() == "local",
@@ -291,7 +291,7 @@ extension NostrService {
         // No answer in time says nothing about credits; only a reply is kept.
         guard let reply else { return nil }
         vertexCache.record(reply, for: target, now: Date())
-        if case .followers(let count) = reply { return count }
+        if case .counts(let counts) = reply { return counts }
         return nil
     }
 

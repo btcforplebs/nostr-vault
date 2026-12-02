@@ -24,8 +24,13 @@ final class VertexReputationTests: XCTestCase {
         XCTAssertEqual(VertexReputation.requestTags(target: target), [["param", "target", target]])
     }
 
-    func testReadsTheTargetsFollowersFromARealResult() {
-        XCTAssertEqual(reply(), .followers(16270))
+    func testReadsTheTargetsFollowersAndFollowsFromARealResult() {
+        XCTAssertEqual(reply(), .counts(.init(followers: 16270, follows: 1482)))
+    }
+
+    func testFollowsIsOptional() {
+        let content = #"[{"pubkey":"\#(target)","followers":12}]"#
+        XCTAssertEqual(reply(content: content), .counts(.init(followers: 12, follows: nil)))
     }
 
     func testIgnoresEventsNotFromVertexOrForAnotherRequest() {
@@ -57,7 +62,8 @@ final class VertexReputationTests: XCTestCase {
     func testCacheKeepsAnswersForHalfAnHour() {
         var cache = VertexReputation.Cache()
         let t0 = Date(timeIntervalSince1970: 1_000_000)
-        cache.record(.followers(2754), for: target, now: t0)
+        cache.record(.counts(.init(followers: 2754, follows: 300)), for: target, now: t0)
+        XCTAssertEqual(cache.counts(for: target, now: t0)?.follows, 300)
         XCTAssertEqual(cache.followers(for: target, now: t0.addingTimeInterval(29 * 60)), 2754)
         XCTAssertNil(cache.followers(for: target, now: t0.addingTimeInterval(31 * 60)))
         XCTAssertNil(cache.followers(for: "other", now: t0))

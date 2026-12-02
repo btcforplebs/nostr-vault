@@ -71,9 +71,11 @@ final class ProfileFeedLoader: ObservableObject {
     @Published var relayFollowerCount: Int?
     /// Vertex's count, the one npub.world shows. Preferred when it answers.
     @Published var vertexFollowerCount: Int?
-    /// Your own followers on your relay's ledger inside your web, spam left
-    /// out: what the header shows (`followersShownText`). Only set when
-    /// `usesOwnLedger`.
+    /// Vertex's following count from the same answer. Preferred over the
+    /// contact list's length when it answers.
+    @Published var vertexFollowsCount: Int?
+    /// Your own followers on your relay's ledger, spam left out: the rows
+    /// your Followers list shows. Only set when `usesOwnLedger`.
     @Published var ownLedgerCount: Int?
 
     // MARK: - Bookkeeping
@@ -298,20 +300,9 @@ final class ProfileFeedLoader: ObservableObject {
 
     // MARK: - Follow counts
 
-    /// Every follower, inside your web or not: only decides whether the
-    /// follower list may hold more to load. The header shows
-    /// `followersShownText`. Your own: your relay's ledger. Anyone else: Vertex counts follow lists
-    /// from across Nostr, once per follower, so its answer wins. Without it: the streamed kind-3 events stop at 100
-    /// per relay, so they undercount anyone with more followers. Relays that
-    /// answer NIP-45 COUNT give the full number; show whichever is larger.
-    var displayedFollowersCount: Int? {
-        if usesOwnLedger, let ownLedgerCount { return ownLedgerCount }
-        if let vertexFollowerCount { return vertexFollowerCount }
-        switch (relayFollowerCount, followersCount) {
-        case let (relay?, streamed?): return max(relay, streamed)
-        case let (relay, streamed): return relay ?? streamed
-        }
-    }
+    /// The Followers number, for deciding whether the list may hold more
+    /// to load. See `followersTotal`.
+    var displayedFollowersCount: Int? { followersTotal?.count }
 
     /// Who this profile follows: your own from the feed's follow list, which
     /// is the one you edit; anyone else's from their newest contact list.
