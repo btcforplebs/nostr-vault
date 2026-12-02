@@ -35,6 +35,8 @@ struct FullScreenVideoPlayer: View {
     @State private var meshPhase: MeshMediaPhase = .loading
     @State private var meshFile: URL? = nil
     @ObservedObject private var pipManager = PiPManager.shared
+    /// The broadcast reached its end: the host stopped (livestream review S5).
+    @State private var streamEnded = false
 
     var body: some View {
         ZStack {
@@ -57,6 +59,15 @@ struct FullScreenVideoPlayer: View {
                 }, keepsPlayingInBackground: sharedPlayer != nil)
                 .allowsHitTesting(false)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                if streamEnded {
+                    Text("Stream ended")
+                        .font(.appHeadline)
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background(.black.opacity(0.6), in: Capsule())
+                        .allowsHitTesting(false)
+                }
             } else {
                 ProgressView().tint(.white)
             }
@@ -65,7 +76,7 @@ struct FullScreenVideoPlayer: View {
                 VStack {
                     Spacer()
                     VideoControlBar(player: player, onPiP: pipAction, onInteract: scheduleAutoHide,
-                                    onResumeLive: sharedPlayer != nil ? onSharedResume : isLive ? { rejoinLive() } : nil,
+                                    onResumeLive: sharedPlayer != nil ? { streamEnded = false; onSharedResume?() } : isLive ? { rejoinLive() } : nil,
                                     isLive: isLive || (sharedPlayer != nil && !sharedIsClip),
                                     onMinimize: minimizeAction)
                         .padding(.horizontal, 12)
@@ -116,6 +127,10 @@ struct FullScreenVideoPlayer: View {
             rejoinLive()
         }
         #endif
+        .onReceive(NotificationCenter.default.publisher(for: .AVPlayerItemDidPlayToEndTime)) { note in
+            guard showsLive, let item = note.object as? AVPlayerItem, item === player?.currentItem else { return }
+            streamEnded = true
+        }
         .onDisappear {
             hideControlsWork?.cancel()
             hideControlsWork = nil
@@ -153,6 +168,8 @@ struct FullScreenVideoPlayer: View {
     }
 
     private var isLive: Bool { url.pathExtension.lowercased() == "m3u8" }
+    /// A stream, ours or the mini player's.
+    private var showsLive: Bool { isLive || (sharedPlayer != nil && !sharedIsClip) }
 
     /// The lock screen's line for a clip; a live stream shared from the mini
     /// player keeps the music player's own line.
@@ -216,6 +233,7 @@ struct FullScreenVideoPlayer: View {
 
     private func rejoinLive() {
         guard let player else { return }
+        streamEnded = false
         VideoPlaybackService.shared.rejoinLive(player, sourceURL: url)
     }
 

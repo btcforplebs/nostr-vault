@@ -306,11 +306,15 @@ final class VideoPlaybackService: @unchecked Sendable {
             }
         }
 
+        // A clip loops; a live stream at its end has ended, and stays there
+        // (the viewer says so) rather than replaying its last window.
+        let loops = LivePlaybackRules.loopsAtEnd(sourceURL)
         ladder.endObserver = NotificationCenter.default.addObserver(
             forName: .AVPlayerItemDidPlayToEndTime,
             object: item,
             queue: .main
         ) { [weak player] _ in
+            guard loops else { return }
             player?.seek(to: .zero)
             player?.play()
         }

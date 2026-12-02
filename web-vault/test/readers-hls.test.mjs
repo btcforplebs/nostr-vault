@@ -105,6 +105,6 @@ test("the player: src only for Safari's own player, hls.js attached for the rest
   // No DOM in these tests, so the wiring is pinned in the source; hls.js itself is exercised above.
   const src = readFileSync(new URL("../src/readers/LiveScreen.jsx", import.meta.url), "utf8")
   assert.match(src, /src=\{mode === "native" \? s\.streaming : undefined\}/)
-  assert.match(src, /if \(mode !== "hlsjs" \|\| !ref\.current\) return\n\s*return attachHls\(ref\.current, s\.streaming, \(\) => setMode\("none"\)\)/)
+  assert.match(src, /if \(mode !== "hlsjs" \|\| !ref\.current\) return\n\s*return attachLiveVideo\(ref\.current, s\.streaming, \(\) => setMode\("none"\)\)/)
   assert.match(src, /if \(mode === "none"\) return \([\s\S]*?class="live-out"/)
 })
