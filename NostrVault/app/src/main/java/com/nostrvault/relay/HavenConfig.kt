@@ -316,6 +316,13 @@ data class HavenConfig(
      * starting bar ([com.nostrvault.data.model.DiscoveryReach.bar]). Mirrors iOS `discoveryBar`.
      */
     val discoveryBar: Double? = null,
+    /**
+     * Settings › Who Can Reach You › Message requests: how many hops out a
+     * DM sender may be and still reach the inbox (1-5, default 2). Everyone
+     * further goes to Requests ([com.nostrvault.data.model.DMTrust.trustedWithin]).
+     * App-side only: the relay's Follow Distance gate is separate.
+     */
+    val dmTrustHops: Int = com.nostrvault.data.model.DMTrust.DEFAULT_HOPS,
     /** A "Translate" button under notes written in another language (on-device, Mozilla Bergamot). On by default. */
     val showTranslateButton: Boolean = true,
     /** ISO 639-1 code notes translate into. Empty follows the device language. */
