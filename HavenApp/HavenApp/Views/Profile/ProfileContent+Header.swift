@@ -235,6 +235,7 @@ extension ProfileContent {
 
     func followListPage(startOn tab: FollowListTab) -> some View {
         let ledger = viewerLedger
+        let vertexOn = configService.config.vertexLookups
         let viewerFollowers = ledger.map { Set($0.current.map(\.pubkey)) } ?? []
         let spam = ledger.map { Set($0.followers.filter(\.isSpam).map(\.pubkey)) } ?? []
         // Your own followers come from the relay's ledger, which is complete.
@@ -253,6 +254,8 @@ extension ProfileContent {
             followers: followers,
             followingTotal: loader.followingTotal,
             followersTotal: loader.followersTotal,
+            followersNumber: vertexOn ? loader.followersText : loader.webOfTrustText,
+            followersNetwork: vertexOn,
             followersHaveMore: haveMore,
             followerPagesDone: loader.followerPagesDone,
             isViewersOwnFollowers: ownLedger != nil,
