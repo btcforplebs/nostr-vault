@@ -24,7 +24,8 @@ import { appendClientTag } from "../net/client-tag.js"
 import { checkSigned } from "../net/sync.js"
 import { mediaType } from "../net/media.js"
 import { READ_ONLY_SHORT } from "../signer/readonly.js"
-import { chatFilter, chatRelays } from "./live.js"
+import { chatRelays } from "./live.js"
+import { openChatFeed } from "./live-chat-feed.js"
 import { chatRows, chatTemplate, rowOffers, splitMedia } from "./live-chat.js"
 import { Spinner } from "../components/Loading.jsx"
 
@@ -45,7 +46,7 @@ export function useLiveChat(ctx, s) {
   useEffect(() => {
     const evs = new Map()
     const trust = receiptTrust(ctx)
-    let live = true, sub
+    let live = true
     const redraw = async () => {
       // Receipts also have to come from the payee's zap service (net/zaps.js trustedReceipts) to count at all.
       const ok = await trust([...evs.values()])
@@ -58,15 +59,9 @@ export function useLiveChat(ctx, s) {
       fetchProfiles(ctx.vault, shown.map(r => r.who).filter(Boolean), ctx.account.relays.read, { save: false }).catch(() => {})
     }
     store.current = { evs, redraw }
-    pool.querySync(chatRelays(s), chatFilter(s), { maxWait: 8000 }).then(list => {
-      if (!live) return
-      for (const ev of list) evs.set(ev.id, ev)
-      redraw()
-      sub = pool.subscribeMany(chatRelays(s), chatFilter(s, Math.floor(Date.now() / 1000)), {
-        onevent: ev => { if (!evs.has(ev.id)) { evs.set(ev.id, ev); redraw() } },
-      })
-    }).catch(() => live && setRows([]))
-    return () => { live = false; sub?.close() }
+    // The chat lets go of its subscription while the page is hidden (live-chat-feed.js).
+    const close = openChatFeed({ pool, relays: chatRelays(s), stream: s, evs, changed: redraw, onFail: () => setRows([]) })
+    return () => { live = false; close() }
   }, [s.address, blocked.size])
   // Only people in your web of trust, and the host, speak here (the one gate, net/web-gate.js). A zap keeps its
   // amount, but its words and face show only when its verified sender is inside: one naming nobody, or from outside
