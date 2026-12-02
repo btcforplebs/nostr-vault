@@ -113,8 +113,7 @@ extension FeedService {
         } else {
             sendToInboxInjection(str)
         }
-
-        notifyInjectionComplete()
+        // The Vault refresh waits for the relay's OK (injectionAnswered).
     }
 
     /// Sends a message to the outbox injection client, queuing if not yet connected.
@@ -149,6 +148,7 @@ extension FeedService {
             }
             .store(in: &cancellables)
 
+        watchInjectionAnswers(client)
         client.connect(url: url)
     }
 
@@ -182,6 +182,7 @@ extension FeedService {
             }
             .store(in: &cancellables)
 
+        watchInjectionAnswers(client)
         client.connect(url: url)
     }
 
@@ -196,11 +197,29 @@ extension FeedService {
         isInjecting = false
     }
 
-    /// Posts `.feedInjectionComplete` at most once per 30 seconds.
-    private func notifyInjectionComplete() {
-        let now = Date()
-        guard now.timeIntervalSince(lastInjectionNotification) > 30 else { return }
-        lastInjectionNotification = now
-        NotificationCenter.default.post(name: .feedInjectionComplete, object: nil)
+    /// Hears the relay's answers on an injection socket.
+    private func watchInjectionAnswers(_ client: WebSocketClient) {
+        client.messageSubject
+            .filter(InjectionNotifyGate.isAcceptedOK)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.injectionAnswered() }
+            .store(in: &cancellables)
+    }
+
+    /// The relay stored an injected event: post `.feedInjectionComplete`
+    /// trailing-edge, at most once per `InjectionNotifyGate.minGap`, so the
+    /// Vault's store read finds the note and the last OK of a burst is never
+    /// dropped.
+    private func injectionAnswered() {
+        guard let fire = InjectionNotifyGate.fireDate(now: Date(), lastPost: lastInjectionNotification,
+                                                      pending: pendingInjectionNotification) else { return }
+        pendingInjectionNotification = fire
+        let delay = max(0, fire.timeIntervalSinceNow)
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self else { return }
+            self.pendingInjectionNotification = nil
+            self.lastInjectionNotification = Date()
+            NotificationCenter.default.post(name: .feedInjectionComplete, object: nil)
+        }
     }
 }

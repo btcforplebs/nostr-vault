@@ -52,6 +52,10 @@ extension VaultView {
         // /inbox subscription opened by fetchNotes below. Non-blocking; no-op-safe
         // if the relay isn't running.
         // The Mac relay, when set, is one of those external relays.
+        // The store read in refreshAll ran before this pull; the round logs
+        // "🔄 sync round done" when it has written everything, and
+        // OutputCapture re-reads the store on it (RelayLogParser
+        // vaultStoreMarkers), so what the pull brought shows then.
         RequestRelaySyncC()
 
         // Fall back to a full reset when there's nothing on screen yet or the
