@@ -146,8 +146,6 @@ final class VaultSearchModel: ObservableObject {
 
     @Published private(set) var results = Results()
     @Published private(set) var state = VaultSearchLogic.QueryState()
-    /// Notes or My notes, kept across launches.
-    @Published private(set) var scope = VaultSearchScope.saved(UserDefaults.standard.string(forKey: VaultSearchScope.defaultsKey))
 
     var status: Status { state.status }
     /// The query the results are for.
@@ -157,17 +155,8 @@ final class VaultSearchModel: ObservableObject {
 
     /// Searches `query` after a short pause, so typing does not start a walk
     /// of the whole store per keystroke. `now` skips the pause (Return).
-    /// Flips Notes / My notes. The results on screen are for the other
-    /// scope, so they go, and the next `search` runs again.
-    func setScope(_ new: VaultSearchScope) {
-        guard new != scope else { return }
-        scope = new
-        UserDefaults.standard.set(new.rawValue, forKey: VaultSearchScope.defaultsKey)
-        results = Results()
-        state.forgetResults()
-    }
-
-    /// `me`: the account in use, whose notes My notes keeps.
+    /// `me`: the account in use, whose stuff this searches (Logen
+    /// 2026-12-02: your posts, replies, reposts, likes and bookmarks only).
     func search(_ query: String, now: Bool = false,
                 nostrService: NostrService, feedService: FeedService, blocked: Set<String>, me: String) {
         pending?.cancel()
@@ -183,7 +172,7 @@ final class VaultSearchModel: ObservableObject {
             pending = Task { [weak self] in
                 if !now { try? await Task.sleep(for: .milliseconds(300)) }
                 guard !Task.isCancelled, let self else { return }
-                self.run(trimmed, scope: self.scope, me: me,
+                self.run(trimmed, me: me,
                          nostrService: nostrService, feedService: feedService, blocked: blocked)
             }
         }
@@ -197,101 +186,94 @@ final class VaultSearchModel: ObservableObject {
         state.reset()
     }
 
-    private func run(_ query: String, scope: VaultSearchScope, me: String,
+    private func run(_ query: String, me: String,
                      nostrService: NostrService, feedService: FeedService, blocked: Set<String>) {
         guard state.started(query) else { return }
-        let authors = scope.authors(me: me)
-        if authors?.isEmpty == true {
-            // My notes with no account: nothing is yours. An empty `authors`
-            // must not reach the relay, where it may read as no filter.
+        let me = me.lowercased()
+        if me.isEmpty {
+            // No account: nothing is yours. An empty `authors` must not reach
+            // the relay, where it may read as no filter.
             nostrService.cancelLocalRelaySearch()
-            land(query, scope: scope, me: me, profiles: [], notes: [], as: .done,
+            land(query, me: me, notes: [], extra: [], as: .done,
                  nostrService: nostrService, feedService: feedService, blocked: blocked)
             return
         }
-        guard let relayURL = feedService.localRelayURL else {
+        let relayURL = feedService.localRelayURL
+        // What you reposted, liked or bookmarked, read beside the walk.
+        let extra = Task { @MainActor in
+            await VaultOwnStuffLoader.shared.notes(me: me, relayURL: relayURL, kinds: Set(Self.noteKinds))
+        }
+        guard let relayURL else {
             // The relay is still starting: search what the app has loaded
             // rather than show nothing.
-            runInMemory(query, scope: scope, me: me, nostrService: nostrService, feedService: feedService, blocked: blocked)
+            runInMemory(query, me: me, extra: extra, nostrService: nostrService, feedService: feedService, blocked: blocked)
             return
         }
         nostrService.localRelaySearch(query: query, relayURL: relayURL,
                                       noteKinds: Self.noteKinds, allTerms: true,
-                                      authors: authors) { [weak self] found in
-            guard let self else { return }
-            self.land(query, scope: scope, me: me, profiles: found.profiles, notes: found.notes,
-                      as: found.isCutShort ? .cutShort : .done,
-                      nostrService: nostrService, feedService: feedService, blocked: blocked)
+                                      authors: [me]) { [weak self] found in
+            Task { @MainActor in
+                let more = await extra.value
+                self?.land(query, me: me, notes: found.notes, extra: more,
+                           as: found.isCutShort ? .cutShort : .done,
+                           nostrService: nostrService, feedService: feedService, blocked: blocked)
+            }
         }
     }
 
     /// The relay-down fallback: the same matching over the profiles, Vault
     /// events and feed notes already in memory.
-    private func runInMemory(_ query: String, scope: VaultSearchScope, me: String,
+    private func runInMemory(_ query: String, me: String, extra: Task<[FeedNote], Never>,
                              nostrService: NostrService, feedService: FeedService, blocked: Set<String>) {
-        guard let matcher = LocalSearchMatcher(allTermsOf: query) else { return }
         let kinds = Set(Self.noteKinds)
-        let profiles = Array(nostrService.profiles.values)
         let events = nostrService.events
         let feedNotes = feedService.notes
-        Task.detached(priority: .userInitiated) { [weak self] in
-            let people = profiles.filter {
-                matcher.matchesProfile(displayName: $0.displayName, name: $0.name, about: $0.about,
-                                       nip05: $0.nip05, pubkey: $0.pubkey)
-            }
-            var seen = Set<String>()
-            var notes: [FeedNote] = []
-            for event in events where kinds.contains(event.kind)
-                && scope.keepsNote(pubkey: event.pubkey, me: me)
-                && matcher.matchesNote(content: event.content, tags: event.tags)
-                && seen.insert(event.id).inserted {
-                notes.append(FeedNote(id: event.id, pubkey: event.pubkey, content: event.content,
-                                      createdAt: event.createdAtDate, tags: event.tags, kind: event.kind))
-            }
-            for note in feedNotes where kinds.contains(note.kind)
-                && scope.keepsNote(pubkey: note.pubkey, me: me)
-                && matcher.matchesNote(content: note.content, tags: note.tags)
-                && seen.insert(note.id).inserted {
-                notes.append(note)
-            }
-            notes.sort { $0.createdAt > $1.createdAt }
-            await self?.land(query, scope: scope, me: me, profiles: people, notes: notes, as: .inMemory,
-                             nostrService: nostrService, feedService: feedService, blocked: blocked)
+        Task { [weak self] in
+            let more = await extra.value
+            let notes = await Task.detached(priority: .userInitiated) { () -> [FeedNote] in
+                var seen = Set<String>()
+                var notes: [FeedNote] = []
+                for event in events where kinds.contains(event.kind) && event.pubkey.lowercased() == me
+                    && seen.insert(event.id).inserted {
+                    notes.append(FeedNote(id: event.id, pubkey: event.pubkey, content: event.content,
+                                          createdAt: event.createdAtDate, tags: event.tags, kind: event.kind))
+                }
+                for note in feedNotes where kinds.contains(note.kind) && note.pubkey.lowercased() == me
+                    && seen.insert(note.id).inserted {
+                    notes.append(note)
+                }
+                return notes
+            }.value
+            self?.land(query, me: me, notes: notes, extra: more, as: .inMemory,
+                       nostrService: nostrService, feedService: feedService, blocked: blocked)
         }
     }
 
-    private func land(_ query: String, scope: VaultSearchScope, me: String,
-                      profiles: [FeedProfile], notes found: [FeedNote], as result: Status,
+    /// Your notes that match plus the reposted, liked and bookmarked ones
+    /// that match, newest first, each once.
+    private func land(_ query: String, me: String, notes mine: [FeedNote], extra: [FeedNote], as result: Status,
                       nostrService: NostrService, feedService: FeedService, blocked: Set<String>) {
-        // A walk for the other scope that was still running is not this answer.
-        guard scope == self.scope, state.landed(query, as: result) else { return }
-        var matched = profiles.filter {
-            VaultSearchLogic.keepsPerson(pubkey: $0.pubkey,
-                                         fields: [$0.displayName, $0.name, $0.about, $0.nip05],
-                                         query: query)
+        guard state.landed(query, as: result) else { return }
+        let matcher = LocalSearchMatcher(allTermsOf: query)
+        var seen = Set<String>()
+        var found: [FeedNote] = []
+        // The relay walk already matched yours; the in-memory fallback didn't.
+        for note in mine where note.pubkey.lowercased() == me
+            && (result != .inMemory || (matcher?.matchesNote(content: note.content, tags: note.tags) ?? false))
+            && seen.insert(note.id).inserted {
+            found.append(note)
         }
-        // A pasted npub finds its person even when no store holds their
-        // profile yet: the row shows the npub and opens the profile.
-        if matched.isEmpty,
-           let key = VaultSearchLogic.keyOnlyPerson(inQuery: query,
-                                                    hasProfile: { nostrService.profiles[$0] != nil }) {
-            matched = [nostrService.profiles[key] ?? FeedProfile(pubkey: key)]
+        for note in extra where (matcher?.matchesNote(content: note.content, tags: note.tags) ?? false)
+            && seen.insert(note.id).inserted {
+            found.append(note)
         }
+        found.sort { $0.createdAt > $1.createdAt }
         let filter = SearchBlockFilter(blocked: blocked)
-        let people = filter.profiles(matched, pubkey: \.pubkey)
-        let notes = filter.notes(found.filter { scope.keepsNote(pubkey: $0.pubkey, me: me) }) { note, blocked in
+        let notes = filter.notes(found) { note, blocked in
             FeedFilterEngine.involvesBlocked(note, blocked: blocked,
                                              authorOf: { feedService.findNote(id: $0)?.pubkey })
         }
         var results = Results()
-        // The shared people order (PeopleSearchRank): you, follows, your web,
-        // then the rest; the best name match first in each.
-        let circle = PeopleSearchRank.Circle(own: [me], follows: Set(feedService.followedPubkeys),
-                                             web: feedService.webOfTrustForRanking,
-                                             copy: DiscoveryReachStore.shared.copy)
-        results.people = !scope.showsPeople ? [] : PeopleSearchRank.rank(people, query: query, circle: circle,
-                                                                         keepUnmatched: true,
-                                                                         person: PeopleSearchRank.person)
         results.notes = notes
         results.hashtags = VaultSearchLogic.hashtags(contents: notes.map { ($0.content, $0.tags) }, query: query)
         results.links = VaultSearchLogic.links(notes: notes.map { ($0.id, $0.content) })

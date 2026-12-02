@@ -573,10 +573,6 @@ extension VaultView {
 
     var vaultSearchResults: some View {
         VaultSearchResults(model: vaultSearch,
-                           onScope: { scope in
-                               vaultSearch.setScope(scope)
-                               runVaultSearch(now: true)
-                           },
                            onProfile: { showingProfilePubkey = $0 },
                            onNote: { openNote($0) })
             .environment(\.openURL, nostrLinkAction)
