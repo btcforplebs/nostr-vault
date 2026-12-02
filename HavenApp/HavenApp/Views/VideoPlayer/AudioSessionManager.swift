@@ -30,6 +30,7 @@ class AudioSessionManager {
 
     #if os(iOS)
     private var interruptionObserver: NSObjectProtocol?
+    private var rateObserver: NSObjectProtocol?
 
     private init() {
         // A notification sound (or a phone call, Siri, etc.) posts .began and
@@ -43,6 +44,27 @@ class AudioSessionManager {
         ) { [weak self] notification in
             self?.handleInterruption(notification)
         }
+        rateObserver = NotificationCenter.default.addObserver(
+            forName: AVPlayer.rateDidChangeNotification, object: nil, queue: .main
+        ) { [weak self] note in
+            self?.noteRateChange(note)
+        }
+    }
+
+    /// The player the system paused for the current interruption (a call,
+    /// Siri). A player the user pauses or plays meanwhile drops out. Read
+    /// from the rate change's reason, not from the player's state at
+    /// `.began`: by then the system has usually paused it already.
+    private weak var interruptedPlayer: AVPlayer?
+
+    private func noteRateChange(_ note: Notification) {
+        guard let player = note.object as? AVPlayer,
+              let reason = note.userInfo?[AVPlayer.rateDidChangeReasonKey] as? AVPlayer.RateDidChangeReason else { return }
+        if reason == .audioSessionInterrupted, player.rate == 0 {
+            interruptedPlayer = player
+        } else if reason == .setRateCalled, player === interruptedPlayer {
+            interruptedPlayer = nil
+        }
     }
 
     private func handleInterruption(_ notification: Notification) {
@@ -50,14 +72,25 @@ class AudioSessionManager {
               let typeValue = info[AVAudioSessionInterruptionTypeKey] as? UInt,
               let type = AVAudioSession.InterruptionType(rawValue: typeValue),
               type == .ended else { return }
-
         let optionsValue = info[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
-        guard AVAudioSession.InterruptionOptions(rawValue: optionsValue).contains(.shouldResume) else { return }
+        let shouldResume = AVAudioSession.InterruptionOptions(rawValue: optionsValue).contains(.shouldResume)
+        let paused = interruptedPlayer
+        interruptedPlayer = nil
 
         guard let url = VideoPlayerCache.shared.activeFullScreenURL,
-              let player = VideoPlayerCache.shared.storedPlayer(for: url) else { return }
+              let player = VideoPlayerCache.shared.storedPlayer(for: url), !callIsActive else { return }
+        // Only what the interruption paused: a video the user had paused
+        // stays paused after a call or Siri (livestream review S7).
+        guard LivePlaybackRules.resumesAfterInterruption(pausedByIt: paused === player,
+                                                         stillPlaying: player.rate != 0,
+                                                         shouldResume: shouldResume) else { return }
         try? AVAudioSession.sharedInstance().setActive(true)
-        player.play()
+        // A live stream picks up at the broadcast's edge, not where it stopped.
+        if LivePlaybackRules.isLive(url) {
+            MainActor.assumeIsolated { VideoPlaybackService.shared.rejoinLive(player, sourceURL: url) }
+        } else {
+            player.play()
+        }
     }
 
     /// Configure audio session to allow background music to continue (for muted videos)
