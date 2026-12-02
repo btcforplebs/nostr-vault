@@ -5,47 +5,51 @@
   "section": "mesh",
   "order": 5,
   "description": "Let Nostr Vault on your Mac serve your photos over the mesh, listed in your media servers, with no public IP, domain or port forwarding.",
-  "checked": "Nostr Vault 3.2.2 for macOS",
+  "checked": "Nostr Vault 3.3.1 for macOS (70), December 2026",
   "labels": {
-    "mac": ["Your Vault", "Public on the web", "Mesh", "This Device", "Share With Others", "List in my media servers", "Address source", "My Nostr npub", "Advanced",
+    "mac": ["Your Vault", "Public on the web", "Mesh", "This Device", "My Devices", "Share With Others", "Media over the Mesh", "Beta", "List in my media servers", "Address source", "Advanced",
             "Startup", "Launch at Login", "Start Vault Automatically"]
   }
 }
 -->
-<p>Nostr Vault on your Mac can add itself, by its mesh address, to your profile's list of media servers. Mesh-aware
+<p>Nostr Vault on your Mac can list itself, by its mesh address, in your profile's list of media servers. Mesh-aware
     apps then load your photos straight from your Mac; other apps use your other media servers as before.</p>
 
 <h2>Turn it on</h2>
 <ol class="steps">
     <li>On the Mac, open <span class="path">Settings &rarr; Your Vault &rarr; Mesh</span> and switch on <span class="ui">Mesh</span>.
         Nothing else to install.</li>
-    <li>Add a phone under <a href="/docs/mesh/my-devices/">My Devices</a>. Once one device is on the list, the mesh
-        starts and the Mac lists its mesh address in your media servers by itself.</li>
+    <li>Add a phone under <a href="/docs/mesh/my-devices/">My Devices</a>. The mesh starts once one device is on the
+        list.</li>
+    <li>Under <span class="ui">Share With Others</span>, switch on <span class="ui">Media over the Mesh</span>
+        (<span class="ui">Beta</span>, off by default). It lists the Mac's mesh address in your media servers, after
+        your web ones.</li>
     <li>Keep Nostr Vault open: in <span class="path">Settings &rarr; Your Vault &rarr; Startup</span>, turn on
         <span class="ui">Launch at Login</span> and <span class="ui">Start Vault Automatically</span>.</li>
 </ol>
 
 <div class="shots mac">
-    <figure><img src="/docs/img/mac/fips-mesh-2.webp" alt="Share With Others on Mac: List in my media servers" width="1200" height="470" loading="lazy"><figcaption>Share With Others on Mac: List in my media servers</figcaption></figure>
+    <figure><img src="/docs/img/mac/fips-mesh-2.webp" alt="Share With Others on Mac" width="1200" height="470" loading="lazy"><figcaption>Share With Others on Mac</figcaption></figure>
 </div>
 
 <h2>Who gets what</h2>
+<p>This is the same whether or not the Mac is listed.</p>
 <ul>
     <li><strong>Your devices</strong> in My Devices reach the Mac's vault in full.</li>
-    <li><strong>Anyone else</strong> can only open photos and files by their link, at up to 1 MB/s. They can't read
-        your notes or change anything.</li>
+    <li><strong>Anyone else on the mesh</strong> can read your public notes and the photos in them, at up to 1 MB/s
+        for all of them together, and can send you messages your inbox lets in. They can't read your messages,
+        private notes or private files, or change anything.</li>
     <li>Your photos still go to your normal media servers too.</li>
 </ul>
 
 <h2>Privacy</h2>
 <ul>
     <li>Your home IP isn't published; the list holds the Mac's mesh key.</li>
-    <li>Listing it publicly links your npub to the Mac's mesh key. Removing it later doesn't erase older copies of your
-        list on relays.</li>
+    <li>Listing it publicly links your npub to the Mac's mesh key. Turning it off later doesn't erase older copies of
+        your list on relays.</li>
     <li><span class="ui">List in my media servers</span> (under Share With Others) and
         <span class="ui">Address source</span> (under Advanced) are only for an outside FIPS transport such as
-        nostr-vpn. With <span class="ui">My Nostr npub</span> it lists your Nostr npub, not the Mac's mesh key. Otherwise
-        leave them off.</li>
+        nostr-vpn. Otherwise leave them off.</li>
 </ul>
 <p>Mac has its own web address? <span class="ui">Public on the web</span>, also under Your Vault, lists it on the web,
     separate from the mesh. See <a href="/docs/mesh/sync/#public-web">Public on the web</a>.</p>

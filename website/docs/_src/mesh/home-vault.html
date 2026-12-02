@@ -5,11 +5,11 @@
   "section": "mesh",
   "order": 4,
   "description": "Keep an always-on vault: a Mac or Linux box as a desktop vault, or a spare phone in Mobile vault mode as a mobile vault.",
-  "checked": "Nostr Vault 3.2.2",
+  "checked": "Nostr Vault 3.3.1 (iPhone, iPad 70; Android 131), December 2026",
   "labels": {
-    "ios": ["Your Devices", "This phone", "Use this phone as an always-on vault", "Sync now", "Share With Others", "Mobile vault mode", "Share this vault on the mesh while the app stays open", "Mobile vault · new posts", "Send now",
+    "ios": ["Your Devices", "Mesh", "My Devices", "Add a device", "Paste instead", "Use", "This phone", "Use this phone as an always-on vault", "Sync now", "Share With Others", "Mobile vault mode", "Share this vault on the mesh while the app stays open", "Mobile vault · new posts", "Send now",
             "Nothing waiting"],
-    "android": ["Your Devices", "This phone", "Use this phone as an always-on vault", "Share With Others", "Mobile vault mode", "Share this vault on the mesh", "Mobile vault · new posts", "Sharing paused", "Send now",
+    "android": ["Your Devices", "Mesh", "My Devices", "Use", "This phone", "Use this phone as an always-on vault", "Share With Others", "Mobile vault mode", "Share this vault on the mesh", "Mobile vault · new posts", "Sharing paused", "Send now",
                 "Add a device", "Paste instead"]
   }
 }
@@ -31,12 +31,12 @@
 <h2 id="kiosk">1. Turn on Mobile vault mode on the spare phone</h2>
 <ol class="steps">
     <li>Install Nostr Vault on the spare phone and sign in with the same account.</li>
-    <li>On iPhone, add your main phone under My Devices first (step 2). Mobile vault mode won't start with an empty
+    <li>On iPhone, add your everyday phone under My Devices first (step 2). Mobile vault mode won't start with an empty
         list.</li>
     <li>Open <span class="path">Settings &rarr; Your Devices</span> and, under <span class="ui">This phone</span>,
-        switch on <span class="ui">Use this phone as an always-on vault</span> (the same as
-        <span class="ui">Mobile vault mode</span> under <span class="path">Settings &rarr; Mesh</span> &rarr;
-        <span class="ui">Share With Others</span>).</li>
+        switch on <span class="ui">Use this phone as an always-on vault</span>. It's the same switch as
+        <span class="ui">Mobile vault mode</span> under <span class="path">Settings &rarr; Your Devices &rarr;
+        Mesh</span> &rarr; <span class="ui">Share With Others</span>.</li>
     <li>Leave it on a charger.</li>
 </ol>
 <ul>
@@ -57,22 +57,24 @@
     (<a href="/docs/mesh/my-devices/#add">Link a device</a>). Or add it by address:</p>
 <ol class="steps">
     <li>On the spare phone, under <span class="ui">This Device</span>, copy its mesh address.</li>
-    <li>On your main phone, open <span class="path">Settings &rarr; Mesh</span> &rarr; <span class="ui">Add a device</span>.
-        Under <span class="ui">Paste instead</span>, paste the address, tap <span class="ui">Use</span>, and pick
+    <li>On your everyday phone, open <span class="path">Settings &rarr; Your Devices &rarr; Mesh</span> and tap
+        <span class="ui">Add a device</span> under <span class="ui">My Devices</span>. Under
+        <span class="ui">Paste instead</span>, paste the address, tap <span class="ui">Use</span>, and pick
         <span class="ui">Mobile vault &middot; new posts</span>.</li>
-    <li>Add the main phone to the spare phone's My Devices too.</li>
+    <li>Add your everyday phone to the spare phone's My Devices too.</li>
 </ol>
-<p>Your new notes and media now also go to the mobile vault as a copy; your main phone still sends notes to your
-    relays and keeps them. Anything that can't reach the mobile vault waits on the main phone until the app is open
+<p>Your new notes and media now also go to the mobile vault as a copy; your phone still sends notes to your
+    relays and keeps them. Anything that can't reach the mobile vault waits on your phone until the app is open
     and the vault is in reach. Out of reach, it retries after 1 minute, then twice as long each time, up to 6 hours,
     for 40 tries, and right away when the vault comes back. <span class="ui">Sync now</span> on its card in Your Devices
-    (<span class="ui">Send now</span> under Mesh &rarr; Sync) sends at once.</p>
+    (<span class="ui">Send now</span> under Mesh &rarr; <strong>Sync</strong>) sends at once.</p>
 
 <div class="note">
     <p><strong>What's public.</strong> Linking a vault doesn't list it. Adding it under
-        <span class="path">Settings &rarr; Media Servers</span> &rarr; <span class="ui">Your Vaults</span> puts its mesh
-        address in your public media server list, so other apps can fetch your photos from it. Strangers can't fetch
-        direct-message files from it. A desktop Vault's mesh address is listed only by its
+        <span class="path">Settings &rarr; Media Servers</span> &rarr; <span class="ui">Your Vaults on the Mesh</span> puts its mesh
+        address in your public media server list, so other apps can fetch your photos from it (Android:
+        <strong>Your Vaults</strong>). Whether listed or not, anyone on the mesh can read your public notes and their
+        photos from it, never your messages, message files or private notes. A desktop Vault's mesh address is listed only by its
         <a href="/docs/mesh/desktop-vaults/#mesh-media">Media over the Mesh</a> switch (Beta, off by default).</p>
     <p>Media goes to the mobile vault signed with this phone's mesh key, so it needs no tap even with a remote
         signer.</p>

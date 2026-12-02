@@ -8,12 +8,12 @@
   "h1": "Decide <span>who can reach you</span>.",
   "lede": "Choose how far your trust reaches before mentions and messages get in.",
   "description": "Use Follow Distance, Minimum Followers and Refresh Trust List to decide who can send mentions and messages to your vault. Your Web of Trust is its spam filter.",
-  "checked": "Nostr Vault 3.3.0 and the web app",
+  "checked": "Nostr Vault 3.3.1 (iPhone, iPad, Mac 70; Android 131) and the web app, December 2026",
   "labels": {
     "ios": ["Who Can Reach You", "Web of Trust", "Follow Distance", "Minimum Followers", "Refresh Trust List", "Every hour", "Every 12 hours", "Every day", "Every week", "Who can reach you", "Trust list not built yet", "Only you", "1 hop"],
     "android": ["Who Can Reach You", "Follow Distance", "Minimum Followers", "Refresh Trust List", "Changes restart the relay automatically.", "Only you", "1 hop"],
-    "mac": ["Who Can Reach You", "Follow Distance"],
-    "web": ["Who can reach this vault"]
+    "mac": ["Your Vault", "Who Can Reach You", "Follow Distance", "Minimum Followers", "Refresh Trust List"],
+    "web": ["Who Can Reach You", "Minimum Followers", "Refresh Trust List", "Vault settings", "Who can reach this vault"]
   }
 }
 -->
@@ -29,9 +29,10 @@
     <li><strong>Your messages</strong> can only be read by people on the list who sign in.</li>
     <li><strong>Your own notes</strong> aren't affected.</li>
 </ul>
-<p>Open <span class="path">Settings &rarr; Your Vault &rarr; Who Can Reach You</span>, or tap
-    <strong>Who can reach you</strong> on the Vault Dashboard (Vault tab &rarr; Vault button), which shows how
-    many people can reach your inbox now.</p>
+<p>On iPhone, iPad, Mac and Android, open <span class="path">Settings &rarr; Your Vault &rarr; Who Can Reach
+    You</span>. On a phone or iPad you can also tap <strong>Who can reach you</strong> on the Vault Dashboard (Vault
+    tab &rarr; Vault button), which shows how many people can reach your inbox now. The web app has its own,
+    smaller version (<a class="inline" href="#platforms">below</a>).</p>
 </section>
 
 <section id="settings">
@@ -80,7 +81,7 @@
 <div class="docs-table-wrap">
 <table>
     <tr><th></th><th>Your devices</th><th>Anyone on the mesh</th><th>Anyone on the web</th></tr>
-    <tr><td>Notes</td><td>Yes</td><td>No</td><td>Yes, your public notes</td></tr>
+    <tr><td>Notes</td><td>Yes</td><td>Yes, your public notes</td><td>Yes, your public notes</td></tr>
     <tr><td>Private notes</td><td>Yes</td><td>No</td><td>No, only you</td></tr>
     <tr><td>Photos</td><td>Yes</td><td>Only photos named in your public notes</td><td>Yes, your public photos</td></tr>
     <tr><td>Messages</td><td>Yes</td><td>No</td><td>Only people who sign in and are within your Follow Distance</td></tr>
@@ -95,12 +96,14 @@
 <p class="eyebrow">Where to find it</p>
 <h2>Phone, Mac and web</h2>
 <ul>
-    <li><strong>iPhone and Mac</strong>: same screen. On the Mac it's in the Settings sidebar.</li>
+    <li><strong>iPhone, iPad and Mac</strong>: same screen. On the Mac it's on the Your Vault page of Settings.</li>
     <li><strong>Android</strong>: same settings; the vault restarts for you when you change one.</li>
     <li><strong>Web</strong>: no Follow Distance; the trust list is always 2 hops.
         <span class="path">Settings &rarr; Who Can Reach You</span> has Minimum Followers and Refresh Trust
-        List, kept in that browser. Its Who Can Reach You row opens the mesh panel, where
-        <strong>Who can reach this vault</strong> lists your own vaults' mesh addresses.</li>
+        List, kept in that browser. On the Vault Dashboard, the <strong>Who Can Reach You</strong> row under
+        <strong>Vault settings</strong> opens the browser vault's mesh page instead, where
+        <strong>Who can reach this vault</strong> lists the mesh addresses of your own vaults that may connect.</li>
+    <li><strong>Linux box</strong>: no Who Can Reach You page.</li>
 </ul>
 <div class="note">
     <p><strong>Not getting a mention you expected?</strong> The sender may be too far from you. Follow them or

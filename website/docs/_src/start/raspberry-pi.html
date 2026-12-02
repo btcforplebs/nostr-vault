@@ -5,7 +5,7 @@
   "section": "start",
   "order": 6,
   "description": "Run Nostr Vault headless on a Raspberry Pi 4 or 5 with 64-bit Raspberry Pi OS and a USB SSD: install it, open the vault, and the ports it uses.",
-  "checked": "Nostr Vault 3.3.0 for Linux"
+  "checked": "Nostr Vault for Linux v3.3.1-linux, December 2026"
 }
 -->
 <p>A Raspberry Pi makes a low-power, always-on vault that your phones reach at home and over the mesh. These are
@@ -15,7 +15,7 @@
 <ul>
     <li><strong>A Raspberry Pi 4 or 5.</strong> The vault is capped at 1.5 GB of memory and the mesh at
         512 MB, so a model with more memory leaves room for other things.</li>
-    <li><strong>Raspberry Pi OS 12 (Bookworm), 64-bit.</strong> 32-bit won't install (the vault needs arm64). Raspberry
+    <li><strong>Raspberry Pi OS 12 (Bookworm) or newer, 64-bit.</strong> 32-bit won't install (the vault needs arm64). Raspberry
         Pi OS Lite, with no desktop, is fine.</li>
     <li><strong>A USB SSD for the vault.</strong> A vault writes all the time; an SD card is slow and
         wears out. Plug the SSD in before you install and give its folder to <code>nostr-vault-setup --data</code>.</li>
@@ -26,7 +26,8 @@
 <ol class="steps">
     <li>Set up the Pi with Raspberry Pi Imager, turn on SSH, and log in from your computer:
         <code>ssh you@raspberrypi.local</code>.</li>
-    <li>Download <code>…_arm64.deb</code> from the release and install it as in
+    <li>Download <code>…_arm64.deb</code> from the
+        <a href="https://github.com/btcforplebs/nostr-vault/releases/tag/v3.3.1-linux">3.3.1 release</a> and install it as in
         <a href="/docs/start/linux/#install">Get started on Linux</a>, adding <code>--no-install-recommends</code>
         on a Pi with no desktop so it skips the window.</li>
     <li>Run <code>sudo nostr-vault-setup --owner npub1… --data /media/you/ssd/nostr-vault</code> with your account's

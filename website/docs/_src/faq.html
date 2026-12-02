@@ -9,9 +9,9 @@
   "lede": "Short answers to what people ask most.",
   "description": "Quick answers about Nostr Vault: current version, Linux, using your existing account, relays, whether you need a Mac, privacy of your IP and photos, a lost phone, and the web app.",
   "labels": {
-    "ios": ["Open Links in Nostr Vault", "Show message text", "Create an account", "Bring an account", "Use a signer app", "Sign in with Clave", "Remove from My Devices", "Desktop vault · full history", "Mobile vault mode"],
-    "android": ["Open Links in Nostr Vault", "Show message text", "Use Amber", "Use a signer app", "Remove from My Devices", "Mobile vault mode"],
-    "web": ["Sign in with extension", "Connect bunker", "Create an account", "Edit Feeds", "Save and publish"]
+    "ios": ["Open Links in Nostr Vault", "Show message text", "Create an account", "Bring an account", "Use a signer app", "Sign in with Clave", "Remove from My Devices", "Desktop vault · full history", "Mobile vault mode", "Write", "Save and Publish"],
+    "android": ["Open Links in Nostr Vault", "Show message text", "Use Amber", "Use a signer app", "Remove from My Devices", "Mobile vault mode", "Write", "Save and publish"],
+    "web": ["Sign in with extension", "Connect bunker", "Create an account", "Edit Feeds", "Save and publish", "My posts", "Your relays"]
   }
 }
 -->
@@ -70,12 +70,13 @@
 
 <section id="relays">
 <h2>Which relays do my posts go to?</h2>
-<p>Only the relays with <strong>My posts</strong> on in <span class="path">Settings &rarr; Relays</span> (simple
-    view: those switched on under <strong>Your relays</strong>). An existing relay list is used as is. A new
-    account starts on relay.primal.net and relay.btcforplebs.com; you can change them. Replies and mentions also go
-    to the Mentions relays of the people tagged. Your vault always keeps a copy.</p>
-<p>Relay edits are kept only when you tap <strong>Save</strong> (web: <strong>Save and publish</strong>), which
-    also publishes your relay list for other apps. <a class="inline" href="/docs/relays/">More on relays</a>.</p>
+<p>The relays you give that job in <span class="path">Settings &rarr; Relays</span>: those with the
+    <strong>Write</strong> dot on (iPhone, iPad, Mac and Android), or <strong>My posts</strong> on (web; in the
+    simple view, those switched on under <strong>Your relays</strong>). An existing relay list is used as is. A new
+    account starts with a few well-known relays; you can change them. Your vault always keeps a copy.</p>
+<p>Relay edits are kept only when you save (apps: <strong>Save</strong>, then <strong>Save and Publish</strong>;
+    web: <strong>Save and publish</strong>), which also publishes your relay list for other apps.
+    <a class="inline" href="/docs/relays/">More on relays</a>.</p>
 </section>
 
 <section id="mac">

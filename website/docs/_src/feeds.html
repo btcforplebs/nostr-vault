@@ -8,10 +8,11 @@
   "h1": "Your <span>feeds</span>",
   "lede": "Pick which feeds you see, in what order, and how far out they reach.",
   "description": "Switch, hide and reorder Nostr Vault feeds, filter them by your web of trust, tune reposts, replies and languages, and fill an empty feed on a new account.",
+  "checked": "Nostr Vault 3.3.1 (iPhone, iPad, Mac 70; Android 131) and the web app, December 2026",
   "labels": {
     "ios": ["Following", "Catch Up", "Underrated", "Collapse Menu on Scroll", "Discover", "Global", "Hashtags", "Popular", "Media", "diVines", "Articles", "Recipes", "Marketplace", "Live", "Polls", "Music", "Edit Feeds", "Reset to Default", "Web of Trust", "Everyone", "Everyone is locked", "All languages", "Auto-load", "Reposts", "Replies", "Threaded View", "Build your wider network", "Back to your web", "Open Links in Nostr Vault", "Feed & Display", "Show Reposts", "Show Replies", "Auto-Load New Posts", "Send Delay", "Reload Feed", "New Posts Pill", "Zaps Only", "Show ranks", "Report Post", "Block User", "Let's fill it", "Your Feeds", "Fill Your Feed", "Reach", "Your web", "Your web + a few one hop out", "Outside your web", "Appearance", "Mode", "Dark", "Light", "Match Phone", "Match iPad", "Match Mac", "Accent", "Any Colour", "Icon follows accent", "Photos, videos and the trust globe stay dark in every mode.", "Private block"],
-    "android": ["Following", "Catch Up", "Underrated", "Discover", "Global", "Hashtags", "Popular", "Media", "diVines", "Articles", "Recipes", "Marketplace", "Live", "Polls", "Music", "Edit Feeds", "Reset to Default", "Everyone", "Sensitive Content Warning", "All languages", "Build your wider network", "Open Links in Nostr Vault", "Show Reposts", "Show Replies", "Auto-Load New Posts", "Send Delay", "Reload Feed", "New Posts Pill", "Zaps Only", "Appearance", "Dark", "Light", "Match Phone", "Custom colour", "Icon Follows Accent", "Photos, videos and the trust globe stay dark in every mode.", "Private block"],
-    "web": ["Following", "Discover", "Global", "Popular", "Media", "diVines", "Polls", "Articles", "Recipes", "Marketplace", "Live", "Music", "Edit Feeds", "Reset to Default", "Back to your web", "Reach", "+ a few one hop out", "Outside your web", "Appearance", "Accent", "Dark", "Light", "Auto", "Private block"]
+    "android": ["Following", "Catch Up", "Underrated", "Discover", "Global", "Hashtags", "Popular", "Media", "diVines", "Articles", "Recipes", "Marketplace", "Live", "Polls", "Music", "Edit Feeds", "Reset to Default", "Everyone", "Sensitive Content Warning", "All languages", "Build your wider network", "Open Links in Nostr Vault", "Show Reposts", "Show Replies", "Auto-Load New Posts", "Send Delay", "Reload Feed", "New Posts Pill", "Zaps Only", "Appearance", "Dark", "Light", "Match Phone", "Custom colour", "Icon Follows Accent", "Keep Tab Bar Full Size", "Reach", "Your web", "Your web + a few one hop out", "Photos, videos and the trust globe stay dark in every mode.", "Private block"],
+    "web": ["Following", "Discover", "Global", "Popular", "Catch Up", "Underrated", "Media", "diVines", "Polls", "Articles", "Recipes", "Marketplace", "Live", "Audio", "Music", "Podcasts", "Post style", "Carded", "Uncarded", "Edit Feeds", "Reset to Default", "Back to your web", "Reach", "+ a few one hop out", "Outside your web", "Appearance", "Accent", "Dark", "Light", "Auto", "Private block"]
   }
 }
 -->
@@ -39,8 +40,10 @@
     <li><strong>Marketplace</strong>: things for sale.</li>
     <li><strong>Live</strong>: live streams, loaded fresh each time.</li>
     <li><strong>Polls</strong>: polls you can vote in.</li>
-    <li><strong>Music</strong>: tracks from Wavlake.</li>
+    <li><strong>Music</strong>: tracks from Wavlake. On the web it's called <strong>Audio</strong>, with
+        <strong>Music</strong> and <strong>Podcasts</strong> tabs.</li>
 </ul>
+<p><strong>Coming soon</strong> on iPhone, iPad, Mac and Android: Podcasts next to Music.</p>
 </section>
 
 <section id="edit">
@@ -76,7 +79,8 @@
 <p>On iPhone, iPad, Mac and the web, no note from outside your web lands in a feed, not even one that tags you.
     Those wait in the Vault under <strong>Outside your web</strong>.</p>
 <p>Set <strong>Reach</strong> per feed in <span class="path">Settings &rarr; Feed</span> for Discover, Global,
-    Popular, Underrated and Media (web: Following, Discover, Global, Hashtags, Popular, Media and Relay feeds):</p>
+    Popular, Underrated and Media (Android: Underrated only; web: Following, Discover, Global, Hashtags, Popular,
+    Underrated, Media and Relay feeds):</p>
 <ul>
     <li><strong>Your web</strong>: your follows and people enough of them follow. Most feeds start here.</li>
     <li><strong>Your web + a few one hop out</strong> (web: <strong>+ a few one hop out</strong>): adds a few posts
@@ -86,8 +90,8 @@
     muted.</p>
 <p>Under a post, replies and quotes from outside your web fold into one <strong>Outside your web</strong> line.
     To hide that line, turn off Show &ldquo;Outside your web&rdquo; under posts in
-    <span class="path">Settings &rarr; Feed</span> (on by default); the notes stay in the Vault.</p>
-<p>Android has the per-account web and the Everyone shield, but not Reach yet.</p>
+    <span class="path">Settings &rarr; Feed</span> (on by default; iPhone, iPad, Mac and the web); the notes stay
+    in the Vault.</p>
 </section>
 
 <section id="tune">
@@ -165,6 +169,9 @@
     (<strong>Any Colour</strong> on iPhone, iPad and Mac, <strong>Custom colour</strong> on Android). Dark mode
     uses a brighter neon version. On iPhone, iPad, Mac and Android, <strong>Icon follows accent</strong> (Android:
     <strong>Icon Follows Accent</strong>) matches the app icon; iPhone asks each time it changes.</p>
+<p>The web app's Appearance also has <strong>Post style</strong>: <strong>Carded</strong> (each post on its own
+    card) or <strong>Uncarded</strong> (flat, with a thin accent line between posts).
+    <strong>Coming soon</strong> on iPhone, iPad, Mac and Android.</p>
 </section>
 
 <section id="spam">
@@ -211,13 +218,13 @@
     <li><strong>iPhone, iPad and Android</strong> have everything here. Android puts Live before Marketplace and
         Send Delay under Appearance.</li>
     <li><strong>Mac</strong> has the same feeds and Edit Feeds.</li>
-    <li><strong>Catch Up and Underrated</strong> are built by the vault on your device: iPhone, iPad, Mac and
-        Android, not the web app.</li>
+    <li><strong>Catch Up and Underrated</strong> are built by the vault on your device on iPhone, iPad, Mac and
+        Android, and in the browser on the web app.</li>
     <li><strong>iPhone and iPad:</strong> the tab bar shrinks as you scroll. Turn that off in
-        <span class="path">Settings &rarr; Appearance &rarr; Collapse Menu on Scroll</span> (the web app has it for
-        phone-size windows).</li>
-    <li><strong>The web app</strong> has Following, Discover, Global, Hashtag, Popular, Media, diVines, Articles,
-        Recipes, Marketplace, Live, Polls and Music, Edit Feeds, and the Web of Trust shield on Global. No Catch Up,
-        Underrated or language filter.</li>
+        <span class="path">Settings &rarr; Appearance &rarr; Collapse Menu on Scroll</span> (Android: turn on
+        <strong>Keep Tab Bar Full Size</strong>; the web app has it for phone-size windows).</li>
+    <li><strong>The web app</strong> has Following, Discover, Global, Hashtag, Popular, Catch Up, Underrated, Media,
+        diVines, Articles, Recipes, Marketplace, Live, Polls and Audio, Edit Feeds, and the Web of Trust shield on
+        Global. No language filter.</li>
 </ul>
 </section>
