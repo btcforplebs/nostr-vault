@@ -133,6 +133,10 @@ class LiveStreamViewModel @Inject constructor(
 
     fun leave() = liveChatService.leave()
 
+    /** Off screen the chat's sockets close; back on screen it picks up what it missed. */
+    fun parkChat() = liveChatService.park()
+    fun resumeChat() = liveChatService.resume()
+
     fun send(stream: LiveStream, text: String) {
         viewModelScope.launch {
             _sending.value = true
