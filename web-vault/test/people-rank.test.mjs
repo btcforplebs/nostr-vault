@@ -78,7 +78,6 @@ test("every people box calls the shared ranker; Find someone drops blocked relay
   assert.match(wot, /useSearch\(ctx, \{ localFor \}\)/, "the WoT page's search is the global search session")
   assert.match(src("screens/useSearch.js"), /visiblePeople\(uniq\(\[\.\.\.got\.people, \.\.\.local\]\), blocked\)/, "your web's names and relay hits both drop blocked people")
   assert.match(src("screens/WotScreen.jsx"), /<WotSearch ctx=\{ctx\} web=\{web\} me=\{me\}/)
-  assert.match(src("net/vault-search.js"), /rankPeople\(\[\.\.\.newest\.keys\(\)\]/)
   assert.match(src("net/search.js"), /rankPeople\(people\.filter\(allows\), query, c\)/)
   assert.match(src("components/MentionPicker.jsx"), /searchPeople\(query, \{ limit: 10 \}\)/)
   assert.match(src("napplet/shell-deps.js"), /search: t => searchPeople\(t, \{ limit: 10 \}\)/)
@@ -104,5 +103,5 @@ test("your other accounts are You, and the Search tab keeps them inside your web
 test("every people box passes all your accounts as You", async () => {
   const { readFileSync } = await import("node:fs")
   const src = p => readFileSync(new URL(`../src/${p}`, import.meta.url), "utf8")
-  for (const f of ["screens/WotSearch.jsx", "screens/useSearch.js", "components/MentionPicker.jsx", "screens/VaultSearch.jsx"]) assert.match(src(f), /ownPubkeys\(\)/, f)
+  for (const f of ["screens/WotSearch.jsx", "screens/useSearch.js", "components/MentionPicker.jsx"]) assert.match(src(f), /ownPubkeys\(\)/, f)
 })

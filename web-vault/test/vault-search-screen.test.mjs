@@ -36,14 +36,12 @@ test("a hashtag row opens that tag's feed (the same route a #tag in a note uses)
 })
 
 test("the iPhone's words: Search your Vault, Searching your Vault…, Nothing in your Vault matches", () => {
-  for (const s of ["Search your Vault", "Searching your Vault…", "Nothing in your Vault matches", "Notes, people, hashtags, links, articles and media"]) assert.ok(src.includes(s), s)
+  for (const s of ["Search your Vault", "Searching your Vault…", "Nothing in your Vault matches", "Your posts, replies, reposts, likes and bookmarks"]) assert.ok(src.includes(s), s)
   assert.equal(/your vault/.test(src.replace(/\/\/.*$/gm, "")), false, "lower-case vault left in the copy")
 })
 
-test("Notes / My notes: two choices over the results, My notes passes only the account in use, and a flip searches again", () => {
-  assert.match(src, />Notes<\/Chip>/)
-  assert.match(src, />My notes<\/Chip>/)
-  assert.match(src, /mine: onlyMine \? session\.pubkey : null/)
-  assert.match(src, /setSearchesMine\(on\)/)
-  assert.match(src, /if \(live\.current\) run\(live\.current, on\)/)
+test("no Notes / My notes switch: the search is only ever yours (Logen 12-02)", () => {
+  assert.doesNotMatch(src, /My notes|setSearchesMine|searchesMine/)
+  assert.match(src, /searchVault\(stores, q, \{ me, blocked, mine: await mineFor\(me\) \}\)/)
+  assert.match(src, /Your posts, replies, reposts, likes and bookmarks\./)
 })
