@@ -108,9 +108,6 @@ enum VaultMode: String, CaseIterable {
     /// Saved custom emoji sets (EmojiVaultView), kept out of Media.
     case emoji
     case likes, zaps, bookmarks, followers
-    /// The inbox, as a page of its own (Logen 2026-11-03): no toolbar
-    /// envelope, no sheet. Last, so the tab's hold menu has it on top.
-    case messages
 
     var title: String { self == .activity ? "Vault" : rawValue.capitalized }
 
@@ -126,7 +123,6 @@ enum VaultMode: String, CaseIterable {
         case .zaps: return "bolt.fill"
         case .bookmarks: return "bookmark.fill"
         case .followers: return "person.2.fill"
-        case .messages: return "envelope.fill"
         }
     }
 
@@ -153,7 +149,6 @@ enum VaultMode: String, CaseIterable {
         case .zaps: NotificationCenter.default.post(name: .havenOpenRelayZaps, object: nil)
         case .bookmarks: NotificationCenter.default.post(name: .havenOpenRelayBookmarks, object: nil)
         case .followers: NotificationCenter.default.post(name: .havenOpenRelayFollowers, object: nil)
-        case .messages: DMInboxRoute.shared.open(nil)
         case .media, .emoji: break
         }
         withAnimation(Motion.toggle) {
@@ -176,12 +171,9 @@ struct VaultModePill: View {
     @ObservedObject private var vaultNews = VaultNewsState.shared
 
     /// Modes with something new since you last looked: the relay half's own
-    /// dots, what others sent that lit the Vault tab's dot, and Messages
-    /// while one is unread.
+    /// dots and what others sent that lit the Vault tab's dot.
     private var newModes: Set<VaultMode> {
-        var modes = section.newModes.union(relayManager.newActivityModes)
-        if dmService.totalUnreadCount > 0 { modes.insert(.messages) }
-        return modes
+        section.newModes.union(relayManager.newActivityModes)
     }
 
     private var modes: [VaultMode] {
@@ -197,10 +189,7 @@ struct VaultModePill: View {
                 ForEach(modes, id: \.self) { m in
                     Label {
                         Text(m.title)
-                        // Messages says how many; the other pages only that something is new.
-                        if m == .messages, dmService.totalUnreadCount > 0 {
-                            Text("\(dmService.totalUnreadCount) unread")
-                        } else if newModes.contains(m) {
+                        if newModes.contains(m) {
                             Text("New")
                         }
                     } icon: {
@@ -245,9 +234,10 @@ struct VaultModePill: View {
     }
 }
 
-/// Opens the Messages page of the Vault, on `peer`'s conversation when one is
-/// given: notifications, the widget, Your space and the menus all come here.
-/// The request waits until the Vault and its inbox are built to take it.
+/// Opens the Messages tab's inbox on `peer`'s conversation when one is given:
+/// notifications, the widget, Your space and the menus all come here (the
+/// shell switches to Messages on `havenOpenDMInbox`). The request waits
+/// until the inbox is built to take it.
 @MainActor
 final class DMInboxRoute: ObservableObject {
     static let shared = DMInboxRoute()
@@ -258,16 +248,6 @@ final class DMInboxRoute: ObservableObject {
     func open(_ peer: String?) {
         self.peer = peer
         request &+= 1
-        withAnimation(Motion.toggle) { VaultSection.shared.showsMedia = false }
-    }
-
-    private var handledRequest = 0
-
-    /// True once per request: the Vault that takes it switches to Messages.
-    func takeRequest() -> Bool {
-        guard request != handledRequest else { return false }
-        handledRequest = request
-        return true
     }
 
     /// The conversation to open, once.

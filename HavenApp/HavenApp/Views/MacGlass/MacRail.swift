@@ -13,6 +13,8 @@ struct MacRail: View {
     /// Connection count, read through relayManager; observed here so it stays live.
     @ObservedObject private var relayCounters = RelayCounters.shared
     @ObservedObject private var nostrService = NostrService.shared
+    /// The Messages item's dot: the unread total only.
+    @ObservedObject private var dmUnread = DMUnreadBadge.shared
     @Binding var selectedTab: MenuBarView.Tab
     @Binding var settingsPaneRequest: SettingsView.SettingsTab?
     let onNewPost: () -> Void
@@ -70,8 +72,15 @@ struct MacRail: View {
                     MacRailItem(title: "Feed", selected: selectedTab == .feed) { selectedTab = .feed } icon: {
                         Image(systemName: "person.2.wave.2")
                     }
-                    MacRailItem(title: "Search", selected: selectedTab == .search) { selectedTab = .search } icon: {
-                        Image(systemName: "magnifyingglass")
+                    MacRailItem(title: "Messages", selected: selectedTab == .messages) { selectedTab = .messages } icon: {
+                        // Unread messages dot here, not on the Vault (Logen 2026-12-02).
+                        Image(systemName: "bubble.left.and.bubble.right")
+                            .overlay(alignment: .topTrailing) {
+                                if dmUnread.count > 0 {
+                                    Circle().fill(Color.red).frame(width: 8, height: 8).offset(x: 3, y: -2)
+                                        .accessibilityLabel(Text("Unread messages"))
+                                }
+                            }
                     }
                     MacRailItem(title: "Profile", selected: selectedTab == .profile) { selectedTab = .profile } icon: {
                         // The live account picture: the zap flight lands here.

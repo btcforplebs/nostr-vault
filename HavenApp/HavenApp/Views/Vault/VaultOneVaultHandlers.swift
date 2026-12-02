@@ -39,7 +39,7 @@ struct VaultOneVaultHandlers: ViewModifier {
             .onChange(of: v.modeInSight, initial: true) { old, mode in
                 guard v.vaultTabHostsMedia else { return }
                 if let mode { v.relayManager.markRelayViewed(mode) }
-                if mode == .activity || mode == .messages {
+                if mode == .activity {
                     v.relayManager.markDMsSeen(unread: DMService.shared.totalUnreadCount)
                 }
                 if mode == .activity { v.activityVisit(arriving: true) } else if old == .activity { v.activityVisit(arriving: false) }

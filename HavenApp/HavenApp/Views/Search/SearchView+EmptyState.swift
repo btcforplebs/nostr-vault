@@ -6,8 +6,6 @@ extension SearchView {
     var emptyState: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
-                if !isOnWOT { SearchLiveNowSection() }
-
                 // Recent searches
                 if !recentSearches.isEmpty {
                     VStack(alignment: .leading, spacing: 10) {
@@ -46,8 +44,6 @@ extension SearchView {
                     }
                 }
 
-                if !isOnWOT { recommendationsSection }
-
                 // Trending hashtags
                 let trending = cachedTrending
                 if !trending.isEmpty {
@@ -73,49 +69,8 @@ extension SearchView {
                     }
                 }
 
-                // Suggested profiles
-                let suggested = isOnWOT ? [] : cachedSuggested
-                if !suggested.isEmpty {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("Active in your feed")
-                            .font(.appSystem(size: 13, weight: .semibold))
-                            .foregroundColor(.secondary)
-
-                        VStack(spacing: 4) {
-                            ForEach(suggested, id: \.0) { pubkey, profile in
-                                Button(action: { showingProfile = pubkey }) {
-                                    HStack(spacing: 10) {
-                                        AvatarView(url: profile.pictureURL, pubkey: pubkey, size: 34)
-                                        VStack(alignment: .leading, spacing: 1) {
-                                            Text(profile.shownName)
-                                                .font(.appSystem(size: 13, weight: .medium))
-                                                .foregroundColor(.primary)
-                                                .lineLimit(1)
-                                            if let nip05 = profile.nip05, !nip05.isEmpty {
-                                                Text(nip05)
-                                                    .font(.appSystem(size: 11))
-                                                    .foregroundColor(.secondary)
-                                                    .lineLimit(1)
-                                            }
-                                        }
-                                        Spacer()
-                                        Image(systemName: "chevron.right")
-                                            .font(.appSystem(size: 11, weight: .semibold))
-                                            .foregroundColor(.secondary.opacity(0.5))
-                                    }
-                                    .padding(.vertical, 6)
-                                    .padding(.horizontal, 8)
-                                    .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                    }
-                }
-
                 // Fallback if nothing to show
-                if recentSearches.isEmpty && trending.isEmpty && suggested.isEmpty
-                    && (isOnWOT || (cachedRecommendedPeople.isEmpty && cachedTopics.isEmpty && cachedPickedNotes.isEmpty)) {
+                if recentSearches.isEmpty && trending.isEmpty {
                     VStack(spacing: 16) {
                         Image(systemName: "magnifyingglass")
                             .font(.appSystem(size: 48, weight: .thin))

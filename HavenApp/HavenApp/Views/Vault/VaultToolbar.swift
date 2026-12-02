@@ -21,7 +21,6 @@ extension VaultView {
         case .zaps: return .zaps
         case .bookmarks: return .bookmarks
         case .followers: return .followers
-        case .messages: return .messages
         default:
             switch noteScope {
             case .notes: return .notes
@@ -116,27 +115,7 @@ extension VaultView {
                 }
             }
             .accessibilityValue(hasNewFollowers ? "New followers" : "")
-            messagesIconButton
         }
-    }
-
-    /// Messages in the Mac's icon row: a page like the others, red-dotted
-    /// while a message is unread.
-    private var messagesIconButton: some View {
-        let unread = DMService.shared.totalUnreadCount
-        return IconFilterButton(icon: VaultMode.messages.symbol, tooltip: "Messages", isSelected: viewMode == .messages, color: .havenPurple) {
-            withAnimation(Motion.toggle) { viewMode = .messages }
-        }
-        .overlay(alignment: .topTrailing) {
-            if unread > 0 {
-                Circle()
-                    .fill(Color.red)
-                    .frame(width: 8, height: 8)
-                    .offset(x: -5, y: 6)
-                    .allowsHitTesting(false)
-            }
-        }
-        .accessibilityValue(unread > 0 ? "\(unread) unread" : "")
     }
 
     // MARK: - Trailing Toolbar (inline)
@@ -148,17 +127,12 @@ extension VaultView {
     /// The right pill: this mode's filters as bare icons, then search at the
     /// right end. A filter tap says what it picked in the note under the bar.
     /// On a narrow phone (an SE in Articles has five filters) the buttons
-    /// narrow before the bar would fold the pill into "•••". Messages is a
-    /// page in the mode pill, not a button here; on that page the inbox puts
-    /// its own buttons in the bar.
-    @ViewBuilder
+    /// narrow before the bar would fold the pill into "•••".
     var trailingToolbarInline: some View {
-        if viewMode != .messages {
-            ViewThatFits(in: .horizontal) {
-                trailingPill(buttonWidth: 36, spacing: 4)
-                trailingPill(buttonWidth: 30, spacing: 0)
-                trailingPill(buttonWidth: 26, spacing: 0)
-            }
+        ViewThatFits(in: .horizontal) {
+            trailingPill(buttonWidth: 36, spacing: 4)
+            trailingPill(buttonWidth: 30, spacing: 0)
+            trailingPill(buttonWidth: 26, spacing: 0)
         }
     }
 
@@ -205,7 +179,7 @@ extension VaultView {
             case .zaps:
                 filterButton(.zaps(.onMyNotes), "tray.and.arrow.down.fill", "Received", zapsFilter == .onMyNotes) { zapsFilter = .onMyNotes }
                 filterButton(.zaps(.myZaps), "tray.and.arrow.up.fill", "Given", zapsFilter == .myZaps) { zapsFilter = .myZaps }
-            case .media, .bookmarks, .messages, .followers:
+            case .media, .bookmarks, .followers:
                 EmptyView()
             }
         }
@@ -377,13 +351,6 @@ extension VaultView {
         }
     }
 
-    var messagesButton: some View {
-        ModeButton(title: "Messages", icon: VaultMode.messages.symbol, isSelected: viewMode == .messages,
-                   hasNotification: DMService.shared.totalUnreadCount > 0) {
-            withAnimation(Motion.toggle) { viewMode = .messages }
-        }
-    }
-
     var modeView: some View {
         HStack(spacing: 4) {
             notesButton
@@ -393,7 +360,6 @@ extension VaultView {
             zapsButton
             bookmarksButton
             followersButton
-            messagesButton
         }
         .padding(4)
         .background(Color.platformTertiaryGroupedBackground)
@@ -469,8 +435,6 @@ extension VaultView {
             iconModeButton(.zaps, icon: "bolt.fill", title: "Zaps", news: hasNewZaps)
             iconModeButton(.bookmarks, icon: "bookmark.fill", title: "Bookmarks", news: false)
             iconModeButton(.followers, icon: "person.2.fill", title: "Followers", news: hasNewFollowers)
-            iconModeButton(.messages, icon: VaultMode.messages.symbol, title: "Messages",
-                           news: DMService.shared.totalUnreadCount > 0)
         }
         .padding(4)
         .background(Color.platformTertiaryGroupedBackground)
@@ -530,7 +494,7 @@ extension VaultView {
             if isSearchActive { searchFocusRequest &+= 1 } else { openVaultSearch() }
         }
         #if os(macOS)
-        // iPad keeps ⌘F for the Search tab (ContentView).
+        // iPad keeps ⌘F for global search on WoT (ContentView).
         .keyboardShortcut(vaultPageShowing ? KeyboardShortcut("f", modifiers: .command) : nil)
         #endif
         .accessibilityLabel("Search your Vault")

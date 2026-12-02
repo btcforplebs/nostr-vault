@@ -25,6 +25,13 @@ extension TrustWebView {
         pubkey == me ? closeCard() : openCard(pubkey)
     }
 
+    /// A search asked for elsewhere (Cmd-F, the widget): open it here.
+    func takeSearchRequest() {
+        guard isWOTTab, SearchFocusRequest.take() else { return }
+        closeCard()
+        withAnimation(Motion.fade) { searchOpen = true }
+    }
+
     func closeSearch() {
         withAnimation(Motion.fade) { searchOpen = false }
     }

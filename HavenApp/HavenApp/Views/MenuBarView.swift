@@ -62,7 +62,8 @@ struct MenuBarView: View {
     
     enum Tab {
         case feed
-        case search
+        /// The DM inbox and its Requests tray (took Search's place, Logen 2026-12-02).
+        case messages
         case media
         /// Saved custom emoji sets (EmojiVaultView). The iPhone has it as a Vault page.
         case emoji
@@ -179,23 +180,17 @@ struct MenuBarView: View {
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .havenOpenDMInbox)) { note in
-            // Messages is a Vault page, as on iOS: the Vault tab, on its inbox.
-            selectedTab = .notes
+            selectedTab = .messages
             DMInboxRoute.shared.open(note.object as? String)
         }
         .onReceive(NotificationCenter.default.publisher(for: .composeFromTabBar)) { note in
-            // Clear the pending-compose flag before the tab guard, not after.
-            // The window is on screen if this fires, so `onAppear` will not run
-            // again to consume it — and when the Search tab is showing,
-            // SearchView answers this notification instead of us. Clearing after
-            // the guard left the flag set in exactly that case, so the next time
-            // the window was closed and reopened it mounted with a composer
-            // nobody asked for.
+            // Clear the pending-compose flag before the account guard, not
+            // after: the window is on screen if this fires, so `onAppear` will
+            // not run again to consume it.
             guard (note.object as? Int) == 1 else { return }
             MacWindow.pendingCompose = false
-            // SearchView owns object == 1 while it's on screen (selectedTab == .search);
-            // for every other tab this is the only listener, so ⌘N works app-wide.
-            guard selectedTab != .search, configService.activeAccountCanSign else { return }
+            // The only listener for object == 1, so ⌘N works app-wide.
+            guard configService.activeAccountCanSign else { return }
             showingCompose = true
         }
         .onAppear {

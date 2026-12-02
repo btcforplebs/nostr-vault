@@ -41,7 +41,9 @@ final class VaultNewsDotTests: XCTestCase {
         let mark = try XCTUnwrap(manager.range(of: "func markVaultDashboardViewed(dmUnread: Int) {"))
         XCTAssertTrue(manager[mark.upperBound...].prefix(200).contains("markRelayViewed(.activity)"))
         let bar = try source("HavenApp-iOS/Shell/BottomTabBar.swift")
-        XCTAssertTrue(bar.contains("VaultNewsDot.isShown(newActivity: relayManager.hasNewRelayActivity"))
+        // Unread DMs dot the Messages tab, not the Vault (Logen 2026-12-02).
+        XCTAssertTrue(bar.contains("private var vaultHasNews: Bool { relayManager.hasNewRelayActivity }"))
+        XCTAssertTrue(bar.contains("hasRedBadge: dmUnread.count > 0"))
         XCTAssertTrue(bar.contains("VaultNewsDot.seen(relayManager.dmUnreadSeen, afterUnread: unread)"))
     }
 
@@ -63,11 +65,11 @@ final class VaultNewsDotTests: XCTestCase {
 
     /// The Vault list and Messages see unread DMs, as the dashboard does, and
     /// an account switch takes the saved count, not the in-memory ledger's 0.
-    func testListAndMessagesSeeDMsAndSwitchKeepsTheSavedCount() throws {
+    func testListSeesDMsAndSwitchKeepsTheSavedCount() throws {
         let view = try source("HavenApp/Views/Vault/VaultView.swift")
         let hook = try XCTUnwrap(view.range(of: ".onChange(of: modeInSight, initial: true)"))
         let body = view[hook.upperBound...].prefix(500)
-        XCTAssertTrue(body.contains("if mode == .activity || mode == .messages {"))
+        XCTAssertTrue(body.contains("if mode == .activity {"))
         XCTAssertTrue(body.contains("relayManager.markDMsSeen(unread: DMService.shared.totalUnreadCount)"))
         let state = try source("HavenApp/Services/Relay/VaultNewsState.swift")
         XCTAssertTrue(state.contains("VaultNewsDot.saveSeen(dmUnreadSeen, account: account)"))

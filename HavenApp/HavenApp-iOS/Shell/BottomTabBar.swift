@@ -5,7 +5,7 @@ import UIKit
 
 struct BottomTabBar: View {
     @Binding var selectedTab: Int
-    @Binding var searchPath: NavigationPath
+    @Binding var messagesPath: NavigationPath
     @Binding var profilePath: NavigationPath
     @Binding var mediaPath: NavigationPath
     @Binding var relayPath: NavigationPath
@@ -114,8 +114,9 @@ struct BottomTabBar: View {
                 tabItemLabel(index: 0, title: "Feed", icon: RailSection.symbol("feed"))
             }
             .buttonStyle(.plain)
-        case "search":
-            tabItem(index: 1, title: "Search", icon: "magnifyingglass") { searchReselected() }
+        case "messages":
+            tabItem(index: 1, title: "Messages", icon: RailSection.symbol("messages"),
+                    hasRedBadge: dmUnread.count > 0) { messagesReselected() }
         case "profile":
             // The account picture is on top of the rail; Profile is an icon here.
             tabItem(index: 2, title: "Profile", icon: RailSection.symbol("profile")) { profileReselected() }
@@ -161,11 +162,11 @@ struct BottomTabBar: View {
         }
     }
 
-    private func searchReselected() {
-        if !searchPath.isEmpty {
-            searchPath = NavigationPath()
+    private func messagesReselected() {
+        if !messagesPath.isEmpty {
+            messagesPath = NavigationPath()
         } else {
-            NotificationCenter.default.post(name: NSNotification.Name("SearchScrollToTop"), object: nil)
+            NotificationCenter.default.post(name: NSNotification.Name("MessagesScrollToTop"), object: nil)
         }
     }
 
@@ -204,13 +205,8 @@ struct BottomTabBar: View {
     private var expandedContent: some View {
         FeedTabHoldItem(selected: selectedTab == 0, feedService: feedService, onTap: feedTabTapped)
 
-        tabItem(index: 1, title: "Search", icon: "magnifyingglass") {
-            if !searchPath.isEmpty {
-                searchPath = NavigationPath()
-            } else {
-                NotificationCenter.default.post(name: NSNotification.Name("SearchScrollToTop"), object: nil)
-            }
-        }
+        tabItem(index: 1, title: "Messages", icon: RailSection.symbol("messages"),
+                hasRedBadge: dmUnread.count > 0) { messagesReselected() }
 
         expandedProfileTabItem
 
@@ -258,16 +254,14 @@ struct BottomTabBar: View {
         }
     }
 
-    /// The Vault tab's dot: something came in, a new message included.
-    private var vaultHasNews: Bool {
-        VaultNewsDot.isShown(newActivity: relayManager.hasNewRelayActivity,
-                             dmUnread: dmUnread.count, dmUnreadSeen: relayManager.dmUnreadSeen)
-    }
+    /// The Vault tab's dot: something came in. Unread messages dot the
+    /// Messages tab instead (Logen 2026-12-02).
+    private var vaultHasNews: Bool { relayManager.hasNewRelayActivity }
 
 
     // MARK: - Collapsed Content
 
-    /// Feed, Search and Profile compose; the Vault tab opens its dashboard
+    /// Feed, Messages and Profile compose; the Vault tab opens its dashboard
     /// and the WoT tab its My Web panel.
     private var opensVaultDashboard: Bool { selectedTab == 4 }
     private var opensMyWeb: Bool { selectedTab == 3 }

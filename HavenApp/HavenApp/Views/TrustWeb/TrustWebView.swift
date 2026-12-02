@@ -208,6 +208,7 @@ struct TrustWebView: View {
             frames[me] = Frame(center: me, ring: follows, path: path)
             if !isWOTTab, author != me { openCard(author) }
             if isWOTTab { openRequested() }
+            takeSearchRequest()
             nostrService.fetchMissingProfiles(
                 for: [me, author] + TrustMap.spread(frames[me]?.bridges ?? [], count: TrustGlobeCanvas.maxFaces))
             prepareFaces(me)
@@ -253,6 +254,10 @@ struct TrustWebView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .havenOpenWOT)) { _ in
             if isWOTTab { openRequested() }
+        }
+        // Cmd-F, the widget's Search: global search lives here now.
+        .onReceive(NotificationCenter.default.publisher(for: .havenFocusSearch)) { _ in
+            takeSearchRequest()
         }
         .onReceive(NotificationCenter.default.publisher(for: .wotTabReselected)) { _ in
             guard isWOTTab else { return }

@@ -158,8 +158,8 @@ extension MenuBarView {
                                     selectedTab = .feed
                                 }
                                 
-                                SidebarTabButton(icon: "magnifyingglass", title: "Search", isSelected: selectedTab == .search) {
-                                    selectedTab = .search
+                                SidebarTabButton(icon: "bubble.left.and.bubble.right", title: "Messages", isSelected: selectedTab == .messages) {
+                                    selectedTab = .messages
                                 }
 
                                 // Profile tab with live account avatar
@@ -286,8 +286,8 @@ extension MenuBarView {
                 case .feed:
                     FeedView()
                         .transition(.opacity)
-                case .search:
-                    SearchView()
+                case .messages:
+                    DMInboxView()
                         .transition(.opacity)
                 case .media:
                     MediaTabView()

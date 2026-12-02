@@ -10,9 +10,12 @@ final class SpaceLayoutStore: ObservableObject {
     static let shared = SpaceLayoutStore()
 
     /// The sections the iPad rail has, in the format's default order.
-    static let railSections = ["feed", "search", "profile", "wot", "vault"]
+    /// Messages took Search's place (Logen 2026-12-02).
+    static let railSections = ["feed", "messages", "profile", "wot", "vault"]
     /// Your space's panels on the iPad, in the default order. Same ids as the web's panels.js.
-    static let panelIds = ["live-vault", "wot-mini", "messages", "my-devices", LiveNow.panelId, "on-this-day"]
+    /// Live now is gone (Logen 2026-12-02); a saved "live-now" entry is kept
+    /// untouched for the web, but not drawn here.
+    static let panelIds = ["live-vault", "wot-mini", "messages", "my-devices", "on-this-day"]
 
     @Published private(set) var layout: SpaceLayout = .defaultLayout(panelIds: SpaceLayoutStore.panelIds)
 
@@ -42,7 +45,10 @@ final class SpaceLayoutStore: ObservableObject {
 
     private static func readLocal(_ hex: String) -> SpaceLayout? {
         guard !hex.isEmpty, let data = UserDefaults.standard.data(forKey: key(hex)) else { return nil }
-        return SpaceLayout.decode(data, sections: railSections, panelIds: panelIds)
+        guard var layout = SpaceLayout.decode(data, sections: railSections, panelIds: panelIds) else { return nil }
+        // Search left the rail; a layout saved with it drops it.
+        layout.pins.removeAll { $0.kind == .section("search") }
+        return layout
     }
 
     // MARK: Edits

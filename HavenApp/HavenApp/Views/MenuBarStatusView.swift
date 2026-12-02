@@ -302,7 +302,7 @@ struct MacAppCommands: Commands {
         // The rail's order (MacRail), so ⌘1–5 count down it; ⌘6 and ⌘7 are
         // pages of the one Vault (MacVaultFold), on the keys they always had.
         ("Feed", .feed, "1"),
-        ("Search", .search, "2"),
+        ("Messages", .messages, "2"),
         ("Profile", .profile, "3"),
         ("Web of Trust", .wot, "4"),
         ("Vault", .notes, "5"),
@@ -316,6 +316,15 @@ struct MacAppCommands: Commands {
                 .keyboardShortcut("n", modifiers: .command)
         }
         CommandMenu("Go") {
+            // Global search lives on the WoT page (Logen 2026-12-02). No
+            // shortcut here: Cmd-F belongs to the page showing (the Vault's
+            // own search, or WoT's).
+            Button("Search") {
+                SearchFocusRequest.request()
+                MacWindow.show(tab: .wot)
+                NotificationCenter.default.post(name: .havenFocusSearch, object: nil)
+            }
+            Divider()
             ForEach(Self.goItems, id: \.title) { item in
                 Button(item.title) { MacWindow.show(tab: item.tab) }
                     .keyboardShortcut(item.key, modifiers: .command)

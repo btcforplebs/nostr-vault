@@ -30,9 +30,7 @@ struct SpaceColumn: View {
     @EnvironmentObject var relayManager: RelayProcessManager
     @ObservedObject private var store = SpaceLayoutStore.shared
     @ObservedObject private var dmService = DMService.shared
-    @ObservedObject private var feedService = FeedService.shared
     @StateObject private var liveVault = LiveVaultModel()
-    @StateObject private var liveNow = LiveNowModel()
     @State private var foldedSaved = false
     private var folded: Bool { foldedSaved }
     @State private var editing = false
@@ -94,34 +92,13 @@ struct SpaceColumn: View {
             selected = nil
             liveVault.attach(hex)
         }
-        // Live now runs while its panel is open or the column is folded (the
-        // strip shows its count); the column owns it, so the fold's swap of
-        // panel for strip can't stop it.
-        .onChange(of: "\(owner)|\(liveNowWanted)", initial: true) { _, _ in
-            liveNow.attach(owner)
-            if liveNowWanted { liveNow.start() } else { liveNow.stop() }
-        }
-        // The follow list can arrive after Live now first looked: look again.
-        .onChange(of: feedService.followedPubkeys.isEmpty) { _, empty in
-            if !empty && liveNowWanted { liveNow.refresh() }
-        }
         .onChange(of: relayReady, initial: true) { _, ready in
             if ready { liveVault.startFetchIfIdle() }
-        }
-        // LiveNowPanel stops the shared model when it leaves the screen; the
-        // rail's count still needs it, so start it again after each switch.
-        .onChange(of: "\(folded)|\(selected ?? "")|\(editing)") { _, _ in
-            DispatchQueue.main.async { if liveNowWanted { liveNow.start() } }
         }
         // A widget taken off the layout (here or on the web) closes if it was open alone.
         .onChange(of: railIds) { _, now in
             if let id = selected, !now.contains(id) { selected = nil }
         }
-    }
-
-    /// The rail always shows Live now's count, so it asks whenever that widget is on.
-    private var liveNowWanted: Bool {
-        railIds.contains(LiveNow.panelId)
     }
 
     /// One rail icon per widget, in the layout's order, including the ones
@@ -234,8 +211,7 @@ struct SpaceColumn: View {
             title: info.title,
             symbol: info.symbol,
             count: panel.id == "live-vault" ? liveVault.unreadCount
-                : panel.id == "messages" ? dmService.totalUnreadCount
-                : panel.id == LiveNow.panelId ? liveNow.streams.count : 0,
+                : panel.id == "messages" ? dmService.totalUnreadCount : 0,
             open: panel.open,
             editing: editing,
             canMoveUp: index > 0,
@@ -256,7 +232,6 @@ struct SpaceColumn: View {
         switch id {
         case "live-vault": LiveVaultPanel(model: liveVault)
         case "wot-mini": WotMiniPanel()
-        case LiveNow.panelId: LiveNowPanel(model: liveNow)
         case "messages": MessagesPeekPanel()
         case "my-devices": MyDevicesPanel()
         case "on-this-day": OnThisDayPanel()
@@ -295,7 +270,6 @@ struct SpaceColumn: View {
         case "wot-mini": return ("Web of Trust", TrustMap.Layer.everyone.symbolName)
         case "messages": return ("Messages", "bubble.left.and.bubble.right")
         case "my-devices": return ("My devices", "laptopcomputer.and.iphone")
-        case LiveNow.panelId: return ("Live now", "dot.radiowaves.left.and.right")
         case "on-this-day": return ("On this day", "clock.arrow.circlepath")
         default: return (id, "square")
         }
@@ -321,8 +295,7 @@ struct SpaceColumn: View {
                 .padding(.vertical, 4)
             ForEach(railIds, id: \.self) { id in
                 let info = Self.info(id)
-                railButton(id, symbol: info.symbol, title: info.title,
-                           badge: id == LiveNow.panelId ? liveNow.streams.count : 0)
+                railButton(id, symbol: info.symbol, title: info.title)
             }
             Spacer(minLength: 0)
         }

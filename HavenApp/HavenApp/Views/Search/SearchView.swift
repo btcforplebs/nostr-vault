@@ -3,6 +3,10 @@ import Combine
 
 // MARK: - SearchView
 
+/// Global search: Users / Notes / Hashtags / Links over this device, your
+/// Mac and the search relays, with the who/when filter and the outside-your-
+/// web fold. Lives on the WoT page on every Apple screen (`TrustWebView`'s
+/// search panel); the Search tab was removed (Logen 2026-12-02).
 struct SearchView: View {
     @StateObject var feedService = FeedService.shared
     @EnvironmentObject var relayManager: RelayProcessManager
@@ -30,14 +34,9 @@ struct SearchView: View {
     @State var showingMediaUrl: IdentifiableURL?
     @Namespace private var mediaZoom
     @State var pendingDirectNoteId: String?
-    @State private var showingCompose = false
     @State var recentSearches: [String] = UserDefaults.standard.stringArray(forKey: "recentSearches") ?? []
     @State var cachedTrending: [String] = []
-    @State var cachedSuggested: [(String, FeedProfile)] = []
     @State var lastDiscoveryRefresh: Date = .distantPast
-    @State var cachedRecommendedPeople: [SearchRecommendations.Person] = []
-    @State var cachedTopics: [String] = []
-    @State var cachedPickedNotes: [FeedNote] = []
     /// Global search: one status per source, streamed with the results.
     @State var globalSources: [GlobalSearchSourceStatus] = []
     /// The latest unfiltered answer, kept so `searchFilter` can be re-applied.
@@ -48,29 +47,21 @@ struct SearchView: View {
     /// results already shown) must survive the round trip.
     @StateObject var globalSearchLifetime = GlobalSearchLifetime()
     @FocusState private var searchFieldFocused: Bool
-    /// On screen now. A TabView keeps a visited tab alive, so a Search tab
-    /// sitting behind Feed still hears ⌘F's notification; only the one
-    /// showing may take the request, or it is spent off screen.
-    @State private var isShowing = false
 
-    /// Set when the WoT page hosts this search (it has no Search tab of its
-    /// own to live in): picking a person hands them to the globe instead of
-    /// opening their profile, and the start page is just Recent + Trending.
-    let wotPick: ((String) -> Void)?
+    /// The WoT page hosts this search (the Search tab is gone, Logen
+    /// 2026-12-02): picking a person hands them to the globe instead of
+    /// opening their profile, and the start page is Recent + Trending.
+    let wotPick: (String) -> Void
     /// Closes the WoT page's search panel.
-    let onClose: (() -> Void)?
-    var isOnWOT: Bool { wotPick != nil }
+    let onClose: () -> Void
 
-    init(wotPick: ((String) -> Void)? = nil, onClose: (() -> Void)? = nil) {
+    init(wotPick: @escaping (String) -> Void, onClose: @escaping () -> Void) {
         self.wotPick = wotPick
         self.onClose = onClose
     }
 
-    /// A person was picked: the WoT page centres its globe on them; the
-    /// Search tab opens their profile.
-    func openPerson(_ pubkey: String) {
-        if let wotPick { wotPick(pubkey) } else { showingProfile = pubkey }
-    }
+    /// A person was picked: the WoT page turns its globe to them.
+    func openPerson(_ pubkey: String) { wotPick(pubkey) }
 
     enum ResultTypeFilter: CaseIterable {
         case all, users, notes, hashtags, links
@@ -140,14 +131,6 @@ struct SearchView: View {
         let url: String
         let title: String
         let noteId: String
-    }
-
-    private var inlineFilters: Bool {
-        #if os(macOS)
-        true
-        #else
-        isOnWOT
-        #endif
     }
 
     var body: some View {
@@ -234,9 +217,7 @@ struct SearchView: View {
                     SearchFilterCaption(scope: $searchFilter, color: .havenPurple)
                         .animation(Motion.toggle, value: searchFilter)
 
-                    // macOS has no glass toolbar, and the WoT page's bar is
-                    // its own: keep the filters inline there.
-                    if inlineFilters {
+                    // The WoT page's bar is its own: the filters sit inline.
                     HStack(spacing: 12) {
                         // Result type filters
                         ScrollView(.horizontal, showsIndicators: false) {
@@ -264,7 +245,6 @@ struct SearchView: View {
 
                         // Who / when
                         SearchFilterMenu(scope: $searchFilter, color: .havenPurple)
-                    }
                     }
                 }
                 .padding()
@@ -302,74 +282,9 @@ struct SearchView: View {
         .onTapGesture {
             searchFieldFocused = false
         }
-        .overlay(alignment: .bottomTrailing) {
-            // A read-only sign-in can't sign a post, so it gets no Post.
-            if configService.activeAccountCanSign, !isOnWOT {
-            ChromeFold(anchor: .bottomTrailing) {
-                Button(action: { showingCompose = true }) {
-                    HStack(spacing: 6) {
-                        Image(systemName: "square.and.pencil")
-                            .font(.appSystem(size: 15, weight: .bold))
-                        Text("Post")
-                            .font(.appSystem(size: 14, weight: .bold, design: .rounded))
-                    }
-                    .foregroundColor(.onAccent)
-                    .frame(height: 48)
-                    .padding(.horizontal, 18)
-                    .background(
-                        Capsule()
-                            .fill(
-                                LinearGradient(
-                                    gradient: Gradient(colors: [Color.havenPurple, Color.havenPurpleLight]),
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                )
-                            )
-                            .shadow(color: Color.havenPurple.opacity(0.35), radius: 8, x: 0, y: 4)
-                    )
-                }
-                .buttonStyle(PressScaleButtonStyle())
-                // Shares the row above the tab bar with the music mini player.
-                .modifier(FloatingButtonSlot())
-                .hoverEffect(.lift)
-            }
-            }
-        }
-        .toolbar {
-            // Left glass pill: result-type filters
-            if !isOnWOT {
-            ToolbarItem(placement: .navigationBarLeading) {
-                HStack(spacing: 8) {
-                    ForEach(ResultTypeFilter.allCases, id: \.self) { filter in
-                        IconFilterButton(
-                            icon: filter.icon,
-                            tooltip: filter.label,
-                            isSelected: resultTypeFilter == filter,
-                            color: .havenPurple
-                        ) {
-                            resultTypeFilter = filter
-                        }
-                    }
-                }
-            }
-            // Right glass pill: who / when filter
-            ToolbarItem(placement: .navigationBarTrailing) {
-                SearchFilterMenu(scope: $searchFilter, color: .havenPurple)
-            }
-            }
-        }
         #endif
         .onChange(of: searchFilter) { _, _ in
             applySearchFilter()
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .composeFromTabBar)) { note in
-            guard !isOnWOT, (note.object as? Int) == 1, configService.activeAccountCanSign else { return }
-            showingCompose = true
-        }
-        .sheet(isPresented: $showingCompose) {
-            ComposeView(onDismiss: { showingCompose = false })
-                .environmentObject(nostrService)
-                .environmentObject(configService)
         }
         .sheet(item: Binding<IdentifiableString?>(
             get: { showingProfile.map { IdentifiableString(id: $0) } },
@@ -397,39 +312,26 @@ struct SearchView: View {
         }
         .mediaViewer(item: $showingMediaUrl, namespace: mediaZoom)
         .hashtagLinks()
-        // ⌘F on an iPad keyboard while Search is already showing; otherwise
-        // the switch makes it appear and onAppear takes the request.
+        // Cmd-F with the panel already open: back to the field.
         .onReceive(NotificationCenter.default.publisher(for: .havenFocusSearch)) { _ in
-            if isShowing, !isOnWOT, SearchFocusRequest.take() { searchFieldFocused = true }
-        }
-        .onDisappear { isShowing = false }
-        .onAppear {
-            isShowing = true
-            InterestListService.shared.refreshIfNeeded()
-            refreshDiscovery(force: true)
-            if isOnWOT {
-                // Opening the panel is asking to type.
-                DispatchQueue.main.async { searchFieldFocused = true }
-            } else if SearchFocusRequest.take() {
-                // Focus set during the appear pass is dropped; the next turn holds.
-                DispatchQueue.main.async { searchFieldFocused = true }
-            }
-            #if os(macOS)
-            // No tap-to-focus convention on the desktop: the field a window opens
-            // on should already be taking keystrokes.
             searchFieldFocused = true
-            #endif
+        }
+        .onAppear {
+            refreshDiscovery(force: true)
+            // Opening the panel is asking to type. Focus set during the appear
+            // pass is dropped; the next turn holds.
+            DispatchQueue.main.async { searchFieldFocused = true }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("BlockedAccountsUpdated"))) { _ in
-            // Someone was just blocked (or unblocked): redo the open search and
-            // the suggestions so the change shows at once.
+            // Someone was just blocked (or unblocked): redo the open search so
+            // the change shows at once.
             refreshDiscovery(force: true)
             if !searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 performSearch(query: searchQuery)
             }
         }
         .onReceive(feedService.$notes) { notes in
-            // Throttled refresh of the empty-state discovery lists as the feed grows.
+            // Throttled refresh of the empty state's trending tags as the feed grows.
             refreshDiscovery()
 
             guard let noteId = pendingDirectNoteId else { return }
@@ -439,13 +341,6 @@ struct SearchView: View {
                 isSearching = false
                 openNote(note)
             }
-        }
-        .onReceive(InterestListService.shared.$hashtags.dropFirst()) { _ in
-            // Following or unfollowing a topic changes what "For you" picks.
-            refreshDiscovery(force: true)
-        }
-        .onReceive(feedService.$wotVouches.dropFirst()) { _ in
-            refreshDiscovery(force: true)
         }
         .onReceive(feedService.$parentNotesCache) { cache in
             guard let noteId = pendingDirectNoteId else { return }
@@ -465,20 +360,16 @@ struct SearchView: View {
 /// SearchView's search is never stopped by an old one going away.
 /// The WoT page's search panel gets a Close beside its field.
 private struct SearchCloseButton: ViewModifier {
-    let onClose: (() -> Void)?
+    let onClose: () -> Void
 
     func body(content: Content) -> some View {
-        if let onClose {
-            HStack(spacing: 10) {
-                content
-                Button("Close", action: onClose)
-                    .font(.appSystem(size: 14, weight: .semibold))
-                    .foregroundColor(.accentText)
-                    .buttonStyle(.plain)
-                    .keyboardShortcut(.cancelAction)
-            }
-        } else {
+        HStack(spacing: 10) {
             content
+            Button("Close", action: onClose)
+                .font(.appSystem(size: 14, weight: .semibold))
+                .foregroundColor(.accentText)
+                .buttonStyle(.plain)
+                .keyboardShortcut(.cancelAction)
         }
     }
 }

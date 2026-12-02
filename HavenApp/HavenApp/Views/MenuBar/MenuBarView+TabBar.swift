@@ -136,8 +136,8 @@ extension MenuBarView {
                                 }
                                 .frame(maxWidth: .infinity)
                                 .transition(.opacity)
-                            case .search:
-                                SearchView()
+                            case .messages:
+                                DMInboxView()
                                     .transition(.opacity)
                             case .media:
                                 MediaTabView()
@@ -227,8 +227,8 @@ extension MenuBarView {
                                     }
                                 }
 
-                                TabButton(icon: "magnifyingglass", title: "Search", isSelected: selectedTab == .search) {
-                                    selectedTab = .search
+                                TabButton(icon: "bubble.left.and.bubble.right", title: "Messages", isSelected: selectedTab == .messages) {
+                                    selectedTab = .messages
                                 }
 
                                 // Profile tab with live account avatar

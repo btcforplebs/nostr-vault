@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// The inbox: the Vault's Messages page (VaultMode.messages), never a sheet.
-/// On iOS it sits in the Vault's navigation stack and its bar, beside the
-/// Vault's mode pill; the Mac's Vault has no stack, so there it brings one.
+/// The inbox: the Messages tab (Logen 2026-12-02: it took Search's place in
+/// the dock, rail and Mac sidebar). On iOS it sits in the tab's navigation
+/// stack; on the Mac it brings its own.
 /// A conversation asked for (a tapped notification, Your space) comes
 /// through `DMInboxRoute`.
 struct DMInboxView: View {
@@ -120,9 +120,8 @@ struct DMInboxView: View {
                 if let peer = route.takePeer() { open(peer) }
             }
             #if os(iOS)
-            // The Vault's mode pill, the tray, mark-all-read and compose fill
-            // the bar: no title text.
-            .quietNavigationTitle(String(localized: "dm.inbox.title"))
+            // Its own tab now: the title says where you are.
+            .navigationTitle(String(localized: "dm.inbox.title"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
@@ -326,9 +325,8 @@ struct DMInboxView: View {
             .refreshable {
                 dmService.refresh()
             }
-            // Messages is a Vault page: tapping the Vault tab again scrolls
-            // the inbox to its top, as it does the Vault's other lists.
-            .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("RelayScrollToTop"))) { _ in
+            // Tapping the Messages tab again scrolls the inbox to its top.
+            .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("MessagesScrollToTop"))) { _ in
                 guard let first = dmService.visibleConversations.first?.id else { return }
                 withAnimation(Motion.scrollJump) { proxy.scrollTo(first, anchor: .top) }
             }
