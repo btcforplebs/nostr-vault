@@ -228,24 +228,6 @@ object TrustMap {
     fun web(saved: Set<String>, follows: Set<String>): Set<String> =
         if (saved.isEmpty()) emptySet() else saved + follows
 
-    /** How close a Find someone hit is to you: the tag on its row ([com.nostrvault.ui.components.findSomeone]). */
-    enum class Tier { FOLLOW, WEB, OTHER }
-
-    data class PersonHit(val pubkey: String, val tier: Tier)
-
-    /**
-     * The key a pasted npub or 64-hex names, or null. [decodeNpub] is the app's
-     * NIP-19 decoder, passed in so this stays pure. A "nostr:" prefix is fine.
-     */
-    fun pastedKey(query: String, decodeNpub: (String) -> String?): String? {
-        val text = query.trim().removePrefix("nostr:")
-        if (text.length == 64 && text.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) return text.lowercase()
-        if (text.startsWith("npub1", ignoreCase = true)) {
-            return runCatching { decodeNpub(text.lowercase()) }.getOrNull()?.takeIf { it.length == 64 }
-        }
-        return null
-    }
-
     /**
      * [web] without anyone [blocked] (public or private blocks): a block keeps
      * someone out of your web even when people you follow vouch for them

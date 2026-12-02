@@ -55,9 +55,12 @@ internal fun SearchQueryField(
     onSubmit: () -> Unit,
     accent: Color,
     modifier: Modifier = Modifier,
+    /** Puts the cursor in the field as it shows (the WoT page's search opens ready to type). */
+    autoFocus: Boolean = false,
 ) {
     val placeholder = "Search users, notes, hashtags..."
     val focus = remember { FocusRequester() }
+    if (autoFocus) androidx.compose.runtime.LaunchedEffect(Unit) { focus.requestFocus() }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),

@@ -314,20 +314,6 @@ class TrustMapTest {
         assertEquals(mapOf(alice to 4, bob to 1, carol to 3), TrustMap.engagementScores(mine, toMe, me))
     }
 
-    // ── Search ───────────────────────────────────────────────────────
-
-    @Test fun `a pasted hex key or npub names one person`() {
-        val hex = "AB".repeat(32)
-        assertEquals(hex.lowercase(), TrustMap.pastedKey("  $hex ") { null })
-        assertEquals(author, TrustMap.pastedKey("npub1xyz") { if (it == "npub1xyz") author else null })
-        assertEquals(author, TrustMap.pastedKey("nostr:npub1xyz") { author })
-        assertNull(TrustMap.pastedKey("npub1bad") { null })
-        assertNull(TrustMap.pastedKey("npub1short") { "abc" })
-        assertNull(TrustMap.pastedKey("npub1throws") { error("bad checksum") })
-        assertNull(TrustMap.pastedKey("alice") { author })
-        assertNull(TrustMap.pastedKey("ab".repeat(31)) { null })
-    }
-
     @Test
     fun seatFacesNeverLetsOneFaceCoverAnother() {
         fun spot(k: String, x: Double) = TrustMap.FaceSpot(k, x, 0.0, 10.0)

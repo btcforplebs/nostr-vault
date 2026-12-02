@@ -55,15 +55,6 @@ fun SearchScreen(
     val liveStreams by liveNowViewModel.streams.collectAsState()
     val query by viewModel.query.collectAsState()
     val canSign = com.nostrvault.ui.components.rememberCanSign()
-    val results by viewModel.results.collectAsState()
-    val outside by viewModel.outside.collectAsState()
-    val showsOutside by viewModel.showsOutside.collectAsState()
-    val isSearching by viewModel.isSearching.collectAsState()
-    val resultFilter by viewModel.resultFilter.collectAsState()
-    val searchFilter by viewModel.filter.collectAsState()
-    val foundAnything by viewModel.foundAnything.collectAsState()
-    val sources by viewModel.sources.collectAsState()
-    val pendingNoteId by viewModel.pendingNoteId.collectAsState()
     val recentSearches by viewModel.recentSearches.collectAsState()
     val trendingHashtags by viewModel.trendingHashtags.collectAsState()
     val suggestedProfiles by viewModel.suggestedProfiles.collectAsState()
@@ -71,9 +62,6 @@ fun SearchScreen(
     val topics by viewModel.topics.collectAsState()
     val pickedNotes by viewModel.pickedNotes.collectAsState()
     val profiles by viewModel.profiles.collectAsState()
-    val quotedNotesCache by viewModel.quotedNotesCache.collectAsState()
-    val likedIds by viewModel.likedEventIds.collectAsState()
-    val repostedIds by viewModel.repostedEventIds.collectAsState()
     val colors = LocalNostrVaultColors.current
     // The post bar's Web of Trust button: the author whose map is open.
     var trustWebAuthor by remember { mutableStateOf<String?>(null) }
@@ -88,65 +76,23 @@ fun SearchScreen(
         }
     }
 
-    // Hashtags and links are read out of the matching notes, as on the iPhone.
-    val hashtagResults = remember(results.notes, query) { SearchResultSections.hashtags(results.notes, query) }
-    val linkResults = remember(results.notes) { SearchResultSections.links(results.notes) }
-    // People and notes from outside your web fold under one line; their hashtags and links stay out with them.
-    val outsidePeople = if (SearchResultSections.shows(resultFilter, SearchResultFilter.USERS)) outside.profiles else emptyList()
-    val outsideNotes = if (SearchResultSections.shows(resultFilter, SearchResultFilter.NOTES)) outside.notes else emptyList()
-    val showOutside = outsidePeople.isNotEmpty() || outsideNotes.isNotEmpty()
-    val anyResults = results.profiles.isNotEmpty() || results.notes.isNotEmpty() ||
-        outside.profiles.isNotEmpty() || outside.notes.isNotEmpty()
-    val showUsers = SearchResultSections.shows(resultFilter, SearchResultFilter.USERS) && results.profiles.isNotEmpty()
-    val showNotes = SearchResultSections.shows(resultFilter, SearchResultFilter.NOTES) && results.notes.isNotEmpty()
-    val showHashtags = SearchResultSections.shows(resultFilter, SearchResultFilter.HASHTAGS) && hashtagResults.isNotEmpty()
-    val showLinks = SearchResultSections.shows(resultFilter, SearchResultFilter.LINKS) && linkResults.isNotEmpty()
     val openHashtag = LocalOpenHashtag.current
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
     val hideKeyboard = { keyboard?.hide(); focusManager.clearFocus() }
     val namedPeople = remember(recommendedPeople, profiles) { namedRecommendedPeople(recommendedPeople, profiles) }
 
-    // One note card for search results and "For you" picks alike.
+    val actions = SearchResultActions(
+        onPerson = onProfileClick,
+        onNoteClick = onNoteClick,
+        onArticleClick = onArticleClick,
+        onProfileClick = onProfileClick,
+        onReply = onReply,
+        onQuote = onQuote,
+    )
+    // "For you" picks use the results' note card.
     val noteCard: @Composable (com.nostrvault.data.model.FeedNote) -> Unit = { note ->
-        val quotedNotesMap = remember(note.id, note.quotedEventIds, quotedNotesCache) {
-            note.quotedEventIds.mapNotNull { qid ->
-                viewModel.quotedNoteFor(qid)?.let { qid to it }
-            }.toMap()
-        }
-        NoteCard(
-            note = note,
-            avatarMenu = viewModel.avatarMenu,
-            profile = viewModel.profileFor(note.pubkey),
-            profiles = profiles,
-            quotedNotes = quotedNotesMap,
-            isLiked = note.effectiveEventId in likedIds,
-            isReposted = note.effectiveEventId in repostedIds,
-            onNoteClick = onNoteClick,
-            onArticleClick = onArticleClick,
-            onProfileClick = onProfileClick,
-            onLike = viewModel::likeNote,
-            onRepost = viewModel::repostNote,
-            onReply = onReply,
-            onQuote = onQuote,
-            onZap = { viewModel.zapNote(note.effectiveEventId, note.effectiveAuthor) },
-            onLongPressZap = { zapTarget = com.nostrvault.ui.components.NoteZapTarget(note.effectiveEventId, note.effectiveAuthor) },
-            onTrustWeb = if (viewModel.isOwnNote(note.effectiveAuthor)) null else ({ author: String -> trustWebAuthor = author }),
-            // Carded: a real card with the feed's gap; Uncarded: flat with the accent line.
-            modifier = Modifier.postRow(horizontal = 16.dp, vertical = 6.dp),
-        )
-    }
-
-
-    // Fetch embedded quoted notes (nostr:note1.../nevent1...) in search results
-    // plus their authors' profiles, so they resolve instead of spinning forever.
-    LaunchedEffect(results) {
-        val quotedIds = results.notes.flatMap { it.quotedEventIds }.distinct()
-        if (quotedIds.isNotEmpty()) viewModel.fetchMissingQuotedNotes(quotedIds)
-    }
-    LaunchedEffect(results, quotedNotesCache) {
-        val quotedIds = results.notes.flatMap { it.quotedEventIds }.distinct()
-        if (quotedIds.isNotEmpty()) viewModel.fetchMissingQuotedProfiles(quotedIds)
+        SearchNoteCard(note, viewModel, actions, onTrustWeb = { trustWebAuthor = it }, onZapTarget = { zapTarget = it })
     }
 
     // Handle direct bech32 lookup navigation
@@ -168,50 +114,7 @@ fun SearchScreen(
                     .statusBarsPadding()
                     .padding(horizontal = 12.dp, vertical = 8.dp),
             ) {
-                // Toolbar pills row
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 8.dp),
-                ) {
-                    // Leading pill: result type filter icons
-                    GlassPill {
-                        SearchResultFilter.entries.forEach { filter ->
-                            val isSelected = filter == resultFilter
-                            IconButton(
-                                onClick = { viewModel.setResultFilter(filter) },
-                                modifier = Modifier.size(40.dp),
-                            ) {
-                                Icon(
-                                    imageVector = filter.icon,
-                                    contentDescription = filter.displayName,
-                                    tint = if (isSelected) colors.primary else SecondaryText,
-                                    modifier = Modifier.size(25.dp),
-                                )
-                            }
-                        }
-                    }
-
-                    Spacer(Modifier.weight(1f))
-
-                    // Trailing pill: who/when filter. Search is always Global;
-                    // relay-only search is in the Vault (iOS #642).
-                    GlassPill {
-                        SearchFilterMenu(filter = searchFilter, onChange = viewModel::setFilter, accent = colors.primary)
-                    }
-                }
-
-                // Return only hides the keyboard, as on the iPhone: typing
-                // already searches. The clear (x) also puts the tab back on All.
-                SearchQueryField(
-                    query = query,
-                    onQueryChange = viewModel::setQuery,
-                    onClear = { viewModel.clearSearch(); hideKeyboard() },
-                    onSubmit = hideKeyboard,
-                    accent = colors.primary,
-                )
-                SearchFilterCaption(filter = searchFilter, onClear = { viewModel.setFilter(SearchFilter.ALL) }, accent = colors.primary)
+                GlobalSearchBar(viewModel, onClear = { viewModel.clearSearch(); hideKeyboard() }, onSubmit = hideKeyboard)
             }
         },
         floatingActionButton = {
@@ -282,40 +185,7 @@ fun SearchScreen(
                     if (liveStreams.isNotEmpty()) {
                         item(key = "live-now") { SearchLiveNowSection(liveStreams, profiles) }
                     }
-                    // Recent searches section
-                    if (recentSearches.isNotEmpty()) {
-                        item {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    "Recent",
-                                    color = SecondaryText,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                                TextButton(onClick = { viewModel.clearRecentSearches() }) {
-                                    Text("Clear", color = TertiaryText, fontSize = 12.sp)
-                                }
-                            }
-                        }
-                        item {
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                recentSearches.forEach { recent ->
-                                    RecentSearchChip(
-                                        query = recent,
-                                        onClick = { viewModel.setQuery(recent) },
-                                    )
-                                }
-                            }
-                            Spacer(Modifier.height(24.dp))
-                        }
-                    }
+                    recentSearchesSection(recentSearches, onPick = viewModel::setQuery, onClear = viewModel::clearRecentSearches)
 
                     searchRecommendationsSection(
                         people = namedPeople,
@@ -327,36 +197,7 @@ fun SearchScreen(
                         noteContent = noteCard,
                     )
 
-                    // Trending hashtags section
-                    if (trendingHashtags.isNotEmpty()) {
-                        item {
-                            Text(
-                                "Trending",
-                                color = SecondaryText,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            Spacer(Modifier.height(10.dp))
-                        }
-                        item {
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                trendingHashtags.forEach { tag ->
-                                    TrendingHashtagChip(
-                                        tag = tag,
-                                        // Opens the hashtag's own feed: posts tagged with it, not a word search.
-                                        onClick = {
-                                            if (openHashtag != null) openHashtag(tag) else viewModel.setQuery("#$tag")
-                                        },
-                                        colors = colors,
-                                    )
-                                }
-                            }
-                            Spacer(Modifier.height(24.dp))
-                        }
-                    }
+                    trendingHashtagsSection(trendingHashtags, colors, onTag = { tag -> if (openHashtag != null) openHashtag(tag) else viewModel.setQuery("#$tag") })
 
                     // Suggested profiles section
                     if (suggestedProfiles.isNotEmpty()) {
@@ -381,103 +222,13 @@ fun SearchScreen(
                 SearchFallbackState(Modifier.padding(padding))
             }
         } else {
-            Column(
-                Modifier
-                    .fillMaxSize()
-                    .padding(top = padding.calculateTopPadding()),
-            ) {
-                // Per-source status stays above the results while they stream in.
-                if (sources.isNotEmpty()) {
-                    SearchSourcesRow(sources = sources)
-                    HorizontalDivider(color = SeparatorColor, thickness = 0.5.dp)
-                }
-                val stateModifier = Modifier.weight(1f).padding(bottom = padding.calculateBottomPadding())
-                if (!anyResults) {
-                    if (isSearching) {
-                        SearchLoadingState(lookingUpNote = pendingNoteId != null, accent = colors.primary, modifier = stateModifier)
-                    } else {
-                        SearchNoResultsState(
-                            showClearFilter = searchFilter.isActive && foundAnything,
-                            onClearFilter = { viewModel.setFilter(SearchFilter.ALL) },
-                            accent = colors.primary,
-                            modifier = stateModifier,
-                        )
-                    }
-                } else {
-                    val firstSection = when {
-                        showUsers -> SearchResultFilter.USERS
-                        showNotes -> SearchResultFilter.NOTES
-                        showOutside -> SearchResultFilter.ALL
-                        showHashtags -> SearchResultFilter.HASHTAGS
-                        else -> SearchResultFilter.LINKS
-                    }
-                    LazyColumn(
-                        state = resultsListState,
-                        contentPadding = PaddingValues(bottom = padding.calculateBottomPadding() + 88.dp),
-                        modifier = Modifier.weight(1f).fillMaxWidth(),
-                    ) {
-                        // Every matching person, the way the iPhone lists them;
-                        // the Users tab is how to see only people.
-                        if (showUsers) {
-                            item(key = "users-header") { SearchSectionHeader("Users", firstSection == SearchResultFilter.USERS) }
-                            itemsIndexed(results.profiles, key = { _, it -> it.pubkey }) { i, profile ->
-                                SearchProfileRow(
-                                    profile = profile,
-                                    profiles = profiles,
-                                    onClick = { onProfileClick(profile.pubkey) },
-                                    modifier = Modifier.searchSectionRow(last = i == results.profiles.lastIndex),
-                                )
-                            }
-                        }
-                        if (showNotes) {
-                            item(key = "notes-header") { SearchSectionHeader("Notes", firstSection == SearchResultFilter.NOTES) }
-                            items(results.notes, key = { it.id }) { note -> noteCard(note) }
-                        }
-                        // Outside your web, after Notes as on iOS.
-                        searchOutsideFold(
-                            people = outsidePeople,
-                            notes = outsideNotes,
-                            open = showsOutside,
-                            onToggle = viewModel::toggleOutside,
-                            personRow = { profile, modifier ->
-                                SearchProfileRow(
-                                    profile = profile,
-                                    profiles = profiles,
-                                    onClick = { onProfileClick(profile.pubkey) },
-                                    modifier = modifier,
-                                )
-                            },
-                            noteCard = noteCard,
-                        )
-                        // Hashtags written in the matching notes
-                        if (showHashtags) {
-                            item(key = "hashtags-header") { SearchSectionHeader("Hashtags", firstSection == SearchResultFilter.HASHTAGS) }
-                            itemsIndexed(hashtagResults, key = { _, it -> "tag-$it" }) { i, tag ->
-                                SearchHashtagRow(
-                                    tag = tag,
-                                    onClick = { viewModel.setQuery("#$tag") },
-                                    colors = colors,
-                                    modifier = Modifier.searchSectionRow(last = i == hashtagResults.lastIndex),
-                                )
-                            }
-                        }
-                        // Links the matching notes contain
-                        if (showLinks) {
-                            item(key = "links-header") { SearchSectionHeader("Links", firstSection == SearchResultFilter.LINKS) }
-                            itemsIndexed(linkResults, key = { _, it -> "link-${it.url}" }) { i, link ->
-                                SearchLinkRow(
-                                    link = link,
-                                    colors = colors,
-                                    modifier = Modifier.searchSectionRow(last = i == linkResults.lastIndex),
-                                )
-                            }
-                        }
-                        if (!showUsers && !showNotes && !showHashtags && !showLinks && !showOutside) {
-                            item(key = "empty-filter") { SearchEmptyTabState(resultFilter, query) }
-                        }
-                    }
-                }
-            }
+            GlobalSearchResultsList(
+                viewModel = viewModel,
+                actions = actions,
+                listState = resultsListState,
+                topPadding = padding.calculateTopPadding(),
+                bottomPadding = padding.calculateBottomPadding(),
+            )
         }
       }
     }

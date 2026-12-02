@@ -135,7 +135,7 @@ internal fun WotTopBar(
         Spacer(Modifier.weight(1f))
         GlassPill(horizontalArrangement = Arrangement.Start) {
             IconButton(onClick = onSearch, modifier = Modifier.size(40.dp).tutorialAnchor(TutorialContent.WOT_SEARCH)) {
-                Icon(NostrVaultIcons.Search, contentDescription = "Find someone",
+                Icon(NostrVaultIcons.Search, contentDescription = "Search",
                     tint = if (searchOpen) accent else SecondaryText, modifier = Modifier.size(22.dp))
             }
             PillDivider()

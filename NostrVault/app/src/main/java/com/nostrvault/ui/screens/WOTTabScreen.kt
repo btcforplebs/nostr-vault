@@ -13,7 +13,12 @@ import com.nostrvault.ui.navigation.TabReselect
  * WOTTabView (#443).
  */
 @Composable
-fun WOTTabScreen(onProfileClick: (String) -> Unit, onMessage: (String) -> Unit) {
+fun WOTTabScreen(
+    onProfileClick: (String) -> Unit,
+    onMessage: (String) -> Unit,
+    /** Where the tab's search opens notes, articles and addresses. */
+    searchNav: com.nostrvault.ui.components.WotSearchNav? = null,
+) {
     // One flow for the screen's life: a new one each pass would restart its collector.
     val reselects = remember { TabReselect.of(Screen.WOT) }
     TrustWebTab(
@@ -21,5 +26,6 @@ fun WOTTabScreen(onProfileClick: (String) -> Unit, onMessage: (String) -> Unit) 
         onMessage = onMessage,
         reselects = reselects,
         bottomInset = FloatingNavBarInset.height.value,
+        searchNav = searchNav,
     )
 }
