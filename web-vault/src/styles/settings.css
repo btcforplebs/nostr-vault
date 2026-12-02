@@ -306,3 +306,5 @@ button.reload-feed:active { transform: none; }
 .relay-status-error { color: var(--danger); }
 .relay-log-lines { list-style: none; margin: 0; padding: 4px 14px; max-height: 320px; overflow: auto; font-size: 12px; line-height: 1.6; user-select: text; }
 .relay-log-lines li { overflow-wrap: anywhere; }
+/* Settings › Who Can Reach You › Follow Distance: what the number means, under its row. */
+.settings-row-note { margin: 0; padding: 0 16px 12px; }

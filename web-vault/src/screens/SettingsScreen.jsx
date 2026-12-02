@@ -173,7 +173,7 @@ function Page({ ctx, page }) {
       {page === "recover-list" && <RecoverListPage ctx={ctx} />}
       {page === "relays" && <RelaysPage ctx={ctx} />}
       {page === "media-servers" && <MediaServersPage ctx={ctx} />}
-      {page === "relay-access" && <RelayAccessPage />}
+      {page === "relay-access" && <RelayAccessPage me={ctx.session.pubkey} />}
       {page === "import" && <Import ctx={ctx} />}
       {page === "backup" && <BackupCard ctx={ctx} />}
       {page === "database" && <Database ctx={ctx} />}

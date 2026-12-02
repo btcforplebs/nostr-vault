@@ -16,7 +16,7 @@ import { readSeen, onSeen } from "../../net/vault-new.js"
 import { fetchProfiles } from "../../net/profiles.js"
 import { DEFAULT_RELAYS, pool, uniq } from "../../net/pool.js"
 import { useBlocks } from "../../components/useBlocks.js"
-import { useDmTrust } from "../../components/useDmTrust.js"
+import { useTrustedWeb } from "../../components/useDmTrust.js"
 import { MAX_ROWS } from "./live-vault.js"
 
 /** Reads after a save at most this often: an import keeps thousands of events. */
@@ -30,7 +30,7 @@ export const missingNotes = (lines, asked, max = MAX_ROWS) =>
 export function useVaultLines(ctx) {
   const me = ctx.session.pubkey
   const { blocked } = useBlocks(ctx)
-  const network = useDmTrust(ctx) // the Vault list's network: notes from outside it stay out, as in the list
+  const network = useTrustedWeb(ctx) // the Vault list's network: notes from outside it stay out, as in the list
   const live = useRef()
   live.current = { ctx, blocked, network }
   const [state, setState] = useState({ lines: null, unread: new Set(), fetched: false })
