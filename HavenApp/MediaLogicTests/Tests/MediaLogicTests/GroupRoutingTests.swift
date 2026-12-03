@@ -60,6 +60,18 @@ final class GroupRoutingTests: XCTestCase {
         XCTAssertEqual(GroupRouting.relayKey(fromInfo: nil), .none)
     }
 
+    func testRelayKeyPrefersNIP29SelfOverPubkey() {
+        // Pyramid relays sign 39000-39002 with `self`; `pubkey` is the operator.
+        let both = try! JSONSerialization.data(withJSONObject: ["self": relayKey, "pubkey": stranger])
+        XCTAssertEqual(GroupRouting.relayKey(fromInfo: both), .known(relayKey))
+        XCTAssertEqual(GroupRouting.verdict(for: event(kind: GroupKinds.metadata, pubkey: relayKey),
+                                            relayKey: GroupRouting.relayKey(fromInfo: both)), .accept)
+        // A malformed `self` falls back to `pubkey`.
+        let badSelf = try! JSONSerialization.data(withJSONObject: ["self": "npub1xyz", "pubkey": relayKey])
+        XCTAssertEqual(GroupRouting.relayKey(fromInfo: badSelf), .known(relayKey))
+        XCTAssertEqual(GroupRouting.relayKey(fromInfo: Data(#"{"self":"\#(relayKey.uppercased())"}"#.utf8)), .known(relayKey))
+    }
+
     // MARK: - 9000 join confirmations
 
     private let me = String(repeating: "e", count: 64)
