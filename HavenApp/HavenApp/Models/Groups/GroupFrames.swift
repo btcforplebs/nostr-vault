@@ -71,10 +71,23 @@ enum GroupFrames {
         [["h", ref.groupId], ["e", reactionId], ["k", String(GroupKinds.reaction)]]
     }
 
-    /// Name, admins, members, and who is in the voice room (39004).
+    /// Name, admins and members.
     static func metadataFilter(_ ref: GroupRef) -> [String: Any] {
-        ["kinds": [GroupKinds.metadata, GroupKinds.admins, GroupKinds.members, GroupKinds.livekitParticipants],
-         "#d": [ref.groupId]]
+        ["kinds": [GroupKinds.metadata, GroupKinds.admins, GroupKinds.members], "#d": [ref.groupId]]
+    }
+
+    /// Who is in the voice room (39004), in a filter of its own: relay29
+    /// refuses a filter that mixes its metadata kinds (39000-39003) with any
+    /// other ("blocked: it's not allowed to mix metadata kinds with others"),
+    /// and that refusal closed the whole metadata REQ, so no name or member
+    /// list ever loaded there.
+    static func voiceParticipantsFilter(_ ref: GroupRef) -> [String: Any] {
+        ["kinds": [GroupKinds.livekitParticipants], "#d": [ref.groupId]]
+    }
+
+    /// The metadata REQ's filters.
+    static func metadataFilters(_ ref: GroupRef) -> [[String: Any]] {
+        [metadataFilter(ref), voiceParticipantsFilter(ref)]
     }
 
     /// The relay adding (9000) or removing (9001) `member`, after a join or leave.

@@ -269,7 +269,7 @@ final class GroupService: ObservableObject {
         if !subscriptions.values.contains(where: { $0.ref == ref && $0.role == .metadata }) {
             let id = subId("gm")
             subscriptions[id] = (ref, .metadata)
-            socket.subscribe(id, filters: [GroupFrames.metadataFilter(ref)])
+            socket.subscribe(id, filters: GroupFrames.metadataFilters(ref))
         }
         if content, !subscriptions.values.contains(where: { $0.ref == ref && $0.role == .content }) {
             let id = subId("gc")
