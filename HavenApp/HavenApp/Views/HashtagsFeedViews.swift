@@ -53,8 +53,17 @@ struct HashtagsFeedSection<Row: View, ThreadRow: View>: View {
     private var guideOrder: Bool {
         GuideTopicOrder.applies(phase: guide.phase, follows: guide.meter.count)
     }
+    /// In the guide, someone followed here after the feed loaded moves out
+    /// of the strangers and under the same 2-post cap at once.
     private var shownFollows: [FeedNote] {
-        guideOrder ? GuideTopicOrder.capped(model.fromFollows) { $0.pubkey } : model.fromFollows
+        guard guideOrder else { return model.fromFollows }
+        let followed = Set(feedService.followedPubkeys)
+        return GuideTopicOrder.capped(model.fromFollows + model.fromOthers.filter { followed.contains($0.pubkey) }) { $0.pubkey }
+    }
+    private var shownOthers: [FeedNote] {
+        guard guideOrder else { return model.fromOthers }
+        let followed = Set(feedService.followedPubkeys)
+        return model.fromOthers.filter { !followed.contains($0.pubkey) }
     }
     private var shownTags: [String] {
         if let selected, interests.hashtags.contains(selected) { return [selected] }
@@ -130,9 +139,10 @@ struct HashtagsFeedSection<Row: View, ThreadRow: View>: View {
 
     @ViewBuilder
     private var othersRows: some View {
-        if !model.fromOthers.isEmpty {
+        let others = shownOthers
+        if !others.isEmpty {
             if !everyone && !screened { sectionHeader("More from your network") }
-            ForEach(model.fromOthers) { note in
+            ForEach(others) { note in
                 row(note).onAppear { model.rowAppeared(note, in: .others) }
             }
             if model.loadingOlder == .others { olderSpinner }
