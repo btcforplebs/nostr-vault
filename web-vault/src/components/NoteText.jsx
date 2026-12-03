@@ -33,7 +33,8 @@ const TOKEN = /(https?:\/\/[^\s<>"]+|nostr:[a-z0-9]+|blossom:[0-9a-fA-F]{64}\.[A
 const MAX_QUOTE_DEPTH = 1
 
 /** `dm`: the text is a private message, so nothing in it reaches the network on its own: video links stay links
- *  (no preload), nostr:npub / nprofile stay short text (no profile fetch), and an image waits for a tap unless
+ *  (no preload), nostr:npub / nprofile show a name only for someone already in memory (KnownMention: no profile
+ *  fetch, a stranger stays a short stub), and an image waits for a tap unless
  *  `images` says the sender is trusted (a follow, or you). Otherwise any stranger's DM would be a tracking pixel:
  *  opening it would tell their server your IP and when you read it.
  *  `memoryOnly`: a stranger's note (Global, Hashtag): quotes and @names it loads aren't written to Haven /feed.
@@ -161,7 +162,7 @@ export function TapImage({ src }) {
 
 function nostrRef(ref, key, depth, dm, memoryOnly, trusted) {
   const q = parseRef(ref)
-  if (q?.type === "profile") return dm ? <span key={key} class="mention">{shortRef(ref)}</span> : <Mention key={key} pubkey={q.pubkey} memoryOnly={memoryOnly} />
+  if (q?.type === "profile") return dm ? <KnownMention key={key} pubkey={q.pubkey} /> : <Mention key={key} pubkey={q.pubkey} memoryOnly={memoryOnly} />
   if (q && depth < MAX_QUOTE_DEPTH) return <QuotedNote key={key} q={q} short={shortRef(ref)} depth={depth} memoryOnly={memoryOnly} trusted={trusted} />
   return <span key={key} class="mention">{shortRef(ref)}</span>
 }
@@ -183,6 +184,19 @@ function NamedMention({ pubkey, memoryOnly }) {
     return onQuotes(load) // again once main.jsx registers the vault
   }, [pubkey, memoryOnly])
   return <a class="mention" href={`#/profile/${pubkey}`} onClick={e => e.stopPropagation()}>@{emojiNodes(p?.name || npubEncode(pubkey).slice(0, 12) + "…", p?.emoji)}</a>
+}
+
+/** A mention inside a private message (DM or group chat): @name, tappable to the profile, when that person's kind 0
+ *  is already in memory (useProfile reads only the cache). Nothing is fetched for it, so a stranger named in a
+ *  message stays a short npub stub and opening the chat tells nobody's relay anything. */
+export function KnownMention({ pubkey }) {
+  return knownMention(pubkey, useProfile(pubkey))
+}
+
+/** KnownMention's drawing, for a known profile `p` or none. */
+export function knownMention(pubkey, p) {
+  if (!p?.name) return <span class="mention mention-stub">{npubEncode(pubkey).slice(0, 12)}…</span>
+  return <a class="mention" href={`#/profile/${pubkey}`} onClick={e => e.stopPropagation()}>@{emojiNodes(p.name, p.emoji)}</a>
 }
 
 // Drops trailing .,;:!? and any ")" without a matching "(" in the link, so "(see https://x.com/a)." links to https://x.com/a.

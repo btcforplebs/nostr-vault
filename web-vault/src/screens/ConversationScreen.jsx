@@ -134,7 +134,7 @@ export function ConversationScreen({ ctx, peer }) {
           const bubble = (
           <div key={m.from === me ? m.id : undefined} data-id={m.from === me ? m.id : undefined} class={`dm-bubble${m.from === me ? " mine" : ""}${m.pending ? " pending" : ""}${m.failed ? " failed" : ""}`}>
             {/* depth={1} stops DM text building quote cards, which would query relays the sender names and write
-                into /feed; dm keeps video links and nostr:npub as plain text (the iPhone does), and a stranger's
+                into /feed; dm keeps video links as links and names only people already in memory (no profile fetch), and a stranger’s
                 images wait for a tap. */}
             {room && m.from !== me && <span class="dm-sender"><AuthorName pubkey={m.from} /></span>}
             <NoteText content={m.content} depth={1} dm images={m.from === me || followsPk(m.from)} />

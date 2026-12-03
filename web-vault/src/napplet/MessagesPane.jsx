@@ -19,6 +19,7 @@ import { GroupsSection, useGroups } from "../components/GroupsSection.jsx"
 import { MessagesTabs, useMessagesTab, useUnreadGroups } from "../components/MessagesTabs.jsx"
 import { useUnread } from "../screens/MessagesScreen.jsx"
 import { parseHash } from "../desktop/routes.js"
+import { profileShow } from "./profile-show.js"
 import "./napplet.css"
 
 
@@ -41,6 +42,8 @@ export function MessagesPane({ ctx, open = null }) {
   openRef.current = open
   const { live, note } = usePaneNapplet(ctx, host, {
     dTag: MESSAGES_DTAG, actions: { dm: ["open", "refresh"] },
+    // A tapped @name in a message (the napplet's mentionNode): the app's own profile screen, as the Reader's does.
+    handlers: [profileShow(pk => { location.hash = `#/profile/${pk}` })],
     extra: { dm: {
       blocked: () => blockedRef.current, trusted: () => trustedRef.current, unread: msgs => unreadCounts(msgs, me, blockedRef.current),
       // Search by the names the classic page searches by; your follows' photos load without a tap, as there; a

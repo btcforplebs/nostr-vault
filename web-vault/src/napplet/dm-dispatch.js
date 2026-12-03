@@ -29,6 +29,7 @@ import { conversations, threadShown } from "../net/dms.js"
 import { splitConversations } from "../net/dm-trust.js"
 import { searchChats } from "../net/dm-search.js"
 import { isPeerId, isRoom, membersOf } from "../net/dm-room.js"
+import { knownNames } from "../net/mention-refs.js"
 
 const HEX = /^[0-9a-f]{64}$/
 export const PAGE = 50, MAX_PAGE = 200, MAX_TEXT = 20000, MAX_DM_SUBS = 4, MAX_QUERY = 200, MAX_IDS = 20
@@ -41,12 +42,16 @@ export const MAX_SPACING_MS = 2500
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 
 export const statusOf = m => (m.failed ? "failed" : m.pending ? "sent" : null)
-/** A message as NAP-DM has it. */
-export const dmMessage = (m, me) => ({
+/** A message as NAP-DM has it. Our extension `names`: { pubkey: name } for the people its text names
+ *  (nostr:npub / nprofile) whose profile is already in memory (`profile`, deps.profile: never a fetch), so the
+ *  Messages napplet can draw "@name" and leave a stranger as a short stub, as the classic thread does. */
+export const dmMessage = (m, me, profile) => ({
   id: m.id, conversationId: m.peer, senderPubkey: m.from, createdAt: m.at, content: String(m.content ?? ""),
   status: m.failed ? "failed" : m.from === me ? "sent" : "received",
   ...(m.failed && m.missed?.length ? { missed: [...m.missed] } : {}), // a room message: who it didn't reach
+  ...namesOf(m.content, profile),
 })
+const namesOf = (content, profile) => { const names = profile ? knownNames(content, profile) : {}; return Object.keys(names).length ? { names } : {} }
 const page = (n, fallback = PAGE) => Math.min(Number.isInteger(n) && n > 0 ? n : fallback, MAX_PAGE)
 const offset = c => { const n = Number(c); return Number.isInteger(n) && n >= 0 ? n : 0 }
 
@@ -132,7 +137,7 @@ export function dmHandler({ grant, who, deps, push }) {
     const end = list.length - from, start = Math.max(0, end - n)
     const slice = list.slice(start, end)
     if (!from) deps.markRead(list)
-    return out(m, { messages: slice.map(x => dmMessage(x, deps.me)), ...(start > 0 ? { cursor: String(from + n) } : {}) })
+    return out(m, { messages: slice.map(x => dmMessage(x, deps.me, deps.profile)), ...(start > 0 ? { cursor: String(from + n) } : {}) })
   }
 
   async function send(m) {
@@ -161,7 +166,7 @@ export function dmHandler({ grant, who, deps, push }) {
     await spaced(peer)
     try {
       const sent = await deps.send(peer, text, photo)
-      return stamped(peer, out(m, { ok: true, message: dmMessage(sent, deps.me) }))
+      return stamped(peer, out(m, { ok: true, message: dmMessage(sent, deps.me, deps.profile) }))
     } catch (e) {
       const kept = e?.failedId ? deps.messages().get(e.failedId) : null
       return stamped(peer, out(m, { ok: false, message: { ...(kept?.missed?.length ? { missed: [...kept.missed] } : {}), id: e?.failedId ?? `failed:${deps.randomId()}`, conversationId: peer, senderPubkey: deps.me, createdAt: Math.floor(Date.now() / 1000), content: shownText, status: "failed", error: String(e?.message ?? e) } }))
@@ -173,15 +178,15 @@ export function dmHandler({ grant, who, deps, push }) {
     const old = typeof m.retry === "string" ? deps.messages().get(m.retry) : null
     if (!old || old.from !== deps.me || !old.failed || old.pending || old.peer !== peer) return refuse(m, "no failed message of yours with that id")
     if (allBlocked(peer)) return refuse(m, "you blocked them")
-    if (m.discard === true) { deps.discard(old.id); return out(m, { ok: true, message: { ...dmMessage(old, deps.me), removed: true } }) }
+    if (m.discard === true) { deps.discard(old.id); return out(m, { ok: true, message: { ...dmMessage(old, deps.me, deps.profile), removed: true } }) }
     if (!grant.firstParty && !(await deps.ask({ napplet: who, what: "dm-send", detail: { to: peer, name: nameOfConv(peer), content: String(old.content ?? "") } })))
-      return out(m, { ok: false, message: { ...dmMessage(old, deps.me), error: "the user said no" } })
+      return out(m, { ok: false, message: { ...dmMessage(old, deps.me, deps.profile), error: "the user said no" } })
     await spaced(peer)
     try {
-      return stamped(peer, out(m, { ok: true, message: dmMessage(await deps.retry(old.id), deps.me) }))
+      return stamped(peer, out(m, { ok: true, message: dmMessage(await deps.retry(old.id), deps.me, deps.profile) }))
     } catch (e) {
       const kept = e?.failedId ? deps.messages().get(e.failedId) : null
-      return out(m, { ok: false, message: { ...dmMessage(old, deps.me), ...(kept?.missed?.length ? { missed: [...kept.missed] } : {}), id: e?.failedId ?? old.id, status: "failed", error: String(e?.message ?? e) } })
+      return out(m, { ok: false, message: { ...dmMessage(old, deps.me, deps.profile), ...(kept?.missed?.length ? { missed: [...kept.missed] } : {}), id: e?.failedId ?? old.id, status: "failed", error: String(e?.message ?? e) } })
     }
   }
 
@@ -196,7 +201,7 @@ export function dmHandler({ grant, who, deps, push }) {
         if (seen.has(id)) continue
         seen.add(id)
         if (msg.pending || (m.conversationId && msg.peer !== m.conversationId) || (blocked.has(msg.from) && msg.from !== deps.me)) continue
-        push({ type: "dm.message", subscriptionId, message: dmMessage(msg, deps.me) })
+        push({ type: "dm.message", subscriptionId, message: dmMessage(msg, deps.me, deps.profile) })
       }
     })
     subs.set(subscriptionId, { off })
