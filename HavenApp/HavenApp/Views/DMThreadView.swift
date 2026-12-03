@@ -46,21 +46,29 @@ struct DMThreadView: View {
     private var draftAccount: String { openedAsAccount ?? configService.activeAccountHexPubkey }
 
     private var canSend: Bool {
-        !isBlocked && !isSending && (!tray.isEmpty || !messageInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        !isBlocked && !isRoom && !isSending && (!tray.isEmpty || !messageInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
     }
 
     /// Someone you blocked: the inbox hides the chat, so it shows no history
     /// and takes no message; a send used to go out and the chat vanished (B3).
     private var isBlocked: Bool {
-        BlockedPeople.isBlocked(counterpartyPubkey, in: configService.activeAccountBlockedHexPubkeys)
+        DMRoom.isBlocked(counterpartyPubkey, in: configService.activeAccountBlockedHexPubkeys)
     }
+
+    /// Several other people in this chat (DMRoom): its id lists them.
+    private var isRoom: Bool { DMRoom.isRoom(counterpartyPubkey) }
 
     private var conversation: DMConversation? {
         dmService.conversations.first(where: { $0.id == counterpartyPubkey })
     }
 
     private var messages: [DMMessage] {
-        isBlocked ? [] : conversation?.messages ?? []
+        guard !isBlocked else { return [] }
+        let all = conversation?.messages ?? []
+        // In a group chat, a blocked member's own messages are hidden.
+        guard isRoom else { return all }
+        let blocked = configService.activeAccountBlockedHexPubkeys
+        return all.filter { $0.isFromMe || !BlockedPeople.isBlocked($0.senderPubkey, in: blocked) }
     }
 
     private var counterpartyProfile: FeedProfile? {
@@ -97,7 +105,10 @@ struct DMThreadView: View {
                                 ForEach(messages) { message in
                                     MessageBubbleView(
                                         message: message,
-                                        profile: counterpartyProfile,
+                                        profile: isRoom ? nostrService.profiles[message.senderPubkey] : counterpartyProfile,
+                                        senderName: isRoom && !message.isFromMe
+                                            ? nostrService.profiles[message.senderPubkey]?.shownName ?? String(message.senderPubkey.prefix(8)) + "…"
+                                            : nil,
                                         containerWidth: geometry.size.width,
                                         mediaZoom: mediaZoom,
                                         onOpenImage: { url, all in
@@ -172,6 +183,8 @@ struct DMThreadView: View {
                 VStack(spacing: 0) {
                     Divider()
                         .opacity(0.5)
+
+                    if isRoom { DMRoomReplyNotice() }
 
                     // Protocol selector (compact inline)
                     HStack(spacing: 6) {
@@ -279,8 +292,8 @@ struct DMThreadView: View {
                 #else
                 .background(Color.platformWindowBackground)
                 #endif
-                .disabled(isBlocked)
-                .opacity(isBlocked ? 0.5 : 1)
+                .disabled(isBlocked || isRoom)
+                .opacity(isBlocked || isRoom ? 0.5 : 1)
             }
             .background(Color.platformWindowBackground.ignoresSafeArea())
             // A photo or video dragged in from Photos, Files or Safari goes out
@@ -296,10 +309,16 @@ struct DMThreadView: View {
             #if os(iOS)
             .modifier(PastesClipboardImage(action: pasteClipboardImage))
             #endif
-            .navigationTitle(counterpartyProfile?.bestName ?? "DM")
+            .navigationTitle(isRoom ? DMRoomAvatar.title(DMRoom.members(counterpartyPubkey), profiles: nostrService.profiles)
+                                    : counterpartyProfile?.bestName ?? "DM")
             .toolbar {
                 // Who this is, and a way to their profile (Android DMThreadScreen).
                 ToolbarItem(placement: .principal) {
+                    if isRoom {
+                        DMRoomHeader(members: DMRoom.members(counterpartyPubkey), profiles: nostrService.profiles) {
+                            showingProfile = IdentifiableString(id: $0)
+                        }
+                    } else {
                     Button { showingProfile = IdentifiableString(id: counterpartyPubkey) } label: {
                         HStack(spacing: 8) {
                             AvatarView(url: counterpartyProfile?.pictureURL, pubkey: counterpartyPubkey, size: 28)
@@ -311,10 +330,11 @@ struct DMThreadView: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityHint("Opens their profile")
+                    }
                 }
-                // Voice and video calls (NIP-AC, Views/Calls).
+                // Voice and video calls (NIP-AC, Views/Calls), one to one only.
                 ToolbarItem(placement: .primaryAction) {
-                    DMCallButtons(peer: counterpartyPubkey, isBlocked: isBlocked)
+                    if !isRoom { DMCallButtons(peer: counterpartyPubkey, isBlocked: isBlocked) }
                 }
             }
             .sheet(item: $showingProfile) { p in
@@ -376,7 +396,7 @@ struct DMThreadView: View {
                 dmService.markRead(conversationWith: counterpartyPubkey)
                 dmService.visibleConversation = counterpartyPubkey
                 // The header's name for someone not loaded yet (B6).
-                nostrService.fetchMissingProfiles(for: [counterpartyPubkey])
+                nostrService.fetchMissingProfiles(for: DMRoom.members(counterpartyPubkey))
             }
             .onChange(of: messageInput) { _, text in
                 DMDrafts.shared.set(text, account: draftAccount, counterparty: counterpartyPubkey)
@@ -591,6 +611,8 @@ struct DMThreadView: View {
 struct MessageBubbleView: View {
     let message: DMMessage
     let profile: FeedProfile?
+    /// Who wrote it, above a received bubble in a group chat (DMRoom).
+    var senderName: String? = nil
     var containerWidth: CGFloat = 360
     var mediaZoom: Namespace.ID? = nil
     /// Opens a photo the message carries; the second argument is all of them.
@@ -649,6 +671,13 @@ struct MessageBubbleView: View {
             }
 
             VStack(alignment: message.isFromMe ? .trailing : .leading, spacing: 3) {
+                if let senderName {
+                    Text(senderName)
+                        .font(.appSystem(size: 11, weight: .semibold))
+                        .foregroundColor(.secondary)
+                        .padding(.leading, 6)
+                        .lineLimit(1)
+                }
                 VStack(alignment: .leading, spacing: 0) {
                     let split = parts
                     // Locked photos and videos (DMFile) open from their decrypted copy; the swipe list holds only plain links.

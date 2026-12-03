@@ -12,12 +12,13 @@ enum BlockedPeople {
         !hexPubkey.isEmpty && blocked.contains(hexPubkey.lowercased())
     }
 
-    /// Conversations are keyed by the other person's hex pubkey. One with a
-    /// blocked person is left out, including what you sent them.
+    /// Conversations are keyed by the other person's hex pubkey (or, for
+    /// several people, a DMRoom id). One with a blocked person is left out,
+    /// including what you sent them; a room only once everyone else in it is.
     static func visibleConversations<C>(_ conversations: [C], blocked: Set<String>,
                                         counterparty: (C) -> String) -> [C] {
         guard !blocked.isEmpty else { return conversations }
-        return conversations.filter { !isBlocked(counterparty($0), in: blocked) }
+        return conversations.filter { !DMRoom.isBlocked(counterparty($0), in: blocked) }
     }
 
     /// Whether an incoming message counts as unread and may notify. Your own

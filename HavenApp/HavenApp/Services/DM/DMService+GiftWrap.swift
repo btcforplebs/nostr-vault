@@ -91,18 +91,12 @@ extension DMService {
             let ownPubkey = self.loadedAccountPubkey
             let isFromMe = senderPubkey == ownPubkey
 
-            // Determine counterparty from the rumor's p-tags (the actual conversation participants)
+            // The conversation: everyone in it but you, from the sender and
+            // every `p` (DMRoom). One other person keeps their pubkey as the id.
             let rumorPTagPubkeys = rumorTags
                 .filter { $0.count >= 2 && $0[0] == "p" }
                 .map { $0[1] }
-
-            let counterpartyPubkey: String
-            if isFromMe {
-                // Self-copy: counterparty is the first p-tagged pubkey that isn't us
-                counterpartyPubkey = rumorPTagPubkeys.first(where: { $0 != ownPubkey }) ?? rumorPTagPubkeys.first ?? senderPubkey
-            } else {
-                counterpartyPubkey = senderPubkey
-            }
+            let counterpartyPubkey = DMRoom.id(sender: senderPubkey, pTags: rumorPTagPubkeys, me: ownPubkey)
 
             let message = DMMessage(
                 id: event.id,

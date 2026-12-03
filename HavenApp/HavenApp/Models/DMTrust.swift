@@ -54,7 +54,8 @@ enum DMTrust {
         if youWrote { return true }
         let key = counterparty.lowercased()
         if own.contains(where: { $0.lowercased() == key }) { return true }
-        return trusted.contains(key) || trusted.contains(counterparty)
+        // A room (DMRoom) is in the inbox when anyone in it is trusted.
+        return DMRoom.anyMember(of: counterparty, in: trusted)
     }
 
     /// Splits conversations into the inbox and Requests, keeping their order.

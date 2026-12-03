@@ -13,6 +13,7 @@ extension MessageBubbleView: Equatable {
             && lhs.message.sendState == rhs.message.sendState
             && lhs.message.sendFailure == rhs.message.sendFailure
             && lhs.profile == rhs.profile
+            && lhs.senderName == rhs.senderName
             && lhs.containerWidth == rhs.containerWidth
             && lhs.mediaZoom == rhs.mediaZoom
             && lhs.canRetry == rhs.canRetry

@@ -23,17 +23,17 @@ final class DMMessagesBatchTests: XCTestCase {
     /// B6: rows and the chat header fetch a profile that isn't loaded.
     func testNamesAreFetched() throws {
         XCTAssertTrue(try source("HavenApp/Views/DMInboxView.swift")
-            .contains(".onAppear { nostrService.fetchMissingProfiles(for: [conversation.id]) }"))
+            .contains(".onAppear { nostrService.fetchMissingProfiles(for: DMRoom.members(conversation.id)) }"))
         XCTAssertTrue(try source("HavenApp/Views/DMThreadView.swift")
-            .contains("nostrService.fetchMissingProfiles(for: [counterpartyPubkey])"))
+            .contains("nostrService.fetchMissingProfiles(for: DMRoom.members(counterpartyPubkey))"))
     }
 
     /// B3: a chat with someone blocked shows no history and takes no message.
     func testBlockedChatTakesNoMessage() throws {
         let thread = try source("HavenApp/Views/DMThreadView.swift")
-        XCTAssertTrue(thread.contains("!isBlocked && !isSending"))
-        XCTAssertTrue(thread.contains("isBlocked ? [] : conversation?.messages ?? []"))
-        XCTAssertTrue(thread.contains(".disabled(isBlocked)"))
+        XCTAssertTrue(thread.contains("!isBlocked && !isRoom && !isSending"))
+        XCTAssertTrue(thread.contains("guard !isBlocked else { return [] }"))
+        XCTAssertTrue(thread.contains(".disabled(isBlocked || isRoom)"))
         XCTAssertTrue(thread.contains("DMBlockedNotice()"))
     }
 
