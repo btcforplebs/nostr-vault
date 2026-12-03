@@ -182,7 +182,7 @@ final class FollowMajorityTests: XCTestCase {
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().appendingPathComponent("HavenApp/Services/Feed/FeedService+Follow.swift")
         let src = try String(contentsOf: file, encoding: .utf8)
-        XCTAssertTrue(src.contains("switch ListMerge.followBase(known, held: held, before: before, after: attempted)"))
+        XCTAssertTrue(src.contains("ListMerge.followBase(guided, held: held, before: before, after: attempted)"))
     }
 
     func testOtherListsKeepTheOldRule() {
