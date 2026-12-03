@@ -275,6 +275,7 @@ class GroupSending internal constructor(private val g: GroupService) {
             id in g.pendingJoins -> finishJoin(id) { it.record(answer, resend) }
             id in g.pendingLeaves -> finishLeave(id) { it.record(answer, resend) }
             id in g.machines -> settle(id, g.machines[id]?.record(answer, resend))
+            id in g.reacting.pending -> g.reacting.answered(answer, socket, resend)
         }
     }
 
@@ -284,9 +285,10 @@ class GroupSending internal constructor(private val g: GroupService) {
         g.pendingLeaves.values.forEach { if (it.continuation.isActive) it.continuation.resume(GroupSend.State.Failed(why)) }
         g.pendingJoins.clear()
         g.pendingLeaves.clear()
+        g.reacting.pending.clear()
     }
 
-    private suspend fun sign(kind: Int, content: String, tags: List<List<String>>): Signed? {
+    internal suspend fun sign(kind: Int, content: String, tags: List<List<String>>): Signed? {
         val me = g.account
         val signed = try {
             signer(kind, content, tags)

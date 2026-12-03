@@ -154,6 +154,8 @@ class GroupService internal constructor(
     private var switchJob: Job? = null
     /** Chat sends, joins and leaves (GroupSending.kt). */
     val sending = GroupSending(this)
+    /** Reacting to messages and taking it back (GroupReacting). */
+    val reacting = GroupReacting(this)
     /** The kind 10009 write (GroupList.kt). */
     internal val list = GroupList(this)
 
@@ -426,6 +428,11 @@ class GroupService internal constructor(
                 val message = GroupMessage.from(event, ref, account) ?: return
                 insert(ref, message)
                 if (event.id in _outgoing.value) _outgoing.value = _outgoing.value - event.id
+            }
+            GroupReacting.DELETE_KIND -> {
+                if (sub.role != SubRole.CONTENT || event.firstTagValue("h") != ref.groupId) return
+                val ids = event.tags.filter { it.size >= 2 && it[0] == "e" }.map { it[1].lowercase() }
+                update(ref) { s -> MessageReactions.remove(s.reactions, event.pubkey, ids).let { if (it === s.reactions) s else s.copy(reactions = it) } }
             }
             MessageReactions.KIND -> {
                 if (sub.role != SubRole.CONTENT || event.firstTagValue("h") != ref.groupId) return

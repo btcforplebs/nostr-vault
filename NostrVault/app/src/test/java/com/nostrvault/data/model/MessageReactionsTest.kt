@@ -70,7 +70,28 @@ class GroupReactionFilterTest {
     fun `group reactions are asked for by kind 7 and the group's h`() {
         val ref = com.nostrvault.data.model.groups.GroupRef.make("wss://groups.example", "abc").refOrNull()!!
         val f = com.nostrvault.data.model.groups.GroupFrames.reactionFilter(ref)
-        assertEquals("[7]", f["kinds"].toString())
+        assertEquals("[7,5]", f["kinds"].toString())
         assertEquals("[\"abc\"]", f["#h"].toString())
+    }
+}
+
+class MessageReactionUndoTest {
+    private val msg = "ab".repeat(32)
+    private val alice = "a1".repeat(32)
+    private val heart = { s: String -> if (s == "+") "❤️" else s }
+
+    @Test
+    fun `picking the emoji you sent takes it back, plus and heart are one`() {
+        val list = listOf(MessageReaction("r1", msg, alice, "+", null, 1))
+        assertEquals("r1", MessageReactions.mine(list, msg, alice, "❤️", heart)?.id)
+        assertNull(MessageReactions.mine(list, msg, alice, "🔥", heart))
+        assertNull(MessageReactions.mine(list, msg, "b2".repeat(32), "❤️", heart))
+    }
+
+    @Test
+    fun `a custom chip sends its NIP-30 tag again, a unicode one none`() {
+        assertEquals(listOf("emoji", "soapbox", "https://e.example/s.png"),
+            MessageReactions.emojiTag(ReactionChip(":soapbox:", "https://e.example/s.png", 1, false)))
+        assertNull(MessageReactions.emojiTag(ReactionChip("🔥", null, 1, false)))
     }
 }

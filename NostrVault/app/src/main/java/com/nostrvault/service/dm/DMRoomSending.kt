@@ -87,7 +87,7 @@ internal suspend fun DMService.sendRoomDM(content: String, roomId: String, file:
 }
 
 /** One copy of the room's [rumor], sealed by you and wrapped to [wrapTo]. Null when the signer refused. */
-private suspend fun DMService.sealRoomCopy(
+internal suspend fun DMService.sealRoomCopy(
     content: String,
     ownHex: String,
     recipient: String,
@@ -113,11 +113,11 @@ private suspend fun DMService.sealRoomCopy(
 }
 
 /** Each member's DM relays, looked up all at once. */
-private suspend fun DMService.roomRelays(members: List<String>): Map<String, List<String>> = coroutineScope {
+internal suspend fun DMService.roomRelays(members: List<String>): Map<String, List<String>> = coroutineScope {
     members.map { m -> async { m to fetchRecipientDMRelays(m) } }.awaitAll().toMap()
 }
 
-private fun DMService.wrapId(event: String): String? =
+internal fun DMService.wrapId(event: String): String? =
     runCatching { json.parseToJsonElement(event).jsonObject["id"]?.jsonPrimitive?.contentOrNull }.getOrNull()
 
 /**

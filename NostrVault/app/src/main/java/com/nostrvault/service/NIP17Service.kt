@@ -281,6 +281,8 @@ object NIP17Service {
      * rumor's pubkey is just a claim inside it. Anyone can seal with their own key
      * and claim another author — or claim to be the recipient themselves.
      */
+    private val SEALED_KINDS = setOf("14", "15", "7", "5")
+
     internal fun isAuthoredBySealer(sealObj: kotlinx.serialization.json.JsonObject, rumorJson: String): Boolean {
         val rumorObj = try {
             kotlinx.serialization.json.Json.parseToJsonElement(rumorJson).jsonObject
@@ -290,8 +292,8 @@ object NIP17Service {
         }
         val sealKind = (sealObj["kind"] as? kotlinx.serialization.json.JsonPrimitive)?.content
         val rumorKind = (rumorObj["kind"] as? kotlinx.serialization.json.JsonPrimitive)?.content
-        // 14 a message, 15 a file message (DMFile), 7 a reaction (DMRumorKind).
-        if (sealKind != "13" || (rumorKind != "14" && rumorKind != "15" && rumorKind != "7")) {
+        // 14 a message, 15 a file message (DMFile), 7 a reaction and 5 taking one back (DMRumorKind).
+        if (sealKind != "13" || rumorKind !in SEALED_KINDS) {
             Log.w(TAG, "Unexpected seal/rumor kind ($sealKind/$rumorKind), dropping")
             return false
         }
