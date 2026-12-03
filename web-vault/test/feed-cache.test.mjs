@@ -117,7 +117,7 @@ test("a follow whose list the relay didn't have is kept as missing, and not aske
   clock += RETRY_MS_PLUS
   const got = await followLists(me, [f1, f2], { store, query, now: () => clock })
   assert.equal(got.size, 1)
-  assert.deepEqual(asked, [[f1, f2], [f2], [f2]], "the next relays only for the one the first didn't have; nothing asked on the next load")
+  assert.deepEqual(asked, [[f1, f2], [f2]], "the next relays only for the one the first didn't have; nothing asked on the next load")
   // Try again (retryMs 0) asks at once, and after REFRESH_MS it is asked again on its own.
   await followLists(me, [f1, f2], { store, query, retryMs: 0, now: () => clock })
   assert.deepEqual(asked.at(-1), [f2])

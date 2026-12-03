@@ -248,9 +248,12 @@ export function Follows({ packs, picked, setPicked, onContinue }) {
       <p class="muted small onboard-follow-count" aria-live="polite">
         {left ? `${picked.size} of ${FOLLOWS_NEEDED} picked: ${left} more to go.` : `${picked.size} picked. You're ready.`}
       </p>
-      <button type="button" class="primary onboard-main sticky" disabled={left > 0} onClick={() => { if (!followsStillNeeded(picked.size)) onContinue() }}>
-        {followsButtonLabel(picked.size)}
-      </button>
+      {/* A solid bar under the sticky Continue: the packs scroll behind it, never half-showing under the button (phones). */}
+      <div class="onboard-sticky-bar">
+        <button type="button" class="primary onboard-main sticky" disabled={left > 0} onClick={() => { if (!followsStillNeeded(picked.size)) onContinue() }}>
+          {followsButtonLabel(picked.size)}
+        </button>
+      </div>
     </>
   )
 }

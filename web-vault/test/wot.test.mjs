@@ -199,7 +199,7 @@ test("a follows' list that didn't come back is asked again after a while, or at 
   assert.equal((await followLists(me, [f1, f2], { query, now })).size, 0)
   assert.equal(missingLists([f1, f2]), 2)
   await followLists(me, [f1, f2], { query, now })
-  assert.equal(asks.length, 3, "each profile relay once (primus, purplepag.es, index.hzrd149), and not asked again straight away")
+  assert.equal(asks.length, 2, "each profile relay once (primus, purplepag.es; index.hzrd149 out 2026-12-03), and not asked again straight away")
   answer = async (r, f) => f.authors.map(a => list(a, [hex("6")]))
   t += RETRY_MS
   assert.equal((await followLists(me, [f1, f2], { query, now })).size, 2, "asked again after RETRY_MS")
@@ -233,7 +233,7 @@ test("follows' lists: asked for once each this session, a new follow on its own,
   assert.deepEqual([...got.keys()], [f1])
   assert.deepEqual(got.get(f1).tags, [["p", hex("7")]], "the newest")
   await followLists(me, [f1, f2, f3], { query })
-  assert.deepEqual(asked, [[f1, f2], [f2], [f2], [f3], [f3], [f3]], "only the new follow is asked for (the next relay only for who the last didn't have)")
+  assert.deepEqual(asked, [[f1, f2], [f2], [f3], [f3]], "only the new follow is asked for (the next relay only for who the last didn't have)")
   await followLists(me, [f1, f2, f3], { query: async () => assert.fail("nothing new to ask") })
 })
 

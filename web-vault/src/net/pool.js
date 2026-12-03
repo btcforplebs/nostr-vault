@@ -535,11 +535,12 @@ export const DEFAULT_RELAYS = ["wss://relay.primal.net", "wss://relay.snort.soci
 // so both can be inboxes (proven 2026-11-29, plan §5.3).
 export const RECOMMENDED_RELAYS = ["wss://relay.primal.net", "wss://relay.btcforplebs.com"]
 // relay.nostr.band stopped answering (no EOSE, every query held to its timeout) on 2026-10-13.
-// index.hzrd149.com: a Vertex WoT index; kind 0/3/10002 for fiatjaf and jack in ~2 s (2026-11-16).
+// index.hzrd149.com out since 2026-12-03 (Logen go ee12548d): it stopped answering, a 5 s connect timeout on every
+// first run's account look-up and every search (RESEARCH/NV_FIRST_RUN_WEB_2026_12_03.md). No replacement.
 // primus.nostr1.com (Logen go 2026-11-29, W-O7): read-only, the brainstorm WoT graph, fast 0/3/10002 look-ups. It refuses
 // writes, so it is a look-up helper only: never in a published list, never a write or DM relay (NV_PRIMUS_RELAY_CHECK §3).
 export const LOOKUP_ONLY_RELAYS = ["wss://primus.nostr1.com"]
-export const PROFILE_RELAYS = [...LOOKUP_ONLY_RELAYS, "wss://purplepag.es", "wss://index.hzrd149.com"]
+export const PROFILE_RELAYS = [...LOOKUP_ONLY_RELAYS, "wss://purplepag.es"]
 /** The index relays a profile (kind 0) is also sent to: PROFILE_RELAYS less the read-only look-up helpers. */
 export const PROFILE_PUBLISH_RELAYS = PROFILE_RELAYS.filter(u => !LOOKUP_ONLY_RELAYS.includes(u))
 
