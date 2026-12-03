@@ -73,6 +73,8 @@ final class GroupService: ObservableObject {
     var joiningRelays: [String: Int] = [:]
     /// Joins the user cancelled while they were still being signed.
     var cancelledJoins = Set<GroupRef>()
+    /// 9000s naming us whose signer isn't known to be an admin yet, by group.
+    var heldPutUsers: [GroupRef: [GroupWireEvent]] = [:]
     /// The newest 10009 read or written here (GroupService+List.swift).
     var publishedList: GroupWireEvent?
     /// A 10009 write is running; another was asked for meanwhile.
@@ -148,6 +150,7 @@ final class GroupService: ObservableObject {
         sendAttempts.removeAll()
         joiningRelays.removeAll()
         cancelledJoins.removeAll()
+        heldPutUsers.removeAll()
         sockets.values.forEach { $0.close() }
         sockets.removeAll()
         subscriptions.removeAll()
@@ -321,8 +324,16 @@ final class GroupService: ObservableObject {
 
     /// The relay's key is in: what it sent before is checked now, in order.
     private func replayParked(from socket: GroupSocket) {
-        guard let list = parked.removeValue(forKey: socket.url) else { return }
-        for item in list { handle(.event(item.event, subscription: item.sub), from: socket) }
+        for item in parked.removeValue(forKey: socket.url) ?? [] {
+            handle(.event(item.event, subscription: item.sub), from: socket)
+        }
+        for ref in heldPutUsers.keys where ref.relayURL == socket.url { recheckHeldPutUsers(for: ref) }
+    }
+
+    /// The admins or the relay's key changed: held 9000s get another look.
+    private func recheckHeldPutUsers(for ref: GroupRef) {
+        guard let held = heldPutUsers.removeValue(forKey: ref) else { return }
+        for event in held { confirmJoins(event, ref: ref) }
     }
 
     static func asksToSignIn(_ ref: GroupRef) -> String {
@@ -338,7 +349,10 @@ final class GroupService: ObservableObject {
         case GroupKinds.metadata:
             if let info = GroupInfo(event: event, ref: ref) { states[ref]?.info = info }
         case GroupKinds.admins:
-            if let list = GroupMember.list(from: event, ref: ref) { states[ref]?.admins = list }
+            if let list = GroupMember.list(from: event, ref: ref) {
+                states[ref]?.admins = list
+                recheckHeldPutUsers(for: ref)
+            }
         case GroupKinds.members:
             if let list = GroupMember.list(from: event, ref: ref) { states[ref]?.members = list }
             confirmJoins(event, ref: ref)

@@ -59,4 +59,38 @@ final class GroupRoutingTests: XCTestCase {
         XCTAssertEqual(GroupRouting.relayKey(fromInfo: Data("<html>".utf8)), .none)
         XCTAssertEqual(GroupRouting.relayKey(fromInfo: nil), .none)
     }
+
+    // MARK: - 9000 join confirmations
+
+    private let me = String(repeating: "e", count: 64)
+    private let admin = String(repeating: "f", count: 64)
+
+    private func putUser(by signer: String, h: String = "closed") -> GroupWireEvent {
+        GroupWireEvent(id: String(repeating: "9", count: 64), pubkey: signer, createdAt: 1, kind: GroupKinds.putUser,
+                       tags: [["h", h], ["p", me, "member"]], content: "")
+    }
+
+    private var admins: [GroupMember] { [GroupMember(pubkey: admin, roles: ["admin"])] }
+
+    func testPutUserFromNonAdminDoesNotMarkJoined() {
+        let fake = putUser(by: stranger)
+        // A stranger's 9000 naming us: no admin list, or an admin list without them, or with the relay's key known.
+        XCTAssertFalse(GroupRouting.confirmsJoin(fake, ref: refA, member: me, admins: nil, relayKey: .unknown))
+        XCTAssertFalse(GroupRouting.confirmsJoin(fake, ref: refA, member: me, admins: admins, relayKey: .known(relayKey)))
+        XCTAssertFalse(GroupRouting.confirmsJoin(fake, ref: refA, member: me, admins: [], relayKey: .none))
+    }
+
+    func testPutUserFromAdminOrRelayConfirms() {
+        XCTAssertTrue(GroupRouting.confirmsJoin(putUser(by: admin), ref: refA, member: me, admins: admins, relayKey: .unknown))
+        XCTAssertTrue(GroupRouting.confirmsJoin(putUser(by: relayKey), ref: refA, member: me, admins: nil, relayKey: .known(relayKey)))
+        // Still only for our group and for us.
+        XCTAssertFalse(GroupRouting.confirmsJoin(putUser(by: admin, h: "other"), ref: refA, member: me, admins: admins, relayKey: .unknown))
+        XCTAssertFalse(GroupRouting.confirmsJoin(putUser(by: admin), ref: refA, member: stranger, admins: admins, relayKey: .unknown))
+    }
+
+    func testRelaysMemberListConfirmsWithoutAdmins() {
+        let list = GroupWireEvent(id: String(repeating: "8", count: 64), pubkey: relayKey, createdAt: 1, kind: GroupKinds.members,
+                                  tags: [["d", "closed"], ["p", me]], content: "")
+        XCTAssertTrue(GroupRouting.confirmsJoin(list, ref: refA, member: me, admins: nil, relayKey: .unknown))
+    }
 }

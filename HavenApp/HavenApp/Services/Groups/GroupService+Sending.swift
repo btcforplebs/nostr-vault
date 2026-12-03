@@ -133,6 +133,7 @@ extension GroupService {
         }
         guard gen == generation else { return result }
         cancelledJoins.remove(ref)
+        if !pendingJoins.values.contains(where: { $0.ref == ref }) { heldPutUsers[ref] = nil }
         sockets[ref.relayURL]?.unsubscribe(watchId)
         subscriptions[watchId] = nil
         joiningRelays[ref.relayURL, default: 1] -= 1
@@ -162,8 +163,21 @@ extension GroupService {
     }
 
     /// The relay added us (a 9000 naming us, or a 39002 listing us).
+    /// A 9000 counts only from the relay or an admin it lists
+    /// (`GroupRouting.confirmsJoin`); one we can't trust yet is held and
+    /// checked again when the 39001 or the relay's key comes in.
     func confirmJoins(_ event: GroupWireEvent, ref: GroupRef) {
-        guard GroupFrames.confirmsMember(event, ref: ref, member: account) else { return }
+        guard GroupFrames.confirmsMember(event, ref: ref, member: account),
+              pendingJoins.values.contains(where: { $0.ref == ref }) else { return }
+        let relayKey = sockets[ref.relayURL]?.relayKey ?? .unknown
+        guard GroupRouting.confirmsJoin(event, ref: ref, member: account,
+                                        admins: states[ref]?.admins, relayKey: relayKey) else {
+            var held = heldPutUsers[ref, default: []]
+            if held.count >= 20 { held.removeFirst() }
+            if !held.contains(event) { held.append(event) }
+            heldPutUsers[ref] = held
+            return
+        }
         for (id, p) in pendingJoins where p.ref == ref {
             finishJoin(id) { $0.memberConfirmed() }
         }
