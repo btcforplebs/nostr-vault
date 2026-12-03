@@ -77,6 +77,7 @@ import kotlinx.coroutines.launch
 fun GroupChatScreen(
     ref: GroupRef,
     onInfo: () -> Unit,
+    onVoiceRoom: () -> Unit,
     onBack: () -> Unit,
     viewModel: GroupsViewModel = hiltViewModel(),
 ) {
@@ -148,6 +149,7 @@ fun GroupChatScreen(
                     Text(problem, color = PrimaryText, fontSize = 13.sp)
                 }
             }
+            GroupVoiceBar(ref = ref, onOpenRoom = onVoiceRoom)
             LazyColumn(
                 state = listState,
                 verticalArrangement = Arrangement.spacedBy(10.dp),

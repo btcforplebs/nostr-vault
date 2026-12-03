@@ -12,6 +12,10 @@ import androidx.compose.material.icons.filled.ManageHistory
 import androidx.compose.material.icons.filled.Newspaper
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.SdStorage
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MicOff
+import androidx.compose.material.icons.filled.Headphones
+import androidx.compose.material.icons.filled.CallEnd
 import androidx.compose.material.icons.filled.SettingsSuggest
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.AccountBalanceWallet
@@ -337,6 +341,11 @@ object NostrVaultIcons {
     val VolumeUp: ImageVector = Icons.AutoMirrored.Filled.VolumeUp   // speaker.wave.2.fill
     val VolumeOff: ImageVector = Icons.AutoMirrored.Filled.VolumeOff // speaker.slash.fill
     val PictureInPicture: ImageVector = Icons.Filled.PictureInPictureAlt // pip.enter
+    // Group voice rooms (G4).
+    val Mic: ImageVector = Icons.Filled.Mic                      // mic.fill
+    val MicOff: ImageVector = Icons.Filled.MicOff                // mic.slash.fill
+    val Headphones: ImageVector = Icons.Filled.Headphones        // headphones
+    val CallEnd: ImageVector = Icons.Filled.CallEnd              // phone.down.fill
 }
 
 /**

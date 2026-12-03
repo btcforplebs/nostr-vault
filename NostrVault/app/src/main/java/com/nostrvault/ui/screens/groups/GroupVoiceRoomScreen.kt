@@ -1,0 +1,214 @@
+package com.nostrvault.ui.screens.groups
+
+import android.Manifest
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import com.nostrvault.data.model.FeedProfile
+import com.nostrvault.data.model.groups.GroupRef
+import com.nostrvault.service.groups.GroupVoiceService
+import com.nostrvault.ui.components.AvatarImage
+import com.nostrvault.ui.theme.ErrorRed
+import com.nostrvault.ui.theme.LocalNostrVaultColors
+import com.nostrvault.ui.theme.NostrVaultIcons
+import com.nostrvault.ui.theme.OnAccent
+import com.nostrvault.ui.theme.PrimaryText
+import com.nostrvault.ui.theme.SecondaryGroupedBg
+import com.nostrvault.ui.theme.SecondaryText
+import com.nostrvault.ui.theme.SuccessGreen
+import com.nostrvault.ui.theme.WindowBackground
+
+/**
+ * A group's voice room (group audio G4): who is in it (a green ring while
+ * they speak, a slashed mic while muted), Mute / Unmute and Leave. A
+ * listen-only pass (a public group you aren't a member of) says so and has
+ * no Unmute. Apple twin: Views/Groups/GroupVoiceRoomView.swift (G3).
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun GroupVoiceRoomScreen(
+    ref: GroupRef,
+    onBack: () -> Unit,
+    viewModel: GroupVoiceViewModel = hiltViewModel(),
+) {
+    val voiceState by viewModel.state.collectAsState()
+    val groupStates by viewModel.groupStates.collectAsState()
+    val profiles by viewModel.profiles.collectAsState()
+    val here = voiceState.ref == ref
+    val inRoom = (voiceState as? GroupVoiceService.State.InRoom)?.takeIf { here }
+    val name = groupStates[ref]?.info?.name ?: ref.groupId
+    val accent = LocalNostrVaultColors.current.primary
+    val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) viewModel.setMuted(false)
+    }
+    val people = inRoom?.people.orEmpty()
+    LaunchedEffect(people.mapNotNull { it.pubkey }) { viewModel.fetchProfiles(people.mapNotNull { it.pubkey }) }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {
+                    Column {
+                        Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Voice room", fontSize = 12.sp, color = SecondaryText)
+                    }
+                },
+                navigationIcon = {
+                    IconButton(onClick = onBack) { Icon(NostrVaultIcons.Back, "Back", tint = accent) }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = WindowBackground, titleContentColor = PrimaryText),
+            )
+        },
+        containerColor = WindowBackground,
+    ) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding).navigationBarsPadding()) {
+            when {
+                inRoom != null -> {
+                    if (inRoom.reconnecting) Notice("Reconnecting…", SecondaryText)
+                    if (!inRoom.canPublish) Notice("Listening only: the relay lets members talk.", SecondaryText)
+                    if (inRoom.noMicPermission) Notice("Allow the microphone to talk.", ErrorRed)
+                    LazyVerticalGrid(
+                        columns = GridCells.Adaptive(96.dp),
+                        modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        items(people, key = { it.identity }) { p -> PersonTile(p, viewModel.name(p, profiles), profiles) }
+                    }
+                    Text(
+                        "The relay's voice server can hear the audio.",
+                        color = SecondaryText, fontSize = 11.sp, textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                    ) {
+                        if (inRoom.canPublish) {
+                            OutlinedButton(
+                                onClick = {
+                                    when {
+                                        !inRoom.muted -> viewModel.setMuted(true)
+                                        viewModel.voice.hasMic() -> viewModel.setMuted(false)
+                                        else -> askMic.launch(Manifest.permission.RECORD_AUDIO)
+                                    }
+                                },
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Icon(if (inRoom.muted) NostrVaultIcons.MicOff else NostrVaultIcons.Mic, null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.size(6.dp))
+                                Text(if (inRoom.muted) "Unmute" else "Mute")
+                            }
+                        } else {
+                            OutlinedButton(onClick = {}, enabled = false, modifier = Modifier.weight(1f)) {
+                                Icon(NostrVaultIcons.Headphones, null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.size(6.dp))
+                                Text("Listening")
+                            }
+                        }
+                        Button(
+                            onClick = { viewModel.leave(); onBack() },
+                            colors = ButtonDefaults.buttonColors(containerColor = ErrorRed, contentColor = OnAccent),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(NostrVaultIcons.CallEnd, null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.size(6.dp))
+                            Text("Leave")
+                        }
+                    }
+                }
+                here && voiceState is GroupVoiceService.State.Joining -> Centered {
+                    CircularProgressIndicator(Modifier.size(32.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.size(12.dp))
+                    Text("Joining…", color = SecondaryText)
+                }
+                else -> Centered {
+                    val failed = (voiceState as? GroupVoiceService.State.Failed)?.takeIf { here }
+                    Text(failed?.reason ?: "You're not in this voice room.", color = if (failed != null) ErrorRed else SecondaryText, textAlign = TextAlign.Center)
+                    Spacer(Modifier.size(16.dp))
+                    Button(onClick = { viewModel.join(ref) }, colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = OnAccent)) {
+                        Text(if (failed != null) "Try again" else "Join")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Notice(text: String, color: androidx.compose.ui.graphics.Color) {
+    Text(
+        text, color = color, fontSize = 13.sp, textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+    )
+}
+
+@Composable
+private fun Centered(content: @Composable () -> Unit) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+        modifier = Modifier.fillMaxSize().padding(24.dp),
+    ) { content() }
+}
+
+@Composable
+private fun PersonTile(person: GroupVoiceService.Person, name: String, profiles: Map<String, FeedProfile>) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+        Box(contentAlignment = Alignment.BottomEnd) {
+            val ring = if (person.speaking) BorderStroke(3.dp, SuccessGreen) else BorderStroke(3.dp, androidx.compose.ui.graphics.Color.Transparent)
+            Box(Modifier.border(ring, CircleShape).padding(4.dp)) {
+                if (person.pubkey != null) {
+                    AvatarImage(url = profiles[person.pubkey]?.pictureURL, pubkey = person.pubkey, size = 64.dp, displayName = name)
+                } else {
+                    Box(Modifier.size(64.dp).background(SecondaryGroupedBg, CircleShape))
+                }
+            }
+            if (!person.micOn) {
+                Box(Modifier.size(22.dp).background(SecondaryGroupedBg, CircleShape), contentAlignment = Alignment.Center) {
+                    Icon(NostrVaultIcons.MicOff, "Muted", tint = SecondaryText, modifier = Modifier.size(14.dp))
+                }
+            }
+        }
+        Spacer(Modifier.size(6.dp))
+        Text(name, color = PrimaryText, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}

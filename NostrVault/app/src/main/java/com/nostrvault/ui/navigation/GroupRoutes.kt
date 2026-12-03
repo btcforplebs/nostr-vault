@@ -9,6 +9,7 @@ import com.nostrvault.data.model.groups.GroupRef
 import com.nostrvault.ui.screens.groups.GroupChatScreen
 import com.nostrvault.ui.screens.groups.GroupInfoScreen
 import com.nostrvault.ui.screens.groups.GroupJoinSheet
+import com.nostrvault.ui.screens.groups.GroupVoiceRoomScreen
 
 /**
  * The NIP-29 group screens (groups D3): chat, info and "Join a group". A route
@@ -26,8 +27,14 @@ internal fun NavGraphBuilder.groupRoutes(navController: NavHostController) {
         GroupChatScreen(
             ref = ref,
             onInfo = { navController.navigate(Screen.GroupInfo.createRoute(ref)) },
+            onVoiceRoom = { navController.navigate(Screen.GroupVoiceRoom.createRoute(ref)) { launchSingleTop = true } },
             onBack = { navController.popBackStack() },
         )
+    }
+
+    composable(route = Screen.GroupVoiceRoom.route, arguments = refArgs) { entry ->
+        val ref = groupRef(entry.arguments?.getString("relay"), entry.arguments?.getString("id")) ?: return@composable
+        GroupVoiceRoomScreen(ref = ref, onBack = { navController.popBackStack() })
     }
 
     composable(route = Screen.GroupInfo.route, arguments = refArgs) { entry ->

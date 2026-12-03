@@ -240,7 +240,7 @@ class GroupVoiceService @Inject constructor(
         }
     }
 
-    private fun hasMic(): Boolean =
+    fun hasMic(): Boolean =
         ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
     private fun title(ref: GroupRef): String {
