@@ -20,7 +20,7 @@ registerHooks({
     return { format: "module", source: code, shortCircuit: true }
   },
 })
-const { voiceBarLine } = await import("../src/components/GroupVoiceBar.jsx")
+const { voiceBarLine, inVoice } = await import("../src/components/GroupVoiceBar.jsx")
 const { roomView, enterVoiceRoom } = await import("../src/screens/GroupVoiceRoom.jsx")
 
 const ref = groupRef("wss://pyramid.example", "talk").ref
@@ -46,6 +46,24 @@ test("the bar: who is in it from the 39004, at most five faces, Join; Open when 
     { label: "You're in the voice room with 1 other", faces: [p("a"), p("b")], more: 0, inRoom: true })
   assert.equal(voiceBarLine({ voice: { hasRoom: true }, voiceHere: [] }, other, room).inRoom, false, "another group's room")
   assert.equal(voiceBarLine({ voice: { hasRoom: true } }, ref, { ...room, phase: "left" }).inRoom, false)
+})
+
+test("the presence strip's In voice: the 39004's people, or the live room's once this page is in it; none without a room", () => {
+  assert.deepEqual(inVoice({ voice: { hasRoom: false }, voiceHere: [p("a")] }, ref, null), [])
+  assert.deepEqual(inVoice({ voice: { hasRoom: true }, voiceHere: null }, ref, null), [])
+  assert.deepEqual(inVoice({ voice: { hasRoom: true }, voiceHere: [p("a")] }, ref, null), [p("a")])
+  const room = { ref, phase: "live", here: [p("b"), p("c")] }
+  assert.deepEqual(inVoice({ voice: { hasRoom: true }, voiceHere: [p("a")] }, ref, room), [p("b"), p("c")])
+  assert.deepEqual(inVoice({ voice: { hasRoom: true }, voiceHere: [p("a")] }, other, room), [p("a")], "in another group's room")
+})
+
+test("the group chat: Join sits in the header beside Info, the Join bar is gone, Active recently is under the header", () => {
+  const src = readFileSync(new URL("../src/screens/GroupChatScreen.jsx", import.meta.url), "utf8")
+  const head = src.slice(src.indexOf("<header"), src.indexOf("</header>"))
+  assert.match(head, /<GroupVoiceJoin [^>]*onOpen=\{\(\) => setVoice\(true\)\}/)
+  assert.ok(head.indexOf("<GroupVoiceJoin") < head.indexOf('{info ? "Chat" : "Info"}'), "Join, then Info, at the top right")
+  assert.doesNotMatch(src, /GroupVoiceBar /)
+  assert.match(src, /<GroupPresenceStrip st=\{st\} groupRef=\{ref\} active=\{active\}/)
 })
 
 test("the room: listen-only has no Unmute; speakers are marked; another group's room isn't shown", () => {
