@@ -215,18 +215,34 @@ extension GroupService {
     /// relay's OK: sent, or failed with its reason, no connection, or no
     /// answer in time. A failed one is withdrawn so it can't go out later.
     func publishAction(kind: Int, tags: [[String]], ref: GroupRef) async -> GroupSend.State {
+        await publishAction(kind: kind, ref: ref) { tags }
+    }
+
+    /// The same, with the tags built only once it is this event's turn
+    /// (after the one-per-second wait), so a 9002 starts from the newest
+    /// 39000 (`GroupService+Admin.publishEdit`). nil tags: not sent.
+    func publishAction(kind: Int, ref: GroupRef, tags build: () -> [[String]]?) async -> GroupSend.State {
         guard canSign else { return .failed(Self.readOnly) }
         let gen = generation
         let moderation = GroupAdmin.isModerationKind(kind)
         if moderation {
             // One per group per second: pyramid and relay29 stamp the 39000
-            // with the change's created_at, and a tie keeps the first.
-            let wait = GroupAdmin.secondsToWait(now: Date().timeIntervalSince1970, lastAdminSecond: lastAdminSecond[ref])
-            if wait > 0 { try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000)) }
+            // with the change's created_at, and a tie keeps the first. The
+            // second is taken before the wait, so two waiting calls get
+            // different seconds (Tron, #3019).
+            let now = Date().timeIntervalSince1970
+            let slot = GroupAdmin.nextAdminSecond(now: now, lastAdminSecond: lastAdminSecond[ref])
+            lastAdminSecond[ref] = slot
+            let wait = TimeInterval(slot) - now
+            if wait > 0 { try? await Task.sleep(nanoseconds: UInt64((wait + 0.05) * 1_000_000_000)) }
             guard gen == generation else { return .failed(Self.accountChanged) }
-            lastAdminSecond[ref] = Int(Date().timeIntervalSince1970)
         }
-        defer { if moderation, gen == generation { lastAdminSecond[ref] = Int(Date().timeIntervalSince1970) } }
+        defer {
+            if moderation, gen == generation {
+                lastAdminSecond[ref] = max(lastAdminSecond[ref] ?? 0, Int(Date().timeIntervalSince1970))
+            }
+        }
+        guard let tags = build() else { return .failed(Self.detailsNotLoaded) }
         guard let (event, frame) = await sign(kind: kind, content: "", tags: tags),
               gen == generation else {
             return .failed(gen == generation ? Self.notSigned : Self.accountChanged)

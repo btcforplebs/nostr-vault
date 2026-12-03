@@ -55,14 +55,14 @@ enum GroupAdmin {
     /// The NIP-29 moderation kinds (9000-9009) this app signs.
     static func isModerationKind(_ kind: Int) -> Bool { (9000...9009).contains(kind) }
 
-    /// How long to wait so the next admin event of a group lands in a later
-    /// second than the last one (`lastAdminSecond`). Pyramid and relay29 stamp
-    /// the 39000 with the change's created_at and keep the first on a tie, so
-    /// a create's 9002 sent in the 9007's second left the group with no name.
-    static func secondsToWait(now: TimeInterval, lastAdminSecond: Int?) -> TimeInterval {
-        guard let last = lastAdminSecond else { return 0 }
-        let next = TimeInterval(last + 1)
-        return now >= next ? 0 : next - now + 0.05
+    // Pyramid and relay29 stamp the 39000 with the change's created_at and
+    // keep the first on a tie, so a create's 9002 sent in the 9007's second
+    // left the group with no name: one admin event per group per second.
+    /// The second the next admin event of a group goes out in: now, or the
+    /// one after the last taken, whichever is later. Taken before waiting,
+    /// so calls that wait at the same time get different seconds.
+    static func nextAdminSecond(now: TimeInterval, lastAdminSecond: Int?) -> Int {
+        max(Int(now), (lastAdminSecond ?? Int.min / 2) + 1)
     }
 
     /// Whether a 39000 stamped `createdAt` may replace the one shown.

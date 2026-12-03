@@ -57,21 +57,55 @@ extension GroupService {
         return edited == .sent ? .created(ref) : .createdWithoutDetails(ref, Self.why(edited))
     }
 
+    static let detailsNotLoaded = "The group's details haven't loaded yet."
+
     /// Name, about, photo and open/closed in one full 9002 on top of the
     /// group's current 39000.
     func editGroup(_ ref: GroupRef, details: GroupAdmin.Details) async -> String? {
-        guard let current = states[ref]?.metadataTags,
-              let tags = GroupAdmin.editTags(ref, details: details, current: current) else {
-            return "The group's details haven't loaded yet."
-        }
-        return Self.outcome(await publishAction(kind: GroupAdmin.editMetadataKind, tags: tags, ref: ref))
+        await publishEdit(ref) { current in GroupAdmin.editTags(ref, details: details, current: current) }
     }
 
-    /// Invite only on or off: the same full 9002 with only `closed` changed.
+    /// Invite only on or off: the same full 9002 with only `closed` changed,
+    /// built from the group's fields as they are when it goes out.
     func setInviteOnly(_ ref: GroupRef, _ on: Bool) async -> String? {
-        var details = GroupAdmin.details(from: states[ref]?.info, ref: ref)
-        details.closed = on
-        return await editGroup(ref, details: details)
+        await publishEdit(ref) { [weak self] current in
+            var details = GroupAdmin.details(from: self?.states[ref]?.info, ref: ref)
+            details.closed = on
+            return GroupAdmin.editTags(ref, details: details, current: current)
+        }
+    }
+
+    /// Sends a 9002 built by `build` from the group's newest 39000 tags.
+    /// One edit per group at a time: the next is built only after the last
+    /// one's new 39000 came back (or 3 s passed), because the relay replaces
+    /// the whole 39000 and an edit built from an older copy would undo the
+    /// one before it (Tron, #3019). Also used by the voice room switch.
+    func publishEdit(_ ref: GroupRef, build: @escaping ([[String]]) -> [[String]]?) async -> String? {
+        let previous = editTails[ref]
+        let gen = generation
+        // Returns why it failed (nil when sent) and the second it was built
+        // in: a 39000 stamped at or after it is this edit's or newer.
+        let mine = Task { @MainActor [weak self] () -> (String?, Int) in
+            await previous?.value
+            guard let self, gen == self.generation else { return (Self.accountChanged, 0) }
+            var builtAt = 0
+            let result = await self.publishAction(kind: GroupAdmin.editMetadataKind, ref: ref) { [weak self] in
+                builtAt = Int(Date().timeIntervalSince1970)
+                guard let current = self?.states[ref]?.metadataTags else { return nil }
+                return build(current)
+            }
+            return (result == .sent ? nil : Self.why(result), builtAt)
+        }
+        // The next edit waits for this one, then for the relay's new 39000.
+        editTails[ref] = Task { @MainActor [weak self] in
+            let (failure, builtAt) = await mine.value
+            guard failure == nil else { return }
+            for _ in 0..<30 {
+                guard let self, gen == self.generation, (self.states[ref]?.metadataAt ?? 0) < builtAt else { return }
+                try? await Task.sleep(nanoseconds: 100_000_000)
+            }
+        }
+        return await mine.value.0
     }
 
     func removeMember(_ member: String, from ref: GroupRef) async -> String? {

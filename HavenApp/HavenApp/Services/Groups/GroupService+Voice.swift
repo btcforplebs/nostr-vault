@@ -38,14 +38,8 @@ extension GroupService {
     /// the relay's next 39000 says so.
     func setVoiceRoom(_ ref: GroupRef, on: Bool) async -> String? {
         guard canSign else { return Self.readOnly }
-        guard let current = states[ref]?.metadataTags,
-              let tags = GroupVoiceEdit.tags(current: current, ref: ref, on: on) else {
-            return "The group's details haven't loaded yet."
-        }
-        switch await publishAction(kind: GroupVoiceEdit.editMetadataKind, tags: tags, ref: ref) {
-        case .sent: return nil
-        case .failed(let why): return why
-        default: return Self.notSigned
-        }
+        // Queued with the admin's other edits and built from the newest
+        // 39000 when it goes out (GroupService+Admin.publishEdit).
+        return await publishEdit(ref) { current in GroupVoiceEdit.tags(current: current, ref: ref, on: on) }
     }
 }

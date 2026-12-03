@@ -95,6 +95,8 @@ final class GroupService: ObservableObject {
     /// The second of each group's last admin event (GroupService+Admin):
     /// the next one waits until a later second.
     var lastAdminSecond: [GroupRef: Int] = [:]
+    /// Each group's last queued 9002 edit: the next waits for it (GroupService+Admin).
+    var editTails: [GroupRef: Task<Void, Never>] = [:]
     private var nextSub = 0
     private var started = false
     /// The account's own write relays the last list read asked (lowercased).
@@ -175,6 +177,7 @@ final class GroupService: ObservableObject {
         cancelledJoins.removeAll()
         heldPutUsers.removeAll()
         lastAdminSecond.removeAll()
+        editTails.removeAll()
         sockets.values.forEach { $0.close() }
         sockets.removeAll()
         subscriptions.removeAll()

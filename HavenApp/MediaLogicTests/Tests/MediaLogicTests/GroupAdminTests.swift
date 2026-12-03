@@ -88,11 +88,13 @@ final class GroupAdminTests: XCTestCase {
 /// Tom's pyramid findings (nv-parity 3f78aabd): same-second ties, stale
 /// 39000 copies, and `duplicate:` on a create.
 final class GroupAdminTimingTests: XCTestCase {
-    func testNextAdminEventWaitsForALaterSecond() {
-        XCTAssertEqual(GroupAdmin.secondsToWait(now: 100.2, lastAdminSecond: nil), 0)
-        XCTAssertEqual(GroupAdmin.secondsToWait(now: 100.2, lastAdminSecond: 100), 0.85, accuracy: 0.001)
-        XCTAssertEqual(GroupAdmin.secondsToWait(now: 101.0, lastAdminSecond: 100), 0)
-        XCTAssertEqual(GroupAdmin.secondsToWait(now: 105, lastAdminSecond: 100), 0)
+    func testNextAdminEventTakesALaterSecond() {
+        XCTAssertEqual(GroupAdmin.nextAdminSecond(now: 100.2, lastAdminSecond: nil), 100)
+        XCTAssertEqual(GroupAdmin.nextAdminSecond(now: 100.2, lastAdminSecond: 100), 101)
+        XCTAssertEqual(GroupAdmin.nextAdminSecond(now: 105.0, lastAdminSecond: 100), 105)
+        // Two calls waiting together: the second takes the slot after the first's.
+        let first = GroupAdmin.nextAdminSecond(now: 100.2, lastAdminSecond: 100)
+        XCTAssertEqual(GroupAdmin.nextAdminSecond(now: 100.3, lastAdminSecond: first), 102)
     }
 
     func testModerationKinds() {
