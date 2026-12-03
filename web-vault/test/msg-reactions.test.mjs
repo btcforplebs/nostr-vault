@@ -88,7 +88,7 @@ test("the sealed cache keeps a message's rumor id and a reaction, and reads rows
 
 test("groups: reactions have their own REQ (never using up the chat's limit) and parse only for this group", () => {
   const ref = groupRef("wss://groups.example.com", "g1").ref
-  assert.deepEqual(reactionFilter(ref), { kinds: [7], "#h": ["g1"], limit: 500 })
+  assert.deepEqual(reactionFilter(ref), { kinds: [7, 5], "#h": ["g1"], limit: 500 }) // 5: take-backs (step 4)
   assert.deepEqual(contentFilter(ref).kinds, [9])
   const ev = finalizeEvent({ kind: 7, created_at: 5, content: "🔥", tags: [["h", "g1"], ["e", T], ["p", pk(A)], ["k", "9"]] }, B)
   assert.deepEqual(groupReaction(ev, ref), { id: ev.id, from: pk(B), at: 5, target: T, emoji: "🔥" })
@@ -120,6 +120,11 @@ test("NAP-DM: a message carries its chips; a reaction landing re-sends the messa
   assert.equal(pushed.length, 1, "once per reaction")
   const page = await h.handle({ type: "dm.messages", id: "2", conversationId: b })
   assert.equal(page.messages[0].reactions[0].emoji, "😂")
+  // Its author takes it back: the message goes again, without the chip.
+  reactions.set("w3", { id: "w3", rid: "d".repeat(64), from: me, peer: b, deletion: { ids: [U] } })
+  cb()
+  assert.equal(pushed.length, 2)
+  assert.equal(pushed[1].message.reactions, undefined)
 })
 
 test("messages napplet: chips checked and keyed, so a new reaction redraws the bubble", () => {

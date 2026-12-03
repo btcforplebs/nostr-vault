@@ -3,7 +3,8 @@
 // signer, AUTH and Open more lines above the napplet (they are about your signer, which the napplet never sees), and
 // answers NAP-DM from that state (dm-dispatch.js). `open`: a conversation to show first (#/dm/<pubkey>), handed over
 // by intent (napplet:dm/open).
-import { useEffect, useRef } from "preact/hooks"
+import { useEffect, useRef, useState } from "preact/hooks"
+import { EmojiPicker } from "../components/ReactionButton.jsx"
 import { useBlocks } from "../components/useBlocks.js"
 import { useDmTrust } from "../components/useDmTrust.js"
 import { unreadCounts } from "../net/dm-read.js"
@@ -37,6 +38,7 @@ export function MessagesPane({ ctx, open = null }) {
   const { total } = useUnread(ctx, messages, blocked, trusted)
   const unreadGroups = useUnreadGroups(useGroups())
   const ctxRef = useRef(ctx), looked = useRef(new Set())
+  const [picker, setPicker] = useState(null) // { resolve } while the napplet's "+" picker is up
   ctxRef.current = ctx
   const openRef = useRef(open)
   openRef.current = open
@@ -49,6 +51,8 @@ export function MessagesPane({ ctx, open = null }) {
       // Search by the names the classic page searches by; your follows' photos load without a tap, as there; a
       // brand-new conversation's name is looked up as the classic thread looks it up.
       searchName, follows: pk => ctxRef.current.account.follows.includes(pk),
+      // "+" on a held bubble in the napplet: the feed's emoji picker, over the app (one at a time).
+      pickEmoji: () => new Promise(resolve => setPicker(old => { old?.resolve(null); return { resolve } })),
       // Once per person while the page is up: a key with no profile anywhere would otherwise be asked for again on
       // every refresh the napplet gets.
       lookup: pks => { const fresh = pks.filter(pk => !looked.current.has(pk)); fresh.forEach(pk => looked.current.add(pk)); if (fresh.length) fetchProfiles(ctxRef.current.vault, fresh, uniq([...ctxRef.current.account.relays.read, ...PROFILE_RELAYS, ...DEFAULT_RELAYS])).catch(() => {}) },
@@ -111,6 +115,7 @@ export function MessagesPane({ ctx, open = null }) {
       {tab === "groups" && <div class="messages-groups"><GroupsSection ctx={ctx} /></div>}
       {note && tab === "direct" && <p class="muted small napplet-note" role="status">{note}</p>}
       <div class="napplet-host messages-host" ref={host} hidden={tab !== "direct"} />
+      {picker && <EmojiPicker ctx={ctx} onPick={(emoji, custom) => { picker.resolve({ emoji, custom }); setPicker(null) }} onClose={() => { picker.resolve(null); setPicker(null) }} />}
     </main>
   )
 }

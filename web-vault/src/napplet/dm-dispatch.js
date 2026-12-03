@@ -30,7 +30,7 @@ import { splitConversations } from "../net/dm-trust.js"
 import { searchChats } from "../net/dm-search.js"
 import { isPeerId, isRoom, membersOf } from "../net/dm-room.js"
 import { knownNames } from "../net/mention-refs.js"
-import { dmReactionsFor } from "../net/msg-reactions.js"
+import { dmReactionsFor, pickAction } from "../net/msg-reactions.js"
 
 const HEX = /^[0-9a-f]{64}$/
 export const PAGE = 50, MAX_PAGE = 200, MAX_TEXT = 20000, MAX_DM_SUBS = 4, MAX_QUERY = 200, MAX_IDS = 20
@@ -145,6 +145,30 @@ export function dmHandler({ grant, who, deps, push }) {
     return out(m, { messages: slice.map(x => msgOut(x)), ...(start > 0 ? { cursor: String(from + n) } : {}) })
   }
 
+  // Our extension: dm.send { react: { messageId, emoji } } reacts to a message, or takes back your reaction with that
+  // emoji (pickAction), as a held bubble does in the classic thread (dm-react.js). First-party napplets only.
+  async function reactIn(m, peer) {
+    if (!grant.firstParty || !deps.react) return refuse(m, "reactions: only Nostr Vault's own napplets")
+    const { messageId, pick = false } = m.react ?? {}
+    let emoji = m.react?.emoji, custom = null
+    const msg = deps.messages().get(messageId)
+    if (!msg || msg.peer !== peer || msg.pending || msg.failed || !msg.rid) return refuse(m, "react: a message in this conversation")
+    if (allBlocked(peer)) return refuse(m, "you blocked them")
+    // `pick`: the shell's own emoji picker (the feed's, your custom emoji included) chooses it.
+    if (pick === true) {
+      const got = await deps.pickEmoji?.()
+      if (!got?.emoji) return out(m, { ok: false, message: { ...msgOut(msg), error: "no emoji picked" } })
+      emoji = got.emoji; custom = got.custom ?? null
+    }
+    if (typeof emoji !== "string" || !emoji.trim() || [...emoji].length > 64) return refuse(m, "react: an emoji")
+    const chips = dmReactionsFor(deps.reactions(), peer, { me: deps.me, blocked: deps.blocked() })(msg.rid)
+    const a = pickAction(chips, emoji.trim())
+    try {
+      if (a.remove) await deps.unreact(peer, a.remove); else await deps.react(peer, msg, a.react, custom)
+      return out(m, { ok: true, message: msgOut(msg) })
+    } catch (e) { return out(m, { ok: false, message: { ...msgOut(msg), error: String(e?.message ?? e) } }) }
+  }
+
   async function send(m) {
     const to = Array.isArray(m.recipients) ? [...new Set(m.recipients)] : []
     // A room: conversationId names it and the recipients are exactly its members (one wrap each, net/dms.js).
@@ -158,6 +182,7 @@ export function dmHandler({ grant, who, deps, push }) {
     }
     const peer = room ?? to[0]
     if (m.retry !== undefined) return again(m, peer)
+    if (m.react !== undefined) return reactIn(m, peer)
     const text = typeof m.content === "string" ? m.content.trim() : ""
     const photo = m.photo ?? null
     const video = photo instanceof Blob && /^video\//.test(photo.type)
@@ -215,6 +240,8 @@ export function dmHandler({ grant, who, deps, push }) {
         if (seenReactions.has(id)) continue
         seenReactions.add(id)
         if (r?.reaction?.target) named.add(`${r.peer} ${r.reaction.target}`)
+        // A take-back: the messages its reactions were on (their chips lose one).
+        if (r?.deletion) for (const x of deps.reactions().values()) if (x.peer === r.peer && x.reaction?.target && r.deletion.ids.includes(x.rid)) named.add(`${x.peer} ${x.reaction.target}`)
       }
       if (named.size) for (const msg of deps.messages().values()) if (named.has(`${msg.peer} ${msg.rid}`) && shown(msg)) push({ type: "dm.message", subscriptionId, message: msgOut(msg) })
     })

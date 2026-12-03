@@ -1,0 +1,62 @@
+// Reacting to a message (Messages step 4; Apple MessageReactionMenu, #2994): hold a bubble (or right-click it) for the
+// tapback bar, the feed's quick emoji and "+" for the feed's emoji picker (your custom emoji included). Picking an emoji
+// you already put there takes it back (a kind 5, dm-react.js / groups.js). Whatever didn't go out says so under the box.
+import { useEffect, useRef, useState } from "preact/hooks"
+import { EmojiPicker, TAPBACK } from "./ReactionButton.jsx"
+import { pickAction } from "../net/msg-reactions.js"
+import { ReactionChips } from "./ReactionChips.jsx"
+
+const HOLD_MS = 350
+
+/** Press-and-hold / right-click on a bubble. -> { open, close, bind (props for the bubble) } */
+export function useBubbleHold(enabled) {
+  const [open, setOpen] = useState(false)
+  const timer = useRef(null), held = useRef(false)
+  const clear = () => clearTimeout(timer.current)
+  useEffect(() => clear, [])
+  const bind = !enabled ? {} : {
+    onPointerDown: e => { if (e.button !== 0) return; held.current = false; clear(); timer.current = setTimeout(() => { held.current = true; setOpen(true) }, HOLD_MS) },
+    onPointerUp: clear, onPointerLeave: clear, onPointerCancel: clear,
+    onContextMenu: e => { e.preventDefault(); clear(); setOpen(true) },
+    // The tap that ends a hold opens nothing inside the bubble (a link, a name).
+    onClickCapture: e => { if (held.current) { held.current = false; e.preventDefault(); e.stopPropagation() } },
+  }
+  return { open, close: () => setOpen(false), bind }
+}
+
+/** The bar over a held bubble. `chips`: its chips (msg-reactions.js, `mineIds` yours). `onPick(action)`: pickAction's
+ *  result, with `custom` ({ code, url }) for a custom emoji. */
+export function BubbleReactBar({ ctx, chips, mine = false, onPick, onClose }) {
+  const [picker, setPicker] = useState(false)
+  const ref = useRef(null)
+  useEffect(() => {
+    if (picker) return
+    const away = e => { if (!ref.current?.contains(e.target)) onClose() }
+    const esc = e => { if (e.key === "Escape") onClose() }
+    addEventListener("pointerdown", away); addEventListener("keydown", esc)
+    return () => { removeEventListener("pointerdown", away); removeEventListener("keydown", esc) }
+  }, [picker])
+  const yours = new Set((chips ?? []).filter(c => c.mineIds?.length).map(c => c.emoji))
+  const pick = (emoji, custom = null) => { setPicker(false); onClose(); onPick({ ...pickAction(chips, emoji), ...(custom ? { custom } : {}) }) }
+  if (picker) return <EmojiPicker ctx={ctx} current={[...yours][0]} onPick={pick} onClose={() => { setPicker(false); onClose() }} />
+  return (
+    <div ref={ref} class={`msg-tapback${mine ? " mine" : ""}`} role="menu" aria-label="React to this message" onClick={e => e.stopPropagation()}>
+      {TAPBACK.map(e => <button key={e} type="button" role="menuitem" class={yours.has(e) ? "on" : ""} aria-label={yours.has(e) ? `${e}, your reaction. Take it back` : e} onClick={() => pick(e)}>{e}</button>)}
+      <button type="button" role="menuitem" class="tapback-more" aria-label="More reactions" onClick={() => setPicker(true)}>+</button>
+    </div>
+  )
+}
+
+/** A message bubble you can react to: the bubble (`class`), its chips on the corner, and the bar while held. `react`
+ *  null: this one can't take a reaction (still sending, failed, or this sign-in can't sign). `load(pubkeys)`: may a
+ *  chip's custom emoji picture load. */
+export function ReactBubble({ ctx, class: cls, dataId, chips, mine = false, react = null, load, children }) {
+  const hold = useBubbleHold(!!react)
+  return (
+    <div class={`${cls}${chips?.length ? " has-reactions" : ""}`} data-id={dataId} {...hold.bind}>
+      {children}
+      <ReactionChips chips={chips} mine={mine} load={load} />
+      {hold.open && react && <BubbleReactBar ctx={ctx} chips={chips} mine={mine} onPick={react} onClose={hold.close} />}
+    </div>
+  )
+}

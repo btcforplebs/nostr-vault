@@ -65,6 +65,12 @@
   .b .chip { display: inline-flex; align-items: center; gap: 2px; min-height: 24px; padding: 1px 7px; border-radius: 999px; background: var(--s3); color: var(--text); font: 600 13px/1.2 inherit; border: 2px solid var(--bg); }
   .b .chip.me { background: var(--accent); color: var(--on-accent); }
   .b .chip .n { font-size: 12px; }
+  .b { -webkit-touch-callout: none; }
+  .tapbar { position: absolute; bottom: calc(100% + 8px); left: 0; z-index: 5; display: flex; padding: 6px; border-radius: 28px; background: var(--s2); border: 1px solid var(--hair); box-shadow: 0 8px 24px rgb(0 0 0 / .45); white-space: nowrap; user-select: none; }
+  .b.mine .tapbar { left: auto; right: 0; }
+  .tapbar button { width: 40px; height: 40px; min-height: 0; padding: 0; border: 0; border-radius: 50%; background: none; font-size: 22px; line-height: 1; color: var(--text); }
+  .tapbar button.on { background: rgb(var(--accent-rgb) / .25); }
+  .tapbar .more { color: var(--text-2); font-size: 24px; font-weight: 300; }
   .b .mention.stub { cursor: auto; color: inherit; opacity: .75; }
   .b .again { display: flex; gap: 10px; margin-top: 4px; font-size: 12px; }
   .b .again button { min-height: 28px; padding: 0 10px; font-size: 12px; background: rgb(0 0 0 / .25); border-color: transparent; color: inherit; }
@@ -389,6 +395,7 @@ function drawThread(toEnd) {
       go.type = rm.type = "button"; go.onclick = () => tryAgain(m); rm.onclick = () => tryAgain(m, true)
       row.append(go, rm); b.append(row)
     }
+    if (m.status !== "failed" && !m.retrying) holdToReact(b, m)
     keep.set(key, b)
     out.push(b)
   }
@@ -414,6 +421,39 @@ function fill(b, content, load, names) {
     if (load) b.append(photoOf(url))
     else { const t = el("button", "photo", "Photo · tap to load"); t.type = "button"; t.onclick = () => t.replaceWith(photoOf(url)); b.append(t) }
   }
+}
+// Hold a bubble (or right-click it) to react, as the classic thread does (BubbleReact.jsx): the quick emoji, and "+"
+// for the app's own emoji picker. Your own emoji again takes it back. The shell sends it (dm.send `react`).
+const TAPBACK = ["❤️", "🤙", "🔥", "😂", "😮", "😢"]
+function holdToReact(b, m) {
+  let timer = null, held = false
+  const clear = () => clearTimeout(timer)
+  b.addEventListener("pointerdown", e => { if (e.button !== 0) return; held = false; clear(); timer = setTimeout(() => { held = true; openBar(b, m) }, 350) })
+  for (const ev of ["pointerup", "pointerleave", "pointercancel"]) b.addEventListener(ev, clear)
+  b.addEventListener("contextmenu", e => { e.preventDefault(); clear(); openBar(b, m) })
+  b.addEventListener("click", e => { if (held) { held = false; e.preventDefault(); e.stopPropagation() } }, true)
+}
+function openBar(b, m) {
+  document.querySelector(".tapbar")?.remove()
+  const mine = new Set(chipsOf(m.reactions).filter(c => c.mine).map(c => c.emoji))
+  const bar = el("div", "tapbar"); bar.setAttribute("role", "menu"); bar.setAttribute("aria-label", "React to this message")
+  const send = react => { bar.remove(); reactTo(m, react) }
+  for (const e of TAPBACK) { const x = el("button", mine.has(e) ? "on" : "", e); x.type = "button"; x.setAttribute("role", "menuitem"); x.setAttribute("aria-label", mine.has(e) ? `${e}, your reaction. Take it back` : e); x.onclick = ev => { ev.stopPropagation(); send({ emoji: e }) }; bar.append(x) }
+  const more = el("button", "more", "+"); more.type = "button"; more.setAttribute("aria-label", "More reactions"); more.onclick = ev => { ev.stopPropagation(); send({ pick: true }) }
+  bar.append(more)
+  b.append(bar)
+  const away = ev => { if (!bar.contains(ev.target)) { bar.remove(); removeEventListener("pointerdown", away, true); removeEventListener("keydown", esc) } }
+  const esc = ev => { if (ev.key === "Escape") { bar.remove(); removeEventListener("pointerdown", away, true); removeEventListener("keydown", esc) } }
+  setTimeout(() => { addEventListener("pointerdown", away, true); addEventListener("keydown", esc) })
+}
+async function reactTo(m, react) {
+  const to = open
+  if (!to) return
+  const r = await n.dm.send({ recipients: membersIn(to), conversationId: to, content: "", react: { messageId: m.id, ...react } }).catch(e => ({ ok: false, error: e.message }))
+  if (open !== to) return
+  if (r?.message?.id === m.id) { msgs = mergeThread(msgs, [{ ...m, reactions: undefined, ...r.message }]); drawThread(false) }
+  const why = r?.ok === false ? (r.message?.error || r.error || "") : ""
+  if (why && why !== "no emoji picked") { $("tnote").textContent = why; $("tnote").hidden = false }
 }
 /** A mention: a known name is a button to their profile (the app's own profile screen, napplet:profile/show); a
  *  stranger is a stub, nothing to tap, nothing asked for. */

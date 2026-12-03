@@ -109,3 +109,10 @@
 .msg-chip.me { background: var(--accent); color: var(--on-accent); }
 .msg-chip .custom-emoji { width: 16px; height: 16px; }
 .msg-chip-count { font: 600 12px/1 var(--font); }
+/* The tapback bar over a held bubble (BubbleReact.jsx): the feed's .tapback, placed on the bubble. */
+.dm-bubble { -webkit-touch-callout: none; }
+.msg-tapback { position: absolute; bottom: calc(100% + 8px); left: 0; z-index: 30; display: flex; padding: 6px; border-radius: 28px; background: var(--s2); border: 1px solid var(--hair); box-shadow: 0 8px 24px rgb(0 0 0 / .45); -webkit-user-select: none; user-select: none; touch-action: manipulation; }
+.msg-tapback.mine { left: auto; right: 0; }
+.msg-tapback button { width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: none; font-size: 24px; line-height: 1; }
+.msg-tapback button.on { background: rgb(var(--accent-rgb) / .25); }
+.msg-tapback .tapback-more { color: var(--text-2); font: 300 26px var(--font); }

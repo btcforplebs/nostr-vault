@@ -19,7 +19,7 @@ import { allowAuthRetry, forgetAuthRetry, setGroupRelays, SIGN_IN_FAILED } from 
 import { latestList } from "./list-edit.js"
 import { checkSigned } from "./sync.js"
 import {
-  GROUP_KINDS, chatTags, confirmsMember, contentFilter, reactionFilter, groupReaction, groupHost, groupRef, groupInfo, groupKey, groupMembers, groupMessage,
+  GROUP_KINDS, chatTags, confirmsMember, contentFilter, reactionFilter, groupReaction, groupDeletion, reactionTags, reactionDeleteTags, groupHost, groupRef, groupInfo, groupKey, groupMembers, groupMessage,
   GROUP_REF_ERRORS, insertMessage, isAuthRequired, isDuplicate, joinTags, leaveTags, membershipFilter, metadataFilter, relayReason,
 } from "./group-ref.js"
 import { listEntries, loadGroupStore, saveGroupStore, writeGroupList } from "./groups-list.js"
@@ -94,7 +94,7 @@ export function joinMachine() {
 
 // `voice`: the room from the relay-signed 39000 (groups-voice.js voiceSupport), null until one arrives; `voiceHere`: the
 // pubkeys of the relay-signed 39004, null until one arrives.
-const blankGroup = () => ({ messages: [], reactions: new Map(), info: null, admins: null, members: null, loaded: false, metadataLoaded: false, problem: "", voice: null, voiceHere: null })
+const blankGroup = () => ({ messages: [], reactions: new Map(), reactionDeletes: new Map(), info: null, admins: null, members: null, loaded: false, metadataLoaded: false, problem: "", voice: null, voiceHere: null })
 let S = fresh("")
 function fresh(me) {
   return {
@@ -439,7 +439,7 @@ const relayKnown = url => !!S.signers.get(url)?.pk
 function receive(ev, s) {
   const ref = s.ref, g = group(ref)
   // A keyless relay's 39000 still names the group (display only); nothing else of its own is believed.
-  if (ev.kind !== GROUP_KINDS.chat && ev.kind !== GROUP_KINDS.reaction && !fromRelay(ev, ref.relay) && !(ev.kind === GROUP_KINDS.metadata && !relayKnown(ref.relay))) return
+  if (ev.kind !== GROUP_KINDS.chat && ev.kind !== GROUP_KINDS.reaction && ev.kind !== GROUP_KINDS.deletion && !fromRelay(ev, ref.relay) && !(ev.kind === GROUP_KINDS.metadata && !relayKnown(ref.relay))) return
   switch (ev.kind) {
     case GROUP_KINDS.chat: {
       const m = s.role === "content" && groupMessage(ev, ref, S.me)
@@ -454,6 +454,13 @@ function receive(ev, s) {
       const r = s.role === "content" && groupReaction(ev, ref)
       if (!r || g.reactions.has(r.id)) return
       g.reactions.set(r.id, r)
+      break
+    }
+    // A take-back: kept as it came; only a reaction's own author's counts (msg-reactions.js takenBack).
+    case GROUP_KINDS.deletion: {
+      const d = s.role === "content" && groupDeletion(ev, ref)
+      if (!d || g.reactionDeletes.has(d.id)) return
+      g.reactionDeletes.set(d.id, d)
       break
     }
     case GROUP_KINDS.metadata: {
@@ -536,6 +543,31 @@ export async function sendGroupMessage(text, ref, { mentions = [] } = {}) {
   emit()
   transmit(ev.id)
   return null
+}
+
+/** React to group message `m` with `emoji` (`custom`: a NIP-30 { code, url }), or take back your reactions `remove`
+ *  (their ids). Shown at once; the relay's copy coming back is the same event. -> null when the relay took it, else
+ *  why not (and the reaction or take-back is gone again). */
+export async function reactInGroup(ref, m, emoji, { custom = null } = {}) {
+  if (!canSign()) return READ_ONLY
+  if (!m?.id || !m.from || !emoji) return NOT_SIGNED
+  const ev = await sign(GROUP_KINDS.reaction, emoji, reactionTags(ref, m, emoji, custom))
+  return ev ? quietSend(ref, ev, g => g.reactions, groupReaction) : NOT_SIGNED
+}
+export async function removeGroupReaction(ref, ids) {
+  if (!canSign()) return READ_ONLY
+  const list = [...new Set(ids ?? [])].filter(id => /^[0-9a-f]{64}$/.test(id))
+  if (!list.length) return null
+  const ev = await sign(GROUP_KINDS.deletion, "", reactionDeleteTags(ref, list))
+  return ev ? quietSend(ref, ev, g => g.reactionDeletes, groupDeletion) : NOT_SIGNED
+}
+async function quietSend(ref, ev, mapOf, parse) {
+  const g = group(ref), item = parse(ev, ref)
+  if (item) { mapOf(g).set(item.id, item); emit() }
+  const r = await run(ref.relay, ev, groupTimings.send, { answered: x => sendOutcome(x, ref), expire: () => ({ state: "failed", reason: TIMED_OUT }) })
+  if (r.state === "sent") return null
+  mapOf(g).delete(ev.id); emit()
+  return r.reason || TIMED_OUT
 }
 
 const mentionTags = pks => [...new Set(pks)].filter(pk => /^[0-9a-f]{64}$/.test(pk ?? "")).map(pk => ["p", pk])
