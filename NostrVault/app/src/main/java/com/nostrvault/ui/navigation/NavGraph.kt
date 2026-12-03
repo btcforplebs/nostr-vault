@@ -306,6 +306,7 @@ fun NostrVaultNavHost(
             ) {
                 tabRoutes(navController, activeHexState)
                 detailRoutes(navController, feedService)
+                groupRoutes(navController)
                 walletRoutes(navController)
                 settingsRoutes(navController, nostrService)
                 vaultRoutes(navController, logStore, feedService)

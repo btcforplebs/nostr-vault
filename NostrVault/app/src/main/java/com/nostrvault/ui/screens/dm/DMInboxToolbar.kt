@@ -46,6 +46,8 @@ internal fun DMInboxToolbar(
     onToggleSearch: () -> Unit,
     onMarkAllRead: () -> Unit,
     onNewMessage: () -> Unit,
+    /** Join a NIP-29 group by its link (groups D3). */
+    onJoinGroup: () -> Unit = {},
 ) {
     val colors = LocalNostrVaultColors.current
     Row(
@@ -78,6 +80,9 @@ internal fun DMInboxToolbar(
             }
             IconButton(onClick = onMarkAllRead, modifier = Modifier.size(40.dp)) {
                 Icon(NostrVaultIcons.MarkAllRead, "Mark all read", tint = colors.primary, modifier = Modifier.size(25.dp))
+            }
+            IconButton(onClick = onJoinGroup, modifier = Modifier.size(40.dp)) {
+                Icon(NostrVaultIcons.Groups, "Join a group", tint = colors.primary, modifier = Modifier.size(25.dp))
             }
             IconButton(onClick = onNewMessage, modifier = Modifier.size(40.dp)) {
                 Icon(NostrVaultIcons.Edit, "New Message", tint = colors.primary, modifier = Modifier.size(25.dp))

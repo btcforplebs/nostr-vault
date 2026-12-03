@@ -1,0 +1,64 @@
+package com.nostrvault.ui.navigation
+
+import androidx.navigation.NavGraphBuilder
+import androidx.navigation.NavHostController
+import androidx.navigation.NavType
+import androidx.navigation.compose.composable
+import androidx.navigation.navArgument
+import com.nostrvault.data.model.groups.GroupRef
+import com.nostrvault.ui.screens.groups.GroupChatScreen
+import com.nostrvault.ui.screens.groups.GroupInfoScreen
+import com.nostrvault.ui.screens.groups.GroupJoinSheet
+
+/**
+ * The NIP-29 group screens (groups D3): chat, info and "Join a group". A route
+ * carries the relay and id as typed into the app; they are parsed again here
+ * with the same refusals as everywhere else (GroupRef), never trusted as is.
+ */
+internal fun NavGraphBuilder.groupRoutes(navController: NavHostController) {
+    val refArgs = listOf(
+        navArgument("relay") { type = NavType.StringType; nullable = true; defaultValue = null },
+        navArgument("id") { type = NavType.StringType; nullable = true; defaultValue = null },
+    )
+
+    composable(route = Screen.GroupChat.route, arguments = refArgs) { entry ->
+        val ref = groupRef(entry.arguments?.getString("relay"), entry.arguments?.getString("id")) ?: return@composable
+        GroupChatScreen(
+            ref = ref,
+            onInfo = { navController.navigate(Screen.GroupInfo.createRoute(ref)) },
+            onBack = { navController.popBackStack() },
+        )
+    }
+
+    composable(route = Screen.GroupInfo.route, arguments = refArgs) { entry ->
+        val ref = groupRef(entry.arguments?.getString("relay"), entry.arguments?.getString("id")) ?: return@composable
+        GroupInfoScreen(
+            ref = ref,
+            // Left: back past the chat to Messages.
+            onLeft = { navController.popBackStack(Screen.GroupChat.route, inclusive = true) || navController.popBackStack() },
+            onBack = { navController.popBackStack() },
+        )
+    }
+
+    composable(
+        route = Screen.GroupJoin.route,
+        arguments = listOf(navArgument("ref") { type = NavType.StringType; nullable = true; defaultValue = null }),
+    ) { entry ->
+        GroupJoinSheet(
+            initial = entry.arguments?.getString("ref"),
+            // The group just joined opens in place of this screen.
+            onJoined = { ref ->
+                navController.navigate(Screen.GroupChat.createRoute(ref)) {
+                    popUpTo(Screen.GroupJoin.route) { inclusive = true }
+                }
+            },
+            onCancel = { navController.popBackStack() },
+        )
+    }
+}
+
+/** Loopback test relays only parse in a debug build that allows them; elsewhere the route opens nothing. */
+private fun groupRef(relay: String?, id: String?): GroupRef? {
+    if (relay == null || id == null) return null
+    return GroupRef.make(relay, id, allowLoopbackWs = true).refOrNull()
+}
