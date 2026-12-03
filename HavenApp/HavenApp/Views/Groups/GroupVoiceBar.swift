@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// The voice room strip at the top of a group chat (group audio G3): who
-/// is in the room (faces from the relay's 39004) and Join. Shown only when
+/// is in the room (faces from the relay's 39004, when the relay sends one;
+/// pyramid doesn't, so then it just says "Voice room") and Join. Shown only when
 /// the group's 39000 has a room. In this room already: Open. A failed
 /// join shows its reason here until dismissed.
 /// Android twin (G4): ui/screens/groups/GroupVoiceBar.kt.
@@ -30,10 +31,12 @@ struct GroupVoiceBar: View {
                     VStack(alignment: .leading, spacing: 1) {
                         Text("Voice room")
                             .font(.appSystem(size: 14, weight: .semibold))
-                        Text(subtitle)
-                            .font(.appSystem(size: 12))
-                            .foregroundColor(.secondary)
-                            .lineLimit(1)
+                        if let line = voice.session.barLine(for: ref, people: people) {
+                            Text(line)
+                                .font(.appSystem(size: 12))
+                                .foregroundColor(.secondary)
+                                .lineLimit(1)
+                        }
                     }
                     Spacer(minLength: 8)
                     action
@@ -60,15 +63,6 @@ struct GroupVoiceBar: View {
             .onAppear { nostrService.fetchMissingProfiles(for: people) }
             .onChange(of: people) { _, list in nostrService.fetchMissingProfiles(for: list) }
         }
-    }
-
-    private var subtitle: String {
-        let count = people.count
-        if voice.session.isIn(ref) {
-            if voice.session.phase == .joining { return "Joining…" }
-            return voice.session.isListenOnly ? "You're listening" : "You're in · \(count) here"
-        }
-        return count == 0 ? "Nobody here yet" : "\(count) in the room"
     }
 
     @ViewBuilder
