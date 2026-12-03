@@ -603,7 +603,17 @@ internal fun TrustWebContent(
                 cardAsSidePanel = sidePanel,
             )
             // The side-panel card owns the trailing edge; the bar centres in what is left.
-            Box(Modifier.fillMaxSize().padding(end = if (sidePanel) SIDE_PANEL_WIDTH else 0.dp)) {
+            // Search open: the Vault's search page over the globe, in place of the bar.
+            if (searchOpen) WotGlobalSearch(
+                onPerson = ::pick,
+                onProfileClick = { openProfile(it) },
+                nav = searchNav,
+                // Read when the page goes: a tab switch keeps the query, a close clears it.
+                stillOpen = { searchOpen },
+                onClose = { clearSearch(); searchOpen = false },
+                bottomInset = bottomInset,
+            )
+            else Box(Modifier.fillMaxSize().padding(end = if (sidePanel) SIDE_PANEL_WIDTH else 0.dp)) {
             TrustWebViewWOTTabBar(
                 layer = layer,
                 vouches = vouches,
@@ -614,21 +624,10 @@ internal fun TrustWebContent(
                 onRebuild = ::refresh,
                 searchOpen = searchOpen,
                 onSearch = {
-                    if (searchOpen) clearSearch()
-                    else closeCard()
-                    searchOpen = !searchOpen
+                    closeCard()
+                    searchOpen = true
                 },
                 onList = { showingList = true },
-                search = {
-                    WotGlobalSearch(
-                        onPerson = ::pick,
-                        onProfileClick = { openProfile(it) },
-                        nav = searchNav,
-                        // Read when the panel goes: a tab switch keeps the query, a close clears it.
-                        stillOpen = { searchOpen },
-                        bottomInset = bottomInset,
-                    )
-                },
                 crumbs = crumbs,
                 crumbRow = { crumbRow(it) },
                 liveRebuild = liveRebuild,
