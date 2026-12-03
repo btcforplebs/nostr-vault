@@ -31,7 +31,9 @@ final class RelayAuthResponderTests: XCTestCase {
         XCTAssertEqual(receive(&s, "[\"CLOSED\",\"feed-1\",\"auth-required: pay\"]"), .none) // waits for the sign-in
         XCTAssertTrue(s.hasSigned)
         s.authSent(id: "auth-1")
+        XCTAssertFalse(s.isAccepted)
         XCTAssertEqual(receive(&s, "[\"OK\",\"auth-1\",true,\"\"]"), .resend([req("feed-1")]))
+        XCTAssertTrue(s.isAccepted) // GroupSocket asks its REQs again now
     }
 
     func testChallengeAfterRefusalStillSigns() {
@@ -52,6 +54,53 @@ final class RelayAuthResponderTests: XCTestCase {
         XCTAssertTrue(s.awaitsRetry("e1", auto: { true }))
         s.authSent(id: "a1")
         XCTAssertEqual(receive(&s, "[\"OK\",\"a1\",true,\"\"]"), .resend([post]))
+    }
+
+    // MARK: - Forget (groups: a failed send, join or leave never goes out later; Tron #2940)
+
+    /// Bunker: the refused EVENT fails at once (no auto sign-in); a later
+    /// "Sign in now" must not send it.
+    func testForgottenEventIsNotResentAfterManualSignIn() {
+        var s = RelayAuthState()
+        let leave = event("lv")
+        s.sent(leave)
+        s.sent(req("gc-1"))
+        XCTAssertEqual(receive(&s, "[\"AUTH\",\"ch\"]", auto: false), .none)
+        XCTAssertEqual(receive(&s, "[\"OK\",\"lv\",false,\"auth-required: sign in\"]", auto: false), .none)
+        XCTAssertEqual(receive(&s, "[\"CLOSED\",\"gc-1\",\"auth-required: private\"]", auto: false), .none)
+        XCTAssertFalse(s.awaitsRetry("lv", auto: { false }), "nobody signs: the leave fails now")
+        s.forget("lv")
+        XCTAssertEqual(s.signManually(), .sign(challenge: "ch"))
+        s.authSent(id: "a1")
+        XCTAssertEqual(receive(&s, "[\"OK\",\"a1\",true,\"\"]"), .resend([req("gc-1")]), "only the REQ, not the failed leave")
+    }
+
+    /// Key in the app: the deadline fires while AUTH is still signing; the
+    /// event failed, so the accepted AUTH must not send it.
+    func testForgottenEventIsNotResentWhenSigningFinishesLate() {
+        var s = RelayAuthState()
+        s.sent(event("jn"))
+        XCTAssertEqual(receive(&s, "[\"OK\",\"jn\",false,\"auth-required: sign in\"]"), .none)
+        XCTAssertEqual(receive(&s, "[\"AUTH\",\"ch\"]"), .sign(challenge: "ch"))
+        XCTAssertTrue(s.awaitsRetry("jn", auto: { true }))
+        s.forget("jn")
+        XCTAssertFalse(s.awaitsRetry("jn", auto: { true }))
+        s.authSent(id: "a1")
+        XCTAssertEqual(receive(&s, "[\"OK\",\"a1\",true,\"\"]"), .resend([]))
+    }
+
+    /// Forgetting one id leaves the others, and an unknown id changes nothing.
+    func testForgetIsPerId() {
+        var s = RelayAuthState()
+        let b = event("eb")
+        s.sent(event("ea")); s.sent(b)
+        XCTAssertEqual(receive(&s, "[\"OK\",\"ea\",false,\"auth-required: x\"]"), .none)
+        XCTAssertEqual(receive(&s, "[\"OK\",\"eb\",false,\"auth-required: x\"]"), .none)
+        s.forget("ea")
+        s.forget("nope")
+        XCTAssertEqual(receive(&s, "[\"AUTH\",\"ch\"]"), .sign(challenge: "ch"))
+        s.authSent(id: "a1")
+        XCTAssertEqual(receive(&s, "[\"OK\",\"a1\",true,\"\"]"), .resend([b]))
     }
 
     func testNotOwnRelayNeverSigns() {

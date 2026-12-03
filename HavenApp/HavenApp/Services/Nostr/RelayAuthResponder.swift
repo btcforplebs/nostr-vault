@@ -233,6 +233,17 @@ final class RelayAuthLink: @unchecked Sendable {
         lock.unlock()
     }
 
+    /// Never send `id` again after a sign-in (`RelayAuthState.forget`).
+    func forget(_ id: String) {
+        lock.lock(); state.forget(id); lock.unlock()
+    }
+
+    /// The relay accepted this socket's sign-in.
+    var isSignedIn: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return state.isAccepted
+    }
+
     /// The account this socket signed in as (or is signing in as), else nil.
     var signedAccount: String? {
         lock.lock(); defer { lock.unlock() }
@@ -388,6 +399,9 @@ struct RelayAuthState {
         }
     }
 
+    /// The relay accepted this socket's AUTH.
+    var isAccepted: Bool { phase == .accepted }
+
     /// "Sign in now" would do something on this socket.
     var maySignManually: Bool {
         challenge != nil && (phase == .idle || phase == .done(refused: false))
@@ -434,6 +448,15 @@ struct RelayAuthState {
         default:
             return .none
         }
+    }
+
+    /// The sender gave up on `id` (an EVENT or REQ): it must not go out again
+    /// when a later sign-in is accepted (groups: a send, join or leave that
+    /// already showed as failed).
+    mutating func forget(_ id: String) {
+        frames[id] = nil
+        order.removeAll { $0 == id }
+        waiting.removeAll { $0 == id }
     }
 
     mutating func authSent(id: String) {

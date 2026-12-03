@@ -46,7 +46,11 @@ final class GroupRefTests: XCTestCase {
 
     func testUnencryptedRelayOnlyOnLoopbackAndOnlyWhenAllowed() {
         XCTAssertEqual(GroupRef.make(relay: "ws://relay.example.com", groupId: "g", allowLoopbackWS: true), .failure(.insecureRelay))
-        XCTAssertEqual(GroupRef.make(relay: "ws://127.0.0.1:7447", groupId: "g"), .failure(.insecureRelay))
+        XCTAssertEqual(GroupRef.make(relay: "ws://127.0.0.1:7447", groupId: "g"), .failure(.loopbackRelay))
+        XCTAssertEqual(GroupRef.make(relay: "wss://localhost:3355", groupId: "g"), .failure(.loopbackRelay))
+        XCTAssertEqual(GroupRef.make(relay: "wss://[::1]", groupId: "g"), .failure(.loopbackRelay))
+        XCTAssertEqual(GroupRef.parse("127.0.0.1'g"), .failure(.loopbackRelay))
+        XCTAssertEqual(try GroupRef.make(relay: "wss://[2001:db8::1]:443/", groupId: "g").get().relayURL, "wss://[2001:db8::1]:443")
         XCTAssertEqual(try GroupRef.make(relay: "ws://127.0.0.1:7447", groupId: "g", allowLoopbackWS: true).get().relayURL,
                        "ws://127.0.0.1:7447")
         XCTAssertEqual(GroupRef.make(relay: "https://relay.example.com", groupId: "g"), .failure(.badRelay))

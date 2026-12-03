@@ -1,0 +1,314 @@
+import Foundation
+import Combine
+#if os(iOS)
+import UIKit
+#endif
+
+/// NIP-29 groups for the active account (groups rebuild A2,
+/// RESEARCH/NV_GROUPS_REBUILD_PLAN_2026_12_03.md): which groups it is in,
+/// their names, members and messages, and one socket per group relay.
+///
+/// - Which groups: the account's kind 10009, read from its own relays, plus
+///   joins and leaves made here until the list catches up. The last list
+///   shown is saved, so rows appear before the network answers.
+/// - Connects at launch (`start`, next to `DMService.startListening`) and on
+///   account switch, not when a screen opens.
+/// - Every send, join and leave ends in a state the screen can show
+///   (`GroupService+Sending.swift`). Nothing is dropped silently.
+/// - Group events stay here: they never reach the mesh, the Vault or the blast queue.
+///
+/// Android twin: service/groups/GroupService.kt.
+@MainActor
+final class GroupService: ObservableObject {
+    static let shared = GroupService()
+
+    struct GroupState: Equatable {
+        var timeline = GroupTimeline()
+        var info: GroupInfo?
+        var admins: [GroupMember]?
+        /// nil until the relay sends a 39002; a relay may hide it ("Members hidden by the relay").
+        var members: [GroupMember]?
+        /// The history REQ answered EOSE.
+        var loaded = false
+        /// The metadata REQ answered EOSE.
+        var metadataLoaded = false
+        /// Why the relay won't show this group (its CLOSED reason), shown on the row.
+        var problem: String?
+    }
+
+    /// A message of ours that hasn't come back from the relay yet.
+    struct Outgoing: Identifiable, Equatable {
+        let id: String
+        let ref: GroupRef
+        let text: String
+        let createdAt: Int
+        let frame: String
+        var state: GroupSend.State
+    }
+
+    @Published private(set) var entries: [GroupList10009.Entry] = []
+    // Set only by GroupService and its extensions (GroupService+Sending.swift).
+    @Published var states: [GroupRef: GroupState] = [:]
+    @Published var outgoing: [String: Outgoing] = [:]
+    @Published private(set) var relayStates: [String: WebSocketClient.ConnectionState] = [:]
+    /// The 10009 read finished (found or not) for this account.
+    @Published private(set) var listLoaded = false
+
+    /// The account everything here belongs to. Every async step checks it.
+    private(set) var account = ""
+    var sockets: [String: GroupSocket] = [:]
+    /// Subscription id → the group it reads, and what it is for.
+    var subscriptions: [String: (ref: GroupRef, role: SubRole)] = [:]
+    var pendingJoins: [String: PendingJoin] = [:]
+    var pendingLeaves: [String: PendingLeave] = [:]
+    /// Chat sends waiting for their relay's OK, by event id.
+    var machines: [String: GroupSend] = [:]
+    /// How many times each chat send went out, so an old deadline can't fail a retry.
+    var sendAttempts: [String: Int] = [:]
+    /// Relays of joins in progress: signed in to, though not in the list yet.
+    var joiningRelays: [String: Int] = [:]
+    /// The newest 10009 read, kept so a later write (A4) merges into it.
+    private(set) var publishedList: GroupWireEvent?
+    var generation = 0
+    private var nextSub = 0
+    private var started = false
+    private var lifecycle = Set<AnyCancellable>()
+
+    enum SubRole { case content, metadata, joinWatch }
+
+    struct PendingJoin {
+        let ref: GroupRef
+        var machine: GroupJoin
+        let watch: String
+        let frame: String
+        let continuation: CheckedContinuation<GroupJoin.State, Never>
+    }
+
+    struct PendingLeave {
+        let ref: GroupRef
+        var machine: GroupSend
+        let frame: String
+        let continuation: CheckedContinuation<GroupSend.State, Never>
+    }
+
+    /// ws:// to this device: only for the local test relay, in a debug
+    /// build launched with `NV_GROUPS_TEST_RELAY=1`. Never from plain DEBUG:
+    /// a debug Mac build shares live data, and a hostile 10009 entry could
+    /// otherwise point it at its own Vault port (Tron, #2940).
+    nonisolated static var allowLoopback: Bool {
+        #if DEBUG
+        return ProcessInfo.processInfo.environment["NV_GROUPS_TEST_RELAY"] == "1"
+        #else
+        return false
+        #endif
+    }
+
+    // MARK: - Start
+
+    /// Connects the active account's groups. Safe to call often (every
+    /// foreground and window open): it only redials sockets that are down.
+    func start() {
+        if lifecycle.isEmpty {
+            ConfigService.shared.activeAccountSwitches
+                .sink { [weak self] _ in self?.load(account: ConfigService.shared.activeAccountHexPubkey) }
+                .store(in: &lifecycle)
+            #if os(iOS)
+            // Back in front: sockets the system dropped come back now, not at the next backoff step.
+            NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] _ in self?.start() }
+                .store(in: &lifecycle)
+            #endif
+        }
+        let active = ConfigService.shared.activeAccountHexPubkey
+        guard started, active == account else {
+            started = true
+            load(account: active)
+            return
+        }
+        sockets.values.forEach { $0.open() }
+    }
+
+    private func load(account next: String) {
+        generation &+= 1
+        for (_, p) in pendingJoins { p.continuation.resume(returning: .failed(Self.accountChanged)) }
+        for (_, p) in pendingLeaves { p.continuation.resume(returning: .failed(Self.accountChanged)) }
+        pendingJoins.removeAll()
+        pendingLeaves.removeAll()
+        machines.removeAll()
+        sendAttempts.removeAll()
+        joiningRelays.removeAll()
+        sockets.values.forEach { $0.close() }
+        sockets.removeAll()
+        subscriptions.removeAll()
+        states.removeAll()
+        outgoing.removeAll()
+        relayStates.removeAll()
+        publishedList = nil
+        listLoaded = false
+        account = next
+        entries = []
+        updateRelayKeys()
+        guard !next.isEmpty else { return }
+        apply(GroupListStore.load(account: next).shown)
+        Task { await refreshList() }
+    }
+
+    static let accountChanged = "You switched accounts."
+
+    /// Reads the account's newest kind 10009 from its own relays and shows it,
+    /// with this device's joins and leaves on top. A failed read keeps the saved rows.
+    func refreshList() async {
+        let gen = generation, me = account
+        guard !me.isEmpty else { return }
+        let config = ConfigService.shared.config
+        let relays = Array(Set(NostrService.ownListRelays(for: me) + config.activeBlastrRelays + config.activeFeedRelays))
+        let found = await NostrService.shared.fetchEvents(
+            filter: ["kinds": [GroupKinds.simpleGroupsList], "authors": [me], "limit": 3], from: relays)
+        guard gen == generation else { return }
+        let wire = found.map {
+            GroupWireEvent(id: $0.id, pubkey: $0.pubkey, createdAt: Int($0.created_at), kind: $0.kind, tags: $0.tags, content: $0.content)
+        }
+        var store = GroupListStore.load(account: me)
+        if let newest = GroupList10009.newest(wire, author: me) {
+            publishedList = newest
+            store.remote = GroupList10009.entries(of: newest, allowLoopbackWS: Self.allowLoopback)
+            GroupListStore.save(store, account: me)
+        }
+        apply(store.shown)
+        listLoaded = true
+    }
+
+    // MARK: - Rows and sockets
+
+    /// Shows `next`, saves it, and opens or closes subscriptions to match.
+    func apply(_ next: [GroupList10009.Entry]) {
+        entries = next
+        var store = GroupListStore.load(account: account)
+        store.shownTags = GroupList10009.tags(next)
+        GroupListStore.save(store, account: account)
+        let wanted = Set(next.map(\.ref))
+        for (id, sub) in subscriptions where sub.role != .joinWatch && !wanted.contains(sub.ref)
+            && !pendingJoins.values.contains(where: { $0.ref == sub.ref }) {
+            sockets[sub.ref.relayURL]?.unsubscribe(id)
+            subscriptions[id] = nil
+            states[sub.ref] = nil
+        }
+        for ref in wanted { watch(ref, content: true) }
+        closeIdleSockets()
+        updateRelayKeys()
+    }
+
+    /// Opens the metadata (and, for a group we're in, the content) REQs for `ref`.
+    func watch(_ ref: GroupRef, content: Bool) {
+        let socket = socket(for: ref.relayURL)
+        if states[ref] == nil { states[ref] = GroupState() }
+        if !subscriptions.values.contains(where: { $0.ref == ref && $0.role == .metadata }) {
+            let id = subId("gm")
+            subscriptions[id] = (ref, .metadata)
+            socket.subscribe(id, filters: [GroupFrames.metadataFilter(ref)])
+        }
+        if content, !subscriptions.values.contains(where: { $0.ref == ref && $0.role == .content }) {
+            let id = subId("gc")
+            subscriptions[id] = (ref, .content)
+            socket.subscribe(id, filters: [GroupFrames.contentFilter(ref)])
+        }
+        socket.open()
+    }
+
+    /// Asks for `ref` again from scratch: after a join, the relay answers
+    /// REQs it refused before ("not a member").
+    func reopen(_ ref: GroupRef) {
+        for (id, sub) in subscriptions where sub.ref == ref && sub.role != .joinWatch {
+            sockets[ref.relayURL]?.unsubscribe(id)
+            subscriptions[id] = nil
+        }
+        states[ref]?.problem = nil
+        watch(ref, content: true)
+    }
+
+    func subId(_ prefix: String) -> String {
+        nextSub += 1
+        return "\(prefix)-\(nextSub)"
+    }
+
+    func socket(for url: String) -> GroupSocket {
+        if let s = sockets[url] { return s }
+        let s = GroupSocket(url: url)
+        let gen = generation
+        s.onFrame = { [weak self, weak s] frame in
+            guard let self, let s, gen == self.generation else { return }
+            self.handle(frame, from: s)
+        }
+        s.onState = { [weak self] state in
+            guard let self, gen == self.generation else { return }
+            self.relayStates[url] = state
+        }
+        sockets[url] = s
+        return s
+    }
+
+    func closeIdleSockets() {
+        for (url, s) in sockets where !s.hasSubscriptions && joiningRelays[url] == nil
+            && !outgoing.values.contains(where: { $0.ref.relayURL == url && $0.state == .sending })
+            && !pendingLeaves.values.contains(where: { $0.ref.relayURL == url }) {
+            s.close()
+            sockets[url] = nil
+            relayStates[url] = nil
+        }
+    }
+
+    /// The relays `RelayAuthResponder` may sign in to for groups: those of
+    /// the rows and of joins in progress.
+    func updateRelayKeys() {
+        let urls = entries.map(\.ref.relayURL) + Array(joiningRelays.keys)
+        if GroupRelayKeys.set(urls, account: account) {
+            RelayAuthResponder.shared.update(NostrService.relayAuthPolicy())
+        }
+    }
+
+    // MARK: - Frames
+
+    private func handle(_ frame: GroupSocket.Frame, from socket: GroupSocket) {
+        switch frame {
+        case let .event(event, sub):
+            guard let (ref, role) = subscriptions[sub] else { return }
+            receive(event, ref: ref, role: role)
+        case let .eose(sub):
+            guard let (ref, role) = subscriptions[sub] else { return }
+            if role == .content { states[ref]?.loaded = true }
+            if role == .metadata { states[ref]?.metadataLoaded = true }
+        case let .answer(.closed(sub, message)):
+            guard let (ref, role) = subscriptions[sub], role != .joinWatch else { return }
+            if GroupFrames.isAuthRequired(message), socket.awaitsAuthRetry(sub) { return }
+            states[ref]?.problem = GroupFrames.isAuthRequired(message)
+                ? Self.asksToSignIn(ref) : GroupFrames.reason(message)
+        case let .answer(answer):
+            answered(answer, on: socket)
+        }
+    }
+
+    static func asksToSignIn(_ ref: GroupRef) -> String {
+        "\(ref.host) asks you to sign in to show this group."
+    }
+
+    private func receive(_ event: GroupWireEvent, ref: GroupRef, role: SubRole) {
+        switch event.kind {
+        case GroupKinds.chat:
+            guard role == .content, let message = GroupMessage(event: event, ref: ref, me: account) else { return }
+            if states[ref]?.timeline.insert(message) == true { states[ref]?.problem = nil }
+            outgoing[event.id] = nil
+        case GroupKinds.metadata:
+            if let info = GroupInfo(event: event, ref: ref) { states[ref]?.info = info }
+        case GroupKinds.admins:
+            if let list = GroupMember.list(from: event, ref: ref) { states[ref]?.admins = list }
+        case GroupKinds.members:
+            if let list = GroupMember.list(from: event, ref: ref) { states[ref]?.members = list }
+            confirmJoins(event, ref: ref)
+        case GroupKinds.putUser:
+            confirmJoins(event, ref: ref)
+        default:
+            break
+        }
+    }
+}

@@ -345,9 +345,12 @@ extension NostrService {
             .map(RelayStatusBook.key)
             .filter { !$0.isEmpty }
         let readOnly = FeedService.activeAccountIsReadOnly
+        let account = ConfigService.shared.activeAccountHexPubkey
         return RelayAuthResponder.Policy(
-            account: ConfigService.shared.activeAccountHexPubkey,
-            ownKeys: Set(own),
+            account: account,
+            // Group relays count as your own (groups A2): those of the groups
+            // in your kind 10009 or joined here, and of a join you asked for.
+            ownKeys: Set(own).union(GroupRelayKeys.current(for: account)),
             // A read-only npub reports "local" with no key: it never signs.
             signsSilently: config.activeSigningMode() == "local" && !readOnly,
             canSign: !readOnly)

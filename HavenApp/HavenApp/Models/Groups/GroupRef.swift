@@ -34,6 +34,8 @@ struct GroupRef: Hashable, Codable {
         case insecureRelay
         /// A `.fips` or mesh address.
         case meshRelay
+        /// This device (127.0.0.1, localhost, ::1, 0.0.0.0), where the Vault relay listens.
+        case loopbackRelay
         /// The id has characters NIP-29 doesn't allow, or is too long.
         case badId
     }
@@ -102,10 +104,14 @@ struct GroupRef: Hashable, Codable {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let parts = URLComponents(string: trimmed),
               let scheme = parts.scheme?.lowercased(),
-              let host = parts.host?.lowercased(), !host.isEmpty,
+              // IPv6 hosts may come back bracketed ("[::1]"): compare and rebuild them bare.
+              let host = parts.host?.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]")), !host.isEmpty,
               parts.user == nil, parts.password == nil, parts.query == nil, parts.fragment == nil
         else { return .failure(.badRelay) }
         if FipsURL.isFipsHost(host) { return .failure(.meshRelay) }
+        // This device's own relays (the Vault) listen on loopback: a group
+        // must never point the app at them, over ws or wss.
+        if isLoopback(host), !allowLoopbackWS { return .failure(.loopbackRelay) }
         switch scheme {
         case "wss": break
         case "ws":
@@ -121,7 +127,7 @@ struct GroupRef: Hashable, Codable {
     }
 
     private static func isLoopback(_ host: String) -> Bool {
-        host == "127.0.0.1" || host == "localhost" || host == "::1"
+        host == "127.0.0.1" || host == "localhost" || host == "::1" || host == "0.0.0.0"
     }
 }
 
