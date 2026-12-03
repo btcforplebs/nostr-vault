@@ -114,12 +114,16 @@ struct BottomTabBar: View {
                 tabItemLabel(index: 0, title: "Feed", icon: RailSection.symbol("feed"))
             }
             .buttonStyle(.plain)
+        case "messages" where railOnRight:
+            messagesHoldItem(beside: true)
         case "messages":
             tabItem(index: 1, title: "Messages", icon: RailSection.symbol("messages"),
                     hasRedBadge: dmUnread.count > 0) { messagesReselected() }
         case "profile":
             // The account picture is on top of the rail; Profile is an icon here.
             tabItem(index: 2, title: "Profile", icon: RailSection.symbol("profile")) { profileReselected() }
+        case "wot" where railOnRight:
+            wotHoldItem(beside: true)
         case "wot":
             tabItem(index: 3, title: "WoT", assetIcon: "WoTTab") {
                 NotificationCenter.default.post(name: .wotTabReselected, object: nil)
@@ -162,7 +166,7 @@ struct BottomTabBar: View {
         }
     }
 
-    private func messagesReselected() {
+    func messagesReselected() {
         if !messagesPath.isEmpty {
             messagesPath = NavigationPath()
         } else {
@@ -205,14 +209,11 @@ struct BottomTabBar: View {
     private var expandedContent: some View {
         FeedTabHoldItem(selected: selectedTab == 0, feedService: feedService, onTap: feedTabTapped)
 
-        tabItem(index: 1, title: "Messages", icon: RailSection.symbol("messages"),
-                hasRedBadge: dmUnread.count > 0) { messagesReselected() }
+        messagesHoldItem()
 
         expandedProfileTabItem
 
-        tabItem(index: 3, title: "WoT", assetIcon: "WoTTab") {
-            NotificationCenter.default.post(name: .wotTabReselected, object: nil)
-        }
+        wotHoldItem()
 
         VaultTabHoldItem(
             selected: selectedTab == 4,
@@ -352,7 +353,7 @@ struct BottomTabBar: View {
         .accessibilityValue(hasRedBadge ? "New activity" : "")
     }
 
-    private func tabItemLabel(index: Int, title: String, icon: String = "", assetIcon: String? = nil, hasRedBadge: Bool = false) -> some View {
+    func tabItemLabel(index: Int, title: String, icon: String = "", assetIcon: String? = nil, hasRedBadge: Bool = false) -> some View {
         let selected = selectedTab == index
         return VStack(spacing: 4) {
             Group {

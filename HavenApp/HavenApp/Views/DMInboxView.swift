@@ -108,6 +108,18 @@ struct DMInboxView: View {
         }
     }
 
+    /// A list picked from the Messages tab's swipe-up menu (the dock).
+    private func show(_ list: MessagesDockMenu.Pick) {
+        switch list {
+        case .direct:
+            tabRaw = MessagesTab.direct.rawValue
+            openedGroup = nil
+            openedConversation = nil
+        case .group(let ref):
+            openGroup(ref)
+        }
+    }
+
     private var isSearching: Bool { !DMSearch.normalizedQuery(searchText).isEmpty }
 
     /// The tray in the top-right: Requests pushed, or swapped into the iPad's left pane.
@@ -196,6 +208,7 @@ struct DMInboxView: View {
             // A conversation asked for: on arrival, or while already open.
             .onChange(of: route.request, initial: true) { _, _ in
                 if let peer = route.takePeer() { open(peer) }
+                if let list = route.takeList() { show(list) }
             }
             #if os(iOS)
             // Its own tab now: the title says where you are.

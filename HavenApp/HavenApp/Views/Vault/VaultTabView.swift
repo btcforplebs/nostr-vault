@@ -255,4 +255,18 @@ final class DMInboxRoute: ObservableObject {
         defer { peer = nil }
         return peer
     }
+
+    /// A list picked from the Messages tab's swipe-up menu: DM, or a group.
+    private var list: MessagesDockMenu.Pick?
+
+    func open(_ list: MessagesDockMenu.Pick) {
+        self.list = list
+        request &+= 1
+    }
+
+    /// The list to show, once.
+    func takeList() -> MessagesDockMenu.Pick? {
+        defer { list = nil }
+        return list
+    }
 }

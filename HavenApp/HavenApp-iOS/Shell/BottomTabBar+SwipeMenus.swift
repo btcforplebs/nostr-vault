@@ -1,0 +1,45 @@
+import SwiftUI
+
+// MARK: - Messages and WoT swipe-up menus
+
+/// The Messages and WoT tabs with their swipe-up menus (Logen 2026-12-03):
+/// a tap is still the tab's tap; a swipe up opens DM and the groups, or the
+/// web's levels and Search (`MessagesTabHoldItem`, `WOTTabHoldItem`).
+extension BottomTabBar {
+    func messagesHoldItem(beside: Bool = false) -> some View {
+        // The bar observes the unread total (`DMUnreadBadge`) and redraws this.
+        let unread = DMUnreadBadge.shared.count > 0
+        return MessagesTabHoldItem(
+            selected: selectedTab == 1,
+            unread: unread,
+            onTap: {
+                if selectedTab == 1 { messagesReselected() } else { selectedTab = 1 }
+            },
+            show: {
+                messagesPath = NavigationPath()
+                selectedTab = 1
+            },
+            beside: beside
+        ) {
+            tabItemLabel(index: 1, title: "Messages", icon: RailSection.symbol("messages"),
+                         hasRedBadge: unread)
+        }
+    }
+
+    func wotHoldItem(beside: Bool = false) -> some View {
+        WOTTabHoldItem(
+            selected: selectedTab == 3,
+            onTap: {
+                if selectedTab == 3 {
+                    NotificationCenter.default.post(name: .wotTabReselected, object: nil)
+                } else {
+                    selectedTab = 3
+                }
+            },
+            show: { selectedTab = 3 },
+            beside: beside
+        ) {
+            tabItemLabel(index: 3, title: "WoT", assetIcon: "WoTTab")
+        }
+    }
+}

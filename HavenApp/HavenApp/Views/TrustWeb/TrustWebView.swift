@@ -265,6 +265,10 @@ struct TrustWebView: View {
         .onReceive(NotificationCenter.default.publisher(for: .havenFocusSearch)) { _ in
             takeSearchRequest()
         }
+        // The WoT tab's swipe-up menu: a level picked there, and what shows.
+        .onReceive(NotificationCenter.default.publisher(for: .havenOpenWOTLayer)) { _ in takeDockLayer() }
+        .onAppear { takeDockLayer() }
+        .onChange(of: "\(layer.rawValue)|\(vouches != nil)", initial: true) { _, _ in reportDockLayer() }
         .onReceive(NotificationCenter.default.publisher(for: .wotTabReselected)) { _ in
             guard isWOTTab else { return }
             searchOpen = false
