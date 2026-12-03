@@ -113,9 +113,13 @@ export function reactionTags(ref, m, emoji, custom = null) {
 /** Taking back reactions `ids` (NIP-09, `h`-tagged for the group). */
 export const reactionDeleteTags = (ref, ids) => [["h", ref.id], ...ids.map(id => ["e", id]), ["k", String(GROUP_KINDS.reaction)]]
 /** Name, admins, members and who is in the voice room (39004, group audio G5): 39000-39004 carry `d`, not `h` (asking
- *  by `#h` was the Android October bug). */
-export const metadataFilter = ref =>
-  ({ kinds: [GROUP_KINDS.metadata, GROUP_KINDS.admins, GROUP_KINDS.members, GROUP_KINDS.voiceParticipants], "#d": [ref.id] })
+ *  by `#h` was the Android October bug). Two filters for one REQ: relay29 (gang.nostrvault.app) refuses the whole REQ when
+ *  one filter mixes 39000-39002 with any other kind ("blocked: it's not allowed to mix metadata kinds with others",
+ *  filter_policy.go), so 39004 asks on its own. */
+export const metadataFilters = ref => [
+  { kinds: [GROUP_KINDS.metadata, GROUP_KINDS.admins, GROUP_KINDS.members], "#d": [ref.id] },
+  { kinds: [GROUP_KINDS.voiceParticipants], "#d": [ref.id] },
+]
 /** The relay adding (9000) or removing (9001) `member` after a join or leave. */
 export const membershipFilter = (ref, member, since) =>
   ({ kinds: [GROUP_KINDS.putUser, GROUP_KINDS.removeUser], "#h": [ref.id], "#p": [String(member).toLowerCase()], since })

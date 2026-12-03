@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs"
 import { naddrEncode } from "nostr-tools/nip19"
 import {
   canonicalId, chatTags, confirmsMember, contentFilter, groupInfo, groupMembers, groupMessage, groupRef, insertMessage,
-  joinTags, leaveTags, membershipFilter, metadataFilter, parseGroupRef, relayReason,
+  joinTags, leaveTags, membershipFilter, metadataFilters, parseGroupRef, relayReason,
 } from "../src/net/group-ref.js"
 import { addingEntry, entryTags, groupStore, listEntries, loadGroupStore, mergedEntries, newestList, removingEntry, saveGroupStore } from "../src/net/groups-list.js"
 import { joinMachine, JOIN_PENDING, NOT_CONNECTED, sendOutcome, TIMED_OUT } from "../src/net/groups.js"
@@ -115,8 +115,21 @@ test("a join is confirmed by a 9000 or 39002 naming me", () => {
 
 test("filters: #h for content, #d for metadata (the Android October bug)", () => {
   assert.deepEqual(contentFilter(ref), { kinds: [9], "#h": ["studygroup1"], limit: 200 })
-  assert.deepEqual(metadataFilter(ref), { kinds: [39000, 39001, 39002, 39004], "#d": ["studygroup1"] })
+  assert.deepEqual(metadataFilters(ref), [
+    { kinds: [39000, 39001, 39002], "#d": ["studygroup1"] },
+    { kinds: [39004], "#d": ["studygroup1"] },
+  ])
   assert.deepEqual(membershipFilter(ref, me.toUpperCase(), 7)["#p"], [me])
+})
+
+test("metadata REQ: relay29 refuses a filter mixing 39000-39002 with any other kind (gang 'blocked: it's not allowed to mix metadata kinds with others')", () => {
+  const META = new Set([39000, 39001, 39002])
+  const filters = metadataFilters(ref)
+  for (const f of filters) {
+    const meta = f.kinds.filter(k => META.has(k)).length
+    assert.ok(meta === 0 || meta === f.kinds.length, `filter mixes metadata kinds with others: ${JSON.stringify(f.kinds)}`)
+  }
+  assert.deepEqual(filters.flatMap(f => f.kinds).sort(), [39000, 39001, 39002, 39004], "one REQ still asks for name, admins, members and voice")
 })
 
 test("tags", () => {
