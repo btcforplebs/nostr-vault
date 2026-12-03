@@ -63,11 +63,14 @@ enum GroupRouting {
         kind == GroupKinds.metadata || kind == GroupKinds.admins || kind == GroupKinds.members
     }
 
-    /// The `pubkey` of a NIP-11 document, lowercased, if it is 64 hex.
+    /// The relay's key from a NIP-11 document: `self` (the NIP-29 signing key) first, then `pubkey`.
+    /// Lowercased; the first field that is 64 hex wins (same rule as Android's GroupRelayIdentity.keyOf).
     static func relayKey(fromInfo data: Data?) -> RelayKey {
-        guard let data, let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let key = (obj["pubkey"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
-              GroupWireEvent.isHex64(key) else { return .none }
-        return .known(key)
+        guard let data, let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return .none }
+        for field in ["self", "pubkey"] {
+            if let key = (obj[field] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+               GroupWireEvent.isHex64(key) { return .known(key) }
+        }
+        return .none
     }
 }
