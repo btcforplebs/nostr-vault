@@ -46,6 +46,19 @@ enum GroupRouting {
         }
     }
 
+    /// Whether `event` tells us `member` is in `ref`'s group. A 39002 is
+    /// the relay's own list (`verdict` already checked its key). A 9000 is
+    /// one person adding another, so it counts only when the relay signed
+    /// it or an admin the relay itself lists (its 39001) did; anyone else's
+    /// 9000 leaves the join pending. `admins` nil: no 39001 yet.
+    static func confirmsJoin(_ event: GroupWireEvent, ref: GroupRef, member: String,
+                             admins: [GroupMember]?, relayKey: RelayKey) -> Bool {
+        guard GroupFrames.confirmsMember(event, ref: ref, member: member) else { return false }
+        guard event.kind == GroupKinds.putUser else { return true }
+        if case .known(let key) = relayKey, event.pubkey == key { return true }
+        return admins?.contains { $0.pubkey == event.pubkey } == true
+    }
+
     static func isRelayState(_ kind: Int) -> Bool {
         kind == GroupKinds.metadata || kind == GroupKinds.admins || kind == GroupKinds.members
     }
