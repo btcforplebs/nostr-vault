@@ -52,6 +52,8 @@ import com.nostrvault.ui.components.FullScreenMediaRouter
 import com.nostrvault.ui.components.MediaSourceKey
 import com.nostrvault.ui.components.MediaZoomSources
 import com.nostrvault.ui.components.MessageMentionText
+import com.nostrvault.ui.components.MessageReactionChips
+import com.nostrvault.ui.components.reactionDisplayEmoji
 import com.nostrvault.ui.components.RetryableAsyncImage
 import com.nostrvault.ui.components.mediaZoomSource
 import com.nostrvault.ui.theme.*
@@ -93,6 +95,11 @@ class DMThreadViewModel @Inject constructor(
     val counterpartyProfile: StateFlow<FeedProfile?> = nostrService.profiles
         .map { it[DMRoomNames.face(counterpartyPubkey)] }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    /** The chips on each bubble, by the message's rumor id (DMReactionStore). */
+    val reactionChips: StateFlow<Map<String, List<com.nostrvault.data.model.ReactionChip>>> = dmService.reactions.byRoom
+        .map { com.nostrvault.data.model.MessageReactions.chipsByTarget(it[counterpartyPubkey].orEmpty(), myPubkey, ::reactionDisplayEmoji) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
     /** Full profile map, for resolving nostr: mentions inside message bodies. */
     val profiles: StateFlow<Map<String, FeedProfile>> = nostrService.profiles
@@ -326,6 +333,7 @@ fun DMThreadScreen(
     val messages by viewModel.messages.collectAsState()
     val counterpartyProfile by viewModel.counterpartyProfile.collectAsState()
     val profiles by viewModel.profiles.collectAsState()
+    val reactionChips by viewModel.reactionChips.collectAsState()
     val isRoom = viewModel.isRoom
     val roomTitle = if (isRoom) DMRoomNames.title(counterpartyPubkey, profiles) else null
     val isSending by viewModel.isSending.collectAsState()
@@ -500,6 +508,7 @@ fun DMThreadScreen(
                             } else null,
                             onRemove = { viewModel.removeUnsent(message.id) },
                             onProfileClick = onProfileClick,
+                            chips = message.rumorId?.let { reactionChips[it] }.orEmpty(),
                         )
                     }
                 }
@@ -543,6 +552,7 @@ private fun MessageBubble(
     onRetry: (() -> Unit)? = null,
     onRemove: () -> Unit = {},
     onProfileClick: (String) -> Unit = {},
+    chips: List<com.nostrvault.data.model.ReactionChip> = emptyList(),
 ) {
     val colors = LocalNostrVaultColors.current
     val oled = LocalOledMode.current
@@ -686,6 +696,8 @@ private fun MessageBubble(
                         }
                     }
                 }
+                // Reactions sit over the bubble's lower corner, iMessage style.
+                MessageReactionChips(chips, Modifier.offset(y = (-6).dp).padding(horizontal = 8.dp))
                 Spacer(Modifier.height(3.dp))
                 val sendState = message.sendState
                 if (isFromMe && sendState != null) {

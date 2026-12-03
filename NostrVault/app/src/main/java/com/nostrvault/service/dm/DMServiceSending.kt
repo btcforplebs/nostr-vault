@@ -14,7 +14,9 @@ import com.nostrvault.service.DMService.Companion.TAG
     internal suspend fun DMService.sendNIP17DM(content: String, recipientHexPubkey: String, file: DMFileSend? = null) {
         val generation = switchGeneration
         val cacheKey = loadedCacheKey
-        val rumor = file?.let { DMRumor.file(it.message, it.notBefore) } ?: DMRumor()
+        // One exact time, so your copy and theirs are the same rumor, with the id a reaction names.
+        val at = maxOf(System.currentTimeMillis() / 1000, file?.notBefore ?: 0)
+        val rumor = (file?.let { DMRumor.file(it.message, it.notBefore) } ?: DMRumor()).copy(at = at)
         val shown = file?.message?.shown ?: content
         @Suppress("NAME_SHADOWING") val content = file?.message?.content ?: content
 
@@ -23,13 +25,14 @@ import com.nostrvault.service.DMService.Companion.TAG
         val optimisticMessage = DMMessage(
             id = optimisticId,
             content = shown,
-            timestamp = maxOf(System.currentTimeMillis() / 1000, file?.notBefore ?: 0),
+            timestamp = at,
             senderPubkey = nostrService.activeHexPubkey,
             isFromMe = true,
             isNIP04 = false,
             sendState = DMSendState.SENDING,
             // A locked photo's link carries its key: never resent as words.
             resendText = if (file == null) content else null,
+            rumorId = rumor.id(nostrService.activeHexPubkey, recipientHexPubkey, content),
         )
         withContext(Dispatchers.Main.immediate) {
             addMessageToConversation(recipientHexPubkey, optimisticMessage)

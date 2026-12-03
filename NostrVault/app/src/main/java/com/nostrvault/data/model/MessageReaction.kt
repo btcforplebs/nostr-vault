@@ -1,0 +1,97 @@
+package com.nostrvault.data.model
+
+import com.nostrvault.service.CustomEmoji
+import kotlinx.serialization.Serializable
+
+/**
+ * A NIP-25 kind 7 reaction to a chat message: a sealed one inside a DM (NIP-17 allows kind 7
+ * rumors), or an `h`-tagged one in a NIP-29 group. [target] is the message's id: the kind 14/15
+ * rumor id in a DM, the kind 9 id in a group. [emojiUrl] is set for a NIP-30 custom emoji, whose
+ * [content] is then its `:shortcode:`. Pure, so JVM tests run it.
+ */
+@Serializable
+data class MessageReaction(
+    val id: String,
+    val target: String,
+    val pubkey: String,
+    val content: String,
+    val emojiUrl: String? = null,
+    val createdAt: Long,
+)
+
+/** One chip on a bubble: an emoji, how many people sent it, and whether you are one of them. */
+data class ReactionChip(val content: String, val emojiUrl: String?, val count: Int, val mine: Boolean)
+
+object MessageReactions {
+    const val KIND = 7
+    /** At most this many reactions are kept per chat; the oldest go first. */
+    const val MAX_PER_CHAT = 2_000
+
+    /**
+     * The reaction in a kind 7, or null when it isn't one. NIP-25: the message it reacts to is the
+     * LAST `e` tag. A reaction that names no 64-hex event is dropped.
+     */
+    fun from(kind: Int, id: String, pubkey: String, content: String, tags: List<List<String>>, createdAt: Long): MessageReaction? {
+        if (kind != KIND) return null
+        val target = tags.lastOrNull { it.size >= 2 && it[0] == "e" }?.get(1)?.lowercase() ?: return null
+        if (!isHex64(target) || id.isEmpty()) return null
+        val custom = CustomEmoji.forReaction(content, tags)
+        return MessageReaction(
+            id = id,
+            target = target,
+            pubkey = pubkey.lowercase(),
+            content = custom?.content ?: content.trim(),
+            emojiUrl = custom?.url,
+            createdAt = createdAt,
+        )
+    }
+
+    /**
+     * [list] with [reaction] in it. Each id once, and one reaction per person per emoji per
+     * message (the newest), so a client that re-sends doesn't count twice. Returns [list] itself
+     * when nothing changed.
+     */
+    fun add(list: List<MessageReaction>, reaction: MessageReaction): List<MessageReaction> {
+        if (list.any { it.id == reaction.id }) return list
+        val same = list.firstOrNull {
+            it.target == reaction.target && it.pubkey == reaction.pubkey && it.content == reaction.content
+        }
+        if (same != null && same.createdAt >= reaction.createdAt) return list
+        val kept = if (same != null) list - same else list
+        val next = kept + reaction
+        return if (next.size > MAX_PER_CHAT) next.sortedBy { it.createdAt }.takeLast(MAX_PER_CHAT) else next
+    }
+
+    /**
+     * [list] without the reactions [ids] names that [deleter] sent: a kind 5 takes back only its
+     * own author's reactions (NIP-09).
+     */
+    fun remove(list: List<MessageReaction>, deleter: String, ids: Collection<String>): List<MessageReaction> {
+        val who = deleter.lowercase()
+        val gone = ids.toSet()
+        val next = list.filterNot { it.pubkey == who && it.id in gone }
+        return if (next.size == list.size) list else next
+    }
+
+    /**
+     * The chips under the message [target], most sent first, then first sent first. [display] maps
+     * a reaction's text to the emoji it shows ("+" is a heart), so the two count as one chip; a
+     * custom emoji stays its `:shortcode:`.
+     */
+    fun chips(list: List<MessageReaction>, target: String, me: String, display: (String) -> String = { it }): List<ReactionChip> {
+        val mine = me.lowercase()
+        return list.filter { it.target == target }
+            .sortedBy { it.createdAt }
+            .groupBy { if (it.emojiUrl != null) it.content else display(it.content) }
+            .map { (content, rs) ->
+                ReactionChip(content, rs.firstNotNullOfOrNull { it.emojiUrl }, rs.map { it.pubkey }.distinct().size, rs.any { it.pubkey == mine })
+            }
+            .sortedByDescending { it.count }
+    }
+
+    /** Every message's chips, keyed by message id, for one pass over a chat. */
+    fun chipsByTarget(list: List<MessageReaction>, me: String, display: (String) -> String = { it }): Map<String, List<ReactionChip>> =
+        list.map { it.target }.distinct().associateWith { chips(list, it, me, display) }
+
+    private fun isHex64(s: String) = s.length == 64 && s.all { it in '0'..'9' || it in 'a'..'f' }
+}

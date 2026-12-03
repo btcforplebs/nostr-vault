@@ -24,5 +24,7 @@ class DMRumorKindTest {
         val guard = src.indexOf("if (!rumorKind.isBubble) return@withContext true")
         assertTrue("guard missing", guard >= 0)
         assertTrue("guard must come before the message is built", guard < src.indexOf("val message = DMMessage("))
+        val reaction = src.indexOf("receiveDMReaction(rumorObj, senderPubkey)")
+        assertTrue("a reaction is filed and returns before the message is built", reaction in 0 until guard)
     }
 }

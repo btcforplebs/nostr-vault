@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -55,6 +56,10 @@ import com.nostrvault.data.model.groups.GroupSend
 import com.nostrvault.service.groups.GroupSending
 import com.nostrvault.ui.components.AvatarImage
 import com.nostrvault.ui.components.MessageMentionText
+import com.nostrvault.ui.components.MessageReactionChips
+import com.nostrvault.ui.components.reactionDisplayEmoji
+import com.nostrvault.data.model.MessageReactions
+import com.nostrvault.data.model.ReactionChip
 import com.nostrvault.ui.theme.ErrorRed
 import com.nostrvault.ui.theme.LocalNostrVaultColors
 import com.nostrvault.ui.theme.NostrVaultIcons
@@ -92,6 +97,8 @@ fun GroupChatScreen(
     val state = states[ref]
     val problem = GroupsViewModel.problem(ref, states, relayStates)
     val listed = entries.any { it.ref == ref }
+    val reactions = state?.reactions.orEmpty()
+    val chips = remember(reactions) { MessageReactions.chipsByTarget(reactions, viewModel.groups.account, ::reactionDisplayEmoji) }
     var draft by rememberSaveable { mutableStateOf("") }
     var sending by remember { mutableStateOf(false) }
     var sendError by remember { mutableStateOf<String?>(null) }
@@ -183,6 +190,7 @@ fun GroupChatScreen(
                                 senderName = viewModel.memberName(m.senderPubkey, profiles),
                                 profile = profiles[m.senderPubkey], createdAt = m.createdAt, state = null,
                                 profiles = profiles, onProfileClick = onProfileClick,
+                                chips = chips[m.id].orEmpty(),
                             )
                         }
                         is GroupChatItem.Outgoing -> {
@@ -269,6 +277,7 @@ private fun GroupBubble(
     onRemove: (() -> Unit)? = null,
     profiles: Map<String, FeedProfile> = emptyMap(),
     onProfileClick: (String) -> Unit = {},
+    chips: List<ReactionChip> = emptyList(),
 ) {
     val colors = LocalNostrVaultColors.current
     val shape = if (fromMe) RoundedCornerShape(18.dp, 18.dp, 6.dp, 18.dp) else RoundedCornerShape(18.dp, 18.dp, 18.dp, 6.dp)
@@ -297,6 +306,8 @@ private fun GroupBubble(
                         .padding(horizontal = 14.dp, vertical = 10.dp),
                 )
             }
+            // Reactions sit over the bubble's lower corner, iMessage style.
+            MessageReactionChips(chips, Modifier.offset(y = (-6).dp).padding(horizontal = 8.dp))
             BubbleStatus(state, createdAt, onRetry, onRemove)
         }
     }

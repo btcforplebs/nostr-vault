@@ -290,8 +290,8 @@ object NIP17Service {
         }
         val sealKind = (sealObj["kind"] as? kotlinx.serialization.json.JsonPrimitive)?.content
         val rumorKind = (rumorObj["kind"] as? kotlinx.serialization.json.JsonPrimitive)?.content
-        // 14 a message, 15 a file message (DMFile).
-        if (sealKind != "13" || (rumorKind != "14" && rumorKind != "15")) {
+        // 14 a message, 15 a file message (DMFile), 7 a reaction (DMRumorKind).
+        if (sealKind != "13" || (rumorKind != "14" && rumorKind != "15" && rumorKind != "7")) {
             Log.w(TAG, "Unexpected seal/rumor kind ($sealKind/$rumorKind), dropping")
             return false
         }

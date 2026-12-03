@@ -51,8 +51,10 @@ class GiftWrapSenderGuardTest {
     }
 
     @Test
-    fun `a sealed kind 7 reaction is not a message`() {
-        assertFalse(NIP17Service.isAuthoredBySealer(seal(alice), rumor(alice, kind = 7)))
+    fun `a sealed kind 7 reaction passes the seal check only from its sealer`() {
+        // DMRumorKind files it as a reaction, never a bubble (DMRumorKindTest).
+        assertTrue(NIP17Service.isAuthoredBySealer(seal(alice), rumor(alice, kind = 7)))
+        assertFalse(NIP17Service.isAuthoredBySealer(seal(mallory), rumor(alice, kind = 7)))
     }
 
     @Test
