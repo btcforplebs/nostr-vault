@@ -1,0 +1,140 @@
+import XCTest
+@testable import MediaLogic
+
+/// The voice room session (group audio G2): one room at a time, listen-only
+/// stays muted, and an old join's answer never changes a newer one.
+final class GroupVoiceSessionTests: XCTestCase {
+    private let a = GroupRef(relayURL: "wss://pyramid.fiatjaf.com", groupId: "Tnq7x2ZTgrPZWFrC")
+    private let b = GroupRef(relayURL: "wss://pyramid.fiatjaf.com", groupId: "OtherGroup1")
+    private let me = String(repeating: "c", count: 64)
+    private let alice = String(repeating: "a", count: 64)
+    private let bob = String(repeating: "b", count: 64)
+
+    func testStartsIdle() {
+        let s = GroupVoiceSession()
+        XCTAssertEqual(s.phase, .idle)
+        XCTAssertFalse(s.isActive)
+        XCTAssertTrue(s.muted)
+        XCTAssertFalse(s.canToggleMute)
+    }
+
+    func testMemberJoinsWithMicOn() {
+        var s = GroupVoiceSession()
+        let n = s.beginJoin(a)
+        XCTAssertEqual(s.phase, .joining)
+        XCTAssertTrue(s.isIn(a))
+        s.connected(attempt: n, canPublish: true, micAllowed: true)
+        XCTAssertEqual(s.phase, .live)
+        XCTAssertFalse(s.muted)
+        XCTAssertTrue(s.canToggleMute)
+        XCTAssertFalse(s.isListenOnly)
+    }
+
+    func testMicRefusedJoinsMutedButCanTryAgain() {
+        var s = GroupVoiceSession()
+        let n = s.beginJoin(a)
+        s.connected(attempt: n, canPublish: true, micAllowed: false)
+        XCTAssertTrue(s.muted)
+        XCTAssertTrue(s.canToggleMute)
+    }
+
+    func testListenOnlyJoinsMutedAndStaysMuted() {
+        var s = GroupVoiceSession()
+        let n = s.beginJoin(a)
+        s.connected(attempt: n, canPublish: false, micAllowed: true)
+        XCTAssertTrue(s.muted)
+        XCTAssertTrue(s.isListenOnly)
+        XCTAssertFalse(s.canToggleMute)
+        XCTAssertFalse(s.setMuted(false))
+        XCTAssertTrue(s.muted)
+    }
+
+    func testMuteToggle() {
+        var s = GroupVoiceSession()
+        let n = s.beginJoin(a)
+        s.connected(attempt: n, canPublish: true, micAllowed: true)
+        XCTAssertTrue(s.setMuted(true))
+        XCTAssertTrue(s.muted)
+        XCTAssertTrue(s.setMuted(false))
+        XCTAssertFalse(s.muted)
+    }
+
+    func testCantUnmuteOutsideARoom() {
+        var s = GroupVoiceSession()
+        XCTAssertFalse(s.setMuted(false))
+        _ = s.beginJoin(a)
+        XCTAssertFalse(s.setMuted(false))
+    }
+
+    func testOneRoomAtATime() {
+        var s = GroupVoiceSession()
+        let n = s.beginJoin(a)
+        s.connected(attempt: n, canPublish: true, micAllowed: true)
+        XCTAssertFalse(s.needsLeave(for: a))
+        XCTAssertTrue(s.needsLeave(for: b))
+        _ = s.beginJoin(b)
+        XCTAssertTrue(s.isIn(b))
+        XCTAssertFalse(s.isIn(a))
+    }
+
+    func testOldJoinAnswerIsIgnored() {
+        var s = GroupVoiceSession()
+        let first = s.beginJoin(a)
+        let second = s.beginJoin(b)
+        s.connected(attempt: first, canPublish: true, micAllowed: true)
+        XCTAssertEqual(s.phase, .joining)
+        s.failed(attempt: first, "late")
+        XCTAssertEqual(s.phase, .joining)
+        s.connected(attempt: second, canPublish: true, micAllowed: true)
+        XCTAssertEqual(s.phase, .live)
+        XCTAssertEqual(s.ref, b)
+    }
+
+    func testLeaveMakesAJoinInFlightOld() {
+        var s = GroupVoiceSession()
+        let n = s.beginJoin(a)
+        s.left()
+        s.connected(attempt: n, canPublish: true, micAllowed: true)
+        XCTAssertEqual(s.phase, .idle)
+        XCTAssertNil(s.ref)
+    }
+
+    func testFailureKeepsGroupAndDismisses() {
+        var s = GroupVoiceSession()
+        let n = s.beginJoin(a)
+        s.failed(attempt: n, "Not allowed")
+        XCTAssertEqual(s.phase, .failed("Not allowed"))
+        XCTAssertEqual(s.ref, a)
+        XCTAssertFalse(s.isActive)
+        s.dismissFailure()
+        XCTAssertEqual(s.phase, .idle)
+        XCTAssertNil(s.ref)
+    }
+
+    func testRosterDropsSelfRepeatsAndBadIdentities() {
+        var s = GroupVoiceSession()
+        let n = s.beginJoin(a)
+        s.connected(attempt: n, canPublish: true, micAllowed: true)
+        s.roster(identities: [alice + ":x1", me + ":q2", alice + ":z9", "not-a-key", bob.uppercased() + "ab"],
+                 speakingIdentities: [bob + "ab", me + ":q2"], me: me)
+        XCTAssertEqual(s.others, [alice, bob])
+        XCTAssertEqual(s.speaking, [bob, me])
+    }
+
+    func testMutedSelfIsNotSpeaking() {
+        var s = GroupVoiceSession()
+        let n = s.beginJoin(a)
+        s.connected(attempt: n, canPublish: true, micAllowed: true)
+        s.roster(identities: [], speakingIdentities: [me + "xx"], me: me)
+        XCTAssertTrue(s.speaking.contains(me))
+        s.setMuted(true)
+        XCTAssertFalse(s.speaking.contains(me))
+    }
+
+    func testRosterIgnoredUnlessLive() {
+        var s = GroupVoiceSession()
+        _ = s.beginJoin(a)
+        s.roster(identities: [alice + "xx"], speakingIdentities: [], me: me)
+        XCTAssertEqual(s.others, [])
+    }
+}
