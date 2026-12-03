@@ -52,6 +52,7 @@ import com.nostrvault.ui.components.FullScreenMediaRouter
 import com.nostrvault.ui.components.MediaSourceKey
 import com.nostrvault.ui.components.MediaZoomSources
 import com.nostrvault.ui.components.MessageMentionText
+import com.nostrvault.ui.components.ChatMentionStrip
 import com.nostrvault.ui.components.MessageReactionChips
 import com.nostrvault.ui.components.reactionDisplayEmoji
 import com.nostrvault.ui.components.RetryableAsyncImage
@@ -194,6 +195,16 @@ class DMThreadViewModel @Inject constructor(
     }
 
     fun setMessageText(text: String) { messageField.setTextAndPlaceCursorAtEnd(text) }
+
+    /** A member picked from the @ strip: their nprofile replaces the @query. Text only, never a p tag (NIP-17). */
+    fun insertMention(active: com.nostrvault.ui.components.MessageMentionQuery.Active, pubkey: String) {
+        val insertion = com.nostrvault.ui.components.MessageMentionQuery.insertion(pubkey) ?: return
+        val (_, caret) = com.nostrvault.ui.components.MessageMentionQuery.apply(messageField.text.toString(), active, insertion)
+        messageField.edit {
+            replace(active.start, active.end.coerceAtMost(length), insertion)
+            selection = androidx.compose.ui.text.TextRange(caret)
+        }
+    }
 
     /** Picked in order, up to 10; in NIP-04 one, replacing the one there. */
     fun attach(uris: List<Uri>) {
@@ -444,6 +455,15 @@ fun DMThreadScreen(
                     if (!isRoom) ProtocolToggleRow(
                         useNIP04 = useNIP04,
                         onToggle = viewModel::toggleProtocol,
+                    )
+                    // @ names a member of this chat (MessageMentionQuery).
+                    ChatMentionStrip(
+                        text = viewModel.messageField.text.toString(),
+                        caret = viewModel.messageField.selection.end,
+                        members = remember(counterpartyPubkey) { com.nostrvault.data.model.DMRoom.members(counterpartyPubkey) },
+                        profiles = profiles,
+                        me = viewModel.myPubkey,
+                        onPick = viewModel::insertMention,
                     )
                     MessageInputBar(
                         field = viewModel.messageField,

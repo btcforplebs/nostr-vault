@@ -56,6 +56,10 @@ import com.nostrvault.data.model.groups.GroupSend
 import com.nostrvault.service.groups.GroupSending
 import com.nostrvault.ui.components.AvatarImage
 import com.nostrvault.ui.components.MessageMentionText
+import com.nostrvault.ui.components.ChatMentionStrip
+import com.nostrvault.ui.components.MessageMentionQuery
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import com.nostrvault.ui.components.MessageReactionChips
 import com.nostrvault.ui.components.reactionDisplayEmoji
 import com.nostrvault.data.model.MessageReactions
@@ -99,7 +103,8 @@ fun GroupChatScreen(
     val listed = entries.any { it.ref == ref }
     val reactions = state?.reactions.orEmpty()
     val chips = remember(reactions) { MessageReactions.chipsByTarget(reactions, viewModel.groups.account, ::reactionDisplayEmoji) }
-    var draft by rememberSaveable { mutableStateOf("") }
+    // A TextFieldValue, so the @ picker knows where the caret is.
+    var draft by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue("")) }
     var sending by remember { mutableStateOf(false) }
     var sendError by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -112,16 +117,17 @@ fun GroupChatScreen(
     LaunchedEffect(items.size) { if (items.isNotEmpty()) listState.animateScrollToItem(items.size - 1) }
 
     fun send() {
-        val text = draft
+        val text = draft.text
         if (text.isBlank() || sending || !viewModel.canSign) return
-        draft = ""
+        draft = TextFieldValue("")
         sendError = null
         sending = true
         scope.launch {
             // A failure before anything went out gives the words back; after that the bubble carries it.
-            viewModel.groups.sending.send(text, ref)?.let { why ->
+            // A mention in a group also tags its person (MessageMentionQuery.groupPTags).
+            viewModel.groups.sending.send(text, ref, MessageMentionQuery.groupPTags(text))?.let { why ->
                 sendError = why
-                if (draft.isEmpty()) draft = text
+                if (draft.text.isEmpty()) draft = TextFieldValue(text, TextRange(text.length))
             }
             sending = false
         }
@@ -207,11 +213,26 @@ fun GroupChatScreen(
                 }
                 item(key = "bottom") { Spacer(Modifier.size(6.dp)) }
             }
+            // @ names a member of this group (MessageMentionQuery).
+            if (viewModel.canSign) ChatMentionStrip(
+                text = draft.text,
+                caret = draft.selection.end,
+                members = state?.members.orEmpty().map { it.pubkey } + items.mapNotNull { (it as? GroupChatItem.Message)?.message?.senderPubkey },
+                profiles = profiles,
+                me = viewModel.groups.account,
+                onPick = { active, pubkey ->
+                    MessageMentionQuery.insertion(pubkey)?.let { ins ->
+                        val (text, caret) = MessageMentionQuery.apply(draft.text, active, ins)
+                        draft = TextFieldValue(text, TextRange(caret))
+                    }
+                },
+                modifier = Modifier.background(WindowBackground),
+            )
             GroupComposer(
                 draft = draft,
                 onDraft = { draft = it },
                 canSign = viewModel.canSign,
-                canSend = viewModel.canSign && !sending && draft.isNotBlank(),
+                canSend = viewModel.canSign && !sending && draft.text.isNotBlank(),
                 error = sendError,
                 onSend = ::send,
             )
@@ -222,8 +243,8 @@ fun GroupChatScreen(
 /** The message box and Send, or why this account can only read. */
 @Composable
 private fun GroupComposer(
-    draft: String,
-    onDraft: (String) -> Unit,
+    draft: TextFieldValue,
+    onDraft: (TextFieldValue) -> Unit,
     canSign: Boolean,
     canSend: Boolean,
     error: String?,

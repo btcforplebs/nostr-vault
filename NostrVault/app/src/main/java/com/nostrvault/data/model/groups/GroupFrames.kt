@@ -93,7 +93,10 @@ object GroupFrames {
         put("since", since)
     }
 
-    fun chatTags(ref: GroupRef): List<List<String>> = listOf(listOf("h", ref.groupId))
+    /** A kind 9's tags: its `h`, then a `p` for each person it mentions (64-hex, once each). */
+    fun chatTags(ref: GroupRef, mentions: List<String> = emptyList()): List<List<String>> =
+        listOf(listOf("h", ref.groupId)) +
+            mentions.map { it.lowercase() }.filter { GroupWireEvent.isHex64(it) }.distinct().map { listOf("p", it) }
 
     fun joinTags(ref: GroupRef, code: String?): List<List<String>> {
         val c = code?.trim().orEmpty()
