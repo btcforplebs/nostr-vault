@@ -1,41 +1,13 @@
 package com.nostrvault.ui.screens.dm
 
 import android.content.Context
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.nostrvault.data.model.groups.GroupList10009
 import com.nostrvault.data.model.groups.GroupRef
 import com.nostrvault.service.DMConversation
 import com.nostrvault.service.groups.GroupService
-import com.nostrvault.ui.theme.LocalNostrVaultColors
-import com.nostrvault.ui.theme.OnAccent
-import com.nostrvault.ui.theme.SecondaryGroupedBg
-import com.nostrvault.ui.theme.SecondaryText
 
 /**
  * The two tabs at the top of Messages (Logen 0ae266b3): Direct holds one-to-one
@@ -119,63 +91,6 @@ class MessagesTabPrefs(context: Context) {
         private const val PREFS = "nv_messages_tabs"
         private const val TAB_KEY = "tab"
         internal fun markKey(account: String, ref: GroupRef) = "read:$account:${ref.relayUrl}|${ref.groupId}"
-    }
-}
-
-/** Direct | Groups, a segmented control under the header, with a dot on a tab that has unread. */
-@Composable
-internal fun MessagesTabBar(
-    selected: MessagesTab,
-    directUnread: Boolean,
-    groupsUnread: Boolean,
-    onSelect: (MessagesTab) -> Unit,
-) {
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 6.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(SecondaryGroupedBg)
-            .padding(4.dp),
-    ) {
-        MessagesTab.entries.forEach { tab ->
-            val unread = if (tab == MessagesTab.DIRECT) directUnread else groupsUnread
-            MessagesTabButton(tab, tab == selected, unread, Modifier.weight(1f)) { onSelect(tab) }
-        }
-    }
-}
-
-@Composable
-private fun MessagesTabButton(tab: MessagesTab, isSelected: Boolean, unread: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    val colors = LocalNostrVaultColors.current
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center,
-        modifier = modifier
-            .clip(RoundedCornerShape(9.dp))
-            .background(if (isSelected) colors.primary else Color.Transparent)
-            .clickable(role = Role.Tab, onClick = onClick)
-            .semantics(mergeDescendants = true) {
-                this.selected = isSelected
-                contentDescription = if (unread) "${tab.label}, unread" else tab.label
-            }
-            .padding(vertical = 8.dp),
-    ) {
-        Text(
-            tab.label,
-            color = if (isSelected) OnAccent else SecondaryText,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.SemiBold,
-        )
-        if (unread) {
-            Spacer(Modifier.width(6.dp))
-            Box(
-                Modifier
-                    .size(8.dp)
-                    .background(if (isSelected) OnAccent else colors.primary, CircleShape),
-            )
-        }
     }
 }
 

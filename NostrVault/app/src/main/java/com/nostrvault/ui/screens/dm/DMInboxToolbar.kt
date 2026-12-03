@@ -32,7 +32,7 @@ import com.nostrvault.ui.theme.SecondaryText
 
 /**
  * The Messages header (Logen 2026-11-03, c2bba1de): no title text (read out only, so the buttons have room),
- * then Search, Requests (a tray with the count, only while there are any), Mark all read and New Message.
+ * the Direct | Groups picker top-left (Logen 4e43f3d9), then Search, Requests (a tray with the count, only while there are any), Mark all read and New Message.
  * Join a group is the first row of the Groups tab (Logen 0ae266b3).
  */
 @Composable
@@ -47,6 +47,8 @@ internal fun DMInboxToolbar(
     onToggleSearch: () -> Unit,
     onMarkAllRead: () -> Unit,
     onNewMessage: () -> Unit,
+    /** Direct | Groups, the leading pill (Logen 4e43f3d9); hidden while Requests is open. */
+    tabPicker: (@Composable () -> Unit)? = null,
 ) {
     val colors = LocalNostrVaultColors.current
     Row(
@@ -57,6 +59,7 @@ internal fun DMInboxToolbar(
             .padding(horizontal = 12.dp, vertical = 8.dp),
     ) {
         HiddenTitle(if (inRequests) "Message requests" else "Messages")
+        if (!inRequests) tabPicker?.invoke()
         Spacer(Modifier.weight(1f))
         GlassPill {
             IconButton(onClick = onToggleSearch, modifier = Modifier.size(40.dp)) {
