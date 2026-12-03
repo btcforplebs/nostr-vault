@@ -85,6 +85,13 @@ struct MenuBarView: View {
                 }
             }
             .disabled(relayManager.isImporting) // Disable interaction when importing
+            // In a group voice room: the capsule stays on every tab (group audio G3).
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                GroupVoiceInRoomBar().environmentObject(nostrService)
+                    .frame(maxWidth: 460)
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 10)
+            }
             #if os(macOS)
             // Keyboard shortcuts live in the app menus (MacAppCommands), not in
             // hidden buttons: those showed in no menu and only worked while

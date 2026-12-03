@@ -12,6 +12,7 @@ struct GroupChatView: View {
     @State private var sending = false
     @State private var sendError: String?
     @State private var showingInfo = false
+    @State private var showingVoiceRoom = false
     @State private var width: CGFloat = 360
     @Environment(\.dismiss) private var dismiss
 
@@ -35,6 +36,7 @@ struct GroupChatView: View {
                     .padding(.vertical, 10)
                     .background(Color.orange.opacity(0.12))
             }
+            GroupVoiceBar(ref: ref, showingRoom: $showingVoiceRoom)
             messages
             composer
         }
@@ -60,6 +62,13 @@ struct GroupChatView: View {
                 .environmentObject(nostrService)
                 #if os(macOS)
                 .frame(minWidth: 420, minHeight: 480)
+                #endif
+        }
+        .sheet(isPresented: $showingVoiceRoom) {
+            NavigationStack { GroupVoiceRoomView(ref: ref) }
+                .environmentObject(nostrService)
+                #if os(macOS)
+                .frame(minWidth: 380, minHeight: 460)
                 #endif
         }
         .onAppear { groups.start(); markSeen() }

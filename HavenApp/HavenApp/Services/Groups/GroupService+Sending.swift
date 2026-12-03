@@ -204,13 +204,23 @@ extension GroupService {
     /// Sends a kind 9022 and, once the relay takes it, removes the row.
     /// A refusal returns the reason and keeps the row (`forget` removes it anyway).
     func leave(_ ref: GroupRef) async -> GroupSend.State {
+        let gen = generation
+        let result = await publishAction(kind: GroupKinds.leaveRequest, tags: GroupFrames.leaveTags(ref), ref: ref)
+        if gen == generation, result == .sent { forget(ref) }
+        return result
+    }
+
+    /// Signs a moderation event (a leave, an admin's 9002) and waits for the
+    /// relay's OK: sent, or failed with its reason, no connection, or no
+    /// answer in time. A failed one is withdrawn so it can't go out later.
+    func publishAction(kind: Int, tags: [[String]], ref: GroupRef) async -> GroupSend.State {
         guard canSign else { return .failed(Self.readOnly) }
         let gen = generation
-        guard let (event, frame) = await sign(kind: GroupKinds.leaveRequest, content: "", tags: GroupFrames.leaveTags(ref)),
+        guard let (event, frame) = await sign(kind: kind, content: "", tags: tags),
               gen == generation else {
             return .failed(gen == generation ? Self.notSigned : Self.accountChanged)
         }
-        let result: GroupSend.State = await withCheckedContinuation { continuation in
+        return await withCheckedContinuation { continuation in
             pendingLeaves[event.id] = PendingLeave(ref: ref, machine: GroupSend(eventId: event.id), frame: frame,
                                                    continuation: continuation)
             if !socket(for: ref.relayURL).publish(frame) {
@@ -223,8 +233,6 @@ extension GroupService {
                 self.finishLeave(event.id) { $0.expire() }
             }
         }
-        if gen == generation, result == .sent { forget(ref) }
-        return result
     }
 
     func finishLeave(_ id: String, _ step: (inout GroupSend) -> GroupSend.State?) {
