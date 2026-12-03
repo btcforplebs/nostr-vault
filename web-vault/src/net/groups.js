@@ -202,7 +202,7 @@ export function refreshList() {
   return run
 }
 
-/** groups-list.js writes this browser's joins and leaves into the 10009 (W3); until then they stay here. */
+/** groups-list.js writes this browser's joins and leaves into the 10009 (W3); a failed write keeps them here. */
 function writeList() {
   const gen = S.gen
   Promise.resolve(writeGroupList({ ctx: S.ctx, me: S.me, published: S.published, checked: S.listChecked, store: S.store, opts: opts() }))
