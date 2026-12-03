@@ -32,6 +32,8 @@ struct DMInboxView: View {
     @State private var paneWidth: CGFloat = 0
     /// Messages search, over names and decrypted text on this device only.
     @State private var searchText = ""
+    /// The search field shows only after the magnifying glass is tapped.
+    @State private var searchShown = false
     /// Requests pushed over the list (iPhone, Mac).
     @State private var showingRequests = false
     /// Requests in the left pane instead of the inbox (iPad two-pane).
@@ -83,8 +85,26 @@ struct DMInboxView: View {
     /// row over the list on the Mac, as the Feed's picker sits.
     var tabBar: some View {
         MessagesPickerMenu(selection: tabBinding,
-                       directUnread: dmService.totalUnreadCount > 0,
-                       groupsUnread: groupSeen.anyUnread(account: groups.account, groups: groups))
+                           directUnread: dmService.totalUnreadCount > 0,
+                           groups: groups.entries.map { entry in
+                               .init(ref: entry.ref,
+                                     name: GroupService.displayName(entry, state: groups.states[entry.ref]),
+                                     unread: groupSeen.isUnread(entry.ref, account: groups.account, groups: groups))
+                           },
+                           openGroup: openGroup)
+    }
+
+    /// A group picked in the top-left menu: the Groups list behind it, the
+    /// chat pushed over it (or in the iPad's right pane).
+    private func openGroup(_ ref: GroupRef) {
+        tabRaw = MessagesTab.groups.rawValue
+        showingRequestsInPane = false
+        if usesTwoPane {
+            selectedConversation = GroupInboxSection.tag(ref)
+        } else {
+            openedConversation = nil
+            openedGroup = ref
+        }
     }
 
     private var isSearching: Bool { !DMSearch.normalizedQuery(searchText).isEmpty }
@@ -107,7 +127,8 @@ struct DMInboxView: View {
 
     private var inbox: some View {
             dmContentView
-            .searchable(text: $searchText, prompt: "Search names and messages")
+            .messagesSearch(text: $searchText, shown: $searchShown)
+            .onChange(of: searchShown) { _, shown in if !shown { searchText = "" } }
             .navigationDestination(isPresented: $showingRequests) {
                 DMRequestsView()
                     .environmentObject(nostrService)
@@ -155,6 +176,7 @@ struct DMInboxView: View {
                 showingRequests = false
                 showingRequestsInPane = false
                 searchText = ""
+                searchShown = false
                 showingJoinGroup = false
                 openedGroup = nil
             }
@@ -172,6 +194,8 @@ struct DMInboxView: View {
                     .hidingSharedToolbarBackground()
                 ToolbarItem(placement: .navigationBarTrailing) {
                     HStack(spacing: 16) {
+                        MessagesSearchButton(shown: $searchShown)
+
                         requestsButton
 
                         Button(action: { dmService.markAllAsRead() }) {
@@ -205,6 +229,9 @@ struct DMInboxView: View {
                         }
                         .help(String(localized: "dm.inbox.refresh"))
                         .keyboardShortcut(vaultPageShowing ? KeyboardShortcut("r", modifiers: .command) : nil)
+
+                        MessagesSearchButton(shown: $searchShown, size: 15)
+                            .keyboardShortcut(vaultPageShowing ? KeyboardShortcut("f", modifiers: .command) : nil)
 
                         DMRequestsButton(size: 15) {
                             showingRequests = true

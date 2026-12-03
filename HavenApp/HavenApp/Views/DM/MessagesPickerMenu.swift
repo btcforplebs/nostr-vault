@@ -1,23 +1,31 @@
 import SwiftUI
 
-/// Direct | Groups in the top-left of Messages, the same kind of picker the
-/// Feed has for its feeds (Logen 2026-12-03): on iOS a glass pill with the
-/// tab's icon, name and a chevron; on the Mac a header row over the list,
-/// like the Feed's. A tab with something unread is marked in the menu, and
-/// the pill carries a dot while the other tab has something unread.
+/// The top-left of Messages (Logen 2026-12-03, second pass): a menu with
+/// "DM" first, then every joined group by name, then All groups. A red dot
+/// marks DM or any group with something unread; picking a group opens it.
+/// On iOS a glass pill with the current list's icon, name and a chevron; on
+/// the Mac a header row over the list, like the Feed's.
 /// Android twin: ui/screens/dm/MessagesTabBar.kt (still the segmented bar).
 struct MessagesPickerMenu: View {
-    @Binding var selection: MessagesTab
-    let directUnread: Bool
-    let groupsUnread: Bool
-
-    private func isUnread(_ tab: MessagesTab) -> Bool {
-        tab == .direct ? directUnread : groupsUnread
+    /// One joined group as the menu shows it.
+    struct GroupItem: Identifiable {
+        let ref: GroupRef
+        let name: String
+        let unread: Bool
+        var id: String { ref.canonicalId }
     }
 
-    /// Something waits on the tab you are not on.
-    private var otherTabUnread: Bool {
-        MessagesTab.allCases.contains { $0 != selection && isUnread($0) }
+    @Binding var selection: MessagesTab
+    let directUnread: Bool
+    let groups: [GroupItem]
+    /// Opens a group's chat (pushed, or in the iPad's right pane).
+    let openGroup: (GroupRef) -> Void
+
+    private var groupsUnread: Bool { groups.contains(where: \.unread) }
+
+    /// Something waits outside the list you are on.
+    private var otherUnread: Bool {
+        selection == .direct ? groupsUnread : directUnread
     }
 
     var body: some View {
@@ -35,25 +43,33 @@ struct MessagesPickerMenu: View {
         #endif
     }
 
+    private func pick(_ tab: MessagesTab) {
+        withAnimation(Motion.scrollJump) { selection = tab }
+    }
+
     private var menu: some View {
         Menu {
-            Picker(selection: Binding(
-                get: { selection },
-                set: { tab in withAnimation(Motion.scrollJump) { selection = tab } }
-            )) {
-                ForEach(MessagesTab.allCases, id: \.self) { tab in
-                    Label {
-                        Text(tab.title)
-                        if isUnread(tab) { Text("Unread") }
-                    } icon: {
-                        Image(systemName: tab.symbolName)
-                    }
-                    .tag(tab)
-                }
-            } label: {
-                EmptyView()
+            Button { pick(.direct) } label: {
+                item(MessagesTab.direct.title, unread: directUnread,
+                     symbol: MessagesTab.direct.symbolName, current: selection == .direct)
             }
-            .pickerStyle(.inline)
+            .accessibilityIdentifier("messages.picker.dm")
+            if !groups.isEmpty {
+                Section {
+                    ForEach(groups) { group in
+                        Button { openGroup(group.ref) } label: {
+                            item(group.name, unread: group.unread, symbol: nil, current: false)
+                        }
+                    }
+                }
+            }
+            Section {
+                Button { pick(.groups) } label: {
+                    item(String(localized: "All groups"), unread: false,
+                         symbol: MessagesTab.groups.symbolName, current: selection == .groups)
+                }
+                .accessibilityIdentifier("messages.picker.allGroups")
+            }
         } label: {
             label
         }
@@ -61,13 +77,34 @@ struct MessagesPickerMenu: View {
         .buttonStyle(.plain)
         #if os(macOS)
         .menuIndicator(.hidden)
-        .help("Switch between Direct and Groups")
+        .help("Switch to DM or a group")
         .fixedSize()
         #endif
         .accessibilityIdentifier("messages.picker")
         .accessibilityLabel(Text("Messages: \(selection.title)"))
-        .accessibilityValue(otherTabUnread ? Text("Unread in the other tab") : Text(""))
-        .accessibilityHint(Text("Switch between Direct and Groups"))
+        .accessibilityValue(otherUnread ? Text("Unread elsewhere") : Text(""))
+        .accessibilityHint(Text("Switch to DM or a group"))
+    }
+
+    /// A menu row: the name, "Unread" under it for VoiceOver and the Mac,
+    /// and a red dot as its icon when unread (menus drop tints, so the dot
+    /// is a drawn image; a checkmark marks the list you are on).
+    @ViewBuilder
+    private func item(_ name: String, unread: Bool, symbol: String?, current: Bool) -> some View {
+        Label {
+            Text(name)
+            if unread { Text("Unread") }
+        } icon: {
+            if unread {
+                MessagesUnreadDot.menuImage
+            } else if current {
+                Image(systemName: "checkmark")
+            } else if let symbol {
+                Image(systemName: symbol)
+            } else {
+                Image(systemName: "person.2")
+            }
+        }
     }
 
     @ViewBuilder
@@ -100,7 +137,7 @@ struct MessagesPickerMenu: View {
                 .font(.appSystem(size: 13, weight: .semibold))
             Image(systemName: "chevron.down")
                 .font(.appSystem(size: 9, weight: .bold))
-            if otherTabUnread {
+            if otherUnread {
                 unreadDot.padding(.leading, 2)
             }
         }
@@ -111,9 +148,9 @@ struct MessagesPickerMenu: View {
 
     @ViewBuilder
     private var unreadDot: some View {
-        if otherTabUnread {
+        if otherUnread {
             Circle()
-                .fill(Color.havenPurple)
+                .fill(Color.red)
                 .frame(width: 8, height: 8)
                 .accessibilityHidden(true)
         }
@@ -123,7 +160,7 @@ struct MessagesPickerMenu: View {
 extension MessagesTab {
     var title: String {
         switch self {
-        case .direct: return String(localized: "Direct")
+        case .direct: return String(localized: "DM")
         case .groups: return String(localized: "Groups")
         }
     }
