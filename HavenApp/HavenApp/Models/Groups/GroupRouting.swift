@@ -34,7 +34,7 @@ enum GroupRouting {
 
     enum Verdict: Equatable { case accept, wait, drop }
 
-    /// Group metadata, admins and members (39000-39002) are the relay's
+    /// Group metadata, admins, members and voice participants (39000-39002, 39004) are the relay's
     /// word, so they count only when the relay's key signed them; a 39002
     /// signed by anyone else could fake a "Joined". Other kinds pass.
     static func verdict(for event: GroupWireEvent, relayKey: RelayKey) -> Verdict {
@@ -59,8 +59,11 @@ enum GroupRouting {
         return admins?.contains { $0.pubkey == event.pubkey } == true
     }
 
+    /// 39004 (who is live in the voice room) is the relay's word too: a
+    /// stranger's 39004 could show faces in a room they aren't in.
     static func isRelayState(_ kind: Int) -> Bool {
         kind == GroupKinds.metadata || kind == GroupKinds.admins || kind == GroupKinds.members
+            || kind == GroupKinds.livekitParticipants
     }
 
     /// The relay's key from a NIP-11 document: `self` (the NIP-29 signing key) first, then `pubkey`.
