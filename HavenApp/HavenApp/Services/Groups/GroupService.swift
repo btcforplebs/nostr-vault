@@ -34,6 +34,12 @@ final class GroupService: ObservableObject {
         var metadataLoaded = false
         /// Why the relay won't show this group (its CLOSED reason), shown on the row.
         var problem: String?
+        /// The group's voice room from its 39000, and who is in it (39004)
+        /// (`GroupService+Voice.swift`).
+        var voice: GroupVoiceSupport?
+        var voiceParticipants: [String]?
+        /// The newest 39000's tags, resent whole by an admin's 9002 edit.
+        var metadataTags: [[String]]?
     }
 
     /// A message of ours that hasn't come back from the relay yet.
@@ -387,6 +393,9 @@ final class GroupService: ObservableObject {
             outgoing[event.id] = nil
         case GroupKinds.metadata:
             if let info = GroupInfo(event: event, ref: ref) { states[ref]?.info = info }
+            receiveVoice(event, ref: ref, relayKey: sockets[ref.relayURL]?.relayKey ?? .unknown)
+        case GroupKinds.livekitParticipants:
+            receiveVoice(event, ref: ref, relayKey: sockets[ref.relayURL]?.relayKey ?? .unknown)
         case GroupKinds.admins:
             if let list = GroupMember.list(from: event, ref: ref) {
                 states[ref]?.admins = list

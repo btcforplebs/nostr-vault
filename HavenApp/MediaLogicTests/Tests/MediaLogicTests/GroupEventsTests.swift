@@ -78,7 +78,7 @@ final class GroupEventsTests: XCTestCase {
         XCTAssertEqual(GroupFrames.contentFilter(ref)["#h"] as? [String], ["studygroup1"])
         XCTAssertNil(GroupFrames.contentFilter(ref)["#d"])
         XCTAssertEqual(GroupFrames.metadataFilter(ref)["#d"] as? [String], ["studygroup1"])
-        XCTAssertEqual(GroupFrames.metadataFilter(ref)["kinds"] as? [Int], [39000, 39001, 39002])
+        XCTAssertEqual(GroupFrames.metadataFilter(ref)["kinds"] as? [Int], [39000, 39001, 39002, 39004])
         XCTAssertNil(GroupFrames.metadataFilter(ref)["#h"])
         XCTAssertEqual(GroupFrames.membershipFilter(ref, member: me.uppercased(), since: 7)["#p"] as? [String], [me])
     }

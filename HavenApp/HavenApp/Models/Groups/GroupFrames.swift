@@ -52,9 +52,10 @@ enum GroupFrames {
         return filter
     }
 
-    /// Name, admins and members.
+    /// Name, admins, members, and who is in the voice room (39004).
     static func metadataFilter(_ ref: GroupRef) -> [String: Any] {
-        ["kinds": [GroupKinds.metadata, GroupKinds.admins, GroupKinds.members], "#d": [ref.groupId]]
+        ["kinds": [GroupKinds.metadata, GroupKinds.admins, GroupKinds.members, GroupKinds.livekitParticipants],
+         "#d": [ref.groupId]]
     }
 
     /// The relay adding (9000) or removing (9001) `member`, after a join or leave.

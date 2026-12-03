@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// A group's name, about, admins and members, read-only (groups rebuild
-/// A3; no admin actions in v1), and Leave. Android twin:
+/// A group's name, about, admins and members (groups rebuild A3), the
+/// admins' Voice room switch (group audio G3), and Leave. Android twin:
 /// ui/screens/groups/GroupInfoScreen.kt.
 struct GroupInfoView: View {
     let ref: GroupRef
@@ -39,6 +39,8 @@ struct GroupInfoView: View {
                         .foregroundColor(.secondary)
                 }
             }
+
+            GroupVoiceRoomSwitch(ref: ref)
 
             Section("Admins") {
                 people(state?.admins, hidden: "The relay doesn't show this group's admins.")

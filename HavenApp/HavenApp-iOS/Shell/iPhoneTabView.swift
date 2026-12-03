@@ -125,6 +125,13 @@ struct iPhoneTabView: View {
     @ViewBuilder
     private var dock: some View {
         VStack(spacing: 6) {
+            // In a group voice room (group audio G3): the same capsule row,
+            // above the music, so it never covers a screen's header.
+            ChromeFold(anchor: .bottomLeading) {
+                GroupVoiceInRoomBar().environmentObject(nostrService)
+            }
+            .padding(.leading, 12)
+            .padding(.trailing, max(12, buttonRow.reservedWidth))
             // Leaves room on the right for the screen's floating button
             // (Post, Blossom, Relay), which drops level with it.
             // Folds away with the floating button as the bar shrinks;
