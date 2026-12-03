@@ -21,6 +21,8 @@ import javax.inject.Inject
 class GroupsViewModel @Inject constructor(
     val groups: GroupService,
     private val nostrService: NostrService,
+    /** Where a group photo goes up (GroupPhotoUpload). */
+    val blossomService: com.nostrvault.service.BlossomService,
 ) : ViewModel() {
     val entries: StateFlow<List<GroupList10009.Entry>> = groups.entries
     val states: StateFlow<Map<GroupRef, GroupService.GroupState>> = groups.states

@@ -20,6 +20,9 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.combinedClickable
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -117,18 +120,31 @@ fun GroupChatScreen(
     LaunchedEffect(listed) { if (listed) wasListed = true else if (wasListed) onBack() }
     LaunchedEffect(items.size) { if (items.isNotEmpty()) listState.animateScrollToItem(items.size - 1) }
 
+    // One photo per message (step 6): picked, then uploaded when Send is tapped.
+    var photo by remember { mutableStateOf<android.net.Uri?>(null) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> if (uri != null) photo = uri }
+
     fun send() {
         val text = draft.text
-        if (text.isBlank() || sending || !viewModel.canSign) return
+        val picked = photo
+        if ((text.isBlank() && picked == null) || sending || !viewModel.canSign) return
         draft = TextFieldValue("")
+        photo = null
         sendError = null
         sending = true
         scope.launch {
-            // A failure before anything went out gives the words back; after that the bubble carries it.
-            // A mention in a group also tags its person (MessageMentionQuery.groupPTags).
-            viewModel.groups.sending.send(text, ref, MessageMentionQuery.groupPTags(text))?.let { why ->
+            // A failure before anything went out gives the words (and photo) back; after that the bubble carries it.
+            val uploaded = picked?.let { GroupPhotoUpload.upload(context, it, viewModel.blossomService) }
+            val why = if (picked != null && uploaded == null) "Couldn't upload the photo."
+                // A mention in a group also tags its person (MessageMentionQuery.groupPTags); a photo adds its imeta.
+                else viewModel.groups.sending.send(
+                    GroupPhotoUpload.content(text, uploaded), ref, MessageMentionQuery.groupPTags(text), listOfNotNull(uploaded?.imeta()),
+                )
+            if (why != null) {
                 sendError = why
                 if (draft.text.isEmpty()) draft = TextFieldValue(text, TextRange(text.length))
+                if (photo == null) photo = picked
             }
             sending = false
         }
@@ -249,7 +265,11 @@ fun GroupChatScreen(
                 draft = draft,
                 onDraft = { draft = it },
                 canSign = viewModel.canSign,
-                canSend = viewModel.canSign && !sending && draft.text.isNotBlank(),
+                canSend = viewModel.canSign && !sending && (draft.text.isNotBlank() || photo != null),
+                photo = photo,
+                uploading = sending,
+                onPickPhoto = { photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                onRemovePhoto = { photo = null },
                 error = sendError,
                 onSend = ::send,
             )
@@ -266,6 +286,10 @@ private fun GroupComposer(
     canSend: Boolean,
     error: String?,
     onSend: () -> Unit,
+    photo: android.net.Uri? = null,
+    uploading: Boolean = false,
+    onPickPhoto: () -> Unit = {},
+    onRemovePhoto: () -> Unit = {},
 ) {
     val accent = LocalNostrVaultColors.current.primary
     Column(Modifier.fillMaxWidth().background(WindowBackground).navigationBarsPadding().padding(horizontal = 14.dp, vertical = 8.dp)) {
@@ -274,7 +298,11 @@ private fun GroupComposer(
             Text(GroupSending.READ_ONLY, color = SecondaryText, fontSize = 13.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
             return@Column
         }
+        if (photo != null) GroupComposerPhoto(photo, onRemovePhoto)
         Row(verticalAlignment = Alignment.Bottom) {
+            IconButton(onClick = onPickPhoto, enabled = !uploading, modifier = Modifier.size(44.dp)) {
+                Icon(NostrVaultIcons.Media, "Add a photo", tint = accent)
+            }
             TextField(
                 value = draft,
                 onValueChange = onDraft,
@@ -336,11 +364,14 @@ private fun GroupBubble(
             if (!fromMe && sender != null) {
                 Text(senderName, color = SecondaryText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 6.dp))
             }
+            // A photo's link draws as the photo (step 6); the words stay below it.
+            val parts = remember(text) { com.nostrvault.ui.screens.dm.DMAttachment.split(text) }
+            GroupBubblePhotos(parts.images, Modifier.padding(bottom = 4.dp))
             val bg = if (fromMe) Modifier.background(Brush.linearGradient(listOf(colors.primary, colors.primary.copy(alpha = 0.85f))), shape)
                 else Modifier.background(SecondaryGroupedBg, shape)
             // Known people's mentions are tappable names (MessageMentions). Long press: react or copy.
-            MessageMentionText(
-                text = text, profiles = profiles, onProfileClick = onProfileClick,
+            if (parts.text.isNotEmpty() || parts.images.isEmpty()) MessageMentionText(
+                text = parts.text, profiles = profiles, onProfileClick = onProfileClick,
                 color = if (fromMe) OnAccent else PrimaryText, fontSize = 15.sp,
                 // Ours still on the way (or not sent) is dimmed, as on Apple.
                 modifier = Modifier.alpha(if (state == null) 1f else 0.6f).clip(shape)
@@ -351,7 +382,7 @@ private fun GroupBubble(
             MessageReactMenu(
                 expanded = menuOpen,
                 onDismiss = { menuOpen = false },
-                copyText = text,
+                copyText = parts.text.takeIf { it.isNotEmpty() },
                 canReact = onReact != null,
                 onPick = { content, tag -> onReact?.invoke(content, tag) },
             )
