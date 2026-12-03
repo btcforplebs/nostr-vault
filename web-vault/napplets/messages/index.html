@@ -55,6 +55,13 @@
   .b.pending { opacity: .7; }
   .b .mention { font: inherit; color: var(--accent); background: none; border: 0; padding: 0; min-height: 0; cursor: pointer; }
   .b.mine .mention { color: inherit; text-decoration: underline; }
+  .b { position: relative; }
+  .b.has-reactions { margin-top: 16px; }
+  .b .chips { position: absolute; top: -16px; right: -6px; display: flex; gap: 3px; flex-wrap: wrap; justify-content: flex-end; max-width: 220px; white-space: normal; }
+  .b.mine .chips { right: auto; left: -6px; justify-content: flex-start; }
+  .b .chip { display: inline-flex; align-items: center; gap: 2px; min-height: 24px; padding: 1px 7px; border-radius: 999px; background: var(--s3); color: var(--text); font: 600 13px/1.2 inherit; border: 2px solid var(--bg); }
+  .b .chip.me { background: var(--accent); color: var(--on-accent); }
+  .b .chip .n { font-size: 12px; }
   .b .mention.stub { cursor: auto; color: inherit; opacity: .75; }
   .b .again { display: flex; gap: 10px; margin-top: 4px; font-size: 12px; }
   .b .again button { min-height: 28px; padding: 0 10px; font-size: 12px; background: rgb(0 0 0 / .25); border-color: transparent; color: inherit; }
@@ -176,7 +183,10 @@ const peopleHint = (q, isKey, people, looking) => {
   if (!t || isKey || people.length) return ""
   return looking ? "Looking…" : `No one found for “${t}”. Paste their npub, nprofile or hex public key instead.`
 }
-const bubbleKey = (m, load) => `${m.id}|${m.status ?? ""}|${m.retrying ? 1 : 0}|${load ? 1 : 0}|${Object.keys(m.names ?? {}).join()}`
+const bubbleKey = (m, load) => `${m.id}|${m.status ?? ""}|${m.retrying ? 1 : 0}|${load ? 1 : 0}|${Object.keys(m.names ?? {}).join()}|${chipsKey(m.reactions)}`
+/** The shell's chips for a message (its `reactions`), checked: an emoji or :shortcode: of at most 64 characters, a count. */
+const chipsOf = list => (Array.isArray(list) ? list : []).filter(c => typeof c?.emoji === "string" && [...c.emoji].length <= 64 && Number.isInteger(c.count) && c.count > 0).slice(0, 20)
+const chipsKey = list => chipsOf(list).map(c => `${c.emoji}${c.count}${c.mine ? "*" : ""}`).join(",")
 // nostr:npub / nostr:nprofile in a message's text (NIP-21/27).
 const MENTION = /(nostr:(?:npub|nprofile)1[02-9ac-hj-np-z]+)/i
 /** Text -> [{ text } | { pubkey, name }]: a mention of someone whose name the shell sent (the message's `names`: people
@@ -326,6 +336,15 @@ function drawThread(toEnd) {
     b.dataset.id = m.id
     if (!mine && isRoomId(open)) b.append(el("b", "from", nameOf(m.senderPubkey))) // a room: whose message it is
     fill(b, m.content, mine || follows.get(m.senderPubkey), m.names)
+    // Reactions on its corner, as the classic thread's chips (ReactionChips.jsx); a custom emoji stays its :shortcode:
+    // (this frame loads no pictures of its own).
+    const chips = chipsOf(m.reactions)
+    if (chips.length) {
+      b.classList.add("has-reactions")
+      const row = el("div", "chips"); row.setAttribute("role", "group"); row.setAttribute("aria-label", "Reactions")
+      for (const c of chips) { const chip = el("span", `chip${c.mine ? " me" : ""}`, c.emoji); if (c.count > 1) chip.append(el("span", "n", String(c.count))); chip.setAttribute("aria-label", `${c.emoji} ${c.count}${c.mine ? ", you reacted" : ""}`); row.append(chip) }
+      b.append(row)
+    }
     b.append(el("time", "", m.status === "failed" ? (m.retrying ? "Sending again…" : `Not sent${m.missed?.length ? ` to ${m.missed.map(nameOf).join(", ")}` : ""}`) : new Date(m.createdAt * 1000).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })))
     // The classic thread's "Not sent · Try again · Remove" (ConversationScreen.jsx).
     if (m.status === "failed" && mine && !m.retrying) {

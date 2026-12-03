@@ -45,9 +45,10 @@ test("a message wrapped for the other person opens for them, and the self-copy o
   assert.ok(!JSON.stringify(toB).includes("hello B") && !JSON.stringify(toA).includes("hello B"), "no plaintext in a wrap")
 
   const got = await unwrap(toB, cryptoOf(B), pk(B))
-  assert.deepEqual(got, { id: toB.id, from: pk(A), peer: pk(A), content: "hello B", at: rumor.created_at, legacy: false })
+  // rid: the rumor's own id, the same on both copies (what a reaction names, msg-reactions.js).
+  assert.deepEqual(got, { id: toB.id, rid: rumor.id, from: pk(A), peer: pk(A), content: "hello B", at: rumor.created_at, legacy: false })
   const mine = await unwrap(toA, cryptoOf(A), pk(A))
-  assert.deepEqual(mine, { id: toA.id, from: pk(A), peer: pk(B), content: "hello B", at: rumor.created_at, legacy: false })
+  assert.deepEqual(mine, { id: toA.id, rid: rumor.id, from: pk(A), peer: pk(B), content: "hello B", at: rumor.created_at, legacy: false })
   // C's signer can't decrypt B's wrap: that's the signer failing, which unwrap reports rather than hides.
   await assert.rejects(unwrap(toB, cryptoOf(C), pk(C)), e => e.refused === true)
 })

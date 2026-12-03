@@ -10,7 +10,7 @@ import { ago } from "../components/time.js"
 import { useBlocks } from "../components/useBlocks.js"
 import { fetchProfiles } from "../net/profiles.js"
 import { DEFAULT_RELAYS, PROFILE_RELAYS, uniq } from "../net/pool.js"
-import { dmPrefill, dropFailed, hasLegacy, sendMessage, sendFailure, threadShown, warmDmRelays } from "../net/dms.js"
+import { dmPrefill, dropFailed, getMessages, hasLegacy, sendMessage, sendFailure, threadShown, warmDmRelays } from "../net/dms.js"
 import { preparePhoto } from "../net/dm-photo.js"
 import { encryptedPhoto } from "../net/dm-file.js"
 import { prepareVideo, isVideoFile } from "../net/dm-video.js"
@@ -23,6 +23,8 @@ import { useKeyboardFrame } from "../components/keyboard-frame.js"
 import { SECRET_KEY_BLOCKED, containsSecretKey } from "../net/secret-key-leak.js"
 import { MissedNames, PeerFace, PeerName } from "../components/DmPeer.jsx"
 import { isRoom, membersOf } from "../net/dm-room.js"
+import { ReactionChips } from "../components/ReactionChips.jsx"
+import { dmReactionsFor } from "../net/msg-reactions.js"
 
 /** Return sends, as on the Mac app and every desktop chat; Shift or Option + Return is a new line. On a touch screen
  *  Return is a new line and Send is the button, as on the iPhone. Never mid-composition (an IME's Return picks a word). */
@@ -65,6 +67,8 @@ export function ConversationScreen({ ctx, peer }) {
   const isBlocked = members.length > 0 && members.every(pk => blocked.has(pk))
   const rows = threadShown(messages, peer, { blocked, me })
   const followsPk = pk => ctx.account.follows.includes(pk)
+  // Reactions in this conversation (kind 7 rumors, dms.js `reactions`), as chips on the message each names.
+  const chipsOf = dmReactionsFor(getMessages().reactions, peer, { me, blocked })
 
   useEffect(() => { const { text: t, hash } = dmPrefill(); if (t) history.replaceState(history.state, "", hash) }, [])
   useEffect(() => { fetchProfiles(ctx.vault, members, uniq([...ctx.account.relays.read, ...DEFAULT_RELAYS, ...PROFILE_RELAYS])).catch(() => {}) }, [peer])
@@ -132,7 +136,7 @@ export function ConversationScreen({ ctx, peer }) {
         {!rows.length && !note && (loaded ? <p class="empty">Start a conversation</p> : <BubbleSkeletons />)}
         {rows.map(m => {
           const bubble = (
-          <div key={m.from === me ? m.id : undefined} data-id={m.from === me ? m.id : undefined} class={`dm-bubble${m.from === me ? " mine" : ""}${m.pending ? " pending" : ""}${m.failed ? " failed" : ""}`}>
+          <div key={m.from === me ? m.id : undefined} data-id={m.from === me ? m.id : undefined} class={`dm-bubble${m.from === me ? " mine" : ""}${m.pending ? " pending" : ""}${m.failed ? " failed" : ""}${chipsOf(m.rid).length ? " has-reactions" : ""}`}>
             {/* depth={1} stops DM text building quote cards, which would query relays the sender names and write
                 into /feed; dm keeps video links as links and names only people already in memory (no profile fetch), and a stranger’s
                 images wait for a tap. */}
@@ -141,6 +145,7 @@ export function ConversationScreen({ ctx, peer }) {
             {m.failed
               ? <span class="dm-meta dm-failed" role="alert">Not sent<MissedNames missed={m.missed} /> · <button type="button" class="link" onClick={() => m.resend().catch(err => setStatus(sendFailure(err)))}>Try again</button> · <button type="button" class="link" onClick={() => dropFailed(m.id)}>Remove</button></span>
               : <span class="dm-meta">{m.pending ? "Sending…" : ago(m.at)}{m.legacy ? " · NIP-04" : ""}</span>}
+            <ReactionChips chips={chipsOf(m.rid)} mine={m.from === me} load={from => from.every(pk => pk === me || followsPk(pk))} />
           </div>
           )
           // Their messages carry their face at the bubble's foot (DMThreadView's 28 pt avatar). A stranger's picture

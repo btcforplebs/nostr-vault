@@ -199,6 +199,7 @@ export function shellDeps(ctx, { ask, saveGrant, bus, storage = idbNappletStorag
     dm: dm && {
       me: ctx.session.pubkey,
       messages: () => getMessages().messages,
+      reactions: () => getMessages().reactions,
       blocked: dm.blocked, trusted: dm.trusted, unread: dm.unread,
       searchName: dm.searchName ?? (() => ""), follows: dm.follows ?? (() => false), lookup: dm.lookup ?? (() => {}),
       profile: pk => getProfile(pk),

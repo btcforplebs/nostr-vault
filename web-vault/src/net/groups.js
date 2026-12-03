@@ -19,7 +19,7 @@ import { allowAuthRetry, forgetAuthRetry, setGroupRelays, SIGN_IN_FAILED } from 
 import { latestList } from "./list-edit.js"
 import { checkSigned } from "./sync.js"
 import {
-  GROUP_KINDS, chatTags, confirmsMember, contentFilter, groupHost, groupRef, groupInfo, groupKey, groupMembers, groupMessage,
+  GROUP_KINDS, chatTags, confirmsMember, contentFilter, reactionFilter, groupReaction, groupHost, groupRef, groupInfo, groupKey, groupMembers, groupMessage,
   GROUP_REF_ERRORS, insertMessage, isAuthRequired, isDuplicate, joinTags, leaveTags, membershipFilter, metadataFilter, relayReason,
 } from "./group-ref.js"
 import { listEntries, loadGroupStore, saveGroupStore, writeGroupList } from "./groups-list.js"
@@ -94,7 +94,7 @@ export function joinMachine() {
 
 // `voice`: the room from the relay-signed 39000 (groups-voice.js voiceSupport), null until one arrives; `voiceHere`: the
 // pubkeys of the relay-signed 39004, null until one arrives.
-const blankGroup = () => ({ messages: [], info: null, admins: null, members: null, loaded: false, metadataLoaded: false, problem: "", voice: null, voiceHere: null })
+const blankGroup = () => ({ messages: [], reactions: new Map(), info: null, admins: null, members: null, loaded: false, metadataLoaded: false, problem: "", voice: null, voiceHere: null })
 let S = fresh("")
 function fresh(me) {
   return {
@@ -245,7 +245,7 @@ function watch(ref, content) {
   group(ref)
   const has = role => [...l.subs.values()].some(s => s.role === role && groupKey(s.ref) === k)
   if (!has("metadata")) subscribe(l, ref, "metadata", [metadataFilter(ref)])
-  if (content && !has("content")) subscribe(l, ref, "content", [contentFilter(ref)])
+  if (content && !has("content")) subscribe(l, ref, "content", [contentFilter(ref), reactionFilter(ref)])
   open(l)
 }
 
@@ -439,7 +439,7 @@ const relayKnown = url => !!S.signers.get(url)?.pk
 function receive(ev, s) {
   const ref = s.ref, g = group(ref)
   // A keyless relay's 39000 still names the group (display only); nothing else of its own is believed.
-  if (ev.kind !== GROUP_KINDS.chat && !fromRelay(ev, ref.relay) && !(ev.kind === GROUP_KINDS.metadata && !relayKnown(ref.relay))) return
+  if (ev.kind !== GROUP_KINDS.chat && ev.kind !== GROUP_KINDS.reaction && !fromRelay(ev, ref.relay) && !(ev.kind === GROUP_KINDS.metadata && !relayKnown(ref.relay))) return
   switch (ev.kind) {
     case GROUP_KINDS.chat: {
       const m = s.role === "content" && groupMessage(ev, ref, S.me)
@@ -447,6 +447,13 @@ function receive(ev, s) {
       const next = insertMessage(g.messages, m)
       if (next !== g.messages) { g.messages = next; g.problem = "" }
       S.outgoing.delete(ev.id)
+      break
+    }
+    // A chip on the message it names (msg-reactions.js), never a message of its own.
+    case GROUP_KINDS.reaction: {
+      const r = s.role === "content" && groupReaction(ev, ref)
+      if (!r || g.reactions.has(r.id)) return
+      g.reactions.set(r.id, r)
       break
     }
     case GROUP_KINDS.metadata: {
