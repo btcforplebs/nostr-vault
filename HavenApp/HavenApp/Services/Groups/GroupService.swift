@@ -40,6 +40,8 @@ final class GroupService: ObservableObject {
         var voiceParticipants: [String]?
         /// The newest 39000's tags, resent whole by an admin's 9002 edit.
         var metadataTags: [[String]]?
+        /// Kind 7 reactions to its messages, by message id.
+        var reactions = MessageReactionSet()
     }
 
     /// A message of ours that hasn't come back from the relay yet.
@@ -272,7 +274,7 @@ final class GroupService: ObservableObject {
         if content, !subscriptions.values.contains(where: { $0.ref == ref && $0.role == .content }) {
             let id = subId("gc")
             subscriptions[id] = (ref, .content)
-            socket.subscribe(id, filters: [GroupFrames.contentFilter(ref)])
+            socket.subscribe(id, filters: [GroupFrames.contentFilter(ref), GroupFrames.reactionFilter(ref)])
         }
         socket.open()
     }
@@ -391,6 +393,12 @@ final class GroupService: ObservableObject {
             guard role == .content, let message = GroupMessage(event: event, ref: ref, me: account) else { return }
             if states[ref]?.timeline.insert(message) == true { states[ref]?.problem = nil }
             outgoing[event.id] = nil
+        case GroupKinds.reaction:
+            // Its `h` must be this group, like a message's.
+            guard role == .content, event.firstTagValue("h") == ref.groupId,
+                  let reaction = MessageReaction(id: event.id, pubkey: event.pubkey, content: event.content,
+                                                 tags: event.tags, createdAt: Int64(event.createdAt)) else { return }
+            states[ref]?.reactions.insert(reaction)
         case GroupKinds.metadata:
             if let info = GroupInfo(event: event, ref: ref) { states[ref]?.info = info }
             receiveVoice(event, ref: ref, relayKey: sockets[ref.relayURL]?.relayKey ?? .unknown)

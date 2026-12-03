@@ -79,7 +79,8 @@ extension DMService {
             let isNIP46 = ConfigService.shared.config.activeSigningMode() == "nip46"
             let recipientPrivkey: String? = isNIP46 ? nil : try await activePrivateKey()
 
-            let (senderPubkey, content, timestamp, rumorTags) = try await NIP17Service.unwrapGiftWrapAsync(event, recipientPrivkey: recipientPrivkey)
+            let opened = try await NIP17Service.unwrapGiftWrapAsync(event, recipientPrivkey: recipientPrivkey)
+            let (senderPubkey, content, timestamp, rumorTags) = (opened.senderPubkey, opened.content, opened.timestamp, opened.rumorTags)
 
             // Re-check after async decryption
             guard self.switchGeneration == generation else { return }
@@ -98,12 +99,20 @@ extension DMService {
                 .map { $0[1] }
             let counterpartyPubkey = DMRoom.id(sender: senderPubkey, pTags: rumorPTagPubkeys, me: ownPubkey)
 
+            // A reaction goes on its message, never in the list (DMService+Reactions).
+            if opened.kind == 7 {
+                receiveReaction(opened, wrapId: event.id, in: counterpartyPubkey)
+                refusedWraps.answered(event.id)
+                return
+            }
+
             let message = DMMessage(
                 id: event.id,
                 senderPubkey: senderPubkey,
                 content: content,
                 timestamp: timestamp,
-                isFromMe: isFromMe
+                isFromMe: isFromMe,
+                rumorId: opened.rumorId
             )
             // Kept even from a blocked sender (hidden, not lost), but never unread.
             // Nor into the thread open on screen (DMUnreadRule).
@@ -149,6 +158,7 @@ extension DMService {
                     unreadCount: unread ? 1 : 0
                 )
                 conversations.append(conversation)
+                adoptParkedReactions(counterpartyPubkey)
             }
 
             sortConversations()

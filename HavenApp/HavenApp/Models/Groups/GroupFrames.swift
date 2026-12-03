@@ -52,6 +52,12 @@ enum GroupFrames {
         return filter
     }
 
+    /// Reactions (kind 7) to the chat, in the same REQ as the chat but a
+    /// filter of their own, so they never use up the message history's limit.
+    static func reactionFilter(_ ref: GroupRef, limit: Int = 500) -> [String: Any] {
+        ["kinds": [GroupKinds.reaction], "#h": [ref.groupId], "limit": limit]
+    }
+
     /// Name, admins, members, and who is in the voice room (39004).
     static func metadataFilter(_ ref: GroupRef) -> [String: Any] {
         ["kinds": [GroupKinds.metadata, GroupKinds.admins, GroupKinds.members, GroupKinds.livekitParticipants],
