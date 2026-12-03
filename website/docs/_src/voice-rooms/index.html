@@ -1,0 +1,87 @@
+<!--page
+{
+  "title": "Voice rooms",
+  "nav": "Voice rooms",
+  "section": "use",
+  "order": 2.8,
+  "eyebrow": "Using the app",
+  "h1": "Talk in a group's <span>voice room</span>",
+  "lede": "A group can have a voice room. Members join from the group chat and talk; anyone else can listen in an open group.",
+  "description": "How Nostr Vault voice rooms work: which groups have one, who can talk and who can only listen, who runs the server, what it can hear, and which other Nostr apps join the same room.",
+  "checked": "Nostr Vault master, December 2026 (web checked live with Flotilla; Apple and Android checked on a simulator and an emulator)",
+  "labels": {
+    "ios": ["Voice room", "Join", "Open"],
+    "android": ["Voice room", "Join", "Open"],
+    "web": ["Voice room", "Join", "Open"]
+  }
+}
+-->
+
+<section id="what">
+<h2>What a voice room is</h2>
+<p>A voice room is a live audio call that belongs to a group chat. The group is the room: one group has at most one
+    room, and you join it from the group's chat. Voice rooms are audio only, and you can be in one room at a time.</p>
+<p>Only some groups have one. The group's relay turns it on, and the group chat then shows a
+    <strong>Voice room</strong> bar at the top with <strong>Join</strong>. If you don't see the bar, that group has no
+    room, or its relay doesn't run voice rooms.</p>
+<p>Steps for each app: <a class="inline" href="/docs/voice-rooms/apple/">iPhone, iPad and Mac</a>,
+    <a class="inline" href="/docs/voice-rooms/android/">Android</a>,
+    <a class="inline" href="/docs/voice-rooms/web/">web</a>.</p>
+</section>
+
+<section id="who">
+<p class="eyebrow">Talking and listening</p>
+<h2>Who can talk</h2>
+<ul>
+    <li><strong>Members</strong> of the group can talk. Your microphone is on when you join, so mute first if you
+        only want to listen.</li>
+    <li><strong>Anyone else</strong> can listen in an open (public) group, if the relay allows it. The app says
+        you're listening and has no Unmute button. Join the group to talk.</li>
+    <li>A <strong>private</strong> group's room is for members only.</li>
+</ul>
+<p>Who can do what is the relay's decision, not the app's. The app shows what the relay allowed.</p>
+</section>
+
+<section id="server">
+<p class="eyebrow">Privacy</p>
+<h2>Who runs the room, and what it can hear</h2>
+<p>The group's own relay runs the room on a voice server (LiveKit). Nostr Vault runs no voice server. To let you in,
+    the app signs a one-time sign-in with your account's key (never your mesh key) and sends it to the group's
+    relay, which answers with a pass for the room.</p>
+<ul>
+    <li><strong>The voice server can hear the audio.</strong> Audio is encrypted on its way to the server, but the
+        server itself can listen. The room screen says so. Don't say anything there you wouldn't say in the group
+        chat.</li>
+    <li>The voice server sees your IP address, like any call server.</li>
+    <li>Nothing is recorded by Nostr Vault, and joining a room posts nothing to your profile.</li>
+</ul>
+</section>
+
+<section id="others">
+<p class="eyebrow">Other apps</p>
+<h2>Joining with people on other apps</h2>
+<p>Voice rooms follow the NIP-29 voice room standard, so people on other Nostr group apps that use it join the
+    same room. We checked this live on December 3, 2026 with <strong>Flotilla</strong>, on fiatjaf's pyramid relay:</p>
+<ul>
+    <li>Nostr Vault (web) and Flotilla saw each other in the room, with the same people listed in both.</li>
+    <li>A member on either app was heard by a listener on the other. Mute on either side stopped the audio, and
+        Unmute brought it back.</li>
+    <li>A non-member got listen-only on both apps.</li>
+    <li>Not checked yet: two members talking to each other at the same time across the two apps.</li>
+</ul>
+</section>
+
+<section id="known">
+<p class="eyebrow">Known gaps</p>
+<h2>What doesn't work yet</h2>
+<ul>
+    <li><strong>"Nobody here yet" can be wrong.</strong> Before you join, the bar counts people from a list the
+        relay publishes. Some relays don't publish it (fiatjaf's pyramid relay on its hosted voice server didn't in
+        our checks), so the bar can say nobody is there while people are talking. Join to see who is in the room.
+        The web app now just says <strong>Voice room</strong> when the relay hasn't sent the list.</li>
+    <li>No video or screen sharing. Other apps can send video into the same room; Nostr Vault only plays the
+        audio.</li>
+    <li>Turning a group's room on or off is only on iPhone, iPad and Mac, and only for the group's admins.</li>
+    <li>Audio is not end-to-end encrypted (see <a class="inline" href="#server">above</a>).</li>
+</ul>
+</section>

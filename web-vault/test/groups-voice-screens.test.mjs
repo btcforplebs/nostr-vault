@@ -36,7 +36,9 @@ test("no bar unless the relay's 39000 says there is a room", () => {
 test("the bar: who is in it from the 39004, at most five faces, Join; Open when this page is in this room", () => {
   const here = ["1", "2", "3", "4", "5", "6", "7"].map(p)
   assert.deepEqual(voiceBarLine({ voice: { hasRoom: true }, voiceHere: null }, ref, null),
-    { label: "Voice room, nobody in it", faces: [], more: 0, inRoom: false })
+    { label: "Voice room", faces: [], more: 0, inRoom: false }, "no 39004 yet: who is in it is unknown, not nobody")
+  assert.deepEqual(voiceBarLine({ voice: { hasRoom: true }, voiceHere: [] }, ref, null),
+    { label: "Voice room, nobody in it", faces: [], more: 0, inRoom: false }, "the relay's own empty 39004")
   const l = voiceBarLine({ voice: { hasRoom: true }, voiceHere: here }, ref, null)
   assert.equal(l.label, "7 in the voice room"); assert.equal(l.faces.length, 5); assert.equal(l.more, 2)
   const room = { ref, phase: "live", here: [p("a"), p("b")] }

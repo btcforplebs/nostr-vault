@@ -1,0 +1,61 @@
+<!--page
+{
+  "title": "Voice rooms on Android",
+  "nav": "Voice rooms: Android",
+  "section": "use",
+  "order": 2.82,
+  "eyebrow": "Voice rooms",
+  "h1": "Voice rooms on <span>Android</span>",
+  "lede": "Join a group's voice room from its chat, mute, and leave from the room or the notification.",
+  "description": "How to join, mute and leave a group voice room in Nostr Vault for Android.",
+  "checked": "Nostr Vault master on an Android emulator (listen-only join, member talking once), December 2026",
+  "labels": {
+    "android": ["Groups", "Voice room", "Join", "Joining…", "Open", "Mute", "Unmute", "Muted", "Leave", "Listening only: the relay lets members talk.", "Allow the microphone to talk.", "Reconnecting…", "Try again", "You're in the voice room", "No one in the room yet"]
+  }
+}
+-->
+
+<section id="join">
+<h2>Join a room</h2>
+<ol>
+    <li>Open <strong>Messages</strong>, then the <strong>Groups</strong> tab, and open the group.</li>
+    <li>If the group has a room, a <strong>Voice room</strong> bar is at the top of the chat, with the faces of who
+        is in it. Tap <strong>Join</strong>. It says <strong>Joining…</strong> for a moment.</li>
+    <li>Allow the microphone when asked. If you say no, you can still listen; the room says
+        <strong>Allow the microphone to talk.</strong></li>
+    <li>The room opens. It shows who is in it and who is talking.</li>
+</ol>
+<p>If joining fails, the bar says why. Tap <strong>Try again</strong>.</p>
+</section>
+
+<section id="in-room">
+<p class="eyebrow">In the room</p>
+<h2>Mute, leave and get back</h2>
+<ul>
+    <li><strong>Mute</strong> / <strong>Unmute</strong> in the room. You start unmuted.</li>
+    <li><strong>Leave</strong> in the room, or <strong>Leave</strong> on the notification.</li>
+    <li>While you're in a room, a notification (<strong>You're in the voice room</strong>) stays up. Tap it to go
+        back to the room. It keeps the room going when you switch apps or lock the phone.</li>
+    <li>In the group chat, the bar then says <strong>Open</strong> instead of Join.</li>
+    <li>If the connection drops, the room says <strong>Reconnecting…</strong> while it tries again.</li>
+    <li>Switching accounts leaves the room.</li>
+</ul>
+<p>If you're not a member of an open group, you can only listen: the room says <strong>Listening only: the relay
+    lets members talk.</strong> and there is no Unmute. Join the group to talk.</p>
+</section>
+
+<section id="not-checked">
+<p class="eyebrow">Not checked yet</p>
+<h2>What hasn't been tried on Android yet</h2>
+<ul>
+    <li>Mute and Unmute while talking as a member. Talking worked once on an emulator, but the app left the room
+        about 13 seconds later and the cause isn't known yet.</li>
+    <li>The notification's microphone/listening switch after the latest fix (it is meant to use the microphone
+        only while you're unmuted).</li>
+    <li>The room on a real phone.</li>
+    <li>There is no in-app "in a room" bar yet; the notification is the way back.</li>
+    <li>Turning a group's room on or off (not in the Android app yet).</li>
+    <li>The bar's <strong>No one in the room yet</strong> can be wrong when the relay doesn't list who is in the room
+        (see <a class="inline" href="/docs/voice-rooms/#known">known gaps</a>).</li>
+</ul>
+</section>

@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<!-- Built by website/docs/_tools/build.mjs from website/docs/_src/voice-rooms/index.html. Edit the source, then run the build. -->
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Voice rooms — Nostr Vault Docs</title>
+    <meta name="description" content="How Nostr Vault voice rooms work: which groups have one, who can talk and who can only listen, who runs the server, what it can hear, and which other Nostr apps join the same room.">
+    <link rel="canonical" href="https://nostrvault.app/docs/voice-rooms/">
+    <meta name="theme-color" content="#000000">
+    <meta property="og:type" content="article">
+    <meta property="og:site_name" content="Nostr Vault">
+    <meta property="og:url" content="https://nostrvault.app/docs/voice-rooms/">
+    <meta property="og:title" content="Voice rooms — Nostr Vault Docs">
+    <meta property="og:description" content="How Nostr Vault voice rooms work: which groups have one, who can talk and who can only listen, who runs the server, what it can hear, and which other Nostr apps join the same room.">
+    <meta property="og:image" content="https://nostrvault.app/assets/og-image.jpg">
+    <meta name="twitter:card" content="summary_large_image">
+    <link rel="icon" type="image/png" href="/assets/haven_icon.png">
+    <link rel="apple-touch-icon" href="/assets/haven_icon.png">
+    <link rel="stylesheet" href="/style.css?v=20261101">
+    <link rel="stylesheet" href="/menu.css?v=20261025">
+    <link rel="stylesheet" href="/docs/docs.css?v=20261025">
+    <script src="/docs/docs.js?v=20261025" defer></script>
+    <script src="/menu.js?v=20261107" defer></script>
+</head>
+
+<body class="docs-body">
+
+    <nav>
+        <a class="logo" href="/" aria-label="Nostr Vault home">
+            <img src="/assets/haven_icon.png" alt="" width="32" height="32">
+            <span>NOSTR VAULT</span>
+        </a>
+        <div class="nav-links">
+            <a href="/#features">Features</a>
+            <a href="/#web">Web</a>
+            <a href="/#platforms">Download</a>
+            <a href="/docs/" aria-current="page">Docs</a>
+        </div>
+        <div class="actions">
+            <a href="/docs/" class="pill pill-docs">Docs</a>
+            <a href="/vault/" class="pill pill-web">Open web app</a>
+            <a href="https://github.com/btcforplebs/nostr-vault" class="pill pill-light">GitHub</a>
+        </div>
+    </nav>
+
+    <div class="docs-layout">
+        <aside class="docs-side" aria-label="Docs">
+            <button class="docs-menu" type="button" aria-expanded="false" aria-controls="docs-nav" hidden>Docs menu</button>
+            <div class="docs-search" hidden>
+                <input type="search" id="docs-q" placeholder="Search the docs" aria-label="Search the docs" autocomplete="off">
+                <ul class="docs-results" id="docs-results" role="listbox" hidden></ul>
+            </div>
+            <div class="docs-nav" id="docs-nav">
+                <p class="docs-nav-home"><a href="/docs/">Docs home</a></p>
+            <div class="docs-nav-group">
+                <p class="docs-nav-title">Get started</p>
+                <ul>
+                    <li><a href="/docs/start/iphone/">iPhone and iPad</a></li>
+                    <li><a href="/docs/start/android/">Android</a></li>
+                    <li><a href="/docs/start/mac/">Mac</a></li>
+                    <li><a href="/docs/start/web/">Web browser</a></li>
+                    <li><a href="/docs/start/linux/">Linux</a></li>
+                    <li><a href="/docs/start/raspberry-pi/">Raspberry Pi</a></li>
+                    <li><a href="/docs/start/umbrel/">Umbrel</a></li>
+                    <li><a href="/docs/start/start9/">Start9</a></li>
+                </ul>
+            </div>
+            <div class="docs-nav-group">
+                <p class="docs-nav-title">Keys and accounts</p>
+                <ul>
+                    <li><a href="/docs/keys/">Keys and accounts</a></li>
+                    <li><a href="/docs/keys/signers/">Signers</a></li>
+                    <li><a href="/docs/wallet/">Wallet</a></li>
+                </ul>
+            </div>
+            <div class="docs-nav-group">
+                <p class="docs-nav-title">Using the app</p>
+                <ul>
+                    <li><a href="/docs/feeds/">Feeds</a></li>
+                    <li><a href="/docs/messages/">Messages</a></li>
+                    <li><a href="/docs/notifications/">How notifications arrive</a></li>
+                    <li><a href="/docs/relays/">Relays</a></li>
+                    <li><a href="/docs/voice-rooms/" aria-current="page">Voice rooms</a></li>
+                    <li><a href="/docs/voice-rooms/apple/">Voice rooms: Apple</a></li>
+                    <li><a href="/docs/voice-rooms/android/">Voice rooms: Android</a></li>
+                    <li><a href="/docs/voice-rooms/web/">Voice rooms: web</a></li>
+                    <li><a href="/docs/web-of-trust/">Web of trust</a></li>
+                    <li><a href="/docs/web-of-trust/follow-distance/">Follow Distance</a></li>
+                </ul>
+            </div>
+            <div class="docs-nav-group">
+                <p class="docs-nav-title">Mesh and your devices</p>
+                <ul>
+                    <li><a href="/docs/mesh/">The mesh</a></li>
+                    <li><a href="/docs/mesh/my-devices/">My Devices</a></li>
+                    <li><a href="/docs/mesh/sync/">Your Devices and sync</a></li>
+                    <li><a href="/docs/mesh/desktop-vaults/">Desktop Vaults</a></li>
+                    <li><a href="/docs/mesh/home-vault/">Mobile and desktop vaults</a></li>
+                    <li><a href="/docs/mesh/linux-box/">Linux box</a></li>
+                    <li><a href="/docs/mesh/photo-server/">Photo server</a></li>
+                    <li><a href="/docs/mesh/remove-a-device/">Remove a device</a></li>
+                    <li><a href="/docs/mesh/advanced/">Advanced mesh settings</a></li>
+                    <li><a href="/docs/browser-relay/">Browser vault</a></li>
+                </ul>
+            </div>
+            <div class="docs-nav-group">
+                <p class="docs-nav-title">Your vault</p>
+                <ul>
+                    <li><a href="/docs/vault/">Your vault</a></li>
+                    <li><a href="/docs/vault/who-can-reach-you/">Who Can Reach You</a></li>
+                    <li><a href="/docs/backup/">Backup and restore</a></li>
+                </ul>
+            </div>
+            <div class="docs-nav-group">
+                <p class="docs-nav-title">Media and sharing</p>
+                <ul>
+                    <li><a href="/docs/media/">Media servers</a></li>
+                    <li><a href="/docs/share-links/">Share links</a></li>
+                    <li><a href="/docs/share-links/profile/">Share your profile</a></li>
+                </ul>
+            </div>
+            <div class="docs-nav-group">
+                <p class="docs-nav-title">Help</p>
+                <ul>
+                    <li><a href="/docs/troubleshooting/">Troubleshooting</a></li>
+                    <li><a href="/docs/faq/">FAQ</a></li>
+                    <li><a href="/docs/whats-new/">What's new</a></li>
+                    <li><a href="/docs/beta/">Beta</a></li>
+                    <li><a href="/docs/roadmap/">Roadmap</a></li>
+                </ul>
+            </div>
+            <div class="docs-nav-group">
+                <p class="docs-nav-title">Developers</p>
+                <ul>
+                    <li><a href="/docs/developers/">NIP-F1 and the mesh</a></li>
+                </ul>
+            </div>
+            </div>
+        </aside>
+
+        <main class="docs-main">
+            <p class="eyebrow">Using the app</p>
+            <h1>Talk in a group's <span>voice room</span></h1>
+            <p class="docs-lede">A group can have a voice room. Members join from the group chat and talk; anyone else can listen in an open group.</p>
+
+            <article class="docs-article">
+                <section id="what">
+                <h2 id="what-a-voice-room-is">What a voice room is</h2>
+                <p>A voice room is a live audio call that belongs to a group chat. The group is the room: one group has at most one
+                    room, and you join it from the group's chat. Voice rooms are audio only, and you can be in one room at a time.</p>
+                <p>Only some groups have one. The group's relay turns it on, and the group chat then shows a
+                    <strong>Voice room</strong> bar at the top with <strong>Join</strong>. If you don't see the bar, that group has no
+                    room, or its relay doesn't run voice rooms.</p>
+                <p>Steps for each app: <a class="inline" href="/docs/voice-rooms/apple/">iPhone, iPad and Mac</a>,
+                    <a class="inline" href="/docs/voice-rooms/android/">Android</a>,
+                    <a class="inline" href="/docs/voice-rooms/web/">web</a>.</p>
+                </section>
+
+                <section id="who">
+                <p class="eyebrow">Talking and listening</p>
+                <h2 id="who-can-talk">Who can talk</h2>
+                <ul>
+                    <li><strong>Members</strong> of the group can talk. Your microphone is on when you join, so mute first if you
+                        only want to listen.</li>
+                    <li><strong>Anyone else</strong> can listen in an open (public) group, if the relay allows it. The app says
+                        you're listening and has no Unmute button. Join the group to talk.</li>
+                    <li>A <strong>private</strong> group's room is for members only.</li>
+                </ul>
+                <p>Who can do what is the relay's decision, not the app's. The app shows what the relay allowed.</p>
+                </section>
+
+                <section id="server">
+                <p class="eyebrow">Privacy</p>
+                <h2 id="who-runs-the-room-and-what-it-can-hear">Who runs the room, and what it can hear</h2>
+                <p>The group's own relay runs the room on a voice server (LiveKit). Nostr Vault runs no voice server. To let you in,
+                    the app signs a one-time sign-in with your account's key (never your mesh key) and sends it to the group's
+                    relay, which answers with a pass for the room.</p>
+                <ul>
+                    <li><strong>The voice server can hear the audio.</strong> Audio is encrypted on its way to the server, but the
+                        server itself can listen. The room screen says so. Don't say anything there you wouldn't say in the group
+                        chat.</li>
+                    <li>The voice server sees your IP address, like any call server.</li>
+                    <li>Nothing is recorded by Nostr Vault, and joining a room posts nothing to your profile.</li>
+                </ul>
+                </section>
+
+                <section id="others">
+                <p class="eyebrow">Other apps</p>
+                <h2 id="joining-with-people-on-other-apps">Joining with people on other apps</h2>
+                <p>Voice rooms follow the NIP-29 voice room standard, so people on other Nostr group apps that use it join the
+                    same room. We checked this live on December 3, 2026 with <strong>Flotilla</strong>, on fiatjaf's pyramid relay:</p>
+                <ul>
+                    <li>Nostr Vault (web) and Flotilla saw each other in the room, with the same people listed in both.</li>
+                    <li>A member on either app was heard by a listener on the other. Mute on either side stopped the audio, and
+                        Unmute brought it back.</li>
+                    <li>A non-member got listen-only on both apps.</li>
+                    <li>Not checked yet: two members talking to each other at the same time across the two apps.</li>
+                </ul>
+                </section>
+
+                <section id="known">
+                <p class="eyebrow">Known gaps</p>
+                <h2 id="what-doesn-t-work-yet">What doesn't work yet</h2>
+                <ul>
+                    <li><strong>"Nobody here yet" can be wrong.</strong> Before you join, the bar counts people from a list the
+                        relay publishes. Some relays don't publish it (fiatjaf's pyramid relay on its hosted voice server didn't in
+                        our checks), so the bar can say nobody is there while people are talking. Join to see who is in the room.
+                        The web app now just says <strong>Voice room</strong> when the relay hasn't sent the list.</li>
+                    <li>No video or screen sharing. Other apps can send video into the same room; Nostr Vault only plays the
+                        audio.</li>
+                    <li>Turning a group's room on or off is only on iPhone, iPad and Mac, and only for the group's admins.</li>
+                    <li>Audio is not end-to-end encrypted (see <a class="inline" href="#server">above</a>).</li>
+                </ul>
+                </section>
+            </article>
+            <p class="docs-checked">Checked against Nostr Vault master, December 2026 (web checked live with Flotilla; Apple and Android checked on a simulator and an emulator).</p>
+            <div class="docs-pager" role="navigation" aria-label="Next and previous">
+                <a class="prev" href="/docs/relays/"><span>Previous</span>Relays</a>
+                <a class="next" href="/docs/voice-rooms/apple/"><span>Next</span>Voice rooms: Apple</a>
+            </div>
+        </main>
+    </div>
+
+    <footer>
+        <p>&copy; 2026 Nostr Vault. Built on top of the incredible work by <a href="https://github.com/bitvora/haven">bitvora</a>
+            and <a href="https://github.com/barrydeen/haven">barrydeen</a>.</p>
+        <p class="footer-small">Made by <a href="https://btcforplebs.com">btcforplebs</a> &middot; <a href="/privacy.html">Privacy Policy</a> &middot; <a href="https://github.com/btcforplebs/nostr-vault/blob/master/CHANGELOG.md">Changelog</a></p>
+    </footer>
+
+</body>
+
+</html>

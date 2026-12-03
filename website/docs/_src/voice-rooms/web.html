@@ -1,0 +1,54 @@
+<!--page
+{
+  "title": "Voice rooms on the web",
+  "nav": "Voice rooms: web",
+  "section": "use",
+  "order": 2.83,
+  "eyebrow": "Voice rooms",
+  "h1": "Voice rooms on <span>the web</span>",
+  "lede": "Join a group's voice room in your browser, mute and leave.",
+  "description": "How to join, mute and leave a group voice room in the Nostr Vault web app, and which browsers and signers work.",
+  "checked": "the web app (master) in Chrome with Flotilla in the same room, December 2026",
+  "labels": {
+    "web": ["Groups", "Voice room", "Voice room, nobody in it", "Join", "Joining…", "Open", "Back to chat", "Mute", "Unmute", "Leave", "Try again"]
+  }
+}
+-->
+
+<section id="join">
+<h2>Join a room</h2>
+<ol>
+    <li>Open <strong>Messages</strong>, then <strong>Groups</strong>, and open the group.</li>
+    <li>If the group has a room, a <strong>Voice room</strong> bar is at the top of the chat. When the relay lists
+        who is in it, the bar shows their faces and a count. Click <strong>Join</strong>.</li>
+    <li>Your signer is asked to sign a sign-in for the group's relay (with a browser extension or a remote signer
+        you may need to approve it). Then the browser asks for the microphone; allow it to talk.</li>
+    <li>The room opens. It shows who is in it, and who is speaking.</li>
+</ol>
+<p>A read-only (npub) sign-in can't join voice rooms, because it can't sign. If joining fails, the room says why;
+    click <strong>Try again</strong>.</p>
+</section>
+
+<section id="in-room">
+<p class="eyebrow">In the room</p>
+<h2>Mute, leave and get back</h2>
+<ul>
+    <li><strong>Mute</strong> / <strong>Unmute</strong>. You start unmuted.</li>
+    <li><strong>Leave</strong> ends the call.</li>
+    <li><strong>Back to chat</strong> shows the chat and keeps you in the room. The bar then says
+        <strong>Open</strong>.</li>
+    <li>Keep the tab open: closing or reloading it leaves the room.</li>
+    <li>If the browser blocks the microphone, you can still listen; the room says so.</li>
+</ul>
+<p>If you're not a member of an open group, you can only listen: the room says
+    <strong>Listen only</strong> and has no Unmute. Join the group to talk.</p>
+</section>
+
+<section id="checked">
+<p class="eyebrow">Checked</p>
+<h2>What we checked on the web</h2>
+<p>On December 3, 2026, in Chrome with test accounts and Flotilla in the same room on fiatjaf's pyramid relay:
+    joining as a member and as a listener, audio both ways (a member on one app, a listener on the other, then
+    swapped), Mute and Unmute, Leave, and the same people listed in both apps.</p>
+<p>Not checked yet: two members talking at the same time, Safari and Firefox, and phones' browsers.</p>
+</section>
