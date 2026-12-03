@@ -1,0 +1,268 @@
+import SwiftUI
+
+/// A NIP-29 group's chat (groups rebuild A3): its messages, ours still on
+/// the way, and a composer. Each bubble of ours says Sending… until the
+/// group's relay takes it, and Not sent with the reason, Try again and
+/// Remove when it doesn't. Android twin: ui/screens/groups/GroupChatScreen.kt.
+struct GroupChatView: View {
+    let ref: GroupRef
+    @ObservedObject private var groups = GroupService.shared
+    @EnvironmentObject var nostrService: NostrService
+    @State private var draft = ""
+    @State private var sending = false
+    @State private var sendError: String?
+    @State private var showingInfo = false
+    @State private var width: CGFloat = 360
+    @Environment(\.dismiss) private var dismiss
+
+    /// Still one of the active account's groups (left, or another account now: the chat closes).
+    private var isListed: Bool { groups.entries.contains { $0.ref == ref } }
+
+    private var items: [GroupChatItem] { groups.chatItems(ref) }
+    private var state: GroupService.GroupState? { groups.states[ref] }
+    private var canSend: Bool {
+        groups.canSign && !sending && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if let problem = groups.problem(for: ref) {
+                Label(problem, systemImage: "exclamationmark.triangle.fill")
+                    .font(.appSystem(size: 13))
+                    .foregroundColor(.primary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+                    .background(Color.orange.opacity(0.12))
+            }
+            messages
+            composer
+        }
+        .background(Color.platformWindowBackground.ignoresSafeArea())
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .navigationTitle(groups.displayName(ref))
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
+        .toolbar {
+            ToolbarItem(placement: .automatic) {
+                Button { showingInfo = true } label: {
+                    Image(systemName: "info.circle")
+                        .font(.appSystem(size: 16, weight: .semibold))
+                        .foregroundColor(.accentText)
+                }
+                .help("Group info")
+                .accessibilityLabel("Group info")
+            }
+        }
+        .sheet(isPresented: $showingInfo) {
+            NavigationStack { GroupInfoView(ref: ref) }
+                .environmentObject(nostrService)
+                #if os(macOS)
+                .frame(minWidth: 420, minHeight: 480)
+                #endif
+        }
+        .onAppear { groups.start() }
+        .onChange(of: isListed) { _, listed in if !listed { dismiss() } }
+    }
+
+    // MARK: - Messages
+
+    private var messages: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(spacing: 10) {
+                    if state?.loaded != true && items.isEmpty {
+                        ProgressView().padding(.top, 40)
+                    } else if items.isEmpty {
+                        Text("No messages yet. Say hello.")
+                            .font(.appSystem(size: 14))
+                            .foregroundColor(.secondary)
+                            .padding(.top, 40)
+                    }
+                    ForEach(items) { item in
+                        bubble(item).id(item.id)
+                    }
+                    Color.clear.frame(height: 1).id("bottom")
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 12)
+            }
+            .defaultScrollAnchor(.bottom)
+            .onChange(of: items.count) { _, _ in
+                withAnimation(Motion.scrollJump) { proxy.scrollTo("bottom", anchor: .bottom) }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func bubble(_ item: GroupChatItem) -> some View {
+        switch item {
+        case .message(let m):
+            GroupBubble(text: m.content, fromMe: m.isFromMe, sender: m.isFromMe ? nil : m.senderPubkey,
+                        senderName: groups.memberName(m.senderPubkey, profiles: nostrService.profiles),
+                        profile: nostrService.profiles[m.senderPubkey], time: m.timestamp, state: nil,
+                        containerWidth: width, onRetry: nil, onRemove: nil)
+                .onAppear { if !m.isFromMe { nostrService.fetchMissingProfiles(for: [m.senderPubkey]) } }
+        case .outgoing(let o):
+            GroupBubble(text: o.text, fromMe: true, sender: nil, senderName: "", profile: nil,
+                        time: Date(timeIntervalSince1970: TimeInterval(o.createdAt)), state: o.state,
+                        containerWidth: width,
+                        onRetry: { groups.retry(o.id) }, onRemove: { groups.discard(o.id) })
+        }
+    }
+
+    // MARK: - Composer
+
+    @ViewBuilder
+    private var composer: some View {
+        VStack(spacing: 6) {
+            if let sendError {
+                Text(sendError)
+                    .font(.appSystem(size: 12))
+                    .foregroundColor(.red)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if groups.canSign {
+                HStack(alignment: .bottom, spacing: 10) {
+                    TextField("Message…", text: $draft, axis: .vertical)
+                        .textFieldStyle(.plain)
+                        .lineLimit(1...5)
+                        .font(.appSystem(size: 15))
+                        #if os(macOS)
+                        .onSubmit(send)
+                        #endif
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 10)
+                        .background(Color.platformSecondaryGroupedBackground)
+                        .clipShape(RoundedRectangle(cornerRadius: 22))
+                        .overlay(RoundedRectangle(cornerRadius: 22).stroke(Color.borderStrong, lineWidth: 1))
+                    Button(action: send) {
+                        DMSendButtonLabel(label: .arrow, enabled: canSend)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!canSend)
+                    .accessibilityLabel("Send")
+                }
+            } else {
+                Text(GroupService.readOnly)
+                    .font(.appSystem(size: 13))
+                    .foregroundColor(.secondary)
+                    .frame(maxWidth: .infinity)
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.top, 6)
+        .padding(.bottom, 14)
+        .background(Color.platformWindowBackground)
+    }
+
+    private func send() {
+        guard canSend else { return }
+        let text = draft
+        draft = ""
+        sendError = nil
+        sending = true
+        Task {
+            // A failure before anything went out (not signed, read-only) gives
+            // the words back; after that the bubble carries the outcome.
+            if let why = await groups.send(text, to: ref) {
+                sendError = why
+                if draft.isEmpty { draft = text }
+            }
+            sending = false
+        }
+    }
+}
+
+/// A chat bubble: the DM bubble's shape and colours (`MessageBubbleView`),
+/// with the sender's name over others' messages, since a group has many.
+private struct GroupBubble: View {
+    let text: String
+    let fromMe: Bool
+    let sender: String?
+    let senderName: String
+    let profile: FeedProfile?
+    let time: Date
+    let state: GroupSend.State?
+    let containerWidth: CGFloat
+    let onRetry: (() -> Void)?
+    let onRemove: (() -> Void)?
+
+    private var shape: UnevenRoundedRectangle {
+        fromMe
+            ? UnevenRoundedRectangle(topLeadingRadius: 18, bottomLeadingRadius: 18, bottomTrailingRadius: 6, topTrailingRadius: 18)
+            : UnevenRoundedRectangle(topLeadingRadius: 18, bottomLeadingRadius: 6, bottomTrailingRadius: 18, topTrailingRadius: 18)
+    }
+
+    var body: some View {
+        HStack(alignment: .bottom, spacing: 8) {
+            if fromMe {
+                Spacer(minLength: 60)
+            } else if let sender {
+                AvatarView(url: profile?.pictureURL, pubkey: sender, size: 28).clipShape(Circle())
+            }
+            VStack(alignment: fromMe ? .trailing : .leading, spacing: 3) {
+                if sender != nil, !fromMe {
+                    Text(senderName)
+                        .font(.appSystem(size: 12, weight: .semibold))
+                        .foregroundColor(.secondary)
+                        .padding(.horizontal, 6)
+                }
+                Text(CleanMode.shown(MessageBubbleView.linked(text, fromMe: fromMe)))
+                    .font(.appSystem(size: 15))
+                    .foregroundColor(fromMe ? .onAccent : .primary)
+                    .tint(fromMe ? Color.onAccent : .havenPurple)
+                    .textSelection(.enabled)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .background(
+                        Group {
+                            if fromMe {
+                                LinearGradient(colors: [.havenPurple, .havenPurpleDark],
+                                               startPoint: .topLeading, endPoint: .bottomTrailing)
+                            } else {
+                                Color.platformSecondaryGroupedBackground
+                            }
+                        }
+                    )
+                    .clipShape(shape)
+                    .opacity(state == nil ? 1 : 0.6)
+                status
+            }
+            .frame(maxWidth: containerWidth * 0.75, alignment: fromMe ? .trailing : .leading)
+            if !fromMe { Spacer(minLength: 40) }
+        }
+    }
+
+    @ViewBuilder
+    private var status: some View {
+        Group {
+            switch state {
+            case .sending?:
+                HStack(spacing: 4) {
+                    ProgressView().controlSize(.mini)
+                    Text("Sending…")
+                }
+                .foregroundColor(.secondary.opacity(0.8))
+            case .failed(let why)?:
+                VStack(alignment: .trailing, spacing: 2) {
+                    HStack(spacing: 10) {
+                        Label("Not sent", systemImage: "exclamationmark.circle.fill").foregroundColor(.red)
+                        if let onRetry { Button("Try again", action: onRetry) }
+                        if let onRemove { Button("Remove", role: .destructive, action: onRemove) }
+                    }
+                    .buttonStyle(.borderless)
+                    Text(why)
+                        .foregroundColor(.secondary.opacity(0.8))
+                        .multilineTextAlignment(.trailing)
+                }
+            default:
+                Text(time.formatted(.relative(presentation: .numeric)))
+                    .foregroundColor(.secondary.opacity(0.7))
+            }
+        }
+        .font(.appSystem(size: 11))
+        .padding(.horizontal, 6)
+    }
+}
