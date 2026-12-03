@@ -127,10 +127,6 @@ object FipsBridge {
     const val ERR_NOT_OWN = -9
     /** `ingress` over the mesh before the node has a tree parent: no route yet, ask again. */
     const val ERR_NO_TREE = -10
-    /** `callAllow` while another call is open. */
-    const val ERR_BUSY = -11
-    /** `callOpen` for a call id that is not the open call. */
-    const val ERR_NO_CALL = -12
     const val ERR_UNAVAILABLE = -100
 
     private external fun nativeStart(nsec: String, optionsJson: String): Int
@@ -143,10 +139,6 @@ object FipsBridge {
     // The result JSON, or the negative code as text.
     private external fun nativeRelayPush(relayNpub: String, eventsJson: String, timeoutMs: Int): String?
     private external fun nativeStop()
-    private external fun nativeCallAllow(npub: String, callId: String, dial: Boolean): Int
-    private external fun nativeCallOpen(callId: String): Int
-    private external fun nativeCallRevoke(callId: String): Int
-    private external fun nativeCallsJSON(): String?
 }
 
 /** [FipsBridge.relayPush]: the library's result [json] on success, else a negative [error]. */
