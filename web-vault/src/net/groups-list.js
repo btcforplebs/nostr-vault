@@ -4,6 +4,7 @@
 // list has them. Apple twins: Models/Groups/GroupList10009.swift, Services/Groups/GroupListStore.swift (A1, A4).
 // W3 adds the write (one tag added or removed on the raw list read this session; never after a failed read).
 import { GROUP_KINDS, groupKey, groupRef } from "./group-ref.js"
+import { ListNotSaved, publishList } from "./list-edit.js"
 
 /** The newest of several copies, by NIP-01's replaceable rule: later created_at wins, a tie goes to the lower id.
  *  Copies by another author or of another kind are ignored. */
@@ -112,8 +113,49 @@ export function groupStore(data, opts) {
   }
 }
 
+const sameTags = (a, b) => JSON.stringify(a ?? []) === JSON.stringify(b ?? [])
+const writing = new Map() // account -> the write running for it (one at a time, so two never sign from one copy)
+
 /**
- * Writes this browser's joins and leaves into the account's 10009 (W3). -> the event written, or null. Until W3 it
- * writes nothing: joins and leaves stay in this browser's copy (the rows still show them).
+ * Writes this browser's joins and leaves into the account's 10009 (W3, Logen Q1 = yes; Apple GroupService+List.swift
+ * A4), so other clients and the account's other devices see them. -> the event written (or `published` when it already
+ * has them), or null when nothing was written. A failed write keeps the joins and leaves (the rows still show them); the
+ * next list read tries again.
+ *
+ * Tron #2940 SHOULD 2: never without the list read this session (`checked`: latestList had the relays' answer), and
+ * only by editing that copy's raw tags, one `group` tag added per join and removed per leave. Every other tag (another
+ * client's entries, ones this app can't open, `r` tags) and the content stay exactly as they were. publishList reads
+ * the list again right before signing and refuses when the relays don't answer; when another app saved since, the
+ * same edits are made once more on that newer copy, never signed over it.
+ * `publish` is for tests.
  */
-export async function writeGroupList() { return null }
+export function writeGroupList({ ctx, me, published, checked, store, publish = publishList } = {}) {
+  if (!checked || !me || !store || !ctx?.signer || ctx.signer.readOnly || ctx.session?.method === "readonly" || ctx.session?.pubkey !== me)
+    return Promise.resolve(null)
+  const joins = store.joins, leaves = store.leaves
+  if (!joins.length && !leaves.length) return Promise.resolve(null)
+  const run = (writing.get(me) ?? Promise.resolve()).catch(() => {}).then(async () => {
+    const edit = tags => {
+      let out = (tags ?? []).map(t => t.slice())
+      for (const e of joins) out = addingEntry(e, out)
+      for (const r of leaves) out = removingEntry(r, out)
+      return out
+    }
+    let base = published ?? null
+    for (let tries = 0; tries < 2; tries++) {
+      const tags = edit(base?.tags)
+      if (sameTags(tags, base?.tags)) return base
+      try {
+        return (await publish(ctx, GROUP_KINDS.simpleGroupsList, tags, { previous: base ?? undefined })).event ?? null
+      } catch (e) {
+        // A newer copy from another app (its own relays answered): the edits again on top of it, once.
+        if (e instanceof ListNotSaved && e.checked && e.latest?.pubkey === me && e.latest.id !== base?.id && !tries) { base = e.latest; continue }
+        throw e
+      }
+    }
+    return null
+  })
+  writing.set(me, run)
+  run.finally(() => { if (writing.get(me) === run) writing.delete(me) }).catch(() => {})
+  return run
+}
