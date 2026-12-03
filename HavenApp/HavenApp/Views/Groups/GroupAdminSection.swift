@@ -47,13 +47,16 @@ struct GroupAdminSection: View {
                     }
                 }
                 .disabled(switching || info == nil)
-                Button(action: makeInvite) {
-                    HStack {
-                        Label("Make an invite code", systemImage: "ticket")
-                        if inviting { Spacer(); ProgressView().controlSize(.small) }
+                // Only for invite-only groups: pyramid refuses a 9009 on an open one.
+                if info?.isClosed == true {
+                    Button(action: makeInvite) {
+                        HStack {
+                            Label("Make an invite code", systemImage: "ticket")
+                            if inviting { Spacer(); ProgressView().controlSize(.small) }
+                        }
                     }
+                    .disabled(inviting)
                 }
-                .disabled(inviting)
                 if let failure {
                     Text(failure).font(.appSystem(size: 13)).foregroundColor(.red)
                 }

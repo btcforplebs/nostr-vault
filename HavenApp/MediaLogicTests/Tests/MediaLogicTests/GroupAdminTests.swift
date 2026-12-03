@@ -84,3 +84,36 @@ final class GroupAdminTests: XCTestCase {
         XCTAssertFalse(timeline.insert(message))
     }
 }
+
+/// Tom's pyramid findings (nv-parity 3f78aabd): same-second ties, stale
+/// 39000 copies, and `duplicate:` on a create.
+final class GroupAdminTimingTests: XCTestCase {
+    func testNextAdminEventWaitsForALaterSecond() {
+        XCTAssertEqual(GroupAdmin.secondsToWait(now: 100.2, lastAdminSecond: nil), 0)
+        XCTAssertEqual(GroupAdmin.secondsToWait(now: 100.2, lastAdminSecond: 100), 0.85, accuracy: 0.001)
+        XCTAssertEqual(GroupAdmin.secondsToWait(now: 101.0, lastAdminSecond: 100), 0)
+        XCTAssertEqual(GroupAdmin.secondsToWait(now: 105, lastAdminSecond: 100), 0)
+    }
+
+    func testModerationKinds() {
+        XCTAssertTrue(GroupAdmin.isModerationKind(9002))
+        XCTAssertTrue(GroupAdmin.isModerationKind(9007))
+        XCTAssertFalse(GroupAdmin.isModerationKind(9021))
+        XCTAssertFalse(GroupAdmin.isModerationKind(9))
+    }
+
+    func testOlderMetadataNeverReplacesNewer() {
+        XCTAssertTrue(GroupAdmin.isNewerMetadata(200, than: 0))
+        XCTAssertTrue(GroupAdmin.isNewerMetadata(200, than: 200))
+        XCTAssertFalse(GroupAdmin.isNewerMetadata(199, than: 200))
+    }
+
+    func testDuplicateOnCreateIsAFailure() {
+        let id = String(repeating: "a", count: 64)
+        var create = GroupSend(eventId: id, duplicateIsSent: false)
+        XCTAssertEqual(create.record(.ok(eventId: id, accepted: false, message: "duplicate: group already exists")),
+                       .failed("Group already exists"))
+        var send = GroupSend(eventId: id)
+        XCTAssertEqual(send.record(.ok(eventId: id, accepted: false, message: "duplicate: already have this event")), .sent)
+    }
+}

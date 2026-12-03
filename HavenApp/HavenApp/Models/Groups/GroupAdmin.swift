@@ -52,6 +52,22 @@ enum GroupAdmin {
 
     static func createTags(_ ref: GroupRef) -> [[String]] { [["h", ref.groupId]] }
 
+    /// The NIP-29 moderation kinds (9000-9009) this app signs.
+    static func isModerationKind(_ kind: Int) -> Bool { (9000...9009).contains(kind) }
+
+    /// How long to wait so the next admin event of a group lands in a later
+    /// second than the last one (`lastAdminSecond`). Pyramid and relay29 stamp
+    /// the 39000 with the change's created_at and keep the first on a tie, so
+    /// a create's 9002 sent in the 9007's second left the group with no name.
+    static func secondsToWait(now: TimeInterval, lastAdminSecond: Int?) -> TimeInterval {
+        guard let last = lastAdminSecond else { return 0 }
+        let next = TimeInterval(last + 1)
+        return now >= next ? 0 : next - now + 0.05
+    }
+
+    /// Whether a 39000 stamped `createdAt` may replace the one shown.
+    static func isNewerMetadata(_ createdAt: Int, than shown: Int) -> Bool { createdAt >= shown }
+
     /// The 9002 for `details`, on top of the group's current 39000 tags
     /// (nil right after a create, when there is none yet). Keeps every
     /// other field (`private`/`public`, `livekit`, `supported_kinds`…).

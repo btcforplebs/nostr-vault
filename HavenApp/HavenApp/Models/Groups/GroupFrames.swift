@@ -189,7 +189,15 @@ struct GroupSend: Equatable {
     private(set) var state: State = .sending
     private var authRetried = false
 
-    init(eventId: String) { self.eventId = eventId.lowercased() }
+    /// `duplicate:` counts as sent (a resend the relay already has), except
+    /// for a create (9007): there it means the id is taken or was deleted
+    /// ("duplicate: group already exists"), so the group isn't ours.
+    private let duplicateIsSent: Bool
+
+    init(eventId: String, duplicateIsSent: Bool = true) {
+        self.eventId = eventId.lowercased()
+        self.duplicateIsSent = duplicateIsSent
+    }
 
     /// Feeds one relay answer. Returns the new state when this answer decided
     /// it (later answers and other events' OKs return nil), so the caller acts once.
@@ -198,7 +206,7 @@ struct GroupSend: Equatable {
     /// account, a relay outside the sign-in list), so the refusal is final.
     mutating func record(_ answer: GroupFrames.Answer, willResend: Bool = true) -> State? {
         guard state == .sending, case let .ok(id, accepted, message) = answer, id == eventId else { return nil }
-        if accepted || message.lowercased().hasPrefix("duplicate:") {
+        if accepted || (duplicateIsSent && message.lowercased().hasPrefix("duplicate:")) {
             // A resend of an event the relay already has is still sent.
             state = .sent
         } else if GroupFrames.isAuthRequired(message), willResend, !authRetried {

@@ -217,12 +217,24 @@ extension GroupService {
     func publishAction(kind: Int, tags: [[String]], ref: GroupRef) async -> GroupSend.State {
         guard canSign else { return .failed(Self.readOnly) }
         let gen = generation
+        let moderation = GroupAdmin.isModerationKind(kind)
+        if moderation {
+            // One per group per second: pyramid and relay29 stamp the 39000
+            // with the change's created_at, and a tie keeps the first.
+            let wait = GroupAdmin.secondsToWait(now: Date().timeIntervalSince1970, lastAdminSecond: lastAdminSecond[ref])
+            if wait > 0 { try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000)) }
+            guard gen == generation else { return .failed(Self.accountChanged) }
+            lastAdminSecond[ref] = Int(Date().timeIntervalSince1970)
+        }
+        defer { if moderation, gen == generation { lastAdminSecond[ref] = Int(Date().timeIntervalSince1970) } }
         guard let (event, frame) = await sign(kind: kind, content: "", tags: tags),
               gen == generation else {
             return .failed(gen == generation ? Self.notSigned : Self.accountChanged)
         }
         return await withCheckedContinuation { continuation in
-            pendingLeaves[event.id] = PendingLeave(ref: ref, machine: GroupSend(eventId: event.id), frame: frame,
+            pendingLeaves[event.id] = PendingLeave(ref: ref, machine: GroupSend(eventId: event.id,
+                                                                                duplicateIsSent: kind != GroupAdmin.createGroupKind),
+                                                   frame: frame,
                                                    continuation: continuation)
             if !socket(for: ref.relayURL).publish(frame) {
                 finishLeave(event.id) { $0.disconnected() }

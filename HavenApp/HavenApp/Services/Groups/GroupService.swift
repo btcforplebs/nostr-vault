@@ -42,6 +42,9 @@ final class GroupService: ObservableObject {
         var metadataTags: [[String]]?
         /// Kind 7 reactions to its messages, by message id.
         var reactions = MessageReactionSet()
+        /// created_at of the 39000 shown: an older copy (a re-sent REQ
+        /// returns the stored one) never replaces a newer one.
+        var metadataAt = 0
     }
 
     /// A message of ours that hasn't come back from the relay yet.
@@ -89,6 +92,9 @@ final class GroupService: ObservableObject {
     var listWriting = false
     var listWriteAgain = false
     var generation = 0
+    /// The second of each group's last admin event (GroupService+Admin):
+    /// the next one waits until a later second.
+    var lastAdminSecond: [GroupRef: Int] = [:]
     private var nextSub = 0
     private var started = false
     /// The account's own write relays the last list read asked (lowercased).
@@ -168,6 +174,7 @@ final class GroupService: ObservableObject {
         joiningRelays.removeAll()
         cancelledJoins.removeAll()
         heldPutUsers.removeAll()
+        lastAdminSecond.removeAll()
         sockets.values.forEach { $0.close() }
         sockets.removeAll()
         subscriptions.removeAll()
@@ -405,7 +412,11 @@ final class GroupService: ObservableObject {
             let ids = event.tags.filter { $0.count >= 2 && $0[0] == "e" }.map { $0[1] }
             states[ref]?.reactions.delete(ids, by: event.pubkey, at: Int64(event.createdAt))
         case GroupKinds.metadata:
-            if let info = GroupInfo(event: event, ref: ref) { states[ref]?.info = info }
+            guard GroupAdmin.isNewerMetadata(event.createdAt, than: states[ref]?.metadataAt ?? 0) else { break }
+            if let info = GroupInfo(event: event, ref: ref) {
+                states[ref]?.info = info
+                states[ref]?.metadataAt = event.createdAt
+            }
             receiveVoice(event, ref: ref, relayKey: sockets[ref.relayURL]?.relayKey ?? .unknown)
         case GroupKinds.livekitParticipants:
             receiveVoice(event, ref: ref, relayKey: sockets[ref.relayURL]?.relayKey ?? .unknown)
