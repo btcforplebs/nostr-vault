@@ -217,15 +217,15 @@ export function MessagesScreen({ ctx }) {
 
   return (
     <main class="screen">
-      <header class="screen-head dm-head">
+      {/* Direct | Groups sits where the Feed's picker does, top left, in place of the title (Logen 12-03). */}
+      <header class={showRequests ? "screen-head dm-head" : "screen-head dm-head feed-head"}>
         {showRequests && <a class="small button" href="#/messages">‹ Messages</a>}
-        <h2>{showRequests ? "Requests" : "Messages"}</h2>
+        {showRequests ? <h2>Requests</h2> : <MessagesTabs tab={tab} onPick={pickTab} unread={{ direct: total > 0, groups: unreadGroups.size > 0 }} />}
         <span class="dm-head-actions">
           {!showRequests && !groupsTab && total > 0 && <button type="button" class="small" onClick={() => markRead(me, [...messages.values()].filter(m => inboxPeers.has(m.peer)))}>Mark all read</button>}
           {!showRequests && !groupsTab && <RequestsButton />}
         </span>
       </header>
-      {!showRequests && <MessagesTabs tab={tab} onPick={pickTab} unread={{ direct: total > 0, groups: unreadGroups.size > 0 }} />}
       {groupsTab ? <GroupsSection ctx={ctx} /> : <>
       {note && <div class="status-line">Your messages can't be read here ({note}).</div>}
       <BunkerNote ctx={ctx} />

@@ -1,8 +1,9 @@
-// Messages' two tabs (Logen 12-03): Direct (one-to-one and multi-person rooms) and Groups (relay groups). Which tab
+// Messages' two tabs (Logen 12-03), picked from the top-left pill as the Feed's feeds are: Direct (one-to-one and multi-person rooms) and Groups (relay groups). Which tab
 // shows is remembered across visits, and a tab with something unread wears a dot. Groups have no read marker on any
 // relay, so this browser keeps one: the newest message time seen in each group, per account. A group seen for the
 // first time once it has loaded counts as read up to then, so nothing old lights up the dot.
-import { useEffect, useState } from "preact/hooks"
+import { useEffect, useRef, useState } from "preact/hooks"
+import { Icon, useDismiss } from "./FeedPickerMenu.jsx"
 import { groupKey } from "../net/group-ref.js"
 
 export const MESSAGES_TABS = [{ id: "direct", label: "Direct" }, { id: "groups", label: "Groups" }]
@@ -77,15 +78,39 @@ export function useUnreadGroups(g) {
   return unreadGroups(g)
 }
 
-/** The two tabs, each with its dot when it has something unread. */
+// Direct's speech bubble and Groups' people (the Feed picker's replies and following icons).
+const TAB_ICON = {
+  direct: "M21 11.5a8.4 8.4 0 0 1-9 8.4 8.6 8.6 0 0 1-3.8-.9L3 21l1.9-5.2A8.4 8.4 0 0 1 12 3.5a8.4 8.4 0 0 1 9 8z",
+  groups: "M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21v-1a6 6 0 0 1 12 0v1M16 3.1a4 4 0 0 1 0 7.8M22 21v-1a6 6 0 0 0-4-5.6",
+}
+
+/** Direct | Groups as the Feed's picker (Logen 12-03): the top-left pill, icon + name + chevron, opening a menu of
+ *  the two, with the Feed picker's look (feed-mode-* in feeds.css). A tab with something unread wears a dot in the
+ *  menu, and the pill wears one while the tab not shown has something unread, so it isn't missed. */
 export function MessagesTabs({ tab, onPick, unread = {} }) {
+  const [open, setOpen] = useState(false)
+  const ref = useRef(null)
+  useDismiss(open, setOpen, ref)
+  const shown = MESSAGES_TABS.find(t => t.id === tab) ?? MESSAGES_TABS[0]
+  const elsewhere = MESSAGES_TABS.some(t => t.id !== shown.id && unread[t.id])
   return (
-    <div class="segmented messages-tabs" role="tablist" aria-label="Messages">
-      {MESSAGES_TABS.map(t => (
-        <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} class={tab === t.id ? "on" : ""} onClick={() => onPick(t.id)}>
-          {t.label}{unread[t.id] && <><span class="messages-tab-dot" aria-hidden="true" /><span class="sr-only">, unread</span></>}
-        </button>
-      ))}
+    <div class="feed-mode-menu messages-tabs" ref={ref}>
+      <button type="button" class="feed-mode-pill" aria-haspopup="menu" aria-expanded={open}
+        aria-label={`Messages: ${shown.label}${elsewhere ? ", unread in the other tab" : ""}`} onClick={() => setOpen(!open)}>
+        <span class="feed-mode-icon"><Icon d={TAB_ICON[shown.id]} />{elsewhere && <span class="messages-tab-dot" aria-hidden="true" />}</span>
+        <span class="feed-mode-name">{shown.label}</span>
+        <svg class="feed-mode-chevron" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="3"
+          stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
+      </button>
+      {open && <div class="feed-mode-list" role="menu" aria-label="Messages">
+        {MESSAGES_TABS.map(t => (
+          <button key={t.id} type="button" role="menuitemradio" aria-checked={shown.id === t.id} class={shown.id === t.id ? "on" : ""}
+            onClick={() => { setOpen(false); onPick(t.id) }}>
+            <Icon d={TAB_ICON[t.id]} size={17} /><span>{t.label}{unread[t.id] && <><span class="messages-tab-dot" aria-hidden="true" /><span class="sr-only">, unread</span></>}</span>
+            <span class="check" aria-hidden="true">{shown.id === t.id ? "✓" : ""}</span>
+          </button>
+        ))}
+      </div>}
     </div>
   )
 }
