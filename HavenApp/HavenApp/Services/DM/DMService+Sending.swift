@@ -139,8 +139,7 @@ extension DMService {
         }
 
         // Its relay notification must not announce your own message.
-        if sentSelfWrapIds.count > 500 { sentSelfWrapIds.removeAll() }
-        sentSelfWrapIds[selfGiftWrap.id] = message.id
+        sentSelfWrapIds.record(wrap: selfGiftWrap.id, bubble: message.id)
 
         // Captured now, while the account that wrote it is the loaded one: the
         // lookup and the first OK can take 20 s, and an account switched to

@@ -77,8 +77,7 @@ extension DMService {
                                        shown: shown, rumorTimestamp: stamp, only: missed)
         }
         resends[message.id] = { try await resend(recipients) }
-        if sentSelfWrapIds.count > 500 { sentSelfWrapIds.removeAll() }
-        sentSelfWrapIds[selfWrap.id] = message.id
+        sentSelfWrapIds.record(wrap: selfWrap.id, bubble: message.id)
         let ownRelays = ownDMInboxRelays()
 
         // ── Step 3: each member's relays; your copy once all took it ──

@@ -34,6 +34,7 @@ final class DMEchoMatchTests: XCTestCase {
         let wrap = try String(contentsOf: app.appendingPathComponent("HavenApp/Services/DM/DMService+GiftWrap.swift"), encoding: .utf8)
         XCTAssertFalse(wrap.contains("addingTimeInterval(-30)"))
         XCTAssertTrue(wrap.contains("DMEchoMatch.isEcho("))
-        XCTAssertTrue(wrap.contains("let sentFor = sentSelfWrapIds[event.id]"))
+        XCTAssertTrue(wrap.contains("let sentFor = sentSelfWrapIds.bubble(for: event.id)"))
+        XCTAssertTrue(wrap.contains("sentSelfWrapIds.landed(event.id)"))
     }
 }
