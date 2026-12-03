@@ -120,3 +120,19 @@ struct GroupVoiceSession: Equatable {
 
     init() {}
 }
+
+extension GroupVoiceSession {
+    /// The second line under "Voice room" on a group chat's Join bar, or nil
+    /// for none. `people` is who the bar shows (LiveKit's list in the room,
+    /// else the relay's 39004). Outside the room, no 39004 (or an empty one)
+    /// says nothing about who is talking: pyramid on LiveKit Cloud never
+    /// publishes one (G6 check with Flotilla, 12-03), so the bar reads just
+    /// "Voice room" instead of claiming nobody is there. Web twin: #2982.
+    func barLine(for ref: GroupRef, people: [String]) -> String? {
+        if isIn(ref) {
+            if phase == .joining { return "Joining…" }
+            return isListenOnly ? "You're listening" : "You're in · \(people.count) here"
+        }
+        return people.isEmpty ? nil : "\(people.count) in the room"
+    }
+}
