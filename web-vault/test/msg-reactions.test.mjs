@@ -96,7 +96,7 @@ test("groups: reactions have their own REQ (never using up the chat's limit) and
   const chips = groupReactionsFor(new Map([[ev.id, groupReaction(ev, ref)]]), { me: pk(B) })(T)
   assert.deepEqual(chips.map(c => [c.emoji, c.mine]), [["🔥", true]])
   const src = fs.readFileSync(new URL("../src/net/groups.js", import.meta.url), "utf8")
-  assert.match(src, /\[contentFilter\(ref\), reactionFilter\(ref\)\]/, "the chat's REQ asks for both")
+  assert.match(src, /\[contentFilter\(ref\), reactionFilter\(ref\), moderationFilter\(ref\)\]/, "the chat's REQ asks for both (and admins' deletes, group-admin.js)")
 })
 
 test("NAP-DM: a message carries its chips; a reaction landing re-sends the message it names to a subscriber", async () => {

@@ -8,6 +8,8 @@ import { NoteText } from "../components/NoteText.jsx"
 import { ago } from "../components/time.js"
 import { GroupFace, rowLine, useGroups } from "../components/GroupsSection.jsx"
 import { GroupInfo } from "../components/GroupInfo.jsx"
+import { DeleteMessageButton } from "../components/GroupAdminTools.jsx"
+import { isGroupAdmin } from "../net/group-admin.js"
 import { GroupPresenceStrip, GroupVoiceJoin } from "../components/GroupVoiceBar.jsx"
 import { activeRecently } from "../net/group-activity.js"
 import { getProfile } from "../net/profiles.js"
@@ -83,6 +85,7 @@ export function GroupChatScreen({ ctx, groupKey: key }) {
   if (!ref) return <main class="screen"><p class="status-line error">That isn't a group address.</p></main>
 
   const inGroup = g.entries.some(e => groupKey(e.ref) === groupKey(ref))
+  const admin = inGroup && g.canSign && isGroupAdmin(st, ctx.session.pubkey)
   const name = st?.info?.name ?? g.entries.find(e => groupKey(e.ref) === groupKey(ref))?.name ?? ref.id
   const follows = new Set(ctx.account?.follows ?? [])
   const line = rowLine(g, { ref })
@@ -154,7 +157,7 @@ export function GroupChatScreen({ ctx, groupKey: key }) {
                 <NoteText content={m.text} depth={1} dm images={m.mine || follows.has(m.from)} />
                 {m.state === "failed"
                   ? <span class="dm-meta dm-failed" role="alert">Not sent: {m.reason} · <button type="button" class="link" onClick={() => retryGroupMessage(m.id)}>Try again</button> · <button type="button" class="link" onClick={() => discardGroupMessage(m.id)}>Remove</button></span>
-                  : <span class="dm-meta">{m.state === "sending" ? "Sending…" : ago(m.at)}</span>}
+                  : <span class="dm-meta">{m.state === "sending" ? "Sending…" : ago(m.at)}{admin && !m.state && <> · <DeleteMessageButton groupRef={ref} id={m.id} /></>}</span>}
               </ReactBubble>
             )
             return m.mine ? bubble : (

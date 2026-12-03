@@ -1,0 +1,17 @@
+/* Group create and admin tools (components/GroupCreateSheet.jsx, GroupDetailsFields.jsx, GroupAdminTools.jsx). */
+.group-join textarea { padding: 8px 12px; border-radius: 10px; border: 1px solid var(--hair); background: var(--s1); color: var(--text); font: var(--t-body); resize: vertical; }
+.group-photo-pick { display: flex; align-items: center; gap: 10px; }
+.group-open-pick { display: grid; gap: 6px; border: 0; padding: 0; margin: 0; }
+.group-open-pick legend { font: var(--t-sub); margin-bottom: 4px; }
+.group-open-pick label { display: flex; align-items: center; gap: 8px; font: var(--t-body); }
+.group-open-pick input { min-height: auto; }
+.groups-join-top { display: flex; gap: 8px; }
+.groups-join-top .groups-join-btn { flex: 1; }
+.group-admin { display: grid; gap: 10px; margin-top: 16px; justify-items: start; }
+.group-admin h4 { margin: 0; }
+.group-admin-toggle { display: flex; align-items: center; gap: 8px; }
+.group-invite { display: grid; gap: 6px; width: 100%; }
+.group-invite p { margin: 0; }
+.group-invite-code { font-family: ui-monospace, monospace; letter-spacing: 0.08em; }
+.group-invite textarea { width: 100%; box-sizing: border-box; padding: 8px; border-radius: 10px; border: 1px solid var(--hair); background: var(--s1); color: var(--text); font: var(--t-sub); }
+.group-confirm { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
