@@ -6,6 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import com.nostrvault.ui.screens.groups.groupInboxSection
+import com.nostrvault.ui.screens.groups.groupsEmptyRow
+import com.nostrvault.ui.screens.groups.joinGroupRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -241,6 +243,29 @@ private fun DMInboxList(
     val groupRelays by groups.relayStates.collectAsState()
     val profiles by groups.profiles.collectAsState()
     LaunchedEffect(Unit) { groups.start() }
+    // Direct | Groups (Logen 0ae266b3): the last tab picked comes back, and a tab with unread shows a dot.
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val tabPrefs = remember { MessagesTabPrefs(context) }
+    var tab by remember { mutableStateOf(tabPrefs.tab) }
+    fun pick(next: MessagesTab) { tab = next; tabPrefs.tab = next }
+    val account by viewModel.activeAccount.collectAsState()
+    val readMarks = rememberGroupReadMarks(tabPrefs, account, groupEntries, groupStates)
+    val unreadGroups = MessagesTabUnread.unreadGroups(groupEntries, groupStates, readMarks.marks)
+    // The group last opened from here: back on the list, what arrived while it was open counts as read.
+    var openedGroup by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) {
+        groupEntries.firstOrNull { it.ref.canonicalId == openedGroup }?.let { readMarks.markRead(it.ref, groupStates[it.ref]) }
+        openedGroup = null
+    }
+    val openGroup: (com.nostrvault.data.model.groups.GroupRef) -> Unit = { ref ->
+        readMarks.markRead(ref, groupStates[ref])
+        openedGroup = ref.canonicalId
+        onGroupClick(ref)
+    }
+    val onGroups = tab == MessagesTab.GROUPS && !inRequests
+    val shownGroups = if (searchingNow) {
+        groupEntries.filter { com.nostrvault.ui.screens.groups.GroupsViewModel.displayName(it, groupStates[it.ref]).contains(query.trim(), ignoreCase = true) }
+    } else groupEntries
     // The last request answered or blocked: Requests closes, so a new one
     // arriving later doesn't throw you back into it (B7).
     LaunchedEffect(showingRequests, requests.isEmpty()) {
@@ -263,18 +288,28 @@ private fun DMInboxList(
                 requestCount = requests.size,
                 inRequests = inRequests,
                 searching = searching,
-                onToggleRequests = { viewModel.showRequests(!inRequests) },
+                onToggleRequests = {
+                    if (!inRequests) pick(MessagesTab.DIRECT)
+                    viewModel.showRequests(!inRequests)
+                },
                 onToggleSearch = {
                     searching = !searching
                     if (!searching) query = ""
                 },
                 onMarkAllRead = { viewModel.markAllAsRead() },
                 onNewMessage = onNewMessage,
-                onJoinGroup = onJoinGroup,
             )
         },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
+            if (!inRequests) {
+                MessagesTabBar(
+                    selected = tab,
+                    directUnread = MessagesTabUnread.direct(inbox),
+                    groupsUnread = unreadGroups.isNotEmpty(),
+                    onSelect = ::pick,
+                )
+            }
             if (searching) DMInboxSearchField(query) { query = it }
             // iOS: messages the signer hasn't opened yet, in a banner above the list.
             // A normal drain shows nothing, as on iOS (the old "Decrypting N" pill is gone on purpose).
@@ -288,7 +323,30 @@ private fun DMInboxList(
                 modifier = Modifier.fillMaxSize(),
             ) {
                 val blocked = dmUnavailable
-                if (blocked != null && conversations.isEmpty() && requests.isEmpty() && groupEntries.isEmpty()) {
+                if (onGroups) {
+                    LazyColumn(
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                            bottom = com.nostrvault.ui.navigation.FloatingNavBarInset.height.value + 16.dp,
+                        ),
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        joinGroupRow(onJoinGroup)
+                        when {
+                            searchingNow && shownGroups.isEmpty() -> groupsEmptyRow("No groups match \u201C${query.trim()}\u201D.")
+                            shownGroups.isEmpty() -> groupsEmptyRow("No groups yet. Join one with its link.")
+                            else -> groupInboxSection(
+                                entries = shownGroups,
+                                states = groupStates,
+                                relayStates = groupRelays,
+                                profiles = profiles,
+                                memberName = groups::memberName,
+                                onFetchProfiles = groups::fetchProfiles,
+                                onGroupClick = openGroup,
+                                unread = unreadGroups,
+                            )
+                        }
+                    }
+                } else if (blocked != null && conversations.isEmpty() && requests.isEmpty()) {
                     // A watch-only account has no key here, so the inbox can
                     // only ever be empty: say that instead of "no messages yet".
                     DMUnavailableNotice(blocked)
@@ -299,9 +357,9 @@ private fun DMInboxList(
                         textAlign = TextAlign.Center,
                         modifier = Modifier.fillMaxWidth().padding(24.dp),
                     )
-                } else if (conversations.isEmpty() && requests.isEmpty() && muted.isEmpty() && groupEntries.isEmpty()) {
+                } else if (conversations.isEmpty() && requests.isEmpty() && muted.isEmpty()) {
                     DMInboxEmptyState()
-                } else if (dmInboxOnlyRequests(conversations.isEmpty(), requests.size, inRequests, searchingNow) && groupEntries.isEmpty()) {
+                } else if (dmInboxOnlyRequests(conversations.isEmpty(), requests.size, inRequests, searchingNow)) {
                     DMRequestsOnlyNotice(requests.size) { viewModel.showRequests(true) }
                 } else {
                     // iOS: one grouped surface, no separators between rows.
@@ -331,17 +389,6 @@ private fun DMInboxList(
                         }
                         if (muted.isNotEmpty() && !inRequests && !searchingNow) {
                             item(key = "muted-row") { DMMutedRow(muted.size, showingMuted, viewModel::toggleMuted) }
-                        }
-                        if (!inRequests && !searchingNow) {
-                            groupInboxSection(
-                                entries = groupEntries,
-                                states = groupStates,
-                                relayStates = groupRelays,
-                                profiles = profiles,
-                                memberName = groups::memberName,
-                                onFetchProfiles = groups::fetchProfiles,
-                                onGroupClick = onGroupClick,
-                            )
                         }
                     }
                 }

@@ -33,6 +33,7 @@ import com.nostrvault.ui.theme.SecondaryText
 /**
  * The Messages header (Logen 2026-11-03, c2bba1de): no title text (read out only, so the buttons have room),
  * then Search, Requests (a tray with the count, only while there are any), Mark all read and New Message.
+ * Join a group is the first row of the Groups tab (Logen 0ae266b3).
  */
 @Composable
 internal fun DMInboxToolbar(
@@ -46,8 +47,6 @@ internal fun DMInboxToolbar(
     onToggleSearch: () -> Unit,
     onMarkAllRead: () -> Unit,
     onNewMessage: () -> Unit,
-    /** Join a NIP-29 group by its link (groups D3). */
-    onJoinGroup: () -> Unit = {},
 ) {
     val colors = LocalNostrVaultColors.current
     Row(
@@ -80,9 +79,6 @@ internal fun DMInboxToolbar(
             }
             IconButton(onClick = onMarkAllRead, modifier = Modifier.size(40.dp)) {
                 Icon(NostrVaultIcons.MarkAllRead, "Mark all read", tint = colors.primary, modifier = Modifier.size(25.dp))
-            }
-            IconButton(onClick = onJoinGroup, modifier = Modifier.size(40.dp)) {
-                Icon(NostrVaultIcons.Groups, "Join a group", tint = colors.primary, modifier = Modifier.size(25.dp))
             }
             IconButton(onClick = onNewMessage, modifier = Modifier.size(40.dp)) {
                 Icon(NostrVaultIcons.Edit, "New Message", tint = colors.primary, modifier = Modifier.size(25.dp))
