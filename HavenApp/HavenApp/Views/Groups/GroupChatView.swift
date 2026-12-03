@@ -42,9 +42,8 @@ struct GroupChatView: View {
                     .padding(.vertical, 10)
                     .background(Color.orange.opacity(0.12))
             }
-            GroupVoiceBar(ref: ref, showingRoom: $showingVoiceRoom)
-            // Who posted in the last 10 minutes, next to who is in voice.
-            GroupActiveRecentlyRow(ref: ref)
+            // In voice and Active recently; Join is in the header.
+            GroupPresenceStrip(ref: ref, showingRoom: $showingVoiceRoom)
             messages
             composer
         }
@@ -55,6 +54,10 @@ struct GroupChatView: View {
         .navigationBarTitleDisplayMode(.inline)
         #endif
         .toolbar {
+            // The voice room's Join (or Open) beside ⓘ, where the Join bar used to be.
+            ToolbarItem(placement: .automatic) {
+                GroupVoiceJoinButton(ref: ref, showingRoom: $showingVoiceRoom)
+            }
             ToolbarItem(placement: .automatic) {
                 Button { showingInfo = true } label: {
                     Image(systemName: "info.circle")
