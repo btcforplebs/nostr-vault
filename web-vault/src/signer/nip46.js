@@ -3,7 +3,7 @@
 import { BunkerSigner, parseBunkerInput } from "nostr-tools/nip46"
 import { generateSecretKey, getPublicKey } from "nostr-tools/pure"
 import { getConversationKey, decrypt as nip44Decrypt } from "nostr-tools/nip44"
-import { bytesToHex, hexToBytes } from "nostr-tools/utils"
+import { bytesToHex, hexToBytes, normalizeURL } from "nostr-tools/utils"
 import { checkedPubkey, loadSession, saveSession, rememberAccount } from "../session.js"
 import { seal, unseal, assertCanSeal } from "./keyring.js"
 import { assertNoSecretKey } from "../net/secret-key-leak.js"
@@ -218,6 +218,14 @@ export function wrap(ready, { ms = ANSWER_TIMEOUT_MS, pubkey } = {}) {
     // A secret key never goes to the bunker, not even encrypted (net/secret-key-leak.js).
     signEvent: async t => { assertNoSecretKey(t, pubkey); return ready.then(b => answered(b.signEvent(t), ms)) },
     close: () => { ready.then(b => b.close(), () => {}) },
+    /** relay-auth.js on an account switch: `urls` (normalized) were closed under the pool. If the bunker listens on one
+     *  of them, its listener is opened again on fresh sockets; a bunker still unsealing opens its own afterwards. */
+    reopen: urls => ready.then(b => {
+      const gone = new Set(urls)
+      if (!b?.bp?.relays?.some(u => { try { return gone.has(normalizeURL(u)) } catch { return false } })) return
+      try { b.subCloser?.close() } catch {}
+      b.setupSubscription()
+    }, () => {}),
     /** -> true if the bunker confirmed it dropped the grant. Always closes the signer. */
     revoke: () => ready.then(b => answered(b.logout(), LOGOUT_TIMEOUT_MS).then(() => true, () => false).finally(() => b.close()), () => false),
   }

@@ -133,8 +133,13 @@ export class LivePool extends SimplePool {
 
   /** The account changed (relay-auth.js): every socket signed in, or signing in (auth() called), as the old one is closed and dropped,
    *  so the next use dials afresh and signs in as the new account (NIP-42 has no sign-out). A REQ open on it ends;
-   *  its owner opens it again for the new account (groups.js load, the feeds on switch). */
-  dropSignedIn() { for (const [key, r] of [...this.relays]) if (r.authPromise) this.close([key]) }
+   *  its owner opens it again for the new account (groups.js load, the feeds on switch, relay-auth.js the bunker's
+   *  listener). -> the relays it dropped. */
+  dropSignedIn() {
+    const dropped = [...this.relays].filter(([, r]) => r.authPromise).map(([key]) => key)
+    if (dropped.length) this.close(dropped)
+    return dropped
+  }
 
   /** The tab was hidden or shown: hidden-sockets.js parks the relays after a while hidden, and reconnects them. */
   visibilityChanged() { this.hidden.changed() }

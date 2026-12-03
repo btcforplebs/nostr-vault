@@ -56,7 +56,8 @@ const WITHDRAWN_MAX = 500
 // group, DM or own-relay connection stays signed in as it (NIP-42 has no sign-out: only a new connection is clean).
 const accountListeners = new Set()
 let leftAccount = false // an account was signed in before: from then on only the one signed in now may sign in
-/** pool.js: `cb()` after the signed-in account changes (switch or sign-out). -> unsubscribe. */
+/** pool.js: `cb()` after the signed-in account changes (switch or sign-out); it returns the relays it dropped.
+ *  -> unsubscribe. */
 export function onAccountChange(cb) { accountListeners.add(cb); return () => accountListeners.delete(cb) }
 /** pool.js, before any AUTH goes out on any path (this file, dm-read-auth.js, a publish's onauth): it must be signed
  *  by the account signed in now. A sign-in that began before a switch and finished after it never goes out. */
@@ -67,7 +68,12 @@ export function setRelayAuth({ session: s = null, signer: g = null } = {}) {
   const pk = s?.pubkey ?? "", changed = pk !== me
   if (changed) { if (me) leftAccount = true; lists = blankLists(); declined.clear(); held.clear(); withdrawn.clear() }
   me = pk; session = s; signer = g
-  if (changed) for (const cb of [...accountListeners]) try { cb() } catch {}
+  if (!changed) return
+  const dropped = new Set()
+  for (const cb of [...accountListeners]) try { for (const u of cb() ?? []) dropped.add(u) } catch {}
+  // The new account's bunker may listen on a relay the old account had signed in on: its listener went with that
+  // socket, and nostr-tools' BunkerSigner never re-opens it by itself (Tron, #3023), so it is opened again here.
+  if (dropped.size) g?.reopen?.([...dropped])
 }
 
 /** pool.js shows every event that comes in or goes out: the user's own kind 10002 or 10050 (newest wins) is a list. */

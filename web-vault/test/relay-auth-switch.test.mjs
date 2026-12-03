@@ -4,9 +4,11 @@
 import test, { after, afterEach, beforeEach } from "node:test"
 import assert from "node:assert/strict"
 import { generateSecretKey, getPublicKey, finalizeEvent, verifyEvent } from "nostr-tools/pure"
+import { normalizeURL } from "nostr-tools/utils"
 import { LivePool, pool } from "../src/net/pool.js"
 import { setRelayAuth, setGroupRelays, resetRelayAuth } from "../src/net/relay-auth.js"
 import { resetRelayStatus } from "../src/net/relay-status.js"
+import { wrap } from "../src/signer/nip46.js"
 
 after(() => pool.destroy())
 const check = (name, fn) => test(name, { timeout: 5000 }, fn)
@@ -14,6 +16,7 @@ const check = (name, fn) => test(name, { timeout: 5000 }, fn)
 const A = generateSecretKey(), B = generateSecretKey()
 const pkA = getPublicKey(A), pkB = getPublicKey(B)
 const GROUP = "wss://groups.example"
+const KEY = normalizeURL(GROUP) // the pool's key for it
 
 // A NIP-29 relay as pyramid runs it: a challenge on connect; every REQ and EVENT refused with auth-required until an
 // AUTH lands; from then on the socket is that key's, and an EVENT by anyone else is refused (pyramid's words). `log`
@@ -36,6 +39,8 @@ function groupRelay(log) {
         return this.reply(["OK", a.id, ok, ok ? "" : "auth-required: bad auth"])
       }
       if (type === "REQ") {
+        // A bunker's replies (kind 24133) are open to anyone, as on the usual bunker relays.
+        if (JSON.parse(raw).slice(2).some(f => f.kinds?.includes(24133))) { log.push(["SIGNER-REQ", this.n]); return this.reply(["EOSE", a]) }
         if (!this.as) return this.reply(["CLOSED", a, "auth-required: sign in first"])
         log.push(["REQ", this.n, this.as])
         return this.reply(["EOSE", a])
@@ -77,7 +82,7 @@ check("after a switch the group relay signs in again as the new account; the old
 
   signInAs(B)
   assert.equal(first.connected, false, "the socket signed in as A was closed on the switch")
-  assert.notEqual(p.relays.get(GROUP), first, "and is no longer the pool's")
+  assert.notEqual(p.relays.get(KEY), first, "and is no longer the pool's")
 
   const second = await p.ensureRelay(GROUP)
   assert.equal(await read(second), "eose")
@@ -115,7 +120,7 @@ check("signing out drops every signed-in socket too", async () => {
   assert.equal(await read(first), "eose")
   setRelayAuth({})
   assert.equal(first.connected, false)
-  assert.equal(p.relays.has(GROUP), false)
+  assert.equal(p.relays.has(KEY), false)
 })
 
 check("no path can send an AUTH signed by the old account (a DM sign-in signs first, then calls auth)", async () => {
@@ -130,4 +135,25 @@ check("no path can send an AUTH signed by the old account (a DM sign-in signs fi
   await new Promise(r => setTimeout(r, 100))
   assert.deepEqual(auths(log), [], "A's AUTH never reached the relay")
   assert.equal(relay.connected, false, "and that socket was dropped")
+})
+
+check("a bunker listening on a relay the old account signed in on is listening again after the switch", async () => {
+  const log = []
+  p = new LivePool({ websocketImplementation: groupRelay(log) })
+  p.keepForSigner([GROUP])
+  signInAs(A)
+  assert.equal(await read(await p.ensureRelay(GROUP)), "eose") // socket 1 is signed in as A
+  // B's bunker (nostr-tools BunkerSigner's listener, as AccountsScreen builds it before the switch lands).
+  const closes = []
+  const bunker = {
+    bp: { relays: [GROUP + "/"] },
+    setupSubscription() { this.subCloser = p.subscribe([GROUP], { kinds: [24133], limit: 0 }, { onclose: r => closes.push(r) }) },
+  }
+  bunker.setupSubscription()
+  await until(() => log.some(e => e[0] === "SIGNER-REQ"))
+  setRelayAuth({ session: { method: "nip46", pubkey: pkB }, signer: wrap(Promise.resolve(bunker), { pubkey: pkB }) })
+  await until(() => log.filter(e => e[0] === "SIGNER-REQ").length === 2)
+  assert.deepEqual(log.filter(e => e[0] === "SIGNER-REQ"), [["SIGNER-REQ", 1], ["SIGNER-REQ", 2]], "listening again, on a fresh socket")
+  assert.equal(p.relays.get(KEY)?.connected, true)
+  assert.deepEqual(auths(log), [["AUTH", 1, pkA]])
 })
