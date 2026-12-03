@@ -18,8 +18,12 @@ struct GroupVoiceJoinButton: View {
                     ProgressView().controlSize(.small)
                 } else {
                     Button { showingRoom = true } label: {
-                        Label("Open", systemImage: "headphones")
-                            .foregroundColor(.accentText)
+                        HStack(spacing: 4) {
+                            Image(systemName: "headphones")
+                            Text("Open")
+                        }
+                        .font(.appSystem(size: 14, weight: .semibold))
+                        .foregroundColor(.accentText)
                     }
                     .help("Open the voice room")
                     .accessibilityHint("Opens the voice room")
@@ -29,8 +33,12 @@ struct GroupVoiceJoinButton: View {
                     showingRoom = true
                     Task { await voice.join(ref) }
                 } label: {
-                    Label("Join", systemImage: "headphones")
-                        .labelStyle(.titleAndIcon)
+                    // Icon and word both: a toolbar shows a bare Label as its icon only.
+                    HStack(spacing: 4) {
+                        Image(systemName: "headphones")
+                        Text("Join")
+                    }
+                    .font(.appSystem(size: 14, weight: .semibold))
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(.havenPurple)
