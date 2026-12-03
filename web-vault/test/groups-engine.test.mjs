@@ -425,3 +425,33 @@ check("group audio G5: the room and who is in it come only from the relay's key;
   assert.ok(await until(() => g().voice?.hasRoom === true && g().voiceHere?.[0] === someone))
   assert.ok(log.some(([type, url, sid]) => type === "REQ" && url === URL1), "the metadata REQ asks for 39004 too")
 })
+
+check("a mention from the @ list rides as a p tag on the group message (Messages step 3)", async () => {
+  R.group(URL1, "open1")
+  signIn()
+  await joinGroup(ref("open1"))
+  const other = getPublicKey(B)
+  assert.equal(await sendGroupMessage(`hi nostr:${other}`, ref("open1"), { mentions: [other, other, "not-hex"] }), null)
+  assert.ok(await until(() => getGroups().outgoing.length === 0))
+  const sent = R.stateOf(URL1).events.find(e => e.kind === 9 && e.pubkey === me)
+  assert.deepEqual(sent.tags, [["h", "open1"], ["p", other]], "one p per person, nothing that isn't a pubkey")
+  await sendGroupMessage("plain", ref("open1"))
+  assert.ok(await until(() => getGroups().outgoing.length === 0))
+  assert.deepEqual(R.stateOf(URL1).events.filter(e => e.kind === 9 && e.pubkey === me).at(-1).tags, [["h", "open1"]])
+})
+
+check("a kind 7 in the group is a reaction on the message it names, never a chat message (Messages step 2)", async () => {
+  R.group(URL1, "open1")
+  signIn()
+  await joinGroup(ref("open1"))
+  await sendGroupMessage("react to me", ref("open1"))
+  assert.ok(await until(() => getGroups().outgoing.length === 0))
+  const target = R.stateOf(URL1).events.find(e => e.kind === 9).id
+  const r = finalizeEvent({ kind: 7, created_at: Math.floor(Date.now() / 1000), content: "🔥", tags: [["h", "open1"], ["e", target], ["p", me], ["k", "9"]] }, B)
+  R.stateOf(URL1).events.push(r)
+  for (const s of R.stateOf(URL1).sockets) { s.broadcast(r); break }
+  const g = () => getGroups().groups.get(groupKey(ref("open1")))
+  assert.ok(await until(() => g().reactions.size === 1))
+  assert.deepEqual({ ...g().reactions.get(r.id) }, { id: r.id, from: getPublicKey(B), at: r.created_at, target, emoji: "🔥" })
+  assert.deepEqual(g().messages.map(m => m.text), ["react to me"])
+})

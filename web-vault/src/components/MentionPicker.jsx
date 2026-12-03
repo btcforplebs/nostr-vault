@@ -39,9 +39,10 @@ const escape = s => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
  * One pass over the text for every token, longest first at each spot, so "@Al" never matches inside "@Al·bbbbbbbb" or
  * "@Alice". A token counts only as a whole word: after the start or a space (as mentionAt opens the picker, so
  * "bob@Al" stays text), and not followed by a letter, digit, "_", a "·" suffix or a "-2" suffix.
+ * `encode`: how a pubkey is written (npub here; the chats write nprofile, ChatMentions.jsx).
  * -> { content: text with tokens as nostr:npub…, pubkeys: whose tokens were replaced, in order }
  */
-export function resolveMentions(text, map) {
+export function resolveMentions(text, map, encode = pk => npubEncode(pk)) {
   const tokens = Object.keys(map).sort((a, b) => b.length - a.length)
   if (!tokens.length) return { content: text, pubkeys: [] }
   const re = new RegExp(`(?<!\\S)(?:${tokens.map(escape).join("|")})(?![\\p{L}\\p{N}_·]|-\\d)`, "gu")
@@ -49,7 +50,7 @@ export function resolveMentions(text, map) {
   const content = text.replace(re, token => {
     const pk = map[token]
     if (!pubkeys.includes(pk)) pubkeys.push(pk)
-    return `nostr:${npubEncode(pk)}`
+    return `nostr:${encode(pk)}`
   })
   return { content, pubkeys }
 }

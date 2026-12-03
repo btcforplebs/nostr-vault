@@ -84,3 +84,38 @@ test("the Messages pane answers napplet:profile/show itself (no Reader needed), 
   assert.equal(h.deliver(null).ok, false)
   assert.deepEqual(went, [ANN])
 })
+
+const { chatMentionPeople, chatMentionText } = await import("../src/components/ChatMentions.jsx")
+
+test("chat @ list: the chat's people only, never you or someone blocked; picks go out as nostr:nprofile", () => {
+  const ME = "d4".repeat(32)
+  const all = chatMentionPeople("", [ANN, BOB, ME, EVE], { me: ME, blocked: new Set([EVE]) })
+  assert.deepEqual([...all].sort(), [ANN, BOB].sort())
+  assert.deepEqual(chatMentionPeople("", [], { me: ME }), [])
+  const { content, pubkeys } = chatMentionText("hey @Ann and @Bob!", { "@Ann": ANN, "@Bob": BOB }, "wss://groups.example")
+  assert.deepEqual(pubkeys, [ANN, BOB])
+  const refs = [...content.matchAll(/nostr:(nprofile1[a-z0-9]+)/g)].map(m => nip19.decode(m[1]).data)
+  assert.deepEqual(refs, [{ pubkey: ANN, relays: ["wss://groups.example"] }, { pubkey: BOB, relays: ["wss://groups.example"] }])
+  assert.match(content, /^hey nostr:nprofile1\S+ and nostr:nprofile1\S+!$/)
+  assert.equal(nip19.decode(chatMentionText("@Ann", { "@Ann": ANN }).content.slice(6)).data.relays.length, 0, "a DM names no relay")
+})
+
+test("a DM never adds a p tag for a mention: the box sends content only (NIP-17 p tags are the chat)", () => {
+  const src = fs.readFileSync(new URL("../src/screens/ConversationScreen.jsx", import.meta.url), "utf8")
+  assert.match(src, /mentions\.resolve\(text\.trim\(\)\)\.content/)
+  assert.doesNotMatch(src, /pubkeys/)
+})
+
+test("messages napplet @: the chat's people only (never you), nprofile written by its own encoder, whole tokens only", () => {
+  const html = fs.readFileSync(new URL("../napplets/messages/index.html", import.meta.url), "utf8")
+  const box = {}
+  vm.runInNewContext(`${html.slice(html.indexOf("// ---- pure"), html.indexOf("// ---- end pure ----"))}\n;Object.assign(box, { nprofileOf, withMentions, mentionCandidates, mentionQuery })`, { box, Date })
+  for (const pk of [ANN, BOB, EVE, "00".repeat(32), "ff".repeat(32)]) assert.equal(box.nprofileOf(pk), nip19.nprofileEncode({ pubkey: pk, relays: [] }))
+  const names = { [ANN]: "Ann", [BOB]: "Bobby Ann", [EVE]: "Eve" }
+  assert.deepEqual([...box.mentionCandidates("ann", [ANN, BOB, EVE], pk => names[pk], EVE)], [ANN, BOB], "starts-with first; you are left out")
+  assert.deepEqual([...box.mentionCandidates("", [ANN, EVE], pk => names[pk], EVE)], [ANN])
+  assert.deepEqual({ ...box.mentionQuery("hey @An", 7) }, { start: 4, end: 7, query: "An" })
+  assert.equal(box.mentionQuery("bob@An", 6), null, "an email-like word is not a mention")
+  const out = box.withMentions("@Ann and @Annie and x@Ann", { "@Ann": ANN })
+  assert.equal(out, `nostr:${nip19.nprofileEncode({ pubkey: ANN, relays: [] })} and @Annie and x@Ann`)
+})

@@ -42,6 +42,9 @@
   .b time { display: block; font-size: 11px; opacity: .65; margin-top: 2px; }
   .b .from { display: block; font-size: 12px; opacity: .8; margin-bottom: 2px; }
   .day { align-self: center; color: var(--muted); font-size: 12px; margin: 8px 0 2px; }
+  .atlist { position: sticky; bottom: 0; display: flex; gap: 6px; overflow-x: auto; padding: 8px 12px 0; background: var(--bg); }
+  .atlist button { flex: none; min-height: 34px; }
+  .atlist button.on { border-color: var(--accent); }
   .compose { position: sticky; bottom: 0; display: flex; gap: 8px; align-items: flex-end; padding: 10px 12px 104px; background: var(--bg); border-top: 1px solid var(--hair); }
   .compose textarea { flex: 1; resize: none; min-height: 42px; max-height: 160px; background: var(--s2); border: 1px solid var(--hair); border-radius: 20px; padding: 10px 14px; }
   #new { padding: 14px; display: grid; gap: 10px; }
@@ -97,6 +100,7 @@
   <div id="bubbles" role="log" aria-live="polite"></div>
   <div class="note" id="tnote" role="status" hidden></div>
   <div id="attachRow" role="list" aria-label="Photos and videos to send" hidden></div>
+  <div class="atlist" id="atlist" role="listbox" aria-label="People in this chat" hidden></div>
   <div class="compose" id="form"><button type="button" id="pick" aria-label="Attach photo or video">Photo</button><input type="file" id="file" accept="image/*,video/*" multiple hidden><textarea id="text" rows="1" placeholder="Message" aria-label="Message"></textarea><button type="button" class="primary" id="send" disabled>Send</button></div>
 </section>
 <script>
@@ -221,6 +225,39 @@ function takeFiles(have, files) {
 const sendLabel = (items, typed) => !typed && items.length && items.every(x => x.failed) ? `Retry ${items.length}` : items.length > 1 ? `Send ${items.length}` : "Send"
 /** The bubble while a batch goes: "Sending 2 of 5…", or the one-file line. */
 const sendingLine = (i, total, video) => total > 1 ? `Sending ${i} of ${total}…` : video ? "Sending video…" : "Sending photo…"
+/** The "@query" being typed at the caret (the classic box's mentionAt): "@" at the start or after a space. */
+function mentionQuery(text, caret) {
+  const m = /(^|\s)@([^\s@]{0,40})$/u.exec(String(text ?? "").slice(0, caret))
+  return m ? { start: caret - m[2].length - 1, end: caret, query: m[2] } : null
+}
+/** Who "@query" offers in a chat: its people (`members`), never you, names containing the query first by where it
+ *  starts. `nameOf(pk)` the shown name. -> up to 8 pubkeys */
+function mentionCandidates(query, members, nameOf, me) {
+  const q = String(query ?? "").toLowerCase()
+  return [...new Set(members ?? [])].filter(pk => HEX.test(pk ?? "") && pk !== me)
+    .map(pk => ({ pk, i: String(nameOf(pk) ?? "").toLowerCase().indexOf(q) })).filter(x => x.i >= 0)
+    .sort((a, b) => a.i - b.i || String(nameOf(a.pk)).localeCompare(String(nameOf(b.pk)))).slice(0, 8).map(x => x.pk)
+}
+/** hex pubkey -> nprofile1… (NIP-19 TLV 0 only: a DM names no relay). */
+function nprofileOf(hex) {
+  const data = [0, 32, ...hex.match(/../g).map(h => parseInt(h, 16))]
+  const words = []; let acc = 0, bits = 0
+  for (const b of data) { acc = (acc << 8) | b; bits += 8; while (bits >= 5) { bits -= 5; words.push((acc >> bits) & 31) } }
+  if (bits) words.push((acc << (5 - bits)) & 31)
+  const hrp = "nprofile", G = [0x3b6a57b2, 0x26508e6d, 0x1ea119fa, 0x3d4233dd, 0x2a1462b3]
+  const polymod = vs => { let c = 1; for (const v of vs) { const t = c >> 25; c = ((c & 0x1ffffff) << 5) ^ v; for (let i = 0; i < 5; i++) if ((t >> i) & 1) c ^= G[i] } return c }
+  const pm = polymod([...[...hrp].map(c => c.charCodeAt(0) >> 5), 0, ...[...hrp].map(c => c.charCodeAt(0) & 31), ...words, 0, 0, 0, 0, 0, 0]) ^ 1
+  const check = [0, 1, 2, 3, 4, 5].map(i => (pm >> (5 * (5 - i))) & 31)
+  return hrp + "1" + [...words, ...check].map(w => B32[w]).join("")
+}
+/** The text with each picked "@Name" token (`tokens`: { token: pubkey }), as a whole word, made nostr:nprofile…:
+ *  content only, a DM gets no p tag for it (NIP-17's p tags are the chat). */
+function withMentions(text, tokens) {
+  const keys = Object.keys(tokens ?? {}).sort((a, b) => b.length - a.length)
+  if (!keys.length) return text
+  const re = new RegExp(`(?<!\\S)(?:${keys.map(k => k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})(?![\\p{L}\\p{N}_])`, "gu")
+  return String(text).replace(re, t => `nostr:${nprofileOf(tokens[t])}`)
+}
 // ---- end pure ----
 
 const n = window.napplet || {}
@@ -473,7 +510,39 @@ $("thread").addEventListener("drop", e => { $("thread").classList.remove("drop")
 $("text").oninput = () => { syncSend(); $("text").style.height = "auto"; $("text").style.height = `${Math.min(160, $("text").scrollHeight)}px` }
 // No <form>: the frame's sandbox has no allow-forms, so a submit never reaches its handler.
 const coarse = () => globalThis.matchMedia?.("(pointer: coarse)").matches ?? false
-$("text").onkeydown = e => { if (sendsOnEnter(e, coarse())) { e.preventDefault(); sendNow() } }
+// @ in the box: the chat's people (mentionCandidates); a pick puts "@Name" in, and Send writes it as nostr:nprofile.
+let atTokens = {}, atPeople = [], atOn = 0
+function drawAt() {
+  const box = $("text"), q = mentionQuery(box.value, box.selectionStart)
+  atPeople = q && open ? mentionCandidates(q.query, membersIn(open), nameOf, me) : []
+  atOn = Math.min(atOn, Math.max(0, atPeople.length - 1))
+  $("atlist").hidden = !atPeople.length
+  $("atlist").replaceChildren(...atPeople.map((pk, i) => {
+    const b = el("button", i === atOn ? "on" : "", nameOf(pk)); b.type = "button"; b.setAttribute("role", "option"); b.setAttribute("aria-selected", String(i === atOn))
+    b.onmousedown = e => { e.preventDefault(); pickAt(pk) }
+    return b
+  }))
+}
+function pickAt(pk) {
+  const box = $("text"), q = mentionQuery(box.value, box.selectionStart)
+  if (!q) return drawAt()
+  let token = `@${String(nameOf(pk)).replace(/\s+/g, " ").trim()}`
+  if (atTokens[token] && atTokens[token] !== pk) token = `${token}·${pk.slice(0, 8)}`
+  atTokens[token] = pk
+  box.value = box.value.slice(0, q.start) + token + " " + box.value.slice(q.end)
+  const caret = q.start + token.length + 1
+  box.setSelectionRange(caret, caret); box.focus(); atOn = 0; drawAt(); syncSend()
+}
+$("text").addEventListener("input", drawAt)
+$("text").addEventListener("click", drawAt)
+$("text").onkeydown = e => {
+  if (atPeople.length && !e.isComposing) {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); atOn = (atOn + (e.key === "ArrowDown" ? 1 : atPeople.length - 1)) % atPeople.length; return drawAt() }
+    if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); return pickAt(atPeople[atOn]) }
+    if (e.key === "Escape") { e.preventDefault(); atPeople = []; $("atlist").hidden = true; return }
+  }
+  if (sendsOnEnter(e, coarse())) { e.preventDefault(); sendNow() }
+}
 $("send").onclick = () => sendNow()
 /** Try again (or Remove) a message that wasn't sent. The shell keeps its own failed messages with their resend (a photo
  *  that never uploaded uploads again); one it never kept (the send was refused before it began) comes back to the box. */
@@ -493,7 +562,8 @@ async function tryAgain(m, discard = false) {
   drawThread(!discard)
 }
 async function sendNow() {
-  const text = $("text").value.trim(), batch = items; if ((!text && !batch.length) || sending || !open) return
+  const typed = $("text").value.trim(), text = withMentions(typed, atTokens), batch = items; if ((!text && !batch.length) || sending || !open) return
+  atTokens = {}; $("atlist").hidden = true
   sending = true
   const to = open
   // Photos upload first: the bubble shows at once ("Sending 2 of 5…") and the box clears, as on the classic thread.
@@ -519,7 +589,7 @@ async function sendNow() {
       if (open === to) { msgs = mergeThread(msgs, [r.message ?? { id: `failed:${Date.now()}`, conversationId: to, senderPubkey: me, createdAt: Math.floor(Date.now() / 1000), content: text, status: "failed" }]); drawThread(true) }
       if (r.ok || kept) $("text").value = ""
       if (!r.ok && open === to) { $("tnote").textContent = r.message?.error || r.error || "Not sent. Try again later."; $("tnote").hidden = false }
-      if (!r.ok && !kept && batch.length && open === to && !$("text").value) $("text").value = text
+      if (!r.ok && !kept && batch.length && open === to && !$("text").value) $("text").value = typed
       words = ""
       continue
     }

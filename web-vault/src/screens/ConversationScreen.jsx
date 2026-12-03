@@ -24,6 +24,7 @@ import { SECRET_KEY_BLOCKED, containsSecretKey } from "../net/secret-key-leak.js
 import { MissedNames, PeerFace, PeerName } from "../components/DmPeer.jsx"
 import { isRoom, membersOf } from "../net/dm-room.js"
 import { ReactionChips } from "../components/ReactionChips.jsx"
+import { useChatMentions } from "../components/ChatMentions.jsx"
 import { dmReactionsFor } from "../net/msg-reactions.js"
 
 /** Return sends, as on the Mac app and every desktop chat; Shift or Option + Return is a new line. On a touch screen
@@ -67,6 +68,8 @@ export function ConversationScreen({ ctx, peer }) {
   const isBlocked = members.length > 0 && members.every(pk => blocked.has(pk))
   const rows = threadShown(messages, peer, { blocked, me })
   const followsPk = pk => ctx.account.follows.includes(pk)
+  // @ suggests the people in this conversation; a pick goes out as nostr:nprofile, never as a p tag (ChatMentions.jsx).
+  const mentions = useChatMentions({ field, text, setText, members, me, follows: ctx.account.follows, blocked })
   // Reactions in this conversation (kind 7 rumors, dms.js `reactions`), as chips on the message each names.
   const chipsOf = dmReactionsFor(getMessages().reactions, peer, { me, blocked })
 
@@ -100,14 +103,15 @@ export function ConversationScreen({ ctx, peer }) {
 
   const send = async e => {
     e.preventDefault()
-    const t = text.trim()
+    // Each @Name picked from the list goes out as nostr:nprofile… (no p tag in a DM).
+    const t = mentions.resolve(text.trim()).content
     if ((!t && !photo) || preparing) return
     // A secret key never goes out, and the box keeps it so it can be taken out (net/secret-key-leak.js).
     if (containsSecretKey(t)) return setStatus(SECRET_KEY_BLOCKED)
     // As on the iPhone: the box clears and the bubble shows at once ("Sending…"); the next message can be typed and
     // sent straight away. A send that fails stays in the thread as "Not sent" with Try again (net/dms.js).
     const sending = photo
-    setText(""); setStatus(""); if (sending) setPhoto(null)
+    setText(""); setStatus(""); mentions.clear(); if (sending) setPhoto(null)
     field.current?.focus()
     try {
       await sendMessage(ctx, peer, t, sending ? {
@@ -168,11 +172,13 @@ export function ConversationScreen({ ctx, peer }) {
               <button type="button" class="dm-attachment-remove" onClick={clearPhoto} aria-label={photo.video ? "Remove video" : "Remove photo"}>×</button>
             </div>
           )}
+          {mentions.strip}
           <div class="dm-compose-row">
             <button type="button" class="small dm-photo-button" onClick={() => picker.current?.click()} disabled={preparing} aria-label="Attach photo or video">{preparing ? "Photo…" : "Photo"}</button>
             <input ref={picker} type="file" accept="image/*,video/*" hidden onChange={e => { attach(e.currentTarget.files); e.currentTarget.value = "" }} />
-            <textarea ref={field} rows={1} value={text} onInput={e => setText(e.currentTarget.value)} placeholder="Message…" aria-label="Message"
-              onKeyDown={e => { if (sendsOnEnter(e, coarse())) { e.preventDefault(); e.currentTarget.form?.requestSubmit() } }}
+            <textarea ref={field} rows={1} value={text} onInput={e => { setText(e.currentTarget.value); mentions.track(e.currentTarget) }} placeholder="Message…" aria-label="Message"
+              aria-autocomplete="list" aria-expanded={mentions.open} aria-controls={mentions.open ? "chat-mentions" : undefined} onClick={e => mentions.track(e.currentTarget)}
+              onKeyDown={e => { if (mentions.keyDown(e)) return; if (sendsOnEnter(e, coarse())) { e.preventDefault(); e.currentTarget.form?.requestSubmit() } }}
               onPaste={e => {
                 const files = [...(e.clipboardData?.files ?? [])]
                 if (!files.some(isAttachable)) return
