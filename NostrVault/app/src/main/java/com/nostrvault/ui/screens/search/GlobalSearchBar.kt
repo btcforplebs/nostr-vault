@@ -33,43 +33,10 @@ internal fun GlobalSearchBar(
     autoFocus: Boolean = false,
 ) {
     val query by viewModel.query.collectAsState()
-    val resultFilter by viewModel.resultFilter.collectAsState()
     val searchFilter by viewModel.filter.collectAsState()
     val colors = LocalNostrVaultColors.current
     Column(modifier) {
-        // Toolbar pills row
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 8.dp),
-        ) {
-            // Leading pill: result type filter icons
-            GlassPill {
-                SearchResultFilter.entries.forEach { filter ->
-                    val isSelected = filter == resultFilter
-                    IconButton(
-                        onClick = { viewModel.setResultFilter(filter) },
-                        modifier = Modifier.size(40.dp),
-                    ) {
-                        Icon(
-                            imageVector = filter.icon,
-                            contentDescription = filter.displayName,
-                            tint = if (isSelected) colors.primary else SecondaryText,
-                            modifier = Modifier.size(25.dp),
-                        )
-                    }
-                }
-            }
-
-            Spacer(Modifier.weight(1f))
-
-            // Trailing pill: who/when filter. Search is always Global;
-            // relay-only search is in the Vault (iOS #642).
-            GlassPill {
-                SearchFilterMenu(filter = searchFilter, onChange = viewModel::setFilter, accent = colors.primary)
-            }
-        }
+        GlobalSearchFilterRow(viewModel, Modifier.padding(bottom = 8.dp))
 
         // Return only hides the keyboard, as on the iPhone: typing
         // already searches. The clear (x) also puts the tab back on All.
@@ -82,5 +49,47 @@ internal fun GlobalSearchBar(
             autoFocus = autoFocus,
         )
         SearchFilterCaption(filter = searchFilter, onClear = { viewModel.setFilter(SearchFilter.ALL) }, accent = colors.primary)
+    }
+}
+
+/**
+ * The global search's two pills: the result type (All, Users, Notes,
+ * Hashtags, Links) and the who/when filter. Over the field on the Search
+ * tab ([GlobalSearchBar]); under the Vault-style bar on the WoT page.
+ */
+@Composable
+internal fun GlobalSearchFilterRow(viewModel: SearchViewModel, modifier: Modifier = Modifier) {
+    val resultFilter by viewModel.resultFilter.collectAsState()
+    val searchFilter by viewModel.filter.collectAsState()
+    val colors = LocalNostrVaultColors.current
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        // Leading pill: result type filter icons
+        GlassPill {
+            SearchResultFilter.entries.forEach { filter ->
+                val isSelected = filter == resultFilter
+                IconButton(
+                    onClick = { viewModel.setResultFilter(filter) },
+                    modifier = Modifier.size(40.dp),
+                ) {
+                    Icon(
+                        imageVector = filter.icon,
+                        contentDescription = filter.displayName,
+                        tint = if (isSelected) colors.primary else SecondaryText,
+                        modifier = Modifier.size(25.dp),
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.weight(1f))
+
+        // Trailing pill: who/when filter. Search is always Global;
+        // relay-only search is in the Vault (iOS #642).
+        GlassPill {
+            SearchFilterMenu(filter = searchFilter, onChange = viewModel::setFilter, accent = colors.primary)
+        }
     }
 }

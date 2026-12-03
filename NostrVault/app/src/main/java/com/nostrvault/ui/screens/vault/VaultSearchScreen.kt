@@ -2,6 +2,7 @@ package com.nostrvault.ui.screens.vault
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -66,17 +67,15 @@ internal fun VaultSearchScreen(
         onClose()
     }
     BackHandler(enabled = !closing) { closing = true; close() }
-    Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        VaultSearchBar(
-            text = text,
-            onTextChange = {
-                text = it
-                model.search(it)
-            },
-            onSubmit = { model.search(text, now = true) },
-            onClose = close,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-        )
+    VaultSearchFrame(
+        text = text,
+        onTextChange = {
+            text = it
+            model.search(it)
+        },
+        onSubmit = { model.search(text, now = true) },
+        onClose = close,
+    ) {
         VaultSearchResults(
             status = status,
             results = results,
@@ -88,5 +87,33 @@ internal fun VaultSearchScreen(
             },
             contentPadding = bottomInset,
         )
+    }
+}
+
+/**
+ * The open search's page, shared by the Vault and the WoT tab: the bar that
+ * grows out of the toolbar's magnifying glass ([VaultSearchBar]) at the top,
+ * and [content] (the results) laid out under it on the page, with no card.
+ */
+@Composable
+internal fun VaultSearchFrame(
+    text: String,
+    onTextChange: (String) -> Unit,
+    onSubmit: () -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+    placeholder: String = "Search your Vault",
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Column(modifier.fillMaxSize().statusBarsPadding()) {
+        VaultSearchBar(
+            text = text,
+            onTextChange = onTextChange,
+            onSubmit = onSubmit,
+            onClose = onClose,
+            placeholder = placeholder,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+        )
+        content()
     }
 }
