@@ -383,3 +383,13 @@ check("Tron #2947 LOW 3 + 4: joinGroup re-checks the relay, and a declined signa
   assert.ok(!isOwnRelay(URL2))
   assert.equal(log.filter(e => e[0] === "OPEN" && e[1] === URL2).length, 0)
 })
+
+check("Tron #2947 LOW: a NIP-11 that failed once is asked again by the next join", async () => {
+  let calls = 0
+  groupNet.fetch = async () => { if (calls++ === 0) throw new Error("slow"); return { json: async () => ({ pubkey: RELAY_PK }) } }
+  R.group(URL1, "open1"); R.group(URL1, "open2")
+  signIn()
+  assert.equal((await joinGroup(ref("open1"))).reason, JOIN_UNCONFIRMED)
+  assert.equal((await joinGroup(ref("open2"))).state, "joined")
+  assert.equal(calls, 2)
+})
