@@ -11,7 +11,7 @@ import { FeedScreen } from "../screens/FeedScreen.jsx"
 import { SettingsScreen } from "../screens/SettingsScreen.jsx"
 // Every other screen comes as its own chunk, when it is first shown (screens/lazy.jsx), the same wrappers the phone
 // layout uses: the boot bundle carries the desktop layout and the Feed, not Compose's editors or the Vault's gallery.
-import { ComposeScreen, ProfileScreen, PersonScreen, NotificationsScreen, ThreadScreen, MessagesScreen, ConversationScreen, VaultScreen, AccountsScreen, WalletScreen, WotScreen, BookmarksScreen, EmojiScreen, ReaderPane, WotPane, MessagesPane, SettingsPane } from "../screens/lazy-screens.js"
+import { ComposeScreen, ProfileScreen, PersonScreen, NotificationsScreen, ThreadScreen, MessagesScreen, ConversationScreen, GroupChatScreen, VaultScreen, AccountsScreen, WalletScreen, WotScreen, BookmarksScreen, EmojiScreen, ReaderPane, WotPane, MessagesPane, SettingsPane } from "../screens/lazy-screens.js"
 import { drawsHere as settingsInNapplet } from "../napplet/settings-answer.js"
 import { nappletsOn } from "../napplet/flag.js"
 import { readerOpenFor } from "../napplet/reader-intents.js"
@@ -72,6 +72,7 @@ export function DesktopShell({ ctx, mode, hash, lastList }) {
   const side = sideOf(view.route, other)
   const note = HEX.test(view.params.get("note") ?? "") ? view.params.get("note") : null
   const dm = HEX.test(view.params.get("dm") ?? "") ? view.params.get("dm") : null
+  const group = view.params.get("group") || null // a group's chat beside Messages (groups W2)
 
   // The desktop's pages are the napplets (plan step 11). Your own profile (plan step 5) is the Feed's Reader opened to it,
   // so it is one frame. Someone else's stays the full profile (PersonScreen: Follow, Message, Zap, WoT, Share, every
@@ -133,7 +134,9 @@ export function DesktopShell({ ctx, mode, hash, lastList }) {
 
   // The Messages napplet shows a conversation itself (MessagesPane); a note opens beside the list in the Reader.
   // Napplets off: the conversation and the thread are the phone's screens, beside the list.
-  const detail = view.route === "messages" ? (dm && !napplets ? <div class="desk-pane"><ConversationScreen key={dm} ctx={ctx} peer={dm} /></div> : null)
+  // A group's chat: the phone's screen beside the list (the Messages napplet shows no groups yet: plan v2).
+  const detail = view.route === "messages" ? (dm && !napplets ? <div class="desk-pane"><ConversationScreen key={dm} ctx={ctx} peer={dm} /></div>
+    : group ? <div class="desk-pane"><GroupChatScreen key={group} ctx={ctx} groupKey={group} /></div> : null)
     : note ? <ThreadPane key={napplets ? "reader" : note} ctx={ctx} id={note} onClose={closeDetail} reader={napplets} /> : null
 
   const full = view.route === "wot" || view.route === "relay"

@@ -1,0 +1,101 @@
+// One group's chat (groups rebuild W2; Apple Views/Groups/GroupChatView.swift, A3 #2941): its kind 9 messages, oldest
+// first, the field to send one, and its info. Each message of yours shows Sending…, then sits in the chat once the
+// relay took it, or says Not sent with the relay's reason, Try again and Remove (net/groups.js). Nothing is silent.
+import { useEffect, useRef, useState } from "preact/hooks"
+import { Avatar } from "../components/Avatar.jsx"
+import { AuthorName } from "../components/NoteCard.jsx"
+import { NoteText } from "../components/NoteText.jsx"
+import { ago } from "../components/time.js"
+import { GroupFace, rowLine, useGroups } from "../components/GroupsSection.jsx"
+import { GroupInfo } from "../components/GroupInfo.jsx"
+import { discardGroupMessage, retryGroupMessage, sendGroupMessage } from "../net/groups.js"
+import { groupHost, groupKey } from "../net/group-ref.js"
+import { backToMessages } from "./ConversationScreen.jsx"
+import { SECRET_KEY_BLOCKED, containsSecretKey } from "../net/secret-key-leak.js"
+
+/** "wss://host'id" (net/group-ref.js groupKey) -> { relay, id }, or null. */
+export function refOfKey(key) {
+  const i = String(key ?? "").lastIndexOf("'")
+  return i > 0 ? { relay: key.slice(0, i), id: key.slice(i + 1) } : null
+}
+
+/** The chat's rows: the group's messages, then yours the relay hasn't taken yet (sending or failed), oldest first. */
+export function chatRows(st, outgoing, ref) {
+  const k = groupKey(ref)
+  const mine = outgoing.filter(o => groupKey(o.ref) === k)
+    .map(o => ({ id: o.id, from: "", text: o.text, at: o.at, mine: true, state: o.state, reason: o.reason }))
+  return [...(st?.messages ?? []), ...mine]
+}
+
+export function GroupChatScreen({ ctx, groupKey: key }) {
+  const ref = refOfKey(key)
+  const g = useGroups()
+  const [text, setText] = useState("")
+  const [status, setStatus] = useState("")
+  const [info, setInfo] = useState(false)
+  const end = useRef(null)
+  const st = ref && g.groups.get(groupKey(ref))
+  const rows = ref ? chatRows(st, g.outgoing, ref) : []
+  useEffect(() => { end.current?.scrollIntoView?.({ block: "end" }) }, [rows.length])
+  if (!ref) return <main class="screen"><p class="status-line error">That isn't a group address.</p></main>
+
+  const inGroup = g.entries.some(e => groupKey(e.ref) === groupKey(ref))
+  const name = st?.info?.name ?? g.entries.find(e => groupKey(e.ref) === groupKey(ref))?.name ?? ref.id
+  const follows = new Set(ctx.account?.follows ?? [])
+  const line = rowLine(g, { ref })
+
+  const send = async e => {
+    e.preventDefault()
+    const t = text.trim()
+    if (!t) return
+    // The signers refuse it too (assertNoSecretKey); this says why instead of "Not signed."
+    if (containsSecretKey(t)) return setStatus(SECRET_KEY_BLOCKED)
+    setText(""); setStatus("")
+    const why = await sendGroupMessage(t, ref)
+    if (why) { setStatus(why); setText(t) }
+  }
+
+  return (
+    <main class="screen dm-screen group-screen">
+      <header class="screen-head">
+        <button class="small group-back" onClick={() => backToMessages()}>Back</button>
+        <h2 class="dm-title"><GroupFace name={name} picture={st?.info?.picture} size={24} /><span class="group-name">{name}</span></h2>
+        <button type="button" class="small" aria-pressed={info} onClick={() => setInfo(!info)}>{info ? "Chat" : "Info"}</button>
+      </header>
+      {line.trouble && <div class="status-line error" role="alert">{line.text}</div>}
+      {!inGroup && <div class="status-line">You're not in this group. Join it from Messages › Join a group to send.</div>}
+      {info ? <GroupInfo ctx={ctx} groupRef={ref} st={st} inGroup={inGroup} canSign={g.canSign} onLeft={() => backToMessages()} /> : <>
+        <div class="dm-thread">
+          {!rows.length && <p class="empty">{st?.loaded ? "No messages yet" : `Loading ${groupHost(ref)}…`}</p>}
+          {rows.map(m => {
+            const bubble = (
+              <div key={m.mine ? m.id : undefined} class={`dm-bubble${m.mine ? " mine" : ""}${m.state === "sending" ? " pending" : ""}${m.state === "failed" ? " failed" : ""}`}>
+                {!m.mine && <span class="group-sender small"><AuthorName pubkey={m.from} /></span>}
+                {/* depth={1} and dm: no quote cards that query other relays, and a stranger's images wait for a tap. */}
+                <NoteText content={m.text} depth={1} dm images={m.mine || follows.has(m.from)} />
+                {m.state === "failed"
+                  ? <span class="dm-meta dm-failed" role="alert">Not sent: {m.reason} · <button type="button" class="link" onClick={() => retryGroupMessage(m.id)}>Try again</button> · <button type="button" class="link" onClick={() => discardGroupMessage(m.id)}>Remove</button></span>
+                  : <span class="dm-meta">{m.state === "sending" ? "Sending…" : ago(m.at)}</span>}
+              </div>
+            )
+            return m.mine ? bubble : (
+              <div key={m.id} class="dm-line"><span class="dm-face"><Avatar pubkey={m.from} size={28} load={follows.has(m.from)} /></span>{bubble}</div>
+            )
+          })}
+          <div ref={end} class="dm-end" />
+        </div>
+        {inGroup && g.canSign && (
+          <form class="dm-compose" onSubmit={send}>
+            {status && <div class="status-line error" role="status">{status}</div>}
+            <div class="dm-compose-row">
+              <textarea rows={1} value={text} onInput={e => setText(e.currentTarget.value)} placeholder={`Message ${name}…`} aria-label="Message"
+                onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); e.currentTarget.form?.requestSubmit() } }} />
+              <button type="submit" class="primary small" disabled={!text.trim()}>Send</button>
+            </div>
+          </form>
+        )}
+        {inGroup && !g.canSign && <p class="status-line muted small">This account can only read groups.</p>}
+      </>}
+    </main>
+  )
+}

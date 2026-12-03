@@ -52,6 +52,8 @@ export function deskRedirect(hash, lastList) {
   if (route === "thread" && HEX.test(arg)) return withParam(beside, "note", arg)
   // Opened from Requests: it stays the list beside the conversation.
   // A link's ?text= (Message seller) goes along, for the napplet to type in (B9; it used to be dropped here).
+  // A group's chat (groups W2) opens beside Messages too.
+  if (route === "group" && arg) { try { return withParam("#/messages", "group", decodeURIComponent(arg)) } catch { return null } }
   if (route === "dm" && HEX.test(arg)) return withParam(withParam(parseHash(lastList ?? "").path === "messages/requests" ? lastList : "#/messages", "dm", arg), "text", params.get("text") || null)
   return null
 }
@@ -59,8 +61,9 @@ export function deskRedirect(hash, lastList) {
 /** On a phone: the phone's own address for a desktop one that has a note or conversation open, or null. */
 export function phoneRedirect(hash) {
   const { params } = parseHash(hash)
-  const note = params.get("note"), dm = params.get("dm")
+  const note = params.get("note"), dm = params.get("dm"), group = params.get("group")
   if (note && HEX.test(note)) return `#/thread/${note}`
+  if (group) return `#/group/${encodeURIComponent(group)}`
   if (dm && HEX.test(dm)) return `#/dm/${dm}${params.get("text") ? `?text=${encodeURIComponent(params.get("text"))}` : ""}`
   return null
 }
@@ -74,7 +77,7 @@ export const searchRedirect = hash => (parseHash(hash).route === "search" ? WOT_
 /** The sidebar row a screen lights. Someone else's profile lights WoT, where people are found (Logen 12-02). */
 export function sideOf(route, otherProfile = false) {
   if (otherProfile) return "wot"
-  if (route === "messages" || route === "dm") return "messages"
+  if (route === "messages" || route === "dm" || route === "group") return "messages"
   if (route === "settings" || route === "accounts" || route === "wallet") return "settings"
   if (route === "notifications") return "notifications" // its own rail row (parity #31)
   if (route === "relay" || route === "bookmarks" || route === "emoji" || route === "apps") return "vault"

@@ -113,6 +113,8 @@ const allowLoopback = () => {
 }
 const opts = () => ({ allowLoopback: allowLoopback() })
 export function setGroupsTestRelay(on) { forcedTestRelay = !!on }
+/** How a typed group is read (the Join sheet): the same loopback rule as the list. */
+export const groupRefOptions = () => opts()
 
 /** Screens: a copy of what is known now. */
 export function getGroups() {

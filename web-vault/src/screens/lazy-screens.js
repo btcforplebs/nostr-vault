@@ -14,6 +14,7 @@ export const NotificationsScreen = lazyScreen("NotificationsScreen", () => impor
 export const ThreadScreen = lazyScreen("ThreadScreen", () => import("./ThreadScreen.jsx"))
 export const MessagesScreen = lazyScreen("MessagesScreen", () => import("./MessagesScreen.jsx"))
 export const ConversationScreen = lazyScreen("ConversationScreen", () => import("./ConversationScreen.jsx"))
+export const GroupChatScreen = lazyScreen("GroupChatScreen", () => import("./GroupChatScreen.jsx"))
 export const VaultScreen = lazyScreen("VaultScreen", () => import("./VaultScreen.jsx"))
 export const AccountsScreen = lazyScreen("AccountsScreen", () => import("./AccountsScreen.jsx"))
 export const WalletScreen = lazyScreen("WalletScreen", () => import("./WalletScreen.jsx"))

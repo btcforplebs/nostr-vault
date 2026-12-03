@@ -1,0 +1,71 @@
+// The Groups section of Messages, under the one-to-one conversations (groups rebuild W2; Apple
+// Views/Groups/GroupInboxSection.swift, A3 #2941). One row per group in the account's kind 10009 and the joins made
+// here (net/groups.js), with "Join a group". Everything shown comes from net/groups.js; nothing here talks to a relay.
+import { useEffect, useState } from "preact/hooks"
+import { getGroups, onGroups } from "../net/groups.js"
+import { groupHost, groupKey } from "../net/group-ref.js"
+import { lastPreview } from "../net/dms.js"
+import { ago } from "./time.js"
+import { GroupJoinSheet } from "./GroupJoinSheet.jsx"
+
+/** What net/groups.js knows now, redrawn on every change. */
+export function useGroups() {
+  const [, tick] = useState(0)
+  useEffect(() => onGroups(() => tick(n => n + 1)), [])
+  return getGroups()
+}
+
+/** The phone's address of a group's chat; the desktop shows it beside Messages (desktop/routes.js). */
+export const groupHash = ref => `#/group/${encodeURIComponent(groupKey(ref))}`
+
+/** The group's picture (an https link from its 39000), else its first letter. */
+export function GroupFace({ name, picture, size = 44 }) {
+  const [broken, setBroken] = useState(false)
+  return picture && !broken
+    ? <img class="group-face" src={picture} alt="" width={size} height={size} loading="lazy" referrerpolicy="no-referrer" onError={() => setBroken(true)} />
+    : <span class="group-face group-face-letter" style={{ width: `${size}px`, height: `${size}px` }} aria-hidden="true">{(name || "#").slice(0, 1).toUpperCase()}</span>
+}
+
+/** A row's second line: why the group can't be shown, else the last message, else where it is in loading. */
+export function rowLine(g, e) {
+  const st = g.groups.get(groupKey(e.ref)), relay = g.relay(e.ref.relay)
+  if (st?.problem) return { text: st.problem, trouble: true }
+  if (relay.state === "down") return { text: relay.reason, trouble: true }
+  const last = st?.messages.at(-1)
+  if (last) return { text: `${last.mine ? "You: " : ""}${lastPreview(last.text)}`, at: last.at }
+  return { text: st?.loaded ? "No messages yet" : "Loading…" }
+}
+
+export function GroupsSection({ ctx }) {
+  const g = useGroups()
+  const [joining, setJoining] = useState(false)
+  if (!g.me || g.me !== ctx.session.pubkey) return null
+  return (
+    <section class="groups-section" aria-label="Groups">
+      <header class="groups-head">
+        <h3>Groups</h3>
+        {g.canSign && <button type="button" class="small" onClick={() => setJoining(true)}>Join a group</button>}
+      </header>
+      {!g.entries.length && (
+        <p class="status-line muted small">{g.listLoaded ? "You're not in any groups yet." : "Looking for your groups…"}{g.canSign && g.listLoaded ? " Join one with its link." : ""}</p>
+      )}
+      {g.entries.map(e => {
+        const st = g.groups.get(groupKey(e.ref)), name = st?.info?.name ?? e.name ?? e.ref.id, line = rowLine(g, e)
+        return (
+          <a key={groupKey(e.ref)} class="dm-row group-row" href={groupHash(e.ref)}>
+            <span class="dm-avatar"><GroupFace name={name} picture={st?.info?.picture} /></span>
+            <span class="dm-row-text">
+              <span class="dm-row-head">
+                <span class="group-name">{name}</span>
+                <span class="group-host muted small">{groupHost(e.ref)}</span>
+                {line.at && <time class="note-time dm-time" datetime={new Date(line.at * 1000).toISOString()}>{ago(line.at)}</time>}
+              </span>
+              <span class={`dm-row-last${line.trouble ? " group-trouble" : ""}`}>{line.text}</span>
+            </span>
+          </a>
+        )
+      })}
+      {joining && <GroupJoinSheet onClose={() => setJoining(false)} onJoined={ref => { setJoining(false); location.hash = groupHash(ref) }} />}
+    </section>
+  )
+}
