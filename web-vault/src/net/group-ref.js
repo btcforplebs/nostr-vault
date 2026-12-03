@@ -9,10 +9,10 @@
 // go to DNS), and never this machine (127.0.0.1, localhost, ::1, 0.0.0.0), where a vault may listen.
 import { decode } from "nostr-tools/nip19"
 import { meshHost } from "./fips-ref.js"
-import { parseReaction } from "./msg-reactions.js"
+import { parseDeletion, parseReaction } from "./msg-reactions.js"
 
 export const GROUP_KINDS = Object.freeze({
-  chat: 9, reaction: 7, putUser: 9000, removeUser: 9001, joinRequest: 9021, leaveRequest: 9022,
+  chat: 9, reaction: 7, deletion: 5, putUser: 9000, removeUser: 9001, joinRequest: 9021, leaveRequest: 9022,
   simpleGroupsList: 10009, metadata: 39000, admins: 39001, members: 39002, voiceParticipants: 39004,
 })
 
@@ -102,7 +102,16 @@ export const contentFilter = (ref, { limit = 200, since } = {}) =>
   ({ kinds: [GROUP_KINDS.chat], "#h": [ref.id], limit, ...(since != null ? { since } : {}) })
 /** Reactions on the chat's messages (kind 7 by `#h`, NIP-25 + NIP-29), apart from the chat's REQ so they never use up
  *  its limit. */
-export const reactionFilter = (ref, { limit = 500 } = {}) => ({ kinds: [GROUP_KINDS.reaction], "#h": [ref.id], limit })
+export const reactionFilter = (ref, { limit = 500 } = {}) => ({ kinds: [GROUP_KINDS.reaction, GROUP_KINDS.deletion], "#h": [ref.id], limit })
+/** A reaction to group message `m` (Apple GroupFrames.reactionTags): `h`, `e` the message, `p` its author, `k` 9, and a
+ *  custom emoji's NIP-30 tag (`custom`: { code, url }). */
+export function reactionTags(ref, m, emoji, custom = null) {
+  const tags = [["h", ref.id], ["e", m.id], ["p", m.from], ["k", String(GROUP_KINDS.chat)]]
+  if (custom?.code && /^https:\/\//i.test(custom.url ?? "") && emoji === `:${custom.code}:`) tags.push(["emoji", custom.code, custom.url])
+  return tags
+}
+/** Taking back reactions `ids` (NIP-09, `h`-tagged for the group). */
+export const reactionDeleteTags = (ref, ids) => [["h", ref.id], ...ids.map(id => ["e", id]), ["k", String(GROUP_KINDS.reaction)]]
 /** Name, admins, members and who is in the voice room (39004, group audio G5): 39000-39004 carry `d`, not `h` (asking
  *  by `#h` was the Android October bug). */
 export const metadataFilter = ref =>
@@ -163,6 +172,13 @@ export function groupReaction(ev, ref) {
   if (ev?.kind !== GROUP_KINDS.reaction || tagValue(ev, "h") !== ref.id || !HEX64.test(ev.pubkey ?? "")) return null
   const r = parseReaction(ev)
   return r && { id: ev.id, from: ev.pubkey, at: ev.created_at, ...r }
+}
+
+/** A take-back in this group (kind 5 whose `h` is the id) -> { id, from, ids }, or null. */
+export function groupDeletion(ev, ref) {
+  if (ev?.kind !== GROUP_KINDS.deletion || tagValue(ev, "h") !== ref.id || !HEX64.test(ev.pubkey ?? "")) return null
+  const d = parseDeletion(ev)
+  return d && { id: ev.id, from: ev.pubkey, ids: d.ids }
 }
 
 /** `messages` (oldest first, by time then id) with `m` in its place; the same array when it was already there. */

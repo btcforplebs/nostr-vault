@@ -1,6 +1,7 @@
 // The shell's real pieces, as dispatch.js wants them (`deps`), for the signed-in app's ctx ({ vault, session,
 // signer, account }). Kept apart from dispatch.js so its tests run on fakes. Everything here already exists in the
 // app: Haven's routes, the signer, the pool and its relay rules, the block list, Blossom upload, notices.
+import { removeDmReaction, sendDmReaction } from "../net/dm-react.js"
 import { verifyEvent } from "nostr-tools/pure"
 import { pool, publishRelays, DEFAULT_RELAYS, uniq } from "../net/pool.js"
 import { firstTaken } from "../net/actions.js"
@@ -200,6 +201,10 @@ export function shellDeps(ctx, { ask, saveGrant, bus, storage = idbNappletStorag
       me: ctx.session.pubkey,
       messages: () => getMessages().messages,
       reactions: () => getMessages().reactions,
+      // A held bubble's pick (dm-dispatch.js reactIn): a reaction, or taking yours back.
+      react: (peer, msg, emoji, custom) => sendDmReaction(ctx, peer, msg, emoji, { custom }),
+      pickEmoji: dm.pickEmoji,
+      unreact: (peer, ids) => removeDmReaction(ctx, peer, ids),
       blocked: dm.blocked, trusted: dm.trusted, unread: dm.unread,
       searchName: dm.searchName ?? (() => ""), follows: dm.follows ?? (() => false), lookup: dm.lookup ?? (() => {}),
       profile: pk => getProfile(pk),

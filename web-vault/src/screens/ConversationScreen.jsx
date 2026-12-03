@@ -23,7 +23,8 @@ import { useKeyboardFrame } from "../components/keyboard-frame.js"
 import { SECRET_KEY_BLOCKED, containsSecretKey } from "../net/secret-key-leak.js"
 import { MissedNames, PeerFace, PeerName } from "../components/DmPeer.jsx"
 import { isRoom, membersOf } from "../net/dm-room.js"
-import { ReactionChips } from "../components/ReactionChips.jsx"
+import { ReactBubble } from "../components/BubbleReact.jsx"
+import { removeDmReaction, sendDmReaction } from "../net/dm-react.js"
 import { useChatMentions } from "../components/ChatMentions.jsx"
 import { dmReactionsFor } from "../net/msg-reactions.js"
 
@@ -70,6 +71,10 @@ export function ConversationScreen({ ctx, peer }) {
   const followsPk = pk => ctx.account.follows.includes(pk)
   // @ suggests the people in this conversation; a pick goes out as nostr:nprofile, never as a p tag (ChatMentions.jsx).
   const mentions = useChatMentions({ field, text, setText, members, me, follows: ctx.account.follows, blocked })
+  // Hold a bubble to react, or to take your reaction back (dm-react.js); a failure says so under the box.
+  const canReact = !note && !isBlocked
+  const reactTo = (m, a) => (a.remove ? removeDmReaction(ctx, peer, a.remove) : sendDmReaction(ctx, peer, m, a.react, { custom: a.custom }))
+    .catch(err => setStatus(sendFailure(err)))
   // Reactions in this conversation (kind 7 rumors, dms.js `reactions`), as chips on the message each names.
   const chipsOf = dmReactionsFor(getMessages().reactions, peer, { me, blocked })
 
@@ -140,7 +145,9 @@ export function ConversationScreen({ ctx, peer }) {
         {!rows.length && !note && (loaded ? <p class="empty">Start a conversation</p> : <BubbleSkeletons />)}
         {rows.map(m => {
           const bubble = (
-          <div key={m.from === me ? m.id : undefined} data-id={m.from === me ? m.id : undefined} class={`dm-bubble${m.from === me ? " mine" : ""}${m.pending ? " pending" : ""}${m.failed ? " failed" : ""}${chipsOf(m.rid).length ? " has-reactions" : ""}`}>
+          <ReactBubble key={m.from === me ? m.id : undefined} dataId={m.from === me ? m.id : undefined} class={`dm-bubble${m.from === me ? " mine" : ""}${m.pending ? " pending" : ""}${m.failed ? " failed" : ""}`}
+            ctx={ctx} chips={chipsOf(m.rid)} mine={m.from === me} load={from => from.every(pk => pk === me || followsPk(pk))}
+            react={m.rid && !m.pending && !m.failed && canReact ? a => reactTo(m, a) : null}>
             {/* depth={1} stops DM text building quote cards, which would query relays the sender names and write
                 into /feed; dm keeps video links as links and names only people already in memory (no profile fetch), and a stranger’s
                 images wait for a tap. */}
@@ -149,8 +156,7 @@ export function ConversationScreen({ ctx, peer }) {
             {m.failed
               ? <span class="dm-meta dm-failed" role="alert">Not sent<MissedNames missed={m.missed} /> · <button type="button" class="link" onClick={() => m.resend().catch(err => setStatus(sendFailure(err)))}>Try again</button> · <button type="button" class="link" onClick={() => dropFailed(m.id)}>Remove</button></span>
               : <span class="dm-meta">{m.pending ? "Sending…" : ago(m.at)}{m.legacy ? " · NIP-04" : ""}</span>}
-            <ReactionChips chips={chipsOf(m.rid)} mine={m.from === me} load={from => from.every(pk => pk === me || followsPk(pk))} />
-          </div>
+          </ReactBubble>
           )
           // Their messages carry their face at the bubble's foot (DMThreadView's 28 pt avatar). A stranger's picture
           // still waits (`follows`): drawn here it would tell their server you opened the conversation.

@@ -10,13 +10,13 @@ import { GroupFace, rowLine, useGroups } from "../components/GroupsSection.jsx"
 import { GroupInfo } from "../components/GroupInfo.jsx"
 import { GroupVoiceBar } from "../components/GroupVoiceBar.jsx"
 import { GroupVoiceRoom } from "./GroupVoiceRoom.jsx"
-import { discardGroupMessage, retryGroupMessage, sendGroupMessage } from "../net/groups.js"
+import { discardGroupMessage, reactInGroup, removeGroupReaction, retryGroupMessage, sendGroupMessage } from "../net/groups.js"
 import { groupHost, groupKey } from "../net/group-ref.js"
 import { backToMessages } from "./ConversationScreen.jsx"
 import { markGroupSeen } from "../components/MessagesTabs.jsx"
 import { SECRET_KEY_BLOCKED, containsSecretKey } from "../net/secret-key-leak.js"
 import { fetchProfiles } from "../net/profiles.js"
-import { ReactionChips } from "../components/ReactionChips.jsx"
+import { ReactBubble } from "../components/BubbleReact.jsx"
 import { groupReactionsFor } from "../net/msg-reactions.js"
 import { useChatMentions } from "../components/ChatMentions.jsx"
 import { useBlocks } from "../components/useBlocks.js"
@@ -76,7 +76,9 @@ export function GroupChatScreen({ ctx, groupKey: key }) {
   const follows = new Set(ctx.account?.follows ?? [])
   const line = rowLine(g, { ref })
   // Reactions on the chat's messages (kind 7, groups.js), as chips on the message each names.
-  const chipsOf = groupReactionsFor(st?.reactions, { me: ctx.session.pubkey })
+  const chipsOf = groupReactionsFor(st?.reactions, { me: ctx.session.pubkey }, st?.reactionDeletes)
+  // Hold a bubble to react, or take yours back (groups.js); a refusal says why under the box.
+  const reactTo = async (m, a) => { const why = a.remove ? await removeGroupReaction(ref, a.remove) : await reactInGroup(ref, m, a.react, { custom: a.custom }); if (why) setStatus(why) }
 
   const send = async e => {
     e.preventDefault()
@@ -105,15 +107,16 @@ export function GroupChatScreen({ ctx, groupKey: key }) {
           {!rows.length && <p class="empty">{st?.loaded ? "No messages yet" : `Loading ${groupHost(ref)}…`}</p>}
           {rows.map(m => {
             const bubble = (
-              <div key={m.mine ? m.id : undefined} class={`dm-bubble${m.mine ? " mine" : ""}${m.state === "sending" ? " pending" : ""}${m.state === "failed" ? " failed" : ""}${chipsOf(m.id).length ? " has-reactions" : ""}`}>
+              <ReactBubble key={m.mine ? m.id : undefined} class={`dm-bubble${m.mine ? " mine" : ""}${m.state === "sending" ? " pending" : ""}${m.state === "failed" ? " failed" : ""}`}
+                ctx={ctx} chips={chipsOf(m.id)} mine={m.mine} load={from => from.every(pk => pk === ctx.session.pubkey || follows.has(pk))}
+                react={!m.state && m.from && inGroup && g.canSign ? a => reactTo(m, a) : null}>
                 {!m.mine && <span class="group-sender small"><AuthorName pubkey={m.from} /></span>}
                 {/* depth={1} and dm: no quote cards that query other relays, and a stranger's images wait for a tap. */}
                 <NoteText content={m.text} depth={1} dm images={m.mine || follows.has(m.from)} />
                 {m.state === "failed"
                   ? <span class="dm-meta dm-failed" role="alert">Not sent: {m.reason} · <button type="button" class="link" onClick={() => retryGroupMessage(m.id)}>Try again</button> · <button type="button" class="link" onClick={() => discardGroupMessage(m.id)}>Remove</button></span>
                   : <span class="dm-meta">{m.state === "sending" ? "Sending…" : ago(m.at)}</span>}
-                <ReactionChips chips={chipsOf(m.id)} mine={m.mine} load={from => from.every(pk => pk === ctx.session.pubkey || follows.has(pk))} />
-              </div>
+              </ReactBubble>
             )
             return m.mine ? bubble : (
               <div key={m.id} class="dm-line"><span class="dm-face"><Avatar pubkey={m.from} size={28} load={follows.has(m.from)} /></span>{bubble}</div>

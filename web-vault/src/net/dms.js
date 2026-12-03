@@ -9,7 +9,7 @@
 // The text is encrypted and decrypted by the signer: a NIP-07 extension's nip44 / nip04, or a NIP-46 bunker's
 // nip44_encrypt / nip44_decrypt / nip04_decrypt (signer/nip46.js bunkerCrypto). The user's key stays with the signer.
 import { dmTime } from "./dm-time.js"
-import { parseReaction } from "./msg-reactions.js"
+import { parseDeletion, parseReaction } from "./msg-reactions.js"
 import { finalizeEvent, generateSecretKey, getEventHash, getPublicKey, verifyEvent } from "nostr-tools/pure"
 import * as nip44 from "nostr-tools/nip44"
 import { normalizeURL } from "nostr-tools/utils"
@@ -89,7 +89,7 @@ export async function unwrap(wrap, crypto, me) {
     const seal = JSON.parse(await signerCall(() => crypto.decrypt(wrap.pubkey, wrap.content)))
     if (seal?.kind !== 13 || !verifyEvent(seal)) return null
     const rumor = JSON.parse(await signerCall(() => crypto.decrypt(seal.pubkey, seal.content)))
-    if ((rumor?.kind !== 14 && rumor?.kind !== 15 && rumor?.kind !== 7) || rumor.pubkey !== seal.pubkey || typeof rumor.content !== "string") return null
+    if (![14, 15, 7, 5].includes(rumor?.kind) || rumor.pubkey !== seal.pubkey || typeof rumor.content !== "string") return null
     // Filed by everyone in it but me (dm-room.js): one other person is their pubkey, more is a room. A note to self
     // is me; a rumor that doesn't name me isn't mine.
     const peer = roomOf(rumor, me)
@@ -100,6 +100,11 @@ export async function unwrap(wrap, crypto, me) {
     if (rumor.kind === 7) {
       const reaction = parseReaction(rumor)
       return reaction && { id: wrap.id, rid, from: rumor.pubkey, peer, content: "", at: dmTime(rumor.created_at), legacy: false, reaction }
+    }
+    // A kind 5 takes back the sender's own reactions it names (msg-reactions.js counts it only from their author).
+    if (rumor.kind === 5) {
+      const deletion = parseDeletion(rumor)
+      return deletion && { id: wrap.id, rid, from: rumor.pubkey, peer, content: "", at: dmTime(rumor.created_at), legacy: false, deletion }
     }
     // A kind 15 file message (dm-file.js) is kept as its link with what opens it; one that names no https file isn't a message.
     const content = rumor.kind === 15 ? fileContentOf(rumor) : rumor.content
@@ -200,7 +205,8 @@ export function chatStore(vault) {
 
 // What the screens read: decrypted messages by id, for one account, in memory (and kept sealed: dm-cache.js). `more`: messages waiting to be
 // opened (past the first load's ceiling, or past the live rate), which "Open more" opens.
-// `reactions`: kind 7 rumors by wrap id (msg-reactions.js), apart from `messages` so no list, count or preview sees them.
+// `reactions`: kind 7 rumors and the kind 5s taking them back, by wrap id (msg-reactions.js), apart from `messages` so
+// no list, count or preview sees them.
 let state = { pubkey: null, messages: new Map(), reactions: new Map(), note: "", trouble: "", more: 0, loaded: false }
 const opened = new Set() // wrap ids opened, or found not to be the user's, so a refresh doesn't ask the signer again
 const waiting = new Map() // id -> event, not asked yet
@@ -223,6 +229,16 @@ export function resetMessages(pubkey) {
   refusals.clear()
   forgetDeclinedAuth() // another account's declines aren't this one's
   changed()
+}
+
+/** A reaction of yours or its take-back (dm-react.js), shown at once and kept; its wraps are never asked about.
+ *  `drop`: it didn't go out, so it goes. */
+export function keepOwnReaction(entry, wrapIds = [], { drop = false } = {}) {
+  if (state.pubkey !== entry?.from) return
+  for (const id of wrapIds) opened.add(id)
+  if (drop) state.reactions.delete(entry.id)
+  else { state.reactions.set(entry.id, entry); kept?.add(entry) }
+  state = { ...state }; changed()
 }
 
 /** Wraps opened per round: each costs two signer calls, so a first load of hundreds shows the newest ones first. */
@@ -278,7 +294,7 @@ async function take(evs, crypto, me, { limit = Infinity } = {}) {
     let n = 0, lost = false, wrong = false
     got.forEach((m, j) => {
       const id = batch[j].id
-      if (m?.id) { (m.reaction ? state.reactions : state.messages).set(m.id, m); refusals.delete(id); kept?.add(m); n++; return }
+      if (m?.id) { (m.reaction || m.deletion ? state.reactions : state.messages).set(m.id, m); refusals.delete(id); kept?.add(m); n++; return }
       if (!m?.failed) { kept?.junk(id); return } // not the user's: stays in `opened`, and is kept as such
       if (m.failed.wrongAccount) { opened.delete(id); lost = wrong = true; return }
       if (m.failed.unreachable) { opened.delete(id); lost = true; return }
@@ -429,7 +445,7 @@ async function restoreKept(me, c, opts) {
   if (k.frozen) { if (kept === k) kept = null; return }
   if (kept !== k || state.pubkey !== me) return
   for (const id of junk) opened.add(id)
-  for (const m of messages) { opened.add(m.id); const into = m.reaction ? state.reactions : state.messages; if (!into.has(m.id)) into.set(m.id, m) }
+  for (const m of messages) { opened.add(m.id); const into = m.reaction || m.deletion ? state.reactions : state.messages; if (!into.has(m.id)) into.set(m.id, m) }
   if (messages.length) { state = { ...state, loaded: true }; changed() }
 }
 
