@@ -9,9 +9,10 @@
 // go to DNS), and never this machine (127.0.0.1, localhost, ::1, 0.0.0.0), where a vault may listen.
 import { decode } from "nostr-tools/nip19"
 import { meshHost } from "./fips-ref.js"
+import { parseReaction } from "./msg-reactions.js"
 
 export const GROUP_KINDS = Object.freeze({
-  chat: 9, putUser: 9000, removeUser: 9001, joinRequest: 9021, leaveRequest: 9022,
+  chat: 9, reaction: 7, putUser: 9000, removeUser: 9001, joinRequest: 9021, leaveRequest: 9022,
   simpleGroupsList: 10009, metadata: 39000, admins: 39001, members: 39002, voiceParticipants: 39004,
 })
 
@@ -99,6 +100,9 @@ export const canonicalId = ref => `${groupHost(ref)}'${ref.id}`
 /** Chat history and live messages: kind 9 by `#h`. */
 export const contentFilter = (ref, { limit = 200, since } = {}) =>
   ({ kinds: [GROUP_KINDS.chat], "#h": [ref.id], limit, ...(since != null ? { since } : {}) })
+/** Reactions on the chat's messages (kind 7 by `#h`, NIP-25 + NIP-29), apart from the chat's REQ so they never use up
+ *  its limit. */
+export const reactionFilter = (ref, { limit = 500 } = {}) => ({ kinds: [GROUP_KINDS.reaction], "#h": [ref.id], limit })
 /** Name, admins, members and who is in the voice room (39004, group audio G5): 39000-39004 carry `d`, not `h` (asking
  *  by `#h` was the Android October bug). */
 export const metadataFilter = ref =>
@@ -151,6 +155,14 @@ export function groupMembers(ev, ref) {
 export function groupMessage(ev, ref, me) {
   if (ev?.kind !== GROUP_KINDS.chat || tagValue(ev, "h") !== ref.id) return null
   return { id: ev.id, from: ev.pubkey, text: ev.content, at: ev.created_at, mine: !!me && ev.pubkey === String(me).toLowerCase() }
+}
+
+/** A reaction in this group (kind 7 whose `h` is the id) -> { id, from, at, target, emoji, url? } (msg-reactions.js),
+ *  or null. */
+export function groupReaction(ev, ref) {
+  if (ev?.kind !== GROUP_KINDS.reaction || tagValue(ev, "h") !== ref.id || !HEX64.test(ev.pubkey ?? "")) return null
+  const r = parseReaction(ev)
+  return r && { id: ev.id, from: ev.pubkey, at: ev.created_at, ...r }
 }
 
 /** `messages` (oldest first, by time then id) with `m` in its place; the same array when it was already there. */

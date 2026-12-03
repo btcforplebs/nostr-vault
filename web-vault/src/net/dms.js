@@ -9,6 +9,7 @@
 // The text is encrypted and decrypted by the signer: a NIP-07 extension's nip44 / nip04, or a NIP-46 bunker's
 // nip44_encrypt / nip44_decrypt / nip04_decrypt (signer/nip46.js bunkerCrypto). The user's key stays with the signer.
 import { dmTime } from "./dm-time.js"
+import { parseReaction } from "./msg-reactions.js"
 import { finalizeEvent, generateSecretKey, getEventHash, getPublicKey, verifyEvent } from "nostr-tools/pure"
 import * as nip44 from "nostr-tools/nip44"
 import { normalizeURL } from "nostr-tools/utils"
@@ -88,15 +89,22 @@ export async function unwrap(wrap, crypto, me) {
     const seal = JSON.parse(await signerCall(() => crypto.decrypt(wrap.pubkey, wrap.content)))
     if (seal?.kind !== 13 || !verifyEvent(seal)) return null
     const rumor = JSON.parse(await signerCall(() => crypto.decrypt(seal.pubkey, seal.content)))
-    if ((rumor?.kind !== 14 && rumor?.kind !== 15) || rumor.pubkey !== seal.pubkey || typeof rumor.content !== "string") return null
-    // A kind 15 file message (dm-file.js) is kept as its link with what opens it; one that names no https file isn't a message.
-    const content = rumor.kind === 15 ? fileContentOf(rumor) : rumor.content
-    if (content === null) return null
+    if ((rumor?.kind !== 14 && rumor?.kind !== 15 && rumor?.kind !== 7) || rumor.pubkey !== seal.pubkey || typeof rumor.content !== "string") return null
     // Filed by everyone in it but me (dm-room.js): one other person is their pubkey, more is a room. A note to self
     // is me; a rumor that doesn't name me isn't mine.
     const peer = roomOf(rumor, me)
     if (!peer) return null
-    return { id: wrap.id, from: rumor.pubkey, peer, content, at: dmTime(rumor.created_at), legacy: false }
+    // The rumor's own id, as every client computes it (never the id it claims): what a reaction names (msg-reactions.js).
+    const rid = getEventHash(rumor)
+    // A kind 7 reaction (NIP-25 inside NIP-17) is a chip on the message it names, never a bubble of its own.
+    if (rumor.kind === 7) {
+      const reaction = parseReaction(rumor)
+      return reaction && { id: wrap.id, rid, from: rumor.pubkey, peer, content: "", at: dmTime(rumor.created_at), legacy: false, reaction }
+    }
+    // A kind 15 file message (dm-file.js) is kept as its link with what opens it; one that names no https file isn't a message.
+    const content = rumor.kind === 15 ? fileContentOf(rumor) : rumor.content
+    if (content === null) return null
+    return { id: wrap.id, rid, from: rumor.pubkey, peer, content, at: dmTime(rumor.created_at), legacy: false }
   } catch (e) { return passOn(e) }
 }
 
@@ -192,7 +200,8 @@ export function chatStore(vault) {
 
 // What the screens read: decrypted messages by id, for one account, in memory (and kept sealed: dm-cache.js). `more`: messages waiting to be
 // opened (past the first load's ceiling, or past the live rate), which "Open more" opens.
-let state = { pubkey: null, messages: new Map(), note: "", trouble: "", more: 0, loaded: false }
+// `reactions`: kind 7 rumors by wrap id (msg-reactions.js), apart from `messages` so no list, count or preview sees them.
+let state = { pubkey: null, messages: new Map(), reactions: new Map(), note: "", trouble: "", more: 0, loaded: false }
 const opened = new Set() // wrap ids opened, or found not to be the user's, so a refresh doesn't ask the signer again
 const waiting = new Map() // id -> event, not asked yet
 // Inbox relays already read in full for this account: url -> { at, newest } (seconds: when that read began, and the
@@ -206,7 +215,7 @@ export function onMessages(cb) { listeners.add(cb); return () => listeners.delet
 const changed = () => { for (const cb of listeners) cb() }
 
 export function resetMessages(pubkey) {
-  state = { pubkey, messages: new Map(), note: "", trouble: "", more: 0, loaded: false }
+  state = { pubkey, messages: new Map(), reactions: new Map(), note: "", trouble: "", more: 0, loaded: false }
   opened.clear()
   waiting.clear()
   readFrom.clear()
@@ -269,7 +278,7 @@ async function take(evs, crypto, me, { limit = Infinity } = {}) {
     let n = 0, lost = false, wrong = false
     got.forEach((m, j) => {
       const id = batch[j].id
-      if (m?.id) { state.messages.set(m.id, m); refusals.delete(id); kept?.add(m); n++; return }
+      if (m?.id) { (m.reaction ? state.reactions : state.messages).set(m.id, m); refusals.delete(id); kept?.add(m); n++; return }
       if (!m?.failed) { kept?.junk(id); return } // not the user's: stays in `opened`, and is kept as such
       if (m.failed.wrongAccount) { opened.delete(id); lost = wrong = true; return }
       if (m.failed.unreachable) { opened.delete(id); lost = true; return }
@@ -295,7 +304,7 @@ async function take(evs, crypto, me, { limit = Infinity } = {}) {
 
 /** Try again: everything not open is asked again, the ones the signer refused (even twice) included. */
 export function forgetUnopened() {
-  for (const id of opened) if (!state.messages.has(id)) opened.delete(id)
+  for (const id of opened) if (!state.messages.has(id) && !state.reactions.has(id)) opened.delete(id)
   refusals.clear()
   if (state.trouble) { state = { ...state, trouble: "" }; changed() }
 }
@@ -420,7 +429,7 @@ async function restoreKept(me, c, opts) {
   if (k.frozen) { if (kept === k) kept = null; return }
   if (kept !== k || state.pubkey !== me) return
   for (const id of junk) opened.add(id)
-  for (const m of messages) { opened.add(m.id); if (!state.messages.has(m.id)) state.messages.set(m.id, m) }
+  for (const m of messages) { opened.add(m.id); const into = m.reaction ? state.reactions : state.messages; if (!into.has(m.id)) into.set(m.id, m) }
   if (messages.length) { state = { ...state, loaded: true }; changed() }
 }
 
@@ -680,7 +689,7 @@ export async function sendMessage(ctx, peer, text, { crypto, query, chat, publis
   // id, never matched by text); the rest (other relays, the self-copy, Haven) finishes behind it.
   opened.add(toMe.id); for (const id of theirWrapIds) opened.add(id)
   if (state.pubkey === me) {
-    const sent = { id: toMe.id, from: me, peer, content, at: dmTime(rumor.created_at), legacy: false }
+    const sent = { id: toMe.id, rid: rumor.id, from: me, peer, content, at: dmTime(rumor.created_at), legacy: false }
     state.messages.delete(pid); state.messages.set(toMe.id, sent); kept?.add(sent); state = { ...state }; changed()
   }
   const mineSend = self ? null : send(mineUrls, toMe, "me")

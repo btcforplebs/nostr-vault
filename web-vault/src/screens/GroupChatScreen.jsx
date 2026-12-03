@@ -16,6 +16,8 @@ import { backToMessages } from "./ConversationScreen.jsx"
 import { markGroupSeen } from "../components/MessagesTabs.jsx"
 import { SECRET_KEY_BLOCKED, containsSecretKey } from "../net/secret-key-leak.js"
 import { fetchProfiles } from "../net/profiles.js"
+import { ReactionChips } from "../components/ReactionChips.jsx"
+import { groupReactionsFor } from "../net/msg-reactions.js"
 import { DEFAULT_RELAYS, PROFILE_RELAYS, uniq } from "../net/pool.js"
 
 /** At most this many members' names are loaded for a chat (a big group's 39002 can list thousands). */
@@ -66,6 +68,8 @@ export function GroupChatScreen({ ctx, groupKey: key }) {
   const name = st?.info?.name ?? g.entries.find(e => groupKey(e.ref) === groupKey(ref))?.name ?? ref.id
   const follows = new Set(ctx.account?.follows ?? [])
   const line = rowLine(g, { ref })
+  // Reactions on the chat's messages (kind 7, groups.js), as chips on the message each names.
+  const chipsOf = groupReactionsFor(st?.reactions, { me: ctx.session.pubkey })
 
   const send = async e => {
     e.preventDefault()
@@ -93,13 +97,14 @@ export function GroupChatScreen({ ctx, groupKey: key }) {
           {!rows.length && <p class="empty">{st?.loaded ? "No messages yet" : `Loading ${groupHost(ref)}…`}</p>}
           {rows.map(m => {
             const bubble = (
-              <div key={m.mine ? m.id : undefined} class={`dm-bubble${m.mine ? " mine" : ""}${m.state === "sending" ? " pending" : ""}${m.state === "failed" ? " failed" : ""}`}>
+              <div key={m.mine ? m.id : undefined} class={`dm-bubble${m.mine ? " mine" : ""}${m.state === "sending" ? " pending" : ""}${m.state === "failed" ? " failed" : ""}${chipsOf(m.id).length ? " has-reactions" : ""}`}>
                 {!m.mine && <span class="group-sender small"><AuthorName pubkey={m.from} /></span>}
                 {/* depth={1} and dm: no quote cards that query other relays, and a stranger's images wait for a tap. */}
                 <NoteText content={m.text} depth={1} dm images={m.mine || follows.has(m.from)} />
                 {m.state === "failed"
                   ? <span class="dm-meta dm-failed" role="alert">Not sent: {m.reason} · <button type="button" class="link" onClick={() => retryGroupMessage(m.id)}>Try again</button> · <button type="button" class="link" onClick={() => discardGroupMessage(m.id)}>Remove</button></span>
                   : <span class="dm-meta">{m.state === "sending" ? "Sending…" : ago(m.at)}</span>}
+                <ReactionChips chips={chipsOf(m.id)} mine={m.mine} load={from => from.every(pk => pk === ctx.session.pubkey || follows.has(pk))} />
               </div>
             )
             return m.mine ? bubble : (

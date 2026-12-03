@@ -100,3 +100,12 @@
 .dm-members { display: flex; flex-wrap: wrap; gap: 4px 10px; padding: 0 16px 8px; font-size: 0.85em; }
 .dm-sender .author-name, .dm-failed .author-name, .dm-members .author-name { font: inherit; }
 .dm-members a { color: inherit; }
+/* Reactions (ReactionChips): chips on the bubble's top corner, its outer side, as iMessage tapbacks. */
+.dm-bubble { position: relative; }
+.dm-bubble.has-reactions { margin-top: 16px; }
+.msg-reactions { position: absolute; top: -16px; right: -6px; display: flex; gap: 3px; max-width: 220px; flex-wrap: wrap; justify-content: flex-end; pointer-events: none; }
+.msg-reactions.mine { right: auto; left: -6px; justify-content: flex-start; }
+.msg-chip { display: inline-flex; align-items: center; gap: 2px; min-height: 24px; padding: 1px 7px; border-radius: 999px; background: var(--s3, #3a3a3c); color: var(--text); font: 600 13px/1.2 var(--font); border: 2px solid var(--bg, #000); pointer-events: auto; }
+.msg-chip.me { background: var(--accent); color: var(--on-accent); }
+.msg-chip .custom-emoji { width: 16px; height: 16px; }
+.msg-chip-count { font: 600 12px/1 var(--font); }
