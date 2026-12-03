@@ -50,6 +50,7 @@ test("only these files sign anything", () => {
     "src/napplet/shell-deps.js" /* napplets: policy.js signDecision runs first; no list kind (ACCOUNT_KINDS), no credential kind, for any napplet */,
     "src/net/actions.js", "src/net/blocks.js",
     "src/net/blossom-gallery.js", "src/net/calls/nipac.js" /* calls: NIP-AC kinds 25050-25055 only (signalTemplate refuses any other), exact template re-checked */, "src/net/dms.js", "src/net/follow-backup.js", "src/net/follows.js",
+    "src/net/groups.js" /* NIP-29 groups: kinds 9, 9021, 9022 only (fixed in each call), checkSigned + account re-check; no list kind (the 10009 write is W3) */,
     "src/net/list-edit.js", "src/net/list-merge-save.js" /* Recover a List: Save on a merge, kind from list-version-merge MERGE_KINDS (no 0, no 10002) */, "src/net/new-account.js", "src/net/nwc-backup.js" /* kind 30078 wallet backup only; signEvent wrapped to re-check the account and the ciphertext */, "src/net/profile-edit.js", "src/net/relay-auth.js" /* NIP-42 sign-in to the user's own relays: kind 22242 from makeAuthEvent only, checkAuth on the result */, "src/net/reports.js",
     "src/net/sync.js", "src/net/upload.js", "src/net/vertex.js" /* Follower Counts from Vertex: kind 5312 from requestTemplate only, local key only, kind re-checked */, "src/net/zaps.js", "src/readers/LiveChat.jsx", "src/signer/local.js",
     "src/signer/nip07.js", "src/signer/nip46.js", "src/signer/readonly.js",

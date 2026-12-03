@@ -1,0 +1,590 @@
+// NIP-29 groups for the signed-in account (groups rebuild W1, RESEARCH/NV_GROUPS_REBUILD_PLAN_2026_12_03.md §3 Web):
+// which groups it is in, their names, members and messages, and the REQs on each group relay. Apple twin:
+// Services/Groups/GroupService*.swift + GroupSocket.swift (A2 #2940, Tron-reviewed); the same rules here:
+// - Which groups: the account's kind 10009 read from its own relays, plus joins and leaves made in this browser
+//   until the list catches up (groups-list.js). The last rows shown are saved, so they appear before the network.
+// - Connects on sign-in (main.jsx, next to the NIP-42 setup), not when a screen opens (the October Apple bug), and
+//   again on account switch, when the tab comes back, and when the browser is online again.
+// - NIP-42 is the pool's shared sign-in (relay-auth.js): group relays count as the account's own (setGroupRelays), so
+//   a key in the browser signs in by itself, a bunker gets "Sign in now", a read-only account never signs.
+// - Every send, join and leave ends in a state the screen can show: sent, or failed with the relay's reason, no
+//   connection, or no answer in time. A failed one is withdrawn (forgetAuthRetry), so it can't go out later after a
+//   sign-in behind the user's back (Tron, #2940 MUST).
+// - A relay whose dial fails is dialled again with backoff; one that drops after it was open is dialled again by the
+//   pool (nostr-tools re-fires our REQs on it), and at once when the tab comes back or the browser is online. Our old
+//   REQs are closed before each redial of ours (the web form of Tron's #2940 SHOULD 1: nothing piles up per dial).
+// - Group events stay here: never written to the vault, the mesh or a blast queue.
+import { pool } from "./pool.js"
+import { forgetAuthRetry, setGroupRelays, SIGN_IN_FAILED } from "./relay-auth.js"
+import { latestList } from "./list-edit.js"
+import { checkSigned } from "./sync.js"
+import {
+  GROUP_KINDS, chatTags, confirmsMember, contentFilter, groupHost, groupInfo, groupKey, groupMembers, groupMessage,
+  insertMessage, isAuthRequired, isDuplicate, joinTags, leaveTags, membershipFilter, metadataFilter, relayReason,
+} from "./group-ref.js"
+import { listEntries, loadGroupStore, saveGroupStore, writeGroupList } from "./groups-list.js"
+
+/** How long a send or leave (10 s) and a join (20 s: the relay answers, then writes its 9000) wait. Tests shorten them. */
+export const groupTimings = { send: 10_000, join: 20_000, connect: 5_000, backoffMax: 60_000 }
+
+export const NOT_CONNECTED = "Not connected to the group's relay."
+export const TIMED_OUT = "The group's relay didn't answer."
+export const READ_ONLY = "This account can't sign, so it can only read groups."
+export const NOT_SIGNED = "Not signed."
+export const ACCOUNT_CHANGED = "You switched accounts."
+export const NOT_IN_GROUP = "You're not in this group."
+export const JOIN_PENDING = "The group's relay took the request, but hasn't added you yet. An admin may need to approve it."
+export const asksToSignIn = ref => `${groupHost(ref)} asks you to sign in to show this group.`
+
+// ---- What a send's answer means (pure; GroupSend / GroupJoin on Apple) ----
+
+/**
+ * One publish's result -> { state: "sent" } or { state: "failed", reason }. By the time it arrives the pool has already
+ * signed in and sent it again once if the relay asked (relay-auth.js), so an auth-required here is final.
+ * `r`: { ok, message, noConnection, timeout }.
+ */
+export function sendOutcome(r, ref) {
+  if (r.ok || isDuplicate(r.message)) return { state: "sent" }
+  if (r.noConnection) return { state: "failed", reason: NOT_CONNECTED }
+  if (r.timeout) return { state: "failed", reason: TIMED_OUT }
+  if (isAuthRequired(r.message) || r.message === SIGN_IN_FAILED) return { state: "failed", reason: `${groupHost(ref)} asks you to sign in first.` }
+  return { state: "failed", reason: relayReason(r.message) }
+}
+
+/**
+ * A join (kind 9021): joined only once the relay both took the request and added us (a 9000 naming us, or a 39002
+ * listing us); taking the request alone is not membership (a closed group queues it for an admin). `duplicate:` is the
+ * relay saying we are in already. Each step returns the new state when it decided something, else null.
+ */
+const ALREADY_MEMBER = /^[a-z-]+:\s*already a member\b/i
+
+export function joinMachine() {
+  let state = "asking", sent = false, member = false, reason = ""
+  const go = (next, why = "") => { if (next === state) return null; state = next; reason = why; return state }
+  return {
+    get state() { return state },
+    get reason() { return reason },
+    answered(r, ref) {
+      if (state !== "asking") return null
+      // `duplicate:` (NIP-01), or relay29 v0.5.1's "blocked: already a member": we are in already.
+      if (!r.ok && (isDuplicate(r.message) || ALREADY_MEMBER.test(String(r.message ?? "")))) return go("joined")
+      const o = sendOutcome(r, ref)
+      if (o.state === "failed") return go("failed", o.reason)
+      sent = true
+      return go(member ? "joined" : "requested")
+    },
+    memberConfirmed() {
+      member = true
+      return state === "requested" || (state === "asking" && sent) ? go("joined") : null
+    },
+    expire() {
+      if (state === "asking") return go("failed", TIMED_OUT)
+      if (state === "requested") return go("failed", JOIN_PENDING)
+      return null
+    },
+  }
+}
+
+// ---- State ----
+
+const blankGroup = () => ({ messages: [], info: null, admins: null, members: null, loaded: false, metadataLoaded: false, problem: "" })
+let S = fresh("")
+function fresh(me) {
+  return {
+    me, ctx: null, gen: 0, entries: [], groups: new Map(), outgoing: new Map(), relayErrors: new Map(), listLoaded: false,
+    published: null, listChecked: false, reading: null, joining: new Map(), pending: new Set(), store: null,
+  }
+}
+const links = new Map() // relay url -> { url, relay, subs: Map(key -> { filters, role, ref, sub }), attempt, timer, opening, closed }
+const ourClose = new WeakSet() // subscriptions we closed ourselves: their onclose is not a drop
+const listeners = new Set()
+let emitQueued = false, nextSub = 0, lifecycle = false, forcedTestRelay = false
+
+/** ws:// to this machine, for the local test relay only: a dev build with localStorage `nv-groups-test-relay` = "1",
+ *  or a test that calls setGroupsTestRelay. Never from a list on the network (Tron, #2940). */
+const allowLoopback = () => {
+  if (forcedTestRelay) return true
+  try { return import.meta.env?.DEV === true && globalThis.localStorage?.getItem("nv-groups-test-relay") === "1" } catch { return false }
+}
+const opts = () => ({ allowLoopback: allowLoopback() })
+export function setGroupsTestRelay(on) { forcedTestRelay = !!on }
+
+/** Screens: a copy of what is known now. */
+export function getGroups() {
+  return {
+    me: S.me, entries: S.entries, listLoaded: S.listLoaded, canSign: canSign(),
+    groups: S.groups, outgoing: [...S.outgoing.values()],
+    relay: url => {
+      const l = links.get(url)
+      if (l?.relay?.connected) return { state: "connected" }
+      // Dropped after it was open (the pool is dialling it again by itself), or its last dial failed.
+      if (S.relayErrors.has(url) || (l?.relay && !l.opening)) return { state: "down", reason: S.relayErrors.get(url) ?? `Can't reach ${hostOf(url)}.` }
+      return { state: "connecting" }
+    },
+  }
+}
+/** Calls `cb` after every change (batched). -> unsubscribe. */
+export function onGroups(cb) { listeners.add(cb); return () => listeners.delete(cb) }
+function emit() {
+  if (emitQueued) return
+  emitQueued = true
+  queueMicrotask(() => { emitQueued = false; for (const cb of [...listeners]) try { cb() } catch {} })
+}
+
+const canSign = () => {
+  const c = S.ctx
+  return !!S.me && !!c?.signer && !c.signer.readOnly && c.session?.method !== "readonly" && c.session?.pubkey === S.me
+}
+const group = ref => { const k = groupKey(ref); if (!S.groups.has(k)) S.groups.set(k, blankGroup()); return S.groups.get(k) }
+const now = () => Math.floor(Date.now() / 1000)
+
+// ---- Start ----
+
+/** main.jsx on every sign-in, account switch and signer change: connects that account's groups. Safe to call often. */
+export function startGroups(ctx) {
+  const pk = ctx?.session?.pubkey ?? ""
+  if (!lifecycle) {
+    lifecycle = true
+    const again = () => { if (globalThis.document?.visibilityState !== "hidden") for (const l of links.values()) open(l, true) }
+    globalThis.addEventListener?.("online", again)
+    globalThis.document?.addEventListener?.("visibilitychange", again)
+  }
+  if (pk !== S.me || !S.ctx) { load(pk, ctx); return }
+  S.ctx = ctx
+  for (const l of links.values()) open(l)
+  if (!S.listChecked && ctx.account && !S.reading) refreshList()
+  emit()
+}
+
+function load(pk, ctx) {
+  const gen = S.gen + 1
+  for (const p of S.pending) p.finish({ state: "failed", reason: ACCOUNT_CHANGED })
+  for (const l of [...links.values()]) closeLink(l)
+  S = fresh(pk)
+  S.gen = gen
+  S.ctx = ctx ?? null
+  updateRelayKeys()
+  if (pk) {
+    S.store = loadGroupStore(pk, opts())
+    apply(S.store.shown)
+    if (ctx?.account) refreshList()
+  }
+  emit()
+}
+
+/** Reads the newest 10009 from the account's own relays and shows it, with this browser's joins and leaves on top.
+ *  A failed read keeps the saved rows. */
+export function refreshList() {
+  const gen = S.gen, ctx = S.ctx
+  if (!S.me || !ctx?.account || !ctx.vault) return Promise.resolve()
+  const run = (async () => {
+    let found = null
+    try { found = await latestList(ctx, GROUP_KINDS.simpleGroupsList) } catch {}
+    if (gen !== S.gen) return
+    if (found?.event) {
+      S.published = found.event
+      S.store.setRemote(listEntries(found.event.tags, opts()))
+      saveGroupStore(S.me, S.store)
+    }
+    S.listChecked = !!found?.checked
+    S.listLoaded = true
+    apply(S.store.shown)
+    writeList()
+  })().finally(() => { if (gen === S.gen) S.reading = null })
+  S.reading = run
+  return run
+}
+
+/** groups-list.js writes this browser's joins and leaves into the 10009 (W3); until then they stay here. */
+function writeList() {
+  const gen = S.gen
+  Promise.resolve(writeGroupList({ ctx: S.ctx, me: S.me, published: S.published, checked: S.listChecked, store: S.store, opts: opts() }))
+    .then(ev => {
+      if (!ev || gen !== S.gen) return
+      S.published = ev
+      S.store.setRemote(listEntries(ev.tags, opts()))
+      saveGroupStore(S.me, S.store)
+      apply(S.store.shown)
+    }, () => {})
+}
+
+// ---- Rows and REQs ----
+
+/** Shows `next`, saves it, and opens or closes REQs to match. */
+function apply(next) {
+  S.entries = next
+  if (S.store) { S.store.setShown(next); saveGroupStore(S.me, S.store) }
+  const wanted = new Set(next.map(e => groupKey(e.ref)))
+  const joiningKeys = new Set([...S.joining.values()].flatMap(j => j.keys))
+  for (const l of [...links.values()]) {
+    for (const [key, s] of [...l.subs]) {
+      if (s.role === "joinWatch" || wanted.has(groupKey(s.ref)) || joiningKeys.has(groupKey(s.ref))) continue
+      unsubscribe(l, key)
+      S.groups.delete(groupKey(s.ref))
+    }
+  }
+  for (const e of next) watch(e.ref, true)
+  closeIdleLinks()
+  updateRelayKeys()
+  emit()
+}
+
+/** The metadata REQ for `ref`, and the content REQ for a group we are in. */
+function watch(ref, content) {
+  const l = linkFor(ref.relay), k = groupKey(ref)
+  group(ref)
+  const has = role => [...l.subs.values()].some(s => s.role === role && groupKey(s.ref) === k)
+  if (!has("metadata")) subscribe(l, ref, "metadata", [metadataFilter(ref)])
+  if (content && !has("content")) subscribe(l, ref, "content", [contentFilter(ref)])
+  open(l)
+}
+
+/** After a join: the relay answers REQs it refused before ("not a member"). */
+function reopen(ref) {
+  const l = links.get(ref.relay), k = groupKey(ref)
+  for (const [key, s] of [...(l?.subs ?? [])]) if (s.role !== "joinWatch" && groupKey(s.ref) === k) unsubscribe(l, key)
+  group(ref).problem = ""
+  watch(ref, true)
+}
+
+function linkFor(url) {
+  if (!links.has(url)) links.set(url, { url, relay: null, subs: new Map(), attempt: 0, timer: null, opening: null, closed: false })
+  return links.get(url)
+}
+
+function subscribe(l, ref, role, filters) {
+  const key = `g${++nextSub}`
+  l.subs.set(key, { filters, role, ref, sub: null })
+  if (l.relay?.connected) openSub(l, key)
+  return key
+}
+
+function openSub(l, key) {
+  const s = l.subs.get(key), gen = S.gen
+  if (!s || !l.relay) return
+  if (s.sub) { ourClose.add(s.sub); try { s.sub.close() } catch {} }
+  let sub = null
+  try {
+    sub = l.relay.subscribe(s.filters, {
+      onevent: ev => { if (gen === S.gen && l.subs.get(key) === s) receive(ev, s) },
+      oneose: () => {
+        if (gen !== S.gen || l.subs.get(key) !== s) return
+        afterSignIn(l)
+        if (s.role === "content") group(s.ref).loaded = true
+        if (s.role === "metadata") group(s.ref).metadataLoaded = true
+        emit()
+      },
+      onclose: reason => { if (sub && !ourClose.has(sub) && gen === S.gen) subClosed(l, key, sub, reason) },
+    })
+  } catch { sub = null }
+  s.sub = sub
+  if (!sub) dropped(l, "connection failed")
+}
+
+/**
+ * A relay may answer a REQ made before the sign-in with less and no CLOSED: relay29 and pyramid leave a private group's
+ * admins and members (39001/39002) out for a reader they don't know yet. So once this connection's sign-in is accepted,
+ * the metadata REQs go out again, once per connection (Apple GroupSocket.resendAfterSignIn). The content REQs don't
+ * need it: those relays close them with auth-required, and relay-auth.js re-sends them itself.
+ */
+function afterSignIn(l) {
+  const relay = l.relay, conn = relay?.connectionPromise, gen = S.gen
+  if (!conn || !relay.authPromise || l.signedInConn === conn) return
+  l.signedInConn = conn
+  relay.authPromise.then(() => {
+    if (gen !== S.gen || l.relay !== relay || relay.connectionPromise !== conn) return
+    for (const [key, s] of l.subs) if (s.role === "metadata") openSub(l, key)
+  }, () => {})
+}
+
+function unsubscribe(l, key) {
+  const s = l.subs.get(key)
+  if (!s) return
+  l.subs.delete(key)
+  if (s.sub) { ourClose.add(s.sub); try { s.sub.close() } catch {} }
+}
+
+const CONNECTION = /relay connection|websocket|connection (failed|closed|timed out)|closed by us/i
+
+/** A REQ ended, not by us: the connection went (dial again), or the relay closed it (say why on the row). */
+function subClosed(l, key, sub, reason) {
+  const s = l.subs.get(key)
+  if (!s || s.sub !== sub) return
+  s.sub = null
+  const why = String(reason ?? "")
+  if (CONNECTION.test(why)) return dropped(l, why)
+  if (s.role === "joinWatch") return
+  group(s.ref).problem = isAuthRequired(why) || why === SIGN_IN_FAILED ? asksToSignIn(s.ref) : relayReason(why)
+  emit()
+}
+
+function dropped(l) {
+  S.relayErrors.set(l.url, `Can't reach ${hostOf(l.url)}.`)
+  emit()
+  scheduleRedial(l)
+}
+const hostOf = url => { try { return new URL(url).host } catch { return url } }
+
+function scheduleRedial(l) {
+  // A hidden tab's sockets are parked by the pool (hidden-sockets.js); the tab coming back dials at once (startGroups).
+  if (l.timer || l.closed || !links.has(l.url) || globalThis.document?.visibilityState === "hidden") return
+  const delay = Math.min(1000 * 2 ** Math.min(l.attempt, 6), groupTimings.backoffMax)
+  l.attempt++
+  l.timer = setTimeout(() => { l.timer = null; open(l) }, delay)
+}
+
+/**
+ * Dials the relay if our REQs on it aren't all live; `now` cuts a backoff wait short (tab back, online again). The
+ * REQs of a dropped connection are closed first and opened again on the new one, once each.
+ */
+function open(l, now = false) {
+  if (l.closed || l.opening) return l.opening
+  const live = l.relay?.connected && [...l.subs.values()].every(s => s.sub)
+  if (live) return null
+  if (l.timer) { if (!now) return null; clearTimeout(l.timer); l.timer = null }
+  const gen = S.gen
+  l.opening = (async () => {
+    for (const s of l.subs.values()) { if (s.sub) { ourClose.add(s.sub); try { s.sub.close() } catch {} } s.sub = null }
+    let relay
+    try { relay = await connect(l.url) } catch (err) {
+      if (gen === S.gen && !l.closed) dropped(l, String(err?.message ?? err))
+      return
+    }
+    if (gen !== S.gen || l.closed) return
+    l.relay = relay
+    l.attempt = 0
+    S.relayErrors.delete(l.url)
+    for (const key of l.subs.keys()) openSub(l, key)
+    emit()
+  })().finally(() => { l.opening = null })
+  return l.opening
+}
+
+/** The pool's relay, opened as a write would open it (pool.js publish): a group send must not be skipped by the
+ *  cool-down a failed read left behind. */
+function connect(url) {
+  const was = pool.writeOpen
+  pool.writeOpen = true
+  try { return pool.ensureRelay(url, { connectionTimeout: groupTimings.connect }) } finally { pool.writeOpen = was }
+}
+
+function closeLink(l) {
+  l.closed = true
+  if (l.timer) clearTimeout(l.timer)
+  l.timer = null
+  for (const key of [...l.subs.keys()]) unsubscribe(l, key)
+  links.delete(l.url)
+  S.relayErrors.delete(l.url)
+}
+
+/** The pool idles the socket itself once nothing is open on it; it is shared, so it is never closed from here. */
+function closeIdleLinks() {
+  for (const l of [...links.values()]) {
+    const sending = [...S.outgoing.values()].some(o => o.ref.relay === l.url && o.state === "sending")
+    if (!l.subs.size && !S.joining.has(l.url) && !sending && ![...S.pending].some(p => p.url === l.url)) closeLink(l)
+  }
+}
+
+/** The relays the account may sign in to for groups: its rows and joins in progress. */
+function updateRelayKeys() {
+  setGroupRelays(S.me, [...S.entries.map(e => e.ref.relay), ...S.joining.keys()])
+}
+
+function receive(ev, s) {
+  const ref = s.ref, g = group(ref)
+  switch (ev.kind) {
+    case GROUP_KINDS.chat: {
+      const m = s.role === "content" && groupMessage(ev, ref, S.me)
+      if (!m) return
+      const next = insertMessage(g.messages, m)
+      if (next !== g.messages) { g.messages = next; g.problem = "" }
+      S.outgoing.delete(ev.id)
+      break
+    }
+    case GROUP_KINDS.metadata: { const info = groupInfo(ev, ref); if (info) g.info = info; break }
+    case GROUP_KINDS.admins: { const a = groupMembers(ev, ref); if (a) g.admins = a; break }
+    case GROUP_KINDS.members: { const m = groupMembers(ev, ref); if (m) g.members = m; confirmJoins(ev, ref); break }
+    case GROUP_KINDS.putUser: confirmJoins(ev, ref); break
+    default: return
+  }
+  emit()
+}
+
+// ---- Sending ----
+
+/** Signs as the account the action started under; null if the signer declined or the account changed meanwhile. */
+async function sign(kind, content, tags) {
+  const me = S.me, gen = S.gen, ctx = S.ctx
+  const template = { kind, content, tags, created_at: now() }
+  try {
+    const ev = checkSigned(await ctx.signer.signEvent(template), template, me)
+    return gen === S.gen && S.ctx?.session?.pubkey === me ? ev : null
+  } catch { return null }
+}
+
+/** One publish to a group relay -> { ok, message, noConnection, timeout }. The pool's relay.publish is relay-auth.js's
+ *  publishSignedIn: an auth-required refusal is signed in and sent again once there. */
+async function publishTo(url, event) {
+  let relay
+  try { relay = await connect(url) } catch { return { ok: false, noConnection: true } }
+  const l = links.get(url)
+  if (l && l.relay !== relay) open(l, true)
+  try { return { ok: true, message: await relay.publish(event) } } catch (err) {
+    const message = String(err?.message ?? err)
+    if (/^publish timed out/.test(message)) return { ok: false, timeout: true, message }
+    if (err?.name === "SendingOnClosedConnection") return { ok: false, noConnection: true, message }
+    return { ok: false, message }
+  }
+}
+
+/**
+ * Runs one send, join or leave: publishes `event`, feeds the answer to `step`, and ends it once (decided, deadline, or
+ * account switch). A failed one is withdrawn from the pool's sign-in resend. -> the final { state, reason }.
+ */
+function run(url, event, deadline, { answered, expire, settled }) {
+  const gen = S.gen
+  return new Promise(resolve => {
+    let done = false, timer = null
+    const p = { url, finish: r => end(r) }
+    function end(r) {
+      if (done) return
+      done = true
+      clearTimeout(timer)
+      S.pending.delete(p)
+      if (r.state === "failed") forgetAuthRetry(event.id)
+      resolve(r)
+    }
+    p.step = r => { if (!done && r) end(r) }
+    S.pending.add(p)
+    timer = setTimeout(() => { if (gen === S.gen) p.step(expire()) }, deadline)
+    publishTo(url, event).then(r => { if (gen === S.gen) p.step(answered(r)) })
+    settled?.(p)
+  })
+}
+
+/** Signs and sends a chat message. -> null when it went out (its bubble is in `outgoing`), else why nothing was sent. */
+export async function sendGroupMessage(text, ref) {
+  const body = String(text ?? "").trim()
+  if (!body) return null
+  if (!canSign()) return READ_ONLY
+  if (!S.entries.some(e => groupKey(e.ref) === groupKey(ref))) return NOT_IN_GROUP
+  const ev = await sign(GROUP_KINDS.chat, body, chatTags(ref))
+  if (!ev) return NOT_SIGNED
+  S.outgoing.set(ev.id, { id: ev.id, ref, text: body, at: ev.created_at, event: ev, state: "sending", reason: "", attempt: 0 })
+  emit()
+  transmit(ev.id)
+  return null
+}
+
+/** Sends a failed message again: the same signed event, so a relay that did get it answers `duplicate:` (sent). */
+export function retryGroupMessage(id) {
+  const o = S.outgoing.get(id)
+  if (!o || o.state !== "failed") return
+  o.state = "sending"; o.reason = ""
+  emit()
+  transmit(id)
+}
+
+/** Drops a failed message from the chat. */
+export function discardGroupMessage(id) {
+  if (S.outgoing.get(id)?.state === "failed") { S.outgoing.delete(id); emit() }
+}
+
+function transmit(id) {
+  const o = S.outgoing.get(id)
+  if (!o) return
+  const attempt = ++o.attempt, gen = S.gen
+  run(o.ref.relay, o.event, groupTimings.send, {
+    answered: r => sendOutcome(r, o.ref),
+    expire: () => ({ state: "failed", reason: TIMED_OUT }),
+  }).then(r => {
+    // Only this attempt: a retry has its own.
+    if (gen !== S.gen || S.outgoing.get(id) !== o || o.attempt !== attempt || o.state !== "sending") return
+    if (r.state === "sent") {
+      const g = group(o.ref), m = groupMessage(o.event, o.ref, S.me)
+      if (m) g.messages = insertMessage(g.messages, m) // in the chat now, echoed back or not
+      S.outgoing.delete(id)
+    } else { o.state = "failed"; o.reason = r.reason }
+    emit()
+  })
+}
+
+/**
+ * Asks `ref`'s relay to let us in (kind 9021, with `code` if given) and waits until it both takes the request and adds
+ * us; only then is the group added to the rows. Always asks, even for a row we have (the saved list can be ahead of the
+ * relay). -> { state: "joined" | "failed", reason }.
+ */
+export async function joinGroup(ref, code) {
+  if (!canSign()) return { state: "failed", reason: READ_ONLY }
+  const gen = S.gen, url = ref.relay, k = groupKey(ref)
+  const j = S.joining.get(url) ?? { n: 0, keys: [] }
+  j.n++; j.keys.push(k)
+  S.joining.set(url, j)
+  updateRelayKeys()
+  watch(ref, false)
+  const l = linkFor(url)
+  const watchKey = subscribe(l, ref, "joinWatch", [membershipFilter(ref, S.me, now() - 30)])
+  open(l)
+  const machine = joinMachine()
+  let result
+  const ev = await sign(GROUP_KINDS.joinRequest, "", joinTags(ref, code))
+  if (!ev || gen !== S.gen) result = { state: "failed", reason: gen === S.gen ? NOT_SIGNED : ACCOUNT_CHANGED }
+  else {
+    const stepped = s => s && (s === "joined" || s === "failed") ? { state: s, reason: machine.reason } : null
+    result = await run(url, ev, groupTimings.join, {
+      answered: r => stepped(machine.answered(r, ref)),
+      expire: () => stepped(machine.expire()) ?? { state: "failed", reason: TIMED_OUT },
+      settled: p => { p.ref = ref; p.member = () => p.step(stepped(machine.memberConfirmed())) },
+    })
+  }
+  if (gen !== S.gen) return result
+  unsubscribe(l, watchKey)
+  j.n--; j.keys.splice(j.keys.indexOf(k), 1)
+  if (!j.n) S.joining.delete(url)
+  if (result.state === "joined") {
+    S.store.joined({ ref, name: group(ref).info?.name ?? null })
+    saveGroupStore(S.me, S.store)
+    reopen(ref)
+    writeList()
+  }
+  apply(S.store.shown)
+  return result
+}
+
+/** A 9000 naming us, or a 39002 listing us: a join waiting on it is done. */
+function confirmJoins(ev, ref) {
+  if (!confirmsMember(ev, ref, S.me)) return
+  for (const p of [...S.pending]) if (p.member && groupKey(p.ref) === groupKey(ref)) p.member()
+}
+
+/** Sends a kind 9022 and, once the relay takes it, removes the row. A refusal keeps the row and returns the reason. */
+export async function leaveGroup(ref) {
+  if (!canSign()) return { state: "failed", reason: READ_ONLY }
+  const gen = S.gen
+  const ev = await sign(GROUP_KINDS.leaveRequest, "", leaveTags(ref))
+  if (!ev || gen !== S.gen) return { state: "failed", reason: gen === S.gen ? NOT_SIGNED : ACCOUNT_CHANGED }
+  const r = await run(ref.relay, ev, groupTimings.send, {
+    answered: x => sendOutcome(x, ref),
+    expire: () => ({ state: "failed", reason: TIMED_OUT }),
+  })
+  if (gen === S.gen && r.state === "sent") forgetGroup(ref)
+  return r
+}
+
+/** Removes the row in this browser without asking the relay. */
+export function forgetGroup(ref) {
+  if (!S.store) return
+  const k = groupKey(ref)
+  S.store.left(ref)
+  saveGroupStore(S.me, S.store)
+  for (const [id, o] of S.outgoing) if (groupKey(o.ref) === k) S.outgoing.delete(id)
+  apply(S.store.shown)
+  writeList()
+}
+
+/** Tests: forget everything. */
+export function resetGroups() {
+  load("", null)
+  listeners.clear()
+  forcedTestRelay = false
+}

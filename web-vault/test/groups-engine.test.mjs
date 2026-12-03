@@ -1,0 +1,305 @@
+// Groups rebuild W1, the engine: join, send, leave and NIP-42 against an in-memory NIP-29 relay, with throwaway keys.
+// Tron's #2940 rules: a failed send/join/leave never goes out later after a sign-in; a redial closes the old REQs.
+import test, { after, beforeEach } from "node:test"
+import assert from "node:assert/strict"
+import { generateSecretKey, getPublicKey, finalizeEvent, verifyEvent } from "nostr-tools/pure"
+import { pool } from "../src/net/pool.js"
+import { isOwnRelay, resetRelayAuth, setRelayAuth } from "../src/net/relay-auth.js"
+import {
+  ACCOUNT_CHANGED, getGroups, groupTimings, joinGroup, leaveGroup, NOT_CONNECTED, READ_ONLY, resetGroups,
+  retryGroupMessage, sendGroupMessage, setGroupsTestRelay, startGroups, TIMED_OUT,
+} from "../src/net/groups.js"
+import { groupKey, groupRef } from "../src/net/group-ref.js"
+
+// A browser's localStorage, in memory: the saved group rows are read from it at sign-in.
+const mem = new Map()
+Object.defineProperty(globalThis, "localStorage", { configurable: true, value: {
+  getItem: k => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, String(v)), removeItem: k => mem.delete(k), clear: () => mem.clear(),
+} })
+const check = (name, fn) => test(name, { timeout: 8000 }, fn)
+const realWS = pool._WebSocket
+after(() => { pool._WebSocket = realWS; resetGroups(); pool.destroy() })
+
+const RELAY_SK = generateSecretKey()
+const A = generateSecretKey(), B = generateSecretKey()
+const me = getPublicKey(A)
+const URL1 = "wss://groups.test", URL2 = "wss://second.test"
+const ref = (id, relay = URL1) => groupRef(relay, id).ref
+const until = async (f, ms = 3000) => { for (let i = 0; i * 20 < ms && !f(); i++) await new Promise(r => setTimeout(r, 20)); return f() }
+const sleep = ms => new Promise(r => setTimeout(r, ms))
+
+/**
+ * A NIP-29 relay in memory, one state per URL. Groups: { open, closed, privateAuth, silent }. `privateAuth` groups
+ * answer REQs and EVENTs with auth-required until the socket's AUTH by a member lands; `silent` never sends an OK.
+ * `log` records every frame it got as [type, url, detail].
+ */
+function nip29Relays({ log, down = new Set() }) {
+  const relays = new Map()
+  const stateOf = url => {
+    if (!relays.has(url)) relays.set(url, { events: [], members: new Map(), groups: new Map(), sockets: new Set() })
+    return relays.get(url)
+  }
+  const sign = (url, t) => { const ev = finalizeEvent({ created_at: Math.floor(Date.now() / 1000), content: "", ...t }, RELAY_SK); stateOf(url).events.push(ev); return ev }
+  const matches = (f, ev) => (!f.kinds || f.kinds.includes(ev.kind)) && (!f.authors || f.authors.includes(ev.pubkey)) &&
+    Object.entries(f).every(([k, v]) => !k.startsWith("#") || ev.tags.some(t => t[0] === k.slice(1) && v.includes(t[1]))) &&
+    (f.since == null || ev.created_at >= f.since)
+  class Sock {
+    static CONNECTING = 0; static OPEN = 1; static CLOSING = 2; static CLOSED = 3
+    constructor(url) {
+      this.url = url.replace(/\/$/, ""); this.readyState = 0; this.subs = new Map(); this.authed = ""; this.challenge = "c" + Math.random()
+      log.push(["OPEN", this.url])
+      setTimeout(() => {
+        if (down.has(this.url)) { this.readyState = 3; this.onerror?.({}); return }
+        this.readyState = 1; stateOf(this.url).sockets.add(this); this.onopen?.(); this.reply(["AUTH", this.challenge])
+      })
+    }
+    get st() { return stateOf(this.url) }
+    reply(m) { setTimeout(() => this.readyState === 1 && this.onmessage?.({ data: JSON.stringify(m) })) }
+    groupOf(id) { return this.st.groups.get(id) }
+    needsAuth(id) { const g = this.groupOf(id); return g?.privateAuth && !this.authed }
+    broadcast(ev) { for (const s of this.st.sockets) for (const [sid, fs] of s.subs) if (fs.some(f => matches(f, ev))) s.reply(["EVENT", sid, ev]) }
+    send(raw) {
+      const [type, a, ...rest] = JSON.parse(raw)
+      if (type === "AUTH") {
+        const ok = a.kind === 22242 && verifyEvent(a) && a.tags.some(t => t[0] === "challenge" && t[1] === this.challenge)
+        if (ok) this.authed = a.pubkey
+        log.push(["AUTH", this.url, ok])
+        return this.reply(["OK", a.id, ok, ok ? "" : "auth-required: bad"])
+      }
+      if (type === "CLOSE") { this.subs.delete(a); log.push(["CLOSE", this.url, a]); return }
+      if (type === "REQ") {
+        log.push(["REQ", this.url, a])
+        const id = rest[0]?.["#h"]?.[0] ?? rest[0]?.["#d"]?.[0]
+        if (id && this.needsAuth(id)) return this.reply(["CLOSED", a, "auth-required: this group is private"])
+        // relay29: a private group's content REQ is closed until AUTH, but its metadata REQ is answered without the
+        // admins and members, and no CLOSED.
+        const g = this.groupOf(id), readsLocked = g?.readAuth && !this.authed
+        if (readsLocked && rest[0]?.["#h"]) return this.reply(["CLOSED", a, "auth-required: trying to read from a private group"])
+        this.subs.set(a, rest)
+        for (const ev of this.st.events) if (rest.some(f => matches(f, ev)) && !(readsLocked && (ev.kind === 39001 || ev.kind === 39002))) this.reply(["EVENT", a, ev])
+        return this.reply(["EOSE", a])
+      }
+      if (type !== "EVENT") return
+      const ev = a, h = ev.tags.find(t => t[0] === "h")?.[1], g = this.groupOf(h)
+      log.push(["EVENT", this.url, ev.kind, ev.id])
+      if (g?.silent) return
+      if (!g) return this.reply(["OK", ev.id, false, "invalid: group doesn't exist"])
+      if (this.needsAuth(h)) return this.reply(["OK", ev.id, false, "auth-required: sign in first"])
+      const members = this.st.members.get(h) ?? new Set()
+      if (ev.kind === 9021) {
+        if (members.has(ev.pubkey)) return this.reply(["OK", ev.id, false, "duplicate: already a member"])
+        if (g.closed) return this.reply(["OK", ev.id, false, "restricted: this group is closed"])
+        members.add(ev.pubkey); this.st.members.set(h, members)
+        this.reply(["OK", ev.id, true, ""])
+        const put = sign(this.url, { kind: 9000, tags: [["h", h], ["p", ev.pubkey, "member"]] })
+        setTimeout(() => this.broadcast(put), 30)
+        return
+      }
+      if (ev.kind === 9022) { members.delete(ev.pubkey); return this.reply(["OK", ev.id, true, ""]) }
+      if (ev.kind === 9) {
+        if (!members.has(ev.pubkey)) return this.reply(["OK", ev.id, false, "restricted: you are not a member of this group"])
+        if (this.st.events.some(e => e.id === ev.id)) return this.reply(["OK", ev.id, false, "duplicate: have it"])
+        this.st.events.push(ev); this.reply(["OK", ev.id, true, ""]); this.broadcast(ev)
+      }
+    }
+    close() { this.readyState = 3; this.st.sockets.delete(this); this.onclose?.({}) }
+  }
+  return {
+    Sock, stateOf,
+    group(url, id, opts = {}) {
+      stateOf(url).groups.set(id, opts)
+      sign(url, { kind: 39000, tags: [["d", id], ["name", `Group ${id}`], ...(opts.closed ? [["closed"]] : [])] })
+      if (opts.members) {
+        stateOf(url).members.set(id, new Set(opts.members))
+        sign(url, { kind: 39002, tags: [["d", id], ...opts.members.map(pk => ["p", pk])] })
+      }
+    },
+    kill(url) { down.add(url); for (const s of [...stateOf(url).sockets]) s.close() },
+    revive(url) { down.delete(url) },
+  }
+}
+
+const signerOf = (sk, { slowAuthMs = 0 } = {}) => ({
+  signEvent: async t => { if (t.kind === 22242 && slowAuthMs) await sleep(slowAuthMs); return finalizeEvent(t, sk) },
+})
+let log, R, lastCtx
+const again = () => startGroups(lastCtx)
+function signIn({ sk = A, method = "nip07", signer = signerOf(sk) } = {}) {
+  const session = { method, pubkey: getPublicKey(sk) }
+  setRelayAuth({ session, signer })
+  startGroups((lastCtx = { session, signer, account: null, vault: null }))
+}
+
+beforeEach(() => {
+  resetGroups(); resetRelayAuth()
+  for (const r of [...pool.relays.values()]) r.close()
+  pool.relays.clear()
+  log = []
+  R = nip29Relays({ log })
+  pool._WebSocket = R.Sock
+  groupTimings.send = 600; groupTimings.join = 900; groupTimings.connect = 500; groupTimings.backoffMax = 200
+  globalThis.localStorage?.clear?.()
+})
+
+check("join an open group: joined after the relay adds us, the row shows, its relay counts as own, the name loads", async () => {
+  R.group(URL1, "open1")
+  signIn()
+  const r = await joinGroup(ref("open1"), "")
+  assert.deepEqual(r, { state: "joined", reason: "" })
+  assert.deepEqual(getGroups().entries.map(e => e.ref.id), ["open1"])
+  assert.ok(isOwnRelay(URL1))
+  assert.ok(await until(() => getGroups().groups.get(groupKey(ref("open1")))?.info?.name === "Group open1"))
+})
+
+check("send: sending, then sent and in the chat once; a refused send fails with the relay's reason and Retry keeps it failed", async () => {
+  R.group(URL1, "open1")
+  signIn()
+  await joinGroup(ref("open1"))
+  assert.equal(await sendGroupMessage("hello", ref("open1")), null)
+  assert.equal(getGroups().outgoing[0].state, "sending")
+  assert.ok(await until(() => getGroups().outgoing.length === 0))
+  const g = () => getGroups().groups.get(groupKey(ref("open1")))
+  assert.deepEqual(g().messages.map(m => [m.text, m.mine]), [["hello", true]])
+  // Taken out behind our back: the next send is refused.
+  R.stateOf(URL1).members.get("open1").delete(me)
+  await sendGroupMessage("again", ref("open1"))
+  assert.ok(await until(() => getGroups().outgoing[0]?.state === "failed"))
+  assert.equal(getGroups().outgoing[0].reason, "You are not a member of this group")
+  retryGroupMessage(getGroups().outgoing[0].id)
+  assert.ok(await until(() => getGroups().outgoing[0]?.state === "failed"))
+})
+
+check("a closed group refuses the join: failed with its reason, nothing saved", async () => {
+  R.group(URL1, "shut", { closed: true })
+  signIn()
+  const r = await joinGroup(ref("shut"))
+  assert.deepEqual(r, { state: "failed", reason: "This group is closed" })
+  assert.equal(getGroups().entries.length, 0)
+})
+
+check("a relay that never answers: the join fails on time and the leave keeps the row", async () => {
+  R.group(URL1, "open1")
+  signIn()
+  await joinGroup(ref("open1"))
+  R.stateOf(URL1).groups.get("open1").silent = true
+  const r = await leaveGroup(ref("open1"))
+  assert.deepEqual(r, { state: "failed", reason: TIMED_OUT })
+  assert.deepEqual(getGroups().entries.map(e => e.ref.id), ["open1"])
+  R.group(URL2, "quiet", { silent: true })
+  assert.equal((await joinGroup(ref("quiet", URL2))).reason, TIMED_OUT)
+})
+
+check("leave: once the relay takes it, the row goes", async () => {
+  R.group(URL1, "open1")
+  signIn()
+  await joinGroup(ref("open1"))
+  assert.equal((await leaveGroup(ref("open1"))).state, "sent")
+  assert.equal(getGroups().entries.length, 0)
+  assert.ok(!R.stateOf(URL1).members.get("open1").has(me))
+})
+
+check("a private group: the REQ and the join go through after the automatic sign-in", async () => {
+  R.group(URL1, "priv", { privateAuth: true })
+  signIn()
+  const r = await joinGroup(ref("priv"))
+  assert.equal(r.state, "joined")
+  assert.deepEqual(log.filter(e => e[0] === "AUTH").map(e => e[2]), [true])
+  assert.equal(log.filter(e => e[0] === "EVENT" && e[2] === 9021).length, 2, "refused once, sent once more after the AUTH OK")
+})
+
+check("Tron #2940 MUST: a join that failed while the sign-in was still running is never sent after it", async () => {
+  R.group(URL1, "priv", { privateAuth: true })
+  signIn({ signer: signerOf(A, { slowAuthMs: 1300 }) }) // the AUTH is signed after the 900 ms join deadline
+  const r = await joinGroup(ref("priv"))
+  assert.deepEqual(r, { state: "failed", reason: TIMED_OUT })
+  assert.ok(await until(() => log.some(e => e[0] === "AUTH"), 3000), "the sign-in itself still happens")
+  await sleep(300)
+  assert.equal(log.filter(e => e[0] === "EVENT" && e[2] === 9021).length, 1, "the refused join is not sent again")
+  assert.ok(!R.stateOf(URL1).members.get("priv")?.has(me), "so the relay never added us")
+})
+
+check("Tron #2940 MUST: a leave that failed while the sign-in ran doesn't take us out later", async () => {
+  R.group(URL1, "priv", { privateAuth: true })
+  signIn()
+  await joinGroup(ref("priv"))
+  for (const r of [...pool.relays.values()]) r.close() // a fresh connection: the next EVENT needs a new sign-in
+  pool.relays.clear()
+  signIn({ signer: signerOf(A, { slowAuthMs: 900 }) }) // same account: rows kept
+  const r = await leaveGroup(ref("priv"))
+  assert.deepEqual(r, { state: "failed", reason: TIMED_OUT })
+  await sleep(1200)
+  assert.ok(R.stateOf(URL1).members.get("priv").has(me), "still a member: the failed leave was withdrawn")
+  assert.deepEqual(getGroups().entries.map(e => e.ref.id), ["priv"])
+})
+
+check("relay down: a send fails at once as not connected, the row says it can't reach it, and it comes back", async () => {
+  R.group(URL1, "open1")
+  signIn()
+  await joinGroup(ref("open1"))
+  R.kill(URL1)
+  assert.ok(await until(() => getGroups().relay(URL1).state === "down", 4000))
+  assert.match(getGroups().relay(URL1).reason, /Can't reach groups\.test/)
+  await sendGroupMessage("x", ref("open1"))
+  assert.ok(await until(() => getGroups().outgoing[0]?.state === "failed"))
+  assert.equal(getGroups().outgoing[0].reason, NOT_CONNECTED)
+  R.revive(URL1)
+  again() // the tab comes back / the browser is online
+  assert.ok(await until(() => getGroups().relay(URL1).state === "connected", 4000))
+  retryGroupMessage(getGroups().outgoing[0].id)
+  assert.ok(await until(() => getGroups().outgoing.length === 0))
+})
+
+check("Tron #2940 SHOULD 1: redials don't pile up REQs; each live socket holds each of our REQs once", async () => {
+  R.group(URL1, "open1")
+  signIn()
+  await joinGroup(ref("open1"))
+  for (let i = 0; i < 3; i++) {
+    R.kill(URL1)
+    await until(() => getGroups().relay(URL1).state === "down", 4000)
+    R.revive(URL1)
+    again()
+    assert.ok(await until(() => getGroups().relay(URL1).state === "connected", 4000))
+  }
+  await sleep(200)
+  const live = [...R.stateOf(URL1).sockets]
+  assert.equal(live.length, 1, "one socket")
+  assert.equal(live[0].subs.size, 2, "content + metadata, once each")
+})
+
+check("account switch mid-join: the join ends as switched; the new account starts with no rows", async () => {
+  R.group(URL1, "priv", { privateAuth: true })
+  signIn({ signer: signerOf(A, { slowAuthMs: 400 }) })
+  const p = joinGroup(ref("priv"))
+  await sleep(50)
+  signIn({ sk: B })
+  assert.deepEqual(await p, { state: "failed", reason: ACCOUNT_CHANGED })
+  assert.equal(getGroups().entries.length, 0)
+  assert.ok(!isOwnRelay(URL1))
+  await sleep(600) // A's slow AUTH finishes on this test's sockets, not the next one's
+})
+
+check("read-only: no join, no send", async () => {
+  R.group(URL1, "open1")
+  const session = { method: "readonly", pubkey: me }, signer = { readOnly: true }
+  setRelayAuth({ session, signer }); startGroups({ session, signer })
+  assert.equal((await joinGroup(ref("open1"))).reason, READ_ONLY)
+  assert.equal(await sendGroupMessage("x", ref("open1")), READ_ONLY)
+  assert.equal(log.filter(e => e[0] === "EVENT").length, 0)
+})
+
+check("loopback rows need the test switch", () => {
+  setGroupsTestRelay(false)
+  assert.equal(groupRef("ws://127.0.0.1:2929", "g").error, "loopbackRelay")
+})
+
+check("a private group's members load after the sign-in, though the relay answered the first REQ without them", async () => {
+  R.group(URL1, "priv", { readAuth: true, members: [me, "d".repeat(64)] })
+  globalThis.localStorage.setItem(`nv-groups-v1:${me}`, JSON.stringify({ remoteRead: true, remoteTags: [["group", "priv", URL1]] }))
+  signIn()
+  const g = () => getGroups().groups.get(groupKey(ref("priv")))
+  assert.deepEqual(getGroups().entries.map(e => e.ref.id), ["priv"], "the saved row shows at once")
+  assert.ok(await until(() => g()?.members?.length === 2), "members after the sign-in")
+  assert.equal(g().info.name, "Group priv")
+  assert.equal(g().problem, "")
+  assert.deepEqual(log.filter(e => e[0] === "AUTH").map(e => e[2]), [true])
+})

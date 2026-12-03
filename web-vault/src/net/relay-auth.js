@@ -43,11 +43,19 @@ let lists = blankLists()
 const declined = new Set() // relays whose sign-in the signer didn't sign: quiet until signInNow
 const tries = new WeakMap() // relay -> { conn, who, p }: the one sign-in on its current connection
 const held = new Map() // relay url -> Set of REQs waiting for `Sign in now` (bunker accounts)
+// Group relays (groups rebuild W1): the relays of the account's kind 10009 groups and of a join in progress count as
+// its own lists, so they are signed in to by the same rules (Apple GroupRelayKeys.swift). Keyed by account: another
+// account's group relays never count. This applies to every socket to such a relay, not only the groups' own.
+let groupRelays = { pk: "", urls: new Set() }
+// EVENTs whose send, join or leave has already failed (groups.js): never sent again after a sign-in, so a leave that
+// showed "failed" can't take the user out behind their back (Tron, #2940 MUST). Oldest dropped past WITHDRAWN_MAX.
+const withdrawn = new Set()
+const WITHDRAWN_MAX = 500
 
 /** main.jsx: the account signed in now and its signer (null when signed out). A new account starts afresh. */
 export function setRelayAuth({ session: s = null, signer: g = null } = {}) {
   const pk = s?.pubkey ?? ""
-  if (pk !== me) { lists = blankLists(); declined.clear(); held.clear() }
+  if (pk !== me) { lists = blankLists(); declined.clear(); held.clear(); withdrawn.clear() }
   me = pk; session = s; signer = g
 }
 
@@ -61,8 +69,29 @@ export function sawEvent(ev) {
   lists[which] = { at: ev.created_at, urls: new Set(urls) }
 }
 
-/** In Your relays or Messages. */
-export const isOwnRelay = url => { const k = norm(url); return !!k && (lists.relays.urls.has(k) || lists.messages.urls.has(k)) }
+/** groups.js: the group relays `pk` may sign in to (its 10009 rows and joins in progress). -> whether it changed. */
+export function setGroupRelays(pk, urls) {
+  const next = new Set((urls ?? []).map(norm).filter(Boolean))
+  if (pk === groupRelays.pk && next.size === groupRelays.urls.size && [...next].every(u => groupRelays.urls.has(u))) return false
+  groupRelays = { pk: pk ?? "", urls: next }
+  return true
+}
+
+/** In Your relays or Messages, or a relay of one of the account's groups. */
+export const isOwnRelay = url => {
+  const k = norm(url)
+  return !!k && (lists.relays.urls.has(k) || lists.messages.urls.has(k) || (!!me && groupRelays.pk === me && groupRelays.urls.has(k)))
+}
+
+/** groups.js: event `id` failed for the user (send, join or leave): if a relay refused it with auth-required, it is not
+ *  sent again after the sign-in (publishSignedIn). Apple: WebSocketClient.forgetAuthRetry. */
+export function forgetAuthRetry(id) {
+  if (!id) return
+  withdrawn.add(id)
+  if (withdrawn.size > WITHDRAWN_MAX) withdrawn.delete(withdrawn.values().next().value)
+}
+/** The message a withdrawn EVENT's publish ends with, instead of being sent again. */
+export const WITHDRAWN = "withdrawn: it had already failed, so it wasn't sent again after the sign-in"
 
 /** How this relay gets signed in to: "auto", "button" (a bunker: the user taps Sign in now), or null (never). */
 export function signInMode(url) {
@@ -182,6 +211,8 @@ export function publishSignedIn(relay, event, send) {
     if (mode === "button") relaySignIn(url, "asked", "tap Sign in now")
     if (mode !== "auto" || declined.has(url)) throw err
     if (!(await signOnce(relay))) throw err
+    // Its send, join or leave may have failed while the sign-in ran (a deadline, the user gave up): not sent again.
+    if (withdrawn.has(event?.id)) throw new Error(WITHDRAWN)
     return send(event)
   })
 }
@@ -208,4 +239,6 @@ export async function signInNow(url, net) {
 }
 
 /** Tests: forget everything. */
-export function resetRelayAuth() { setRelayAuth({}); me = ""; lists = blankLists(); declined.clear(); held.clear() }
+export function resetRelayAuth() {
+  setRelayAuth({}); me = ""; lists = blankLists(); declined.clear(); held.clear(); withdrawn.clear(); groupRelays = { pk: "", urls: new Set() }
+}
