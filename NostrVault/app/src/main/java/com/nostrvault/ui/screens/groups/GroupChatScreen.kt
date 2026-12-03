@@ -163,6 +163,8 @@ fun GroupChatScreen(
                     IconButton(onClick = onBack) { Icon(NostrVaultIcons.Back, "Back", tint = LocalNostrVaultColors.current.primary) }
                 },
                 actions = {
+                    // Join sits beside ⓘ (it replaced the voice bar).
+                    GroupVoiceHeaderButton(ref = ref, onOpenRoom = onVoiceRoom)
                     IconButton(onClick = onInfo) { Icon(NostrVaultIcons.Info, "Group info", tint = LocalNostrVaultColors.current.primary) }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = WindowBackground, titleContentColor = PrimaryText),
@@ -181,8 +183,9 @@ fun GroupChatScreen(
                     Text(problem, color = PrimaryText, fontSize = 13.sp)
                 }
             }
-            GroupVoiceBar(ref = ref, onOpenRoom = onVoiceRoom)
-            // Who posted in the last 10 minutes, beside who is in voice (presence option 1).
+            // Who is in voice, then who posted in the last 10 minutes (presence option 1): slim rows
+            // under the top bar, each shown only when it has someone.
+            GroupVoiceStatusRow(ref = ref, onOpenRoom = onVoiceRoom)
             GroupActivityRow(
                 messages = state?.messages.orEmpty(),
                 me = viewModel.groups.account,
