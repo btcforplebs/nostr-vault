@@ -55,7 +55,9 @@ test("the feed screen retries, shows one Try again, and marks notes shown; the t
   const retry = readFileSync(new URL("../src/components/FeedRetry.jsx", import.meta.url), "utf8")
   assert.equal((retry.match(/Try again</g) ?? []).length, 1, "one Try again")
   const main = readFileSync(new URL("../main.jsx", import.meta.url), "utf8")
-  assert.match(main, /\{tour && \(notesShown \|\| nappletsOn\(\)\) && <WelcomeTour/)
+  assert.match(main, /\{tour && notesShown && <WelcomeTour/)
+  const desk = readFileSync(new URL("../src/desktop/DesktopShell.jsx", import.meta.url), "utf8")
+  assert.match(desk, /if \(napplets\) markFeedShown\(\)/, "the Reader napplet's desktop feed doesn't hold the tour")
 })
 
 test("notes shown is a one-way signal", () => {

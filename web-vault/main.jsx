@@ -40,7 +40,7 @@ import { startAccent } from "./src/net/accent.js"
 import { startAccentIcon } from "./src/net/accent-icon.js"
 import { startPostStyle } from "./src/net/post-style.js"
 import { ComposeScreen, ProfileScreen, PersonScreen, NotificationsScreen, ThreadScreen, MessagesScreen, ConversationScreen, GroupChatScreen, VaultScreen, AccountsScreen, WalletScreen, WotScreen, BookmarksScreen, EmojiScreen, RelayScreen, DesktopShell, VaultDashboard } from "./src/screens/lazy-screens.js"
-import { setDeskLayout, forgetOldSwitch, DESK_NAPPLETS, nappletsOn } from "./src/napplet/flag.js"
+import { setDeskLayout, forgetOldSwitch, DESK_NAPPLETS } from "./src/napplet/flag.js"
 import { warmScreens } from "./src/screens/warm-screens.js"
 import { GuestApp } from "./src/guest/GuestApp.jsx"
 import { SettingsScreen, resetBrowser } from "./src/screens/SettingsScreen.jsx"
@@ -168,7 +168,7 @@ function App() {
   // A new account's short tour, once, after it's in; the notification question waits until it's closed.
   const [tour, setTour] = useState(false)
   // Held until a feed has drawn notes (net/feed-shown.js): never a tour card over an empty or failed first feed.
-  // The desktop napplet layout's feed is the Reader napplet (no FeedScreen to say so), so there it isn't held.
+  // The desktop napplet layout's feed is the Reader napplet, which has no FeedScreen: DesktopShell marks it shown.
   const [notesShown, setNotesShown] = useState(feedShown)
   useEffect(() => (tour && !notesShown ? onFeedShown(() => setNotesShown(true)) : undefined), [tour, notesShown])
   // Thumbnails only and no autoplay while in the guide (net/lite-media.js): a new account until its tour is closed,
@@ -357,7 +357,7 @@ function App() {
       {/* On a box the dashboard is the box's (One Vault W1), which the Dashboard napplet doesn't show. */}
       {isDashboardOpen() && <VaultDashboard ctx={ctx} napplet={desk && DESK_NAPPLETS && !BOX} />}
       <AuthPrompt />
-      {tour && (notesShown || nappletsOn()) && <WelcomeTour onDone={() => { markTourDone(session.pubkey); setTour(false) }} />}
+      {tour && notesShown && <WelcomeTour onDone={() => { markTourDone(session.pubkey); setTour(false) }} />}
       {!BOX && <NotifyAsk busy={tour} />}
     </div>
   )
