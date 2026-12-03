@@ -166,6 +166,13 @@ fun GroupChatScreen(
                 }
             }
             GroupVoiceBar(ref = ref, onOpenRoom = onVoiceRoom)
+            // Who posted in the last 10 minutes, beside who is in voice (presence option 1).
+            GroupActivityRow(
+                messages = state?.messages.orEmpty(),
+                me = viewModel.groups.account,
+                profiles = profiles,
+                onNeedProfiles = { viewModel.fetchProfiles(it) },
+            )
             LazyColumn(
                 state = listState,
                 verticalArrangement = Arrangement.spacedBy(10.dp),
