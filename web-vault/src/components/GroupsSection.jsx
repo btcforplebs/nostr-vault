@@ -1,4 +1,4 @@
-// The Groups section of Messages, under the one-to-one conversations (groups rebuild W2; Apple
+// The Groups tab of Messages (Messages tabs, Logen 12-03; before that a section under the one-to-one conversations: groups rebuild W2; Apple
 // Views/Groups/GroupInboxSection.swift, A3 #2941). One row per group in the account's kind 10009 and the joins made
 // here (net/groups.js), with "Join a group". Everything shown comes from net/groups.js; nothing here talks to a relay.
 import { useEffect, useState } from "preact/hooks"
@@ -7,6 +7,7 @@ import { groupHost, groupKey } from "../net/group-ref.js"
 import { lastPreview } from "../net/dms.js"
 import { ago } from "./time.js"
 import { GroupJoinSheet } from "./GroupJoinSheet.jsx"
+import { useUnreadGroups } from "./MessagesTabs.jsx"
 
 /** What net/groups.js knows now, redrawn on every change. */
 export function useGroups() {
@@ -36,27 +37,28 @@ export function rowLine(g, e) {
   return { text: st?.loaded ? "No messages yet" : "Loading…" }
 }
 
+/** The Groups tab of Messages: "Join a group" at the top, then a row per group with a dot on one with unread. */
 export function GroupsSection({ ctx }) {
   const g = useGroups()
+  const unread = useUnreadGroups(g)
   const [joining, setJoining] = useState(false)
   if (!g.me || g.me !== ctx.session.pubkey) return null
   return (
     <section class="groups-section" aria-label="Groups">
-      <header class="groups-head">
-        <h3>Groups</h3>
-        {g.canSign && <button type="button" class="small" onClick={() => setJoining(true)}>Join a group</button>}
-      </header>
+      {/* The tab above names the list; the heading stays for screen readers. */}
+      <h3 class="sr-only">Groups</h3>
+      {g.canSign && <div class="groups-join-top"><button type="button" class="groups-join-btn" onClick={() => setJoining(true)}>+ Join a group</button></div>}
       {!g.entries.length && (
         <p class="status-line muted small">{g.listLoaded ? "You're not in any groups yet." : "Looking for your groups…"}{g.canSign && g.listLoaded ? " Join one with its link." : ""}</p>
       )}
       {g.entries.map(e => {
         const st = g.groups.get(groupKey(e.ref)), name = st?.info?.name ?? e.name ?? e.ref.id, line = rowLine(g, e)
         return (
-          <a key={groupKey(e.ref)} class="dm-row group-row" href={groupHash(e.ref)}>
-            <span class="dm-avatar"><GroupFace name={name} picture={st?.info?.picture} /></span>
+          <a key={groupKey(e.ref)} class={unread.has(groupKey(e.ref)) ? "dm-row group-row unread" : "dm-row group-row"} href={groupHash(e.ref)}>
+            <span class="dm-avatar"><GroupFace name={name} picture={st?.info?.picture} />{unread.has(groupKey(e.ref)) && <span class="dm-dot" aria-hidden="true" />}</span>
             <span class="dm-row-text">
               <span class="dm-row-head">
-                <span class="group-name">{name}</span>
+                <span class="group-name">{name}</span>{unread.has(groupKey(e.ref)) && <span class="sr-only">, unread</span>}
                 <span class="group-host muted small">{groupHost(e.ref)}</span>
                 {line.at && <time class="note-time dm-time" datetime={new Date(line.at * 1000).toISOString()}>{ago(line.at)}</time>}
               </span>

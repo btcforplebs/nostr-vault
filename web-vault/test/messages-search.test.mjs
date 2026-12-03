@@ -50,7 +50,7 @@ test("the search never leaves the page: no relay, fetch or signer in it", () => 
 
 test("Requests is a tray button at the top right with no count, not a row under the list", () => {
   const ms = src("screens/MessagesScreen.jsx"), tools = src("screens/MessagesTools.jsx")
-  assert.match(ms, /\{!showRequests && <RequestsButton \/>\}/)
+  assert.match(ms, /\{!showRequests && !groupsTab && <RequestsButton \/>\}/, "on Direct only (Messages tabs)")
   assert.doesNotMatch(ms, /class="dm-row dm-requests"/)
   assert.match(tools, /href="#\/messages\/requests"/)
   assert.match(tools, /aria-label="Requests"/)

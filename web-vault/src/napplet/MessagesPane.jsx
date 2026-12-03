@@ -17,6 +17,10 @@ import { dmLinkOf, openPayload } from "./dm-open.js"
 import { isPeerId, membersOf } from "../net/dm-room.js"
 import { callHandlers } from "./call-intent.js"
 import { canCall, getCall, onCall, placeCall } from "../net/calls/call-service.js"
+import { GroupsSection, useGroups } from "../components/GroupsSection.jsx"
+import { MessagesTabs, useMessagesTab, useUnreadGroups } from "../components/MessagesTabs.jsx"
+import { useUnread } from "../screens/MessagesScreen.jsx"
+import { parseHash } from "../desktop/routes.js"
 import "./napplet.css"
 
 
@@ -28,6 +32,11 @@ export function MessagesPane({ ctx, open = null }) {
   const blockedRef = useRef(blocked), trustedRef = useRef(trusted)
   blockedRef.current = blocked; trustedRef.current = trusted
   const host = useRef(null)
+  // Direct | Groups above the napplet (Logen 12-03). The napplet speaks only NAP-DM, so Groups is the shell's own list;
+  // the napplet stays up behind it, hidden, and a group's chat opens beside as before (DesktopShell).
+  const [tab, pickTab] = useMessagesTab()
+  const { total } = useUnread(ctx, messages, blocked, trusted)
+  const unreadGroups = useUnreadGroups(useGroups())
   const ctxRef = useRef(ctx), looked = useRef(new Set())
   ctxRef.current = ctx
   const openRef = useRef(open)
@@ -67,10 +76,16 @@ export function MessagesPane({ ctx, open = null }) {
   useEffect(() => onCall(() => live.current?.invoke({ archetype: "dm", action: "calls", payload: {} })), [])
   useEffect(() => { live.current?.invoke({ archetype: "dm", action: "calls", payload: {} }) }, [blocked])
 
+  // Opened to a conversation or a group's chat: that tab, whatever was remembered.
+  useEffect(() => {
+    if (isPeerId(open)) pickTab("direct")
+    else if (parseHash(location.hash).params.get("group")) pickTab("groups")
+  }, [])
   const sent = useRef(open)
   useEffect(() => {
     if (open === sent.current) return
     sent.current = open
+    if (isPeerId(open)) pickTab("direct") // a conversation asked for shows, whichever tab was up
     const l = live.current
     if (l && isPeerId(open)) l.invoke({ archetype: "dm", action: "open", payload: openPayload(open) })
   }, [open])
@@ -78,6 +93,9 @@ export function MessagesPane({ ctx, open = null }) {
   // #/messages?dm=<pk>, so `open` doesn't change and nothing happened (B10). The event's newURL is the link itself.
   useEffect(() => {
     const f = e => {
+      // A chat link shows Direct, a group link Groups, whichever tab was up.
+      if (dmLinkOf(e?.newURL)) pickTab("direct")
+      else if (parseHash(new URL(e?.newURL ?? location.href).hash).params.get("group")) pickTab("groups")
       const pk = dmLinkOf(e?.newURL), l = live.current
       if (!pk || !l) return
       sent.current = pk
@@ -94,8 +112,10 @@ export function MessagesPane({ ctx, open = null }) {
       <SignerTrouble trouble={trouble} retry={retry} />
       <AuthTrouble refresh={refresh} />
       <OpenMore ctx={ctx} more={more} />
-      {note && <p class="muted small napplet-note" role="status">{note}</p>}
-      <div class="napplet-host messages-host" ref={host} />
+      <MessagesTabs tab={tab} onPick={pickTab} unread={{ direct: total > 0, groups: unreadGroups.size > 0 }} />
+      {tab === "groups" && <div class="messages-groups"><GroupsSection ctx={ctx} /></div>}
+      {note && tab === "direct" && <p class="muted small napplet-note" role="status">{note}</p>}
+      <div class="napplet-host messages-host" ref={host} hidden={tab !== "direct"} />
     </main>
   )
 }
