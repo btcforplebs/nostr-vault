@@ -11,10 +11,13 @@ enum DMEchoMatch {
         !(id.count == 64 && id.allSatisfy(\.isHexDigit))
     }
 
-    /// Whether the relay's copy of your message `echoContent` is this bubble.
+    /// Whether the relay's copy of your message is this bubble: `sentFor` is
+    /// the bubble this device recorded when it wrapped that copy (nil for a
+    /// copy from another device or an earlier run). Text is not compared: two
+    /// sends of "ok" are two messages, and taking the wrong one let a later
+    /// failure land on a bubble that no longer existed (Tron, #2948 MUST 1).
     /// A not-sent bubble is a different send and is never taken.
-    static func isEcho(id: String, isFromMe: Bool, isFailed: Bool, content: String,
-                       echoContent: String) -> Bool {
-        isFromMe && !isFailed && content == echoContent && isLocalPlaceholder(id: id)
+    static func isEcho(id: String, isFromMe: Bool, isFailed: Bool, sentFor: String?) -> Bool {
+        isFromMe && !isFailed && isLocalPlaceholder(id: id) && id == sentFor
     }
 }

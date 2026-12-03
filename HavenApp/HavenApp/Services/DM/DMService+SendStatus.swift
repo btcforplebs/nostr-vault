@@ -76,6 +76,11 @@ extension DMService {
     /// Remove is offered (the photo can be sent again from the composer).
     func canResend(_ message: DMMessage) -> Bool {
         guard message.isFailed else { return false }
+        // A group chat's Try again goes only to the members it missed, which
+        // only this run knows: after a relaunch it would go to everyone again,
+        // twice to all who had it (Tron, #2948 MUST 2). Remove only.
+        let inRoom = self.message(withEventId: message.id).map { DMRoom.isRoom($0.conversationId) } ?? false
+        guard DMRoomDelivery.mayRetry(inRoom: inRoom, hasResend: resends[message.id] != nil) else { return false }
         return resends[message.id] != nil || !message.content.contains(DMFile.marker)
     }
 

@@ -31,9 +31,9 @@ final class DMMessagesBatchTests: XCTestCase {
     /// B3: a chat with someone blocked shows no history and takes no message.
     func testBlockedChatTakesNoMessage() throws {
         let thread = try source("HavenApp/Views/DMThreadView.swift")
-        XCTAssertTrue(thread.contains("!isBlocked && !isRoom && !isSending"))
+        XCTAssertTrue(thread.contains("!isBlocked && !isSending"))
         XCTAssertTrue(thread.contains("guard !isBlocked else { return [] }"))
-        XCTAssertTrue(thread.contains(".disabled(isBlocked || isRoom)"))
+        XCTAssertTrue(thread.contains(".disabled(isBlocked)"))
         XCTAssertTrue(thread.contains("DMBlockedNotice()"))
     }
 
