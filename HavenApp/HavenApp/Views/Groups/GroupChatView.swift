@@ -128,7 +128,8 @@ struct GroupChatView: View {
                         profile: nostrService.profiles[m.senderPubkey], time: m.timestamp, state: nil,
                         containerWidth: width, onRetry: nil, onRemove: nil,
                         mentionNames: MessageMentions.known(in: m.content, profiles: nostrService.profiles),
-                        onProfile: openProfile)
+                        onProfile: openProfile,
+                        reactions: state?.reactions.chips(on: m.id) ?? [], me: groups.account)
                 .onAppear { if !m.isFromMe { nostrService.fetchMissingProfiles(for: [m.senderPubkey]) } }
         case .outgoing(let o):
             GroupBubble(text: o.text, fromMe: true, sender: nil, senderName: "", profile: nil,
@@ -136,7 +137,7 @@ struct GroupChatView: View {
                         containerWidth: width,
                         onRetry: { groups.retry(o.id) }, onRemove: { groups.discard(o.id) },
                         mentionNames: MessageMentions.known(in: o.text, profiles: nostrService.profiles),
-                        onProfile: openProfile)
+                        onProfile: openProfile, reactions: [], me: groups.account)
         }
     }
 
@@ -218,6 +219,8 @@ private struct GroupBubble: View {
     let onRemove: (() -> Void)?
     let mentionNames: [String: String]
     let onProfile: (String) -> Void
+    let reactions: [ReactionGrouping.Group]
+    let me: String
 
     private var shape: UnevenRoundedRectangle {
         fromMe
@@ -265,6 +268,7 @@ private struct GroupBubble: View {
                     )
                     .clipShape(shape)
                     .opacity(state == nil ? 1 : 0.6)
+                    .messageReactionChips(reactions, me: me, fromMe: fromMe)
                 status
             }
             .frame(maxWidth: containerWidth * 0.75, alignment: fromMe ? .trailing : .leading)

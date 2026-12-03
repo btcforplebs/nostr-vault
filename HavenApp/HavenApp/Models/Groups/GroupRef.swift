@@ -134,6 +134,7 @@ struct GroupRef: Hashable, Codable {
 /// The NIP-29 kinds the app reads and writes.
 enum GroupKinds {
     static let chat = 9
+    static let reaction = 7
     static let putUser = 9000
     static let removeUser = 9001
     static let joinRequest = 9021

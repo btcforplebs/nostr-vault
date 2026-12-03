@@ -61,6 +61,8 @@ extension DMService {
             for message in conversation.messages {
                 known.insert(message.id)
             }
+            // The wraps reactions came in, so a launch does not open them again.
+            known.formUnion(conversation.reactionWrapIds)
         }
         seenGiftWrapIds.formUnion(known)
         cacheLoaded = true

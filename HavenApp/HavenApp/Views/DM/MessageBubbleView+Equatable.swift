@@ -20,5 +20,7 @@ extension MessageBubbleView: Equatable {
             && lhs.masked == rhs.masked
             && lhs.outlined == rhs.outlined
             && lhs.mentionNames == rhs.mentionNames
+            && lhs.reactions == rhs.reactions
+            && lhs.me == rhs.me
     }
 }

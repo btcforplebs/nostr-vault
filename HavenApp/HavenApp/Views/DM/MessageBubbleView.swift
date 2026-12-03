@@ -23,6 +23,9 @@ struct MessageBubbleView: View {
     var mentionNames: [String: String] = [:]
     /// Opens a mentioned person's profile.
     var onProfile: ((String) -> Void)? = nil
+    /// Reactions on it (kind 7), and the account's pubkey to mark its own.
+    var reactions: [ReactionGrouping.Group] = []
+    var me: String = ""
 
     /// The text with its links marked; on a sent (purple) bubble they are
     /// underlined white rather than tinted, so they still read as links.
@@ -170,6 +173,7 @@ struct MessageBubbleView: View {
                         }
                     }
                 )
+                .messageReactionChips(reactions, me: me, fromMe: message.isFromMe)
 
                 DMSendStatusLine(message: message, canRetry: canRetry, onRetry: onRetry, onRemove: onRemove)
             }

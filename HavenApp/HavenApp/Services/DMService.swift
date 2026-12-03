@@ -86,6 +86,10 @@ class DMService: ObservableObject {
     /// signer two NIP-44 decrypts, every launch, forever.
     var unreadableGiftWrapIds = Set<String>()
     let maxUnreadableGiftWrapIds = 5_000
+    /// Reactions whose conversation has no message here yet (wraps open
+    /// newest first, so a reaction can come before its message), by
+    /// conversation id. Moved onto the conversation once it exists.
+    var parkedReactions: [String: [MessageReaction]] = [:]
 
     /// Gift wraps the signer did not open, by id, waiting for another try.
     /// A failure used to leave the id in `seenGiftWrapIds`, so the wrap was
@@ -130,6 +134,7 @@ class DMService: ObservableObject {
     func trimSeenGiftWrapIdsIfNeeded() {
         guard seenGiftWrapIds.count > maxSeenGiftWrapIds else { return }
         seenGiftWrapIds = Set(conversations.flatMap { $0.messages.map { $0.id } })
+            .union(conversations.flatMap { $0.reactionWrapIds })
             .union(unreadableGiftWrapIds)
     }
     var dmUpdateSubject = PassthroughSubject<Void, Never>()

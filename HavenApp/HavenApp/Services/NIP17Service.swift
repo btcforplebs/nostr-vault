@@ -260,11 +260,31 @@ enum NIP17Service {
 
     // MARK: - Async Gift Wrap Unwrapping (NIP-46 compatible)
 
+    /// What an opened wrap holds. `kind` is the rumor's: 14/15 a message
+    /// (`content` as DMFile reads it), 7 a reaction (`content` its emoji).
+    /// `rumorId` is computed here from the rumor, never taken from it: a
+    /// reaction names its message by this id (NIP-17/25), and every member's
+    /// wrap of one message holds the same rumor.
+    typealias Opened = (senderPubkey: String, content: String, timestamp: Date, rumorTags: [[String]],
+                        kind: Int, rumorId: String)
+
+    /// The rumor kinds a chat shows: messages and reactions. Anything else
+    /// does not open (and is remembered as unreadable).
+    static func shownContent(of rumor: DMRumor) -> String? {
+        if rumor.kind == 7 { return rumor.content }
+        return DMFile.messageContent(kind: rumor.kind, content: rumor.content, tags: rumor.tags)
+    }
+
+    private static func rumorID(_ rumor: DMRumor) throws -> String {
+        try computeEventID(pubkey: rumor.pubkey, createdAt: rumor.created_at, kind: rumor.kind,
+                           tags: rumor.tags, content: rumor.content)
+    }
+
     /// Async variant of unwrapGiftWrap that supports NIP-46 remote decryption.
     static func unwrapGiftWrapAsync(
         _ event: NostrEvent,
         recipientPrivkey: String?
-    ) async throws -> (senderPubkey: String, content: String, timestamp: Date, rumorTags: [[String]]) {
+    ) async throws -> Opened {
         let isNIP46 = await ConfigService.shared.config.activeSigningMode() == "nip46"
 
         if !isNIP46 {
@@ -292,8 +312,8 @@ enum NIP17Service {
               let rumor = try? JSONDecoder().decode(DMRumor.self, from: rumorData) else {
             throw NIP17Error.decryptionFailed
         }
-        // A kind 14 is its text; a kind 15 file message is kept as its locked link (DMFile).
-        guard let content = DMFile.messageContent(kind: rumor.kind, content: rumor.content, tags: rumor.tags) else { throw NIP17Error.invalidGiftWrap }
+        // A kind 14 is its text, a kind 15 file message its locked link (DMFile), a kind 7 a reaction.
+        guard let content = shownContent(of: rumor) else { throw NIP17Error.invalidGiftWrap }
 
         // Step 5: Verify seal pubkey matches rumor pubkey
         guard sealEvent.pubkey == rumor.pubkey else {
@@ -305,7 +325,9 @@ enum NIP17Service {
             senderPubkey: rumor.pubkey,
             content: content,
             timestamp: Date(timeIntervalSince1970: TimeInterval(rumor.created_at)),
-            rumorTags: rumor.tags
+            rumorTags: rumor.tags,
+            kind: rumor.kind,
+            rumorId: try rumorID(rumor)
         )
     }
 
@@ -319,7 +341,7 @@ enum NIP17Service {
     static func unwrapGiftWrap(
         _ event: NostrEvent,
         recipientPrivkey: String
-    ) throws -> (senderPubkey: String, content: String, timestamp: Date, rumorTags: [[String]]) {
+    ) throws -> Opened {
         guard event.kind == 1059 else {
             throw NIP17Error.invalidGiftWrap
         }
@@ -354,8 +376,8 @@ enum NIP17Service {
             throw NIP17Error.decryptionFailed
         }
 
-        // A kind 14 is its text; a kind 15 file message is kept as its locked link (DMFile).
-        guard let content = DMFile.messageContent(kind: rumor.kind, content: rumor.content, tags: rumor.tags) else {
+        // A kind 14 is its text, a kind 15 file message its locked link (DMFile), a kind 7 a reaction.
+        guard let content = shownContent(of: rumor) else {
             throw NIP17Error.invalidGiftWrap
         }
 
@@ -369,7 +391,9 @@ enum NIP17Service {
             senderPubkey: rumor.pubkey,
             content: content,
             timestamp: Date(timeIntervalSince1970: TimeInterval(rumor.created_at)),
-            rumorTags: rumor.tags
+            rumorTags: rumor.tags,
+            kind: rumor.kind,
+            rumorId: try rumorID(rumor)
         )
     }
 

@@ -120,7 +120,9 @@ struct DMThreadView: View {
                                         },
                                         onRemove: { dmService.removeFailed(message.id, in: counterpartyPubkey) },
                                         mentionNames: MessageMentions.known(in: message.content, profiles: nostrService.profiles),
-                                        onProfile: { showingProfile = IdentifiableString(id: $0) }
+                                        onProfile: { showingProfile = IdentifiableString(id: $0) },
+                                        reactions: dmService.reactionChips(on: message, in: counterpartyPubkey),
+                                        me: dmService.loadedAccountPubkey
                                     )
                                     .equatable()
                                     .id(message.id)

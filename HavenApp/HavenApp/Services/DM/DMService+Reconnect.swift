@@ -34,6 +34,7 @@ extension DMService {
         conversations = []
         seenGiftWrapIds.removeAll()
         unreadableGiftWrapIds.removeAll()
+        parkedReactions.removeAll()
         pendingGiftWraps.removeAll()
         pendingNIP04.removeAll()
         clearSignerWaiting()
