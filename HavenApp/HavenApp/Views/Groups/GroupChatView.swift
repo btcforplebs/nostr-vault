@@ -39,6 +39,8 @@ struct GroupChatView: View {
                     .background(Color.orange.opacity(0.12))
             }
             GroupVoiceBar(ref: ref, showingRoom: $showingVoiceRoom)
+            // Who posted in the last 10 minutes, next to who is in voice.
+            GroupActiveRecentlyRow(ref: ref)
             messages
             composer
         }
