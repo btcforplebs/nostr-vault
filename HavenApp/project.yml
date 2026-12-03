@@ -41,14 +41,6 @@ settings:
     MTL_FAST_MATH: YES
     EXCLUDED_ARCHS: x86_64
 
-# libwebrtc for voice and video calls (NIP-AC, Services/Calls). The prebuilt
-# XCFramework from github.com/stasel/WebRTC (Google's M-release builds for
-# iOS + macOS), pinned to one version.
-packages:
-  WebRTC:
-    url: https://github.com/stasel/WebRTC
-    exactVersion: 158.0.0
-
 targets:
 
   # ── macOS Target ──────────────────────────────────────────
@@ -115,8 +107,8 @@ targets:
         INFOPLIST_KEY_LSUIElement: true
         INFOPLIST_KEY_NSHumanReadableCopyright: ""
         INFOPLIST_KEY_NSPrincipalClass: NSApplication
-        INFOPLIST_KEY_NSCameraUsageDescription: "Nostr Vault uses the camera to scan the code on your other device when you link it, and for video calls."
-        INFOPLIST_KEY_NSMicrophoneUsageDescription: "Nostr Vault uses the microphone for voice and video calls."
+        INFOPLIST_KEY_NSCameraUsageDescription: "Nostr Vault uses the camera to scan the code on your other device when you link it."
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: "Nostr Vault uses the microphone for group voice rooms."
         ENABLE_HARDENED_RUNTIME: true
         CODE_SIGN_ENTITLEMENTS: HavenApp/App/HavenApp.entitlements
         CODE_SIGN_ALLOW_ENTITLEMENTS_MODIFICATION: true
@@ -162,7 +154,6 @@ targets:
       # Genmoji in the reaction picker reads supportsImagePlayground (macOS 15.1+).
       - sdk: ImagePlayground.framework
         weak: true
-      - package: WebRTC
 
   # ── iOS Target ────────────────────────────────────────────
   HavenApp-iOS:
@@ -270,7 +261,6 @@ targets:
       # Genmoji in the reaction picker reads supportsImagePlayground (iOS 18.1+).
       - sdk: ImagePlayground.framework
         weak: true
-      - package: WebRTC
       - target: NostrVaultWidgets
       - target: NostrVaultShare
 

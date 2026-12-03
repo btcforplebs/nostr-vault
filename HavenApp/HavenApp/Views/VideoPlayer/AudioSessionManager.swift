@@ -23,9 +23,10 @@ class AudioSessionManager {
     /// telling it, so it went on showing "playing" with nothing coming out.
     var pauseAppAudio: (() -> Void)?
 
-    /// A call holds the session (`CallMediaPause`). Video surfaces leave it
-    /// alone until it ends: taking it for `.playback`, or handing it back
-    /// with a deactivate, cut the call's microphone and sound.
+    /// A live voice session holds the audio session. Nothing sets this since
+    /// 1:1 calls were removed (R1, 2026-12-03); kept for group voice rooms.
+    /// Video surfaces leave the session alone while it is set: taking it for
+    /// `.playback`, or handing it back with a deactivate, cuts the microphone.
     var callIsActive = false
 
     #if os(iOS)

@@ -280,7 +280,7 @@ final class MusicPlayerService: ObservableObject {
     }
 
     private func startPlayback() {
-        // Nothing of ours plays into a call (CallMediaPause).
+        // Nothing of ours plays into a live voice session.
         if AudioSessionManager.shared.callIsActive {
             awaitsHandOffSeek = false
             isPlaying = false
@@ -639,7 +639,7 @@ final class MusicPlayerService: ObservableObject {
     /// from other apps. Music needs `.playback`, which is what keeps it
     /// going in the background and with the ring/silent switch on.
     private func activateSession() {
-        // The call owns the session until it ends (CallMediaPause).
+        // A live voice session owns the audio session until it ends.
         if AudioSessionManager.shared.callIsActive { return }
         #if os(iOS)
         let session = AVAudioSession.sharedInstance()

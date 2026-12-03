@@ -78,8 +78,8 @@ final class PiPManager: NSObject, ObservableObject {
 
     func stop() { controller?.stopPictureInPicture() }
 
-    /// A call began: the window stays, its video paused, so Play picks it
-    /// up after the call (`CallMediaPause`).
+    /// A voice session began: the window stays, its video paused, so Play
+    /// picks it up afterwards (unused since R1; kept for group voice rooms).
     func pausePlayer() {
         guard isPiPActive else { return }
         playerLayer?.player?.pause()
