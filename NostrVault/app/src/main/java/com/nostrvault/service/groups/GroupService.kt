@@ -331,7 +331,7 @@ class GroupService internal constructor(
         if (subscriptions.values.none { it.ref == ref && it.role == SubRole.METADATA }) {
             val id = subId("gm")
             subscriptions[id] = Sub(ref, SubRole.METADATA)
-            socket.subscribe(id, listOf(GroupFrames.metadataFilter(ref)))
+            socket.subscribe(id, GroupFrames.metadataFilters(ref))
         }
         if (content && subscriptions.values.none { it.ref == ref && it.role == SubRole.CONTENT }) {
             val id = subId("gc")
