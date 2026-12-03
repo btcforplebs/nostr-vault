@@ -41,6 +41,13 @@ settings:
     MTL_FAST_MATH: YES
     EXCLUDED_ARCHS: x86_64
 
+# LiveKit's Swift SDK for group voice rooms (NIP-29 Live AV spaces, group
+# audio G2). It brings its own WebRTC build (LiveKitWebRTC), pinned to one version.
+packages:
+  LiveKit:
+    url: https://github.com/livekit/client-sdk-swift
+    exactVersion: 2.20.1
+
 targets:
 
   # ── macOS Target ──────────────────────────────────────────
@@ -154,6 +161,7 @@ targets:
       # Genmoji in the reaction picker reads supportsImagePlayground (macOS 15.1+).
       - sdk: ImagePlayground.framework
         weak: true
+      - package: LiveKit
 
   # ── iOS Target ────────────────────────────────────────────
   HavenApp-iOS:
@@ -261,6 +269,7 @@ targets:
       # Genmoji in the reaction picker reads supportsImagePlayground (iOS 18.1+).
       - sdk: ImagePlayground.framework
         weak: true
+      - package: LiveKit
       - target: NostrVaultWidgets
       - target: NostrVaultShare
 
