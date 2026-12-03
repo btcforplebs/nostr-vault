@@ -23,6 +23,7 @@ import {
   GROUP_REF_ERRORS, insertMessage, isAuthRequired, isDuplicate, joinTags, leaveTags, membershipFilter, metadataFilter, relayReason,
 } from "./group-ref.js"
 import { listEntries, loadGroupStore, saveGroupStore, writeGroupList } from "./groups-list.js"
+import { voiceParticipants, voiceSupport } from "./groups-voice.js"
 
 /** How long a send or leave (10 s) and a join (20 s: the relay answers, then writes its 9000) wait. Tests shorten them. */
 export const groupTimings = { send: 10_000, join: 20_000, connect: 5_000, backoffMax: 60_000, nip11: 3_000 }
@@ -91,7 +92,9 @@ export function joinMachine() {
 
 // ---- State ----
 
-const blankGroup = () => ({ messages: [], info: null, admins: null, members: null, loaded: false, metadataLoaded: false, problem: "" })
+// `voice`: the room from the relay-signed 39000 (groups-voice.js voiceSupport), null until one arrives; `voiceHere`: the
+// pubkeys of the relay-signed 39004, null until one arrives.
+const blankGroup = () => ({ messages: [], info: null, admins: null, members: null, loaded: false, metadataLoaded: false, problem: "", voice: null, voiceHere: null })
 let S = fresh("")
 function fresh(me) {
   return {
@@ -446,7 +449,13 @@ function receive(ev, s) {
       S.outgoing.delete(ev.id)
       break
     }
-    case GROUP_KINDS.metadata: { const info = groupInfo(ev, ref); if (info) g.info = info; break }
+    case GROUP_KINDS.metadata: {
+      const info = groupInfo(ev, ref); if (info) g.info = info
+      // The voice room only from the relay's own key (a keyless relay's 39000 names the group, nothing more).
+      const voice = voiceSupport(ev, ref, S.signers.get(ref.relay)?.pk); if (voice) g.voice = voice
+      break
+    }
+    case GROUP_KINDS.voiceParticipants: { const here = voiceParticipants(ev, ref, S.signers.get(ref.relay)?.pk); if (!here) return; g.voiceHere = here; break }
     case GROUP_KINDS.admins: { const a = groupMembers(ev, ref); if (a) g.admins = a; break }
     case GROUP_KINDS.members: { const m = groupMembers(ev, ref); if (m) g.members = m; confirmJoins(ev, ref); break }
     case GROUP_KINDS.putUser: confirmJoins(ev, ref); break

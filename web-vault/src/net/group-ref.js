@@ -12,7 +12,7 @@ import { meshHost } from "./fips-ref.js"
 
 export const GROUP_KINDS = Object.freeze({
   chat: 9, putUser: 9000, removeUser: 9001, joinRequest: 9021, leaveRequest: 9022,
-  simpleGroupsList: 10009, metadata: 39000, admins: 39001, members: 39002,
+  simpleGroupsList: 10009, metadata: 39000, admins: 39001, members: 39002, voiceParticipants: 39004,
 })
 
 /** Why a reference isn't a group the app will open (GroupRef.ParseError on Apple). */
@@ -99,8 +99,10 @@ export const canonicalId = ref => `${groupHost(ref)}'${ref.id}`
 /** Chat history and live messages: kind 9 by `#h`. */
 export const contentFilter = (ref, { limit = 200, since } = {}) =>
   ({ kinds: [GROUP_KINDS.chat], "#h": [ref.id], limit, ...(since != null ? { since } : {}) })
-/** Name, admins and members: 39000-39002 carry `d`, not `h` (asking by `#h` was the Android October bug). */
-export const metadataFilter = ref => ({ kinds: [GROUP_KINDS.metadata, GROUP_KINDS.admins, GROUP_KINDS.members], "#d": [ref.id] })
+/** Name, admins, members and who is in the voice room (39004, group audio G5): 39000-39004 carry `d`, not `h` (asking
+ *  by `#h` was the Android October bug). */
+export const metadataFilter = ref =>
+  ({ kinds: [GROUP_KINDS.metadata, GROUP_KINDS.admins, GROUP_KINDS.members, GROUP_KINDS.voiceParticipants], "#d": [ref.id] })
 /** The relay adding (9000) or removing (9001) `member` after a join or leave. */
 export const membershipFilter = (ref, member, since) =>
   ({ kinds: [GROUP_KINDS.putUser, GROUP_KINDS.removeUser], "#h": [ref.id], "#p": [String(member).toLowerCase()], since })

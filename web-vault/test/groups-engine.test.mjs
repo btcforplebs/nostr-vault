@@ -405,3 +405,23 @@ check("Tron #2947 LOW: a NIP-11 that failed once is asked again by the next join
   assert.equal((await joinGroup(ref("open2"))).state, "joined")
   assert.equal(calls, 2)
 })
+
+check("group audio G5: the room and who is in it come only from the relay's key; a stranger's 39000/39004 change nothing", async () => {
+  R.group(URL1, "talk")
+  signIn()
+  await joinGroup(ref("talk"))
+  const g = () => getGroups().groups.get(groupKey(ref("talk")))
+  const t = Math.floor(Date.now() / 1000) + 5
+  const someone = getPublicKey(B)
+  // A stranger first: a fake room and fake faces.
+  R.inject(URL1, finalizeEvent({ kind: 39000, created_at: t, content: "", tags: [["d", "talk"], ["name", "fake"], ["livekit"]] }, STRANGER))
+  R.inject(URL1, finalizeEvent({ kind: 39004, created_at: t, content: "", tags: [["d", "talk"], ["participant", someone]] }, STRANGER))
+  await sleep(80)
+  assert.equal(g().voice?.hasRoom ?? false, false)
+  assert.equal(g().voiceHere, null)
+  // The relay's own.
+  R.inject(URL1, finalizeEvent({ kind: 39000, created_at: t + 1, content: "", tags: [["d", "talk"], ["name", "Talk"], ["livekit"]] }, RELAY_SK))
+  R.inject(URL1, finalizeEvent({ kind: 39004, created_at: t + 1, content: "", tags: [["d", "talk"], ["participant", someone]] }, RELAY_SK))
+  assert.ok(await until(() => g().voice?.hasRoom === true && g().voiceHere?.[0] === someone))
+  assert.ok(log.some(([type, url, sid]) => type === "REQ" && url === URL1), "the metadata REQ asks for 39004 too")
+})

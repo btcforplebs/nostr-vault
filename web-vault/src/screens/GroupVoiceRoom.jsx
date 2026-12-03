@@ -1,0 +1,86 @@
+// A group's voice room (group audio G5; Apple Views/Groups/GroupVoiceRoomView.swift, G3): who is in it and who is
+// speaking, Mute and Leave. Audio only, one room at a time (net/groups-voice.js). Joining asks the group's own relay for
+// a LiveKit pass with a NIP-98 sign-in by the ACCOUNT's signer (never the mesh key), then loads livekit-client: the boot
+// bundle and the napplets never carry it. A listen-only pass (a non-member of a public group) joins muted, says so,
+// and has no Unmute.
+import { useEffect, useState } from "preact/hooks"
+import { Avatar } from "../components/Avatar.jsx"
+import { AuthorName } from "../components/NoteCard.jsx"
+import { useVoiceRoom } from "../components/GroupVoiceBar.jsx"
+import { currentRoom, joinVoiceRoom, requestToken, tokenErrorText } from "../net/groups-voice.js"
+import { groupHost, groupKey } from "../net/group-ref.js"
+import { groupRefOptions } from "../net/groups.js"
+import { checkSigned } from "../net/sync.js"
+
+/** Asks for the pass and joins. -> null, or why not (a sentence). Exported for the headless check. */
+export async function enterVoiceRoom(ctx, ref, { loadLivekit = () => import("livekit-client") } = {}) {
+  const account = ctx?.session?.pubkey
+  const signer = ctx?.session?.method === "readonly" ? { readOnly: true } : ctx?.signer
+  const r = await requestToken({ ref, signer, account, checkSigned, allowLoopback: groupRefOptions().allowLoopback })
+  if (!r.ok) return tokenErrorText(r.error, groupHost(ref))
+  let livekit
+  try { livekit = await loadLivekit() } catch { return "The voice room didn't load. Check the connection and try again." }
+  const h = await joinVoiceRoom({ livekit, creds: r.creds, ref })
+  return h.state.phase === "failed" ? h.state.reason : null
+}
+
+/** What the room shows: null when this page isn't in `ref`'s room; else its lines. Pure, for tests. */
+export function roomView(room, ref) {
+  if (!room || groupKey(room.ref) !== groupKey(ref) || room.phase === "left") return null
+  const speaking = new Set(room.speakers)
+  return {
+    connecting: room.phase === "connecting",
+    failed: room.phase === "failed" ? room.reason : "",
+    listenOnly: !room.canPublish,
+    muted: room.muted,
+    note: room.reason,
+    people: room.here.map(pk => ({ pubkey: pk, speaking: speaking.has(pk) })),
+  }
+}
+
+export function GroupVoiceRoom({ ctx, groupRef: ref, name, onClose }) {
+  const room = useVoiceRoom()
+  const [status, setStatus] = useState("")
+  const [joining, setJoining] = useState(false)
+  const view = roomView(room, ref)
+
+  const join = async () => {
+    setJoining(true); setStatus("")
+    const why = await enterVoiceRoom(ctx, ref)
+    setJoining(false)
+    if (why) setStatus(why)
+  }
+  // Opened from Join: join at once, unless this page is already in this room.
+  useEffect(() => { if (!view) join() }, [groupKey(ref)])
+
+  const leave = async () => { await currentRoom()?.leave(); onClose?.() }
+  const toggleMute = () => currentRoom()?.setMuted(!room?.muted)
+
+  return (
+    <section class="group-voice-room" aria-label={`Voice room of ${name}`}>
+      <header class="group-voice-head">
+        <h3>Voice room</h3>
+        <button type="button" class="small" onClick={onClose}>Back to chat</button>
+      </header>
+      <p class="muted small">Audio goes through {groupHost(ref)}'s voice server, which can hear it.</p>
+      {(joining || view?.connecting) && <p class="status-line" role="status">Joining…</p>}
+      {(status || view?.failed) && <p class="status-line error" role="alert">{status || view.failed} <button type="button" class="link" onClick={join}>Try again</button></p>}
+      {view && !view.connecting && !view.failed && <>
+        {view.listenOnly && <p class="status-line" role="status">Listen only: {groupHost(ref)} lets you listen here, not talk. Join the group to talk.</p>}
+        {view.note && <p class="status-line muted small" role="status">{view.note}</p>}
+        <ul class="group-voice-people">
+          {view.people.map(p => (
+            <li key={p.pubkey} class={p.speaking ? "speaking" : ""}>
+              <Avatar pubkey={p.pubkey} size={40} liveTap={false} /><AuthorName pubkey={p.pubkey} />
+              {p.speaking && <span class="small group-voice-speaking">speaking</span>}
+            </li>
+          ))}
+        </ul>
+        <div class="group-voice-controls">
+          {!view.listenOnly && <button type="button" class={view.muted ? "primary" : ""} aria-pressed={view.muted} onClick={toggleMute}>{view.muted ? "Unmute" : "Mute"}</button>}
+          <button type="button" class="danger" onClick={leave}>Leave</button>
+        </div>
+      </>}
+    </section>
+  )
+}

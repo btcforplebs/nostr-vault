@@ -8,6 +8,8 @@ import { NoteText } from "../components/NoteText.jsx"
 import { ago } from "../components/time.js"
 import { GroupFace, rowLine, useGroups } from "../components/GroupsSection.jsx"
 import { GroupInfo } from "../components/GroupInfo.jsx"
+import { GroupVoiceBar } from "../components/GroupVoiceBar.jsx"
+import { GroupVoiceRoom } from "./GroupVoiceRoom.jsx"
 import { discardGroupMessage, retryGroupMessage, sendGroupMessage } from "../net/groups.js"
 import { groupHost, groupKey } from "../net/group-ref.js"
 import { backToMessages } from "./ConversationScreen.jsx"
@@ -34,6 +36,7 @@ export function GroupChatScreen({ ctx, groupKey: key }) {
   const [text, setText] = useState("")
   const [status, setStatus] = useState("")
   const [info, setInfo] = useState(false)
+  const [voice, setVoice] = useState(false) // the voice room in place of the chat (group audio G5)
   const end = useRef(null)
   const st = ref && g.groups.get(groupKey(ref))
   const rows = ref ? chatRows(st, g.outgoing, ref) : []
@@ -68,7 +71,8 @@ export function GroupChatScreen({ ctx, groupKey: key }) {
       </header>
       {line.trouble && <div class="status-line error" role="alert">{line.text}</div>}
       {!inGroup && <div class="status-line">You're not in this group. Join it from Messages › Join a group to send.</div>}
-      {info ? <GroupInfo ctx={ctx} groupRef={ref} st={st} inGroup={inGroup} canSign={g.canSign} onLeft={() => backToMessages()} /> : <>
+      {!info && !voice && <GroupVoiceBar st={st} groupRef={ref} onOpen={() => setVoice(true)} load={pk => follows.has(pk)} />}
+      {voice && !info ? <GroupVoiceRoom ctx={ctx} groupRef={ref} name={name} onClose={() => setVoice(false)} /> : info ? <GroupInfo ctx={ctx} groupRef={ref} st={st} inGroup={inGroup} canSign={g.canSign} onLeft={() => backToMessages()} /> : <>
         <div class="dm-thread">
           {!rows.length && <p class="empty">{st?.loaded ? "No messages yet" : `Loading ${groupHost(ref)}…`}</p>}
           {rows.map(m => {

@@ -115,7 +115,7 @@ test("a join is confirmed by a 9000 or 39002 naming me", () => {
 
 test("filters: #h for content, #d for metadata (the Android October bug)", () => {
   assert.deepEqual(contentFilter(ref), { kinds: [9], "#h": ["studygroup1"], limit: 200 })
-  assert.deepEqual(metadataFilter(ref), { kinds: [39000, 39001, 39002], "#d": ["studygroup1"] })
+  assert.deepEqual(metadataFilter(ref), { kinds: [39000, 39001, 39002, 39004], "#d": ["studygroup1"] })
   assert.deepEqual(membershipFilter(ref, me.toUpperCase(), 7)["#p"], [me])
 })
 
