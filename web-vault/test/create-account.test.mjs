@@ -13,7 +13,8 @@ import { insecure } from "../src/signer/keyring.js"
 import { saveSession, loadSession, loadAccounts, rememberAccount } from "../src/session.js"
 import { signerFor } from "../src/signer/index.js"
 import { cryptoFor } from "../src/net/dms.js"
-import { starterPacks, newAccountTemplates, signAll, publishNewAccount, profileContent, NEW_ACCOUNT_RELAYS } from "../src/net/new-account.js"
+import { sendRound } from "../src/net/first-publish.js"
+import { starterPacks, newAccountTemplates, signAll, profileContent, NEW_ACCOUNT_RELAYS } from "../src/net/new-account.js"
 
 /** keyring.js's store, in memory: add never replaces. */
 function memKeys() {
@@ -170,8 +171,9 @@ test("first events: relay list, DM relays, profile only with something in it, fo
   const events = await signAll(localSigner(s, { keyStore: ks }), s.pubkey, t)
   assert.ok(events.every(e => e.pubkey === k.pubkey && verifyEvent(e)))
   const sent = []
-  const res = await publishNewAccount(events, { publish: (urls, ev) => { sent.push([urls, ev.kind]); return urls.map(() => Promise.resolve("ok")) } })
-  assert.deepEqual(res.map(r => r.kind), [10002, 10050, 0, 3])
+  const left = await sendRound(events, { relays: NEW_ACCOUNT_RELAYS, publish: (urls, ev) => { sent.push([urls, ev.kind]); return urls.map(() => Promise.resolve("ok")) } })
+  assert.deepEqual(sent.map(([, k]) => k), [10002, 10050, 0, 3])
+  assert.deepEqual(left, [])
   assert.ok(sent.every(([urls]) => urls.length > 0 && urls.every(u => /^wss:\/\//.test(u))))
 })
 
@@ -184,12 +186,10 @@ test("the first events count as sent at the first relay's OK, not the slowest re
   const slow = new Promise(r => { release = r })
   // Each event: the first relay refuses, the second takes it, the rest have not answered.
   const publish = urls => urls.map((_, i) => i === 0 ? Promise.reject(new Error("blocked")) : i === 1 ? Promise.resolve("ok") : slow.then(() => "ok"))
-  const res = await publishNewAccount(events, { publish })
-  assert.deepEqual(res.map(r => r.taken), events.map(() => true))
+  const left = await sendRound(events, { relays: NEW_ACCOUNT_RELAYS, publish })
+  assert.deepEqual(left, [], "each counts as sent at the second relay's OK, with the third still silent")
   release()
-  const counts = await Promise.all(res.map(r => r.settled))
-  assert.deepEqual(counts, res.map(r => r.of - 1))
 
-  const none = await publishNewAccount(events, { publish: urls => urls.map(() => Promise.reject(new Error("down"))) })
-  assert.deepEqual(none.map(r => r.taken), events.map(() => false))
+  const none = await sendRound(events, { relays: NEW_ACCOUNT_RELAYS, publish: urls => urls.map(() => Promise.reject(new Error("down"))) })
+  assert.deepEqual(none.map(e => e.kind), events.map(e => e.kind))
 })

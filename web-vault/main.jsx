@@ -27,6 +27,8 @@ import { SetupBringOver } from "./src/screens/SetupBringOver.jsx"
 import { WelcomeTour } from "./src/components/WelcomeTour.jsx"
 import { NotifyAsk } from "./src/components/NotifyAsk.jsx"
 import { markTourDone, tourDone } from "./src/net/first-run.js"
+import { resumeFirstPublish } from "./src/net/first-publish.js"
+import { feedShown, onFeedShown } from "./src/net/feed-shown.js"
 import { runAndWait, resumeImportJobs } from "./src/net/import-jobs.js"
 import { FeedScreen } from "./src/screens/FeedScreen.jsx"
 import { startNavDepth } from "./src/components/nav-depth.js"
@@ -152,6 +154,9 @@ function App() {
   const [prepNote, setPrepNote] = useState(null)
   // A new account's short tour, once, after it's in; the notification question waits until it's closed.
   const [tour, setTour] = useState(false)
+  // Held until a feed has drawn notes (net/feed-shown.js): never a tour card over an empty or failed first feed.
+  const [notesShown, setNotesShown] = useState(feedShown)
+  useEffect(() => (tour && !notesShown ? onFeedShown(() => setNotesShown(true)) : undefined), [tour, notesShown])
   const openNow = useRef(null)
   // A key made here whose sealed copy this browser can't open any more: the password opens its ncryptsec again.
   const [locked, setLocked] = useState(false)
@@ -208,6 +213,7 @@ function App() {
         for (const ev of firstEvents) await v.outbox.event(ev).catch(e => log("first-event-error", { kind: ev.kind, err: String(e) }))
         firstEvents = null
       }
+      resumeFirstPublish(session.pubkey) // first events a closed tab left unsent go out again (net/first-publish.js)
       const local = await readAccount(v, session.pubkey)
       putProfile(local.profileEvent)
       setQuoteSource({ vault: v, me: session.pubkey, relays: uniq([...local.relays.read, ...DEFAULT_RELAYS]) }) // quoted notes and mention names (NoteText)
@@ -332,7 +338,7 @@ function App() {
       {/* On a box the dashboard is the box's (One Vault W1), which the Dashboard napplet doesn't show. */}
       {isDashboardOpen() && <VaultDashboard ctx={ctx} napplet={desk && DESK_NAPPLETS && !BOX} />}
       <AuthPrompt />
-      {tour && <WelcomeTour onDone={() => { markTourDone(session.pubkey); setTour(false) }} />}
+      {tour && notesShown && <WelcomeTour onDone={() => { markTourDone(session.pubkey); setTour(false) }} />}
       {!BOX && <NotifyAsk busy={tour} />}
     </div>
   )

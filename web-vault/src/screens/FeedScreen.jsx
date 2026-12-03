@@ -39,6 +39,8 @@ import { resolveList } from "../net/list-feed.js"
 import { hasLayouts, loadLayout, migrateCondensedLayouts, nextLayout, saveLayout } from "../net/feed-layout.js"
 import { applyFilters, layoutFilters, loadFilters, newerNotes, onFilters, saveFilters } from "../net/feed-filters.js"
 import { takeFeedReload } from "../net/feed-reload.js"
+import { useFeedRetry, FeedFailedEmpty, FirstPublishNote } from "../components/FeedRetry.jsx"
+import { markFeedShown } from "../net/feed-shown.js"
 import { EmptyFollowing, NewPostsPill, OlderButton, PullIndicator, SkeletonRows, usePullToRefresh, feedScroller, scrollTopOf, scrollToTop } from "../components/FeedExtras.jsx"
 
 if (import.meta.env) import("../styles/feeds.css")
@@ -72,6 +74,9 @@ export function FeedScreen({ ctx }) {
   const [drawCount, setDrawCount] = useState(DRAW_NOTES)
   const [status, setStatus] = useState("")
   const [syncing, setSyncing] = useState(false)
+  // { n } after each failed Following sync in a row, null after a good one: an empty feed then tries again (FeedRetry).
+  const [failed, setFailed] = useState(null)
+  const failedAgain = () => setFailed(f => ({ n: (f?.n ?? 0) + 1 }))
   const { blocked, privateNote } = useBlocks(ctx)
   const gate = useGateWeb(ctx, blocked)
   const [choice, setChoice] = useState(pickedChoice)
@@ -207,7 +212,7 @@ export function FeedScreen({ ctx }) {
     // No follow list yet (still loading, or nobody followed): there is nothing to sync, so nothing is "up to date".
     const say = sayer()
     if (!follows.length) return say("")
-    if (!navigator.onLine) return say("Offline: showing your saved feed")
+    if (!navigator.onLine) { failedAgain(); return say("Offline: showing your saved feed") }
     // Counting follows only while the feed is still filling (nothing shown yet, or a first sign-in's fill): once notes
     // show, a sync is just a check for newer ones.
     const filling = !(have ?? shownNow.current.have) || !!backgroundFill()
@@ -233,8 +238,13 @@ export function FeedScreen({ ctx }) {
       await shown
       await reload()
       markSynced(me, follows)
+      setFailed(null)
       say(n ? `${n} notes saved to your vault` : "Up to date")
-    } catch (e) { say(`Sync failed (${e?.message ?? e}): showing your saved feed`) }
+    } catch (e) {
+      failedAgain()
+      // An empty feed says it in its own box, with Try again (FeedFailedEmpty); with notes on screen the line stays.
+      say(shownNow.current.have ? `Sync failed (${e?.message ?? e}): showing your saved feed` : "")
+    }
     finally { setSyncing(false) }
   }
   // Older, once at a time: it says when there is nothing older, and a failure leaves a Try again rather than a stuck line.
@@ -483,6 +493,8 @@ export function FeedScreen({ ctx }) {
   const refreshNow = useRef(refresh)
   refreshNow.current = refresh
   const pull = usePullToRefresh(() => refreshNow.current(), { enabled: !Reader })
+  useFeedRetry({ failed, have: notes?.length ?? 0, follows: follows.length, enabled: following, retry: () => refreshNow.current() })
+  useEffect(() => { if (following && notes?.length) markFeedShown() }, [following, !!notes?.length])
   useEffect(() => {
     if (!globalThis.addEventListener) return
     const on = () => { takeFeedReload(); refreshNow.current() }
@@ -582,13 +594,15 @@ export function FeedScreen({ ctx }) {
       {Reader ? <Reader ctx={ctx} /> : <>
       {/* Always there, so the list doesn't move when "Syncing…" comes and goes. */}
       <div class="status-line keep">{status}</div>
+      {me && <FirstPublishNote me={me} />}
       {hashtagScreened(choice) && <div class="status-line muted small">{SCREENED_LINE}</div>}
       {privateNote && !ctx.signer?.readOnly && <div class="status-line">Your private blocks weren't read ({privateNote}), so those people may still show.</div>}
       {newCount > 0 && <NewPostsPill count={newCount} onShow={following ? showPending : showStrangePending} />}
       {following
         ? !follows.length ? account.loaded ? <EmptyFollowing /> : <SkeletonRows label="Loading your follows…" />
           : notes === null ? <SkeletonRows label="Opening your vault…" />
-          : !notes.length ? syncing ? <SkeletonRows label="Fetching notes from the people you follow…" /> : <p class="empty">No notes saved yet.</p>
+          : !notes.length ? syncing ? <SkeletonRows label="Fetching notes from the people you follow…" />
+            : failed ? <FeedFailedEmpty onRetry={() => sync()} busy={syncing} /> : <p class="empty">No notes saved yet.</p>
           : media ? <Media tiles={tiles} blockedAll={!shown.length} onOlder={older} olderState={olderState} />
           : <Notes shown={drawn} outside={outside} foldKey={feedKey(choice)} onOlder={older} olderState={olderState} layout={layout} fetchRoots={rootFetcher(vault, relays)} />
         : choice.mode === "hashtag" && !choice.tag ? <p class="empty">Type a hashtag to see notes tagged with it.</p>

@@ -8,7 +8,8 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks"
 import { newKey, checkPassword, localSession, localSigner, MIN_PASSWORD, CREATING } from "../signer/local.js"
 import { assertCanSeal } from "../signer/keyring.js"
-import { starterPacks, newAccountTemplates, signAll, publishNewAccount, nameInput, NEW_ACCOUNT_RELAYS } from "../net/new-account.js"
+import { keepSending } from "../net/first-publish.js"
+import { starterPacks, newAccountTemplates, signAll, nameInput, NEW_ACCOUNT_RELAYS } from "../net/new-account.js"
 import { StarterRelays } from "../components/StarterRelays.jsx"
 import { uploadPhoto, DEFAULT_MEDIA_SERVERS } from "../net/upload.js"
 import { withTimeout } from "../signer/readonly.js"
@@ -277,8 +278,9 @@ function Done({ keyPair, password, name, photo, follows, relays, onSignedIn, onB
       }
       setBusy("Publishing your profile…")
       const events = await signAll(signer, session.pubkey, newAccountTemplates({ name, picture, follows, relays }))
-      // Done at the first relay that took each event; the rest carry on in the background.
-      await withTimeout(publishNewAccount(events, { relays }), PUBLISH_WAIT_MS, "slow").catch(() => {})
+      // Kept in this browser and sent until a relay takes each one (net/first-publish.js): the wait here is only the
+      // first round, at most PUBLISH_WAIT_MS; anything not taken yet keeps going in the background, never dropped.
+      await withTimeout(keepSending(session.pubkey, events, { relays }).first, PUBLISH_WAIT_MS, "slow").catch(() => {})
       keyPair.sk.fill(0)
       location.hash = "#/feed"
       onSignedIn({ signer, session, firstEvents: events })

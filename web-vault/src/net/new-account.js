@@ -4,9 +4,8 @@
 // Nothing is built or sent before the last step: the key was made in this run, so it cannot have any of these events
 // yet, and a kind 3 here can't wipe an older list (net/follows.js guards lists that may exist elsewhere).
 import { decode } from "nostr-tools/nip19"
-import { RECOMMENDED_RELAYS, pool, isDead, uniq } from "./pool.js"
+import { RECOMMENDED_RELAYS, uniq } from "./pool.js"
 import { checkSigned } from "./sync.js"
-import { firstTaken } from "./actions.js"
 import packsData from "./starter-packs.js"
 import { holdsSecretKey } from "./secret-key-leak.js"
 import { relayKey } from "./own-relays.js"
@@ -71,18 +70,7 @@ export async function signAll(signer, pubkey, templates) {
   return out
 }
 
-/** Send the events to the relays the relay step showed, and only those. Done once one relay took each (or every relay refused it), not at the
- *  slowest relay's answer, which held Start Exploring for 5 s; the other sends carry on in the background while the
- *  page is open. The page's own relay gets them as the app starts (main.jsx writes them into Haven's outbox; the web
- *  Haven has no blastr relays, so it doesn't send them on). -> [{ kind, taken, of, settled: Promise<how many took it> }] */
-export async function publishNewAccount(events, { publish = (urls, ev) => pool.publish(urls, ev), relays = NEW_ACCOUNT_RELAYS } = {}) {
-  const network = starterList(relays).filter(u => !isDead(u))
-  return Promise.all(events.map(async ev => {
-    const sends = publish(network, ev)
-    const settled = Promise.allSettled(sends).then(results => results.filter(r => r.status === "fulfilled").length)
-    return { kind: ev.kind, taken: (await firstTaken(sends)) >= 0, of: network.length, settled }
-  }))
-}
+// Sending them: net/first-publish.js keepSending (a longer connect, a backup relay, and re-sends until a relay takes each).
 
 /** What the setup name box keeps of what was typed or pasted: NAME_MAX characters, cut only after the whole text was
  *  checked (Tron round 2: a cut paste kept a brute-forceable piece of the key). A key stays whole in the box, so the
