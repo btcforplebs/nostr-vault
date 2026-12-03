@@ -108,10 +108,14 @@ class GroupEventsTest {
         val content = GroupFrames.contentFilter(ref)
         assertEquals(listOf("studygroup1"), content.getValue("#h").jsonArray.map { it.jsonPrimitive.content })
         assertNull(content["#d"])
-        val meta = GroupFrames.metadataFilter(ref)
-        assertEquals(listOf("studygroup1"), meta.getValue("#d").jsonArray.map { it.jsonPrimitive.content })
-        assertEquals(listOf(39000, 39001, 39002, 39004), meta.getValue("kinds").jsonArray.map { it.jsonPrimitive.content.toInt() })
-        assertNull(meta["#h"])
+        val (meta, live) = GroupFrames.metadataFilters(ref)
+        for (f in listOf(meta, live)) {
+            assertEquals(listOf("studygroup1"), f.getValue("#d").jsonArray.map { it.jsonPrimitive.content })
+            assertNull(f["#h"])
+        }
+        // relay29 refuses a REQ whose filter mixes 39000-39002 with any other kind: 39004 rides alone.
+        assertEquals(listOf(39000, 39001, 39002), meta.getValue("kinds").jsonArray.map { it.jsonPrimitive.content.toInt() })
+        assertEquals(listOf(39004), live.getValue("kinds").jsonArray.map { it.jsonPrimitive.content.toInt() })
         val membership = GroupFrames.membershipFilter(ref, me.uppercase(), 7)
         assertEquals(listOf(me), membership.getValue("#p").jsonArray.map { it.jsonPrimitive.content })
     }

@@ -93,6 +93,29 @@ internal fun LazyListScope.joinGroupRow(onJoinGroup: () -> Unit) {
     }
 }
 
+/** Under the Join row: make a new group (GroupCreateScreen). */
+internal fun LazyListScope.createGroupRow(onCreateGroup: () -> Unit) {
+    item(key = "create-group") {
+        val accent = LocalNostrVaultColors.current.primary
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(SecondaryGroupedBg)
+                .clickable(onClick = onCreateGroup)
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.size(52.dp).clip(CircleShape).background(accent.copy(alpha = 0.12f)),
+            ) { Icon(NostrVaultIcons.Create, contentDescription = null, tint = accent, modifier = Modifier.size(24.dp)) }
+            Spacer(Modifier.width(14.dp))
+            Text("Create a group", color = accent, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            Icon(NostrVaultIcons.Navigate, contentDescription = null, tint = TertiaryText, modifier = Modifier.size(18.dp))
+        }
+    }
+}
+
 /** Under the Join row when there are no groups, or none match a search. */
 internal fun LazyListScope.groupsEmptyRow(text: String) {
     item(key = "groups-empty") {

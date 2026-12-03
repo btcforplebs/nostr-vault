@@ -70,23 +70,39 @@ object GroupFrames {
     }
 
     /**
-     * Reactions (kind 7) to the group's messages and their take-backs (kind 5), in their own filter
+     * Reactions (kind 7) to the group's messages, their take-backs (kind 5) and admin deletes (9005), in their own filter
      * so they never crowd out chat.
      */
     fun reactionFilter(ref: GroupRef, limit: Int = 500): JsonObject = buildJsonObject {
-        putJsonArray("kinds") { add(JsonPrimitive(com.nostrvault.data.model.MessageReactions.KIND)); add(JsonPrimitive(5)) }
+        putJsonArray("kinds") {
+            add(JsonPrimitive(com.nostrvault.data.model.MessageReactions.KIND)); add(JsonPrimitive(5))
+            // An admin deleting a message (9005), so it leaves every member's chat.
+            add(JsonPrimitive(GroupAdminFrames.DELETE_EVENT))
+        }
         putJsonArray("#h") { add(JsonPrimitive(ref.groupId)) }
         put("limit", limit)
     }
 
-    /** Name, admins, members and who is live in the voice room (39004, group audio G4). */
-    fun metadataFilter(ref: GroupRef): JsonObject = buildJsonObject {
-        putJsonArray("kinds") {
-            add(JsonPrimitive(GroupKinds.METADATA)); add(JsonPrimitive(GroupKinds.ADMINS)); add(JsonPrimitive(GroupKinds.MEMBERS))
-            add(JsonPrimitive(GroupVoice.PARTICIPANTS_KIND))
-        }
-        putJsonArray("#d") { add(JsonPrimitive(ref.groupId)) }
-    }
+    /**
+     * Name, admins and members (39000-39002) in one filter, and who is live in
+     * the voice room (39004, group audio G4) in a second filter of the same REQ.
+     * relay29 (gang) refuses a whole REQ whose filter mixes metadata kinds with
+     * any other ("blocked: it's not allowed to mix metadata kinds with others",
+     * filter_policy.go), which left every gang group with no name, admins or
+     * members. Apple twin: GroupFrames.metadataFilters.
+     */
+    fun metadataFilters(ref: GroupRef): List<JsonObject> = listOf(
+        buildJsonObject {
+            putJsonArray("kinds") {
+                add(JsonPrimitive(GroupKinds.METADATA)); add(JsonPrimitive(GroupKinds.ADMINS)); add(JsonPrimitive(GroupKinds.MEMBERS))
+            }
+            putJsonArray("#d") { add(JsonPrimitive(ref.groupId)) }
+        },
+        buildJsonObject {
+            putJsonArray("kinds") { add(JsonPrimitive(GroupVoice.PARTICIPANTS_KIND)) }
+            putJsonArray("#d") { add(JsonPrimitive(ref.groupId)) }
+        },
+    )
 
     /** The relay adding (9000) or removing (9001) [member], after a join or leave. */
     fun membershipFilter(ref: GroupRef, member: String, since: Long): JsonObject = buildJsonObject {

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import com.nostrvault.ui.screens.groups.groupInboxSection
 import com.nostrvault.ui.screens.groups.groupsEmptyRow
+import com.nostrvault.ui.screens.groups.createGroupRow
 import com.nostrvault.ui.screens.groups.joinGroupRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -170,6 +171,7 @@ fun DMInboxScreen(
     /** NIP-29 groups (groups D3): a group opens full screen, also beside a two-pane list. */
     onGroupClick: (com.nostrvault.data.model.groups.GroupRef) -> Unit = {},
     onJoinGroup: () -> Unit = {},
+    onCreateGroup: () -> Unit = {},
     viewModel: DMInboxViewModel = hiltViewModel(),
 ) {
     // Both collected so a pick or an account switch recomposes; the value is read live.
@@ -184,6 +186,7 @@ fun DMInboxScreen(
                     onNewMessage = onNewMessage,
                     onGroupClick = onGroupClick,
                     onJoinGroup = onJoinGroup,
+                    onCreateGroup = onCreateGroup,
                     viewModel = viewModel,
                     selected = selected,
                     modifier = listModifier,
@@ -195,6 +198,7 @@ fun DMInboxScreen(
                 onNewMessage = onNewMessage,
                 onGroupClick = onGroupClick,
                 onJoinGroup = onJoinGroup,
+                onCreateGroup = onCreateGroup,
                 viewModel = viewModel,
                 showChevrons = true,
             )
@@ -209,6 +213,7 @@ private fun DMInboxList(
     onNewMessage: () -> Unit,
     onGroupClick: (com.nostrvault.data.model.groups.GroupRef) -> Unit,
     onJoinGroup: () -> Unit,
+    onCreateGroup: () -> Unit,
     viewModel: DMInboxViewModel,
     selected: String? = null,
     /** iOS list rows push a thread and show a chevron; the two-pane sidebar doesn't. */
@@ -331,9 +336,10 @@ private fun DMInboxList(
                         modifier = Modifier.fillMaxSize(),
                     ) {
                         joinGroupRow(onJoinGroup)
+                        createGroupRow(onCreateGroup)
                         when {
                             searchingNow && shownGroups.isEmpty() -> groupsEmptyRow("No groups match \u201C${query.trim()}\u201D.")
-                            shownGroups.isEmpty() -> groupsEmptyRow("No groups yet. Join one with its link.")
+                            shownGroups.isEmpty() -> groupsEmptyRow("No groups yet. Join one with its link, or create one.")
                             else -> groupInboxSection(
                                 entries = shownGroups,
                                 states = groupStates,

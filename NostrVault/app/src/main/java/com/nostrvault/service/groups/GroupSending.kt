@@ -276,6 +276,7 @@ class GroupSending internal constructor(private val g: GroupService) {
             id in g.pendingLeaves -> finishLeave(id) { it.record(answer, resend) }
             id in g.machines -> settle(id, g.machines[id]?.record(answer, resend))
             id in g.reacting.pending -> g.reacting.answered(answer, socket, resend)
+            id in g.admin.pending -> g.admin.answered(answer, socket, resend)
         }
     }
 
@@ -286,6 +287,7 @@ class GroupSending internal constructor(private val g: GroupService) {
         g.pendingJoins.clear()
         g.pendingLeaves.clear()
         g.reacting.pending.clear()
+        g.admin.cancelAll(why)
     }
 
     internal suspend fun sign(kind: Int, content: String, tags: List<List<String>>): Signed? {
