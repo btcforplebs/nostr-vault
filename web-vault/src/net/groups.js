@@ -20,7 +20,7 @@ import { latestList } from "./list-edit.js"
 import { checkSigned } from "./sync.js"
 import {
   GROUP_KINDS, chatTags, confirmsMember, contentFilter, reactionFilter, groupReaction, groupDeletion, reactionTags, reactionDeleteTags, groupHost, groupRef, groupInfo, groupKey, groupMembers, groupMessage,
-  GROUP_REF_ERRORS, insertMessage, isAuthRequired, isDuplicate, joinTags, leaveTags, membershipFilter, metadataFilter, relayReason,
+  GROUP_REF_ERRORS, insertMessage, isAuthRequired, isDuplicate, joinTags, leaveTags, membershipFilter, metadataFilters, relayReason,
 } from "./group-ref.js"
 import { listEntries, loadGroupStore, saveGroupStore, writeGroupList } from "./groups-list.js"
 import { voiceParticipants, voiceSupport } from "./groups-voice.js"
@@ -244,7 +244,7 @@ function watch(ref, content) {
   const l = linkFor(ref.relay), k = groupKey(ref)
   group(ref)
   const has = role => [...l.subs.values()].some(s => s.role === role && groupKey(s.ref) === k)
-  if (!has("metadata")) subscribe(l, ref, "metadata", [metadataFilter(ref)])
+  if (!has("metadata")) subscribe(l, ref, "metadata", metadataFilters(ref))
   if (content && !has("content")) subscribe(l, ref, "content", [contentFilter(ref), reactionFilter(ref)])
   open(l)
 }
