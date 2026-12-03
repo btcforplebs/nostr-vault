@@ -1,0 +1,163 @@
+package com.nostrvault.service.groups
+
+import com.nostrvault.data.model.groups.GroupKinds
+import com.nostrvault.data.model.groups.GroupList10009
+import com.nostrvault.data.model.groups.GroupWireEvent
+import com.nostrvault.service.EventPublisher
+import com.nostrvault.service.NostrEvent
+import com.nostrvault.service.NostrService
+import com.nostrvault.service.ListMerge
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+
+/**
+ * Groups rebuild D4: joins and leaves made here are written into the
+ * account's kind 10009, so other clients and the account's other devices see
+ * them (Logen Q1 = yes). Apple twin: Services/Groups/GroupService+List.swift.
+ *
+ * Each write first reads the newest list from the account's relays
+ * ([ListMerge.editBase]) and writes nothing when they don't answer, so it
+ * never replaces a list it hasn't seen (Tron, #2940). It then adds or removes
+ * one `group` tag per change on that list's own tags, keeping everything else
+ * (other clients' entries, `r` tags, the content) exactly as it was.
+ */
+internal class GroupList(private val g: GroupService) {
+    /** What the newest list is, read fresh from the account's relays. */
+    sealed class Base {
+        data class Found(val event: GroupWireEvent) : Base()
+        object None : Base()
+        data class Unknown(val why: String?) : Base()
+    }
+
+    // Seams for tests.
+    internal var lookup: suspend (String) -> Base = { me -> lookupWithNostr(me) }
+    internal var signer: suspend (List<List<String>>, String, Long) -> GroupWireEvent? = { tags, content, notBefore ->
+        signWithNostr(tags, content, notBefore)
+    }
+    internal var post: (GroupWireEvent) -> Unit = { event -> postWithNostr(event) }
+
+    /** One write at a time, so two changes can't each edit the same old list. */
+    private val mutex = Mutex()
+
+    /** Why the last write didn't happen (the list wasn't known), for the log and tests; null after a write. */
+    @Volatile internal var lastRefusal: String? = null
+        private set
+
+    /**
+     * Writes this device's pending joins and leaves. A failed read or sign
+     * keeps them (the rows still show) and the next list read tries again.
+     */
+    fun write() {
+        if (!g.sending.canSign) return
+        val store = g.store()
+        if (store.joins(g.allowLoopback).isEmpty() && store.leaves(g.allowLoopback).isEmpty()) return
+        g.scope.launch { writeNow() }
+    }
+
+    internal suspend fun writeNow(): Boolean = mutex.withLock {
+        val me = g.account
+        val gen = g.generation
+        if (me.isEmpty()) return@withLock false
+        // Taken inside the lock: a write that waited sees what the one before it did.
+        val store = g.store()
+        val joins = store.joins(g.allowLoopback)
+        val leaves = store.leaves(g.allowLoopback)
+        if (joins.isEmpty() && leaves.isEmpty()) return@withLock false
+
+        val read = runCatching { lookup(me) }.onFailure { if (it is CancellationException) throw it }
+            .getOrElse { Base.Unknown(ListMerge.NOT_ANSWERED) }
+        if (gen != g.generation) return@withLock false
+        // The list read now, or the one this session already wrote if relays still serve an older copy.
+        val base: GroupWireEvent? = when (read) {
+            is Base.Unknown -> {
+                lastRefusal = read.why ?: ListMerge.NOT_ANSWERED
+                GroupService.log("10009 not written: ${lastRefusal}")
+                return@withLock false
+            }
+            is Base.Found -> GroupList10009.newest(listOfNotNull(read.event, g.publishedList), me)
+            Base.None -> g.publishedList
+        }
+        var tags = base?.tags.orEmpty()
+        for (entry in joins) tags = GroupList10009.adding(entry, tags)
+        for (ref in leaves) tags = GroupList10009.removing(ref, tags)
+        if (base != null && tags == base.tags) {
+            written(base)
+            return@withLock true
+        }
+        val signed = try {
+            signer(tags, base?.content.orEmpty(), (base?.createdAt ?: 0) + 1)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            GroupService.log("10009 not signed: ${e.message}")
+            null
+        }
+        if (signed == null || gen != g.generation || signed.pubkey != me ||
+            signed.kind != GroupKinds.SIMPLE_GROUPS_LIST || signed.tags != tags
+        ) return@withLock false
+        post(signed)
+        written(signed)
+        lastRefusal = null
+        true
+    }
+
+    /**
+     * Takes the list just written (or found already up to date) as the
+     * published one: the joins and leaves it now has are done.
+     */
+    private suspend fun written(event: GroupWireEvent) = withContext(g.main) {
+        if (GroupList10009.newest(listOfNotNull(event, g.publishedList), g.account) != event) return@withContext
+        g.publishedList = event
+        val store = g.store().withRemote(GroupList10009.entries(event, g.allowLoopback), g.allowLoopback)
+        g.save(store)
+        g.apply(store.shown(g.allowLoopback))
+    }
+
+    // ── Nostr ────────────────────────────────────────────────────────────
+
+    private suspend fun lookupWithNostr(me: String): Base {
+        val ns = g.nostrService ?: return Base.Unknown(null)
+        val own = ns.ownListRelays(me)
+        val lookup = runCatching {
+            ns.lookupNewestReplaceable(GroupKinds.SIMPLE_GROUPS_LIST, me, (own + g.configStore.config.value.readRelays.take(3)).distinct())
+        }.onFailure { if (it is CancellationException) throw it }
+            .getOrElse { NostrService.ReplaceableLookup(null, 0, 0) }
+        return when (val base = ListMerge.editBase(lookup, null, own)) {
+            // Never edit a copy whose signature doesn't check out.
+            is ListMerge.EditBase.Found ->
+                if (g.verify(EventPublisher.serializeSignedEvent(base.event))) Base.Found(base.event.toWire()) else Base.Unknown(null)
+            ListMerge.EditBase.None -> Base.None
+            is ListMerge.EditBase.Unknown -> Base.Unknown(base.why)
+        }
+    }
+
+    private suspend fun signWithNostr(tags: List<List<String>>, content: String, notBefore: Long): GroupWireEvent? {
+        val ns = g.nostrService ?: return null
+        val lock = ns.lockPostingAccount()
+        if (lock.hex != g.account) return null
+        val event = ns.signEventAsync(
+            kind = GroupKinds.SIMPLE_GROUPS_LIST,
+            content = content,
+            tags = tags,
+            lockedTo = lock,
+            notBefore = notBefore,
+        ) ?: return null
+        ns.requireStillPostingAs(lock, event.pubkey)
+        lastSigned = event
+        return event.toWire()
+    }
+
+    /** The NostrEvent behind the last [signWithNostr], for [postWithNostr]. */
+    private var lastSigned: NostrEvent? = null
+
+    private fun postWithNostr(event: GroupWireEvent) {
+        val signed = lastSigned?.takeIf { it.id == event.id } ?: return
+        g.nostrService?.postEvent(signed)
+    }
+
+    private fun NostrEvent.toWire(): GroupWireEvent =
+        GroupWireEvent.of(id, pubkey, createdAt, kind, tags, content)
+}
