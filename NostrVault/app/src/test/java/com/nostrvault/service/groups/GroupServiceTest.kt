@@ -297,4 +297,34 @@ class GroupServiceTest {
         assertNull(GroupRelayIdentity.keyOf("""{"pubkey":"npub1x"}"""))
         assertNull(GroupRelayIdentity.keyOf("not json"))
     }
+
+    @Test fun unreachableKeyFetchIsAskedAgainOnReconnect() = runTest(scheduler) {
+        var calls = 0
+        var t = 0L
+        g.now = { t }
+        g.fetchRelayKey = { calls++; if (calls == 1) null else relayKeyHex }
+        startWithGroup()
+        val meta = subOf(relay(), "\"#d\"")
+        relay().relay(eventFrame(meta, id(90), relayKeyHex, 39000, """[["d","studygroup1"],["name","Real"]]"""))
+        runCurrent()
+        assertNull(g.states.value.getValue(ref).info)
+        t += 31_000
+        relay().connectionState.value = com.nostrvault.data.remote.WebSocketClient.ConnectionState.DISCONNECTED
+        runCurrent()
+        relay().connectionState.value = com.nostrvault.data.remote.WebSocketClient.ConnectionState.CONNECTED
+        runCurrent()
+        assertEquals(2, calls)
+        assertEquals("Real", g.states.value.getValue(ref).info?.name)
+    }
+
+    @Test fun nip11BodyIsCappedWhileReading() {
+        var served = 0L
+        val endless = object : java.io.InputStream() {
+            override fun read(): Int { served++; return ' '.code }
+            override fun read(b: ByteArray, off: Int, len: Int): Int { java.util.Arrays.fill(b, off, off + len, ' '.code.toByte()); served += len; return len }
+        }
+        assertNull(GroupRelayIdentity.readCapped(endless))
+        assertTrue("stopped near 64 KB, read $served", served <= 64 * 1024 + 8 * 1024)
+        assertEquals("{}", GroupRelayIdentity.readCapped("{}".byteInputStream()))
+    }
 }

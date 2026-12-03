@@ -153,8 +153,12 @@ class GroupService internal constructor(
     internal var readList: suspend (String) -> List<GroupWireEvent>? = { me -> fetchLists(me) }
     internal var fetchRelayKey: suspend (String) -> String? = { url -> withContext(io) { GroupRelayIdentity.fetch(url) } }
 
-    /** Each group relay's own key (NIP-11); "" once it didn't say. Missing = still asking. */
+    /** Each group relay's own key (NIP-11); "" once it answered without one. Missing = not known yet. */
     internal val relayKeys = HashMap<String, String>()
+    /** Relays being asked for their key now, and when each was last asked (for the retry backoff). */
+    private val askingKey = HashSet<String>()
+    private val keyAskedAt = HashMap<String, Long>()
+    internal var now: () -> Long = { System.currentTimeMillis() }
     /** Metadata and membership events that arrived before their relay's key, by relay. */
     private val heldForKey = HashMap<String, MutableList<Pair<GroupWireEvent, Sub>>>()
 
@@ -196,6 +200,8 @@ class GroupService internal constructor(
         sendAttempts.clear()
         joiningRelays.clear()
         relayKeys.clear()
+        askingKey.clear()
+        keyAskedAt.clear()
         heldForKey.clear()
         sockets.values.forEach { it.close() }
         sockets.clear()
@@ -327,7 +333,12 @@ class GroupService internal constructor(
         learnRelayKey(url)
         GroupSocket(url, scope, main, io, connect, verify).also { s ->
             s.onFrame = { frame -> if (gen == generation) handle(frame, s) }
-            s.onState = { state -> if (gen == generation) _relayStates.value = _relayStates.value + (url to state) }
+            s.onState = { state ->
+                if (gen == generation) {
+                    _relayStates.value = _relayStates.value + (url to state)
+                    if (state == WebSocketClient.ConnectionState.CONNECTED) learnRelayKey(url)
+                }
+            }
         }
     }
 
@@ -423,16 +434,30 @@ class GroupService internal constructor(
         return _states.value[ref]?.admins.orEmpty().any { it.pubkey == event.pubkey }
     }
 
-    /** Asks [url] for its key once per account, then lets through what waited for it. */
-    private fun learnRelayKey(url: String) {
-        if (url in relayKeys) return
+    /**
+     * Asks [url] for its key, then lets through what waited for it. A relay
+     * that answered is asked once per account; one that couldn't be reached is
+     * asked again when its socket connects, at most once per [KEY_RETRY_MS]
+     * (Tron, #2946 B: offline at launch must not mean no names for good).
+     */
+    internal fun learnRelayKey(url: String) {
+        if (url in relayKeys || url in askingKey) return
+        val last = keyAskedAt[url]
+        if (last != null && now() - last < KEY_RETRY_MS) return
+        askingKey += url
+        keyAskedAt[url] = now()
         val gen = generation
         scope.launch {
             val key = runCatching { fetchRelayKey(url) }.onFailure { if (it is CancellationException) throw it }.getOrNull()
             if (gen != generation) return@launch
-            relayKeys[url] = key.orEmpty()
-            if (key == null) log("group relay $url gave no key; its metadata and members aren't trusted")
-            heldForKey.remove(url)?.forEach { (event, sub) -> if (subscriptions.containsValue(sub)) receive(event, sub) }
+            askingKey -= url
+            if (key == null) return@launch
+            relayKeys[url] = key
+            if (key.isEmpty()) log("group relay $url gives no key; its metadata and members aren't trusted")
+            val held = heldForKey.remove(url).orEmpty()
+            held.forEach { (event, sub) -> if (subscriptions.containsValue(sub)) receive(event, sub) }
+            // Past MAX_HELD the rest were dropped: ask those groups again now the key is known.
+            if (held.size >= MAX_HELD) _entries.value.map { it.ref }.filter { it.relayUrl == url }.forEach { reopen(it) }
         }
     }
 
@@ -455,6 +480,7 @@ class GroupService internal constructor(
         const val ACCOUNT_CHANGED = "You switched accounts."
         private const val LIST_TIMEOUT_MS = 6_000L
         private const val MAX_HELD = 500
+        private const val KEY_RETRY_MS = 30_000L
         private val RELAY_SIGNED = setOf(GroupKinds.METADATA, GroupKinds.ADMINS, GroupKinds.MEMBERS, GroupKinds.PUT_USER)
 
         fun asksToSignIn(ref: GroupRef) = "${ref.host} asks you to sign in to show this group."
