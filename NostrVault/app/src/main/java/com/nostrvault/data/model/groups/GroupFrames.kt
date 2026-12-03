@@ -69,9 +69,12 @@ object GroupFrames {
         if (since != null) put("since", since)
     }
 
-    /** Reactions (kind 7) to the group's messages, in their own filter so they never crowd out chat. */
+    /**
+     * Reactions (kind 7) to the group's messages and their take-backs (kind 5), in their own filter
+     * so they never crowd out chat.
+     */
     fun reactionFilter(ref: GroupRef, limit: Int = 500): JsonObject = buildJsonObject {
-        putJsonArray("kinds") { add(JsonPrimitive(com.nostrvault.data.model.MessageReactions.KIND)) }
+        putJsonArray("kinds") { add(JsonPrimitive(com.nostrvault.data.model.MessageReactions.KIND)); add(JsonPrimitive(5)) }
         putJsonArray("#h") { add(JsonPrimitive(ref.groupId)) }
         put("limit", limit)
     }

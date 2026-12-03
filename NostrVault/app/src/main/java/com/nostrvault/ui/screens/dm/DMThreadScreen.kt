@@ -53,6 +53,8 @@ import com.nostrvault.ui.components.MediaSourceKey
 import com.nostrvault.ui.components.MediaZoomSources
 import com.nostrvault.ui.components.MessageMentionText
 import com.nostrvault.ui.components.ChatMentionStrip
+import com.nostrvault.service.sendDMReaction
+import com.nostrvault.service.removeDMReaction
 import com.nostrvault.ui.components.MessageReactionChips
 import com.nostrvault.ui.components.reactionDisplayEmoji
 import com.nostrvault.ui.components.RetryableAsyncImage
@@ -101,6 +103,22 @@ class DMThreadViewModel @Inject constructor(
     val reactionChips: StateFlow<Map<String, List<com.nostrvault.data.model.ReactionChip>>> = dmService.reactions.byRoom
         .map { com.nostrvault.data.model.MessageReactions.chipsByTarget(it[counterpartyPubkey].orEmpty(), myPubkey, ::reactionDisplayEmoji) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+
+    /**
+     * Reacts to [message] with [content], or takes your reaction back when it is the same emoji
+     * (step 4). Runs on the service, so it finishes even if the thread is left; a failure shows in
+     * the send alert.
+     */
+    fun react(message: DMMessage, content: String, emojiTag: List<String>?) {
+        val target = message.rumorId ?: return
+        val here = dmService.reactions.byRoom.value[counterpartyPubkey].orEmpty()
+        val mine = com.nostrvault.data.model.MessageReactions.mine(here, target, myPubkey, content, ::reactionDisplayEmoji)
+        dmService.scope.launch {
+            val why = if (mine != null) dmService.removeDMReaction(counterpartyPubkey, mine)
+                else dmService.sendDMReaction(counterpartyPubkey, message, content, emojiTag)
+            if (why != null) _sendError.value = why
+        }
+    }
 
     /** Full profile map, for resolving nostr: mentions inside message bodies. */
     val profiles: StateFlow<Map<String, FeedProfile>> = nostrService.profiles
@@ -529,6 +547,10 @@ fun DMThreadScreen(
                             onRemove = { viewModel.removeUnsent(message.id) },
                             onProfileClick = onProfileClick,
                             chips = message.rumorId?.let { reactionChips[it] }.orEmpty(),
+                            // NIP-04 and older saved messages have no rumor id to react to.
+                            onReact = if (message.rumorId != null && message.sendState == null) {
+                                { content, tag -> viewModel.react(message, content, tag) }
+                            } else null,
                         )
                     }
                 }

@@ -89,6 +89,27 @@ object MessageReactions {
             .sortedByDescending { it.count }
     }
 
+    /**
+     * Your reaction to [target] that a pick of [content] means taking back: the same emoji ("+" and
+     * a heart are one, by [display]), or null when the pick is a new reaction.
+     */
+    fun mine(list: List<MessageReaction>, target: String, me: String, content: String, display: (String) -> String = { it }): MessageReaction? {
+        val who = me.lowercase()
+        val key = content.trim()
+        return list.firstOrNull { r ->
+            r.target == target && r.pubkey == who &&
+                (if (r.emojiUrl != null || key.startsWith(":")) r.content == key else display(r.content) == display(key))
+        }
+    }
+
+    /** The NIP-30 tag to send the same custom emoji as [chip] again; null for a Unicode one. */
+    fun emojiTag(chip: ReactionChip): List<String>? {
+        val url = chip.emojiUrl ?: return null
+        val shortcode = chip.content.trim().removeSurrounding(":")
+        if (shortcode.isEmpty() || shortcode == chip.content.trim()) return null
+        return listOf("emoji", shortcode, url)
+    }
+
     /** Every message's chips, keyed by message id, for one pass over a chat. */
     fun chipsByTarget(list: List<MessageReaction>, me: String, display: (String) -> String = { it }): Map<String, List<ReactionChip>> =
         list.map { it.target }.distinct().associateWith { chips(list, it, me, display) }

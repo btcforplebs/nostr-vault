@@ -54,6 +54,9 @@ import com.nostrvault.ui.components.MediaZoomSources
 import com.nostrvault.ui.components.MessageMentionText
 import com.nostrvault.ui.components.ChatMentionStrip
 import com.nostrvault.ui.components.MessageReactionChips
+import com.nostrvault.ui.components.MessageReactMenu
+import com.nostrvault.data.model.MessageReactions
+import androidx.compose.foundation.combinedClickable
 import com.nostrvault.ui.components.reactionDisplayEmoji
 import com.nostrvault.ui.components.RetryableAsyncImage
 import com.nostrvault.ui.components.mediaZoomSource
@@ -69,7 +72,8 @@ import java.io.File
 import java.util.*
 import javax.inject.Inject
 
-/** One message in a DM thread (moved out of DMThreadScreen.kt unchanged). */
+/** One message in a DM thread. A long press opens reactions and Copy (MessageReactMenu). */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 internal fun MessageBubble(
     message: DMMessage,
@@ -81,9 +85,12 @@ internal fun MessageBubble(
     onRemove: () -> Unit = {},
     onProfileClick: (String) -> Unit = {},
     chips: List<com.nostrvault.data.model.ReactionChip> = emptyList(),
+    /** Reacts with (content, NIP-30 tag), or takes yours back; null when this message can't be reacted to. */
+    onReact: ((String, List<String>?) -> Unit)? = null,
 ) {
     val colors = LocalNostrVaultColors.current
     val oled = LocalOledMode.current
+    var menuOpen by remember { mutableStateOf(false) }
 
     // iOS DMThreadView bubbles: own = solid primary→primaryDark gradient with
     // white text, others = dark gray; 75% max width, radius 18 with a 6dp tail.
@@ -139,6 +146,8 @@ internal fun MessageBubble(
                     modifier = Modifier
                         .widthIn(max = maxBubbleWidth)
                         .clip(bubbleShape)
+                        // Long press: react or copy (the words used to be selectable instead).
+                        .combinedClickable(onClick = {}, onLongClick = { menuOpen = true })
                         .background(
                             brush = if (isFromMe) {
                                 Brush.linearGradient(listOf(colors.primary, colors.primaryDark))
@@ -168,35 +177,23 @@ internal fun MessageBubble(
                         }
                     }
                     if (showText) {
-                        // Long-press selects, as iOS .textSelection(.enabled). The
-                        // accent-colored selection would vanish on our own accent
-                        // bubble, so it is white there.
-                        val selectionColors = if (isFromMe) {
-                            TextSelectionColors(handleColor = OnAccent, backgroundColor = OnAccent.copy(alpha = 0.35f))
-                        } else {
-                            TextSelectionColors(handleColor = colors.primary, backgroundColor = colors.primary.copy(alpha = 0.4f))
-                        }
-                        CompositionLocalProvider(LocalTextSelectionColors provides selectionColors) {
-                            SelectionContainer {
-                                // Known people's mentions are tappable names (MessageMentions).
-                                MessageMentionText(
-                                    text = parts.text,
-                                    profiles = profiles,
-                                    onProfileClick = onProfileClick,
-                                    // Readable on both bubbles in light and dark: their
-                                    // bubble is white in light mode.
-                                    color = if (isFromMe) OnAccent else PrimaryText,
-                                    fontSize = 15.sp,
-                                    lineHeight = 20.sp,
-                                    modifier = Modifier.padding(
-                                        start = 14.dp,
-                                        end = 14.dp,
-                                        top = 10.dp,
-                                        bottom = if (message.isNIP04) 4.dp else 10.dp,
-                                    ),
-                                )
-                            }
-                        }
+                        // Known people's mentions are tappable names (MessageMentions).
+                        MessageMentionText(
+                            text = parts.text,
+                            profiles = profiles,
+                            onProfileClick = onProfileClick,
+                            // Readable on both bubbles in light and dark: their
+                            // bubble is white in light mode.
+                            color = if (isFromMe) OnAccent else PrimaryText,
+                            fontSize = 15.sp,
+                            lineHeight = 20.sp,
+                            modifier = Modifier.padding(
+                                start = 14.dp,
+                                end = 14.dp,
+                                top = 10.dp,
+                                bottom = if (message.isNIP04) 4.dp else 10.dp,
+                            ),
+                        )
                     }
                     if (message.isNIP04) {
                         Row(
@@ -224,8 +221,19 @@ internal fun MessageBubble(
                         }
                     }
                 }
-                // Reactions sit over the bubble's lower corner, iMessage style.
-                MessageReactionChips(chips, Modifier.offset(y = (-6).dp).padding(horizontal = 8.dp))
+                MessageReactMenu(
+                    expanded = menuOpen,
+                    onDismiss = { menuOpen = false },
+                    copyText = parts.text.takeIf { it.isNotEmpty() },
+                    canReact = onReact != null,
+                    onPick = { content, tag -> onReact?.invoke(content, tag) },
+                )
+                // Reactions sit over the bubble's lower corner, iMessage style; a tap sends the same, or takes yours back.
+                MessageReactionChips(
+                    chips,
+                    Modifier.offset(y = (-6).dp).padding(horizontal = 8.dp),
+                    onTap = onReact?.let { react -> { chip -> react(chip.content, MessageReactions.emojiTag(chip)) } },
+                )
                 Spacer(Modifier.height(3.dp))
                 val sendState = message.sendState
                 if (isFromMe && sendState != null) {

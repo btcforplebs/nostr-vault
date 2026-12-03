@@ -96,7 +96,7 @@ import com.nostrvault.service.DMService.Companion.TAG
                 // Only kind 14/15 are bubbles (DMRumorKind): a sealed kind 7 reaction or any other
                 // kind is not a message, so it must not show as one.
                 val rumorKind = DMRumorKind.of(rumorObj["kind"]?.jsonPrimitive?.intOrNull)
-                if (rumorKind == DMRumorKind.REACTION) {
+                if (rumorKind == DMRumorKind.REACTION || rumorKind == DMRumorKind.DELETION) {
                     receiveDMReaction(rumorObj, senderPubkey)
                     return@withContext true
                 }

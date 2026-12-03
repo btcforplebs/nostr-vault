@@ -19,7 +19,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -61,6 +61,7 @@ import com.nostrvault.ui.components.MessageMentionQuery
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import com.nostrvault.ui.components.MessageReactionChips
+import com.nostrvault.ui.components.MessageReactMenu
 import com.nostrvault.ui.components.reactionDisplayEmoji
 import com.nostrvault.data.model.MessageReactions
 import com.nostrvault.data.model.ReactionChip
@@ -197,6 +198,15 @@ fun GroupChatScreen(
                                 profile = profiles[m.senderPubkey], createdAt = m.createdAt, state = null,
                                 profiles = profiles, onProfileClick = onProfileClick,
                                 chips = chips[m.id].orEmpty(),
+                                onReact = if (viewModel.canSign) { { content, tag ->
+                                    // Same emoji as yours takes it back (kind 5); anything else reacts (kind 7).
+                                    val mine = MessageReactions.mine(reactions, m.id, viewModel.groups.account, content, ::reactionDisplayEmoji)
+                                    scope.launch {
+                                        val why = if (mine != null) viewModel.groups.reacting.remove(ref, mine)
+                                            else viewModel.groups.reacting.react(ref, m, content, tag)
+                                        if (why != null) sendError = why
+                                    }
+                                } } else null,
                             )
                         }
                         is GroupChatItem.Outgoing -> {
@@ -285,6 +295,7 @@ private fun GroupComposer(
 }
 
 /** A chat bubble in the DM bubble's shape and colours, with the sender's name over others' messages. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun GroupBubble(
     text: String,
@@ -299,8 +310,11 @@ private fun GroupBubble(
     profiles: Map<String, FeedProfile> = emptyMap(),
     onProfileClick: (String) -> Unit = {},
     chips: List<ReactionChip> = emptyList(),
+    /** Reacts with (content, NIP-30 tag), or takes yours back; null for a message not sent yet. */
+    onReact: ((String, List<String>?) -> Unit)? = null,
 ) {
     val colors = LocalNostrVaultColors.current
+    var menuOpen by remember { mutableStateOf(false) }
     val shape = if (fromMe) RoundedCornerShape(18.dp, 18.dp, 6.dp, 18.dp) else RoundedCornerShape(18.dp, 18.dp, 18.dp, 6.dp)
     Row(
         verticalAlignment = Alignment.Bottom,
@@ -317,18 +331,29 @@ private fun GroupBubble(
             }
             val bg = if (fromMe) Modifier.background(Brush.linearGradient(listOf(colors.primary, colors.primary.copy(alpha = 0.85f))), shape)
                 else Modifier.background(SecondaryGroupedBg, shape)
-            SelectionContainer {
-                // Known people's mentions are tappable names (MessageMentions).
-                MessageMentionText(
-                    text = text, profiles = profiles, onProfileClick = onProfileClick,
-                    color = if (fromMe) OnAccent else PrimaryText, fontSize = 15.sp,
-                    // Ours still on the way (or not sent) is dimmed, as on Apple.
-                    modifier = Modifier.alpha(if (state == null) 1f else 0.6f).clip(shape).then(bg)
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                )
-            }
-            // Reactions sit over the bubble's lower corner, iMessage style.
-            MessageReactionChips(chips, Modifier.offset(y = (-6).dp).padding(horizontal = 8.dp))
+            // Known people's mentions are tappable names (MessageMentions). Long press: react or copy.
+            MessageMentionText(
+                text = text, profiles = profiles, onProfileClick = onProfileClick,
+                color = if (fromMe) OnAccent else PrimaryText, fontSize = 15.sp,
+                // Ours still on the way (or not sent) is dimmed, as on Apple.
+                modifier = Modifier.alpha(if (state == null) 1f else 0.6f).clip(shape)
+                    .combinedClickable(onClick = {}, onLongClick = { menuOpen = true })
+                    .then(bg)
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+            )
+            MessageReactMenu(
+                expanded = menuOpen,
+                onDismiss = { menuOpen = false },
+                copyText = text,
+                canReact = onReact != null,
+                onPick = { content, tag -> onReact?.invoke(content, tag) },
+            )
+            // Reactions sit over the bubble's lower corner; a tap sends the same, or takes yours back.
+            MessageReactionChips(
+                chips,
+                Modifier.offset(y = (-6).dp).padding(horizontal = 8.dp),
+                onTap = onReact?.let { react -> { chip -> react(chip.content, MessageReactions.emojiTag(chip)) } },
+            )
             BubbleStatus(state, createdAt, onRetry, onRemove)
         }
     }
