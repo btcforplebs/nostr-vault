@@ -110,7 +110,7 @@ class GroupEventsTest {
         assertNull(content["#d"])
         val meta = GroupFrames.metadataFilter(ref)
         assertEquals(listOf("studygroup1"), meta.getValue("#d").jsonArray.map { it.jsonPrimitive.content })
-        assertEquals(listOf(39000, 39001, 39002), meta.getValue("kinds").jsonArray.map { it.jsonPrimitive.content.toInt() })
+        assertEquals(listOf(39000, 39001, 39002, 39004), meta.getValue("kinds").jsonArray.map { it.jsonPrimitive.content.toInt() })
         assertNull(meta["#h"])
         val membership = GroupFrames.membershipFilter(ref, me.uppercase(), 7)
         assertEquals(listOf(me), membership.getValue("#p").jsonArray.map { it.jsonPrimitive.content })

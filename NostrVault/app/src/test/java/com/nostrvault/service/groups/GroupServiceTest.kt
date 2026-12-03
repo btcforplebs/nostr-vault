@@ -278,6 +278,23 @@ class GroupServiceTest {
         assertEquals("Real", g.states.value.getValue(ref).info?.name)
     }
 
+    @Test fun voiceRoomAndWhoIsLiveOnlyFromTheRelaysKey() = runTest(scheduler) {
+        startWithGroup()
+        runCurrent()
+        val meta = subOf(relay(), "\"#d\"")
+        val stranger = "c".repeat(64)
+        relay().relay(eventFrame(meta, id(82), stranger, 39000, """[["d","studygroup1"],["livekit"]]"""))
+        relay().relay(eventFrame(meta, id(83), stranger, 39004, """[["d","studygroup1"],["participant","$stranger"]]"""))
+        runCurrent()
+        assertNull(g.states.value.getValue(ref).voice)
+        assertNull(g.states.value.getValue(ref).live)
+        relay().relay(eventFrame(meta, id(84), relayKeyHex, 39000, """[["d","studygroup1"],["name","Run"],["livekit"]]"""))
+        relay().relay(eventFrame(meta, id(85), relayKeyHex, 39004, """[["d","studygroup1"],["participant","$me"]]"""))
+        runCurrent()
+        assertEquals(true, g.states.value.getValue(ref).voice?.hasRoom)
+        assertEquals(listOf(me), g.states.value.getValue(ref).live)
+    }
+
     @Test fun cancelledJoinStillLeavesTheSignInList() = runTest(scheduler) {
         g.start(); runCurrent()
         val caller = launch { g.sending.join(ref, null) }

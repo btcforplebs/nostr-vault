@@ -254,6 +254,11 @@ dependencies {
     // no Google or Firebase code in the APK. Models come from Mozilla per
     // language on first use; the note text never leaves the phone.
 
+    // ---- Group voice rooms (NIP-29 AV spaces, LiveKit) ----
+    // Audio only (service/groups/GroupVoiceService.kt). Brings its own
+    // libwebrtc (io.github.webrtc-sdk); the old stream-webrtc went with 1:1 calls (R2).
+    implementation("io.livekit:livekit-android:2.31.0")
+
     // ---- Permissions ----
     implementation("com.google.accompanist:accompanist-permissions:0.37.3")
 

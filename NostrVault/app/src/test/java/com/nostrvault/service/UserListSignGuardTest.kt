@@ -116,6 +116,8 @@ class UserListSignGuardTest {
                 "com/nostrvault/service/emoji/EmojiListSave.kt" to setOf("kind"),
                 // Groups D2: only GroupKinds.CHAT / JOIN_REQUEST / LEAVE_REQUEST (9, 9021, 9022), never a list.
                 "com/nostrvault/service/groups/GroupSending.kt" to setOf("kind"),
+                // Group audio G4: only the NIP-98 kind 27235 voice room pass request, never a list.
+                "com/nostrvault/service/groups/GroupVoiceToken.kt" to setOf("GroupVoice.AUTH_KIND"),
                 "com/nostrvault/service/nostr/NostrServiceDeletedPosts.kt" to setOf("draft.kind"),
                 "com/nostrvault/service/nostr/NostrServiceListPublishing.kt" to setOf("kind"),
                 "com/nostrvault/service/nostr/NostrServiceSigning.kt" to setOf("eventJson", "kind", "lockedTo"),
