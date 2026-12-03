@@ -1,0 +1,38 @@
+import Foundation
+
+/// The account's kind 10009 (NIP-51 "simple groups"): the groups it is in,
+/// as `["group", <id>, <relay>, <name>?]` tags. It is the source of truth for
+/// the Groups section, so a group joined in another client shows up in NV
+/// with no action. Android twin: data/model/groups/GroupList10009.kt.
+enum GroupList10009 {
+    /// One `group` entry: where the group is, and the name the list gave it.
+    struct Entry: Equatable {
+        let ref: GroupRef
+        let name: String?
+    }
+
+    /// The newest of several copies of the list, by NIP-01's rule for
+    /// replaceable events: later `created_at` wins, and on a tie the lower id.
+    /// Copies by another author or of another kind are ignored.
+    static func newest(_ events: [GroupWireEvent], author: String) -> GroupWireEvent? {
+        let me = author.lowercased()
+        return events
+            .filter { $0.kind == GroupKinds.simpleGroupsList && $0.pubkey == me }
+            .min { a, b in a.createdAt != b.createdAt ? a.createdAt > b.createdAt : a.id < b.id }
+    }
+
+    /// The groups a list names, in its order. A tag that doesn't parse (a
+    /// `.fips` relay, a bad id, no relay) is skipped, as is a second tag for
+    /// the same group: one bad entry from another client must not hide the rest.
+    static func entries(of event: GroupWireEvent, allowLoopbackWS: Bool = false) -> [Entry] {
+        var seen = Set<GroupRef>()
+        var out: [Entry] = []
+        for tag in event.tags where tag.count >= 3 && tag[0] == "group" {
+            guard case .success(let ref) = GroupRef.make(relay: tag[2], groupId: tag[1], allowLoopbackWS: allowLoopbackWS),
+                  seen.insert(ref).inserted else { continue }
+            let name = tag.count >= 4 ? tag[3].trimmingCharacters(in: .whitespacesAndNewlines) : ""
+            out.append(Entry(ref: ref, name: name.isEmpty ? nil : name))
+        }
+        return out
+    }
+}

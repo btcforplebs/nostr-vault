@@ -1,0 +1,241 @@
+{
+ "_note": "Synthetic NIP-29 events in the shapes seen on a pyramid relay (spatia-arcana.com, 2026-12-01). Throwaway pubkeys: a=admin, b=me, c=relay key, d=other member. Shared by the Apple, Android and web group parsers.",
+ "relay": "wss://groups.example.com",
+ "group": "studygroup1",
+ "me": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+ "metadata": {
+  "id": "1111111111111111111111111111111111111111111111111111111111111111",
+  "pubkey": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+  "created_at": 1764590000,
+  "kind": 39000,
+  "tags": [
+   [
+    "d",
+    "studygroup1"
+   ],
+   [
+    "name",
+    "Study Group"
+   ],
+   [
+    "about",
+    "ask, share, learn"
+   ],
+   [
+    "picture",
+    "https://img.example.com/g.png"
+   ],
+   [
+    "livekit"
+   ]
+  ],
+  "content": "",
+  "sig": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+ },
+ "admins": {
+  "id": "2222222222222222222222222222222222222222222222222222222222222222",
+  "pubkey": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+  "created_at": 1764590001,
+  "kind": 39001,
+  "tags": [
+   [
+    "d",
+    "studygroup1"
+   ],
+   [
+    "p",
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "admin"
+   ],
+   [
+    "p",
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "admin"
+   ],
+   [
+    "p",
+    "nothex",
+    "admin"
+   ]
+  ],
+  "content": "",
+  "sig": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+ },
+ "members": {
+  "id": "3333333333333333333333333333333333333333333333333333333333333333",
+  "pubkey": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+  "created_at": 1764590002,
+  "kind": 39002,
+  "tags": [
+   [
+    "d",
+    "studygroup1"
+   ],
+   [
+    "p",
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   ],
+   [
+    "p",
+    "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+   ],
+   [
+    "p",
+    "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+   ]
+  ],
+  "content": "",
+  "sig": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+ },
+ "join": {
+  "id": "4444444444444444444444444444444444444444444444444444444444444444",
+  "pubkey": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "created_at": 1764590079,
+  "kind": 9021,
+  "tags": [
+   [
+    "h",
+    "studygroup1"
+   ],
+   [
+    "code",
+    ""
+   ]
+  ],
+  "content": "",
+  "sig": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+ },
+ "putUser": {
+  "id": "5555555555555555555555555555555555555555555555555555555555555555",
+  "pubkey": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+  "created_at": 1764590081,
+  "kind": 9000,
+  "tags": [
+   [
+    "h",
+    "studygroup1"
+   ],
+   [
+    "p",
+    "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "member"
+   ]
+  ],
+  "content": "",
+  "sig": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+ },
+ "chatMine": {
+  "id": "6666666666666666666666666666666666666666666666666666666666666666",
+  "pubkey": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "created_at": 1764590100,
+  "kind": 9,
+  "tags": [
+   [
+    "h",
+    "studygroup1"
+   ]
+  ],
+  "content": "GM jumped in here",
+  "sig": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+ },
+ "chatOther": {
+  "id": "7777777777777777777777777777777777777777777777777777777777777777",
+  "pubkey": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+  "created_at": 1764590090,
+  "kind": 9,
+  "tags": [
+   [
+    "h",
+    "studygroup1"
+   ],
+   [
+    "previous",
+    "abcd1234"
+   ]
+  ],
+  "content": "welcome",
+  "sig": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+ },
+ "chatOtherGroup": {
+  "id": "8888888888888888888888888888888888888888888888888888888888888888",
+  "pubkey": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+  "created_at": 1764590095,
+  "kind": 9,
+  "tags": [
+   [
+    "h",
+    "another"
+   ]
+  ],
+  "content": "wrong group",
+  "sig": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+ },
+ "list10009": {
+  "id": "9999999999999999999999999999999999999999999999999999999999999999",
+  "pubkey": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "created_at": 1764590082,
+  "kind": 10009,
+  "tags": [
+   [
+    "group",
+    "studygroup1",
+    "wss://groups.example.com/"
+   ],
+   [
+    "r",
+    "wss://groups.example.com"
+   ],
+   [
+    "group",
+    "bad id!",
+    "wss://groups.example.com"
+   ],
+   [
+    "group",
+    "meshy",
+    "wss://abc.fips"
+   ],
+   [
+    "group",
+    "named",
+    "wss://other.example.com",
+    "Other"
+   ]
+  ],
+  "content": "",
+  "sig": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+ },
+ "list10009Older": {
+  "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "pubkey": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "created_at": 1764500000,
+  "kind": 10009,
+  "tags": [],
+  "content": "",
+  "sig": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+ },
+ "okAccepted": [
+  "OK",
+  "6666666666666666666666666666666666666666666666666666666666666666",
+  true,
+  ""
+ ],
+ "okRestricted": [
+  "OK",
+  "4444444444444444444444444444444444444444444444444444444444444444",
+  false,
+  "restricted: you are not a member of this group"
+ ],
+ "okAuthRequired": [
+  "OK",
+  "6666666666666666666666666666666666666666666666666666666666666666",
+  false,
+  "auth-required: please authenticate"
+ ],
+ "closedAuthRequired": [
+  "CLOSED",
+  "grp-content",
+  "auth-required: this group is private"
+ ],
+ "fipsRef": "abc.fips'studygroup1"
+}

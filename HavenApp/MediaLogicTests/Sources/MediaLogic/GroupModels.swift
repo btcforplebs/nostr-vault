@@ -1,1 +1,1 @@
-../../../HavenApp/Models/GroupModels.swift
+../../../HavenApp/Models/Groups/GroupModels.swift
