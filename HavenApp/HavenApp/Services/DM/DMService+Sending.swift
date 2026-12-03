@@ -45,6 +45,7 @@ extension DMService {
     func sendDM(content: String, to recipientHexPubkey: String, useNIP04: Bool = false, at stamp: Int64? = nil) async throws {
         // Checked on the plaintext, before either encryption (SecretKeyLeak).
         guard !SecretKeyLeak.containsSecretKey(content) else { throw SecretKeyLeak.Blocked() }
+        try Self.refuseRoom(recipientHexPubkey)
         if useNIP04 {
             try await sendNIP04DM(content: content, to: recipientHexPubkey)
         } else {
@@ -56,11 +57,20 @@ extension DMService {
     /// in the sealed rumor's tags, and this device keeps it as its `#nv-dm=` link. `stamp` (from
     /// DMMultiAttach.nextStamp) puts it a second after the words or file before it, so a run sorts in order.
     func sendDMFile(url: URL, encrypted: DMFile.Encrypted, mime: String, to recipientHexPubkey: String, at stamp: Int64? = nil) async throws {
+        try Self.refuseRoom(recipientHexPubkey)
         let shown = DMFile.link(DMFile.Sealed(url: url, key: encrypted.key, nonce: encrypted.nonce, x: encrypted.x,
                                               ox: encrypted.ox, mime: mime))
         try await sendNIP17DM(content: url.absoluteString, to: recipientHexPubkey, rumorKind: 15,
                               fileTags: DMFile.tags(encrypted, mime: mime), shown: shown,
                               rumorTimestamp: stamp)
+    }
+
+    /// A group chat (DMRoom) id is not a pubkey: sending "to" it would go
+    /// nowhere. Replies to everyone in it come with the next step (plan §4).
+    static func refuseRoom(_ recipient: String) throws {
+        guard DMRoom.isRoom(recipient) else { return }
+        throw NSError(domain: "DMService", code: -1,
+                      userInfo: [NSLocalizedDescriptionKey: "Replying to a group chat isn't available yet."])
     }
 
     /// Send a NIP-17 encrypted DM (default, recommended)

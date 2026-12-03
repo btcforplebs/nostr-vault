@@ -530,7 +530,10 @@ struct ConversationRow: View {
     }
 
     private var counterpartyName: String {
-        counterpartyProfile?.shownName ?? String(conversation.id.prefix(8)) + "…"
+        if DMRoom.isRoom(conversation.id) {
+            return DMRoomAvatar.title(DMRoom.members(conversation.id), profiles: nostrService.profiles)
+        }
+        return counterpartyProfile?.shownName ?? String(conversation.id.prefix(8)) + "…"
     }
 
     private var lastMessagePreview: String {
@@ -557,8 +560,12 @@ struct ConversationRow: View {
     var body: some View {
         HStack(spacing: 14) {
             ZStack(alignment: .topTrailing) {
-                AvatarView(url: counterpartyProfile?.pictureURL, pubkey: conversation.id, size: 52, load: loadPicture)
-                    .clipShape(Circle())
+                if DMRoom.isRoom(conversation.id) {
+                    DMRoomAvatar(members: DMRoom.members(conversation.id), profiles: nostrService.profiles, load: loadPicture)
+                } else {
+                    AvatarView(url: counterpartyProfile?.pictureURL, pubkey: conversation.id, size: 52, load: loadPicture)
+                        .clipShape(Circle())
+                }
 
                 if hasUnread {
                     Circle()
@@ -610,7 +617,7 @@ struct ConversationRow: View {
         .contentShape(Rectangle())
         // A name, not `abcd1234…`, for someone whose profile isn't loaded
         // yet (B6). Queued and batched by NostrService.
-        .onAppear { nostrService.fetchMissingProfiles(for: [conversation.id]) }
+        .onAppear { nostrService.fetchMissingProfiles(for: DMRoom.members(conversation.id)) }
     }
 }
 
