@@ -1,0 +1,56 @@
+package com.nostrvault.data.model.groups
+
+/**
+ * The account's kind 10009 (NIP-51 "simple groups"): the groups it is in, as
+ * `["group", <id>, <relay>, <name>?]` tags. It is the source of truth for the
+ * Groups section, so a group joined in another client shows up in NV with no
+ * action. Apple twin: Models/Groups/GroupList10009.swift.
+ */
+object GroupList10009 {
+    /** One `group` entry: where the group is, and the name the list gave it. */
+    data class Entry(val ref: GroupRef, val name: String?)
+
+    /**
+     * The newest of several copies of the list, by NIP-01's rule for
+     * replaceable events: later `created_at` wins, and on a tie the lower id.
+     * Copies by another author or of another kind are ignored.
+     */
+    fun newest(events: List<GroupWireEvent>, author: String): GroupWireEvent? {
+        val me = author.lowercase()
+        return events
+            .filter { it.kind == GroupKinds.SIMPLE_GROUPS_LIST && it.pubkey == me }
+            .minWithOrNull(compareByDescending<GroupWireEvent> { it.createdAt }.thenBy { it.id })
+    }
+
+    /**
+     * The groups a list names, in its order. A tag that doesn't parse (a
+     * `.fips` relay, a bad id, no relay) is skipped, as is a second tag for the
+     * same group: one bad entry from another client must not hide the rest.
+     */
+    fun entries(event: GroupWireEvent, allowLoopbackWs: Boolean = false): List<Entry> =
+        entries(event.tags, allowLoopbackWs)
+
+    /** The same reading for bare tags (the app's own saved copy of the list). */
+    fun entries(tags: List<List<String>>, allowLoopbackWs: Boolean = false): List<Entry> {
+        val seen = HashSet<GroupRef>()
+        return tags.filter { it.size >= 3 && it[0] == "group" }.mapNotNull { tag ->
+            val ref = GroupRef.make(tag[2], tag[1], allowLoopbackWs).refOrNull() ?: return@mapNotNull null
+            if (!seen.add(ref)) return@mapNotNull null
+            Entry(ref, tag.getOrNull(3)?.trim()?.ifEmpty { null })
+        }
+    }
+
+    /** `["group", id, relay, name?]` for each entry, in order. */
+    fun tags(entries: List<Entry>): List<List<String>> =
+        entries.map { e -> listOf("group", e.ref.groupId, e.ref.relayUrl) + listOfNotNull(e.name) }
+
+    /**
+     * The rows to show: the published list without the groups left here, then
+     * groups joined here that it doesn't have yet. Joins and leaves made on
+     * this device count until the published list catches up with them.
+     */
+    fun merged(remote: List<Entry>, joins: List<Entry>, leaves: Set<GroupRef>): List<Entry> {
+        val seen = HashSet<GroupRef>()
+        return (remote + joins).filter { it.ref !in leaves && seen.add(it.ref) }
+    }
+}

@@ -1,0 +1,111 @@
+package com.nostrvault.data.model.groups
+
+/**
+ * NIP-29 group values shown by the Messages tab (groups rebuild D1,
+ * RESEARCH/NV_GROUPS_REBUILD_PLAN_2026_12_03.md). Restored in spirit from the
+ * October GroupService parsing (f20bc9d6f^) and trimmed: members and admins
+ * are read the NIP-29 way (roles are every entry after the pubkey). Pure, so
+ * JVM tests run it. Apple twin: Models/Groups/GroupModels.swift.
+ */
+
+/** Name, picture and about from a kind 39000. */
+data class GroupInfo(
+    val ref: GroupRef,
+    val name: String,
+    val picture: String,
+    val about: String,
+    val isPrivate: Boolean,
+    val isClosed: Boolean,
+) {
+    /** The picture, https only. */
+    val pictureUrl: String? get() = picture.takeIf { it.lowercase().startsWith("https://") }
+
+    companion object {
+        /** The 39000's fields. A 39000 for another group (its `d` differs) is null. */
+        fun from(event: GroupWireEvent, ref: GroupRef): GroupInfo? {
+            if (event.kind != GroupKinds.METADATA || event.firstTagValue("d") != ref.groupId) return null
+            val name = event.firstTagValue("name")?.trim().orEmpty()
+            return GroupInfo(
+                ref = ref,
+                name = name.ifEmpty { ref.groupId },
+                picture = event.firstTagValue("picture").orEmpty(),
+                about = event.firstTagValue("about").orEmpty(),
+                isPrivate = event.tags.any { it.firstOrNull() == "private" },
+                isClosed = event.tags.any { it.firstOrNull() == "closed" },
+            )
+        }
+    }
+}
+
+/** One person in a 39001 (admins, with roles) or 39002 (members). */
+data class GroupMember(val pubkey: String, val roles: List<String>) {
+    companion object {
+        /**
+         * `["p", <pubkey>, <role>, <role>…]` from a 39001 or 39002. Tags that
+         * don't name a 64-hex pubkey are skipped; a pubkey listed twice is kept once.
+         */
+        fun list(event: GroupWireEvent, ref: GroupRef): List<GroupMember>? {
+            if (event.kind != GroupKinds.ADMINS && event.kind != GroupKinds.MEMBERS) return null
+            if (event.firstTagValue("d") != ref.groupId) return null
+            val seen = HashSet<String>()
+            return event.tags.filter { it.size >= 2 && it[0] == "p" }.mapNotNull { tag ->
+                val pubkey = tag[1].lowercase()
+                if (!GroupWireEvent.isHex64(pubkey) || !seen.add(pubkey)) null
+                else GroupMember(pubkey, tag.drop(2).filter { it.isNotEmpty() })
+            }
+        }
+    }
+}
+
+/** A chat message (kind 9) in one group. */
+data class GroupMessage(
+    val id: String,
+    val senderPubkey: String,
+    val content: String,
+    val createdAt: Long,
+    val kind: Int,
+    val isFromMe: Boolean,
+) {
+    companion object {
+        /**
+         * A message of [ref]'s group: its `h` must be the group id. Kinds other
+         * than chat (9) are not shown in v1 (threads, 11/12, are out of scope).
+         */
+        fun from(event: GroupWireEvent, ref: GroupRef, me: String): GroupMessage? {
+            if (event.kind != GroupKinds.CHAT || event.firstTagValue("h") != ref.groupId) return null
+            return GroupMessage(
+                id = event.id,
+                senderPubkey = event.pubkey,
+                content = event.content,
+                createdAt = event.createdAt,
+                kind = event.kind,
+                isFromMe = me.isNotEmpty() && event.pubkey == me.lowercase(),
+            )
+        }
+    }
+}
+
+/**
+ * The messages of one group, oldest first, each id once. Events can arrive
+ * from the history REQ and live, twice, and out of order. Not thread-safe:
+ * one owner mutates it.
+ */
+class GroupTimeline {
+    private val list = ArrayList<GroupMessage>()
+    private val ids = HashSet<String>()
+
+    val messages: List<GroupMessage> get() = list.toList()
+
+    /** Adds [message]; false when it was already there. */
+    fun insert(message: GroupMessage): Boolean {
+        if (!ids.add(message.id)) return false
+        val index = list.indexOfLast { compare(it, message) <= 0 } + 1
+        list.add(index, message)
+        return true
+    }
+
+    operator fun contains(id: String): Boolean = id in ids
+
+    private fun compare(a: GroupMessage, b: GroupMessage): Int =
+        if (a.createdAt != b.createdAt) a.createdAt.compareTo(b.createdAt) else a.id.compareTo(b.id)
+}
