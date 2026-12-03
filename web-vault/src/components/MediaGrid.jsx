@@ -8,6 +8,7 @@ import { useState } from "preact/hooks"
 import { MediaImage } from "./MediaImage.jsx"
 import { imageItem } from "../net/note-media.js"
 import { photoThumb, videoPoster } from "./grid-thumb.js"
+import { liteMedia } from "../net/lite-media.js"
 
 export function MediaGrid({ tiles }) {
   return (
@@ -28,6 +29,8 @@ export function MediaGrid({ tiles }) {
 export function GridPhoto({ item, thumb, author }) {
   const [small, setSmall] = useState(true)
   if (thumb && small) return <img key={thumb} src={thumb} alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onError={() => setSmall(false)} />
+  // Thumbnails only during the guide and on slow links (net/lite-media.js): no thumb, a plain tile; the note has it.
+  if (liteMedia()) return null
   return <MediaImage item={item} author={author} loading="lazy" decoding="async" />
 }
 

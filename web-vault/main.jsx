@@ -29,6 +29,8 @@ import { NotifyAsk } from "./src/components/NotifyAsk.jsx"
 import { markTourDone, tourDone } from "./src/net/first-run.js"
 import { resumeFirstPublish } from "./src/net/first-publish.js"
 import { feedShown, onFeedShown } from "./src/net/feed-shown.js"
+import { setGuide, guideFor } from "./src/net/lite-media.js"
+import { everyoneLocked } from "./src/net/global-trust.js"
 import { runAndWait, resumeImportJobs } from "./src/net/import-jobs.js"
 import { FeedScreen } from "./src/screens/FeedScreen.jsx"
 import { startNavDepth } from "./src/components/nav-depth.js"
@@ -157,6 +159,9 @@ function App() {
   // Held until a feed has drawn notes (net/feed-shown.js): never a tour card over an empty or failed first feed.
   const [notesShown, setNotesShown] = useState(feedShown)
   useEffect(() => (tour && !notesShown ? onFeedShown(() => setNotesShown(true)) : undefined), [tour, notesShown])
+  // Thumbnails only and no autoplay while in the guide (net/lite-media.js): a new account until its tour is closed,
+  // any account under 5 follows. Set during render so the first notes drawn already read it.
+  setGuide(guideFor({ tourOpen: tour, locked: !!account?.loaded && everyoneLocked(account.follows ?? [], session?.pubkey) }))
   const openNow = useRef(null)
   // A key made here whose sealed copy this browser can't open any more: the password opens its ncryptsec again.
   const [locked, setLocked] = useState(false)

@@ -91,7 +91,7 @@ export function NoteText(props) {
         const label = s.replace(/^https?:\/\//, "")
         return <a key={i} href={s} target="_blank" rel="noopener noreferrer">{label.slice(0, 48)}{label.length > 48 ? "…" : ""}</a>
       })}
-      {media.length > 0 && <NoteMedia items={media} author={author} />}
+      {media.length > 0 && <NoteMedia items={media} author={author} tags={tags} />}
       {cards.map(url => <LinkCard key={url} url={url} load={images} />)}
     </div>
   )

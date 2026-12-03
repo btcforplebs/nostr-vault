@@ -7,6 +7,8 @@ import { Chevron, InlineVideo } from "./MediaParts.jsx"
 import { MediaImage } from "./MediaImage.jsx"
 import { pageOf, scrollToPage } from "./pager.js"
 import { useSmallSrc } from "./small-image.js"
+import { LitePicture, LiteVideo } from "./LiteMedia.jsx"
+import { liteMedia } from "../net/lite-media.js"
 
 // Vite only: the node tests load this file without a CSS loader, and there import.meta.env is undefined.
 if (import.meta.env) import("../styles/media.css")
@@ -14,14 +16,15 @@ if (import.meta.env) import("../styles/media.css")
 const MAX_DOTS = 10 // past this the "2/14" counter says it; a row of dots wouldn't fit
 
 /** `items`: [{ url, type: "image" | "video", width?, height?, x? }] (noteMedia); `author`: the note's pubkey, whose
- *  10063 may name a mesh vault for a photo its server can't serve (MediaImage). */
-export function NoteMedia({ items, author }) {
+ *  10063 may name a mesh vault for a photo its server can't serve (MediaImage). `tags`: the note's, for the imeta
+ *  thumbs drawn while media is light (net/lite-media.js). */
+export function NoteMedia({ items, author, tags }) {
   const [open, setOpen] = useState(-1)
   return (
     <div class="media-box">
       {items.length === 1
-        ? <div class="media-one"><MediaItem item={items[0]} author={author} onOpen={() => setOpen(0)} /></div>
-        : <MediaCarousel items={items} author={author} onOpen={setOpen} />}
+        ? <div class="media-one"><MediaItem item={items[0]} author={author} tags={tags} onOpen={() => setOpen(0)} /></div>
+        : <MediaCarousel items={items} author={author} tags={tags} onOpen={setOpen} />}
       {open >= 0 && <MediaLightbox items={items} author={author} start={open} onClose={() => setOpen(-1)} />}
     </div>
   )
@@ -31,7 +34,9 @@ export function NoteMedia({ items, author }) {
 const MAX_H = 400
 const slot = el => ({ w: el?.parentElement?.clientWidth || el?.clientWidth || 0, h: MAX_H })
 
-function MediaItem({ item, author, onOpen, fit = "contain" }) {
+function MediaItem({ item, author, tags, onOpen, fit = "contain" }) {
+  // Thumbnails only and no autoplay during the guide and on slow links (net/lite-media.js, Logen go ee12548d).
+  if (liteMedia()) return item.type === "video" ? <LiteVideo item={item} tags={tags} /> : <LitePicture item={item} tags={tags} author={author} onOpen={onOpen} />
   if (item.type === "video") return <InlineVideo src={item.url} minimize={{ meta: { author } }} />
   return <MediaPicture item={item} author={author} onOpen={onOpen} fit={fit} />
 }
@@ -49,7 +54,7 @@ function MediaPicture({ item, author, onOpen, fit }) {
   )
 }
 
-function MediaCarousel({ items, author, onOpen }) {
+function MediaCarousel({ items, author, tags, onOpen }) {
   const track = useRef(), [at, setAt] = useState(0), n = items.length
   const go = i => scrollToPage(track.current, i, n)
   return (
@@ -57,7 +62,7 @@ function MediaCarousel({ items, author, onOpen }) {
       <div class="media-track" ref={track} onScroll={() => setAt(pageOf(track.current))}>
         {items.map((it, i) => (
           <div key={it.url} class="media-slide" role="group" aria-roledescription="slide" aria-label={`${i + 1} of ${n}`}>
-            <MediaItem item={it} author={author} onOpen={() => onOpen(i)} fit="cover" />
+            <MediaItem item={it} author={author} tags={tags} onOpen={() => onOpen(i)} fit="cover" />
           </div>
         ))}
       </div>
