@@ -19,7 +19,10 @@ export function deskModeFor(width) {
 export const SPLIT = new Set(["feed", "profile", "vault", "messages", "notifications", "bookmarks", "emoji"])
 export const FULL = new Set(["wot", "relay", "settings", "accounts", "wallet", "apps"])
 
+import { isPeerId } from "../net/dm-room.js"
+
 const HEX = /^[0-9a-f]{64}$/
+const safeDecode = s => { try { return decodeURIComponent(s) } catch { return "" } }
 
 /** "#/vault/notes?note=x" -> { route: "vault", arg: "notes", path: "vault/notes", params } */
 export function parseHash(hash = "") {
@@ -54,7 +57,7 @@ export function deskRedirect(hash, lastList) {
   // A link's ?text= (Message seller) goes along, for the napplet to type in (B9; it used to be dropped here).
   // A group's chat (groups W2) opens beside Messages too.
   if (route === "group" && arg) { try { return withParam("#/messages", "group", decodeURIComponent(arg)) } catch { return null } }
-  if (route === "dm" && HEX.test(arg)) return withParam(withParam(parseHash(lastList ?? "").path === "messages/requests" ? lastList : "#/messages", "dm", arg), "text", params.get("text") || null)
+  if (route === "dm" && isPeerId(safeDecode(arg))) return withParam(withParam(parseHash(lastList ?? "").path === "messages/requests" ? lastList : "#/messages", "dm", safeDecode(arg)), "text", params.get("text") || null)
   return null
 }
 
@@ -64,7 +67,7 @@ export function phoneRedirect(hash) {
   const note = params.get("note"), dm = params.get("dm"), group = params.get("group")
   if (note && HEX.test(note)) return `#/thread/${note}`
   if (group) return `#/group/${encodeURIComponent(group)}`
-  if (dm && HEX.test(dm)) return `#/dm/${dm}${params.get("text") ? `?text=${encodeURIComponent(params.get("text"))}` : ""}`
+  if (dm && isPeerId(dm)) return `#/dm/${dm}${params.get("text") ? `?text=${encodeURIComponent(params.get("text"))}` : ""}`
   return null
 }
 

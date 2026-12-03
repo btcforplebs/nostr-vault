@@ -29,14 +29,15 @@ test("inbox row as the iPhone's: unread dot on the face, accent time, count only
 
 test("their bubbles carry their face (DMThreadView), and a stranger's picture still waits", () => {
   const conv = readFileSync(new URL("../src/screens/ConversationScreen.jsx", import.meta.url), "utf8")
-  assert.match(conv, /<div key=\{m\.id\} data-id=\{m\.id\} class="dm-line"><span class="dm-face"><Avatar pubkey=\{peer\} size=\{28\} load=\{follows\} \/><\/span>\{bubble\}<\/div>/)
+  // The sender's face (in a room, net/dm-room.js, each bubble's own sender), loaded only for someone you follow.
+  assert.match(conv, /<div key=\{m\.id\} data-id=\{m\.id\} class="dm-line"><span class="dm-face"><Avatar pubkey=\{m\.from\} size=\{28\} load=\{followsPk\(m\.from\)\} \/><\/span>\{bubble\}<\/div>/)
   assert.match(conv, /return m\.from === me \? bubble :/, "your own bubbles have no face")
-  assert.match(conv, /const follows = ctx\.account\.follows\.includes\(peer\)/)
+  assert.match(conv, /const followsPk = pk => ctx\.account\.follows\.includes\(pk\)/)
 })
 
 // B12 (Messages UX check 2026-11-18): an unread row is read as its name, message and time with the count added,
 // not as just "3 unread" (an aria-label on the link replaced everything inside it).
 test("inbox: an unread row's count is added for screen readers, never instead of the row", () => {
   assert.doesNotMatch(src, /aria-label=\{unread \? `\$\{unread\} unread`/)
-  assert.match(src, /<AuthorName pubkey=\{c\.peer\} \/>\{unread > 0 && <span class="sr-only">, \{unread\} unread<\/span>\}/)
+  assert.match(src, /<PeerName id=\{c\.peer\} \/>\{unread > 0 && <span class="sr-only">, \{unread\} unread<\/span>\}/)
 })

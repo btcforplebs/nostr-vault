@@ -2,6 +2,8 @@
 // page has already opened. The query never leaves the page: nothing here asks a relay, a search server or the signer.
 
 /** Lower case, accents and extra spaces folded, so "Zoë" finds "zoe" and "  meet  up" finds "meet up". */
+import { membersOf } from "./dm-room.js"
+
 export const fold = (s = "") => String(s).normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\s+/g, " ").trim()
 
 /**
@@ -22,7 +24,7 @@ export function searchChats(list, messages, query, nameOf = () => "") {
   const out = []
   for (const c of list) {
     const hit = byPeer.get(c.peer) ?? null
-    if (hit || fold(nameOf(c.peer)).includes(q)) out.push({ ...c, hit })
+    if (hit || membersOf(c.peer).some(pk => fold(nameOf(pk)).includes(q))) out.push({ ...c, hit })
   }
   return out
 }

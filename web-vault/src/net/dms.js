@@ -23,6 +23,7 @@ import { fileContentOf, isFileLink, isVideoLink } from "./dm-file.js"
 import { assertNoSecretKey, containsSecretKey, secretKeyError } from "./secret-key-leak.js"
 import { dmHiddenPeers } from "./dm-muted.js"
 import { clean } from "./clean-mode.js"
+import { convHidden, deliverToRoom, isPeerId, isRoom, membersOf, roomNotDelivered, roomOf, sealRoom, sendMembers } from "./dm-room.js"
 
 const HEX64 = /^[0-9a-f]{64}$/
 const now = () => Math.floor(Date.now() / 1000)
@@ -40,9 +41,9 @@ export function cryptoFor(session, { ext, signer } = {}) {
 }
 
 /** The kind 14 the other person reads (or a kind 15 file message, `tags` its file tags after the p): unsigned, its id
- *  computed like any event's. */
+ *  computed like any event's. `peer` is one pubkey, or a room's members (one p each, dm-room.js). */
 export function rumorFor(me, peer, content, created_at = now(), { kind = 14, tags = [] } = {}) {
-  const rumor = { kind, pubkey: me, created_at, tags: [["p", peer], ...tags], content }
+  const rumor = { kind, pubkey: me, created_at, tags: [...[peer].flat().map(pk => ["p", pk]), ...tags], content }
   return { ...rumor, id: getEventHash(rumor) }
 }
 
@@ -91,9 +92,9 @@ export async function unwrap(wrap, crypto, me) {
     // A kind 15 file message (dm-file.js) is kept as its link with what opens it; one that names no https file isn't a message.
     const content = rumor.kind === 15 ? fileContentOf(rumor) : rumor.content
     if (content === null) return null
-    const names = (rumor.tags ?? []).some(t => t[0] === "p" && t[1] === me)
-    // Mine: the other person is the p tag, or me for a note to self. Theirs: a rumor that doesn't name me isn't mine.
-    const peer = rumor.pubkey === me ? (pTag(rumor.tags, me) ?? (names ? me : null)) : names ? rumor.pubkey : null
+    // Filed by everyone in it but me (dm-room.js): one other person is their pubkey, more is a room. A note to self
+    // is me; a rumor that doesn't name me isn't mine.
+    const peer = roomOf(rumor, me)
     if (!peer) return null
     return { id: wrap.id, from: rumor.pubkey, peer, content, at: dmTime(rumor.created_at), legacy: false }
   } catch (e) { return passOn(e) }
@@ -460,7 +461,7 @@ export function watchMessages({ vault, session, signer }, relays, { crypto, chat
 
 /** A conversation as its screen draws it: with a blocked person, only the user's own messages (their messages are hidden,
  *  as the screen says; bug hunt 2026-11-05 #4). */
-export const threadShown = (messages, peer, { blocked = new Set(), me } = {}) => thread(messages, peer).filter(m => !blocked.has(peer) || m.from === me)
+export const threadShown = (messages, peer, { blocked = new Set(), me } = {}) => thread(messages, peer).filter(m => m.from === me || !blocked.has(m.from))
 
 /** Conversations, newest first, blocked people and those who wrote a muted word (dm-muted.js) left out.
  *  -> [{ peer, last, count }] */
@@ -468,7 +469,8 @@ export function conversations(messages, blocked = new Set()) {
   const hidden = dmHiddenPeers(messages, blocked)
   const byPeer = new Map()
   for (const m of messages.values()) {
-    if (hidden.has(m.peer)) continue
+    // In a room, a blocked member's own messages are hidden (threadShown), so they never make its last line either.
+    if (convHidden(m.peer, hidden) || hidden.has(m.from)) continue
     const c = byPeer.get(m.peer)
     if (!c) byPeer.set(m.peer, { peer: m.peer, last: m, count: 1 })
     else { c.count++; if (m.at > c.last.at) c.last = m }
@@ -559,7 +561,7 @@ const lookupFor = ctx => uniq([...ctx.account.relays.read, ...ctx.account.relays
 /** A conversation opened: look both people's DM relays up now, so its first Send doesn't wait on them. */
 export function warmDmRelays(ctx, peer) {
   const lookup = lookupFor(ctx), fallback = ctx.account.relays.write
-  for (const pk of uniq([peer, ctx.session.pubkey])) cachedDmRelays(pk, lookup, { fallback }).catch(() => {})
+  for (const pk of uniq([...membersOf(peer), ctx.session.pubkey])) cachedDmRelays(pk, lookup, { fallback }).catch(() => {})
 }
 
 /** The first of `promises` to fulfil; rejects only once all of them have. */
@@ -569,21 +571,27 @@ const firstOk = promises => new Promise((ok, no) => {
   for (const p of promises) p.then(ok, () => { if (--left === 0) no(new Error("none took it")) })
 })
 
-export async function sendMessage(ctx, peer, text, { crypto, query, chat, publish = (urls, ev, opts) => pool.publish(urls, ev, opts), drop = dropRelay, wait, prepare, preview, file = null } = {}) {
+export async function sendMessage(ctx, peer, text, { crypto, query, chat, publish = (urls, ev, opts) => pool.publish(urls, ev, opts), drop = dropRelay, wait, prepare, preview, file = null, room = null } = {}) {
   const me = ctx.session.pubkey
   const c = crypto ?? cryptoFor(ctx.session, { signer: ctx.signer })
   if (c.reason) throw sendError(`Can't send: ${c.reason}`)
   // A secret key in the message: refused before any bubble shows it (net/secret-key-leak.js); the screens keep the words.
   if (containsSecretKey(text)) throw secretKeyError()
+  // A room (dm-room.js): its members checked again. `room` is a Try again after a partial send: the same rumor (same
+  // id, same time) to the members it missed only, never to the whole room.
+  const members = isRoom(peer) ? sendMembers(peer, me) : null
+  if (members?.reason) throw sendError(members.reason)
+  if (room && (!members || !room.only?.length || !room.only.every(pk => members.includes(pk)))) throw sendError(SEND_FAILED.other)
   const pid = `pending:${++pendingSeq}`
-  const at = now()
+  const at = room?.rumor.created_at ?? now()
   let shown = { id: pid, from: me, peer, content: preview ?? text, at, legacy: false, pending: true }
   putMessage(me, pid, shown)
   // `again`: a photo that never uploaded is uploaded again on Try again; once it has, the message with its link is resent.
+  // A room bubble keeps who it missed (`missed`, the screen names them) and resends to them alone.
   const fail = (err, content, again = {}) => {
     const failed = sendFailure(err)
-    putMessage(me, pid, { ...shown, content: again.preview ?? content, pending: false, failed, resend: () => { dropFailed(pid); return sendMessage(ctx, peer, again.file ? "" : content, { crypto, query, chat, publish, drop, wait, ...again }) } })
-    throw err?.fixed ? err : sendError(failed)
+    putMessage(me, pid, { ...shown, content: again.preview ?? content, pending: false, failed, ...(again.room ? { missed: again.room.only } : {}), resend: () => { dropFailed(pid); return sendMessage(ctx, peer, again.file ? "" : content, { crypto, query, chat, publish, drop, wait, ...again }) } })
+    throw Object.assign(sendError(failed), { failedId: pid })
   }
   let content = text
   // What the bubble says for the file once its words are out: (video) for a video (the preview names it), else (photo).
@@ -594,7 +602,8 @@ export async function sendMessage(ctx, peer, text, { crypto, query, chat, publis
     try { const got = await prepare(); if (got && typeof got === "object") file = got; else content = got } catch (e) { return fail(sendError(e?.fixed ? e.message : `The ${word} didn't upload, so nothing was sent.`), text, { prepare, preview }) }
   }
   let rumor
-  if (file) {
+  if (room) rumor = room.rumor
+  else if (file) {
     // A photo is a kind 15 file message of its own (dm-file.js): its words, if any, go first as a kind 14, and the
     // photo one second after so it sorts below them. A failure past here keeps the upload: Try again resends `file`.
     const words = content.trim()
@@ -602,24 +611,15 @@ export async function sendMessage(ctx, peer, text, { crypto, query, chat, publis
       try { await sendMessage(ctx, peer, words, { crypto: c, query, chat, publish, drop, wait }) } catch (e) { return fail(e, "", { file, preview: fileOnly }) }
       putMessage(me, pid, (shown = { ...shown, content: fileOnly }))
     }
-    rumor = rumorFor(me, peer, file.content, words ? Math.max(at, now()) + 1 : at, { kind: 15, tags: file.tags })
+    rumor = rumorFor(me, members ?? peer, file.content, words ? Math.max(at, now()) + 1 : at, { kind: 15, tags: file.tags })
     content = file.shown
-  } else rumor = rumorFor(me, peer, content, at)
-  const again = file ? { file, preview: fileOnly } : {}
+  } else rumor = rumorFor(me, members ?? peer, content, at)
+  // A room's Try again keeps its rumor whatever failed: a signer refusal included, it resends to the same people.
+  const again = room ? { room } : file ? { file, preview: fileOnly } : members ? { room: { rumor, only: members } } : {}
   const env = { signer: ctx.signer, crypto: c, me }
   const lookup = lookupFor(ctx)
   // Tests hand in `query`: those look up afresh; the app uses the kept lookups.
   const relaysOf = pk => query ? dmRelaysFor(pk, lookup, { query, fallback: ctx.account.relays.write }) : cachedDmRelays(pk, lookup, { fallback: ctx.account.relays.write })
-  const self = peer === me
-  let theirs, mine, toMe, toThem
-  try {
-    ;[theirs, mine] = await Promise.all([relaysOf(peer), relaysOf(me)])
-  } catch { return fail(sendError(SEND_FAILED.other), content, again) }
-  try {
-    // Both seals at once, as the iPhone makes both wraps concurrently.
-    ;[toMe, toThem] = await Promise.all([wrapFor(rumor, env, me), self ? null : wrapFor(rumor, env, peer)])
-    if (self) toThem = toMe
-  } catch (e) { return fail(e?.fixed ? e : sendError(e?.wrongAccount ? WRONG_ACCOUNT : e?.unreachable ? SEND_FAILED.unreachable : SEND_FAILED.signer), content, again) }
   const send = (urls, ev, to) => {
     const ms = wait ?? (ctx.session.method === "nip46" ? PUBLISH_WAIT.nip46 : PUBLISH_WAIT.other)
     const asked = new Set() // relays that asked for AUTH on this send
@@ -635,25 +635,57 @@ export async function sendMessage(ctx, peer, text, { crypto, query, chat, publis
     })
     return { first: firstOk(each), all }
   }
-  // Their wrap first: the self-copy goes out only once a recipient relay took theirs, so a refused message never
-  // comes back from my own relay looking sent. It goes the moment the first one does, not after the slowest.
-  // 3 relays of one source each way (W-O5); your own extra DM relays (Settings) are your choice and stay on top.
-  const mineUrls = uniq([...dmSendRelays(mine, { keepLocal: true }), ...extraRelays()])
-  const toThemSend = send(self ? mineUrls : dmSendRelays(theirs), toThem, "them")
-  const delivered = await toThemSend.first.then(() => true, () => false)
-  if (!delivered) {
-    const n = (await toThemSend.all).length
-    return fail(sendError(`Not delivered: none of their ${n} relay${n === 1 ? "" : "s"} took it.`), content, again)
+  const self = peer === me
+  let mine, toMe, toThemAll, theirWrapIds = []
+  if (members) {
+    // A room: every wrap sealed first, one signer request at a time, then each member's wrap to that member's relays.
+    const to = room?.only ?? members
+    let sealed
+    try { sealed = await sealRoom(rumor, to, me, pk => wrapFor(rumor, env, pk)) } catch (e) { return fail(e?.fixed ? e : sendError(e?.wrongAccount ? WRONG_ACCOUNT : e?.unreachable ? SEND_FAILED.unreachable : SEND_FAILED.signer), content, again) }
+    toMe = sealed.self
+    const mineP = Promise.resolve(relaysOf(me)).catch(() => null)
+    const r = await deliverToRoom(sealed.wraps, relaysOf, (list, ev, pk) => send(dmSendRelays(list), ev, pk))
+    // Sent only when everyone has it (Apple DMRoomDelivery). Otherwise the bubble names who it missed, and Try again
+    // goes to them alone. Your own copy waits too: sent earlier, it would show a half-sent message as sent on your
+    // other devices.
+    if (r.missed.length) return fail(sendError(roomNotDelivered(r.missed, to.length)), content, { room: { rumor, only: r.missed } })
+    mine = await mineP
+    if (!mine) return fail(sendError(SEND_FAILED.other), content, again)
+    toThemAll = r.all
+    theirWrapIds = [...sealed.wraps.values()].map(w => w.id)
+  } else {
+    let theirs, toThem
+    try {
+      ;[theirs, mine] = await Promise.all([relaysOf(peer), relaysOf(me)])
+    } catch { return fail(sendError(SEND_FAILED.other), content, again) }
+    try {
+      // Both seals at once, as the iPhone makes both wraps concurrently.
+      ;[toMe, toThem] = await Promise.all([wrapFor(rumor, env, me), self ? null : wrapFor(rumor, env, peer)])
+      if (self) toThem = toMe
+    } catch (e) { return fail(e?.fixed ? e : sendError(e?.wrongAccount ? WRONG_ACCOUNT : e?.unreachable ? SEND_FAILED.unreachable : SEND_FAILED.signer), content, again) }
+    // Their wrap first: the self-copy goes out only once a recipient relay took theirs, so a refused message never
+    // comes back from my own relay looking sent. It goes the moment the first one does, not after the slowest.
+    // 3 relays of one source each way (W-O5); your own extra DM relays (Settings) are your choice and stay on top.
+    const toThemSend = send(self ? uniq([...dmSendRelays(mine, { keepLocal: true }), ...extraRelays()]) : dmSendRelays(theirs), toThem, "them")
+    const delivered = await toThemSend.first.then(() => true, () => false)
+    if (!delivered) {
+      const n = (await toThemSend.all).length
+      return fail(sendError(`Not delivered: none of their ${n} relay${n === 1 ? "" : "s"} took it.`), content, again)
+    }
+    toThemAll = toThemSend.all
+    theirWrapIds = [toThem.id]
   }
-  // Delivered: the bubble is the real message now; the rest (other relays, the self-copy, Haven) finishes behind it.
-  opened.add(toMe.id); opened.add(toThem.id)
+  const mineUrls = uniq([...dmSendRelays(mine, { keepLocal: true }), ...extraRelays()])
+  // Delivered: the bubble is the real message now, under its own copy's wrap id (an echo of that wrap is skipped by
+  // id, never matched by text); the rest (other relays, the self-copy, Haven) finishes behind it.
+  opened.add(toMe.id); for (const id of theirWrapIds) opened.add(id)
   if (state.pubkey === me) {
     const sent = { id: toMe.id, from: me, peer, content, at: dmTime(rumor.created_at), legacy: false }
     state.messages.delete(pid); state.messages.set(toMe.id, sent); kept?.add(sent); state = { ...state }; changed()
   }
   const mineSend = self ? null : send(mineUrls, toMe, "me")
   const stored = (chat ?? chatStore(ctx.vault)).event(toMe).catch(() => {})
-  const relays = [...(await toThemSend.all), ...(mineSend ? await mineSend.all : [])]
+  const relays = [...(await toThemAll), ...(mineSend ? await mineSend.all : [])]
   await stored
   return { relays }
 }
@@ -661,7 +693,7 @@ export async function sendMessage(ctx, peer, text, { crypto, query, chat, publis
 const timeout = ms => new Promise((_, reject) => setTimeout(() => reject(new Error("relay didn't answer")), ms))
 
 /** "#/dm/<hex>" -> hex, else null. */
-export const peerOf = (hash = location.hash) => /^#\/?dm\/([0-9a-f]{64})$/.exec(hash)?.[1] ?? null
+export const peerOf = (hash = location.hash) => { const id = /^#\/?dm\/([^?/]+)$/.exec(hash)?.[1] ?? null; return isPeerId(id) ? id : null }
 
 /** The inbox row's last line, as DMInboxView's lastMessagePreview: the first 60 characters, "…" past them, and
  *  "No message content" for an empty message. Runs of white space are one space (the row is one line here). */

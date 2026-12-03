@@ -14,6 +14,7 @@ import { SettingsScreen } from "../screens/SettingsScreen.jsx"
 import { ComposeScreen, ProfileScreen, PersonScreen, NotificationsScreen, ThreadScreen, MessagesScreen, ConversationScreen, GroupChatScreen, VaultScreen, AccountsScreen, WalletScreen, WotScreen, BookmarksScreen, EmojiScreen, ReaderPane, WotPane, MessagesPane, SettingsPane } from "../screens/lazy-screens.js"
 import { drawsHere as settingsInNapplet } from "../napplet/settings-answer.js"
 import { nappletsOn } from "../napplet/flag.js"
+import { isPeerId } from "../net/dm-room.js"
 import { readerOpenFor } from "../napplet/reader-intents.js"
 import { NAPPLET_KEY_EVENT, READER_CMD_EVENT, ROW_CMDS } from "../napplet/napplet-keys.js"
 import { compose } from "../net/actions.js"
@@ -71,7 +72,7 @@ export function DesktopShell({ ctx, mode, hash, lastList }) {
   const other = view.route === "profile" && HEX.test(view.arg) && view.arg !== me
   const side = sideOf(view.route, other)
   const note = HEX.test(view.params.get("note") ?? "") ? view.params.get("note") : null
-  const dm = HEX.test(view.params.get("dm") ?? "") ? view.params.get("dm") : null
+  const dm = isPeerId(view.params.get("dm")) ? view.params.get("dm") : null
   const group = view.params.get("group") || null // a group's chat beside Messages (groups W2)
 
   // The desktop's pages are the napplets (plan step 11). Your own profile (plan step 5) is the Feed's Reader opened to it,

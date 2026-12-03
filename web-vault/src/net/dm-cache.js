@@ -10,6 +10,7 @@
 //   doesn't write it back.
 import { loadSession } from "../session.js"
 import { dmTime } from "./dm-time.js"
+import { isPeerId } from "./dm-room.js"
 
 const KEY = "nv-dm-cache"
 const HEX64 = /^[0-9a-f]{64}$/
@@ -31,7 +32,7 @@ export const WRITE_AFTER = 1500
 export const cacheKey = me => `${KEY}:${me}`
 const bytes = s => new TextEncoder().encode(JSON.stringify(s)).length // as it travels in a JSON string
 const row = m => [m.id, m.from, m.peer, m.content, m.at, m.legacy ? 1 : 0]
-const fromRow = r => Array.isArray(r) && HEX64.test(r[0] ?? "") && HEX64.test(r[1] ?? "") && HEX64.test(r[2] ?? "") && typeof r[3] === "string" && Number.isFinite(r[4])
+const fromRow = r => Array.isArray(r) && HEX64.test(r[0] ?? "") && HEX64.test(r[1] ?? "") && isPeerId(r[2]) && typeof r[3] === "string" && Number.isFinite(r[4])
   ? { id: r[0], from: r[1], peer: r[2], content: r[3], at: dmTime(r[4]), legacy: r[5] === 1 } : null
 const chunkText = (me, c) => JSON.stringify({ v: 1, me, m: c.m, j: c.j })
 const timeout = ms => new Promise((_, no) => setTimeout(() => no(new Error("timed out")), ms))

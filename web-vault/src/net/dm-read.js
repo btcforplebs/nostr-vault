@@ -5,6 +5,8 @@
 // names both people on every relay that holds it.
 // The first time an account opens Messages here `before` is now, so years of history don't arrive as unread. Past
 // MAX_READ_IDS the oldest ids go and `before` moves up past them, so they stay read.
+import { convHidden } from "./dm-room.js"
+
 const KEY = me => `nv-dm-read:${me}`
 export const MAX_READ_IDS = 2000
 const now = () => Math.floor(Date.now() / 1000)
@@ -58,7 +60,7 @@ export const isUnread = (m, me, r) => m.from !== me && m.at >= r.before && !r.re
 export function unreadCounts(messages, me, blocked = new Set(), opts) {
   const r = readState(me, opts)
   const out = new Map()
-  for (const m of messages.values()) if (!blocked.has(m.peer) && isUnread(m, me, r)) out.set(m.peer, (out.get(m.peer) ?? 0) + 1)
+  for (const m of messages.values()) if (!convHidden(m.peer, blocked) && !blocked.has(m.from) && isUnread(m, me, r)) out.set(m.peer, (out.get(m.peer) ?? 0) + 1)
   return out
 }
 

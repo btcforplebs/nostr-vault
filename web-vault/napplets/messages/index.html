@@ -45,6 +45,7 @@
   .b.mine { align-self: flex-end; background: var(--mine); color: var(--on-accent); }
   .b.failed { outline: 1px solid var(--danger); }
   .b time { display: block; font-size: 11px; opacity: .65; margin-top: 2px; }
+  .b .from { display: block; font-size: 12px; opacity: .8; margin-bottom: 2px; }
   .day { align-self: center; color: var(--muted); font-size: 12px; margin: 8px 0 2px; }
   .compose { position: sticky; bottom: 0; display: flex; gap: 8px; align-items: flex-end; padding: 10px 12px 104px; background: var(--bg); border-top: 1px solid var(--hair); }
   .compose textarea { flex: 1; resize: none; min-height: 42px; max-height: 160px; background: var(--s2); border: 1px solid var(--hair); border-radius: 20px; padding: 10px 14px; }
@@ -103,6 +104,10 @@
 
 // ---- pure (test/napplet-messages.test.mjs loads this block) ----
 const HEX = /^[0-9a-f]{64}$/
+// A room (several people, the shell's net/dm-room.js): "room:<a>,<b>,…", a reply goes to every member.
+const ROOM = /^room:[0-9a-f]{64}(?:,[0-9a-f]{64})+$/
+const isRoomId = id => ROOM.test(id ?? "")
+const membersIn = id => (isRoomId(id) ? id.slice(5).split(",") : [id])
 const B32 = "qpzry9x8gf2tvdw0s3jn54khce6mua7l"
 /** "npub1…" or "nprofile1…" or 64 hex -> hex pubkey, else null. */
 function pubkeyOf(input) {
@@ -210,6 +215,7 @@ let me = "", convs = [], showReq = false, open = null, msgs = [], cursor = null,
 let query = "", found = null, items = [], pending = null
 const pics = new Map(), labels = new Map(), follows = new Map()
 const nameOf = pk => labels.get(pk) || `${pk.slice(0, 10)}…`
+const titleOf = id => membersIn(id).map(nameOf).join(", ")
 const hue = pk => parseInt(pk.slice(0, 6), 16) % 360
 
 function avatar(node, pk, url) {
@@ -228,7 +234,7 @@ async function loadList() {
   } catch (e) { $("status").textContent = `Can't read your messages here: ${e.message}` }
   if (query) await search(); else drawList()
 }
-function learn(c) { const p = c.participants[0]; if (!p) return; if (p.label) labels.set(p.pubkey, p.label); follows.set(p.pubkey, !!c.follows) }
+function learn(c) { for (const p of c.participants ?? []) { if (p.label) labels.set(p.pubkey, p.label); follows.set(p.pubkey, !!(p.follows ?? c.follows)) } }
 // Search (the classic page's): names and message text, on this device; the shell searches what it has already opened.
 let searchSeq = 0
 async function search() {
@@ -246,7 +252,7 @@ function askName(pk) {
   n.dm.conversations({ ids: [pk] }).then(page => {
     const c = page.conversations[0]; if (!c) return
     learn(c)
-    if (open === pk) { $("tname").textContent = nameOf(pk); if (c.participants[0].avatar && $("tav").tagName !== "IMG") avatar($("tav"), pk, c.participants[0].avatar); drawThread(false) }
+    if (open === pk) { $("tname").textContent = titleOf(pk); if (c.participants[0].avatar && $("tav").tagName !== "IMG") avatar($("tav"), pk, c.participants[0].avatar); drawThread(false) }
   }).catch(() => {})
 }
 function drawList() {
@@ -261,9 +267,9 @@ function drawList() {
     const pk = c.participants[0].pubkey, li = el("li"), b = el("button", "row"), av = el("div", "av"), who = el("div", "who"), meta = el("div", "meta")
     avatar(av, pk, c.participants[0].avatar)
     const shown = c.hit ?? c.last // a search hit shows the matching message instead of the last one
-    who.append(el("b", "", nameOf(pk)), el("span", "", `${shown?.senderPubkey === me ? "You: " : ""}${previewOf(shown?.content ?? "")}`))
+    who.append(el("b", "", titleOf(c.id)), el("span", "", `${shown?.senderPubkey === me ? "You: " : ""}${previewOf(shown?.content ?? "")}`))
     meta.append(el("span", "", c.updatedAt ? ago(c.updatedAt) : "")); if (c.unread) meta.append(el("span", "badge", String(c.unread)))
-    b.append(av, who, meta); b.onclick = () => openThread(pk, c.participants[0].avatar)
+    b.append(av, who, meta); b.onclick = () => openThread(c.id, c.participants[0].avatar)
     li.append(b); return li
   }) : [el("li", "empty", q ? `Nothing in your ${showReq ? "requests" : "messages"} matches “${q}”.` : showReq ? "No requests. Messages from people you don't follow land here." : "No messages yet. Start one with New.")]))
 }
@@ -276,7 +282,7 @@ $("tReq").onclick = () => { showReq = true; clearSearch(); $("tInbox").setAttrib
 let callSeq = 0
 async function drawCalls() {
   const at = open, seq = ++callSeq
-  const st = at && n.intent ? await n.intent.invoke("napplet:call/state", { payload: { pubkey: at } }).then(r => (r?.ok ? r.data : null)).catch(() => null) : null
+  const st = at && !isRoomId(at) && n.intent ? await n.intent.invoke("napplet:call/state", { payload: { pubkey: at } }).then(r => (r?.ok ? r.data : null)).catch(() => null) : null
   if (seq !== callSeq || at !== open) return
   const v = callsView(st)
   $("calls").hidden = v.hidden; $("voiceBtn").disabled = $("videoBtn").disabled = v.disabled
@@ -293,11 +299,11 @@ $("videoBtn").onclick = () => ring("video")
 function show(which) { for (const s of ["inbox", "new", "thread"]) $(s).hidden = s !== which; scrollTo(0, which === "thread" ? document.body.scrollHeight : 0) }
 async function openThread(pk, url) {
   open = pk; msgs = []; cursor = null; drawn = new Map()
-  $("tname").textContent = nameOf(pk); avatar($("tav"), pk, url || convs.find(c => c.id === pk)?.participants[0].avatar)
+  $("tname").textContent = titleOf(pk); avatar($("tav"), membersIn(pk)[0], url || convs.find(c => c.id === pk)?.participants[0].avatar)
   $("bubbles").replaceChildren(el("div", "day", "Loading…")); $("text").value = ""; clearPhoto(); $("tnote").hidden = true; syncSend()
   $("calls").hidden = true; $("callNote").hidden = true; drawCalls()
   show("thread")
-  if (!labels.has(pk)) askName(pk)
+  if (!isRoomId(pk) && !labels.has(pk)) askName(pk)
   // A fast A -> B open: A's page may come back after B's opened. Only the chat still open draws (B12).
   let page
   try { page = await n.dm.messages({ conversationId: pk, limit: 50 }) } catch (e) { if (open !== pk) return; msgs = []; $("bubbles").replaceChildren(el("div", "day", `Couldn't open it: ${e.message}`)); return }
@@ -326,13 +332,14 @@ function drawThread(toEnd) {
     if (waiting.has(m.id)) continue
     const d = dayOf(m.createdAt); if (d !== day) { day = d; out.push(el("div", "day", d)) }
     const mine = m.senderPubkey === me
-    const key = bubbleKey(m, mine || follows.get(open))
+    const key = bubbleKey(m, mine || follows.get(m.senderPubkey))
     const had = drawn.get(key)
     if (had) { keep.set(key, had); out.push(had); continue }
     const b = el("div", `b${mine ? " mine" : ""}${m.status === "failed" ? " failed" : ""}`)
     b.dataset.id = m.id
-    fill(b, m.content, mine || follows.get(open))
-    b.append(el("time", "", m.status === "failed" ? (m.retrying ? "Sending again…" : "Not sent") : new Date(m.createdAt * 1000).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })))
+    if (!mine && isRoomId(open)) b.append(el("b", "from", nameOf(m.senderPubkey))) // a room: whose message it is
+    fill(b, m.content, mine || follows.get(m.senderPubkey))
+    b.append(el("time", "", m.status === "failed" ? (m.retrying ? "Sending again…" : `Not sent${m.missed?.length ? ` to ${m.missed.map(nameOf).join(", ")}` : ""}`) : new Date(m.createdAt * 1000).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })))
     // The classic thread's "Not sent · Try again · Remove" (ConversationScreen.jsx).
     if (m.status === "failed" && mine && !m.retrying) {
       const row = el("div", "again"), go = el("button", "", "Try again"), rm = el("button", "", "Remove")
@@ -438,7 +445,7 @@ function addFiles(files) {
 /** ✕ on one: gone from the row; a failed one the shell kept is removed there too (its bubble would come back). */
 function removeItem(x) {
   items = items.filter(y => y !== x); URL.revokeObjectURL(x.url); drawItems()
-  if (x.failedId && open) n.dm.send({ recipients: [open], conversationId: open, content: "", retry: x.failedId, discard: true }).catch(() => {})
+  if (x.failedId && open) n.dm.send({ recipients: membersIn(open), conversationId: open, content: "", retry: x.failedId, discard: true }).catch(() => {})
 }
 function clearPhoto() { for (const x of items) URL.revokeObjectURL(x.url); items = []; drawItems() }
 $("pick").onclick = () => $("file").click()
@@ -463,7 +470,7 @@ async function tryAgain(m, discard = false) {
     return
   }
   m.retrying = !discard; drawThread(false)
-  const r = await n.dm.send({ recipients: [to], conversationId: to, content: "", retry: m.id, ...(discard ? { discard: true } : {}) }).catch(e => ({ ok: false, error: e.message, message: null }))
+  const r = await n.dm.send({ recipients: membersIn(to), conversationId: to, content: "", retry: m.id, ...(discard ? { discard: true } : {}) }).catch(e => ({ ok: false, error: e.message, message: null }))
   if (open !== to) return
   msgs = msgs.filter(x => x.id !== m.id)
   if (r.message && !r.message.removed) msgs = mergeThread(msgs, [r.message])
@@ -488,8 +495,8 @@ async function sendNow() {
     let r
     try {
       r = x?.failedId
-        ? await n.dm.send({ recipients: [to], conversationId: to, content: "", retry: x.failedId })
-        : await n.dm.send({ recipients: [to], conversationId: to, content: words, ...(ph ? { photo: ph } : {}) })
+        ? await n.dm.send({ recipients: membersIn(to), conversationId: to, content: "", retry: x.failedId })
+        : await n.dm.send({ recipients: membersIn(to), conversationId: to, content: words, ...(ph ? { photo: ph } : {}) })
     } catch (err) { r = { ok: false, message: null, error: err?.message } }
     const kept = !r.ok && !!r.message?.id && !/^(failed|refused):/.test(r.message.id)
     pending = null
@@ -553,8 +560,8 @@ $("go").onclick = () => { const pk = pubkeyOf($("to").value); if (pk) openThread
   n.intent?.onDelivery?.(d => {
     if (d?.archetype !== "dm") return
     if (d.action === "calls") { drawCalls(); return } // a call started or ended, or a block: the shell's call/state again
-    if (d.action === "refresh") { loadList().then(() => { if (!open) return; $("tname").textContent = nameOf(open); if (!labels.has(open)) askName(open) }); return }
-    const pk = d?.payload?.pubkey; if (!HEX.test(pk ?? "")) return
+    if (d.action === "refresh") { loadList().then(() => { if (!open) return; $("tname").textContent = titleOf(open); if (!isRoomId(open) && !labels.has(open)) askName(open) }); return }
+    const pk = d?.payload?.pubkey; if (!HEX.test(pk ?? "") && !isRoomId(pk)) return
     openThread(pk) // clears the box at once: a link's words (Message seller) go in after, typed in, never sent (B9)
     const t = d.payload.text
     if (typeof t === "string" && t) { $("text").value = t.slice(0, 20000); syncSend(); $("text").dispatchEvent(new Event("input")) }

@@ -60,6 +60,7 @@ import { NotifyWatch } from "./src/components/useNotifyWatch.js"
 import { LiveRingHost } from "./src/components/LiveRingHost.jsx"
 import { CallOverlay } from "./src/components/calls/CallOverlay.jsx"
 import { isDashboardOpen } from "./src/net/dashboard-route.js"
+import { isPeerId } from "./src/net/dm-room.js"
 
 // The old napplet preview switch (?napplets=1 in a bookmark, the stored tick) is gone: the layout decides (plan step 11).
 forgetOldSwitch()
@@ -74,8 +75,10 @@ if (BOX && globalThis.location) {
 /** A group chat's address part (#/group/<encoded relay'id>), decoded; "" when it doesn't decode. */
 const safeDecode = s => { try { return decodeURIComponent(s) } catch { return "" } }
 const routeOf = () => {
-  const [r, arg = ""] = location.hash.replace(/^#\/?/, "").split(/[?]/)[0].split("/")
-  return ROUTES.includes(r) && ((r !== "thread" && r !== "dm") || /^[0-9a-f]{64}$/.test(arg)) && (r !== "profile" || !arg || /^[0-9a-f]{64}$/.test(arg)) ? { route: r, arg } : { route: "feed", arg: "" }
+  const [r, raw = ""] = location.hash.replace(/^#\/?/, "").split(/[?]/)[0].split("/")
+  // A conversation is a pubkey or a room of several (src/net/dm-room.js: "room:<a>,<b>", maybe percent-encoded).
+  const arg = r === "dm" ? safeDecode(raw) : raw
+  return ROUTES.includes(r) && (r !== "thread" || /^[0-9a-f]{64}$/.test(arg)) && (r !== "dm" || isPeerId(arg)) && (r !== "profile" || !arg || /^[0-9a-f]{64}$/.test(arg)) ? { route: r, arg } : { route: "feed", arg: "" }
 }
 
 // The address the page opened with, before the desktop layout rewrites it: a shared post's link carries its relay

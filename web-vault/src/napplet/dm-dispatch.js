@@ -28,6 +28,7 @@ import { seesPrivate } from "./policy.js"
 import { conversations, threadShown } from "../net/dms.js"
 import { splitConversations } from "../net/dm-trust.js"
 import { searchChats } from "../net/dm-search.js"
+import { isPeerId, isRoom, membersOf } from "../net/dm-room.js"
 
 const HEX = /^[0-9a-f]{64}$/
 export const PAGE = 50, MAX_PAGE = 200, MAX_TEXT = 20000, MAX_DM_SUBS = 4, MAX_QUERY = 200, MAX_IDS = 20
@@ -44,6 +45,7 @@ export const statusOf = m => (m.failed ? "failed" : m.pending ? "sent" : null)
 export const dmMessage = (m, me) => ({
   id: m.id, conversationId: m.peer, senderPubkey: m.from, createdAt: m.at, content: String(m.content ?? ""),
   status: m.failed ? "failed" : m.from === me ? "sent" : "received",
+  ...(m.failed && m.missed?.length ? { missed: [...m.missed] } : {}), // a room message: who it didn't reach
 })
 const page = (n, fallback = PAGE) => Math.min(Number.isInteger(n) && n > 0 ? n : fallback, MAX_PAGE)
 const offset = c => { const n = Number(c); return Number.isInteger(n) && n >= 0 ? n : 0 }
@@ -78,6 +80,9 @@ export function dmHandler({ grant, who, deps, push }) {
     const p = deps.profile(pk)
     return { pubkey: pk, ...(p?.name ? { label: String(p.name).slice(0, 80) } : {}), ...(/^https:\/\//i.test(p?.picture ?? "") ? { avatar: p.picture } : {}) }
   }
+  // Closed to sending: the person blocked, or in a room everyone else (a blocked member is still sent to: Apple #2948).
+  const allBlocked = id => { const b = deps.blocked(); return membersOf(id).every(pk => b.has(pk)) }
+  const nameOfConv = id => membersOf(id).map(pk => deps.profile(pk)?.name ?? "").filter(Boolean).join(", ")
   const line = x => ({ content: String(x.content ?? "").slice(0, 160), senderPubkey: x.from, createdAt: x.at })
 
   async function peoplePage(m) {
@@ -99,10 +104,12 @@ export function dmHandler({ grant, who, deps, push }) {
     const { requests } = splitConversations(list, all, deps.me, deps.trusted())
     const isRequest = new Set(requests.map(c => c.peer))
     const unread = deps.unread(all)
+    // A room (net/dm-room.js) is a "group" of its members, each with whether you follow them (their picture loads).
     const row = c => ({
-      id: c.peer, kind: "direct", participants: [participant(c.peer)],
+      id: c.peer, kind: isRoom(c.peer) ? "group" : "direct",
+      participants: isRoom(c.peer) ? membersOf(c.peer).map(pk => ({ ...participant(pk), follows: !!deps.follows(pk) })) : [participant(c.peer)],
       unread: unread.get(c.peer) ?? 0, updatedAt: c.last?.at ?? 0,
-      request: isRequest.has(c.peer), follows: !!deps.follows(c.peer), last: c.last ? line(c.last) : null,
+      request: isRequest.has(c.peer), follows: membersOf(c.peer).some(pk => !!deps.follows(pk)), last: c.last ? line(c.last) : null,
       ...(c.hit ? { hit: line(c.hit) } : {}),
     })
     // These people, with or without messages (a new conversation's name and face); a blocked one isn't offered.
@@ -119,7 +126,7 @@ export function dmHandler({ grant, who, deps, push }) {
   }
 
   function messagesPage(m) {
-    if (!HEX.test(m.conversationId ?? "")) return refuse(m, "unknown conversation")
+    if (!isPeerId(m.conversationId)) return refuse(m, "unknown conversation")
     const list = threadShown(deps.messages(), m.conversationId, { blocked: deps.blocked(), me: deps.me })
     const from = offset(m.cursor), n = page(m.limit)
     const end = list.length - from, start = Math.max(0, end - n)
@@ -130,25 +137,34 @@ export function dmHandler({ grant, who, deps, push }) {
 
   async function send(m) {
     const to = Array.isArray(m.recipients) ? [...new Set(m.recipients)] : []
-    if (to.length !== 1 || !HEX.test(to[0])) return refuse(m, "one recipient (a hex pubkey); groups aren't supported yet")
-    if (m.conversationId !== undefined && m.conversationId !== to[0]) return refuse(m, "conversationId must be the recipient")
-    if (m.retry !== undefined) return again(m, to[0])
+    // A room: conversationId names it and the recipients are exactly its members (one wrap each, net/dms.js).
+    const room = isRoom(m.conversationId) ? m.conversationId : null
+    if (room) {
+      const members = membersOf(room)
+      if (!isPeerId(room) || to.length !== members.length || !members.every(pk => to.includes(pk))) return refuse(m, "recipients must be the conversation's members")
+    } else {
+      if (to.length !== 1 || !HEX.test(to[0])) return refuse(m, "one recipient (a hex pubkey), or a conversation's members")
+      if (m.conversationId !== undefined && m.conversationId !== to[0]) return refuse(m, "conversationId must be the recipient")
+    }
+    const peer = room ?? to[0]
+    if (m.retry !== undefined) return again(m, peer)
     const text = typeof m.content === "string" ? m.content.trim() : ""
     const photo = m.photo ?? null
     const video = photo instanceof Blob && /^video\//.test(photo.type)
     if (photo !== null && !(photo instanceof Blob && photo.size > 0 && (video ? photo.size <= MAX_VIDEO : photo.size <= MAX_PHOTO && (!photo.type || /^image\//.test(photo.type)))))
       return refuse(m, "photo: one image (at most 50 MB) or one video (at most 100 MB)")
     if ((!text && !photo) || text.length > MAX_TEXT) return refuse(m, "a message needs text or a photo, text at most 20000 characters")
-    if (deps.blocked().has(to[0])) return refuse(m, "you blocked them")
+    if (allBlocked(peer)) return refuse(m, "you blocked them")
     const shownText = photo ? `${text ? `${text}\n` : ""}(${video ? "video" : "photo"})` : text // as the classic thread shows one in flight
-    if (!grant.firstParty && !(await deps.ask({ napplet: who, what: "dm-send", detail: { to: to[0], name: deps.profile(to[0])?.name ?? "", content: shownText } })))
-      return out(m, { ok: false, message: { id: `refused:${deps.randomId()}`, conversationId: to[0], senderPubkey: deps.me, createdAt: Math.floor(Date.now() / 1000), content: shownText, status: "failed", error: "the user said no" } })
-    await spaced(to[0])
+    if (!grant.firstParty && !(await deps.ask({ napplet: who, what: "dm-send", detail: { to: peer, name: nameOfConv(peer), content: shownText } })))
+      return out(m, { ok: false, message: { id: `refused:${deps.randomId()}`, conversationId: peer, senderPubkey: deps.me, createdAt: Math.floor(Date.now() / 1000), content: shownText, status: "failed", error: "the user said no" } })
+    await spaced(peer)
     try {
-      const sent = await deps.send(to[0], text, photo)
-      return stamped(to[0], out(m, { ok: true, message: dmMessage(sent, deps.me) }))
+      const sent = await deps.send(peer, text, photo)
+      return stamped(peer, out(m, { ok: true, message: dmMessage(sent, deps.me) }))
     } catch (e) {
-      return stamped(to[0], out(m, { ok: false, message: { id: e?.failedId ?? `failed:${deps.randomId()}`, conversationId: to[0], senderPubkey: deps.me, createdAt: Math.floor(Date.now() / 1000), content: shownText, status: "failed", error: String(e?.message ?? e) } }))
+      const kept = e?.failedId ? deps.messages().get(e.failedId) : null
+      return stamped(peer, out(m, { ok: false, message: { ...(kept?.missed?.length ? { missed: [...kept.missed] } : {}), id: e?.failedId ?? `failed:${deps.randomId()}`, conversationId: peer, senderPubkey: deps.me, createdAt: Math.floor(Date.now() / 1000), content: shownText, status: "failed", error: String(e?.message ?? e) } }))
     }
   }
 
@@ -156,21 +172,22 @@ export function dmHandler({ grant, who, deps, push }) {
   async function again(m, peer) {
     const old = typeof m.retry === "string" ? deps.messages().get(m.retry) : null
     if (!old || old.from !== deps.me || !old.failed || old.pending || old.peer !== peer) return refuse(m, "no failed message of yours with that id")
-    if (deps.blocked().has(peer)) return refuse(m, "you blocked them")
+    if (allBlocked(peer)) return refuse(m, "you blocked them")
     if (m.discard === true) { deps.discard(old.id); return out(m, { ok: true, message: { ...dmMessage(old, deps.me), removed: true } }) }
-    if (!grant.firstParty && !(await deps.ask({ napplet: who, what: "dm-send", detail: { to: peer, name: deps.profile(peer)?.name ?? "", content: String(old.content ?? "") } })))
+    if (!grant.firstParty && !(await deps.ask({ napplet: who, what: "dm-send", detail: { to: peer, name: nameOfConv(peer), content: String(old.content ?? "") } })))
       return out(m, { ok: false, message: { ...dmMessage(old, deps.me), error: "the user said no" } })
     await spaced(peer)
     try {
       return stamped(peer, out(m, { ok: true, message: dmMessage(await deps.retry(old.id), deps.me) }))
     } catch (e) {
-      return out(m, { ok: false, message: { ...dmMessage(old, deps.me), id: e?.failedId ?? old.id, status: "failed", error: String(e?.message ?? e) } })
+      const kept = e?.failedId ? deps.messages().get(e.failedId) : null
+      return out(m, { ok: false, message: { ...dmMessage(old, deps.me), ...(kept?.missed?.length ? { missed: [...kept.missed] } : {}), id: e?.failedId ?? old.id, status: "failed", error: String(e?.message ?? e) } })
     }
   }
 
   function subscribe(m) {
     if (subs.size >= MAX_DM_SUBS) return refuse(m, `at most ${MAX_DM_SUBS} subscriptions`)
-    if (m.conversationId !== undefined && !HEX.test(m.conversationId)) return refuse(m, "unknown conversation")
+    if (m.conversationId !== undefined && !isPeerId(m.conversationId)) return refuse(m, "unknown conversation")
     const subscriptionId = deps.randomId()
     const seen = new Set(deps.messages().keys())
     const off = deps.onChange(() => {
@@ -178,7 +195,7 @@ export function dmHandler({ grant, who, deps, push }) {
       for (const [id, msg] of deps.messages()) {
         if (seen.has(id)) continue
         seen.add(id)
-        if (msg.pending || (m.conversationId && msg.peer !== m.conversationId) || (blocked.has(msg.peer) && msg.from !== deps.me)) continue
+        if (msg.pending || (m.conversationId && msg.peer !== m.conversationId) || (blocked.has(msg.from) && msg.from !== deps.me)) continue
         push({ type: "dm.message", subscriptionId, message: dmMessage(msg, deps.me) })
       }
     })
