@@ -132,6 +132,13 @@ class GroupVoiceTest {
         assertNull(GroupVoice.pubkeyFromIdentity(me.take(63)))
     }
 
+    @Test fun foregroundServiceHoldsTheMicOnlyWhileItIsOn() {
+        assertTrue(GroupVoice.foregroundUsesMicrophone(canPublish = true, muted = false, micAllowed = true))
+        assertFalse("muted", GroupVoice.foregroundUsesMicrophone(canPublish = true, muted = true, micAllowed = true))
+        assertFalse("listen-only", GroupVoice.foregroundUsesMicrophone(canPublish = false, muted = false, micAllowed = true))
+        assertFalse("no permission", GroupVoice.foregroundUsesMicrophone(canPublish = true, muted = false, micAllowed = false))
+    }
+
     // ── URLs ──
 
     @Test fun tokenAndProbeUrlsAreAtTheHostRoot() {

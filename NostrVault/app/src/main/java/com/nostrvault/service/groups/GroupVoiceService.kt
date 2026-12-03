@@ -142,7 +142,7 @@ class GroupVoiceService @Inject constructor(
             ref = ref, canPublish = credentials.canPublish, muted = !talk, people = people(r),
             noMicPermission = credentials.canPublish && !micAllowed,
         )
-        GroupVoiceForegroundService.start(context, title(ref), microphone = micAllowed)
+        GroupVoiceForegroundService.start(context, title(ref), GroupVoice.foregroundUsesMicrophone(credentials.canPublish, !talk, micAllowed))
     }
 
     /** Turns the microphone off or on. Does nothing on a listen-only pass. */
@@ -160,8 +160,8 @@ class GroupVoiceService @Inject constructor(
             if (mine != attempt) return@launch
             val now = _state.value as? State.InRoom ?: return@launch
             _state.value = now.copy(muted = if (ok) muted else now.muted, noMicPermission = false, people = people(r))
-            // Granted after joining: the service can now hold the microphone.
-            if (ok && !muted) GroupVoiceForegroundService.start(context, title(now.ref), microphone = true)
+            // The service holds the microphone only while it is on: muted or listening it is mediaPlayback.
+            if (ok) GroupVoiceForegroundService.start(context, title(now.ref), GroupVoice.foregroundUsesMicrophone(now.canPublish, muted, true))
         }
     }
 
