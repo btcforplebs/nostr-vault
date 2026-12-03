@@ -282,13 +282,17 @@ struct HashtagsFeedSection<Row: View, ThreadRow: View>: View {
         VStack(spacing: 10) {
             if model.isLoading {
                 ProgressView()
+                Text(HashtagFeedEmptyText.loading)
+                    .font(.appSubheadline)
+                    .foregroundColor(.secondary)
             } else {
-                Text(everyone ? "No posts in your hashtags yet"
-                              : "No posts in your hashtags from people you follow or your network yet")
+                // Under "Unfiltered" the list is everyone's, so it says so
+                // rather than "from people you follow or your network".
+                Text(HashtagFeedEmptyText.empty(everyone: everyone, screened: screened))
                     .font(.appSubheadline)
                     .foregroundColor(.secondary)
                     .multilineTextAlignment(.center)
-                if !everyone {
+                if HashtagFeedEmptyText.pointsAtShield(everyone: everyone, screened: screened) {
                     Text("The shield above shows everyone.")
                         .font(.appCaption)
                         .foregroundColor(.secondary)
