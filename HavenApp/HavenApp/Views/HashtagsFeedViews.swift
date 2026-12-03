@@ -16,6 +16,7 @@ struct HashtagsFeedSection<Row: View, ThreadRow: View>: View {
     @EnvironmentObject var configService: ConfigService
     @ObservedObject private var feedService = FeedService.shared
     @ObservedObject private var interests = InterestListService.shared
+    @ObservedObject private var guide = FillYourVaultCoordinator.shared
     @StateObject private var model = HashtagFeedModel(tags: [])
     @StateObject private var suggestions = HashtagSuggestionsModel()
     /// The chip narrowing the feed to one tag; nil is All.
@@ -47,6 +48,23 @@ struct HashtagsFeedSection<Row: View, ThreadRow: View>: View {
     /// feed wiped the list under the reader (Tron, 2026-10-08).
     @State private var screenLatched = false
     private var screened: Bool { !everyone && (unfilteredForNewAccount || screenLatched) }
+    /// The guide is up below 5: strangers first, follows capped
+    /// (GuideTopicOrder), and no older pages of follows' backlogs.
+    private var guideOrder: Bool {
+        GuideTopicOrder.applies(phase: guide.phase, follows: guide.meter.count)
+    }
+    /// In the guide, someone followed here after the feed loaded moves out
+    /// of the strangers and under the same 2-post cap at once.
+    private var shownFollows: [FeedNote] {
+        guard guideOrder else { return model.fromFollows }
+        let followed = Set(feedService.followedPubkeys)
+        return GuideTopicOrder.capped(model.fromFollows + model.fromOthers.filter { followed.contains($0.pubkey) }) { $0.pubkey }
+    }
+    private var shownOthers: [FeedNote] {
+        guard guideOrder else { return model.fromOthers }
+        let followed = Set(feedService.followedPubkeys)
+        return model.fromOthers.filter { !followed.contains($0.pubkey) }
+    }
     private var shownTags: [String] {
         if let selected, interests.hashtags.contains(selected) { return [selected] }
         return interests.hashtags
@@ -69,19 +87,12 @@ struct HashtagsFeedSection<Row: View, ThreadRow: View>: View {
                     threadedList
                 } else {
                     LazyVStack(spacing: 12) {
-                        if !model.fromFollows.isEmpty {
-                            sectionHeader("From people you follow")
-                            ForEach(model.fromFollows) { note in
-                                row(note).onAppear { model.rowAppeared(note, in: .follows) }
-                            }
-                            if model.loadingOlder == .follows { olderSpinner }
-                        }
-                        if !model.fromOthers.isEmpty {
-                            if !everyone && !screened { sectionHeader("More from your network") }
-                            ForEach(model.fromOthers) { note in
-                                row(note).onAppear { model.rowAppeared(note, in: .others) }
-                            }
-                            if model.loadingOlder == .others { olderSpinner }
+                        if guideOrder {
+                            othersRows
+                            followsRows
+                        } else {
+                            followsRows
+                            othersRows
                         }
                     }
                 }
@@ -108,6 +119,33 @@ struct HashtagsFeedSection<Row: View, ThreadRow: View>: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text("Your relays didn't answer, so your hashtag list wasn't changed. Try again in a moment.")
+        }
+    }
+
+    @ViewBuilder
+    private var followsRows: some View {
+        let notes = shownFollows
+        if !notes.isEmpty {
+            sectionHeader("From people you follow")
+            ForEach(notes) { note in
+                row(note).onAppear {
+                    // Capped in the guide: paging their backlog would only load hidden posts.
+                    if !guideOrder { model.rowAppeared(note, in: .follows) }
+                }
+            }
+            if model.loadingOlder == .follows { olderSpinner }
+        }
+    }
+
+    @ViewBuilder
+    private var othersRows: some View {
+        let others = shownOthers
+        if !others.isEmpty {
+            if !everyone && !screened { sectionHeader("More from your network") }
+            ForEach(others) { note in
+                row(note).onAppear { model.rowAppeared(note, in: .others) }
+            }
+            if model.loadingOlder == .others { olderSpinner }
         }
     }
 
@@ -254,13 +292,17 @@ struct HashtagsFeedSection<Row: View, ThreadRow: View>: View {
         VStack(spacing: 10) {
             if model.isLoading {
                 ProgressView()
+                Text(HashtagFeedEmptyText.loading)
+                    .font(.appSubheadline)
+                    .foregroundColor(.secondary)
             } else {
-                Text(everyone ? "No posts in your hashtags yet"
-                              : "No posts in your hashtags from people you follow or your network yet")
+                // Under "Unfiltered" the list is everyone's, so it says so
+                // rather than "from people you follow or your network".
+                Text(HashtagFeedEmptyText.empty(everyone: everyone, screened: screened))
                     .font(.appSubheadline)
                     .foregroundColor(.secondary)
                     .multilineTextAlignment(.center)
-                if !everyone {
+                if HashtagFeedEmptyText.pointsAtShield(everyone: everyone, screened: screened) {
                     Text("The shield above shows everyone.")
                         .font(.appCaption)
                         .foregroundColor(.secondary)
@@ -287,27 +329,37 @@ struct HashtagsFeedSection<Row: View, ThreadRow: View>: View {
             guard let note = feedService.findNote(id: id), !blocked.contains(note.pubkey) else { return nil }
             return note
         }
-        let top = threads.filter { $0.entries.contains { followIds.contains($0.note.id) } }
+        let withFollows = threads.filter { $0.entries.contains { followIds.contains($0.note.id) } }
         let rest = threads.filter { !$0.entries.contains { followIds.contains($0.note.id) } }
+        // In the guide: at most 2 conversations per person you follow, below the strangers.
+        let top = guideOrder
+            ? GuideTopicOrder.capped(withFollows) { thread in thread.entries.first { followIds.contains($0.note.id) }?.note.pubkey }
+            : withFollows
         return LazyVStack(spacing: 12) {
+            if guideOrder { threadedRest(rest) }
             if !top.isEmpty {
                 sectionHeader("From people you follow")
                 ForEach(top) { thread in
                     threadRow(thread).onAppear {
-                        if thread.id == top.last?.id { model.reachedEnd(of: .follows) }
+                        if !guideOrder, thread.id == top.last?.id { model.reachedEnd(of: .follows) }
                     }
                 }
                 if model.loadingOlder == .follows { olderSpinner }
             }
-            if !rest.isEmpty {
-                if !everyone && !screened { sectionHeader("More from your network") }
-                ForEach(rest) { thread in
-                    threadRow(thread).onAppear {
-                        if thread.id == rest.last?.id { model.reachedEnd(of: .others) }
-                    }
+            if !guideOrder { threadedRest(rest) }
+        }
+    }
+
+    @ViewBuilder
+    private func threadedRest(_ rest: [FeedThread<FeedNote>]) -> some View {
+        if !rest.isEmpty {
+            if !everyone && !screened { sectionHeader("More from your network") }
+            ForEach(rest) { thread in
+                threadRow(thread).onAppear {
+                    if thread.id == rest.last?.id { model.reachedEnd(of: .others) }
                 }
-                if model.loadingOlder == .others { olderSpinner }
             }
+            if model.loadingOlder == .others { olderSpinner }
         }
     }
 

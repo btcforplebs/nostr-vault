@@ -95,25 +95,24 @@ extension FeedNoteRow {
                             }
                             .padding(.top, 4)
 
+                            // Always two lines tall, with any photo as a small
+                            // square beside them: the same height as the
+                            // skeleton, so the row doesn't move under a tap
+                            // when the parent lands (first-run report, 2026-12-03).
                             let parentFormatted = NostrContentFormatter.format(parent.content, mediaURLs: parent.mediaURLs)
-                            if !parentFormatted.characters.isEmpty {
+                            HStack(alignment: .top, spacing: 8) {
                                 Text(parentFormatted)
                                     .font(.appSystem(size: 14, weight: .regular))
                                     .foregroundColor(Color.ink.opacity(0.7))
-                                    .lineLimit(2)
-                            }
-
-                            if !parent.mediaURLs.isEmpty {
-                                FeedMediaView(
-                                    url: parent.mediaURLs[0],
-                                    maxHeight: 150,
-                                    portraitMaxHeight: 200,
-                                    isThumbnail: false
-                                )
-                                .meshMediaNote(author: parent.pubkey, tags: parent.tags)
-                                .frame(maxWidth: .infinity)
-                                .clipShape(RoundedRectangle(cornerRadius: 8))
-                                .allowsHitTesting(false)
+                                    .lineLimit(2, reservesSpace: true)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                if let first = parent.mediaURLs.first {
+                                    FeedMediaView(url: first, isThumbnail: true)
+                                        .meshMediaNote(author: parent.pubkey, tags: parent.tags)
+                                        .frame(width: ParentPreviewLayout.thumbSide, height: ParentPreviewLayout.thumbSide)
+                                        .clipShape(RoundedRectangle(cornerRadius: 6))
+                                        .allowsHitTesting(false)
+                                }
                             }
                         }
                     }
@@ -168,7 +167,7 @@ extension FeedNoteRow {
                         .padding(.top, 4)
                         Text("Loading the original note so it can be shown above this reply")
                             .font(.appSystem(size: 14, weight: .regular))
-                            .lineLimit(2)
+                            .lineLimit(2, reservesSpace: true)
                     }
                     .redacted(reason: .placeholder)
                     .foregroundColor(Color.platformTertiaryGroupedBackground)
@@ -346,4 +345,12 @@ extension FeedNoteRow {
             }
         }
     }
+}
+
+/// The reply's parent preview above a feed row: a fixed two-line height,
+/// and a photo as a small square beside the text, so the preview landing
+/// never moves the row under a tap (NV_FIRST_RUN_APPLE_2026_12_03 §8).
+enum ParentPreviewLayout {
+    /// Two lines of 14 pt text.
+    static let thumbSide: CGFloat = 36
 }

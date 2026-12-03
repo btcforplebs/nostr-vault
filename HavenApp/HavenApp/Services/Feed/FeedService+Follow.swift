@@ -73,9 +73,10 @@ extension FeedService {
 
     /// - rollback: the list before this edit. If it may not be published at
     ///   all (empty, shrunk past the safety check, or a read-only account),
-    ///   signing fails, or every relay refuses the event, and nothing has
-    ///   changed the list since, it is put back so the screen never shows a
-    ///   follow that was not published.
+    ///   or signing fails, and nothing has changed the list since, it is put
+    ///   back so the screen never shows a follow that can't be published.
+    ///   Slow relays and unconfirmed broadcasts never put it back: the edit
+    ///   is tried again until a relay takes it (FollowSendRetry).
     /// - unfollowFrom: set by a single Unfollow tap; see `ContactManager.mayPublish`.
     func publishContactList(
         rollback: (pTags: [[String]], pubkeys: [String])? = nil,
@@ -133,27 +134,40 @@ extension FeedService {
             guard let self else { return }
             // Never sign the copy loaded at launch: fetch the newest list right
             // now and apply only this tap's change to it (Logen 2026-10-31).
-            let config = ConfigService.shared.config
-            let lookup = await NostrService.shared.lookupNewestReplaceable(
-                kind: 3, for: owner, alsoAsk: ListMerge.editLookupAsk(readRelays: config.readRelays), skipAhead: true)
-            guard owner == ConfigService.shared.activeAccountHexPubkey else { fail(.accountSwitched, nil); return }
-            let base: (tags: [[String]], content: String, createdAt: Int64)
-            let held = Self.lastSignedContactList[owner]
-            let found = ListMerge.followEditBase(lookup, held: held, own: NostrService.ownListRelays(for: owner), createdAt: { $0.created_at })
-            let known = ListMerge.freshKeyBase(found, fresh: fresh, lookup: lookup, held: held, createdAt: { $0.created_at })
-            switch ListMerge.followBase(known, held: held, before: before, after: attempted) {
-            case .noRelayList:
-                fail(.noRelayList, nil)
-                return
-            case .unknown:
-                #if DEBUG
-                print("FeedService: follow list not published — relays didn't answer (\(lookup.answered)/\(lookup.asked))")
-                #endif
-                fail(.didNotAnswer(lookup, own: NostrService.ownListRelays(for: owner)), nil)
-                return
-            case .none: base = ([], "", 0)
-            case .list(let newest): base = (newest.tags, newest.content, newest.created_at)
+            // Too few relays answering never refuses the tap: it stays on
+            // screen and looks again, a little later each time
+            // (FollowSendRetry, Logen 2026-12-03 ee12548d).
+            let required = FeedGuideRequiredStore(store: UserDefaultsTutorialStore()).isRequired(account: owner)
+            var base: (tags: [[String]], content: String, createdAt: Int64)?
+            var attempt = 0
+            while base == nil {
+                if attempt > 0 {
+                    try? await Task.sleep(nanoseconds: UInt64(FollowSendRetry.delay(attempt: attempt) * 1_000_000_000))
+                }
+                attempt += 1
+                guard owner == ConfigService.shared.activeAccountHexPubkey else { fail(.accountSwitched, nil); return }
+                let config = ConfigService.shared.config
+                let lookup = await NostrService.shared.lookupNewestReplaceable(
+                    kind: 3, for: owner, alsoAsk: ListMerge.editLookupAsk(readRelays: config.readRelays), skipAhead: true)
+                guard owner == ConfigService.shared.activeAccountHexPubkey else { fail(.accountSwitched, nil); return }
+                let held = Self.lastSignedContactList[owner]
+                let found = ListMerge.followEditBase(lookup, held: held, own: NostrService.ownListRelays(for: owner), createdAt: { $0.created_at })
+                let known = ListMerge.freshKeyBase(found, fresh: fresh, lookup: lookup, held: held, createdAt: { $0.created_at })
+                let guided = FollowSendRetry.guideBase(known, required: required, lookup: lookup, held: held, createdAt: { $0.created_at })
+                switch FollowSendRetry.step(ListMerge.followBase(guided, held: held, before: before, after: attempted), required: required) {
+                case .noRelayList:
+                    fail(.noRelayList, nil)
+                    return
+                case .wait:
+                    #if DEBUG
+                    print("FeedService: follow list waits — relays didn't answer (\(lookup.answered)/\(lookup.asked)), try \(attempt)")
+                    #endif
+                    continue
+                case .sign(.list(let newest)): base = (newest.tags, newest.content, newest.created_at)
+                case .sign: base = ([], "", 0)
+                }
             }
+            guard let base else { return }
             let tags = ListMerge.contactEdit(base: base.tags, before: before, after: attempted)
             let basePeople = base.tags.filter { $0.count >= 2 && $0[0] == "p" }.count
             let people = tags.filter { $0.count >= 2 && $0[0] == "p" }.count
@@ -182,16 +196,32 @@ extension FeedService {
             self.contactListContent = base.content
             self.recordOwnContactList(event: event)
             self.watchForRebuiltWeb()
-            NostrService.shared.postEvent(event, onBroadcastOutcome: { outcome in
-                // Once a relay took it the key has a follow list, and its load
-                // must find it. Refused everywhere, it still has none: the pass
-                // stays (FreshAccountKeys.settle). Other kinds keep their own.
-                FreshAccountKeys.settle(owner, kind: 3, accepted: outcome == .accepted)
-                guard outcome == .refused else { return }
-                Task { @MainActor in fail(.refused, event.created_at) }
-            })
+            Self.sendContactList(event, owner: owner, attempt: 0)
         }
         Self.contactListPublishTail = publish
+    }
+
+    /// Sends a signed follow list until a relay takes it. Nobody confirming
+    /// (slow relays, our own sockets timing out) never rolls it back: the
+    /// local relay's blaster may well have delivered it. It is sent again
+    /// quietly while it is still the newest list signed here
+    /// (FollowSendRetry, Logen 2026-12-03 ee12548d).
+    @MainActor
+    static func sendContactList(_ event: NostrEvent, owner: String, attempt: Int) {
+        if attempt > 0 {
+            guard FollowSendRetry.resends(eventId: event.id, newestSigned: lastSignedContactList[owner]?.id) else { return }
+        }
+        NostrService.shared.postEvent(event, onBroadcastOutcome: { outcome in
+            // Once a relay took it the key has a follow list, and its load
+            // must find it. Refused everywhere, it still has none: the pass
+            // stays (FreshAccountKeys.settle). Other kinds keep their own.
+            FreshAccountKeys.settle(owner, kind: 3, accepted: outcome == .accepted)
+            guard outcome == .refused else { return }
+            let next = attempt + 1
+            DispatchQueue.main.asyncAfter(deadline: .now() + FollowSendRetry.delay(attempt: next)) {
+                MainActor.assumeIsolated { sendContactList(event, owner: owner, attempt: next) }
+            }
+        })
     }
 
     /// The last follow list signed here per account: the newest copy until
