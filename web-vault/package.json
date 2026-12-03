@@ -15,6 +15,7 @@
     "@scure/base": "2.0.0",
     "hls.js": "^1.7.3",
     "jsqr": "1.4.0",
+    "livekit-client": "2.26.2",
     "nostr-tools": "^2.25.2",
     "nostr-wasm": "0.1.0",
     "preact": "^10.27.2",

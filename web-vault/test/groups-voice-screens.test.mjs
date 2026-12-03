@@ -1,0 +1,78 @@
+// Group audio G5: what the voice bar and the room show (their pure parts), and that joining asks with the account's
+// signer and loads livekit-client only then. The engine side is in groups-voice.test.mjs.
+import test from "node:test"
+import assert from "node:assert/strict"
+import { registerHooks } from "node:module"
+import { readFileSync } from "node:fs"
+import { fileURLToPath } from "node:url"
+import { transformSync } from "rolldown/utils"
+import { generateSecretKey, getPublicKey, finalizeEvent } from "nostr-tools/pure"
+import { groupRef } from "../src/net/group-ref.js"
+import { currentRoom, voiceNet } from "../src/net/groups-voice.js"
+
+registerHooks({
+  load(url, context, next) {
+    if (url.endsWith(".css")) return { format: "module", source: "", shortCircuit: true }
+    if (!url.endsWith(".jsx")) return next(url, context)
+    const path = fileURLToPath(url)
+    const { code, errors } = transformSync(path, readFileSync(path, "utf8"), { jsx: { runtime: "automatic", importSource: "preact" } })
+    if (errors.length) throw new Error(errors.map(e => e.message).join("\n"))
+    return { format: "module", source: code, shortCircuit: true }
+  },
+})
+const { voiceBarLine } = await import("../src/components/GroupVoiceBar.jsx")
+const { roomView, enterVoiceRoom } = await import("../src/screens/GroupVoiceRoom.jsx")
+
+const ref = groupRef("wss://pyramid.example", "talk").ref
+const other = groupRef("wss://pyramid.example", "elsewhere").ref
+const p = c => c.repeat(64)
+
+test("no bar unless the relay's 39000 says there is a room", () => {
+  assert.equal(voiceBarLine(null, ref, null), null)
+  assert.equal(voiceBarLine({ voice: null }, ref, null), null)
+  assert.equal(voiceBarLine({ voice: { hasRoom: false } }, ref, null), null)
+})
+
+test("the bar: who is in it from the 39004, at most five faces, Join; Open when this page is in this room", () => {
+  const here = ["1", "2", "3", "4", "5", "6", "7"].map(p)
+  assert.deepEqual(voiceBarLine({ voice: { hasRoom: true }, voiceHere: null }, ref, null),
+    { label: "Voice room, nobody in it", faces: [], more: 0, inRoom: false })
+  const l = voiceBarLine({ voice: { hasRoom: true }, voiceHere: here }, ref, null)
+  assert.equal(l.label, "7 in the voice room"); assert.equal(l.faces.length, 5); assert.equal(l.more, 2)
+  const room = { ref, phase: "live", here: [p("a"), p("b")] }
+  assert.deepEqual(voiceBarLine({ voice: { hasRoom: true }, voiceHere: [] }, ref, room),
+    { label: "You're in the voice room with 1 other", faces: [p("a"), p("b")], more: 0, inRoom: true })
+  assert.equal(voiceBarLine({ voice: { hasRoom: true }, voiceHere: [] }, other, room).inRoom, false, "another group's room")
+  assert.equal(voiceBarLine({ voice: { hasRoom: true } }, ref, { ...room, phase: "left" }).inRoom, false)
+})
+
+test("the room: listen-only has no Unmute; speakers are marked; another group's room isn't shown", () => {
+  const room = { ref, phase: "live", here: [p("a"), p("b")], speakers: [p("b")], canPublish: false, muted: true, reason: "" }
+  const v = roomView(room, ref)
+  assert.equal(v.listenOnly, true); assert.equal(v.muted, true)
+  assert.deepEqual(v.people, [{ pubkey: p("a"), speaking: false }, { pubkey: p("b"), speaking: true }])
+  assert.equal(roomView(room, other), null)
+  assert.equal(roomView({ ...room, phase: "left" }, ref), null)
+  assert.equal(roomView({ ...room, phase: "failed", reason: "Couldn't connect to the voice room." }, ref).failed, "Couldn't connect to the voice room.")
+})
+
+test("joining: the account signs, livekit-client loads only after a pass, a read-only account loads nothing", async () => {
+  const sk = generateSecretKey(), pk = getPublicKey(sk)
+  const ctx = { session: { pubkey: pk, method: "nip07" }, signer: { signEvent: async t => finalizeEvent(t, sk) } }
+  let loads = 0
+  voiceNet.fetch = async () => ({ status: 403, text: async () => "not allowed to access livekit for this group" })
+  assert.equal(await enterVoiceRoom(ctx, ref, { loadLivekit: async () => { loads++ } }), "Not allowed to access livekit for this group")
+  assert.equal(loads, 0)
+  assert.equal(await enterVoiceRoom({ session: { pubkey: pk, method: "readonly" }, signer: ctx.signer }, ref, { loadLivekit: async () => { loads++ } }),
+    "This account can't sign, so it can't join voice rooms.")
+  assert.equal(loads, 0)
+  const claims = Buffer.from(JSON.stringify({ sub: pk + ":ab", video: { canPublish: false } })).toString("base64url")
+  voiceNet.fetch = async () => ({ status: 200, text: async () => JSON.stringify({ server_url: "wss://lk.example", participant_token: `h.${claims}.s` }) })
+  class Room { constructor() { this.remoteParticipants = new Map(); this.localParticipant = { setMicrophoneEnabled: async () => { throw new Error("listen-only must not open the mic") } } }
+    on() { return this } async connect() {} async disconnect() {} }
+  const livekit = { Room, RoomEvent: {}, Track: { Kind: { Audio: "audio" } } }
+  assert.equal(await enterVoiceRoom(ctx, ref, { loadLivekit: async () => { loads++; return livekit } }), null)
+  assert.equal(loads, 1)
+  assert.equal(currentRoom().state.canPublish, false); assert.equal(currentRoom().state.muted, true)
+  await currentRoom().leave()
+})
