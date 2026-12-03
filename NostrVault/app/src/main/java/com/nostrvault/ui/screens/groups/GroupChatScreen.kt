@@ -54,6 +54,7 @@ import com.nostrvault.data.model.groups.GroupRef
 import com.nostrvault.data.model.groups.GroupSend
 import com.nostrvault.service.groups.GroupSending
 import com.nostrvault.ui.components.AvatarImage
+import com.nostrvault.ui.components.MessageMentionText
 import com.nostrvault.ui.theme.ErrorRed
 import com.nostrvault.ui.theme.LocalNostrVaultColors
 import com.nostrvault.ui.theme.NostrVaultIcons
@@ -79,6 +80,7 @@ fun GroupChatScreen(
     onInfo: () -> Unit,
     onVoiceRoom: () -> Unit,
     onBack: () -> Unit,
+    onProfileClick: (String) -> Unit = {},
     viewModel: GroupsViewModel = hiltViewModel(),
 ) {
     val entries by viewModel.entries.collectAsState()
@@ -180,6 +182,7 @@ fun GroupChatScreen(
                                 sender = if (m.isFromMe) null else m.senderPubkey,
                                 senderName = viewModel.memberName(m.senderPubkey, profiles),
                                 profile = profiles[m.senderPubkey], createdAt = m.createdAt, state = null,
+                                profiles = profiles, onProfileClick = onProfileClick,
                             )
                         }
                         is GroupChatItem.Outgoing -> {
@@ -187,6 +190,7 @@ fun GroupChatScreen(
                             GroupBubble(
                                 text = o.text, fromMe = true, sender = null, senderName = "", profile = null,
                                 createdAt = o.createdAt, state = o.state,
+                                profiles = profiles, onProfileClick = onProfileClick,
                                 onRetry = { viewModel.groups.sending.retry(o.id) },
                                 onRemove = { viewModel.groups.sending.discard(o.id) },
                             )
@@ -263,6 +267,8 @@ private fun GroupBubble(
     state: GroupSend.State?,
     onRetry: (() -> Unit)? = null,
     onRemove: (() -> Unit)? = null,
+    profiles: Map<String, FeedProfile> = emptyMap(),
+    onProfileClick: (String) -> Unit = {},
 ) {
     val colors = LocalNostrVaultColors.current
     val shape = if (fromMe) RoundedCornerShape(18.dp, 18.dp, 6.dp, 18.dp) else RoundedCornerShape(18.dp, 18.dp, 18.dp, 6.dp)
@@ -282,8 +288,10 @@ private fun GroupBubble(
             val bg = if (fromMe) Modifier.background(Brush.linearGradient(listOf(colors.primary, colors.primary.copy(alpha = 0.85f))), shape)
                 else Modifier.background(SecondaryGroupedBg, shape)
             SelectionContainer {
-                Text(
-                    text, color = if (fromMe) OnAccent else PrimaryText, fontSize = 15.sp,
+                // Known people's mentions are tappable names (MessageMentions).
+                MessageMentionText(
+                    text = text, profiles = profiles, onProfileClick = onProfileClick,
+                    color = if (fromMe) OnAccent else PrimaryText, fontSize = 15.sp,
                     // Ours still on the way (or not sent) is dimmed, as on Apple.
                     modifier = Modifier.alpha(if (state == null) 1f else 0.6f).clip(shape).then(bg)
                         .padding(horizontal = 14.dp, vertical = 10.dp),
