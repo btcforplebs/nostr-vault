@@ -2,7 +2,6 @@ package com.nostrvault.ui.components
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
@@ -29,7 +28,6 @@ internal fun TrustWebViewWOTTabBar(
     searchOpen: Boolean,
     onSearch: () -> Unit,
     onList: () -> Unit,
-    search: @Composable ColumnScope.() -> Unit,
     crumbs: List<String>,
     crumbRow: @Composable (Modifier) -> Unit,
     liveRebuild: Boolean,
@@ -61,9 +59,6 @@ internal fun TrustWebViewWOTTabBar(
             onFilter = onFilter,
             liveArcs = liveArcs,
         )
-        if (searchOpen) {
-            search()
-        }
         if (crumbs.size > 1) crumbRow(Modifier.fillMaxWidth())
         WotLivePill(
             caption = when {

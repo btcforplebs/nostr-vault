@@ -59,6 +59,7 @@ private val BAR_HEIGHT = 40.dp
  * into the bar, then the field fades in. The ✕ where the icon was folds it back
  * into the circle before [onClose] runs, so the icon is what's left when it goes.
  * Laid out at full width from the start; only the background and its clip move.
+ * Also the WoT page's search bar ([VaultSearchFrame]), with its own [placeholder].
  */
 @Composable
 internal fun VaultSearchBar(
@@ -68,6 +69,8 @@ internal fun VaultSearchBar(
     /** Runs once the bar has folded back into the icon. */
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    /** The hint while empty, also what TalkBack reads the field as. */
+    placeholder: String = "Search your Vault",
 ) {
     val progress = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
@@ -111,7 +114,7 @@ internal fun VaultSearchBar(
             modifier = Modifier.fillMaxWidth().padding(start = 16.dp),
         ) {
             Box(Modifier.weight(1f).alpha(p)) {
-                if (text.isEmpty()) Text("Search your Vault", color = SecondaryText, fontSize = 16.sp)
+                if (text.isEmpty()) Text(placeholder, maxLines = 1, color = SecondaryText, fontSize = 16.sp)
                 BasicTextField(
                     value = text,
                     onValueChange = onTextChange,
@@ -127,7 +130,7 @@ internal fun VaultSearchBar(
                     modifier = Modifier
                         .fillMaxWidth()
                         .focusRequester(focus)
-                        .semantics { contentDescription = "Search your Vault" },
+                        .semantics { contentDescription = placeholder },
                 )
             }
             if (text.isNotEmpty()) {
