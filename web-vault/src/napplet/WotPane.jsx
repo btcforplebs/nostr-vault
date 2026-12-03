@@ -160,7 +160,7 @@ export function WotPane({ ctx, open = null, root = null, nuke = null }) {
     <main class="screen wot-pane">
       {note && <p class="muted small napplet-note" role="status">{note}</p>}
       <div class="napplet-host wot-host" ref={host} />
-      {finding && <div class="wot-pane-find wot" data-theme="dark"><WotSearch ctx={ctx} web={web} me={me} profilesIn={profilesIn} onPick={pickFound} onClose={() => setFinding(false)} /></div>}
+      {finding && <WotSearch ctx={ctx} web={web} me={me} profilesIn={profilesIn} onPick={pickFound} onClose={() => setFinding(false)} />}
       {nukeTarget && <NuclearPanel key={nukeTarget} ctx={ctx} target={nukeTarget} cut={cut} missing={lists ? missingLists(follows) : 0} />}
     </main>
   )

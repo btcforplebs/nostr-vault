@@ -10,6 +10,7 @@ import { rememberNoteRef } from "../net/note-lookup.js"
 import { visibleNotes, visiblePeople } from "../net/blocks.js"
 import { useBlocks } from "../components/useBlocks.js"
 import { ownPubkeys } from "../session.js"
+import { withoutOwnNotes } from "../net/own-notes.js"
 
 const DEBOUNCE_MS = 300
 const storage = () => globalThis.localStorage
@@ -18,9 +19,10 @@ const storage = () => globalThis.localStorage
  * Search's data, as the screen draws it (and the desktop Reader's Search, napplet/reader-search.js): live results 300 ms
  * after the last key, a pasted profile shown at once, a pasted note opened, Return now. -> { text, setText, found,
  * sources, finished, filter, setFilter, recent, setRecent, submit(onProfile), clear, shown, blocked }. `localFor(text)` ->
- * pubkeys already on hand to show with the people the sources send (the WoT page's own web, WotSearch.jsx).
+ * pubkeys already on hand to show with the people the sources send (the WoT page's own web, WotSearch.jsx). `othersNotes`
+ * leaves out notes by any account signed in here (the WoT page: your own are in the Vault's search, net/own-notes.js).
  */
-export function useSearch(ctx, { localFor } = {}) {
+export function useSearch(ctx, { localFor, othersNotes = false } = {}) {
   const [text, setText] = useState("")
   const [found, setFound] = useState(null) // null | { people: [pubkey], notes: [event], direct? } as the sources answered
   const [sources, setSources] = useState([]) // one chip per source: { id, label, state, count, reason }
@@ -86,7 +88,7 @@ export function useSearch(ctx, { localFor } = {}) {
   // A pasted npub still shows that profile, blocked or not: that is the way to find someone to unblock them.
   const shown = got && shapeResults({
     people: got.direct ? got.people : visiblePeople(uniq([...got.people, ...local]), blocked),
-    notes: visibleNotes(got.notes, blocked),
+    notes: visibleNotes(othersNotes ? withoutOwnNotes(got.notes, [...own, ctx.session.pubkey]) : got.notes, blocked),
   }, text, { me: ctx.session.pubkey, follows: ctx.account.follows, wot, filter: got.direct ? NO_FILTER : filter, fold: !got.direct, profileOf: getProfile, rankCopy: rankCopyFor(ctx.session.pubkey), own })
   return { text, setText, found, sources, finished, filter, setFilter, recent, setRecent, submit, clear, shown, blocked }
 }

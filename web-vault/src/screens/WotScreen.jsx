@@ -232,8 +232,7 @@ export function WotScreen({ ctx, pubkey }) {
           <WotToolbar searchOpen={searchOpen} onSearch={() => { setSearchOpen(!searchOpen); setPicked(null) }} followsBack={followsBackOn} onFollowsBack={flipFollowsBack}
             listOpen={listOpen} onList={() => { setListOpen(!listOpen); setPicked(null); setSearchOpen(false) }} />
         </div>
-        {searchOpen && <WotSearch ctx={ctx} web={web} me={me} profilesIn={profilesIn} onClose={() => setSearchOpen(false)} onPick={pk => { setSearchOpen(false); if (root !== me) goTo(me); setPicked(pk); setCentre(pk) }} />}
-        {crumbs.length > 1 && (
+        {!searchOpen && crumbs.length > 1 && (
           <nav class="wot-crumbs" aria-label="Whose web">
             {crumbs.map((pk, i) => [
               i > 0 && <span key={`${pk}>`} class="wot-crumb-sep" aria-hidden="true">›</span>,
@@ -245,9 +244,11 @@ export function WotScreen({ ctx, pubkey }) {
             ])}
           </nav>
         )}
-        {live && <div class="wot-live" role="status"><span class="wot-spin" aria-hidden="true" />{live}</div>}
-        {(note || hint || noList) && <div class="wot-note" role="status">{note || noList || hint}</div>}
+        {!searchOpen && live && <div class="wot-live" role="status"><span class="wot-spin" aria-hidden="true" />{live}</div>}
+        {!searchOpen && (note || hint || noList) && <div class="wot-note" role="status">{note || noList || hint}</div>}
       </div>
+      {/* The Vault search's window over the globe, under the bar (WotSearch.jsx). */}
+      {searchOpen && <WotSearch ctx={ctx} web={web} me={me} profilesIn={profilesIn} onClose={() => setSearchOpen(false)} onPick={pk => { setSearchOpen(false); if (root !== me) goTo(me); setPicked(pk); setCentre(pk) }} />}
       {middle && <div class="wot-middle" role="status"><span class="wot-spin" aria-hidden="true" />{middle}</div>}
       {listOpen && showing && <WotList ctx={ctx} web={showing.web} layer={showing.root === me ? globeLayerOf(layer) : "everyone"} lit={lit}
         title={showing.root === me ? "Your web" : `${nameOf(showing.root)}'s web`} onClose={() => setListOpen(false)}
