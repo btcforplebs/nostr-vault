@@ -147,12 +147,14 @@ extension TrustWebView {
         #endif
     }
 
+    /// As the Vault's magnifying glass: opens the search, and pressed again
+    /// (or ⌘F) puts the cursor back in the bar. The bar's ✕ is the one way
+    /// to close, so its fold back into the icon always plays.
     func toggleSearch() {
         if searchOpen {
-            closeSearch()
+            NotificationCenter.default.post(name: .havenFocusSearch, object: nil)
         } else {
-            closeCard()
-            withAnimation(Motion.fade) { searchOpen = true }
+            openSearch()
         }
     }
 

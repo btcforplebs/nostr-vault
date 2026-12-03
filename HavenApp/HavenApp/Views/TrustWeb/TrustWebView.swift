@@ -160,7 +160,10 @@ struct TrustWebView: View {
                 globeArea.overlay { globeTutorialAnchor }.overlay {
                     if searchOpen { wotSearchPanel }
                 }.overlay(alignment: .top) {
+                    // The search panel owns the top while it is open.
                     wotTopRows(height: geo.size.height)
+                        .opacity(searchOpen ? 0 : 1)
+                        .allowsHitTesting(!searchOpen)
                         .frame(maxWidth: 560)
                         // The side-panel card owns the trailing edge; the rows
                         // centre in what is left rather than running under it.
@@ -196,6 +199,9 @@ struct TrustWebView: View {
         .toolbarBackground(GlobeSpace.day(appScheme) ? GlobeSpace.dayEdge : GlobeSpace.edge, for: .navigationBar)
         .toolbarBackground(isWOTTab ? .hidden : .visible, for: .navigationBar)
         .toolbarColorScheme(GlobeSpace.day(appScheme) ? .light : .dark, for: .navigationBar)
+        // Search takes the bar's place, as on the Vault: the pills step aside
+        // and the search bar opens where its magnifying glass was.
+        .toolbar(isWOTTab && searchOpen ? .hidden : .automatic, for: .navigationBar)
         #else
         .navigationTitle(centerKey == me ? "Web of Trust" : name(centerKey))
         #endif

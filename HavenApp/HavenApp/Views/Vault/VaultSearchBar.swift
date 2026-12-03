@@ -2,7 +2,7 @@ import SwiftUI
 
 // MARK: - Search bar
 
-/// The Vault's search field. It opens out of the magnifying glass at the top
+/// The Vault's search field, also the WoT page's (`SearchView`). It opens out of the magnifying glass at the top
 /// right: a circle on the trailing edge that widens into the bar, then the
 /// field fades in. The ✕ where the icon was (or Escape on the Mac) folds it
 /// back into the circle before `onClose` runs, so the icon is what's left when it goes.
@@ -11,6 +11,9 @@ import SwiftUI
 /// as in `ChromeMorphCapsule`, so nothing around it relayouts mid-animation.
 struct VaultSearchBar: View {
     @Binding var text: String
+    /// The field's placeholder. The WoT page's global search uses this bar
+    /// too, with its own words.
+    var prompt: LocalizedStringKey = "Search your Vault"
     /// Each change puts the cursor back in the field.
     var focusRequest = 0
     var onSubmit: () -> Void = {}
@@ -28,7 +31,7 @@ struct VaultSearchBar: View {
         let width: CGFloat? = size == .zero ? nil : Self.height + (size.width - Self.height) * progress
         HStack(spacing: 8) {
             HStack(spacing: 8) {
-                TextField("Search your Vault", text: $text)
+                TextField(prompt, text: $text)
                     .textFieldStyle(.plain)
                     .font(.appSystem(size: 16))
                     .focused($focused)
@@ -38,7 +41,7 @@ struct VaultSearchBar: View {
                     #endif
                     .autocorrectionDisabled()
                     .onSubmit(onSubmit)
-                    .accessibilityLabel("Search your Vault")
+                    .accessibilityLabel(Text(prompt))
 
                 if !text.isEmpty {
                     Button { text = "" } label: {
