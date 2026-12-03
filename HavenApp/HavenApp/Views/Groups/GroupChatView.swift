@@ -1,4 +1,5 @@
 import SwiftUI
+import PhotosUI
 
 /// A NIP-29 group's chat (groups rebuild A3): its messages, ours still on
 /// the way, and a composer. Each bubble of ours says Sending… until the
@@ -15,6 +16,9 @@ struct GroupChatView: View {
     @State private var showingVoiceRoom = false
     /// A mentioned person's profile, opened from a bubble.
     @State private var showingProfile: IdentifiableString?
+    /// A photo picked for the group (GroupPhotoSender): uploading, then sent with the words.
+    @State private var photoItem: PhotosPickerItem?
+    @State private var sendingPhoto = false
     @State private var width: CGFloat = 360
     @Environment(\.dismiss) private var dismiss
 
@@ -84,6 +88,11 @@ struct GroupChatView: View {
         // Read while open: what arrives here never lights the Groups tab dot.
         .onChange(of: state?.timeline.messages.last?.id) { _, _ in markSeen() }
         .onChange(of: isListed) { _, listed in if !listed { dismiss() } }
+        .onChange(of: photoItem) { _, item in
+            guard let item else { return }
+            photoItem = nil
+            sendPhoto(item)
+        }
     }
 
     /// The relay's member list, or (hidden or not in yet) whoever has posted here.
@@ -167,6 +176,21 @@ struct GroupChatView: View {
             }
             if groups.canSign {
                 HStack(alignment: .bottom, spacing: 10) {
+                    PhotosPicker(selection: $photoItem, matching: .images) {
+                        Group {
+                            if sendingPhoto {
+                                ProgressView().controlSize(.small)
+                            } else {
+                                Image(systemName: "photo")
+                                    .font(.appSystem(size: 17, weight: .medium))
+                                    .foregroundColor(.accentText)
+                            }
+                        }
+                        .frame(width: 34, height: 34)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(sendingPhoto || sending)
+                    .accessibilityLabel("Send a photo")
                     TextField("Message…", text: $draft, axis: .vertical)
                         .textFieldStyle(.plain)
                         .lineLimit(1...5)
@@ -200,6 +224,22 @@ struct GroupChatView: View {
         .padding(.top, 6)
         .padding(.bottom, 14)
         .background(Color.platformWindowBackground)
+    }
+
+    /// Uploads the picked photo and sends it with whatever is typed.
+    private func sendPhoto(_ item: PhotosPickerItem) {
+        let text = draft
+        draft = ""
+        sendError = nil
+        sendingPhoto = true
+        Task {
+            let picked = DMPickedMedia(source: .pickedPhoto(item, isGIF: false), preview: nil)
+            if let why = await GroupPhotoSender(ref: ref).send(picked, text: text) {
+                sendError = why
+                if draft.isEmpty { draft = text }
+            }
+            sendingPhoto = false
+        }
     }
 
     private func send() {
@@ -261,7 +301,29 @@ private struct GroupBubble: View {
                         .foregroundColor(.secondary)
                         .padding(.horizontal, 6)
                 }
-                Text(CleanMode.shown(MessageBubbleView.linked(text, fromMe: fromMe, names: mentionNames)))
+                content
+                    .messageReactionMenu(enabled: onReact != nil && state == nil, copyText: DMAttachment.split(text).text,
+                                         mine: myReactions, onPick: { onReact?($0) }, onRemove: { onUnreact?($0) })
+                    .messageReactionChips(reactions, me: me, fromMe: fromMe)
+                status
+            }
+            .frame(maxWidth: containerWidth * 0.75, alignment: fromMe ? .trailing : .leading)
+            if !fromMe { Spacer(minLength: 40) }
+        }
+    }
+
+    /// The photos (GroupPhoto: a link on its own line) above the words' bubble.
+    private var content: some View {
+        let split = DMAttachment.split(text)
+        return VStack(alignment: fromMe ? .trailing : .leading, spacing: 4) {
+            ForEach(split.images, id: \.absoluteString) { url in
+                RetryableAsyncImage(url: url, contentMode: .fill, targetSize: CGSize(width: 600, height: 600))
+                    .frame(width: min(240, containerWidth * 0.6), height: min(240, containerWidth * 0.6))
+                    .clipShape(RoundedRectangle(cornerRadius: 14))
+                    .accessibilityLabel("Photo")
+            }
+            if !split.text.isEmpty || split.images.isEmpty {
+                Text(CleanMode.shown(MessageBubbleView.linked(split.text, fromMe: fromMe, names: mentionNames)))
                     .font(.appSystem(size: 15))
                     .foregroundColor(fromMe ? .onAccent : .primary)
                     .tint(fromMe ? Color.onAccent : .havenPurple)
@@ -286,15 +348,9 @@ private struct GroupBubble: View {
                         }
                     )
                     .clipShape(shape)
-                    .opacity(state == nil ? 1 : 0.6)
-                    .messageReactionMenu(enabled: onReact != nil && state == nil, copyText: text, mine: myReactions,
-                                         onPick: { onReact?($0) }, onRemove: { onUnreact?($0) })
-                    .messageReactionChips(reactions, me: me, fromMe: fromMe)
-                status
             }
-            .frame(maxWidth: containerWidth * 0.75, alignment: fromMe ? .trailing : .leading)
-            if !fromMe { Spacer(minLength: 40) }
         }
+        .opacity(state == nil ? 1 : 0.6)
     }
 
     @ViewBuilder

@@ -1,0 +1,1 @@
+../../../HavenApp/Models/Groups/GroupPhoto.swift

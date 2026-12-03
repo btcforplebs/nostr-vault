@@ -13,16 +13,16 @@ extension GroupService {
 
     // MARK: - Chat
 
-    /// Signs and sends a chat message. nil when it went out (its bubble is
+    /// Signs and sends a chat message (`extraTags`: a photo's `imeta`). nil when it went out (its bubble is
     /// in `outgoing`); otherwise why nothing was sent.
     @discardableResult
-    func send(_ text: String, to ref: GroupRef) async -> String? {
+    func send(_ text: String, to ref: GroupRef, extraTags: [[String]] = []) async -> String? {
         let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !body.isEmpty else { return nil }
         guard canSign else { return Self.readOnly }
         guard entries.contains(where: { $0.ref == ref }) else { return "You're not in this group." }
         guard let (event, frame) = await sign(kind: GroupKinds.chat, content: body,
-                                                 tags: GroupFrames.chatTags(ref, mentioning: body, me: account)) else {
+                                                 tags: GroupFrames.chatTags(ref, mentioning: body, me: account) + extraTags) else {
             return Self.notSigned
         }
         outgoing[event.id] = Outgoing(id: event.id, ref: ref, text: body, createdAt: event.createdAt, frame: frame, state: .sending)
