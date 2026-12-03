@@ -101,7 +101,7 @@ class DMInboxViewModel @Inject constructor(
             _isLoading.value = false
 
             // Fetch profiles for all conversation participants
-            val pubkeys = (conversations.value + requests.value).map { it.id }.distinct()
+            val pubkeys = DMRoomNames.people((conversations.value + requests.value).map { it.id })
             nostrService.fetchMissingProfiles(pubkeys)
         }
         // Switching back to an account doesn't reopen what it had open.
@@ -122,7 +122,11 @@ class DMInboxViewModel @Inject constructor(
     /** Read live, so a pane picked under the previous account never opens under this one. */
     fun selectedConversation(): String? = paneSelection.current()
 
-    fun profileFor(pubkey: String): FeedProfile? = profiles.value[pubkey]
+    /** The conversation's person, or a room's first member (DMRoomNames.face). */
+    fun profileFor(id: String): FeedProfile? = profiles.value[DMRoomNames.face(id)]
+
+    /** "Alice, Bob and 2 others" for a room; null for a one-to-one thread. */
+    fun roomTitle(id: String): String? = DMRoomNames.title(id, profiles.value)
 
     fun markAllAsRead() = dmService.markAllAsRead()
 
@@ -145,7 +149,7 @@ class DMInboxViewModel @Inject constructor(
             dmService.refresh()
             kotlinx.coroutines.delay(800)
             // Re-fetch profiles for any newly surfaced conversations.
-            nostrService.fetchMissingProfiles((conversations.value + requests.value).map { it.id }.distinct())
+            nostrService.fetchMissingProfiles(DMRoomNames.people((conversations.value + requests.value).map { it.id }))
             _isRefreshing.value = false
         }
     }
@@ -319,6 +323,7 @@ private fun DMInboxList(
                             ConversationRow(
                                 conversation = conversation,
                                 profile = viewModel.profileFor(conversation.id),
+                                roomTitle = viewModel.roomTitle(conversation.id),
                                 isSelected = conversation.id == selected,
                                 showChevron = showChevrons,
                                 onClick = { onConversationClick(conversation.id) },
@@ -416,6 +421,8 @@ private fun ConversationRow(
     conversation: DMConversation,
     profile: FeedProfile?,
     onClick: () -> Unit,
+    /** A room's members by name (DMRoomNames); null for one person. */
+    roomTitle: String? = null,
     /** The conversation open beside the list on a wide screen. */
     isSelected: Boolean = false,
     showChevron: Boolean = false,
@@ -437,7 +444,7 @@ private fun ConversationRow(
         Box {
             AvatarImage(
                 url = profile?.pictureURL,
-                pubkey = conversation.id,
+                pubkey = DMRoomNames.face(conversation.id),
                 size = 52.dp,
                 displayName = profile?.bestName,
             )
@@ -462,7 +469,7 @@ private fun ConversationRow(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(
-                    text = profile?.bestName ?: (conversation.id.take(8) + "\u2026"),
+                    text = roomTitle ?: profile?.bestName ?: (conversation.id.take(8) + "\u2026"),
                     color = PrimaryText,
                     fontSize = 15.sp,
                     fontWeight = if (hasUnread) FontWeight.Bold else FontWeight.SemiBold,

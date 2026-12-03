@@ -16,11 +16,12 @@ internal object DMInboxSearch {
     ): List<DMConversation> {
         val q = query.trim().lowercase()
         if (q.isEmpty()) return conversations
-        return conversations.filter { matches(it, profileFor(it.id), q) }
+        return conversations.filter { c -> matches(c, com.nostrvault.data.model.DMRoom.members(c.id).map(profileFor), q) }
     }
 
-    private fun matches(conversation: DMConversation, profile: FeedProfile?, q: String): Boolean {
-        val names = listOfNotNull(profile?.displayName, profile?.name, profile?.nip05)
+    /** By any member's names in a room (DMRoom), the one person's in a one-to-one thread. */
+    private fun matches(conversation: DMConversation, profiles: List<FeedProfile?>, q: String): Boolean {
+        val names = profiles.flatMap { listOfNotNull(it?.displayName, it?.name, it?.nip05) }
         if (names.any { it.lowercase().contains(q) }) return true
         return conversation.messages.any { it.content.lowercase().contains(q) }
     }

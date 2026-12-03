@@ -49,6 +49,8 @@ import com.nostrvault.service.DMService.Companion.TAG
                 for (conv in convos) {
                     for (msg in conv.messages) {
                         seenGiftWrapIds.add(msg.id)
+                        // Your own copy of a message sent here is this bubble, not a new one.
+                        msg.selfWrapId?.let { seenGiftWrapIds.add(it) }
                     }
                 }
 

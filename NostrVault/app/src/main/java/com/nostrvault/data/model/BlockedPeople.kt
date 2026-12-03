@@ -16,12 +16,19 @@ object BlockedPeople {
         hexPubkey.isNotEmpty() && hexPubkey.lowercase() in blocked
 
     /**
-     * Conversations are keyed by the other person's hex pubkey. One with a
-     * blocked person is left out, including what you sent them.
+     * Conversations are keyed by the other person's hex pubkey, or by a room's
+     * members ([DMRoom]). One with a blocked person is left out, including what
+     * you sent them; a room only when everyone else in it is blocked (a blocked
+     * member's own messages are hidden in it instead, [visibleInRoom]).
      */
     fun <C> visibleConversations(conversations: List<C>, blocked: Set<String>, counterparty: (C) -> String): List<C> =
         if (blocked.isEmpty()) conversations
-        else conversations.filterNot { isBlocked(counterparty(it), blocked) }
+        else conversations.filterNot { DMRoom.isBlocked(counterparty(it), blocked) }
+
+    /** A room's messages without those a blocked member sent. A one-to-one thread is unchanged. */
+    fun <M> visibleInRoom(conversation: String, messages: List<M>, blocked: Set<String>, sender: (M) -> String): List<M> =
+        if (blocked.isEmpty() || !DMRoom.isRoom(conversation)) messages
+        else messages.filterNot { isBlocked(sender(it), blocked) }
 
     /**
      * Whether an incoming message counts as unread and may notify. Your own

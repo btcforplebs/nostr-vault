@@ -5,7 +5,6 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.serialization.json.*
 import java.util.UUID
-import com.nostrvault.service.DMService.Companion.MAX_SENT_SELF_WRAP_IDS
 import com.nostrvault.service.DMService.Companion.TAG
 
     /**
@@ -132,10 +131,7 @@ import com.nostrvault.service.DMService.Companion.TAG
                     json.parseToJsonElement(selfEvent).jsonObject["id"]
                         ?.jsonPrimitive?.contentOrNull
                 }.getOrNull()?.let {
-                    seenGiftWrapIds.add(it)
-                    // Its relay notification must not announce your own message.
-                    if (sentSelfWrapIds.size > MAX_SENT_SELF_WRAP_IDS) sentSelfWrapIds.clear()
-                    sentSelfWrapIds.add(it)
+                    markOwnSelfWrap(cacheKey, recipientHexPubkey, optimisticId, it)
                 }
 
                 // Their relays first; your own copy (the vault, and your DM inbox

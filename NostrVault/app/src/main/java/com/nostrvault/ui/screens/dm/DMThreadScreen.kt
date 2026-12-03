@@ -86,12 +86,20 @@ class DMThreadViewModel @Inject constructor(
 
     val messages: StateFlow<List<DMMessage>> = dmService.messagesForConversation(counterpartyPubkey)
 
+    /** A conversation with several people (DMRoom): everyone gets each message, and bubbles name their sender. */
+    val isRoom: Boolean = com.nostrvault.data.model.DMRoom.isRoom(counterpartyPubkey)
+
+    /** The person, or a room's first member (its picture in the title). */
     val counterpartyProfile: StateFlow<FeedProfile?> = nostrService.profiles
-        .map { it[counterpartyPubkey] }
+        .map { it[DMRoomNames.face(counterpartyPubkey)] }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     /** Full profile map, for resolving nostr: mentions inside message bodies. */
     val profiles: StateFlow<Map<String, FeedProfile>> = nostrService.profiles
+
+    /** The chat's name for messages about it: the person, or a room's members. */
+    private fun chatName(): String = DMRoomNames.title(counterpartyPubkey, nostrService.profiles.value)
+        ?: DMRoomNames.name(counterpartyPubkey, nostrService.profiles.value)
 
     val myPubkey: String get() = configStore.activeAccountHexPubkey.value
 
@@ -167,7 +175,7 @@ class DMThreadViewModel @Inject constructor(
     init {
         viewModelScope.launch { configStore.activeAccountHexPubkey.collect { onActiveAccount(it) } }
         viewModelScope.launch {
-            nostrService.fetchMissingProfiles(listOf(counterpartyPubkey))
+            nostrService.fetchMissingProfiles(com.nostrvault.data.model.DMRoom.members(counterpartyPubkey))
             dmService.markConversationRead(counterpartyPubkey)
         }
         // Drain any queued (Amber) decrypts while the thread is open so newly
@@ -254,7 +262,7 @@ class DMThreadViewModel @Inject constructor(
                     sendLegacy(text, items.firstOrNull(), account)
                 }
                 if (left && failed > 0) {
-                    val name = nostrService.profiles.value[counterpartyPubkey]?.bestName ?: counterpartyPubkey.take(8)
+                    val name = chatName()
                     notificationManager.showError(DMSendFailure.leftChatMediaFailure(name, failed))
                     tray.discardAll()
                 }
@@ -264,7 +272,7 @@ class DMThreadViewModel @Inject constructor(
                 if (left) {
                     // The chat was left: nowhere to hand it back, so say it didn't go.
                     tray.discardAll()
-                    val name = nostrService.profiles.value[counterpartyPubkey]?.bestName ?: counterpartyPubkey.take(8)
+                    val name = chatName()
                     notificationManager.showError(DMSendFailure.leftChatFailure(name, items.isNotEmpty(), e))
                     return@launchDetached
                 }
@@ -318,6 +326,8 @@ fun DMThreadScreen(
     val messages by viewModel.messages.collectAsState()
     val counterpartyProfile by viewModel.counterpartyProfile.collectAsState()
     val profiles by viewModel.profiles.collectAsState()
+    val isRoom = viewModel.isRoom
+    val roomTitle = if (isRoom) DMRoomNames.title(counterpartyPubkey, profiles) else null
     val isSending by viewModel.isSending.collectAsState()
     val useNIP04 by viewModel.useNIP04.collectAsState()
     val hasNIP04Messages by viewModel.hasNIP04Messages.collectAsState()
@@ -378,18 +388,19 @@ fun DMThreadScreen(
                 title = {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.clickable { onProfileClick(counterpartyPubkey) },
+                        // A room has no one profile to open.
+                        modifier = if (isRoom) Modifier else Modifier.clickable { onProfileClick(counterpartyPubkey) },
                     ) {
                         // iOS: a 28pt avatar with the generated fallback, name in 15 semibold.
                         AvatarImage(
                             url = counterpartyProfile?.pictureURL,
-                            pubkey = counterpartyPubkey,
+                            pubkey = DMRoomNames.face(counterpartyPubkey),
                             size = 28.dp,
                             displayName = counterpartyProfile?.bestName,
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            text = counterpartyProfile?.bestName
+                            text = roomTitle ?: counterpartyProfile?.bestName
                                 ?: counterpartyPubkey.take(8) + "\u2026",
                             fontSize = 15.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -406,7 +417,8 @@ fun DMThreadScreen(
                     }
                 },
                 // Voice / video call (NIP-AC, ui/screens/calls); off with no key on this device.
-                actions = { com.nostrvault.ui.screens.calls.DMCallActions(counterpartyPubkey, enabled = dmUnavailable == null) },
+                // One person only: a call is between two.
+                actions = { if (!isRoom) com.nostrvault.ui.screens.calls.DMCallActions(counterpartyPubkey, enabled = dmUnavailable == null) },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = WindowBackground,
                     titleContentColor = PrimaryText,
@@ -423,7 +435,8 @@ fun DMThreadScreen(
                 if (blocked != null) {
                     DMUnavailableNotice(blocked)
                 } else {
-                    ProtocolToggleRow(
+                    // NIP-04 has no rooms: a room is NIP-17 only.
+                    if (!isRoom) ProtocolToggleRow(
                         useNIP04 = useNIP04,
                         onToggle = viewModel::toggleProtocol,
                     )
@@ -484,6 +497,7 @@ fun DMThreadScreen(
                             message = message,
                             isFromMe = message.senderPubkey == viewModel.myPubkey,
                             profiles = profiles,
+                            showSender = isRoom,
                             onRetry = if (viewModel.canRetry(message)) {
                                 { viewModel.retrySend(message.id) }
                             } else null,
@@ -526,6 +540,8 @@ private fun MessageBubble(
     message: DMMessage,
     isFromMe: Boolean,
     profiles: Map<String, FeedProfile> = emptyMap(),
+    /** In a room, each message from someone else carries their name above it. */
+    showSender: Boolean = false,
     onRetry: (() -> Unit)? = null,
     onRemove: () -> Unit = {},
 ) {
@@ -571,6 +587,17 @@ private fun MessageBubble(
                 horizontalAlignment = if (isFromMe) Alignment.End else Alignment.Start,
                 modifier = Modifier.weight(1f),
             ) {
+                if (showSender && !isFromMe) {
+                    Text(
+                        text = DMRoomNames.name(message.senderPubkey, profiles),
+                        color = SecondaryText,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(start = 6.dp, bottom = 2.dp),
+                    )
+                }
                 Column(
                     modifier = Modifier
                         .widthIn(max = maxBubbleWidth)

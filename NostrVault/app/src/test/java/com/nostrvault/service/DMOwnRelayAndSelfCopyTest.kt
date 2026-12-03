@@ -49,6 +49,7 @@ class DMOwnRelayAndSelfCopyTest {
                 assertTrue("$builder uses giftWrapRecipient", "giftWrapRecipient" in afterRumor)
             }
         }
-        assertTrue("DMRumor p", "listOf(listOf(\"p\", recipientPubkey)) + fileTags" in src("service/dm/DMRumor.kt"))
+        // One-to-one: p is the recipient; a room names every member ([DMRumor.to]), never the wrap's recipient alone.
+        assertTrue("DMRumor p", "to.ifEmpty { listOf(recipientPubkey) }.map { listOf(\"p\", it) } + fileTags" in src("service/dm/DMRumor.kt"))
     }
 }

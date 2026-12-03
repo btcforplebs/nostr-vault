@@ -19,6 +19,11 @@ data class DMMessage(
      * text message: a locked photo's link carries its key and is never resent as text.
      */
     val resendText: String? = null,
+    /**
+     * Your own copy's gift wrap id, recorded when this device sealed it. Its echo from a relay is this
+     * bubble only by that id, never by its words: two sends of "ok" are two messages (Tron, #2948 MUST 1).
+     */
+    val selfWrapId: String? = null,
 )
 
 /** Where your own message is (Messages check A2; web `net/dms.js` pending/failed). */

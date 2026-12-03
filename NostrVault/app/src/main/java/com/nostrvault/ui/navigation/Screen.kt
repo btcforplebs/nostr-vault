@@ -42,7 +42,8 @@ sealed class Screen(val route: String) {
     data object DMThread : Screen("dm_thread/{pubkey}?draft={draft}") {
         /** [draft] is typed into the message box on open (Message seller). */
         fun createRoute(pubkey: String, draft: String? = null) =
-            if (draft != null) "dm_thread/$pubkey?draft=${android.net.Uri.encode(draft)}" else "dm_thread/$pubkey"
+            // Encoded: a room's id (DMRoom) is "room:" and pubkeys with commas.
+            android.net.Uri.encode(pubkey).let { if (draft != null) "dm_thread/$it?draft=${android.net.Uri.encode(draft)}" else "dm_thread/$it" }
     }
     data object NewMessage : Screen("new_message?pubkey={pubkey}") {
         fun createRoute(pubkey: String? = null) =

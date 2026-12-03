@@ -31,4 +31,16 @@ class DMRumorTest {
         assertEquals(14, o["kind"]!!.jsonPrimitive.int)
         assertEquals(1, o["tags"]!!.jsonArray.size)
     }
+
+    @Test
+    fun `a room rumor names every member and has one exact time, whoever its copy is sealed to`() {
+        val members = listOf("b".repeat(64), "c".repeat(64))
+        val rumor = DMRumor(to = members, at = 1_700_000_000)
+        for (sealedTo in members + "a".repeat(64)) {
+            val o = Json.parseToJsonElement(rumor.build("a".repeat(64), sealedTo, "hi all")).jsonObject
+            val tags = o["tags"]!!.jsonArray.map { t -> t.jsonArray.map { it.jsonPrimitive.content } }
+            assertEquals(members.map { listOf("p", it) }, tags)
+            assertEquals(1_700_000_000L, o["created_at"]!!.jsonPrimitive.long)
+        }
+    }
 }
