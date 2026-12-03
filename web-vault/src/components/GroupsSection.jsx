@@ -5,6 +5,7 @@ import { useEffect, useState } from "preact/hooks"
 import { getGroups, onGroups } from "../net/groups.js"
 import { groupHost, groupKey } from "../net/group-ref.js"
 import { lastPreview } from "../net/dms.js"
+import { groupPreviewText } from "../net/group-photo.js"
 import { ago } from "./time.js"
 import { GroupJoinSheet } from "./GroupJoinSheet.jsx"
 import { useUnreadGroups } from "./MessagesTabs.jsx"
@@ -33,7 +34,7 @@ export function rowLine(g, e) {
   if (st?.problem) return { text: st.problem, trouble: true }
   if (relay.state === "down") return { text: relay.reason, trouble: true }
   const last = st?.messages.at(-1)
-  if (last) return { text: `${last.mine ? "You: " : ""}${lastPreview(last.text)}`, at: last.at }
+  if (last) return { text: `${last.mine ? "You: " : ""}${lastPreview(groupPreviewText(last.text))}`, at: last.at }
   return { text: st?.loaded ? "No messages yet" : "Loading…" }
 }
 

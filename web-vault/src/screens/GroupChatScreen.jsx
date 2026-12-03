@@ -11,6 +11,8 @@ import { GroupInfo } from "../components/GroupInfo.jsx"
 import { GroupPresenceStrip, GroupVoiceJoin } from "../components/GroupVoiceBar.jsx"
 import { activeRecently } from "../net/group-activity.js"
 import { getProfile } from "../net/profiles.js"
+import { preparePhoto } from "../net/dm-photo.js"
+import { sendGroupPhoto } from "../net/group-photo.js"
 import { GroupVoiceRoom } from "./GroupVoiceRoom.jsx"
 import { discardGroupMessage, reactInGroup, removeGroupReaction, retryGroupMessage, sendGroupMessage } from "../net/groups.js"
 import { groupHost, groupKey } from "../net/group-ref.js"
@@ -58,6 +60,10 @@ export function GroupChatScreen({ ctx, groupKey: key }) {
   const [now, setNow] = useState(() => Math.floor(Date.now() / 1000))
   useEffect(() => { const t = setInterval(() => setNow(Math.floor(Date.now() / 1000)), 60_000); return () => clearInterval(t) }, [])
   const end = useRef(null)
+  const picker = useRef(null)
+  // A photo ready to go with the next send ({ file, preview }), and whether one is being read or uploaded now.
+  const [photo, setPhoto] = useState(null)
+  const [busy, setBusy] = useState("") // "" | "reading" | "uploading"
   const field = useRef(null)
   const { blocked } = useBlocks(ctx)
   const st = ref && g.groups.get(groupKey(ref))
@@ -88,14 +94,36 @@ export function GroupChatScreen({ ctx, groupKey: key }) {
   // Hold a bubble to react, or take yours back (groups.js); a refusal says why under the box.
   const reactTo = async (m, a) => { const why = a.remove ? await removeGroupReaction(ref, a.remove) : await reactInGroup(ref, m, a.react, { custom: a.custom }); if (why) setStatus(why) }
 
+  const clearPhoto = () => setPhoto(p => { if (p) URL.revokeObjectURL(p.preview); return null })
+  useEffect(() => clearPhoto, [key])
+  // A photo (picked or pasted), prepared as a DM photo is: redrawn without its metadata (net/dm-photo.js).
+  const attach = async files => {
+    const file = [...(files ?? [])].find(f => /^image\//.test(f?.type ?? ""))
+    if (!file || busy) return
+    setStatus(""); setBusy("reading")
+    try { const ready = await preparePhoto(file); clearPhoto(); setPhoto({ file: ready, preview: URL.createObjectURL(ready) }) }
+    catch (err) { setStatus(err?.message || "Couldn't read that photo.") } finally { setBusy("") }
+  }
+
   const send = async e => {
     e.preventDefault()
     const typed = text.trim()
     const { content: t, pubkeys } = mentions.resolve(typed)
-    if (!t) return
+    if ((!t && !photo) || busy) return
     // The signers refuse it too (assertNoSecretKey); this says why instead of "Not signed."
     if (containsSecretKey(t)) return setStatus(SECRET_KEY_BLOCKED)
-    setText(""); setStatus("")
+    setStatus("")
+    if (photo) {
+      // The photo goes up first (Blossom; a group isn't encrypted, net/group-photo.js), then the message with its link
+      // and imeta. The box keeps both until it's up, so a failed upload can be sent again.
+      setBusy("uploading")
+      let why
+      try { why = await sendGroupPhoto(ctx, ref, t, photo.file, { mentions: pubkeys }) } catch (err) { why = err?.message || "Couldn't upload the photo." } finally { setBusy("") }
+      if (why) return setStatus(why)
+      setText(""); clearPhoto(); mentions.clear()
+      return
+    }
+    setText("")
     const why = await sendGroupMessage(t, ref, { mentions: pubkeys })
     if (why) { setStatus(why); setText(typed) } else mentions.clear()
   }
@@ -138,12 +166,25 @@ export function GroupChatScreen({ ctx, groupKey: key }) {
         {inGroup && g.canSign && (
           <form class="dm-compose" onSubmit={send}>
             {status && <div class="status-line error" role="status">{status}</div>}
+            {photo && (
+              <div class="dm-attachment">
+                <img src={photo.preview} alt="Photo to send" />
+                <button type="button" class="dm-attachment-remove" onClick={clearPhoto} disabled={busy === "uploading"} aria-label="Remove photo">×</button>
+              </div>
+            )}
             {mentions.strip}
             <div class="dm-compose-row">
-              <textarea ref={field} rows={1} value={text} onInput={e => { setText(e.currentTarget.value); mentions.track(e.currentTarget) }} placeholder={`Message ${name}…`} aria-label="Message"
+              <button type="button" class="small dm-photo-button" onClick={() => picker.current?.click()} disabled={!!busy} aria-label="Attach a photo">{busy === "reading" ? "Photo…" : "Photo"}</button>
+              <input ref={picker} type="file" accept="image/*" hidden onChange={e => { attach(e.currentTarget.files); e.currentTarget.value = "" }} />
+              <textarea ref={field} rows={1} value={text} onPaste={e => {
+                const files = [...(e.clipboardData?.files ?? [])]
+                if (!files.some(f => /^image\//.test(f.type))) return
+                if (!e.clipboardData.getData("text/plain")) e.preventDefault()
+                attach(files)
+              }} onInput={e => { setText(e.currentTarget.value); mentions.track(e.currentTarget) }} placeholder={`Message ${name}…`} aria-label="Message"
                 aria-autocomplete="list" aria-expanded={mentions.open} aria-controls={mentions.open ? "chat-mentions" : undefined} onClick={e => mentions.track(e.currentTarget)}
                 onKeyDown={e => { if (mentions.keyDown(e)) return; if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); e.currentTarget.form?.requestSubmit() } }} />
-              <button type="submit" class="primary small" disabled={!text.trim()}>Send</button>
+              <button type="submit" class="primary small" disabled={!!busy || (!text.trim() && !photo)}>{busy === "uploading" ? "Sending…" : "Send"}</button>
             </div>
           </form>
         )}
