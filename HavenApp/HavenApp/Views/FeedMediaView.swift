@@ -71,6 +71,7 @@ struct FeedMediaView: View {
     var thumbnailFits: Bool = false
 
     @ObservedObject private var configService = ConfigService.shared
+    @ObservedObject private var lightMedia = LightMediaMode.shared
     @Environment(\.mediaZoomNamespace) private var zoomNamespace
     @Environment(\.meshMediaNote) private var meshNote
     @State private var mediaType: FeedMediaType?
@@ -112,6 +113,7 @@ struct FeedMediaView: View {
             isThumbnail: isThumbnail,
             animatesThumbnail: animatesThumbnail,
             fits: fitsThumbnail,
+            light: lightMedia.isOn,
             landscapeMaxHeight: maxHeight,
             portraitMaxHeight: portraitMaxHeight
         )
@@ -123,14 +125,15 @@ struct FeedMediaView: View {
 
     private var videoView: some View {
         Group {
-            if isThumbnail || !configService.config.autoplayVideos {
+            if !LightMediaRule.autoplaysVideo(isThumbnail: isThumbnail, autoplaySetting: configService.config.autoplayVideos,
+                                              light: lightMedia.isOn) {
                 // In condensed/thumbnail contexts, never autoload the full video just
                 // to make a small still — extract the frame from the remote asset
                 // instead of downloading the whole file.
                 FeedVideoThumbnailView(
                     url: url,
                     showPlayOverlay: !isThumbnail,
-                    avoidFullDownload: isThumbnail,
+                    avoidFullDownload: LightMediaRule.avoidsFullVideoDownload(isThumbnail: isThumbnail, light: lightMedia.isOn),
                     fills: isThumbnail && !fitsThumbnail,
                     onAspectRatio: { ratio in if ratio > 0 { videoAspectRatio = ratio } }
                 )
@@ -183,6 +186,7 @@ struct FeedMediaView: View {
             isThumbnail: isThumbnail,
             fillsFrame: fillsFrame,
             fits: fitsThumbnail,
+            light: lightMedia.isOn,
             landscapeMaxHeight: maxHeight,
             portraitMaxHeight: portraitMaxHeight
         )
@@ -264,6 +268,9 @@ private struct FeedPhotoView: View {
     var fillsFrame: Bool = false
     /// A thumbnail at the photo's own shape, whole, instead of a cropped square.
     var fits: Bool = false
+    /// Light media (LightMediaRule): decoded at thumbnail size, not kept in
+    /// the memory cache, so the full-size photo shows once it ends.
+    var light: Bool = false
     var landscapeMaxHeight: CGFloat = 400
     var portraitMaxHeight: CGFloat = 600
 
@@ -274,12 +281,13 @@ private struct FeedPhotoView: View {
     @State private var phase: MeshMediaPhase = .loading
     @Environment(\.meshMediaNote) private var meshNote
 
-    init(url: URL, isThumbnail: Bool, fillsFrame: Bool = false, fits: Bool = false,
+    init(url: URL, isThumbnail: Bool, fillsFrame: Bool = false, fits: Bool = false, light: Bool = false,
          landscapeMaxHeight: CGFloat = 400, portraitMaxHeight: CGFloat = 600) {
         self.url = url
         self.isThumbnail = isThumbnail
         self.fillsFrame = fillsFrame
         self.fits = fits
+        self.light = light
         self.landscapeMaxHeight = landscapeMaxHeight
         self.portraitMaxHeight = portraitMaxHeight
         // A photo already decoded (prefetched, or seen before) is drawn on the
@@ -370,9 +378,9 @@ private struct FeedPhotoView: View {
                 url: url, meshAuthor: meshNote?.author, imetaSha256: imetaSha256,
                 onLookup: { phase = .meshLookup }
             ) {
-                let maxDimension: CGFloat = isThumbnail ? 300 : 800
+                let maxDimension = CGFloat(LightMediaRule.photoMaxDimension(isThumbnail: isThumbnail, light: light))
                 if let downsampled = await ImageDownsampler.downsample(data: data, maxDimension: maxDimension) {
-                    MediaCacheService.shared.cacheImage(downsampled, for: cacheKey)
+                    if !light || isThumbnail { MediaCacheService.shared.cacheImage(downsampled, for: cacheKey) }
                     await MainActor.run {
                         // No `withAnimation`: the row must take its final
                         // height in one frame. Animating `aspectRatio` grew
@@ -424,6 +432,8 @@ private struct FeedGIFView: View {
     var animatesThumbnail: Bool = false
     /// A thumbnail at the GIF's own shape, whole, instead of a cropped square.
     var fits: Bool = false
+    /// Light media (LightMediaRule): a still, no animation.
+    var light: Bool = false
     var landscapeMaxHeight: CGFloat = 400
     var portraitMaxHeight: CGFloat = 600
 
@@ -439,7 +449,7 @@ private struct FeedGIFView: View {
             AnimatedImage(
                 url: url,
                 contentMode: isThumbnail && !fits ? .fill : .fit,
-                shouldAnimate: !isThumbnail || animatesThumbnail,
+                shouldAnimate: LightMediaRule.animatesGIF(isThumbnail: isThumbnail, animatesThumbnail: animatesThumbnail, light: light),
                 targetSize: isThumbnail && animatesThumbnail ? CGSize(width: 80, height: 80) : nil,
                 onLoad: { size in
                     // Unanimated, as in FeedPhotoView: resize the row at
