@@ -524,18 +524,21 @@ function run(url, event, deadline, { answered, expire, settled }) {
 }
 
 /** Signs and sends a chat message. -> null when it went out (its bubble is in `outgoing`), else why nothing was sent. */
-export async function sendGroupMessage(text, ref) {
+/** `mentions`: the people the text names with nostr:nprofile (the @ picker, ChatMentions.jsx), one p tag each. */
+export async function sendGroupMessage(text, ref, { mentions = [] } = {}) {
   const body = String(text ?? "").trim()
   if (!body) return null
   if (!canSign()) return READ_ONLY
   if (!S.entries.some(e => groupKey(e.ref) === groupKey(ref))) return NOT_IN_GROUP
-  const ev = await sign(GROUP_KINDS.chat, body, chatTags(ref))
+  const ev = await sign(GROUP_KINDS.chat, body, [...chatTags(ref), ...mentionTags(mentions)])
   if (!ev) return NOT_SIGNED
   S.outgoing.set(ev.id, { id: ev.id, ref, text: body, at: ev.created_at, event: ev, state: "sending", reason: "", attempt: 0 })
   emit()
   transmit(ev.id)
   return null
 }
+
+const mentionTags = pks => [...new Set(pks)].filter(pk => /^[0-9a-f]{64}$/.test(pk ?? "")).map(pk => ["p", pk])
 
 /** Sends a failed message again: the same signed event, so a relay that did get it answers `duplicate:` (sent). */
 export function retryGroupMessage(id) {

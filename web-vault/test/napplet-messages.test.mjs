@@ -306,7 +306,7 @@ test("messages napplet: Return sends only with a keyboard and never mid-composit
   assert.equal(box.sendsOnEnter(key({ keyCode: 229 }), false), false, "Safari IME reports 229")
   assert.equal(box.sendsOnEnter(key({ shiftKey: true }), false), false)
   assert.equal(box.sendsOnEnter(key({ altKey: true }), false), false)
-  assert.match(html, /\$\("text"\)\.onkeydown = e => \{ if \(sendsOnEnter\(e, coarse\(\)\)\)/)
+  assert.match(html, /\$\("text"\)\.onkeydown = e => \{[^]*?if \(sendsOnEnter\(e, coarse\(\)\)\) \{ e\.preventDefault\(\); sendNow\(\) \}/) // after the @ list takes its keys (Messages step 3)
   assert.match(html, /page = await n\.dm\.messages\(\{ conversationId: pk, limit: 50 \}\) \} catch \(e\) \{ if \(open !== pk\) return;[^\n]*\n  if \(open !== pk\) return\n  msgs = mergeThread\(\[\], page\.messages\)/)
   assert.match(html, /if \(!page \|\| open !== at\) return/, "Older messages for a chat you left")
 })

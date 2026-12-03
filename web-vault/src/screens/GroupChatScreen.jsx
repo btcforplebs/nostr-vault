@@ -18,6 +18,8 @@ import { SECRET_KEY_BLOCKED, containsSecretKey } from "../net/secret-key-leak.js
 import { fetchProfiles } from "../net/profiles.js"
 import { ReactionChips } from "../components/ReactionChips.jsx"
 import { groupReactionsFor } from "../net/msg-reactions.js"
+import { useChatMentions } from "../components/ChatMentions.jsx"
+import { useBlocks } from "../components/useBlocks.js"
 import { DEFAULT_RELAYS, PROFILE_RELAYS, uniq } from "../net/pool.js"
 
 /** At most this many members' names are loaded for a chat (a big group's 39002 can list thousands). */
@@ -51,6 +53,8 @@ export function GroupChatScreen({ ctx, groupKey: key }) {
   const [info, setInfo] = useState(false)
   const [voice, setVoice] = useState(false) // the voice room in place of the chat (group audio G5)
   const end = useRef(null)
+  const field = useRef(null)
+  const { blocked } = useBlocks(ctx)
   const st = ref && g.groups.get(groupKey(ref))
   const rows = ref ? chatRows(st, g.outgoing, ref) : []
   useEffect(() => { end.current?.scrollIntoView?.({ block: "end" }) }, [rows.length])
@@ -58,6 +62,9 @@ export function GroupChatScreen({ ctx, groupKey: key }) {
   const newest = st?.messages?.at(-1)?.at
   useEffect(() => { if (ref && newest) markGroupSeen(ctx.session.pubkey, groupKey(ref), newest) }, [key, newest])
   const wanted = memberNamesWanted(st)
+  // @ suggests the group's people (members, and anyone who wrote here); a pick goes out as nostr:nprofile naming the
+  // group's relay, and that person gets a p tag (ChatMentions.jsx).
+  const mentions = useChatMentions({ field, text, setText, members: wanted, me: ctx.session.pubkey, follows: ctx.account?.follows ?? [], blocked, hint: ref?.relay ?? "" })
   useEffect(() => {
     if (!wanted.length || !ctx.vault) return
     fetchProfiles(ctx.vault, wanted, uniq([...(ctx.account?.relays?.read ?? []), ...DEFAULT_RELAYS, ...PROFILE_RELAYS])).catch(() => {})
@@ -73,13 +80,14 @@ export function GroupChatScreen({ ctx, groupKey: key }) {
 
   const send = async e => {
     e.preventDefault()
-    const t = text.trim()
+    const typed = text.trim()
+    const { content: t, pubkeys } = mentions.resolve(typed)
     if (!t) return
     // The signers refuse it too (assertNoSecretKey); this says why instead of "Not signed."
     if (containsSecretKey(t)) return setStatus(SECRET_KEY_BLOCKED)
     setText(""); setStatus("")
-    const why = await sendGroupMessage(t, ref)
-    if (why) { setStatus(why); setText(t) }
+    const why = await sendGroupMessage(t, ref, { mentions: pubkeys })
+    if (why) { setStatus(why); setText(typed) } else mentions.clear()
   }
 
   return (
@@ -116,9 +124,11 @@ export function GroupChatScreen({ ctx, groupKey: key }) {
         {inGroup && g.canSign && (
           <form class="dm-compose" onSubmit={send}>
             {status && <div class="status-line error" role="status">{status}</div>}
+            {mentions.strip}
             <div class="dm-compose-row">
-              <textarea rows={1} value={text} onInput={e => setText(e.currentTarget.value)} placeholder={`Message ${name}…`} aria-label="Message"
-                onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); e.currentTarget.form?.requestSubmit() } }} />
+              <textarea ref={field} rows={1} value={text} onInput={e => { setText(e.currentTarget.value); mentions.track(e.currentTarget) }} placeholder={`Message ${name}…`} aria-label="Message"
+                aria-autocomplete="list" aria-expanded={mentions.open} aria-controls={mentions.open ? "chat-mentions" : undefined} onClick={e => mentions.track(e.currentTarget)}
+                onKeyDown={e => { if (mentions.keyDown(e)) return; if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); e.currentTarget.form?.requestSubmit() } }} />
               <button type="submit" class="primary small" disabled={!text.trim()}>Send</button>
             </div>
           </form>
