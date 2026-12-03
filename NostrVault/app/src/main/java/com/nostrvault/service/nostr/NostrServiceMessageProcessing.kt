@@ -273,7 +273,10 @@ import com.nostrvault.service.NostrService.Companion.TAG
                     }
                     ownKeys
                 }
-                return com.nostrvault.relay.RelayStatusBook.key(url) in keys
+                val key = com.nostrvault.relay.RelayStatusBook.key(url)
+                // Group relays count as your own (groups D2): those of the groups in
+                // your kind 10009 or joined here, and of a join you asked for.
+                return key in keys || key in com.nostrvault.service.groups.GroupRelayKeys.current(service.activeHexPubkey)
             }
 
             // Bunker and Amber accounts are never prompted on their own: they get "Sign in now".

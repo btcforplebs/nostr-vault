@@ -224,16 +224,22 @@ class GroupJoin(eventId: String) {
     private var memberSeen = false
 
     fun record(answer: GroupFrames.Answer, willResend: Boolean = true): State? {
-        // NIP-01 `duplicate:` on a join is the relay saying we are already in
-        // (relay29 "duplicate: already a member"): joined, not refused.
+        // NIP-01 `duplicate:` on a join is the relay saying we are already in:
+        // joined, not refused. relay29 v0.5.1 says it as "blocked: already a
+        // member" (khatru's default prefix), seen on the emulator in D3.
         if (state == State.Asking && answer is GroupFrames.Answer.Ok && answer.eventId == send.eventId &&
-            !answer.accepted && answer.message.lowercase().startsWith("duplicate:")
+            !answer.accepted && alreadyIn(answer.message)
         ) return advance(State.Joined)
         return when (val s = send.record(answer, willResend)) {
             GroupSend.State.Sent -> advance(if (memberSeen) State.Joined else State.Requested)
             is GroupSend.State.Failed -> advance(State.Failed(s.reason))
             else -> null
         }
+    }
+
+    private fun alreadyIn(message: String): Boolean {
+        val m = message.lowercase()
+        return m.startsWith("duplicate:") || m.removePrefix("blocked:").trim() == "already a member"
     }
 
     /** The relay added us. Membership can arrive before the OK. */

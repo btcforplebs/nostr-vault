@@ -1,0 +1,490 @@
+package com.nostrvault.service.groups
+
+import android.content.Context
+import android.content.SharedPreferences
+import android.util.Log
+import com.nostrvault.BuildConfig
+import com.nostrvault.data.local.ConfigStore
+import com.nostrvault.data.model.groups.GroupFrames
+import com.nostrvault.data.model.groups.GroupInfo
+import com.nostrvault.data.model.groups.GroupKinds
+import com.nostrvault.data.model.groups.GroupList10009
+import com.nostrvault.data.model.groups.GroupMember
+import com.nostrvault.data.model.groups.GroupMessage
+import com.nostrvault.data.model.groups.GroupRef
+import com.nostrvault.data.model.groups.GroupSend
+import com.nostrvault.data.model.groups.GroupTimeline
+import com.nostrvault.data.model.groups.GroupWireEvent
+import com.nostrvault.data.remote.LookupSocketPool
+import com.nostrvault.data.remote.RelayConnection
+import com.nostrvault.data.remote.WebSocketClient
+import com.nostrvault.relay.HavenBridge
+import com.nostrvault.service.NostrService
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import java.io.File
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/**
+ * NIP-29 groups for the active account (groups rebuild D2,
+ * RESEARCH/NV_GROUPS_REBUILD_PLAN_2026_12_03.md): which groups it is in, their
+ * names, members and messages, and one socket per group relay.
+ *
+ * - Which groups: the account's kind 10009, read from its own relays, plus
+ *   joins and leaves made here until the list catches up. The last rows shown
+ *   are saved, so they appear before the network answers.
+ * - Connects at launch ([start], next to `dmService.startIfNeeded()`) and on
+ *   account switch, not when a screen opens.
+ * - Every send, join and leave ends in a state the screen can show
+ *   (GroupSending.kt). Nothing is dropped silently.
+ * - Group events stay here: they never reach the mesh, the Vault or the blast queue.
+ *
+ * All state lives on [main]. Apple twin: Services/Groups/GroupService.swift.
+ */
+@Singleton
+class GroupService internal constructor(
+    internal val prefs: SharedPreferences,
+    private val configStore: ConfigStore,
+    internal val nostrService: NostrService?,
+    internal val main: CoroutineDispatcher,
+    private val io: CoroutineDispatcher,
+    private val testRelayFlag: () -> Boolean,
+) {
+    @Inject constructor(
+        @ApplicationContext context: Context,
+        configStore: ConfigStore,
+        nostrService: NostrService,
+    ) : this(
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE), configStore, nostrService,
+        Dispatchers.Main.immediate, Dispatchers.IO,
+        { BuildConfig.DEBUG && File(context.filesDir, TEST_RELAY_FLAG).exists() },
+    )
+
+    data class GroupState(
+        val messages: List<GroupMessage> = emptyList(),
+        val info: GroupInfo? = null,
+        val admins: List<GroupMember>? = null,
+        /** Null until the relay sends a 39002; a relay may hide it ("Members hidden by the relay"). */
+        val members: List<GroupMember>? = null,
+        /** The history REQ answered EOSE. */
+        val loaded: Boolean = false,
+        val metadataLoaded: Boolean = false,
+        /** Why the relay won't show this group (its CLOSED reason), shown on the row. */
+        val problem: String? = null,
+    )
+
+    /** A message of ours that hasn't come back from the relay yet. */
+    data class Outgoing(
+        val id: String,
+        val ref: GroupRef,
+        val text: String,
+        val createdAt: Long,
+        val frame: String,
+        val state: GroupSend.State,
+    )
+
+    internal enum class SubRole { CONTENT, METADATA, JOIN_WATCH }
+    internal data class Sub(val ref: GroupRef, val role: SubRole)
+
+    internal val scope = CoroutineScope(SupervisorJob() + main)
+
+    private val _entries = MutableStateFlow<List<GroupList10009.Entry>>(emptyList())
+    val entries: StateFlow<List<GroupList10009.Entry>> = _entries.asStateFlow()
+    internal val _states = MutableStateFlow<Map<GroupRef, GroupState>>(emptyMap())
+    val states: StateFlow<Map<GroupRef, GroupState>> = _states.asStateFlow()
+    internal val _outgoing = MutableStateFlow<Map<String, Outgoing>>(emptyMap())
+    val outgoing: StateFlow<Map<String, Outgoing>> = _outgoing.asStateFlow()
+    private val _relayStates = MutableStateFlow<Map<String, WebSocketClient.ConnectionState>>(emptyMap())
+    val relayStates: StateFlow<Map<String, WebSocketClient.ConnectionState>> = _relayStates.asStateFlow()
+    /** The 10009 read finished (found or not) for this account. */
+    private val _listLoaded = MutableStateFlow(false)
+    val listLoaded: StateFlow<Boolean> = _listLoaded.asStateFlow()
+
+    /** The account everything here belongs to. Every async step checks it. */
+    internal var account = ""
+        private set
+    internal var generation = 0
+        private set
+    internal val sockets = HashMap<String, GroupSocket>()
+    internal val subscriptions = HashMap<String, Sub>()
+    internal val timelines = HashMap<GroupRef, GroupTimeline>()
+    internal val pendingJoins = HashMap<String, GroupSending.PendingJoin>()
+    internal val pendingLeaves = HashMap<String, GroupSending.PendingLeave>()
+    /** Chat sends waiting for their relay's OK, by event id. */
+    internal val machines = HashMap<String, GroupSend>()
+    /** How many times each chat send went out, so an old deadline can't fail a retry. */
+    internal val sendAttempts = HashMap<String, Int>()
+    /** Relays of joins in progress: signed in to, though not in the list yet. */
+    internal val joiningRelays = HashMap<String, Int>()
+    /** The newest 10009 read here (the list write edits only this one: D4). */
+    internal var publishedList: GroupWireEvent? = null
+    private var nextSub = 0
+    private var started = false
+    private var switchJob: Job? = null
+    /** Chat sends, joins and leaves (GroupSending.kt). */
+    val sending = GroupSending(this)
+
+    // Seams for tests.
+    internal var connect: (String) -> RelayConnection = { url ->
+        WebSocketClient(url, CoroutineScope(SupervisorJob() + Dispatchers.IO), answersAuth = true)
+    }
+    internal var verify: (String) -> Boolean = { HavenBridge.verifyEvent(it) }
+    internal var readList: suspend (String) -> List<GroupWireEvent>? = { me -> fetchLists(me) }
+    internal var fetchRelayKey: suspend (String) -> String? = { url -> withContext(io) { GroupRelayIdentity.fetch(url) } }
+
+    /** Each group relay's own key (NIP-11); "" once it answered without one. Missing = not known yet. */
+    internal val relayKeys = HashMap<String, String>()
+    /** Relays being asked for their key now, and when each was last asked (for the retry backoff). */
+    private val askingKey = HashSet<String>()
+    private val keyAskedAt = HashMap<String, Long>()
+    internal var now: () -> Long = { System.currentTimeMillis() }
+    /** Metadata and membership events that arrived before their relay's key, by relay. */
+    private val heldForKey = HashMap<String, MutableList<Pair<GroupWireEvent, Sub>>>()
+
+    /**
+     * ws:// to this device: only for the local test relay, in a debug build
+     * with the `groups_test_relay` file in its files dir. Never from plain
+     * DEBUG: a hostile 10009 entry could otherwise point the app at its own
+     * Vault port (Tron, #2940).
+     */
+    val allowLoopback: Boolean get() = testRelayFlag()
+
+    // ── Start ────────────────────────────────────────────────────────────
+
+    /**
+     * Connects the active account's groups. Safe to call often (every
+     * foreground): it only redials sockets that are down, cutting any backoff.
+     */
+    fun start() {
+        scope.launch {
+            if (switchJob == null) {
+                switchJob = scope.launch {
+                    configStore.activeAccountHexPubkey.collect { hex -> if (started && hex != account) load(hex) }
+                }
+            }
+            val active = configStore.activeAccountHexPubkey.value
+            if (!started || active != account) {
+                started = true
+                load(active)
+                return@launch
+            }
+            sockets.values.forEach { it.open() }
+        }
+    }
+
+    private fun load(next: String) {
+        generation++
+        sending.cancelAll(ACCOUNT_CHANGED)
+        machines.clear()
+        sendAttempts.clear()
+        joiningRelays.clear()
+        relayKeys.clear()
+        askingKey.clear()
+        keyAskedAt.clear()
+        heldForKey.clear()
+        sockets.values.forEach { it.close() }
+        sockets.clear()
+        subscriptions.clear()
+        timelines.clear()
+        _states.value = emptyMap()
+        _outgoing.value = emptyMap()
+        _relayStates.value = emptyMap()
+        publishedList = null
+        _listLoaded.value = false
+        account = next
+        _entries.value = emptyList()
+        updateRelayKeys()
+        if (next.isEmpty()) return
+        apply(store().shown(allowLoopback))
+        scope.launch { refreshList() }
+    }
+
+    internal fun store(): GroupListStore = GroupListStore.load(prefs, account)
+    internal fun save(store: GroupListStore) = GroupListStore.save(prefs, account, store)
+
+    /**
+     * Reads the account's newest kind 10009 from its relays and shows it, with
+     * this device's joins and leaves on top. A failed read keeps the saved rows.
+     */
+    suspend fun refreshList() {
+        val gen = generation
+        val me = account
+        if (me.isEmpty()) return
+        val found = runCatching { readList(me) }.onFailure { if (it is CancellationException) throw it }.getOrNull()
+        if (gen != generation) return
+        var store = store()
+        val newest = found?.let { GroupList10009.newest(it, me) }
+        if (newest != null && (publishedList == null || GroupList10009.newest(listOf(newest, publishedList!!), me) == newest)) {
+            publishedList = newest
+            store = store.withRemote(GroupList10009.entries(newest, allowLoopback), allowLoopback)
+            save(store)
+        }
+        apply(store.shown(allowLoopback))
+        _listLoaded.value = true
+    }
+
+    /** The newest few 10009s from the account's own relays and the ones this app reads and writes; null when none answered. */
+    private suspend fun fetchLists(me: String): List<GroupWireEvent>? = withContext(io) {
+        val ns = nostrService ?: return@withContext null
+        val config = configStore.config.value
+        val own = runCatching { ns.ownListRelays(me) }.onFailure { if (it is CancellationException) throw it }.getOrDefault(emptyList())
+        val seen = HashSet<String>()
+        val relays = (own + config.activeFeedRelays + config.activeBlastrRelays)
+            .filter { it.isNotBlank() && seen.add(LookupSocketPool.relayKey(it)) }
+        val filter = buildJsonObject {
+            putJsonArray("kinds") { add(JsonPrimitive(GroupKinds.SIMPLE_GROUPS_LIST)) }
+            putJsonArray("authors") { add(JsonPrimitive(me)) }
+            put("limit", 3)
+        }.toString()
+        val out = java.util.Collections.synchronizedList(mutableListOf<GroupWireEvent>())
+        var answered = 0
+        coroutineScope {
+            relays.map { url ->
+                async {
+                    val outcome = runCatching {
+                        ns.lookupPool.query(url, "g10009-" + java.util.UUID.randomUUID().toString().take(8), listOf(filter), LIST_TIMEOUT_MS) { msg ->
+                            val arr = runCatching { Json.parseToJsonElement(msg) as? JsonArray }.getOrNull() ?: return@query
+                            val obj = arr.getOrNull(2) as? JsonObject ?: return@query
+                            if ((arr.getOrNull(0) as? JsonPrimitive)?.content != "EVENT") return@query
+                            val ev = GroupWireEvent.fromJson(obj) ?: return@query
+                            if (ev.kind == GroupKinds.SIMPLE_GROUPS_LIST && ev.pubkey == me && verify(obj.toString())) out += ev
+                        }
+                    }.onFailure { if (it is CancellationException) throw it }.getOrNull()
+                    outcome == LookupSocketPool.Outcome.EOSE
+                }
+            }.awaitAll().also { answered = it.count { ok -> ok } }
+        }
+        if (answered == 0 && out.isEmpty()) null else out.toList()
+    }
+
+    // ── Rows and sockets ─────────────────────────────────────────────────
+
+    /** Shows [next], saves it, and opens or closes subscriptions to match. */
+    internal fun apply(next: List<GroupList10009.Entry>) {
+        _entries.value = next
+        save(store().copy(shownTags = GroupList10009.tags(next)))
+        val wanted = next.map { it.ref }.toSet()
+        val joining = pendingJoins.values.map { it.ref }.toSet()
+        for ((id, sub) in subscriptions.toMap()) {
+            if (sub.role == SubRole.JOIN_WATCH || sub.ref in wanted || sub.ref in joining) continue
+            sockets[sub.ref.relayUrl]?.unsubscribe(id)
+            subscriptions.remove(id)
+            timelines.remove(sub.ref)
+            _states.value = _states.value - sub.ref
+        }
+        wanted.forEach { watch(it, content = true) }
+        closeIdleSockets()
+        updateRelayKeys()
+    }
+
+    /** Opens the metadata (and, for a group we're in, the content) REQs for [ref]. */
+    internal fun watch(ref: GroupRef, content: Boolean) {
+        val socket = socket(ref.relayUrl)
+        if (ref !in _states.value) _states.value = _states.value + (ref to GroupState())
+        if (subscriptions.values.none { it.ref == ref && it.role == SubRole.METADATA }) {
+            val id = subId("gm")
+            subscriptions[id] = Sub(ref, SubRole.METADATA)
+            socket.subscribe(id, listOf(GroupFrames.metadataFilter(ref)))
+        }
+        if (content && subscriptions.values.none { it.ref == ref && it.role == SubRole.CONTENT }) {
+            val id = subId("gc")
+            subscriptions[id] = Sub(ref, SubRole.CONTENT)
+            socket.subscribe(id, listOf(GroupFrames.contentFilter(ref)))
+        }
+        socket.open()
+    }
+
+    /** Asks for [ref] again from scratch: after a join, the relay answers REQs it refused before. */
+    internal fun reopen(ref: GroupRef) {
+        for ((id, sub) in subscriptions.toMap()) {
+            if (sub.ref != ref || sub.role == SubRole.JOIN_WATCH) continue
+            sockets[ref.relayUrl]?.unsubscribe(id)
+            subscriptions.remove(id)
+        }
+        update(ref) { it.copy(problem = null) }
+        watch(ref, content = true)
+    }
+
+    internal fun subId(prefix: String): String = "$prefix-${++nextSub}"
+
+    internal fun socket(url: String): GroupSocket = sockets.getOrPut(url) {
+        val gen = generation
+        learnRelayKey(url)
+        GroupSocket(url, scope, main, io, connect, verify).also { s ->
+            s.onFrame = { frame -> if (gen == generation) handle(frame, s) }
+            s.onState = { state ->
+                if (gen == generation) {
+                    _relayStates.value = _relayStates.value + (url to state)
+                    if (state == WebSocketClient.ConnectionState.CONNECTED) learnRelayKey(url)
+                }
+            }
+        }
+    }
+
+    internal fun closeIdleSockets() {
+        for ((url, s) in sockets.toMap()) {
+            val busy = s.hasSubscriptions || joiningRelays.containsKey(url) ||
+                _outgoing.value.values.any { it.ref.relayUrl == url && it.state == GroupSend.State.Sending } ||
+                pendingLeaves.values.any { it.ref.relayUrl == url }
+            if (busy) continue
+            s.close()
+            sockets.remove(url)
+            _relayStates.value = _relayStates.value - url
+        }
+    }
+
+    /** The relays RelayAuthResponder may sign in to for groups: those of the rows and of joins in progress. */
+    internal fun updateRelayKeys() {
+        GroupRelayKeys.set(_entries.value.map { it.ref.relayUrl } + joiningRelays.keys, account)
+    }
+
+    internal fun update(ref: GroupRef, change: (GroupState) -> GroupState) {
+        val now = _states.value[ref] ?: return
+        _states.value = _states.value + (ref to change(now))
+    }
+
+    // ── Frames ───────────────────────────────────────────────────────────
+
+    /**
+     * A frame counts only for subscriptions opened on the socket it came in
+     * on: subscription ids are guessable, so another group relay must not be
+     * able to answer for this one (Tron, #2946 must-fix 1).
+     */
+    private fun subFor(id: String, socket: GroupSocket): Sub? =
+        subscriptions[id]?.takeIf { it.ref.relayUrl == socket.url }
+
+    private fun handle(frame: GroupSocket.Frame, socket: GroupSocket) {
+        when (frame) {
+            is GroupSocket.Frame.Event -> subFor(frame.subscription, socket)?.let { receive(frame.event, it) }
+            is GroupSocket.Frame.Eose -> {
+                val sub = subFor(frame.subscription, socket) ?: return
+                if (sub.role == SubRole.CONTENT) update(sub.ref) { it.copy(loaded = true) }
+                if (sub.role == SubRole.METADATA) update(sub.ref) { it.copy(metadataLoaded = true) }
+            }
+            is GroupSocket.Frame.Answer -> when (val a = frame.answer) {
+                is GroupFrames.Answer.Closed -> {
+                    val sub = subFor(a.subscription, socket) ?: return
+                    if (sub.role == SubRole.JOIN_WATCH) return
+                    val auth = GroupFrames.isAuthRequired(a.message)
+                    if (auth && socket.awaitsAuthRetry(a.subscription)) return
+                    update(sub.ref) { it.copy(problem = if (auth) asksToSignIn(sub.ref) else GroupFrames.reason(a.message)) }
+                }
+                is GroupFrames.Answer.Ok -> sending.answered(a, socket)
+            }
+        }
+    }
+
+    private fun receive(event: GroupWireEvent, sub: Sub) {
+        val ref = sub.ref
+        if (event.kind in RELAY_SIGNED) {
+            val key = relayKeys[ref.relayUrl]
+            if (key == null) {
+                val held = heldForKey.getOrPut(ref.relayUrl) { mutableListOf() }
+                if (held.size < MAX_HELD) held += event to sub
+                return
+            }
+            if (!signedByRelay(event, ref, key)) return
+        }
+        when (event.kind) {
+            GroupKinds.CHAT -> {
+                if (sub.role != SubRole.CONTENT) return
+                val message = GroupMessage.from(event, ref, account) ?: return
+                insert(ref, message)
+                if (event.id in _outgoing.value) _outgoing.value = _outgoing.value - event.id
+            }
+            GroupKinds.METADATA -> GroupInfo.from(event, ref)?.let { info -> update(ref) { it.copy(info = info) } }
+            GroupKinds.ADMINS -> GroupMember.list(event, ref)?.let { list -> update(ref) { it.copy(admins = list) } }
+            GroupKinds.MEMBERS -> {
+                GroupMember.list(event, ref)?.let { list -> update(ref) { it.copy(members = list) } }
+                sending.confirmJoins(event, ref)
+            }
+            GroupKinds.PUT_USER -> sending.confirmJoins(event, ref)
+        }
+    }
+
+    /**
+     * Metadata, admins and members only from the relay's own key; a "put user"
+     * also from an admin that key listed. A relay that gives no key confirms
+     * nothing: its joins stay "requested" and its names stay unread.
+     */
+    private fun signedByRelay(event: GroupWireEvent, ref: GroupRef, key: String): Boolean {
+        if (key.isNotEmpty() && event.pubkey == key) return true
+        if (event.kind != GroupKinds.PUT_USER) return false
+        return _states.value[ref]?.admins.orEmpty().any { it.pubkey == event.pubkey }
+    }
+
+    /**
+     * Asks [url] for its key, then lets through what waited for it. A relay
+     * that answered is asked once per account; one that couldn't be reached is
+     * asked again when its socket connects, at most once per [KEY_RETRY_MS]
+     * (Tron, #2946 B: offline at launch must not mean no names for good).
+     */
+    internal fun learnRelayKey(url: String) {
+        if (url in relayKeys || url in askingKey) return
+        val last = keyAskedAt[url]
+        if (last != null && now() - last < KEY_RETRY_MS) return
+        askingKey += url
+        keyAskedAt[url] = now()
+        val gen = generation
+        scope.launch {
+            val key = runCatching { fetchRelayKey(url) }.onFailure { if (it is CancellationException) throw it }.getOrNull()
+            if (gen != generation) return@launch
+            askingKey -= url
+            if (key == null) return@launch
+            relayKeys[url] = key
+            if (key.isEmpty()) log("group relay $url gives no key; its metadata and members aren't trusted")
+            val held = heldForKey.remove(url).orEmpty()
+            held.forEach { (event, sub) -> if (subscriptions.containsValue(sub)) receive(event, sub) }
+            // Past MAX_HELD the rest were dropped: ask those groups again now the key is known.
+            if (held.size >= MAX_HELD) _entries.value.map { it.ref }.filter { it.relayUrl == url }.forEach { reopen(it) }
+        }
+    }
+
+    /**
+     * A join or leave changed this device's rows. The kind 10009 write (D4)
+     * hangs off here; until then joins and leaves stay on this device.
+     */
+    internal fun listChanged() = Unit
+
+    /** Adds [message] to [ref]'s chat, once. */
+    internal fun insert(ref: GroupRef, message: GroupMessage) {
+        val timeline = timelines.getOrPut(ref) { GroupTimeline() }
+        if (timeline.insert(message)) update(ref) { it.copy(messages = timeline.messages, problem = null) }
+    }
+
+    companion object {
+        private const val TAG = "GroupService"
+        const val PREFS_NAME = "groups"
+        const val TEST_RELAY_FLAG = "groups_test_relay"
+        const val ACCOUNT_CHANGED = "You switched accounts."
+        private const val LIST_TIMEOUT_MS = 6_000L
+        private const val MAX_HELD = 500
+        private const val KEY_RETRY_MS = 30_000L
+        private val RELAY_SIGNED = setOf(GroupKinds.METADATA, GroupKinds.ADMINS, GroupKinds.MEMBERS, GroupKinds.PUT_USER)
+
+        fun asksToSignIn(ref: GroupRef) = "${ref.host} asks you to sign in to show this group."
+
+        internal fun log(msg: String) { if (BuildConfig.DEBUG) Log.d(TAG, msg) }
+    }
+}
