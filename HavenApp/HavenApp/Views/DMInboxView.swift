@@ -10,6 +10,10 @@ struct DMInboxView: View {
     @EnvironmentObject var configService: ConfigService
     @StateObject private var dmService = DMService.shared
     @ObservedObject private var route = DMInboxRoute.shared
+    @ObservedObject private var groups = GroupService.shared
+    /// "Join a group" sheet, and the group it joined, pushed on arrival (A3).
+    @State private var showingJoinGroup = false
+    @State private var openedGroup: GroupRef?
 
     @State private var openedConversation: String?
     /// The conversation open in the right pane of the iPad's two-pane inbox.
@@ -99,6 +103,20 @@ struct DMInboxView: View {
                     openedConversation = selected
                 }
             }
+            .navigationDestination(item: $openedGroup) { ref in
+                GroupChatView(ref: ref)
+                    .environmentObject(nostrService)
+            }
+            .sheet(isPresented: $showingJoinGroup) {
+                GroupJoinSheet { ref in
+                    DispatchQueue.main.async {
+                        if usesTwoPane { selectedConversation = GroupInboxSection.tag(ref) } else { openedGroup = ref }
+                    }
+                }
+                #if os(macOS)
+                .frame(minWidth: 420, minHeight: 360)
+                #endif
+            }
             .navigationDestination(item: $openedConversation) { pubkey in
                 DMThreadView(counterpartyPubkey: pubkey)
                     .environmentObject(nostrService)
@@ -114,6 +132,8 @@ struct DMInboxView: View {
                 showingRequests = false
                 showingRequestsInPane = false
                 searchText = ""
+                showingJoinGroup = false
+                openedGroup = nil
             }
             // A conversation asked for: on arrival, or while already open.
             .onChange(of: route.request, initial: true) { _, _ in
@@ -134,6 +154,13 @@ struct DMInboxView: View {
                                 .foregroundColor(.accentText)
                         }
                         .help(String(localized: "dm.inbox.markAllRead"))
+
+                        Button(action: { showingJoinGroup = true }) {
+                            Image(systemName: "person.3")
+                                .font(.appSystem(size: 15, weight: .semibold))
+                                .foregroundColor(.accentText)
+                        }
+                        .accessibilityLabel("Join a group")
 
                         Button(action: { showingCompose = true }) {
                             Image(systemName: "square.and.pencil")
@@ -170,6 +197,13 @@ struct DMInboxView: View {
                                 .foregroundColor(.accentText)
                         }
                         .help(String(localized: "dm.inbox.markAllRead"))
+
+                        Button(action: { showingJoinGroup = true }) {
+                            Image(systemName: "person.3")
+                                .font(.appSystem(size: 14, weight: .semibold))
+                                .foregroundColor(.accentText)
+                        }
+                        .help("Join a group")
 
                         Button(action: { showingCompose = true }) {
                             Image(systemName: "square.and.pencil")
@@ -237,7 +271,8 @@ struct DMInboxView: View {
             // Still coming in: not "No Messages Yet" on launch, a switch or
             // while the relays don't answer (B7).
             DMInboxLoadingView()
-        } else if dmService.visibleConversations.isEmpty && !(usesTwoPane && (showingRequestsInPane || isSearching)) {
+        } else if dmService.visibleConversations.isEmpty && groups.entries.isEmpty
+                    && !(usesTwoPane && (showingRequestsInPane || isSearching)) {
             GeometryReader { geometry in
                 ScrollView(.vertical, showsIndicators: false) {
                     VStack(spacing: 20) {
@@ -315,6 +350,7 @@ struct DMInboxView: View {
                     .listRowBackground(Color.platformSecondaryGroupedBackground)
                     .listRowSeparator(.hidden)
                 }
+                GroupInboxSection(groups: groups)
                 DMMutedWordsRow(dmService: dmService)
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
@@ -439,6 +475,9 @@ extension DMInboxView {
                                 .foregroundColor(.secondary)
                         }
                     }
+                    if !showingRequestsInPane {
+                        GroupInboxSection(groups: groups, selectable: true)
+                    }
                 }
                 .listStyle(.plain)
                 .scrollContentBackground(.hidden)
@@ -451,7 +490,12 @@ extension DMInboxView {
             Divider()
 
             Group {
-                if let pubkey = selectedConversation {
+                if let tag = selectedConversation,
+                   let entry = groups.entries.first(where: { GroupInboxSection.tag($0.ref) == tag }) {
+                    GroupChatView(ref: entry.ref)
+                        .environmentObject(nostrService)
+                        .id(tag)
+                } else if let pubkey = selectedConversation, !pubkey.hasPrefix("group:") {
                     DMThreadView(counterpartyPubkey: pubkey)
                         .environmentObject(nostrService)
                         .environmentObject(configService)

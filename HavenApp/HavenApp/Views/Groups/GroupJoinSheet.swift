@@ -1,0 +1,130 @@
+import SwiftUI
+
+/// "Join a group" (groups rebuild A3): paste an `naddr` (kind 39000), a
+/// NIP-29 `host'group-id`, or a relay address with the group id beside it,
+/// plus an invite code if the group gave one. The group is added only once
+/// its relay has let us in; a refusal shows the relay's own words.
+/// Android twin: ui/screens/groups/GroupJoinSheet.kt.
+struct GroupJoinSheet: View {
+    /// Called with the group once it is joined; the inbox opens its chat.
+    var onJoined: (GroupRef) -> Void
+    @ObservedObject private var groups = GroupService.shared
+    @Environment(\.dismiss) private var dismiss
+    @State private var address = ""
+    @State private var groupId = ""
+    @State private var code = ""
+    @State private var joining = false
+    @State private var failure: String?
+
+    /// A relay address was typed (not an naddr or host'id): the id goes in its own field.
+    private var needsId: Bool {
+        let a = address.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return a.hasPrefix("wss://") || a.hasPrefix("ws://")
+    }
+
+    private var parsed: Result<GroupRef, GroupRef.ParseError>? {
+        let a = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !a.isEmpty else { return nil }
+        if needsId {
+            guard !groupId.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
+            return GroupRef.make(relay: a, groupId: groupId, allowLoopbackWS: GroupService.allowLoopback)
+        }
+        return GroupRef.parse(a, allowLoopbackWS: GroupService.allowLoopback)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("naddr1…, host'group-id or wss://relay", text: $address, axis: .vertical)
+                        .lineLimit(1...4)
+                        .autocorrectionDisabled()
+                        #if os(iOS)
+                        .textInputAutocapitalization(.never)
+                        #endif
+                    if needsId {
+                        TextField("Group id", text: $groupId)
+                            .autocorrectionDisabled()
+                            #if os(iOS)
+                            .textInputAutocapitalization(.never)
+                            #endif
+                    }
+                    TextField("Invite code (if you have one)", text: $code)
+                        .autocorrectionDisabled()
+                        #if os(iOS)
+                        .textInputAutocapitalization(.never)
+                        #endif
+                } footer: {
+                    if case .failure(let error)? = parsed {
+                        Text(Self.explain(error)).foregroundColor(.red)
+                    } else if case .success(let ref)? = parsed {
+                        Text("Group \(ref.groupId) on \(ref.host)")
+                    } else {
+                        Text("Groups (NIP-29) live on their own relay. Ask the group for its link or address.")
+                    }
+                }
+                if let failure {
+                    Section {
+                        Label(failure, systemImage: "exclamationmark.circle.fill")
+                            .foregroundColor(.red)
+                    } header: {
+                        Text("Not joined")
+                    }
+                }
+                if !groups.canSign {
+                    Section { Text(GroupService.readOnly).foregroundColor(.secondary) }
+                }
+            }
+            .formStyle(.grouped)
+            .disabled(joining)
+            .navigationTitle("Join a group")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    if joining {
+                        ProgressView()
+                    } else {
+                        Button("Join", action: join)
+                            .disabled(!groups.canSign || { if case .success? = parsed { return false } else { return true } }())
+                    }
+                }
+            }
+        }
+    }
+
+    private func join() {
+        guard case .success(let ref)? = parsed else { return }
+        joining = true
+        failure = nil
+        Task {
+            let result = await groups.join(ref, code: code)
+            joining = false
+            switch result {
+            case .joined:
+                dismiss()
+                onJoined(ref)
+            case .failed(let why):
+                failure = why
+            case .asking, .requested:
+                break
+            }
+        }
+    }
+
+    static func explain(_ error: GroupRef.ParseError) -> String {
+        switch error {
+        case .notAGroup: return "That isn't a group link or address."
+        case .noRelay: return "That link doesn't say which relay the group is on."
+        case .badRelay: return "That relay address doesn't look right."
+        case .insecureRelay: return "Group relays must use wss:// (encrypted)."
+        case .meshRelay: return "Groups can't use a .fips or mesh address."
+        case .loopbackRelay: return "That address points at this device."
+        case .badId: return "Group ids use letters, numbers, - and _."
+        }
+    }
+}
