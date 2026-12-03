@@ -9,6 +9,7 @@ import { appendClientTag } from "./client-tag.js"
 import { neverConnectUrls } from "./never-connect.js"
 import { withImportLock } from "./import-lock.js"
 import { planFor } from "./feed-outbox-plan.js"
+import { reachableRead } from "./feed-fallback.js"
 import { sendToInboxes } from "./inbox-targets.js"
 import { unhinted, withRelayHints } from "./relay-hints.js"
 
@@ -170,7 +171,9 @@ export async function syncFeed(vault, follows, relays, { onProgress = () => {}, 
   // querySync treats a relay it can't reach as an empty answer, so check that at least one relay is up first. The
   // first one up is enough: the rest join the query as they connect, rather than the slowest connect (up to 5 s for
   // a host that never answers) holding back every relay's notes.
-  await reach(relays).catch(() => { throw new Error("no relay reachable") })
+  // None of the account's own up (a new account's two, say): the defaults stand in rather than an empty feed for good
+  // (feed-fallback.js). Throws "no relay reachable" only when none of either opens.
+  relays = await reachableRead(relays, reach)
   const top = (await readFeed(vault, follows, { limit: 1 }))[0]
   const since = top ? top.created_at - 600 : now() - 2 * 86400
   let stored = 0, done = 0

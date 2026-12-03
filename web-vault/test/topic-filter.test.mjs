@@ -74,9 +74,27 @@ test("the loop: under the Everyone lock a hashtag asks the open tag and shows a 
     return notes
   }
   const page = await fetchStrangerFeed({ mode: "hashtag", tag: "bitcoin" }, ["wss://r.example"], { trust: new Set([web]), screened: true, follows, query })
-  assert.deepEqual(page.map(n => n.id), ["3", "4", "2"], "your follow and your web first (a friend who follows 1 person too), then the screened rest; the bot is out")
+  assert.deepEqual(page.map(n => n.id), ["2", "4", "3"], "people you don't follow on top (your web as is, the rest screened), your follow below (a friend who follows 1 person too); the bot is out")
   assert.ok(!asked[0].authors && asked[0]["#t"][0] === "bitcoin", "the open tag, not only trusted authors")
   // Not screened (5 follows or more): as before, nothing without a web.
   assert.deepEqual(await fetchStrangerFeed({ mode: "hashtag", tag: "bitcoin" }, ["wss://r.example"], { trust: null, query }), [])
   assert.equal(SCREENED_LINE, "Unfiltered: people you don't know yet")
+})
+
+test("while finding the first 5: strangers stay on top, a follow gets at most 2 posts, below them (Logen go ee12548d)", async () => {
+  const pk = c => c.repeat(64)
+  const me = pk("0"), friend = pk("f"), s1 = pk("a"), s2 = pk("c")
+  const follows = [friend]
+  const tags = [["t", "bitcoin"]]
+  // The friend posted 6 times, all newer than any stranger: before, they buried the strangers.
+  const notes = [
+    ...Array.from({ length: 6 }, (_, i) => ({ id: `f${i}`, kind: 1, pubkey: friend, created_at: 2000 - i, content: `friend ${i}`, tags })),
+    { id: "s1", kind: 1, pubkey: s1, created_at: 900, content: "stranger one", tags },
+    { id: "s2", kind: 1, pubkey: s2, created_at: 800, content: "stranger two", tags },
+  ]
+  const many = Array.from({ length: 25 }, (_, i) => ["p", String(i).padStart(64, "0")])
+  const query = async (r, f) => f.kinds?.includes(3) ? [s1, s2].map(p => ({ kind: 3, pubkey: p, created_at: 1, tags: many })) : notes
+  const page = await fetchStrangerFeed({ mode: "hashtag", tag: "bitcoin" }, ["wss://r.example"], { screened: true, follows, query })
+  assert.deepEqual(page.map(n => n.id), ["s1", "s2", "f0", "f1"])
+  assert.ok(everyoneLocked(follows, me))
 })

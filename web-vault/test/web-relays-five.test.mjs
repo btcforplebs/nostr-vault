@@ -5,7 +5,8 @@ import assert from "node:assert/strict"
 import { readFileSync, readdirSync, statSync } from "node:fs"
 import { join } from "node:path"
 import { DEFAULT_RELAYS, RECOMMENDED_RELAYS } from "../src/net/pool.js"
-import { NEW_ACCOUNT_RELAYS, newAccountTemplates, publishNewAccount, starterList } from "../src/net/new-account.js"
+import { sendRound, BACKUP_RELAY } from "../src/net/first-publish.js"
+import { NEW_ACCOUNT_RELAYS, newAccountTemplates, starterList } from "../src/net/new-account.js"
 
 // damus out 2026-11-29 (Logen: out of every default), wellorder dead since 2026-11-12.
 const FIVE = ["wss://relay.primal.net", "wss://relay.snort.social", "wss://relay.btcforplebs.com"]
@@ -23,8 +24,11 @@ test("a new account publishes the list its relay step showed, and nothing else",
   assert.deepEqual(tagged(10002), ["wss://relay.snort.social", "wss://my.relay.example"])
   assert.deepEqual(tagged(10050), ["wss://relay.snort.social", "wss://my.relay.example"], "no defaults added to the DM list")
   const sent = new Set()
-  await publishNewAccount(t.map(e => ({ ...e, id: String(e.kind) })), { relays: mine, publish: urls => { urls.forEach(u => sent.add(u)); return urls.map(() => Promise.resolve("ok")) } })
-  assert.deepEqual([...sent], ["wss://relay.snort.social", "wss://my.relay.example"], "no broadcast relays added unseen")
+  await sendRound(t.map(e => ({ ...e, id: String(e.kind) })), { relays: mine, publish: urls => { urls.forEach(u => sent.add(u)); return urls.map(() => Promise.resolve("ok")) } })
+  assert.deepEqual([...sent], ["wss://relay.snort.social", "wss://my.relay.example"], "no broadcast relays added unseen (the backup is snort, already in the list)")
+  const sent2 = new Set()
+  await sendRound(t.map(e => ({ ...e, id: String(e.kind) })), { relays: ["wss://my.relay.example"], publish: urls => { urls.forEach(u => sent2.add(u)); return urls.map(() => Promise.resolve("ok")) } })
+  assert.deepEqual([...sent2], ["wss://my.relay.example", BACKUP_RELAY], "only the one backup relay is added (Logen go ee12548d)")
 })
 
 test("the starter list keeps wss relays others can reach, once each", () => {

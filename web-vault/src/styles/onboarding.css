@@ -30,6 +30,11 @@
 .onboard input[type=checkbox] { flex: none; width: 22px; height: 22px; margin: 0; accent-color: var(--accent); cursor: pointer; }
 .onboard-main { width: 100%; min-height: 50px; font: var(--t-headline); }
 .onboard-main.sticky { position: sticky; bottom: max(12px, env(safe-area-inset-bottom)); box-shadow: 0 10px 30px rgb(0 0 0 / .6); }
+/* Fill Your Feed's Continue sits in a solid bar the page colour, so the last pack's text scrolls behind it instead of
+   showing around the button's edges on a phone (first-run report 2026-12-03); the list ends above the bar. */
+.onboard-sticky-bar { position: sticky; bottom: 0; z-index: 1; margin: 0 -20px; padding: 18px 20px max(12px, env(safe-area-inset-bottom));
+  background: linear-gradient(to bottom, transparent, var(--bg) 18px); }
+.onboard-sticky-bar .onboard-main.sticky { position: static; box-shadow: none; }
 .onboard-skip { align-self: center; min-height: 44px; border: 0; background: none; color: var(--text-2); font: var(--t-sub); font-weight: 600; }
 .onboard-skip:hover, .onboard-skip:focus-visible { color: var(--text); }
 

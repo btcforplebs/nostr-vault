@@ -8,7 +8,8 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks"
 import { newKey, checkPassword, localSession, localSigner, MIN_PASSWORD, CREATING } from "../signer/local.js"
 import { assertCanSeal } from "../signer/keyring.js"
-import { starterPacks, newAccountTemplates, signAll, publishNewAccount, nameInput, NEW_ACCOUNT_RELAYS } from "../net/new-account.js"
+import { keepSending } from "../net/first-publish.js"
+import { starterPacks, newAccountTemplates, signAll, nameInput, NEW_ACCOUNT_RELAYS } from "../net/new-account.js"
 import { StarterRelays } from "../components/StarterRelays.jsx"
 import { uploadPhoto, DEFAULT_MEDIA_SERVERS } from "../net/upload.js"
 import { withTimeout } from "../signer/readonly.js"
@@ -247,9 +248,12 @@ export function Follows({ packs, picked, setPicked, onContinue }) {
       <p class="muted small onboard-follow-count" aria-live="polite">
         {left ? `${picked.size} of ${FOLLOWS_NEEDED} picked: ${left} more to go.` : `${picked.size} picked. You're ready.`}
       </p>
-      <button type="button" class="primary onboard-main sticky" disabled={left > 0} onClick={() => { if (!followsStillNeeded(picked.size)) onContinue() }}>
-        {followsButtonLabel(picked.size)}
-      </button>
+      {/* A solid bar under the sticky Continue: the packs scroll behind it, never half-showing under the button (phones). */}
+      <div class="onboard-sticky-bar">
+        <button type="button" class="primary onboard-main sticky" disabled={left > 0} onClick={() => { if (!followsStillNeeded(picked.size)) onContinue() }}>
+          {followsButtonLabel(picked.size)}
+        </button>
+      </div>
     </>
   )
 }
@@ -277,8 +281,9 @@ function Done({ keyPair, password, name, photo, follows, relays, onSignedIn, onB
       }
       setBusy("Publishing your profile…")
       const events = await signAll(signer, session.pubkey, newAccountTemplates({ name, picture, follows, relays }))
-      // Done at the first relay that took each event; the rest carry on in the background.
-      await withTimeout(publishNewAccount(events, { relays }), PUBLISH_WAIT_MS, "slow").catch(() => {})
+      // Kept in this browser and sent until a relay takes each one (net/first-publish.js): the wait here is only the
+      // first round, at most PUBLISH_WAIT_MS; anything not taken yet keeps going in the background, never dropped.
+      await withTimeout(keepSending(session.pubkey, events, { relays }).first, PUBLISH_WAIT_MS, "slow").catch(() => {})
       keyPair.sk.fill(0)
       location.hash = "#/feed"
       onSignedIn({ signer, session, firstEvents: events })

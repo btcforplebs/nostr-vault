@@ -3,7 +3,7 @@
 // to Haven /feed, which is the Following feed's store. Their names and pictures, and the quotes and @names inside
 // their notes, stay in memory too: FeedScreen passes `memoryOnly` to their cards and `save: false` to fetchProfiles.
 import { pool, uniq, PROFILE_RELAYS } from "./pool.js"
-import { followCounts, screenTopic } from "./topic-filter.js"
+import { followCounts, screenTopic, strangersFirst } from "./topic-filter.js"
 import { FEED_KINDS } from "./sync.js"
 import { filterGlobal, trustShows, everyoneOn, everyoneShows } from "./global-trust.js"
 import { trustedFilters } from "../readers/trust.js"
@@ -203,8 +203,10 @@ export async function fetchStrangerFeed(choice, relays, { limit = 100, until, tr
  * A hashtag page for an account still under the Everyone lock (global-trust.js everyoneLocked: fewer than 5 follows),
  * which has too small a web to read the tag through, and no way to open it either: the new-user loop (RESEARCH/
  * NV_NEW_USER_HASHTAG_LOOP_2026_11_05.md, Logen 2026-11-05). The tag is asked open, as the iPhone's screened path does:
- * your follows' and your web's notes stay on top as they are, and everyone else's go through the topic filter
- * (topic-filter.js: no bots, farms, stuffing, adult tags or app posts).
+ * your web's notes as they are, everyone else's through the topic filter (topic-filter.js: no bots, farms, stuffing,
+ * adult tags or app posts). While the account is still finding its first 5, the people it doesn't follow stay on top
+ * and the ones it follows come below, at most PER_AUTHOR posts each (topic-filter.js strangersFirst, Logen go
+ * ee12548d): a follow's backlog used to bury the strangers the next follow has to come from.
  */
 async function screenedHashtag(filter, relays, { trust, follows, query }) {
   const evs = await query(uniq(relays), filter, { maxWait: 8000 }).catch(() => [])
@@ -212,10 +214,11 @@ async function screenedHashtag(filter, relays, { trust, follows, query }) {
   for (const ev of evs) if (ev?.id && ev.kind === 1 && !byId.has(ev.id)) byId.set(ev.id, ev)
   const notes = [...byId.values()].sort((a, b) => b.created_at - a.created_at)
   const mine = new Set(follows)
-  const top = notes.filter(n => mine.has(n.pubkey) || (trust?.size && trustShows(n, trust)))
-  const rest = notes.filter(n => !top.includes(n))
+  const followed = notes.filter(n => mine.has(n.pubkey))
+  const web = notes.filter(n => !mine.has(n.pubkey) && trust?.size && trustShows(n, trust))
+  const rest = notes.filter(n => !mine.has(n.pubkey) && !web.includes(n))
   const counts = rest.length ? await followCounts(rest.map(n => n.pubkey), uniq([...PROFILE_RELAYS, ...relays]), query) : new Map()
-  return [...top, ...screenTopic(rest, counts)]
+  return strangersFirst({ strangers: [...web, ...screenTopic(rest, counts)], followed })
 }
 
 /** What a stranger feed keeps open for its New posts pill (net/feed-live.js watchLive), or [] when nothing can come:

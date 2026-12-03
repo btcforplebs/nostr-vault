@@ -3,6 +3,9 @@
 .media-box { margin: 10px 0 2px; white-space: normal; }
 .media-tap { display: block; width: 100%; min-height: 0; padding: 0; border: 0; border-radius: 0; background: none; cursor: zoom-in; }
 .media-tap:active:not(:disabled) { transform: none; }
+/* Light media (net/lite-media.js): a photo not loaded yet, during the guide or on a slow link. */
+.media-lite { display: flex; align-items: center; justify-content: center; height: 140px; border-radius: 12px; background: var(--s2); cursor: pointer; }
+.media-lite-label { font-size: 14px; color: var(--text-2); }
 .media-one { display: flex; justify-content: center; overflow: hidden; border-radius: var(--radius); background: var(--s2); }
 .media-one img, .media-one video { display: block; max-width: 100%; max-height: 400px; width: auto; height: auto; margin: 0 auto; }
 .media-one video { width: 100%; background: #000; }

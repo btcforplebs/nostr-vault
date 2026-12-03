@@ -7,6 +7,7 @@
 // A build made with the desktop napplets off (NV for Linux, napplet/flag.js) keeps the phone's own screens here too,
 // as the site did before step 11: every nappletsOn() below picks between the two.
 import { useEffect, useRef, useState } from "preact/hooks"
+import { markFeedShown } from "../net/feed-shown.js"
 import { FeedScreen } from "../screens/FeedScreen.jsx"
 import { SettingsScreen } from "../screens/SettingsScreen.jsx"
 // Every other screen comes as its own chunk, when it is first shown (screens/lazy.jsx), the same wrappers the phone
@@ -80,6 +81,9 @@ export function DesktopShell({ ctx, mode, hash, lastList }) {
   // tab), as the bug run chose.
   // With the napplets off (napplet/flag.js), all of these are the phone's own screens instead.
   const napplets = nappletsOn()
+  // The Reader napplet is the Feed here and has no FeedScreen to say notes showed, so the new-account tour isn't held
+  // for it (net/feed-shown.js, main.jsx).
+  useEffect(() => { if (napplets) markFeedShown() }, [napplets])
   const mine = napplets && view.route === "profile" && !other
   // Bookmarks (plan step 6a, reader-bookmarks.js) and Notifications (6b, reader-notifications.js).
   const marks = napplets && view.route === "bookmarks"

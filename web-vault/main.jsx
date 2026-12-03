@@ -27,6 +27,11 @@ import { SetupBringOver } from "./src/screens/SetupBringOver.jsx"
 import { WelcomeTour } from "./src/components/WelcomeTour.jsx"
 import { NotifyAsk } from "./src/components/NotifyAsk.jsx"
 import { markTourDone, tourDone } from "./src/net/first-run.js"
+import { resumeFirstPublish } from "./src/net/first-publish.js"
+import { feedShown, onFeedShown } from "./src/net/feed-shown.js"
+import { setGuide, guideFor } from "./src/net/lite-media.js"
+import { networkBootError, bootRetryWait } from "./src/net/boot-retry.js"
+import { everyoneLocked } from "./src/net/global-trust.js"
 import { runAndWait, resumeImportJobs } from "./src/net/import-jobs.js"
 import { FeedScreen } from "./src/screens/FeedScreen.jsx"
 import { startNavDepth } from "./src/components/nav-depth.js"
@@ -138,6 +143,16 @@ function App() {
   // NIP-29 groups connect on sign-in, next to the DMs, not when a screen opens (groups rebuild W1, net/groups.js).
   useEffect(() => { startGroups({ session, signer, account, vault }) }, [session, signer, account, vault])
   const [error, setError] = useState("")
+  // A boot the network broke starts again by itself (net/boot-retry.js): each try re-runs the boot effect below.
+  const [bootTry, setBootTry] = useState(0)
+  useEffect(() => {
+    // Only before Haven came up: a second start would run two relays in one page; after that, Try again reloads.
+    if (!error || !networkBootError(error) || vault) return
+    const again = () => { if (navigator.onLine) { setError(""); setBootTry(n => n + 1) } }
+    const t = setTimeout(again, bootRetryWait(bootTry))
+    addEventListener("online", again)
+    return () => { clearTimeout(t); removeEventListener("online", again) }
+  }, [error, bootTry, vault])
   const mode = useDeskMode()
   setDeskLayout(mode !== "phone") // the desktop layout's screens are the napplets (plan step 11; not in a build with them off), before any screen reads it
   const modeNow = useRef(mode)
@@ -152,6 +167,13 @@ function App() {
   const [prepNote, setPrepNote] = useState(null)
   // A new account's short tour, once, after it's in; the notification question waits until it's closed.
   const [tour, setTour] = useState(false)
+  // Held until a feed has drawn notes (net/feed-shown.js): never a tour card over an empty or failed first feed.
+  // The desktop napplet layout's feed is the Reader napplet, which has no FeedScreen: DesktopShell marks it shown.
+  const [notesShown, setNotesShown] = useState(feedShown)
+  useEffect(() => (tour && !notesShown ? onFeedShown(() => setNotesShown(true)) : undefined), [tour, notesShown])
+  // Thumbnails only and no autoplay while in the guide (net/lite-media.js): a new account until its tour is closed,
+  // any account under 5 follows. Set during render so the first notes drawn already read it.
+  setGuide(guideFor({ tourOpen: tour, locked: !!account?.loaded && everyoneLocked(account.follows ?? [], session?.pubkey) }))
   const openNow = useRef(null)
   // A key made here whose sealed copy this browser can't open any more: the password opens its ncryptsec again.
   const [locked, setLocked] = useState(false)
@@ -208,6 +230,7 @@ function App() {
         for (const ev of firstEvents) await v.outbox.event(ev).catch(e => log("first-event-error", { kind: ev.kind, err: String(e) }))
         firstEvents = null
       }
+      resumeFirstPublish(session.pubkey) // first events a closed tab left unsent go out again (net/first-publish.js)
       const local = await readAccount(v, session.pubkey)
       putProfile(local.profileEvent)
       setQuoteSource({ vault: v, me: session.pubkey, relays: uniq([...local.relays.read, ...DEFAULT_RELAYS]) }) // quoted notes and mention names (NoteText)
@@ -243,7 +266,7 @@ function App() {
       log("account", { follows: fresh.follows.length, cachedFollows: local.follows.length })
     })().catch(e => { log("boot-error", { err: String(e) }); setError(String(e?.message ?? e)) })
     return () => { live = false }
-  }, [session?.pubkey])
+  }, [session?.pubkey, bootTry])
   // Search's kept answers belong to the account that asked (search.js forgetAnswers): a new account starts with none.
   useEffect(() => forgetAnswers(), [session?.pubkey])
 
@@ -294,7 +317,9 @@ function App() {
   if (locked) return <UnlockScreen session={session} onUnlocked={s => { saveSession(s); setSigner(signerFor(s, pool)); setSession(s); setLocked(false) }} onSignOut={signOut} />
   // Not signed in: the welcome screen, and the posts and people a guest can look at (src/guest), until they sign in.
   if (!session) return <GuestApp bootHash={bootHash} onSignedIn={onSignedIn} />
-  if (error) return <main class="screen"><p class="error">Your relay didn't start: {error}</p><button onClick={() => location.reload()}>Try again</button></main>
+  if (error) return <main class="screen">{networkBootError(error)
+    && !vault ? <p class="muted">Waiting for the network to start your vault. It starts by itself once you're back online.</p>
+    : <p class="error">Your relay didn't start: {error}</p>}<button onClick={() => location.reload()}>Try again</button></main>
   if (askOther) return <SetupBringOver pubkey={askOther.pubkey} vault={askOther.vault} liveOwners={askOther.liveOwners} onDone={askOther.done} />
   if (prep) return <VaultReady steps={prep} note={prepNote} onOpen={() => openNow.current ? openNow.current() : setPrep(null)} />
   if (!vault || !account) return <Splash>Starting your relay…</Splash>
@@ -332,7 +357,7 @@ function App() {
       {/* On a box the dashboard is the box's (One Vault W1), which the Dashboard napplet doesn't show. */}
       {isDashboardOpen() && <VaultDashboard ctx={ctx} napplet={desk && DESK_NAPPLETS && !BOX} />}
       <AuthPrompt />
-      {tour && <WelcomeTour onDone={() => { markTourDone(session.pubkey); setTour(false) }} />}
+      {tour && notesShown && <WelcomeTour onDone={() => { markTourDone(session.pubkey); setTour(false) }} />}
       {!BOX && <NotifyAsk busy={tour} />}
     </div>
   )
