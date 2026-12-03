@@ -206,10 +206,9 @@ struct GroupJoin: Equatable {
     init(eventId: String) { send = GroupSend(eventId: eventId) }
 
     mutating func record(_ answer: GroupFrames.Answer, willResend: Bool = true) -> State? {
-        // NIP-01 `duplicate:` on a join is the relay saying we are already
-        // in (relay29 "duplicate: already a member"): joined, not refused.
+        // The relay saying we are already in is joined, not refused.
         if state == .asking, case let .ok(id, false, message) = answer, id == send.eventId,
-           message.lowercased().hasPrefix("duplicate:") {
+           Self.isAlreadyMember(message) {
             return advance(.joined)
         }
         guard let s = send.record(answer, willResend: willResend) else { return nil }
@@ -218,6 +217,15 @@ struct GroupJoin: Equatable {
         case .failed(let why): return advance(.failed(why))
         case .sending: return nil
         }
+    }
+
+    /// NIP-01 `duplicate:`, or relay29 v0.5.1's "blocked: already a member"
+    /// (same rule as Android's GroupFrames.kt).
+    static func isAlreadyMember(_ message: String) -> Bool {
+        let m = message.lowercased().trimmingCharacters(in: .whitespaces)
+        if m.hasPrefix("duplicate:") { return true }
+        let rest = m.hasPrefix("blocked:") ? String(m.dropFirst("blocked:".count)) : m
+        return rest.trimmingCharacters(in: .whitespaces) == "already a member"
     }
 
     /// The relay added us. Membership can arrive before the OK.
