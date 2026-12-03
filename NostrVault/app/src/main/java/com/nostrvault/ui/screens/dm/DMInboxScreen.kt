@@ -298,18 +298,18 @@ private fun DMInboxList(
                 },
                 onMarkAllRead = { viewModel.markAllAsRead() },
                 onNewMessage = onNewMessage,
+                tabPicker = {
+                    MessagesTabPicker(
+                        selected = tab,
+                        directUnread = MessagesTabUnread.direct(inbox),
+                        groupsUnread = unreadGroups.isNotEmpty(),
+                        onSelect = ::pick,
+                    )
+                },
             )
         },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
-            if (!inRequests) {
-                MessagesTabBar(
-                    selected = tab,
-                    directUnread = MessagesTabUnread.direct(inbox),
-                    groupsUnread = unreadGroups.isNotEmpty(),
-                    onSelect = ::pick,
-                )
-            }
             if (searching) DMInboxSearchField(query) { query = it }
             // iOS: messages the signer hasn't opened yet, in a banner above the list.
             // A normal drain shows nothing, as on iOS (the old "Decrypting N" pill is gone on purpose).
