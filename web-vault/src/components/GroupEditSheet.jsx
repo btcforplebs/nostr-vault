@@ -3,11 +3,10 @@
 import { useState } from "preact/hooks"
 import { Dialog } from "./Moderation.jsx"
 import { GroupDetailsFields } from "./GroupDetailsFields.jsx"
-import { editGroup } from "../net/groups-admin.js"
-import { detailsOf } from "../net/group-admin.js"
+import { currentDetails, editGroup } from "../net/groups-admin.js"
 
 export function GroupEditSheet({ ctx, groupRef: ref, st, onClose, edit = editGroup }) {
-  const [d, setD] = useState(() => detailsOf(st?.info, ref))
+  const [d, setD] = useState(() => currentDetails(ref))
   const [busy, setBusy] = useState(false)
   const [uploading, setUploading] = useState(false)
   const [err, setErr] = useState("")

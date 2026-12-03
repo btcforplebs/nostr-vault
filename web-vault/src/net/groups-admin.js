@@ -13,6 +13,8 @@ export const DETAILS_NOT_LOADED = "The group's details haven't loaded yet."
 
 /** group key -> the created_at of the last admin event this page sent there. */
 const lastSent = new Map()
+/** group key -> { at, details }: the last details this page's 9002 set, until the relay's 39000 catches up. */
+const sentDetails = new Map()
 
 /** Signs and publishes one admin event -> null when the relay took it, else why not. `strict`: `duplicate:` is a no. */
 async function act(ref, kind, tags, { strict = false } = {}) {
@@ -20,7 +22,9 @@ async function act(ref, kind, tags, { strict = false } = {}) {
   const gen = K.gen()
   // One admin event per group per second (pastSecond): the second of two in one second would be lost to the tie.
   await pastSecond(lastSent.get(groupKey(ref)) ?? 0)
-  const ev = await K.sign(kind, "", tags)
+  // The account may have switched during that wait: never sign as the new one (Tron #3017 MUST).
+  if (gen !== K.gen()) return ACCOUNT_CHANGED
+  const ev = await K.sign(kind, "", tags, gen)
   if (!ev) return gen === K.gen() ? NOT_SIGNED : ACCOUNT_CHANGED
   lastSent.set(groupKey(ref), ev.created_at)
   const r = await K.publish(ref, ev, { strict })
@@ -66,14 +70,20 @@ export async function editGroup(ref, details) {
   const tags = editTags(ref, details, K.state(ref)?.metadataTags)
   if (!K.state(ref)?.metadataTags || !tags) return DETAILS_NOT_LOADED
   const why = await act(ref, ADMIN_KINDS.editMetadata, tags)
-  if (!why) K.reopen(ref)
+  if (!why) { sentDetails.set(groupKey(ref), { at: lastSent.get(groupKey(ref)), details: { ...details } }); K.reopen(ref) }
   return why
+}
+
+/** The group's details as the next edit should start them: the relay's 39000, or what this page set last if the relay's
+ *  newer 39000 hasn't arrived yet (a slow relay: the toggle right after an edit must not send the old name back). */
+export function currentDetails(ref) {
+  const st = K.state(ref), sent = sentDetails.get(groupKey(ref))
+  return sent && sent.at > (st?.metadataAt ?? 0) ? { ...sent.details } : detailsOf(st?.info, ref)
 }
 
 /** Invite only on or off: the same full 9002 with only `closed` changed. */
 export function setInviteOnly(ref, on) {
-  const st = K.state(ref)
-  return editGroup(ref, { ...detailsOf(st?.info, ref), closed: !!on })
+  return editGroup(ref, { ...currentDetails(ref), closed: !!on })
 }
 
 export const removeMember = (ref, pk) => act(ref, ADMIN_KINDS.removeUser, removeMemberTags(ref, pk))

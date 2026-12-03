@@ -491,8 +491,10 @@ function receive(ev, s) {
 
 // ---- Sending ----
 
-/** Signs as the account the action started under; null if the signer declined or the account changed meanwhile. */
-async function sign(kind, content, tags) {
+/** Signs as the account the action started under; null if the signer declined or the account changed meanwhile.
+ *  `startGen`: the account generation the action began in; a switch since then signs nothing (Tron #3017 MUST). */
+async function sign(kind, content, tags, startGen = S.gen) {
+  if (startGen !== S.gen) return null
   const me = S.me, gen = S.gen, ctx = S.ctx
   const template = { kind, content, tags, created_at: now() }
   try {
