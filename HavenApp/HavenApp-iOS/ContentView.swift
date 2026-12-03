@@ -66,6 +66,7 @@ struct ContentView: View {
         .ownerKeyNotSavedAlert()
         .onAppear {
             DMService.shared.startListening()
+            GroupService.shared.start()
             // Auto-connect NIP-46 remote signer if configured
             if configService.config.hasCompletedSetup && configService.config.activeSigningMode() == "nip46" {
                 NIP46Service.shared.connectFromConfig()

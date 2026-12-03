@@ -151,11 +151,15 @@ struct GroupSend: Equatable {
 
     /// Feeds one relay answer. Returns the new state when this answer decided
     /// it (later answers and other events' OKs return nil), so the caller acts once.
-    mutating func record(_ answer: GroupFrames.Answer) -> State? {
+    /// `willResend`: the socket is signing in and will send it again
+    /// (`WebSocketClient.awaitsAuthRetry`); false when nobody will (a bunker
+    /// account, a relay outside the sign-in list), so the refusal is final.
+    mutating func record(_ answer: GroupFrames.Answer, willResend: Bool = true) -> State? {
         guard state == .sending, case let .ok(id, accepted, message) = answer, id == eventId else { return nil }
-        if accepted {
+        if accepted || message.lowercased().hasPrefix("duplicate:") {
+            // A resend of an event the relay already has is still sent.
             state = .sent
-        } else if GroupFrames.isAuthRequired(message), !authRetried {
+        } else if GroupFrames.isAuthRequired(message), willResend, !authRetried {
             authRetried = true
             return nil
         } else {
@@ -201,14 +205,14 @@ struct GroupJoin: Equatable {
 
     init(eventId: String) { send = GroupSend(eventId: eventId) }
 
-    mutating func record(_ answer: GroupFrames.Answer) -> State? {
+    mutating func record(_ answer: GroupFrames.Answer, willResend: Bool = true) -> State? {
         // NIP-01 `duplicate:` on a join is the relay saying we are already
         // in (relay29 "duplicate: already a member"): joined, not refused.
         if state == .asking, case let .ok(id, false, message) = answer, id == send.eventId,
            message.lowercased().hasPrefix("duplicate:") {
             return advance(.joined)
         }
-        guard let s = send.record(answer) else { return nil }
+        guard let s = send.record(answer, willResend: willResend) else { return nil }
         switch s {
         case .sent: return advance(memberSeen ? .joined : .requested)
         case .failed(let why): return advance(.failed(why))

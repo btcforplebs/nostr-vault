@@ -42,6 +42,16 @@ final class GroupSendTests: XCTestCase {
         XCTAssertEqual(s.record(ok(false, "auth-required: sign in")), .failed("Sign in"))
     }
 
+    func testAuthRequiredWithNobodyResendingIsFinal() {
+        var s = GroupSend(eventId: id)
+        XCTAssertEqual(s.record(ok(false, "auth-required: sign in"), willResend: false), .failed("Sign in"))
+    }
+
+    func testDuplicateIsSent() {
+        var s = GroupSend(eventId: id)
+        XCTAssertEqual(s.record(ok(false, "duplicate: have it")), .sent)
+    }
+
     func testRefusalNoSocketAndTimeoutFail() {
         var a = GroupSend(eventId: id)
         XCTAssertEqual(a.record(ok(false, "restricted: not a member")), .failed("Not a member"))

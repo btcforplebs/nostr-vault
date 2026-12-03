@@ -233,6 +233,12 @@ final class RelayAuthLink: @unchecked Sendable {
         lock.unlock()
     }
 
+    /// The relay accepted this socket's sign-in.
+    var isSignedIn: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return state.isAccepted
+    }
+
     /// The account this socket signed in as (or is signing in as), else nil.
     var signedAccount: String? {
         lock.lock(); defer { lock.unlock() }
@@ -387,6 +393,9 @@ struct RelayAuthState {
         default: return false
         }
     }
+
+    /// The relay accepted this socket's AUTH.
+    var isAccepted: Bool { phase == .accepted }
 
     /// "Sign in now" would do something on this socket.
     var maySignManually: Bool {

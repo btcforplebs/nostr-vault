@@ -196,6 +196,7 @@ struct MenuBarView: View {
         .onAppear {
             FloatingArrowController.shared.dismiss()
             DMService.shared.startListening()
+            GroupService.shared.start()
             #if os(macOS)
             MacWindow.isMainWindowMounted = true
             MacWindow.openWindowAction = openWindow

@@ -25,13 +25,35 @@ enum GroupList10009 {
     /// `.fips` relay, a bad id, no relay) is skipped, as is a second tag for
     /// the same group: one bad entry from another client must not hide the rest.
     static func entries(of event: GroupWireEvent, allowLoopbackWS: Bool = false) -> [Entry] {
+        entries(tags: event.tags, allowLoopbackWS: allowLoopbackWS)
+    }
+
+    /// The same reading for bare tags (the app's own saved copy of the list).
+    static func entries(tags: [[String]], allowLoopbackWS: Bool = false) -> [Entry] {
         var seen = Set<GroupRef>()
         var out: [Entry] = []
-        for tag in event.tags where tag.count >= 3 && tag[0] == "group" {
+        for tag in tags where tag.count >= 3 && tag[0] == "group" {
             guard case .success(let ref) = GroupRef.make(relay: tag[2], groupId: tag[1], allowLoopbackWS: allowLoopbackWS),
                   seen.insert(ref).inserted else { continue }
             let name = tag.count >= 4 ? tag[3].trimmingCharacters(in: .whitespacesAndNewlines) : ""
             out.append(Entry(ref: ref, name: name.isEmpty ? nil : name))
+        }
+        return out
+    }
+
+    /// `["group", id, relay, name?]` for each entry, in order.
+    static func tags(_ entries: [Entry]) -> [[String]] {
+        entries.map { e in ["group", e.ref.groupId, e.ref.relayURL] + (e.name.map { [$0] } ?? []) }
+    }
+
+    /// The rows to show: the published list without the groups left here,
+    /// then groups joined here that it doesn't have yet. Joins and leaves made
+    /// on this device count until the published list catches up with them.
+    static func merged(remote: [Entry], joins: [Entry], leaves: Set<GroupRef>) -> [Entry] {
+        var seen = Set<GroupRef>()
+        var out: [Entry] = []
+        for e in remote + joins where !leaves.contains(e.ref) && seen.insert(e.ref).inserted {
+            out.append(e)
         }
         return out
     }

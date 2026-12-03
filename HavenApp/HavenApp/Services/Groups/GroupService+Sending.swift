@@ -1,0 +1,240 @@
+import Foundation
+
+/// Sending to a group: chat messages, joins and leaves. Each is signed as
+/// the account the action started under, and refused if that account is
+/// gone by the time the signer answers (the `DMChatAccountGuard` rule). Each
+/// ends in a state you can see: sent, or failed with the relay's reason, no
+/// connection, or no answer in time. Never a bubble that just stays there.
+extension GroupService {
+    static let readOnly = "This account can't sign, so it can only read groups."
+    static let notSigned = "Not signed."
+
+    var canSign: Bool { !account.isEmpty && !FeedService.activeAccountIsReadOnly }
+
+    // MARK: - Chat
+
+    /// Signs and sends a chat message. nil when it went out (its bubble is
+    /// in `outgoing`); otherwise why nothing was sent.
+    @discardableResult
+    func send(_ text: String, to ref: GroupRef) async -> String? {
+        let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !body.isEmpty else { return nil }
+        guard canSign else { return Self.readOnly }
+        guard entries.contains(where: { $0.ref == ref }) else { return "You're not in this group." }
+        guard let (event, frame) = await sign(kind: GroupKinds.chat, content: body, tags: GroupFrames.chatTags(ref)) else {
+            return Self.notSigned
+        }
+        outgoing[event.id] = Outgoing(id: event.id, ref: ref, text: body, createdAt: event.createdAt, frame: frame, state: .sending)
+        transmit(event.id)
+        return nil
+    }
+
+    /// Sends a failed message again: the same signed event, so a relay that
+    /// did get it the first time answers `duplicate:` and it shows as sent.
+    func retry(_ id: String) {
+        guard var item = outgoing[id], case .failed = item.state else { return }
+        item.state = .sending
+        outgoing[id] = item
+        transmit(id)
+    }
+
+    /// Drops a failed message from the chat.
+    func discard(_ id: String) {
+        guard let item = outgoing[id], case .failed = item.state else { return }
+        outgoing[id] = nil
+    }
+
+    private func transmit(_ id: String) {
+        guard let item = outgoing[id] else { return }
+        let socket = socket(for: item.ref.relayURL)
+        var machine = GroupSend(eventId: id)
+        guard socket.publish(item.frame) else {
+            settle(id, machine.disconnected())
+            return
+        }
+        machines[id] = machine
+        sendAttempts[id, default: 0] += 1
+        let attempt = sendAttempts[id], gen = generation
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(GroupSend.deadline * 1_000_000_000))
+            // Only this attempt's deadline: a retry has its own.
+            guard let self, gen == self.generation, self.sendAttempts[id] == attempt,
+                  var m = self.machines[id], let next = m.expire() else { return }
+            self.sockets[item.ref.relayURL]?.withdraw(item.frame)
+            self.machines[id] = m
+            self.settle(id, next)
+        }
+    }
+
+    private func settle(_ id: String, _ state: GroupSend.State?) {
+        guard let state, var item = outgoing[id] else { return }
+        switch state {
+        case .sent:
+            let event = GroupWireEvent(id: id, pubkey: account, createdAt: item.createdAt, kind: GroupKinds.chat,
+                                       tags: GroupFrames.chatTags(item.ref), content: item.text)
+            // In the chat now, whether or not the relay echoes it back.
+            if let message = GroupMessage(event: event, ref: item.ref, me: account) {
+                states[item.ref]?.timeline.insert(message)
+            }
+            outgoing[id] = nil
+            machines[id] = nil
+            sendAttempts[id] = nil
+        case .failed:
+            item.state = state
+            outgoing[id] = item
+            machines[id] = nil
+        case .sending:
+            break
+        }
+    }
+
+    // MARK: - Join
+
+    /// Asks `ref`'s relay to let us in (kind 9021, with `code` if given), and
+    /// waits until it both takes the request and adds us. Only then is the
+    /// group added to the rows. A refusal returns the relay's reason and saves nothing.
+    func join(_ ref: GroupRef, code: String?) async -> GroupJoin.State {
+        guard canSign else { return .failed(Self.readOnly) }
+        if entries.contains(where: { $0.ref == ref }) { return .joined }
+        let gen = generation
+        joiningRelays[ref.relayURL, default: 0] += 1
+        updateRelayKeys()
+        watch(ref, content: false)
+        let watchId = subId("gj")
+        subscriptions[watchId] = (ref, .joinWatch)
+        socket(for: ref.relayURL).subscribe(watchId, filters: [
+            GroupFrames.membershipFilter(ref, member: account, since: Int(Date().timeIntervalSince1970) - 30),
+        ])
+
+        let result: GroupJoin.State
+        if let (event, frame) = await sign(kind: GroupKinds.joinRequest, content: "", tags: GroupFrames.joinTags(ref, code: code)),
+           gen == generation {
+            result = await withCheckedContinuation { continuation in
+                pendingJoins[event.id] = PendingJoin(ref: ref, machine: GroupJoin(eventId: event.id), watch: watchId,
+                                                     continuation: continuation)
+                if !socket(for: ref.relayURL).publish(frame) {
+                    finishJoin(event.id) { $0.disconnected() }
+                    return
+                }
+                Task { @MainActor [weak self] in
+                    try? await Task.sleep(nanoseconds: UInt64(GroupJoin.deadline * 1_000_000_000))
+                    guard let self, gen == self.generation else { return }
+                    self.sockets[ref.relayURL]?.withdraw(frame)
+                    self.finishJoin(event.id) { $0.expire() }
+                }
+            }
+        } else {
+            result = gen == generation ? .failed(Self.notSigned) : .failed(Self.accountChanged)
+        }
+        guard gen == generation else { return result }
+        sockets[ref.relayURL]?.unsubscribe(watchId)
+        subscriptions[watchId] = nil
+        joiningRelays[ref.relayURL, default: 1] -= 1
+        if joiningRelays[ref.relayURL] == 0 { joiningRelays[ref.relayURL] = nil }
+        var store = GroupListStore.load(account: account)
+        if result == .joined {
+            store.joined(GroupList10009.Entry(ref: ref, name: states[ref]?.info?.name))
+            GroupListStore.save(store, account: account)
+        }
+        apply(store.shown)
+        return result
+    }
+
+    /// The relay added us (a 9000 naming us, or a 39002 listing us).
+    func confirmJoins(_ event: GroupWireEvent, ref: GroupRef) {
+        guard GroupFrames.confirmsMember(event, ref: ref, member: account) else { return }
+        for (id, p) in pendingJoins where p.ref == ref {
+            finishJoin(id) { $0.memberConfirmed() }
+        }
+    }
+
+    /// Feeds the join `id` one step; resumes its caller once it is decided.
+    func finishJoin(_ id: String, _ step: (inout GroupJoin) -> GroupJoin.State?) {
+        guard var p = pendingJoins[id] else { return }
+        let next = step(&p.machine)
+        pendingJoins[id] = p
+        switch next {
+        case .joined?, .failed?:
+            pendingJoins[id] = nil
+            p.continuation.resume(returning: next!)
+        default:
+            break
+        }
+    }
+
+    // MARK: - Leave
+
+    /// Sends a kind 9022 and, once the relay takes it, removes the row.
+    /// A refusal returns the reason and keeps the row (`forget` removes it anyway).
+    func leave(_ ref: GroupRef) async -> GroupSend.State {
+        guard canSign else { return .failed(Self.readOnly) }
+        let gen = generation
+        guard let (event, frame) = await sign(kind: GroupKinds.leaveRequest, content: "", tags: GroupFrames.leaveTags(ref)),
+              gen == generation else {
+            return .failed(gen == generation ? Self.notSigned : Self.accountChanged)
+        }
+        let result: GroupSend.State = await withCheckedContinuation { continuation in
+            pendingLeaves[event.id] = PendingLeave(ref: ref, machine: GroupSend(eventId: event.id), continuation: continuation)
+            if !socket(for: ref.relayURL).publish(frame) {
+                finishLeave(event.id) { $0.disconnected() }
+                return
+            }
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: UInt64(GroupSend.deadline * 1_000_000_000))
+                guard let self, gen == self.generation else { return }
+                self.sockets[ref.relayURL]?.withdraw(frame)
+                self.finishLeave(event.id) { $0.expire() }
+            }
+        }
+        if gen == generation, result == .sent { forget(ref) }
+        return result
+    }
+
+    func finishLeave(_ id: String, _ step: (inout GroupSend) -> GroupSend.State?) {
+        guard var p = pendingLeaves[id] else { return }
+        guard let next = step(&p.machine) else { pendingLeaves[id] = p; return }
+        pendingLeaves[id] = nil
+        p.continuation.resume(returning: next)
+    }
+
+    /// Removes the row on this device without asking the relay.
+    func forget(_ ref: GroupRef) {
+        var store = GroupListStore.load(account: account)
+        store.left(ref)
+        GroupListStore.save(store, account: account)
+        outgoing = outgoing.filter { $0.value.ref != ref }
+        apply(store.shown)
+    }
+
+    // MARK: - Answers and signing
+
+    /// An OK for one of our sends, joins or leaves. `auth-required:` waits
+    /// only while the socket is signing in to send it again.
+    func answered(_ answer: GroupFrames.Answer, on socket: GroupSocket) {
+        guard case let .ok(id, _, _) = answer else { return }
+        let resend = socket.awaitsAuthRetry(id)
+        if pendingJoins[id] != nil {
+            finishJoin(id) { $0.record(answer, willResend: resend) }
+        } else if pendingLeaves[id] != nil {
+            finishLeave(id) { $0.record(answer, willResend: resend) }
+        } else if var m = machines[id] {
+            let next = m.record(answer, willResend: resend)
+            machines[id] = m
+            settle(id, next)
+        }
+    }
+
+    /// Signs as the account this action started under; nil if the signer
+    /// declined or the account changed meanwhile. Returns the event and its EVENT frame.
+    private func sign(kind: Int, content: String, tags: [[String]]) async -> (GroupWireEvent, String)? {
+        let me = account
+        guard let signed = await NostrService.shared.signEventAsync(kind: kind, content: content, tags: tags),
+              me == account, ConfigService.shared.activeAccountHexPubkey == me,
+              signed.pubkey == me, signed.kind == kind, signed.tags == tags else { return nil }
+        let dict: [String: Any] = ["id": signed.id, "pubkey": signed.pubkey, "created_at": signed.created_at,
+                                   "kind": signed.kind, "tags": signed.tags, "content": signed.content, "sig": signed.sig]
+        guard NostrEventVerifier.isValid(dict), let frame = GroupSocket.frame(["EVENT", dict]) else { return nil }
+        return (GroupWireEvent(id: signed.id, pubkey: signed.pubkey, createdAt: Int(signed.created_at),
+                               kind: signed.kind, tags: signed.tags, content: signed.content), frame)
+    }
+}

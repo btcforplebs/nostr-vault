@@ -150,6 +150,11 @@ class WebSocketClient: NSObject, ObservableObject, URLSessionWebSocketDelegate, 
         stateQueue.sync { auth }?.awaitsRetry(id) ?? false
     }
 
+    /// The relay accepted this socket's NIP-42 sign-in.
+    var relayAuthAccepted: Bool {
+        stateQueue.sync { auth }?.isSignedIn ?? false
+    }
+
     /// The account this socket signed in as (or is signing in as), else nil.
     var signedInAccount: String? {
         stateQueue.sync { auth }?.signedAccount

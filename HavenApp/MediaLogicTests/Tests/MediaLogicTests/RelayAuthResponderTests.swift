@@ -31,7 +31,9 @@ final class RelayAuthResponderTests: XCTestCase {
         XCTAssertEqual(receive(&s, "[\"CLOSED\",\"feed-1\",\"auth-required: pay\"]"), .none) // waits for the sign-in
         XCTAssertTrue(s.hasSigned)
         s.authSent(id: "auth-1")
+        XCTAssertFalse(s.isAccepted)
         XCTAssertEqual(receive(&s, "[\"OK\",\"auth-1\",true,\"\"]"), .resend([req("feed-1")]))
+        XCTAssertTrue(s.isAccepted) // GroupSocket asks its REQs again now
     }
 
     func testChallengeAfterRefusalStillSigns() {

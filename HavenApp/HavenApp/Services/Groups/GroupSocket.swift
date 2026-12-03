@@ -1,0 +1,188 @@
+import Foundation
+import Combine
+
+/// One connection to one group relay, shared by every group on it. Opens at
+/// launch (not when a screen opens: the October Apple bug), keeps each
+/// group's REQs and sends them again on every reconnect, and comes back by
+/// itself with backoff. NIP-42 is the shared `RelayAuthResponder`
+/// (`answerRelayAuth`): REQs go out at once and a relay that refuses one
+/// with `auth-required:` gets it again after sign-in. No fixed timer.
+///
+/// Frames come out signature-checked, on the main actor, via `onFrame`.
+@MainActor
+final class GroupSocket {
+    enum Frame {
+        case event(GroupWireEvent, subscription: String)
+        case eose(subscription: String)
+        case answer(GroupFrames.Answer)
+    }
+
+    let url: String
+    var onFrame: ((Frame) -> Void)?
+    var onState: ((WebSocketClient.ConnectionState) -> Void)?
+
+    private(set) var client: WebSocketClient
+    private var cancellables = Set<AnyCancellable>()
+    /// Subscription id → its REQ frame, re-sent on every (re)connect.
+    private var subscriptions: [String: String] = [:]
+    /// EVENT frames written while the socket was not open; sent on connect.
+    private var outbox: [String] = []
+    private var attempt = 0
+    private var reconnectTask: Task<Void, Never>?
+    private var closed = false
+    /// This dial got as far as connecting: a later disconnect is a real drop,
+    /// not the reset `connect` does first.
+    private var dialStarted = false
+    /// This connection's REQs went out again after its sign-in was accepted.
+    private var resentAfterSignIn = false
+    private static let parseQueue = DispatchQueue(label: "nv.groups.parse", qos: .userInitiated)
+
+    var isConnected: Bool { client.connectionState == .connected }
+
+    init(url: String) {
+        self.url = url
+        client = WebSocketClient()
+    }
+
+    func open() {
+        closed = false
+        guard client.connectionState == .disconnected || client.connectionState == .error,
+              reconnectTask == nil, let target = URL(string: url) else { return }
+        dial(target)
+    }
+
+    func close() {
+        closed = true
+        reconnectTask?.cancel()
+        reconnectTask = nil
+        cancellables.removeAll()
+        client.disconnect()
+        outbox.removeAll()
+    }
+
+    /// Keeps `filters` open under `id`, now and after every reconnect.
+    func subscribe(_ id: String, filters: [[String: Any]]) {
+        guard let frame = Self.frame(["REQ", id] + filters) else { return }
+        subscriptions[id] = frame
+        if isConnected { client.send(text: frame) }
+    }
+
+    func unsubscribe(_ id: String) {
+        guard subscriptions.removeValue(forKey: id) != nil else { return }
+        if isConnected, let frame = Self.frame(["CLOSE", id]) { client.send(text: frame) }
+    }
+
+    var hasSubscriptions: Bool { !subscriptions.isEmpty }
+
+    /// Sends an EVENT frame now, or when the socket opens. False when the
+    /// socket is closed for good (the caller fails the send at once).
+    @discardableResult
+    func publish(_ frame: String) -> Bool {
+        guard !closed else { return false }
+        if isConnected { client.send(text: frame) } else { outbox.append(frame); open() }
+        return true
+    }
+
+    /// Takes back a frame still waiting for the socket to open: its send
+    /// failed (out of time), and it must not go out later behind the user's back.
+    func withdraw(_ frame: String) {
+        outbox.removeAll { $0 == frame }
+    }
+
+    /// The relay refused `id` with `auth-required:` and this socket is signing in to send it again.
+    func awaitsAuthRetry(_ id: String) -> Bool { client.awaitsAuthRetry(id) }
+
+    // MARK: - Connection
+
+    private func dial(_ target: URL) {
+        cancellables.removeAll()
+        dialStarted = false
+        resentAfterSignIn = false
+        let client = WebSocketClient()
+        self.client = client
+        client.answerRelayAuth()
+        client.messageSubject
+            .receive(on: Self.parseQueue)
+            .compactMap(Self.parse)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] frame in
+                self?.resendAfterSignIn(frame)
+                self?.onFrame?(frame)
+            }
+            .store(in: &cancellables)
+        client.$connectionState
+            .dropFirst()
+            .removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] state in self?.stateChanged(state) }
+            .store(in: &cancellables)
+        client.connect(url: target)
+    }
+
+    private func stateChanged(_ state: WebSocketClient.ConnectionState) {
+        onState?(state)
+        switch state {
+        case .connected:
+            dialStarted = true
+            attempt = 0
+            for frame in subscriptions.values { client.send(text: frame) }
+            let waiting = outbox
+            outbox.removeAll()
+            for frame in waiting { client.send(text: frame) }
+        case .disconnected, .error:
+            if dialStarted || state == .error { scheduleReconnect() }
+        case .connecting:
+            dialStarted = true
+        }
+    }
+
+    private func scheduleReconnect() {
+        guard !closed, reconnectTask == nil, let target = URL(string: url) else { return }
+        let delay = min(pow(2, Double(min(attempt, 6))), 60)
+        attempt += 1
+        reconnectTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+            guard let self, !Task.isCancelled, !self.closed else { return }
+            self.reconnectTask = nil
+            guard !self.isConnected, self.client.connectionState != .connecting else { return }
+            self.dial(target)
+        }
+    }
+
+    /// A relay may answer a REQ made before sign-in with less, and no
+    /// CLOSED: relay29 and pyramid leave a private group's admins and members
+    /// (39001/39002) out for a reader they don't know yet. So once the relay
+    /// accepts this connection's AUTH, every REQ goes out again, once (same
+    /// ids, so each replaces itself; the timeline drops repeats).
+    private func resendAfterSignIn(_ frame: Frame) {
+        guard !resentAfterSignIn, case .answer(.ok(_, true, _)) = frame, client.relayAuthAccepted else { return }
+        resentAfterSignIn = true
+        for frame in subscriptions.values { client.send(text: frame) }
+    }
+
+    // MARK: - Frames
+
+    /// EVENT (signature checked), EOSE, OK and CLOSED; anything else is nil.
+    nonisolated private static func parse(_ text: String) -> Frame? {
+        guard let frame = RelayFrame.parse(text) else { return nil }
+        switch frame.type {
+        case "EVENT":
+            guard frame.json.count >= 3, let sub = frame.json[1] as? String,
+                  let dict = frame.json[2] as? [String: Any],
+                  NostrEventVerifier.isValid(dict),
+                  let event = GroupWireEvent(json: dict) else { return nil }
+            return .event(event, subscription: sub)
+        case "EOSE":
+            guard frame.json.count >= 2, let sub = frame.json[1] as? String else { return nil }
+            return .eose(subscription: sub)
+        default:
+            return GroupFrames.answer(frame.json).map(Frame.answer)
+        }
+    }
+
+    nonisolated static func frame(_ value: [Any]) -> String? {
+        guard JSONSerialization.isValidJSONObject(value),
+              let data = try? JSONSerialization.data(withJSONObject: value, options: [.withoutEscapingSlashes]) else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+}

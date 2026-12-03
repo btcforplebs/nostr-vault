@@ -94,4 +94,14 @@ final class GroupEventsTests: XCTestCase {
         XCTAssertNil(GroupWireEvent(json: ["id": "x", "pubkey": me, "created_at": 1, "kind": 9, "tags": [], "content": ""]))
         XCTAssertNotNil(GroupWireEvent(json: ["id": me, "pubkey": me, "created_at": 1, "kind": 9, "tags": [["h", "g"], [1, 2]], "content": ""]))
     }
+
+    func testMergeDropsLeavesAddsJoinsOnce() throws {
+        let a = GroupList10009.Entry(ref: try GroupRef.parse("a.com'one").get(), name: nil)
+        let b = GroupList10009.Entry(ref: try GroupRef.parse("b.com'two").get(), name: "Two")
+        let c = GroupList10009.Entry(ref: try GroupRef.parse("c.com'three").get(), name: nil)
+        XCTAssertEqual(GroupList10009.merged(remote: [a, b], joins: [b, c], leaves: [a.ref]), [b, c])
+        let tags = GroupList10009.tags([b, c])
+        XCTAssertEqual(tags, [["group", "two", "wss://b.com", "Two"], ["group", "three", "wss://c.com"]])
+        XCTAssertEqual(GroupList10009.entries(tags: tags), [b, c])
+    }
 }
