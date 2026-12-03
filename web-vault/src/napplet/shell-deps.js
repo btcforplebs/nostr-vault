@@ -214,7 +214,8 @@ export function shellDeps(ctx, { ask, saveGrant, bus, storage = idbNappletStorag
         let sentText = text
         const opts = photo ? { preview, prepare: async () => { const m = await encryptedPhoto(await (video ? prepareVideo(photo) : preparePhoto(photo)), { upload: async f => uploadPhoto(f, { ctx, servers: lockedFileServers(await mediaServers(ctx)), raw: true }) }); sentText = m.shown; return m } } : {}
         try { await sendMessage(ctx, peer, text, opts) } catch (e) {
-          const failed = findMine(getMessages().messages, ctx.session.pubkey, peer, preview ?? text, true, before) ?? findMine(getMessages().messages, ctx.session.pubkey, peer, sentText, true, before)
+          // sendMessage names the failed bubble it left (failedId); the lookups are for a send refused before one showed.
+          const failed = (e?.failedId ? getMessages().messages.get(e.failedId) : null) ?? findMine(getMessages().messages, ctx.session.pubkey, peer, preview ?? text, true, before) ?? findMine(getMessages().messages, ctx.session.pubkey, peer, sentText, true, before)
             // Photo + words: the words went out and the failed message is the file alone ((photo) / (video)), so the
             // two lookups above miss it. Whatever its text, the newest failed one this send left is it (B4).
             ?? newestMine(getMessages().messages, ctx.session.pubkey, peer, true, before)
@@ -226,7 +227,7 @@ export function shellDeps(ctx, { ask, saveGrant, bus, storage = idbNappletStorag
       async retry(id) {
         const old = getMessages().messages.get(id), before = new Set(getMessages().messages.keys())
         try { await old.resend() } catch (e) {
-          const failed = newestMine(getMessages().messages, ctx.session.pubkey, old.peer, true, before)
+          const failed = (e?.failedId ? getMessages().messages.get(e.failedId) : null) ?? newestMine(getMessages().messages, ctx.session.pubkey, old.peer, true, before)
           throw Object.assign(new Error(String(e?.fixed ? e.message : "The message wasn't sent.")), { failedId: failed?.id })
         }
         return newestMine(getMessages().messages, ctx.session.pubkey, old.peer, false, before) ?? { id: `sent:${crypto.randomUUID()}`, from: ctx.session.pubkey, peer: old.peer, content: old.content, at: Math.floor(Date.now() / 1000) }

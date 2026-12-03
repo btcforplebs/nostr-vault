@@ -8,8 +8,8 @@
 import { useEffect, useRef, useState } from "preact/hooks"
 import { GroupsSection } from "../components/GroupsSection.jsx"
 import { decode } from "nostr-tools/nip19"
-import { Avatar } from "../components/Avatar.jsx"
-import { AuthorName } from "../components/NoteCard.jsx"
+import { PeerFace, PeerName } from "../components/DmPeer.jsx"
+import { membersOf } from "../net/dm-room.js"
 import { ago } from "../components/time.js"
 import { useBlocks } from "../components/useBlocks.js"
 import { MentionPicker } from "../components/MentionPicker.jsx"
@@ -199,7 +199,7 @@ export function MessagesScreen({ ctx }) {
 
   useEffect(() => {
     const relays = uniq([...ctx.account.relays.read, ...DEFAULT_RELAYS, ...PROFILE_RELAYS])
-    askDmProfiles(ctx.vault, all.map(c => c.peer), relays)
+    askDmProfiles(ctx.vault, all.flatMap(c => membersOf(c.peer)), relays)
   }, [all.map(c => c.peer).join()])
 
   const open = e => {
@@ -254,10 +254,10 @@ export function MessagesScreen({ ctx }) {
           <a key={c.peer} class={unread ? "dm-row unread" : "dm-row"} href={`#/dm/${c.peer}`}>
             {/* A stranger's picture waits: their server would learn your IP the moment the list draws. As DMInboxView's
                 row: an unread dot on the face, the time in the accent while unread, the count only past 1, two lines. */}
-            <span class="dm-avatar"><Avatar pubkey={c.peer} size={44} load={ctx.account.follows.includes(c.peer)} />{unread > 0 && <span class="dm-dot" aria-hidden="true" />}</span>
+            <span class="dm-avatar"><PeerFace id={c.peer} size={44} follows={ctx.account.follows} />{unread > 0 && <span class="dm-dot" aria-hidden="true" />}</span>
             <span class="dm-row-text">
               {/* The row reads as its name, last message and time; the unread count is said after the name, never instead of it (B12). */}
-              <span class="dm-row-head"><AuthorName pubkey={c.peer} />{unread > 0 && <span class="sr-only">, {unread} unread</span>}<time class="note-time dm-time" datetime={new Date(c.last.at * 1000).toISOString()}>{ago(c.last.at)}</time></span>
+              <span class="dm-row-head"><PeerName id={c.peer} />{unread > 0 && <span class="sr-only">, {unread} unread</span>}<time class="note-time dm-time" datetime={new Date(c.last.at * 1000).toISOString()}>{ago(c.last.at)}</time></span>
               <span class="dm-row-foot">
                 <span class="dm-row-last">{(c.hit ?? c.last).from === ctx.session.pubkey ? "You: " : ""}{lastPreview((c.hit ?? c.last).content)}</span>
                 {unread > 1 && <span class="dm-unread">{unread > 99 ? "99+" : unread}</span>}

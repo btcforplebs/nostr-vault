@@ -14,11 +14,11 @@ import { MESSAGES_DTAG } from "./first-party.js"
 import { usePaneNapplet } from "./usePaneNapplet.js"
 import { searchName } from "../screens/MessagesTools.jsx"
 import { dmLinkOf, openPayload } from "./dm-open.js"
+import { isPeerId, membersOf } from "../net/dm-room.js"
 import { callHandlers } from "./call-intent.js"
 import { canCall, getCall, onCall, placeCall } from "../net/calls/call-service.js"
 import "./napplet.css"
 
-const HEX = /^[0-9a-f]{64}$/
 
 export function MessagesPane({ ctx, open = null }) {
   const me = ctx.session.pubkey
@@ -46,7 +46,7 @@ export function MessagesPane({ ctx, open = null }) {
       lookup: pks => { const fresh = pks.filter(pk => !looked.current.has(pk)); fresh.forEach(pk => looked.current.add(pk)); if (fresh.length) fetchProfiles(ctxRef.current.vault, fresh, uniq([...ctxRef.current.account.relays.read, ...PROFILE_RELAYS, ...DEFAULT_RELAYS])).catch(() => {}) },
     } },
     onReady: l => {
-      if (HEX.test(openRef.current ?? "")) l.invoke({ archetype: "dm", action: "open", payload: openPayload(openRef.current) })
+      if (isPeerId(openRef.current)) l.invoke({ archetype: "dm", action: "open", payload: openPayload(openRef.current) })
       // Names that landed before the napplet was up: one redraw now; later arrivals redraw through onProfiles below.
       l.invoke({ archetype: "dm", action: "refresh", payload: {} })
     },
@@ -55,7 +55,7 @@ export function MessagesPane({ ctx, open = null }) {
   // Names and pictures for the people you talk with, as the classic page fetches them; the napplet redraws when
   // they land (napplet:dm/refresh), at most every second.
   // Not a memo on `messages`: the DM state fills the same Map in place (net/dms.js), so its identity never changes.
-  const peers = uniq([...messages.values()].map(m => m.peer)).sort()
+  const peers = uniq([...messages.values()].flatMap(m => membersOf(m.peer))).sort()
   useEffect(() => { if (peers.length) fetchProfiles(ctx.vault, peers, uniq([...ctx.account.relays.read, ...PROFILE_RELAYS, ...DEFAULT_RELAYS])).catch(() => {}) }, [peers.join()])
   useEffect(() => {
     let t = null
@@ -72,7 +72,7 @@ export function MessagesPane({ ctx, open = null }) {
     if (open === sent.current) return
     sent.current = open
     const l = live.current
-    if (l && HEX.test(open ?? "")) l.invoke({ archetype: "dm", action: "open", payload: openPayload(open) })
+    if (l && isPeerId(open)) l.invoke({ archetype: "dm", action: "open", payload: openPayload(open) })
   }, [open])
   // Every click on a chat link (#/dm/<pk>) opens it, also the one already open: main.jsx turns it into the same
   // #/messages?dm=<pk>, so `open` doesn't change and nothing happened (B10). The event's newURL is the link itself.

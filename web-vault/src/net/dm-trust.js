@@ -10,6 +10,7 @@
 // Fails closed: with no trust graph yet (an empty set), only conversations the user wrote in reach the inbox.
 
 import { isPublicKeyAccount } from "./secret-key-leak.js"
+import { membersOf } from "./dm-room.js"
 
 /**
  * Who Messages trusts at `hops` (Tod/Logen 12-02, one rule on every platform): 1 is your follows; 2 adds the people
@@ -38,10 +39,14 @@ export function isInbox(counterparty, youWrote, trusted, own) {
   return trusted.has(key) || trusted.has(counterparty)
 }
 
+/** Whether a conversation (a person, or a room: dm-room.js) belongs in the inbox: a room does when anyone in it would
+ *  on their own (Apple #2945), or when you wrote in it. */
+export const convInbox = (id, youWrote, trusted, own) => membersOf(id).some(pk => isInbox(pk, youWrote, trusted, own))
+
 /** Splits conversations into the inbox and Requests, keeping their order. -> { inbox, requests } */
 export function split(conversations, trusted, own, counterparty, youWrote) {
   const inbox = [], requests = []
-  for (const c of conversations) (isInbox(counterparty(c), youWrote(c), trusted, own) ? inbox : requests).push(c)
+  for (const c of conversations) (convInbox(counterparty(c), youWrote(c), trusted, own) ? inbox : requests).push(c)
   return { inbox, requests }
 }
 
@@ -57,7 +62,7 @@ export function requestPeers(messages, me, trusted) {
   const wrote = wroteIn(messages, me)
   const own = new Set([me])
   const out = new Set()
-  for (const m of messages.values()) if (!isInbox(m.peer, wrote.has(m.peer), trusted, own)) out.add(m.peer)
+  for (const m of messages.values()) if (!convInbox(m.peer, wrote.has(m.peer), trusted, own)) out.add(m.peer)
   return out
 }
 

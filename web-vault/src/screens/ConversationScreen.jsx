@@ -22,6 +22,8 @@ import { canGoBack } from "../components/nav-depth.js"
 import { useKeyboardFrame } from "../components/keyboard-frame.js"
 import { SECRET_KEY_BLOCKED, containsSecretKey } from "../net/secret-key-leak.js"
 import { CallButtons } from "../components/calls/CallButtons.jsx"
+import { MissedNames, PeerFace, PeerName } from "../components/DmPeer.jsx"
+import { isRoom, membersOf } from "../net/dm-room.js"
 
 /** Return sends, as on the Mac app and every desktop chat; Shift or Option + Return is a new line. On a touch screen
  *  Return is a new line and Send is the button, as on the iPhone. Never mid-composition (an IME's Return picks a word). */
@@ -57,12 +59,16 @@ export function ConversationScreen({ ctx, peer }) {
   // Grows with the text up to five lines, then scrolls (DMThreadView lineLimit(1...5)); back to one line once sent.
   useEffect(() => { const el = field.current; if (el) { el.style.height = "auto"; el.style.height = `${Math.min(el.scrollHeight, fiveLines(el))}px` } }, [text])
   const me = ctx.session.pubkey
-  const isBlocked = blocked.has(peer)
+  // A room (several people, net/dm-room.js): each bubble names its sender, a reply goes to everyone, no calls (they
+  // are one-to-one). It is closed only when everyone else in it is blocked; a blocked member's messages are hidden.
+  const room = isRoom(peer)
+  const members = membersOf(peer)
+  const isBlocked = members.length > 0 && members.every(pk => blocked.has(pk))
   const rows = threadShown(messages, peer, { blocked, me })
-  const follows = ctx.account.follows.includes(peer)
+  const followsPk = pk => ctx.account.follows.includes(pk)
 
   useEffect(() => { const { text: t, hash } = dmPrefill(); if (t) history.replaceState(history.state, "", hash) }, [])
-  useEffect(() => { fetchProfiles(ctx.vault, [peer], uniq([...ctx.account.relays.read, ...DEFAULT_RELAYS, ...PROFILE_RELAYS])).catch(() => {}) }, [peer])
+  useEffect(() => { fetchProfiles(ctx.vault, members, uniq([...ctx.account.relays.read, ...DEFAULT_RELAYS, ...PROFILE_RELAYS])).catch(() => {}) }, [peer])
   // Their DM relays and mine, looked up now so the first Send goes straight out.
   useEffect(() => { if (!note) warmDmRelays(ctx, peer) }, [peer, note])
   // To the bottom only while you are there or just sent; reading older ones, nothing moves you (chat-scroll.js, A3).
@@ -113,16 +119,17 @@ export function ConversationScreen({ ctx, peer }) {
     <main class="screen dm-screen">
       <header class="screen-head">
         <button class="small" onClick={() => backToMessages()}>Back</button>
-        <h2 class="dm-title"><Avatar pubkey={peer} size={24} load={follows} /><AuthorName pubkey={peer} /></h2>
-        {!note && <CallButtons peer={peer} me={me} blocked={isBlocked} />}
-        <a class="small button" href={`#/profile/${peer}`}>Profile</a>
+        <h2 class="dm-title"><PeerFace id={peer} size={24} follows={ctx.account.follows} /><PeerName id={peer} /></h2>
+        {!note && !room && <CallButtons peer={peer} me={me} blocked={isBlocked} />}
+        {!room && <a class="small button" href={`#/profile/${peer}`}>Profile</a>}
       </header>
+      {room && <nav class="dm-members" aria-label="People in this conversation">{members.map(pk => <a key={pk} href={`#/profile/${pk}`}><AuthorName pubkey={pk} /></a>)}</nav>}
       {note && <div class="status-line">Your messages can't be read here ({note}).</div>}
       <SignerTrouble trouble={trouble} retry={retry} />
       <AuthTrouble refresh={refresh} />
       <OpenMore ctx={ctx} more={more} />
       {hasLegacy(rows) && <div class="status-line" role="note">Some messages use NIP-04 (legacy encryption). New messages default to NIP-17.</div>}
-      {isBlocked && <div class="status-line">You blocked this person, so their messages are hidden here and you can't message them.</div>}
+      {isBlocked && <div class="status-line">{room ? "You blocked everyone else here, so their messages are hidden and you can't message them." : "You blocked this person, so their messages are hidden here and you can't message them."}</div>}
       <div class="dm-thread" ref={thread}>
         {!rows.length && !note && (loaded ? <p class="empty">Start a conversation</p> : <BubbleSkeletons />)}
         {rows.map(m => {
@@ -131,16 +138,17 @@ export function ConversationScreen({ ctx, peer }) {
             {/* depth={1} stops DM text building quote cards, which would query relays the sender names and write
                 into /feed; dm keeps video links and nostr:npub as plain text (the iPhone does), and a stranger's
                 images wait for a tap. */}
-            <NoteText content={m.content} depth={1} dm images={m.from === me || follows} />
+            {room && m.from !== me && <span class="dm-sender"><AuthorName pubkey={m.from} /></span>}
+            <NoteText content={m.content} depth={1} dm images={m.from === me || followsPk(m.from)} />
             {m.failed
-              ? <span class="dm-meta dm-failed" role="alert">Not sent · <button type="button" class="link" onClick={() => m.resend().catch(err => setStatus(sendFailure(err)))}>Try again</button> · <button type="button" class="link" onClick={() => dropFailed(m.id)}>Remove</button></span>
+              ? <span class="dm-meta dm-failed" role="alert">Not sent<MissedNames missed={m.missed} /> · <button type="button" class="link" onClick={() => m.resend().catch(err => setStatus(sendFailure(err)))}>Try again</button> · <button type="button" class="link" onClick={() => dropFailed(m.id)}>Remove</button></span>
               : <span class="dm-meta">{m.pending ? "Sending…" : ago(m.at)}{m.legacy ? " · NIP-04" : ""}</span>}
           </div>
           )
           // Their messages carry their face at the bubble's foot (DMThreadView's 28 pt avatar). A stranger's picture
           // still waits (`follows`): drawn here it would tell their server you opened the conversation.
           return m.from === me ? bubble : (
-            <div key={m.id} data-id={m.id} class="dm-line"><span class="dm-face"><Avatar pubkey={peer} size={28} load={follows} /></span>{bubble}</div>
+            <div key={m.id} data-id={m.id} class="dm-line"><span class="dm-face"><Avatar pubkey={m.from} size={28} load={followsPk(m.from)} /></span>{bubble}</div>
           )
         })}
         <div ref={end} class="dm-end" />

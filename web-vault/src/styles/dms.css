@@ -89,3 +89,12 @@
 /* A locked DM video: plays silently in the bubble, a tap opens it full screen; while it arrives, its size and a bar. */
 .dm-video { cursor: zoom-in; background: #000; }
 .dm-photo-loading progress { display: block; width: 160px; margin-top: 4px; }
+/* A room (several people, net/dm-room.js): two overlapping faces, as on the iPhone. */
+.dm-room-face { position: relative; flex: none; display: inline-block; }
+.dm-room-back { position: absolute; left: 0; top: 0; }
+.dm-room-front { position: absolute; right: 0; bottom: 0; border-radius: 50%; box-shadow: 0 0 0 2px var(--bg, #fff); display: inline-flex; }
+.dm-room-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dm-sender { display: block; font-size: 0.8em; font-weight: 600; opacity: 0.8; margin-bottom: 2px; }
+.dm-members { display: flex; flex-wrap: wrap; gap: 4px 10px; padding: 0 16px 8px; font-size: 0.85em; }
+.dm-sender .author-name, .dm-failed .author-name, .dm-members .author-name { font: inherit; }
+.dm-members a { color: inherit; }

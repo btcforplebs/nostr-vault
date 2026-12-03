@@ -5,6 +5,7 @@
 // (strangers, dm-trust.js) and blocked people never raise one, as they never raise the badge.
 
 import { isFileLink } from "./dm-file.js"
+import { convHidden, isPeerId } from "./dm-room.js"
 
 const MARK = "nv-notify-dm-mark"
 export const DM_AT_ONCE = 3
@@ -49,23 +50,30 @@ export function writeDmMark(me, at, storage = globalThis.localStorage) {
 export function dmNotices(messages, me, { mark, hidden = new Set(), onScreen = null, nameOf = () => "", now = Math.floor(Date.now() / 1000), showText = false } = {}) {
   const incoming = [...messages.values()].filter(m => m && m.from !== me && !m.pending && Number.isFinite(m.at) && m.at > mark)
   const next = Math.max(mark, Math.min(now, incoming.reduce((a, m) => Math.max(a, m.at), mark)))
-  const fresh = incoming.filter(m => !hidden.has(m.peer) && m.peer !== onScreen).sort((a, b) => b.at - a.at)
+  const fresh = incoming.filter(m => !convHidden(m.peer, hidden) && !hidden.has(m.from) && m.peer !== onScreen).sort((a, b) => b.at - a.at)
   if (!fresh.length) return { notices: [], mark: next }
   const who = pk => nameOf(pk) || "Someone"
   if (fresh.length > DM_AT_ONCE) {
     const peers = new Set(fresh.map(m => m.peer))
-    return { notices: [{ title: `${fresh.length} new messages`, body: `From ${who(fresh[0].peer)}${peers.size > 1 ? ` and ${peers.size - 1} more` : ""}`, tag: "nv:dm-summary", href: "#/messages" }], mark: next }
+    return { notices: [{ title: `${fresh.length} new messages`, body: `From ${who(fresh[0].from)}${peers.size > 1 ? ` and ${peers.size - 1} more` : ""}`, tag: "nv:dm-summary", href: "#/messages" }], mark: next }
   }
   // With Show message text on, the sender is the title and the text the body (the iPhone's banner). A file's link carries
   // the key that opens it, so it never goes in: "Sent a file" does. An empty message keeps "From X".
   const notice = m => {
     const text = showText ? dmPreview(isFileLink(String(m.content ?? "").trim()) ? "Sent a file" : m.content) : ""
-    return text ? { title: who(m.peer), body: text } : { title: "New message", body: `From ${who(m.peer)}` }
+    return text ? { title: who(m.from), body: text } : { title: "New message", body: `From ${who(m.from)}` }
   }
   return { notices: fresh.map(m => ({ ...notice(m), tag: `nv:dm:${m.id}`, href: `#/dm/${m.peer}` })), mark: next }
 }
 
 /** The conversation the user is looking at now, or null. */
-// The phone's address is #/dm/<hex>; the desktop's is the Messages list with ?dm=<hex> (desktop/routes.js deskRedirect).
-export const dmOnScreen = (doc = globalThis.document, hash = globalThis.location?.hash ?? "") =>
-  doc?.visibilityState === "visible" ? (/^#\/?dm\/([0-9a-f]{64})/.exec(hash)?.[1] ?? /^#\/?messages(?:\/[^?]*)?\?(?:.*&)?dm=([0-9a-f]{64})(?:&|$)/.exec(hash)?.[1] ?? null) : null
+// The phone's address is #/dm/<id>; the desktop's is the Messages list with ?dm=<id> (desktop/routes.js deskRedirect).
+// <id> is a pubkey or a room (dm-room.js), which the desktop's address carries encoded.
+export function dmOnScreen(doc = globalThis.document, hash = globalThis.location?.hash ?? "") {
+  if (doc?.visibilityState !== "visible") return null
+  const phone = /^#\/?dm\/([^?]+)/.exec(hash)?.[1]
+  const desk = /^#\/?messages(?:\/[^?]*)?\?(.*)$/.exec(hash)?.[1]
+  let id = null
+  try { id = phone != null ? decodeURIComponent(phone) : desk != null ? new URLSearchParams(desk).get("dm") : null } catch {}
+  return isPeerId(id) ? id : null
+}

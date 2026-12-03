@@ -4,6 +4,7 @@
 // conversation directly (from their profile) still shows it. Matching is the notes' whole-word rule
 // (web-gate.js hasMutedWord), run on the decrypted text.
 import { hasMutedWord } from "./web-gate.js"
+import { membersOf } from "./dm-room.js"
 
 // message object -> { words, hit }: a message's text doesn't change once opened (an edit is a new object), so each is
 // checked once per word list.
@@ -11,7 +12,7 @@ const seen = new WeakMap()
 const hits = (m, words) => {
   const c = seen.get(m)
   if (c && c.words === words) return c.hit
-  const hit = m.from === m.peer && hasMutedWord(m.content, words)
+  const hit = membersOf(m.peer).includes(m.from) && hasMutedWord(m.content, words)
   seen.set(m, { words, hit })
   return hit
 }
