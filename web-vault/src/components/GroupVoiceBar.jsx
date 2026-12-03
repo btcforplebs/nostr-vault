@@ -22,7 +22,10 @@ export function voiceBarLine(st, ref, room) {
   const here = inRoom ? room.here : (st.voiceHere ?? [])
   const n = here.length
   const label = inRoom ? (n > 1 ? `You're in the voice room with ${n - 1} ${n - 1 === 1 ? "other" : "others"}` : "You're in the voice room")
-    : n ? `${n} in the voice room` : "Voice room, nobody in it"
+    : n ? `${n} in the voice room`
+    // No 39004 yet is not an empty room: pyramid on LiveKit Cloud never publishes one (G6 check with Flotilla, 12-03),
+    // so a room with people in it would read "nobody in it". Only a relay-signed empty 39004 says that.
+    : Array.isArray(st.voiceHere) ? "Voice room, nobody in it" : "Voice room"
   return { label, faces: here.slice(0, MAX_FACES), more: Math.max(0, n - MAX_FACES), inRoom }
 }
 

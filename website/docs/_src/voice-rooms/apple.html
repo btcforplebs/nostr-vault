@@ -1,0 +1,66 @@
+<!--page
+{
+  "title": "Voice rooms on iPhone, iPad and Mac",
+  "nav": "Voice rooms: Apple",
+  "section": "use",
+  "order": 2.81,
+  "eyebrow": "Voice rooms",
+  "h1": "Voice rooms on <span>iPhone, iPad and Mac</span>",
+  "lede": "Join a group's voice room from its chat, mute, and leave from anywhere in the app.",
+  "description": "How to join, mute and leave a group voice room in Nostr Vault on iPhone, iPad and Mac, and how a group admin turns a room on.",
+  "checked": "Nostr Vault master on an iPhone simulator (listen-only join and Leave), December 2026",
+  "labels": {
+    "ios": ["Groups", "Voice room", "Join", "Joining…", "Open", "Done", "Mute", "Unmute", "Leave the voice room", "You're listening. Only members can talk.", "You're listening", "Nobody here yet", "Try again", "Dismiss"],
+    "mac": ["Groups", "Voice room", "Join", "Open", "Done", "Mute", "Unmute", "Leave the voice room"]
+  }
+}
+-->
+
+<section id="join">
+<h2>Join a room</h2>
+<ol>
+    <li>Open <strong>Messages</strong>, then the <strong>Groups</strong> tab, and open the group.</li>
+    <li>If the group has a room, a <strong>Voice room</strong> bar is at the top of the chat, with the faces of who
+        is in it. Tap <strong>Join</strong>. It says <strong>Joining…</strong> for a moment.</li>
+    <li>The first time, allow the microphone. If you are only allowed to listen, you aren't asked.</li>
+    <li>The room opens. It shows who is in it and who is talking.</li>
+</ol>
+<p>If joining fails, the bar or room says why. Tap <strong>Try again</strong>, or <strong>Dismiss</strong> to put
+    the bar back.</p>
+</section>
+
+<section id="in-room">
+<p class="eyebrow">In the room</p>
+<h2>Mute, leave and get back</h2>
+<ul>
+    <li><strong>Mute</strong> / <strong>Unmute</strong>: the microphone button in the room. You start unmuted.</li>
+    <li><strong>Leave</strong>: the leave button (<strong>Leave the voice room</strong>).</li>
+    <li><strong>Done</strong> closes the room screen and keeps you in the room.</li>
+    <li>While you're in a room, a small bar stays on screen: above the tab bar on iPhone and iPad, at the bottom of
+        the window on Mac. It has Mute and Leave, and tapping it opens the room.</li>
+    <li>In the group chat, the bar then says <strong>Open</strong> instead of Join.</li>
+    <li>Music, podcasts and videos in the app pause while you're in a room. Switching accounts leaves the room.</li>
+</ul>
+<p>If you're not a member of an open group, you can only listen: the room says <strong>You're listening. Only
+    members can talk.</strong> and there is no Unmute. Join the group to talk.</p>
+</section>
+
+<section id="admin">
+<p class="eyebrow">For group admins</p>
+<h2>Turn a group's room on or off</h2>
+<p>In the group's info, admins have a <strong>Voice room</strong> switch. It only shows to admins, and only when the group's relay runs
+    voice rooms. Turning it on or off resends all of the group's settings, with only the room changed.</p>
+</section>
+
+<section id="not-checked">
+<p class="eyebrow">Not checked yet</p>
+<h2>What hasn't been tried on Apple yet</h2>
+<ul>
+    <li>Talking as a member (only listen-only has been tried, on a simulator).</li>
+    <li>The room on a real iPhone, iPad or Mac.</li>
+    <li>The in-room bar on the Mac.</li>
+    <li>The admin <strong>Voice room</strong> switch on a real relay.</li>
+    <li>The bar's <strong>Nobody here yet</strong> can be wrong when the relay doesn't list who is in the room
+        (see <a class="inline" href="/docs/voice-rooms/#known">known gaps</a>).</li>
+</ul>
+</section>
