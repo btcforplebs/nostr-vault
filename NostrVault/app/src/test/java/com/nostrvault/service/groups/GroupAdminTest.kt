@@ -259,6 +259,18 @@ class GroupAdminTest {
         assertEquals("the stale copy's tags don't reach the next 9002", listOf(listOf("public")), info.kept)
     }
 
+    @Test fun aLive39000AfterEoseCountsEvenWithAnOlderStamp() = runTest(scheduler) {
+        startWithGroup()
+        val meta = subOf("\"#d\"")
+        event(meta, "6".repeat(64), relayKeyHex, 39000, """[["d","studygroup1"],["name","Stored"],["public"],["open"]]""", at = 50)
+        relay().relay("""["EOSE","$meta"]""")
+        runCurrent()
+        // Another admin's device with a slow clock edits: relay29 stamps the 39000 with that 9002's created_at.
+        event(meta, "5".repeat(64), relayKeyHex, 39000, """[["d","studygroup1"],["name","Edited"],["public"],["closed"]]""", at = 45)
+        runCurrent()
+        assertEquals("Edited", g.states.value.getValue(ref).info!!.name)
+    }
+
     @Test fun accountSwitchEndsAnAdminActionInProgress() = runTest(scheduler) {
         startWithGroup()
         val why = async { g.admin.remove(ref, "c".repeat(64)) }

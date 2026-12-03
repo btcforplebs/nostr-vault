@@ -84,9 +84,19 @@ object GroupAdminFrames {
 
     fun deleteGroupTags(ref: GroupRef): List<List<String>> = listOf(listOf("h", ref.groupId))
 
-    /** Whether [me] is in the group's relay-signed 39001. */
+    /**
+     * Whether [me] is in the group's relay-signed 39001 with any role: moderators
+     * too, who may remove people and delete messages (gang's AllowAction).
+     */
     fun isAdmin(admins: List<GroupMember>?, me: String): Boolean =
         me.isNotEmpty() && admins.orEmpty().any { it.pubkey == me.lowercase() }
+
+    /**
+     * Whether [me] holds the `admin` role in the 39001: only that role may edit
+     * the group, make it invite only, make codes or delete it (Tron, #3018 low 2).
+     */
+    fun isFullAdmin(admins: List<GroupMember>?, me: String): Boolean =
+        me.isNotEmpty() && admins.orEmpty().any { it.pubkey == me.lowercase() && "admin" in it.roles }
 
     /** The link that opens Join a group with the group and the code filled in. */
     fun inviteLink(ref: GroupRef, code: String): String =

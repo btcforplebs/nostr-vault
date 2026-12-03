@@ -182,6 +182,13 @@ class GroupService internal constructor(
      * edit form would carry stale tags into the next full 9002 (Tom, pyramid).
      */
     private val shownAt = HashMap<Pair<GroupRef, Int>, Long>()
+    /**
+     * Subscriptions past EOSE: what they bring now is the relay's live answer to
+     * a change, let through the gate even when its created_at is older. relay29
+     * stamps the 39000 with the 9002's own created_at, so an edit from a device
+     * whose clock is behind is still the newest (Tron, #3018 low 1).
+     */
+    private val liveSubs = HashSet<String>()
     /** Metadata and membership events that arrived before their relay's key, by relay. */
     private val heldForKey = HashMap<String, MutableList<Pair<GroupWireEvent, Sub>>>()
 
@@ -227,6 +234,7 @@ class GroupService internal constructor(
         keyAskedAt.clear()
         heldForKey.clear()
         shownAt.clear()
+        liveSubs.clear()
         sockets.values.forEach { it.close() }
         sockets.clear()
         subscriptions.clear()
@@ -316,6 +324,7 @@ class GroupService internal constructor(
             if (sub.role == SubRole.JOIN_WATCH || sub.ref in wanted || sub.ref in joining) continue
             sockets[sub.ref.relayUrl]?.unsubscribe(id)
             subscriptions.remove(id)
+            liveSubs -= id
             timelines.remove(sub.ref)
             _states.value = _states.value - sub.ref
         }
@@ -347,6 +356,7 @@ class GroupService internal constructor(
             if (sub.ref != ref || sub.role == SubRole.JOIN_WATCH) continue
             sockets[ref.relayUrl]?.unsubscribe(id)
             subscriptions.remove(id)
+            liveSubs -= id
         }
         update(ref) { it.copy(problem = null) }
         watch(ref, content = true)
@@ -363,6 +373,8 @@ class GroupService internal constructor(
                 if (gen == generation) {
                     _relayStates.value = _relayStates.value + (url to state)
                     if (state == WebSocketClient.ConnectionState.CONNECTED) learnRelayKey(url)
+                    // A reconnect re-sends the REQs: stored copies come again before a new EOSE.
+                    if (state != WebSocketClient.ConnectionState.CONNECTED) liveSubs.removeAll { subscriptions[it]?.ref?.relayUrl == url }
                 }
             }
         }
@@ -402,9 +414,10 @@ class GroupService internal constructor(
 
     private fun handle(frame: GroupSocket.Frame, socket: GroupSocket) {
         when (frame) {
-            is GroupSocket.Frame.Event -> subFor(frame.subscription, socket)?.let { receive(frame.event, it) }
+            is GroupSocket.Frame.Event -> subFor(frame.subscription, socket)?.let { receive(frame.event, it, live = frame.subscription in liveSubs) }
             is GroupSocket.Frame.Eose -> {
                 val sub = subFor(frame.subscription, socket) ?: return
+                liveSubs += frame.subscription
                 if (sub.role == SubRole.CONTENT) update(sub.ref) { it.copy(loaded = true) }
                 if (sub.role == SubRole.METADATA) update(sub.ref) { it.copy(metadataLoaded = true) }
             }
@@ -421,7 +434,7 @@ class GroupService internal constructor(
         }
     }
 
-    private fun receive(event: GroupWireEvent, sub: Sub) {
+    private fun receive(event: GroupWireEvent, sub: Sub, live: Boolean = false) {
         val ref = sub.ref
         if (event.kind in RELAY_SIGNED) {
             val key = relayKeys[ref.relayUrl]
@@ -431,7 +444,7 @@ class GroupService internal constructor(
                 return
             }
             if (!signedByRelay(event, ref, key)) return
-            if (event.kind in REPLACEABLE && !newest(ref, event)) return
+            if (event.kind in REPLACEABLE && !newest(ref, event, live)) return
         }
         when (event.kind) {
             GroupKinds.CHAT -> {
@@ -477,10 +490,10 @@ class GroupService internal constructor(
     }
 
     /** Whether [event] is at least as new as the copy of its kind shown for [ref]; records it if so. */
-    private fun newest(ref: GroupRef, event: GroupWireEvent): Boolean {
+    private fun newest(ref: GroupRef, event: GroupWireEvent, live: Boolean): Boolean {
         val key = ref to event.kind
         val shown = shownAt[key]
-        if (shown != null && event.createdAt < shown) return false
+        if (!live && shown != null && event.createdAt < shown) return false
         shownAt[key] = event.createdAt
         return true
     }

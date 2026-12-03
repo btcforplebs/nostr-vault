@@ -126,7 +126,7 @@ fun GroupInfoScreen(
             Heading("Members")
             Card { People(state?.members, state?.metadataLoaded == true, "Members hidden by the relay.", profiles, viewModel, onRemove) }
             removeFailure?.let { Text("Not removed: $it", color = ErrorRed, fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp, top = 6.dp)) }
-            if (isAdmin) GroupAdminSection(ref, name, info, viewModel, onEdit = onEdit, onDeleted = onLeft)
+            if (isAdmin && GroupAdminFrames.isFullAdmin(state?.admins, viewModel.groups.account)) GroupAdminSection(ref, name, info, viewModel, onEdit = onEdit, onDeleted = onLeft)
             Spacer(Modifier.size(20.dp))
             Card {
                 if (leaving) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
