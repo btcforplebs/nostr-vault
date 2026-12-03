@@ -33,21 +33,3 @@ struct DMRoomHeader: View {
         .accessibilityHint("Lists everyone in it")
     }
 }
-
-/// Shown above the message box of a group chat until replies go to everyone
-/// in it (groups plan §4, next PR): replying to one person there would drop the rest.
-struct DMRoomReplyNotice: View {
-    var body: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "person.3")
-                .font(.appSystem(size: 11, weight: .semibold))
-            Text("Replying to a group chat isn't available yet.")
-                .font(.appSystem(size: 12, weight: .medium))
-            Spacer()
-        }
-        .foregroundColor(.secondary)
-        .padding(.horizontal, 20)
-        .padding(.top, 10)
-        .accessibilityElement(children: .combine)
-    }
-}

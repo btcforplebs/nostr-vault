@@ -318,6 +318,7 @@
 		1CD9EA6DE7FC6EEA28DFAE37 /* StartupMarks.swift in Sources */ = {isa = PBXBuildFile; fileRef = B8035EC9D9270146F2FA33BC /* StartupMarks.swift */; };
 		1CECA9F728C379ABA2544E78 /* CashuVaultSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = E9A8AC9D6DA3266DE096BB88 /* CashuVaultSync.swift */; };
 		1CF6609A6E8D7B55E7EAC0AA /* MacVaultImportProgress.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D499A8692D54F384FADA473 /* MacVaultImportProgress.swift */; };
+		1CF786095EA426E2E8BD3316 /* DMRoomDelivery.swift in Sources */ = {isa = PBXBuildFile; fileRef = FFB44C46B8FD406187A859F1 /* DMRoomDelivery.swift */; };
 		1CFC00E39549C03B9D03810D /* ListHistoryScanStatus.swift in Sources */ = {isa = PBXBuildFile; fileRef = 56BD3061693CB7921DAB3A13 /* ListHistoryScanStatus.swift */; };
 		1D030CED5BF6DF39EED7648D /* ParentLookupRelays.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3CBFBDBD520513562F5E4354 /* ParentLookupRelays.swift */; };
 		1D451F208E8281044673DE53 /* MediaImportAfterMovingInRule.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2629DCD7132AF2247C1ADC8 /* MediaImportAfterMovingInRule.swift */; };
@@ -536,6 +537,7 @@
 		2E34F2A89773F011E7CAF0F8 /* NostrService+Broadcast.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3372E556A97C4A238D2EAF9C /* NostrService+Broadcast.swift */; };
 		2E38D3CBD685606858D01EC1 /* ComposerDraftsSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 92C46E8F1322A7D41B684A36 /* ComposerDraftsSheet.swift */; };
 		2E3E4C58F25A539F15569B85 /* PayShareTarget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 416B07CDA62A24909D60F23A /* PayShareTarget.swift */; };
+		2E732A3BD96A43E3549DB597 /* DMService+RoomSending.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC31036EFC31BD411A2286CB /* DMService+RoomSending.swift */; };
 		2E753EEDBAA72E05D88ED434 /* MyDevicesCheckGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6123D97505D017C00A6C40C /* MyDevicesCheckGate.swift */; };
 		2E7ADAF0E7EDA2CAA24D2FD2 /* MusicToolbarButtons.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A927C4C3EB88D75B8E8AF17 /* MusicToolbarButtons.swift */; };
 		2E86D008C3741E2AD1D61DDF /* AudioCommentsButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3B4857FC94202B69BA4D27F1 /* AudioCommentsButton.swift */; };
@@ -792,6 +794,7 @@
 		4698DB63020E0F7F06082C13 /* EmojiCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 75FAB177AF921AAA9A805C44 /* EmojiCatalog.swift */; };
 		46C36AD274075BB852705BE1 /* MeshRankNudge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2A05658CDDFF463F712B4F53 /* MeshRankNudge.swift */; };
 		46C3A1A6669348AA9081F88C /* FeedHoldPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA19CF4BA8AA51AF4C023B04 /* FeedHoldPicker.swift */; };
+		46E668F7A8BC2D8AAC20564D /* DMService+RoomSending.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC31036EFC31BD411A2286CB /* DMService+RoomSending.swift */; };
 		46FAED418B5B740B3B248B0B /* SearchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40B2EEC207C674DD88ABB935 /* SearchView.swift */; };
 		47022670C671E34CF02622FB /* LocalDvmEndOfListFooter.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF60D0A1EBFCF99E26035328 /* LocalDvmEndOfListFooter.swift */; };
 		47112A9ABBFCFE1662A749C8 /* FeedService+WebOfTrust.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6532640E58C10C0D8A136047 /* FeedService+WebOfTrust.swift */; };
@@ -1850,6 +1853,7 @@
 		A36D3F7A908A749F7B34206D /* LiveChat.swift in Sources */ = {isa = PBXBuildFile; fileRef = A21B9BEF9DAADA51C5B8C4D3 /* LiveChat.swift */; };
 		A37EF0C2ACCC155A01E6B01A /* DraftQuote.swift in Sources */ = {isa = PBXBuildFile; fileRef = A064347F7FA5C65A3420C765 /* DraftQuote.swift */; };
 		A387306E9E0D09798B5653E9 /* ReturnPillManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = A760EE9AFBDB368CEFB3ECB3 /* ReturnPillManager.swift */; };
+		A39E68F54BAEA302D7D04D14 /* DMRoomDelivery.swift in Sources */ = {isa = PBXBuildFile; fileRef = FFB44C46B8FD406187A859F1 /* DMRoomDelivery.swift */; };
 		A3AA91BCDE3AAC086CFFC1AE /* IdentifiableString.swift in Sources */ = {isa = PBXBuildFile; fileRef = 68B2994F2A95D651708846D6 /* IdentifiableString.swift */; };
 		A3B0613EBDF7D1451A50B6C3 /* ProfileContent+Media.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1AF6EB49EF70B0D69B6BF435 /* ProfileContent+Media.swift */; };
 		A3BA8A43D0FF7A83EE6308DC /* GroupFrames.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3AD80330016DED50092F7286 /* GroupFrames.swift */; };
@@ -4256,6 +4260,7 @@
 		DB9B0CBB4AB1F2FE5C7A8F4B /* MediaUploadNotificationBanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaUploadNotificationBanner.swift; sourceTree = "<group>"; };
 		DBEB2E914629F6633A39F2DD /* RelayCounters.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayCounters.swift; sourceTree = "<group>"; };
 		DBFCD52C53864BA74263D0E7 /* ProfileActions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileActions.swift; sourceTree = "<group>"; };
+		DC31036EFC31BD411A2286CB /* DMService+RoomSending.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "DMService+RoomSending.swift"; sourceTree = "<group>"; };
 		DC4C2DFE093087D6AA0047DC /* TapLandingLine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TapLandingLine.swift; sourceTree = "<group>"; };
 		DC5A48EC3F65D58FED0264EA /* NoteDetailView+Sections.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "NoteDetailView+Sections.swift"; sourceTree = "<group>"; };
 		DC6553829D621A65D21C14F7 /* RelayStatusCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayStatusCard.swift; sourceTree = "<group>"; };
@@ -4454,6 +4459,7 @@
 		FF788B89ACD8B1FE30E03676 /* ComposerContext.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposerContext.swift; sourceTree = "<group>"; };
 		FF7F829220B15EED46D2CA7D /* DMService+LocalInjection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "DMService+LocalInjection.swift"; sourceTree = "<group>"; };
 		FF9413A39E4C5825C455EB73 /* NWCBackup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NWCBackup.swift; sourceTree = "<group>"; };
+		FFB44C46B8FD406187A859F1 /* DMRoomDelivery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DMRoomDelivery.swift; sourceTree = "<group>"; };
 		FFF3B13B96C33F298EC93D3C /* GlobeLive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobeLive.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -5172,6 +5178,7 @@
 				119C1AC400F3B1AAB6F05B07 /* DMDelivery.swift */,
 				1CCAD167799A65E53AB9D808 /* DMMultiAttach.swift */,
 				5F7739F97796221AE1D6FF96 /* DMRoom.swift */,
+				FFB44C46B8FD406187A859F1 /* DMRoomDelivery.swift */,
 			);
 			path = DM;
 			sourceTree = "<group>";
@@ -6498,6 +6505,7 @@
 				EAC81DE3E07D6D955930EB56 /* DMService+Persistence.swift */,
 				9B66DBC6F906E98DB63E2AAD /* DMService+Publishing.swift */,
 				B5AF9325362206BD88D81991 /* DMService+Reconnect.swift */,
+				DC31036EFC31BD411A2286CB /* DMService+RoomSending.swift */,
 				880DB060F395AAD9CE1427E1 /* DMService+Sending.swift */,
 				E190901293187475A54BE0E3 /* DMService+SendStatus.swift */,
 				64BAF7CD86FC5EBA575A0824 /* DMService+SignerPolicy.swift */,
@@ -7184,6 +7192,7 @@
 				52521913F3FEB93B2EAED973 /* DMReviewView.swift in Sources */,
 				0615E54B99E4D0255C7C2B25 /* DMRoom.swift in Sources */,
 				FE858530ADF586D91D861292 /* DMRoomAvatar.swift in Sources */,
+				1CF786095EA426E2E8BD3316 /* DMRoomDelivery.swift in Sources */,
 				A6D0B7961B339E99D7454CA1 /* DMRoomHeader.swift in Sources */,
 				F821231B9CCC459A4A2BAF00 /* DMSearch.swift in Sources */,
 				D876E7AC5F7A98C86CB92CB0 /* DMSearchResultsList.swift in Sources */,
@@ -7201,6 +7210,7 @@
 				02E4607DB895BC1BF47BC315 /* DMService+Persistence.swift in Sources */,
 				358A1A18DE8227A6CC491966 /* DMService+Publishing.swift in Sources */,
 				3C92F74F6D8341C0B3C6101F /* DMService+Reconnect.swift in Sources */,
+				46E668F7A8BC2D8AAC20564D /* DMService+RoomSending.swift in Sources */,
 				BBC759E4BF7DEB99EBAFEE37 /* DMService+SendStatus.swift in Sources */,
 				8FBA9847BECCEC77C835E371 /* DMService+Sending.swift in Sources */,
 				A9B920B944467163F1F215D3 /* DMService+SignerPolicy.swift in Sources */,
@@ -8658,6 +8668,7 @@
 				797FFD28D7E7A5ED98E1C34A /* DMReviewView.swift in Sources */,
 				DC10E455F9B0746E91C96046 /* DMRoom.swift in Sources */,
 				F6FBC91340A838AFF7C37990 /* DMRoomAvatar.swift in Sources */,
+				A39E68F54BAEA302D7D04D14 /* DMRoomDelivery.swift in Sources */,
 				984835F8AC6406209FF2DE87 /* DMRoomHeader.swift in Sources */,
 				B1D354490E477F58BAC8F6A2 /* DMSearch.swift in Sources */,
 				2B6C4CD31CFCC63C1AB4AA6D /* DMSearchResultsList.swift in Sources */,
@@ -8675,6 +8686,7 @@
 				4CB97B6BED6A0C7F9B4117B0 /* DMService+Persistence.swift in Sources */,
 				D6DB303C4F4CADFF7AF5053B /* DMService+Publishing.swift in Sources */,
 				D50939A6B0EB9A8CEED1E6D6 /* DMService+Reconnect.swift in Sources */,
+				2E732A3BD96A43E3549DB597 /* DMService+RoomSending.swift in Sources */,
 				6092F8663D1FC26BDBB18125 /* DMService+SendStatus.swift in Sources */,
 				EE564FD8E0ABB41D221F9393 /* DMService+Sending.swift in Sources */,
 				20B79D60254DD561EAD2AB53 /* DMService+SignerPolicy.swift in Sources */,
@@ -9873,7 +9885,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = NostrVaultWidgets/NostrVaultWidgets.entitlements;
-				CURRENT_PROJECT_VERSION = 85;
+				CURRENT_PROJECT_VERSION = 84;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = NostrVaultWidgets/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
@@ -9901,7 +9913,7 @@
 				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 85;
+				CURRENT_PROJECT_VERSION = 84;
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -9937,7 +9949,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = NostrVaultShare/NostrVaultShare.entitlements;
-				CURRENT_PROJECT_VERSION = 85;
+				CURRENT_PROJECT_VERSION = 84;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = NostrVaultShare/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
@@ -9965,7 +9977,7 @@
 				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 85;
+				CURRENT_PROJECT_VERSION = 84;
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -10005,7 +10017,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = "HavenApp-iOS/HavenApp-iOS.entitlements";
 				CODE_SIGN_IDENTITY = "iPhone Developer";
-				CURRENT_PROJECT_VERSION = 85;
+				CURRENT_PROJECT_VERSION = 84;
 				GENERATE_INFOPLIST_FILE = NO;
 				HEADER_SEARCH_PATHS = (
 					"$(inherited)",
@@ -10039,7 +10051,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = "HavenApp-iOS/HavenApp-iOS.entitlements";
 				CODE_SIGN_IDENTITY = "iPhone Developer";
-				CURRENT_PROJECT_VERSION = 85;
+				CURRENT_PROJECT_VERSION = 84;
 				GENERATE_INFOPLIST_FILE = NO;
 				HEADER_SEARCH_PATHS = (
 					"$(inherited)",
@@ -10200,7 +10212,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = NostrVaultShare/NostrVaultShare.entitlements;
-				CURRENT_PROJECT_VERSION = 85;
+				CURRENT_PROJECT_VERSION = 84;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = NostrVaultShare/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
@@ -10222,7 +10234,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = NostrVaultWidgets/NostrVaultWidgets.entitlements;
-				CURRENT_PROJECT_VERSION = 85;
+				CURRENT_PROJECT_VERSION = 84;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = NostrVaultWidgets/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;

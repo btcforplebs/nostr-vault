@@ -46,7 +46,7 @@ struct DMThreadView: View {
     private var draftAccount: String { openedAsAccount ?? configService.activeAccountHexPubkey }
 
     private var canSend: Bool {
-        !isBlocked && !isRoom && !isSending && (!tray.isEmpty || !messageInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        !isBlocked && !isSending && (!tray.isEmpty || !messageInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
     }
 
     /// Someone you blocked: the inbox hides the chat, so it shows no history
@@ -184,8 +184,6 @@ struct DMThreadView: View {
                     Divider()
                         .opacity(0.5)
 
-                    if isRoom { DMRoomReplyNotice() }
-
                     // Protocol selector (compact inline)
                     HStack(spacing: 6) {
                         Image(systemName: useNIP04 ? "lock.open" : "lock.fill")
@@ -292,8 +290,8 @@ struct DMThreadView: View {
                 #else
                 .background(Color.platformWindowBackground)
                 #endif
-                .disabled(isBlocked || isRoom)
-                .opacity(isBlocked || isRoom ? 0.5 : 1)
+                .disabled(isBlocked)
+                .opacity(isBlocked ? 0.5 : 1)
             }
             .background(Color.platformWindowBackground.ignoresSafeArea())
             // A photo or video dragged in from Photos, Files or Safari goes out

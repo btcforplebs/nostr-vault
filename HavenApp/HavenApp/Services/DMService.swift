@@ -279,6 +279,10 @@ class DMService: ObservableObject {
     /// (DMService+SendStatus).
     var pendingDeliveries: [String: DMService.PendingDelivery] = [:]
 
+    /// Group-chat messages still waiting on every member's relays, by
+    /// message id (DMService+RoomSending).
+    var roomDeliveries: [String: DMService.PendingRoomDelivery] = [:]
+
     /// How to send a not-sent message again this run, by message id: the same
     /// text, file tags and kind, signed afresh (DMService+SendStatus).
     var resends: [String: () async throws -> Void] = [:]
