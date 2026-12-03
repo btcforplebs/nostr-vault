@@ -88,6 +88,15 @@ export function screenTopic(posts, followCounts) {
   return out
 }
 
+/** A screened page while the account finds its first 5: the people it doesn't follow on top, newest first, then the
+ *  people it follows, at most PER_AUTHOR posts each (Logen go ee12548d; the apps' HashtagsFeedViews). */
+export function strangersFirst({ strangers, followed }) {
+  const byTime = (a, b) => b.created_at - a.created_at
+  const per = new Map()
+  const capped = [...followed].sort(byTime).filter(n => { const k = (per.get(n.pubkey) ?? 0) + 1; per.set(n.pubkey, k); return k <= PER_AUTHOR })
+  return [...[...strangers].sort(byTime), ...capped]
+}
+
 /** How many people each author follows, from their newest kind 3: one query per 250 authors. -> Map pubkey -> count */
 export async function followCounts(authors, relays, query) {
   const out = new Map(), newest = new Map()
