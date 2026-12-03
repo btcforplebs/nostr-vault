@@ -67,8 +67,11 @@ final class GroupService: ObservableObject {
     var sendAttempts: [String: Int] = [:]
     /// Relays of joins in progress: signed in to, though not in the list yet.
     var joiningRelays: [String: Int] = [:]
-    /// The newest 10009 read, kept so a later write (A4) merges into it.
-    private(set) var publishedList: GroupWireEvent?
+    /// The newest 10009 read or written here (GroupService+List.swift).
+    var publishedList: GroupWireEvent?
+    /// A 10009 write is running; another was asked for meanwhile.
+    var listWriting = false
+    var listWriteAgain = false
     var generation = 0
     private var nextSub = 0
     private var started = false
@@ -177,6 +180,8 @@ final class GroupService: ObservableObject {
         }
         apply(store.shown)
         listLoaded = true
+        // Joins and leaves an earlier write couldn't save are tried again.
+        writeList()
     }
 
     // MARK: - Rows and sockets

@@ -138,6 +138,7 @@ extension GroupService {
             store.joined(GroupList10009.Entry(ref: ref, name: states[ref]?.info?.name))
             GroupListStore.save(store, account: account)
             reopen(ref)
+            writeList()
         }
         apply(store.shown)
         return result
@@ -211,6 +212,7 @@ extension GroupService {
         GroupListStore.save(store, account: account)
         outgoing = outgoing.filter { $0.value.ref != ref }
         apply(store.shown)
+        writeList()
     }
 
     // MARK: - Answers and signing

@@ -46,6 +46,30 @@ enum GroupList10009 {
         entries.map { e in ["group", e.ref.groupId, e.ref.relayURL] + (e.name.map { [$0] } ?? []) }
     }
 
+    /// Whether `tag` is a `group` entry for `ref`. Relays are compared after
+    /// normalising (so `wss://x/` and `wss://X` match), with the raw string as
+    /// a fallback for a relay this app refuses to open.
+    static func names(_ tag: [String], _ ref: GroupRef) -> Bool {
+        guard tag.count >= 3, tag[0] == "group", tag[1] == ref.groupId else { return false }
+        if tag[2] == ref.relayURL { return true }
+        if case .success(let other) = GroupRef.make(relay: tag[2], groupId: tag[1], allowLoopbackWS: true) {
+            return other == ref
+        }
+        return false
+    }
+
+    /// `tags` with `entry` added at the end, or unchanged when it is already
+    /// there. Every other tag (another client's entries, `r` tags, entries
+    /// this app can't open) is kept as it was, in order.
+    static func adding(_ entry: Entry, to tags: [[String]]) -> [[String]] {
+        tags.contains { names($0, entry.ref) } ? tags : tags + Self.tags([entry])
+    }
+
+    /// `tags` without any `group` entry for `ref`; every other tag kept as it was.
+    static func removing(_ ref: GroupRef, from tags: [[String]]) -> [[String]] {
+        tags.filter { !names($0, ref) }
+    }
+
     /// The rows to show: the published list without the groups left here,
     /// then groups joined here that it doesn't have yet. Joins and leaves made
     /// on this device count until the published list catches up with them.
