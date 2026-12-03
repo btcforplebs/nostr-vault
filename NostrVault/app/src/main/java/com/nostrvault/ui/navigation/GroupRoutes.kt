@@ -29,6 +29,7 @@ internal fun NavGraphBuilder.groupRoutes(navController: NavHostController) {
             onInfo = { navController.navigate(Screen.GroupInfo.createRoute(ref)) },
             onVoiceRoom = { navController.navigate(Screen.GroupVoiceRoom.createRoute(ref)) { launchSingleTop = true } },
             onBack = { navController.popBackStack() },
+            onProfileClick = { pk -> navController.navigate(Screen.Profile.createRoute(pk)) },
         )
     }
 

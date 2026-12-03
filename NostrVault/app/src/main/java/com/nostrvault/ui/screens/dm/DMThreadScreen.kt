@@ -51,7 +51,7 @@ import com.nostrvault.ui.components.AvatarImage
 import com.nostrvault.ui.components.FullScreenMediaRouter
 import com.nostrvault.ui.components.MediaSourceKey
 import com.nostrvault.ui.components.MediaZoomSources
-import com.nostrvault.ui.components.NostrMentions
+import com.nostrvault.ui.components.MessageMentionText
 import com.nostrvault.ui.components.RetryableAsyncImage
 import com.nostrvault.ui.components.mediaZoomSource
 import com.nostrvault.ui.theme.*
@@ -499,6 +499,7 @@ fun DMThreadScreen(
                                 { viewModel.retrySend(message.id) }
                             } else null,
                             onRemove = { viewModel.removeUnsent(message.id) },
+                            onProfileClick = onProfileClick,
                         )
                     }
                 }
@@ -541,6 +542,7 @@ private fun MessageBubble(
     showSender: Boolean = false,
     onRetry: (() -> Unit)? = null,
     onRemove: () -> Unit = {},
+    onProfileClick: (String) -> Unit = {},
 ) {
     val colors = LocalNostrVaultColors.current
     val oled = LocalOledMode.current
@@ -638,10 +640,11 @@ private fun MessageBubble(
                         }
                         CompositionLocalProvider(LocalTextSelectionColors provides selectionColors) {
                             SelectionContainer {
-                                Text(
-                                    text = remember(parts.text, profiles, com.nostrvault.util.CleanMode.enabled) {
-                                        com.nostrvault.util.CleanMode.shown(NostrMentions.toPlainText(parts.text, profiles))
-                                    },
+                                // Known people's mentions are tappable names (MessageMentions).
+                                MessageMentionText(
+                                    text = parts.text,
+                                    profiles = profiles,
+                                    onProfileClick = onProfileClick,
                                     // Readable on both bubbles in light and dark: their
                                     // bubble is white in light mode.
                                     color = if (isFromMe) OnAccent else PrimaryText,
