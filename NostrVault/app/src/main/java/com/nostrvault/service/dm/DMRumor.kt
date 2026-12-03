@@ -27,6 +27,16 @@ data class DMRumor(
             at = at,
         )
 
+    /**
+     * The NIP-01 id of the rumor [build] makes, which a reaction names. Only stable with [at] set:
+     * otherwise each build takes the clock again.
+     */
+    fun id(senderPubkey: String, recipientPubkey: String, content: String): String? =
+        com.nostrvault.util.NostrEventId.of(
+            kotlinx.serialization.json.Json.parseToJsonElement(build(senderPubkey, recipientPubkey, content))
+                as kotlinx.serialization.json.JsonObject,
+        )
+
     companion object {
         fun file(message: DMFile.Message, notBefore: Long = 0) = DMRumor(15, message.tags, notBefore)
     }

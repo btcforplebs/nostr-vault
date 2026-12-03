@@ -48,6 +48,7 @@ internal suspend fun DMService.sendRoomDM(content: String, roomId: String, file:
             isFromMe = true,
             isNIP04 = false,
             sendState = DMSendState.SENDING,
+            rumorId = rumor.id(ownHex, members[0], content),
             // No resendText: after a restart nobody knows whom it missed (see above).
         ))
     }

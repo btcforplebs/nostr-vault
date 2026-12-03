@@ -11,6 +11,8 @@ import com.nostrvault.data.model.groups.GroupKinds
 import com.nostrvault.data.model.groups.GroupList10009
 import com.nostrvault.data.model.groups.GroupMember
 import com.nostrvault.data.model.groups.GroupMessage
+import com.nostrvault.data.model.MessageReaction
+import com.nostrvault.data.model.MessageReactions
 import com.nostrvault.data.model.groups.GroupRef
 import com.nostrvault.data.model.groups.GroupSend
 import com.nostrvault.data.model.groups.GroupTimeline
@@ -98,6 +100,8 @@ class GroupService internal constructor(
         val voice: GroupVoiceSupport? = null,
         /** Who the relay says is live in the voice room (its 39004); null until one arrived. */
         val live: List<String>? = null,
+        /** Reactions to its messages (kind 7 with its `h`), keyed by the kind 9 they name. */
+        val reactions: List<MessageReaction> = emptyList(),
     )
 
     /** A message of ours that hasn't come back from the relay yet. */
@@ -320,7 +324,7 @@ class GroupService internal constructor(
         if (content && subscriptions.values.none { it.ref == ref && it.role == SubRole.CONTENT }) {
             val id = subId("gc")
             subscriptions[id] = Sub(ref, SubRole.CONTENT)
-            socket.subscribe(id, listOf(GroupFrames.contentFilter(ref)))
+            socket.subscribe(id, listOf(GroupFrames.contentFilter(ref), GroupFrames.reactionFilter(ref)))
         }
         socket.open()
     }
@@ -422,6 +426,11 @@ class GroupService internal constructor(
                 val message = GroupMessage.from(event, ref, account) ?: return
                 insert(ref, message)
                 if (event.id in _outgoing.value) _outgoing.value = _outgoing.value - event.id
+            }
+            MessageReactions.KIND -> {
+                if (sub.role != SubRole.CONTENT || event.firstTagValue("h") != ref.groupId) return
+                val reaction = MessageReactions.from(event.kind, event.id, event.pubkey, event.content, event.tags, event.createdAt) ?: return
+                update(ref) { s -> MessageReactions.add(s.reactions, reaction).let { if (it === s.reactions) s else s.copy(reactions = it) } }
             }
             GroupKinds.METADATA -> {
                 GroupInfo.from(event, ref)?.let { info -> update(ref) { it.copy(info = info) } }

@@ -24,6 +24,11 @@ data class DMMessage(
      * bubble only by that id, never by its words: two sends of "ok" are two messages (Tron, #2948 MUST 1).
      */
     val selfWrapId: String? = null,
+    /**
+     * The NIP-01 id of its kind 14/15 rumor (NostrEventId), which a reaction names in its `e` tag.
+     * Null for NIP-04 and for messages saved before reactions.
+     */
+    val rumorId: String? = null,
 )
 
 /** Where your own message is (Messages check A2; web `net/dms.js` pending/failed). */

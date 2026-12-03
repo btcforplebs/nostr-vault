@@ -96,6 +96,10 @@ import com.nostrvault.service.DMService.Companion.TAG
                 // Only kind 14/15 are bubbles (DMRumorKind): a sealed kind 7 reaction or any other
                 // kind is not a message, so it must not show as one.
                 val rumorKind = DMRumorKind.of(rumorObj["kind"]?.jsonPrimitive?.intOrNull)
+                if (rumorKind == DMRumorKind.REACTION) {
+                    receiveDMReaction(rumorObj, senderPubkey)
+                    return@withContext true
+                }
                 if (!rumorKind.isBubble) return@withContext true
                 // A kind 15 file message is kept as its link with what opens it (DMFile); one
                 // that names no https file isn't a message.
@@ -124,6 +128,7 @@ import com.nostrvault.service.DMService.Companion.TAG
                     senderPubkey = senderPubkey,
                     isFromMe = isFromMe,
                     isNIP04 = false,
+                    rumorId = com.nostrvault.util.NostrEventId.of(rumorObj),
                 )
 
                 recordOpened(counterparty, message)

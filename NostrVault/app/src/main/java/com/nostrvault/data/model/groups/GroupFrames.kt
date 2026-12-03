@@ -69,6 +69,13 @@ object GroupFrames {
         if (since != null) put("since", since)
     }
 
+    /** Reactions (kind 7) to the group's messages, in their own filter so they never crowd out chat. */
+    fun reactionFilter(ref: GroupRef, limit: Int = 500): JsonObject = buildJsonObject {
+        putJsonArray("kinds") { add(JsonPrimitive(com.nostrvault.data.model.MessageReactions.KIND)) }
+        putJsonArray("#h") { add(JsonPrimitive(ref.groupId)) }
+        put("limit", limit)
+    }
+
     /** Name, admins, members and who is live in the voice room (39004, group audio G4). */
     fun metadataFilter(ref: GroupRef): JsonObject = buildJsonObject {
         putJsonArray("kinds") {

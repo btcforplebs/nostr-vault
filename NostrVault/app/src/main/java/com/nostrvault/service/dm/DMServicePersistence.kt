@@ -20,6 +20,7 @@ import com.nostrvault.service.DMService.Companion.TAG
         scope.launch(Dispatchers.IO) {
             try {
                 deleteOldKeyCaches()
+                reactions.load(key?.let { k -> configStore.config.value.appSupportDir?.let { File(it, DMReactionStore.fileName(k)) } })
                 if (key == null) return@launch // no account: nothing to load
                 val dir = configStore.config.value.appSupportDir ?: run { if (BuildConfig.DEBUG) Log.w(TAG, "DBG: loadCache appSupportDir NULL"); return@launch }
                 val file = File(dir, "dm_cache_$key.json")

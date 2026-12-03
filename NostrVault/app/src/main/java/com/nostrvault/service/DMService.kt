@@ -84,6 +84,9 @@ class DMService @Inject constructor(
     }
 
     internal val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    /** Reactions in this account's DMs, by chat (DMReactionStore). */
+    val reactions = DMReactionStore(scope)
     internal val json = Json { ignoreUnknownKeys = true }
 
     // ── Observable state ──────────────────────────────────────────────
