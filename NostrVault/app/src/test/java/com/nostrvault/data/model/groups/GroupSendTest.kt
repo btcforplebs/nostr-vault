@@ -74,6 +74,13 @@ class GroupSendTest {
         assertNull(j.expire())
     }
 
+    @Test fun relay29BlockedAlreadyAMemberIsJoined() {
+        // relay29 v0.5.1 over khatru, seen on the emulator: no `duplicate:` prefix.
+        assertEquals(GroupJoin.State.Joined, GroupJoin(id).record(ok(false, "blocked: already a member")))
+        assertEquals(GroupJoin.State.Joined, GroupJoin(id).record(ok(false, "already a member")))
+        assertEquals(GroupJoin.State.Failed("Not a member yet"), GroupJoin(id).record(ok(false, "blocked: not a member yet")))
+    }
+
     @Test fun membershipBeforeOkStillJoins() {
         val j = GroupJoin(id)
         assertNull(j.memberConfirmed())
