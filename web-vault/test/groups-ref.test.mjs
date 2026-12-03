@@ -56,6 +56,13 @@ test("ws:// only to this machine and only when allowed; loopback refused otherwi
   assert.equal(groupRef("https://relay.example.com", "g").error, "badRelay")
 })
 
+test("Tron #2947 LOW 5: this machine however it is spelled", () => {
+  for (const r of ["wss://127.0.0.2", "wss://127.1", "wss://localhost.", "wss://vault.localhost", "wss://[::]", "wss://[::ffff:127.0.0.1]", "wss://[0:0:0:0:0:0:0:1]", "wss://LOCALHOST:443"])
+    assert.equal(groupRef(r, "g").error, "loopbackRelay", r)
+  assert.equal(groupRef("wss://128.0.0.1", "g").ref.relay, "wss://128.0.0.1")
+  assert.equal(groupRef("wss://notlocalhost.com", "g").ref.relay, "wss://notlocalhost.com")
+})
+
 test("bad relays and ids", () => {
   assert.equal(groupRef("wss://user:pw@relay.example.com", "g").error, "badRelay")
   assert.equal(groupRef("wss://relay.example.com?x=1", "g").error, "badRelay")

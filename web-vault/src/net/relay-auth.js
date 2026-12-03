@@ -90,6 +90,8 @@ export function forgetAuthRetry(id) {
   withdrawn.add(id)
   if (withdrawn.size > WITHDRAWN_MAX) withdrawn.delete(withdrawn.values().next().value)
 }
+/** groups.js: event `id` is being sent again on purpose (Retry): it may be signed in and re-sent like any send. */
+export function allowAuthRetry(id) { withdrawn.delete(id) }
 /** The message a withdrawn EVENT's publish ends with, instead of being sent again. */
 export const WITHDRAWN = "withdrawn: it had already failed, so it wasn't sent again after the sign-in"
 

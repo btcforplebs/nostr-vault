@@ -6,7 +6,7 @@ import { generateSecretKey, getPublicKey, finalizeEvent, verifyEvent } from "nos
 import { pool } from "../src/net/pool.js"
 import { isOwnRelay, resetRelayAuth, setRelayAuth } from "../src/net/relay-auth.js"
 import {
-  ACCOUNT_CHANGED, getGroups, groupTimings, joinGroup, leaveGroup, NOT_CONNECTED, READ_ONLY, resetGroups,
+  ACCOUNT_CHANGED, getGroups, groupNet, groupTimings, JOIN_PENDING, JOIN_UNCONFIRMED, NOT_SIGNED, joinGroup, leaveGroup, NOT_CONNECTED, READ_ONLY, resetGroups,
   retryGroupMessage, sendGroupMessage, setGroupsTestRelay, startGroups, TIMED_OUT,
 } from "../src/net/groups.js"
 import { groupKey, groupRef } from "../src/net/group-ref.js"
@@ -20,7 +20,7 @@ const check = (name, fn) => test(name, { timeout: 8000 }, fn)
 const realWS = pool._WebSocket
 after(() => { pool._WebSocket = realWS; resetGroups(); pool.destroy() })
 
-const RELAY_SK = generateSecretKey()
+const RELAY_SK = generateSecretKey(), RELAY_PK = getPublicKey(RELAY_SK), STRANGER = generateSecretKey()
 const A = generateSecretKey(), B = generateSecretKey()
 const me = getPublicKey(A)
 const URL1 = "wss://groups.test", URL2 = "wss://second.test"
@@ -114,6 +114,11 @@ function nip29Relays({ log, down = new Set() }) {
         sign(url, { kind: 39002, tags: [["d", id], ...opts.members.map(pk => ["p", pk])] })
       }
     },
+    /** Stores and broadcasts someone else's event, as a relay that keeps whatever it is given would. */
+    inject(url, ev) {
+      stateOf(url).events.push(ev)
+      for (const s of stateOf(url).sockets) s.broadcast(ev)
+    },
     kill(url) { down.add(url); for (const s of [...stateOf(url).sockets]) s.close() },
     revive(url) { down.delete(url) },
   }
@@ -137,7 +142,8 @@ beforeEach(() => {
   log = []
   R = nip29Relays({ log })
   pool._WebSocket = R.Sock
-  groupTimings.send = 600; groupTimings.join = 900; groupTimings.connect = 500; groupTimings.backoffMax = 200
+  groupTimings.send = 600; groupTimings.join = 900; groupTimings.connect = 500; groupTimings.backoffMax = 200; groupTimings.nip11 = 300
+  groupNet.fetch = async () => ({ json: async () => ({ pubkey: RELAY_PK }) }) // NIP-11: the relay names its key
   globalThis.localStorage?.clear?.()
 })
 
@@ -302,4 +308,78 @@ check("a private group's members load after the sign-in, though the relay answer
   assert.equal(g().info.name, "Group priv")
   assert.equal(g().problem, "")
   assert.deepEqual(log.filter(e => e[0] === "AUTH").map(e => e[2]), [true])
+})
+
+check("Tron #2947 SHOULD 1: Retry after a withdrawn failure is signed in and sent like any send", async () => {
+  R.group(URL1, "priv", { privateAuth: true })
+  signIn()
+  await joinGroup(ref("priv"))
+  const fresh = () => { for (const r of [...pool.relays.values()]) r.close(); pool.relays.clear() }
+  fresh()
+  signIn({ signer: signerOf(A, { slowAuthMs: 900 }) })
+  await sendGroupMessage("first try", ref("priv"))
+  assert.ok(await until(() => getGroups().outgoing[0]?.state === "failed"))
+  assert.equal(getGroups().outgoing[0].reason, TIMED_OUT)
+  await sleep(1000)
+  fresh() // a new connection: the retry is refused with auth-required again
+  signIn()
+  retryGroupMessage(getGroups().outgoing[0].id)
+  assert.ok(await until(() => getGroups().outgoing.length === 0), "sent after the sign-in")
+  assert.ok(R.stateOf(URL1).events.some(e => e.content === "first try"))
+})
+
+check("Tron #2947 SHOULD 2: a stranger's 9000 naming me doesn't complete a join", async () => {
+  R.group(URL1, "shut", { closed: true })
+  signIn()
+  const p = joinGroup(ref("shut"))
+  await sleep(150)
+  R.inject(URL1, finalizeEvent({ kind: 9000, created_at: Math.floor(Date.now() / 1000), tags: [["h", "shut"], ["p", me, "member"]], content: "" }, STRANGER))
+  R.inject(URL1, finalizeEvent({ kind: 39002, created_at: Math.floor(Date.now() / 1000), tags: [["d", "shut"], ["p", me]], content: "" }, STRANGER))
+  assert.deepEqual(await p, { state: "failed", reason: "This group is closed" })
+  assert.equal(getGroups().entries.length, 0)
+})
+
+check("Tron #2947 SHOULD 2: on a relay with no NIP-11 key, a stranger's 39000 first and their 9000 confirm nothing", async () => {
+  groupNet.fetch = async () => { throw new Error("no NIP-11") }
+  R.inject(URL1, finalizeEvent({ kind: 39000, created_at: 1, tags: [["d", "open1"], ["name", "Stranger's name"]], content: "" }, STRANGER))
+  R.group(URL1, "open1")
+  R.inject(URL1, finalizeEvent({ kind: 39002, created_at: 1, tags: [["d", "open1"], ["p", "d".repeat(64)]], content: "" }, STRANGER))
+  signIn()
+  const p = joinGroup(ref("open1"))
+  // While the join waits: the name shows (display only), the stranger's member list doesn't.
+  assert.ok(await until(() => getGroups().groups.get(groupKey(ref("open1")))?.info?.name, 800), "a 39000 still names it")
+  assert.equal(getGroups().groups.get(groupKey(ref("open1"))).members, null, "members from an unknown signer aren't shown")
+  assert.deepEqual(await p, { state: "failed", reason: JOIN_UNCONFIRMED })
+  assert.equal(getGroups().entries.length, 0, "not saved")
+})
+
+check("a NIP-11 that never answers ends unconfirmed on time and doesn't hold the REQs", async () => {
+  groupNet.fetch = () => new Promise(() => {})
+  R.group(URL1, "open1")
+  signIn()
+  const p = joinGroup(ref("open1"))
+  assert.ok(await until(() => getGroups().groups.get(groupKey(ref("open1")))?.info?.name === "Group open1", 800), "the metadata REQ went out without the NIP-11")
+  const t0 = Date.now()
+  assert.equal((await p).reason, JOIN_UNCONFIRMED)
+  assert.ok(Date.now() - t0 < 1500, "ends on the join deadline")
+})
+
+check("Tron #2947 SHOULD 2: with the relay's key, its own 9000 joins and someone else's 39000 is ignored", async () => {
+  R.inject(URL1, finalizeEvent({ kind: 39000, created_at: 9e9, tags: [["d", "open1"], ["name", "Hijacked"]], content: "" }, STRANGER))
+  R.group(URL1, "open1")
+  signIn()
+  assert.equal((await joinGroup(ref("open1"))).state, "joined")
+  await sleep(100)
+  assert.equal(getGroups().groups.get(groupKey(ref("open1"))).info.name, "Group open1")
+})
+
+check("Tron #2947 LOW 3 + 4: joinGroup re-checks the relay, and a declined signature dials nothing and signs in nowhere", async () => {
+  signIn()
+  assert.match((await joinGroup({ relay: "wss://x.fips", id: "g" })).reason, /Mesh/)
+  assert.match((await joinGroup({ relay: "ws://127.0.0.2:1", id: "g" })).reason, /this computer/)
+  const session = { method: "nip07", pubkey: me }, signer = { signEvent: async () => { throw new Error("declined") } }
+  setRelayAuth({ session, signer }); startGroups({ session, signer })
+  assert.equal((await joinGroup(ref("open1", URL2))).reason, NOT_SIGNED)
+  assert.ok(!isOwnRelay(URL2))
+  assert.equal(log.filter(e => e[0] === "OPEN" && e[1] === URL2).length, 0)
 })

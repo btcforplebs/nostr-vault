@@ -30,7 +30,13 @@ export const GROUP_REF_ERRORS = Object.freeze({
 export const MAX_GROUP_ID = 128
 export const isValidGroupId = id => typeof id === "string" && id.length > 0 && id.length <= MAX_GROUP_ID && /^[A-Za-z0-9_-]+$/.test(id)
 
-const LOOPBACK = new Set(["127.0.0.1", "localhost", "::1", "0.0.0.0"])
+/** This machine, however it is spelled: all of 127/8, localhost (and `localhost.`, `*.localhost`), 0.0.0.0, `::`, `::1`
+ *  and v4-mapped loopback (`::ffff:7f00:1`, which is how URL writes `::ffff:127.0.0.1`). Tron #2947 LOW 5. */
+export function isLoopbackHost(h) {
+  const host = String(h ?? "").toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "")
+  return /^127\./.test(host) || host === "localhost" || host.endsWith(".localhost") || host === "0.0.0.0" ||
+    host === "::" || host === "::1" || /^::ffff:(7f[0-9a-f]{2}:|127\.)/.test(host) || /^0*:0*:0*:0*:0*:0*:0*:0*1$/.test(host)
+}
 const MESH_SCHEMES = new Set(["fipsmesh:", "nvfips:"])
 
 /**
@@ -47,7 +53,7 @@ export function groupRelay(raw, { allowLoopback = false } = {}) {
   const host = u.hostname.toLowerCase().replace(/^\[|\]$/g, "")
   if (!host || u.username || u.password || u.search || u.hash) return { error: "badRelay" }
   if (meshHost(text) || /\.fips\.?$/.test(host)) return { error: "meshRelay" }
-  const loop = LOOPBACK.has(host)
+  const loop = isLoopbackHost(host)
   if (loop && !allowLoopback) return { error: "loopbackRelay" }
   if (u.protocol === "ws:") { if (!(allowLoopback && loop)) return { error: "insecureRelay" } }
   else if (u.protocol !== "wss:") return { error: "badRelay" }

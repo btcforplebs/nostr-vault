@@ -15,17 +15,19 @@
 //   REQs are closed before each redial of ours (the web form of Tron's #2940 SHOULD 1: nothing piles up per dial).
 // - Group events stay here: never written to the vault, the mesh or a blast queue.
 import { pool } from "./pool.js"
-import { forgetAuthRetry, setGroupRelays, SIGN_IN_FAILED } from "./relay-auth.js"
+import { allowAuthRetry, forgetAuthRetry, setGroupRelays, SIGN_IN_FAILED } from "./relay-auth.js"
 import { latestList } from "./list-edit.js"
 import { checkSigned } from "./sync.js"
 import {
-  GROUP_KINDS, chatTags, confirmsMember, contentFilter, groupHost, groupInfo, groupKey, groupMembers, groupMessage,
-  insertMessage, isAuthRequired, isDuplicate, joinTags, leaveTags, membershipFilter, metadataFilter, relayReason,
+  GROUP_KINDS, chatTags, confirmsMember, contentFilter, groupHost, groupRef, groupInfo, groupKey, groupMembers, groupMessage,
+  GROUP_REF_ERRORS, insertMessage, isAuthRequired, isDuplicate, joinTags, leaveTags, membershipFilter, metadataFilter, relayReason,
 } from "./group-ref.js"
 import { listEntries, loadGroupStore, saveGroupStore, writeGroupList } from "./groups-list.js"
 
 /** How long a send or leave (10 s) and a join (20 s: the relay answers, then writes its 9000) wait. Tests shorten them. */
-export const groupTimings = { send: 10_000, join: 20_000, connect: 5_000, backoffMax: 60_000 }
+export const groupTimings = { send: 10_000, join: 20_000, connect: 5_000, backoffMax: 60_000, nip11: 3_000 }
+/** The NIP-11 fetch (tests replace it). */
+export const groupNet = { fetch: (...a) => globalThis.fetch(...a) }
 
 export const NOT_CONNECTED = "Not connected to the group's relay."
 export const TIMED_OUT = "The group's relay didn't answer."
@@ -34,6 +36,7 @@ export const NOT_SIGNED = "Not signed."
 export const ACCOUNT_CHANGED = "You switched accounts."
 export const NOT_IN_GROUP = "You're not in this group."
 export const JOIN_PENDING = "The group's relay took the request, but hasn't added you yet. An admin may need to approve it."
+export const JOIN_UNCONFIRMED = "The group's relay took the request, but it doesn't say which key it signs with (NIP-11), so the app can't confirm you were added."
 export const asksToSignIn = ref => `${groupHost(ref)} asks you to sign in to show this group.`
 
 // ---- What a send's answer means (pure; GroupSend / GroupJoin on Apple) ----
@@ -77,9 +80,10 @@ export function joinMachine() {
       member = true
       return state === "requested" || (state === "asking" && sent) ? go("joined") : null
     },
-    expire() {
+    /** `keyless`: the relay named no NIP-11 key, so no 9000/39002 from it could have confirmed the join. */
+    expire(keyless = false) {
       if (state === "asking") return go("failed", TIMED_OUT)
-      if (state === "requested") return go("failed", JOIN_PENDING)
+      if (state === "requested") return go("failed", keyless ? JOIN_UNCONFIRMED : JOIN_PENDING)
       return null
     },
   }
@@ -93,6 +97,7 @@ function fresh(me) {
   return {
     me, ctx: null, gen: 0, entries: [], groups: new Map(), outgoing: new Map(), relayErrors: new Map(), listLoaded: false,
     published: null, listChecked: false, reading: null, joining: new Map(), pending: new Set(), store: null,
+    signers: new Map(), // relay url -> the pubkey its group events must be signed with (relaySigner)
   }
 }
 const links = new Map() // relay url -> { url, relay, subs: Map(key -> { filters, role, ref, sub }), attempt, timer, opening, closed }
@@ -346,7 +351,7 @@ function open(l, now = false) {
   l.opening = (async () => {
     for (const s of l.subs.values()) { if (s.sub) { ourClose.add(s.sub); try { s.sub.close() } catch {} } s.sub = null }
     let relay
-    try { relay = await connect(l.url) } catch (err) {
+    try { [relay] = await Promise.all([connect(l.url), relaySigner(l.url)]) } catch (err) {
       if (gen === S.gen && !l.closed) dropped(l, String(err?.message ?? err))
       return
     }
@@ -390,8 +395,41 @@ function updateRelayKeys() {
   setGroupRelays(S.me, [...S.entries.map(e => e.ref.relay), ...S.joining.keys()])
 }
 
+/**
+ * Whom a group relay's own events (39000-39002, 9000) must come from (Tron #2947 SHOULD 2: else anyone could p-tag you
+ * in a 9000 on a relay that stores other people's, and a join would report joined): the relay's NIP-11 pubkey, asked
+ * once per relay before its REQs open, for at most groupTimings.nip11. A relay that names none (or doesn't answer in
+ * time) has no trusted signer: its 39000 is shown for the name only, its admins and members aren't shown, and a join
+ * there can't be confirmed (no trust on first use: a stranger's 39000 could arrive first).
+ */
+function relaySigner(url) {
+  if (S.signers.has(url)) return S.signers.get(url).ready
+  const entry = { pk: "", ready: null }
+  S.signers.set(url, entry)
+  entry.ready = (async () => {
+    let t
+    try {
+      const http = url.replace(/^ws/i, "http")
+      const res = await Promise.race([
+        groupNet.fetch(http, { headers: { Accept: "application/nostr+json" } }),
+        new Promise((_, no) => { t = setTimeout(() => no(new Error("no answer")), groupTimings.nip11) }),
+      ])
+      const pk = String((await res.json())?.pubkey ?? "").toLowerCase()
+      if (/^[0-9a-f]{64}$/.test(pk) && !entry.pk) entry.pk = pk
+    } catch {} finally { clearTimeout(t) }
+  })()
+  return entry.ready
+}
+
+/** A relay-written group event signed by the relay's NIP-11 key. */
+const fromRelay = (ev, url) => { const pk = S.signers.get(url)?.pk; return !!pk && ev.pubkey === pk }
+/** The relay named its key: memberships it writes can be believed. */
+const relayKnown = url => !!S.signers.get(url)?.pk
+
 function receive(ev, s) {
   const ref = s.ref, g = group(ref)
+  // A keyless relay's 39000 still names the group (display only); nothing else of its own is believed.
+  if (ev.kind !== GROUP_KINDS.chat && !fromRelay(ev, ref.relay) && !(ev.kind === GROUP_KINDS.metadata && !relayKnown(ref.relay))) return
   switch (ev.kind) {
     case GROUP_KINDS.chat: {
       const m = s.role === "content" && groupMessage(ev, ref, S.me)
@@ -480,6 +518,7 @@ export async function sendGroupMessage(text, ref) {
 export function retryGroupMessage(id) {
   const o = S.outgoing.get(id)
   if (!o || o.state !== "failed") return
+  allowAuthRetry(id) // a retry may be signed in and sent again like any send (Tron #2947 SHOULD 1)
   o.state = "sending"; o.reason = ""
   emit()
   transmit(id)
@@ -514,26 +553,32 @@ function transmit(id) {
  * us; only then is the group added to the rows. Always asks, even for a row we have (the saved list can be ahead of the
  * relay). -> { state: "joined" | "failed", reason }.
  */
-export async function joinGroup(ref, code) {
+export async function joinGroup(given, code) {
   if (!canSign()) return { state: "failed", reason: READ_ONLY }
+  // Checked here again: a caller's ref must not bring an unchecked relay in (Tron #2947 LOW 3).
+  const checked = groupRef(given?.relay, given?.id, opts())
+  if (!checked.ref) return { state: "failed", reason: GROUP_REF_ERRORS[checked.error] ?? GROUP_REF_ERRORS.badRelay }
+  const ref = checked.ref
   const gen = S.gen, url = ref.relay, k = groupKey(ref)
+  // Signed before the relay is dialled or added to the sign-in list: a declined signature leaves no sign-in behind
+  // on a pasted relay (Tron #2947 LOW 4).
+  const ev = await sign(GROUP_KINDS.joinRequest, "", joinTags(ref, code))
+  if (!ev || gen !== S.gen) return { state: "failed", reason: gen === S.gen ? NOT_SIGNED : ACCOUNT_CHANGED }
   const j = S.joining.get(url) ?? { n: 0, keys: [] }
   j.n++; j.keys.push(k)
   S.joining.set(url, j)
   updateRelayKeys()
   watch(ref, false)
   const l = linkFor(url)
-  const watchKey = subscribe(l, ref, "joinWatch", [membershipFilter(ref, S.me, now() - 30)])
+  const watchKey = subscribe(l, ref, "joinWatch", [membershipFilter(ref, S.me, ev.created_at - 30)])
   open(l)
   const machine = joinMachine()
   let result
-  const ev = await sign(GROUP_KINDS.joinRequest, "", joinTags(ref, code))
-  if (!ev || gen !== S.gen) result = { state: "failed", reason: gen === S.gen ? NOT_SIGNED : ACCOUNT_CHANGED }
-  else {
+  {
     const stepped = s => s && (s === "joined" || s === "failed") ? { state: s, reason: machine.reason } : null
     result = await run(url, ev, groupTimings.join, {
       answered: r => stepped(machine.answered(r, ref)),
-      expire: () => stepped(machine.expire()) ?? { state: "failed", reason: TIMED_OUT },
+      expire: () => stepped(machine.expire(!relayKnown(url))) ?? { state: "failed", reason: TIMED_OUT },
       settled: p => { p.ref = ref; p.member = () => p.step(stepped(machine.memberConfirmed())) },
     })
   }
