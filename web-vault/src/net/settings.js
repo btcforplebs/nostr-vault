@@ -71,7 +71,6 @@ export const SETTINGS_GROUPS = [
   ] },
   { title: "Notifications", rows: [
     { id: "notifications", title: "Notifications", icon: "bell", color: "#ff453a", href: "#/settings/notifications" },
-    { id: "calls", title: "Calls", icon: "phone", color: "#30d158", href: "#/settings/calls" },
   ] },
   { title: "Relays", rows: [
     { id: "relays", title: "Relays", icon: "relays", color: "var(--accent)", href: "#/settings/relays" },

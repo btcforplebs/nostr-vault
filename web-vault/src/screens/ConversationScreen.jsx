@@ -21,7 +21,6 @@ import { useChatScroll } from "../components/chat-scroll.js"
 import { canGoBack } from "../components/nav-depth.js"
 import { useKeyboardFrame } from "../components/keyboard-frame.js"
 import { SECRET_KEY_BLOCKED, containsSecretKey } from "../net/secret-key-leak.js"
-import { CallButtons } from "../components/calls/CallButtons.jsx"
 import { MissedNames, PeerFace, PeerName } from "../components/DmPeer.jsx"
 import { isRoom, membersOf } from "../net/dm-room.js"
 
@@ -120,7 +119,6 @@ export function ConversationScreen({ ctx, peer }) {
       <header class="screen-head">
         <button class="small" onClick={() => backToMessages()}>Back</button>
         <h2 class="dm-title"><PeerFace id={peer} size={24} follows={ctx.account.follows} /><PeerName id={peer} /></h2>
-        {!note && !room && <CallButtons peer={peer} me={me} blocked={isBlocked} />}
         {!room && <a class="small button" href={`#/profile/${peer}`}>Profile</a>}
       </header>
       {room && <nav class="dm-members" aria-label="People in this conversation">{members.map(pk => <a key={pk} href={`#/profile/${pk}`}><AuthorName pubkey={pk} /></a>)}</nav>}
