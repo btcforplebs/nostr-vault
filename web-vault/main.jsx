@@ -34,7 +34,7 @@ import { startAppearance } from "./src/net/appearance.js"
 import { startAccent } from "./src/net/accent.js"
 import { startAccentIcon } from "./src/net/accent-icon.js"
 import { startPostStyle } from "./src/net/post-style.js"
-import { ComposeScreen, ProfileScreen, PersonScreen, NotificationsScreen, ThreadScreen, MessagesScreen, ConversationScreen, VaultScreen, AccountsScreen, WalletScreen, WotScreen, BookmarksScreen, EmojiScreen, RelayScreen, DesktopShell, VaultDashboard } from "./src/screens/lazy-screens.js"
+import { ComposeScreen, ProfileScreen, PersonScreen, NotificationsScreen, ThreadScreen, MessagesScreen, ConversationScreen, GroupChatScreen, VaultScreen, AccountsScreen, WalletScreen, WotScreen, BookmarksScreen, EmojiScreen, RelayScreen, DesktopShell, VaultDashboard } from "./src/screens/lazy-screens.js"
 import { setDeskLayout, forgetOldSwitch, DESK_NAPPLETS } from "./src/napplet/flag.js"
 import { warmScreens } from "./src/screens/warm-screens.js"
 import { GuestApp } from "./src/guest/GuestApp.jsx"
@@ -53,6 +53,7 @@ import { deskModeFor, deskRedirect, phoneRedirect, isListHash, withParam, search
 import "./src/styles/app.css"
 import "./src/styles/quotes.css"
 import "./src/styles/dms.css"
+import "./src/styles/groups.css"
 import "./src/styles/settings.css"
 import "./src/styles/boot-sheets.js" // after app.css: the sheets the boot components would add later (styles/boot-sheets.js)
 import { NotifyWatch } from "./src/components/useNotifyWatch.js"
@@ -62,7 +63,7 @@ import { isDashboardOpen } from "./src/net/dashboard-route.js"
 
 // The old napplet preview switch (?napplets=1 in a bookmark, the stored tick) is gone: the layout decides (plan step 11).
 forgetOldSwitch()
-const ROUTES = ["feed", "wot", "notifications", "compose", "profile", "relay", "thread", "messages", "dm", "vault", "bookmarks", "emoji", "settings", "accounts", "wallet", ...(BOX ? ["box"] : [])]
+const ROUTES = ["feed", "wot", "notifications", "compose", "profile", "relay", "thread", "messages", "dm", "group", "vault", "bookmarks", "emoji", "settings", "accounts", "wallet", ...(BOX ? ["box"] : [])]
 // "#/thread/<id>" -> { route: "thread", arg: "<id>" }; "#/profile/<pubkey>" is someone else's profile.
 // One Vault W1: on a box, #/relay and #/box are the Vault Dashboard (src/box/mode.js boxDashboardRedirect).
 if (BOX && globalThis.location) {
@@ -70,6 +71,8 @@ if (BOX && globalThis.location) {
   boxRedirect()
   addEventListener("hashchange", boxRedirect)
 }
+/** A group chat's address part (#/group/<encoded relay'id>), decoded; "" when it doesn't decode. */
+const safeDecode = s => { try { return decodeURIComponent(s) } catch { return "" } }
 const routeOf = () => {
   const [r, arg = ""] = location.hash.replace(/^#\/?/, "").split(/[?]/)[0].split("/")
   return ROUTES.includes(r) && ((r !== "thread" && r !== "dm") || /^[0-9a-f]{64}$/.test(arg)) && (r !== "profile" || !arg || /^[0-9a-f]{64}$/.test(arg)) ? { route: r, arg } : { route: "feed", arg: "" }
@@ -348,6 +351,7 @@ function PhoneScreens({ ctx, route, arg, other }) {
       {route === "bookmarks" && <BookmarksScreen ctx={ctx} />}
       {route === "emoji" && <EmojiScreen ctx={ctx} />}
       {route === "dm" && <ConversationScreen key={arg} ctx={ctx} peer={arg} />}
+      {route === "group" && <GroupChatScreen key={arg} ctx={ctx} groupKey={safeDecode(arg)} />}
       {route === "vault" && <VaultScreen ctx={ctx} />}
       {route === "settings" && <SettingsScreen key={arg} ctx={ctx} page={arg} />}
       {route === "accounts" && <AccountsScreen ctx={ctx} />}

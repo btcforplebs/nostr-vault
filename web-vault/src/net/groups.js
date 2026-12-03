@@ -113,6 +113,8 @@ const allowLoopback = () => {
 }
 const opts = () => ({ allowLoopback: allowLoopback() })
 export function setGroupsTestRelay(on) { forcedTestRelay = !!on }
+/** How a typed group is read (the Join sheet): the same loopback rule as the list. */
+export const groupRefOptions = () => opts()
 
 /** Screens: a copy of what is known now. */
 export function getGroups() {
@@ -398,8 +400,8 @@ function updateRelayKeys() {
 /**
  * Whom a group relay's own events (39000-39002, 9000) must come from (Tron #2947 SHOULD 2: else anyone could p-tag you
  * in a 9000 on a relay that stores other people's, and a join would report joined): the relay's NIP-11 pubkey, asked
- * once per relay before its REQs open, for at most groupTimings.nip11. A relay that names none (or doesn't answer in
- * time) has no trusted signer: its 39000 is shown for the name only, its admins and members aren't shown, and a join
+ * when a relay is dialled; its REQs wait for the answer, at most groupTimings.nip11. A relay that names none (or doesn't
+ * answer in time) has no trusted signer until it is asked again (the next dial or join; only a key is kept): its 39000 is shown for the name only, its admins and members aren't shown, and a join
  * there can't be confirmed (no trust on first use: a stranger's 39000 could arrive first).
  */
 function relaySigner(url) {
@@ -410,13 +412,15 @@ function relaySigner(url) {
     let t
     try {
       const http = url.replace(/^ws/i, "http")
-      const res = await Promise.race([
-        groupNet.fetch(http, { headers: { Accept: "application/nostr+json" } }),
+      const info = await Promise.race([
+        groupNet.fetch(http, { headers: { Accept: "application/nostr+json" } }).then(res => res.json()),
         new Promise((_, no) => { t = setTimeout(() => no(new Error("no answer")), groupTimings.nip11) }),
       ])
-      const pk = String((await res.json())?.pubkey ?? "").toLowerCase()
+      const pk = String(info?.pubkey ?? "").toLowerCase()
       if (/^[0-9a-f]{64}$/.test(pk) && !entry.pk) entry.pk = pk
     } catch {} finally { clearTimeout(t) }
+    // A slow or failed answer isn't kept: the relay is asked again next time (Tron #2947 LOW).
+    if (!entry.pk && S.signers.get(url) === entry) S.signers.delete(url)
   })()
   return entry.ready
 }
@@ -569,6 +573,7 @@ export async function joinGroup(given, code) {
   S.joining.set(url, j)
   updateRelayKeys()
   watch(ref, false)
+  if (!relayKnown(url)) relaySigner(url) // a relay keyless so far is asked again; the join's deadline still holds
   const l = linkFor(url)
   const watchKey = subscribe(l, ref, "joinWatch", [membershipFilter(ref, S.me, ev.created_at - 30)])
   open(l)

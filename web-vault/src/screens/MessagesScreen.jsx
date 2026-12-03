@@ -6,6 +6,7 @@
 // device only (MessagesTools.jsx, net/dm-search.js). Its own tab now (Logen 12-02), so the title shows: no Vault menu
 // takes its place.
 import { useEffect, useRef, useState } from "preact/hooks"
+import { GroupsSection } from "../components/GroupsSection.jsx"
 import { decode } from "nostr-tools/nip19"
 import { Avatar } from "../components/Avatar.jsx"
 import { AuthorName } from "../components/NoteCard.jsx"
@@ -264,6 +265,7 @@ export function MessagesScreen({ ctx }) {
             </span>
           </a>
         ) })}
+      {!showRequests && !query.trim() && <GroupsSection ctx={ctx} />}
       {showRequests && list.length > 0 && <p class="status-line muted small">These people are outside your Web of Trust, so their messages never notify you. Reply to move a conversation to your inbox.</p>}
     </main>
   )
