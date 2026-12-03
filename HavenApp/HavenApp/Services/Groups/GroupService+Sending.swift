@@ -60,7 +60,6 @@ extension GroupService {
             // Only this attempt's deadline: a retry has its own.
             guard let self, gen == self.generation, self.sendAttempts[id] == attempt,
                   var m = self.machines[id], let next = m.expire() else { return }
-            self.sockets[item.ref.relayURL]?.withdraw(item.frame)
             self.machines[id] = m
             self.settle(id, next)
         }
@@ -80,6 +79,9 @@ extension GroupService {
             machines[id] = nil
             sendAttempts[id] = nil
         case .failed:
+            // Failed is final for this attempt: it must not go out later
+            // (outbox, or a sign-in resend). Try again sends it anew.
+            sockets[item.ref.relayURL]?.withdraw(item.frame, id: id)
             item.state = state
             outgoing[id] = item
             machines[id] = nil
@@ -95,7 +97,8 @@ extension GroupService {
     /// group added to the rows. A refusal returns the relay's reason and saves nothing.
     func join(_ ref: GroupRef, code: String?) async -> GroupJoin.State {
         guard canSign else { return .failed(Self.readOnly) }
-        if entries.contains(where: { $0.ref == ref }) { return .joined }
+        // Always ask, even for a row we have: the saved list can be ahead of
+        // the relay (removed, or a reset relay). A member gets `duplicate:`.
         let gen = generation
         joiningRelays[ref.relayURL, default: 0] += 1
         updateRelayKeys()
@@ -111,7 +114,7 @@ extension GroupService {
            gen == generation {
             result = await withCheckedContinuation { continuation in
                 pendingJoins[event.id] = PendingJoin(ref: ref, machine: GroupJoin(eventId: event.id), watch: watchId,
-                                                     continuation: continuation)
+                                                     frame: frame, continuation: continuation)
                 if !socket(for: ref.relayURL).publish(frame) {
                     finishJoin(event.id) { $0.disconnected() }
                     return
@@ -119,7 +122,6 @@ extension GroupService {
                 Task { @MainActor [weak self] in
                     try? await Task.sleep(nanoseconds: UInt64(GroupJoin.deadline * 1_000_000_000))
                     guard let self, gen == self.generation else { return }
-                    self.sockets[ref.relayURL]?.withdraw(frame)
                     self.finishJoin(event.id) { $0.expire() }
                 }
             }
@@ -135,6 +137,7 @@ extension GroupService {
         if result == .joined {
             store.joined(GroupList10009.Entry(ref: ref, name: states[ref]?.info?.name))
             GroupListStore.save(store, account: account)
+            reopen(ref)
         }
         apply(store.shown)
         return result
@@ -156,6 +159,8 @@ extension GroupService {
         switch next {
         case .joined?, .failed?:
             pendingJoins[id] = nil
+            // A failed join must not reach the relay later (it would add us).
+            if case .failed? = next { sockets[p.ref.relayURL]?.withdraw(p.frame, id: id) }
             p.continuation.resume(returning: next!)
         default:
             break
@@ -174,7 +179,8 @@ extension GroupService {
             return .failed(gen == generation ? Self.notSigned : Self.accountChanged)
         }
         let result: GroupSend.State = await withCheckedContinuation { continuation in
-            pendingLeaves[event.id] = PendingLeave(ref: ref, machine: GroupSend(eventId: event.id), continuation: continuation)
+            pendingLeaves[event.id] = PendingLeave(ref: ref, machine: GroupSend(eventId: event.id), frame: frame,
+                                                   continuation: continuation)
             if !socket(for: ref.relayURL).publish(frame) {
                 finishLeave(event.id) { $0.disconnected() }
                 return
@@ -182,7 +188,6 @@ extension GroupService {
             Task { @MainActor [weak self] in
                 try? await Task.sleep(nanoseconds: UInt64(GroupSend.deadline * 1_000_000_000))
                 guard let self, gen == self.generation else { return }
-                self.sockets[ref.relayURL]?.withdraw(frame)
                 self.finishLeave(event.id) { $0.expire() }
             }
         }
@@ -194,6 +199,8 @@ extension GroupService {
         guard var p = pendingLeaves[id] else { return }
         guard let next = step(&p.machine) else { pendingLeaves[id] = p; return }
         pendingLeaves[id] = nil
+        // A failed leave must not reach the relay later (it would take us out, row kept).
+        if case .failed = next { sockets[p.ref.relayURL]?.withdraw(p.frame, id: id) }
         p.continuation.resume(returning: next)
     }
 
@@ -230,7 +237,7 @@ extension GroupService {
         let me = account
         guard let signed = await NostrService.shared.signEventAsync(kind: kind, content: content, tags: tags),
               me == account, ConfigService.shared.activeAccountHexPubkey == me,
-              signed.pubkey == me, signed.kind == kind, signed.tags == tags else { return nil }
+              signed.pubkey == me, signed.kind == kind, signed.tags == tags, signed.content == content else { return nil }
         let dict: [String: Any] = ["id": signed.id, "pubkey": signed.pubkey, "created_at": signed.created_at,
                                    "kind": signed.kind, "tags": signed.tags, "content": signed.content, "sig": signed.sig]
         guard NostrEventVerifier.isValid(dict), let frame = GroupSocket.frame(["EVENT", dict]) else { return nil }

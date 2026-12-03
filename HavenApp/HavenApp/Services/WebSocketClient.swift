@@ -150,6 +150,12 @@ class WebSocketClient: NSObject, ObservableObject, URLSessionWebSocketDelegate, 
         stateQueue.sync { auth }?.awaitsRetry(id) ?? false
     }
 
+    /// The caller gave up on event `id`: a later accepted sign-in must not
+    /// send it again (RelayAuthLink.forget).
+    func forgetAuthRetry(_ id: String) {
+        stateQueue.sync { auth }?.forget(id)
+    }
+
     /// The relay accepted this socket's NIP-42 sign-in.
     var relayAuthAccepted: Bool {
         stateQueue.sync { auth }?.isSignedIn ?? false

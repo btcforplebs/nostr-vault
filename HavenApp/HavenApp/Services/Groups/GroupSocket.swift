@@ -44,10 +44,14 @@ final class GroupSocket {
         client = WebSocketClient()
     }
 
+    /// Dials now if the socket is down, cutting short a backoff wait (back
+    /// in front, or the user acted): no waiting up to a minute.
     func open() {
         closed = false
         guard client.connectionState == .disconnected || client.connectionState == .error,
-              reconnectTask == nil, let target = URL(string: url) else { return }
+              let target = URL(string: url) else { return }
+        reconnectTask?.cancel()
+        reconnectTask = nil
         dial(target)
     }
 
@@ -83,10 +87,12 @@ final class GroupSocket {
         return true
     }
 
-    /// Takes back a frame still waiting for the socket to open: its send
-    /// failed (out of time), and it must not go out later behind the user's back.
-    func withdraw(_ frame: String) {
+    /// Takes back event `id`, whose send, join or leave has failed: out of
+    /// the outbox (not sent yet) and out of the sign-in resend list (refused
+    /// with `auth-required:`), so it can't go out later behind the user's back.
+    func withdraw(_ frame: String, id: String) {
         outbox.removeAll { $0 == frame }
+        client.forgetAuthRetry(id)
     }
 
     /// The relay refused `id` with `auth-required:` and this socket is signing in to send it again.
@@ -98,6 +104,9 @@ final class GroupSocket {
         cancellables.removeAll()
         dialStarted = false
         resentAfterSignIn = false
+        // The old client's session would otherwise stay alive (an `.error`
+        // dial never invalidates it): one leaked session per failed retry.
+        self.client.disconnect()
         let client = WebSocketClient()
         self.client = client
         client.answerRelayAuth()

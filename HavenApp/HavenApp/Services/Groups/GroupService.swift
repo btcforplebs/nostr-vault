@@ -80,19 +80,24 @@ final class GroupService: ObservableObject {
         let ref: GroupRef
         var machine: GroupJoin
         let watch: String
+        let frame: String
         let continuation: CheckedContinuation<GroupJoin.State, Never>
     }
 
     struct PendingLeave {
         let ref: GroupRef
         var machine: GroupSend
+        let frame: String
         let continuation: CheckedContinuation<GroupSend.State, Never>
     }
 
-    /// ws:// to this device is only for the local test relay, in debug builds.
+    /// ws:// to this device: only for the local test relay, in a debug
+    /// build launched with `NV_GROUPS_TEST_RELAY=1`. Never from plain DEBUG:
+    /// a debug Mac build shares live data, and a hostile 10009 entry could
+    /// otherwise point it at its own Vault port (Tron, #2940).
     nonisolated static var allowLoopback: Bool {
         #if DEBUG
-        return true
+        return ProcessInfo.processInfo.environment["NV_GROUPS_TEST_RELAY"] == "1"
         #else
         return false
         #endif
@@ -209,6 +214,17 @@ final class GroupService: ObservableObject {
             socket.subscribe(id, filters: [GroupFrames.contentFilter(ref)])
         }
         socket.open()
+    }
+
+    /// Asks for `ref` again from scratch: after a join, the relay answers
+    /// REQs it refused before ("not a member").
+    func reopen(_ ref: GroupRef) {
+        for (id, sub) in subscriptions where sub.ref == ref && sub.role != .joinWatch {
+            sockets[ref.relayURL]?.unsubscribe(id)
+            subscriptions[id] = nil
+        }
+        states[ref]?.problem = nil
+        watch(ref, content: true)
     }
 
     func subId(_ prefix: String) -> String {
