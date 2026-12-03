@@ -21,6 +21,7 @@ import com.nostrvault.service.FeedService
 import com.nostrvault.service.OpenedNoteAuthors
 import com.nostrvault.service.NostrService
 import com.nostrvault.service.ownSearchPubkeys
+import com.nostrvault.service.SearchOwnNotesFilter
 import com.nostrvault.service.ZapSendService
 import com.nostrvault.data.model.NoteStats
 import com.nostrvault.ui.theme.*
@@ -126,6 +127,15 @@ class SearchViewModel @Inject constructor(
     private var sessionQuery = ""
     /** Authors whose profile has already been requested for this search. */
     private val requestedAuthors = HashSet<String>()
+    /** The WoT page's search leaves out notes by the device's own accounts ([SearchOwnNotesFilter]). */
+    private var hidesOwnNotes = false
+
+    /** For the WoT page: from now on, no notes written by an account on this device. */
+    fun hideOwnNotes() {
+        if (hidesOwnNotes) return
+        hidesOwnNotes = true
+        if (session != null) _results.value = visible(rawResults)
+    }
 
     val profiles = nostrService.profiles
 
@@ -377,7 +387,8 @@ class SearchViewModel @Inject constructor(
         val unblocked = SearchBlockFilter.apply(results, feedService.blockedHexForActiveAccount()) {
             feedService.findNote(it)?.pubkey
         }
-        val shown = _filter.value.apply(unblocked, nostrService.activeHexPubkey, feedService.followedPubkeys.value.toSet())
+        val mine = if (hidesOwnNotes) SearchOwnNotesFilter.apply(unblocked, nostrService.ownSearchPubkeys()) else unblocked
+        val shown = _filter.value.apply(mine, nostrService.activeHexPubkey, feedService.followedPubkeys.value.toSet())
         val circle = circle ?: return shown.also { _outside.value = GlobalSearchResults() }
         val split = SearchResultsOrder.apply(shown, sessionQuery, circle)
         _outside.value = split.outside
