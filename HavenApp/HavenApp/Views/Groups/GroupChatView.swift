@@ -84,6 +84,13 @@ struct GroupChatView: View {
         .onChange(of: isListed) { _, listed in if !listed { dismiss() } }
     }
 
+    /// The relay's member list, or (hidden or not in yet) whoever has posted here.
+    private var mentionCandidates: [String] {
+        if let members = state?.members, !members.isEmpty { return members.map(\.pubkey) }
+        var seen = Set<String>()
+        return (state?.timeline.messages ?? []).reversed().map(\.senderPubkey).filter { seen.insert($0).inserted }
+    }
+
     private func openProfile(_ pubkey: String) { showingProfile = IdentifiableString(id: pubkey) }
 
     private func markSeen() {
@@ -173,6 +180,9 @@ struct GroupChatView: View {
                     .disabled(!canSend)
                     .accessibilityLabel("Send")
                 }
+                // @ suggests the group's members; each one mentioned gets a p tag.
+                .chatMentionSuggestions(text: $draft, members: mentionCandidates, me: groups.account,
+                                        relay: ref.relayURL)
             } else {
                 Text(GroupService.readOnly)
                     .font(.appSystem(size: 13))

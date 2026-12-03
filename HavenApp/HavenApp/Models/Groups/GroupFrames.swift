@@ -72,6 +72,15 @@ enum GroupFrames {
 
     static func chatTags(_ ref: GroupRef) -> [[String]] { [["h", ref.groupId]] }
 
+    /// A chat message's tags: the group, and a `p` per person it mentions
+    /// (`nostr:npub`/`nprofile`), each once, never yourself. Only groups get
+    /// these: in a DM a `p` would change the room (ChatMentionQuery).
+    static func chatTags(_ ref: GroupRef, mentioning text: String, me: String) -> [[String]] {
+        var seen = Set([me.lowercased()])
+        let mentioned = MessageMentions.mentions(in: text).map(\.pubkey).filter { seen.insert($0).inserted }
+        return chatTags(ref) + mentioned.map { ["p", $0] }
+    }
+
     static func joinTags(_ ref: GroupRef, code: String?) -> [[String]] {
         var tags = [["h", ref.groupId]]
         if let code = code?.trimmingCharacters(in: .whitespacesAndNewlines), !code.isEmpty {

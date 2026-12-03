@@ -21,7 +21,8 @@ extension GroupService {
         guard !body.isEmpty else { return nil }
         guard canSign else { return Self.readOnly }
         guard entries.contains(where: { $0.ref == ref }) else { return "You're not in this group." }
-        guard let (event, frame) = await sign(kind: GroupKinds.chat, content: body, tags: GroupFrames.chatTags(ref)) else {
+        guard let (event, frame) = await sign(kind: GroupKinds.chat, content: body,
+                                                 tags: GroupFrames.chatTags(ref, mentioning: body, me: account)) else {
             return Self.notSigned
         }
         outgoing[event.id] = Outgoing(id: event.id, ref: ref, text: body, createdAt: event.createdAt, frame: frame, state: .sending)
