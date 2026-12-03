@@ -187,7 +187,7 @@ extension SearchView {
         showsOutside = true
     }
 
-    /// Blocks, then the who/when scope, then the per-type lists. Hashtags and
+    /// Your accounts' notes out, then blocks, then the who/when scope, then the per-type lists. Hashtags and
     /// links come from the notes that survived, so they follow the filter too.
     func filteredResults(from snapshot: GlobalSearchSnapshot, query trimmedQuery: String) -> SearchResults {
         let filter = blockFilter
@@ -197,7 +197,9 @@ extension SearchView {
         let profiles = filter.profiles(snapshot.profiles, pubkey: \.pubkey)
             .filter { scope.allowsAuthor($0.pubkey, own: own, follows: follows) }
         let now = Date()
-        let notes = visibleNotes(snapshot.notes, filter)
+        // Your accounts' own notes live in Vault search, not here.
+        let ownNotesGone = SearchOwnNotes.drop(snapshot.notes, accounts: configService.allAccountHexes, pubkey: \.pubkey)
+        let notes = visibleNotes(ownNotesGone, filter)
             .filter { scope.allowsAuthor($0.pubkey, own: own, follows: follows) && scope.allowsDate($0.createdAt, now: now) }
 
         // People and notes from outside your web fold under one line; their

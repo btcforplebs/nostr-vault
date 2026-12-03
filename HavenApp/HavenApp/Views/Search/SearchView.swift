@@ -46,7 +46,8 @@ struct SearchView: View {
     /// that also fires when a result is opened on top, and the search (and the
     /// results already shown) must survive the round trip.
     @StateObject var globalSearchLifetime = GlobalSearchLifetime()
-    @FocusState private var searchFieldFocused: Bool
+    /// Each bump puts the cursor back in the bar (⌘F, the magnifying glass).
+    @State var focusRequest = 0
 
     /// The WoT page hosts this search (the Search tab is gone, Logen
     /// 2026-12-02): picking a person hands them to the globe instead of
@@ -138,119 +139,46 @@ struct SearchView: View {
             Color.platformWindowBackground.ignoresSafeArea()
 
             VStack(spacing: 0) {
-                // Search header
-                VStack(spacing: 12) {
-                    HStack {
-                        Image(systemName: "magnifyingglass")
-                            .font(.appSystem(size: 16, weight: .semibold))
-                            .foregroundColor(.secondary)
+                // The Vault's search bar (VaultSearchBar): it grows out of the
+                // magnifying glass and folds back into it on ✕ or Escape, then
+                // the panel closes. Placed as the Vault places it.
+                VaultSearchBar(text: $searchQuery,
+                               prompt: "Search users, notes, hashtags",
+                               focusRequest: focusRequest,
+                               onSubmit: submitSearch,
+                               onClose: onClose)
+                    .onChange(of: searchQuery) { _, query in queryChanged(query) }
+                    #if os(iOS)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 4)
+                    .padding(.bottom, 8)
+                    #else
+                    .padding(.horizontal)
+                    .padding(.vertical, 12)
+                    .background(Color.platformSecondaryGroupedBackground)
+                    #endif
 
-                        TextField("Search users, notes, hashtags...", text: $searchQuery)
-                            .textFieldStyle(.plain)
-                            .font(.appSystem(size: 14))
-                            .focused($searchFieldFocused)
-                            #if os(iOS)
-                            .submitLabel(.search)
-                            .onSubmit { searchFieldFocused = false }
-                            #else
-                            // Return searches immediately instead of waiting out the
-                            // 300ms debounce; Escape clears the field and the results.
-                            .onSubmit {
-                                // "#bitcoin" opens the hashtag's feed instead of a word search.
-                                let q = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-                                if q.hasPrefix("#"), q.count > 2, !q.dropFirst().contains(where: { $0.isWhitespace || $0 == "#" }),
-                                   let url = HashtagLink.url(for: String(q.dropFirst())) {
-                                    openURL(url)
-                                } else {
-                                    searchNow()
-                                }
-                            }
-                            .onKeyPress(.escape) {
-                                guard !searchQuery.isEmpty else { return .ignored }
-                                clearSearch()
-                                return .handled
-                            }
-                            #endif
-                            .onChange(of: searchQuery) { _, query in
-                                searchDebounceTask?.cancel()
-                                showsOutside = false
-                                let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-                                if trimmed.isEmpty {
-                                    searchResults = .empty
-                                    pendingDirectNoteId = nil
-                                    isSearching = false
-                                    globalSources = []
-                                    globalSnapshot = nil
-                                    globalFinished = true
-                                    nostrService.cancelGlobalSearch()
-                                    refreshDiscovery(force: true)
-                                    return
-                                }
-                                searchDebounceTask = Task {
-                                    try? await Task.sleep(nanoseconds: 300_000_000)
-                                    guard !Task.isCancelled else { return }
-                                    performSearch(query: query)
-                                    saveRecentSearch(query)
-                                }
-                            }
-
-                        if !searchQuery.isEmpty {
-                            Button(action: {
-                                clearSearch()
-                                #if os(iOS)
-                                searchFieldFocused = false
-                                #endif
-                            }) {
-                                Image(systemName: "xmark.circle.fill")
-                                    .font(.appSystem(size: 14))
-                                    .foregroundColor(.secondary)
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 10)
-                    .background(Color.secondary.opacity(0.1))
-                    .cornerRadius(10)
-                    .modifier(SearchCloseButton(onClose: onClose))
-
-                    SearchFilterCaption(scope: $searchFilter, color: .havenPurple)
-                        .animation(Motion.toggle, value: searchFilter)
-
-                    // The WoT page's bar is its own: the filters sit inline.
+                // The Vault results' chips, then who/when.
+                VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 12) {
-                        // Result type filters
                         ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 6) {
+                            HStack(spacing: 8) {
                                 ForEach(ResultTypeFilter.allCases, id: \.self) { filter in
-                                    Button(action: { resultTypeFilter = filter }) {
-                                        HStack(spacing: 4) {
-                                            Image(systemName: filter.icon)
-                                                .font(.appSystem(size: 10, weight: .semibold))
-                                            Text(filter.label)
-                                                .font(.appSystem(size: 12, weight: .semibold))
-                                        }
-                                        .foregroundColor(resultTypeFilter == filter ? .onAccent : .secondary)
-                                        .padding(.horizontal, 10)
-                                        .padding(.vertical, 6)
-                                        .background(resultTypeFilter == filter ? Color.havenPurple : Color.secondary.opacity(0.12))
-                                        .cornerRadius(6)
-                                    }
-                                    .buttonStyle(.plain)
+                                    SearchChip(title: filter.label, symbol: filter.icon,
+                                               isOn: resultTypeFilter == filter) { resultTypeFilter = filter }
                                 }
                             }
                         }
+                        .animation(Motion.toggle, value: resultTypeFilter)
 
-                        Spacer(minLength: 0)
-
-                        // Who / when
                         SearchFilterMenu(scope: $searchFilter, color: .havenPurple)
                     }
+                    SearchFilterCaption(scope: $searchFilter, color: .havenPurple)
+                        .animation(Motion.toggle, value: searchFilter)
                 }
-                .padding()
-                .background(Color.platformWindowBackground)
-
-                Divider()
+                .padding(.horizontal, 16)
+                .padding(.top, 12)
+                .padding(.bottom, 12)
 
                 // Results
                 if searchQuery.isEmpty {
@@ -279,8 +207,9 @@ struct SearchView: View {
             }
         }
         #if os(iOS)
+        // A tap off the field puts the keyboard away, as before.
         .onTapGesture {
-            searchFieldFocused = false
+            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         }
         #endif
         .onChange(of: searchFilter) { _, _ in
@@ -314,13 +243,11 @@ struct SearchView: View {
         .hashtagLinks()
         // Cmd-F with the panel already open: back to the field.
         .onReceive(NotificationCenter.default.publisher(for: .havenFocusSearch)) { _ in
-            searchFieldFocused = true
+            focusRequest &+= 1
         }
         .onAppear {
+            // The bar focuses itself once it has grown out of the icon.
             refreshDiscovery(force: true)
-            // Opening the panel is asking to type. Focus set during the appear
-            // pass is dropped; the next turn holds.
-            DispatchQueue.main.async { searchFieldFocused = true }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("BlockedAccountsUpdated"))) { _ in
             // Someone was just blocked (or unblocked): redo the open search so
@@ -358,22 +285,6 @@ struct SearchView: View {
 /// stopped. A push or sheet on top keeps it alive.
 /// It cancels its own session, not whatever `NostrService` holds, so a new
 /// SearchView's search is never stopped by an old one going away.
-/// The WoT page's search panel gets a Close beside its field.
-private struct SearchCloseButton: ViewModifier {
-    let onClose: () -> Void
-
-    func body(content: Content) -> some View {
-        HStack(spacing: 10) {
-            content
-            Button("Close", action: onClose)
-                .font(.appSystem(size: 14, weight: .semibold))
-                .foregroundColor(.accentText)
-                .buttonStyle(.plain)
-                .keyboardShortcut(.cancelAction)
-        }
-    }
-}
-
 final class GlobalSearchLifetime: ObservableObject {
     /// Weak: `NostrService` owns the session, and the session's update
     /// closure captures this view — a strong reference here would be a cycle
