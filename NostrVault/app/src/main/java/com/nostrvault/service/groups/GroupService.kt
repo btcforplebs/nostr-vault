@@ -14,6 +14,8 @@ import com.nostrvault.data.model.groups.GroupMessage
 import com.nostrvault.data.model.groups.GroupRef
 import com.nostrvault.data.model.groups.GroupSend
 import com.nostrvault.data.model.groups.GroupTimeline
+import com.nostrvault.data.model.groups.GroupVoice
+import com.nostrvault.data.model.groups.GroupVoiceSupport
 import com.nostrvault.data.model.groups.GroupWireEvent
 import com.nostrvault.data.remote.LookupSocketPool
 import com.nostrvault.data.remote.RelayConnection
@@ -92,6 +94,10 @@ class GroupService internal constructor(
         val metadataLoaded: Boolean = false,
         /** Why the relay won't show this group (its CLOSED reason), shown on the row. */
         val problem: String? = null,
+        /** The voice room its relay-signed 39000 announces (group audio G4); null until one arrived. */
+        val voice: GroupVoiceSupport? = null,
+        /** Who the relay says is live in the voice room (its 39004); null until one arrived. */
+        val live: List<String>? = null,
     )
 
     /** A message of ours that hasn't come back from the relay yet. */
@@ -417,7 +423,12 @@ class GroupService internal constructor(
                 insert(ref, message)
                 if (event.id in _outgoing.value) _outgoing.value = _outgoing.value - event.id
             }
-            GroupKinds.METADATA -> GroupInfo.from(event, ref)?.let { info -> update(ref) { it.copy(info = info) } }
+            GroupKinds.METADATA -> {
+                GroupInfo.from(event, ref)?.let { info -> update(ref) { it.copy(info = info) } }
+                GroupVoice.support(event, ref, relayKeys[ref.relayUrl])?.let { v -> update(ref) { it.copy(voice = v) } }
+            }
+            GroupVoice.PARTICIPANTS_KIND ->
+                GroupVoice.participants(event, ref, relayKeys[ref.relayUrl])?.let { p -> update(ref) { it.copy(live = p) } }
             GroupKinds.ADMINS -> GroupMember.list(event, ref)?.let { list -> update(ref) { it.copy(admins = list) } }
             GroupKinds.MEMBERS -> {
                 GroupMember.list(event, ref)?.let { list -> update(ref) { it.copy(members = list) } }
@@ -482,7 +493,9 @@ class GroupService internal constructor(
         private const val LIST_TIMEOUT_MS = 6_000L
         private const val MAX_HELD = 500
         private const val KEY_RETRY_MS = 30_000L
-        private val RELAY_SIGNED = setOf(GroupKinds.METADATA, GroupKinds.ADMINS, GroupKinds.MEMBERS, GroupKinds.PUT_USER)
+        private val RELAY_SIGNED = setOf(
+            GroupKinds.METADATA, GroupKinds.ADMINS, GroupKinds.MEMBERS, GroupKinds.PUT_USER, GroupVoice.PARTICIPANTS_KIND,
+        )
 
         fun asksToSignIn(ref: GroupRef) = "${ref.host} asks you to sign in to show this group."
 

@@ -69,10 +69,11 @@ object GroupFrames {
         if (since != null) put("since", since)
     }
 
-    /** Name, admins and members. */
+    /** Name, admins, members and who is live in the voice room (39004, group audio G4). */
     fun metadataFilter(ref: GroupRef): JsonObject = buildJsonObject {
         putJsonArray("kinds") {
             add(JsonPrimitive(GroupKinds.METADATA)); add(JsonPrimitive(GroupKinds.ADMINS)); add(JsonPrimitive(GroupKinds.MEMBERS))
+            add(JsonPrimitive(GroupVoice.PARTICIPANTS_KIND))
         }
         putJsonArray("#d") { add(JsonPrimitive(ref.groupId)) }
     }

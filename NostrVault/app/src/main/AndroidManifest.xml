@@ -259,6 +259,17 @@
             </intent-filter>
         </service>
 
+        <!-- A group voice room (service/groups/GroupVoiceForegroundService):
+             keeps the microphone, or listening only the audio, going with the
+             app in the background. -->
+        <service
+            android:name=".service.groups.GroupVoiceForegroundService"
+            android:foregroundServiceType="microphone|mediaPlayback"
+            android:exported="false" />
+        <receiver
+            android:name=".service.groups.GroupVoiceLeaveReceiver"
+            android:exported="false" />
+
         <!-- Holds the foreground while RelayImportService imports notes;
              the relay service is stopped for the length of the import. -->
         <service
