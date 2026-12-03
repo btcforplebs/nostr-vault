@@ -79,9 +79,6 @@ extension DMService {
 
         // Also connect to /inbox for NIP-04 (kind 4) legacy DMs
         startNIP04Listening()
-
-        // Calls (NIP-AC) listen on the same account's inbox relays.
-        CallService.shared.startIfAvailable(account: loadedAccountPubkey)
     }
 
     func startNIP04Listening() {
