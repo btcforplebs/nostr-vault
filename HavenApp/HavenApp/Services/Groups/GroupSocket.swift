@@ -20,6 +20,13 @@ final class GroupSocket {
     let url: String
     var onFrame: ((Frame) -> Void)?
     var onState: ((WebSocketClient.ConnectionState) -> Void)?
+    /// The relay's NIP-11 key arrived (or the relay named none).
+    var onRelayKey: ((GroupRouting.RelayKey) -> Void)?
+    /// The relay's own key (NIP-11 `pubkey`): only it may sign the group's
+    /// 39000-39002 (`GroupRouting.verdict`). Asked once per connection
+    /// until known; a network failure leaves it unknown for the next one.
+    private(set) var relayKey = GroupRouting.RelayKey.unknown
+    private var relayKeyTask: Task<Void, Never>?
 
     private(set) var client: WebSocketClient
     private var cancellables = Set<AnyCancellable>()
@@ -57,6 +64,8 @@ final class GroupSocket {
 
     func close() {
         closed = true
+        relayKeyTask?.cancel()
+        relayKeyTask = nil
         reconnectTask?.cancel()
         reconnectTask = nil
         cancellables.removeAll()
@@ -138,6 +147,7 @@ final class GroupSocket {
             let waiting = outbox
             outbox.removeAll()
             for frame in waiting { client.send(text: frame) }
+            fetchRelayKey()
         case .disconnected, .error:
             if dialStarted || state == .error { scheduleReconnect() }
         case .connecting:
@@ -167,6 +177,29 @@ final class GroupSocket {
         guard !resentAfterSignIn, case .answer(.ok(_, true, _)) = frame, client.relayAuthAccepted else { return }
         resentAfterSignIn = true
         for frame in subscriptions.values { client.send(text: frame) }
+    }
+
+    // MARK: - Relay key
+
+    private func fetchRelayKey() {
+        guard relayKey == .unknown, relayKeyTask == nil,
+              let ws = URL(string: url), let info = RelayInfoDocument.url(forRelay: ws) else { return }
+        relayKeyTask = Task { @MainActor [weak self] in
+            var req = URLRequest(url: info, timeoutInterval: 8)
+            req.setValue("application/nostr+json", forHTTPHeaderField: "Accept")
+            let answer = try? await URLSession.shared.data(for: req)
+            guard let self, !Task.isCancelled, !self.closed else { return }
+            self.relayKeyTask = nil
+            // No answer at all: ask again on the next connection.
+            guard let (data, response) = answer,
+                  let http = response as? HTTPURLResponse else { return }
+            switch http.statusCode {
+            case 200..<300: self.relayKey = GroupRouting.relayKey(fromInfo: data)
+            case 400..<500: self.relayKey = .none
+            default: return
+            }
+            self.onRelayKey?(self.relayKey)
+        }
     }
 
     // MARK: - Frames

@@ -1,0 +1,60 @@
+import Foundation
+
+/// Which group a relay's frame may touch (Tron on Android #2946). Every
+/// group relay gets its own socket, but subscription ids and event ids are
+/// ours, not the relay's: a relay that sends a frame under another relay's
+/// sub id (or an OK for another relay's send) must not reach that group.
+/// So a frame counts only from the relay its sub, send or join went to, and
+/// a group's own state (39000-39002) only when the relay's own key signed it.
+/// Pure, so `MediaLogicTests` compiles it. Android twin: service/groups/GroupService.kt.
+enum GroupSubRole: Equatable { case content, metadata, joinWatch }
+
+enum GroupRouting {
+    /// The group and role of sub `id`, if `relayURL` (the socket the frame
+    /// came in on) is the relay that sub was sent to; nil otherwise.
+    static func route(_ id: String, from relayURL: String,
+                      in subscriptions: [String: (ref: GroupRef, role: GroupSubRole)]) -> (ref: GroupRef, role: GroupSubRole)? {
+        guard let sub = subscriptions[id], owns(sub.ref, relayURL) else { return nil }
+        return sub
+    }
+
+    /// An OK (or anything else) about `ref` counts only from `ref`'s own relay.
+    static func owns(_ ref: GroupRef, _ relayURL: String) -> Bool {
+        ref.relayURL == relayURL
+    }
+
+    /// The relay's own key, from its NIP-11 `pubkey`.
+    enum RelayKey: Equatable {
+        /// Not asked yet, or the answer is on its way.
+        case unknown
+        case known(String)
+        /// The relay didn't answer or names no valid key: its 39000-39002 are never trusted.
+        case none
+    }
+
+    enum Verdict: Equatable { case accept, wait, drop }
+
+    /// Group metadata, admins and members (39000-39002) are the relay's
+    /// word, so they count only when the relay's key signed them; a 39002
+    /// signed by anyone else could fake a "Joined". Other kinds pass.
+    static func verdict(for event: GroupWireEvent, relayKey: RelayKey) -> Verdict {
+        guard isRelayState(event.kind) else { return .accept }
+        switch relayKey {
+        case .unknown: return .wait
+        case .none: return .drop
+        case .known(let key): return event.pubkey == key ? .accept : .drop
+        }
+    }
+
+    static func isRelayState(_ kind: Int) -> Bool {
+        kind == GroupKinds.metadata || kind == GroupKinds.admins || kind == GroupKinds.members
+    }
+
+    /// The `pubkey` of a NIP-11 document, lowercased, if it is 64 hex.
+    static func relayKey(fromInfo data: Data?) -> RelayKey {
+        guard let data, let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let key = (obj["pubkey"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+              GroupWireEvent.isHex64(key) else { return .none }
+        return .known(key)
+    }
+}

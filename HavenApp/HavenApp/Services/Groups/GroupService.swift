@@ -59,6 +59,10 @@ final class GroupService: ObservableObject {
     var sockets: [String: GroupSocket] = [:]
     /// Subscription id → the group it reads, and what it is for.
     var subscriptions: [String: (ref: GroupRef, role: SubRole)] = [:]
+    /// 39000-39002 that came before their relay's NIP-11 key, by relay
+    /// URL, with their sub id: replayed (and checked) once the key is in.
+    var parked: [String: [(event: GroupWireEvent, sub: String)]] = [:]
+    static let parkedCap = 100
     var pendingJoins: [String: PendingJoin] = [:]
     var pendingLeaves: [String: PendingLeave] = [:]
     /// Chat sends waiting for their relay's OK, by event id.
@@ -67,6 +71,8 @@ final class GroupService: ObservableObject {
     var sendAttempts: [String: Int] = [:]
     /// Relays of joins in progress: signed in to, though not in the list yet.
     var joiningRelays: [String: Int] = [:]
+    /// Joins the user cancelled while they were still being signed.
+    var cancelledJoins = Set<GroupRef>()
     /// The newest 10009 read or written here (GroupService+List.swift).
     var publishedList: GroupWireEvent?
     /// A 10009 write is running; another was asked for meanwhile.
@@ -77,7 +83,7 @@ final class GroupService: ObservableObject {
     private var started = false
     private var lifecycle = Set<AnyCancellable>()
 
-    enum SubRole { case content, metadata, joinWatch }
+    typealias SubRole = GroupSubRole
 
     struct PendingJoin {
         let ref: GroupRef
@@ -141,9 +147,11 @@ final class GroupService: ObservableObject {
         machines.removeAll()
         sendAttempts.removeAll()
         joiningRelays.removeAll()
+        cancelledJoins.removeAll()
         sockets.values.forEach { $0.close() }
         sockets.removeAll()
         subscriptions.removeAll()
+        parked.removeAll()
         states.removeAll()
         outgoing.removeAll()
         relayStates.removeAll()
@@ -245,6 +253,10 @@ final class GroupService: ObservableObject {
             guard let self, let s, gen == self.generation else { return }
             self.handle(frame, from: s)
         }
+        s.onRelayKey = { [weak self, weak s] _ in
+            guard let self, let s, gen == self.generation else { return }
+            self.replayParked(from: s)
+        }
         s.onState = { [weak self] state in
             guard let self, gen == self.generation else { return }
             self.relayStates[url] = state
@@ -260,6 +272,7 @@ final class GroupService: ObservableObject {
             s.close()
             sockets[url] = nil
             relayStates[url] = nil
+            parked[url] = nil
         }
     }
 
@@ -274,23 +287,42 @@ final class GroupService: ObservableObject {
 
     // MARK: - Frames
 
-    private func handle(_ frame: GroupSocket.Frame, from socket: GroupSocket) {
+    /// Every frame counts only on the socket of the relay it is about
+    /// (`GroupRouting`): sub ids and event ids are ours, and another group
+    /// relay could send them too.
+    func handle(_ frame: GroupSocket.Frame, from socket: GroupSocket) {
+        guard sockets[socket.url] === socket else { return }
         switch frame {
         case let .event(event, sub):
-            guard let (ref, role) = subscriptions[sub] else { return }
-            receive(event, ref: ref, role: role)
+            guard let (ref, role) = GroupRouting.route(sub, from: socket.url, in: subscriptions) else { return }
+            switch GroupRouting.verdict(for: event, relayKey: socket.relayKey) {
+            case .accept: receive(event, ref: ref, role: role)
+            case .wait:
+                var list = parked[socket.url, default: []]
+                if list.count >= Self.parkedCap { list.removeFirst() }
+                list.append((event, sub))
+                parked[socket.url] = list
+            case .drop: break
+            }
         case let .eose(sub):
-            guard let (ref, role) = subscriptions[sub] else { return }
+            guard let (ref, role) = GroupRouting.route(sub, from: socket.url, in: subscriptions) else { return }
             if role == .content { states[ref]?.loaded = true }
             if role == .metadata { states[ref]?.metadataLoaded = true }
         case let .answer(.closed(sub, message)):
-            guard let (ref, role) = subscriptions[sub], role != .joinWatch else { return }
+            guard let (ref, role) = GroupRouting.route(sub, from: socket.url, in: subscriptions),
+                  role != .joinWatch else { return }
             if GroupFrames.isAuthRequired(message), socket.awaitsAuthRetry(sub) { return }
             states[ref]?.problem = GroupFrames.isAuthRequired(message)
                 ? Self.asksToSignIn(ref) : GroupFrames.reason(message)
         case let .answer(answer):
             answered(answer, on: socket)
         }
+    }
+
+    /// The relay's key is in: what it sent before is checked now, in order.
+    private func replayParked(from socket: GroupSocket) {
+        guard let list = parked.removeValue(forKey: socket.url) else { return }
+        for item in list { handle(.event(item.event, subscription: item.sub), from: socket) }
     }
 
     static func asksToSignIn(_ ref: GroupRef) -> String {

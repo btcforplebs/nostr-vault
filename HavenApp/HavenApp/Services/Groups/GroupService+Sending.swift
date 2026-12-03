@@ -100,6 +100,7 @@ extension GroupService {
         // Always ask, even for a row we have: the saved list can be ahead of
         // the relay (removed, or a reset relay). A member gets `duplicate:`.
         let gen = generation
+        cancelledJoins.remove(ref)
         joiningRelays[ref.relayURL, default: 0] += 1
         updateRelayKeys()
         watch(ref, content: false)
@@ -111,7 +112,7 @@ extension GroupService {
 
         let result: GroupJoin.State
         if let (event, frame) = await sign(kind: GroupKinds.joinRequest, content: "", tags: GroupFrames.joinTags(ref, code: code)),
-           gen == generation {
+           gen == generation, !cancelledJoins.contains(ref) {
             result = await withCheckedContinuation { continuation in
                 pendingJoins[event.id] = PendingJoin(ref: ref, machine: GroupJoin(eventId: event.id), watch: watchId,
                                                      frame: frame, continuation: continuation)
@@ -125,10 +126,13 @@ extension GroupService {
                     self.finishJoin(event.id) { $0.expire() }
                 }
             }
+        } else if gen == generation, cancelledJoins.contains(ref) {
+            result = .failed(Self.joinCancelled)
         } else {
             result = gen == generation ? .failed(Self.notSigned) : .failed(Self.accountChanged)
         }
         guard gen == generation else { return result }
+        cancelledJoins.remove(ref)
         sockets[ref.relayURL]?.unsubscribe(watchId)
         subscriptions[watchId] = nil
         joiningRelays[ref.relayURL, default: 1] -= 1
@@ -142,6 +146,19 @@ extension GroupService {
         }
         apply(store.shown)
         return result
+    }
+
+    static let joinCancelled = "You cancelled the join."
+
+    /// The join screen closed: stop asking `ref`'s relay. The request is
+    /// taken back if it hasn't gone out, and the relay drops out of the
+    /// sign-in list (and its socket closes) unless a group we're in uses it.
+    func cancelJoin(_ ref: GroupRef) {
+        guard joiningRelays[ref.relayURL] != nil else { return }
+        cancelledJoins.insert(ref)
+        for (id, p) in pendingJoins where p.ref == ref {
+            finishJoin(id) { _ in .failed(Self.joinCancelled) }
+        }
     }
 
     /// The relay added us (a 9000 naming us, or a 39002 listing us).
@@ -221,12 +238,15 @@ extension GroupService {
     /// only while the socket is signing in to send it again.
     func answered(_ answer: GroupFrames.Answer, on socket: GroupSocket) {
         guard case let .ok(id, _, _) = answer else { return }
+        // Only the relay the join, leave or message went to may answer it.
         let resend = socket.awaitsAuthRetry(id)
-        if pendingJoins[id] != nil {
+        if let p = pendingJoins[id] {
+            guard GroupRouting.owns(p.ref, socket.url) else { return }
             finishJoin(id) { $0.record(answer, willResend: resend) }
-        } else if pendingLeaves[id] != nil {
+        } else if let p = pendingLeaves[id] {
+            guard GroupRouting.owns(p.ref, socket.url) else { return }
             finishLeave(id) { $0.record(answer, willResend: resend) }
-        } else if var m = machines[id] {
+        } else if var m = machines[id], let item = outgoing[id], GroupRouting.owns(item.ref, socket.url) {
             let next = m.record(answer, willResend: resend)
             machines[id] = m
             settle(id, next)
