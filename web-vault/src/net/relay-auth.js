@@ -52,11 +52,22 @@ let groupRelays = { pk: "", urls: new Set() }
 const withdrawn = new Set()
 const WITHDRAWN_MAX = 500
 
+// An account switch or sign-out: pool.js closes every socket signed in (or signing in) as the account before, so no
+// group, DM or own-relay connection stays signed in as it (NIP-42 has no sign-out: only a new connection is clean).
+const accountListeners = new Set()
+let leftAccount = false // an account was signed in before: from then on only the one signed in now may sign in
+/** pool.js: `cb()` after the signed-in account changes (switch or sign-out). -> unsubscribe. */
+export function onAccountChange(cb) { accountListeners.add(cb); return () => accountListeners.delete(cb) }
+/** pool.js, before any AUTH goes out on any path (this file, dm-read-auth.js, a publish's onauth): it must be signed
+ *  by the account signed in now. A sign-in that began before a switch and finished after it never goes out. */
+export const signedByAccountNow = ev => ev?.pubkey === me || (!me && !leftAccount)
+
 /** main.jsx: the account signed in now and its signer (null when signed out). A new account starts afresh. */
 export function setRelayAuth({ session: s = null, signer: g = null } = {}) {
-  const pk = s?.pubkey ?? ""
-  if (pk !== me) { lists = blankLists(); declined.clear(); held.clear(); withdrawn.clear() }
+  const pk = s?.pubkey ?? "", changed = pk !== me
+  if (changed) { if (me) leftAccount = true; lists = blankLists(); declined.clear(); held.clear(); withdrawn.clear() }
   me = pk; session = s; signer = g
+  if (changed) for (const cb of [...accountListeners]) try { cb() } catch {}
 }
 
 /** pool.js shows every event that comes in or goes out: the user's own kind 10002 or 10050 (newest wins) is a list. */
@@ -137,6 +148,9 @@ function signOnce(relay) {
     let signed
     try { signed = checkAuth(await within(wait, g.signEvent(makeAuthEvent(relay.url, challenge))), url, challenge, who) }
     catch { declined.add(url); relaySignIn(url, "declined"); return false }
+    // The account changed while it signed: nothing goes out, and the connection, still signed in as no one, is free
+    // for the new account's own sign-in (pool.js refuses this AUTH too, on every path).
+    if (who !== me) { if (tries.get(relay)?.p === p) tries.delete(relay); return false }
     try { await within(wait, relay.auth(async () => signed)); relaySignIn(url, "signed-in"); return true }
     catch (err) { relaySignIn(url, "refused", String(err?.message ?? err)); return false }
   })()
@@ -242,5 +256,5 @@ export async function signInNow(url, net) {
 
 /** Tests: forget everything. */
 export function resetRelayAuth() {
-  setRelayAuth({}); me = ""; lists = blankLists(); declined.clear(); held.clear(); withdrawn.clear(); groupRelays = { pk: "", urls: new Set() }
+  setRelayAuth({}); me = ""; leftAccount = false; lists = blankLists(); declined.clear(); held.clear(); withdrawn.clear(); groupRelays = { pk: "", urls: new Set() }
 }

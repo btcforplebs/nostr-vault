@@ -8,7 +8,7 @@ import { blocklist } from "./never-connect.js"
 import { relayBudget } from "./relay-budget.js"
 import { HIDDEN_PARK_MS, hiddenSockets } from "./hidden-sockets.js"
 import * as status from "./relay-status.js"
-import { publishSignedIn, sawEvent, subscribeSignedIn } from "./relay-auth.js"
+import { onAccountChange, publishSignedIn, sawEvent, signedByAccountNow, subscribeSignedIn } from "./relay-auth.js"
 
 // Hosts the iPhone app strips from saved lists because they stopped answering (HavenConfig.deadRelayHosts).
 export const DEAD_RELAY_HOSTS = new Set(["nos.lol", "nostr.mom", "offchain.pub"])
@@ -128,12 +128,19 @@ export class LivePool extends SimplePool {
     globalThis.addEventListener?.("online", this.onOnline)
     this.onVisibility = () => this.visibilityChanged()
     globalThis.document?.addEventListener?.("visibilitychange", this.onVisibility)
+    this.offAccount = onAccountChange(() => this.dropSignedIn())
   }
+
+  /** The account changed (relay-auth.js): every socket signed in, or signing in (auth() called), as the old one is closed and dropped,
+   *  so the next use dials afresh and signs in as the new account (NIP-42 has no sign-out). A REQ open on it ends;
+   *  its owner opens it again for the new account (groups.js load, the feeds on switch). */
+  dropSignedIn() { for (const [key, r] of [...this.relays]) if (r.authPromise) this.close([key]) }
 
   /** The tab was hidden or shown: hidden-sockets.js parks the relays after a while hidden, and reconnects them. */
   visibilityChanged() { this.hidden.changed() }
 
   destroy() {
+    this.offAccount?.()
     globalThis.removeEventListener?.("online", this.onOnline)
     globalThis.document?.removeEventListener?.("visibilitychange", this.onVisibility)
     this.hidden.stop()
@@ -336,6 +343,17 @@ export class LivePool extends SimplePool {
     // An EVENT refused with auth-required on one of the user's own relays is sent once more after the sign-in (relay-auth.js).
     const publishOne = r.publish.bind(r)
     r.publish = event => publishSignedIn(r, event, publishOne)
+    // NIP-42 on every path: an AUTH signed by anyone but the account signed in now never goes out, and its socket is
+    // dropped. That is a sign-in signed before a switch and handed over after it (relay-auth.js and dm-read-auth.js
+    // sign first, then call auth): dropSignedIn only sees sockets whose auth() has already been called.
+    const auth = r.auth.bind(r)
+    r.auth = signAuth => auth(async t => {
+      const ev = await signAuth(t)
+      if (signedByAccountNow(ev)) return ev
+      const url = normalizeURL(r.url)
+      if (this.relays.get(url) === r) this.close([url]); else r.close()
+      throw new Error("AUTH not signed by the account signed in now")
+    })
     const notice = r.onnotice
     r.onnotice = msg => { status.relayNotice(r.url, msg); notice?.call(r, msg) }
     const keep = () => { if (r.ws && r.ws.readyState !== 3) this.closing.add(r.ws) }
