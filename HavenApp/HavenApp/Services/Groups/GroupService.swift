@@ -419,6 +419,8 @@ final class GroupService: ObservableObject {
             confirmJoins(event, ref: ref)
         case GroupKinds.putUser:
             confirmJoins(event, ref: ref)
+        case GroupAdmin.deleteEventKind:
+            if role == .content { receiveModeration(event, ref: ref) }
         default:
             break
         }

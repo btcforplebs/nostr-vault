@@ -11,6 +11,8 @@ struct GroupInboxSection: View {
     var selectable = false
     /// Opens the Join a group sheet from the row at the top.
     let onJoin: () -> Void
+    /// Opens Create a group (GroupCreateSheet); nil hides the row.
+    var onCreate: (() -> Void)? = nil
     @ObservedObject private var seen = GroupSeenStore.shared
 
     static func tag(_ ref: GroupRef) -> String { "group:" + ref.canonicalId }
@@ -24,6 +26,12 @@ struct GroupInboxSection: View {
                 .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
                 .listRowBackground(Color.platformSecondaryGroupedBackground)
                 .listRowSeparator(.hidden)
+            if let onCreate, groups.canSign {
+                GroupJoinRow(title: "Create a group", systemImage: "person.3.fill", action: onCreate)
+                    .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
+                    .listRowBackground(Color.platformSecondaryGroupedBackground)
+                    .listRowSeparator(.hidden)
+            }
             if groups.entries.isEmpty {
                 Text("No groups yet. Ask a group for its link or address to join.")
                     .font(.appSystem(size: 14))
@@ -50,8 +58,10 @@ struct GroupInboxSection: View {
     }
 }
 
-/// "Join a group" at the top of the Groups tab.
+/// "Join a group" (and "Create a group") at the top of the Groups tab.
 private struct GroupJoinRow: View {
+    var title: LocalizedStringKey = "Join a group"
+    var systemImage = "plus"
     let action: () -> Void
 
     var body: some View {
@@ -59,12 +69,12 @@ private struct GroupJoinRow: View {
             HStack(spacing: 14) {
                 ZStack {
                     Circle().fill(Color.havenPurple.opacity(0.12))
-                    Image(systemName: "plus")
+                    Image(systemName: systemImage)
                         .font(.appSystem(size: 18, weight: .semibold))
                         .foregroundColor(.accentText)
                 }
                 .frame(width: 52, height: 52)
-                Text("Join a group")
+                Text(title)
                     .font(.appSystem(size: 15, weight: .semibold))
                     .foregroundColor(.accentText)
                 Spacer(minLength: 0)

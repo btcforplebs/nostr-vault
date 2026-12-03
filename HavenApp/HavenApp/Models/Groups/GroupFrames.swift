@@ -52,11 +52,12 @@ enum GroupFrames {
         return filter
     }
 
-    /// Reactions (kind 7) to the chat and deletes taking them back (kind 5),
-    /// in the same REQ as the chat but a filter of their own, so they never
-    /// use up the message history's limit.
+    /// Reactions (kind 7) to the chat, deletes taking them back (kind 5)
+    /// and admins deleting messages (9005, `GroupAdmin`), in the same REQ as
+    /// the chat but a filter of their own, so they never use up the message
+    /// history's limit.
     static func reactionFilter(_ ref: GroupRef, limit: Int = 500) -> [String: Any] {
-        ["kinds": [GroupKinds.reaction, GroupKinds.deletion], "#h": [ref.groupId], "limit": limit]
+        ["kinds": [GroupKinds.reaction, GroupKinds.deletion, 9005], "#h": [ref.groupId], "limit": limit]
     }
 
     /// A reaction to group message `messageId` by `author` (NIP-25 + NIP-29).
