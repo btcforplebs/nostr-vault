@@ -41,9 +41,9 @@ import com.nostrvault.ui.theme.WarningYellow
 import com.nostrvault.util.RelativeTime
 
 /**
- * The Groups section of the Messages inbox, under the 1:1 conversations
- * (groups rebuild D3). One row per group in the account's kind 10009 or
- * joined here. Apple twin: Views/Groups/GroupInboxSection.swift.
+ * The rows of the Messages Groups tab (groups rebuild D3; tabs, Logen 0ae266b3).
+ * One row per group in the account's kind 10009 or joined here.
+ * Apple twin: Views/Groups/GroupInboxSection.swift.
  */
 internal fun LazyListScope.groupInboxSection(
     entries: List<GroupList10009.Entry>,
@@ -53,17 +53,9 @@ internal fun LazyListScope.groupInboxSection(
     memberName: (String, Map<String, FeedProfile>) -> String,
     onFetchProfiles: (List<String>) -> Unit,
     onGroupClick: (GroupRef) -> Unit,
+    /** Groups with a message newer than what was read here (MessagesTabUnread). */
+    unread: Set<GroupRef> = emptySet(),
 ) {
-    if (entries.isEmpty()) return
-    item(key = "groups-header") {
-        Text(
-            "Groups",
-            color = SecondaryText,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 6.dp),
-        )
-    }
     items(items = entries, key = { "group:" + it.ref.canonicalId + "|" + it.ref.relayUrl }) { entry ->
         GroupRow(
             entry = entry,
@@ -72,8 +64,39 @@ internal fun LazyListScope.groupInboxSection(
             profiles = profiles,
             memberName = memberName,
             onFetchProfiles = onFetchProfiles,
+            hasUnread = entry.ref in unread,
             onClick = { onGroupClick(entry.ref) },
         )
+    }
+}
+
+/** The Groups tab's first row: join a group by its link (moved here from the header). */
+internal fun LazyListScope.joinGroupRow(onJoinGroup: () -> Unit) {
+    item(key = "join-group") {
+        val accent = LocalNostrVaultColors.current.primary
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(SecondaryGroupedBg)
+                .clickable(onClick = onJoinGroup)
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.size(52.dp).clip(CircleShape).background(accent.copy(alpha = 0.12f)),
+            ) { Icon(NostrVaultIcons.Groups, contentDescription = null, tint = accent, modifier = Modifier.size(24.dp)) }
+            Spacer(Modifier.width(14.dp))
+            Text("Join a group", color = accent, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            Icon(NostrVaultIcons.Navigate, contentDescription = null, tint = TertiaryText, modifier = Modifier.size(18.dp))
+        }
+    }
+}
+
+/** Under the Join row when there are no groups, or none match a search. */
+internal fun LazyListScope.groupsEmptyRow(text: String) {
+    item(key = "groups-empty") {
+        Text(text, color = SecondaryText, fontSize = 14.sp, modifier = Modifier.fillMaxWidth().padding(24.dp))
     }
 }
 
@@ -86,8 +109,10 @@ private fun GroupRow(
     profiles: Map<String, FeedProfile>,
     memberName: (String, Map<String, FeedProfile>) -> String,
     onFetchProfiles: (List<String>) -> Unit,
+    hasUnread: Boolean,
     onClick: () -> Unit,
 ) {
+    val accent = LocalNostrVaultColors.current.primary
     val last = state?.messages?.lastOrNull()
     if (last != null) LaunchedEffect(last.senderPubkey) { onFetchProfiles(listOf(last.senderPubkey)) }
     Row(
@@ -98,7 +123,20 @@ private fun GroupRow(
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 18.dp),
     ) {
-        GroupPicture(state?.info?.pictureUrl, 52.dp)
+        Box {
+            GroupPicture(state?.info?.pictureUrl, 52.dp)
+            // The same dot the Direct rows punch into the avatar.
+            if (hasUnread) {
+                Box(
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .size(14.dp)
+                        .background(SecondaryGroupedBg, CircleShape)
+                        .padding(2.dp)
+                        .background(accent, CircleShape),
+                )
+            }
+        }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
@@ -106,7 +144,7 @@ private fun GroupRow(
                     GroupsViewModel.displayName(entry, state),
                     color = PrimaryText,
                     fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = if (hasUnread) FontWeight.Bold else FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
