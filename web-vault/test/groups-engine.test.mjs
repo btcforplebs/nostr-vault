@@ -10,6 +10,8 @@ import {
   retryGroupMessage, sendGroupMessage, setGroupsTestRelay, startGroups, TIMED_OUT,
 } from "../src/net/groups.js"
 import { groupKey, groupRef } from "../src/net/group-ref.js"
+import { NOT_IN_GROUP } from "../src/net/groups.js"
+import { groupPhotoContent, groupPreviewText, sendGroupPhoto } from "../src/net/group-photo.js"
 
 // A browser's localStorage, in memory: the saved group rows are read from it at sign-in.
 const mem = new Map()
@@ -454,4 +456,37 @@ check("a kind 7 in the group is a reaction on the message it names, never a chat
   assert.ok(await until(() => g().reactions.size === 1))
   assert.deepEqual({ ...g().reactions.get(r.id) }, { id: r.id, from: getPublicKey(B), at: r.created_at, target, emoji: "🔥" })
   assert.deepEqual(g().messages.map(m => m.text), ["react to me"])
+})
+
+check("a photo in a group: up to Blossom first, then a kind 9 with the link after the words and an imeta tag (Messages step 6)", async () => {
+  R.group(URL1, "open1")
+  signIn()
+  const file = { type: "image/jpeg" }
+  const uploads = []
+  const upload = async (f, o) => { uploads.push([f, o.servers]); return { url: "https://blossom.example/" + "ab".repeat(32) + ".jpg", sha256: "ab".repeat(32), mime: "image/jpeg", size: 1234, server: "https://blossom.example" } }
+  // Not in the group yet: nothing goes up.
+  assert.equal(await sendGroupPhoto({}, ref("open1"), "x", file, { upload, servers: ["https://blossom.example"], size: async () => null }), NOT_IN_GROUP)
+  assert.equal(uploads.length, 0)
+  await joinGroup(ref("open1"))
+  const other = getPublicKey(B)
+  assert.equal(await sendGroupPhoto({}, ref("open1"), " look ", file, { mentions: [other], upload, servers: ["https://blossom.example"], size: async () => ({ width: 640, height: 480 }) }), null)
+  assert.deepEqual(uploads, [[file, ["https://blossom.example"]]])
+  assert.ok(await until(() => getGroups().outgoing.length === 0))
+  const sent = R.stateOf(URL1).events.filter(e => e.kind === 9 && e.pubkey === me).at(-1)
+  const url = "https://blossom.example/" + "ab".repeat(32) + ".jpg"
+  assert.equal(sent.content, `look\n${url}`)
+  assert.deepEqual(sent.tags, [["h", "open1"], ["p", other], ["imeta", `url ${url}`, "m image/jpeg", `x ${"ab".repeat(32)}`, "dim 640x480", "size 1234"]])
+  // Only imeta rides along with a message.
+  await sendGroupMessage("t", ref("open1"), { imeta: [["p", "x"], ["imeta"], ["imeta", 5], ["imeta", "url https://a.example/b.png"]] })
+  assert.ok(await until(() => getGroups().outgoing.length === 0))
+  assert.deepEqual(R.stateOf(URL1).events.filter(e => e.kind === 9 && e.pubkey === me).at(-1).tags, [["h", "open1"], ["imeta", "url https://a.example/b.png"]])
+})
+
+check("group photo text: words then the link; the row's preview drops the link, or says Photo", () => {
+  assert.equal(groupPhotoContent(" look ", "https://b.example/x.jpg"), "look\nhttps://b.example/x.jpg")
+  assert.equal(groupPhotoContent("", "https://b.example/x.jpg"), "https://b.example/x.jpg")
+  assert.equal(groupPreviewText("https://b.example/x.jpg"), "Photo")
+  assert.equal(groupPreviewText("look\nhttps://b.example/x.JPG"), "look")
+  assert.equal(groupPreviewText("see https://b.example/page"), "see https://b.example/page", "a link that isn't a photo stays")
+  assert.equal(groupPreviewText("https://b.example/x.jpg is cool"), "https://b.example/x.jpg is cool", "only a link at the end")
 })

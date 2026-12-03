@@ -532,18 +532,23 @@ function run(url, event, deadline, { answered, expire, settled }) {
 
 /** Signs and sends a chat message. -> null when it went out (its bubble is in `outgoing`), else why nothing was sent. */
 /** `mentions`: the people the text names with nostr:nprofile (the @ picker, ChatMentions.jsx), one p tag each. */
-export async function sendGroupMessage(text, ref, { mentions = [] } = {}) {
+export async function sendGroupMessage(text, ref, { mentions = [], imeta = [] } = {}) {
   const body = String(text ?? "").trim()
   if (!body) return null
-  if (!canSign()) return READ_ONLY
-  if (!S.entries.some(e => groupKey(e.ref) === groupKey(ref))) return NOT_IN_GROUP
-  const ev = await sign(GROUP_KINDS.chat, body, [...chatTags(ref), ...mentionTags(mentions)])
+  const no = groupSendRefusal(ref)
+  if (no) return no
+  // `imeta`: a photo's NIP-92 tags (group-photo.js); nothing else rides along.
+  const extra = imeta.filter(t => Array.isArray(t) && t[0] === "imeta" && t.length > 1 && t.every(x => typeof x === "string"))
+  const ev = await sign(GROUP_KINDS.chat, body, [...chatTags(ref), ...mentionTags(mentions), ...extra])
   if (!ev) return NOT_SIGNED
   S.outgoing.set(ev.id, { id: ev.id, ref, text: body, at: ev.created_at, event: ev, state: "sending", reason: "", attempt: 0 })
   emit()
   transmit(ev.id)
   return null
 }
+
+/** Why this page can't send in `ref`'s group (read-only, or not in it), or null. Asked before a photo goes up. */
+export const groupSendRefusal = ref => !canSign() ? READ_ONLY : !S.entries.some(e => groupKey(e.ref) === groupKey(ref)) ? NOT_IN_GROUP : null
 
 /** React to group message `m` with `emoji` (`custom`: a NIP-30 { code, url }), or take back your reactions `remove`
  *  (their ids). Shown at once; the relay's copy coming back is the same event. -> null when the relay took it, else
