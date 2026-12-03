@@ -43,7 +43,8 @@ import com.nostrvault.ui.theme.SecondaryText
 /**
  * The voice room bar at the top of a group's chat (group audio G4): shown
  * when the group's relay-signed 39000 has a `livekit` room (or we are in it).
- * Faces and a count from the relay's 39004, then Join, Joining…, or Open
+ * Faces and a count when the relay's 39004 lists people (no 39004 or an
+ * empty one: just "Voice room"), then Join, Joining…, or Open
  * once in. Join asks for the microphone first; without it you join muted.
  * Apple twin: Views/Groups/GroupVoiceBar.swift (G3).
  */
@@ -98,12 +99,14 @@ fun GroupVoiceBar(
             if (here && failed != null) {
                 Text(failed.reason, color = ErrorRed, fontSize = 12.sp, maxLines = 2)
             } else {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (live.isNotEmpty()) {
+                // Faces and a count only when someone is listed; otherwise the title alone.
+                val count = GroupVoiceViewModel.countLine(live.size)
+                if (count != null) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                         OverlappingAvatars(pubkeys = live.take(5), profiles = profiles, size = 18.dp)
                         Spacer(Modifier.width(6.dp))
+                        Text(count, color = SecondaryText, fontSize = 12.sp)
                     }
-                    Text(GroupVoiceViewModel.countLine(live.size), color = SecondaryText, fontSize = 12.sp)
                 }
             }
         }

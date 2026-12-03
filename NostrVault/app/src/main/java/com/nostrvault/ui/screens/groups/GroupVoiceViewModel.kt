@@ -40,7 +40,12 @@ class GroupVoiceViewModel @Inject constructor(
     }
 
     companion object {
-        /** "No one in the room", "1 in the room", "3 in the room". */
-        fun countLine(count: Int): String = if (count == 0) "No one in the room yet" else "$count in the room"
+        /**
+         * "1 in the room", "3 in the room"; null when no one is listed. No 39004
+         * (or an empty one) is not an empty room: pyramid on LiveKit Cloud never
+         * publishes one, even with people talking (G6 with Flotilla, 12-03), so the
+         * bar just says "Voice room". Web twin: voiceBarLine (#2982).
+         */
+        fun countLine(count: Int): String? = if (count <= 0) null else "$count in the room"
     }
 }
