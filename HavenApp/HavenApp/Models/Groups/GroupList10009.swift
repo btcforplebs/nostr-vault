@@ -11,6 +11,26 @@ enum GroupList10009 {
         let name: String?
     }
 
+    /// Where the list is looked for: the account's own write relays (its
+    /// 10002) first, then the relays this app writes to and reads from, and
+    /// the profile index relays (as web listRelays). A copy on any one of
+    /// them is enough, and `newest` picks among them: asking only a few
+    /// relays let an old, empty copy on one of them stand in for the real
+    /// list (primal's 2025 10009, Tory e481a243). Blank entries are skipped,
+    /// and the same relay spelled twice is asked once.
+    static func readRelays(own: [String], write: [String], read: [String], profile: [String]) -> [String] {
+        var seen = Set<String>()
+        var out: [String] = []
+        for url in own + write + read + profile {
+            let trimmed = url.trimmingCharacters(in: .whitespaces)
+            var key = trimmed.lowercased()
+            while key.hasSuffix("/") { key.removeLast() }
+            guard !key.isEmpty, seen.insert(key).inserted else { continue }
+            out.append(trimmed)
+        }
+        return out
+    }
+
     /// The newest of several copies of the list, by NIP-01's rule for
     /// replaceable events: later `created_at` wins, and on a tie the lower id.
     /// Copies by another author or of another kind are ignored.
