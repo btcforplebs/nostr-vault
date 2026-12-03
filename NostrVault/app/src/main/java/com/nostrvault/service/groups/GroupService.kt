@@ -151,6 +151,12 @@ class GroupService internal constructor(
     }
     internal var verify: (String) -> Boolean = { HavenBridge.verifyEvent(it) }
     internal var readList: suspend (String) -> List<GroupWireEvent>? = { me -> fetchLists(me) }
+    internal var fetchRelayKey: suspend (String) -> String? = { url -> withContext(io) { GroupRelayIdentity.fetch(url) } }
+
+    /** Each group relay's own key (NIP-11); "" once it didn't say. Missing = still asking. */
+    internal val relayKeys = HashMap<String, String>()
+    /** Metadata and membership events that arrived before their relay's key, by relay. */
+    private val heldForKey = HashMap<String, MutableList<Pair<GroupWireEvent, Sub>>>()
 
     /**
      * ws:// to this device: only for the local test relay, in a debug build
@@ -189,6 +195,8 @@ class GroupService internal constructor(
         machines.clear()
         sendAttempts.clear()
         joiningRelays.clear()
+        relayKeys.clear()
+        heldForKey.clear()
         sockets.values.forEach { it.close() }
         sockets.clear()
         subscriptions.clear()
@@ -316,6 +324,7 @@ class GroupService internal constructor(
 
     internal fun socket(url: String): GroupSocket = sockets.getOrPut(url) {
         val gen = generation
+        learnRelayKey(url)
         GroupSocket(url, scope, main, io, connect, verify).also { s ->
             s.onFrame = { frame -> if (gen == generation) handle(frame, s) }
             s.onState = { state -> if (gen == generation) _relayStates.value = _relayStates.value + (url to state) }
@@ -346,17 +355,25 @@ class GroupService internal constructor(
 
     // ── Frames ───────────────────────────────────────────────────────────
 
+    /**
+     * A frame counts only for subscriptions opened on the socket it came in
+     * on: subscription ids are guessable, so another group relay must not be
+     * able to answer for this one (Tron, #2946 must-fix 1).
+     */
+    private fun subFor(id: String, socket: GroupSocket): Sub? =
+        subscriptions[id]?.takeIf { it.ref.relayUrl == socket.url }
+
     private fun handle(frame: GroupSocket.Frame, socket: GroupSocket) {
         when (frame) {
-            is GroupSocket.Frame.Event -> subscriptions[frame.subscription]?.let { receive(frame.event, it) }
+            is GroupSocket.Frame.Event -> subFor(frame.subscription, socket)?.let { receive(frame.event, it) }
             is GroupSocket.Frame.Eose -> {
-                val sub = subscriptions[frame.subscription] ?: return
+                val sub = subFor(frame.subscription, socket) ?: return
                 if (sub.role == SubRole.CONTENT) update(sub.ref) { it.copy(loaded = true) }
                 if (sub.role == SubRole.METADATA) update(sub.ref) { it.copy(metadataLoaded = true) }
             }
             is GroupSocket.Frame.Answer -> when (val a = frame.answer) {
                 is GroupFrames.Answer.Closed -> {
-                    val sub = subscriptions[a.subscription] ?: return
+                    val sub = subFor(a.subscription, socket) ?: return
                     if (sub.role == SubRole.JOIN_WATCH) return
                     val auth = GroupFrames.isAuthRequired(a.message)
                     if (auth && socket.awaitsAuthRetry(a.subscription)) return
@@ -369,6 +386,15 @@ class GroupService internal constructor(
 
     private fun receive(event: GroupWireEvent, sub: Sub) {
         val ref = sub.ref
+        if (event.kind in RELAY_SIGNED) {
+            val key = relayKeys[ref.relayUrl]
+            if (key == null) {
+                val held = heldForKey.getOrPut(ref.relayUrl) { mutableListOf() }
+                if (held.size < MAX_HELD) held += event to sub
+                return
+            }
+            if (!signedByRelay(event, ref, key)) return
+        }
         when (event.kind) {
             GroupKinds.CHAT -> {
                 if (sub.role != SubRole.CONTENT) return
@@ -383,6 +409,30 @@ class GroupService internal constructor(
                 sending.confirmJoins(event, ref)
             }
             GroupKinds.PUT_USER -> sending.confirmJoins(event, ref)
+        }
+    }
+
+    /**
+     * Metadata, admins and members only from the relay's own key; a "put user"
+     * also from an admin that key listed. A relay that gives no key confirms
+     * nothing: its joins stay "requested" and its names stay unread.
+     */
+    private fun signedByRelay(event: GroupWireEvent, ref: GroupRef, key: String): Boolean {
+        if (key.isNotEmpty() && event.pubkey == key) return true
+        if (event.kind != GroupKinds.PUT_USER) return false
+        return _states.value[ref]?.admins.orEmpty().any { it.pubkey == event.pubkey }
+    }
+
+    /** Asks [url] for its key once per account, then lets through what waited for it. */
+    private fun learnRelayKey(url: String) {
+        if (url in relayKeys) return
+        val gen = generation
+        scope.launch {
+            val key = runCatching { fetchRelayKey(url) }.onFailure { if (it is CancellationException) throw it }.getOrNull()
+            if (gen != generation) return@launch
+            relayKeys[url] = key.orEmpty()
+            if (key == null) log("group relay $url gave no key; its metadata and members aren't trusted")
+            heldForKey.remove(url)?.forEach { (event, sub) -> if (subscriptions.containsValue(sub)) receive(event, sub) }
         }
     }
 
@@ -404,6 +454,8 @@ class GroupService internal constructor(
         const val TEST_RELAY_FLAG = "groups_test_relay"
         const val ACCOUNT_CHANGED = "You switched accounts."
         private const val LIST_TIMEOUT_MS = 6_000L
+        private const val MAX_HELD = 500
+        private val RELAY_SIGNED = setOf(GroupKinds.METADATA, GroupKinds.ADMINS, GroupKinds.MEMBERS, GroupKinds.PUT_USER)
 
         fun asksToSignIn(ref: GroupRef) = "${ref.host} asks you to sign in to show this group."
 

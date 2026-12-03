@@ -9,6 +9,7 @@ import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -39,6 +40,8 @@ class GroupServiceTest {
     private var list: List<GroupWireEvent>? = null
     private var nextId = 0
     private var signs = true
+    private val relayKeyHex = "a".repeat(64)
+    private var relayKey = kotlinx.coroutines.CompletableDeferred(relayKeyHex)
     private lateinit var g: GroupService
 
     private fun list10009(vararg groups: List<String>) = GroupWireEvent.of(
@@ -52,6 +55,7 @@ class GroupServiceTest {
         g.connect = { url -> FakeGroupRelay(url).also { relays.getOrPut(url) { mutableListOf() } += it } }
         g.verify = { true }
         g.readList = { list }
+        g.fetchRelayKey = { relayKey.await() }
         g.sending.canSignNow = { true }
         g.sending.signer = { kind, content, tags ->
             if (!signs) null else {
@@ -63,6 +67,10 @@ class GroupServiceTest {
 
     private fun relay() = relays.getValue(relayUrl).last()
     private fun id(n: Int) = n.toString().padStart(64, '0')
+    private fun subOf(r: FakeGroupRelay, marker: String) =
+        r.sent.first { it.startsWith("[\"REQ\"") && it.contains(marker) }.substringAfter("[\"REQ\",\"").substringBefore('"')
+    private fun eventFrame(sub: String, id: String, pubkey: String, kind: Int, tags: String, content: String = "") =
+        """["EVENT","$sub",{"id":"$id","pubkey":"$pubkey","created_at":1,"kind":$kind,"tags":$tags,"content":"$content","sig":""}]"""
 
     private fun TestScope.startWithGroup() {
         list = listOf(list10009(listOf("group", "studygroup1", relayUrl, "Study")))
@@ -144,7 +152,7 @@ class GroupServiceTest {
         relay().relay("""["OK","${id(1)}",true,""]""")
         runCurrent()
         val watch = relay().sent.first { it.contains("\"#p\"") }.substringAfter("[\"REQ\",\"").substringBefore('"')
-        relay().relay("""["EVENT","$watch",{"id":"${"9".repeat(64)}","pubkey":"${"c".repeat(64)}","created_at":1,"kind":9000,"tags":[["h","studygroup1"],["p","$me"]],"content":"","sig":""}]""")
+        relay().relay("""["EVENT","$watch",{"id":"${"9".repeat(64)}","pubkey":"$relayKeyHex","created_at":1,"kind":9000,"tags":[["h","studygroup1"],["p","$me"]],"content":"","sig":""}]""")
         runCurrent()
         assertEquals(GroupJoin.State.Joined, join.await())
         assertEquals(listOf(ref), g.entries.value.map { it.ref })
@@ -206,5 +214,87 @@ class GroupServiceTest {
         g.start(); runCurrent()
         assertEquals("no second socket", 1, relays.getValue(relayUrl).size)
         assertEquals(before * 2, r.sent.count { it.startsWith("[\"REQ\"") })
+    }
+
+    // ── Tron #2946 ──────────────────────────────────────────────────────
+
+    @Test fun anotherRelayCannotAnswerOnThisRelaysSubscriptions() = runTest(scheduler) {
+        val other = "wss://other.example.com"
+        list = listOf(list10009(listOf("group", "studygroup1", relayUrl), listOf("group", "x1", other)))
+        g.start(); runCurrent()
+        val y = relays.getValue(relayUrl).last()
+        val x = relays.getValue(other).last()
+        val yContent = subOf(y, "\"#h\"")
+        x.relay(eventFrame(yContent, id(50), "c".repeat(64), 9, """[["h","studygroup1"]]""", "spoof"))
+        runCurrent()
+        assertTrue("X's frame is not Y's chat", g.states.value.getValue(ref).messages.isEmpty())
+        y.relay(eventFrame(yContent, id(51), "c".repeat(64), 9, """[["h","studygroup1"]]""", "real"))
+        runCurrent()
+        assertEquals(listOf("real"), g.states.value.getValue(ref).messages.map { it.content })
+    }
+
+    @Test fun anotherRelayCannotConfirmAJoin() = runTest(scheduler) {
+        val other = "wss://other.example.com"
+        list = listOf(list10009(listOf("group", "x1", other)))
+        g.start(); runCurrent()
+        val x = relays.getValue(other).last()
+        val join = async { g.sending.join(ref, null) }
+        runCurrent()
+        val y = relays.getValue(relayUrl).last()
+        y.relay("""["OK","${id(1)}",true,"pending approval"]""")
+        runCurrent()
+        val watch = subOf(y, "\"#p\"")
+        x.relay(eventFrame(watch, id(60), relayKeyHex, 9000, """[["h","studygroup1"],["p","$me"]]"""))
+        runCurrent()
+        assertFalse("X can't add us to Y's group", join.isCompleted)
+        assertTrue(g.entries.value.none { it.ref == ref })
+    }
+
+    @Test fun membershipFromAKeyThatIsNotTheRelaysDoesNotConfirm() = runTest(scheduler) {
+        g.start(); runCurrent()
+        val join = async { g.sending.join(ref, null) }
+        runCurrent()
+        relay().relay("""["OK","${id(1)}",true,""]""")
+        runCurrent()
+        val watch = subOf(relay(), "\"#p\"")
+        relay().relay(eventFrame(watch, id(70), "c".repeat(64), 9000, """[["h","studygroup1"],["p","$me"]]"""))
+        runCurrent()
+        assertFalse(join.isCompleted)
+        relay().relay(eventFrame(watch, id(71), relayKeyHex, 9000, """[["h","studygroup1"],["p","$me"]]"""))
+        runCurrent()
+        assertEquals(GroupJoin.State.Joined, join.await())
+    }
+
+    @Test fun metadataWaitsForTheRelaysKeyThenOnlyItsOwnCounts() = runTest(scheduler) {
+        relayKey = kotlinx.coroutines.CompletableDeferred()
+        startWithGroup()
+        val meta = subOf(relay(), "\"#d\"")
+        relay().relay(eventFrame(meta, id(80), "c".repeat(64), 39000, """[["d","studygroup1"],["name","Fake"]]"""))
+        relay().relay(eventFrame(meta, id(81), relayKeyHex, 39000, """[["d","studygroup1"],["name","Real"]]"""))
+        runCurrent()
+        assertNull("held until the key is known", g.states.value.getValue(ref).info)
+        relayKey.complete(relayKeyHex)
+        runCurrent()
+        assertEquals("Real", g.states.value.getValue(ref).info?.name)
+    }
+
+    @Test fun cancelledJoinStillLeavesTheSignInList() = runTest(scheduler) {
+        g.start(); runCurrent()
+        val caller = launch { g.sending.join(ref, null) }
+        runCurrent()
+        assertTrue(GroupRelayKeys.current(me).contains(relayUrl))
+        caller.cancel()
+        runCurrent()
+        relay().relay("""["OK","${id(1)}",false,"restricted: no"]""")
+        runCurrent()
+        assertFalse(GroupRelayKeys.current(me).contains(relayUrl))
+        assertTrue("watch closed", relay().sent.any { it.startsWith("[\"CLOSE\"") })
+    }
+
+    @Test fun relayKeyFromNip11() {
+        assertEquals("a".repeat(64), GroupRelayIdentity.keyOf("""{"self":"${"A".repeat(64)}","pubkey":"${"b".repeat(64)}"}"""))
+        assertEquals("b".repeat(64), GroupRelayIdentity.keyOf("""{"pubkey":"${"b".repeat(64)}"}"""))
+        assertNull(GroupRelayIdentity.keyOf("""{"pubkey":"npub1x"}"""))
+        assertNull(GroupRelayIdentity.keyOf("not json"))
     }
 }

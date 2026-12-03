@@ -13,6 +13,7 @@ import com.nostrvault.service.isReadOnlyAccount
 import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -137,8 +138,17 @@ class GroupSending internal constructor(private val g: GroupService) {
      * waits until it both takes the request and adds us. Only then is the
      * group added to the rows. A refusal returns the relay's reason and saves nothing.
      */
-    suspend fun join(ref: GroupRef, code: String?): GroupJoin.State = withContext(g.main) {
-        if (!canSign) return@withContext GroupJoin.State.Failed(READ_ONLY)
+    /**
+     * Runs on the service's scope, so a caller that goes away (the sheet
+     * closed) can't skip the cleanup at the end: the relay leaves the sign-in
+     * list, the watch closes and a late "you're in" is still saved (Tron,
+     * #2946 should-fix 2).
+     */
+    suspend fun join(ref: GroupRef, code: String?): GroupJoin.State =
+        g.scope.async(g.main) { joinNow(ref, code) }.await()
+
+    private suspend fun joinNow(ref: GroupRef, code: String?): GroupJoin.State {
+        if (!canSign) return GroupJoin.State.Failed(READ_ONLY)
         // Always ask, even for a row we have: the saved list can be ahead of
         // the relay. A member gets `duplicate:`.
         val gen = g.generation
@@ -168,7 +178,7 @@ class GroupSending internal constructor(private val g: GroupService) {
                 }
             }
         }
-        if (gen != g.generation) return@withContext result
+        if (gen != g.generation) return result
         g.sockets[ref.relayUrl]?.unsubscribe(watchId)
         g.subscriptions.remove(watchId)
         val left = (g.joiningRelays[ref.relayUrl] ?: 1) - 1
@@ -181,7 +191,7 @@ class GroupSending internal constructor(private val g: GroupService) {
             g.listChanged()
         }
         g.apply(store.shown(g.allowLoopback))
-        result
+        return result
     }
 
     /** The relay added us (a 9000 naming us, or a 39002 listing us). */
@@ -207,12 +217,16 @@ class GroupSending internal constructor(private val g: GroupService) {
      * Sends a kind 9022 and, once the relay takes it, removes the row. A
      * refusal returns the reason and keeps the row ([forget] removes it anyway).
      */
-    suspend fun leave(ref: GroupRef): GroupSend.State = withContext(g.main) {
-        if (!canSign) return@withContext GroupSend.State.Failed(READ_ONLY)
+    suspend fun leave(ref: GroupRef): GroupSend.State =
+        // On the service's scope like [join]: a leave the relay takes removes the row even if the screen closed.
+        g.scope.async(g.main) { leaveNow(ref) }.await()
+
+    private suspend fun leaveNow(ref: GroupRef): GroupSend.State {
+        if (!canSign) return GroupSend.State.Failed(READ_ONLY)
         val gen = g.generation
         val signed = sign(GroupKinds.LEAVE_REQUEST, "", GroupFrames.leaveTags(ref))
-        if (gen != g.generation) return@withContext GroupSend.State.Failed(GroupService.ACCOUNT_CHANGED)
-        if (signed == null) return@withContext GroupSend.State.Failed(NOT_SIGNED)
+        if (gen != g.generation) return GroupSend.State.Failed(GroupService.ACCOUNT_CHANGED)
+        if (signed == null) return GroupSend.State.Failed(NOT_SIGNED)
         val result: GroupSend.State = suspendCancellableCoroutine { cont ->
             val id = signed.event.id
             g.pendingLeaves[id] = PendingLeave(ref, GroupSend(id), signed.frame, cont)
@@ -226,7 +240,7 @@ class GroupSending internal constructor(private val g: GroupService) {
             }
         }
         if (gen == g.generation && result == GroupSend.State.Sent) forget(ref)
-        result
+        return result
     }
 
     private fun finishLeave(id: String, step: (GroupSend) -> GroupSend.State?) {
@@ -254,6 +268,9 @@ class GroupSending internal constructor(private val g: GroupService) {
     internal fun answered(answer: GroupFrames.Answer.Ok, socket: GroupSocket) {
         val id = answer.eventId
         val resend = socket.awaitsAuthRetry(id)
+        // Only the relay the event went to answers for it.
+        val from = g.pendingJoins[id]?.ref ?: g.pendingLeaves[id]?.ref ?: g._outgoing.value[id]?.ref
+        if (from != null && from.relayUrl != socket.url) return
         when {
             id in g.pendingJoins -> finishJoin(id) { it.record(answer, resend) }
             id in g.pendingLeaves -> finishLeave(id) { it.record(answer, resend) }
