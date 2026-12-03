@@ -89,6 +89,15 @@ object GroupVoice {
     fun pubkeyFromIdentity(identity: String): String? =
         identity.take(64).lowercase().takeIf { GroupWireEvent.isHex64(it) }
 
+    /**
+     * The voice room foreground service's type: `microphone` only while the
+     * mic is on (a full pass, unmuted, permission granted); `mediaPlayback`
+     * while muted or listening only, so the app doesn't claim the microphone
+     * it isn't using.
+     */
+    fun foregroundUsesMicrophone(canPublish: Boolean, muted: Boolean, micAllowed: Boolean): Boolean =
+        canPublish && !muted && micAllowed
+
     // ── Token endpoint URLs ──────────────────────────────────────────────
 
     /**
