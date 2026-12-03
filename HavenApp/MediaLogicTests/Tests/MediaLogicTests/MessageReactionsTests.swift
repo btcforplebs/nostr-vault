@@ -71,4 +71,54 @@ final class MessageReactionsTests: XCTestCase {
         let old = try JSONDecoder().decode(DMConversation.self, from: Data(#"{"id":"c","messages":[],"unreadCount":0}"#.utf8))
         XCTAssertNil(old.reactions)
     }
+
+    // MARK: taking back (kind 5)
+
+    func testAuthorsDeleteRemovesAndBlocksItComingBack() throws {
+        var set = MessageReactionSet()
+        var r = try XCTUnwrap(rx(1, by: "p1", "🔥"))
+        r.wrapId = "w1"
+        set.insert(r)
+        XCTAssertTrue(set.delete([id(1)], by: "p1", wrapId: "w2", at: 200))
+        XCTAssertTrue(set.on(msg).isEmpty)
+        XCTAssertFalse(set.insert(r), "read again from its wrap, it stays gone")
+        XCTAssertEqual(Set(set.wrapIds), ["w1", "w2"], "both wraps stay known so a launch skips them")
+    }
+
+    func testDeleteBeforeTheReactionStillWins() throws {
+        var set = MessageReactionSet()
+        XCTAssertFalse(set.delete([id(1)], by: "p1", at: 200))
+        XCTAssertFalse(set.insert(try XCTUnwrap(rx(1, by: "p1", "🔥"))))
+        XCTAssertTrue(set.on(msg).isEmpty)
+    }
+
+    func testSomeoneElsesDeleteDoesNothing() throws {
+        var set = MessageReactionSet()
+        set.insert(try XCTUnwrap(rx(1, by: "p1", "🔥")))
+        XCTAssertFalse(set.delete([id(1)], by: "p2", at: 200))
+        XCTAssertEqual(set.on(msg).count, 1)
+        XCTAssertEqual(set.mine(on: msg, me: "p1").map(\.id), [id(1)])
+        XCTAssertTrue(set.mine(on: msg, me: "p2").isEmpty)
+    }
+
+    func testReactAgainAfterRemoving() throws {
+        var set = MessageReactionSet()
+        set.insert(try XCTUnwrap(rx(1, by: "p1", "🔥")))
+        set.delete([id(1)], by: "p1", at: 200)
+        XCTAssertTrue(set.insert(try XCTUnwrap(rx(2, by: "p1", "🔥"))))
+        XCTAssertEqual(set.chips(on: msg).map(\.emoji), ["🔥"])
+    }
+
+    func testSetSavedBeforeTombstonesStillReads() throws {
+        let set = try JSONDecoder().decode(MessageReactionSet.self, from: Data(#"{"byTarget":{}}"#.utf8))
+        XCTAssertEqual(set.count, 0)
+    }
+
+    func testGroupReactionTags() {
+        let ref = GroupRef(relayURL: "wss://g.example", groupId: "g1")
+        XCTAssertEqual(GroupFrames.reactionTags(ref, messageId: msg, author: "au", emojiTag: nil, content: "🔥"),
+                       [["h", "g1"], ["e", msg], ["p", "au"], ["k", "9"]])
+        XCTAssertEqual(GroupFrames.reactionDeleteTags(ref, reactionId: id(1)), [["h", "g1"], ["e", id(1)], ["k", "7"]])
+        XCTAssertEqual(GroupFrames.reactionFilter(ref)["kinds"] as? [Int], [7, 5])
+    }
 }

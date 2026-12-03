@@ -278,7 +278,7 @@ extension GroupService {
 
     /// Signs as the account this action started under; nil if the signer
     /// declined or the account changed meanwhile. Returns the event and its EVENT frame.
-    private func sign(kind: Int, content: String, tags: [[String]]) async -> (GroupWireEvent, String)? {
+    func sign(kind: Int, content: String, tags: [[String]]) async -> (GroupWireEvent, String)? {
         let me = account
         guard let signed = await NostrService.shared.signEventAsync(kind: kind, content: content, tags: tags),
               me == account, ConfigService.shared.activeAccountHexPubkey == me,

@@ -100,8 +100,12 @@ extension DMService {
             let counterpartyPubkey = DMRoom.id(sender: senderPubkey, pTags: rumorPTagPubkeys, me: ownPubkey)
 
             // A reaction goes on its message, never in the list (DMService+Reactions).
-            if opened.kind == 7 {
-                receiveReaction(opened, wrapId: event.id, in: counterpartyPubkey)
+            if opened.kind == 7 || opened.kind == 5 {
+                if opened.kind == 7 {
+                    receiveReaction(opened, wrapId: event.id, in: counterpartyPubkey)
+                } else {
+                    receiveReactionDelete(opened, wrapId: event.id, in: counterpartyPubkey)
+                }
                 refusedWraps.answered(event.id)
                 return
             }

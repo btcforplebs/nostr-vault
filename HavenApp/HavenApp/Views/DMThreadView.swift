@@ -122,7 +122,10 @@ struct DMThreadView: View {
                                         mentionNames: MessageMentions.known(in: message.content, profiles: nostrService.profiles),
                                         onProfile: { showingProfile = IdentifiableString(id: $0) },
                                         reactions: dmService.reactionChips(on: message, in: counterpartyPubkey),
-                                        me: dmService.loadedAccountPubkey
+                                        me: dmService.loadedAccountPubkey,
+                                        myReactions: dmService.myReactions(on: message, in: counterpartyPubkey),
+                                        onReact: { pick in react(pick, to: message) },
+                                        onUnreact: { reaction in unreact(reaction) }
                                     )
                                     .equatable()
                                     .id(message.id)
@@ -476,6 +479,22 @@ struct DMThreadView: View {
         case .success(let media):
             if !tray.add(media, nip04: useNIP04) { sendError = "A message holds at most \(DMMultiAttach.maxItems) photos or videos." }
         case .failure(let error): sendError = error.message
+        }
+    }
+
+    /// Long-press reactions (DMService+ReactionSending); a signer that
+    /// declines says why in the usual alert.
+    private func react(_ pick: ReactionPick, to message: DMMessage) {
+        Task {
+            do { try await dmService.sendReaction(pick, to: message, in: counterpartyPubkey) }
+            catch { sendError = error.localizedDescription }
+        }
+    }
+
+    private func unreact(_ reaction: MessageReaction) {
+        Task {
+            do { try await dmService.removeReaction(reaction.id, in: counterpartyPubkey) }
+            catch { sendError = error.localizedDescription }
         }
     }
 

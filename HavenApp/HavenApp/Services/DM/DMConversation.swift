@@ -12,9 +12,9 @@ struct DMConversation: Identifiable, Codable {
         messages.last
     }
 
-    /// The gift wraps its reactions came in (seen on launch, like message ids).
+    /// The gift wraps its reactions (and their deletes) came in: seen on launch, like message ids.
     var reactionWrapIds: [String] {
-        reactions?.byTarget.values.flatMap { $0.compactMap(\.wrapId) } ?? []
+        reactions?.wrapIds ?? []
     }
 
     var hasNIP04Messages: Bool {

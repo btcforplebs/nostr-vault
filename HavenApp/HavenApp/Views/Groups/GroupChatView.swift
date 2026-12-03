@@ -136,7 +136,10 @@ struct GroupChatView: View {
                         containerWidth: width, onRetry: nil, onRemove: nil,
                         mentionNames: MessageMentions.known(in: m.content, profiles: nostrService.profiles),
                         onProfile: openProfile,
-                        reactions: state?.reactions.chips(on: m.id) ?? [], me: groups.account)
+                        reactions: state?.reactions.chips(on: m.id) ?? [], me: groups.account,
+                        myReactions: groups.myReactions(on: m.id, in: ref),
+                        onReact: { pick in Task { if let why = await groups.react(pick, to: m, in: ref) { sendError = why } } },
+                        onUnreact: { r in Task { if let why = await groups.removeReaction(r.id, in: ref) { sendError = why } } })
                 .onAppear { if !m.isFromMe { nostrService.fetchMissingProfiles(for: [m.senderPubkey]) } }
         case .outgoing(let o):
             GroupBubble(text: o.text, fromMe: true, sender: nil, senderName: "", profile: nil,
@@ -144,7 +147,8 @@ struct GroupChatView: View {
                         containerWidth: width,
                         onRetry: { groups.retry(o.id) }, onRemove: { groups.discard(o.id) },
                         mentionNames: MessageMentions.known(in: o.text, profiles: nostrService.profiles),
-                        onProfile: openProfile, reactions: [], me: groups.account)
+                        onProfile: openProfile, reactions: [], me: groups.account,
+                        myReactions: [], onReact: nil, onUnreact: nil)
         }
     }
 
@@ -231,6 +235,9 @@ private struct GroupBubble: View {
     let onProfile: (String) -> Void
     let reactions: [ReactionGrouping.Group]
     let me: String
+    let myReactions: [MessageReaction]
+    let onReact: ((ReactionPick) -> Void)?
+    let onUnreact: ((MessageReaction) -> Void)?
 
     private var shape: UnevenRoundedRectangle {
         fromMe
@@ -278,6 +285,8 @@ private struct GroupBubble: View {
                     )
                     .clipShape(shape)
                     .opacity(state == nil ? 1 : 0.6)
+                    .messageReactionMenu(enabled: onReact != nil && state == nil, copyText: text, mine: myReactions,
+                                         onPick: { onReact?($0) }, onRemove: { onUnreact?($0) })
                     .messageReactionChips(reactions, me: me, fromMe: fromMe)
                 status
             }
