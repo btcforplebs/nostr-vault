@@ -94,9 +94,9 @@ struct VaultSearchResults: View {
     private var chips: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                chip(title: "All", symbol: "square.stack", count: nil, isOn: section == nil) { section = nil }
+                SearchChip(title: "All", symbol: "square.stack", isOn: section == nil) { section = nil }
                 ForEach(visibleSections, id: \.self) { s in
-                    chip(title: s.title, symbol: s.symbol, count: model.results.count(s), isOn: section == s) {
+                    SearchChip(title: s.title, symbol: s.symbol, count: model.results.count(s), isOn: section == s) {
                         section = s
                     }
                 }
@@ -104,29 +104,6 @@ struct VaultSearchResults: View {
             .padding(.horizontal, 16)
         }
         .animation(Motion.toggle, value: section)
-    }
-
-    private func chip(title: String, symbol: String, count: Int?, isOn: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 5) {
-                Image(systemName: symbol)
-                    .font(.appSystem(size: 12, weight: .semibold))
-                Text(title)
-                    .font(.appSystem(size: 13, weight: .semibold))
-                if let count {
-                    Text(count.formatted())
-                        .font(.appSystem(size: 12, weight: .medium))
-                        .foregroundColor(isOn ? .onAccent.opacity(0.8) : .secondary)
-                }
-            }
-            .foregroundColor(isOn ? .onAccent : .primary)
-            .padding(.horizontal, 12)
-            .frame(height: 32)
-            .background(Capsule().fill(isOn ? Color.havenPurple : Color.secondary.opacity(0.12)))
-            .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 
     // MARK: - Sections
