@@ -11,6 +11,7 @@ import { loadMine } from "../net/vault-mine.js"
 import { loadBookmarks, entries as bookmarkEntries } from "../net/bookmarks.js"
 import { fetchEntries } from "../net/bookmark-notes.js"
 import { Spinner } from "../components/Loading.jsx"
+import { SearchBar } from "../components/SearchBar.jsx"
 
 /** Rows per section under "All", and rows in one section: the relay walk keeps every match, and the cap keeps a
  *  common word from building thousands of rows (VaultSearchResults.preview / sectionCap). */
@@ -60,8 +61,6 @@ export function VaultSearch({ ctx, onClose }) {
   const { text, setText, now, found, busy } = useVaultSearch(ctx)
   const [section, setSection] = useState("all")
   useEffect(() => setSection("all"), [found])
-  const input = useRef()
-  useEffect(() => { input.current?.focus() }, [])
 
   const counts = found ? Object.fromEntries(SECTIONS.map(s => [s.id, found[s.id].length])) : {}
   const total = found ? SECTIONS.reduce((n, s) => n + counts[s.id], 0) : 0
@@ -69,11 +68,7 @@ export function VaultSearch({ ctx, onClose }) {
 
   return (
     <div class="vault-search">
-      <form class="vault-search-bar" role="search" onSubmit={e => { e.preventDefault(); now(text) }}>
-        <input ref={input} type="search" value={text} onInput={e => setText(e.currentTarget.value)} onKeyDown={e => { if (e.key === "Escape") onClose() }}
-          placeholder="Search your Vault" aria-label="Search your Vault" enterkeyhint="search" autocapitalize="off" autocorrect="off" spellcheck={false} />
-        <button type="button" class="small" onClick={onClose}>Done</button>
-      </form>
+      <SearchBar text={text} setText={setText} onSubmit={now} onClose={onClose} placeholder="Search your Vault" />
       {found && total > 0 && (
         <div class="vault-search-chips" role="tablist" aria-label="Results">
           <Chip on={section === "all"} onClick={() => setSection("all")}>All {total}</Chip>

@@ -27,7 +27,7 @@ test("the names on hand are capped, so a 150k web can't flood the list", () => {
 
 test("the WoT search is Search's session and results; a person picked turns the globe", () => {
   const wot = src("screens/WotSearch.jsx")
-  assert.match(wot, /useSearch\(ctx, \{ localFor \}\)/)
+  assert.match(wot, /useSearch\(ctx, \{ localFor, othersNotes: true \}\)/)
   assert.match(wot, /<SearchResults \{\.\.\.search\} caption=\{caption\} tab=\{tab\} setTab=\{setTab\} onProfile=\{onPick\} \/>/, "Users rows pick")
   assert.match(wot, /go\(onPick\)/, "a pasted npub + Return picks that person too")
   assert.match(wot, /<SearchTabs /, "result tabs and the Who/When filter")

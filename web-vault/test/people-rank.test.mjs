@@ -75,7 +75,7 @@ test("every people box calls the shared ranker; Find someone drops blocked relay
   const { readFileSync } = await import("node:fs")
   const src = p => readFileSync(new URL(`../src/${p}`, import.meta.url), "utf8")
   const wot = src("screens/WotSearch.jsx")
-  assert.match(wot, /useSearch\(ctx, \{ localFor \}\)/, "the WoT page's search is the global search session")
+  assert.match(wot, /useSearch\(ctx, \{ localFor, othersNotes: true \}\)/, "the WoT page's search is the global search session")
   assert.match(src("screens/useSearch.js"), /visiblePeople\(uniq\(\[\.\.\.got\.people, \.\.\.local\]\), blocked\)/, "your web's names and relay hits both drop blocked people")
   assert.match(src("screens/WotScreen.jsx"), /<WotSearch ctx=\{ctx\} web=\{web\} me=\{me\}/)
   assert.match(src("net/search.js"), /rankPeople\(people\.filter\(allows\), query, c\)/)

@@ -1,0 +1,23 @@
+/* The shared search bar (components/SearchBar.jsx; the iPhone's VaultSearchBar): laid out full width from the start,
+   clipped to the 40 px circle on its right edge, then the clip widens to the whole capsule (Motion.expand, a 0.38 s
+   spring with almost no overshoot) while the field fades in. The glass on the right crossfades to the ✕. A solid fill,
+   not glass: on the black Vault the glass was invisible until the bar was nearly open, so the growth never read. */
+.search-bar { --bar-h: 40px; position: relative; display: flex; align-items: center; gap: 8px; height: var(--bar-h); margin: 0 var(--gutter) 10px;
+  padding-left: 16px; border-radius: 999px; background: var(--s2); box-shadow: inset 0 0 0 1px var(--hair);
+  clip-path: inset(0 0 0 calc(100% - var(--bar-h)) round calc(var(--bar-h) / 2));
+  transition: clip-path .38s cubic-bezier(.25, 1, .5, 1); }
+.search-bar.open { clip-path: inset(0 0 0 0 round calc(var(--bar-h) / 2)); }
+.search-bar-field { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; height: 100%; opacity: 0; transition: opacity .3s ease-out; }
+.search-bar.open .search-bar-field { opacity: 1; transition-delay: .06s; }
+.search-bar-field input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; background: none; color: var(--text); font: var(--t-body); outline: none; box-shadow: none; }
+.search-bar-field input::-webkit-search-cancel-button { display: none; }
+.search-bar-clear { flex: none; display: grid; place-items: center; width: 20px; height: 20px; min-height: 0; padding: 0; border: 0; border-radius: 50%;
+  background: var(--text-3); color: var(--bg); box-shadow: none; }
+.search-bar-close { position: relative; flex: none; display: grid; place-items: center; width: var(--bar-h); height: var(--bar-h); min-height: 0; padding: 0;
+  border: 0; border-radius: 50%; background: none; color: var(--accent-text); box-shadow: none; cursor: pointer; }
+.search-bar-close svg { position: absolute; transition: opacity .3s ease-out; }
+.search-bar-close .cross, .search-bar.open .search-bar-close .glass { opacity: 0; }
+.search-bar.open .search-bar-close .cross { opacity: 1; }
+.search-bar:focus-within { box-shadow: inset 0 0 0 1px var(--strong, var(--hair)); }
+.search-bar-close:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.search-bar button:active { transform: none; }

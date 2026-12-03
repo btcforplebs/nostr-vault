@@ -126,8 +126,6 @@ a.settings-row:hover { background: var(--s2); }
 .settings-note.row { display: flex; gap: 8px; flex-wrap: wrap; }
 
 /* Vault search (iPhone VaultSearchBar + VaultSearchResults). */
-.vault-search-bar { display: flex; gap: 8px; align-items: center; margin: 0 var(--gutter) 10px; }
-.vault-search-bar input { flex: 1; min-width: 0; min-height: 40px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--hair); background: var(--s1); color: var(--text); font: var(--t-body); }
 .vault-search-chips { display: flex; gap: 6px; overflow-x: auto; padding: 0 var(--gutter) 10px; }
 .vault-search-chips .chip { flex: none; }
 .vault-search-chips .chip.on { background: var(--accent-pale); color: var(--accent-text); border-color: transparent; font-weight: 600; }

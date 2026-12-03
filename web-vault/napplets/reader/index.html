@@ -101,8 +101,14 @@
   #sbar input { flex: 1; min-width: 0; font: inherit; color: var(--text); background: var(--s2); border: 1px solid var(--hair); border-radius: 999px; padding: 0 14px; min-height: 38px; }
   #sbar .stabs { display: flex; gap: 2px; } #sbar .stabs button { border: 0; background: none; color: var(--muted); min-height: 32px; padding: 0 12px; }
   #sbar .stabs button.on { background: var(--s2); color: var(--text); font-weight: 650; }
-  #vbar { position: sticky; top: 52px; z-index: 2; display: flex; gap: 8px; align-items: center; padding: 10px 14px; background: var(--bg); border-bottom: 1px solid var(--hair); }
-  #vbar input { flex: 1; min-width: 0; font: inherit; color: var(--text); background: var(--s2); border: 1px solid var(--hair); border-radius: 999px; padding: 0 14px; min-height: 38px; }
+  #vbar { position: sticky; top: 52px; z-index: 2; padding: 10px 14px; background: var(--bg); border-bottom: 1px solid var(--hair); }
+  /* The shell's shared search bar (src/styles/search-bar.css, the iPhone's VaultSearchBar): a circle on the right widens into the bar, the field fades in, the glass turns into the ✕ that folds it back. */
+  .search-bar { --bar-h: 40px; display: flex; align-items: center; gap: 8px; height: var(--bar-h); padding-left: 16px; border-radius: 999px; background: var(--s2); box-shadow: inset 0 0 0 1px var(--hair); clip-path: inset(0 0 0 calc(100% - var(--bar-h)) round calc(var(--bar-h) / 2)); transition: clip-path .38s cubic-bezier(.25, 1, .5, 1); }
+  .search-bar.open { clip-path: inset(0 0 0 0 round calc(var(--bar-h) / 2)); } .search-bar-field { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; height: 100%; opacity: 0; transition: opacity .3s ease-out; } .search-bar.open .search-bar-field { opacity: 1; transition-delay: .06s; }
+  .search-bar-field input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; background: none; color: var(--text); font: inherit; outline: none; } .search-bar-field input::-webkit-search-cancel-button { display: none; }
+  .search-bar-clear { flex: none; display: grid; place-items: center; width: 20px; height: 20px; min-height: 0; padding: 0; border: 0; border-radius: 50%; background: var(--text-3); color: var(--bg); font-size: 12px; line-height: 1; }
+  .search-bar-close { position: relative; flex: none; display: grid; place-items: center; width: var(--bar-h); height: var(--bar-h); min-height: 0; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--accent); } .search-bar-close svg { position: absolute; transition: opacity .3s ease-out; } .search-bar-close .cross, .search-bar.open .search-bar-close .glass { opacity: 0; } .search-bar.open .search-bar-close .cross { opacity: 1; }
+  @media (prefers-reduced-motion: reduce) { .search-bar, .search-bar * { transition: none !important; } }
   .vlink { display: flex; align-items: center; } .vlink .person { flex: 1; min-width: 0; } .vlink > button:last-child { margin-right: 14px; min-height: 30px; font-size: 13px; }
   #sbar .fbtn.on { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
   .fmenu { display: grid; gap: 6px; padding: 10px; border: 1px solid var(--hair); border-radius: 12px; background: var(--s1); }
@@ -903,7 +909,7 @@ async function showVault(again = false) {
   // A state with nothing yet answers ok with no data: that is "not yet", not a page.
   const got = await vask("state"), d = got && typeof got === "object" ? got : null
   if (view.kind !== "vault") return
-  if (d && vadopt) { vadopt = false; if (d.search?.text && !vsearching) { vsearching = true; vaultBar(); vinput.value = d.search.text } } // typed before, on coming back
+  if (d && vadopt) { vadopt = false; if (d.search?.text && !vsearching) { vsearching = true; vaultBar(); vinput.value = d.search.text; openVaultBar(true) } } // typed before, on coming back
   $("vbar").hidden = !vsearching
   const key = JSON.stringify([d, vfilterOpen, vsearching, vsec])
   if (again && key === vdrawn) return
@@ -924,7 +930,7 @@ async function showVault(again = false) {
   const cur = d.filters.find(x => x.on)
   if (d.filters.length) { const fb = el("button", cur ? "on" : "", `Filter: ${cur ? cur.title : d.allTitle}`); fb.type = "button"; fb.setAttribute("aria-expanded", String(vfilterOpen)); fb.onclick = () => { vfilterOpen = !vfilterOpen; showVault() }; tools.append(fb) }
   tools.append(el("span", "grow"))
-  const sb = el("button", "", "Search"); sb.type = "button"; sb.title = "Search your Vault"; sb.onclick = () => { vsearching = true; vaultBar(); $("vbar").hidden = false; vinput.focus(); showVault() }; tools.append(sb)
+  const sb = el("button", "", "Search"); sb.type = "button"; sb.title = "Search your Vault"; sb.onclick = () => { vsearching = true; openVaultBar(); $("vbar").hidden = false; vinput.focus(); showVault() }; tools.append(sb)
   const dash = el("button", "", "Dashboard"); dash.type = "button"; dash.title = "Vault Dashboard"; dash.onclick = () => vask("dashboard"); tools.append(dash)
   out.push(tools)
   if (vfilterOpen && d.filters.length) {
@@ -951,19 +957,25 @@ async function showVault(again = false) {
 // (vault/open), a link through link/open. The field is built once and kept out of the list, as Search's is.
 let vsearching = false, vadopt = false, vinput = null, vtimer = null, vsec = "all", vquery = ""
 const VPREVIEW = 5
+const VGLYPH = d => `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`
+let vform = null, vclear = null, vfold = null
 function vaultBar() {
   if (vinput) return
   vinput = el("input"); vinput.type = "search"; vinput.placeholder = "Search your Vault"; vinput.setAttribute("aria-label", "Search your Vault")
   vinput.autocapitalize = "off"; vinput.spellcheck = false; vinput.enterKeyHint = "search"
-  vinput.oninput = () => { clearTimeout(vtimer); const v = vinput.value; vtimer = setTimeout(() => vask("find", { text: v }), v.trim() ? 300 : 0) }
+  vinput.oninput = () => { vclear.hidden = !vinput.value; clearTimeout(vtimer); const v = vinput.value; vtimer = setTimeout(() => vask("find", { text: v }), v.trim() ? 300 : 0) }
   vinput.onkeydown = e => {
     if (e.key === "Enter") { e.preventDefault(); clearTimeout(vtimer); vask("find", { text: vinput.value, now: true }) }
-    else if (e.key === "Escape") { e.preventDefault(); closeVaultSearch() }
+    else if (e.key === "Escape") { e.preventDefault(); vinput.value ? vclear.onclick() : closeVaultSearch() } // clears, then folds (SearchBar.jsx)
   }
-  const done = el("button", "", "Done"); done.type = "button"; done.onclick = closeVaultSearch
-  $("vbar").append(vinput, done)
+  vclear = el("button", "search-bar-clear", "✕"); vclear.type = "button"; vclear.hidden = true; vclear.setAttribute("aria-label", "Clear search"); vclear.onclick = () => { vinput.value = ""; vinput.oninput(); vinput.focus() }
+  const close = el("button", "search-bar-close"); close.type = "button"; close.title = "Close search"; close.setAttribute("aria-label", "Close search"); close.innerHTML = VGLYPH("M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20.5 20.5 16 16").replace("<svg", '<svg class="glass"') + VGLYPH("M18 6 6 18M6 6l12 12").replace("<svg", '<svg class="cross"'); close.onclick = closeVaultSearch
+  const field = el("span", "search-bar-field"); field.append(vinput, vclear); vform = el("div", "search-bar"); vform.append(field, close); $("vbar").append(vform)
 }
-function closeVaultSearch() { clearTimeout(vtimer); vsearching = false; vsec = "all"; if (vinput) vinput.value = ""; $("vbar").hidden = true; vask("find", { text: "" }); showVault() }
+/** Opens out of the circle: drawn closed, then opened on the next frame (`now`: already open, coming back to it). */
+function openVaultBar(now) { clearTimeout(vfold); vfold = null; vaultBar(); vclear.hidden = !vinput.value; if (now) vform.classList.add("open"); else { vform.classList.remove("open"); requestAnimationFrame(() => requestAnimationFrame(() => vform.classList.add("open"))) } }
+/** Folds back into the circle (FOLD_MS, SearchBar.jsx), then the Vault's list comes back. */
+function closeVaultSearch() { if (vfold) return; vinput?.blur(); vform?.classList.remove("open"); vfold = setTimeout(() => { vfold = null; clearTimeout(vtimer); vsearching = false; vsec = "all"; if (vinput) vinput.value = ""; $("vbar").hidden = true; vask("find", { text: "" }); showVault() }, 380) }
 function vsearchRow(sec, r) {
   if (sec.kind === "events") return card(r)
   if (sec.kind === "people") return personBtn(r, () => vask("open", { id: r.id }))
