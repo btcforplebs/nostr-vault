@@ -83,6 +83,9 @@ final class GroupService: ObservableObject {
     var generation = 0
     private var nextSub = 0
     private var started = false
+    /// The account's own write relays the last list read asked (lowercased).
+    /// When its 10002 comes in later with others, the list is read again.
+    private var listReadFrom = Set<String>()
     private var lifecycle = Set<AnyCancellable>()
 
     typealias SubRole = GroupSubRole
@@ -123,6 +126,12 @@ final class GroupService: ObservableObject {
             ConfigService.shared.activeAccountSwitches
                 .sink { [weak self] _ in self?.load(account: ConfigService.shared.activeAccountHexPubkey) }
                 .store(in: &lifecycle)
+            // The account's 10002 came in (or changed) after the list was
+            // read: read the list again where the account keeps it.
+            NostrService.shared.$outboxRelays
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] _ in self?.ownRelaysMayHaveChanged() }
+                .store(in: &lifecycle)
             #if os(iOS)
             // Back in front: sockets the system dropped come back now, not at the next backoff step.
             NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)
@@ -160,6 +169,7 @@ final class GroupService: ObservableObject {
         relayStates.removeAll()
         publishedList = nil
         listLoaded = false
+        listReadFrom.removeAll()
         account = next
         entries = []
         updateRelayKeys()
@@ -170,13 +180,38 @@ final class GroupService: ObservableObject {
 
     static let accountChanged = "You switched accounts."
 
+    private func ownRelaysMayHaveChanged() {
+        guard !account.isEmpty else { return }
+        let own = Set(NostrService.ownListRelays(for: account).map { $0.lowercased() })
+        guard !own.isEmpty, !own.isSubset(of: listReadFrom) else { return }
+        listReadFrom.formUnion(own)
+        Task { await refreshList() }
+    }
+
     /// Reads the account's newest kind 10009 from its own relays and shows it,
     /// with this device's joins and leaves on top. A failed read keeps the saved rows.
     func refreshList() async {
         let gen = generation, me = account
         guard !me.isEmpty else { return }
         let config = ConfigService.shared.config
-        let relays = Array(Set(NostrService.ownListRelays(for: me) + config.activeBlastrRelays + config.activeFeedRelays))
+        var own = NostrService.ownListRelays(for: me)
+        if own.isEmpty {
+            // No 10002 here yet (a fresh launch): look it up first, as Android
+            // does, so the list is read where the account keeps it. Without it
+            // only the default relays were asked, and an old empty copy there
+            // won (Tory e481a243 + ea31e156).
+            if let list = await NostrService.shared.fetchNewestReplaceable(
+                kind: 10002, for: me, alsoAsk: Array(config.readRelays.prefix(3)) + NostrService.profileIndexRelays) {
+                guard gen == generation else { return }
+                NostrService.shared.applyRelayList(ProfileRepository.parseRelayListTags(list.tags),
+                                                   pubkey: list.pubkey, createdAt: list.created_at)
+                own = NostrService.ownListRelays(for: me)
+            }
+            guard gen == generation else { return }
+        }
+        listReadFrom = Set(own.map { $0.lowercased() })
+        let relays = GroupList10009.readRelays(own: own, write: config.activeBlastrRelays,
+                                               read: config.readRelays, profile: NostrService.profileIndexRelays)
         let found = await NostrService.shared.fetchEvents(
             filter: ["kinds": [GroupKinds.simpleGroupsList], "authors": [me], "limit": 3], from: relays)
         guard gen == generation else { return }
@@ -184,7 +219,11 @@ final class GroupService: ObservableObject {
             GroupWireEvent(id: $0.id, pubkey: $0.pubkey, createdAt: Int($0.created_at), kind: $0.kind, tags: $0.tags, content: $0.content)
         }
         var store = GroupListStore.load(account: me)
-        if let newest = GroupList10009.newest(wire, author: me) {
+        // A read that finished first (an earlier launch's, or one before the
+        // 10002 came in) may have held a newer copy: never step back to an older one.
+        // (Android refreshList does the same.)
+        if let newest = GroupList10009.newest(wire, author: me),
+           publishedList.map({ GroupList10009.newest([newest, $0], author: me) == newest }) ?? true {
             publishedList = newest
             store.remote = GroupList10009.entries(of: newest, allowLoopbackWS: Self.allowLoopback)
             GroupListStore.save(store, account: me)
