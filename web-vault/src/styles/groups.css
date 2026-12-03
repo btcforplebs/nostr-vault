@@ -29,13 +29,14 @@
 /* Beside the list on a wide window the shell has its own ‹ Back. */
 .desk-pane .group-screen .group-back { display: none; }
 
-/* Messages tabs (Logen 12-03): Direct | Groups at the top, a dot on a tab with unread; Join a group heads Groups. */
-.messages-tabs { margin: 4px 0 8px; }
-.messages-tabs button { position: relative; }
+/* Messages tabs (Logen 12-03): Direct | Groups is the Feed's top-left pill (feeds.css feed-mode-*), a dot on a tab with
+   unread (on the pill's icon while the other tab has some); Join a group heads Groups. */
+.messages-tabs .feed-mode-icon { position: relative; }
+.messages-tabs .feed-mode-icon .messages-tab-dot { position: absolute; top: 1px; right: 0; margin: 0; }
 .messages-tab-dot { display: inline-block; width: 8px; height: 8px; margin-left: 6px; border-radius: 50%; background: var(--accent); vertical-align: middle; }
-.groups-section:first-child, .messages-tabs + .groups-section { margin-top: 0; }
+.groups-section:first-child, .dm-head + .groups-section { margin-top: 0; }
 .groups-join-top { margin: 0 var(--gutter) 10px; }
 .groups-join-btn { width: 100%; min-height: 44px; font-weight: 600; }
-.messages-pane > .messages-tabs { margin: 0; flex: none; }
+.messages-pane > .messages-tabs { flex: none; align-self: flex-start; margin: 10px var(--gutter) 0; }
 .messages-groups { flex: 1; min-height: 0; overflow-y: auto; padding-top: 10px; }
 .messages-host[hidden] { display: none; }

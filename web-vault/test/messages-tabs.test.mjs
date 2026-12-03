@@ -73,3 +73,18 @@ test("both Messages surfaces wear the tabs: the phone screen and the desktop nap
   for (const src of [phone, desk]) assert.match(src, /<MessagesTabs tab=\{tab\} onPick=\{pickTab\} unread=\{\{ direct: total > 0, groups: unreadGroups.size > 0 \}\} \/>/)
   assert.match(desk, /hidden=\{tab !== "direct"\}/, "the napplet stays up, hidden, behind Groups")
 })
+
+test("Direct | Groups is the Feed's top-left picker: a pill and a menu, where the title was (Logen 12-03)", () => {
+  const tabs = readFileSync(new URL("../src/components/MessagesTabs.jsx", import.meta.url), "utf8")
+  const phone = readFileSync(new URL("../src/screens/MessagesScreen.jsx", import.meta.url), "utf8")
+  // The Feed picker's own classes, so the two look the same (feeds.css) and fold the same on a phone (chrome-fold.css).
+  for (const c of ["feed-mode-menu", "feed-mode-pill", "feed-mode-icon", "feed-mode-name", "feed-mode-chevron", "feed-mode-list"]) assert.match(tabs, new RegExp(`class="${c}[ "]`), c)
+  assert.match(tabs, /role="menuitemradio"/)
+  assert.doesNotMatch(tabs, /class="segmented/, "no longer a segmented bar under the header")
+  // In the header, first after the Requests back link, in place of the Messages title; Requests keeps its title.
+  const head = phone.slice(phone.indexOf("<header class={showRequests"), phone.indexOf("</header>"))
+  assert.match(head, /showRequests \? <h2>Requests<\/h2> : <MessagesTabs /)
+  assert.doesNotMatch(phone, /<h2>\{showRequests \? "Requests" : "Messages"\}<\/h2>/)
+  assert.equal(phone.split("<MessagesTabs ").length - 1, 1, "drawn once, in the header")
+  assert.match(head, /"screen-head dm-head feed-head"/, "the Feed header's look")
+})

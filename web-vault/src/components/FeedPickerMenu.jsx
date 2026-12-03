@@ -48,8 +48,8 @@ export const Icon = ({ d, size = 18 }) => (
     stroke-linejoin="round" aria-hidden="true"><path d={d} /></svg>
 )
 
-/** Closes a popup on a tap outside `ref` or on Escape, while `open`. */
-function useDismiss(open, setOpen, ref) {
+/** Closes a popup on a tap outside `ref` or on Escape, while `open`. The Messages picker uses it too (MessagesTabs.jsx). */
+export function useDismiss(open, setOpen, ref) {
   useEffect(() => {
     if (!open) return
     const away = e => { if (!ref.current?.contains(e.target)) setOpen(false) }

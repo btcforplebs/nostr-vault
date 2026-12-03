@@ -58,8 +58,9 @@ test("Requests is a tray button at the top right with no count, not a row under 
   assert.match(src("styles/dms.css"), /\.dm-head-actions \{[^}]*margin-left: auto;/)
 })
 
-test("headers: Messages (a tab now, no Vault menu) shows its title; the compose sheet's is for screen readers; titles never wrap into buttons", () => {
-  assert.match(src("screens/MessagesScreen.jsx"), /<h2>\{showRequests \? "Requests" : "Messages"\}<\/h2>/)
+test("headers: Messages (a tab now, no Vault menu) leads with its Direct | Groups picker and Requests with its title; the compose sheet's is for screen readers; titles never wrap into buttons", () => {
+  // Logen 12-03: the picker took the "Messages" title's place, top left as the Feed's (messages-tabs.test.mjs).
+  assert.match(src("screens/MessagesScreen.jsx"), /\{showRequests \? <h2>Requests<\/h2> : <MessagesTabs /)
   assert.match(src("screens/ComposeScreen.jsx"), /<h2 class="sr-only">\{title\}<\/h2>/)
   assert.match(src("styles/compose.css"), /\.compose-post \{ grid-column: 3;/, "Post stays at the right with the title out of the grid")
   const app = src("styles/app.css")
