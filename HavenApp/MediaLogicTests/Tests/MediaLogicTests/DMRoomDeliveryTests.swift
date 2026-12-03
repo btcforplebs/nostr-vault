@@ -48,4 +48,11 @@ final class DMRoomDeliveryTests: XCTestCase {
         XCTAssertEqual(DMRoomDelivery.text(missed: ["Bob", "Carol", "Dan"], why: DMDelivery.noneTookIt(2)),
                        "Not delivered to Bob and 2 others: none of their 2 relays took it.")
     }
+
+    /// #2948 MUST 2: after a relaunch a room message offers Remove only.
+    func testRetryInARoomOnlyWhileTheMissedListIsKnown() {
+        XCTAssertTrue(DMRoomDelivery.mayRetry(inRoom: true, hasResend: true))
+        XCTAssertFalse(DMRoomDelivery.mayRetry(inRoom: true, hasResend: false))
+        XCTAssertTrue(DMRoomDelivery.mayRetry(inRoom: false, hasResend: false))
+    }
 }

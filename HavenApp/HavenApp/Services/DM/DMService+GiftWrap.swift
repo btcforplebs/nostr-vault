@@ -123,10 +123,11 @@ extension DMService {
                 // If this is our own message returning from the relay, replace the
                 // optimistic placeholder (which has a UUID id) with the real event.
                 if isFromMe {
-                    // However long the signer took (DMEchoMatch, B12).
+                    // However long the signer took (DMEchoMatch, B12), and
+                    // only the bubble this very wrap was sent for.
+                    let sentFor = sentSelfWrapIds[event.id]
                     if let msgIdx = conversations[idx].messages.lastIndex(where: {
-                        DMEchoMatch.isEcho(id: $0.id, isFromMe: $0.isFromMe, isFailed: $0.isFailed,
-                                           content: $0.content, echoContent: content)
+                        DMEchoMatch.isEcho(id: $0.id, isFromMe: $0.isFromMe, isFailed: $0.isFailed, sentFor: sentFor)
                     }) {
                         conversations[idx].messages[msgIdx] = message
                         seenGiftWrapIds.insert(event.id)

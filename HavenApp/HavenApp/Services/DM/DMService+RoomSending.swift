@@ -71,21 +71,29 @@ extension DMService {
                                 timestamp: Date(), isFromMe: true, sendState: .sending)
         addSentMessage(message, to: room)
         let resend: ([String]) async throws -> Void = { [weak self] missed in
+            // The same rumor time, so the retry is the same rumor the
+            // others already hold (one id for the message everywhere).
             try await self?.sendRoomDM(content: content, room: room, rumorKind: rumorKind, fileTags: fileTags,
-                                       shown: shown, only: missed)
+                                       shown: shown, rumorTimestamp: stamp, only: missed)
         }
         resends[message.id] = { try await resend(recipients) }
         if sentSelfWrapIds.count > 500 { sentSelfWrapIds.removeAll() }
-        sentSelfWrapIds.insert(selfWrap.id)
+        sentSelfWrapIds[selfWrap.id] = message.id
         let ownRelays = ownDMInboxRelays()
 
         // ── Step 3: each member's relays; your copy once all took it ──
         Task { [weak self] in
             guard let self else { return }
-            var lookups: [(member: String, relays: [String])] = []
-            for recipient in recipients {
-                lookups.append((recipient, await self.fetchRecipientDMRelays(recipient)))
+            // All at once: each can wait 4 s for a list not cached yet.
+            let found = await withTaskGroup(of: (String, [String]).self) { group in
+                for recipient in recipients {
+                    group.addTask { (recipient, await self.fetchRecipientDMRelays(recipient)) }
+                }
+                var out: [String: [String]] = [:]
+                for await (member, relays) in group { out[member] = relays }
+                return out
             }
+            let lookups = recipients.map { (member: $0, relays: found[$0] ?? []) }
             let answer = self.beginRoomDelivery(
                 messageId: message.id, conversation: room, account: ownHexPubkey,
                 relayCounts: lookups.map { ($0.member, $0.relays.count) }, resend: resend

@@ -6,7 +6,7 @@ import UIKit
 
 extension DMService {
     func isOwnSentWrap(_ eventId: String) -> Bool {
-        sentSelfWrapIds.contains(eventId)
+        sentSelfWrapIds[eventId] != nil
     }
 
     /// The conversation holding the message decrypted from event `eventId`

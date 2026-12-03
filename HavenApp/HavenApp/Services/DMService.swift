@@ -270,10 +270,11 @@ class DMService: ObservableObject {
     /// message already in front of the user can stay quiet.
     var visibleConversation: String?
 
-    /// Ids of the self-copy wraps this device sent. Every DM you send also
-    /// wraps a copy to yourself; this is how its notification is recognised
-    /// without decrypting it (a NIP-46 signer may not answer in time).
-    var sentSelfWrapIds = Set<String>()
+    /// The self-copy wraps this device sent, by wrap id, to the bubble each
+    /// was sent for. Every DM you send also wraps a copy to yourself; this is
+    /// how its notification is recognised without decrypting it (a NIP-46
+    /// signer may not answer in time), and which bubble its echo replaces.
+    var sentSelfWrapIds: [String: String] = [:]
 
     /// Your messages still waiting on their relays' answers, by message id
     /// (DMService+SendStatus).

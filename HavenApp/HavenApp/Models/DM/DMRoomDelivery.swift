@@ -64,6 +64,11 @@ struct DMRoomDelivery {
         return outcome
     }
 
+    /// Whether Try again is offered. In a group chat only while this run
+    /// still knows whom the message missed; otherwise it would go to everyone
+    /// again (Remove only).
+    static func mayRetry(inRoom: Bool, hasResend: Bool) -> Bool { !inRoom || hasResend }
+
     /// "Not delivered to Bob: …" / "Not delivered to Bob and 2 others: …".
     /// `why` is DMDelivery's text, which starts "Not delivered: ".
     static func text(missed names: [String], why: String) -> String {
