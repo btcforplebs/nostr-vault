@@ -7,6 +7,8 @@ import { AuthorName } from "./NoteCard.jsx"
 import { forgetGroup, leaveGroup } from "../net/groups.js"
 import { canonicalId } from "../net/group-ref.js"
 import { GroupFace } from "./GroupsSection.jsx"
+import { GroupAdminTools, RemoveMemberButton } from "./GroupAdminTools.jsx"
+import { isGroupAdmin } from "../net/group-admin.js"
 
 /** Members as the info shows them: admins first (with their roles), then everyone else. null: hidden by the relay. */
 export function memberRows(st) {
@@ -23,6 +25,8 @@ export function GroupInfo({ ctx, groupRef: ref, st, inGroup, canSign, onLeft }) 
   const follows = new Set(ctx.account?.follows ?? [])
   const name = st?.info?.name ?? ref.id
   const rows = memberRows(st)
+  // Admin tools only for an account in the relay-signed 39001 (net/groups.js keeps no other).
+  const admin = inGroup && canSign && isGroupAdmin(st, ctx.session.pubkey)
   const leave = async () => {
     setBusy(true); setErr("")
     const r = await leaveGroup(ref)
@@ -49,9 +53,11 @@ export function GroupInfo({ ctx, groupRef: ref, st, inGroup, canSign, onLeft }) 
             <li key={r.pubkey}>
               <a href={`#/profile/${r.pubkey}`}><Avatar pubkey={r.pubkey} size={28} load={follows.has(r.pubkey)} /><AuthorName pubkey={r.pubkey} /></a>
               {r.roles.length > 0 && <span class="group-role small">{r.roles.join(", ")}</span>}
+              {admin && r.pubkey !== ctx.session.pubkey && <RemoveMemberButton groupRef={ref} pubkey={r.pubkey} />}
             </li>
           ))}
         </ul>}
+      {admin && <GroupAdminTools ctx={ctx} groupRef={ref} st={st} onDeleted={onLeft} />}
       {inGroup && canSign && (asking
         ? <div class="mod-row">
           <span class="small">Leave {name}?</span>

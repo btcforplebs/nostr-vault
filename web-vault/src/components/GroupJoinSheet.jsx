@@ -5,9 +5,13 @@ import { useState } from "preact/hooks"
 import { Dialog } from "./Moderation.jsx"
 import { groupRefOptions, joinGroup } from "../net/groups.js"
 import { GROUP_REF_ERRORS, groupRef, parseGroupRef } from "../net/group-ref.js"
+import { parseInviteLink } from "../net/group-admin.js"
 
 /** The typed fields -> { ref } or { error: a sentence }. `opts` (allowLoopback) is net/groups.js's test switch. */
 export function typedGroup({ link, relay, id, apart }, opts) {
+  // An invite shared from a group's admin tools: its link carries the group and the code.
+  const inv = !apart && parseInviteLink(link, opts)
+  if (inv) return { ref: inv.ref, code: inv.code }
   const r = apart ? groupRef(/^[a-z]+:\/\//i.test(relay.trim()) ? relay : `wss://${relay.trim()}`, id, opts) : parseGroupRef(link, opts)
   return r.ref ? r : { error: GROUP_REF_ERRORS[r.error] ?? GROUP_REF_ERRORS.notAGroup }
 }
@@ -27,7 +31,7 @@ export function GroupJoinSheet({ onClose, onJoined, join = joinGroup, opts = gro
     const t = typedGroup({ link, relay, id, apart }, opts)
     if (t.error) return setErr(t.error)
     setBusy(true); setErr("")
-    const r = await join(t.ref, code)
+    const r = await join(t.ref, code.trim() || t.code || "")
     setBusy(false)
     if (r.state === "joined") onJoined(t.ref)
     else setErr(r.reason)

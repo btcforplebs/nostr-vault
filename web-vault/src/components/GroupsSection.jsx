@@ -8,6 +8,7 @@ import { lastPreview } from "../net/dms.js"
 import { groupPreviewText } from "../net/group-photo.js"
 import { ago } from "./time.js"
 import { GroupJoinSheet } from "./GroupJoinSheet.jsx"
+import { GroupCreateSheet } from "./GroupCreateSheet.jsx"
 import { useUnreadGroups } from "./MessagesTabs.jsx"
 
 /** What net/groups.js knows now, redrawn on every change. */
@@ -43,12 +44,13 @@ export function GroupsSection({ ctx }) {
   const g = useGroups()
   const unread = useUnreadGroups(g)
   const [joining, setJoining] = useState(false)
+  const [creating, setCreating] = useState(false)
   if (!g.me || g.me !== ctx.session.pubkey) return null
   return (
     <section class="groups-section" aria-label="Groups">
       {/* The tab above names the list; the heading stays for screen readers. */}
       <h3 class="sr-only">Groups</h3>
-      {g.canSign && <div class="groups-join-top"><button type="button" class="groups-join-btn" onClick={() => setJoining(true)}>+ Join a group</button></div>}
+      {g.canSign && <div class="groups-join-top"><button type="button" class="groups-join-btn" onClick={() => setJoining(true)}>+ Join a group</button><button type="button" class="groups-join-btn" onClick={() => setCreating(true)}>+ New group</button></div>}
       {!g.entries.length && (
         <p class="status-line muted small">{g.listLoaded ? "You're not in any groups yet." : "Looking for your groups…"}{g.canSign && g.listLoaded ? " Join one with its link." : ""}</p>
       )}
@@ -68,6 +70,7 @@ export function GroupsSection({ ctx }) {
           </a>
         )
       })}
+      {creating && <GroupCreateSheet ctx={ctx} onClose={() => setCreating(false)} onCreated={ref => { setCreating(false); location.hash = groupHash(ref) }} />}
       {joining && <GroupJoinSheet onClose={() => setJoining(false)} onJoined={ref => { setJoining(false); location.hash = groupHash(ref) }} />}
     </section>
   )

@@ -24,6 +24,7 @@ import {
 } from "./group-ref.js"
 import { listEntries, loadGroupStore, saveGroupStore, writeGroupList } from "./groups-list.js"
 import { voiceParticipants, voiceSupport } from "./groups-voice.js"
+import { ADMIN_KINDS, deletedIds, moderationFilter } from "./group-admin.js"
 
 /** How long a send or leave (10 s) and a join (20 s: the relay answers, then writes its 9000) wait. Tests shorten them. */
 export const groupTimings = { send: 10_000, join: 20_000, connect: 5_000, backoffMax: 60_000, nip11: 3_000 }
@@ -94,7 +95,8 @@ export function joinMachine() {
 
 // `voice`: the room from the relay-signed 39000 (groups-voice.js voiceSupport), null until one arrives; `voiceHere`: the
 // pubkeys of the relay-signed 39004, null until one arrives.
-const blankGroup = () => ({ messages: [], reactions: new Map(), reactionDeletes: new Map(), info: null, admins: null, members: null, loaded: false, metadataLoaded: false, problem: "", voice: null, voiceHere: null })
+// `metadataTags`: the tags of the relay-signed 39000, so an admin edit (a full 9002) keeps what it doesn't change.
+const blankGroup = () => ({ metadataTags: null, messages: [], reactions: new Map(), reactionDeletes: new Map(), info: null, admins: null, members: null, loaded: false, metadataLoaded: false, problem: "", voice: null, voiceHere: null })
 let S = fresh("")
 function fresh(me) {
   return {
@@ -245,7 +247,7 @@ function watch(ref, content) {
   group(ref)
   const has = role => [...l.subs.values()].some(s => s.role === role && groupKey(s.ref) === k)
   if (!has("metadata")) subscribe(l, ref, "metadata", metadataFilters(ref))
-  if (content && !has("content")) subscribe(l, ref, "content", [contentFilter(ref), reactionFilter(ref)])
+  if (content && !has("content")) subscribe(l, ref, "content", [contentFilter(ref), reactionFilter(ref), moderationFilter(ref)])
   open(l)
 }
 
@@ -439,7 +441,7 @@ const relayKnown = url => !!S.signers.get(url)?.pk
 function receive(ev, s) {
   const ref = s.ref, g = group(ref)
   // A keyless relay's 39000 still names the group (display only); nothing else of its own is believed.
-  if (ev.kind !== GROUP_KINDS.chat && ev.kind !== GROUP_KINDS.reaction && ev.kind !== GROUP_KINDS.deletion && !fromRelay(ev, ref.relay) && !(ev.kind === GROUP_KINDS.metadata && !relayKnown(ref.relay))) return
+  if (ev.kind !== GROUP_KINDS.chat && ev.kind !== GROUP_KINDS.reaction && ev.kind !== GROUP_KINDS.deletion && ev.kind !== ADMIN_KINDS.deleteEvent && !fromRelay(ev, ref.relay) && !(ev.kind === GROUP_KINDS.metadata && !relayKnown(ref.relay))) return
   switch (ev.kind) {
     case GROUP_KINDS.chat: {
       const m = s.role === "content" && groupMessage(ev, ref, S.me)
@@ -464,7 +466,10 @@ function receive(ev, s) {
       break
     }
     case GROUP_KINDS.metadata: {
-      const info = groupInfo(ev, ref); if (info) g.info = info
+      // An older 39000 (a REQ asked again answers with what the relay stored) never replaces a newer one.
+      if (ev.created_at < (g.metadataAt ?? 0)) return
+      const info = groupInfo(ev, ref); if (info) { g.info = info; g.metadataAt = ev.created_at }
+      if (info && fromRelay(ev, ref.relay)) g.metadataTags = ev.tags
       // The voice room only from the relay's own key (a keyless relay's 39000 names the group, nothing more).
       const voice = voiceSupport(ev, ref, S.signers.get(ref.relay)?.pk); if (voice) g.voice = voice
       break
@@ -473,6 +478,12 @@ function receive(ev, s) {
     case GROUP_KINDS.admins: { const a = groupMembers(ev, ref); if (a) g.admins = a; break }
     case GROUP_KINDS.members: { const m = groupMembers(ev, ref); if (m) g.members = m; confirmJoins(ev, ref); break }
     case GROUP_KINDS.putUser: confirmJoins(ev, ref); break
+    // An admin's (or the relay's) message delete: those messages leave the chat (group-admin.js deletedIds).
+    case ADMIN_KINDS.deleteEvent: {
+      const ids = s.role === "content" ? deletedIds(ev, ref, g.admins, S.signers.get(ref.relay)?.pk) : []
+      if (!dropMessages(g, ids)) return
+      break
+    }
     default: return
   }
   emit()
@@ -480,8 +491,10 @@ function receive(ev, s) {
 
 // ---- Sending ----
 
-/** Signs as the account the action started under; null if the signer declined or the account changed meanwhile. */
-async function sign(kind, content, tags) {
+/** Signs as the account the action started under; null if the signer declined or the account changed meanwhile.
+ *  `startGen`: the account generation the action began in; a switch since then signs nothing (Tron #3017 MUST). */
+async function sign(kind, content, tags, startGen = S.gen) {
+  if (startGen !== S.gen) return null
   const me = S.me, gen = S.gen, ctx = S.ctx
   const template = { kind, content, tags, created_at: now() }
   try {
@@ -689,6 +702,33 @@ export function forgetGroup(ref) {
   for (const [id, o] of S.outgoing) if (groupKey(o.ref) === k) S.outgoing.delete(id)
   apply(S.store.shown)
   writeList()
+}
+
+// ---- For groups-admin.js (create and admin tools) ----
+
+const dropMessages = (g, ids) => { const n = g.messages.length; if (ids.length) g.messages = g.messages.filter(m => !ids.includes(m.id)); return g.messages.length !== n }
+
+/** The pieces groups-admin.js builds create and the admin tools from; nothing else should use them. */
+export const groupAdminKit = {
+  canSign, sign, gen: () => S.gen, me: () => S.me, state: ref => S.groups.get(groupKey(ref)) ?? null,
+  /** Publishes a signed admin event to `ref`'s relay -> { state: "sent" } | { state: "failed", reason }. `strict`: a
+   *  `duplicate:` is a refusal (pyramid answers a 9007 for an id it has, or had, with "duplicate: group already exists"). */
+  publish: (ref, ev, { strict = false } = {}) => run(ref.relay, ev, groupTimings.send, {
+    answered: r => strict && !r.ok && isDuplicate(r.message) ? { state: "failed", reason: relayReason(r.message) } : sendOutcome(r, ref),
+    expire: () => ({ state: "failed", reason: TIMED_OUT }),
+  }),
+  /** Signs in to `url` like a join in progress (a create needs AUTH before the group exists); -> release(). */
+  hold(url) {
+    const gen = S.gen, j = S.joining.get(url) ?? { n: 0, keys: [] }
+    j.n++; S.joining.set(url, j); updateRelayKeys()
+    return () => { if (gen !== S.gen) return; j.n--; if (!j.n && S.joining.get(url) === j) S.joining.delete(url); updateRelayKeys(); closeIdleLinks() }
+  },
+  /** A group the relay just made for us: on the rows and in the 10009 at once. */
+  added(ref, name) { S.store.joined({ ref, name: name || null }); saveGroupStore(S.me, S.store); apply(S.store.shown); writeList() },
+  /** Asks the relay for the group again (after a create or an edit). */
+  reopen: ref => reopen(ref),
+  dropMessages: (ref, ids) => { if (dropMessages(group(ref), ids)) emit() },
+  forget: ref => forgetGroup(ref),
 }
 
 /** Tests: forget everything. */
