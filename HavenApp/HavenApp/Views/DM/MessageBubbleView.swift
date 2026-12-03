@@ -26,6 +26,11 @@ struct MessageBubbleView: View {
     /// Reactions on it (kind 7), and the account's pubkey to mark its own.
     var reactions: [ReactionGrouping.Group] = []
     var me: String = ""
+    /// Long-press to react (MessageReactionMenu): your own reactions on it,
+    /// and what picking or removing one does. Nil: no menu.
+    var myReactions: [MessageReaction] = []
+    var onReact: ((ReactionPick) -> Void)? = nil
+    var onUnreact: ((MessageReaction) -> Void)? = nil
 
     /// The text with its links marked; on a sent (purple) bubble they are
     /// underlined white rather than tinted, so they still read as links.
@@ -173,6 +178,9 @@ struct MessageBubbleView: View {
                         }
                     }
                 )
+                .messageReactionMenu(enabled: onReact != nil && message.rumorId != nil && message.sendState == nil,
+                                     copyText: parts.text, mine: myReactions,
+                                     onPick: { onReact?($0) }, onRemove: { onUnreact?($0) })
                 .messageReactionChips(reactions, me: me, fromMe: message.isFromMe)
 
                 DMSendStatusLine(message: message, canRetry: canRetry, onRetry: onRetry, onRemove: onRemove)

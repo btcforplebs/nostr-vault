@@ -89,7 +89,7 @@ class DMService: ObservableObject {
     /// Reactions whose conversation has no message here yet (wraps open
     /// newest first, so a reaction can come before its message), by
     /// conversation id. Moved onto the conversation once it exists.
-    var parkedReactions: [String: [MessageReaction]] = [:]
+    var parkedReactions: [String: MessageReactionSet] = [:]
 
     /// Gift wraps the signer did not open, by id, waiting for another try.
     /// A failure used to leave the id in `seenGiftWrapIds`, so the wrap was

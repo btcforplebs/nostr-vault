@@ -135,6 +135,7 @@ struct GroupRef: Hashable, Codable {
 enum GroupKinds {
     static let chat = 9
     static let reaction = 7
+    static let deletion = 5
     static let putUser = 9000
     static let removeUser = 9001
     static let joinRequest = 9021

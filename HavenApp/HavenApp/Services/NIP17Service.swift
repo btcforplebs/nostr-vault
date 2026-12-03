@@ -268,16 +268,23 @@ enum NIP17Service {
     typealias Opened = (senderPubkey: String, content: String, timestamp: Date, rumorTags: [[String]],
                         kind: Int, rumorId: String)
 
-    /// The rumor kinds a chat shows: messages and reactions. Anything else
-    /// does not open (and is remembered as unreadable).
+    /// The rumor kinds a chat reads: messages, reactions and a delete taking
+    /// a reaction back (kind 5). Anything else does not open (and is
+    /// remembered as unreadable).
     static func shownContent(of rumor: DMRumor) -> String? {
-        if rumor.kind == 7 { return rumor.content }
+        if rumor.kind == 7 || rumor.kind == 5 { return rumor.content }
         return DMFile.messageContent(kind: rumor.kind, content: rumor.content, tags: rumor.tags)
     }
 
     private static func rumorID(_ rumor: DMRumor) throws -> String {
         try computeEventID(pubkey: rumor.pubkey, createdAt: rumor.created_at, kind: rumor.kind,
                            tags: rumor.tags, content: rumor.content)
+    }
+
+    /// The id the rumor `createGiftWrap` builds from these will have
+    /// (its tags are the p tags, then the rest), so a sender can keep it.
+    static func rumorID(pubkey: String, createdAt: Int64, kind: Int, tags: [[String]], content: String) throws -> String {
+        try computeEventID(pubkey: pubkey, createdAt: createdAt, kind: kind, tags: tags, content: content)
     }
 
     /// Async variant of unwrapGiftWrap that supports NIP-46 remote decryption.

@@ -22,5 +22,7 @@ extension MessageBubbleView: Equatable {
             && lhs.mentionNames == rhs.mentionNames
             && lhs.reactions == rhs.reactions
             && lhs.me == rhs.me
+            && lhs.myReactions == rhs.myReactions
+            && lhs.message.rumorId == rhs.message.rumorId
     }
 }

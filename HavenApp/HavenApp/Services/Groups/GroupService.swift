@@ -399,6 +399,11 @@ final class GroupService: ObservableObject {
                   let reaction = MessageReaction(id: event.id, pubkey: event.pubkey, content: event.content,
                                                  tags: event.tags, createdAt: Int64(event.createdAt)) else { return }
             states[ref]?.reactions.insert(reaction)
+        case GroupKinds.deletion:
+            // Only a reaction's own author can take it back (MessageReactionSet.delete).
+            guard role == .content, event.firstTagValue("h") == ref.groupId else { return }
+            let ids = event.tags.filter { $0.count >= 2 && $0[0] == "e" }.map { $0[1] }
+            states[ref]?.reactions.delete(ids, by: event.pubkey, at: Int64(event.createdAt))
         case GroupKinds.metadata:
             if let info = GroupInfo(event: event, ref: ref) { states[ref]?.info = info }
             receiveVoice(event, ref: ref, relayKey: sockets[ref.relayURL]?.relayKey ?? .unknown)

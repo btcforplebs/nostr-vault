@@ -52,10 +52,22 @@ enum GroupFrames {
         return filter
     }
 
-    /// Reactions (kind 7) to the chat, in the same REQ as the chat but a
-    /// filter of their own, so they never use up the message history's limit.
+    /// Reactions (kind 7) to the chat and deletes taking them back (kind 5),
+    /// in the same REQ as the chat but a filter of their own, so they never
+    /// use up the message history's limit.
     static func reactionFilter(_ ref: GroupRef, limit: Int = 500) -> [String: Any] {
-        ["kinds": [GroupKinds.reaction], "#h": [ref.groupId], "limit": limit]
+        ["kinds": [GroupKinds.reaction, GroupKinds.deletion], "#h": [ref.groupId], "limit": limit]
+    }
+
+    /// A reaction to group message `messageId` by `author` (NIP-25 + NIP-29).
+    static func reactionTags(_ ref: GroupRef, messageId: String, author: String, emojiTag: [String]?, content: String) -> [[String]] {
+        [["h", ref.groupId], ["e", messageId], ["p", author], ["k", String(GroupKinds.chat)]]
+            + CustomEmoji.reactionTags(content: content, emojiTag: emojiTag)
+    }
+
+    /// Taking back our reaction `reactionId` (NIP-09, `h`-tagged for the group).
+    static func reactionDeleteTags(_ ref: GroupRef, reactionId: String) -> [[String]] {
+        [["h", ref.groupId], ["e", reactionId], ["k", String(GroupKinds.reaction)]]
     }
 
     /// Name, admins, members, and who is in the voice room (39004).
