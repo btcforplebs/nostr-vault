@@ -40,7 +40,7 @@ final class DMMessagesBatchTests: XCTestCase {
     /// B7: loading is not "No Messages Yet" / "Start a conversation".
     func testLoadingIsNotEmpty() throws {
         XCTAssertTrue(try source("HavenApp/Views/DMInboxView.swift")
-            .contains("} else if dmService.isLoading && dmService.conversations.isEmpty {\n            // Still coming in"))
+            .contains("} else if tab == .direct && dmService.isLoading && dmService.conversations.isEmpty {\n            // Still coming in"))
         XCTAssertTrue(try source("HavenApp/Views/DMThreadView.swift").contains("} else if messages.isEmpty && dmService.isLoading {"))
     }
 

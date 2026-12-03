@@ -14,6 +14,13 @@ struct DMInboxView: View {
     /// "Join a group" sheet, and the group it joined, pushed on arrival (A3).
     @State private var showingJoinGroup = false
     @State private var openedGroup: GroupRef?
+    @ObservedObject private var groupSeen = GroupSeenStore.shared
+    /// Direct | Groups, the last one picked (Logen 2026-12-03).
+    @AppStorage("messages.tab") private var tabRaw = MessagesTab.direct.rawValue
+    var tab: MessagesTab { MessagesTab.restored(tabRaw) }
+    private var tabBinding: Binding<MessagesTab> {
+        Binding(get: { tab }, set: { tabRaw = $0.rawValue })
+    }
 
     @State private var openedConversation: String?
     /// The conversation open in the right pane of the iPad's two-pane inbox.
@@ -48,6 +55,7 @@ struct DMInboxView: View {
 
     /// Opens a conversation: selected into the right pane, or pushed.
     private func open(_ pubkey: String) {
+        tabRaw = MessagesTab.direct.rawValue
         if usesTwoPane {
             selectedConversation = pubkey
         } else {
@@ -66,11 +74,30 @@ struct DMInboxView: View {
         .environmentObject(configService)
     }
 
+    /// The iPad two-pane list is showing (it carries its own tabs).
+    private var showsTwoPaneList: Bool {
+        guard usesTwoPane, !isSearching else { return usesTwoPane }
+        if tab == .direct && dmService.isLoading && dmService.conversations.isEmpty { return false }
+        return !(tab == .direct && dmService.visibleConversations.isEmpty && !showingRequestsInPane)
+    }
+
+    /// Changes when the account, its groups or which of them have loaded change.
+    private var loadedGroupsKey: [String] {
+        [groups.account] + groups.entries.filter { groups.states[$0.ref]?.loaded == true }.map(\.ref.canonicalId)
+    }
+
+    var tabBar: some View {
+        MessagesTabBar(selection: tabBinding,
+                       directUnread: dmService.totalUnreadCount > 0,
+                       groupsUnread: groupSeen.anyUnread(account: groups.account, groups: groups))
+    }
+
     private var isSearching: Bool { !DMSearch.normalizedQuery(searchText).isEmpty }
 
     /// The tray in the top-right: Requests pushed, or swapped into the iPad's left pane.
     private var requestsButton: some View {
         DMRequestsButton(isActive: usesTwoPane && showingRequestsInPane) {
+            tabRaw = MessagesTab.direct.rawValue
             if usesTwoPane { showingRequestsInPane.toggle() } else { showingRequests = true }
         }
     }
@@ -110,6 +137,7 @@ struct DMInboxView: View {
             .sheet(isPresented: $showingJoinGroup) {
                 GroupJoinSheet { ref in
                     DispatchQueue.main.async {
+                        tabRaw = MessagesTab.groups.rawValue
                         if usesTwoPane { selectedConversation = GroupInboxSection.tag(ref) } else { openedGroup = ref }
                     }
                 }
@@ -155,13 +183,6 @@ struct DMInboxView: View {
                         }
                         .help(String(localized: "dm.inbox.markAllRead"))
 
-                        Button(action: { showingJoinGroup = true }) {
-                            Image(systemName: "person.3")
-                                .font(.appSystem(size: 15, weight: .semibold))
-                                .foregroundColor(.accentText)
-                        }
-                        .accessibilityLabel("Join a group")
-
                         Button(action: { showingCompose = true }) {
                             Image(systemName: "square.and.pencil")
                                 .font(.appSystem(size: 16, weight: .semibold))
@@ -197,13 +218,6 @@ struct DMInboxView: View {
                                 .foregroundColor(.accentText)
                         }
                         .help(String(localized: "dm.inbox.markAllRead"))
-
-                        Button(action: { showingJoinGroup = true }) {
-                            Image(systemName: "person.3")
-                                .font(.appSystem(size: 14, weight: .semibold))
-                                .foregroundColor(.accentText)
-                        }
-                        .help("Join a group")
 
                         Button(action: { showingCompose = true }) {
                             Image(systemName: "square.and.pencil")
@@ -253,7 +267,18 @@ struct DMInboxView: View {
     @ViewBuilder
     private var dmContentView: some View {
         dmContentList
-            .safeAreaInset(edge: .top, spacing: 0) { signerWaitingBanner }
+            .safeAreaInset(edge: .top, spacing: 0) {
+                VStack(spacing: 0) {
+                    // iPad two-pane keeps the tabs over its list column.
+                    if !showsTwoPaneList { tabBar }
+                    if tab == .direct { signerWaitingBanner }
+                }
+            }
+            .onChange(of: tabRaw) { _, _ in if tab == .groups { showingRequestsInPane = false } }
+            // A group's history is taken as read the first time it loads.
+            .onChange(of: loadedGroupsKey, initial: true) { _, _ in
+                groupSeen.baselineLoaded(account: groups.account, groups: groups)
+            }
     }
 
     @ViewBuilder
@@ -267,11 +292,11 @@ struct DMInboxView: View {
                                         profiles: nostrService.profiles),
                 query: searchText,
                 selection: usesTwoPane ? $selectedConversation : nil)
-        } else if dmService.isLoading && dmService.conversations.isEmpty {
+        } else if tab == .direct && dmService.isLoading && dmService.conversations.isEmpty {
             // Still coming in: not "No Messages Yet" on launch, a switch or
             // while the relays don't answer (B7).
             DMInboxLoadingView()
-        } else if dmService.visibleConversations.isEmpty && groups.entries.isEmpty
+        } else if tab == .direct && dmService.visibleConversations.isEmpty
                     && !(usesTwoPane && (showingRequestsInPane || isSearching)) {
             GeometryReader { geometry in
                 ScrollView(.vertical, showsIndicators: false) {
@@ -339,6 +364,9 @@ struct DMInboxView: View {
         } else {
             ScrollViewReader { proxy in
             List {
+                if tab == .groups {
+                    GroupInboxSection(groups: groups) { showingJoinGroup = true }
+                } else {
                 ForEach(dmService.visibleConversations) { conversation in
                     NavigationLink(destination: DMThreadView(counterpartyPubkey: conversation.id)
                         .environmentObject(nostrService)
@@ -350,10 +378,10 @@ struct DMInboxView: View {
                     .listRowBackground(Color.platformSecondaryGroupedBackground)
                     .listRowSeparator(.hidden)
                 }
-                GroupInboxSection(groups: groups)
                 DMMutedWordsRow(dmService: dmService)
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
+                }
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
@@ -363,7 +391,8 @@ struct DMInboxView: View {
             }
             // Tapping the Messages tab again scrolls the inbox to its top.
             .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("MessagesScrollToTop"))) { _ in
-                guard let first = dmService.visibleConversations.first?.id else { return }
+                let first = tab == .groups ? GroupInboxSection.joinRowId : dmService.visibleConversations.first?.id
+                guard let first else { return }
                 withAnimation(Motion.scrollJump) { proxy.scrollTo(first, anchor: .top) }
             }
             }
@@ -440,7 +469,9 @@ extension DMInboxView {
     var twoPaneView: some View {
         HStack(spacing: 0) {
             // The tray swaps this column between the inbox and Requests;
-            // a search fills it with hits from both.
+            // a search fills it with hits from both. The tabs sit over it.
+            VStack(spacing: 0) {
+            tabBar
             if isSearching {
                 DMSearchResultsList(
                     hits: DMSearchHits.find(searchText, inbox: dmService.visibleConversations,
@@ -448,9 +479,11 @@ extension DMInboxView {
                                             profiles: nostrService.profiles),
                     query: searchText,
                     selection: $selectedConversation)
-                .frame(width: DMInboxMetrics.listWidth)
             } else {
                 List(selection: $selectedConversation) {
+                    if tab == .groups && !showingRequestsInPane {
+                        GroupInboxSection(groups: groups, selectable: true) { showingJoinGroup = true }
+                    } else {
                     Section {
                         ForEach(showingRequestsInPane ? dmService.requestConversations : dmService.visibleConversations) { conversation in
                             ConversationRow(conversation: conversation, nostrService: nostrService,
@@ -475,8 +508,6 @@ extension DMInboxView {
                                 .foregroundColor(.secondary)
                         }
                     }
-                    if !showingRequestsInPane {
-                        GroupInboxSection(groups: groups, selectable: true)
                     }
                 }
                 .listStyle(.plain)
@@ -484,8 +515,9 @@ extension DMInboxView {
                 .refreshable {
                     dmService.refresh()
                 }
-                .frame(width: DMInboxMetrics.listWidth)
             }
+            }
+            .frame(width: DMInboxMetrics.listWidth)
 
             Divider()
 

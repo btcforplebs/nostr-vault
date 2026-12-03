@@ -62,8 +62,14 @@ struct GroupChatView: View {
                 .frame(minWidth: 420, minHeight: 480)
                 #endif
         }
-        .onAppear { groups.start() }
+        .onAppear { groups.start(); markSeen() }
+        // Read while open: what arrives here never lights the Groups tab dot.
+        .onChange(of: state?.timeline.messages.last?.id) { _, _ in markSeen() }
         .onChange(of: isListed) { _, listed in if !listed { dismiss() } }
+    }
+
+    private func markSeen() {
+        GroupSeenStore.shared.markOpened(ref, account: groups.account, messages: state?.timeline.messages ?? [])
     }
 
     // MARK: - Messages
