@@ -127,10 +127,6 @@ pub fn filter(
                 let _ = s.send(pkt.clone());
             }
         } else if !own.contains(&src) {
-            // The open call's media goes to the call door, nowhere else.
-            if crate::call::take(src, &pkt) {
-                continue;
-            }
             if let Some(s) = &to_strangers {
                 let _ = s.send(pkt);
             }

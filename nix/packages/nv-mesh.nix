@@ -21,8 +21,8 @@ rustPlatform.buildRustPackage {
   cargoLock = {
     lockFile = ../../linux/mesh/Cargo.lock;
     outputHashes = {
-      # btcforplebs/fips at 1766de7b (fips#6: call grants, a punch for one accepted call): the same rev fips-v2-android and web-relay-vault pin.
-      "fips-mesh-0.5.3" = "sha256-ChUbzoWkKpfr80DKTmCKL7H4kPULxFaZAdq4hX+Lszw=";
+      # btcforplebs/fips at cc48a46c (fips#5: info log of how adopted traversal handshakes end): the same rev fips-v2-android and web-relay-vault pin.
+      "fips-mesh-0.5.3" = "sha256-IB98gxRUFbUieJB7UqLg+pVIXlf3o5CsHlVYvVxTupk=";
     };
   };
 
