@@ -51,6 +51,11 @@ class GiftWrapSenderGuardTest {
     }
 
     @Test
+    fun `a sealed kind 7 reaction is not a message`() {
+        assertFalse(NIP17Service.isAuthoredBySealer(seal(alice), rumor(alice, kind = 7)))
+    }
+
+    @Test
     fun `unparseable rumor is rejected`() {
         assertFalse(NIP17Service.isAuthoredBySealer(seal(alice), "not json"))
     }
