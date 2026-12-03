@@ -61,8 +61,8 @@ class DMSendSurvivesTest {
         every { CredentialStore.getNsec(any()) } returns null
         every { CredentialStore.getCredentialHexKey(any()) } returns null
         mockkObject(NIP17Service)
-        // Amber holding the seal until the test answers for it.
-        coEvery { NIP17Service.createGiftWrappedDMWithAmber(any(), any(), any(), any(), any()) } coAnswers { signer.await() }
+        // Amber holding the seal until the test answers for it. The rumor is any(): a send pins its time now.
+        coEvery { NIP17Service.createGiftWrappedDMWithAmber(any(), any(), any(), any(), any(), any()) } coAnswers { signer.await() }
 
         val config = MutableStateFlow(
             HavenConfig(
