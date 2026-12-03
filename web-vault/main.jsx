@@ -20,6 +20,7 @@ import { putProfile } from "./src/net/profiles.js"
 import { forgetAnswers } from "./src/net/search.js"
 import { setActionContext } from "./src/net/actions.js"
 import { setRelayAuth } from "./src/net/relay-auth.js"
+import { startGroups } from "./src/net/groups.js"
 import { setQuoteSource } from "./src/net/quotes.js"
 import { setMeshPeople } from "./src/net/fips-media.js"
 import { SetupBringOver } from "./src/screens/SetupBringOver.jsx"
@@ -128,6 +129,8 @@ function App() {
   useEffect(() => { setRelayAuth({ session, signer }) }, [session, signer])
   const [vault, setVault] = useState(null)
   const [account, setAccount] = useState(null)
+  // NIP-29 groups connect on sign-in, next to the DMs, not when a screen opens (groups rebuild W1, net/groups.js).
+  useEffect(() => { startGroups({ session, signer, account, vault }) }, [session, signer, account, vault])
   const [error, setError] = useState("")
   const mode = useDeskMode()
   setDeskLayout(mode !== "phone") // the desktop layout's screens are the napplets (plan step 11; not in a build with them off), before any screen reads it
