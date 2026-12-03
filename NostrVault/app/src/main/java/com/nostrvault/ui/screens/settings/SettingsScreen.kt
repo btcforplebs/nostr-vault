@@ -168,7 +168,6 @@ val SETTINGS_GROUPS: List<SettingsGroup> = listOf(
     )),
     SettingsGroup("Notifications", listOf(
         SettingsRow("Notifications", NostrVaultIcons.Notifications, SettingsTile.Red, Screen.NotificationSettings),
-        SettingsRow("Calls", androidx.compose.material.icons.Icons.Filled.Call, SettingsTile.Green, Screen.CallSettings),
     )),
     SettingsGroup("Relays", listOf(
         SettingsRow("Relays", NostrVaultIcons.SettingsRelays, SettingsTile.Haven, Screen.Relays),

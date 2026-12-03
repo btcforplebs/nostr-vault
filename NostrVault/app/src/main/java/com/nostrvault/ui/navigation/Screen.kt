@@ -120,7 +120,6 @@ sealed class Screen(val route: String) {
     data object FollowingBackup : Screen("settings/following_backup")
     data object ListBackup : Screen("settings/list_backup")
     data object NotificationSettings : Screen("settings/notifications")
-    data object CallSettings : Screen("settings/calls")
     /** Settings › Desktop Vaults (P7): every desktop Vault; replaced the one-slot "Desktop vault sync" page. */
     data object DesktopVaults : Screen("settings/desktop_vaults")
     data object DesktopVaultDetail : Screen("settings/desktop_vaults/vault?id={id}") {

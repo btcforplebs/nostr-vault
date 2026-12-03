@@ -34,14 +34,11 @@
          installs on camera-less devices (ChromeOS, some tablets). -->
     <uses-permission android:name="android.permission.CAMERA" />
 
-    <!-- Calls (NIP-AC, service/calls): the microphone, audio routing, and the
-         foreground service that keeps a call going with the app in the background. -->
+    <!-- Microphone, audio routing and a microphone foreground service: kept for
+         group voice rooms (1:1 calls were removed). -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
-    <!-- An incoming call's screen over the lock screen (falls back to a heads-up notification). -->
-    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-feature
         android:name="android.hardware.microphone"
         android:required="false" />
@@ -261,16 +258,6 @@
                 <action android:name="androidx.media3.session.MediaSessionService" />
             </intent-filter>
         </service>
-
-        <!-- A call in progress (service/calls/CallService): keeps the microphone
-             (and camera for video) while the app is in the background. -->
-        <service
-            android:name=".service.calls.CallService"
-            android:foregroundServiceType="microphone|camera"
-            android:exported="false" />
-        <receiver
-            android:name=".service.calls.CallActionReceiver"
-            android:exported="false" />
 
         <!-- Holds the foreground while RelayImportService imports notes;
              the relay service is stopped for the length of the import. -->

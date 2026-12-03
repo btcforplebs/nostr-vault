@@ -100,7 +100,6 @@ class MainActivity : FragmentActivity() {
     @Inject lateinit var relayImportService: com.nostrvault.service.RelayImportService
     @Inject lateinit var fipsMeshManager: FipsMeshManager
     @Inject lateinit var copyAccountsSync: com.nostrvault.fips.CopyAccountsSync
-    @Inject lateinit var callController: com.nostrvault.service.calls.CallController
 
     /** The one notification question's answer: push on only if allowed (NotificationAsk). */
     private val notificationPermissionLauncher =
@@ -204,7 +203,6 @@ class MainActivity : FragmentActivity() {
                     dmService.startIfNeeded()
                     // NIP-29 group relays connect at launch, next to the DMs (groups D2).
                     groupService.start()
-                    callController.start()
                 }
             }
 
@@ -325,8 +323,6 @@ class MainActivity : FragmentActivity() {
                             // The account's key went into memory only: say so, never fall back to the config file.
                             val ownerKeyNotSaved by configStore.ownerKeyNotSaved.collectAsState()
                             com.nostrvault.ui.components.OwnerKeyNotSavedDialog(ownerKeyNotSaved)
-                            // Calls (NIP-AC): the incoming call, the call screen, or the call bar; over everything.
-                            com.nostrvault.ui.screens.calls.CallOverlay()
                         }
                     }
                 }
@@ -540,8 +536,6 @@ class MainActivity : FragmentActivity() {
             dmService.syncOnForeground()
             // Group sockets that dropped come back now, not at the next backoff step.
             groupService.start()
-            // Calls ring on the same message inbox relays (NIP-AC, service/calls).
-            callController.start()
         }
     }
 
