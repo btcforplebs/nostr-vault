@@ -15,6 +15,17 @@ import { groupHost, groupKey } from "../net/group-ref.js"
 import { backToMessages } from "./ConversationScreen.jsx"
 import { markGroupSeen } from "../components/MessagesTabs.jsx"
 import { SECRET_KEY_BLOCKED, containsSecretKey } from "../net/secret-key-leak.js"
+import { fetchProfiles } from "../net/profiles.js"
+import { DEFAULT_RELAYS, PROFILE_RELAYS, uniq } from "../net/pool.js"
+
+/** At most this many members' names are loaded for a chat (a big group's 39002 can list thousands). */
+export const MEMBER_NAMES_MAX = 300
+/** Whose names a group chat loads: its members (39002), as a DM loads its room's members, so a member named in a
+ *  message (NoteText KnownMention) and the @ list show a name. Senders first: they are the ones on screen. */
+export function memberNamesWanted(st, max = MEMBER_NAMES_MAX) {
+  const senders = (st?.messages ?? []).map(m => m.from).reverse()
+  return uniq([...senders, ...(st?.members ?? []).map(m => m.pubkey)].filter(Boolean)).slice(0, max)
+}
 
 /** "wss://host'id" (net/group-ref.js groupKey) -> { relay, id }, or null. */
 export function refOfKey(key) {
@@ -44,6 +55,11 @@ export function GroupChatScreen({ ctx, groupKey: key }) {
   // Read up to the newest message while the chat is open: the Messages tabs' dot (MessagesTabs.jsx).
   const newest = st?.messages?.at(-1)?.at
   useEffect(() => { if (ref && newest) markGroupSeen(ctx.session.pubkey, groupKey(ref), newest) }, [key, newest])
+  const wanted = memberNamesWanted(st)
+  useEffect(() => {
+    if (!wanted.length || !ctx.vault) return
+    fetchProfiles(ctx.vault, wanted, uniq([...(ctx.account?.relays?.read ?? []), ...DEFAULT_RELAYS, ...PROFILE_RELAYS])).catch(() => {})
+  }, [key, wanted.join()])
   if (!ref) return <main class="screen"><p class="status-line error">That isn't a group address.</p></main>
 
   const inGroup = g.entries.some(e => groupKey(e.ref) === groupKey(ref))

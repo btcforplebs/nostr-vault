@@ -17,7 +17,7 @@ registerHooks({
     return { format: "module", source: code, shortCircuit: true }
   },
 })
-const { NoteText, Mention, TapImage } = await import("../src/components/NoteText.jsx")
+const { NoteText, Mention, TapImage, KnownMention, knownMention } = await import("../src/components/NoteText.jsx")
 const { QuotedNote } = await import("../src/components/QuotedNote.jsx")
 const { NoteMedia } = await import("../src/components/NoteMedia.jsx")
 
@@ -33,16 +33,37 @@ test("in a DM, video links stay links, nostr:npub stays short text, and images w
   const npub = npubEncode("ab".repeat(32))
   const url = "https://x.example/v.mp4"
   const els = [NoteText({ content: `${url} nostr:${npub} https://x.example/p.png`, dm: true }).props.children].flat(Infinity).filter(c => c && typeof c !== "string")
-  assert.deepEqual(els.map(e => e.type), ["a", "span", TapImage], "a stranger's image waits for a tap: no tracking pixel")
+  assert.deepEqual(els.map(e => e.type), ["a", KnownMention, TapImage], "a stranger's image waits for a tap: no tracking pixel")
   const trusted = [NoteText({ content: "https://x.example/p.png", dm: true, images: true }).props.children].flat(Infinity).filter(c => c && typeof c !== "string")
   assert.equal(trusted[0].type, "img", "a follow's image shows")
   assert.equal(trusted[0].props.referrerpolicy, "no-referrer")
   assert.equal(els[0].props.href, url, "a link, no <video> preload")
-  assert.equal(els[1].type, "span", "no Mention component, so no profile fetch"); assert.match(els[1].props.children, /^npub1/)
+  assert.equal(els[1].type, KnownMention, "no Mention component, so no profile fetch"); assert.equal(els[1].props.pubkey, "ab".repeat(32))
   // Outside a DM the same text gets a video player and a Mention.
   const note = [NoteText({ content: `${url} nostr:${npub}` }).props.children].flat(Infinity).filter(c => c && typeof c !== "string")
   assert.deepEqual(note.map(e => e.type), [Mention, NoteMedia], "the video goes under the text (NoteMedia)")
   assert.deepEqual(note[1].props.items, [{ url, type: "video" }])
+})
+
+test("in a DM a mention is a tappable @name only for a profile already in memory; a stranger is a short stub", () => {
+  const pk = "cd".repeat(32)
+  const stub = knownMention(pk, undefined)
+  assert.equal(stub.type, "span", "no link for a stranger")
+  assert.equal(stub.props.class, "mention mention-stub")
+  assert.match([stub.props.children].flat().join(""), /^npub1.{7}…$/)
+  assert.equal(knownMention(pk, { name: "" }).type, "span", "a kind 0 with no name is still a stub")
+  const named = knownMention(pk, { name: "Alice" })
+  assert.equal(named.type, "a")
+  assert.equal(named.props.href, `#/profile/${pk}`)
+  assert.equal(named.props.class, "mention")
+  assert.equal([named.props.children].flat(Infinity).join(""), "@Alice")
+  // nprofile parses to the same pubkey as npub.
+  const els = [NoteText({ content: `hi nostr:${nprofileEncode({ pubkey: pk, relays: ["wss://r.example"] })}`, dm: true }).props.children].flat(Infinity).filter(c => c && typeof c !== "string")
+  assert.equal(els[0].type, KnownMention); assert.equal(els[0].props.pubkey, pk)
+  // The source of KnownMention never asks for a profile.
+  const src = readFileSync(new URL("../src/components/NoteText.jsx", import.meta.url), "utf8")
+  const body = src.slice(src.indexOf("export function KnownMention"), src.indexOf("// Drops trailing"))
+  assert.doesNotMatch(body, /wantProfile|fetchProfiles|quoteSource/)
 })
 
 test("plain text is one text part", () => {

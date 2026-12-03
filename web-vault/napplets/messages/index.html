@@ -53,6 +53,9 @@
   .b video.video { display: block; max-width: 100%; max-height: 360px; border-radius: 12px; margin: 4px 0; background: #000; cursor: zoom-in; }
   .b button.photo { display: block; margin: 4px 0; background: rgb(0 0 0 / .25); border-color: transparent; color: inherit; }
   .b.pending { opacity: .7; }
+  .b .mention { font: inherit; color: var(--accent); background: none; border: 0; padding: 0; min-height: 0; cursor: pointer; }
+  .b.mine .mention { color: inherit; text-decoration: underline; }
+  .b .mention.stub { cursor: auto; color: inherit; opacity: .75; }
   .b .again { display: flex; gap: 10px; margin-top: 4px; font-size: 12px; }
   .b .again button { min-height: 28px; padding: 0 10px; font-size: 12px; background: rgb(0 0 0 / .25); border-color: transparent; color: inherit; }
   #pick { padding: 0 12px; min-width: 44px; min-height: 42px; }
@@ -173,7 +176,19 @@ const peopleHint = (q, isKey, people, looking) => {
   if (!t || isKey || people.length) return ""
   return looking ? "Looking…" : `No one found for “${t}”. Paste their npub, nprofile or hex public key instead.`
 }
-const bubbleKey = (m, load) => `${m.id}|${m.status ?? ""}|${m.retrying ? 1 : 0}|${load ? 1 : 0}`
+const bubbleKey = (m, load) => `${m.id}|${m.status ?? ""}|${m.retrying ? 1 : 0}|${load ? 1 : 0}|${Object.keys(m.names ?? {}).join()}`
+// nostr:npub / nostr:nprofile in a message's text (NIP-21/27).
+const MENTION = /(nostr:(?:npub|nprofile)1[02-9ac-hj-np-z]+)/i
+/** Text -> [{ text } | { pubkey, name }]: a mention of someone whose name the shell sent (the message's `names`: people
+ *  already known, never fetched) is a name; anyone else is a short stub (`name` ""), as the classic thread draws them. */
+function mentionParts(text, names) {
+  return String(text ?? "").split(MENTION).map((s, i) => {
+    const pk = i % 2 ? pubkeyOf(s) : null
+    if (!pk) return { text: s }
+    const name = typeof names?.[pk] === "string" ? names[pk].slice(0, 80) : ""
+    return { pubkey: pk, name, stub: s.slice(6, 18) + "…" }
+  }).filter(x => x.pubkey || x.text)
+}
 /** Return sends, as on the classic thread (ConversationScreen.jsx sendsOnEnter); Shift or Option + Return is a new line.
  *  On a touch screen (an iPad) Return is a new line and Send is the button; never mid-composition (an IME's Return
  *  picks a word, and Safari reports it as keyCode 229 with isComposing false). */
@@ -310,7 +325,7 @@ function drawThread(toEnd) {
     const b = el("div", `b${mine ? " mine" : ""}${m.status === "failed" ? " failed" : ""}`)
     b.dataset.id = m.id
     if (!mine && isRoomId(open)) b.append(el("b", "from", nameOf(m.senderPubkey))) // a room: whose message it is
-    fill(b, m.content, mine || follows.get(m.senderPubkey))
+    fill(b, m.content, mine || follows.get(m.senderPubkey), m.names)
     b.append(el("time", "", m.status === "failed" ? (m.retrying ? "Sending again…" : `Not sent${m.missed?.length ? ` to ${m.missed.map(nameOf).join(", ")}` : ""}`) : new Date(m.createdAt * 1000).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })))
     // The classic thread's "Not sent · Try again · Remove" (ConversationScreen.jsx).
     if (m.status === "failed" && mine && !m.retrying) {
@@ -329,9 +344,9 @@ function drawThread(toEnd) {
 }
 /** A bubble's text and photos. Photos load through the shell (this frame has no network): at once from you or someone
  *  you follow, after a tap from anyone else, as the classic thread does (NoteText images). */
-function fill(b, content, load) {
+function fill(b, content, load, names) {
   for (const part of partsOf(content)) {
-    if (part.text !== undefined) { b.append(part.text); continue }
+    if (part.text !== undefined) { for (const x of mentionParts(part.text, names)) b.append(mentionNode(x)); continue }
     if (part.video) {
       // A locked video: its size first; a small one from someone you trust opens at once, any other after a tap.
       const size = part.size ? ` · ${mb(part.size)}` : ""
@@ -343,6 +358,15 @@ function fill(b, content, load) {
     if (load) b.append(photoOf(url))
     else { const t = el("button", "photo", "Photo · tap to load"); t.type = "button"; t.onclick = () => t.replaceWith(photoOf(url)); b.append(t) }
   }
+}
+/** A mention: a known name is a button to their profile (the app's own profile screen, napplet:profile/show); a
+ *  stranger is a stub, nothing to tap, nothing asked for. */
+function mentionNode(x) {
+  if (x.text !== undefined) return x.text
+  if (!x.name) return el("span", "mention stub", x.stub)
+  const a = el("button", "mention", `@${x.name}`); a.type = "button"
+  a.onclick = e => { e.stopPropagation(); n.intent?.invoke("napplet:profile/show", { payload: { pubkey: x.pubkey } })?.catch?.(() => {}) }
+  return a
 }
 const AUTO_VIDEO = 16 * 1024 * 1024 // the phones' and the classic thread's AUTO_SHOW_MAX
 /** The link marked as opened without a tap ("a": 1, net/dm-file.js autoLink): the shell then reads at most AUTO_VIDEO,
