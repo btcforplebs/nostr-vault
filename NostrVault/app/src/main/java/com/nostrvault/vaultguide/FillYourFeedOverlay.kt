@@ -552,7 +552,7 @@ private fun ReadyCard(profiles: Map<String, FeedProfile>) {
         Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, horizontalAlignment = Alignment.CenterHorizontally) {
             val r = reach
             if (r != null && r > 0) {
-                Text("%,d".format(r), color = PrimaryText, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+                Text(FillYourFeedGuide.reachText(r), color = PrimaryText, fontSize = 30.sp, fontWeight = FontWeight.Bold)
                 Text("people your ${meter.count} follows bring into your web of trust", color = SecondaryText, fontSize = 13.sp, textAlign = TextAlign.Center)
             } else {
                 Text("Counting the people your follows bring in…", color = SecondaryText, fontSize = 13.sp)

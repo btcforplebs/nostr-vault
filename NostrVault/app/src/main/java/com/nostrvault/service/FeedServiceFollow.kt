@@ -99,7 +99,8 @@ import com.nostrvault.ui.notification.FollowKind
                     knownContactList = base
                     lastContactListCreatedAt.updateAndGet { maxOf(it, base.createdAt) }
                     val basePubkeys = contactManager.parseContactList(base.tags).pubkeys
-                    val pubkeys = edit.applyTo(basePubkeys)
+                    // A guide follow still retrying rides along, so another edit can't publish it away.
+                    val pubkeys = KeptFollow.withPending(edit.applyTo(basePubkeys), keptFollowsPending, owner)
                     // Already so on the newest copy (done in another app): nothing to sign.
                     if (pubkeys == basePubkeys) return@withLock base
                     val tags = ContactManager.contactListTags(pubkeys, base.tags)
@@ -139,8 +140,10 @@ import com.nostrvault.ui.notification.FollowKind
                             // The key has a list once a relay holds it; from then on its load must find it.
                             // Not at sign: refused everywhere and the app restarted, a still-fresh key
                             // would need every relay to answer "none" first (Tron, 3.3.1 ship check §2).
-                            if (outcome == BroadcastTally.Outcome.ACCEPTED) FreshAccountKeys.clear(appContext, owner, 3)
-                            else {
+                            if (outcome == BroadcastTally.Outcome.ACCEPTED) {
+                                FreshAccountKeys.clear(appContext, owner, 3)
+                                KeptFollow.published(keptFollowsPending, pubkeys, owner)
+                            } else {
                                 refusal = FollowPublishFailure.AllRefused
                                 fail(event.createdAt)
                             }
@@ -194,7 +197,7 @@ import com.nostrvault.ui.notification.FollowKind
         "This account is read-only. Add its key to ${if (follow) "follow" else "unfollow"}."
 
     /** [undo], when given, is offered on the "Followed" pill. */
-    internal fun FeedService.followUserImpl(pubkey: String, undo: (() -> Unit)? = null): Result<Unit> {
+    internal fun FeedService.followUserImpl(pubkey: String, undo: (() -> Unit)? = null, keep: Boolean = false): Result<Unit> {
         if (refuseIfReadOnly(pubkey, follow = true)) return Result.failure(FollowActionError.ReadOnly)
         if (!_hasAttemptedContactLoad.value || _isLoadingContacts.value) {
             queueFollowAction(pubkey, follow = true)
@@ -214,7 +217,14 @@ import com.nostrvault.ui.notification.FollowKind
             onSuccess = { followResult ->
                 val previous = _followedPubkeys.value
                 _followedPubkeys.value = followResult.pubkeys
-                publishContactList(followResult.pubkeys, ContactManager.FollowEdit(add = listOf(pubkey)), rollback = previous) { why ->
+                if (keep) {
+                    // A follow from the guide always counts: never rolled back, retried quietly (KeptFollow).
+                    val owner = nostrService.activeHexPubkey
+                    keptFollowsPending[pubkey] = owner
+                    publishContactList(followResult.pubkeys, ContactManager.FollowEdit(add = listOf(pubkey))) {
+                        retryKeptFollow(pubkey, owner, attempt = 1)
+                    }
+                } else publishContactList(followResult.pubkeys, ContactManager.FollowEdit(add = listOf(pubkey)), rollback = previous) { why ->
                     notificationManager.showFollow(displayName, FollowKind.FAILED(followFailedMessage(follow = true, why)))
                 }
                 // Re-filter so already-loaded notes from the newly-followed author
@@ -245,6 +255,7 @@ import com.nostrvault.ui.notification.FollowKind
     /** [undo], when given, is offered on the "Unfollowed" pill. */
     internal fun FeedService.unfollowUserImpl(pubkey: String, undo: (() -> Unit)? = null): Result<Unit> {
         if (refuseIfReadOnly(pubkey, follow = false)) return Result.failure(FollowActionError.ReadOnly)
+        keptFollowsPending.remove(pubkey)
         if (!_hasAttemptedContactLoad.value || _isLoadingContacts.value) {
             queueFollowAction(pubkey, follow = false)
             return Result.failure(FollowActionError.ContactsNotLoaded)

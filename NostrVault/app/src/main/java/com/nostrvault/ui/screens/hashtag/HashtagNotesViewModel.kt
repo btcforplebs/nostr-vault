@@ -190,6 +190,8 @@ abstract class HashtagNotesViewModel(
      */
     private var screenLatched = false
     @Volatile private var screening = false
+    /** Screened and still short of 5 follows ([FillYourFeedRows.filling]). */
+    @Volatile private var filling = false
     private val screener = TopicFeedScreener(
         scope = viewModelScope,
         query = ::lookupQuery,
@@ -279,6 +281,7 @@ abstract class HashtagNotesViewModel(
             generation += 1
             // After the bump, so a post from the old subscription can't reach the new pool.
             screening = screen
+            filling = FillYourFeedRows.filling(screen, followCount)
             if (!resuming) screener.reset()
             if (!resuming) seen.clear()
             follows = followSet
@@ -308,7 +311,10 @@ abstract class HashtagNotesViewModel(
         // Follows asked by name, so a busy tag cannot push them out of the page;
         // past the cap, the open filter finds them. Capped so the REQ stays
         // under relay message limits.
-        if (followSet.isNotEmpty()) followsFilters = listOf(hashtagFilter(values, followSet.sorted().take(AUTHORS_CAP)))
+        // Not while filling the feed: a follow's older posts streamed in by
+        // name and buried every other candidate (FillYourFeedRows). The open
+        // filter still brings their new ones.
+        if (followSet.isNotEmpty() && !filling) followsFilters = listOf(hashtagFilter(values, followSet.sorted().take(AUTHORS_CAP)))
         val others = trust?.minus(followSet)
         othersFilters = when {
             // Trusted authors by name, then open for those past the cap (iOS `trustScopedFilters`).
@@ -629,12 +635,16 @@ abstract class HashtagNotesViewModel(
                 screener.add(note)
                 return true
             }
-            val target = if (note.pubkey in topGroup) _fromFollows else _fromOthers
-            val current = target.value
-            val index = current.indexOfFirst { it.createdAt < note.createdAt }.let { if (it < 0) current.size else it }
-            val list = current.toMutableList().apply { add(index, note) }
-            val capped = if (list.size > MAX_NOTES) list.subList(0, MAX_NOTES).toList() else list
-            target.value = capped
+            val toFollows = note.pubkey in topGroup
+            val target = if (toFollows) _fromFollows else _fromOthers
+            // Filling, a followed person keeps their newest 2; one left out
+            // is forgotten, so it can come back once the feed is full.
+            val list = FillYourFeedRows.insert(target.value, note, filling && toFollows, MAX_NOTES)
+            if (list == null) {
+                seen.remove(note.id)
+                return false
+            }
+            target.value = list
             _isLoading.value = false
             requestedAuthors.add(note.pubkey)
         }
@@ -644,6 +654,14 @@ abstract class HashtagNotesViewModel(
 
     // ── Engagement (same services as the feed, search and profile) ────────
 
+
+    /** Who you follow, for the guide's Follow pill on each row. */
+    val followedPubkeys: StateFlow<List<String>> = feedService.followedPubkeys
+
+    /** The row's Follow pill while the meter is up: kept, never rolled back (KeptFollow). */
+    fun followFromGuide(pubkey: String) {
+        if (!feedService.isFollowing(pubkey)) feedService.followUser(pubkey, keep = true)
+    }
 
     /** Your own notes have no trust path, so they get no Web of Trust button. */
     fun isOwnNote(pubkey: String): Boolean = pubkey == nostrService.activeHexPubkey

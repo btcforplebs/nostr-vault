@@ -5,6 +5,8 @@ package com.nostrvault.service
  * No networking, no UI. Operates on tag lists and pubkey sets.
  */
 object ContactManager {
+    /** Most people [rankExtendedNetwork] returns; a count at it is a cap, not a total. */
+    const val EXTENDED_NETWORK_CAP = 500
 
     sealed class FollowActionError : Exception() {
         data object ContactsNotLoaded : FollowActionError()
@@ -277,7 +279,7 @@ object ContactManager {
      */
     fun rankExtendedNetwork(
         mutualCounts: Map<String, Int>,
-        maxResults: Int = 500,
+        maxResults: Int = EXTENDED_NETWORK_CAP,
     ): List<String> =
         mutualCounts.entries
             .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })

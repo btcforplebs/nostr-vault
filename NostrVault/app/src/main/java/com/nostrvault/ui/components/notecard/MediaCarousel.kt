@@ -31,6 +31,8 @@ internal fun MediaCarousel(
     origin: Long,
     onMediaClick: (Int) -> Unit,
     autoplay: Boolean = false,
+    /** Thumbnails only ([LiteMedia]). */
+    lite: Boolean = false,
     author: String? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -99,16 +101,16 @@ internal fun MediaCarousel(
                 )
                 AsyncImage(
                     model = ImageRequest.Builder(context)
-                        .data(remember(url, tags) { feedImageModel(tags, url) })
+                        .data(remember(url, tags, lite) { if (lite) LiteMedia.imageModel(tags, url) else feedImageModel(tags, url) })
                         .meshAuthor(author)
-                        .size(800)
+                        .size(if (lite) LiteMedia.PHOTO_DECODE_PX else 800)
                         .crossfade(100)
                         .build(),
                     contentDescription = null,
                     // Photos fill the frame edge to edge (iOS #286). A video is shown whole: its
                     // player fits, and a cropped poster would show a different picture.
                     contentScale = if (isVideoUrl(url)) ContentScale.Fit else ContentScale.Crop,
-                    onError = { if (!isVideoUrl(url) || com.nostrvault.data.model.BlossomUri.isUri(url)) failed = true },
+                    onError = { if (!(lite && isVideoUrl(url)) && (!isVideoUrl(url) || com.nostrvault.data.model.BlossomUri.isUri(url))) failed = true },
                     onSuccess = { result ->
                         loaded = true
                         failed = false

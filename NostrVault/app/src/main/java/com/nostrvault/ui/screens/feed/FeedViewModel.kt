@@ -812,7 +812,8 @@ class FeedViewModel @Inject constructor(
 
     /** Follow or unfollow from the guide's profile card. FeedService shows the banner. */
     fun toggleFollowFromGuide(pubkey: String) {
-        if (feedService.isFollowing(pubkey)) feedService.unfollowUser(pubkey) else feedService.followUser(pubkey)
+        // A guide follow always counts: kept, never rolled back (KeptFollow).
+        if (feedService.isFollowing(pubkey)) feedService.unfollowUser(pubkey) else feedService.followUser(pubkey, keep = true)
     }
 
     fun unfollowFromGuide(pubkey: String) {
