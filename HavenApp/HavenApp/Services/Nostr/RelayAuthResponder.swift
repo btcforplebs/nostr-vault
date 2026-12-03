@@ -332,11 +332,18 @@ final class RelayAuthLink: @unchecked Sendable {
                 guard let self else { return }
                 // A socket dialled for another account (or none) never signs
                 // and never gives anyone up: back to Idle, quiet.
-                guard !who.isEmpty, responder.currentPolicy.account == who, let signer = responder.currentSigner else {
+                // Nor does a relay that left the account's lists meanwhile
+                // (a cancelled group join): the AUTH would name us to it.
+                guard !who.isEmpty, responder.currentPolicy.account == who, responder.isOwnRelay(url),
+                      let signer = responder.currentSigner else {
                     self.abortSign(conn: conn)
                     return
                 }
                 let signed = await signer(url, challenge, who)
+                guard responder.isOwnRelay(url) else {
+                    self.abortSign(conn: conn)
+                    return
+                }
                 self.finishSign(signed, conn: conn, who: who)
             }
         case .resend(let frames):

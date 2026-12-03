@@ -14,6 +14,8 @@ struct GroupJoinSheet: View {
     @State private var groupId = ""
     @State private var code = ""
     @State private var joining = false
+    /// The group being joined right now; closing the sheet cancels it.
+    @State private var joiningRef: GroupRef?
     @State private var failure: String?
 
     /// A relay address was typed (not an naddr or host'id): the id goes in its own field.
@@ -81,6 +83,9 @@ struct GroupJoinSheet: View {
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            .onDisappear {
+                if let ref = joiningRef { groups.cancelJoin(ref) }
+            }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
@@ -100,10 +105,12 @@ struct GroupJoinSheet: View {
     private func join() {
         guard case .success(let ref)? = parsed else { return }
         joining = true
+        joiningRef = ref
         failure = nil
         Task {
             let result = await groups.join(ref, code: code)
             joining = false
+            joiningRef = nil
             switch result {
             case .joined:
                 dismiss()

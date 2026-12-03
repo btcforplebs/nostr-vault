@@ -339,6 +339,24 @@ final class RelayAuthResponderTests: XCTestCase {
         XCTAssertTrue(wire.frames.isEmpty)
     }
 
+    /// A group join cancelled while the signer works takes its relay out
+    /// of the lists: the finished AUTH must not go to that relay.
+    func testRelayLeavingTheListsWhileSigningGetsNoAuth() {
+        let gate = DispatchSemaphore(value: 0)
+        let (responder, _, link, wire, _) = setUp(signsSilently: true, signer: { _, _, _ in
+            await Task.detached { gate.wait() }.value
+            return ("x", "[\"AUTH\",{}]")
+        })
+        link.newSocket(url: own)
+        link.sent(req("feed-1"))
+        link.receive("[\"AUTH\",\"ch\"]")
+        link.receive("[\"CLOSED\",\"feed-1\",\"auth-required:\"]")
+        responder.update(.init(account: me, ownKeys: [], signsSilently: true, canSign: true))
+        gate.signal()
+        Thread.sleep(forTimeInterval: 0.15)
+        XCTAssertTrue(wire.frames.isEmpty)
+    }
+
     func testDMReadNotSignedStaysAsked() {
         let recorder = RelayStatusRecorder()
         recorder.dmReadAuth(own, .sign(challenge: "ch"))
