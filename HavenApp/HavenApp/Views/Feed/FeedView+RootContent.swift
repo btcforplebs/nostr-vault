@@ -8,6 +8,14 @@ extension FeedView {
         rootContentBase.modifier(MiniPlayerInset())
     }
 
+    /// Following and Discover never show a blank list (FeedRetryRule).
+    private var retryScreen: FeedRetryRule.Screen {
+        guard FeedRetryRule.covers(feedService.feedMode) else { return .feed }
+        return FeedRetryRule.screen(
+            hasPosts: !feedService.filteredNotes.isEmpty,
+            loading: feedService.isLoadingFeed || feedService.isLoadingExtendedNetwork || feedService.isLoadingContacts)
+    }
+
     private var rootContentBase: some View {
         ZStack {
             // Match the platform theme background
@@ -53,6 +61,10 @@ extension FeedView {
                     emptyDiscoveryStateView
                 } else if feedService.feedMode.isLocalDvm && feedService.filteredNotes.isEmpty && !feedService.isLoadingFeed && !feedService.isLoadingLocalDvm {
                     emptyPopularStateView
+                } else if retryScreen == .loading {
+                    loadingExtendedNetworkView
+                } else if retryScreen == .retry {
+                    FeedRetryView(feedService: feedService)
                 } else {
                     feedList
                 }
