@@ -8,7 +8,6 @@ import { readTypes, onTypes } from "../net/notify-prefs.js"
 import { readDmMark, writeDmMark, dmNotices, dmOnScreen, showDmText } from "../net/dm-notify.js"
 import { showNotice } from "../net/notify-show.js"
 import { hiddenFromUnread, useDmTrust } from "./useDmTrust.js"
-import { useCallNotice } from "./calls/useCallNotice.js"
 
 const nameOf = pk => getProfile(pk)?.name ?? ""
 const wanted = () => notifyOn() && permission() === "granted" && readTypes().dms
@@ -20,7 +19,6 @@ const wanted = () => notifyOn() && permission() === "granted" && readTypes().dms
  * raises "New message" from X (the text only with Show message text on). Off, nothing here asks the signer.
  */
 export function useDmNotify(ctx) {
-  useCallNotice() // a call ringing in while the tab is in the background (calls/useCallNotice.js)
   const me = ctx.session?.pubkey
   const [on, setOn] = useState(wanted)
   useEffect(() => { const f = () => setOn(wanted()); const a = onNotifyPref(f), b = onTypes(f); return () => { a(); b() } }, [])

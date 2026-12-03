@@ -58,7 +58,6 @@ import "./src/styles/settings.css"
 import "./src/styles/boot-sheets.js" // after app.css: the sheets the boot components would add later (styles/boot-sheets.js)
 import { NotifyWatch } from "./src/components/useNotifyWatch.js"
 import { LiveRingHost } from "./src/components/LiveRingHost.jsx"
-import { CallOverlay } from "./src/components/calls/CallOverlay.jsx"
 import { isDashboardOpen } from "./src/net/dashboard-route.js"
 import { isPeerId } from "./src/net/dm-room.js"
 
@@ -323,7 +322,6 @@ function App() {
     <div class={desk ? "app desk-app" : "app"}>
       <NotifyWatch ctx={ctx} />
       <LiveRingHost ctx={ctx} />
-      {!signer?.readOnly && <CallOverlay ctx={ctx} />}
       {desk ? <DesktopShell ctx={ctx} mode={mode} hash={location.hash} lastList={lastList} /> : <PhoneScreens ctx={ctx} route={route} arg={arg} other={other} />}
       {/* A box has its own mesh and no in-page relay: #/relay and #/box open the Vault Dashboard instead (boxRedirect). */}
       {!BOX && <div class="relay-host" hidden={route !== "relay"}>{relayShown && <RelayScreen ctx={ctx} log={log} />}</div>}

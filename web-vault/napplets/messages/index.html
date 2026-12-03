@@ -14,13 +14,8 @@
   header { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 8px; min-height: 52px; padding: 8px 14px;
     background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(12px); border-bottom: 1px solid var(--hair); }
   header h1 { flex: 1; margin: 0; font-size: 17px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  /* Call and Video (calls follow-up): never squeezed, the name shortens first. Narrow, where Back and the two buttons
-     leave the name no room, the face and name take a row of their own under them, as wide as the frame. */
   header > button, .peer > .av { flex: none; }
   .peer { display: flex; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0; }
-  .calls { display: flex; gap: 6px; flex: none; margin-left: auto; }
-  .calls button { min-height: 32px; padding: 0 12px; }
-  @media (max-width: 400px) { #thread header { flex-wrap: wrap; row-gap: 6px; } #thread .peer { order: 3; flex: 1 0 100%; } }
   button, input, textarea { font: inherit; color: var(--text); }
   button { background: var(--s2); border: 1px solid var(--hair); border-radius: 999px; min-height: 36px; padding: 0 14px; cursor: pointer; }
   button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 650; }
@@ -87,8 +82,7 @@
   <div><button class="primary" id="go" disabled>Open the conversation</button></div>
 </section>
 <section id="thread" hidden aria-label="Conversation">
-  <header><button class="ghost" id="back">‹ Back</button><div class="peer"><div class="av" id="tav" style="width:32px;height:32px;font-size:14px"></div><h1 id="tname"></h1></div><span class="calls" id="calls" hidden><button type="button" id="voiceBtn" aria-label="Voice call" title="Voice call (they only ring if they follow you)">Call</button><button type="button" id="videoBtn" aria-label="Video call" title="Video call (they only ring if they follow you)">Video</button></span></header>
-  <div class="note" id="callNote" role="alert" hidden></div>
+  <header><button class="ghost" id="back">‹ Back</button><div class="peer"><div class="av" id="tav" style="width:32px;height:32px;font-size:14px"></div><h1 id="tname"></h1></div></header>
   <div class="note" id="older" hidden><button id="olderBtn">Older messages</button></div>
   <div id="bubbles" role="log" aria-live="polite"></div>
   <div class="note" id="tnote" role="status" hidden></div>
@@ -202,9 +196,6 @@ function takeFiles(have, files) {
 const sendLabel = (items, typed) => !typed && items.length && items.every(x => x.failed) ? `Retry ${items.length}` : items.length > 1 ? `Send ${items.length}` : "Send"
 /** The bubble while a batch goes: "Sending 2 of 5…", or the one-file line. */
 const sendingLine = (i, total, video) => total > 1 ? `Sending ${i} of ${total}…` : video ? "Sending video…" : "Sending photo…"
-/** Call and Video for the open chat, from the shell's call/state (call-intent.js), as the classic Call buttons draw:
- *  none without an answer or when it says no; off while a call is on; a call that couldn't start says why. */
-const callsView = st => ({ hidden: !st?.show, disabled: !!st?.busy, note: st?.show && !st.busy && st.error ? String(st.error).slice(0, 300) : "" })
 // ---- end pure ----
 
 const n = window.napplet || {}
@@ -278,30 +269,11 @@ const clearSearch = () => { query = ""; found = null; $("q").value = ""; searchS
 $("tInbox").onclick = () => { showReq = false; clearSearch(); $("tInbox").setAttribute("aria-pressed", "true"); $("tReq").setAttribute("aria-pressed", "false"); drawList() }
 $("tReq").onclick = () => { showReq = true; clearSearch(); $("tInbox").setAttribute("aria-pressed", "false"); $("tReq").setAttribute("aria-pressed", "true"); drawList() }
 
-// Call and Video: asked of the shell for the chat on screen; a stale answer (another chat opened since) is dropped.
-let callSeq = 0
-async function drawCalls() {
-  const at = open, seq = ++callSeq
-  const st = at && !isRoomId(at) && n.intent ? await n.intent.invoke("napplet:call/state", { payload: { pubkey: at } }).then(r => (r?.ok ? r.data : null)).catch(() => null) : null
-  if (seq !== callSeq || at !== open) return
-  const v = callsView(st)
-  $("calls").hidden = v.hidden; $("voiceBtn").disabled = $("videoBtn").disabled = v.disabled
-  $("callNote").textContent = v.note; $("callNote").hidden = !v.note
-}
-function ring(callType) {
-  if (!open || !n.intent) return
-  $("voiceBtn").disabled = $("videoBtn").disabled = true
-  n.intent.invoke("napplet:call/place", { payload: { pubkey: open, callType } }).catch(() => {}).finally(drawCalls)
-}
-$("voiceBtn").onclick = () => ring("voice")
-$("videoBtn").onclick = () => ring("video")
-
 function show(which) { for (const s of ["inbox", "new", "thread"]) $(s).hidden = s !== which; scrollTo(0, which === "thread" ? document.body.scrollHeight : 0) }
 async function openThread(pk, url) {
   open = pk; msgs = []; cursor = null; drawn = new Map()
   $("tname").textContent = titleOf(pk); avatar($("tav"), membersIn(pk)[0], url || convs.find(c => c.id === pk)?.participants[0].avatar)
   $("bubbles").replaceChildren(el("div", "day", "Loading…")); $("text").value = ""; clearPhoto(); $("tnote").hidden = true; syncSend()
-  $("calls").hidden = true; $("callNote").hidden = true; drawCalls()
   show("thread")
   if (!isRoomId(pk) && !labels.has(pk)) askName(pk)
   // A fast A -> B open: A's page may come back after B's opened. Only the chat still open draws (B12).
@@ -559,7 +531,6 @@ $("go").onclick = () => { const pk = pubkeyOf($("to").value); if (pk) openThread
   nvTheme(n)
   n.intent?.onDelivery?.(d => {
     if (d?.archetype !== "dm") return
-    if (d.action === "calls") { drawCalls(); return } // a call started or ended, or a block: the shell's call/state again
     if (d.action === "refresh") { loadList().then(() => { if (!open) return; $("tname").textContent = titleOf(open); if (!isRoomId(open) && !labels.has(open)) askName(open) }); return }
     const pk = d?.payload?.pubkey; if (!HEX.test(pk ?? "") && !isRoomId(pk)) return
     openThread(pk) // clears the box at once: a link's words (Message seller) go in after, typed in, never sent (B9)
