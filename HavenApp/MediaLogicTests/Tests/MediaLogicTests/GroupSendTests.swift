@@ -71,6 +71,13 @@ final class GroupSendTests: XCTestCase {
     func testAlreadyAMemberIsJoined() {
         var j = GroupJoin(eventId: id)
         XCTAssertEqual(j.record(ok(false, "duplicate: already a member")), .joined)
+        // relay29 v0.5.1 answers a re-join this way.
+        var b = GroupJoin(eventId: id)
+        XCTAssertEqual(b.record(ok(false, "blocked: already a member")), .joined)
+        var c = GroupJoin(eventId: id)
+        XCTAssertEqual(c.record(ok(false, "already a member")), .joined)
+        var d = GroupJoin(eventId: id)
+        XCTAssertEqual(d.record(ok(false, "blocked: you are banned")), .failed(GroupFrames.reason("blocked: you are banned")))
         XCTAssertNil(j.expire())
     }
 
