@@ -52,4 +52,19 @@ class DMWithMessageTest {
         assertEquals(2, base.withMessage("a", msg("n2", 11), alerts = true, onScreen = true)[0].unreadCount)
         assertEquals(2, base.withMessage("a", msg("n3", 11), alerts = false, onScreen = false)[0].unreadCount)
     }
+
+    @Test
+    fun `my echo takes only the bubble its wrap was sealed for, never by text`() {
+        val first = msg("u1", 100, fromMe = true, text = "ok").copy(selfWrapId = "w1")
+        val second = msg("u2", 101, fromMe = true, text = "ok").copy(selfWrapId = "w2", sendState = DMSendState.SENDING)
+        val base = listOf(conv("a", first, second))
+        // The echo of the first send is the first bubble.
+        assertSame(base, base.withMessage("a", msg("w1", 100, fromMe = true, text = "ok"), alerts = false, onScreen = false))
+        // Another "ok" (another device's) is a new message, not the second still sending.
+        val other = base.withMessage("a", msg("w9", 101, fromMe = true, text = "ok"), alerts = false, onScreen = false)
+        assertEquals(3, other[0].messages.size)
+        // Still sending, without its wrap id yet: no echo is it.
+        val sealing = listOf(conv("a", msg("u3", 100, fromMe = true, text = "ok").copy(sendState = DMSendState.SENDING)))
+        assertEquals(2, sealing.withMessage("a", msg("w3", 100, fromMe = true, text = "ok"), alerts = false, onScreen = false)[0].messages.size)
+    }
 }

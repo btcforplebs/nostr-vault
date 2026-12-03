@@ -45,11 +45,13 @@ object DMTrust {
         return out
     }
 
+    /** A room ([DMRoom]) is in the inbox when any member of it is someone you trust. */
     fun isInbox(counterparty: String, youWrote: Boolean, trusted: Set<String>, own: Set<String>): Boolean {
         if (youWrote) return true
-        val key = counterparty.lowercase()
-        if (own.any { it.lowercase() == key }) return true
-        return key in trusted || counterparty in trusted
+        return DMRoom.members(counterparty).any { member ->
+            val key = member.lowercase()
+            own.any { it.lowercase() == key } || key in trusted || member in trusted
+        }
     }
 
     data class Split<C>(val inbox: List<C>, val requests: List<C>)

@@ -112,8 +112,7 @@ internal fun List<DMConversation>.withMessage(
             existing.isFromMe &&
                 // A Not sent bubble is never the copy a new message echoes (its Try again resends).
                 existing.sendState != DMSendState.FAILED &&
-                existing.content == message.content &&
-                kotlin.math.abs(existing.timestamp - message.timestamp) < OPTIMISTIC_DEDUP_THRESHOLD_MS / 1000
+                isEchoOf(existing, message)
         }
         if (isDuplicate) return this
         // After every message with the same or an earlier time, as a stable sort would put it.
@@ -139,4 +138,18 @@ internal fun List<DMConversation>.withMessage(
     }
     out.add(at, updated)
     return out
+}
+
+/**
+ * Whether [echo] (your own copy, from a relay) is the bubble [existing] this device showed while
+ * sending. By the self-wrap id it recorded, never by text: the echo of one "ok" must not take a
+ * second "ok" still sending (Tron, #2948 MUST 1). Only a bubble saved before that id was recorded
+ * (an older build's sent message: no id, already sent) still matches by words and time, or every
+ * message sent before the update would show twice once its copy is fetched again.
+ */
+internal fun isEchoOf(existing: DMMessage, echo: DMMessage): Boolean {
+    existing.selfWrapId?.let { return it == echo.id }
+    return existing.sendState == null &&
+        existing.content == echo.content &&
+        kotlin.math.abs(existing.timestamp - echo.timestamp) < OPTIMISTIC_DEDUP_THRESHOLD_MS / 1000
 }

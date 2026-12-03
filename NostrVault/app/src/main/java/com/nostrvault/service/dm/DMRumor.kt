@@ -9,14 +9,22 @@ data class DMRumor(
     val kind: Int = 14,
     val fileTags: List<List<String>> = emptyList(),
     val notBefore: Long = 0,
+    /**
+     * A room's members (DMRoom): every one is named in a `p`, whoever the copy is sealed to, so all
+     * of them file it under the same room. Empty for a one-to-one message.
+     */
+    val to: List<String> = emptyList(),
+    /** The rumor's exact time when set: each member's copy of a room message is the same rumor. */
+    val at: Long = 0,
 ) {
     fun build(senderPubkey: String, recipientPubkey: String, content: String): String =
         EventPublisher.buildUnsignedEvent(
             pubkey = senderPubkey,
             kind = kind,
             content = content,
-            tags = listOf(listOf("p", recipientPubkey)) + fileTags,
+            tags = to.ifEmpty { listOf(recipientPubkey) }.map { listOf("p", it) } + fileTags,
             notBefore = notBefore,
+            at = at,
         )
 
     companion object {

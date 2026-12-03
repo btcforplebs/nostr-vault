@@ -223,13 +223,14 @@ object DeepLinkRouter {
         if (type == null) return null
         return when (type) {
             // A NIP-04 DM opens the conversation, not its event id.
-            "dm" -> author?.takeIf { isHex64(it) }
+            // A room's id names its members (DMRoom); the banner of a message in one carries it.
+            "dm" -> author?.takeIf { isHex64(it) || isRoomId(it) }
                 ?.let { DeepLinkTarget(Screen.DMThread.createRoute(it), account) }
             // A gift wrap's author is the one-time wrapping key, not the sender
             // (that is only known after decrypting). Opening a thread with the
             // wrap key showed a stranger. As on iOS: the conversation when the
             // inbox has opened the wrap, else the inbox.
-            "giftwrap" -> eventId?.takeIf { isHex64(it) }?.let(peerOf)?.takeIf { isHex64(it) }
+            "giftwrap" -> eventId?.takeIf { isHex64(it) }?.let(peerOf)?.takeIf { isHex64(it) || isRoomId(it) }
                 ?.let { DeepLinkTarget(Screen.DMThread.createRoute(it), account) }
                 ?: DeepLinkTarget(Screen.DMInbox.route, account)
             // A post-related notification opens the post at once, from the
@@ -288,4 +289,11 @@ object DeepLinkRouter {
 
     private fun isHex64(s: String): Boolean =
         s.length == 64 && s.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }
+
+    /** A room's conversation id: "room:" and two or more pubkeys (DMRoom). */
+    private fun isRoomId(s: String): Boolean {
+        if (!com.nostrvault.data.model.DMRoom.isRoom(s)) return false
+        val members = com.nostrvault.data.model.DMRoom.members(s)
+        return members.size >= 2 && members.all(::isHex64)
+    }
 }

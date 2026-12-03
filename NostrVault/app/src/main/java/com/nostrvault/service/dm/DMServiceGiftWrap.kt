@@ -106,12 +106,12 @@ import com.nostrvault.service.DMService.Companion.TAG
                 } ?: emptyList()
                 val isFromMe = senderPubkey == nostrService.activeHexPubkey
 
-                // Determine counterparty from rumor tags
-                val counterparty = if (isFromMe) {
-                    rumorTags.firstOrNull { it.size >= 2 && it[0] == "p" }?.get(1) ?: return@withContext true
-                } else {
-                    senderPubkey
-                }
+                // The conversation is everyone in it but you (DMRoom): the sender and every p. With one
+                // other person that is still their pubkey; a message to several people is one room, so a
+                // reply reaches all of them (groups plan §4). Yours names no one: not a message.
+                val pTags = rumorTags.filter { it.size >= 2 && it[0] == "p" }.map { it[1] }
+                if (isFromMe && pTags.isEmpty()) return@withContext true
+                val counterparty = com.nostrvault.data.model.DMRoom.id(senderPubkey, pTags, nostrService.activeHexPubkey)
 
                 val message = DMMessage(
                     id = eventId,

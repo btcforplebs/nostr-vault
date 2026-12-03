@@ -447,7 +447,11 @@ class DMService @Inject constructor(
         // Checked before it is encrypted: a sealed DM still hands the key to them.
         com.nostrvault.util.SecretKeyLeak.requireNone(content)
         scope.async {
-            if (useNIP04 && file == null) {
+            if (com.nostrvault.data.model.DMRoom.isRoom(recipientHexPubkey)) {
+                // A room: one rumor to everyone in it (DMRoomSending). NIP-04 has no rooms.
+                if (useNIP04 && file == null) throw Exception("A group chat can't use NIP-04.")
+                sendRoomDM(content, recipientHexPubkey, file)
+            } else if (useNIP04 && file == null) {
                 sendNIP04DM(content, recipientHexPubkey)
             } else {
                 sendNIP17DM(content, recipientHexPubkey, file)
@@ -463,8 +467,10 @@ class DMService @Inject constructor(
 
     /** Get messages for a specific conversation as a StateFlow. */
     fun messagesForConversation(pubkey: String): StateFlow<List<DMMessage>> {
-        return _conversations.map { convos ->
-            convos.firstOrNull { it.id == pubkey }?.messages ?: emptyList()
+        return combine(_conversations, configStore.config.map { blockedHex(it) }.distinctUntilChanged()) { convos, blocked ->
+            val messages = convos.firstOrNull { it.id == pubkey }?.messages ?: emptyList()
+            // In a room, a blocked member's own messages are hidden (the room itself stays).
+            com.nostrvault.data.model.BlockedPeople.visibleInRoom(pubkey, messages, blocked) { it.senderPubkey }
         }.stateIn(scope, SharingStarted.WhileSubscribed(5000), emptyList())
     }
 
