@@ -77,13 +77,16 @@ private fun VisualMediaPreview(
 ) {
     // One id per row, so the viewer can find the photo it opened from.
     val origin = remember { MediaZoomSources.newOrigin() }
+    // During the guide and on a slow link: thumbnails only, no autoplay (LiteMedia).
+    val lite = rememberLiteMedia()
     if (urls.size == 1) {
         SingleMediaPreview(
             url = urls.first(),
             tags = tags,
             sourceKey = MediaSourceKey(origin, 0),
             onMediaClick = { FullScreenMediaRouter.open(urls, 0, origin, authors = urls.map { author }) },
-            autoplay = autoplay,
+            autoplay = autoplay && !lite,
+            lite = lite,
             author = author,
             modifier = modifier,
         )
@@ -93,7 +96,8 @@ private fun VisualMediaPreview(
             tags = tags,
             origin = origin,
             onMediaClick = { index -> FullScreenMediaRouter.open(urls, index, origin, authors = urls.map { author }) },
-            autoplay = autoplay,
+            autoplay = autoplay && !lite,
+            lite = lite,
             author = author,
             modifier = modifier,
         )
@@ -107,19 +111,22 @@ private fun SingleMediaPreview(
     sourceKey: MediaSourceKey,
     onMediaClick: (String) -> Unit,
     autoplay: Boolean = false,
+    lite: Boolean = false,
     author: String? = null,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val isVideo = isVideoUrl(url)
+    // Light: a poster or thumbnail, or nothing for a video without a poster.
+    val model = remember(url, tags, lite) { if (lite) LiteMedia.imageModel(tags, url) else feedImageModel(tags, url) }
 
     // Size to the media's natural aspect ratio — capped at 400dp landscape /
     // 600dp portrait. Matches iOS FeedMediaView (Fit, no crop).
     val painter = rememberAsyncImagePainter(
         model = ImageRequest.Builder(context)
-            .data(remember(url, tags) { feedImageModel(tags, url) })
+            .data(model)
             .meshAuthor(author)
-            .size(800)
+            .size(if (lite) LiteMedia.PHOTO_DECODE_PX else 800)
             .crossfade(100)
             .build(),
     )
@@ -148,7 +155,7 @@ private fun SingleMediaPreview(
     val loaded = painter.state is AsyncImagePainter.State.Success
     // A photo that failed says so (MediaFailedPlaceholder); a video keeps its play icon.
     // A blossom: video whose file no server had says so as well.
-    val failed = (!isVideo || BlossomUri.isUri(url)) && painter.state is AsyncImagePainter.State.Error
+    val failed = model != null && (!isVideo || BlossomUri.isUri(url)) && painter.state is AsyncImagePainter.State.Error
     val meshPhases by MeshMediaStatus.phases.collectAsState()
 
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {

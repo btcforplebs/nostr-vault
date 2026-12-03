@@ -57,6 +57,14 @@ object FillYourFeedGuide {
     fun showsMeter(phase: FillYourFeedPhase, meterOn: Boolean): Boolean =
         meterOn && phase != FillYourFeedPhase.INTRO && phase != FillYourFeedPhase.TOPICS
 
+    /**
+     * The ready card's "people your follows bring in". The tally stops at
+     * [com.nostrvault.service.ContactManager.EXTENDED_NETWORK_CAP], so a count
+     * at the cap reads "500+", never as an exact 500 (first-run report break 6).
+     */
+    fun reachText(count: Int, cap: Int = com.nostrvault.service.ContactManager.EXTENDED_NETWORK_CAP): String =
+        if (count >= cap) "%,d+".format(cap) else "%,d".format(count)
+
     /** While the meter is up, tapping a person opens the small profile card. */
     fun opensProfileCard(meterShowing: Boolean): Boolean = meterShowing
 

@@ -47,6 +47,7 @@ import com.nostrvault.service.InterestList
 import com.nostrvault.service.InterestListService
 import com.nostrvault.service.NostrService
 import com.nostrvault.service.ZapSendService
+import com.nostrvault.ui.screens.FillYourFeedRows
 import com.nostrvault.ui.screens.HashtagNote
 import com.nostrvault.ui.screens.HashtagNotesViewModel
 import com.nostrvault.ui.screens.HashtagOlderSpinner
@@ -391,10 +392,25 @@ internal fun HashtagsFeed(
                 },
                 blocked,
             ) { id -> viewModel.findNote(id) }
-            threads.partition { thread -> thread.entries.any { it.note.id in followIds } }
+            FillYourFeedRows.partitionThreads(
+                threads, { thread -> thread.entries.map { it.note.id } },
+                followIds, fromOthers.mapTo(HashSet()) { it.id }, screened = unfiltered,
+            )
         }
     }
 
+    // Follow on the row while the meter is up (GuideFollowPills).
+    val meterShowing = rememberGuideMeterShowing()
+    val followedList by viewModel.followedPubkeys.collectAsState()
+    val followedSet = remember(followedList) { followedList.toHashSet() }
+    val guidePills: @Composable (List<String>) -> Unit = { pubkeys ->
+        if (meterShowing) GuideFollowPillRow(
+            authors = GuideFollowPills.authors(pubkeys.filterNot(viewModel::isOwnNote), self = ""),
+            profiles = profiles,
+            followed = followedSet,
+            onFollow = viewModel::followFromGuide,
+        )
+    }
     val fullRow: @Composable (FeedNote) -> Unit = { note ->
         HashtagNote(note, quotedNotesCache, profiles, likedIds, repostedIds, viewModel,
             openNote, onArticleClick, onProfileClick, reply, quote)
@@ -450,7 +466,8 @@ internal fun HashtagsFeed(
             }
         }
 
-        if (unfiltered && followedTags.isNotEmpty()) {
+        // Screened with nothing in yet: the header still says what is coming.
+        if (unfiltered && followedTags.isNotEmpty() && notes.isEmpty()) {
             item(key = "hashtags-unfiltered") {
                 HashtagSectionHeader("Unfiltered: people you don't know yet")
             }
@@ -518,41 +535,63 @@ internal fun HashtagsFeed(
 
         val follows = HashtagNotesViewModel.Section.FOLLOWS
         val others = HashtagNotesViewModel.Section.OTHERS
+        // Screened (Fill your feed), strangers first and your follows after
+        // them, so a follow adds rows below the reader (FillYourFeedRows).
+        val strangersFirst = FillYourFeedRows.strangersFirst(unfiltered)
+        val othersHeader: String? = when {
+            unfiltered -> "Unfiltered: people you don't know yet"
+            everyone -> null
+            else -> "More from your network"
+        }
         if (threadSections != null) {
             val (top, rest) = threadSections
-            if (top.isNotEmpty()) {
-                item(key = "hashtags-follows-header") { HashtagSectionHeader("From people you follow") }
+            val followsBlock: () -> Unit = {
+                if (top.isNotEmpty()) {
+                    item(key = "hashtags-follows-header") { HashtagSectionHeader("From people you follow") }
+                }
+                items(top, key = { "thread-${it.rootId}" }) { thread ->
+                    if (thread === top.last()) LaunchedEffect(thread.rootId) { viewModel.reachedEnd(follows) }
+                    threadRow(thread)
+                    guidePills(thread.entries.map { it.note.pubkey })
+                }
+                if (loadingOlder == follows) item(key = "hashtags-follows-older") { HashtagOlderSpinner() }
             }
-            items(top, key = { "thread-${it.rootId}" }) { thread ->
-                if (thread === top.last()) LaunchedEffect(thread.rootId) { viewModel.reachedEnd(follows) }
-                threadRow(thread)
+            val othersBlock: () -> Unit = {
+                if (rest.isNotEmpty() && othersHeader != null) {
+                    item(key = "hashtags-others-header") { HashtagSectionHeader(othersHeader) }
+                }
+                items(rest, key = { "thread-${it.rootId}" }) { thread ->
+                    if (thread === rest.last()) LaunchedEffect(thread.rootId) { viewModel.reachedEnd(others) }
+                    threadRow(thread)
+                    guidePills(thread.entries.map { it.note.pubkey })
+                }
+                if (loadingOlder == others) item(key = "hashtags-others-older") { HashtagOlderSpinner() }
             }
-            if (loadingOlder == follows) item(key = "hashtags-follows-older") { HashtagOlderSpinner() }
-            if (rest.isNotEmpty() && !everyone && !unfiltered) {
-                item(key = "hashtags-others-header") { HashtagSectionHeader("More from your network") }
-            }
-            items(rest, key = { "thread-${it.rootId}" }) { thread ->
-                if (thread === rest.last()) LaunchedEffect(thread.rootId) { viewModel.reachedEnd(others) }
-                threadRow(thread)
-            }
-            if (loadingOlder == others) item(key = "hashtags-others-older") { HashtagOlderSpinner() }
+            if (strangersFirst) { othersBlock(); followsBlock() } else { followsBlock(); othersBlock() }
         } else {
-            if (fromFollows.isNotEmpty()) {
-                item(key = "hashtags-follows-header") { HashtagSectionHeader("From people you follow") }
+            val followsBlock: () -> Unit = {
+                if (fromFollows.isNotEmpty()) {
+                    item(key = "hashtags-follows-header") { HashtagSectionHeader("From people you follow") }
+                }
+                items(fromFollows, key = { it.id }) { note ->
+                    LaunchedEffect(note.id) { viewModel.rowAppeared(note.id, follows) }
+                    fullRow(note)
+                    guidePills(listOf(note.pubkey))
+                }
+                if (loadingOlder == follows) item(key = "hashtags-follows-older") { HashtagOlderSpinner() }
             }
-            items(fromFollows, key = { it.id }) { note ->
-                LaunchedEffect(note.id) { viewModel.rowAppeared(note.id, follows) }
-                fullRow(note)
+            val othersBlock: () -> Unit = {
+                if (fromOthers.isNotEmpty() && othersHeader != null) {
+                    item(key = "hashtags-others-header") { HashtagSectionHeader(othersHeader) }
+                }
+                items(fromOthers, key = { it.id }) { note ->
+                    LaunchedEffect(note.id) { viewModel.rowAppeared(note.id, others) }
+                    fullRow(note)
+                    guidePills(listOf(note.pubkey))
+                }
+                if (loadingOlder == others) item(key = "hashtags-others-older") { HashtagOlderSpinner() }
             }
-            if (loadingOlder == follows) item(key = "hashtags-follows-older") { HashtagOlderSpinner() }
-            if (fromOthers.isNotEmpty() && !everyone && !unfiltered) {
-                item(key = "hashtags-others-header") { HashtagSectionHeader("More from your network") }
-            }
-            items(fromOthers, key = { it.id }) { note ->
-                LaunchedEffect(note.id) { viewModel.rowAppeared(note.id, others) }
-                fullRow(note)
-            }
-            if (loadingOlder == others) item(key = "hashtags-others-older") { HashtagOlderSpinner() }
+            if (strangersFirst) { othersBlock(); followsBlock() } else { followsBlock(); othersBlock() }
         }
     }
 
