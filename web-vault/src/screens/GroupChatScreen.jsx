@@ -8,7 +8,9 @@ import { NoteText } from "../components/NoteText.jsx"
 import { ago } from "../components/time.js"
 import { GroupFace, rowLine, useGroups } from "../components/GroupsSection.jsx"
 import { GroupInfo } from "../components/GroupInfo.jsx"
-import { GroupVoiceBar } from "../components/GroupVoiceBar.jsx"
+import { GroupPresenceStrip, GroupVoiceJoin } from "../components/GroupVoiceBar.jsx"
+import { activeRecently } from "../net/group-activity.js"
+import { getProfile } from "../net/profiles.js"
 import { GroupVoiceRoom } from "./GroupVoiceRoom.jsx"
 import { discardGroupMessage, reactInGroup, removeGroupReaction, retryGroupMessage, sendGroupMessage } from "../net/groups.js"
 import { groupHost, groupKey } from "../net/group-ref.js"
@@ -52,6 +54,9 @@ export function GroupChatScreen({ ctx, groupKey: key }) {
   const [status, setStatus] = useState("")
   const [info, setInfo] = useState(false)
   const [voice, setVoice] = useState(false) // the voice room in place of the chat (group audio G5)
+  // "Active recently" is re-read each minute, so someone drops off when their 10 minutes pass.
+  const [now, setNow] = useState(() => Math.floor(Date.now() / 1000))
+  useEffect(() => { const t = setInterval(() => setNow(Math.floor(Date.now() / 1000)), 60_000); return () => clearInterval(t) }, [])
   const end = useRef(null)
   const field = useRef(null)
   const { blocked } = useBlocks(ctx)
@@ -75,6 +80,9 @@ export function GroupChatScreen({ ctx, groupKey: key }) {
   const name = st?.info?.name ?? g.entries.find(e => groupKey(e.ref) === groupKey(ref))?.name ?? ref.id
   const follows = new Set(ctx.account?.follows ?? [])
   const line = rowLine(g, { ref })
+  // Who posted here in the last 10 minutes (net/group-activity.js), from the messages already loaded; nothing is sent.
+  const active = activeRecently(st?.messages, { me: ctx.session.pubkey, now, blocked })
+  const nameOf = pk => getProfile(pk)?.display_name || getProfile(pk)?.name || `${pk.slice(0, 8)}…`
   // Reactions on the chat's messages (kind 7, groups.js), as chips on the message each names.
   const chipsOf = groupReactionsFor(st?.reactions, { me: ctx.session.pubkey }, st?.reactionDeletes)
   // Hold a bubble to react, or take yours back (groups.js); a refusal says why under the box.
@@ -97,11 +105,14 @@ export function GroupChatScreen({ ctx, groupKey: key }) {
       <header class="screen-head">
         <button class="small group-back" onClick={() => backToMessages()}>Back</button>
         <h2 class="dm-title"><GroupFace name={name} picture={st?.info?.picture} size={24} /><span class="group-name">{name}</span></h2>
-        <button type="button" class="small" aria-pressed={info} onClick={() => setInfo(!info)}>{info ? "Chat" : "Info"}</button>
+        <span class="group-head-actions">
+          {!info && !voice && <GroupVoiceJoin st={st} groupRef={ref} canSign={g.canSign} onOpen={() => setVoice(true)} />}
+          <button type="button" class="small" aria-pressed={info} onClick={() => setInfo(!info)}>{info ? "Chat" : "Info"}</button>
+        </span>
       </header>
       {line.trouble && <div class="status-line error" role="alert">{line.text}</div>}
       {!inGroup && <div class="status-line">You're not in this group. Join it from Messages › Join a group to send.</div>}
-      {!info && !voice && <GroupVoiceBar st={st} groupRef={ref} onOpen={() => setVoice(true)} load={pk => follows.has(pk)} />}
+      {!info && !voice && <GroupPresenceStrip st={st} groupRef={ref} active={active} onOpen={() => setVoice(true)} load={pk => follows.has(pk)} nameOf={nameOf} />}
       {voice && !info ? <GroupVoiceRoom ctx={ctx} groupRef={ref} name={name} onClose={() => setVoice(false)} /> : info ? <GroupInfo ctx={ctx} groupRef={ref} st={st} inGroup={inGroup} canSign={g.canSign} onLeft={() => backToMessages()} /> : <>
         <div class="dm-thread">
           {!rows.length && <p class="empty">{st?.loaded ? "No messages yet" : `Loading ${groupHost(ref)}…`}</p>}

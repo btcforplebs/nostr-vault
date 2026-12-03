@@ -1,11 +1,20 @@
 /* Group voice rooms (group audio G5): the bar at the top of a group chat and the room. */
-.group-voice-bar { display: flex; align-items: center; gap: 10px; margin: 0 var(--gutter) 8px; padding: 8px 12px; border-radius: var(--radius); background: var(--s1); border: 1px solid var(--hair); }
-.group-voice-bar.live { border-color: var(--accent-line); }
+.group-head-actions { display: flex; align-items: center; gap: 6px; flex: none; }
+.group-voice-join { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.group-voice-join.live { color: var(--accent-text); border-color: var(--accent-line); }
+.group-voice-icon { flex: none; }
+/* Who is around, one slim row under the header: In voice · Active recently. */
+.group-presence { display: flex; align-items: center; gap: 14px; margin: 0 var(--gutter) 6px; padding: 4px 2px; min-width: 0; overflow: hidden; }
+.group-presence-part { display: inline-flex; align-items: center; gap: 6px; min-width: 0; font: inherit; color: var(--text-2); }
+button.group-presence-part { min-height: 0; padding: 2px 8px 2px 4px; border: 0; border-radius: 999px; background: none; }
+button.group-presence-part:hover { background: var(--s1); }
+.group-presence-part.voice .group-voice-icon { color: var(--accent-text); }
+.group-presence-title { font-size: 12px; font-weight: 600; white-space: nowrap; }
+.group-presence-dot { width: 7px; height: 7px; border-radius: 50%; background: #34c759; flex: none; }
 .group-voice-faces { display: inline-flex; align-items: center; }
 .group-voice-face + .group-voice-face { margin-left: -8px; }
 .group-voice-face { display: inline-flex; border-radius: 50%; box-shadow: 0 0 0 2px var(--s1); }
 .group-voice-more { margin-left: 4px; color: var(--text-2); }
-.group-voice-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .group-voice-room { display: grid; gap: 12px; margin: 0 var(--gutter); padding: 16px; border-radius: var(--radius); background: var(--s1); border: 1px solid var(--hair); }
 .group-voice-head { display: flex; align-items: center; gap: 8px; }
 .group-voice-head h3 { margin: 0; flex: 1; }
@@ -14,3 +23,5 @@
 .group-voice-people li.speaking :first-child { box-shadow: 0 0 0 3px var(--accent-line); border-radius: 50%; }
 .group-voice-speaking { color: var(--accent-text); }
 .group-voice-controls { display: flex; gap: 8px; }
+/* Join in the header stands out from the glass header buttons (Apple: borderedProminent); Open stays plain. */
+.screen-head .group-head-actions button.group-voice-join.primary { background: var(--accent-grad); border-color: transparent; color: var(--on-accent); }
