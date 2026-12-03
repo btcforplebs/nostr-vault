@@ -61,13 +61,13 @@ class GroupSending internal constructor(private val g: GroupService) {
     // ── Chat ─────────────────────────────────────────────────────────────
 
     /** Signs and sends a chat message. Null when it went out (its bubble is in `outgoing`); otherwise why not. */
-    suspend fun send(text: String, ref: GroupRef, mentions: List<String> = emptyList()): String? = withContext(g.main) {
+    suspend fun send(text: String, ref: GroupRef, mentions: List<String> = emptyList(), extraTags: List<List<String>> = emptyList()): String? = withContext(g.main) {
         val body = text.trim()
         if (body.isEmpty()) return@withContext null
         if (!canSign) return@withContext READ_ONLY
         if (g.entries.value.none { it.ref == ref }) return@withContext "You're not in this group."
         val gen = g.generation
-        val signed = sign(GroupKinds.CHAT, body, GroupFrames.chatTags(ref, mentions)) ?: return@withContext NOT_SIGNED
+        val signed = sign(GroupKinds.CHAT, body, GroupFrames.chatTags(ref, mentions) + extraTags) ?: return@withContext NOT_SIGNED
         if (gen != g.generation) return@withContext GroupService.ACCOUNT_CHANGED
         val id = signed.event.id
         g._outgoing.value = g._outgoing.value +
