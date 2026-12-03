@@ -128,7 +128,7 @@ struct GroupRow: View {
             Label(problem, systemImage: "exclamationmark.triangle.fill")
                 .foregroundColor(.orange)
         } else if let last {
-            Text("\(groups.memberName(last.senderPubkey, profiles: nostrService.profiles)): \(MessageMentions.plain(last.content, names: MessageMentions.known(in: last.content, profiles: nostrService.profiles)))")
+            Text("\(groups.memberName(last.senderPubkey, profiles: nostrService.profiles)): \(Self.preview(last.content, profiles: nostrService.profiles))")
                 .foregroundColor(.secondary)
                 .onAppear { nostrService.fetchMissingProfiles(for: [last.senderPubkey]) }
         } else if state?.loaded == true {
@@ -161,5 +161,15 @@ struct GroupPicture: View {
         .frame(width: size, height: size)
         .clipShape(Circle())
         .accessibilityHidden(true)
+    }
+}
+
+extension GroupRow {
+    /// The row's last message: names for mentions, and "Photo" for a photo with no words (GroupPhoto).
+    static func preview(_ content: String, profiles: [String: FeedProfile]) -> String {
+        let split = DMAttachment.split(content)
+        let words = split.images.isEmpty ? content : split.text
+        if words.isEmpty { return String(localized: "Photo") }
+        return MessageMentions.plain(words, names: MessageMentions.known(in: words, profiles: profiles))
     }
 }
