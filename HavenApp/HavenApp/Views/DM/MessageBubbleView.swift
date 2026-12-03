@@ -18,11 +18,16 @@ struct MessageBubbleView: View {
     /// (MessageBubbleView+Equatable) sees a change to them.
     var masked = CleanMode.isOn
     var outlined = ConfigService.shared.config.useOLED
+    /// Names already known for the people the text mentions (MessageMentions);
+    /// in `==`, so a name that loads later redraws the bubble.
+    var mentionNames: [String: String] = [:]
+    /// Opens a mentioned person's profile.
+    var onProfile: ((String) -> Void)? = nil
 
     /// The text with its links marked; on a sent (purple) bubble they are
     /// underlined white rather than tinted, so they still read as links.
-    static func linked(_ text: String, fromMe: Bool) -> AttributedString {
-        var out = ProfileBioLinks.attributed(text)
+    static func linked(_ text: String, fromMe: Bool, names: [String: String] = [:]) -> AttributedString {
+        var out = MessageMentions.attributed(text, names: names)
         guard fromMe else { return out }
         for run in out.runs where run.link != nil {
             out[run.range].underlineStyle = .single
@@ -112,14 +117,20 @@ struct MessageBubbleView: View {
                     if !split.text.isEmpty || (split.images.isEmpty && split.videos.isEmpty) {
                         // Links found as in a bio (no markdown read), and a tap
                         // opens the in-app browser by the post-link rules.
-                        Text(CleanMode.shown(Self.linked(split.text, fromMe: message.isFromMe)))
+                        Text(CleanMode.shown(Self.linked(split.text, fromMe: message.isFromMe, names: mentionNames)))
                             .font(.appSystem(size: 15))
                             .foregroundColor(message.isFromMe ? .onAccent : .primary)
                             .tint(message.isFromMe ? Color.onAccent : .havenPurple)
                             .padding(.horizontal, 14)
                             .padding(.vertical, 10)
                             .textSelection(.enabled)
-                            .environment(\.openURL, OpenURLAction { InAppBrowser.route($0) })
+                            .environment(\.openURL, OpenURLAction { url in
+                                if let pubkey = MessageMentions.profile(from: url) {
+                                    onProfile?(pubkey)
+                                    return .handled
+                                }
+                                return InAppBrowser.route(url)
+                            })
                     }
 
                     if message.isNIP04 {

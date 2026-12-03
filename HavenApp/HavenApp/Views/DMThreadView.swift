@@ -118,7 +118,9 @@ struct DMThreadView: View {
                                         onRetry: {
                                             Task { await dmService.resendFailed(message.id, in: counterpartyPubkey) }
                                         },
-                                        onRemove: { dmService.removeFailed(message.id, in: counterpartyPubkey) }
+                                        onRemove: { dmService.removeFailed(message.id, in: counterpartyPubkey) },
+                                        mentionNames: MessageMentions.known(in: message.content, profiles: nostrService.profiles),
+                                        onProfile: { showingProfile = IdentifiableString(id: $0) }
                                     )
                                     .equatable()
                                     .id(message.id)

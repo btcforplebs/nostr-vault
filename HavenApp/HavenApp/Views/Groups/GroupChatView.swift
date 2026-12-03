@@ -13,6 +13,8 @@ struct GroupChatView: View {
     @State private var sendError: String?
     @State private var showingInfo = false
     @State private var showingVoiceRoom = false
+    /// A mentioned person's profile, opened from a bubble.
+    @State private var showingProfile: IdentifiableString?
     @State private var width: CGFloat = 360
     @Environment(\.dismiss) private var dismiss
 
@@ -71,11 +73,18 @@ struct GroupChatView: View {
                 .frame(minWidth: 380, minHeight: 460)
                 #endif
         }
+        .sheet(item: $showingProfile) { p in
+            ProfileView(pubkey: p.id, onDismiss: { showingProfile = nil })
+                .environmentObject(nostrService)
+                .environmentObject(ConfigService.shared)
+        }
         .onAppear { groups.start(); markSeen() }
         // Read while open: what arrives here never lights the Groups tab dot.
         .onChange(of: state?.timeline.messages.last?.id) { _, _ in markSeen() }
         .onChange(of: isListed) { _, listed in if !listed { dismiss() } }
     }
+
+    private func openProfile(_ pubkey: String) { showingProfile = IdentifiableString(id: pubkey) }
 
     private func markSeen() {
         GroupSeenStore.shared.markOpened(ref, account: groups.account, messages: state?.timeline.messages ?? [])
@@ -117,13 +126,17 @@ struct GroupChatView: View {
             GroupBubble(text: m.content, fromMe: m.isFromMe, sender: m.isFromMe ? nil : m.senderPubkey,
                         senderName: groups.memberName(m.senderPubkey, profiles: nostrService.profiles),
                         profile: nostrService.profiles[m.senderPubkey], time: m.timestamp, state: nil,
-                        containerWidth: width, onRetry: nil, onRemove: nil)
+                        containerWidth: width, onRetry: nil, onRemove: nil,
+                        mentionNames: MessageMentions.known(in: m.content, profiles: nostrService.profiles),
+                        onProfile: openProfile)
                 .onAppear { if !m.isFromMe { nostrService.fetchMissingProfiles(for: [m.senderPubkey]) } }
         case .outgoing(let o):
             GroupBubble(text: o.text, fromMe: true, sender: nil, senderName: "", profile: nil,
                         time: Date(timeIntervalSince1970: TimeInterval(o.createdAt)), state: o.state,
                         containerWidth: width,
-                        onRetry: { groups.retry(o.id) }, onRemove: { groups.discard(o.id) })
+                        onRetry: { groups.retry(o.id) }, onRemove: { groups.discard(o.id) },
+                        mentionNames: MessageMentions.known(in: o.text, profiles: nostrService.profiles),
+                        onProfile: openProfile)
         }
     }
 
@@ -203,6 +216,8 @@ private struct GroupBubble: View {
     let containerWidth: CGFloat
     let onRetry: (() -> Void)?
     let onRemove: (() -> Void)?
+    let mentionNames: [String: String]
+    let onProfile: (String) -> Void
 
     private var shape: UnevenRoundedRectangle {
         fromMe
@@ -224,11 +239,18 @@ private struct GroupBubble: View {
                         .foregroundColor(.secondary)
                         .padding(.horizontal, 6)
                 }
-                Text(CleanMode.shown(MessageBubbleView.linked(text, fromMe: fromMe)))
+                Text(CleanMode.shown(MessageBubbleView.linked(text, fromMe: fromMe, names: mentionNames)))
                     .font(.appSystem(size: 15))
                     .foregroundColor(fromMe ? .onAccent : .primary)
                     .tint(fromMe ? Color.onAccent : .havenPurple)
                     .textSelection(.enabled)
+                    .environment(\.openURL, OpenURLAction { url in
+                        if let pubkey = MessageMentions.profile(from: url) {
+                            onProfile(pubkey)
+                            return .handled
+                        }
+                        return InAppBrowser.route(url)
+                    })
                     .padding(.horizontal, 14)
                     .padding(.vertical, 10)
                     .background(

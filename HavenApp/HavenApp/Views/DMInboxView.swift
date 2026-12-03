@@ -571,7 +571,8 @@ struct ConversationRow: View {
     private var lastMessagePreview: String {
         if let preview { return CleanMode.shown(preview) }
         // A locked photo reads "Photo", never its link and key (DMFile).
-        let message = CleanMode.shown(DMFile.displayText(conversation.lastMessage?.content ?? ""))
+        let raw = DMFile.displayText(conversation.lastMessage?.content ?? "")
+        let message = CleanMode.shown(MessageMentions.plain(raw, names: MessageMentions.known(in: raw, profiles: nostrService.profiles)))
         if message.isEmpty {
             return String(localized: "dm.inbox.noContent")
         }
