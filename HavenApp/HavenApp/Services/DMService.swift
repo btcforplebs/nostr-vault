@@ -274,7 +274,7 @@ class DMService: ObservableObject {
     /// was sent for. Every DM you send also wraps a copy to yourself; this is
     /// how its notification is recognised without decrypting it (a NIP-46
     /// signer may not answer in time), and which bubble its echo replaces.
-    var sentSelfWrapIds: [String: String] = [:]
+    var sentSelfWrapIds = DMSentSelfWraps()
 
     /// Your messages still waiting on their relays' answers, by message id
     /// (DMService+SendStatus).
