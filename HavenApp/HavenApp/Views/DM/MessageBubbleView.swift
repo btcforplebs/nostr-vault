@@ -1,0 +1,184 @@
+import SwiftUI
+
+struct MessageBubbleView: View {
+    let message: DMMessage
+    let profile: FeedProfile?
+    /// Who wrote it, above a received bubble in a group chat (DMRoom).
+    var senderName: String? = nil
+    var containerWidth: CGFloat = 360
+    var mediaZoom: Namespace.ID? = nil
+    /// Opens a photo the message carries; the second argument is all of them.
+    var onOpenImage: ((URL, [URL]) -> Void)? = nil
+    /// Not sent: whether Try again is offered, and what Try again / Remove do (DMSendStatusLine).
+    var canRetry: Bool = false
+    var onRetry: (() -> Void)? = nil
+    var onRemove: (() -> Void)? = nil
+    /// Settings the bubble draws with (clean mode is read again in the body),
+    /// taken when it is made so `==`
+    /// (MessageBubbleView+Equatable) sees a change to them.
+    var masked = CleanMode.isOn
+    var outlined = ConfigService.shared.config.useOLED
+    /// Names already known for the people the text mentions (MessageMentions);
+    /// in `==`, so a name that loads later redraws the bubble.
+    var mentionNames: [String: String] = [:]
+    /// Opens a mentioned person's profile.
+    var onProfile: ((String) -> Void)? = nil
+
+    /// The text with its links marked; on a sent (purple) bubble they are
+    /// underlined white rather than tinted, so they still read as links.
+    static func linked(_ text: String, fromMe: Bool, names: [String: String] = [:]) -> AttributedString {
+        var out = MessageMentions.attributed(text, names: names)
+        guard fromMe else { return out }
+        for run in out.runs where run.link != nil {
+            out[run.range].underlineStyle = .single
+        }
+        return out
+    }
+
+    /// The message's photos and videos, and its text without their links.
+    private var parts: (text: String, images: [URL], videos: [URL]) { DMAttachment.split(message.content, withVideos: true) }
+
+    private var sentCorners: UnevenRoundedRectangle {
+        UnevenRoundedRectangle(
+            topLeadingRadius: 18, bottomLeadingRadius: 18, bottomTrailingRadius: 6, topTrailingRadius: 18
+        )
+    }
+
+    private var receivedCorners: UnevenRoundedRectangle {
+        UnevenRoundedRectangle(
+            topLeadingRadius: 18, bottomLeadingRadius: 6, bottomTrailingRadius: 18, topTrailingRadius: 18
+        )
+    }
+
+    var body: some View {
+        HStack(alignment: .bottom, spacing: 0) {
+            if message.isFromMe {
+                Spacer(minLength: 60)
+            } else {
+                if let profile = profile {
+                    AvatarView(url: profile.pictureURL, pubkey: message.senderPubkey, size: 28)
+                        .clipShape(Circle())
+                        .padding(.trailing, 8)
+                } else {
+                    Circle()
+                        .fill(Color.secondary.opacity(0.2))
+                        .frame(width: 28, height: 28)
+                        .padding(.trailing, 8)
+                }
+            }
+
+            VStack(alignment: message.isFromMe ? .trailing : .leading, spacing: 3) {
+                if let senderName {
+                    Text(senderName)
+                        .font(.appSystem(size: 11, weight: .semibold))
+                        .foregroundColor(.secondary)
+                        .padding(.leading, 6)
+                        .lineLimit(1)
+                }
+                VStack(alignment: .leading, spacing: 0) {
+                    let split = parts
+                    // Locked photos and videos (DMFile) open from their decrypted copy; the swipe list holds only plain links.
+                    let openable = (split.images + split.videos).filter { DMFile.parseLink($0.absoluteString) == nil }
+                    ForEach(split.images, id: \.absoluteString) { url in
+                        if let sealed = DMFile.parseLink(url.absoluteString) {
+                            LockedDMPhotoTile(sealed: sealed, size: min(240, containerWidth * 0.6), mediaZoom: mediaZoom) { local in
+                                onOpenImage?(local, [local])
+                            }
+                        } else {
+                        Button {
+                            onOpenImage?(url, openable)
+                        } label: {
+                            RetryableAsyncImage(url: url, contentMode: .fill, targetSize: CGSize(width: 600, height: 600))
+                                .frame(width: min(240, containerWidth * 0.6), height: min(240, containerWidth * 0.6))
+                                .clipped()
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .mediaZoomSource(url, namespace: mediaZoom)
+                        .accessibilityLabel("Photo")
+                        }
+                    }
+                    ForEach(split.videos, id: \.absoluteString) { url in
+                        if let sealed = DMFile.parseLink(url.absoluteString) {
+                            LockedDMVideoTile(sealed: sealed, size: min(240, containerWidth * 0.6), mediaZoom: mediaZoom) { local in
+                                onOpenImage?(local, [local])
+                            }
+                        } else {
+                        Button {
+                            onOpenImage?(url, openable)
+                        } label: {
+                            DMVideoTile(url: url, size: min(240, containerWidth * 0.6))
+                        }
+                        .buttonStyle(.plain)
+                        .mediaZoomSource(url, namespace: mediaZoom)
+                        }
+                    }
+
+                    if !split.text.isEmpty || (split.images.isEmpty && split.videos.isEmpty) {
+                        // Links found as in a bio (no markdown read), and a tap
+                        // opens the in-app browser by the post-link rules.
+                        Text(CleanMode.shown(Self.linked(split.text, fromMe: message.isFromMe, names: mentionNames)))
+                            .font(.appSystem(size: 15))
+                            .foregroundColor(message.isFromMe ? .onAccent : .primary)
+                            .tint(message.isFromMe ? Color.onAccent : .havenPurple)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 10)
+                            .textSelection(.enabled)
+                            .environment(\.openURL, OpenURLAction { url in
+                                if let pubkey = MessageMentions.profile(from: url) {
+                                    onProfile?(pubkey)
+                                    return .handled
+                                }
+                                return InAppBrowser.route(url)
+                            })
+                    }
+
+                    if message.isNIP04 {
+                        HStack(spacing: 3) {
+                            Image(systemName: "lock.open")
+                                .font(.appSystem(size: 8, weight: .medium))
+                            Text("NIP-04")
+                                .font(.appSystem(size: 9, weight: .medium))
+                        }
+                        .foregroundColor(message.isFromMe ? .onAccent.opacity(0.6) : .orange.opacity(0.8))
+                        .padding(.horizontal, 14)
+                        .padding(.top, split.text.isEmpty ? 8 : 0)
+                        .padding(.bottom, 8)
+                    }
+                }
+                .background(
+                    Group {
+                        if message.isFromMe {
+                            LinearGradient(
+                                colors: [.havenPurple, .havenPurpleDark],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        } else {
+                            Color.platformSecondaryGroupedBackground
+                        }
+                    }
+                )
+                .clipShape(message.isFromMe ? AnyShape(sentCorners) : AnyShape(receivedCorners))
+                // Not out yet (or not at all): the bubble reads as not sent.
+                .opacity(message.sendState == nil ? 1 : 0.6)
+                .overlay(
+                    Group {
+                        if !message.isFromMe && outlined {
+                            receivedCorners
+                                .stroke(Color.platformSeparator, lineWidth: 0.8)
+                        }
+                    }
+                )
+
+                DMSendStatusLine(message: message, canRetry: canRetry, onRetry: onRetry, onRemove: onRemove)
+            }
+            .frame(maxWidth: containerWidth * 0.75, alignment: message.isFromMe ? .trailing : .leading)
+
+            if !message.isFromMe {
+                Spacer(minLength: 60)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: message.isFromMe ? .trailing : .leading)
+    }
+}

@@ -19,5 +19,6 @@ extension MessageBubbleView: Equatable {
             && lhs.canRetry == rhs.canRetry
             && lhs.masked == rhs.masked
             && lhs.outlined == rhs.outlined
+            && lhs.mentionNames == rhs.mentionNames
     }
 }

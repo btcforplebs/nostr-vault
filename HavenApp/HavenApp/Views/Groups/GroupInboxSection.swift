@@ -128,7 +128,7 @@ struct GroupRow: View {
             Label(problem, systemImage: "exclamationmark.triangle.fill")
                 .foregroundColor(.orange)
         } else if let last {
-            Text("\(groups.memberName(last.senderPubkey, profiles: nostrService.profiles)): \(last.content)")
+            Text("\(groups.memberName(last.senderPubkey, profiles: nostrService.profiles)): \(MessageMentions.plain(last.content, names: MessageMentions.known(in: last.content, profiles: nostrService.profiles)))")
                 .foregroundColor(.secondary)
                 .onAppear { nostrService.fetchMissingProfiles(for: [last.senderPubkey]) }
         } else if state?.loaded == true {
