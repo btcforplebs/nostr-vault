@@ -7,7 +7,7 @@ import org.junit.Test
 import java.io.File
 
 /**
- * A user's lists are never overwritten by accident (Logen 2026-10-31): kind 0, 3, 10000, 10002, 10006, 10015,
+ * A user's lists are never overwritten by accident (Logen 2026-10-31): kind 0, 3, 10000, 10002, 10006, 10009, 10015,
  * 10050 and 10063 are signed only from the places listed here. Any new place that signs one of them, or any new
  * signing wrapper that takes its kind from a variable, fails this test until someone reviews it and adds it.
  * Paths from Tron's audit at 633d5552 (RESEARCH/NV_LIST_OVERWRITE_AUDIT_633D5552.md). Model:
@@ -25,10 +25,13 @@ class UserListSignGuardTest {
         .filter { it.isFile && it.extension == "kt" }
         .associate { it.relativeTo(root).path to it.readText().replace(Regex("\\s+"), " ") }
 
-    private val listKinds = setOf(0, 3, 10000, 10002, 10003, 10006, 10015, 10050, 10063)
+    private val listKinds = setOf(0, 3, 10000, 10002, 10003, 10006, 10009, 10015, 10050, 10063)
 
     /** Named kinds that are list kinds. */
-    private val namedListKinds = mapOf("InterestList.KIND" to InterestList.KIND)
+    private val namedListKinds = mapOf(
+        "InterestList.KIND" to InterestList.KIND,
+        "GroupKinds.SIMPLE_GROUPS_LIST" to com.nostrvault.data.model.groups.GroupKinds.SIMPLE_GROUPS_LIST,
+    )
 
     /** A sign call and its kind argument (not a declaration). */
     private val signCall = Regex(
@@ -71,6 +74,8 @@ class UserListSignGuardTest {
                 "com/nostrvault/service/FeedServiceFollow.kt" to setOf(3),
                 // Interests: the hashtag follow tap.
                 "com/nostrvault/service/InterestListService.kt" to setOf(10015),
+                // Groups D4: a join or leave made here, one `group` tag on the 10009 read fresh (GroupList.kt).
+                "com/nostrvault/service/groups/GroupList.kt" to setOf(10009),
                 // A desktop Vault switch: only that Vault's entry on the newest list (Desktop Vaults P6, rule 7).
                 "com/nostrvault/service/nostr/DesktopVaultListEdit.kt" to setOf(10002, 10050, 10063),
                 // 10000 Block, 10002/10050 Save in Relays, 10006 + 10063 Save in Media servers / relay sets.

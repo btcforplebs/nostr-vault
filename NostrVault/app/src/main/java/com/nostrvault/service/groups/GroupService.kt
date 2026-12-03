@@ -65,7 +65,7 @@ import javax.inject.Singleton
 @Singleton
 class GroupService internal constructor(
     internal val prefs: SharedPreferences,
-    private val configStore: ConfigStore,
+    internal val configStore: ConfigStore,
     internal val nostrService: NostrService?,
     internal val main: CoroutineDispatcher,
     private val io: CoroutineDispatcher,
@@ -144,6 +144,8 @@ class GroupService internal constructor(
     private var switchJob: Job? = null
     /** Chat sends, joins and leaves (GroupSending.kt). */
     val sending = GroupSending(this)
+    /** The kind 10009 write (GroupList.kt). */
+    internal val list = GroupList(this)
 
     // Seams for tests.
     internal var connect: (String) -> RelayConnection = { url ->
@@ -242,6 +244,8 @@ class GroupService internal constructor(
         }
         apply(store.shown(allowLoopback))
         _listLoaded.value = true
+        // Joins and leaves an earlier write couldn't save (relays down, signer away) try again now.
+        list.write()
     }
 
     /** The newest few 10009s from the account's own relays and the ones this app reads and writes; null when none answered. */
@@ -461,11 +465,8 @@ class GroupService internal constructor(
         }
     }
 
-    /**
-     * A join or leave changed this device's rows. The kind 10009 write (D4)
-     * hangs off here; until then joins and leaves stay on this device.
-     */
-    internal fun listChanged() = Unit
+    /** A join or leave changed this device's rows: write it into the account's kind 10009 (D4, GroupList.kt). */
+    internal fun listChanged() = list.write()
 
     /** Adds [message] to [ref]'s chat, once. */
     internal fun insert(ref: GroupRef, message: GroupMessage) {
