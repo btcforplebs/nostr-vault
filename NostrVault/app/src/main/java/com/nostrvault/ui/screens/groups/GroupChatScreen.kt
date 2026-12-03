@@ -1,0 +1,312 @@
+package com.nostrvault.ui.screens.groups
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import com.nostrvault.data.model.FeedProfile
+import com.nostrvault.data.model.groups.GroupRef
+import com.nostrvault.data.model.groups.GroupSend
+import com.nostrvault.service.groups.GroupSending
+import com.nostrvault.ui.components.AvatarImage
+import com.nostrvault.ui.theme.ErrorRed
+import com.nostrvault.ui.theme.LocalNostrVaultColors
+import com.nostrvault.ui.theme.NostrVaultIcons
+import com.nostrvault.ui.theme.OnAccent
+import com.nostrvault.ui.theme.PrimaryText
+import com.nostrvault.ui.theme.SecondaryGroupedBg
+import com.nostrvault.ui.theme.SecondaryText
+import com.nostrvault.ui.theme.WarningYellow
+import com.nostrvault.ui.theme.WindowBackground
+import com.nostrvault.util.RelativeTime
+import kotlinx.coroutines.launch
+
+/**
+ * A NIP-29 group's chat (groups rebuild D3): its messages, ours still on the
+ * way, and a composer. Each bubble of ours says Sending… until the group's
+ * relay takes it, and Not sent with the reason, Try again and Remove when it
+ * doesn't. Apple twin: Views/Groups/GroupChatView.swift.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun GroupChatScreen(
+    ref: GroupRef,
+    onInfo: () -> Unit,
+    onBack: () -> Unit,
+    viewModel: GroupsViewModel = hiltViewModel(),
+) {
+    val entries by viewModel.entries.collectAsState()
+    val states by viewModel.states.collectAsState()
+    val outgoing by viewModel.outgoing.collectAsState()
+    val relayStates by viewModel.relayStates.collectAsState()
+    val profiles by viewModel.profiles.collectAsState()
+    val items = GroupsViewModel.chatItems(ref, states, outgoing)
+    val state = states[ref]
+    val problem = GroupsViewModel.problem(ref, states, relayStates)
+    val listed = entries.any { it.ref == ref }
+    var draft by rememberSaveable { mutableStateOf("") }
+    var sending by remember { mutableStateOf(false) }
+    var sendError by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    val listState = rememberLazyListState()
+
+    LaunchedEffect(Unit) { viewModel.start() }
+    // Left, or another account now: the chat closes. Not before the rows first load.
+    var wasListed by remember { mutableStateOf(false) }
+    LaunchedEffect(listed) { if (listed) wasListed = true else if (wasListed) onBack() }
+    LaunchedEffect(items.size) { if (items.isNotEmpty()) listState.animateScrollToItem(items.size - 1) }
+
+    fun send() {
+        val text = draft
+        if (text.isBlank() || sending || !viewModel.canSign) return
+        draft = ""
+        sendError = null
+        sending = true
+        scope.launch {
+            // A failure before anything went out gives the words back; after that the bubble carries it.
+            viewModel.groups.sending.send(text, ref)?.let { why ->
+                sendError = why
+                if (draft.isEmpty()) draft = text
+            }
+            sending = false
+        }
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {
+                    Text(
+                        GroupsViewModel.displayName(ref, entries, states),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
+                    )
+                },
+                navigationIcon = {
+                    IconButton(onClick = onBack) { Icon(NostrVaultIcons.Back, "Back", tint = LocalNostrVaultColors.current.primary) }
+                },
+                actions = {
+                    IconButton(onClick = onInfo) { Icon(NostrVaultIcons.Info, "Group info", tint = LocalNostrVaultColors.current.primary) }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = WindowBackground, titleContentColor = PrimaryText),
+            )
+        },
+        containerColor = WindowBackground,
+    ) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding).imePadding()) {
+            if (problem != null) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth().background(WarningYellow.copy(alpha = 0.12f)).padding(horizontal = 16.dp, vertical = 10.dp),
+                ) {
+                    Icon(NostrVaultIcons.Alert, null, tint = WarningYellow, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.size(8.dp))
+                    Text(problem, color = PrimaryText, fontSize = 13.sp)
+                }
+            }
+            LazyColumn(
+                state = listState,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 14.dp),
+            ) {
+                item(key = "top") { Spacer(Modifier.size(6.dp)) }
+                if (items.isEmpty()) {
+                    item(key = "empty") {
+                        if (state?.loaded != true) {
+                            androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().padding(top = 40.dp), contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 2.dp)
+                            }
+                        } else {
+                            Text(
+                                "No messages yet. Say hello.", color = SecondaryText, fontSize = 14.sp,
+                                textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 40.dp),
+                            )
+                        }
+                    }
+                }
+                items(items, key = { it.id }) { item ->
+                    when (item) {
+                        is GroupChatItem.Message -> {
+                            val m = item.message
+                            if (!m.isFromMe) LaunchedEffect(m.senderPubkey) { viewModel.fetchProfiles(listOf(m.senderPubkey)) }
+                            GroupBubble(
+                                text = m.content, fromMe = m.isFromMe,
+                                sender = if (m.isFromMe) null else m.senderPubkey,
+                                senderName = viewModel.memberName(m.senderPubkey, profiles),
+                                profile = profiles[m.senderPubkey], createdAt = m.createdAt, state = null,
+                            )
+                        }
+                        is GroupChatItem.Outgoing -> {
+                            val o = item.item
+                            GroupBubble(
+                                text = o.text, fromMe = true, sender = null, senderName = "", profile = null,
+                                createdAt = o.createdAt, state = o.state,
+                                onRetry = { viewModel.groups.sending.retry(o.id) },
+                                onRemove = { viewModel.groups.sending.discard(o.id) },
+                            )
+                        }
+                    }
+                }
+                item(key = "bottom") { Spacer(Modifier.size(6.dp)) }
+            }
+            GroupComposer(
+                draft = draft,
+                onDraft = { draft = it },
+                canSign = viewModel.canSign,
+                canSend = viewModel.canSign && !sending && draft.isNotBlank(),
+                error = sendError,
+                onSend = ::send,
+            )
+        }
+    }
+}
+
+/** The message box and Send, or why this account can only read. */
+@Composable
+private fun GroupComposer(
+    draft: String,
+    onDraft: (String) -> Unit,
+    canSign: Boolean,
+    canSend: Boolean,
+    error: String?,
+    onSend: () -> Unit,
+) {
+    val accent = LocalNostrVaultColors.current.primary
+    Column(Modifier.fillMaxWidth().background(WindowBackground).navigationBarsPadding().padding(horizontal = 14.dp, vertical = 8.dp)) {
+        if (error != null) Text(error, color = ErrorRed, fontSize = 12.sp, modifier = Modifier.padding(bottom = 4.dp))
+        if (!canSign) {
+            Text(GroupSending.READ_ONLY, color = SecondaryText, fontSize = 13.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+            return@Column
+        }
+        Row(verticalAlignment = Alignment.Bottom) {
+            TextField(
+                value = draft,
+                onValueChange = onDraft,
+                placeholder = { Text("Message…", color = SecondaryText) },
+                maxLines = 5,
+                shape = RoundedCornerShape(22.dp),
+                colors = TextFieldDefaults.colors(
+                    focusedContainerColor = SecondaryGroupedBg, unfocusedContainerColor = SecondaryGroupedBg,
+                    focusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
+                    unfocusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
+                    focusedTextColor = PrimaryText, unfocusedTextColor = PrimaryText,
+                ),
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.size(10.dp))
+            IconButton(
+                onClick = onSend,
+                enabled = canSend,
+                modifier = Modifier.size(44.dp).clip(CircleShape).background(if (canSend) accent else accent.copy(alpha = 0.3f)),
+            ) {
+                Icon(NostrVaultIcons.ArrowUp, "Send", tint = OnAccent)
+            }
+        }
+    }
+}
+
+/** A chat bubble in the DM bubble's shape and colours, with the sender's name over others' messages. */
+@Composable
+private fun GroupBubble(
+    text: String,
+    fromMe: Boolean,
+    sender: String?,
+    senderName: String,
+    profile: FeedProfile?,
+    createdAt: Long,
+    state: GroupSend.State?,
+    onRetry: (() -> Unit)? = null,
+    onRemove: (() -> Unit)? = null,
+) {
+    val colors = LocalNostrVaultColors.current
+    val shape = if (fromMe) RoundedCornerShape(18.dp, 18.dp, 6.dp, 18.dp) else RoundedCornerShape(18.dp, 18.dp, 18.dp, 6.dp)
+    Row(
+        verticalAlignment = Alignment.Bottom,
+        horizontalArrangement = if (fromMe) Arrangement.End else Arrangement.Start,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        if (!fromMe && sender != null) {
+            AvatarImage(url = profile?.pictureURL, pubkey = sender, size = 28.dp, displayName = profile?.bestName)
+            Spacer(Modifier.size(8.dp))
+        }
+        Column(horizontalAlignment = if (fromMe) Alignment.End else Alignment.Start, modifier = Modifier.widthIn(max = 300.dp)) {
+            if (!fromMe && sender != null) {
+                Text(senderName, color = SecondaryText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 6.dp))
+            }
+            val bg = if (fromMe) Modifier.background(Brush.linearGradient(listOf(colors.primary, colors.primary.copy(alpha = 0.85f))), shape)
+                else Modifier.background(SecondaryGroupedBg, shape)
+            SelectionContainer {
+                Text(
+                    text, color = if (fromMe) OnAccent else PrimaryText, fontSize = 15.sp,
+                    // Ours still on the way (or not sent) is dimmed, as on Apple.
+                    modifier = Modifier.alpha(if (state == null) 1f else 0.6f).clip(shape).then(bg)
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                )
+            }
+            BubbleStatus(state, createdAt, onRetry, onRemove)
+        }
+    }
+}
+
+@Composable
+private fun BubbleStatus(state: GroupSend.State?, createdAt: Long, onRetry: (() -> Unit)?, onRemove: (() -> Unit)?) {
+    val accent = LocalNostrVaultColors.current.primary
+    when (state) {
+        GroupSend.State.Sending -> Text("Sending…", color = SecondaryText.copy(alpha = 0.7f), fontSize = 11.sp, modifier = Modifier.padding(horizontal = 6.dp))
+        is GroupSend.State.Failed -> Column(horizontalAlignment = Alignment.End, modifier = Modifier.padding(horizontal = 6.dp)) {
+            Text("Not sent · ${state.reason}", color = ErrorRed, fontSize = 11.sp, textAlign = TextAlign.End)
+            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                if (onRetry != null) Text("Try again", color = accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.clickable(onClick = onRetry).padding(vertical = 4.dp))
+                if (onRemove != null) Text("Remove", color = SecondaryText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.clickable(onClick = onRemove).padding(vertical = 4.dp))
+            }
+        }
+        else -> Text(RelativeTime.abbreviated(createdAt, System.currentTimeMillis() / 1000), color = SecondaryText.copy(alpha = 0.7f),
+            fontSize = 11.sp, modifier = Modifier.padding(horizontal = 6.dp))
+    }
+}

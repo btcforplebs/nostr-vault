@@ -97,6 +97,7 @@ object DeepLinkRouter {
     private fun fromAppLink(body: String, decoder: NostrEntityDecoder): DeepLinkTarget? {
         val path = body.trim('/')
         if (path.isEmpty()) return DeepLinkTarget(Screen.Feed.route)
+        groupLink(path)?.let { return it }
         val segments = path.split('/')
         return when (segments[0].lowercase()) {
             "feed" -> DeepLinkTarget(Screen.Feed.route)
@@ -124,6 +125,21 @@ object DeepLinkRouter {
             "p" -> segments.getOrNull(1)?.let { profileRoute(it, decoder) }
             else -> null
         }
+    }
+
+    /**
+     * `nostrvault://group?ref=<naddr or host'id>` (groups D3): opens Join a
+     * group with the link filled in. Nothing joins until you tap Join, and the
+     * sheet parses the link with the same refusals as a typed one.
+     */
+    private fun groupLink(path: String): DeepLinkTarget? {
+        val head = path.substringBefore('?')
+        if (!head.equals("group", ignoreCase = true)) return null
+        val ref = path.substringAfter('?', "").split('&')
+            .firstOrNull { it.startsWith("ref=") }?.removePrefix("ref=")
+            ?.let { runCatching { java.net.URLDecoder.decode(it, "UTF-8") }.getOrNull() }
+            ?.takeIf { it.isNotBlank() }
+        return DeepLinkTarget(Screen.GroupJoin.createRoute(ref))
     }
 
     /**

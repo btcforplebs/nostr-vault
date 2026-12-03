@@ -48,6 +48,20 @@ sealed class Screen(val route: String) {
         fun createRoute(pubkey: String? = null) =
             if (pubkey != null) "new_message?pubkey=$pubkey" else "new_message"
     }
+    // NIP-29 groups (groups D3): a group is its relay and its id on that relay.
+    data object GroupChat : Screen("group_chat?relay={relay}&id={id}") {
+        fun createRoute(ref: com.nostrvault.data.model.groups.GroupRef) =
+            "group_chat?relay=${groupArg(ref.relayUrl)}&id=${groupArg(ref.groupId)}"
+    }
+    data object GroupInfo : Screen("group_info?relay={relay}&id={id}") {
+        fun createRoute(ref: com.nostrvault.data.model.groups.GroupRef) =
+            "group_info?relay=${groupArg(ref.relayUrl)}&id=${groupArg(ref.groupId)}"
+    }
+    data object GroupJoin : Screen("group_join?ref={ref}") {
+        /** [ref]: a group link typed in for you (naddr or host'id). */
+        fun createRoute(ref: String? = null) =
+            if (ref != null) "group_join?ref=${groupArg(ref)}" else "group_join"
+    }
     data object ComposeNote : Screen("compose?replyTo={replyTo}&quoteTo={quoteTo}&draftId={draftId}&text={text}") {
         fun createRoute(
             replyToNoteId: String? = null,
@@ -144,3 +158,6 @@ sealed class Screen(val route: String) {
         fun createRoute(index: Int) = "media_viewer/$index"
     }
 }
+
+/** Percent-encodes a group route argument (relay, id or link); plain JVM so routes are testable. */
+internal fun groupArg(value: String): String = java.net.URLEncoder.encode(value, "UTF-8").replace("+", "%20")

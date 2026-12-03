@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import com.nostrvault.ui.screens.groups.groupInboxSection
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -160,6 +161,9 @@ fun DMInboxScreen(
     onConversationClick: (String) -> Unit,
     onNewMessage: () -> Unit = {},
     onProfileClick: (String) -> Unit = {},
+    /** NIP-29 groups (groups D3): a group opens full screen, also beside a two-pane list. */
+    onGroupClick: (com.nostrvault.data.model.groups.GroupRef) -> Unit = {},
+    onJoinGroup: () -> Unit = {},
     viewModel: DMInboxViewModel = hiltViewModel(),
 ) {
     // Both collected so a pick or an account switch recomposes; the value is read live.
@@ -172,6 +176,8 @@ fun DMInboxScreen(
                 DMInboxList(
                     onConversationClick = viewModel::selectConversation,
                     onNewMessage = onNewMessage,
+                    onGroupClick = onGroupClick,
+                    onJoinGroup = onJoinGroup,
                     viewModel = viewModel,
                     selected = selected,
                     modifier = listModifier,
@@ -181,6 +187,8 @@ fun DMInboxScreen(
             DMInboxList(
                 onConversationClick = onConversationClick,
                 onNewMessage = onNewMessage,
+                onGroupClick = onGroupClick,
+                onJoinGroup = onJoinGroup,
                 viewModel = viewModel,
                 showChevrons = true,
             )
@@ -193,6 +201,8 @@ fun DMInboxScreen(
 private fun DMInboxList(
     onConversationClick: (String) -> Unit,
     onNewMessage: () -> Unit,
+    onGroupClick: (com.nostrvault.data.model.groups.GroupRef) -> Unit,
+    onJoinGroup: () -> Unit,
     viewModel: DMInboxViewModel,
     selected: String? = null,
     /** iOS list rows push a thread and show a chevron; the two-pane sidebar doesn't. */
@@ -221,6 +231,12 @@ private fun DMInboxList(
     val retrying by viewModel.retrying.collectAsState()
     val dmUnavailable by viewModel.dmUnavailable.collectAsState()
     val colors = LocalNostrVaultColors.current
+    val groups: com.nostrvault.ui.screens.groups.GroupsViewModel = hiltViewModel()
+    val groupEntries by groups.entries.collectAsState()
+    val groupStates by groups.states.collectAsState()
+    val groupRelays by groups.relayStates.collectAsState()
+    val profiles by groups.profiles.collectAsState()
+    LaunchedEffect(Unit) { groups.start() }
     // The last request answered or blocked: Requests closes, so a new one
     // arriving later doesn't throw you back into it (B7).
     LaunchedEffect(showingRequests, requests.isEmpty()) {
@@ -250,6 +266,7 @@ private fun DMInboxList(
                 },
                 onMarkAllRead = { viewModel.markAllAsRead() },
                 onNewMessage = onNewMessage,
+                onJoinGroup = onJoinGroup,
             )
         },
     ) { padding ->
@@ -267,7 +284,7 @@ private fun DMInboxList(
                 modifier = Modifier.fillMaxSize(),
             ) {
                 val blocked = dmUnavailable
-                if (blocked != null && conversations.isEmpty() && requests.isEmpty()) {
+                if (blocked != null && conversations.isEmpty() && requests.isEmpty() && groupEntries.isEmpty()) {
                     // A watch-only account has no key here, so the inbox can
                     // only ever be empty: say that instead of "no messages yet".
                     DMUnavailableNotice(blocked)
@@ -278,9 +295,9 @@ private fun DMInboxList(
                         textAlign = TextAlign.Center,
                         modifier = Modifier.fillMaxWidth().padding(24.dp),
                     )
-                } else if (conversations.isEmpty() && requests.isEmpty() && muted.isEmpty()) {
+                } else if (conversations.isEmpty() && requests.isEmpty() && muted.isEmpty() && groupEntries.isEmpty()) {
                     DMInboxEmptyState()
-                } else if (dmInboxOnlyRequests(conversations.isEmpty(), requests.size, inRequests, searchingNow)) {
+                } else if (dmInboxOnlyRequests(conversations.isEmpty(), requests.size, inRequests, searchingNow) && groupEntries.isEmpty()) {
                     DMRequestsOnlyNotice(requests.size) { viewModel.showRequests(true) }
                 } else {
                     // iOS: one grouped surface, no separators between rows.
@@ -309,6 +326,17 @@ private fun DMInboxList(
                         }
                         if (muted.isNotEmpty() && !inRequests && !searchingNow) {
                             item(key = "muted-row") { DMMutedRow(muted.size, showingMuted, viewModel::toggleMuted) }
+                        }
+                        if (!inRequests && !searchingNow) {
+                            groupInboxSection(
+                                entries = groupEntries,
+                                states = groupStates,
+                                relayStates = groupRelays,
+                                profiles = profiles,
+                                memberName = groups::memberName,
+                                onFetchProfiles = groups::fetchProfiles,
+                                onGroupClick = onGroupClick,
+                            )
                         }
                     }
                 }

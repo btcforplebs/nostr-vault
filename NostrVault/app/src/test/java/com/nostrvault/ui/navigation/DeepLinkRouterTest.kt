@@ -243,4 +243,10 @@ class DeepLinkRouterTest {
         assertNull(DeepLinkRouter.fromNotification("dm", hexNote, "", null))
         assertNull(DeepLinkRouter.fromNotification(null, hexNote, hexAuthor, null))
     }
+
+    @Test fun `group link opens Join a group with the link filled in`() {
+        assertEquals("group_join?ref=groups.example.com%27room%201", route("nostrvault://group?ref=groups.example.com%27room%201"))
+        assertEquals("group_join", route("nostrvault://group"))
+        assertEquals("group_join", route("nostrvault://group?ref="))
+    }
 }

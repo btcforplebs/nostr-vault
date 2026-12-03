@@ -1,0 +1,94 @@
+package com.nostrvault.ui.screens.groups
+
+import androidx.lifecycle.ViewModel
+import com.nostrvault.data.model.FeedProfile
+import com.nostrvault.data.model.groups.GroupList10009
+import com.nostrvault.data.model.groups.GroupMessage
+import com.nostrvault.data.model.groups.GroupRef
+import com.nostrvault.data.remote.WebSocketClient
+import com.nostrvault.service.NostrService
+import com.nostrvault.service.groups.GroupService
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.StateFlow
+import javax.inject.Inject
+
+/**
+ * What the group screens show and do (groups rebuild D3): the rows, chats and
+ * info of [GroupService], and member names from the profile cache. Apple twin:
+ * Services/Groups/GroupService+Display.swift.
+ */
+@HiltViewModel
+class GroupsViewModel @Inject constructor(
+    val groups: GroupService,
+    private val nostrService: NostrService,
+) : ViewModel() {
+    val entries: StateFlow<List<GroupList10009.Entry>> = groups.entries
+    val states: StateFlow<Map<GroupRef, GroupService.GroupState>> = groups.states
+    val outgoing: StateFlow<Map<String, GroupService.Outgoing>> = groups.outgoing
+    val relayStates: StateFlow<Map<String, WebSocketClient.ConnectionState>> = groups.relayStates
+    val profiles: StateFlow<Map<String, FeedProfile>> = nostrService.profiles
+
+    val canSign: Boolean get() = groups.sending.canSign
+    val allowLoopback: Boolean get() = groups.allowLoopback
+
+    fun start() = groups.start()
+    fun fetchProfiles(pubkeys: List<String>) = nostrService.fetchMissingProfiles(pubkeys)
+
+    /** What to call a member: "You", their profile name, or the start of their key. */
+    fun memberName(pubkey: String, profiles: Map<String, FeedProfile>): String =
+        if (pubkey == groups.account) "You" else profiles[pubkey]?.bestName ?: (pubkey.take(8) + "…")
+
+    companion object {
+        /** The 39000 name, else the name the 10009 gave it, else its id. */
+        fun displayName(entry: GroupList10009.Entry, state: GroupService.GroupState?): String {
+            val name = state?.info?.name
+            if (name != null && name != entry.ref.groupId) return name
+            return entry.name ?: entry.ref.groupId
+        }
+
+        fun displayName(ref: GroupRef, entries: List<GroupList10009.Entry>, states: Map<GroupRef, GroupService.GroupState>) =
+            displayName(entries.firstOrNull { it.ref == ref } ?: GroupList10009.Entry(ref, null), states[ref])
+
+        /**
+         * Why the group can't be shown now: the relay refused its REQ (its reason),
+         * or its relay can't be reached. Null when all is well.
+         */
+        fun problem(
+            ref: GroupRef,
+            states: Map<GroupRef, GroupService.GroupState>,
+            relayStates: Map<String, WebSocketClient.ConnectionState>,
+        ): String? {
+            states[ref]?.problem?.let { return it }
+            // Down after we had a socket: the client is redialling with backoff.
+            if (relayStates[ref.relayUrl] == WebSocketClient.ConnectionState.DISCONNECTED) return "Can't reach ${ref.host}"
+            return null
+        }
+
+        /** The group's messages and ours still on the way, oldest first. */
+        fun chatItems(
+            ref: GroupRef,
+            states: Map<GroupRef, GroupService.GroupState>,
+            outgoing: Map<String, GroupService.Outgoing>,
+        ): List<GroupChatItem> {
+            val sent = states[ref]?.messages.orEmpty().map { GroupChatItem.Message(it) }
+            val mine = outgoing.values.filter { it.ref == ref && it.id !in sent.map { s -> s.id } }.map { GroupChatItem.Outgoing(it) }
+            return (sent + mine).sortedWith(compareBy<GroupChatItem> { it.createdAt }.thenBy { it.id })
+        }
+    }
+}
+
+/** One bubble in a group chat. */
+sealed class GroupChatItem {
+    abstract val id: String
+    abstract val createdAt: Long
+
+    data class Message(val message: GroupMessage) : GroupChatItem() {
+        override val id get() = message.id
+        override val createdAt get() = message.createdAt
+    }
+
+    data class Outgoing(val item: GroupService.Outgoing) : GroupChatItem() {
+        override val id get() = item.id
+        override val createdAt get() = item.createdAt
+    }
+}
