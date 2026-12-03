@@ -62,10 +62,18 @@ sealed class Screen(val route: String) {
         fun createRoute(ref: com.nostrvault.data.model.groups.GroupRef) =
             "group_voice?relay=${groupArg(ref.relayUrl)}&id=${groupArg(ref.groupId)}"
     }
-    data object GroupJoin : Screen("group_join?ref={ref}") {
-        /** [ref]: a group link typed in for you (naddr or host'id). */
-        fun createRoute(ref: String? = null) =
-            if (ref != null) "group_join?ref=${groupArg(ref)}" else "group_join"
+    data object GroupJoin : Screen("group_join?ref={ref}&code={code}") {
+        /** [ref]: a group link typed in for you (naddr or host'id); [code]: an invite code from the same link. */
+        fun createRoute(ref: String? = null, code: String? = null) = buildString {
+            append("group_join")
+            val args = listOfNotNull(ref?.let { "ref=${groupArg(it)}" }, code?.let { "code=${groupArg(it)}" })
+            if (args.isNotEmpty()) append("?").append(args.joinToString("&"))
+        }
+    }
+    data object GroupCreate : Screen("group_create")
+    data object GroupEdit : Screen("group_edit?relay={relay}&id={id}") {
+        fun createRoute(ref: com.nostrvault.data.model.groups.GroupRef) =
+            "group_edit?relay=${groupArg(ref.relayUrl)}&id=${groupArg(ref.groupId)}"
     }
     data object ComposeNote : Screen("compose?replyTo={replyTo}&quoteTo={quoteTo}&draftId={draftId}&text={text}") {
         fun createRoute(

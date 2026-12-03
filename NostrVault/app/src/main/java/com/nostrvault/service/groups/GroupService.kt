@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import android.util.Log
 import com.nostrvault.BuildConfig
 import com.nostrvault.data.local.ConfigStore
+import com.nostrvault.data.model.groups.GroupAdminFrames
 import com.nostrvault.data.model.groups.GroupFrames
 import com.nostrvault.data.model.groups.GroupInfo
 import com.nostrvault.data.model.groups.GroupKinds
@@ -156,6 +157,8 @@ class GroupService internal constructor(
     val sending = GroupSending(this)
     /** Reacting to messages and taking it back (GroupReacting). */
     val reacting = GroupReacting(this)
+    /** Making a group and the admin tools (GroupAdmin.kt). */
+    val admin = GroupAdmin(this)
     /** The kind 10009 write (GroupList.kt). */
     internal val list = GroupList(this)
 
@@ -173,6 +176,12 @@ class GroupService internal constructor(
     private val askingKey = HashSet<String>()
     private val keyAskedAt = HashMap<String, Long>()
     internal var now: () -> Long = { System.currentTimeMillis() }
+    /**
+     * The created_at of the 39000/39001/39002 shown for each group: an older copy
+     * (a re-sent REQ answered from storage) never replaces a newer one, or the
+     * edit form would carry stale tags into the next full 9002 (Tom, pyramid).
+     */
+    private val shownAt = HashMap<Pair<GroupRef, Int>, Long>()
     /** Metadata and membership events that arrived before their relay's key, by relay. */
     private val heldForKey = HashMap<String, MutableList<Pair<GroupWireEvent, Sub>>>()
 
@@ -217,6 +226,7 @@ class GroupService internal constructor(
         askingKey.clear()
         keyAskedAt.clear()
         heldForKey.clear()
+        shownAt.clear()
         sockets.values.forEach { it.close() }
         sockets.clear()
         subscriptions.clear()
@@ -421,6 +431,7 @@ class GroupService internal constructor(
                 return
             }
             if (!signedByRelay(event, ref, key)) return
+            if (event.kind in REPLACEABLE && !newest(ref, event)) return
         }
         when (event.kind) {
             GroupKinds.CHAT -> {
@@ -433,6 +444,17 @@ class GroupService internal constructor(
                 if (sub.role != SubRole.CONTENT || event.firstTagValue("h") != ref.groupId) return
                 val ids = event.tags.filter { it.size >= 2 && it[0] == "e" }.map { it[1].lowercase() }
                 update(ref) { s -> MessageReactions.remove(s.reactions, event.pubkey, ids).let { if (it === s.reactions) s else s.copy(reactions = it) } }
+            }
+            GroupAdminFrames.DELETE_EVENT -> {
+                if (sub.role != SubRole.CONTENT || event.firstTagValue("h") != ref.groupId) return
+                // Only the relay or an admin it listed (relay-signed 39001) deletes for everyone.
+                val key = relayKeys[ref.relayUrl]
+                val byAdmin = (!key.isNullOrEmpty() && event.pubkey == key) ||
+                    GroupAdminFrames.isAdmin(_states.value[ref]?.admins, event.pubkey)
+                if (!byAdmin) return
+                val timeline = timelines[ref] ?: return
+                val gone = event.tags.filter { it.size >= 2 && it[0] == "e" }.count { timeline.remove(it[1].lowercase()) }
+                if (gone > 0) update(ref) { it.copy(messages = timeline.messages) }
             }
             MessageReactions.KIND -> {
                 if (sub.role != SubRole.CONTENT || event.firstTagValue("h") != ref.groupId) return
@@ -452,6 +474,15 @@ class GroupService internal constructor(
             }
             GroupKinds.PUT_USER -> sending.confirmJoins(event, ref)
         }
+    }
+
+    /** Whether [event] is at least as new as the copy of its kind shown for [ref]; records it if so. */
+    private fun newest(ref: GroupRef, event: GroupWireEvent): Boolean {
+        val key = ref to event.kind
+        val shown = shownAt[key]
+        if (shown != null && event.createdAt < shown) return false
+        shownAt[key] = event.createdAt
+        return true
     }
 
     /**
@@ -509,6 +540,7 @@ class GroupService internal constructor(
         private const val LIST_TIMEOUT_MS = 6_000L
         private const val MAX_HELD = 500
         private const val KEY_RETRY_MS = 30_000L
+        private val REPLACEABLE = setOf(GroupKinds.METADATA, GroupKinds.ADMINS, GroupKinds.MEMBERS)
         private val RELAY_SIGNED = setOf(
             GroupKinds.METADATA, GroupKinds.ADMINS, GroupKinds.MEMBERS, GroupKinds.PUT_USER, GroupVoice.PARTICIPANTS_KIND,
         )

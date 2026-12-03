@@ -54,6 +54,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.nostrvault.data.model.FeedProfile
+import com.nostrvault.data.model.groups.GroupAdminFrames
+import com.nostrvault.data.model.groups.GroupMessage
 import com.nostrvault.data.model.groups.GroupRef
 import com.nostrvault.data.model.groups.GroupSend
 import com.nostrvault.service.groups.GroupSending
@@ -112,6 +114,9 @@ fun GroupChatScreen(
     var sending by remember { mutableStateOf(false) }
     var sendError by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+    // Admin tools only for someone in the relay-signed 39001 (GroupAdmin).
+    val isAdmin = viewModel.canSign && GroupAdminFrames.isAdmin(state?.admins, viewModel.groups.account)
+    var deleting by remember { mutableStateOf<GroupMessage?>(null) }
     val listState = rememberLazyListState()
 
     LaunchedEffect(Unit) { viewModel.start() }
@@ -233,6 +238,7 @@ fun GroupChatScreen(
                                         if (why != null) sendError = why
                                     }
                                 } } else null,
+                                onDelete = if (isAdmin) { { deleting = m } } else null,
                             )
                         }
                         is GroupChatItem.Outgoing -> {
@@ -277,6 +283,16 @@ fun GroupChatScreen(
                 onSend = ::send,
             )
         }
+    }
+    deleting?.let { m ->
+        GroupDeleteMessageDialog(
+            preview = m.content,
+            onConfirm = {
+                deleting = null
+                scope.launch { viewModel.groups.admin.deleteMessage(ref, m.id)?.let { sendError = it } }
+            },
+            onDismiss = { deleting = null },
+        )
     }
 }
 
@@ -350,6 +366,8 @@ private fun GroupBubble(
     chips: List<ReactionChip> = emptyList(),
     /** Reacts with (content, NIP-30 tag), or takes yours back; null for a message not sent yet. */
     onReact: ((String, List<String>?) -> Unit)? = null,
+    /** A group admin's "Delete for everyone" (9005); null for everyone else. */
+    onDelete: (() -> Unit)? = null,
 ) {
     val colors = LocalNostrVaultColors.current
     var menuOpen by remember { mutableStateOf(false) }
@@ -388,6 +406,7 @@ private fun GroupBubble(
                 copyText = parts.text.takeIf { it.isNotEmpty() },
                 canReact = onReact != null,
                 onPick = { content, tag -> onReact?.invoke(content, tag) },
+                extra = { if (onDelete != null) GroupDeleteMenuItem { menuOpen = false; onDelete() } },
             )
             // Reactions sit over the bubble's lower corner; a tap sends the same, or takes yours back.
             MessageReactionChips(

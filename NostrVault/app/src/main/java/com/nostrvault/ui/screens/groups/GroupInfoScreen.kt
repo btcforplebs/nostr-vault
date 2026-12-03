@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.nostrvault.data.model.FeedProfile
+import com.nostrvault.data.model.groups.GroupAdminFrames
 import com.nostrvault.data.model.groups.GroupMember
 import com.nostrvault.data.model.groups.GroupRef
 import com.nostrvault.data.model.groups.GroupSend
@@ -55,8 +56,9 @@ import com.nostrvault.ui.theme.WindowBackground
 import kotlinx.coroutines.launch
 
 /**
- * A group's name, about, admins and members, read-only (groups rebuild D3; no
- * admin actions in v1), and Leave. Apple twin: Views/Groups/GroupInfoView.swift.
+ * A group's name, about, admins and members, and Leave (groups rebuild D3).
+ * Someone in the relay-signed 39001 also gets the admin tools
+ * (GroupAdminSection) and Remove on each member. Apple twin: Views/Groups/GroupInfoView.swift.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -65,6 +67,8 @@ fun GroupInfoScreen(
     /** Left (or removed here): back out past the chat too. */
     onLeft: () -> Unit,
     onBack: () -> Unit,
+    /** An admin's Edit group. */
+    onEdit: () -> Unit = {},
     viewModel: GroupsViewModel = hiltViewModel(),
 ) {
     val entries by viewModel.entries.collectAsState()
@@ -77,6 +81,11 @@ fun GroupInfoScreen(
     var leaveFailure by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val name = GroupsViewModel.displayName(ref, entries, states)
+    val isAdmin = viewModel.canSign && GroupAdminFrames.isAdmin(state?.admins, viewModel.groups.account)
+    var removing by remember { mutableStateOf<String?>(null) }
+    var removeFailure by remember { mutableStateOf<String?>(null) }
+    // Remove on a member's row: admins only, never yourself (Leave does that).
+    val onRemove: ((String) -> Unit)? = if (isAdmin) { { pk -> if (pk != viewModel.groups.account) removing = pk } } else null
     LaunchedEffect(state?.admins, state?.members) {
         viewModel.fetchProfiles((state?.admins.orEmpty() + state?.members.orEmpty()).map { it.pubkey }.distinct())
     }
@@ -115,7 +124,9 @@ fun GroupInfoScreen(
             Heading("Admins")
             Card { People(state?.admins, state?.metadataLoaded == true, "The relay doesn't show this group's admins.", profiles, viewModel) }
             Heading("Members")
-            Card { People(state?.members, state?.metadataLoaded == true, "Members hidden by the relay.", profiles, viewModel) }
+            Card { People(state?.members, state?.metadataLoaded == true, "Members hidden by the relay.", profiles, viewModel, onRemove) }
+            removeFailure?.let { Text("Not removed: $it", color = ErrorRed, fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp, top = 6.dp)) }
+            if (isAdmin) GroupAdminSection(ref, name, info, viewModel, onEdit = onEdit, onDeleted = onLeft)
             Spacer(Modifier.size(20.dp))
             Card {
                 if (leaving) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
@@ -136,6 +147,18 @@ fun GroupInfoScreen(
                 }
             }
         }
+    }
+
+    removing?.let { pk ->
+        GroupRemoveMemberDialog(
+            name = viewModel.memberName(pk, profiles),
+            onConfirm = {
+                removing = null
+                removeFailure = null
+                scope.launch { removeFailure = viewModel.groups.admin.remove(ref, pk) }
+            },
+            onDismiss = { removing = null },
+        )
     }
 
     if (confirming) {
@@ -179,6 +202,7 @@ private fun People(
     hidden: String,
     profiles: Map<String, FeedProfile>,
     viewModel: GroupsViewModel,
+    onRemove: ((String) -> Unit)? = null,
 ) {
     when {
         !list.isNullOrEmpty() -> list.forEach { member ->
@@ -188,6 +212,10 @@ private fun People(
                 Spacer(Modifier.width(10.dp))
                 Text(viewModel.memberName(member.pubkey, profiles), color = PrimaryText, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 if (member.roles.isNotEmpty()) Text(member.roles.joinToString(", "), color = SecondaryText, fontSize = 12.sp)
+                if (onRemove != null && member.pubkey != viewModel.groups.account) Text(
+                    "Remove", color = ErrorRed, fontSize = 13.sp,
+                    modifier = Modifier.padding(start = 10.dp).clickable { onRemove(member.pubkey) }.padding(4.dp),
+                )
             }
         }
         loaded -> Text(if (list == null) hidden else "None", color = SecondaryText)

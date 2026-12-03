@@ -249,4 +249,12 @@ class DeepLinkRouterTest {
         assertEquals("group_join", route("nostrvault://group"))
         assertEquals("group_join", route("nostrvault://group?ref="))
     }
+
+    @Test fun `invite link fills in the code too, but never a code alone`() {
+        val link = com.nostrvault.data.model.groups.GroupAdminFrames.inviteLink(
+            com.nostrvault.data.model.groups.GroupRef("wss://gang.nostrvault.app", "abc123def456"), "k7m2p9x4qa",
+        )
+        assertEquals("group_join?ref=gang.nostrvault.app%27abc123def456&code=k7m2p9x4qa", route(link))
+        assertEquals("group_join", route("nostrvault://group?code=k7m2p9x4qa"))
+    }
 }

@@ -49,6 +49,8 @@ fun MessageReactMenu(
     copyText: String?,
     canReact: Boolean,
     onPick: (content: String, emojiTag: List<String>?) -> Unit,
+    /** More rows under Copy (a group admin's "Delete for everyone"). */
+    extra: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {},
 ) {
     val actions = LocalReactionActions.current
     val palette by rememberPalette(actions)
@@ -94,6 +96,7 @@ fun MessageReactMenu(
                 onClick = { clipboard.setText(AnnotatedString(copyText)); onDismiss() },
             )
         }
+        extra()
     }
 
     if (showPicker) {

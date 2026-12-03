@@ -70,11 +70,15 @@ object GroupFrames {
     }
 
     /**
-     * Reactions (kind 7) to the group's messages and their take-backs (kind 5), in their own filter
+     * Reactions (kind 7) to the group's messages, their take-backs (kind 5) and admin deletes (9005), in their own filter
      * so they never crowd out chat.
      */
     fun reactionFilter(ref: GroupRef, limit: Int = 500): JsonObject = buildJsonObject {
-        putJsonArray("kinds") { add(JsonPrimitive(com.nostrvault.data.model.MessageReactions.KIND)); add(JsonPrimitive(5)) }
+        putJsonArray("kinds") {
+            add(JsonPrimitive(com.nostrvault.data.model.MessageReactions.KIND)); add(JsonPrimitive(5))
+            // An admin deleting a message (9005), so it leaves every member's chat.
+            add(JsonPrimitive(GroupAdminFrames.DELETE_EVENT))
+        }
         putJsonArray("#h") { add(JsonPrimitive(ref.groupId)) }
         put("limit", limit)
     }

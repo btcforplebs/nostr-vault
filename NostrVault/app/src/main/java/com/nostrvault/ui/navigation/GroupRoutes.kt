@@ -7,12 +7,15 @@ import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import com.nostrvault.data.model.groups.GroupRef
 import com.nostrvault.ui.screens.groups.GroupChatScreen
+import com.nostrvault.ui.screens.groups.GroupCreateScreen
+import com.nostrvault.ui.screens.groups.GroupEditScreen
 import com.nostrvault.ui.screens.groups.GroupInfoScreen
 import com.nostrvault.ui.screens.groups.GroupJoinSheet
 import com.nostrvault.ui.screens.groups.GroupVoiceRoomScreen
 
 /**
- * The NIP-29 group screens (groups D3): chat, info and "Join a group". A route
+ * The NIP-29 group screens (groups D3): chat, info, "Join a group", and
+ * "Create a group" / "Edit group" (GroupAdmin). A route
  * carries the relay and id as typed into the app; they are parsed again here
  * with the same refusals as everywhere else (GroupRef), never trusted as is.
  */
@@ -45,15 +48,37 @@ internal fun NavGraphBuilder.groupRoutes(navController: NavHostController) {
             // Left: back past the chat to Messages.
             onLeft = { navController.popBackStack(Screen.GroupChat.route, inclusive = true) || navController.popBackStack() },
             onBack = { navController.popBackStack() },
+            onEdit = { navController.navigate(Screen.GroupEdit.createRoute(ref)) { launchSingleTop = true } },
+        )
+    }
+
+    composable(route = Screen.GroupEdit.route, arguments = refArgs) { entry ->
+        val ref = groupRef(entry.arguments?.getString("relay"), entry.arguments?.getString("id")) ?: return@composable
+        GroupEditScreen(ref = ref, onDone = { navController.popBackStack() })
+    }
+
+    composable(route = Screen.GroupCreate.route) {
+        GroupCreateScreen(
+            // The new group opens in place of this screen.
+            onCreated = { ref ->
+                navController.navigate(Screen.GroupChat.createRoute(ref)) {
+                    popUpTo(Screen.GroupCreate.route) { inclusive = true }
+                }
+            },
+            onCancel = { navController.popBackStack() },
         )
     }
 
     composable(
         route = Screen.GroupJoin.route,
-        arguments = listOf(navArgument("ref") { type = NavType.StringType; nullable = true; defaultValue = null }),
+        arguments = listOf(
+            navArgument("ref") { type = NavType.StringType; nullable = true; defaultValue = null },
+            navArgument("code") { type = NavType.StringType; nullable = true; defaultValue = null },
+        ),
     ) { entry ->
         GroupJoinSheet(
             initial = entry.arguments?.getString("ref"),
+            initialCode = entry.arguments?.getString("code"),
             // The group just joined opens in place of this screen.
             onJoined = { ref ->
                 navController.navigate(Screen.GroupChat.createRoute(ref)) {

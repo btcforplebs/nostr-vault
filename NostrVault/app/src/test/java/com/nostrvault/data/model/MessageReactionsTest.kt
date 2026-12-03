@@ -70,7 +70,8 @@ class GroupReactionFilterTest {
     fun `group reactions are asked for by kind 7 and the group's h`() {
         val ref = com.nostrvault.data.model.groups.GroupRef.make("wss://groups.example", "abc").refOrNull()!!
         val f = com.nostrvault.data.model.groups.GroupFrames.reactionFilter(ref)
-        assertEquals("[7,5]", f["kinds"].toString())
+        // 7 reactions, 5 their take-backs, 9005 an admin deleting a message (GroupAdmin).
+        assertEquals("[7,5,9005]", f["kinds"].toString())
         assertEquals("[\"abc\"]", f["#h"].toString())
     }
 }

@@ -128,18 +128,22 @@ object DeepLinkRouter {
     }
 
     /**
-     * `nostrvault://group?ref=<naddr or host'id>` (groups D3): opens Join a
-     * group with the link filled in. Nothing joins until you tap Join, and the
-     * sheet parses the link with the same refusals as a typed one.
+     * `nostrvault://group?ref=<naddr or host'id>[&code=<invite code>]` (groups
+     * D3; the code from an admin's Share invite): opens Join a group with both
+     * filled in. Nothing joins until you tap Join, and the sheet parses the link
+     * with the same refusals as a typed one.
      */
     private fun groupLink(path: String): DeepLinkTarget? {
         val head = path.substringBefore('?')
         if (!head.equals("group", ignoreCase = true)) return null
-        val ref = path.substringAfter('?', "").split('&')
-            .firstOrNull { it.startsWith("ref=") }?.removePrefix("ref=")
+        val args = path.substringAfter('?', "").split('&')
+        fun arg(name: String) = args.firstOrNull { it.startsWith("$name=") }?.removePrefix("$name=")
             ?.let { runCatching { java.net.URLDecoder.decode(it, "UTF-8") }.getOrNull() }
             ?.takeIf { it.isNotBlank() }
-        return DeepLinkTarget(Screen.GroupJoin.createRoute(ref))
+        val ref = arg("ref")
+        // A code alone opens nothing useful; it rides only with its group.
+        val code = arg("code")?.takeIf { ref != null && it.length <= 64 }
+        return DeepLinkTarget(Screen.GroupJoin.createRoute(ref, code))
     }
 
     /**

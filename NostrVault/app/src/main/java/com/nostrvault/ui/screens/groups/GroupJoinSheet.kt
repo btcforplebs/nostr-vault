@@ -58,13 +58,15 @@ import kotlinx.coroutines.launch
 fun GroupJoinSheet(
     /** A link that opened this screen (nostrvault://group?ref=…), typed in for you. */
     initial: String? = null,
+    /** The invite code from the same link. */
+    initialCode: String? = null,
     onJoined: (GroupRef) -> Unit,
     onCancel: () -> Unit,
     viewModel: GroupsViewModel = hiltViewModel(),
 ) {
     var address by rememberSaveable { mutableStateOf(initial.orEmpty()) }
     var groupId by rememberSaveable { mutableStateOf("") }
-    var code by rememberSaveable { mutableStateOf("") }
+    var code by rememberSaveable { mutableStateOf(initialCode.orEmpty()) }
     var joining by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()

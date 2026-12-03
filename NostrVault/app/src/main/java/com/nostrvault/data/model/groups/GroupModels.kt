@@ -16,6 +16,8 @@ data class GroupInfo(
     val about: String,
     val isPrivate: Boolean,
     val isClosed: Boolean,
+    /** Tags an edit (9002) must send back unchanged (all but GroupAdminFrames.NOT_KEPT). */
+    val kept: List<List<String>> = emptyList(),
 ) {
     /** The picture, https only. */
     val pictureUrl: String? get() = picture.takeIf { it.lowercase().startsWith("https://") }
@@ -32,6 +34,7 @@ data class GroupInfo(
                 about = event.firstTagValue("about").orEmpty(),
                 isPrivate = event.tags.any { it.firstOrNull() == "private" },
                 isClosed = event.tags.any { it.firstOrNull() == "closed" },
+                kept = event.tags.filter { it.isNotEmpty() && it[0] !in GroupAdminFrames.NOT_KEPT },
             )
         }
     }
@@ -105,6 +108,13 @@ class GroupTimeline {
     }
 
     operator fun contains(id: String): Boolean = id in ids
+
+    /** Takes [id] out (an admin deleted it); false when it wasn't there. */
+    fun remove(id: String): Boolean {
+        if (!ids.remove(id)) return false
+        list.removeAll { it.id == id }
+        return true
+    }
 
     private fun compare(a: GroupMessage, b: GroupMessage): Int =
         if (a.createdAt != b.createdAt) a.createdAt.compareTo(b.createdAt) else a.id.compareTo(b.id)
