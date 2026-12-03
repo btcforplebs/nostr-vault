@@ -20,6 +20,8 @@ struct GroupChatView: View {
     @State private var photoItem: PhotosPickerItem?
     @State private var sendingPhoto = false
     @State private var width: CGFloat = 360
+    /// The message an admin asked to delete for everyone (confirmed first).
+    @State private var deleting: GroupMessage?
     @Environment(\.dismiss) private var dismiss
 
     /// Still one of the active account's groups (left, or another account now: the chat closes).
@@ -87,6 +89,14 @@ struct GroupChatView: View {
                 .environmentObject(nostrService)
                 .environmentObject(ConfigService.shared)
         }
+        .confirmationDialog("Delete this message for everyone?", isPresented: Binding(
+            get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible, presenting: deleting) { m in
+            Button("Delete for everyone", role: .destructive) {
+                Task { if let why = await groups.deleteMessage(m.id, in: ref) { sendError = why } }
+            }
+        } message: { _ in
+            Text("The group's relay removes it for every member.")
+        }
         .onAppear { groups.start(); markSeen() }
         // Read while open: what arrives here never lights the Groups tab dot.
         .onChange(of: state?.timeline.messages.last?.id) { _, _ in markSeen() }
@@ -153,7 +163,8 @@ struct GroupChatView: View {
                         reactions: state?.reactions.chips(on: m.id) ?? [], me: groups.account,
                         myReactions: groups.myReactions(on: m.id, in: ref),
                         onReact: { pick in Task { if let why = await groups.react(pick, to: m, in: ref) { sendError = why } } },
-                        onUnreact: { r in Task { if let why = await groups.removeReaction(r.id, in: ref) { sendError = why } } })
+                        onUnreact: { r in Task { if let why = await groups.removeReaction(r.id, in: ref) { sendError = why } } },
+                        onDelete: groups.isAdmin(ref) && groups.canSign ? { deleting = m } : nil)
                 .onAppear { if !m.isFromMe { nostrService.fetchMissingProfiles(for: [m.senderPubkey]) } }
         case .outgoing(let o):
             GroupBubble(text: o.text, fromMe: true, sender: nil, senderName: "", profile: nil,
@@ -283,6 +294,7 @@ private struct GroupBubble: View {
     let myReactions: [MessageReaction]
     let onReact: ((ReactionPick) -> Void)?
     let onUnreact: ((MessageReaction) -> Void)?
+    var onDelete: (() -> Void)? = nil
 
     private var shape: UnevenRoundedRectangle {
         fromMe
@@ -306,7 +318,8 @@ private struct GroupBubble: View {
                 }
                 content
                     .messageReactionMenu(enabled: onReact != nil && state == nil, copyText: DMAttachment.split(text).text,
-                                         mine: myReactions, onPick: { onReact?($0) }, onRemove: { onUnreact?($0) })
+                                         mine: myReactions, onPick: { onReact?($0) }, onRemove: { onUnreact?($0) },
+                                         onDelete: onDelete)
                     .messageReactionChips(reactions, me: me, fromMe: fromMe)
                 status
             }

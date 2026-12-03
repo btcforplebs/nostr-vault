@@ -98,4 +98,13 @@ struct GroupTimeline: Equatable {
     }
 
     func contains(_ id: String) -> Bool { ids.contains(id) }
+
+    /// Takes out messages an admin deleted (9005). The ids stay known, so a
+    /// late echo of one doesn't bring it back.
+    mutating func remove(_ removed: [String]) {
+        let gone = Set(removed.map { $0.lowercased() })
+        guard !gone.isEmpty else { return }
+        messages.removeAll { gone.contains($0.id) }
+        ids.formUnion(gone)
+    }
 }

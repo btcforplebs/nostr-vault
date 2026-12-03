@@ -13,6 +13,7 @@ struct DMInboxView: View {
     @ObservedObject private var groups = GroupService.shared
     /// "Join a group" sheet, and the group it joined, pushed on arrival (A3).
     @State private var showingJoinGroup = false
+    @State private var showingCreateGroup = false
     @State private var openedGroup: GroupRef?
     @ObservedObject private var groupSeen = GroupSeenStore.shared
     /// Direct | Groups, the last one picked (Logen 2026-12-03).
@@ -161,6 +162,17 @@ struct DMInboxView: View {
                 .frame(minWidth: 420, minHeight: 360)
                 #endif
             }
+            .sheet(isPresented: $showingCreateGroup) {
+                GroupCreateSheet { ref in
+                    DispatchQueue.main.async {
+                        tabRaw = MessagesTab.groups.rawValue
+                        if usesTwoPane { selectedConversation = GroupInboxSection.tag(ref) } else { openedGroup = ref }
+                    }
+                }
+                #if os(macOS)
+                .frame(minWidth: 440, minHeight: 520)
+                #endif
+            }
             .navigationDestination(item: $openedConversation) { pubkey in
                 DMThreadView(counterpartyPubkey: pubkey)
                     .environmentObject(nostrService)
@@ -178,6 +190,7 @@ struct DMInboxView: View {
                 searchText = ""
                 searchShown = false
                 showingJoinGroup = false
+                showingCreateGroup = false
                 openedGroup = nil
             }
             // A conversation asked for: on arrival, or while already open.
@@ -392,7 +405,8 @@ struct DMInboxView: View {
             ScrollViewReader { proxy in
             List {
                 if tab == .groups {
-                    GroupInboxSection(groups: groups) { showingJoinGroup = true }
+                    GroupInboxSection(groups: groups, onJoin: { showingJoinGroup = true },
+                                      onCreate: { showingCreateGroup = true })
                 } else {
                 ForEach(dmService.visibleConversations) { conversation in
                     NavigationLink(destination: DMThreadView(counterpartyPubkey: conversation.id)
@@ -509,7 +523,8 @@ extension DMInboxView {
             } else {
                 List(selection: $selectedConversation) {
                     if tab == .groups && !showingRequestsInPane {
-                        GroupInboxSection(groups: groups, selectable: true) { showingJoinGroup = true }
+                        GroupInboxSection(groups: groups, selectable: true, onJoin: { showingJoinGroup = true },
+                                          onCreate: { showingCreateGroup = true })
                     } else {
                     Section {
                         ForEach(showingRequestsInPane ? dmService.requestConversations : dmService.visibleConversations) { conversation in

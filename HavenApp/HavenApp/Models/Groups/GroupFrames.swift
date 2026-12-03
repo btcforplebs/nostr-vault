@@ -52,11 +52,12 @@ enum GroupFrames {
         return filter
     }
 
-    /// Reactions (kind 7) to the chat and deletes taking them back (kind 5),
-    /// in the same REQ as the chat but a filter of their own, so they never
-    /// use up the message history's limit.
+    /// Reactions (kind 7) to the chat, deletes taking them back (kind 5)
+    /// and admins deleting messages (9005, `GroupAdmin`), in the same REQ as
+    /// the chat but a filter of their own, so they never use up the message
+    /// history's limit.
     static func reactionFilter(_ ref: GroupRef, limit: Int = 500) -> [String: Any] {
-        ["kinds": [GroupKinds.reaction, GroupKinds.deletion], "#h": [ref.groupId], "limit": limit]
+        ["kinds": [GroupKinds.reaction, GroupKinds.deletion, 9005], "#h": [ref.groupId], "limit": limit]
     }
 
     /// A reaction to group message `messageId` by `author` (NIP-25 + NIP-29).
@@ -70,10 +71,23 @@ enum GroupFrames {
         [["h", ref.groupId], ["e", reactionId], ["k", String(GroupKinds.reaction)]]
     }
 
-    /// Name, admins, members, and who is in the voice room (39004).
+    /// Name, admins and members.
     static func metadataFilter(_ ref: GroupRef) -> [String: Any] {
-        ["kinds": [GroupKinds.metadata, GroupKinds.admins, GroupKinds.members, GroupKinds.livekitParticipants],
-         "#d": [ref.groupId]]
+        ["kinds": [GroupKinds.metadata, GroupKinds.admins, GroupKinds.members], "#d": [ref.groupId]]
+    }
+
+    /// Who is in the voice room (39004), in a filter of its own: relay29
+    /// refuses a filter that mixes its metadata kinds (39000-39003) with any
+    /// other ("blocked: it's not allowed to mix metadata kinds with others"),
+    /// and that refusal closed the whole metadata REQ, so no name or member
+    /// list ever loaded there.
+    static func voiceParticipantsFilter(_ ref: GroupRef) -> [String: Any] {
+        ["kinds": [GroupKinds.livekitParticipants], "#d": [ref.groupId]]
+    }
+
+    /// The metadata REQ's filters.
+    static func metadataFilters(_ ref: GroupRef) -> [[String: Any]] {
+        [metadataFilter(ref), voiceParticipantsFilter(ref)]
     }
 
     /// The relay adding (9000) or removing (9001) `member`, after a join or leave.
@@ -175,7 +189,15 @@ struct GroupSend: Equatable {
     private(set) var state: State = .sending
     private var authRetried = false
 
-    init(eventId: String) { self.eventId = eventId.lowercased() }
+    /// `duplicate:` counts as sent (a resend the relay already has), except
+    /// for a create (9007): there it means the id is taken or was deleted
+    /// ("duplicate: group already exists"), so the group isn't ours.
+    private let duplicateIsSent: Bool
+
+    init(eventId: String, duplicateIsSent: Bool = true) {
+        self.eventId = eventId.lowercased()
+        self.duplicateIsSent = duplicateIsSent
+    }
 
     /// Feeds one relay answer. Returns the new state when this answer decided
     /// it (later answers and other events' OKs return nil), so the caller acts once.
@@ -184,7 +206,7 @@ struct GroupSend: Equatable {
     /// account, a relay outside the sign-in list), so the refusal is final.
     mutating func record(_ answer: GroupFrames.Answer, willResend: Bool = true) -> State? {
         guard state == .sending, case let .ok(id, accepted, message) = answer, id == eventId else { return nil }
-        if accepted || message.lowercased().hasPrefix("duplicate:") {
+        if accepted || (duplicateIsSent && message.lowercased().hasPrefix("duplicate:")) {
             // A resend of an event the relay already has is still sent.
             state = .sent
         } else if GroupFrames.isAuthRequired(message), willResend, !authRetried {

@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// A group's name, about, admins and members (groups rebuild A3), the
-/// admins' Voice room switch (group audio G3), and Leave. Android twin:
+/// admins' Voice room switch (group audio G3) and admin tools
+/// (`GroupAdminSection`), and Leave. Android twin:
 /// ui/screens/groups/GroupInfoScreen.kt.
 struct GroupInfoView: View {
     let ref: GroupRef
@@ -11,6 +12,9 @@ struct GroupInfoView: View {
     @State private var confirmingLeave = false
     @State private var leaving = false
     @State private var leaveFailure: String?
+    /// The admin's open sheet or confirm (GroupAdminSection), and why the last admin action failed.
+    @State private var adminAction: GroupAdminAction?
+    @State private var adminFailure: String?
 
     private var state: GroupService.GroupState? { groups.states[ref] }
 
@@ -42,6 +46,8 @@ struct GroupInfoView: View {
 
             GroupVoiceRoomSwitch(ref: ref)
 
+            GroupAdminSection(ref: ref, action: $adminAction, failure: $adminFailure)
+
             Section("Admins") {
                 people(state?.admins, hidden: "The relay doesn't show this group's admins.")
             }
@@ -64,6 +70,7 @@ struct GroupInfoView: View {
             }
         }
         .formStyle(.grouped)
+        .groupAdminPresenter(ref: ref, action: $adminAction, failure: $adminFailure) { dismiss() }
         .navigationTitle("Group info")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
@@ -95,6 +102,7 @@ struct GroupInfoView: View {
                     }
                 }
                 .onAppear { nostrService.fetchMissingProfiles(for: [member.pubkey]) }
+                .groupMemberRemoval(ref: ref, member: member.pubkey, action: $adminAction)
             }
         } else if state?.metadataLoaded == true {
             Text(list == nil ? hidden : "None").foregroundColor(.secondary)

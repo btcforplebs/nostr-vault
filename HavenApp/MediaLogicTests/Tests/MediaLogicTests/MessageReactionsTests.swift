@@ -119,6 +119,6 @@ final class MessageReactionsTests: XCTestCase {
         XCTAssertEqual(GroupFrames.reactionTags(ref, messageId: msg, author: "au", emojiTag: nil, content: "🔥"),
                        [["h", "g1"], ["e", msg], ["p", "au"], ["k", "9"]])
         XCTAssertEqual(GroupFrames.reactionDeleteTags(ref, reactionId: id(1)), [["h", "g1"], ["e", id(1)], ["k", "7"]])
-        XCTAssertEqual(GroupFrames.reactionFilter(ref)["kinds"] as? [Int], [7, 5])
+        XCTAssertEqual(GroupFrames.reactionFilter(ref)["kinds"] as? [Int], [7, 5, 9005])
     }
 }

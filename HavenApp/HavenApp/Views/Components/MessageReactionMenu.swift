@@ -21,6 +21,8 @@ struct MessageReactionMenu: ViewModifier {
     let mine: [MessageReaction]
     let onPick: (ReactionPick) -> Void
     let onRemove: (MessageReaction) -> Void
+    /// A group admin's "Delete for everyone" (9005); nil hides it.
+    var onDelete: (() -> Void)? = nil
     @State private var showingPicker = false
 
     func body(content: Content) -> some View {
@@ -68,6 +70,9 @@ struct MessageReactionMenu: ViewModifier {
                 #endif
             } label: { Label("Copy", systemImage: "doc.on.doc") }
         }
+        if let onDelete {
+            Button(role: .destructive, action: onDelete) { Label("Delete for everyone", systemImage: "trash") }
+        }
     }
 
     /// Picking an emoji you already put on it takes that one back instead.
@@ -84,7 +89,9 @@ struct MessageReactionMenu: ViewModifier {
 extension View {
     func messageReactionMenu(enabled: Bool, copyText: String?, mine: [MessageReaction],
                              onPick: @escaping (ReactionPick) -> Void,
-                             onRemove: @escaping (MessageReaction) -> Void) -> some View {
-        modifier(MessageReactionMenu(enabled: enabled, copyText: copyText, mine: mine, onPick: onPick, onRemove: onRemove))
+                             onRemove: @escaping (MessageReaction) -> Void,
+                             onDelete: (() -> Void)? = nil) -> some View {
+        modifier(MessageReactionMenu(enabled: enabled, copyText: copyText, mine: mine, onPick: onPick, onRemove: onRemove,
+                                     onDelete: onDelete))
     }
 }
