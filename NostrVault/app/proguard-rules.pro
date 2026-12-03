@@ -28,6 +28,3 @@
 -keep class com.nostrvault.data.model.** { *; }
 -keep class com.nostrvault.relay.HavenConfig { *; }
 
-# Calls: libwebrtc calls back into these classes from native code by name.
--keep class org.webrtc.** { *; }
--dontwarn org.webrtc.**

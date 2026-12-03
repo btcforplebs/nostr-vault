@@ -254,11 +254,6 @@ dependencies {
     // no Google or Firebase code in the APK. Models come from Mozilla per
     // language on first use; the note text never leaves the phone.
 
-    // ---- Calls (NIP-AC) ----
-    // libwebrtc (org.webrtc API) as built by Stream; no Google Play services.
-    // Voice/video media only: STUN-only, no TURN (service/calls/CallMedia.kt).
-    implementation("io.getstream:stream-webrtc-android:1.3.10")
-
     // ---- Permissions ----
     implementation("com.google.accompanist:accompanist-permissions:0.37.3")
 
