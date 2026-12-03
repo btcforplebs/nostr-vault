@@ -6,7 +6,8 @@
 // device only (MessagesTools.jsx, net/dm-search.js). Its own tab now (Logen 12-02), so the title shows: no Vault menu
 // takes its place.
 import { useEffect, useRef, useState } from "preact/hooks"
-import { GroupsSection } from "../components/GroupsSection.jsx"
+import { GroupsSection, useGroups } from "../components/GroupsSection.jsx"
+import { MessagesTabs, useMessagesTab, useUnreadGroups } from "../components/MessagesTabs.jsx"
 import { decode } from "nostr-tools/nip19"
 import { PeerFace, PeerName } from "../components/DmPeer.jsx"
 import { membersOf } from "../net/dm-room.js"
@@ -196,6 +197,10 @@ export function MessagesScreen({ ctx }) {
   // Only a name is looked up: a key (whole or mistyped) or an address would tell the search relays who you mean to write to.
   const showPeople = people && peopleQuery(to)
   const { counts, total } = useUnread(ctx, messages, blocked, trusted)
+  // Direct | Groups (Logen 12-03), remembered. Requests is part of Direct, so it shows no tabs.
+  const [tab, pickTab] = useMessagesTab()
+  const unreadGroups = useUnreadGroups(useGroups())
+  const groupsTab = !showRequests && tab === "groups"
 
   useEffect(() => {
     const relays = uniq([...ctx.account.relays.read, ...DEFAULT_RELAYS, ...PROFILE_RELAYS])
@@ -216,10 +221,12 @@ export function MessagesScreen({ ctx }) {
         {showRequests && <a class="small button" href="#/messages">‹ Messages</a>}
         <h2>{showRequests ? "Requests" : "Messages"}</h2>
         <span class="dm-head-actions">
-          {!showRequests && total > 0 && <button type="button" class="small" onClick={() => markRead(me, [...messages.values()].filter(m => inboxPeers.has(m.peer)))}>Mark all read</button>}
-          {!showRequests && <RequestsButton />}
+          {!showRequests && !groupsTab && total > 0 && <button type="button" class="small" onClick={() => markRead(me, [...messages.values()].filter(m => inboxPeers.has(m.peer)))}>Mark all read</button>}
+          {!showRequests && !groupsTab && <RequestsButton />}
         </span>
       </header>
+      {!showRequests && <MessagesTabs tab={tab} onPick={pickTab} unread={{ direct: total > 0, groups: unreadGroups.size > 0 }} />}
+      {groupsTab ? <GroupsSection ctx={ctx} /> : <>
       {note && <div class="status-line">Your messages can't be read here ({note}).</div>}
       <BunkerNote ctx={ctx} />
       <SignerTrouble trouble={trouble} retry={retry} />
@@ -265,8 +272,8 @@ export function MessagesScreen({ ctx }) {
             </span>
           </a>
         ) })}
-      {!showRequests && !query.trim() && <GroupsSection ctx={ctx} />}
       {showRequests && list.length > 0 && <p class="status-line muted small">These people are outside your Web of Trust, so their messages never notify you. Reply to move a conversation to your inbox.</p>}
+      </>}
     </main>
   )
 }

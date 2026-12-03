@@ -11,6 +11,7 @@ import { GroupInfo } from "../components/GroupInfo.jsx"
 import { discardGroupMessage, retryGroupMessage, sendGroupMessage } from "../net/groups.js"
 import { groupHost, groupKey } from "../net/group-ref.js"
 import { backToMessages } from "./ConversationScreen.jsx"
+import { markGroupSeen } from "../components/MessagesTabs.jsx"
 import { SECRET_KEY_BLOCKED, containsSecretKey } from "../net/secret-key-leak.js"
 
 /** "wss://host'id" (net/group-ref.js groupKey) -> { relay, id }, or null. */
@@ -37,6 +38,9 @@ export function GroupChatScreen({ ctx, groupKey: key }) {
   const st = ref && g.groups.get(groupKey(ref))
   const rows = ref ? chatRows(st, g.outgoing, ref) : []
   useEffect(() => { end.current?.scrollIntoView?.({ block: "end" }) }, [rows.length])
+  // Read up to the newest message while the chat is open: the Messages tabs' dot (MessagesTabs.jsx).
+  const newest = st?.messages?.at(-1)?.at
+  useEffect(() => { if (ref && newest) markGroupSeen(ctx.session.pubkey, groupKey(ref), newest) }, [key, newest])
   if (!ref) return <main class="screen"><p class="status-line error">That isn't a group address.</p></main>
 
   const inGroup = g.entries.some(e => groupKey(e.ref) === groupKey(ref))
