@@ -399,7 +399,7 @@ function updateRelayKeys() {
 
 /**
  * Whom a group relay's own events (39000-39002, 9000) must come from (Tron #2947 SHOULD 2: else anyone could p-tag you
- * in a 9000 on a relay that stores other people's, and a join would report joined): the relay's NIP-11 pubkey, asked
+ * in a 9000 on a relay that stores other people's, and a join would report joined): the relay's NIP-11 `self` (else `pubkey`), asked
  * when a relay is dialled; its REQs wait for the answer, at most groupTimings.nip11. A relay that names none (or doesn't
  * answer in time) has no trusted signer until it is asked again (the next dial or join; only a key is kept): its 39000 is shown for the name only, its admins and members aren't shown, and a join
  * there can't be confirmed (no trust on first use: a stranger's 39000 could arrive first).
@@ -416,8 +416,11 @@ function relaySigner(url) {
         groupNet.fetch(http, { headers: { Accept: "application/nostr+json" } }).then(res => res.json()),
         new Promise((_, no) => { t = setTimeout(() => no(new Error("no answer")), groupTimings.nip11) }),
       ])
-      const pk = String(info?.pubkey ?? "").toLowerCase()
-      if (/^[0-9a-f]{64}$/.test(pk) && !entry.pk) entry.pk = pk
+      // NIP-11 `self` is the key the relay signs with; `pubkey` is its operator's. Pyramid relays sign 39000 with `self`
+      // and name a different operator, so `self` comes first and `pubkey` only for relays that name no `self` (as Android).
+      const hex = v => { const k = String(v ?? "").toLowerCase(); return /^[0-9a-f]{64}$/.test(k) ? k : "" }
+      const pk = hex(info?.self) || hex(info?.pubkey)
+      if (pk && !entry.pk) entry.pk = pk
     } catch {} finally { clearTimeout(t) }
     // A slow or failed answer isn't kept: the relay is asked again next time (Tron #2947 LOW).
     if (!entry.pk && S.signers.get(url) === entry) S.signers.delete(url)

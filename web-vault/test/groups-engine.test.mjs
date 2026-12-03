@@ -384,6 +384,18 @@ check("Tron #2947 LOW 3 + 4: joinGroup re-checks the relay, and a declined signa
   assert.equal(log.filter(e => e[0] === "OPEN" && e[1] === URL2).length, 0)
 })
 
+check("a relay whose NIP-11 `self` differs from `pubkey` (pyramid): `self` signs, so it joins and its 39000 names the group", async () => {
+  const OPERATOR = getPublicKey(STRANGER)
+  groupNet.fetch = async () => ({ json: async () => ({ self: RELAY_PK, pubkey: OPERATOR }) })
+  R.inject(URL1, finalizeEvent({ kind: 39000, created_at: 9e9, tags: [["d", "open1"], ["name", "Operator's name"]], content: "" }, STRANGER))
+  R.group(URL1, "open1")
+  signIn()
+  assert.equal((await joinGroup(ref("open1"))).state, "joined")
+  assert.ok(await until(() => getGroups().groups.get(groupKey(ref("open1")))?.info?.name === "Group open1"), "the self-signed 39000 is believed")
+  await sleep(100)
+  assert.equal(getGroups().groups.get(groupKey(ref("open1"))).info.name, "Group open1", "the operator key isn't the signer")
+})
+
 check("Tron #2947 LOW: a NIP-11 that failed once is asked again by the next join", async () => {
   let calls = 0
   groupNet.fetch = async () => { if (calls++ === 0) throw new Error("slow"); return { json: async () => ({ pubkey: RELAY_PK }) } }
