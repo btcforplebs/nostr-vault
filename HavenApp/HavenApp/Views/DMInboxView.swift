@@ -74,20 +74,15 @@ struct DMInboxView: View {
         .environmentObject(configService)
     }
 
-    /// The iPad two-pane list is showing (it carries its own tabs).
-    private var showsTwoPaneList: Bool {
-        guard usesTwoPane, !isSearching else { return usesTwoPane }
-        if tab == .direct && dmService.isLoading && dmService.conversations.isEmpty { return false }
-        return !(tab == .direct && dmService.visibleConversations.isEmpty && !showingRequestsInPane)
-    }
-
     /// Changes when the account, its groups or which of them have loaded change.
     private var loadedGroupsKey: [String] {
         [groups.account] + groups.entries.filter { groups.states[$0.ref]?.loaded == true }.map(\.ref.canonicalId)
     }
 
+    /// Direct | Groups, top-left: in the navigation bar on iOS, a header
+    /// row over the list on the Mac, as the Feed's picker sits.
     var tabBar: some View {
-        MessagesTabBar(selection: tabBinding,
+        MessagesPickerMenu(selection: tabBinding,
                        directUnread: dmService.totalUnreadCount > 0,
                        groupsUnread: groupSeen.anyUnread(account: groups.account, groups: groups))
     }
@@ -171,7 +166,10 @@ struct DMInboxView: View {
             // Its own tab now: the title says where you are.
             .navigationTitle(String(localized: "dm.inbox.title"))
             .navigationBarTitleDisplayMode(.inline)
+            .hidingMessagesBarTitle()
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) { tabBar }
+                    .hidingSharedToolbarBackground()
                 ToolbarItem(placement: .navigationBarTrailing) {
                     HStack(spacing: 16) {
                         requestsButton
@@ -269,8 +267,10 @@ struct DMInboxView: View {
         dmContentList
             .safeAreaInset(edge: .top, spacing: 0) {
                 VStack(spacing: 0) {
-                    // iPad two-pane keeps the tabs over its list column.
-                    if !showsTwoPaneList { tabBar }
+                    #if os(macOS)
+                    tabBar
+                    Divider()
+                    #endif
                     if tab == .direct { signerWaitingBanner }
                 }
             }
@@ -469,9 +469,9 @@ extension DMInboxView {
     var twoPaneView: some View {
         HStack(spacing: 0) {
             // The tray swaps this column between the inbox and Requests;
-            // a search fills it with hits from both. The tabs sit over it.
+            // a search fills it with hits from both. Direct | Groups is
+            // in the navigation bar's top-left.
             VStack(spacing: 0) {
-            tabBar
             if isSearching {
                 DMSearchResultsList(
                     hits: DMSearchHits.find(searchText, inbox: dmService.visibleConversations,
