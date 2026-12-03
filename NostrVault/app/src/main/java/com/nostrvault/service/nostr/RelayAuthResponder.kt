@@ -175,6 +175,15 @@ class RelayAuthLink internal constructor(val url: String, private val send: (Str
         return synchronized(this) { state.awaitsRetry(id, auto) }
     }
 
+    /**
+     * Never send [id] again after a sign-in ([RelayAuthState.forget]): its
+     * sender gave up on it (a group send, join or leave that showed as failed).
+     */
+    fun forget(id: String) = synchronized(this) { state.forget(id) }
+
+    /** The relay accepted this socket's sign-in. */
+    val isSignedIn: Boolean get() = synchronized(this) { state.isAccepted }
+
     /** The socket is gone for good (our own disconnect). */
     fun release() = RelayAuthResponder.release(this)
 
@@ -305,6 +314,20 @@ class RelayAuthState(private val keep: Int = KEEP) {
 
     fun authSent(id: String) {
         if (phase == Phase.Signing) phase = Phase.Sent(id)
+    }
+
+    /** The relay accepted this socket's AUTH. */
+    val isAccepted: Boolean get() = phase == Phase.Accepted
+
+    /**
+     * The sender gave up on [id] (an EVENT or REQ): it must not go out again
+     * when a later sign-in is accepted. Groups: a send, join or leave that
+     * already showed as failed would otherwise reach the relay behind the
+     * user's back (Tron, #2940).
+     */
+    fun forget(id: String) {
+        frames.remove(id)
+        waiting.remove(id)
     }
 
     /** Signing was not tried (the socket belongs to another account): back to Idle, no give-up. */

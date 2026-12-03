@@ -310,6 +310,10 @@ class WebSocketClient(
 
     override fun awaitsAuthRetry(id: String): Boolean = auth?.awaitsRetry(id) ?: false
 
+    override fun forgetAuthRetry(id: String) { auth?.forget(id) }
+
+    override val relayAuthAccepted: Boolean get() = auth?.isSignedIn ?: false
+
     /** Whether [ws] is still this client's socket; callbacks from an older one are ignored. */
     private fun isCurrent(ws: WebSocket): Boolean = synchronized(socketLock) { webSocket === ws }
 
@@ -579,6 +583,10 @@ interface RelayConnection {
     val generation: StateFlow<Int>? get() = null
     /** The relay refused [id] with "auth-required:" and this socket is signing in to send it again. */
     fun awaitsAuthRetry(id: String): Boolean = false
+    /** The caller gave up on event [id]: a later accepted sign-in must not send it again ([RelayAuthLink.forget]). */
+    fun forgetAuthRetry(id: String) {}
+    /** The relay accepted this socket's NIP-42 sign-in. */
+    val relayAuthAccepted: Boolean get() = false
 }
 
 /**
@@ -594,4 +602,6 @@ class LentConnection(private val owner: RelayConnection) : RelayConnection {
     override val lent: Boolean get() = true
     override val generation: StateFlow<Int>? get() = owner.generation
     override fun awaitsAuthRetry(id: String): Boolean = owner.awaitsAuthRetry(id)
+    override fun forgetAuthRetry(id: String) = owner.forgetAuthRetry(id)
+    override val relayAuthAccepted: Boolean get() = owner.relayAuthAccepted
 }

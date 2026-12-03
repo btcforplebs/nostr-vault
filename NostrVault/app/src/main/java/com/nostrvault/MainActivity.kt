@@ -81,6 +81,7 @@ class MainActivity : FragmentActivity() {
 
     @Inject lateinit var configStore: ConfigStore
     @Inject lateinit var dmService: DMService
+    @Inject lateinit var groupService: com.nostrvault.service.groups.GroupService
     @Inject lateinit var feedService: FeedService
     @Inject lateinit var emojiPalette: com.nostrvault.data.local.EmojiPaletteStore
     @Inject lateinit var emojiList: com.nostrvault.service.EmojiListRepository
@@ -201,6 +202,8 @@ class MainActivity : FragmentActivity() {
                     // complete, so a user who just finished the wizard heard no
                     // DMs until they opened the DM tab or reopened the app.
                     dmService.startIfNeeded()
+                    // NIP-29 group relays connect at launch, next to the DMs (groups D2).
+                    groupService.start()
                     callController.start()
                 }
             }
@@ -535,6 +538,8 @@ class MainActivity : FragmentActivity() {
             // time the app returns to the foreground.
             dmService.startIfNeeded()
             dmService.syncOnForeground()
+            // Group sockets that dropped come back now, not at the next backoff step.
+            groupService.start()
             // Calls ring on the same message inbox relays (NIP-AC, service/calls).
             callController.start()
         }
