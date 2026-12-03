@@ -1,39 +1,78 @@
 import SwiftUI
 
-/// The Groups section of the Messages inbox, under the 1:1 conversations
-/// (groups rebuild A3). One row per group in the account's kind 10009 or
-/// joined here. Android twin: ui/screens/groups/GroupInboxSection.kt.
+/// The Messages Groups tab (groups rebuild A3; its own tab since Logen
+/// 2026-12-03): Join a group at the top, then one row per group in the
+/// account's kind 10009 or joined here. Android twin:
+/// ui/screens/groups/GroupInboxSection.kt.
 struct GroupInboxSection: View {
     @ObservedObject var groups: GroupService
     /// iPad two-pane: rows are selected by tag (`GroupInboxSection.tag`)
     /// into the right pane instead of pushing.
     var selectable = false
+    /// Opens the Join a group sheet from the row at the top.
+    let onJoin: () -> Void
+    @ObservedObject private var seen = GroupSeenStore.shared
 
     static func tag(_ ref: GroupRef) -> String { "group:" + ref.canonicalId }
+    /// The Join row's id, for scrolling the tab to its top.
+    static let joinRowId = "groups-join"
 
     var body: some View {
-        if !groups.entries.isEmpty {
-            Section {
-                ForEach(groups.entries, id: \.ref) { entry in
-                    Group {
-                        if selectable {
-                            GroupRow(entry: entry, groups: groups).tag(Self.tag(entry.ref))
-                        } else {
-                            NavigationLink(destination: GroupChatView(ref: entry.ref)) {
-                                GroupRow(entry: entry, groups: groups)
-                            }
+        Section {
+            GroupJoinRow(action: onJoin)
+                .id(Self.joinRowId)
+                .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
+                .listRowBackground(Color.platformSecondaryGroupedBackground)
+                .listRowSeparator(.hidden)
+            if groups.entries.isEmpty {
+                Text("No groups yet. Ask a group for its link or address to join.")
+                    .font(.appSystem(size: 14))
+                    .foregroundColor(.secondary)
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+            }
+            ForEach(groups.entries, id: \.ref) { entry in
+                let unread = seen.isUnread(entry.ref, account: groups.account, groups: groups)
+                Group {
+                    if selectable {
+                        GroupRow(entry: entry, groups: groups, unread: unread).tag(Self.tag(entry.ref))
+                    } else {
+                        NavigationLink(destination: GroupChatView(ref: entry.ref)) {
+                            GroupRow(entry: entry, groups: groups, unread: unread)
                         }
                     }
-                    .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
-                    .listRowBackground(Color.platformSecondaryGroupedBackground)
-                    .listRowSeparator(.hidden)
                 }
-            } header: {
-                Text("Groups")
-                    .font(.appSystem(size: 13, weight: .semibold))
-                    .foregroundColor(.secondary)
+                .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
+                .listRowBackground(Color.platformSecondaryGroupedBackground)
+                .listRowSeparator(.hidden)
             }
         }
+    }
+}
+
+/// "Join a group" at the top of the Groups tab.
+private struct GroupJoinRow: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 14) {
+                ZStack {
+                    Circle().fill(Color.havenPurple.opacity(0.12))
+                    Image(systemName: "plus")
+                        .font(.appSystem(size: 18, weight: .semibold))
+                        .foregroundColor(.accentText)
+                }
+                .frame(width: 52, height: 52)
+                Text("Join a group")
+                    .font(.appSystem(size: 15, weight: .semibold))
+                    .foregroundColor(.accentText)
+                Spacer(minLength: 0)
+            }
+            .padding(.vertical, 10)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }
 
@@ -41,6 +80,8 @@ struct GroupInboxSection: View {
 struct GroupRow: View {
     let entry: GroupList10009.Entry
     @ObservedObject var groups: GroupService
+    /// Someone wrote since you last opened it (`GroupSeenStore`).
+    var unread = false
     @EnvironmentObject var nostrService: NostrService
 
     private var state: GroupService.GroupState? { groups.states[entry.ref] }
@@ -49,10 +90,19 @@ struct GroupRow: View {
     var body: some View {
         HStack(spacing: 14) {
             GroupPicture(url: state?.info?.pictureURL, size: 52)
+                .overlay(alignment: .topTrailing) {
+                    if unread {
+                        Circle()
+                            .fill(Color.havenPurple)
+                            .frame(width: 14, height: 14)
+                            .overlay(Circle().stroke(Color.platformSecondaryGroupedBackground, lineWidth: 2))
+                            .offset(x: 2, y: -1)
+                    }
+                }
             VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 6) {
                     Text(GroupService.displayName(entry, state: state))
-                        .font(.appSystem(size: 15, weight: .semibold))
+                        .font(.appSystem(size: 15, weight: unread ? .bold : .semibold))
                         .foregroundColor(.primary)
                         .lineLimit(1)
                     Spacer(minLength: 0)
