@@ -396,7 +396,7 @@ struct ArticleReaderView: View {
     private func showHighlights(_ events: [[String: Any]], replacing: Bool = false) async {
         let articleId = note.id
         let events = ArticleBlockFilter.trustedEvents(ArticleBlockFilter.visibleEvents(events, blocked: blocked),
-                                                      trusted: FeedService.shared.globalTrustSet(),
+                                                      gate: FeedService.shared.feedGate,
                                                       always: [note.pubkey, ConfigService.shared.activeAccountHexPubkey])
         let coordinate = coordinate
         let content = note.content
@@ -472,7 +472,7 @@ struct ArticleReaderView: View {
     private func showEngagement(_ events: [[String: Any]], replacing: Bool = false) async {
         let articleId = note.id
         let events = ArticleBlockFilter.trustedEvents(ArticleBlockFilter.visibleEvents(events, blocked: blocked),
-                                                      trusted: FeedService.shared.globalTrustSet(),
+                                                      gate: FeedService.shared.feedGate,
                                                       always: [note.pubkey, ConfigService.shared.activeAccountHexPubkey])
         let coordinate = coordinate
         let found = await Task.detached(priority: .userInitiated) { () -> ArticleTally in

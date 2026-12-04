@@ -21,6 +21,19 @@ object FeedThreadReplies {
     fun fetchesReplies(mode: FeedMode): Boolean =
         mode.isLocalDvm || mode == FeedMode.GLOBAL
 
+    /**
+     * Who may reply under a card in [mode]: Global follows its own shield
+     * ([global], null on Everyone); Popular, Catch Up and Underrated keep to
+     * your web whatever that shield says ([thread], the thread screen's set),
+     * as iOS `FeedThreadReplyGate` does. The Everyone shield is Global's
+     * alone (Logen 2026-12-04). Null for any other feed (everyone).
+     */
+    fun trustFor(mode: FeedMode, global: () -> Set<String>?, thread: () -> Set<String>): Set<String>? = when {
+        mode == FeedMode.GLOBAL -> global()
+        mode.isLocalDvm -> thread()
+        else -> null
+    }
+
     /** Kind 1 replies tagging any of [postIds]. */
     fun filter(postIds: List<String>): String =
         """{"kinds":[1],"#e":[${postIds.joinToString(",") { "\"$it\"" }}],"limit":$LIMIT}"""

@@ -15,16 +15,21 @@ enum ArticleBlockFilter {
         }
     }
 
-    /// Comments, replies and highlights from outside your Web of Trust
-    /// (`TrustGate`, the Global rule) taken out too. Likes and zaps stay:
-    /// they only add to counts. The article's author and you always show.
-    static func trustedEvents(_ events: [[String: Any]], trusted: Set<String>?,
+    /// Comments, replies and highlights the one gate (`WebGate`) keeps out
+    /// taken out too: outside your web, or hidden by your mute list. An
+    /// article is not Global, so the Everyone shield never opens it (Logen
+    /// 2026-12-04). Likes and zaps stay: they only add to counts. The
+    /// article's author and you always show.
+    static func trustedEvents(_ events: [[String: Any]], gate: WebGate.Web,
                               always: Set<String>) -> [[String: Any]] {
-        guard trusted != nil else { return events }
         let words: Set<Int> = [ArticleEngagement.commentKind, ArticleEngagement.noteKind, ArticleEngagement.highlightKind]
         return events.filter { event in
             guard let kind = event["kind"] as? Int, words.contains(kind) else { return true }
-            return TrustGate.allows(event["pubkey"] as? String ?? "", trusted: trusted, always: always)
+            let subject = WebGate.Subject.note(id: event["id"] as? String ?? "",
+                                               author: event["pubkey"] as? String ?? "",
+                                               content: event["content"] as? String ?? "",
+                                               tags: event["tags"] as? [[String]] ?? [])
+            return WebGate.judge(subject, in: gate, always: always) == .inside
         }
     }
 }

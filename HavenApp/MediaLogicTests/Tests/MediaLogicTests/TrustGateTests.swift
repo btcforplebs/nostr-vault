@@ -59,8 +59,20 @@ final class TrustGateTests: XCTestCase {
             ["kind": 9802, "pubkey": "stranger"], ["kind": 1, "pubkey": "writer"],
             ["kind": 7, "pubkey": "stranger"], ["kind": 9735, "pubkey": "provider"],
         ]
-        let kept = ArticleBlockFilter.trustedEvents(events, trusted: ["friend"], always: ["writer"])
+        let gate = WebGate.Web(own: ["me"], web: ["friend"])
+        let kept = ArticleBlockFilter.trustedEvents(events, gate: gate, always: ["writer"])
         XCTAssertEqual(kept.map { "\($0["kind"]!)/\($0["pubkey"]!)" }, ["1111/friend", "1/writer", "7/stranger", "9735/provider"])
-        XCTAssertEqual(ArticleBlockFilter.trustedEvents(events, trusted: nil, always: []).count, events.count)
+    }
+
+    /// The article gate reads the mute list too: a muted word in a friend's
+    /// comment hides it.
+    func testArticleCommentWithMutedWordHidden() {
+        let events: [[String: Any]] = [
+            ["kind": 1111, "pubkey": "friend", "content": "free airdrop here"],
+            ["kind": 1111, "pubkey": "friend", "content": "nice piece"],
+        ]
+        let gate = WebGate.Web(own: ["me"], web: ["friend"], mutes: MuteList(publicTags: [["word", "airdrop"]]))
+        let kept = ArticleBlockFilter.trustedEvents(events, gate: gate, always: [])
+        XCTAssertEqual(kept.compactMap { $0["content"] as? String }, ["nice piece"])
     }
 }

@@ -1,5 +1,6 @@
 package com.nostrvault.service
 
+import com.nostrvault.data.model.FeedThreadReplies
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -23,3 +24,7 @@ internal val FeedService.threadTrustGateSet: Flow<Set<String>>
         configStore.config.map { it.blockedForActiveAccount() }.distinctUntilChanged(),
         com.nostrvault.util.PublicKeyRegistry.keys,
     ) { _, _, _, _ -> threadTrustSet() }.distinctUntilChanged()
+
+/** Who may reply under a card in the current feed ([FeedThreadReplies.trustFor]). */
+internal fun FeedService.feedThreadReplyTrust(): Set<String>? =
+    FeedThreadReplies.trustFor(_feedMode.value, global = { globalTrustSet() }, thread = { threadTrustSet() })

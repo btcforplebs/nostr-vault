@@ -160,12 +160,15 @@ extension FeedService {
     /// list) from the local relay and the feed relays. Only signature-checked
     /// events are kept, and only real replies into one of these threads: a
     /// note that merely tags a post would open a stray thread of its own.
-    /// Replies pass the same trust rule as Global's posts (`TrustGate`), in
-    /// Popular too, or a post would carry the open firehose in underneath
-    /// it. The post's own author and you always show.
+    /// Replies pass the one gate (`FeedThreadReplyGate`: blocks, mutes, your
+    /// web), or a post would carry the open firehose in underneath it. Only
+    /// Global follows its Everyone shield; Popular and Catch Up keep to your
+    /// web. The post's own author and you always show.
     func loadFeedThreadReplies(rootIds: [String]) {
         guard feedMode.isLocalDvm || feedMode == .global else { return }
-        let trusted = globalTrustSet()
+        let gate = feedGate
+        let reach = FeedThreadReplyGate.reach(isGlobal: feedMode == .global,
+                                              globalShowsEveryone: ConfigService.shared.config.globalShowsEveryone)
         let wanted = rootIds.filter { !threadRepliesRequested.contains($0) }
         guard !wanted.isEmpty else { return }
         let always = Set(wanted.compactMap { findNote(id: $0)?.pubkey } + [ConfigService.shared.activeAccountHexPubkey])
@@ -187,11 +190,14 @@ extension FeedService {
                     guard let id = ev["id"] as? String, let pubkey = ev["pubkey"] as? String,
                           let content = ev["content"] as? String, let createdAt = ev["created_at"] as? Int64,
                           let kind = ev["kind"] as? Int, let tags = ev["tags"] as? [[String]],
-                          !blocked.contains(pubkey), TrustGate.allows(pubkey, trusted: trusted, always: always),
-                          !FeedNote.isNoiseOrSpam(content: content, tags: tags)
+                          !blocked.contains(pubkey), !FeedNote.isNoiseOrSpam(content: content, tags: tags)
+                    else { return nil }
+                    let parentId = NIP10Thread.parentEventId(kind: kind, tags: tags)
+                    guard FeedThreadReplyGate.admits(id: id, author: pubkey, content: content, tags: tags,
+                                                     parentId: parentId, in: gate, reach: reach, always: always)
                     else { return nil }
                     let inThread = NIP10Thread.rootEventId(kind: kind, tags: tags).map(roots.contains)
-                        ?? NIP10Thread.parentEventId(kind: kind, tags: tags).map(roots.contains)
+                        ?? parentId.map(roots.contains)
                         ?? false
                     guard inThread, seen.insert(id).inserted else { return nil }
                     return FeedNote(id: id, pubkey: pubkey, content: content,
