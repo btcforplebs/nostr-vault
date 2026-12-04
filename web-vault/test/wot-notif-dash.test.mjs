@@ -17,7 +17,7 @@ test("#7 the list: the layer's people in the globe's order, most linked first, t
   assert.deepEqual(listPeople(web).map(p => p.pk[0]), ["2", "1", "3", "5", "4"])
   assert.deepEqual(listPeople(web, "close").map(p => p.layer), ["extended"])
   assert.deepEqual(listPeople(web, "following", new Set([pk("1")])).map(p => p.pk[0]), ["1"])
-  assert.equal(rowLine({ layer: "extended", links: 12 }), "Vouched · followed by 12 you follow")
+  assert.equal(rowLine({ layer: "extended", links: 12 }), "Hop 2 · followed by 12 you follow")
   assert.equal(rowLine({ layer: "follow", links: 0 }), "You follow them")
   assert.deepEqual(listPeople(null), [])
   assert.equal(LIST_PAGE, 100)

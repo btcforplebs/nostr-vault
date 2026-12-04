@@ -13,7 +13,6 @@ const DETAIL = {
   everyone: "Your whole web",
   following: "People you follow",
   close: `Followed by ${EXTENDED_MIN}+ people you follow`,
-  furtherOut: `Followed by fewer than ${EXTENDED_MIN} people you follow`,
 }
 
 export const WotGlobeIcon = ({ size = 18 }) => <svg viewBox="0 0 24 24" width={size} height={size} fill="currentColor" aria-hidden="true"><path d={WOT_GLOBE} /></svg>

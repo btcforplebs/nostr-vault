@@ -91,7 +91,7 @@ export function WotMini({ ctx, open = true, tools = null }) {
         <dl class="wm-stats">
           <div><dt>in your web</dt><dd>{counts ? counts.everyone.toLocaleString() : "–"}</dd></div>
           <div><dt>you follow</dt><dd>{counts ? counts.following.toLocaleString() : "–"}</dd></div>
-          <div><dt>vouched</dt><dd class="wm-vouched">{counts ? counts.close.toLocaleString() : "–"}</dd></div>
+          <div><dt>hop 2</dt><dd class="wm-vouched">{counts ? counts.close.toLocaleString() : "–"}</dd></div>
         </dl>
       </div>
       <div class="wm-new">

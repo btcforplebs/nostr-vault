@@ -435,7 +435,7 @@ export function WotGlobe({ web, nodes, picked, onPick, centre, onCentred, layer 
     <div class="wot-globe" ref={box}>
       <canvas ref={glCanvas} aria-hidden="true" style={{ pointerEvents: "none" }} />
       <canvas ref={canvas} tabIndex={0} role="img"
-        aria-label={`Globe of ${whose ? `${whose}'s` : "your"} web: ${web.follows.length} follows, ${web.extended.length} vouched, ${web.further.length} further out. Drag to spin, scroll or pinch to zoom, double-click to come back to the start.`}
+        aria-label={`Globe of ${whose ? `${whose}'s` : "your"} web: ${web.follows.length} follows, ${web.extended.length + web.further.length} at hop 2. Drag to spin, scroll or pinch to zoom, double-click to come back to the start.`}
         onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onDblClick={goHome} onKeyDown={key} />
     </div>
   )
