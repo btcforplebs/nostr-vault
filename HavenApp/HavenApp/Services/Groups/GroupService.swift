@@ -64,6 +64,8 @@ final class GroupService: ObservableObject {
     @Published private(set) var relayStates: [String: WebSocketClient.ConnectionState] = [:]
     /// The 10009 read finished (found or not) for this account.
     @Published private(set) var listLoaded = false
+    /// Join requests waiting for an admin (`GroupService+Requests.swift`), oldest first.
+    @Published var requested: [GroupRequestStore.Request] = []
 
     /// The account everything here belongs to. Every async step checks it.
     private(set) var account = ""
@@ -86,6 +88,10 @@ final class GroupService: ObservableObject {
     var cancelledJoins = Set<GroupRef>()
     /// 9000s naming us whose signer isn't known to be an admin yet, by group.
     var heldPutUsers: [GroupRef: [GroupWireEvent]] = [:]
+    /// The membership watch of each waiting request, by group (GroupService+Requests).
+    var requestWatches: [GroupRef: String] = [:]
+    /// Groups a preview screen is showing, and how many (GroupService+Requests).
+    var previewing: [GroupRef: Int] = [:]
     /// The newest 10009 read or written here (GroupService+List.swift).
     var publishedList: GroupWireEvent?
     /// A 10009 write is running; another was asked for meanwhile.
@@ -176,6 +182,9 @@ final class GroupService: ObservableObject {
         joiningRelays.removeAll()
         cancelledJoins.removeAll()
         heldPutUsers.removeAll()
+        requestWatches.removeAll()
+        previewing.removeAll()
+        requested = []
         lastAdminSecond.removeAll()
         editTails.removeAll()
         sockets.values.forEach { $0.close() }
@@ -192,6 +201,7 @@ final class GroupService: ObservableObject {
         entries = []
         updateRelayKeys()
         guard !next.isEmpty else { return }
+        requested = GroupRequestStore.load(account: next).requests
         apply(GroupListStore.load(account: next).shown)
         Task { await refreshList() }
     }
@@ -262,12 +272,13 @@ final class GroupService: ObservableObject {
         GroupListStore.save(store, account: account)
         let wanted = Set(next.map(\.ref))
         for (id, sub) in subscriptions where sub.role != .joinWatch && !wanted.contains(sub.ref)
-            && !pendingJoins.values.contains(where: { $0.ref == sub.ref }) {
+            && !pendingJoins.values.contains(where: { $0.ref == sub.ref }) && !keepsMetadata(sub.ref) {
             sockets[sub.ref.relayURL]?.unsubscribe(id)
             subscriptions[id] = nil
             states[sub.ref] = nil
         }
         for ref in wanted { watch(ref, content: true) }
+        watchRequests()
         closeIdleSockets()
         updateRelayKeys()
     }
@@ -339,7 +350,7 @@ final class GroupService: ObservableObject {
     /// The relays `RelayAuthResponder` may sign in to for groups: those of
     /// the rows and of joins in progress.
     func updateRelayKeys() {
-        let urls = entries.map(\.ref.relayURL) + Array(joiningRelays.keys)
+        let urls = entries.map(\.ref.relayURL) + Array(joiningRelays.keys) + requested.map(\.ref.relayURL)
         if GroupRelayKeys.set(urls, account: account) {
             RelayAuthResponder.shared.update(NostrService.relayAuthPolicy())
         }
@@ -431,8 +442,10 @@ final class GroupService: ObservableObject {
         case GroupKinds.members:
             if let list = GroupMember.list(from: event, ref: ref) { states[ref]?.members = list }
             confirmJoins(event, ref: ref)
+            confirmRequest(event, ref: ref)
         case GroupKinds.putUser:
             confirmJoins(event, ref: ref)
+            confirmRequest(event, ref: ref)
         case GroupAdmin.deleteEventKind:
             if role == .content { receiveModeration(event, ref: ref) }
         default:

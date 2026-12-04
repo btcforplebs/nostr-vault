@@ -143,8 +143,12 @@ extension GroupService {
         if result == .joined {
             store.joined(GroupList10009.Entry(ref: ref, name: states[ref]?.info?.name))
             GroupListStore.save(store, account: account)
+            forgetRequestRecord(ref)
             reopen(ref)
             writeList()
+        } else if result == .waiting {
+            // A closed group took the request: a "Requested" row until an admin answers.
+            addRequest(ref, name: states[ref]?.info?.name)
         }
         apply(store.shown)
         return result
@@ -190,7 +194,7 @@ extension GroupService {
         let next = step(&p.machine)
         pendingJoins[id] = p
         switch next {
-        case .joined?, .failed?:
+        case .joined?, .waiting?, .failed?:
             pendingJoins[id] = nil
             // A failed join must not reach the relay later (it would add us).
             if case .failed? = next { sockets[p.ref.relayURL]?.withdraw(p.frame, id: id) }

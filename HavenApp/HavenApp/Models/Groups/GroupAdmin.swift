@@ -117,10 +117,7 @@ enum GroupAdmin {
 
     /// `nostrvault://group?ref=<host'id>&code=<code>`, both percent-encoded.
     static func inviteLink(ref: GroupRef, code: String) -> String {
-        var allowed = CharacterSet.alphanumerics
-        allowed.insert(charactersIn: "-._~")
-        let enc = { (s: String) in s.addingPercentEncoding(withAllowedCharacters: allowed) ?? s }
-        return "nostrvault://group?ref=\(enc(ref.canonicalId))&code=\(enc(code))"
+        GroupLink(ref: ref, code: code).appLink
     }
 
     /// The message ids a 9005 takes out of `ref`'s chat, if it counts: only

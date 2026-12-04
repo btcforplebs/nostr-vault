@@ -32,7 +32,13 @@ struct GroupInboxSection: View {
                     .listRowBackground(Color.platformSecondaryGroupedBackground)
                     .listRowSeparator(.hidden)
             }
-            if groups.entries.isEmpty {
+            ForEach(groups.requested, id: \.ref) { request in
+                GroupRequestedRow(request: request, groups: groups)
+                    .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
+                    .listRowBackground(Color.platformSecondaryGroupedBackground)
+                    .listRowSeparator(.hidden)
+            }
+            if groups.entries.isEmpty && groups.requested.isEmpty {
                 Text("No groups yet. Ask a group for its link or address to join.")
                     .font(.appSystem(size: 14))
                     .foregroundColor(.secondary)

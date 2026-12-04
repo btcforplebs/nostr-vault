@@ -241,13 +241,15 @@ struct GroupJoin: Equatable {
         /// The relay took the request; waiting for it to add us.
         case requested
         case joined
+        /// Out of time after the relay took the request: a closed group
+        /// waiting for an admin. Kept as a "Requested" row (`GroupRequestStore`).
+        case waiting
         case failed(String)
     }
 
     /// Longer than a send: the relay answers, then writes the 9000 (about 2 s
     /// on spatia-arcana.com).
     static let deadline: TimeInterval = 20
-    static let pending = "The group's relay took the request, but hasn't added you yet. An admin may need to approve it."
 
     private(set) var send: GroupSend
     private(set) var state: State = .asking
@@ -291,14 +293,15 @@ struct GroupJoin: Equatable {
     }
 
     /// Out of time: no answer at all is a failure; a request the relay took
-    /// but hasn't acted on is reported as pending, and not saved.
+    /// but hasn't acted on is waiting for an admin (Logen 2026-12-04: kept
+    /// as a "Requested" row on this device, never in the 10009).
     mutating func expire() -> State? {
         switch state {
         case .asking:
             guard let s = send.expire(), case .failed(let why) = s else { return nil }
             return advance(.failed(why))
-        case .requested: return advance(.failed(Self.pending))
-        case .joined, .failed: return nil
+        case .requested: return advance(.waiting)
+        case .joined, .waiting, .failed: return nil
         }
     }
 

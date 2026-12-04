@@ -362,7 +362,12 @@ class AppDelegate: NSObject, ObservableObject {
 }
 
 #if os(macOS)
-extension AppDelegate: NSApplicationDelegate {}
+extension AppDelegate: NSApplicationDelegate {
+    /// `nostrvault://` and `nostr:` links (MacURLHandler).
+    func application(_ application: NSApplication, open urls: [URL]) {
+        MacURLHandler.open(urls)
+    }
+}
 
 // MARK: - Notification taps (macOS)
 

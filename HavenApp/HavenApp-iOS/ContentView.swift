@@ -138,6 +138,8 @@ struct ContentView: View {
         }
         .modifier(OpensRelayTab(selectedTab: $selectedTab))
         .modifier(OpensLiveStream())
+        // A group link (NVDeepLinkRouter): the group's preview over whatever tab is up.
+        .groupPreviewPresenter()
         .modifier(PlayerSheetHost())
         .modifier(OpensWOTTab(selectedTab: $selectedTab,
                               pendingMentionNoteId: $pendingMentionNoteId,
