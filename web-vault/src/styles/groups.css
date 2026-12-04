@@ -51,3 +51,6 @@
 .group-preview-faces img, .group-preview-faces span { border: 2px solid var(--s1); border-radius: 50%; }
 .group-preview-waiting { align-items: center; }
 .group-preview-waiting > span { flex: 1; }
+.group-join textarea { min-height: 56px; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--hair); background: var(--s1); color: var(--text); font: var(--t-body); resize: vertical; }
+.group-join textarea:focus { outline: none; border-color: var(--accent-line); }
+.group-share { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }

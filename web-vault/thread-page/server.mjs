@@ -1,5 +1,5 @@
 // The public post page's server: GET /thread/<nevent|note|naddr> -> the post and its replies as HTML (page.js), read
-// from public relays (fetch.js). GET /p/<npub> -> the profile page (profile-page.js), from the same relays. nginx proxies /thread/ here (website/nginx.conf); run it with `npm run thread`.
+// from public relays (fetch.js). GET /p/<npub> -> the profile page (profile-page.js), from the same relays. GET /g/<naddr|host'id>[?code=] -> the group page (group-page.js), from the group's own relay. nginx proxies /thread/ here (website/nginx.conf); run it with `npm run thread`.
 // Pages are kept in memory for a while, so a link pasted into a busy chat costs the relays one read. The relays are
 // kept connected between pages (one pool for the service), and a read never waits on the slowest of them
 // (relay-read.js): a cold link was 7.2 s, two rounds held to the full timeout by a relay that never answers.
@@ -10,6 +10,7 @@ import { parseTarget, renderMissing, renderPost, replyList } from "./page.js"
 import { loadProfile, loadThread, safeRelay } from "./fetch.js"
 import { parseProfileTarget, renderProfile, renderProfileMissing } from "./profile-page.js"
 import { relayRead } from "./relay-read.js"
+import { loadGroup, parseGroupTarget, renderGroup, renderGroupMissing } from "./group-page.js"
 
 const PORT = Number(process.env.PORT || 8790)
 const WAIT_MS = Number(process.env.THREAD_WAIT_MS || 3500) // per relay read; chat unfurlers give up after ~5-10 s
@@ -58,13 +59,23 @@ async function buildProfile(code) {
   return { status: 200, html: renderProfile({ target, profile }), ttl: profile ? FOUND_TTL : MISSING_TTL }
 }
 
-/** `key`: "thread:<code>" or "p:<code>", so a post and a profile never share a cache entry. */
+/** A group page (/g/, group-page.js). `code`: "<path>?<invite code>". A group whose relay didn't answer still gets a
+ *  working page (its buttons open the group), kept for the shorter time. */
+async function buildGroup(code) {
+  const i = code.indexOf("?"), path = i < 0 ? code : code.slice(0, i)
+  const target = parseGroupTarget(path, i < 0 ? "" : code.slice(i + 1))
+  if (!target) return { status: 404, html: renderGroupMissing({ code: path }), ttl: FOUND_TTL }
+  const metadata = await loadGroup(target, pageQuery())
+  return { status: 200, html: renderGroup({ target, metadata }), ttl: metadata ? FOUND_TTL : MISSING_TTL }
+}
+
+/** `key`: "thread:<code>", "p:<code>" or "g:<code>", so a post, a profile and a group never share a cache entry. */
 async function pageFor(key) {
   const hit = cache.get(key)
   if (hit && Date.now() - hit.at < hit.ttl) return hit
   if (!inflight.has(key)) {
     const [route, code] = [key.slice(0, key.indexOf(":")), key.slice(key.indexOf(":") + 1)]
-    inflight.set(key, (route === "p" ? buildProfile(code) : build(code)).then(r => {
+    inflight.set(key, (route === "p" ? buildProfile(code) : route === "g" ? buildGroup(code) : build(code)).then(r => {
       cache.delete(key)
       cache.set(key, { ...r, at: Date.now() })
       if (cache.size > MAX_CACHED) cache.delete(cache.keys().next().value)
@@ -75,8 +86,10 @@ async function pageFor(key) {
 }
 
 const server = http.createServer(async (req, res) => {
-  const { pathname } = new URL(req.url, "http://x")
-  const m = /^\/(thread|p)\/([A-Za-z0-9:]{1,2000})\/?$/.exec(pathname)
+  const { pathname, searchParams } = new URL(req.url, "http://x")
+  // /g/ also takes `host'id`, percent-encoded or not, and an invite ?code= (group-page.js).
+  const g = /^\/g\/([A-Za-z0-9:%'._-]{1,2000})\/?$/.exec(pathname)
+  const m = g ? ["", "g", `${g[1]}?${(searchParams.get("code") ?? "").slice(0, 64)}`] : /^\/(thread|p)\/([A-Za-z0-9:]{1,2000})\/?$/.exec(pathname)
   if (req.method !== "GET" && req.method !== "HEAD") { res.writeHead(405, { Allow: "GET, HEAD" }); return res.end() }
   if (!m) { res.writeHead(404, { "Content-Type": "text/plain" }); return res.end("not found") }
   try {
@@ -95,5 +108,5 @@ const server = http.createServer(async (req, res) => {
 })
 
 if (!process.env.THREAD_PAGE_NO_LISTEN) {
-  server.listen(PORT, () => console.log(`thread pages on http://localhost:${PORT}/thread/<nevent> and /p/<npub>`))
+  server.listen(PORT, () => console.log(`thread pages on http://localhost:${PORT}/thread/<nevent> /p/<npub> and /g/<naddr>`))
 }

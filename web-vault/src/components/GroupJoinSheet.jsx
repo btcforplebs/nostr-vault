@@ -5,13 +5,13 @@ import { useState } from "preact/hooks"
 import { Dialog } from "./Moderation.jsx"
 import { groupRefOptions, joinGroup } from "../net/groups.js"
 import { GROUP_REF_ERRORS, groupRef, parseGroupRef } from "../net/group-ref.js"
-import { parseInviteLink } from "../net/group-admin.js"
+import { parseGroupLink } from "../net/group-link.js"
 
 /** The typed fields -> { ref } or { error: a sentence }. `opts` (allowLoopback) is net/groups.js's test switch. */
 export function typedGroup({ link, relay, id, apart }, opts) {
-  // An invite shared from a group's admin tools: its link carries the group and the code.
-  const inv = !apart && parseInviteLink(link, opts)
-  if (inv) return { ref: inv.ref, code: inv.code }
+  // A shared group: the /g/ link, the app link, an naddr, host'id, or the whole share text (with its code).
+  const inv = !apart && parseGroupLink(link, opts)
+  if (inv) return inv.code ? { ref: inv.ref, code: inv.code } : { ref: inv.ref }
   const r = apart ? groupRef(/^[a-z]+:\/\//i.test(relay.trim()) ? relay : `wss://${relay.trim()}`, id, opts) : parseGroupRef(link, opts)
   return r.ref ? r : { error: GROUP_REF_ERRORS[r.error] ?? GROUP_REF_ERRORS.notAGroup }
 }
@@ -46,7 +46,7 @@ export function GroupJoinSheet({ onClose, onJoined, join = joinGroup, opts = gro
           <label>Relay<input value={relay} onInput={e => setRelay(e.currentTarget.value)} placeholder="groups.example.com" autocomplete="off" spellcheck={false} /></label>
           <label>Group id<input value={id} onInput={e => setId(e.currentTarget.value)} placeholder="group-id" autocomplete="off" spellcheck={false} /></label>
         </> : (
-          <label>Group link<input value={link} onInput={e => setLink(e.currentTarget.value)} placeholder="naddr1… or host'group-id" autocomplete="off" spellcheck={false} /></label>
+          <label>Group link<textarea rows={2} value={link} onInput={e => setLink(e.currentTarget.value)} placeholder="nostrvault.app/g/…, naddr1… or host'group-id" autocomplete="off" spellcheck={false} /></label>
         )}
         <button type="button" class="link small" onClick={() => { setApart(!apart); setErr("") }}>{apart ? "Paste a link instead" : "Type the relay and id instead"}</button>
         <label>Invite code <span class="muted small">(if the group gave you one)</span><input value={code} onInput={e => setCode(e.currentTarget.value)} autocomplete="off" spellcheck={false} /></label>

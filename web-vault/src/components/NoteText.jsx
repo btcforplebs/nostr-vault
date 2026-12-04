@@ -8,6 +8,8 @@ import { useEffect, useState } from "preact/hooks"
 import { useProfile } from "./useProfile.js"
 import { getQuote, onQuotes, parseRef, quoteSource } from "../net/quotes.js"
 import { QuotedNote } from "./QuotedNote.jsx"
+import { GROUP_KINDS, canonicalId, parseGroupRef } from "../net/group-ref.js"
+import { groupPageHash } from "../net/group-link.js"
 import { splitHashtags } from "../net/hashtags.js"
 import { mediaType } from "../net/media.js"
 import { meshHost } from "../net/fips-ref.js"
@@ -162,6 +164,8 @@ export function TapImage({ src }) {
 
 function nostrRef(ref, key, depth, dm, memoryOnly, trusted) {
   const q = parseRef(ref)
+  // A NIP-29 group's naddr (kind 39000, what other clients share): its page here, with Join (one-tap join).
+  if (q?.type === "addr" && q.kind === GROUP_KINDS.metadata) { const g = parseGroupRef(ref); if (g.ref) return <a key={key} class="mention group-link" href={groupPageHash(g.ref)} onClick={e => e.stopPropagation()}>Group {canonicalId(g.ref)}</a> }
   if (q?.type === "profile") return dm ? <KnownMention key={key} pubkey={q.pubkey} /> : <Mention key={key} pubkey={q.pubkey} memoryOnly={memoryOnly} />
   if (q && depth < MAX_QUOTE_DEPTH) return <QuotedNote key={key} q={q} short={shortRef(ref)} depth={depth} memoryOnly={memoryOnly} trusted={trusted} />
   return <span key={key} class="mention">{shortRef(ref)}</span>

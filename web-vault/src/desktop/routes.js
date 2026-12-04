@@ -56,7 +56,7 @@ export function deskRedirect(hash, lastList) {
   // Opened from Requests: it stays the list beside the conversation.
   // A link's ?text= (Message seller) goes along, for the napplet to type in (B9; it used to be dropped here).
   // A group's chat (groups W2) opens beside Messages too.
-  if (route === "group" && arg) { try { return withParam("#/messages", "group", decodeURIComponent(arg)) } catch { return null } }
+  if (route === "group" && arg) { try { return withParam(withParam("#/messages", "group", decodeURIComponent(arg)), "code", params.get("code") || null) } catch { return null } }
   if (route === "dm" && isPeerId(safeDecode(arg))) return withParam(withParam(parseHash(lastList ?? "").path === "messages/requests" ? lastList : "#/messages", "dm", safeDecode(arg)), "text", params.get("text") || null)
   return null
 }
@@ -66,7 +66,7 @@ export function phoneRedirect(hash) {
   const { params } = parseHash(hash)
   const note = params.get("note"), dm = params.get("dm"), group = params.get("group")
   if (note && HEX.test(note)) return `#/thread/${note}`
-  if (group) return `#/group/${encodeURIComponent(group)}`
+  if (group) return `#/group/${encodeURIComponent(group)}${params.get("code") ? `?code=${encodeURIComponent(params.get("code"))}` : ""}`
   if (dm && isPeerId(dm)) return `#/dm/${dm}${params.get("text") ? `?text=${encodeURIComponent(params.get("text"))}` : ""}`
   return null
 }

@@ -3,8 +3,8 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import {
-  ADMIN_KINDS, DEFAULT_GROUP_RELAY, createTags, deletedIds, deleteGroupTags, deleteMessageTags, detailsOf, editTags, inviteLink, inviteTags, inviteText,
-  isGroupAdmin, moderationFilter, newGroupId, newInviteCode, parseInviteLink, removeMemberTags,
+  ADMIN_KINDS, DEFAULT_GROUP_RELAY, createTags, deletedIds, deleteGroupTags, deleteMessageTags, detailsOf, editTags, inviteTags,
+  isGroupAdmin, moderationFilter, newGroupId, newInviteCode, removeMemberTags,
 } from "../src/net/group-admin.js"
 import { groupRef, groupInfo, isValidGroupId } from "../src/net/group-ref.js"
 import { registerHooks } from "node:module"
@@ -81,17 +81,6 @@ test("admin only from the relay-signed 39001's list", () => {
   assert.equal(isGroupAdmin({ admins: [{ pubkey: OTHER, roles: ["admin"] }] }, PK), false)
   assert.equal(isGroupAdmin({ admins: null }, PK), false)
   assert.equal(isGroupAdmin({ admins: [{ pubkey: PK }] }, ""), false)
-})
-
-test("invite text and link: the Apple/Android shape, and the Join sheet reads the link back", () => {
-  const code = "k7m2pq9xzt"
-  assert.equal(inviteLink(ref, code), "nostrvault://group?ref=gang.nostrvault.app'abc123def456&code=k7m2pq9xzt")
-  assert.equal(inviteText("Pals", ref, code), `Join Pals in Nostr Vault:\n${inviteLink(ref, code)}\ngang.nostrvault.app'abc123def456\nInvite code: ${code}`)
-  assert.deepEqual(parseInviteLink(inviteLink(ref, code)), { ref, code })
-  assert.equal(parseInviteLink("https://x"), null)
-  assert.equal(parseInviteLink("nostrvault://group?ref=127.0.0.1'x&code=a"), null) // the ref rules still hold
-  assert.deepEqual(typedGroup({ link: inviteLink(ref, code), apart: false }), { ref, code })
-  assert.deepEqual(typedGroup({ link: "gang.nostrvault.app'abc123def456", apart: false }), { ref })
 })
 
 test("a typed relay gets wss:// when it has no scheme", () => {

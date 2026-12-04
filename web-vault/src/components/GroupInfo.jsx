@@ -4,11 +4,12 @@
 import { useState } from "preact/hooks"
 import { Avatar } from "./Avatar.jsx"
 import { AuthorName } from "./NoteCard.jsx"
-import { forgetGroup, leaveGroup } from "../net/groups.js"
+import { forgetGroup, getGroups, leaveGroup } from "../net/groups.js"
 import { canonicalId } from "../net/group-ref.js"
 import { GroupFace } from "./GroupsSection.jsx"
 import { GroupAdminTools, RemoveMemberButton } from "./GroupAdminTools.jsx"
 import { isGroupAdmin } from "../net/group-admin.js"
+import { GroupShareButton } from "./GroupShareButton.jsx"
 
 /** Members as the info shows them: admins first (with their roles), then everyone else. null: hidden by the relay. */
 export function memberRows(st) {
@@ -57,6 +58,7 @@ export function GroupInfo({ ctx, groupRef: ref, st, inGroup, canSign, onLeft }) 
             </li>
           ))}
         </ul>}
+      {inGroup && <GroupShareButton name={name} groupRef={ref} relayKey={getGroups().relayKey(ref.relay)} />}
       {admin && <GroupAdminTools ctx={ctx} groupRef={ref} st={st} onDeleted={onLeft} />}
       {inGroup && canSign && (asking
         ? <div class="mod-row">
