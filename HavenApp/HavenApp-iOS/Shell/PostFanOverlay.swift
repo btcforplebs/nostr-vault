@@ -87,7 +87,7 @@ private struct PostFanItem: View, Equatable {
                 }
                 .applyGlassRect(cornerRadius: PostFanLayout.itemSide / 2)
                 .shadow(color: Color.shade.opacity(0.3), radius: 10, y: 4)
-                .scaleEffect(hovered ? 1.18 : 1)
+                .scaleEffect(hovered ? 1.1 : 1)
                 .animation(.spring(response: 0.16, dampingFraction: 0.7), value: hovered)
                 .contentShape(Circle())
         }
