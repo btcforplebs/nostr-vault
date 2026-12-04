@@ -10,7 +10,6 @@ Read this before you plan or edit anything in this repo. It is short on purpose.
 | `HavenApp/HavenApp-iOS/` | iOS-only shell. `ContentView.swift` is the iOS root; `Views/MenuBarView.swift` is the Mac root |
 | `NostrVault/app/src/main/java/com/nostrvault/` | Android app (Kotlin + Compose) |
 | `haven-go/` | The relay, compiled into the apps as `libhaven` |
-| `fips-bridge/` | Rust networking bridge |
 
 ## Code structure rules
 

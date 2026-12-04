@@ -31,8 +31,8 @@ see "What changed" below.*
 | `fips-endpoint` (nvpn fork) is the way through. | The fork only sends connection offers over an *existing* FIPS route, so two phones behind home routers need a seed node to introduce them, and the public seeds dropped data. Upstream sends offers over plain Nostr relays. That is why v2 exists. |
 | Datagram size, fragmentation and MTU budget were the main risk. | Those belonged to the QUIC design. With smoltcp, FIPS clamps TCP segment size itself. |
 
-The old bridge (`fips-bridge/`, `FIPS_FFI_PLAN.md`, and Android PR #17) belongs to the July
-design and is being retired.
+The old bridge (`fips-bridge/`, `FIPS_FFI_PLAN.md`, and Android PR #17) belonged to the July
+design. It has been removed from the repo; `git log -- fips-bridge` has its history.
 
 ## 3. How it fits together
 
