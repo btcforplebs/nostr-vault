@@ -212,19 +212,6 @@ class FeedService @Inject constructor(
     fun globalTrustSet(): Set<String>? = globalTrustSetImpl()
 
     /**
-     * [globalTrustSet] for [TrustGate] views (replies, comments, chat,
-     * engagement sheets), re-read when the web, your follows or the shield
-     * change, so a reply folds or unfolds as soon as the web loads.
-     */
-    val trustGateSet: Flow<Set<String>?>
-        get() = combine(
-            _wotPubkeys,
-            _followedPubkeys,
-            configStore.config.map { it.globalShowsEveryone }.distinctUntilChanged(),
-            com.nostrvault.util.PublicKeyRegistry.keys,
-        ) { _, _, _, _ -> globalTrustSet() }.distinctUntilChanged()
-
-    /**
      * [relayTabTrustedPubkeys] as a flow: the account's web whatever the
      * Global shield says, for surfaces that are always web-only (a
      * profile's Tagged tab and follower count). Empty until the web loads.

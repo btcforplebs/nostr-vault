@@ -106,4 +106,15 @@ class FeedThreadRepliesTest {
         val posts = listOf(note("a"))
         assertTrue(FeedThreadReplies.attach(posts, emptyList(), emptySet()) === posts)
     }
+
+    @Test
+    fun `only Global follows its own shield, local feeds keep to the thread set`() {
+        val web = setOf("friend")
+        val global: () -> Set<String>? = { null } // shield on Everyone
+        assertEquals(web, FeedThreadReplies.trustFor(FeedMode.CATCH_UP, global) { web })
+        assertEquals(web, FeedThreadReplies.trustFor(FeedMode.POPULAR, global) { web })
+        assertEquals(web, FeedThreadReplies.trustFor(FeedMode.UNDERRATED, global) { web })
+        assertEquals(null, FeedThreadReplies.trustFor(FeedMode.GLOBAL, global) { web })
+        assertEquals(null, FeedThreadReplies.trustFor(FeedMode.FOLLOWING, global) { web })
+    }
 }

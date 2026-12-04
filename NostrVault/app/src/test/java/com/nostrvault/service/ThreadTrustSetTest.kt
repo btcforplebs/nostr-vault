@@ -1,7 +1,9 @@
 package com.nostrvault.service
 
 import com.nostrvault.data.local.ConfigStore
+import com.nostrvault.data.model.FeedMode
 import com.nostrvault.data.model.FeedNote
+import com.nostrvault.data.model.FeedThreadReplies
 import com.nostrvault.data.model.TrustGate
 import com.nostrvault.relay.HavenConfig
 import io.mockk.every
@@ -14,6 +16,8 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
@@ -62,8 +66,8 @@ class ThreadTrustSetTest {
     @After
     fun tearDown() = Dispatchers.resetMain()
 
-    private fun reply(id: String, pubkey: String) = FeedNote(
-        id = id, pubkey = pubkey, content = "", createdAt = Date(0),
+    private fun reply(id: String, pubkey: String, content: String = "") = FeedNote(
+        id = id, pubkey = pubkey, content = content, createdAt = Date(0),
         tags = listOf(listOf("e", "root", "", "root")), kind = 1, repostedBy = null,
         isReply = true, replyToPubkey = null, parentEventId = "root",
         mediaURLs = emptyList(), linkURLs = emptyList(), quotedEventIds = emptyList(), repostedEventId = null,
@@ -93,5 +97,28 @@ class ThreadTrustSetTest {
 
         config.value = config.value.copy(globalShowsEveryone = true)
         assertEquals("the shield changes nothing here", shieldOff, feed.threadTrustSet())
+    }
+
+    private val said = "good morning to the thread"
+
+    /** Catch Up's condensed view fetched its replies with Global's set (Logen 2026-12-04). */
+    @Test
+    fun aStrangersReplyIsDroppedFromCatchUpWhileGlobalIsOnEveryone() {
+        config.value = HavenConfig(globalShowsEveryone = true)
+        feed._feedMode.value = FeedMode.CATCH_UP
+        val trusted = feed.feedThreadReplyTrust()
+        val roots = setOf("root")
+
+        assertFalse(FeedThreadReplies.admits(reply("2", stranger, said), roots, emptySet(), trusted))
+        assertTrue(FeedThreadReplies.admits(reply("1", webFriend, said), roots, emptySet(), trusted))
+        assertTrue(FeedThreadReplies.admits(reply("3", follow, said), roots, emptySet(), trusted))
+    }
+
+    @Test
+    fun globalRepliesStillFollowTheShield() {
+        config.value = HavenConfig(globalShowsEveryone = true)
+        feed._feedMode.value = FeedMode.GLOBAL
+        assertNull("Global itself is unchanged", feed.feedThreadReplyTrust())
+        assertTrue(FeedThreadReplies.admits(reply("2", stranger, said), setOf("root"), emptySet(), feed.feedThreadReplyTrust()))
     }
 }

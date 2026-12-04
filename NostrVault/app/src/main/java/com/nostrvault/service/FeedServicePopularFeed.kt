@@ -62,8 +62,8 @@ import com.nostrvault.service.FeedService.Companion.THREAD_REPLIES_SETTLE_MS
             if (generation != threadRepliesGeneration) return
             val roots = chunk.toSet()
             val blocked = blockedHexForActiveAccount()
-            // Global and Popular: replies pass the web like their posts (TrustGate, Logen 2026-11-04).
-            val trusted = if (_feedMode.value == FeedMode.GLOBAL || _feedMode.value.isLocalDvm) globalTrustSet() else null
+            // Global follows its shield; Popular and Catch Up keep to your web (Logen 2026-12-04).
+            val trusted = feedThreadReplyTrust()
             val known = _feedThreadReplies.value
             val replies = events.mapNotNull { ev ->
                 threadReplyFrom(ev)?.takeIf {

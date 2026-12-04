@@ -6,6 +6,8 @@ import com.nostrvault.data.local.ConfigStore
 import com.nostrvault.data.model.FeedProfile
 import com.nostrvault.data.model.LiveStream
 import com.nostrvault.service.FeedService
+import com.nostrvault.service.threadTrustGateSet
+import com.nostrvault.service.threadTrustSet
 import com.nostrvault.service.LiveChatService
 import com.nostrvault.service.LiveFeedService
 import com.nostrvault.service.NostrService
@@ -66,9 +68,13 @@ class LiveStreamViewModel @Inject constructor(
     }
 
     /** The active account's muted people, so their chat lines disappear as they are muted. */
-    /** Who passes [com.nostrvault.data.model.TrustGate] in chat: null = shield on Everyone, empty = web not loaded. */
-    val trusted: StateFlow<Set<String>?> = feedService.trustGateSet
-        .stateIn(viewModelScope, SharingStarted.Eagerly, feedService.globalTrustSet())
+    /**
+     * Who passes [com.nostrvault.data.model.TrustGate] in chat: your web,
+     * whatever Global's Everyone shield says (Logen 2026-12-04, iOS
+     * `LiveChatService` on `feedGate`). Empty = web not loaded.
+     */
+    val trusted: StateFlow<Set<String>?> = feedService.threadTrustGateSet
+        .stateIn(viewModelScope, SharingStarted.Eagerly, feedService.threadTrustSet())
 
     val myPubkey: String get() = nostrService.activeHexPubkey
 

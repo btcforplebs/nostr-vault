@@ -19,6 +19,8 @@ import com.nostrvault.service.ZapSendService
 import com.nostrvault.data.model.FeedNote
 import com.nostrvault.data.model.FeedProfile
 import com.nostrvault.service.FeedService
+import com.nostrvault.service.threadTrustGateSet
+import com.nostrvault.service.threadTrustSet
 import com.nostrvault.service.NostrService
 import com.nostrvault.ui.theme.*
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -111,9 +113,13 @@ class ArticleReaderViewModel @Inject constructor(
 
     // ── Outside your web (TrustGate) ─────────────────────────────────
 
-    /** Null = shield on Everyone; empty = web not loaded, only you and the author pass. */
-    val trusted: StateFlow<Set<String>?> = feedService.trustGateSet
-        .stateIn(viewModelScope, SharingStarted.Eagerly, feedService.globalTrustSet())
+    /**
+     * Your web, whatever Global's Everyone shield says: an article is not
+     * Global (Logen 2026-12-04, iOS `ArticleBlockFilter` on `feedGate`).
+     * Empty = web not loaded, only you and the author pass.
+     */
+    val trusted: StateFlow<Set<String>?> = feedService.threadTrustGateSet
+        .stateIn(viewModelScope, SharingStarted.Eagerly, feedService.threadTrustSet())
     /** The article's author: their own comments and highlights always show. */
     private val articleAuthor = MutableStateFlow("")
     private val _showOutside = MutableStateFlow(false)
