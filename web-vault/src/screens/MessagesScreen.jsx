@@ -191,6 +191,8 @@ export function MessagesScreen({ ctx }) {
   const showRequests = isRequestsHash()
   const [query, setQuery] = useState("")
   useEffect(() => setQuery(""), [showRequests]) // a search is for the list it was typed over
+  // A pick from the Messages tab's hold menu (DockTabMenu.jsx goTo) asks for the list whole.
+  useEffect(() => { const clear = () => setQuery(""); addEventListener("nv:messages-reset", clear); return () => removeEventListener("nv:messages-reset", clear) }, [])
   const all = showRequests ? requests : inbox
   const list = searchChats(all, messages, query, searchName)
   const inboxPeers = new Set(inbox.map(c => c.peer))

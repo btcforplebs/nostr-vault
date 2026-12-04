@@ -18,8 +18,8 @@ registerHooks({
     return { format: "module", source: code, shortCircuit: true }
   },
 })
-const { dockRows, offeredLayers, vaultNow, goTo, DOCK_MENU_TABS } = await import("../src/components/DockTabMenu.jsx")
-const { asksLayer, spendLayer, wotLayerShown, noteWotLayer } = await import("../src/screens/wot-find.js")
+const { dockRows, offeredLayers, vaultNow, goTo, DOCK_MENU_TABS, MESSAGES_RESET } = await import("../src/components/DockTabMenu.jsx")
+const { asksLayer, spendLayer, wotLayerShown, noteWotLayer, wotLayerToOpen } = await import("../src/screens/wot-find.js")
 
 const ids = rows => rows.map(r => r.id)
 
@@ -110,4 +110,36 @@ test("WoT ?layer=: read from the address, then taken out of it", () => {
   assert.equal(spendLayer(loc, hist), null, "spent once")
   noteWotLayer("close")
   assert.equal(wotLayerShown(), "close")
+})
+
+test("a Messages pick clears the Messages search; other picks don't ask", () => {
+  const fired = []
+  const was = globalThis.dispatchEvent
+  globalThis.dispatchEvent = e => { fired.push(e.type); return true }
+  globalThis.localStorage ??= { getItem: () => null, setItem: () => {} }
+  try {
+    goTo({ id: "direct", tab: "direct", href: "#/messages" }, { hash: "#/feed" })
+    goTo({ id: "group:abc", href: "#/group/abc" }, { hash: "#/feed" })
+    goTo({ id: "notes", href: "#/vault/notes" }, { hash: "#/feed" })
+  } finally { globalThis.dispatchEvent = was }
+  assert.deepEqual(fired, [MESSAGES_RESET, MESSAGES_RESET])
+  assert.equal(MESSAGES_RESET, "nv:messages-reset")
+  const screen = readFileSync(new URL("../src/screens/MessagesScreen.jsx", import.meta.url), "utf8")
+  assert.match(screen, /addEventListener\("nv:messages-reset", clear\)/, "Messages listens and clears its query")
+})
+
+test("WoT tick: the shown layer on the WoT tab, Everyone elsewhere (the page opens fresh on Everyone)", () => {
+  noteWotLayer("following")
+  assert.equal(wotLayerToOpen("wot"), "following")
+  assert.equal(wotLayerToOpen("feed"), "everyone")
+  const rows = dockRows("wot", { layers: [["everyone", "Everyone"], ["following", "Following"]], layerNow: wotLayerToOpen("feed") })
+  assert.deepEqual(rows.filter(r => r.current).map(r => r.id), ["layer:everyone"])
+  noteWotLayer("everyone")
+})
+
+test("the open menu's state lives in its own child, so the bar doesn't redraw on open or close", () => {
+  const src = readFileSync(new URL("../src/components/DockTabMenu.jsx", import.meta.url), "utf8")
+  const hook = src.slice(src.indexOf("export function useDockMenus"), src.indexOf("function DockMenuHost"))
+  assert.doesNotMatch(hook, /useState/, "useDockMenus holds no state of its own")
+  assert.match(src, /function DockMenuHost\(\{ bind[^]*?useState\(null\)[^]*?bind\.current = setOpen/)
 })

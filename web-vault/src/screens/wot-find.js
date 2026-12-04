@@ -30,4 +30,7 @@ export function spendLayer(loc = globalThis.location, hist = globalThis.history)
 // The layer the WoT page shows now, so the dock's menu can tick it. "everyone" until the page has been open.
 let shown = "everyone"
 export const wotLayerShown = () => shown
+/** The layer a tap on the WoT tab opens: the one shown while WoT is the tab, else Everyone, because the page opens
+ *  fresh on Everyone (WotScreen.jsx) and the module keeps the last one it showed. As the phone, ticks only on its tab. */
+export const wotLayerToOpen = route => (route === "wot" ? shown : "everyone")
 export const noteWotLayer = id => { shown = id }
