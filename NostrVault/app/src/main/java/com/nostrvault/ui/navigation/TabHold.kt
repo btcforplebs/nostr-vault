@@ -10,7 +10,8 @@ import com.nostrvault.data.model.VaultMode
 
 /**
  * A dock button with a hold menu: the Feed tab (feeds), the Vault tab (its
- * pages) or the account picture (accounts). The bar's NavTab draws either the same way; this says which
+ * pages), Messages (DM and groups), WoT (levels and Search) or the account
+ * picture (accounts). The bar's NavTab draws either the same way; this says which
  * [DockHoldMenu] it drives and what a pick does.
  */
 internal sealed class TabHold {
@@ -40,6 +41,30 @@ internal sealed class TabHold {
             }
     }
 
+    /** The Messages tab: DM or a joined group (#3024's twin). */
+    class Messages(val onPick: (String) -> Unit) : TabHold() {
+        override val isOpen get() = MessagesDockPicker.menu.isOpen
+        override val isPressed get() = MessagesDockPicker.menu.isPressed
+        override val shownName: String? get() = null
+        override fun actions(current: () -> TabHold?) =
+            MessagesDockPicker.menu.listed.ifEmpty { listOf(MessagesDockMenu.DIRECT_ID) }.map { id ->
+                val name = MessagesDockPicker.titles[id] ?: "DM"
+                CustomAccessibilityAction(name) { (current() as? Messages)?.onPick?.invoke(id); true }
+            }
+    }
+
+    /** The WoT tab: a level of your web, or Search (#3024's twin). */
+    class Wot(val onPick: (String) -> Unit) : TabHold() {
+        override val isOpen get() = WotDockPicker.menu.isOpen
+        override val isPressed get() = WotDockPicker.menu.isPressed
+        override val shownName get() = WotDockPicker.shownLayer.title
+        override fun actions(current: () -> TabHold?) =
+            WotDockPicker.menu.listed.ifEmpty { WotDockMenu.items(WotDockMenu.layers(false, emptySet()), null).map { it.id } }.map { id ->
+                val name = (WotDockMenu.pick(id) as? WotDockMenu.Pick.Layer)?.layer?.title ?: "Search"
+                CustomAccessibilityAction(name) { (current() as? Wot)?.onPick?.invoke(id); true }
+            }
+    }
+
     /** The account picture: hold or slide to pick an account, App settings or Mesh settings. */
     class Accounts(val onPick: (String) -> Unit) : TabHold() {
         override val isOpen get() = AccountTabPicker.menu.isOpen
@@ -65,6 +90,12 @@ internal fun Modifier.tabHoldGesture(
     }
     is TabHold.Vault -> dockHold(VaultTabPicker.menu, coordinates, view, onTap) { pick ->
         (current() as? TabHold.Vault)?.onPick?.invoke(pick)
+    }
+    is TabHold.Messages -> dockHold(MessagesDockPicker.menu, coordinates, view, onTap) { id ->
+        (current() as? TabHold.Messages)?.onPick?.invoke(id)
+    }
+    is TabHold.Wot -> dockHold(WotDockPicker.menu, coordinates, view, onTap) { id ->
+        (current() as? TabHold.Wot)?.onPick?.invoke(id)
     }
     is TabHold.Accounts -> dockHold(AccountTabPicker.menu, coordinates, view, onTap) { npub ->
         (current() as? TabHold.Accounts)?.onPick?.invoke(npub)

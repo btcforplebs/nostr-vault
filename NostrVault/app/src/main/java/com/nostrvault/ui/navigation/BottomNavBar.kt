@@ -147,6 +147,9 @@ fun BottomNavBar(
     onPickFeedMode: ((FeedMode) -> Unit)? = null,
     /** Hold the Vault tab and slide to one of its pages (iOS #1505). Null keeps it a plain tab. */
     onPickVaultMode: ((com.nostrvault.data.model.VaultMode) -> Unit)? = null,
+    /** Hold Messages or WoT and slide to a row (iOS #3024); the row's id. Null keeps a plain tab. */
+    onPickMessages: ((String) -> Unit)? = null,
+    onPickWot: ((String) -> Unit)? = null,
 ) {
     val colors = LocalNostrVaultColors.current
     val isOled = LocalOledMode.current
@@ -187,6 +190,8 @@ fun BottomNavBar(
                     onPickAccount = onPickAccount,
                     onPickFeedMode = onPickFeedMode,
                     onPickVaultMode = onPickVaultMode,
+                    onPickMessages = onPickMessages,
+                    onPickWot = onPickWot,
                 ) }
                 FoldTaps(blockedWhenFolded = false, progress = { progress() }) { CondensedNavCluster(
                     isOwner = isOwner,
@@ -279,6 +284,8 @@ private fun ExpandedNavRow(
     onPickAccount: ((String) -> Unit)? = null,
     onPickFeedMode: ((FeedMode) -> Unit)? = null,
     onPickVaultMode: ((com.nostrvault.data.model.VaultMode) -> Unit)? = null,
+    onPickMessages: ((String) -> Unit)? = null,
+    onPickWot: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     // The glass pill is drawn by BottomNavBar, behind both forms.
@@ -339,6 +346,8 @@ private fun ExpandedNavRow(
                     hold = when (item.screen) {
                         Screen.Feed -> onPickFeedMode?.let { TabHold.Feed(it) }
                         Screen.Dashboard -> onPickVaultMode?.let { TabHold.Vault(it) }
+                        Screen.DMInbox -> onPickMessages?.let { TabHold.Messages(it) }
+                        Screen.WOT -> onPickWot?.let { TabHold.Wot(it) }
                         else -> null
                     },
                     // The return pill's arrow points here.
@@ -455,7 +464,7 @@ private fun NavTab(
     selectedColor: Color,
     showBadge: Boolean = false,
     onClick: () -> Unit,
-    /** The Feed and Vault tabs: hold to open their menu, slide, let go to pick. */
+    /** The Feed, Messages, WoT and Vault tabs: hold to open their menu, slide, let go to pick. */
     hold: TabHold? = null,
     modifier: Modifier = Modifier,
 ) {

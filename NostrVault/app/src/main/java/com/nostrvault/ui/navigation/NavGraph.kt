@@ -126,6 +126,7 @@ fun NostrVaultNavHost(
 ) {
     val navController = rememberNavController()
     val scope = rememberCoroutineScope()
+    val context = androidx.compose.ui.platform.LocalContext.current
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
     val backStack by navController.currentBackStack.collectAsState()
@@ -199,6 +200,20 @@ fun NostrVaultNavHost(
             else -> selectAccount(id)
         }
     }
+    // Messages and WoT hold menus (iOS #3024): the list or level is parked for
+    // the screen, which takes it now or once built; the tab comes up bare.
+    fun showTabBare(screen: Screen) {
+        if (currentRoute != screen.route) {
+            navController.navigate(screen.route) {
+                popUpTo(Screen.Feed.route) { saveState = true }
+                launchSingleTop = true
+                restoreState = true
+            }
+        }
+        navController.popBackStack(screen.route, inclusive = false)
+    }
+    fun pickFromMessagesMenu(id: String) { if (MessagesDockPicker.open(context, id)) showTabBare(Screen.DMInbox) }
+    fun pickFromWotMenu(id: String) { if (WotDockPicker.open(id)) showTabBare(Screen.WOT) }
     // A page picked from the Vault tab's hold menu: the tab applies it (its
     // ViewModel owns the lists), now or as soon as it is built.
     fun openVaultMode(mode: com.nostrvault.data.model.VaultMode) {
@@ -428,6 +443,8 @@ fun NostrVaultNavHost(
                     onExpand = { ScrollChrome.expand(scope) },
                     nowPlaying = { com.nostrvault.ui.screens.music.CollapsedNowPlayingButton(musicActions) },
                     onPickVaultMode = { mode -> openVaultMode(mode) },
+                    onPickMessages = { id -> pickFromMessagesMenu(id) },
+                    onPickWot = { id -> pickFromWotMenu(id) },
                     // As iOS: the hold menu has the settings rows, so it opens with one account too.
                     onPickAccount = { id -> pickFromAccountMenu(id) },
                     onPickFeedMode = { mode ->
@@ -484,6 +501,15 @@ fun NostrVaultNavHost(
                 zapsOnly = vaultZapsOnly,
                 onPick = { mode -> openVaultMode(mode) },
             )
+        }
+        // Hold-Messages lists and hold-WoT levels: over everything, the bar included.
+        if (showBottomBar) {
+            MessagesDockPickerOverlay(
+                directUnread = unreadDMs > 0,
+                onMessagesTab = selectedTab == Screen.DMInbox.route,
+                onPick = { id -> pickFromMessagesMenu(id) },
+            )
+            WotDockPickerOverlay(onWotTab = selectedTab == Screen.WOT.route, onPick = { id -> pickFromWotMenu(id) })
         }
         // Hold-the-Feed-tab list: over everything, the bar included.
         if (showBottomBar) {

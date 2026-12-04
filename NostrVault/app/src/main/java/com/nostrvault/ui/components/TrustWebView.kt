@@ -596,6 +596,18 @@ internal fun TrustWebContent(
             else layer = item
         }
         LaunchedEffect(lockedHops) { if (layer in lockedHops) layer = TrustMap.Layer.EVERYONE }
+        // The WoT tab's swipe-up menu (iOS #3024): a level or Search picked there, and what shows.
+        com.nostrvault.ui.navigation.WotDockRequestEffect(layer, vouches != null) { picked ->
+            showingList = false
+            clearSearch()
+            closeCard()
+            myWebOpen = false
+            jump(0)
+            when (picked) {
+                is com.nostrvault.ui.navigation.WotDockMenu.Pick.Layer -> { searchOpen = false; pickLayer(picked.layer) }
+                com.nostrvault.ui.navigation.WotDockMenu.Pick.Search -> searchOpen = true
+            }
+        }
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val sidePanel = wotCardIsSidePanel(maxWidth)
             globeArea(
