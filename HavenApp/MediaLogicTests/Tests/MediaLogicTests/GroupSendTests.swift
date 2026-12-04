@@ -87,13 +87,14 @@ final class GroupSendTests: XCTestCase {
         XCTAssertEqual(j.record(ok(true)), .joined)
     }
 
-    func testRejectedJoinShowsReasonAndPendingTimesOut() {
+    func testRejectedJoinShowsReasonAndPendingWaits() {
         var a = GroupJoin(eventId: id)
         XCTAssertEqual(a.record(ok(false, "restricted: invite code required")), .failed("Invite code required"))
         XCTAssertNil(a.memberConfirmed())
         var b = GroupJoin(eventId: id)
         _ = b.record(ok(true))
-        XCTAssertEqual(b.expire(), .failed(GroupJoin.pending))
+        XCTAssertEqual(b.expire(), .waiting)
+        XCTAssertNil(b.memberConfirmed())
         var c = GroupJoin(eventId: id)
         XCTAssertEqual(c.expire(), .failed(GroupSend.timedOut))
         var d = GroupJoin(eventId: id)

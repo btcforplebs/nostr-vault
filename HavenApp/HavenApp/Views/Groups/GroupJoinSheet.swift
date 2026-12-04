@@ -1,8 +1,9 @@
 import SwiftUI
 
 /// "Join a group" (groups rebuild A3): paste an `naddr` (kind 39000), a
-/// NIP-29 `host'group-id`, or a relay address with the group id beside it,
-/// plus an invite code if the group gave one. The group is added only once
+/// NIP-29 `host'group-id`, a `nostrvault://group` link or a whole invite
+/// message (`GroupLink`, which fills in its code), or a relay address with
+/// the group id beside it, plus an invite code if the group gave one. The group is added only once
 /// its relay has let us in; a refusal shows the relay's own words.
 /// Android twin: ui/screens/groups/GroupJoinSheet.kt.
 struct GroupJoinSheet: View {
@@ -17,6 +18,8 @@ struct GroupJoinSheet: View {
     /// The group being joined right now; closing the sheet cancels it.
     @State private var joiningRef: GroupRef?
     @State private var failure: String?
+    /// The relay took the request but an admin has to let us in: a Requested row now.
+    @State private var requested = false
 
     /// A relay address was typed (not an naddr or host'id): the id goes in its own field.
     private var needsId: Bool {
@@ -24,26 +27,33 @@ struct GroupJoinSheet: View {
         return a.hasPrefix("wss://") || a.hasPrefix("ws://")
     }
 
-    private var parsed: Result<GroupRef, GroupRef.ParseError>? {
+    private var parsedLink: Result<GroupLink, GroupRef.ParseError>? {
         let a = address.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !a.isEmpty else { return nil }
         if needsId {
             guard !groupId.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
-            return GroupRef.make(relay: a, groupId: groupId, allowLoopbackWS: GroupService.allowLoopback)
+            return GroupRef.make(relay: a, groupId: groupId, allowLoopbackWS: GroupService.allowLoopback).map { GroupLink(ref: $0) }
         }
-        return GroupRef.parse(a, allowLoopbackWS: GroupService.allowLoopback)
+        return GroupLink.parse(pasted: a, allowLoopbackWS: GroupService.allowLoopback)
     }
+
+    private var parsed: Result<GroupRef, GroupRef.ParseError>? { parsedLink?.map(\.ref) }
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("naddr1…, host'group-id or wss://relay", text: $address, axis: .vertical)
-                        .lineLimit(1...4)
+                    TextField("Invite link, naddr1…, host'group-id or wss://relay", text: $address, axis: .vertical)
+                        .lineLimit(1...6)
                         .autocorrectionDisabled()
                         #if os(iOS)
                         .textInputAutocapitalization(.never)
                         #endif
+                        .onChange(of: address) { _, _ in
+                            // A pasted invite's code goes in the code field.
+                            if case .success(let link)? = parsedLink, let linkCode = link.code,
+                               code.trimmingCharacters(in: .whitespaces).isEmpty { code = linkCode }
+                        }
                     if needsId {
                         TextField("Group id", text: $groupId)
                             .autocorrectionDisabled()
@@ -63,6 +73,22 @@ struct GroupJoinSheet: View {
                         Text("Group \(ref.groupId) on \(ref.host)")
                     } else {
                         Text("Groups (NIP-29) live on their own relay. Ask the group for its link or address.")
+                    }
+                }
+                if case .success(let link)? = parsedLink {
+                    Section {
+                        NavigationLink {
+                            GroupPreviewView(link: GroupLink(ref: link.ref, code: code.isEmpty ? link.code : code), embedded: true)
+                        } label: {
+                            Label("See the group first", systemImage: "eye")
+                        }
+                    }
+                }
+                if requested {
+                    Section {
+                        Label("Requested · waiting for an admin", systemImage: "clock")
+                    } footer: {
+                        Text("The group's relay has your request. It shows in Groups until an admin lets you in.")
                     }
                 }
                 if let failure {
@@ -107,6 +133,7 @@ struct GroupJoinSheet: View {
         joining = true
         joiningRef = ref
         failure = nil
+        requested = false
         Task {
             let result = await groups.join(ref, code: code)
             joining = false
@@ -117,6 +144,8 @@ struct GroupJoinSheet: View {
                 onJoined(ref)
             case .failed(let why):
                 failure = why
+            case .waiting:
+                requested = true
             case .asking, .requested:
                 break
             }

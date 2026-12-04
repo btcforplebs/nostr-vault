@@ -76,6 +76,8 @@ struct HavenApp: App {
                 .copyAccountsAsk(enabled: configService.config.hasCompletedSetup)
                 // The keychain refused the owner's key (ConfigService+PlainOwnerKey).
                 .ownerKeyNotSavedAlert()
+                // A group link (MacURLHandler): the group's preview over the window.
+                .groupPreviewPresenter()
                 .environmentObject(configService)
                 .environmentObject(relayManager)
                 .environmentObject(nostrService)

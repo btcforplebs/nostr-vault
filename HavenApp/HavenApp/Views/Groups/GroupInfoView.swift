@@ -44,6 +44,8 @@ struct GroupInfoView: View {
                 }
             }
 
+            GroupShareSection(ref: ref)
+
             GroupVoiceRoomSwitch(ref: ref)
 
             GroupAdminSection(ref: ref, action: $adminAction, failure: $adminFailure)

@@ -265,6 +265,12 @@ enum NVDeepLinkRouter {
     /// same way instead of growing a second navigation path.
     @discardableResult
     static func handle(_ url: URL) -> Bool {
+        // A group (`nostrvault://group?ref=…&code=…`, or `nostr:naddr1…` of a
+        // kind 39000): its preview, with one Join. Never a join by itself.
+        if let group = GroupLink.parse(url: url, allowLoopbackWS: GroupService.allowLoopback) {
+            GroupPreviewInbox.shared.open(group)
+            return true
+        }
         if let nostr = NostrURI(url: url) { return open(nostr) }
         // Live now: the stream event rides in the link, so the player opens
         // at once (OpensLiveStream in ContentView presents it).
