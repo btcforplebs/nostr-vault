@@ -7,6 +7,29 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use fips::{Config, Identity, Node};
 
+/// FIPS's per-peer connected UDP socket stops rx on a Mac about a second
+/// after the handshake (seen 2026-10-13). Our old fork kept it off on macOS
+/// by default; fips master turns it on unless FIPS_MACOS_CONNECTED_UDP or
+/// FIPS_CONNECTED_UDP says otherwise. Keep it off unless one is set, so a
+/// tester can still try it with FIPS_MACOS_CONNECTED_UDP=1. iOS and Android
+/// never read the flag. Runs once, before the first node in the process
+/// starts: every later spawn waits on the `Once`, so no fips thread is
+/// reading the environment while it is written.
+fn keep_mac_connected_udp_off() {
+    #[cfg(target_os = "macos")]
+    {
+        static ONCE: std::sync::Once = std::sync::Once::new();
+        ONCE.call_once(|| {
+            if std::env::var_os("FIPS_MACOS_CONNECTED_UDP").is_none()
+                && std::env::var_os("FIPS_CONNECTED_UDP").is_none()
+            {
+                // SAFETY: see above; no node has started in this process yet.
+                unsafe { std::env::set_var("FIPS_MACOS_CONNECTED_UDP", "0") };
+            }
+        });
+    }
+}
+
 /// The node's in-process control line (patch B's `EmbeddedControl`) with the
 /// runtime that drives it, so threads outside the runtime can ask it.
 #[derive(Clone)]
@@ -57,6 +80,7 @@ pub(crate) struct Spawned {
 /// running npub is checked against `identity`'s before this returns.
 pub(crate) fn spawn(identity: Identity, config: Config, name: &str) -> Result<Spawned> {
     let expected = identity.npub();
+    keep_mac_connected_udp_off();
     let (ready_tx, ready_rx) = std::sync::mpsc::channel();
     let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
     let thread = std::thread::Builder::new()

@@ -68,7 +68,9 @@ fn a_restart_keeps_the_vault_npub_the_page_sees() {
         let id = Identity::from_secret_key(decode_nsec(&nsec).unwrap());
         seen.push(link_npub(id, &sock, &page));
     }
-    // `local_npub` is the flow's local address, `<npub>:<port>`, as on v0.5.3.
+    // `local_npub` is the flow's local address, `<npub>:<port>`. This test
+    // builds its own node the way the vault does; it checks the native link
+    // reports that node's key, not the app's start path.
     assert_eq!(seen[0], (format!("{want}:7447"), want), "the link speaks as the node's key");
     assert_eq!(seen[1], seen[0], "a restart keeps the npub the page sees");
     std::fs::remove_dir_all(&dir).unwrap();

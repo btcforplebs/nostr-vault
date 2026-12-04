@@ -423,31 +423,12 @@ fn mesh_config(yaml: &str) -> Result<Config> {
     Ok(config)
 }
 
-/// FIPS's per-peer connected UDP socket stops rx on a Mac about a second
-/// after the handshake (seen 2026-10-13). Our old fork kept it off on macOS
-/// by default; fips master turns it on unless FIPS_MACOS_CONNECTED_UDP or
-/// FIPS_CONNECTED_UDP says otherwise. Keep it off unless one is set, so a
-/// tester can still try it with FIPS_MACOS_CONNECTED_UDP=1. Other platforms
-/// keep fips's default (iOS and Android never read the flag).
-#[cfg(target_os = "macos")]
-fn keep_mac_connected_udp_off() {
-    if std::env::var_os("FIPS_MACOS_CONNECTED_UDP").is_none()
-        && std::env::var_os("FIPS_CONNECTED_UDP").is_none()
-    {
-        // SAFETY: called before the node starts, under the start lock; no
-        // fips thread reads the environment yet.
-        unsafe { std::env::set_var("FIPS_MACOS_CONNECTED_UDP", "0") };
-    }
-}
-
 /// Start the node. Idempotent: an already-running node returns Ok.
 pub fn start(nsec: &str, opts: &StartOptions) -> Result<()> {
     let mut state = state();
     if state.is_some() {
         return Ok(());
     }
-    #[cfg(target_os = "macos")]
-    keep_mac_connected_udp_off();
     let fallback = udp_port::fallback(opts)?;
     let opts = fallback.as_ref().unwrap_or(opts);
     let identity = Identity::from_secret_key(decode_nsec(nsec).context("nsec")?);
@@ -1122,14 +1103,32 @@ mod tests {
     /// device. Starts the app's own config twice from one nsec (offline:
     /// no Nostr, loopback UDP) and checks both runs are that nsec's npub, and
     /// that the key is not in the config at all.
+    /// A node config that touches no relay and binds loopback only.
+    fn offline_yaml(opts: &StartOptions) -> String {
+        config_yaml(opts)
+            .unwrap()
+            .replace("      enabled: true\n      advertise: true\n", "      enabled: false\n      advertise: false\n")
+            .replace("    advertise_on_nostr: true\n", "    advertise_on_nostr: false\n")
+            .replace(&format!("bind_addr: \"0.0.0.0:{}\"", opts.udp_port), "bind_addr: \"127.0.0.1:0\"")
+    }
+
+    /// Goes through `node::spawn`, the one door every node start (app,
+    /// box, tests) uses, so dropping the call there fails this test.
     #[cfg(target_os = "macos")]
     #[test]
-    fn the_mac_keeps_connected_udp_off_unless_told() {
+    fn a_mac_node_starts_with_connected_udp_off_unless_told() {
+        // Only spawn sets it in this process, so "set" means a tester did,
+        // or an earlier spawn already ran the same code.
         let told = std::env::var_os("FIPS_MACOS_CONNECTED_UDP").is_some()
             || std::env::var_os("FIPS_CONNECTED_UDP").is_some();
-        keep_mac_connected_udp_off();
+        let opts = StartOptions { read_anyone: true, ..Default::default() };
+        let id = Identity::generate();
+        let n = node::spawn(id, mesh_config(&offline_yaml(&opts)).unwrap(), "fips-test-mac-udp").expect("node");
+        let after = std::env::var("FIPS_MACOS_CONNECTED_UDP");
+        let _ = n.stop.send(());
+        let _ = n.thread.join();
         if !told {
-            assert_eq!(std::env::var("FIPS_MACOS_CONNECTED_UDP").as_deref(), Ok("0"));
+            assert_eq!(after.as_deref(), Ok("0"), "spawn must keep connected UDP off on a Mac");
         }
     }
 
@@ -1141,10 +1140,7 @@ mod tests {
         let opts = StartOptions { read_anyone: true, ..Default::default() };
         let yaml = config_yaml(&opts).unwrap();
         assert!(!yaml.contains("nsec") && !yaml.contains(nsec.as_str()), "{}", yaml.as_str());
-        let offline = yaml
-            .replace("      enabled: true\n      advertise: true\n", "      enabled: false\n      advertise: false\n")
-            .replace("    advertise_on_nostr: true\n", "    advertise_on_nostr: false\n")
-            .replace(&format!("bind_addr: \"0.0.0.0:{}\"", opts.udp_port), "bind_addr: \"127.0.0.1:0\"");
+        let offline = offline_yaml(&opts);
         let mut seen = Vec::new();
         for run in 0..2 {
             let id = Identity::from_secret_key(decode_nsec(&nsec).unwrap());
