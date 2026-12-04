@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import com.nostrvault.data.model.TrustMap
+import com.nostrvault.service.FeedService
 import com.nostrvault.service.TrustMapOuterWatch
 import com.nostrvault.service.groups.GroupService
 import com.nostrvault.ui.components.icon
@@ -29,6 +30,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 interface DockTabPickersEntryPoint {
     fun groupService(): GroupService
     fun trustMapOuterWatch(): TrustMapOuterWatch
+    fun feedService(): FeedService
 }
 
 /**
@@ -71,8 +73,6 @@ object WotDockPicker {
 
     /** What the WoT tab's globe shows, reported by it; drives the checkmark. */
     var shownLayer by mutableStateOf(TrustMap.Layer.EVERYONE)
-    /** The globe has vouches, so Hop 2 is offered (reported by the globe). */
-    var hasVouches by mutableStateOf(false)
 
     /** A pick waiting for the WoT tab's globe (it may not be built yet). */
     val request = MutableStateFlow<WotDockMenu.Pick?>(null)
@@ -168,14 +168,17 @@ fun WotDockPickerOverlay(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val watch = remember(context) {
-        EntryPointAccessors.fromApplication(context.applicationContext, DockTabPickersEntryPoint::class.java).trustMapOuterWatch()
+    val services = remember(context) {
+        EntryPointAccessors.fromApplication(context.applicationContext, DockTabPickersEntryPoint::class.java)
     }
+    val watch = remember(services) { services.trustMapOuterWatch() }
+    val feed = remember(services) { services.feedService() }
     val rows = rowsWhileOpen(WotDockPicker.menu) {
         val outer = watch.outer.value
         val unlocked = TrustMap.Layer.entries.mapNotNull { it.hop }.filter(outer::unlocks).toSet()
         WotDockMenu.items(
-            layers = WotDockMenu.layers(WotDockPicker.hasVouches, unlocked),
+            // The saved web's vouches, read at launch: Hop 2 without the globe opened first.
+            layers = WotDockMenu.layers(WotDockMenu.hasVouches(feed.wotVouches.value), unlocked),
             current = if (onWotTab) WotDockPicker.shownLayer else null,
         )
     }
@@ -200,11 +203,8 @@ fun MessagesDockRequestEffect(apply: (MessagesDockMenu.Pick) -> Unit) {
 
 /** The WoT tab's globe takes a pick from its tab's menu, and says what it shows. */
 @Composable
-fun WotDockRequestEffect(layer: TrustMap.Layer, hasVouches: Boolean, apply: (WotDockMenu.Pick) -> Unit) {
-    androidx.compose.runtime.SideEffect {
-        WotDockPicker.shownLayer = layer
-        WotDockPicker.hasVouches = hasVouches
-    }
+fun WotDockRequestEffect(layer: TrustMap.Layer, apply: (WotDockMenu.Pick) -> Unit) {
+    androidx.compose.runtime.SideEffect { WotDockPicker.shownLayer = layer }
     val current = androidx.compose.runtime.rememberUpdatedState(apply)
     androidx.compose.runtime.LaunchedEffect(Unit) {
         WotDockPicker.request.collect { if (it != null) WotDockPicker.take()?.let(current.value) }

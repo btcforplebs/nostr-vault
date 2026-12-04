@@ -96,4 +96,25 @@ class DockTabMenusTest {
         val groups = listOf(MessagesDockMenu.GroupRow(a, "A", false), MessagesDockMenu.GroupRow(b, "B", false))
         MessagesDockMenu.items(false, groups, false).forEach { assertTrue(MessagesDockMenu.pick(it.id, listOf(a, b)) != null) }
     }
+
+    // ── WoT Hop 2 at launch (NV_DOCK_MENUS_BUG_PERF_2026_12_04 bug 3) ──
+
+    @Test fun `saved vouches offer Hop 2 before the globe has been opened`() {
+        val layers = WotDockMenu.layers(WotDockMenu.hasVouches(mapOf("aa" to 3)), emptySet())
+        assertTrue(TrustMap.Layer.CLOSE in layers)
+    }
+
+    @Test fun `a saved web with no one past your follows still offers Hop 2, as the globe does`() {
+        assertTrue(WotDockMenu.hasVouches(emptyMap()))
+    }
+
+    @Test fun `an old cache without vouches leaves Hop 2 out`() {
+        assertFalse(WotDockMenu.hasVouches(null))
+        assertFalse(TrustMap.Layer.CLOSE in WotDockMenu.layers(WotDockMenu.hasVouches(null), emptySet()))
+    }
+
+    @Test fun `the menu no longer waits on the globe to report vouches`() {
+        val fields = WotDockPicker::class.java.declaredFields.map { it.name }
+        assertFalse("hasVouches came from the globe only", fields.any { it.startsWith("hasVouches") })
+    }
 }

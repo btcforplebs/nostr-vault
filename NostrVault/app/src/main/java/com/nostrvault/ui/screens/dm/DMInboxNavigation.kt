@@ -18,6 +18,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.nostrvault.data.model.groups.GroupRef
+import com.nostrvault.ui.navigation.MessagesDockMenu
 import com.nostrvault.ui.theme.LocalNostrVaultColors
 import com.nostrvault.ui.theme.PrimaryText
 import com.nostrvault.ui.theme.SecondaryText
@@ -36,6 +38,28 @@ internal enum class DMInboxBack {
             searching -> CLOSE_SEARCH
             inRequests -> CLOSE_REQUESTS
             else -> LEAVE
+        }
+    }
+}
+
+/**
+ * Where a pick from the Messages tab's swipe-up menu lands: the list it
+ * names, with Requests and the search closed. A query typed before the pick
+ * would otherwise still filter Direct, or the Groups list Back returns to
+ * (NV_DOCK_MENUS_BUG_PERF_2026_12_04 bug 2; iOS DMInboxView.show(_:)).
+ */
+internal data class DMInboxDockLanding(
+    val tab: MessagesTab,
+    /** The group to open on top of Groups; null for DM. */
+    val group: GroupRef?,
+    val searching: Boolean = false,
+    val query: String = "",
+    val inRequests: Boolean = false,
+) {
+    companion object {
+        fun of(pick: MessagesDockMenu.Pick): DMInboxDockLanding = when (pick) {
+            MessagesDockMenu.Pick.Direct -> DMInboxDockLanding(MessagesTab.DIRECT, group = null)
+            is MessagesDockMenu.Pick.Group -> DMInboxDockLanding(MessagesTab.GROUPS, group = pick.ref)
         }
     }
 }

@@ -597,7 +597,7 @@ internal fun TrustWebContent(
         }
         LaunchedEffect(lockedHops) { if (layer in lockedHops) layer = TrustMap.Layer.EVERYONE }
         // The WoT tab's swipe-up menu (iOS #3024): a level or Search picked there, and what shows.
-        com.nostrvault.ui.navigation.WotDockRequestEffect(layer, vouches != null) { picked ->
+        com.nostrvault.ui.navigation.WotDockRequestEffect(layer) { picked ->
             showingList = false
             clearSearch()
             closeCard()
