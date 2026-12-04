@@ -8,10 +8,11 @@ final class PostFanTests: XCTestCase {
 
     func testNoteIsFirstAndEveryKindIsAComposerThatExists() {
         XCTAssertEqual(all.first, .note)
-        XCTAssertEqual(all.map(\.title), ["Note", "diVine", "Poll", "Article", "Sell", "Recipe"])
+        XCTAssertEqual(all.map(\.title), ["Note", "Poll", "Article", "Sell", "Recipe"])
         // Every kind but Note maps onto ModeComposer by raw value.
         XCTAssertEqual(Set(all.dropFirst().map(\.rawValue)),
-                       ["divine", "article", "recipe", "listing", "poll"])
+                       ["article", "recipe", "listing", "poll"])
+        XCTAssertFalse(all.map(\.rawValue).contains("divine"), "diVine is off the fan")
     }
 
     func testFanIsAQuarterTurnStartingStraightUp() {
@@ -53,10 +54,14 @@ final class PostFanTests: XCTestCase {
                           width: half.width, height: half.height)
         }
         for i in 0..<count {
+            // The item is drawn as a circle, so measure to the circle, not
+            // its bounding square: the label's nearest point keeps the gap.
             let c = PostFanLayout.offset(index: i, count: count, opensLeft: true)
-            let circle = CGRect(x: c.dx - PostFanLayout.itemSide / 2, y: c.dy - PostFanLayout.itemSide / 2,
-                                width: PostFanLayout.itemSide, height: PostFanLayout.itemSide)
-            XCTAssertFalse(box(i).intersects(circle), "label \(i) on its circle")
+            let b = box(i)
+            let near = CGPoint(x: min(max(c.dx, b.minX), b.maxX), y: min(max(c.dy, b.minY), b.maxY))
+            XCTAssertGreaterThanOrEqual(hypot(near.x - c.dx, near.y - c.dy),
+                                        PostFanLayout.itemSide / 2 + PostFanLayout.labelGap - 0.001,
+                                        "label \(i) on its circle")
             if i > 0 { XCTAssertFalse(box(i).intersects(box(i - 1)), "labels \(i - 1) and \(i) overlap") }
         }
     }

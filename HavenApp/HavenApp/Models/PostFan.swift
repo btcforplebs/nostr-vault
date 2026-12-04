@@ -9,18 +9,19 @@ import Foundation
 ///
 /// Only the types the app has a composer for today. Photos and videos ride
 /// a Note, and there is no composer for going live, so neither is here.
+/// diVine keeps its composer (the Reels feed's Post opens it) but is not
+/// on the fan.
 /// The numbers and the order live here so Android and web can match them.
 enum PostFanKind: String, CaseIterable, Identifiable {
     // Raw values match `ModeComposer`'s, so every kind but `note` maps
     // straight onto the composer that already exists for it.
-    case note, divine, poll, article, listing, recipe
+    case note, poll, article, listing, recipe
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .note: return "Note"
-        case .divine: return "diVine"
         case .poll: return "Poll"
         case .article: return "Article"
         case .listing: return "Sell"
@@ -31,7 +32,6 @@ enum PostFanKind: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .note: return "square.and.pencil"
-        case .divine: return "video.badge.plus"
         case .poll: return "chart.bar.xaxis"
         case .article: return "doc.richtext"
         case .listing: return "tag"
@@ -42,7 +42,6 @@ enum PostFanKind: String, CaseIterable, Identifiable {
     var accessibilityLabel: String {
         switch self {
         case .note: return "Write a note"
-        case .divine: return "Post a diVine"
         case .poll: return "Post a poll"
         case .article: return "Write an article"
         case .listing: return "Sell something"
