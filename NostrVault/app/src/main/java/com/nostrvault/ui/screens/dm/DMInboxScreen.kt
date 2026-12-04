@@ -267,6 +267,14 @@ private fun DMInboxList(
         openedGroup = ref.canonicalId
         onGroupClick(ref)
     }
+    // A list picked from the Messages tab's swipe-up menu (iOS #3024).
+    com.nostrvault.ui.navigation.MessagesDockRequestEffect { picked ->
+        viewModel.showRequests(false)
+        when (picked) {
+            com.nostrvault.ui.navigation.MessagesDockMenu.Pick.Direct -> pick(MessagesTab.DIRECT)
+            is com.nostrvault.ui.navigation.MessagesDockMenu.Pick.Group -> { pick(MessagesTab.GROUPS); openGroup(picked.ref) }
+        }
+    }
     val onGroups = tab == MessagesTab.GROUPS && !inRequests
     val shownGroups = if (searchingNow) {
         groupEntries.filter { com.nostrvault.ui.screens.groups.GroupsViewModel.displayName(it, groupStates[it.ref]).contains(query.trim(), ignoreCase = true) }
