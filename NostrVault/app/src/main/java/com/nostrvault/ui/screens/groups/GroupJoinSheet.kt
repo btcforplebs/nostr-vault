@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.nostrvault.data.model.groups.GroupJoin
+import com.nostrvault.data.model.groups.GroupLink
 import com.nostrvault.data.model.groups.GroupRef
 import com.nostrvault.service.groups.GroupSending
 import com.nostrvault.ui.theme.ErrorRed
@@ -64,9 +65,11 @@ fun GroupJoinSheet(
     onCancel: () -> Unit,
     viewModel: GroupsViewModel = hiltViewModel(),
 ) {
-    var address by rememberSaveable { mutableStateOf(initial.orEmpty()) }
+    // A whole shared invite (several lines) or a link comes in as its group and code.
+    val opened = initial?.let(GroupLink::parseInvite)
+    var address by rememberSaveable { mutableStateOf(opened?.ref ?: initial.orEmpty()) }
     var groupId by rememberSaveable { mutableStateOf("") }
-    var code by rememberSaveable { mutableStateOf(initialCode.orEmpty()) }
+    var code by rememberSaveable { mutableStateOf(initialCode ?: opened?.code.orEmpty()) }
     var joining by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -114,7 +117,13 @@ fun GroupJoinSheet(
         Column(
             Modifier.fillMaxSize().padding(padding).imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
         ) {
-            Field(address, { address = it; failure = null }, "naddr1…, host'group-id or wss://relay", enabled = !joining, single = false)
+            Field(address, { typed ->
+                failure = null
+                // A pasted invite or link: keep just its group, and its code if the code field is empty.
+                val invite = GroupLink.parseInvite(typed)?.takeIf { typed.trim() != it.ref }
+                address = invite?.ref ?: typed
+                invite?.code?.let { if (code.isBlank()) code = it }
+            }, "Invite, link, naddr1…, host'group-id or wss://relay", enabled = !joining, single = false)
             if (needsId) Field(groupId, { groupId = it; failure = null }, "Group id", enabled = !joining)
             Field(code, { code = it }, "Invite code (if you have one)", enabled = !joining)
             val hint = when (parsed) {

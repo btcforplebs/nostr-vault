@@ -78,10 +78,4 @@ class GroupAdminFramesTest {
         assertFalse(GroupAdminFrames.isFullAdmin(admins, "c".repeat(64)))
     }
 
-    @Test fun inviteTextHasLinkAddressAndCode() {
-        val text = GroupAdminFrames.inviteText("Gang", ref, "k7m2p9x4qa")
-        assertTrue(text.contains("nostrvault://group?ref=gang.nostrvault.app%27abc123def456&code=k7m2p9x4qa"))
-        assertTrue(text.contains("Group: gang.nostrvault.app'abc123def456"))
-        assertTrue(text.contains("Invite code: k7m2p9x4qa"))
-    }
 }

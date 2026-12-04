@@ -97,13 +97,4 @@ object GroupAdminFrames {
      */
     fun isFullAdmin(admins: List<GroupMember>?, me: String): Boolean =
         me.isNotEmpty() && admins.orEmpty().any { it.pubkey == me.lowercase() && "admin" in it.roles }
-
-    /** The link that opens Join a group with the group and the code filled in. */
-    fun inviteLink(ref: GroupRef, code: String): String =
-        "nostrvault://group?ref=" + java.net.URLEncoder.encode(ref.canonicalId, "UTF-8") +
-            "&code=" + java.net.URLEncoder.encode(code, "UTF-8")
-
-    /** What Share sends: the link, then the address and code for apps that can't open it. */
-    fun inviteText(name: String, ref: GroupRef, code: String): String =
-        "Join “$name” on Nostr Vault:\n${inviteLink(ref, code)}\n\nGroup: ${ref.canonicalId}\nInvite code: $code"
 }

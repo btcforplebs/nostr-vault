@@ -115,7 +115,7 @@ class GroupService internal constructor(
         val state: GroupSend.State,
     )
 
-    internal enum class SubRole { CONTENT, METADATA, JOIN_WATCH }
+    internal enum class SubRole { CONTENT, METADATA, JOIN_WATCH, REQUEST_WATCH }
     internal data class Sub(val ref: GroupRef, val role: SubRole)
 
     internal val scope = CoroutineScope(SupervisorJob() + main)
@@ -161,6 +161,10 @@ class GroupService internal constructor(
     val admin = GroupAdmin(this)
     /** The kind 10009 write (GroupList.kt). */
     internal val list = GroupList(this)
+    /** Closed-group requests waiting for an admin (GroupRequests.kt). */
+    val requests = GroupRequests(this)
+    /** Groups previewed now (a link's preview screen is open), with how many screens hold each. */
+    internal val previews = HashMap<GroupRef, Int>()
 
     // Seams for tests.
     internal var connect: (String) -> RelayConnection = { url ->
@@ -233,6 +237,7 @@ class GroupService internal constructor(
         askingKey.clear()
         keyAskedAt.clear()
         heldForKey.clear()
+        previews.clear()
         shownAt.clear()
         liveSubs.clear()
         sockets.values.forEach { it.close() }
@@ -246,7 +251,7 @@ class GroupService internal constructor(
         _listLoaded.value = false
         account = next
         _entries.value = emptyList()
-        updateRelayKeys()
+        requests.load()
         if (next.isEmpty()) return
         apply(store().shown(allowLoopback))
         scope.launch { refreshList() }
@@ -319,9 +324,9 @@ class GroupService internal constructor(
         _entries.value = next
         save(store().copy(shownTags = GroupList10009.tags(next)))
         val wanted = next.map { it.ref }.toSet()
-        val joining = pendingJoins.values.map { it.ref }.toSet()
+        val kept = pendingJoins.values.map { it.ref }.toSet() + previews.keys + requests.refs()
         for ((id, sub) in subscriptions.toMap()) {
-            if (sub.role == SubRole.JOIN_WATCH || sub.ref in wanted || sub.ref in joining) continue
+            if (sub.role == SubRole.JOIN_WATCH || sub.role == SubRole.REQUEST_WATCH || sub.ref in wanted || sub.ref in kept) continue
             sockets[sub.ref.relayUrl]?.unsubscribe(id)
             subscriptions.remove(id)
             liveSubs -= id
@@ -353,7 +358,7 @@ class GroupService internal constructor(
     /** Asks for [ref] again from scratch: after a join, the relay answers REQs it refused before. */
     internal fun reopen(ref: GroupRef) {
         for ((id, sub) in subscriptions.toMap()) {
-            if (sub.ref != ref || sub.role == SubRole.JOIN_WATCH) continue
+            if (sub.ref != ref || sub.role == SubRole.JOIN_WATCH || sub.role == SubRole.REQUEST_WATCH) continue
             sockets[ref.relayUrl]?.unsubscribe(id)
             subscriptions.remove(id)
             liveSubs -= id
@@ -394,7 +399,8 @@ class GroupService internal constructor(
 
     /** The relays RelayAuthResponder may sign in to for groups: those of the rows and of joins in progress. */
     internal fun updateRelayKeys() {
-        GroupRelayKeys.set(_entries.value.map { it.ref.relayUrl } + joiningRelays.keys, account)
+        // A request waiting for an admin was a Join tap too; a group only previewed is never signed in to.
+        GroupRelayKeys.set(_entries.value.map { it.ref.relayUrl } + joiningRelays.keys + requests.refs().map { it.relayUrl }, account)
     }
 
     internal fun update(ref: GroupRef, change: (GroupState) -> GroupState) {
@@ -424,7 +430,7 @@ class GroupService internal constructor(
             is GroupSocket.Frame.Answer -> when (val a = frame.answer) {
                 is GroupFrames.Answer.Closed -> {
                     val sub = subFor(a.subscription, socket) ?: return
-                    if (sub.role == SubRole.JOIN_WATCH) return
+                    if (sub.role == SubRole.JOIN_WATCH || sub.role == SubRole.REQUEST_WATCH) return
                     val auth = GroupFrames.isAuthRequired(a.message)
                     if (auth && socket.awaitsAuthRetry(a.subscription)) return
                     update(sub.ref) { it.copy(problem = if (auth) asksToSignIn(sub.ref) else GroupFrames.reason(a.message)) }
@@ -484,8 +490,12 @@ class GroupService internal constructor(
             GroupKinds.MEMBERS -> {
                 GroupMember.list(event, ref)?.let { list -> update(ref) { it.copy(members = list) } }
                 sending.confirmJoins(event, ref)
+                requests.confirm(event, ref)
             }
-            GroupKinds.PUT_USER -> sending.confirmJoins(event, ref)
+            GroupKinds.PUT_USER -> {
+                sending.confirmJoins(event, ref)
+                requests.confirm(event, ref)
+            }
         }
     }
 
@@ -535,6 +545,33 @@ class GroupService internal constructor(
             if (held.size >= MAX_HELD) _entries.value.map { it.ref }.filter { it.relayUrl == url }.forEach { reopen(it) }
         }
     }
+
+    /**
+     * Reads [ref]'s name, photo, about, admins and members (the metadata REQ
+     * only, no chat) for a group page open before joining. Nothing is signed
+     * and the relay isn't added to the sign-in list: a preview publishes
+     * nothing. Returns the release, for when the page closes.
+     */
+    fun preview(ref: GroupRef): () -> Unit {
+        if (account.isEmpty()) return {}
+        val gen = generation
+        previews[ref] = (previews[ref] ?: 0) + 1
+        watch(ref, content = false)
+        var done = false
+        return {
+            if (!done && gen == generation) {
+                done = true
+                val left = (previews[ref] ?: 1) - 1
+                if (left > 0) previews[ref] = left else {
+                    previews.remove(ref)
+                    apply(_entries.value) // closes its REQ unless it's a row, a join or a request by now
+                }
+            }
+        }
+    }
+
+    /** The relay's own key for [url] (NIP-11): null until known, "" when it gave none. */
+    fun relayKey(url: String): String? = relayKeys[url]
 
     /** A join or leave changed this device's rows: write it into the account's kind 10009 (D4, GroupList.kt). */
     internal fun listChanged() = list.write()

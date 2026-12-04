@@ -11,6 +11,7 @@ import com.nostrvault.ui.screens.groups.GroupCreateScreen
 import com.nostrvault.ui.screens.groups.GroupEditScreen
 import com.nostrvault.ui.screens.groups.GroupInfoScreen
 import com.nostrvault.ui.screens.groups.GroupJoinSheet
+import com.nostrvault.ui.screens.groups.GroupPreviewScreen
 import com.nostrvault.ui.screens.groups.GroupVoiceRoomScreen
 
 /**
@@ -66,6 +67,41 @@ internal fun NavGraphBuilder.groupRoutes(navController: NavHostController) {
                 }
             },
             onCancel = { navController.popBackStack() },
+        )
+    }
+
+    composable(
+        route = Screen.GroupPreview.route,
+        arguments = listOf(
+            navArgument("ref") { type = NavType.StringType; nullable = true; defaultValue = null },
+            navArgument("code") { type = NavType.StringType; nullable = true; defaultValue = null },
+        ),
+    ) { entry ->
+        val text = entry.arguments?.getString("ref").orEmpty()
+        val code = entry.arguments?.getString("code")
+        val groupsModel: com.nostrvault.ui.screens.groups.GroupsViewModel = androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel()
+        // Loopback test relays only parse in a debug build that allows them (as Join a group does).
+        val ref = GroupRef.parse(text, groupsModel.allowLoopback).refOrNull()
+        if (ref == null) {
+            // Not a group we can open: Join a group shows why, with the text filled in.
+            GroupJoinSheet(
+                initial = text, initialCode = code,
+                onJoined = { joined -> navController.navigate(Screen.GroupChat.createRoute(joined)) { popUpTo(Screen.GroupPreview.route) { inclusive = true } } },
+                onCancel = { navController.popBackStack() },
+            )
+            return@composable
+        }
+        GroupPreviewScreen(
+            ref = ref,
+            initialCode = code,
+            viewModel = groupsModel,
+            // The chat opens in place of the preview.
+            onOpenChat = { r ->
+                navController.navigate(Screen.GroupChat.createRoute(r)) {
+                    popUpTo(Screen.GroupPreview.route) { inclusive = true }
+                }
+            },
+            onBack = { navController.popBackStack() },
         )
     }
 

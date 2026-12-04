@@ -113,7 +113,7 @@ internal fun GroupAdminSection(
                     modifier = Modifier.clickable {
                         val send = Intent(Intent.ACTION_SEND).apply {
                             type = "text/plain"
-                            putExtra(Intent.EXTRA_TEXT, GroupAdminFrames.inviteText(name, ref, c))
+                            putExtra(Intent.EXTRA_TEXT, com.nostrvault.data.model.groups.GroupLink.shareText(name, ref, viewModel.groups.relayKey(ref.relayUrl), c))
                         }
                         context.startActivity(Intent.createChooser(send, "Share invite"))
                     }.padding(vertical = 10.dp),

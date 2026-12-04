@@ -85,10 +85,12 @@ object DeepLinkRouter {
                 fromAppLink(uri.removePrefix("nostrvault://").removePrefix("NOSTRVAULT://"), decoder)
             uri.startsWith("nostr:", ignoreCase = true) ->
                 fromEntity(uri.substring("nostr:".length), decoder)
-            // A Share profile link (`https://nostrvault.app/p/<npub>`) opened
-            // or scanned on this phone. Any other web address is not ours.
+            // A Share profile link (`https://nostrvault.app/p/<npub>`) or Share
+            // group link (`/g/<naddr>`) opened or scanned on this phone. Any
+            // other web address is not ours.
             uri.startsWith("http://", ignoreCase = true) || uri.startsWith("https://", ignoreCase = true) ->
-                ProfileWebLink.idFrom(uri)?.let { profileRoute(it, decoder) }
+                com.nostrvault.data.model.groups.GroupLink.fromWebLink(uri)?.let { previewTarget(it.ref, it.code) }
+                    ?: ProfileWebLink.idFrom(uri)?.let { profileRoute(it, decoder) }
             // A bare entity, e.g. text shared from another app.
             else -> fromEntity(uri, decoder)
         }
@@ -128,23 +130,23 @@ object DeepLinkRouter {
     }
 
     /**
-     * `nostrvault://group?ref=<naddr or host'id>[&code=<invite code>]` (groups
-     * D3; the code from an admin's Share invite): opens Join a group with both
-     * filled in. Nothing joins until you tap Join, and the sheet parses the link
-     * with the same refusals as a typed one.
+     * `nostrvault://group?ref=<naddr or host'id>[&code=<invite code>]` (an
+     * admin's Share invite, Share group, the /g/ page's button): opens the
+     * group's preview with the code filled in (one-tap Join). Nothing joins
+     * until you tap Join, and the preview parses the ref with the same
+     * refusals as a typed one. No ref: Join a group, empty.
      */
     private fun groupLink(path: String): DeepLinkTarget? {
-        val head = path.substringBefore('?')
+        val head = path.substringBefore('?').trimEnd('/')
         if (!head.equals("group", ignoreCase = true)) return null
-        val args = path.substringAfter('?', "").split('&')
-        fun arg(name: String) = args.firstOrNull { it.startsWith("$name=") }?.removePrefix("$name=")
-            ?.let { runCatching { java.net.URLDecoder.decode(it, "UTF-8") }.getOrNull() }
-            ?.takeIf { it.isNotBlank() }
-        val ref = arg("ref")
         // A code alone opens nothing useful; it rides only with its group.
-        val code = arg("code")?.takeIf { ref != null && it.length <= 64 }
-        return DeepLinkTarget(Screen.GroupJoin.createRoute(ref, code))
+        val invite = com.nostrvault.data.model.groups.GroupLink.fromAppLink("nostrvault://$path")
+            ?: return DeepLinkTarget(Screen.GroupJoin.createRoute())
+        return previewTarget(invite.ref, invite.code)
     }
+
+    private fun previewTarget(ref: String, code: String?): DeepLinkTarget =
+        DeepLinkTarget(Screen.GroupPreview.createRoute(ref, code))
 
     /**
      * A stream address, percent-encoded by the widget since its `d` tag is
@@ -190,6 +192,8 @@ object DeepLinkRouter {
         val lower = naddr.lowercase()
         if (!BECH32_NADDR.matches(lower)) return null
         val coordinate = decoder.naddrToCoordinate(lower) ?: return null
+        // A NIP-29 group's 39000 (what Flotilla and others share): its preview, not a note.
+        if (coordinate.kind == com.nostrvault.data.model.groups.GroupKinds.METADATA) return previewTarget(lower, null)
         if (!com.nostrvault.data.model.QuoteRef.isLinkableKind(coordinate.kind)) return null
         return DeepLinkTarget(Screen.AddressLink.createRoute(lower))
     }

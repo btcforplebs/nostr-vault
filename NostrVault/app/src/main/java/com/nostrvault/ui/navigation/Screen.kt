@@ -70,6 +70,13 @@ sealed class Screen(val route: String) {
             if (args.isNotEmpty()) append("?").append(args.joinToString("&"))
         }
     }
+    /** A group from a link, before joining (one-tap Join): [ref] is an naddr or host'id, parsed again on arrival. */
+    data object GroupPreview : Screen("group_preview?ref={ref}&code={code}") {
+        fun createRoute(ref: String, code: String? = null) =
+            "group_preview?ref=${groupArg(ref)}" + (code?.let { "&code=${groupArg(it)}" } ?: "")
+        fun createRoute(ref: com.nostrvault.data.model.groups.GroupRef) =
+            createRoute(com.nostrvault.data.model.groups.GroupLink.naddr(ref))
+    }
     data object GroupCreate : Screen("group_create")
     data object GroupEdit : Screen("group_edit?relay={relay}&id={id}") {
         fun createRoute(ref: com.nostrvault.data.model.groups.GroupRef) =

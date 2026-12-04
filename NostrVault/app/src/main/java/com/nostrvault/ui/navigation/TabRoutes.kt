@@ -123,6 +123,7 @@ internal fun NavGraphBuilder.tabRoutes(
             },
             onGroupClick = { ref -> navController.navigate(Screen.GroupChat.createRoute(ref)) },
             onJoinGroup = { navController.navigate(Screen.GroupJoin.createRoute()) },
+            onGroupPreview = { ref -> navController.navigate(Screen.GroupPreview.createRoute(ref)) },
             onCreateGroup = { navController.navigate(Screen.GroupCreate.route) },
             onProfileClick = { pk -> navController.navigate(Screen.Profile.createRoute(pk)) },
         )

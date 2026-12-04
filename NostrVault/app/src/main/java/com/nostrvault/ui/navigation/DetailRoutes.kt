@@ -25,6 +25,15 @@ internal fun NavGraphBuilder.detailRoutes(
         arguments = listOf(navArgument("naddr") { type = NavType.StringType }),
     ) { entry ->
         val naddr = entry.arguments?.getString("naddr") ?: return@composable
+        // A group's 39000 tapped in a note: its preview, not the note reader (one-tap Join).
+        if (com.nostrvault.data.model.groups.GroupRef.parse(naddr, allowLoopbackWs = false) is com.nostrvault.data.model.groups.GroupRef.Parsed.Ok) {
+            androidx.compose.runtime.LaunchedEffect(naddr) {
+                navController.navigate(Screen.GroupPreview.createRoute(naddr)) {
+                    popUpTo(Screen.AddressLink.route) { inclusive = true }
+                }
+            }
+            return@composable
+        }
         com.nostrvault.ui.screens.AddressLinkScreen(
             naddr = naddr,
             feedService = feedService,
