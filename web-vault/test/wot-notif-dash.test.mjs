@@ -3,7 +3,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
-import { listPeople, rowLine, LIST_PAGE } from "../src/screens/wot-list.js"
+import { listPeople, rowLine, globeLabel, LIST_PAGE } from "../src/screens/wot-list.js"
 import { sideOf, SPLIT } from "../src/desktop/routes.js"
 import { RAIL_SECTIONS, shownPins, defaultPins } from "../src/desktop/rail/rail-favs.js"
 import { wotStore } from "../src/net/wot-store.js"
@@ -19,6 +19,13 @@ test("#7 the list: the layer's people in the globe's order, most linked first, t
   assert.deepEqual(listPeople(web, "following", new Set([pk("1")])).map(p => p.pk[0]), ["1"])
   assert.equal(rowLine({ layer: "extended", links: 12 }), "Hop 2 · followed by 12 you follow")
   assert.equal(rowLine({ layer: "follow", links: 0 }), "You follow them")
+  // Hop 2 means what the Hop 2 layer shows: extended people only; further out is Hop 3-5 (as Apple and Android).
+  assert.equal(rowLine({ layer: "further", links: 1 }), "Hop 3-5 · followed by 1 you follow")
+  assert.deepEqual(listPeople(web, "close").map(p => p.pk[0]), ["3"], "nobody labelled Hop 2 under Everyone is missing from Hop 2")
+  assert.deepEqual(listPeople(web, "furtherOut").map(p => p.pk[0]), ["2", "1", "3", "5", "4"], "the old furtherOut id falls back to Everyone")
+  assert.match(globeLabel(web), /2 follows, 1 at Hop 2, 2 at Hop 3-5\./)
+  assert.match(globeLabel(web, "Ann"), /^Globe of Ann's web/)
+  assert.match(src("screens/WotGlobe.jsx"), /aria-label=\{globeLabel\(web, whose\)\}/)
   assert.deepEqual(listPeople(null), [])
   assert.equal(LIST_PAGE, 100)
   assert.match(src("screens/WotTopBar.jsx"), /aria-label="See your web as a list"/)

@@ -17,7 +17,7 @@ import { getGroups, onGroups } from "../net/groups.js"
 import { WotIcon } from "../screens/wot-icons.jsx"
 import { ICONS as VAULT_ICONS } from "../screens/vault-ui.jsx"
 import { BOOKMARKS_PAGE, EMOJI_PAGE, NOTIFICATIONS_PAGE } from "../screens/VaultPagesMenu.jsx"
-import { wotLayerShown } from "../screens/wot-find.js"
+import { wotLayerToOpen } from "../screens/wot-find.js"
 import { feedList, loadChoice, loadMenu, visibleFeeds } from "../net/feeds.js"
 import { MODES, keptVault } from "../net/vault-lists.js"
 import { LAYERS } from "../net/wot-pure.js"
@@ -81,9 +81,13 @@ export function vaultNow(hash = "", kept = null) {
   return MODES.some(m => m.id === kept) ? kept : "activity"
 }
 
+/** Messages hears this when a Messages row is picked, and clears its search: a pick asks for that list whole. */
+export const MESSAGES_RESET = "nv:messages-reset"
+
 /** Goes to a picked row. An address already showing still re-opens it (a Vault page switched in place since). */
 export function goTo(row, loc = globalThis.location) {
   if (row.tab) setMessagesTab(row.tab)
+  if (row.tab || row.id?.startsWith("group:")) globalThis.dispatchEvent?.(new Event(MESSAGES_RESET))
   if (loc.hash === row.href) globalThis.dispatchEvent?.(new HashChangeEvent("hashchange"))
   else loc.hash = row.href
 }
@@ -93,15 +97,23 @@ export function goTo(row, loc = globalThis.location) {
  * `directUnread` whether a one-to-one message is unread (the Messages tab's own dot).
  */
 export function useDockMenus(ctx, { route, directUnread }) {
-  const [open, setOpen] = useState(null)
+  // Which menu is open lives in DockMenuHost, so opening and closing one redraws the menu only, not the bar.
+  const setOpen = useRef(null)
   const handlers = useRef(null)
-  handlers.current ??= Object.fromEntries(DOCK_MENU_TABS.map(t => [t, holdHandlers(() => setOpen(t), { onDismiss: () => setOpen(o => (o === t ? null : o)) })]))
+  const set = f => setOpen.current?.(f)
+  handlers.current ??= Object.fromEntries(DOCK_MENU_TABS.map(t => [t, holdHandlers(() => set(t), { onDismiss: () => set(o => (o === t ? null : o)) })]))
   useEffect(() => () => Object.values(handlers.current).forEach(h => h.onPointerCancel()), [])
   const holdFor = t => handlers.current[t] ?? {}
+  const menu = <DockMenuHost bind={setOpen} ctx={ctx} route={route} directUnread={directUnread} />
+  return { holdFor, menu }
+}
+
+function DockMenuHost({ bind, ctx, route, directUnread }) {
+  const [open, setOpen] = useState(null)
+  bind.current = setOpen
   const list = open && <DockMenu tab={open} ctx={ctx} route={route} directUnread={directUnread} onClose={() => setOpen(null)} />
   // On <body>, as the avatar's: the bar's backdrop-filter would make it the containing block and clip it.
-  const menu = list && globalThis.document?.body ? createPortal(list, document.body) : list
-  return { holdFor, menu }
+  return list && globalThis.document?.body ? createPortal(list, document.body) : list
 }
 
 /** Read when the hold lands, not watched by the bar: the bar would redraw on every change otherwise (as the phone). */
@@ -116,7 +128,7 @@ function rowsNow(tab, ctx, route, directUnread, g) {
     const groups = (g.entries ?? []).map(e => ({ ref: e.ref, name: g.groups?.get(groupKey(e.ref))?.info?.name ?? e.name ?? e.ref.id, unread: unread.has(groupKey(e.ref)) }))
     return dockRows("messages", { showing: route === "messages" ? savedMessagesTab() : null, directUnread, groups })
   }
-  if (tab === "wot") return dockRows("wot", { layers: offeredLayers(makeOuter(rankCopyFor(me), false)), layerNow: wotLayerShown() })
+  if (tab === "wot") return dockRows("wot", { layers: offeredLayers(makeOuter(rankCopyFor(me), false)), layerNow: wotLayerToOpen(route) })
   return dockRows("vault", { vaultNow: vaultNow(globalThis.location?.hash, keptVault(me)?.mode), vaultNews: getVaultUnread() > 0 })
 }
 

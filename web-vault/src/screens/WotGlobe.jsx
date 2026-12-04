@@ -17,6 +17,7 @@ import { useEffect, useRef } from "preact/hooks"
 import { getProfile, onProfiles } from "../net/profiles.js"
 import { faceCache, FACE_PX } from "../net/face-cache.js"
 import { fraction } from "../net/wot.js"
+import { globeLabel } from "./wot-list.js"
 import {
   RADIUS, newCamera, moving, drag, flick, zoomBy, zoomNow, flyTo, facing, direction, home, step, projector, outline,
   faceShown, faceRadius, dotLight, seatFade, faceSize, seats, hit, onScreen, OUTER_ALPHA, LAYER_WEIGHTS, SIZE, STAR, RIM, STAR_DAY, RIM_DAY, globeDay, starAlpha,
@@ -435,7 +436,7 @@ export function WotGlobe({ web, nodes, picked, onPick, centre, onCentred, layer 
     <div class="wot-globe" ref={box}>
       <canvas ref={glCanvas} aria-hidden="true" style={{ pointerEvents: "none" }} />
       <canvas ref={canvas} tabIndex={0} role="img"
-        aria-label={`Globe of ${whose ? `${whose}'s` : "your"} web: ${web.follows.length} follows, ${web.extended.length + web.further.length} at hop 2. Drag to spin, scroll or pinch to zoom, double-click to come back to the start.`}
+        aria-label={globeLabel(web, whose)}
         onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onDblClick={goHome} onKeyDown={key} />
     </div>
   )
