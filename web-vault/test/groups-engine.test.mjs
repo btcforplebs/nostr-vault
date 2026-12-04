@@ -2,7 +2,7 @@
 // Tron's #2940 rules: a failed send/join/leave never goes out later after a sign-in; a redial closes the old REQs.
 import test, { after, beforeEach } from "node:test"
 import assert from "node:assert/strict"
-import { generateSecretKey, getPublicKey, finalizeEvent, verifyEvent } from "nostr-tools/pure"
+import { generateSecretKey, getPublicKey, finalizeEvent } from "nostr-tools/pure"
 import { pool } from "../src/net/pool.js"
 import { isOwnRelay, resetRelayAuth, setRelayAuth } from "../src/net/relay-auth.js"
 import {
@@ -12,6 +12,7 @@ import {
 import { groupKey, groupRef } from "../src/net/group-ref.js"
 import { NOT_IN_GROUP } from "../src/net/groups.js"
 import { groupPhotoContent, groupPreviewText, sendGroupPhoto } from "../src/net/group-photo.js"
+import { nip29Relays } from "./nip29-fake-relay.mjs"
 
 // A browser's localStorage, in memory: the saved group rows are read from it at sign-in.
 const mem = new Map()
@@ -30,102 +31,6 @@ const ref = (id, relay = URL1) => groupRef(relay, id).ref
 const until = async (f, ms = 3000) => { for (let i = 0; i * 20 < ms && !f(); i++) await new Promise(r => setTimeout(r, 20)); return f() }
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 
-/**
- * A NIP-29 relay in memory, one state per URL. Groups: { open, closed, privateAuth, silent }. `privateAuth` groups
- * answer REQs and EVENTs with auth-required until the socket's AUTH by a member lands; `silent` never sends an OK.
- * `log` records every frame it got as [type, url, detail].
- */
-function nip29Relays({ log, down = new Set() }) {
-  const relays = new Map()
-  const stateOf = url => {
-    if (!relays.has(url)) relays.set(url, { events: [], members: new Map(), groups: new Map(), sockets: new Set() })
-    return relays.get(url)
-  }
-  const sign = (url, t) => { const ev = finalizeEvent({ created_at: Math.floor(Date.now() / 1000), content: "", ...t }, RELAY_SK); stateOf(url).events.push(ev); return ev }
-  const matches = (f, ev) => (!f.kinds || f.kinds.includes(ev.kind)) && (!f.authors || f.authors.includes(ev.pubkey)) &&
-    Object.entries(f).every(([k, v]) => !k.startsWith("#") || ev.tags.some(t => t[0] === k.slice(1) && v.includes(t[1]))) &&
-    (f.since == null || ev.created_at >= f.since)
-  class Sock {
-    static CONNECTING = 0; static OPEN = 1; static CLOSING = 2; static CLOSED = 3
-    constructor(url) {
-      this.url = url.replace(/\/$/, ""); this.readyState = 0; this.subs = new Map(); this.authed = ""; this.challenge = "c" + Math.random()
-      log.push(["OPEN", this.url])
-      setTimeout(() => {
-        if (down.has(this.url)) { this.readyState = 3; this.onerror?.({}); return }
-        this.readyState = 1; stateOf(this.url).sockets.add(this); this.onopen?.(); this.reply(["AUTH", this.challenge])
-      })
-    }
-    get st() { return stateOf(this.url) }
-    reply(m) { setTimeout(() => this.readyState === 1 && this.onmessage?.({ data: JSON.stringify(m) })) }
-    groupOf(id) { return this.st.groups.get(id) }
-    needsAuth(id) { const g = this.groupOf(id); return g?.privateAuth && !this.authed }
-    broadcast(ev) { for (const s of this.st.sockets) for (const [sid, fs] of s.subs) if (fs.some(f => matches(f, ev))) s.reply(["EVENT", sid, ev]) }
-    send(raw) {
-      const [type, a, ...rest] = JSON.parse(raw)
-      if (type === "AUTH") {
-        const ok = a.kind === 22242 && verifyEvent(a) && a.tags.some(t => t[0] === "challenge" && t[1] === this.challenge)
-        if (ok) this.authed = a.pubkey
-        log.push(["AUTH", this.url, ok])
-        return this.reply(["OK", a.id, ok, ok ? "" : "auth-required: bad"])
-      }
-      if (type === "CLOSE") { this.subs.delete(a); log.push(["CLOSE", this.url, a]); return }
-      if (type === "REQ") {
-        log.push(["REQ", this.url, a])
-        const id = rest[0]?.["#h"]?.[0] ?? rest[0]?.["#d"]?.[0]
-        if (id && this.needsAuth(id)) return this.reply(["CLOSED", a, "auth-required: this group is private"])
-        // relay29: a private group's content REQ is closed until AUTH, but its metadata REQ is answered without the
-        // admins and members, and no CLOSED.
-        const g = this.groupOf(id), readsLocked = g?.readAuth && !this.authed
-        if (readsLocked && rest[0]?.["#h"]) return this.reply(["CLOSED", a, "auth-required: trying to read from a private group"])
-        this.subs.set(a, rest)
-        for (const ev of this.st.events) if (rest.some(f => matches(f, ev)) && !(readsLocked && (ev.kind === 39001 || ev.kind === 39002))) this.reply(["EVENT", a, ev])
-        return this.reply(["EOSE", a])
-      }
-      if (type !== "EVENT") return
-      const ev = a, h = ev.tags.find(t => t[0] === "h")?.[1], g = this.groupOf(h)
-      log.push(["EVENT", this.url, ev.kind, ev.id])
-      if (g?.silent) return
-      if (!g) return this.reply(["OK", ev.id, false, "invalid: group doesn't exist"])
-      if (this.needsAuth(h)) return this.reply(["OK", ev.id, false, "auth-required: sign in first"])
-      const members = this.st.members.get(h) ?? new Set()
-      if (ev.kind === 9021) {
-        if (members.has(ev.pubkey)) return this.reply(["OK", ev.id, false, "duplicate: already a member"])
-        if (g.closed) return this.reply(["OK", ev.id, false, "restricted: this group is closed"])
-        members.add(ev.pubkey); this.st.members.set(h, members)
-        this.reply(["OK", ev.id, true, ""])
-        const put = sign(this.url, { kind: 9000, tags: [["h", h], ["p", ev.pubkey, "member"]] })
-        setTimeout(() => this.broadcast(put), 30)
-        return
-      }
-      if (ev.kind === 9022) { members.delete(ev.pubkey); return this.reply(["OK", ev.id, true, ""]) }
-      if (ev.kind === 9) {
-        if (!members.has(ev.pubkey)) return this.reply(["OK", ev.id, false, "restricted: you are not a member of this group"])
-        if (this.st.events.some(e => e.id === ev.id)) return this.reply(["OK", ev.id, false, "duplicate: have it"])
-        this.st.events.push(ev); this.reply(["OK", ev.id, true, ""]); this.broadcast(ev)
-      }
-    }
-    close() { this.readyState = 3; this.st.sockets.delete(this); this.onclose?.({}) }
-  }
-  return {
-    Sock, stateOf,
-    group(url, id, opts = {}) {
-      stateOf(url).groups.set(id, opts)
-      sign(url, { kind: 39000, tags: [["d", id], ["name", `Group ${id}`], ...(opts.closed ? [["closed"]] : [])] })
-      if (opts.members) {
-        stateOf(url).members.set(id, new Set(opts.members))
-        sign(url, { kind: 39002, tags: [["d", id], ...opts.members.map(pk => ["p", pk])] })
-      }
-    },
-    /** Stores and broadcasts someone else's event, as a relay that keeps whatever it is given would. */
-    inject(url, ev) {
-      stateOf(url).events.push(ev)
-      for (const s of stateOf(url).sockets) s.broadcast(ev)
-    },
-    kill(url) { down.add(url); for (const s of [...stateOf(url).sockets]) s.close() },
-    revive(url) { down.delete(url) },
-  }
-}
-
 const signerOf = (sk, { slowAuthMs = 0 } = {}) => ({
   signEvent: async t => { if (t.kind === 22242 && slowAuthMs) await sleep(slowAuthMs); return finalizeEvent(t, sk) },
 })
@@ -142,7 +47,7 @@ beforeEach(() => {
   for (const r of [...pool.relays.values()]) r.close()
   pool.relays.clear()
   log = []
-  R = nip29Relays({ log })
+  R = nip29Relays({ log, relaySk: RELAY_SK })
   pool._WebSocket = R.Sock
   groupTimings.send = 600; groupTimings.join = 900; groupTimings.connect = 500; groupTimings.backoffMax = 200; groupTimings.nip11 = 300
   groupNet.fetch = async () => ({ json: async () => ({ pubkey: RELAY_PK }) }) // NIP-11: the relay names its key
