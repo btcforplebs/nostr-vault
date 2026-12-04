@@ -2245,8 +2245,6 @@ dependencies = [
 [[package]]
 name = "nvpn-fips-tcp"
 version = "0.2.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "72bd33cbaff087f666ffdc42373ea8730912895b9e993a0ed9c1d0219005d6a2"
 
 [[package]]
 name = "once_cell"

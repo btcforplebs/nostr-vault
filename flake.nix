@@ -32,6 +32,7 @@
           ./web-relay
           ./web-vault
           ./web-relay-vault
+          ./third_party/nvpn-fips-tcp
           ./fips-v2-android
           ./fips-v2/src/stack.rs
           ./linux/mesh

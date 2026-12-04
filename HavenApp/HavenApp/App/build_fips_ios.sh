@@ -35,6 +35,7 @@ fi
 # web-relay-vault is the browser relay link (relay_link.rs).
 CHECKSUM=$(cd "$PROJECT_DIR/.." && cat fips-v2-android/Cargo.toml fips-v2-android/Cargo.lock \
     fips-v2-android/src/*.rs fips-v2/src/stack.rs web-relay-vault/Cargo.toml web-relay-vault/src/*.rs \
+    third_party/nvpn-fips-tcp/Cargo.toml third_party/nvpn-fips-tcp/src/*.rs \
     | shasum -a 256 | awk '{print $1}')
 STAMP="${OUT_DIR}/.libnvfips_stamp"
 if [ -f "$LIB" ] && [ -f "$STAMP" ] && [ "$(cat "$STAMP")" = "${CHECKSUM}-${TARGET}-${IPHONEOS_DEPLOYMENT_TARGET:-17.0}" ]; then
