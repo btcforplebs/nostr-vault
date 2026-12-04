@@ -1,8 +1,9 @@
 // The Post button's fan (Logen 12-04): press the floating Post button and hold, or slide up from it, and the kinds of
 // post the composer writes open as a quarter circle around it; slide onto one and let go, and Compose opens already set
 // to that kind. A tap still opens Compose as a note, as before. The Apple (Tal) and Android (Tao) apps fan the same.
-// The kinds are New Post's own (compose/ComposeKinds.jsx COMPOSE_TYPES), in its order. Note sits straight above the
-// button, where a slide up from the thumb lands, and the rest run round to the left, Highlight level with the button.
+// The kinds are New Post's own (compose/ComposeKinds.jsx COMPOSE_TYPES), in the apps' fan order (FAN_ORDER, Logen 12-04):
+// Note sits straight above the button, where a slide up from the thumb lands, then Poll, Article and Recipe round to
+// the left, Highlight level with the button. The composer's own switcher keeps its order.
 // The gesture and its timing are the dock's (AccountSwitch.jsx holdHandlers, as the tab menus in DockTabMenu.jsx);
 // only the hit test differs: on a fan the direction of the slide picks, not the row under the finger.
 import { createPortal } from "preact/compat"
@@ -29,8 +30,12 @@ const ICON = {
   highlight: "M9 11l-6 6v3h9l3-3M22 12l-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4", // highlighter
 }
 
+/** The fan's order, nearest the thumb first, as the Apple and Android fans. A kind not named here goes last. */
+export const FAN_ORDER = ["note", "poll", "article", "recipe", "highlight"]
+const fanRank = id => { const i = FAN_ORDER.indexOf(id); return i < 0 ? FAN_ORDER.length : i }
+
 /** The fan's kinds, nearest the thumb first: [{ id, title, href, icon }]. */
-export const fanKinds = (types = COMPOSE_TYPES) => types.map(([id, title]) => ({ id, title, href: composeHref(id), icon: ICON[id] ?? PENCIL }))
+export const fanKinds = (types = COMPOSE_TYPES) => [...types].sort(([a], [b]) => fanRank(a) - fanRank(b)).map(([id, title]) => ({ id, title, href: composeHref(id), icon: ICON[id] ?? PENCIL }))
 
 /** Where each of `n` kinds sits from the button's centre: [{ x, y }] (screen px, y down), the first straight up, the
  *  last straight left, evenly between. */

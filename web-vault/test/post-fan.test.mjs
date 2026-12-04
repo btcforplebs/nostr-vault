@@ -25,14 +25,15 @@ const { COMPOSE_TYPES, composeType } = await import("../src/screens/compose/Comp
 const src = p => readFileSync(new URL(`../src/${p}`, import.meta.url), "utf8")
 const near = (a, b) => Math.abs(a - b) < 0.11
 
-test("the fan offers New Post's own kinds, Note first (nearest the thumb)", () => {
+test("the fan offers New Post's own kinds in the apps' order, Note first (nearest the thumb)", () => {
   const kinds = fanKinds()
-  assert.deepEqual(kinds.map(k => k.title), ["Note", "Article", "Recipe", "Poll", "Highlight"])
-  assert.deepEqual(kinds.map(k => k.id), COMPOSE_TYPES.map(([id]) => id), "the same list the composer switches between")
-  assert.deepEqual(kinds.map(k => k.href), ["#/compose", "#/compose?type=article", "#/compose?type=recipe", "#/compose?type=poll", "#/compose?type=highlight"])
+  assert.deepEqual(kinds.map(k => k.title), ["Note", "Poll", "Article", "Recipe", "Highlight"], "as the Apple and Android fans")
+  assert.deepEqual(kinds.map(k => k.id).sort(), COMPOSE_TYPES.map(([id]) => id).sort(), "the same kinds the composer switches between")
+  assert.deepEqual(kinds.map(k => k.href), ["#/compose", "#/compose?type=poll", "#/compose?type=article", "#/compose?type=recipe", "#/compose?type=highlight"])
   for (const k of kinds) assert.equal(composeType(k.href), k.id, `${k.href} opens Compose as ${k.id}`)
   assert.ok(kinds.every(k => typeof k.icon === "string" && k.icon.length), "every kind has an icon")
   assert.equal(new Set(kinds.map(k => k.icon)).size, kinds.length, "and no two share one")
+  assert.deepEqual(fanKinds([["highlight", "Highlight"], ["zap", "Zap"], ["note", "Note"]]).map(k => k.id), ["note", "highlight", "zap"], "a kind the fan doesn't name goes last")
 })
 
 test("a quarter circle: the first straight up, the last straight left, evenly apart, all on the radius", () => {
@@ -48,6 +49,7 @@ test("a quarter circle: the first straight up, the last straight left, evenly ap
 })
 
 test("the slide's direction picks: up is Note, left is Highlight, between is between", () => {
+  assert.deepEqual([0, 1, 2, 3, 4].map(i => fanKinds()[i].id), ["note", "poll", "article", "recipe", "highlight"])
   const at = deg => fanIndexAt(-Math.sin(deg * Math.PI / 180) * 100, -Math.cos(deg * Math.PI / 180) * 100, 5)
   assert.deepEqual([0, 22.5, 45, 67.5, 90].map(at), [0, 1, 2, 3, 4])
   assert.equal(at(10), 0); assert.equal(at(12), 1); assert.equal(at(80), 4)
@@ -66,7 +68,7 @@ test("nothing is marked right by the button or far past the circle", () => {
 })
 
 test("fanItemAt hands holdHandlers the item element, or null", () => {
-  const items = ["n", "a", "r", "p", "h"]
+  const items = ["n", "p", "a", "r", "h"]
   const c = { x: 300, y: 700 }
   assert.equal(fanItemAt(300, 550, c, items), "n")
   assert.equal(fanItemAt(150, 700, c, items), "h")
@@ -109,7 +111,7 @@ test("swipe up from Post and let go: Note's composer, marked on the way", () => 
   assert.deepEqual(items.slice(1).map(i => i.clicks), [0, 0, 0, 0])
 })
 
-test("hold, slide round to Poll, let go: Poll", () => {
+test("hold, slide round to Recipe, let go: Recipe", () => {
   const { h, timers, clock, items, state } = gesture()
   h.onPointerDown(ev())
   assert.deepEqual(timers.run(), [HOLD_MS])
@@ -118,6 +120,7 @@ test("hold, slide round to Poll, let go: Poll", () => {
   assert.ok(items[3].marked() && !items[0].marked())
   clock.t = 900
   h.onPointerUp(ev({ clientX: 300 - 139, clientY: 700 - 57 }))
+  assert.equal(items[3].id, "recipe")
   assert.equal(items[3].clicks, 1)
 })
 
