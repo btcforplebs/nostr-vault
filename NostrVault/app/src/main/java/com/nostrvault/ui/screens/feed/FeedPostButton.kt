@@ -8,6 +8,15 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -21,13 +30,20 @@ import com.nostrvault.ui.components.rememberChromeFolded
 import com.nostrvault.ui.navigation.FloatingButtonRow.floatingRowButton
 import com.nostrvault.ui.theme.*
 
-/** The feed's floating Post button (iOS FeedView's compose capsule). It writes what the feed shows: [modeComposer]. */
+/**
+ * The feed's floating Post button (iOS FeedView's compose capsule). A tap
+ * writes what the feed shows: [modeComposer]. Hold it, or swipe up from it,
+ * and a quarter circle of post types fans out; let go on one to open that
+ * composer (Logen 2026-12-04). iOS twin: Tal's post fan.
+ */
 @Composable
 internal fun FeedPostButton(
     feedMode: FeedMode,
     modeComposer: com.nostrvault.ui.screens.ModeComposerKind?,
     meterLift: Dp,
     onPost: () -> Unit,
+    /** Hold or swipe up and let go on a type in the fan (PostFan.kt). */
+    onPickType: (PostFanType) -> Unit = { onPost() },
 ) {
     // Reading the flag inside this slot keeps recomposition scoped to the
     // FAB — the feed list never re-renders when it shows/hides.
@@ -37,49 +53,69 @@ internal fun FeedPostButton(
     if (feedMode != FeedMode.REELS) Box(Modifier.chromeFab().blockedWhen(folded).padding(bottom = meterLift)) {
         // iOS-style gradient "Post" capsule (FeedView compose FAB)
         val colors = LocalNostrVaultColors.current
-        Surface(
-            onClick = onPost,
-            shape = RoundedCornerShape(50),
-            color = Color.Transparent,
+        val fan = remember { PostFanState() }
+        val types = remember { PostFanType.entries.toList() }
+        val current = PostFanType.of(modeComposer)
+        val view = LocalView.current
+        val latestPost by rememberUpdatedState(onPost)
+        val latestPick by rememberUpdatedState(onPickType)
+        val scale by animateFloatAsState(if (fan.isPressed) 0.94f else 1f, label = "postFanPress")
+        Box(
+            contentAlignment = Alignment.Center,
             modifier = Modifier
                 .floatingRowButton()
-                .shadow(
-                    elevation = 8.dp,
-                    shape = RoundedCornerShape(50),
-                    ambientColor = colors.primary.copy(alpha = 0.35f),
-                    spotColor = colors.primary.copy(alpha = 0.35f),
-                ),
+                .postFanGesture(fan, types, view, onTap = { latestPost() }, onPick = { latestPick(it) })
+                .semantics(mergeDescendants = true) {
+                    role = Role.Button
+                    onClick(label = "Post") { latestPost(); true }
+                    customActions = types.map { t -> CustomAccessibilityAction("Post a ${t.label}") { latestPick(t); true } }
+                },
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            // Under the button, so its shade never dims the button itself.
+            PostFanArc(fan, types, current)
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = Color.Transparent,
                 modifier = Modifier
-                    .background(
-                        Brush.linearGradient(
-                            listOf(colors.primary, colors.primaryLight),
-                        ),
-                        RoundedCornerShape(50),
-                    )
-                    .height(48.dp)
-                    .padding(horizontal = 18.dp),
+                    .graphicsLayer { scaleX = scale; scaleY = scale }
+                    .shadow(
+                        elevation = 8.dp,
+                        shape = RoundedCornerShape(50),
+                        ambientColor = colors.primary.copy(alpha = 0.35f),
+                        spotColor = colors.primary.copy(alpha = 0.35f),
+                    ),
             ) {
-                Icon(
-                    when (modeComposer) {
-                        com.nostrvault.ui.screens.ModeComposerKind.ARTICLE -> NostrVaultIcons.Articles
-                        com.nostrvault.ui.screens.ModeComposerKind.RECIPE -> NostrVaultIcons.Recipes
-                        com.nostrvault.ui.screens.ModeComposerKind.LISTING -> NostrVaultIcons.Marketplace
-                        else -> NostrVaultIcons.Compose
-                    },
-                    contentDescription = "Compose",
-                    tint = OnAccent,
-                    modifier = Modifier.size(18.dp),
-                )
-                Text(
-                    text = modeComposer?.buttonTitle ?: "Post",
-                    color = OnAccent,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold,
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier
+                        .background(
+                            Brush.linearGradient(
+                                listOf(colors.primary, colors.primaryLight),
+                            ),
+                            RoundedCornerShape(50),
+                        )
+                        .height(48.dp)
+                        .padding(horizontal = 18.dp),
+                ) {
+                    Icon(
+                        when (modeComposer) {
+                            com.nostrvault.ui.screens.ModeComposerKind.ARTICLE -> NostrVaultIcons.Articles
+                            com.nostrvault.ui.screens.ModeComposerKind.RECIPE -> NostrVaultIcons.Recipes
+                            com.nostrvault.ui.screens.ModeComposerKind.LISTING -> NostrVaultIcons.Marketplace
+                            else -> NostrVaultIcons.Compose
+                        },
+                        contentDescription = null,
+                        tint = OnAccent,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        text = modeComposer?.buttonTitle ?: "Post",
+                        color = OnAccent,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
             }
         }
     }

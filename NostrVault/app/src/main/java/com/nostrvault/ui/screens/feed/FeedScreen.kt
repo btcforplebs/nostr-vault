@@ -443,7 +443,13 @@ fun FeedScreen(
         },
         floatingActionButton = {
             // A read-only sign-in can't sign a post, so it gets no Post.
-            if (canSign) FeedPostButton(feedMode = feedMode, modeComposer = modeComposer, meterLift = meterLift, onPost = postAction)
+            if (canSign) FeedPostButton(
+                feedMode = feedMode,
+                modeComposer = modeComposer,
+                meterLift = meterLift,
+                onPost = postAction,
+                onPickType = { type -> type.composer?.let(onComposeMode) ?: onCompose() },
+            )
         },
     ) { padding ->
         Box(modifier = Modifier.fillMaxSize()) {
