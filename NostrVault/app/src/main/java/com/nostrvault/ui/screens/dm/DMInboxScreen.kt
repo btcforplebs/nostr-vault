@@ -9,6 +9,7 @@ import com.nostrvault.ui.screens.groups.groupInboxSection
 import com.nostrvault.ui.screens.groups.groupsEmptyRow
 import com.nostrvault.ui.screens.groups.createGroupRow
 import com.nostrvault.ui.screens.groups.joinGroupRow
+import com.nostrvault.ui.screens.groups.groupRequestsSection
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -172,6 +173,8 @@ fun DMInboxScreen(
     onGroupClick: (com.nostrvault.data.model.groups.GroupRef) -> Unit = {},
     onJoinGroup: () -> Unit = {},
     onCreateGroup: () -> Unit = {},
+    /** A group request waiting for an admin opens its preview (Cancel lives there). */
+    onGroupPreview: (com.nostrvault.data.model.groups.GroupRef) -> Unit = {},
     viewModel: DMInboxViewModel = hiltViewModel(),
 ) {
     // Both collected so a pick or an account switch recomposes; the value is read live.
@@ -187,6 +190,7 @@ fun DMInboxScreen(
                     onGroupClick = onGroupClick,
                     onJoinGroup = onJoinGroup,
                     onCreateGroup = onCreateGroup,
+                    onGroupPreview = onGroupPreview,
                     viewModel = viewModel,
                     selected = selected,
                     modifier = listModifier,
@@ -199,6 +203,7 @@ fun DMInboxScreen(
                 onGroupClick = onGroupClick,
                 onJoinGroup = onJoinGroup,
                 onCreateGroup = onCreateGroup,
+                onGroupPreview = onGroupPreview,
                 viewModel = viewModel,
                 showChevrons = true,
             )
@@ -214,6 +219,7 @@ private fun DMInboxList(
     onGroupClick: (com.nostrvault.data.model.groups.GroupRef) -> Unit,
     onJoinGroup: () -> Unit,
     onCreateGroup: () -> Unit,
+    onGroupPreview: (com.nostrvault.data.model.groups.GroupRef) -> Unit,
     viewModel: DMInboxViewModel,
     selected: String? = null,
     /** iOS list rows push a thread and show a chevron; the two-pane sidebar doesn't. */
@@ -247,6 +253,7 @@ private fun DMInboxList(
     val groupStates by groups.states.collectAsState()
     val groupRelays by groups.relayStates.collectAsState()
     val profiles by groups.profiles.collectAsState()
+    val groupRequests by groups.requests.collectAsState()
     LaunchedEffect(Unit) { groups.start() }
     // Direct | Groups (Logen 0ae266b3): the last tab picked comes back, and a tab with unread shows a dot.
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -351,8 +358,10 @@ private fun DMInboxList(
                     ) {
                         joinGroupRow(onJoinGroup)
                         createGroupRow(onCreateGroup)
+                        if (!searchingNow) groupRequestsSection(groupRequests, groupStates, groups.allowLoopback, onGroupPreview)
                         when {
                             searchingNow && shownGroups.isEmpty() -> groupsEmptyRow("No groups match \u201C${query.trim()}\u201D.")
+                            shownGroups.isEmpty() && groupRequests.isNotEmpty() -> Unit
                             shownGroups.isEmpty() -> groupsEmptyRow("No groups yet. Join one with its link, or create one.")
                             else -> groupInboxSection(
                                 entries = shownGroups,

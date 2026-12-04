@@ -23,12 +23,16 @@ class GroupsViewModel @Inject constructor(
     private val nostrService: NostrService,
     /** Where a group photo goes up (GroupPhotoUpload). */
     val blossomService: com.nostrvault.service.BlossomService,
+    /** Your follows, for "people you follow are here" on a group preview. */
+    feedService: com.nostrvault.service.FeedService,
 ) : ViewModel() {
     val entries: StateFlow<List<GroupList10009.Entry>> = groups.entries
     val states: StateFlow<Map<GroupRef, GroupService.GroupState>> = groups.states
     val outgoing: StateFlow<Map<String, GroupService.Outgoing>> = groups.outgoing
     val relayStates: StateFlow<Map<String, WebSocketClient.ConnectionState>> = groups.relayStates
     val profiles: StateFlow<Map<String, FeedProfile>> = nostrService.profiles
+    val follows: StateFlow<List<String>> = feedService.followedPubkeys
+    val requests: StateFlow<List<com.nostrvault.service.groups.GroupRequests.Request>> = groups.requests.list
 
     val canSign: Boolean get() = groups.sending.canSign
     val allowLoopback: Boolean get() = groups.allowLoopback

@@ -132,6 +132,21 @@
                 <data android:pathPrefix="/p/" />
             </intent-filter>
 
+            <!-- Share group links (https://nostrvault.app/g/<naddr>) open the
+                 group's preview; DeepLinkRouter reads them. Not verified on
+                 purpose (one-tap Join part 1: no verified app links yet), so
+                 Android offers the app from "Open supported links". -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:scheme="http" />
+                <data android:host="nostrvault.app" />
+                <data android:host="www.nostrvault.app" />
+                <data android:pathPrefix="/g/" />
+            </intent-filter>
+
             <!-- Share sheet: receive images/videos shared from other apps and
                  upload them to Blossom -->
             <intent-filter>

@@ -174,7 +174,15 @@ class GroupSending internal constructor(private val g: GroupService) {
                 }
                 g.scope.launch {
                     delay(GroupJoin.DEADLINE_MS)
-                    if (gen == g.generation) finishJoin(id) { it.expire() }
+                    if (gen != g.generation) return@launch
+                    // Taken but not approved yet (a closed group, Logen 12-04): kept as a request,
+                    // not a failure, when the relay named its key; only then can its 9000 or 39002
+                    // turn the request into the group later.
+                    val p = g.pendingJoins[id]
+                    if (p != null && p.machine.state == GroupJoin.State.Requested && !g.relayKey(ref.relayUrl).isNullOrEmpty()) {
+                        g.pendingJoins.remove(id)
+                        if (p.continuation.isActive) p.continuation.resume(GroupJoin.State.Requested)
+                    } else finishJoin(id) { it.expire() }
                 }
             }
         }
@@ -184,7 +192,11 @@ class GroupSending internal constructor(private val g: GroupService) {
         val left = (g.joiningRelays[ref.relayUrl] ?: 1) - 1
         if (left <= 0) g.joiningRelays.remove(ref.relayUrl) else g.joiningRelays[ref.relayUrl] = left
         var store = g.store()
+        if (result == GroupJoin.State.Requested) {
+            g.requests.add(ref, g.states.value[ref]?.info?.name, signed?.event?.createdAt ?: (System.currentTimeMillis() / 1000))
+        }
         if (result == GroupJoin.State.Joined) {
+            g.requests.drop(ref)
             store = store.joined(GroupList10009.Entry(ref, g.states.value[ref]?.info?.name), g.allowLoopback)
             g.save(store)
             g.reopen(ref)
@@ -219,9 +231,20 @@ class GroupSending internal constructor(private val g: GroupService) {
      */
     suspend fun leave(ref: GroupRef): GroupSend.State =
         // On the service's scope like [join]: a leave the relay takes removes the row even if the screen closed.
-        g.scope.async(g.main) { leaveNow(ref) }.await()
+        g.scope.async(g.main) { leaveNow(ref) { forget(ref) } }.await()
 
-    private suspend fun leaveNow(ref: GroupRef): GroupSend.State {
+    /**
+     * Takes back a request waiting for an admin (kind 9022, as a leave). Sent:
+     * the request goes. Refused: it stays and the reason comes back
+     * ([GroupRequests.forget] removes it here only).
+     */
+    suspend fun cancelRequest(ref: GroupRef): GroupSend.State =
+        g.scope.async(g.main) {
+            if (!g.requests.isRequested(ref)) GroupSend.State.Sent
+            else leaveNow(ref) { g.requests.forget(ref) }
+        }.await()
+
+    private suspend fun leaveNow(ref: GroupRef, onSent: () -> Unit): GroupSend.State {
         if (!canSign) return GroupSend.State.Failed(READ_ONLY)
         val gen = g.generation
         val signed = sign(GroupKinds.LEAVE_REQUEST, "", GroupFrames.leaveTags(ref))
@@ -239,7 +262,7 @@ class GroupSending internal constructor(private val g: GroupService) {
                 if (gen == g.generation) finishLeave(id) { it.expire() }
             }
         }
-        if (gen == g.generation && result == GroupSend.State.Sent) forget(ref)
+        if (gen == g.generation && result == GroupSend.State.Sent) onSent()
         return result
     }
 

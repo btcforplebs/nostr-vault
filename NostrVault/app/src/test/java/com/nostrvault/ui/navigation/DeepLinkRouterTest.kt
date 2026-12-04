@@ -244,17 +244,46 @@ class DeepLinkRouterTest {
         assertNull(DeepLinkRouter.fromNotification(null, hexNote, hexAuthor, null))
     }
 
-    @Test fun `group link opens Join a group with the link filled in`() {
-        assertEquals("group_join?ref=groups.example.com%27room%201", route("nostrvault://group?ref=groups.example.com%27room%201"))
+    @Test fun `group link opens the group's preview, with the link filled in`() {
+        assertEquals("group_preview?ref=groups.example.com%27room%201", route("nostrvault://group?ref=groups.example.com%27room%201"))
+        // No group: Join a group, empty.
         assertEquals("group_join", route("nostrvault://group"))
         assertEquals("group_join", route("nostrvault://group?ref="))
     }
 
     @Test fun `invite link fills in the code too, but never a code alone`() {
-        val link = com.nostrvault.data.model.groups.GroupAdminFrames.inviteLink(
-            com.nostrvault.data.model.groups.GroupRef("wss://gang.nostrvault.app", "abc123def456"), "k7m2p9x4qa",
-        )
-        assertEquals("group_join?ref=gang.nostrvault.app%27abc123def456&code=k7m2p9x4qa", route(link))
+        val ref = com.nostrvault.data.model.groups.GroupRef("wss://gang.nostrvault.app", "abc123def456")
+        val key = "a".repeat(64)
+        val naddr = com.nostrvault.data.model.groups.GroupLink.naddr(ref, key)
+        // The relay's key known: an naddr. Not known: host'id (nostr-tools refuses an naddr without author).
+        assertEquals("group_preview?ref=$naddr&code=k7m2p9x4qa", route(com.nostrvault.data.model.groups.GroupLink.appLink(ref, key, "k7m2p9x4qa")))
+        assertEquals("group_preview?ref=gang.nostrvault.app%27abc123def456&code=k7m2p9x4qa",
+            route(com.nostrvault.data.model.groups.GroupLink.appLink(ref, code = "k7m2p9x4qa")))
+        // The older host'id invite still opens.
+        assertEquals("group_preview?ref=gang.nostrvault.app%27abc123def456&code=k7m2p9x4qa",
+            route("nostrvault://group?ref=gang.nostrvault.app%27abc123def456&code=k7m2p9x4qa"))
         assertEquals("group_join", route("nostrvault://group?code=k7m2p9x4qa"))
+    }
+
+    @Test fun `a nostrvault app g link opens the preview with its code`() {
+        val ref = com.nostrvault.data.model.groups.GroupRef("wss://gang.nostrvault.app", "abc123def456")
+        val naddr = com.nostrvault.data.model.groups.GroupLink.naddr(ref)
+        assertEquals("group_preview?ref=$naddr", route("https://nostrvault.app/g/$naddr"))
+        assertEquals("group_preview?ref=$naddr&code=k7m2", route("https://www.nostrvault.app/g/$naddr?code=k7m2"))
+        // host'id, encoded or not.
+        assertEquals("group_preview?ref=gang.nostrvault.app%27abc123def456", route("https://nostrvault.app/g/gang.nostrvault.app%27abc123def456"))
+        assertEquals("group_preview?ref=gang.nostrvault.app%27abc123def456&code=k7", route("https://nostrvault.app/g/gang.nostrvault.app'abc123def456?code=k7"))
+        // Another host, or not an naddr, is not ours.
+        assertNull(route("https://evil.example/g/$naddr"))
+        assertNull(route("https://nostrvault.app/g/npub1xyz"))
+        // /p/ still opens the profile.
+        assertEquals(Screen.Profile.createRoute(hexAuthor), route("https://nostrvault.app/p/npub1good"))
+    }
+
+    @Test fun `nostr naddr of a group's 39000 opens its preview, not a note`() {
+        val groupDecoder = object : NostrEntityDecoder by decoder {
+            override fun naddrToCoordinate(naddr1: String) = com.nostrvault.data.model.QuoteRef.Coordinate(39000, hexAuthor, "abc")
+        }
+        assertEquals("group_preview?ref=naddr1qqgrp", DeepLinkRouter.fromUri("nostr:naddr1qqgrp", groupDecoder)?.route)
     }
 }
