@@ -14,20 +14,38 @@ final class WOTDockRoute {
 
     /// The level the WoT tab's globe shows.
     private(set) var current: TrustMap.Layer = .everyone
-    /// The globe has vouches, so Hop 2 is offered.
-    private(set) var hasVouches = false
+    /// Vouches are in, so Hop 2 is offered. Read from the web of trust the
+    /// feeds load at launch (the globe reads the same counts), so the menu
+    /// has Hop 2 before the globe was ever opened.
+    var hasVouches: Bool { FeedService.shared.wotVouches != nil }
     private var pending: TrustMap.Layer?
+    private var warming = false
+
+    /// Built with the dock at launch: reads the web's counts now, so the
+    /// first hold already knows about vouches.
+    private init() { warm() }
+
+    /// The web of trust read off the main thread when the active account's
+    /// copy is not loaded yet or changed (an account switch); a no-op otherwise.
+    private func warm() {
+        guard !warming else { return }
+        warming = true
+        Task { @MainActor in
+            await FeedService.shared.loadWotPubkeysInBackgroundIfChanged()
+            warming = false
+        }
+    }
 
     /// The menu's rows: the levels the globe would offer now.
     var layers: [TrustMap.Layer] {
+        warm()
         let outer = TrustMapOuterWatch.shared.outer
         let unlocked = Set(TrustMap.Layer.allCases.compactMap(\.hop).filter(outer.unlocks(hop:)))
         return WOTDockMenu.layers(hasVouches: hasVouches, unlockedHops: unlocked)
     }
 
-    func globeShows(_ layer: TrustMap.Layer, hasVouches: Bool) {
+    func globeShows(_ layer: TrustMap.Layer) {
         current = layer
-        self.hasVouches = hasVouches
     }
 
     func open(_ layer: TrustMap.Layer) {
@@ -53,6 +71,6 @@ extension TrustWebView {
 
     func reportDockLayer() {
         guard isWOTTab else { return }
-        WOTDockRoute.shared.globeShows(layer, hasVouches: vouches != nil)
+        WOTDockRoute.shared.globeShows(layer)
     }
 }
