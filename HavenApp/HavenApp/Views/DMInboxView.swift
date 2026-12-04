@@ -108,13 +108,22 @@ struct DMInboxView: View {
         }
     }
 
-    /// A list picked from the Messages tab's swipe-up menu (the dock).
+    /// A list picked from the Messages tab's swipe-up menu (the dock). The
+    /// pick lands on that list as it is: Requests, the new message sheet and
+    /// a typed search close, so nothing hides or filters it.
     private func show(_ list: MessagesDockMenu.Pick) {
+        showingRequests = false
+        showingRequestsInPane = false
+        showingDMThread = false
+        showingCompose = false
+        searchText = ""
+        searchShown = false
         switch list {
         case .direct:
             tabRaw = MessagesTab.direct.rawValue
             openedGroup = nil
             openedConversation = nil
+            selectedConversation = nil
         case .group(let ref):
             openGroup(ref)
         }
