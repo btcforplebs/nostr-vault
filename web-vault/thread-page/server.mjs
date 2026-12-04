@@ -10,7 +10,7 @@ import { parseTarget, renderMissing, renderPost, replyList } from "./page.js"
 import { loadProfile, loadThread, safeRelay } from "./fetch.js"
 import { parseProfileTarget, renderProfile, renderProfileMissing } from "./profile-page.js"
 import { relayRead } from "./relay-read.js"
-import { loadGroup, parseGroupTarget, renderGroup, renderGroupMissing } from "./group-page.js"
+import { loadGroup, parseGroupTarget, renderGroup, renderGroupMissing, withRelayKey } from "./group-page.js"
 
 const PORT = Number(process.env.PORT || 8790)
 const WAIT_MS = Number(process.env.THREAD_WAIT_MS || 3500) // per relay read; chat unfurlers give up after ~5-10 s
@@ -63,8 +63,9 @@ async function buildProfile(code) {
  *  working page (its buttons open the group), kept for the shorter time. */
 async function buildGroup(code) {
   const i = code.indexOf("?"), path = i < 0 ? code : code.slice(0, i)
-  const target = parseGroupTarget(path, i < 0 ? "" : code.slice(i + 1))
-  if (!target) return { status: 404, html: renderGroupMissing({ code: path }), ttl: FOUND_TTL }
+  const parsed = parseGroupTarget(path, i < 0 ? "" : code.slice(i + 1))
+  if (!parsed) return { status: 404, html: renderGroupMissing({ code: path }), ttl: FOUND_TTL }
+  const target = await withRelayKey(parsed)
   const metadata = await loadGroup(target, pageQuery())
   return { status: 200, html: renderGroup({ target, metadata }), ttl: metadata ? FOUND_TTL : MISSING_TTL }
 }

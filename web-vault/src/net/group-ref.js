@@ -83,7 +83,9 @@ export function parseGroupRef(text, opts) {
     if (!relay) return { error: "noRelay" }
     return groupRef(relay, d.data.identifier, opts)
   }
-  const parts = value.split("'")
+  // A phone's smart punctuation (or a chat app) can turn the ' into ’ ‘ ʼ or `: none of them is ever part of a host or
+  // an id, so they read as the '.
+  const parts = value.replace(/[\u2018\u2019\u02BC\u0060]/g, "'").split("'")
   if (parts.length !== 2 || !parts[0] || !parts[1]) return { error: "notAGroup" }
   return groupRef(parts[0].includes("://") ? parts[0] : `wss://${parts[0]}`, parts[1], opts)
 }
