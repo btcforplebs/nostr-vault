@@ -9,7 +9,8 @@
 //!   connect --peer <npub> --listen  127.0.0.1:4000   local TCP -> peer's mesh port 80
 //!
 //! Both sides must name each other with `--peer` (configured_only policy).
-//! Traversal offers are answered only from those npubs (offer_allowlist), so
+//! Traversal offers are answered only from those npubs (the engine's
+//! configured_only policy answers configured `via_nostr` peers alone), so
 //! this node's public address goes to no one else. `serve` takes `--peer`
 //! once per own device; only those reach `--forward`.
 //!
@@ -29,7 +30,8 @@
 mod stack;
 
 use anyhow::{Context, Result, bail};
-use fips::identity::{Identity, PeerIdentity, encode_nsec};
+use fips::Identity;
+use fips::fips_core::identity::{PeerIdentity, decode_nsec, encode_nsec};
 use fips::{Config, Node};
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
@@ -130,7 +132,25 @@ fn load_nsec(state: &PathBuf, file: &str) -> Result<String> {
     Ok(nsec)
 }
 
-fn config_yaml(args: &Args, nsec: &str) -> String {
+/// The identity an nsec from [`load_nsec`] names.
+fn identity_of(nsec: &str) -> Result<Identity> {
+    Ok(Identity::from_secret_key(decode_nsec(nsec).context("nsec")?))
+}
+
+/// Run a node as the key in `state/file`. The engine reads no key from its
+/// config (a `node.identity.nsec` there is ignored or refused), and a node
+/// built by `Node::new` gets a fresh key each start, which would unpair every
+/// device; so the key goes in here and the running npub is checked.
+fn node_from(state: &std::path::Path, file: &str, config: Config) -> Result<Node> {
+    let nsec = load_nsec(&state.to_path_buf(), file)?;
+    let identity = identity_of(&nsec)?;
+    let want = identity.npub();
+    let node = Node::with_identity(identity, config)?;
+    anyhow::ensure!(node.npub() == want, "mesh key changed: {} is not {want}", node.npub());
+    Ok(node)
+}
+
+fn config_yaml(args: &Args) -> String {
     let relays = if args.relays.is_empty() {
         String::new()
     } else {
@@ -140,7 +160,6 @@ fn config_yaml(args: &Args, nsec: &str) -> String {
             list.join(", ")
         )
     };
-    let allowlist: Vec<String> = args.peers.iter().map(|p| format!("\"{p}\"")).collect();
     let mut peers = String::new();
     for (i, peer) in args.peers.iter().enumerate() {
         peers.push_str(&format!(
@@ -149,8 +168,6 @@ fn config_yaml(args: &Args, nsec: &str) -> String {
     }
     format!(
         r#"node:
-  identity:
-    nsec: "{nsec}"
   control:
     enabled: false
   rendezvous:
@@ -158,7 +175,6 @@ fn config_yaml(args: &Args, nsec: &str) -> String {
       enabled: true
       advertise: true
       policy: configured_only
-      offer_allowlist: [{allowlist}]
       share_local_candidates: {lan}
 {relays}dns:
   enabled: false
@@ -171,14 +187,13 @@ peers:
 {peers}"#,
         port = args.udp_port,
         lan = args.lan,
-        allowlist = allowlist.join(", "),
     )
 }
 
 /// The blob node: linked to the seeds only, as a leaf, with no Nostr
 /// rendezvous, so it publishes nothing and answers no traversal offer.
 /// Readers reach it by routing through the seeds, never by a direct link.
-fn blob_config_yaml(nsec: &str) -> String {
+fn blob_config_yaml() -> String {
     let mut peers = String::new();
     for (npub, addr) in SEEDS {
         peers.push_str(&format!(
@@ -187,8 +202,6 @@ fn blob_config_yaml(nsec: &str) -> String {
     }
     format!(
         r#"node:
-  identity:
-    nsec: "{nsec}"
   leaf_only: true
   control:
     enabled: false
@@ -518,6 +531,20 @@ fn start_gate(relay: SocketAddr, bucket: Arc<Bucket>) -> Result<SocketAddr> {
     Ok(addr)
 }
 
+/// fips master turns per-peer connected UDP on for macOS; it stops rx on a
+/// Mac about a second after the handshake (seen 2026-10-13). Keep it off
+/// unless FIPS_MACOS_CONNECTED_UDP or FIPS_CONNECTED_UDP is set.
+fn keep_mac_connected_udp_off() {
+    #[cfg(target_os = "macos")]
+    if std::env::var_os("FIPS_MACOS_CONNECTED_UDP").is_none()
+        && std::env::var_os("FIPS_CONNECTED_UDP").is_none()
+    {
+        // SAFETY: called before the node starts; no fips task reads the
+        // environment yet.
+        unsafe { std::env::set_var("FIPS_MACOS_CONNECTED_UDP", "0") };
+    }
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
     tracing_subscriber::fmt()
@@ -528,15 +555,15 @@ async fn main() -> Result<()> {
         .init();
 
     let args = parse_args()?;
-    let nsec = load_nsec(&args.state, "nsec")?;
-    let config = write_config(&args.state, "fips.yaml", &config_yaml(&args, &nsec))?;
+    keep_mac_connected_udp_off();
+    let config = write_config(&args.state, "fips.yaml", &config_yaml(&args))?;
     let peer_addrs = args
         .peers
         .iter()
         .map(|p| Ok(PeerIdentity::from_npub(p)?.address().to_ipv6()))
         .collect::<Result<Vec<Ipv6Addr>>>()?;
 
-    let mut node = Node::new(config)?;
+    let mut node = node_from(&args.state, "nsec", config)?;
     let (to_mesh, from_mesh) = node.enable_app_owned_tun();
     let my_addr = node.identity().address().to_ipv6();
     let mtu = node.effective_ipv6_mtu() as usize;
@@ -555,9 +582,8 @@ async fn main() -> Result<()> {
     let mut blob_node = None;
     if args.mode == "serve" {
         if args.blobs {
-            let blob_nsec = load_nsec(&args.state, "blob-nsec")?;
-            let config = write_config(&args.state, "fips-blob.yaml", &blob_config_yaml(&blob_nsec))?;
-            let mut bn = Node::new(config)?;
+            let config = write_config(&args.state, "fips-blob.yaml", &blob_config_yaml())?;
+            let mut bn = node_from(&args.state, "blob-nsec", config)?;
             let (blob_to_mesh, blob_from_mesh) = bn.enable_app_owned_tun();
             let blob_addr = bn.identity().address().to_ipv6();
             let blob_mtu = bn.effective_ipv6_mtu() as usize;
@@ -901,22 +927,24 @@ mod tests {
     fn the_main_node_meets_own_devices_only_and_the_blob_node_only_the_seeds() {
         let state = std::env::temp_dir().join(format!("fipsv2-cfg-{}", std::process::id()));
         std::fs::create_dir_all(&state).unwrap();
-        let nsec = encode_nsec(&Identity::generate().keypair().secret_key());
         let (phone, pad) = (npub(), npub());
         for blobs in [false, true] {
             let a = args(vec![phone.clone(), pad.clone()], blobs, state.clone());
-            let yaml = config_yaml(&a, &nsec);
-            assert!(yaml.contains(&format!("offer_allowlist: [\"{phone}\", \"{pad}\"]")), "{yaml}");
+            let yaml = config_yaml(&a);
             assert!(yaml.contains("policy: configured_only"));
+            assert!(!yaml.contains("nsec"), "the key is never in the config");
             for (seed, _) in SEEDS {
                 assert!(!yaml.contains(seed), "the main node never links to a seed");
             }
             let cfg = write_config(&state, "fips.yaml", &yaml).unwrap();
             assert_eq!(cfg.peers.len(), 2);
+            // configured_only answers offers from configured Nostr peers only:
+            // the own devices, nobody else.
+            let answered: Vec<_> = cfg.peers.iter().filter(|p| p.uses_nostr()).map(|p| p.npub.clone()).collect();
+            assert_eq!(answered, vec![phone.clone(), pad.clone()]);
         }
 
-        let blob_nsec = encode_nsec(&Identity::generate().keypair().secret_key());
-        let yaml = blob_config_yaml(&blob_nsec);
+        let yaml = blob_config_yaml();
         let cfg = write_config(&state, "fips-blob.yaml", &yaml).unwrap();
         assert_eq!(cfg.peers.len(), SEEDS.len());
         for (seed, _) in SEEDS {
@@ -924,7 +952,35 @@ mod tests {
         }
         assert!(cfg.node.leaf_only);
         assert!(!cfg.node.rendezvous.nostr.enabled, "publishes nothing, answers no offer");
-        assert!(!yaml.contains(&phone) && !yaml.contains(&nsec));
+        assert!(!yaml.contains(&phone) && !yaml.contains("nsec"));
+        std::fs::remove_dir_all(&state).unwrap();
+    }
+
+    /// The Mac's mesh keys must survive a restart, or every paired device and
+    /// every photo link (the blob npub) breaks. Two starts from one state dir
+    /// give the same main and blob npubs, those of the key files; the files
+    /// are made once and never rewritten.
+    #[test]
+    fn a_restart_keeps_both_npubs() {
+        let state = std::env::temp_dir().join(format!("fipsv2-restart-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&state);
+        std::fs::create_dir_all(&state).unwrap();
+        let a = args(vec![npub()], true, state.clone());
+        let mut seen = Vec::new();
+        for _ in 0..2 {
+            let main = write_config(&state, "fips.yaml", &config_yaml(&a)).unwrap();
+            let blob = write_config(&state, "fips-blob.yaml", &blob_config_yaml()).unwrap();
+            let n = node_from(&state, "nsec", main).unwrap();
+            let b = node_from(&state, "blob-nsec", blob).unwrap();
+            seen.push((n.npub(), b.npub()));
+        }
+        assert_eq!(seen[0], seen[1], "a restart keeps both npubs");
+        let file_npub = |f: &str| identity_of(&std::fs::read_to_string(state.join(f)).unwrap()).unwrap().npub();
+        assert_eq!(seen[0], (file_npub("nsec"), file_npub("blob-nsec")));
+        assert_ne!(seen[0].0, seen[0].1, "the blob node has its own key");
+        // The control: the engine's own constructor ignores the key files.
+        let main = write_config(&state, "fips.yaml", &config_yaml(&a)).unwrap();
+        assert_ne!(Node::new(main).unwrap().npub(), seen[0].0);
         std::fs::remove_dir_all(&state).unwrap();
     }
 }

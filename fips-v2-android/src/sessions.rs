@@ -5,10 +5,10 @@
 
 use anyhow::Result;
 
-/// Npubs with an established session, in order, without repeats. The fork's
-/// embedded `sessions` command answers what `show_sessions` gives.
-pub(crate) fn mesh_sessions(control: &tokio::sync::mpsc::Sender<fips::control::ControlMessage>) -> Result<Vec<String>> {
-    crate::control_request_within(control, "sessions", serde_json::json!({}), crate::STATUS_PEERS_TIMEOUT)
+/// Npubs with an established session, in order, without repeats, from
+/// `show_sessions` (a session lists an npub only once a handshake proved it).
+pub(crate) fn mesh_sessions(control: &crate::node::NodeControl) -> Result<Vec<String>> {
+    crate::control_request_within(control, "show_sessions", serde_json::json!({}), crate::STATUS_PEERS_TIMEOUT)
         .map(|d| established_npubs(d.as_ref()))
 }
 

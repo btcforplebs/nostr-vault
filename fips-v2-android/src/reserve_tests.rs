@@ -9,7 +9,8 @@ use std::net::{Ipv6Addr, UdpSocket};
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
-use fips::identity::{Identity, decode_nsec};
+use fips::Identity;
+use fips::fips_core::identity::decode_nsec;
 
 use crate::{StartOptions, config_yaml, generate_nsec, mesh_config, node};
 
@@ -20,16 +21,18 @@ fn free_udp_port() -> u16 {
     UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
 }
 
+fn id(nsec: &str) -> Identity {
+    Identity::from_secret_key(decode_nsec(nsec).unwrap())
+}
+
 fn npub_of(nsec: &str) -> String {
-    Identity::from_secret_key(decode_nsec(nsec).unwrap()).npub()
+    id(nsec).npub()
 }
 
 /// A plain node that dials the vault at `vault_port` and nothing else.
-fn dialer_yaml(nsec: &str, port: u16, vault_npub: &str, vault_port: u16) -> String {
+fn dialer_yaml(port: u16, vault_npub: &str, vault_port: u16) -> String {
     format!(
         r#"node:
-  identity:
-    nsec: "{nsec}"
   leaf_only: true
   control:
     enabled: false
@@ -121,10 +124,10 @@ fn phone_reaches_a_full_vault() -> bool {
     let (vault_port, phone_port) = (free_udp_port(), free_udp_port());
 
     let opts = StartOptions { own_devices: vec![phone_npub.clone()], udp_port: vault_port, read_anyone: true, ..Default::default() };
-    let app_yaml = config_yaml(&vault_nsec, &opts).unwrap();
+    let app_yaml = config_yaml(&opts).unwrap();
     let yaml = local_vault_yaml(&app_yaml, vault_port, phone_port);
     assert!(yaml.contains(&format!("max_sessions: {CAP}")), "{yaml}");
-    let mut vault = node::spawn(mesh_config(&yaml).unwrap(), "test-vault").unwrap();
+    let mut vault = node::spawn(id(&vault_nsec), mesh_config(&yaml).unwrap(), "test-vault").unwrap();
     let rx = std::mem::replace(&mut vault.tun.1, std::sync::mpsc::channel().1);
     let vault = Vault { node: vault, rx };
 
@@ -132,17 +135,17 @@ fn phone_reaches_a_full_vault() -> bool {
     let mut strangers = Vec::new();
     for i in 0..CAP {
         let nsec = generate_nsec();
-        let cfg = mesh_config(&dialer_yaml(&nsec, free_udp_port(), &vault_npub, vault_port)).unwrap();
-        let s = node::spawn(cfg, &format!("test-stranger-{i}")).unwrap();
+        let cfg = mesh_config(&dialer_yaml(free_udp_port(), &vault_npub, vault_port)).unwrap();
+        let s = node::spawn(id(&nsec), cfg, &format!("test-stranger-{i}")).unwrap();
         assert!(reach(&s, &vault.node, &vault.rx, Duration::from_secs(20)), "stranger {i} never reached the vault");
         strangers.push(s);
     }
     // One more stranger is refused: the table really is full.
     let extra_nsec = generate_nsec();
-    let extra = node::spawn(mesh_config(&dialer_yaml(&extra_nsec, free_udp_port(), &vault_npub, vault_port)).unwrap(), "test-extra").unwrap();
+    let extra = node::spawn(id(&extra_nsec), mesh_config(&dialer_yaml(free_udp_port(), &vault_npub, vault_port)).unwrap(), "test-extra").unwrap();
     assert!(!reach(&extra, &vault.node, &vault.rx, Duration::from_secs(4)), "a stranger past the cap got in: the table is not full");
 
-    let phone = node::spawn(mesh_config(&dialer_yaml(&phone_nsec, phone_port, &vault_npub, vault_port)).unwrap(), "test-phone").unwrap();
+    let phone = node::spawn(id(&phone_nsec), mesh_config(&dialer_yaml(phone_port, &vault_npub, vault_port)).unwrap(), "test-phone").unwrap();
     let got_in = reach(&phone, &vault.node, &vault.rx, Duration::from_secs(20));
 
     for n in strangers.into_iter().chain([extra, phone]) {
@@ -162,15 +165,15 @@ fn the_config_reserves_a_session_slot_for_each_own_device() {
     let nsec = generate_nsec();
     let (phone, mac) = (Identity::generate().npub(), Identity::generate().npub());
     let opts = StartOptions { own_devices: vec![phone.clone(), mac.clone(), phone.clone()], read_anyone: true, ..Default::default() };
-    let cfg = mesh_config(&config_yaml(&nsec, &opts).unwrap()).unwrap();
+    let cfg = mesh_config(&config_yaml(&opts).unwrap()).unwrap();
     assert_eq!(cfg.node.limits.reserved_npubs, vec![phone, mac], "each own device reserved once");
     // Read-anyone with no devices: nothing to reserve, and never this node itself.
     let me = npub_of(&nsec);
     let lone = StartOptions { read_anyone: true, ..Default::default() };
-    let cfg = mesh_config(&config_yaml(&nsec, &lone).unwrap()).unwrap();
+    let cfg = mesh_config(&config_yaml(&lone).unwrap()).unwrap();
     assert!(cfg.node.limits.reserved_npubs.is_empty(), "{:?}", cfg.node.limits.reserved_npubs);
     assert!(!cfg.node.limits.reserved_npubs.contains(&me));
     // An open node (no own devices) reserves nothing.
-    let cfg = mesh_config(&config_yaml(&nsec, &StartOptions::default()).unwrap()).unwrap();
+    let cfg = mesh_config(&config_yaml(&StartOptions::default()).unwrap()).unwrap();
     assert!(cfg.node.limits.reserved_npubs.is_empty());
 }

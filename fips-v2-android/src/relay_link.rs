@@ -17,7 +17,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail, ensure};
-use fips::identity::PeerIdentity;
+use fips::fips_core::identity::PeerIdentity;
 use serde::Serialize;
 use serde_json::Value;
 use web_relay_vault::client::run_publish;
@@ -252,15 +252,14 @@ mod tests {
 
     #[test]
     fn config_has_the_seeds_and_socket_only_when_asked() {
-        let nsec = crate::generate_nsec();
-        let off = crate::config_yaml(&nsec, &crate::StartOptions::default()).unwrap();
+        let off = crate::config_yaml(&crate::StartOptions::default()).unwrap();
         let cfg: fips::Config = serde_yaml::from_str(&off).unwrap();
         assert!(!cfg.node.native_api.enabled);
         assert!(!off.contains("iris.to"), "seeds joined without public_seeds");
 
         let opts: crate::StartOptions =
             serde_json::from_value(serde_json::json!({ "public_seeds": true, "relay_socket": "/tmp/nvr-test.sock" })).unwrap();
-        let on = crate::config_yaml(&nsec, &opts).unwrap();
+        let on = crate::config_yaml(&opts).unwrap();
         let cfg: fips::Config = serde_yaml::from_str(&on).unwrap();
         assert!(cfg.node.native_api.enabled);
         assert_eq!(cfg.node.native_api.socket_path, "/tmp/nvr-test.sock");

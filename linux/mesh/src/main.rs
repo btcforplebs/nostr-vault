@@ -26,7 +26,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use fips::identity::{Identity, PeerIdentity, decode_nsec};
+use fips::Identity;
+use fips::fips_core::identity::{PeerIdentity, decode_nsec};
 use nvfips::StartOptions;
 use serde_json::{Value, json};
 
@@ -435,6 +436,34 @@ mod tests {
         for bad in ["start9.local", "192.168.4.82:8080", "127.0.0.1", "0.0.0.0"] {
             assert!(parse_lan_addrs(bad).is_err(), "{bad:?} must stop the start");
         }
+    }
+
+    /// The box's mesh npub must survive a restart, or every phone paired to
+    /// it is unpaired. Starts the real engine twice from the key file (the
+    /// path a box restart takes: mesh_nsec, then nvfips::start) and reads the
+    /// npub the running node reports. Offline: relays point at a closed
+    /// loopback port and no seeds or LAN, so nothing is published.
+    #[test]
+    fn a_restart_keeps_the_box_npub() {
+        let d = tmpdir("restart");
+        let port = std::net::UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let opts = StartOptions {
+            relays: vec!["ws://127.0.0.1:9".into()],
+            read_anyone: true,
+            udp_port: port,
+            ..StartOptions::default()
+        };
+        let mut seen = Vec::new();
+        for _ in 0..2 {
+            let nsec = mesh_nsec(&d).unwrap();
+            nvfips::start(&nsec, &opts).unwrap();
+            let status: Value = serde_json::from_str(&nvfips::status_json()).unwrap();
+            nvfips::stop();
+            seen.push((npub_of(&nsec).unwrap(), status["npub"].as_str().unwrap_or_default().to_string()));
+        }
+        assert_eq!(seen[0].1, seen[0].0, "the running node is the key file's npub");
+        assert_eq!(seen[1], seen[0], "a restart keeps the npub");
+        fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]

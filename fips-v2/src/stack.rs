@@ -5,7 +5,7 @@
 //! WebSocket client sits on either end.
 
 use anyhow::{Context, Result};
-use fips::upper::tun::TunOutboundTx;
+use fips::ipv6tun::tun::TunOutboundTx;
 use smoltcp::iface::{Config, Interface, SocketHandle, SocketSet};
 use smoltcp::phy::{Device, DeviceCapabilities, Medium, RxToken, TxToken};
 use smoltcp::socket::tcp;
