@@ -5,6 +5,7 @@ import { dashboardHref, openDashboard } from "../net/dashboard-route.js"
 import { useEffect, useState } from "preact/hooks"
 import { isFolded, onFoldedChange, unfold } from "./chrome-fold.js"
 import { useAccountSwitch } from "./AccountSwitch.jsx"
+import { DOCK_MENU_TABS, useDockMenus } from "./DockTabMenu.jsx"
 import { WOT_GLOBE } from "./wot-glyph.js"
 import "../styles/tabbar.css"
 import "../styles/chrome-fold.css"
@@ -43,13 +44,17 @@ export function TabBar({ ctx, route, pubkey }) {
   const folded = useFolded()
   // Hold the avatar (the Profile tab, or the folded bar's) for Switch Account, as on the iPhone.
   const { holdProps, menu } = useAccountSwitch(ctx)
+  // Hold Feed, Messages, WoT or Vault for that tab's places (DockTabMenu.jsx), as on the iPhone's dock. The held tabs
+  // aren't draggable: a mouse sliding off a link otherwise starts the browser's link drag, which cancels the press.
+  const dock = useDockMenus(ctx, { route, directUnread: unread > 0 })
   return (
     <nav class="tabbar" aria-label="Sections">
       <div class="tabs-full" inert={folded || undefined}>
         {TABS.map(([id, label]) => (
           <a key={id} href={`#/${id}`} class={route === id ? "tab on" : "tab"} aria-current={route === id ? "page" : undefined}
             aria-label={id === "messages" && unread > 0 ? `${label}, ${unread} unread` : id === "vault" && vaultNew > 0 ? `${label}, new activity` : undefined} onClick={id === "feed" && route === "feed" ? retapFeed : undefined}
-            {...(id === "profile" ? { ...holdProps, class: `${route === id ? "tab on" : "tab"} tab-avatar-hold` } : {})}>
+            {...(id === "profile" ? { ...holdProps, class: `${route === id ? "tab on" : "tab"} tab-avatar-hold`, draggable: false } : {})}
+            {...(DOCK_MENU_TABS.includes(id) ? { ...dock.holdFor(id), "data-dock-tab": id, draggable: false, class: `${route === id ? "tab on" : "tab"} tab-hold` } : {})}>
             {id === "profile" && pubkey
               ? <span class="tab-avatar"><Avatar pubkey={pubkey} size={24} /></span>
               : <span class="tab-icon">{ICONS[id] ?? line(<path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm-7 8a7 7 0 0 1 14 0" />)}</span>}
@@ -60,6 +65,7 @@ export function TabBar({ ctx, route, pubkey }) {
       </div>
       <FoldedBar route={route} pubkey={pubkey} unread={unread} news={news} canPost={!ctx.signer?.readOnly} inert={!folded} holdProps={holdProps} />
       {menu}
+      {dock.menu}
     </nav>
   )
 }
@@ -91,6 +97,7 @@ function useFolded() {
 
 /** Feed tapped while on the Feed, as on the iPhone: back to the top, and from the top, a refresh (FeedScreen listens). */
 function retapFeed(e) {
+  if (e.defaultPrevented) return // the click ending a hold on the tab (holdHandlers)
   e.preventDefault()
   if (scrollY > 0) scrollTo({ top: 0, behavior: "smooth" })
   else dispatchEvent(new Event("nv:feed-refresh"))

@@ -18,13 +18,13 @@ import { useBlocks } from "../components/useBlocks.js"
 import { fetchProfiles, getProfile, onProfiles } from "../net/profiles.js"
 import { DEFAULT_RELAYS, uniq } from "../net/pool.js"
 import { followsOf } from "../net/follows.js"
-import { followLists, missingLists, buildWeb, buildWebSoon, builtWeb, filterWeb, shownByKey, trustPath, layerCounts, FURTHER_CAP, EXTENDED_CAP } from "../net/wot.js"
+import { followLists, missingLists, buildWeb, buildWebSoon, builtWeb, filterWeb, shownByKey, trustPath, layerCounts, FURTHER_CAP, EXTENDED_CAP, LAYERS } from "../net/wot.js"
 import { layout, layerFaceCandidates, pictured, LAYER_FACES, RING_FACES } from "../net/wot-globe.js"
 import { WotGlobe } from "./WotGlobe.jsx"
 import { TrustCard } from "./WotCard.jsx"
 import { LayerMenu, WotToolbar } from "./WotTopBar.jsx"
 import { WotSearch } from "./WotSearch.jsx"
-import { spendFind } from "./wot-find.js"
+import { spendFind, spendLayer, noteWotLayer } from "./wot-find.js"
 import { WotMyWeb, WotGlobeIcon } from "./WotMyWeb.jsx"
 import { WotList } from "./WotList.jsx"
 import { fetchPersonLists } from "../net/person.js"
@@ -34,7 +34,7 @@ import { NuclearPanel } from "./WotNuclear.jsx"
 import { useWotOuter } from "./useWotOuter.js"
 import { chainLinks } from "../net/globe-chain.js"
 import { rankCopyFor } from "../net/rank-copy-store.js"
-import { hopOf, globeLayerOf, isLocked, hopCounts, LOCKED_LINE } from "../net/wot-hop-layers.js"
+import { hopOf, globeLayerOf, isLocked, hopCounts, LOCKED_LINE, HOP_LAYERS } from "../net/wot-hop-layers.js"
 
 if (import.meta.env) import("../styles/wot.css")
 
@@ -52,7 +52,9 @@ export function WotScreen({ ctx, pubkey }) {
   const { blocked } = useBlocks(ctx)
   const [lists, setLists] = useState(null) // Map once the follows' lists are in
   const [status, setStatus] = useState("")
-  const [layer, setLayer] = useState("everyone") // the layer menu (wot.js LAYERS)
+  // The layer menu (wot.js LAYERS); #/wot?layer=<id> (the dock's hold menu) opens on that one.
+  const [layer, setLayer] = useState(() => layerAsked() ?? "everyone")
+  useEffect(() => noteWotLayer(layer), [layer])
   const [followsBackOn, setFollowsBackOn] = useState(false) // the Follow you back filter
   const [note, setNote] = useState("") // the filter's passing note
   const [picked, setPicked] = useState(null) // pubkey of the open trust card
@@ -128,6 +130,8 @@ export function WotScreen({ ctx, pubkey }) {
   }, [pubkey, theirWeb, nuking, me])
   // Already open: "/" or an old #/search link again. After the effect above, so the search it asks for stays open.
   useEffect(() => { if (spendFind()) { setSearchOpen(true); setPicked(null) } }) // the app redraws this screen on every address change
+  // Already open: a layer picked from the dock's hold menu.
+  useEffect(() => { const l = layerAsked(); if (l) { setLayer(l); setSearchOpen(false); setPicked(null) } })
   const goTo = pk => { location.hash = pk === me ? "#/wot" : theirWebHash(pk) }
   const seeTheirWeb = pk => { setPicked(null); stepping.current = pk; goTo(pk) }
 
@@ -266,4 +270,10 @@ export function WotScreen({ ctx, pubkey }) {
         onFollowsBack={() => { setMyWebOpen(false); if (!followsBackOn) flipFollowsBack() }} />}
     </main>
   )
+}
+
+/** #/wot?layer=<id> spent from the address: the id when it is one of the picker's layers, else null. */
+function layerAsked() {
+  const id = spendLayer()
+  return id && [...LAYERS, ...HOP_LAYERS].some(([k]) => k === id) ? id : null
 }

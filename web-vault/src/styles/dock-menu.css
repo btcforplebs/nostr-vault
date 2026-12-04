@@ -1,0 +1,12 @@
+/* The tab bar's hold-and-slide menus (components/DockTabMenu.jsx). The look is the avatar's menu (.account-switch in
+   account-switch.css); this lines it up with its tab and adds the rows' red dots. */
+.dock-menu { width: min(260px, calc(100vw - 24px)); max-height: calc(100dvh - var(--tabbar-h) - var(--tabbar-gap) - 40px - env(safe-area-inset-bottom)); overflow-y: auto; }
+.dock-menu [role=menuitemradio], .dock-menu [role=menuitem] { min-height: 44px; }
+.dock-menu-name { flex: 1; min-width: 0; }
+.dock-menu-row.on .account-switch-icon { color: var(--accent-text); }
+.dock-menu-row.held-over .account-switch-icon { color: inherit; }
+/* A row with something unread (a group, DM, new Vault activity): the tab's red dot. */
+.dock-menu-dot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--danger); }
+.dock-menu-row.held-over .dock-menu-dot { box-shadow: 0 0 0 2px var(--on-accent); }
+/* As the avatar: a long press opens the menu, not iOS Safari's link preview, and a slide doesn't scroll the page. */
+.tab-hold { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; touch-action: none; }
