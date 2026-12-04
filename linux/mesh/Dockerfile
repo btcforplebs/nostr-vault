@@ -14,6 +14,7 @@ WORKDIR /src
 # Only what the build reads (see Dockerfile.dockerignore).
 COPY fips-v2/src/stack.rs fips-v2/src/stack.rs
 COPY web-relay-vault web-relay-vault
+COPY third_party/nvpn-fips-tcp third_party/nvpn-fips-tcp
 COPY fips-v2-android fips-v2-android
 COPY linux/mesh linux/mesh
 WORKDIR /src/linux/mesh

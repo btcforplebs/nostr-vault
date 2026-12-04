@@ -17,8 +17,10 @@ default = ["native"]
 native = ["dep:fips"]
 
 [dependencies]
-# Pinned: the TS ⇄ Rust interop run (24/24) was against 0.2.5.
-nvpn-fips-tcp = "=0.2.5"
+# Vendored 0.2.5 (third_party/nvpn-fips-tcp, 0BSD, no deps) so a yank or
+# re-publish on crates.io cannot change the build. The TS ⇄ Rust interop run
+# (24/24) was against 0.2.5; keep @fips/tcp in web-relay at the same version.
+nvpn-fips-tcp = { path = "../third_party/nvpn-fips-tcp", version = "=0.2.5" }
 serde_json = "1"
 # Same rev as fips-v2-android, so the app links one fips.
 fips = { package = "fips-mesh", git = "https://github.com/btcforplebs/fips", rev = "cc48a46c", optional = true }

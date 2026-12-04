@@ -1,5 +1,6 @@
 # nv-mesh: the FIPS mesh engine the Mac app runs (fips-v2-android, lib nvfips), as its own process next to havend.
-# Same sources as linux/mesh/Dockerfile: linux/mesh, fips-v2-android, web-relay-vault and fips-v2/src/stack.rs.
+# Same sources as linux/mesh/Dockerfile: linux/mesh, fips-v2-android, web-relay-vault,
+# third_party/nvpn-fips-tcp and fips-v2/src/stack.rs.
 # fips links nftables (rustables, through bindgen) and BlueZ over D-Bus (bluer).
 {
   lib,

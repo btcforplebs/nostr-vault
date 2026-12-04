@@ -41,6 +41,7 @@ fi
 # Same inputs as build_fips_ios.sh.
 CHECKSUM=$(cd "$PROJECT_DIR/.." && cat fips-v2-android/Cargo.toml fips-v2-android/Cargo.lock \
     fips-v2-android/src/*.rs fips-v2/src/stack.rs web-relay-vault/Cargo.toml web-relay-vault/src/*.rs \
+    third_party/nvpn-fips-tcp/Cargo.toml third_party/nvpn-fips-tcp/src/*.rs \
     | shasum -a 256 | awk '{print $1}')
 export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-14.0}"
 KEY="${CHECKSUM}-${TARGETS[*]}-${MACOSX_DEPLOYMENT_TARGET}"

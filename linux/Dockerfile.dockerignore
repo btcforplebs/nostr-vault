@@ -6,6 +6,7 @@
 !web-vault
 !fips-v2/src/stack.rs
 !web-relay-vault
+!third_party/nvpn-fips-tcp
 !fips-v2-android
 !linux/mesh
 !linux/supervise.sh
