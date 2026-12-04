@@ -8,11 +8,11 @@
   "h1": "Your <span>web of trust</span>",
   "lede": "See who is in your web, why, and keep spam out of your vault, notifications and feeds.",
   "description": "Nostr Vault lets in only people your follows follow. Explore your web on the WoT globe, see trust paths, rebuild your web, and block or nuclear unfollow people.",
-  "checked": "Nostr Vault 3.3.1 (iPhone, iPad, Mac 70; Android 131) and the web app, December 2026",
+  "checked": "Nostr Vault 3.3.2 (iPhone, iPad, Mac 92; Android 141) and the web app, December 2026",
   "labels": {
-    "ios": ["WoT", "Web of Trust", "Everyone", "Following", "Vouched", "Hop 3", "Needs a desktop Vault", "A desktop Vault unlocks the far rings", "Found by your desktop Vault", "Pair a desktop Vault to see distant connections", "Not now", "Rebuild your web", "Talk with you", "Follow you back", "Find someone", "My Web", "See their web", "Open in WoT", "Profile", "Who Can Reach You", "Follow Distance", "Minimum Followers", "Refresh Trust List", "Your Web of Trust", "New in your web", "Who you can see", "With you", "Upkeep", "Plebs vs Zombies", "Outside your web", "Live stars", "Friends of friends", "Likes, reposts and zaps", "Reach", "Your web", "Your web + a few one hop out", "Nuclear unfollow", "Private block", "Show list", "Undo", "Blocked", "Block privately", "Public", "Private"],
-    "android": ["WoT", "Everyone", "Following", "Vouched", "Further out", "Hop 3", "Needs a desktop Vault", "A desktop Vault unlocks the far rings", "Found by your desktop Vault", "Not now", "Rebuild your web", "Find someone", "My Web", "See their web", "Who Can Reach You", "Follow Distance", "Minimum Followers", "Refresh Trust List", "Your Web of Trust", "New in your web", "Who you can see", "With you", "Upkeep", "Outside your web", "Live stars", "Friends of friends", "Likes, reposts and zaps", "Nuclear unfollow", "Private block", "Blocked", "Block privately", "Public", "Private"],
-    "web": ["WoT", "Web of Trust", "Globe", "Everyone", "Following", "Vouched", "Further out", "Find someone", "Follow you back", "My Web", "See their web", "Rebuild your web", "Reach", "Your web", "+ a few one hop out", "Nuclear unfollow", "Private block", "Blocked", "Block privately", "Who Can Reach You", "Minimum Followers", "Refresh Trust List", "Show anyway", "Follower Counts from Vertex"]
+    "ios": ["WoT", "Web of Trust", "Everyone", "Following", "Hop 2", "Hop 3", "Needs a desktop Vault", "A desktop Vault unlocks the far rings", "Found by your desktop Vault", "Pair a desktop Vault to see distant connections", "Not now", "Rebuild your web", "Talk with you", "Follow you back", "Find someone", "My Web", "See their web", "Open in WoT", "Profile", "Who Can Reach You", "Follow Distance", "Minimum Followers", "Refresh Trust List", "Your Web of Trust", "New in your web", "Who you can see", "With you", "Upkeep", "Plebs vs Zombies", "Outside your web", "Live stars", "Friends of friends", "Likes, reposts and zaps", "Reach", "Your web", "Your web + a few one hop out", "Nuclear unfollow", "Private block", "Show list", "Undo", "Blocked", "Block privately", "Public", "Private"],
+    "android": ["WoT", "Everyone", "Following", "Hop 2", "Hop 3", "Needs a desktop Vault", "A desktop Vault unlocks the far rings", "Found by your desktop Vault", "Not now", "Rebuild your web", "Find someone", "My Web", "See their web", "Who Can Reach You", "Follow Distance", "Minimum Followers", "Refresh Trust List", "Your Web of Trust", "New in your web", "Who you can see", "With you", "Upkeep", "Outside your web", "Live stars", "Friends of friends", "Likes, reposts and zaps", "Nuclear unfollow", "Private block", "Blocked", "Block privately", "Public", "Private"],
+    "web": ["WoT", "Web of Trust", "Globe", "Everyone", "Following", "Hop 2", "Search people, notes, hashtags...", "Follow you back", "My Web", "See their web", "Rebuild your web", "Reach", "Your web", "+ a few one hop out", "Nuclear unfollow", "Private block", "Blocked", "Block privately", "Who Can Reach You", "Minimum Followers", "Refresh Trust List", "Show anyway", "Follower Counts from Vertex"]
   }
 }
 -->
@@ -53,13 +53,14 @@
     next, and everyone else in a faint outer shell. Each person always sits in the same spot (set by their key).</p>
 <ul>
     <li><strong>Layers.</strong> The menu at the top left picks <strong>Everyone</strong>,
-        <strong>Following</strong> or <strong>Vouched</strong> (Hop 2), each with a count, or
+        <strong>Following</strong> or <strong>Hop 2</strong> (the Vouched people), each with a count, or
         <strong>Hop 3</strong>, <strong>Hop 4</strong> and <strong>Hop 5</strong> (<a href="#far-rings">the far
-        rings</a>). Vouched appears once your vault has counted your web. (All apps; the web also has
-        <strong>Further out</strong>.)</li>
+        rings</a>). Hop 2 appears once your vault has counted your web. (All apps, the web too since 3.3.2.) Hold the
+        WoT tab, or slide up from it, for the same layers plus <strong>Search</strong>.</li>
     <li><strong>Filters.</strong> <strong>Talk with you</strong>: people you've replied to, reposted, liked or
         zapped, or who did that to you. <strong>Follow you back</strong>: follows who follow you.</li>
-    <li><strong>Find someone.</strong> Tap the magnifier and type a name. Your follows come first, then your web,
+    <li><strong>Find someone.</strong> Search lives on the WoT tab since 3.3.2. Tap the magnifier and type a name;
+        it also finds posts and hashtags, and leaves out your own notes (search those from the Vault). Your follows come first, then your web,
         then everyone else.</li>
     <li><strong>Live stars.</strong> New posts from your web fly in as stars. From further out, only zaps fly.
         Blocked and muted people never fly. Switches in My Web: <strong>Live stars</strong>, <strong>Friends of friends</strong> and <strong>Likes, reposts and zaps</strong> (Mac: the antenna menu in the WoT bar).
@@ -140,7 +141,8 @@
         profile. On the web, a profile of someone outside your web hides their notes and media until you tap
         <strong>Show anyway</strong>, and <span class="path">Settings &rarr; Appearance &rarr; Follower Counts from
         Vertex</span> (off by default) shows the count across the network instead.
-        <strong>Coming soon</strong> on iPhone, iPad, Mac and Android: that network count. <a class="inline" href="/docs/beta/">Try it in the beta</a>.</li>
+        Android has that switch too since 3.3.2; iPhone, iPad and Mac in the
+        <a class="inline" href="/docs/beta/">TestFlight beta</a>.</li>
     <li><strong>Search.</strong> Your follows and your web rank first. Results from outside fold under one line at
         the end.</li>
     <li><strong>Mesh photos.</strong> Photos load over the mesh only from people you follow.</li>
@@ -193,7 +195,7 @@
 <ul>
     <li><strong>iPhone, iPad and Android</strong> have everything on this page.</li>
     <li><strong>The web app</strong> has a WoT tab with the <strong>Globe</strong>, the Everyone, Following,
-        Vouched and Further out layers, <strong>Find someone</strong>, <strong>Follow you back</strong>, trust
+        Hop 2 and Hop 3 to 5 layers, search, <strong>Follow you back</strong>, trust
         cards with <strong>See their web</strong>, and <strong>My Web</strong> with <strong>Rebuild your web</strong>.
         It builds your web in the browser, so it has no Talk with you filter and no Follow Distance. Notifications
         fold outside likes and reposts under one "Show N from outside your web" line, and search folds outside

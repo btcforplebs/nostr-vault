@@ -6,14 +6,14 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Beta: try new features early — Nostr Vault Docs</title>
-    <meta name="description" content="How to join the Nostr Vault beta on TestFlight for iPhone, iPad and Mac, how to get an Android test build, and which features are being tested: the new Relays page, Podcasts, group voice rooms, several photos in one message, post style and Vertex follower counts.">
+    <meta name="description" content="How to join the Nostr Vault 3.3.2 beta on TestFlight for iPhone, iPad and Mac, and which features it brings: groups with one-tap join, the Messages tab, the new Relays page, Podcasts, group voice rooms, several photos in one message, post style and Vertex follower counts. Android has them in 3.3.2.">
     <link rel="canonical" href="https://nostrvault.app/docs/beta/">
     <meta name="theme-color" content="#000000">
     <meta property="og:type" content="article">
     <meta property="og:site_name" content="Nostr Vault">
     <meta property="og:url" content="https://nostrvault.app/docs/beta/">
     <meta property="og:title" content="Beta: try new features early — Nostr Vault Docs">
-    <meta property="og:description" content="How to join the Nostr Vault beta on TestFlight for iPhone, iPad and Mac, how to get an Android test build, and which features are being tested: the new Relays page, Podcasts, group voice rooms, several photos in one message, post style and Vertex follower counts.">
+    <meta property="og:description" content="How to join the Nostr Vault 3.3.2 beta on TestFlight for iPhone, iPad and Mac, and which features it brings: groups with one-tap join, the Messages tab, the new Relays page, Podcasts, group voice rooms, several photos in one message, post style and Vertex follower counts. Android has them in 3.3.2.">
     <meta property="og:image" content="https://nostrvault.app/assets/og-image.jpg">
     <meta name="twitter:card" content="summary_large_image">
     <link rel="icon" type="image/png" href="/assets/haven_icon.png">
@@ -167,36 +167,51 @@
                 <p>The beta installs over the App Store app and keeps your accounts and vault. To leave, delete the app and install
                     it again from the App Store.</p>
                 <div class="note">
-                    <p>Right now the TestFlight build is 3.3.1 (70), the same as the App Store. The features below arrive with the
-                        next TestFlight build. TestFlight shows a notice when it's ready.</p>
+                    <p>Right now the TestFlight build is 3.3.2 (92), with every feature below. The App Store has 3.3.1 (70) until
+                        Apple approves 3.3.2. People outside the team get the build once Apple's beta review passes; TestFlight shows
+                        a notice when it's ready.</p>
                 </div>
                 </section>
 
                 <section id="android">
                 <h2 id="android-test-build">Android test build</h2>
-                <p>There is no Android test build out right now. When there is one, this page links to it. Until then, Android
-                    gets these features in the next release on Zapstore and
-                    <a href="https://github.com/btcforplebs/nostr-vault/releases">GitHub</a>
+                <p>Android doesn't need a test build for these: they are all in <strong>Android 3.3.2 (141)</strong>, out now on
+                    Zapstore and <a href="https://github.com/btcforplebs/nostr-vault/releases/tag/v3.3.2-b141">GitHub</a>
                     (see <a class="inline" href="/docs/start/android/">Get started on Android</a>).</p>
                 <p>Linux gets the web app's features with its next release; there is no Linux test build.</p>
                 </section>
 
                 <section id="features">
                 <h2 id="what-s-being-tested">What's being tested</h2>
-                <p>"Web" means the web app has it now. "Beta" means it's in testing on that platform.</p>
+                <p>"Beta" means it's in the TestFlight beta. "3.3.2" means it's in the Android 3.3.2 release. "Web" means the web
+                    app has it now.</p>
                 <div class="docs-table-wrap"><table>
                     <thead>
                         <tr><th>Feature</th><th>iPhone and iPad</th><th>Mac</th><th>Android</th><th>Web</th></tr>
                     </thead>
                     <tbody>
-                        <tr><td><a class="inline" href="#relays">New Relays page</a></td><td>Beta</td><td>Beta</td><td>Beta</td><td>Web</td></tr>
-                        <tr><td><a class="inline" href="#podcasts">Podcasts</a></td><td>Beta</td><td>Beta</td><td>Beta</td><td>Web</td></tr>
-                        <tr><td><a class="inline" href="#calls">Group voice rooms</a></td><td>Beta</td><td>Beta</td><td>Beta</td><td>Web</td></tr>
-                        <tr><td><a class="inline" href="#photos">Several photos in one message</a></td><td>Beta</td><td>Beta</td><td>Beta</td><td>Web</td></tr>
-                        <tr><td><a class="inline" href="#post-style">Post style</a></td><td>Beta</td><td>Beta</td><td>Beta</td><td>Web</td></tr>
-                        <tr><td><a class="inline" href="#vertex">Follower counts from Vertex</a></td><td>Beta</td><td>Beta</td><td>Beta</td><td>Web</td></tr>
+                        <tr><td><a class="inline" href="#groups">Groups and one-tap join</a></td><td>Beta</td><td>Beta</td><td>3.3.2</td><td>Web</td></tr>
+                        <tr><td><a class="inline" href="#messages-tab">Messages tab and dock menus</a></td><td>Beta</td><td>Beta</td><td>3.3.2</td><td>Web</td></tr>
+                        <tr><td><a class="inline" href="#relays">New Relays page</a></td><td>Beta</td><td>Beta</td><td>3.3.2</td><td>Web</td></tr>
+                        <tr><td><a class="inline" href="#podcasts">Podcasts</a></td><td>Beta</td><td>Beta</td><td>3.3.2</td><td>Web</td></tr>
+                        <tr><td><a class="inline" href="#calls">Group voice rooms</a></td><td>Beta</td><td>Beta</td><td>3.3.2</td><td>Web</td></tr>
+                        <tr><td><a class="inline" href="#photos">Several photos in one message</a></td><td>Beta</td><td>Beta</td><td>3.3.2</td><td>Web</td></tr>
+                        <tr><td><a class="inline" href="#post-style">Post style</a></td><td>Beta</td><td>Beta</td><td>3.3.2</td><td>Web</td></tr>
+                        <tr><td><a class="inline" href="#vertex">Follower counts from Vertex</a></td><td>Beta</td><td>Beta</td><td>3.3.2</td><td>Web</td></tr>
                     </tbody>
                 </table></div>
+
+                <h3 id="groups">Groups and one-tap join</h3>
+                <p>Group chats on a relay (NIP-29), under <strong>Messages &rarr; Groups</strong>. A group link opens a preview with
+                    one <strong>Join</strong>; closed groups take <strong>Join with code</strong> or <strong>Request to join</strong>.
+                    <strong>Share group</strong> shares a <code>nostrvault.app/g/</code> link. <strong>Create a group</strong> and the
+                    admin tools are in the apps too. See <a class="inline" href="/docs/messages/#groups">Groups</a>.</p>
+
+                <h3 id="messages-tab">Messages tab and dock menus</h3>
+                <p>Messages takes the Search tab's place in the dock, with a <strong>Direct</strong> | <strong>Groups</strong> picker.
+                    Search moves to the WoT tab, and Live now is gone. Hold the Messages or WoT tab, or slide up from it, for a menu:
+                    DMs or a group, or a WoT layer or Search. See <a class="inline" href="/docs/messages/#where">Where your messages
+                    are</a>.</p>
 
                 <h3 id="relays">New Relays page</h3>
                 <p>Each relay in <span class="path">Settings &rarr; Relays</span> gets a status dot (green online, yellow slow or
@@ -233,7 +248,8 @@
 
                 <section id="ships">
                 <h2 id="when-a-feature-ships">When a feature ships</h2>
-                <p>When a feature reaches the App Store and Zapstore, it leaves this page. Its steps move into the main docs and
+                <p>When a feature reaches the App Store and Zapstore, it leaves this page. (Android's 3.3.2 already carries all of
+                    the above, so this page stays until the App Store has 3.3.2.) Its steps move into the main docs and
                     it's listed in <a class="inline" href="/docs/whats-new/">What's new</a>. Plans further out are on the
                     <a class="inline" href="/docs/roadmap/">Roadmap</a>.</p>
                 </section>
