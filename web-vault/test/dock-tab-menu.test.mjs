@@ -64,9 +64,9 @@ test("WoT: the offered layers, then Search last (on top) with a line under it", 
 
 test("WoT: greyed hops are left out; a desktop rank's rings unlock theirs", () => {
   const none = offeredLayers({ source: "invite", rings: [{ hop: 3 }, { hop: 4 }, { hop: 5 }] })
-  assert.deepEqual(none.map(([id]) => id), ["everyone", "following", "close", "furtherOut"])
+  assert.deepEqual(none.map(([id]) => id), ["everyone", "following", "close"])
   const ranked = offeredLayers({ source: "ranked", rings: [{ hop: 3 }, { hop: 4 }] })
-  assert.deepEqual(ranked.map(([id]) => id), ["everyone", "following", "close", "furtherOut", "hop3", "hop4"])
+  assert.deepEqual(ranked.map(([id]) => id), ["everyone", "following", "close", "hop3", "hop4"])
 })
 
 test("Vault: Vault first, then its lists, Bookmarks, Emoji and Notifications; the page shown ticked, Vault dotted on news", () => {

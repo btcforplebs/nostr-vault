@@ -137,7 +137,7 @@ test("the trust path, word for word the iPhone's TrustPathText, bridges sorted b
 })
 
 test("the layer picker: the iPhone's names, counts never counting you, and the globe's weights", () => {
-  assert.deepEqual(LAYERS.map(([id, title]) => [id, title]), [["everyone", "Everyone"], ["following", "Following"], ["close", "Vouched"], ["furtherOut", "Further out"]])
+  assert.deepEqual(LAYERS.map(([id, title]) => [id, title]), [["everyone", "Everyone"], ["following", "Following"], ["close", "Hop 2"]])
   const follows = Array.from({ length: 10 }, (_, i) => hex("1", i))
   const lists = new Map(follows.map((f, i) => [f, list(f, [hex("2"), ME, ...(i === 0 ? [hex("3"), hex("4")] : [])])]))
   const web = buildWeb(ME, follows, lists)

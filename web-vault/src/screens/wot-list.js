@@ -17,7 +17,7 @@ export function listPeople(web, layer = "everyone", lit = null) {
 
 /** A row's second line: where they sit, and how many of your follows follow them. */
 export function rowLine({ layer, links }) {
-  const where = layer === "follow" ? "You follow them" : layer === "extended" ? "Vouched" : "Further out"
+  const where = layer === "follow" ? "You follow them" : "Hop 2"
   return links ? `${where} · followed by ${links.toLocaleString()} you follow` : where
 }
 

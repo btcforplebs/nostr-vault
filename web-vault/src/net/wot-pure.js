@@ -41,7 +41,7 @@ function bridgeNames(path, name) {
 }
 
 /** The WoT tab's layer picker, the iPhone's names (TrustMap.Layer): [id, title, the web's layer it shows]. */
-export const LAYERS = [["everyone", "Everyone", null], ["following", "Following", "follow"], ["close", "Vouched", "extended"], ["furtherOut", "Further out", "further"]]
+export const LAYERS = [["everyone", "Everyone", null], ["following", "Following", "follow"], ["close", "Hop 2", "extended"]]
 
 /** People in each layer, never counting you (TrustMap.layerCounts): { everyone, following, close, furtherOut }. */
 export function layerCounts(web) {
