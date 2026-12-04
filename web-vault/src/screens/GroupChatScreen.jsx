@@ -8,6 +8,8 @@ import { NoteText } from "../components/NoteText.jsx"
 import { ago } from "../components/time.js"
 import { GroupFace, rowLine, useGroups } from "../components/GroupsSection.jsx"
 import { GroupInfo } from "../components/GroupInfo.jsx"
+import { GroupPreview } from "../components/GroupPreview.jsx"
+import { parseHash } from "../desktop/routes.js"
 import { DeleteMessageButton } from "../components/GroupAdminTools.jsx"
 import { isGroupAdmin } from "../net/group-admin.js"
 import { GroupPresenceStrip, GroupVoiceJoin } from "../components/GroupVoiceBar.jsx"
@@ -16,7 +18,7 @@ import { getProfile } from "../net/profiles.js"
 import { preparePhoto } from "../net/dm-photo.js"
 import { sendGroupPhoto } from "../net/group-photo.js"
 import { GroupVoiceRoom } from "./GroupVoiceRoom.jsx"
-import { discardGroupMessage, reactInGroup, removeGroupReaction, retryGroupMessage, sendGroupMessage } from "../net/groups.js"
+import { discardGroupMessage, previewGroup, reactInGroup, removeGroupReaction, retryGroupMessage, sendGroupMessage } from "../net/groups.js"
 import { groupHost, groupKey } from "../net/group-ref.js"
 import { backToMessages } from "./ConversationScreen.jsx"
 import { markGroupSeen } from "../components/MessagesTabs.jsx"
@@ -42,6 +44,9 @@ export function refOfKey(key) {
   const i = String(key ?? "").lastIndexOf("'")
   return i > 0 ? { relay: key.slice(0, i), id: key.slice(i + 1) } : null
 }
+
+/** An invite's code riding on the group's address (#/group/<key>?code=…, or ?group=…&code=… beside Messages). */
+export const inviteCodeOf = hash => (parseHash(hash).params.get("code") ?? "").trim().slice(0, 200)
 
 /** The chat's rows: the group's messages, then yours the relay hasn't taken yet (sending or failed), oldest first. */
 export function chatRows(st, outgoing, ref) {
@@ -82,9 +87,11 @@ export function GroupChatScreen({ ctx, groupKey: key }) {
     if (!wanted.length || !ctx.vault) return
     fetchProfiles(ctx.vault, wanted, uniq([...(ctx.account?.relays?.read ?? []), ...DEFAULT_RELAYS, ...PROFILE_RELAYS])).catch(() => {})
   }, [key, wanted.join()])
+  const inGroup = !!ref && g.entries.some(e => groupKey(e.ref) === groupKey(ref))
+  // Not in it: the group's details are read while this page is open (previewGroup signs and publishes nothing).
+  useEffect(() => (ref && !inGroup && g.me ? previewGroup(ref) : undefined), [key, inGroup, g.me])
   if (!ref) return <main class="screen"><p class="status-line error">That isn't a group address.</p></main>
 
-  const inGroup = g.entries.some(e => groupKey(e.ref) === groupKey(ref))
   const admin = inGroup && g.canSign && isGroupAdmin(st, ctx.session.pubkey)
   const name = st?.info?.name ?? g.entries.find(e => groupKey(e.ref) === groupKey(ref))?.name ?? ref.id
   const follows = new Set(ctx.account?.follows ?? [])
@@ -136,13 +143,13 @@ export function GroupChatScreen({ ctx, groupKey: key }) {
       <header class="screen-head">
         <button class="small group-back" onClick={() => backToMessages()}>Back</button>
         <h2 class="dm-title"><GroupFace name={name} picture={st?.info?.picture} size={24} /><span class="group-name">{name}</span></h2>
-        <span class="group-head-actions">
+        {inGroup && <span class="group-head-actions">
           {!info && !voice && <GroupVoiceJoin st={st} groupRef={ref} canSign={g.canSign} onOpen={() => setVoice(true)} />}
           <button type="button" class="small" aria-pressed={info} onClick={() => setInfo(!info)}>{info ? "Chat" : "Info"}</button>
-        </span>
+        </span>}
       </header>
       {line.trouble && <div class="status-line error" role="alert">{line.text}</div>}
-      {!inGroup && <div class="status-line">You're not in this group. Join it from Messages › Join a group to send.</div>}
+      {!inGroup ? <GroupPreview ctx={ctx} groupRef={ref} st={st} g={g} code={inviteCodeOf(location.hash)} /> : <>
       {!info && !voice && <GroupPresenceStrip st={st} groupRef={ref} active={active} onOpen={() => setVoice(true)} load={pk => follows.has(pk)} nameOf={nameOf} />}
       {voice && !info ? <GroupVoiceRoom ctx={ctx} groupRef={ref} name={name} onClose={() => setVoice(false)} /> : info ? <GroupInfo ctx={ctx} groupRef={ref} st={st} inGroup={inGroup} canSign={g.canSign} onLeft={() => backToMessages()} /> : <>
         <div class="dm-thread">
@@ -192,6 +199,7 @@ export function GroupChatScreen({ ctx, groupKey: key }) {
           </form>
         )}
         {inGroup && !g.canSign && <p class="status-line muted small">This account can only read groups.</p>}
+      </>}
       </>}
     </main>
   )

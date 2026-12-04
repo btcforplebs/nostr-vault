@@ -103,6 +103,8 @@ function fresh(me) {
     me, ctx: null, gen: 0, entries: [], groups: new Map(), outgoing: new Map(), relayErrors: new Map(), listLoaded: false,
     published: null, listChecked: false, reading: null, joining: new Map(), pending: new Set(), store: null,
     signers: new Map(), // relay url -> the pubkey its group events must be signed with (relaySigner)
+    previews: new Map(), // group key -> { ref, n }: a group page open for a group we're not in (previewGroup)
+    requests: new Map(), // group key -> { ref, name, at }: a join the relay took but no admin has approved yet
   }
 }
 const links = new Map() // relay url -> { url, relay, subs: Map(key -> { filters, role, ref, sub }), attempt, timer, opening, closed }
@@ -125,7 +127,7 @@ export const groupRefOptions = () => opts()
 export function getGroups() {
   return {
     me: S.me, entries: S.entries, listLoaded: S.listLoaded, canSign: canSign(),
-    groups: S.groups, outgoing: [...S.outgoing.values()],
+    groups: S.groups, outgoing: [...S.outgoing.values()], requests: [...S.requests.values()],
     relay: url => {
       const l = links.get(url)
       if (l?.relay?.connected) return { state: "connected" }
@@ -178,6 +180,8 @@ function load(pk, ctx) {
   updateRelayKeys()
   if (pk) {
     S.store = loadGroupStore(pk, opts())
+    S.requests = loadRequests(pk)
+    for (const r of S.requests.values()) watchRequest(r)
     apply(S.store.shown)
     if (ctx?.account) refreshList()
   }
@@ -227,10 +231,10 @@ function apply(next) {
   S.entries = next
   if (S.store) { S.store.setShown(next); saveGroupStore(S.me, S.store) }
   const wanted = new Set(next.map(e => groupKey(e.ref)))
-  const joiningKeys = new Set([...S.joining.values()].flatMap(j => j.keys))
+  const kept = new Set([...[...S.joining.values()].flatMap(j => j.keys), ...S.previews.keys(), ...S.requests.keys()])
   for (const l of [...links.values()]) {
     for (const [key, s] of [...l.subs]) {
-      if (s.role === "joinWatch" || wanted.has(groupKey(s.ref)) || joiningKeys.has(groupKey(s.ref))) continue
+      if (s.role === "joinWatch" || s.role === "requestWatch" || wanted.has(groupKey(s.ref)) || kept.has(groupKey(s.ref))) continue
       unsubscribe(l, key)
       S.groups.delete(groupKey(s.ref))
     }
@@ -397,9 +401,10 @@ function closeIdleLinks() {
   }
 }
 
-/** The relays the account may sign in to for groups: its rows and joins in progress. */
+/** The relays the account may sign in to for groups: its rows, joins in progress and requests waiting for an admin
+ *  (each one a relay the user tapped Join or Request on). A group only previewed is never signed in to. */
 function updateRelayKeys() {
-  setGroupRelays(S.me, [...S.entries.map(e => e.ref.relay), ...S.joining.keys()])
+  setGroupRelays(S.me, [...S.entries.map(e => e.ref.relay), ...S.joining.keys(), ...[...S.requests.values()].map(r => r.ref.relay)])
 }
 
 /**
@@ -655,7 +660,10 @@ export async function joinGroup(given, code) {
     const stepped = s => s && (s === "joined" || s === "failed") ? { state: s, reason: machine.reason } : null
     result = await run(url, ev, groupTimings.join, {
       answered: r => stepped(machine.answered(r, ref)),
-      expire: () => stepped(machine.expire(!relayKnown(url))) ?? { state: "failed", reason: TIMED_OUT },
+      // Taken but not approved yet (a closed group, Logen's call 12-04): kept as a request, not a failure, when the relay
+      // named its key (only then can its 9000 or 39002 turn the request into the group later).
+      expire: () => machine.state === "requested" && relayKnown(url) ? { state: "requested", reason: "" }
+        : stepped(machine.expire(!relayKnown(url))) ?? { state: "failed", reason: TIMED_OUT },
       settled: p => { p.ref = ref; p.member = () => p.step(stepped(machine.memberConfirmed())) },
     })
   }
@@ -664,11 +672,13 @@ export async function joinGroup(given, code) {
   j.n--; j.keys.splice(j.keys.indexOf(k), 1)
   if (!j.n) S.joining.delete(url)
   if (result.state === "joined") {
+    dropRequest(k)
     S.store.joined({ ref, name: group(ref).info?.name ?? null })
     saveGroupStore(S.me, S.store)
     reopen(ref)
     writeList()
   }
+  if (result.state === "requested") addRequest({ ref, name: group(ref).info?.name ?? null, at: ev.created_at })
   apply(S.store.shown)
   return result
 }
@@ -676,7 +686,111 @@ export async function joinGroup(given, code) {
 /** A 9000 naming us, or a 39002 listing us: a join waiting on it is done. */
 function confirmJoins(ev, ref) {
   if (!confirmsMember(ev, ref, S.me)) return
-  for (const p of [...S.pending]) if (p.member && groupKey(p.ref) === groupKey(ref)) p.member()
+  const k = groupKey(ref), joining = [...S.pending].filter(p => p.member && groupKey(p.ref) === k)
+  for (const p of joining) p.member()
+  // A request an admin has now approved (no join of ours is deciding it right now): it becomes the group.
+  const r = S.requests.get(k), gen = S.gen
+  if (r && !joining.length) queueMicrotask(() => { if (gen === S.gen && S.requests.get(k) === r) approved(r) })
+}
+
+// ---- Requests waiting for an admin (Logen 12-04: a closed group's request stays as "Requested") ----
+// Kept in this browser only, never in the 10009: it isn't membership. Each one watches the relay for the 9000 (or a
+// 39002) that adds us, from a little before the request, so an approval while the page was closed is found too.
+
+const REQUESTS_KEY = pk => `nv-group-requests-v1:${pk}`
+function loadRequests(pk) {
+  const out = new Map()
+  try {
+    for (const r of JSON.parse(globalThis.localStorage?.getItem(REQUESTS_KEY(pk)) || "[]")) {
+      const c = groupRef(r?.relay, r?.id, opts())
+      if (c.ref && Number.isFinite(r.at)) out.set(groupKey(c.ref), { ref: c.ref, name: typeof r.name === "string" ? r.name : null, at: r.at })
+    }
+  } catch {}
+  return out
+}
+function saveRequests() {
+  if (!S.me) return
+  try { globalThis.localStorage?.setItem(REQUESTS_KEY(S.me), JSON.stringify([...S.requests.values()].map(r => ({ relay: r.ref.relay, id: r.ref.id, name: r.name, at: r.at })))) } catch {}
+}
+function watchRequest(r) {
+  const l = linkFor(r.ref.relay), k = groupKey(r.ref)
+  watch(r.ref, false)
+  if (![...l.subs.values()].some(s => s.role === "requestWatch" && groupKey(s.ref) === k)) subscribe(l, r.ref, "requestWatch", [membershipFilter(r.ref, S.me, r.at - 30)])
+  open(l)
+}
+function addRequest(r) {
+  S.requests.set(groupKey(r.ref), r)
+  saveRequests()
+  updateRelayKeys()
+  watchRequest(r)
+}
+function dropRequest(k) {
+  const r = S.requests.get(k)
+  if (!r) return
+  S.requests.delete(k)
+  saveRequests()
+  const l = links.get(r.ref.relay)
+  for (const [key, s] of [...(l?.subs ?? [])]) if (s.role === "requestWatch" && groupKey(s.ref) === k) unsubscribe(l, key)
+  updateRelayKeys()
+}
+function approved(r) {
+  dropRequest(groupKey(r.ref))
+  S.store.joined({ ref: r.ref, name: group(r.ref).info?.name ?? r.name ?? null })
+  saveGroupStore(S.me, S.store)
+  reopen(r.ref)
+  writeList()
+  apply(S.store.shown)
+}
+
+const NOT_A_MEMBER = /^(?:[a-z-]+:\s*)?(unknown member|not a member)\b/i
+
+/** Takes back a request waiting for an admin (kind 9022). Sent -> the row goes; refused -> the row stays and the reason
+ *  comes back (forgetRequest removes it here only). */
+export async function cancelRequest(ref) {
+  if (!canSign()) return { state: "failed", reason: READ_ONLY }
+  const k = groupKey(ref), gen = S.gen
+  if (!S.requests.has(k)) return { state: "sent" }
+  const ev = await sign(GROUP_KINDS.leaveRequest, "", leaveTags(ref))
+  if (!ev || gen !== S.gen) return { state: "failed", reason: gen === S.gen ? NOT_SIGNED : ACCOUNT_CHANGED }
+  // relay29 never added us, so it refuses the 9022 with "unknown member": nothing is left to take back there.
+  const r = await run(ref.relay, ev, groupTimings.send, {
+    answered: x => !x.ok && NOT_A_MEMBER.test(String(x.message ?? "")) ? { state: "sent" } : sendOutcome(x, ref),
+    expire: () => ({ state: "failed", reason: TIMED_OUT }),
+  })
+  if (gen === S.gen && r.state === "sent") forgetRequest(ref)
+  return r
+}
+
+/** Removes a request in this browser without asking the relay. */
+export function forgetRequest(ref) {
+  dropRequest(groupKey(ref))
+  apply(S.entries)
+}
+
+// ---- A group page for a group we're not in (one-tap Join, RESEARCH/NV_ONE_TAP_JOIN_2026_12_04.md) ----
+
+/**
+ * Reads `given`'s name, photo, about, admins and members (the metadata REQ only, no chat) while its page is open, so
+ * the page can show what the group is before anyone joins. Nothing is signed and the relay is not signed in to: a
+ * preview publishes nothing. -> release(), for when the page closes.
+ */
+export function previewGroup(given) {
+  const c = groupRef(given?.relay, given?.id, opts())
+  if (!c.ref || !S.me) return () => {}
+  const ref = c.ref, k = groupKey(ref), gen = S.gen
+  const p = S.previews.get(k) ?? { ref, n: 0 }
+  p.n++
+  S.previews.set(k, p)
+  watch(ref, false)
+  emit()
+  let done = false
+  return () => {
+    if (done || gen !== S.gen) return
+    done = true
+    if (--p.n > 0) return
+    S.previews.delete(k)
+    apply(S.entries) // closes its REQ unless it's a row, a join or a request by now
+  }
 }
 
 /** Sends a kind 9022 and, once the relay takes it, removes the row. A refusal keeps the row and returns the reason. */

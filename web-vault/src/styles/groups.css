@@ -40,3 +40,14 @@
 .messages-pane > .messages-tabs { flex: none; align-self: flex-start; margin: 10px var(--gutter) 0; }
 .messages-groups { flex: 1; min-height: 0; overflow-y: auto; padding-top: 10px; }
 .messages-host[hidden] { display: none; }
+
+/* A group you're not in (one-tap Join part 1): its details and one way in, in the info card's shape. */
+.group-preview { margin-top: 12px; }
+.group-preview > button { min-height: 44px; font-weight: 600; }
+.group-preview-members { margin: 0; color: var(--text-2); }
+.group-preview-follows { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--text-2); }
+.group-preview-faces { display: inline-flex; }
+.group-preview-faces > * + * { margin-left: -8px; }
+.group-preview-faces img, .group-preview-faces span { border: 2px solid var(--s1); border-radius: 50%; }
+.group-preview-waiting { align-items: center; }
+.group-preview-waiting > span { flex: 1; }

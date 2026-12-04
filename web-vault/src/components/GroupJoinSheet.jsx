@@ -33,7 +33,8 @@ export function GroupJoinSheet({ onClose, onJoined, join = joinGroup, opts = gro
     setBusy(true); setErr("")
     const r = await join(t.ref, code.trim() || t.code || "")
     setBusy(false)
-    if (r.state === "joined") onJoined(t.ref)
+    // Requested (a closed group took it for an admin): its page shows the waiting request.
+    if (r.state === "joined" || r.state === "requested") onJoined(t.ref)
     else setErr(r.reason)
   }
 
