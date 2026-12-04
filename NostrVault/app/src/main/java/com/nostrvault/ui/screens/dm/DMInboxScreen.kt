@@ -268,12 +268,18 @@ private fun DMInboxList(
         onGroupClick(ref)
     }
     // A list picked from the Messages tab's swipe-up menu (iOS #3024).
+    // It closes the search and its keyboard, so neither DM nor Back to Groups stays filtered.
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
     com.nostrvault.ui.navigation.MessagesDockRequestEffect { picked ->
-        viewModel.showRequests(false)
-        when (picked) {
-            com.nostrvault.ui.navigation.MessagesDockMenu.Pick.Direct -> pick(MessagesTab.DIRECT)
-            is com.nostrvault.ui.navigation.MessagesDockMenu.Pick.Group -> { pick(MessagesTab.GROUPS); openGroup(picked.ref) }
-        }
+        val landing = DMInboxDockLanding.of(picked)
+        focus.clearFocus()
+        keyboard?.hide()
+        searching = landing.searching
+        query = landing.query
+        viewModel.showRequests(landing.inRequests)
+        pick(landing.tab)
+        landing.group?.let(openGroup)
     }
     val onGroups = tab == MessagesTab.GROUPS && !inRequests
     val shownGroups = if (searchingNow) {

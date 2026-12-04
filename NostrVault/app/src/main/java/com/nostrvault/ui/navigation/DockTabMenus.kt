@@ -66,6 +66,13 @@ object WotDockMenu {
         data object Search : Pick()
     }
 
+    /**
+     * Hop 2 is offered once the saved web's vouches are read (FeedService.wotVouches,
+     * loaded at launch): the globe's own test, so the menu has it before WoT is
+     * opened (NV_DOCK_MENUS_BUG_PERF_2026_12_04 bug 3). Null is an old cache without vouches.
+     */
+    fun hasVouches(saved: Map<String, Int>?): Boolean = saved != null
+
     /** The levels the globe offers; greyed hops are left out (the globe's own menu says what unlocks them). */
     fun layers(hasVouches: Boolean, unlockedHops: Set<Int>): List<TrustMap.Layer> =
         TrustMap.layers(hasVouches).filter { layer -> layer.hop?.let { it in unlockedHops } ?: true }
