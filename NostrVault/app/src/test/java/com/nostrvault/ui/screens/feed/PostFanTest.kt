@@ -102,8 +102,24 @@ class PostFanTest {
         assertEquals(0f, last.y, 0.01f)
     }
 
-    @Test fun everyModeComposerHasAType() {
-        for (kind in ModeComposerKind.entries) assertEquals(kind, PostFanType.of(kind).composer)
+    @Test fun fanOrderMatchesApple() {
+        assertEquals(
+            listOf(PostFanType.NOTE, PostFanType.POLL, PostFanType.ARTICLE, PostFanType.LISTING, PostFanType.RECIPE),
+            types,
+        )
+        assertEquals(listOf("Note", "Poll", "Article", "Sell", "Recipe"), types.map { it.label })
+    }
+
+    @Test fun diVineIsNotInTheFan() {
+        assertTrue(types.none { it.composer == ModeComposerKind.DIVINE })
+        assertEquals(PostFanType.NOTE, PostFanType.of(ModeComposerKind.DIVINE))
+    }
+
+    @Test fun everyOtherModeComposerHasAType() {
+        for (kind in ModeComposerKind.entries) {
+            if (kind == ModeComposerKind.DIVINE) continue
+            assertEquals(kind, PostFanType.of(kind).composer)
+        }
         assertEquals(PostFanType.NOTE, PostFanType.of(null))
     }
 
