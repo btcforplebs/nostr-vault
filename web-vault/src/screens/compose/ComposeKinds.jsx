@@ -4,18 +4,8 @@
 // Vite only: the node tests load this file without a CSS loader.
 if (import.meta.env) import("../../styles/compose-kinds.css")
 
-export const COMPOSE_TYPES = [["note", "Note"], ["article", "Article"], ["recipe", "Recipe"], ["poll", "Poll"], ["highlight", "Highlight"]]
-
-// A listing (Sell something) and a diVine open from their own feeds (Marketplace, diVines), as the iPhone's do, so they
-// aren't New Post kinds above.
-const TYPES = new Set([...COMPOSE_TYPES.map(([t]) => t), "listing", "divine"])
-
-/** "#/compose?type=article" -> "article"; anything else (a bare #/compose, a reply, a quote) is a note. */
-export function composeType(hash = globalThis.location?.hash ?? "") {
-  const m = /^#\/?compose\?type=([a-z]+)$/.exec(hash)
-  return m && TYPES.has(m[1]) ? m[1] : "note"
-}
-export const composeHref = type => (type === "note" ? "#/compose" : `#/compose?type=${type}`)
+import { COMPOSE_TYPES, composeHref } from "./compose-types.js"
+export { COMPOSE_TYPES, composeHref, composeType } from "./compose-types.js"
 
 /** Replaces the address, so Back still closes Compose instead of stepping through the kinds. */
 export function ComposeKinds({ type }) {
