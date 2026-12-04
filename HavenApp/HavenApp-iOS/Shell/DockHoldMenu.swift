@@ -68,10 +68,19 @@ final class DockHoldMenu: ObservableObject {
     var rowFrames: [String: CGRect] = [:]
     private var onPick: ((String) -> Void)?
 
+    /// Extra width either side of a row that counts as on it, for this
+    /// menu. The Post fan's items sit close side by side: none.
+    var sideSlop: CGFloat = DockHoldMenu.rowSideSlop
+
+    /// The row under `point`; where two frames overlap, the one whose middle
+    /// is nearer (the fan's tight arc), so the pick never rides on
+    /// dictionary order.
     func entry(at point: CGPoint) -> String? {
-        rowFrames.first {
-            $0.value.insetBy(dx: -Self.rowSideSlop, dy: -1).contains(point)
-        }?.key
+        rowFrames
+            .filter { $0.value.insetBy(dx: -sideSlop, dy: -1).contains(point) }
+            .min { hypot($0.value.midX - point.x, $0.value.midY - point.y)
+                < hypot($1.value.midX - point.x, $1.value.midY - point.y) }?
+            .key
     }
 
     func open(from anchor: CGRect, entries: [DockHoldEntry], centered: Bool = false, beside: Bool = false,
@@ -114,9 +123,11 @@ struct DockHoldButton<Label: View>: View {
     /// A plain tap opens the menu and leaves it open for a tap on a row,
     /// instead of running `onTap` (the Duo rail's account picture).
     var tapOpensMenu = false
+    /// The menu this button drives: the dock's shared list, or another
+    /// instance with its own overlay (the Post button's fan, `PostFanButton`).
+    @ObservedObject var menu: DockHoldMenu = .shared
     @ViewBuilder let label: () -> Label
 
-    @ObservedObject private var menu = DockHoldMenu.shared
     @State private var frame: CGRect = .zero
     @State private var pressing = false
     @State private var moved = false
