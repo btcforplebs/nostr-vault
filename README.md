@@ -114,7 +114,7 @@ On a desktop it has a window and a tray icon. On a box with no screen, you open 
 | `HavenApp/` | iPhone, iPad and Mac app (SwiftUI). `project.yml` generates the Xcode project |
 | `NostrVault/` | Android app (Kotlin, Jetpack Compose) |
 | `haven-go/` | The relay, built as a library for every app (fork of [bitvora/haven](https://github.com/bitvora/haven)) |
-| `fips-v2/`, `fips-v2-android/`, `fips-bridge/` | The FIPS mesh engine and its bindings (Rust) |
+| `fips-v2/`, `fips-v2-android/` | The FIPS mesh engine and its bindings (Rust) |
 | `web-vault/` | The web app at nostrvault.app/vault |
 | `web-relay/`, `web-relay-vault/` | The browser relay and its mesh side |
 | `linux/` | The Docker image and installer for a Linux box |
