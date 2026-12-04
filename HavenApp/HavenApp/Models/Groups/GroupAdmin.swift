@@ -108,11 +108,11 @@ enum GroupAdmin {
 
     static func deleteGroupTags(_ ref: GroupRef) -> [[String]] { [["h", ref.groupId]] }
 
-    /// What Share sends, the same shape as Android (Ted, nv-parity): the
-    /// `nostrvault://group` link, then the address and code on their own
-    /// lines for typing into Join a group.
-    static func inviteText(name: String, ref: GroupRef, code: String) -> String {
-        "Join \(name) in Nostr Vault:\n\(inviteLink(ref: ref, code: code))\n\(ref.canonicalId)\nInvite code: \(code)"
+    /// What Share invite sends: `GroupLink.shareText` with the code (the
+    /// https /g/ link, the app link, the address, then "Invite code:"),
+    /// the format web and Android use.
+    static func inviteText(name: String, ref: GroupRef, code: String, relayKey: String? = nil) -> String {
+        GroupLink.shareText(name: name, ref: ref, relayKey: relayKey, code: code)
     }
 
     /// `nostrvault://group?ref=<host'id>&code=<code>`, both percent-encoded.

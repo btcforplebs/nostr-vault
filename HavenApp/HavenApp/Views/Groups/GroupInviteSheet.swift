@@ -14,7 +14,7 @@ struct GroupInviteSheet: View {
     let code: String
     @Environment(\.dismiss) private var dismiss
 
-    private var text: String { GroupAdmin.inviteText(name: name, ref: ref, code: code) }
+    private var text: String { GroupAdmin.inviteText(name: name, ref: ref, code: code, relayKey: GroupService.shared.relayKeyHex(ref)) }
 
     var body: some View {
         NavigationStack {

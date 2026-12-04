@@ -4,6 +4,8 @@ import Foundation
 /// invite code that came with it (one-tap join part 1,
 /// RESEARCH/NV_ONE_TAP_JOIN_2026_12_04.md). Every way in ends here:
 ///
+/// - `https://nostrvault.app/g/<naddr|host'id>[?code=]` (the shared page; pasted only,
+///   since there are no verified app links yet);
 /// - `nostrvault://group?ref=<host'id|naddr>[&code=]` (the app link in every invite);
 /// - `nostr:naddr1…` of a kind 39000 (what Flotilla and other clients share);
 /// - a pasted `host'id`, naddr, link, or a whole multi-line invite message
@@ -44,6 +46,15 @@ struct GroupLink: Equatable {
             guard lower.dropFirst(6).hasPrefix("naddr1"),
                   case .success(let ref) = GroupRef.parse(value, allowLoopbackWS: allowLoopbackWS) else { return nil }
             return GroupLink(ref: ref)
+        }
+        // https://<any host>/g/<token>[?code=]: the shared page (a copy on another domain reads the same).
+        if lower.hasPrefix("https://") || lower.hasPrefix("http://") {
+            guard let parts = URLComponents(string: value) else { return nil }
+            let segments = parts.percentEncodedPath.split(separator: "/", omittingEmptySubsequences: true)
+            guard segments.count == 2, segments[0] == "g",
+                  let tokenText = String(segments[1]).removingPercentEncoding,
+                  case .success(let ref) = GroupRef.parse(tokenText, allowLoopbackWS: allowLoopbackWS) else { return nil }
+            return GroupLink(ref: ref, code: parts.queryItems?.first { $0.name == "code" }?.value)
         }
         guard lower.hasPrefix(scheme + ":"), let parts = URLComponents(string: value) else { return nil }
         // nostrvault://group?… (host) or nostrvault:///group?… (path).
@@ -113,16 +124,40 @@ struct GroupLink: Equatable {
     }
 
     // MARK: - Writing
+    //
+    // The same format as web (net/group-link.js) and Android, agreed 12-04:
+    // - the link: https://nostrvault.app/g/<token>[?code=]
+    // - the app link: nostrvault://group?ref=<token>[&code=]
+    // - token: the 39000's naddr (relay's NIP-11 key as author) when the key is
+    //   known, else `host'id` (most clients refuse an naddr with no author).
+    // - the share text: "Join <name> in Nostr Vault:", the link, the app link,
+    //   `host'id`, and "Invite code: <code>" only with a code.
 
-    /// `nostrvault://group?ref=<host'id>[&code=]`, percent-encoded. The ref
-    /// stays `host'id` so every app version that reads invites reads it.
-    var appLink: String {
+    static let site = "https://nostrvault.app"
+
+    private static func enc(_ s: String) -> String {
         var allowed = CharacterSet.alphanumerics
         allowed.insert(charactersIn: "-._~")
-        let enc = { (s: String) in s.addingPercentEncoding(withAllowedCharacters: allowed) ?? s }
-        var link = "\(Self.scheme)://\(Self.host)?ref=\(enc(ref.canonicalId))"
-        if let code { link += "&code=\(enc(code))" }
-        return link
+        return s.addingPercentEncoding(withAllowedCharacters: allowed) ?? s
+    }
+
+    private static func token(_ ref: GroupRef, relayKey: String?) -> String {
+        relayKey.flatMap { naddr(ref, relayKey: $0) } ?? ref.canonicalId
+    }
+
+    private var codeQuery: String? { code.map { "code=\(Self.enc($0))" } }
+
+    /// `nostrvault://group?ref=<host'id>[&code=]`: no relay key at hand.
+    var appLink: String { appLink(relayKey: nil) }
+
+    /// `nostrvault://group?ref=<naddr | host'id>[&code=]`.
+    func appLink(relayKey: String?) -> String {
+        "\(Self.scheme)://\(Self.host)?ref=\(Self.enc(Self.token(ref, relayKey: relayKey)))" + (codeQuery.map { "&" + $0 } ?? "")
+    }
+
+    /// `https://nostrvault.app/g/<naddr | host'id>[?code=]`: the page anyone can open.
+    func webLink(relayKey: String?) -> String {
+        "\(Self.site)/g/\(Self.enc(Self.token(ref, relayKey: relayKey)))" + (codeQuery.map { "?" + $0 } ?? "")
     }
 
     /// NIP-19 `naddr` of the group's 39000: its id, its relay, and the relay's
@@ -133,12 +168,12 @@ struct GroupLink: Equatable {
         return NostrWebLink.naddr(kind: GroupKinds.metadata, pubkey: key, identifier: ref.groupId, relays: [ref.relayURL])
     }
 
-    /// Share group (every member): the app link, the `nostr:` address other
-    /// clients open (when the relay's key is known), and the plain `host'id`.
-    static func shareText(name: String, ref: GroupRef, relayKey: String?) -> String {
-        var lines = ["Join \(name) in Nostr Vault:", GroupLink(ref: ref).appLink]
-        if let relayKey, let naddr = naddr(ref, relayKey: relayKey) { lines.append("nostr:" + naddr) }
-        lines.append(ref.canonicalId)
+    /// Share group (any member, no code) and Share invite (an admin, with the code).
+    static func shareText(name: String, ref: GroupRef, relayKey: String?, code: String? = nil) -> String {
+        let link = GroupLink(ref: ref, code: code)
+        var lines = ["Join \(name) in Nostr Vault:", link.webLink(relayKey: relayKey),
+                     link.appLink(relayKey: relayKey), ref.canonicalId]
+        if let code = link.code { lines.append("Invite code: \(code)") }
         return lines.joined(separator: "\n")
     }
 }

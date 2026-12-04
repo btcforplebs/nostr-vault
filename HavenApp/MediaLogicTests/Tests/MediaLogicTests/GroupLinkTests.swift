@@ -60,17 +60,37 @@ final class GroupLinkTests: XCTestCase {
         XCTAssertEqual(GroupLink.parse(pasted: "groups.example.com'bad!"), .failure(.badId))
     }
 
-    func testShareTextForMembers() {
+    func testShareTextMatchesWebAndAndroid() {
+        let naddr = GroupLink.naddr(ref, relayKey: relayKey)!
         let withKey = GroupLink.shareText(name: "Cafe", ref: ref, relayKey: relayKey)
-        let lines = withKey.components(separatedBy: "\n")
-        XCTAssertEqual(lines.first, "Join Cafe in Nostr Vault:")
-        XCTAssertEqual(lines[1], GroupLink(ref: ref).appLink)
-        XCTAssertTrue(lines[2].hasPrefix("nostr:naddr1"))
-        XCTAssertEqual(lines.last, ref.canonicalId)
+        XCTAssertEqual(withKey.components(separatedBy: "\n"), [
+            "Join Cafe in Nostr Vault:",
+            "https://nostrvault.app/g/\(naddr)",
+            "nostrvault://group?ref=\(naddr)",
+            "groups.example.com'cafe-1",
+        ])
         XCTAssertFalse(withKey.contains("code"), "Share group never carries an invite code")
-        XCTAssertEqual(GroupLink.shareText(name: "Cafe", ref: ref, relayKey: nil).components(separatedBy: "\n").count, 3)
+        // No relay key: host'id (with ' as %27) in both links.
+        XCTAssertEqual(GroupLink.shareText(name: "Cafe", ref: ref, relayKey: nil, code: "K7Q2").components(separatedBy: "\n"), [
+            "Join Cafe in Nostr Vault:",
+            "https://nostrvault.app/g/groups.example.com%27cafe-1?code=K7Q2",
+            "nostrvault://group?ref=groups.example.com%27cafe-1&code=K7Q2",
+            "groups.example.com'cafe-1",
+            "Invite code: K7Q2",
+        ])
         // What a member shares is what Join a group reads back.
         XCTAssertEqual(GroupLink.parse(pasted: withKey), .success(GroupLink(ref: ref)))
+        XCTAssertEqual(GroupLink.parse(pasted: GroupAdmin.inviteText(name: "Cafe", ref: ref, code: "K7Q2", relayKey: relayKey)),
+                       .success(GroupLink(ref: ref, code: "K7Q2")))
+    }
+
+    func testWebGroupLinks() {
+        let naddr = GroupLink.naddr(ref, relayKey: relayKey)!
+        XCTAssertEqual(GroupLink.parse(urlString: "https://nostrvault.app/g/\(naddr)?code=AB"), GroupLink(ref: ref, code: "AB"))
+        XCTAssertEqual(GroupLink.parse(urlString: "https://mirror.example/g/groups.example.com%27cafe-1"), GroupLink(ref: ref))
+        XCTAssertNil(GroupLink.parse(urlString: "https://nostrvault.app/p/\(naddr)"))
+        XCTAssertNil(GroupLink.parse(urlString: "https://nostrvault.app/g/"))
+        XCTAssertEqual(GroupLink.parse(pasted: "look: https://nostrvault.app/g/\(naddr)"), .success(GroupLink(ref: ref)))
     }
 
     func testRequestStoreKeepsOneRowPerGroupAndCaps() {
