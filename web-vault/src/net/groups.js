@@ -128,6 +128,8 @@ export function getGroups() {
   return {
     me: S.me, entries: S.entries, listLoaded: S.listLoaded, canSign: canSign(),
     groups: S.groups, outgoing: [...S.outgoing.values()], requests: [...S.requests.values()],
+    /** The relay's NIP-11 signing key, or "" (the share link's naddr author, net/group-link.js). */
+    relayKey: url => S.signers.get(url)?.pk ?? "",
     relay: url => {
       const l = links.get(url)
       if (l?.relay?.connected) return { state: "connected" }

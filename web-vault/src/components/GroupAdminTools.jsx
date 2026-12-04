@@ -5,7 +5,8 @@
 import { useEffect, useState } from "preact/hooks"
 import { GroupEditSheet } from "./GroupEditSheet.jsx"
 import { deleteGroup, deleteGroupMessage, makeInvite, removeMember, setInviteOnly } from "../net/groups-admin.js"
-import { inviteText } from "../net/group-admin.js"
+import { groupShareText } from "../net/group-link.js"
+import { getGroups } from "../net/groups.js"
 
 /** A button that asks once ("Sure?") before it runs `act`, which returns null or why not. */
 function Confirmed({ label, ask, yes, busyLabel, act, onDone, className = "link small" }) {
@@ -52,7 +53,7 @@ export function GroupAdminTools({ ctx, groupRef: ref, st, onDeleted }) {
     if (why) { setErr(why); setWant(null) }
   }
   const make = async () => { setInvite("making"); setCopied(false); setInvite(await makeInvite(ref)) }
-  const text = invite?.code ? inviteText(name, ref, invite.code) : ""
+  const text = invite?.code ? groupShareText(name, ref, getGroups().relayKey(ref.relay), invite.code) : ""
   const share = async () => {
     try { if (navigator.share) { await navigator.share({ text }); return } } catch (e) { if (e?.name === "AbortError") return }
     try { await navigator.clipboard.writeText(text); setCopied(true) } catch { setCopied(false) }
@@ -71,7 +72,7 @@ export function GroupAdminTools({ ctx, groupRef: ref, st, onDeleted }) {
       {invite?.code && (
         <div class="group-invite">
           <p>Invite code: <strong class="group-invite-code">{invite.code}</strong></p>
-          <textarea readOnly rows={4} value={text} aria-label="Invite to share" onFocus={e => e.currentTarget.select()} />
+          <textarea readOnly rows={5} value={text} aria-label="Invite to share" onFocus={e => e.currentTarget.select()} />
           <button type="button" class="primary small" onClick={share}>{copied ? "Copied" : "Share invite"}</button>
         </div>
       )}

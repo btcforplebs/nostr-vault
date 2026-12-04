@@ -7,7 +7,6 @@
 // relay29 and pyramid apply a 9002 as a whole replacement (nip29 moderation_actions.go EditMetadata.Apply): what it
 // leaves out is cleared, `closed`, `private`, `livekit` and `supported_kinds` included. So every edit carries every
 // field of the group's current relay-signed 39000 and changes only what the admin changed.
-import { canonicalId, parseGroupRef } from "./group-ref.js"
 
 export const ADMIN_KINDS = Object.freeze({ removeUser: 9001, editMetadata: 9002, deleteEvent: 9005, createGroup: 9007, deleteGroup: 9008, createInvite: 9009 })
 
@@ -66,20 +65,7 @@ export const deleteGroupTags = ref => [["h", ref.id]]
 /** Whether `me` is in the group's relay-signed 39001 (groups.js only keeps a 39001 signed by the relay's own key). */
 export const isGroupAdmin = (st, me) => !!me && !!st?.admins?.some(a => a.pubkey === String(me).toLowerCase())
 
-/** `nostrvault://group?ref=<host'id>&code=<code>`, both percent-encoded (the Apple and Android shape). */
-export const inviteLink = (ref, code) => `nostrvault://group?ref=${encodeURIComponent(canonicalId(ref))}&code=${encodeURIComponent(code)}`
-
-/** What Share sends: the link, then the address and code on their own lines for typing into Join a group. */
-export const inviteText = (name, ref, code) => `Join ${name} in Nostr Vault:\n${inviteLink(ref, code)}\n${canonicalId(ref)}\nInvite code: ${code}`
-
-/** A pasted `nostrvault://group?ref=…&code=…` -> { ref, code }, or null for anything else. */
-export function parseInviteLink(text, opts) {
-  const m = /^nostrvault:\/\/group\?(\S+)$/i.exec(String(text ?? "").trim())
-  if (!m) return null
-  const q = new URLSearchParams(m[1])
-  const r = parseGroupRef(q.get("ref") ?? "", opts)
-  return r.ref ? { ref: r.ref, code: q.get("code") ?? "" } : null
-}
+// The invite's link and share text live in group-link.js (one format for Share group and Share invite).
 
 /** The message ids a 9005 takes out of `ref`'s chat, if it counts: only from the relay itself or an admin its 39001
  *  lists. */
