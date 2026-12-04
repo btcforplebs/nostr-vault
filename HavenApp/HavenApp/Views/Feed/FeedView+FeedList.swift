@@ -502,9 +502,12 @@ extension FeedView {
             // A read-only sign-in can't sign a post, so it gets no Post.
             if configService.activeAccountCanSign {
             ChromeFold(anchor: .bottomTrailing) {
-                Button {
-                    openComposer()
-                } label: {
+                // Hold or slide up for the post-type fan; a tap is as before.
+                PostFanButton(
+                    accessibilityLabel: ModeComposer(feedMode: feedService.feedMode)?.accessibilityLabel ?? "Compose new post",
+                    onTap: { openComposer() },
+                    onPick: openComposer(kind:)
+                ) {
                     HStack(spacing: 6) {
                         Image(systemName: ModeComposer(feedMode: feedService.feedMode)?.symbolName ?? "square.and.pencil")
                             .font(.appSystem(size: 15, weight: .bold))
@@ -526,8 +529,6 @@ extension FeedView {
                             .shadow(color: Color.havenPurple.opacity(0.35), radius: 8, x: 0, y: 4)
                     )
                 }
-                .accessibilityLabel(ModeComposer(feedMode: feedService.feedMode)?.accessibilityLabel ?? "Compose new post")
-                .buttonStyle(PressScaleButtonStyle())
                 // Shares the row above the tab bar with the music mini player.
                 .modifier(FloatingButtonSlot())
                 // Post keeps priority over the Fill your feed meter.
@@ -542,6 +543,9 @@ extension FeedView {
             }
             #endif
         }
+        #if os(iOS)
+        .overlay { PostFanOverlay() }
+        #endif
     }
 
     /// The post button writes what the feed shows: a diVine in diVines, an
@@ -549,6 +553,15 @@ extension FeedView {
     /// a note everywhere else.
     private func openComposer() {
         if let composer = ModeComposer(feedMode: feedService.feedMode) {
+            modeComposer = composer
+        } else {
+            composeContext = ComposeContext(replyTo: nil, quoteTo: nil)
+        }
+    }
+
+    /// A type picked from the Post fan: that composer, whatever the feed shows.
+    private func openComposer(kind: PostFanKind) {
+        if let composer = ModeComposer(rawValue: kind.rawValue) {
             modeComposer = composer
         } else {
             composeContext = ComposeContext(replyTo: nil, quoteTo: nil)
