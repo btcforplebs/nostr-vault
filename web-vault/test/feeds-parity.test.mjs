@@ -83,7 +83,7 @@ test("#28 New Highlight: the phone's link check and NIP-84 tags", () => {
   assert.equal(highlightComplete({ ...emptyHighlight(), passage: "w" }), true)
   assert.equal(highlightComplete({ ...emptyHighlight(), passage: "w", link: "nope nope" }), false, "a bad link waits until fixed or cleared")
   assert.equal(highlightComplete(emptyHighlight()), false)
-  const kinds = readFileSync(new URL("../src/screens/compose/ComposeKinds.jsx", import.meta.url), "utf8")
+  const kinds = readFileSync(new URL("../src/screens/compose/compose-types.js", import.meta.url), "utf8")
   assert.match(kinds, /\["highlight", "Highlight"\]/)
   assert.match(readFileSync(new URL("../src/screens/ComposeScreen.jsx", import.meta.url), "utf8"), /if \(type === "highlight"\) return <HighlightCompose ctx=\{props\.ctx\} \/>/)
   const link = readFileSync(new URL("../../HavenApp/HavenApp/SharePortalKit/HighlightPageLink.swift", import.meta.url), "utf8")

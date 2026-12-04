@@ -7,6 +7,7 @@ import { isFolded, onFoldedChange, unfold } from "./chrome-fold.js"
 import { useAccountSwitch } from "./AccountSwitch.jsx"
 import { DOCK_MENU_TABS, useDockMenus } from "./DockTabMenu.jsx"
 import { WOT_GLOBE } from "./wot-glyph.js"
+import { PENCIL, usePostFan } from "./PostFan.jsx"
 import "../styles/tabbar.css"
 import "../styles/chrome-fold.css"
 
@@ -103,15 +104,17 @@ function retapFeed(e) {
   else dispatchEvent(new Event("nv:feed-refresh"))
 }
 
-const PENCIL = "M11 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5M18.5 2.5a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4z"
-
 /** The orange floating Post button (iOS FeedView, SearchView, MyProfileView postButton), in the row just above the tab
- *  bar at the right. Opens #/compose. */
+ *  bar at the right. A tap opens #/compose; a hold or a slide up fans out the kinds of post (PostFan.jsx). */
 export function PostButton() {
+  const { holdProps, fan, open } = usePostFan()
   return (
-    <a class="post-button" href="#/compose">
-      <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={PENCIL} /></svg>
-      Post
-    </a>
+    <>
+      <a class={open ? "post-button fan-open" : "post-button"} href="#/compose" {...holdProps}>
+        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={PENCIL} /></svg>
+        Post
+      </a>
+      {fan}
+    </>
   )
 }
