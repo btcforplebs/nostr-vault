@@ -8,7 +8,7 @@
   "h1": "Your <span>feeds</span>",
   "lede": "Pick which feeds you see, in what order, and how far out they reach.",
   "description": "Switch, hide and reorder Nostr Vault feeds, filter them by your web of trust, tune reposts, replies and languages, and fill an empty feed on a new account.",
-  "checked": "Nostr Vault 3.3.1 (iPhone, iPad, Mac 70; Android 131) and the web app, December 2026",
+  "checked": "Nostr Vault 3.3.2 (iPhone, iPad, Mac 92; Android 141) and the web app, December 2026",
   "labels": {
     "ios": ["Following", "Catch Up", "Underrated", "Collapse Menu on Scroll", "Discover", "Global", "Hashtags", "Popular", "Media", "diVines", "Articles", "Recipes", "Marketplace", "Live", "Polls", "Music", "Edit Feeds", "Reset to Default", "Web of Trust", "Everyone", "Everyone is locked", "All languages", "Auto-load", "Reposts", "Replies", "Threaded View", "Build your wider network", "Back to your web", "Open Links in Nostr Vault", "Feed & Display", "Show Reposts", "Show Replies", "Auto-Load New Posts", "Send Delay", "Reload Feed", "New Posts Pill", "Zaps Only", "Show ranks", "Report Post", "Block User", "Let's fill it", "Your Feeds", "Fill Your Feed", "Reach", "Your web", "Your web + a few one hop out", "Outside your web", "Appearance", "Mode", "Dark", "Light", "Match Phone", "Match iPad", "Match Mac", "Accent", "Any Colour", "Icon follows accent", "Photos, videos and the trust globe stay dark in every mode.", "Private block"],
     "android": ["Following", "Catch Up", "Underrated", "Discover", "Global", "Hashtags", "Popular", "Media", "diVines", "Articles", "Recipes", "Marketplace", "Live", "Polls", "Music", "Edit Feeds", "Reset to Default", "Everyone", "Sensitive Content Warning", "All languages", "Build your wider network", "Open Links in Nostr Vault", "Show Reposts", "Show Replies", "Auto-Load New Posts", "Send Delay", "Reload Feed", "New Posts Pill", "Zaps Only", "Appearance", "Dark", "Light", "Match Phone", "Custom colour", "Icon Follows Accent", "Keep Tab Bar Full Size", "Reach", "Your web", "Your web + a few one hop out", "Photos, videos and the trust globe stay dark in every mode.", "Private block"],
@@ -40,10 +40,11 @@
     <li><strong>Marketplace</strong>: things for sale.</li>
     <li><strong>Live</strong>: live streams, loaded fresh each time.</li>
     <li><strong>Polls</strong>: polls you can vote in.</li>
-    <li><strong>Music</strong>: tracks from Wavlake. On the web it's called <strong>Audio</strong>, with
-        <strong>Music</strong> and <strong>Podcasts</strong> tabs.</li>
+    <li><strong>Audio</strong>: <strong>Music</strong> (tracks from Wavlake and songs your follows post) and
+        <strong>Podcasts</strong> tabs. On the web and Android since 3.3.2; the App Store's 3.3.1 for iPhone, iPad
+        and Mac still has <strong>Music</strong>, and Audio is in the
+        <a class="inline" href="/docs/beta/">TestFlight beta</a>.</li>
 </ul>
-<p><strong>Coming soon</strong> on iPhone, iPad, Mac and Android: Podcasts next to Music. <a class="inline" href="/docs/beta/">Try it in the beta</a>.</p>
 </section>
 
 <section id="edit">
@@ -87,7 +88,8 @@
         from one step further, at most one per person, never replies. Underrated starts here.</li>
 </ul>
 <p>Following and Catch Up have no Reach. Global's Everyone shield shows everyone except people you blocked or
-    muted.</p>
+    muted. Since 3.3.2 the shield changes Global only: replies under Popular, Catch Up and Underrated cards, article
+    comments and live chat keep to your web even while Global is on Everyone.</p>
 <p>Under a post, replies and quotes from outside your web fold into one <strong>Outside your web</strong> line.
     To hide that line, turn off Show &ldquo;Outside your web&rdquo; under posts in
     <span class="path">Settings &rarr; Feed</span> (on by default; iPhone, iPad, Mac and the web); the notes stay
@@ -171,7 +173,7 @@
     <strong>Icon Follows Accent</strong>) matches the app icon; iPhone asks each time it changes.</p>
 <p>The web app's Appearance also has <strong>Post style</strong>: <strong>Carded</strong> (each post on its own
     card) or <strong>Uncarded</strong> (flat, with a thin accent line between posts).
-    <strong>Coming soon</strong> on iPhone, iPad, Mac and Android. <a class="inline" href="/docs/beta/">Try it in the beta</a>.</p>
+    Android has it too since 3.3.2 (Appearance &rarr; Posts); iPhone, iPad and Mac in the <a class="inline" href="/docs/beta/">TestFlight beta</a>.</p>
 </section>
 
 <section id="spam">

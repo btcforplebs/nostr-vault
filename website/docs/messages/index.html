@@ -149,12 +149,18 @@
                 <section id="where">
                 <h2 id="where-your-messages-are">Where your messages are</h2>
                 <ul>
-                    <li><strong>iPhone and Android:</strong> Vault tab, then the envelope at the top right. A red dot means unread.</li>
+                    <li><strong>iPhone and Android:</strong> the <strong>Messages</strong> tab, second from the left. A red dot
+                        means unread.</li>
                     <li><strong>iPad:</strong> <strong>Messages</strong> in the sidebar, with an unread count.</li>
-                    <li><strong>Mac:</strong> <strong>Vault</strong> in the rail, then <strong>Messages</strong> in the top bar.</li>
-                    <li><strong>Web:</strong> <strong>Messages</strong> on the Vault tab, or in the sidebar on a computer
-                        (shortcut <kbd>g</kbd> <kbd>m</kbd>).</li>
+                    <li><strong>Mac:</strong> <strong>Messages</strong> in the rail (&#8984;2).</li>
+                    <li><strong>Web:</strong> the <strong>Messages</strong> tab, or the sidebar on a computer (shortcut
+                        <kbd>g</kbd> <kbd>m</kbd>).</li>
                 </ul>
+                <p>The picker at the top left switches between <strong>Direct</strong> (one-to-one and small group messages) and
+                    <strong>Groups</strong> (group chats on a relay, <a href="#groups">below</a>). Hold the Messages tab, or slide up
+                    from it, to jump straight to your DMs or to one group; a red dot marks any with something new.</p>
+                <p>Before 3.3.2, iPhone, iPad and Mac kept Messages under the Vault tab (the App Store's 3.3.1 still does; 3.3.2 is
+                    in the <a class="inline" href="/docs/beta/">TestFlight beta</a>).</p>
                 </section>
 
                 <section id="new">
@@ -178,10 +184,11 @@
                 <section id="photos">
                 <p class="eyebrow">Photos and videos</p>
                 <h2 id="sending-a-photo-or-video">Sending a photo or video</h2>
-                <p>In a conversation, tap the photo button (<strong>Attach photo or video</strong>; <strong>Photo</strong> on the
-                    web) and pick one. You can also paste with <strong>Paste Photo</strong>, or drag one in on a Mac or iPad. The same
+                <p>In a conversation, tap the photo button (<strong>Attach photos or videos</strong> on iPhone, iPad and Mac,
+                    <strong>Attach photo or video</strong> on Android, <strong>Photo</strong> on the web) and pick one. You can also paste with <strong>Paste Photo</strong>, or drag one in on a Mac or iPad. The same
                     button sends videos on every platform.</p>
-                <p><strong>Coming soon</strong> on iPhone, iPad, Mac and Android: sending up to 10 photos or videos at once. <a class="inline" href="/docs/beta/">Try it in the beta</a>.</p>
+                <p>Since 3.3.2 you can pick up to 10 photos or videos and send them in one message (Android and the web; iPhone,
+                    iPad and Mac in the <a class="inline" href="/docs/beta/">TestFlight beta</a>).</p>
                 <ul>
                     <li>Photos (not GIFs) are re-saved, which removes their location. GIFs have their metadata stripped. With
                         <a class="inline" href="/docs/media/#upload-quality">Upload Quality</a> set to Original, photos go at full
@@ -195,6 +202,11 @@
                     <li>The inbox and alerts say Photo or Video, never the link.</li>
                     <li>NIP-04 messages can't lock files and send a plain link.</li>
                 </ul>
+                <p><strong>Several people.</strong> Add more than one person in <strong>New Message</strong> and they share one
+                    conversation; a reply goes to everyone in it.</p>
+                <p><strong>Reactions and mentions.</strong> Hold (or long-press) a message to react with an emoji; the same emoji
+                    again, or <strong>Remove</strong>, takes it back. Reactions show as small chips on the message. Type
+                    <kbd>@</kbd> to pick someone in the chat; their name shows instead of a key.</p>
                 <p>On iPhone and Android you can select and copy message text. Links open in the app's own browser
                     (<a class="inline" href="/docs/feeds/#links">more</a>). Messages can't be deleted.</p>
                 </section>
@@ -241,15 +253,11 @@
                 <p class="eyebrow">Where messages go</p>
                 <h2 id="dm-relays-and-who-can-reach-you">DM relays and who can reach you</h2>
                 <p>Your DM inbox is a list of relays. Other apps send your messages there. Set it under
-                    <span class="path">Settings &rarr; Relays</span>, then save:</p>
-                <ul>
-                    <li><strong>iPhone, iPad, Mac and Android:</strong> turn on the <strong>DMs</strong> dot for a relay in Yours
-                        (<a class="inline" href="/docs/relays/#jobs">more</a>).</li>
-                    <li><strong>Web:</strong> the <strong>Messages</strong> list.</li>
-                </ul>
-                <p>Keep at least two. The apps warn <strong>No DM relay</strong> (nobody can message you) or <strong>Only one DM
-                    relay</strong> (nobody can if it goes down); the web says <strong>No relay for messages</strong> or <strong>Only
-                    one relay for messages</strong>. Desktop
+                    <span class="path">Settings &rarr; Relays</span>: the <strong>Messages</strong> list on every app (with
+                    Advanced on, the Messages dot), then save (<a class="inline" href="/docs/relays/#simple">more</a>). The App
+                    Store's 3.3.1 for iPhone, iPad and Mac still uses the <strong>DMs</strong> dot.</p>
+                <p>Keep at least two. Every app warns <strong>No relay for messages</strong> (nobody can message you) or
+                    <strong>Only one relay for messages</strong> (nobody can if it goes down). Desktop
                     Vaults with the <span class="ui">DM inbox</span> switch on are listed first, in your
                     <a class="inline" href="/docs/mesh/desktop-vaults/#order">Desktop Vaults</a> order.</p>
                 <p id="https">Messages and their files may travel over the web (HTTPS and wss), but they are encrypted end to end
@@ -260,9 +268,41 @@
                 <p>To deliver straight to your vault's own inbox, a sender must be in your
                     <a class="inline" href="/docs/web-of-trust/">web of trust</a>. Set how far out with <strong>Follow Distance</strong> under <span class="path">Settings &rarr; Your Vault &rarr; Who Can Reach You</span>
                     (<a class="inline" href="/docs/vault/who-can-reach-you/">more</a>).</p>
-                <p>Messages from people outside your web of trust you've never written to wait under <strong>Requests</strong> (the
-                    tray button at the top of Messages). They don't notify you or count as unread. Reply to move one to your inbox. Messages from
+                <p>Messages from people further out than your Message Requests distance, whom you've never written to, wait under
+                    <strong>Requests</strong> (the tray button at the top of Messages). They don't notify you or count as unread.
+                    Reply to move one to your inbox. Set the distance under
+                    <span class="path">Settings &rarr; Who Can Reach You</span>: <strong>Message Requests</strong>, <strong>Trust out
+                    to</strong> 1 to 5 hops (Android: <strong>Message requests</strong>; web: <strong>Follow Distance</strong>). The
+                    default is 2: people you follow and the people they follow. 3 to 5 use your desktop Vault's rankings. Messages from
                     blocked people are hidden.</p>
+                </section>
+
+                <section id="groups">
+                <p class="eyebrow">Group chats</p>
+                <h2 id="groups">Groups</h2>
+                <p>Groups are chats that live on a relay (NIP-29), so they work with other Nostr apps such as Flotilla. Open
+                    <strong>Messages</strong> and pick <strong>Groups</strong>.</p>
+                <ul>
+                    <li><strong>Join with one tap.</strong> Open a group link and you see a preview first: name, photo, about, how
+                        many members, whether it's open or closed, and people you follow who are in it. Opening a link never joins
+                        you. Tap <strong>Join</strong> for an open group. For a closed group, <strong>Join with code</strong> fills
+                        in the link's code, or <strong>Request to join</strong> asks the admins; until one answers, the group shows
+                        as <strong>Requested &middot; waiting for an admin</strong>, with <strong>Cancel request</strong>.</li>
+                    <li><strong>Join a group</strong> at the top of Groups takes a pasted link, an <code>naddr</code>, a
+                        <code>host'group-id</code> or a whole invite.</li>
+                    <li><strong>Share a group.</strong> Any member can tap <strong>Share group</strong> in Group info. It shares a
+                        <code>nostrvault.app/g/&hellip;</code> link, which anyone can open in a browser to see the group and join on
+                        the web, plus the <code>nostr:naddr</code> for other apps. It never includes an invite code.</li>
+                    <li><strong>Create a group</strong> (web: <strong>New group</strong>): name, about, photo and invite only, on
+                        gang.nostrvault.app unless you type another relay. Admins edit the group, remove people and delete messages
+                        from Group info (web: Info).</li>
+                    <li><strong>In a group chat</strong>: send photos, react, @mention members, and see who was
+                        <strong>Active recently</strong>. A group with a <strong>Voice room</strong> has <strong>Join</strong> in the
+                        header (<a class="inline" href="/docs/voice-rooms/">Voice rooms</a>).</li>
+                </ul>
+                <p>Groups you join are saved in your group list (kind 10009), so your other devices and other apps see them.
+                    Android and the web have groups in 3.3.2; iPhone, iPad and Mac in the
+                    <a class="inline" href="/docs/beta/">TestFlight beta</a>.</p>
                 </section>
 
                 <section id="notifications">
