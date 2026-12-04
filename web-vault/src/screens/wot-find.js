@@ -12,3 +12,22 @@ export function spendFind(loc = globalThis.location, hist = globalThis.history) 
   hist?.replaceState(hist.state, "", "#/wot")
   return true
 }
+
+// #/wot?layer=<id>: the WoT page showing that layer (the dock's hold menu, Logen 12-03). Spent the same way as find=1.
+export const LAYER_PARAM = "layer"
+
+/** The layer id `hash` asks for, or null. Which ids exist is the page's business (wot.js LAYERS, wot-hop-layers.js). */
+export const asksLayer = hash => (/^#\/wot(\?|$)/.test(hash ?? "") && new URLSearchParams(String(hash).split("?")[1] ?? "").get(LAYER_PARAM)) || null
+
+/** The asked-for layer taken out of the address (keeping find=1 if it is there too), or null. */
+export function spendLayer(loc = globalThis.location, hist = globalThis.history) {
+  const id = asksLayer(loc?.hash)
+  if (!id) return null
+  hist?.replaceState(hist.state, "", asksFind(loc.hash) ? "#/wot?find=1" : "#/wot")
+  return id
+}
+
+// The layer the WoT page shows now, so the dock's menu can tick it. "everyone" until the page has been open.
+let shown = "everyone"
+export const wotLayerShown = () => shown
+export const noteWotLayer = id => { shown = id }

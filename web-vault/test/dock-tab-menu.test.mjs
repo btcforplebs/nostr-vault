@@ -1,0 +1,113 @@
+// The tab bar's hold menus (components/DockTabMenu.jsx, Logen 12-03), the iPhone's DockTabMenus rows: Feed's feeds,
+// Messages' DM + joined groups with unread dots, WoT's layers + unlocked hops with Search on top past a line, the Vault's
+// pages. Closest to the finger first. Also the WoT page's ?layer= address the menu opens it with.
+import test from "node:test"
+import assert from "node:assert/strict"
+import { registerHooks } from "node:module"
+import { readFileSync } from "node:fs"
+import { fileURLToPath } from "node:url"
+import { transformSync } from "rolldown/utils"
+
+registerHooks({
+  load(url, context, next) {
+    if (url.endsWith(".css")) return { format: "module", source: "", shortCircuit: true }
+    if (!url.endsWith(".jsx")) return next(url, context)
+    const path = fileURLToPath(url)
+    const { code, errors } = transformSync(path, readFileSync(path, "utf8"), { jsx: { runtime: "automatic", importSource: "preact" } })
+    if (errors.length) throw new Error(errors.map(e => e.message).join("\n"))
+    return { format: "module", source: code, shortCircuit: true }
+  },
+})
+const { dockRows, offeredLayers, vaultNow, goTo, DOCK_MENU_TABS } = await import("../src/components/DockTabMenu.jsx")
+const { asksLayer, spendLayer, wotLayerShown, noteWotLayer } = await import("../src/screens/wot-find.js")
+
+const ids = rows => rows.map(r => r.id)
+
+test("the four tabs with a menu; Profile keeps the account menu", () => {
+  assert.deepEqual(DOCK_MENU_TABS, ["feed", "messages", "wot", "vault"])
+})
+
+test("Feed: the picker's feeds in order, each opening #/feed?feed=, the one shown ticked", () => {
+  const rows = dockRows("feed", { feeds: [{ id: "following", label: "Following" }, { id: "popular", label: "Popular" }, { id: "articles", label: "Articles" }], feedNow: "popular" })
+  assert.deepEqual(ids(rows), ["following", "popular", "articles"])
+  assert.deepEqual(rows.map(r => r.href), ["#/feed?feed=following", "#/feed?feed=popular", "#/feed?feed=articles"])
+  assert.deepEqual(rows.map(r => !!r.current), [false, true, false])
+  assert.ok(rows.every(r => typeof r.icon === "string" && r.icon.length))
+})
+
+test("Messages: DM first, then each group by name with its own dot", () => {
+  const groups = [{ ref: { relay: "wss://g.example", id: "abc" }, name: "Pi club", unread: true }, { ref: { relay: "wss://g.example", id: "def" }, name: "Quiet", unread: false }]
+  const rows = dockRows("messages", { showing: null, directUnread: false, groups })
+  assert.deepEqual(rows.map(r => r.title), ["DM", "Pi club", "Quiet"])
+  assert.deepEqual(rows.map(r => r.unread), [false, true, false])
+  assert.equal(rows[0].href, "#/messages")
+  assert.equal(rows[0].tab, "direct", "DM shows the Direct list")
+  assert.ok(rows[1].href.startsWith("#/group/"), rows[1].href)
+  assert.notEqual(rows[1].href, rows[2].href)
+  assert.ok(rows.every(r => !r.current), "not on Messages: nothing ticked")
+})
+
+test("Messages: DM is ticked only while Messages shows the Direct list, and dotted while a DM is unread", () => {
+  assert.equal(dockRows("messages", { showing: "direct", directUnread: true })[0].current, true)
+  assert.equal(dockRows("messages", { showing: "direct", directUnread: true })[0].unread, true)
+  assert.equal(dockRows("messages", { showing: "groups" })[0].current, false)
+  assert.deepEqual(ids(dockRows("messages", {})), ["direct"], "no groups joined: DM alone")
+})
+
+test("WoT: the offered layers, then Search last (on top) with a line under it", () => {
+  const rows = dockRows("wot", { layers: [["everyone", "Everyone"], ["following", "Following"], ["hop3", "Hop 3"]], layerNow: "following" })
+  assert.deepEqual(ids(rows), ["layer:everyone", "layer:following", "layer:hop3", "search"])
+  assert.deepEqual(rows.map(r => r.href), ["#/wot?layer=everyone", "#/wot?layer=following", "#/wot?layer=hop3", "#/wot?find=1"])
+  assert.deepEqual(rows.map(r => !!r.current), [false, true, false, false])
+  assert.equal(rows.at(-1).dividerBelow, true)
+})
+
+test("WoT: greyed hops are left out; a desktop rank's rings unlock theirs", () => {
+  const none = offeredLayers({ source: "invite", rings: [{ hop: 3 }, { hop: 4 }, { hop: 5 }] })
+  assert.deepEqual(none.map(([id]) => id), ["everyone", "following", "close", "furtherOut"])
+  const ranked = offeredLayers({ source: "ranked", rings: [{ hop: 3 }, { hop: 4 }] })
+  assert.deepEqual(ranked.map(([id]) => id), ["everyone", "following", "close", "furtherOut", "hop3", "hop4"])
+})
+
+test("Vault: Vault first, then its lists, Bookmarks, Emoji and Notifications; the page shown ticked, Vault dotted on news", () => {
+  const rows = dockRows("vault", { vaultNow: "media", vaultNews: true })
+  assert.deepEqual(ids(rows), ["activity", "notes", "articles", "highlights", "media", "likes", "zaps", "followers", "bookmarks", "emoji", "notifications"])
+  assert.equal(rows.find(r => r.current).id, "media")
+  assert.deepEqual(rows.filter(r => r.unread).map(r => r.id), ["activity"])
+  assert.equal(rows[1].href, "#/vault/notes")
+  assert.equal(rows.at(-1).href, "#/notifications")
+  assert.ok(rows.every(r => typeof r.icon === "string" && r.icon.length), "every page has an icon")
+})
+
+test("Vault: which page is shown, from the address, else where the tab was left", () => {
+  assert.equal(vaultNow("#/vault/zaps", "notes"), "zaps")
+  assert.equal(vaultNow("#/bookmarks", "notes"), "bookmarks")
+  assert.equal(vaultNow("#/emoji/sets", null), "emoji")
+  assert.equal(vaultNow("#/feed", "notes"), "notes")
+  assert.equal(vaultNow("#/vault/bogus", "nope"), "activity")
+})
+
+test("a pick goes to the row's address; the same address again still re-opens it", () => {
+  const loc = { hash: "#/feed" }
+  goTo({ href: "#/vault/notes" }, loc)
+  assert.equal(loc.hash, "#/vault/notes")
+  const fired = []
+  const was = globalThis.dispatchEvent
+  globalThis.dispatchEvent = e => { fired.push(e.type); return true }
+  globalThis.HashChangeEvent ??= class extends Event {}
+  try { goTo({ href: "#/vault/notes" }, loc) } finally { globalThis.dispatchEvent = was }
+  assert.deepEqual(fired, ["hashchange"])
+})
+
+test("WoT ?layer=: read from the address, then taken out of it", () => {
+  assert.equal(asksLayer("#/wot?layer=following"), "following")
+  assert.equal(asksLayer("#/wot"), null)
+  assert.equal(asksLayer("#/feed?layer=following"), null)
+  const loc = { hash: "#/wot?layer=hop3" }, calls = []
+  const hist = { state: null, replaceState: (_s, _t, url) => { calls.push(url); loc.hash = url } }
+  assert.equal(spendLayer(loc, hist), "hop3")
+  assert.deepEqual(calls, ["#/wot"])
+  assert.equal(spendLayer(loc, hist), null, "spent once")
+  noteWotLayer("close")
+  assert.equal(wotLayerShown(), "close")
+})

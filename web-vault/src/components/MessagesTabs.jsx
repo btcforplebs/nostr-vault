@@ -22,12 +22,17 @@ export function saveMessagesTab(tab, storage = globalThis.localStorage) {
 }
 
 const tabListeners = new Set()
+/** Shows `t` on every Messages surface on the page and remembers it (the dock's hold menu picks DM with it too). */
+export function setMessagesTab(t) {
+  if (!MESSAGES_TABS.some(x => x.id === t)) return
+  saveMessagesTab(t)
+  for (const f of tabListeners) f(t)
+}
 /** The tab shown, the same on every Messages surface on the page; picking one remembers it. */
 export function useMessagesTab() {
   const [tab, set] = useState(savedMessagesTab)
   useEffect(() => { const f = t => set(t); tabListeners.add(f); return () => tabListeners.delete(f) }, [])
-  const pick = t => { if (!MESSAGES_TABS.some(x => x.id === t)) return; saveMessagesTab(t); for (const f of tabListeners) f(t) }
-  return [tab, pick]
+  return [tab, setMessagesTab]
 }
 
 function readSeen(me, storage) {
@@ -79,7 +84,7 @@ export function useUnreadGroups(g) {
 }
 
 // Direct's speech bubble and Groups' people (the Feed picker's replies and following icons).
-const TAB_ICON = {
+export const TAB_ICON = {
   direct: "M21 11.5a8.4 8.4 0 0 1-9 8.4 8.6 8.6 0 0 1-3.8-.9L3 21l1.9-5.2A8.4 8.4 0 0 1 12 3.5a8.4 8.4 0 0 1 9 8z",
   groups: "M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21v-1a6 6 0 0 1 12 0v1M16 3.1a4 4 0 0 1 0 7.8M22 21v-1a6 6 0 0 0-4-5.6",
 }

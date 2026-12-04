@@ -1,0 +1,179 @@
+// The tab bar's hold-and-slide menus on Feed, Messages, WoT and Vault (Logen 12-03), as on the iPhone's dock
+// (Models/DockTabMenus.swift, Shell/FeedHoldPicker.swift, Shell/VaultTabHoldItem.swift): press a tab and hold, or slide
+// up from it, and the tab's places open above it; slide onto one and let go to go there. A tap is still the tab.
+//   Feed: the picker's feeds in the reader's order (Edit Feeds), hidden ones left out.
+//   Messages: DM, then each joined group by name, a red dot on each with something unread.
+//   WoT: the globe menu's layers and each unlocked hop, then Search on top, past a line.
+//   Vault: the Vault pill's pages, Vault first.
+// The first row sits right above the finger, the last on top. The gesture, look and timing are the avatar's
+// (AccountSwitch.jsx holdHandlers and .account-switch): rows are found by the same selector, so a slide marks them.
+// Picks go through addresses the screens already take (#/feed?feed=, #/vault/<mode>, #/group/<key>, #/wot?layer=, #/wot?find=1).
+import { createPortal } from "preact/compat"
+import { useEffect, useRef, useState } from "preact/hooks"
+import { holdHandlers } from "./AccountSwitch.jsx"
+import { FEED_ICON, LIST_ICON } from "./FeedPickerMenu.jsx"
+import { TAB_ICON, savedMessagesTab, setMessagesTab, unreadGroups } from "./MessagesTabs.jsx"
+import { getGroups, onGroups } from "../net/groups.js"
+import { WotIcon } from "../screens/wot-icons.jsx"
+import { ICONS as VAULT_ICONS } from "../screens/vault-ui.jsx"
+import { BOOKMARKS_PAGE, EMOJI_PAGE, NOTIFICATIONS_PAGE } from "../screens/VaultPagesMenu.jsx"
+import { wotLayerShown } from "../screens/wot-find.js"
+import { feedList, loadChoice, loadMenu, visibleFeeds } from "../net/feeds.js"
+import { MODES, keptVault } from "../net/vault-lists.js"
+import { LAYERS } from "../net/wot-pure.js"
+import { HOP_LAYERS } from "../net/wot-hop-layers.js"
+import { makeOuter, unlocks } from "../net/trust-map-outer.js"
+import { rankCopyFor } from "../net/rank-copy-store.js"
+import { groupKey } from "../net/group-ref.js"
+import { getVaultUnread } from "../net/notify-watch.js"
+import { READERS } from "../readers/index.js"
+import "../styles/account-switch.css"
+import "../styles/dock-menu.css"
+
+/** The tabs with a hold menu. Feed and Messages open on the tab's left edge, WoT and Vault on its right (as the dock). */
+// GroupsSection.jsx's groupHash, without pulling its sheets into the boot bundle.
+const groupHash = ref => `#/group/${encodeURIComponent(groupKey(ref))}`
+
+export const DOCK_MENU_TABS = ["feed", "messages", "wot", "vault"]
+const RIGHT_SIDE = new Set(["wot", "vault"])
+const VAULT_PAGES = [...MODES.map(m => ({ id: m.id, title: m.title, href: `#/vault/${m.id}` })), BOOKMARKS_PAGE, EMOJI_PAGE, NOTIFICATIONS_PAGE]
+const VAULT_ICON_OF = { bookmarks: "bookmarks", emoji: "emoji", notifications: "bell" }
+
+/**
+ * A tab's rows, closest to the finger first: [{ id, title, href, icon | wot, current, unread, dividerBelow, tab }].
+ * Pure, for the tests: everything it shows is passed in.
+ *   feed: { feeds: [{ id, label }], feedNow }
+ *   messages: { showing: "direct" | "groups" | null (not on Messages), directUnread, groups: [{ ref, name, unread }] }
+ *   wot: { layers: [[id, title]] (the ones to offer, unlocked only), layerNow }
+ *   vault: { vaultNow, vaultNews }
+ */
+export function dockRows(tab, s = {}) {
+  if (tab === "feed")
+    return (s.feeds ?? []).map(f => ({ id: f.id, title: f.label, icon: FEED_ICON[f.id] ?? LIST_ICON, href: `#/feed?feed=${encodeURIComponent(f.id)}`, current: f.id === s.feedNow }))
+  if (tab === "messages")
+    return [
+      // DM is marked current only on Messages: a group opens over the Groups list, which has no row here.
+      { id: "direct", title: "DM", icon: TAB_ICON.direct, href: "#/messages", tab: "direct", unread: !!s.directUnread, current: s.showing === "direct" },
+      ...(s.groups ?? []).map(g => ({ id: `group:${groupKey(g.ref)}`, title: g.name, icon: TAB_ICON.groups, href: groupHash(g.ref), unread: !!g.unread })),
+    ]
+  if (tab === "wot")
+    return [
+      ...(s.layers ?? []).map(([id, title]) => ({ id: `layer:${id}`, title, wot: id, href: `#/wot?layer=${id}`, current: id === s.layerNow })),
+      { id: "search", title: "Search", wot: "search", href: "#/wot?find=1", dividerBelow: true },
+    ]
+  if (tab === "vault")
+    return VAULT_PAGES.map(p => ({ id: p.id, title: p.title, icon: VAULT_ICONS[VAULT_ICON_OF[p.id] ?? p.id], href: p.href, current: p.id === s.vaultNow,
+      unread: p.id === "activity" && !!s.vaultNews }))
+  return []
+}
+
+/** The web's layers plus each hop a desktop Vault's rank has unlocked here (greyed hops are left out, as on the phone). */
+export function offeredLayers(outer) {
+  return [...LAYERS.map(([id, title]) => [id, title]), ...HOP_LAYERS.filter(([, , hop]) => unlocks(outer, hop)).map(([id, title]) => [id, title])]
+}
+
+/** The Vault page on screen, else the list the Vault tab was left on, else Vault. */
+export function vaultNow(hash = "", kept = null) {
+  const page = /^#\/(bookmarks|emoji|notifications)(?:[/?]|$)/.exec(hash)?.[1]
+  if (page) return page
+  const mode = /^#\/vault\/([a-z]+)/.exec(hash)?.[1]
+  if (MODES.some(m => m.id === mode)) return mode
+  return MODES.some(m => m.id === kept) ? kept : "activity"
+}
+
+/** Goes to a picked row. An address already showing still re-opens it (a Vault page switched in place since). */
+export function goTo(row, loc = globalThis.location) {
+  if (row.tab) setMessagesTab(row.tab)
+  if (loc.hash === row.href) globalThis.dispatchEvent?.(new HashChangeEvent("hashchange"))
+  else loc.hash = row.href
+}
+
+/**
+ * -> { holdFor(tab), menu }: spread holdFor(tab) on that tab's link, render `menu` once. `route` is the tab lit,
+ * `directUnread` whether a one-to-one message is unread (the Messages tab's own dot).
+ */
+export function useDockMenus(ctx, { route, directUnread }) {
+  const [open, setOpen] = useState(null)
+  const handlers = useRef(null)
+  handlers.current ??= Object.fromEntries(DOCK_MENU_TABS.map(t => [t, holdHandlers(() => setOpen(t), { onDismiss: () => setOpen(o => (o === t ? null : o)) })]))
+  useEffect(() => () => Object.values(handlers.current).forEach(h => h.onPointerCancel()), [])
+  const holdFor = t => handlers.current[t] ?? {}
+  const list = open && <DockMenu tab={open} ctx={ctx} route={route} directUnread={directUnread} onClose={() => setOpen(null)} />
+  // On <body>, as the avatar's: the bar's backdrop-filter would make it the containing block and clip it.
+  const menu = list && globalThis.document?.body ? createPortal(list, document.body) : list
+  return { holdFor, menu }
+}
+
+/** Read when the hold lands, not watched by the bar: the bar would redraw on every change otherwise (as the phone). */
+function rowsNow(tab, ctx, route, directUnread, g) {
+  const me = ctx.session?.pubkey
+  if (tab === "feed") {
+    const feeds = visibleFeeds(feedList(READERS), loadMenu())
+    return dockRows("feed", { feeds, feedNow: loadChoice(globalThis.localStorage, feeds).mode })
+  }
+  if (tab === "messages") {
+    const unread = unreadGroups(g)
+    const groups = (g.entries ?? []).map(e => ({ ref: e.ref, name: g.groups?.get(groupKey(e.ref))?.info?.name ?? e.name ?? e.ref.id, unread: unread.has(groupKey(e.ref)) }))
+    return dockRows("messages", { showing: route === "messages" ? savedMessagesTab() : null, directUnread, groups })
+  }
+  if (tab === "wot") return dockRows("wot", { layers: offeredLayers(makeOuter(rankCopyFor(me), false)), layerNow: wotLayerShown() })
+  return dockRows("vault", { vaultNow: vaultNow(globalThis.location?.hash, keptVault(me)?.mode), vaultNews: getVaultUnread() > 0 })
+}
+
+function DockMenu({ tab, ctx, route, directUnread, onClose }) {
+  const ref = useRef()
+  // Groups and their dots stay live while the menu is up (a group's name or a message may land meanwhile).
+  const [, tick] = useState(0)
+  useEffect(() => onGroups(() => tick(n => n + 1)), [])
+  const g = getGroups()
+  const rows = rowsNow(tab, ctx, route, directUnread, g)
+  useEffect(() => {
+    // Keyboard: the row nearest the tab first, as a finger finds it.
+    const items = [...(ref.current?.querySelectorAll("[role=menuitem], [role=menuitemradio]") ?? [])]
+    items.at(-1)?.focus({ preventScroll: true })
+    const away = e => { if (!ref.current?.contains(e.target)) onClose() }
+    const key = e => {
+      if (e.key === "Escape") { e.preventDefault(); onClose() }
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        const all = [...(ref.current?.querySelectorAll("[role=menuitemradio], [role=menuitem]") ?? [])]
+        const at = all.indexOf(document.activeElement)
+        all[(at + (e.key === "ArrowDown" ? 1 : all.length - 1)) % all.length]?.focus()
+        e.preventDefault()
+      }
+    }
+    // Next tick: the pointerdown that opened it must not close it.
+    const t = setTimeout(() => addEventListener("pointerdown", away), 0)
+    addEventListener("keydown", key, true)
+    return () => { clearTimeout(t); removeEventListener("pointerdown", away); removeEventListener("keydown", key, true) }
+  }, [])
+  const side = sideOf(tab)
+  const pick = row => { onClose(); goTo(row) }
+  // Drawn top to bottom, so the last row is on top and the first sits over the finger.
+  return (
+    <div class={`account-switch above dock-menu dock-menu-${tab}`} style={side} role="menu" aria-label={MENU_LABEL[tab]} ref={ref}>
+      {[...rows].reverse().map(row => [
+        <button key={row.id} type="button" role={row.id === "search" ? "menuitem" : "menuitemradio"} aria-checked={row.id === "search" ? undefined : !!row.current}
+          class={row.current ? "dock-menu-row on" : "dock-menu-row"} onClick={() => pick(row)}>
+          <span class="account-switch-icon">{row.wot ? <WotIcon name={row.wot} size={18} /> : <RowIcon d={row.icon} />}</span>
+          <span class="account-switch-name dock-menu-name">{row.title}</span>
+          {row.unread && <><span class="dock-menu-dot" aria-hidden="true" /><span class="sr-only">, unread</span></>}
+          {row.current && <svg class="account-switch-check" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>}
+        </button>,
+        row.dividerBelow && <div key={`${row.id}-line`} class="account-switch-divider" aria-hidden="true" />,
+      ])}
+    </div>
+  )
+}
+
+const MENU_LABEL = { feed: "Feeds", messages: "Messages", wot: "Web of Trust", vault: "Vault pages" }
+
+const RowIcon = ({ d }) => (
+  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={d} /></svg>
+)
+
+/** Lines the menu up with its tab's outer edge: the left edge for Feed and Messages, the right for WoT and Vault. */
+function sideOf(tab, doc = globalThis.document, win = globalThis) {
+  const r = doc?.querySelector?.(`.tabbar [data-dock-tab="${tab}"]`)?.getBoundingClientRect?.()
+  if (!r) return undefined
+  return RIGHT_SIDE.has(tab) ? { left: "auto", right: `${Math.max(12, Math.round(win.innerWidth - r.right))}px` } : { left: `${Math.max(12, Math.round(r.left))}px` }
+}
