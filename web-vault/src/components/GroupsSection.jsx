@@ -51,7 +51,7 @@ export function GroupsSection({ ctx }) {
       {/* The tab above names the list; the heading stays for screen readers. */}
       <h3 class="sr-only">Groups</h3>
       {g.canSign && <div class="groups-join-top"><button type="button" class="groups-join-btn" onClick={() => setJoining(true)}>+ Join a group</button><button type="button" class="groups-join-btn" onClick={() => setCreating(true)}>+ New group</button></div>}
-      {!g.entries.length && (
+      {!g.entries.length && !g.requests.length && (
         <p class="status-line muted small">{g.listLoaded ? "You're not in any groups yet." : "Looking for your groups…"}{g.canSign && g.listLoaded ? " Join one with its link." : ""}</p>
       )}
       {g.entries.map(e => {
@@ -66,6 +66,20 @@ export function GroupsSection({ ctx }) {
                 {line.at && <time class="note-time dm-time" datetime={new Date(line.at * 1000).toISOString()}>{ago(line.at)}</time>}
               </span>
               <span class={`dm-row-last${line.trouble ? " group-trouble" : ""}`}>{line.text}</span>
+            </span>
+          </a>
+        )
+      })}
+      {/* Requests a closed group's relay took that no admin has approved yet: kept so you know you asked (one-tap
+          join, Logen 12-04). Tapping one opens its page, with Cancel request. */}
+      {g.requests.filter(r => !g.entries.some(e => groupKey(e.ref) === groupKey(r.ref))).map(r => {
+        const st = g.groups.get(groupKey(r.ref)), name = st?.info?.name ?? r.name ?? r.ref.id
+        return (
+          <a key={`req:${groupKey(r.ref)}`} class="dm-row group-row group-requested" href={groupHash(r.ref)}>
+            <span class="dm-avatar"><GroupFace name={name} picture={st?.info?.picture} /></span>
+            <span class="dm-row-text">
+              <span class="dm-row-head"><span class="group-name">{name}</span><span class="group-host muted small">{groupHost(r.ref)}</span></span>
+              <span class="dm-row-last">Requested · waiting for an admin</span>
             </span>
           </a>
         )

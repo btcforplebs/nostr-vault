@@ -62,14 +62,22 @@ export function nip29Relays({ log, down = new Set(), relaySk }) {
       const members = this.st.members.get(h) ?? new Set()
       if (ev.kind === 9021) {
         if (members.has(ev.pubkey)) return this.reply(["OK", ev.id, false, "duplicate: already a member"])
-        if (g.closed) return this.reply(["OK", ev.id, false, "restricted: this group is closed"])
+        const code = ev.tags.find(t => t[0] === "code")?.[1]
+        // `codes`: invite codes that let a join into a closed group; `queue`: a closed group takes a request for an admin.
+        const coded = !!code && (g.codes ?? []).includes(code)
+        if (g.closed && !coded && g.queue) { this.st.requests = [...(this.st.requests ?? []), [h, ev.pubkey]]; return this.reply(["OK", ev.id, true, ""]) }
+        if (g.closed && !coded) return this.reply(["OK", ev.id, false, "restricted: this group is closed"])
         members.add(ev.pubkey); this.st.members.set(h, members)
         this.reply(["OK", ev.id, true, ""])
         const put = sign(this.url, { kind: 9000, tags: [["h", h], ["p", ev.pubkey, "member"]] })
         setTimeout(() => this.broadcast(put), 30)
         return
       }
-      if (ev.kind === 9022) { members.delete(ev.pubkey); return this.reply(["OK", ev.id, true, ""]) }
+      if (ev.kind === 9022) {
+        // relay29: a leave from someone it never added is refused.
+        if (g.strictLeave && !members.has(ev.pubkey)) return this.reply(["OK", ev.id, false, "unknown member"])
+        members.delete(ev.pubkey); return this.reply(["OK", ev.id, true, ""])
+      }
       if (ev.kind === 9) {
         if (!members.has(ev.pubkey)) return this.reply(["OK", ev.id, false, "restricted: you are not a member of this group"])
         if (this.st.events.some(e => e.id === ev.id)) return this.reply(["OK", ev.id, false, "duplicate: have it"])
@@ -92,6 +100,13 @@ export function nip29Relays({ log, down = new Set(), relaySk }) {
     inject(url, ev) {
       stateOf(url).events.push(ev)
       for (const s of stateOf(url).sockets) s.broadcast(ev)
+    },
+    /** An admin lets `pk` in: the relay adds them and writes its 9000. */
+    approve(url, id, pk) {
+      const st = stateOf(url), members = st.members.get(id) ?? new Set()
+      members.add(pk); st.members.set(id, members)
+      const put = sign(url, { kind: 9000, tags: [["h", id], ["p", pk, "member"]] })
+      for (const s of st.sockets) s.broadcast(put)
     },
     kill(url) { down.add(url); for (const s of [...stateOf(url).sockets]) s.close() },
     revive(url) { down.delete(url) },
