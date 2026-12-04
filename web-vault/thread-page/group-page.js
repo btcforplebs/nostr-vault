@@ -4,9 +4,10 @@
 // open the group's preview), "Open on the web" (/vault/#/group/<key>, the same preview in the web app), and the site.
 // Opening the page joins nothing: Join is a tap on the preview.
 //
-// The name, photo and about come from the group relay's kind 39000, and only when the link's naddr names the relay's
-// key and the event is signed by it. A `host'id` link (no key known) shows the group's id and the buttons, nothing
-// read from the relay as fact.
+// The name, photo and about come from the group relay's kind 39000, and only when it is signed by the relay's key: the
+// one the link's naddr names, or for a `host'id` link the one the relay's own NIP-11 names (`self`, else `pubkey`, as
+// the apps do: net/groups.js relaySigner). A relay that names no key gets the group's id and the buttons, nothing read
+// from it as fact.
 // This file is the pure half; loadGroup is the read.
 import { decode } from "nostr-tools/nip19"
 import { verifyEvent } from "nostr-tools/pure"
@@ -32,6 +33,30 @@ export function parseGroupTarget(raw, code = "") {
   if (/^naddr1/i.test(token)) { try { const pk = decode(token.toLowerCase()).data.pubkey; if (HEX64.test(pk)) relayPk = pk } catch {} }
   const c = String(code ?? "").trim()
   return { ref: r.ref, relayPk, code: /^[A-Za-z0-9_-]{1,64}$/.test(c) && c.length <= MAX_CODE ? c : "", relay: safeRelay(r.ref.relay) }
+}
+
+/** How long the page waits on a relay's NIP-11 for its key. */
+export const NIP11_WAIT_MS = 2000
+const hexKey = v => { const k = String(v ?? "").toLowerCase(); return HEX64.test(k) ? k : "" }
+
+/** The relay's own key from its NIP-11 (`self`, the key it signs with, before `pubkey`, its operator's), or "".
+ *  `fetchFn` is injectable for tests. */
+export async function relayKey(relay, fetchFn = fetch, waitMs = NIP11_WAIT_MS) {
+  if (!relay) return ""
+  try {
+    const res = await fetchFn(relay.replace(/^wss:/i, "https:"), { headers: { Accept: "application/nostr+json" }, redirect: "error", signal: AbortSignal.timeout(waitMs) })
+    if (!res.ok) return ""
+    const info = await res.json()
+    return hexKey(info?.self) || hexKey(info?.pubkey)
+  } catch { return "" }
+}
+
+/** A `host'id` target with the key its relay names filled in (so the page reads and believes its 39000, and its links
+ *  carry the naddr); a target that already has a key, or whose relay names none, comes back as it was. */
+export async function withRelayKey(target, fetchFn) {
+  if (target.relayPk || !target.relay) return target
+  const pk = await relayKey(target.relay, fetchFn)
+  return pk ? { ...target, relayPk: pk } : target
 }
 
 /** The 39000 the page believes: this group's, signed by the key the link names. -> fields or null. */
@@ -91,9 +116,19 @@ export function renderGroup({ target, metadata }) {
   return page({ meta, body, css: CSS, noindex: !!target.code })
 }
 
+/** A relay host with no group after it: what a `host'id` link turns into when a chat app ends the link at the '. */
+const CUT_AT_QUOTE = /^(?:wss:\/\/)?[a-z0-9-]+(?:\.[a-z0-9-]+)+\/?$/i
+
 /** The page for an address that isn't a group. */
 export function renderGroupMissing({ code }) {
-  const body = `
+  let token = ""
+  try { token = decodeURIComponent(String(code ?? "")).trim() } catch {}
+  const cut = CUT_AT_QUOTE.test(token)
+  const body = cut ? `
+<article class="post missing">
+  <h1>This group link was cut off</h1>
+  <p>It stops at ${esc(token.replace(/^wss:\/\//i, "").replace(/\/$/, ""))}, before the group's name. Some apps end a link at the ' in it. Open the whole link from the message, or paste the whole message into Join a group in Nostr Vault.</p>
+</article>` : `
 <article class="post missing">
   <h1>That isn't a group link</h1>
   <p>A group link ends in naddr1… or the group's host'id.</p>

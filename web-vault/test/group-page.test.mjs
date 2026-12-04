@@ -4,7 +4,7 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { finalizeEvent, generateSecretKey, getPublicKey } from "nostr-tools/pure"
-import { groupFields, loadGroup, parseGroupTarget, renderGroup, renderGroupMissing } from "../thread-page/group-page.js"
+import { groupFields, loadGroup, parseGroupTarget, renderGroup, renderGroupMissing, withRelayKey } from "../thread-page/group-page.js"
 import { groupNaddr } from "../src/net/group-link.js"
 import { groupRef } from "../src/net/group-ref.js"
 
@@ -65,4 +65,35 @@ test("the /g/ CSP: no script, connects to nothing; nginx proxies /g/ to the thre
   assert.deepEqual(dir("default-src"), ["'none'"])
   assert.equal(dir("script-src"), undefined)
   assert.match(conf, /location \^~ \/g\/ \{[\s\S]*?proxy_pass \$nv_thread;/)
+})
+
+test("host'id: the key comes from the relay's NIP-11 (self before pubkey), so the page believes its 39000", async () => {
+  const OPERATOR = getPublicKey(stranger)
+  const asked = []
+  const nip11 = info => async (url, opts) => { asked.push([url, opts.headers.Accept]); return { ok: true, json: async () => info } }
+  const plain = parseGroupTarget("gang.nostrvault.app%27pals")
+  const t = await withRelayKey(plain, nip11({ self: RELAY.toUpperCase(), pubkey: OPERATOR }))
+  assert.deepEqual(asked[0], ["https://gang.nostrvault.app", "application/nostr+json"])
+  assert.equal(t.relayPk, RELAY, "self, not the operator's pubkey")
+  assert.equal(plain.relayPk, "", "the parsed target is left alone")
+  assert.equal(groupFields(meta(relaySk, "Pals"), t).name, "Pals")
+  assert.equal(groupFields(meta(stranger, "Fake"), t), null, "the operator's (or anyone else's) 39000 isn't believed")
+  const html = renderGroup({ target: t, metadata: meta(relaySk, "Pals") })
+  assert.match(html, /<h1>Pals<\/h1>/)
+  assert.ok(html.includes(`og:url" content="https://nostrvault.app/g/${na}"`), "the page's own link becomes the naddr (no ' to cut)")
+  assert.equal((await withRelayKey(plain, nip11({ pubkey: RELAY }))).relayPk, RELAY, "no self: pubkey")
+  assert.equal((await withRelayKey(plain, nip11({ self: "nope" }))).relayPk, "")
+  assert.equal((await withRelayKey(plain, async () => { throw new Error("down") })).relayPk, "", "no answer: no key")
+  assert.equal((await withRelayKey(plain, async () => ({ ok: false, json: async () => ({ self: RELAY }) }))).relayPk, "", "an error page isn't believed")
+  const n = asked.length
+  assert.equal((await withRelayKey(parseGroupTarget(na), nip11({ self: OPERATOR }))).relayPk, RELAY, "the naddr's key wins; NIP-11 not asked")
+  assert.equal(await withRelayKey(parseGroupTarget("10.0.0.5'x"), nip11({ self: RELAY })).then(x => x.relayPk), "", "an undialable relay isn't asked")
+  assert.equal(asked.length, n)
+})
+
+test("a curly quote (phone smart punctuation) reads as the '; a link cut at the ' says so", () => {
+  for (const q of ["%E2%80%99", "%E2%80%98", "%CA%BC", "%60", "’"]) assert.deepEqual(parseGroupTarget(`gang.nostrvault.app${q}pals`)?.ref, ref, q)
+  assert.equal(parseGroupTarget("gang.nostrvault.app"), null)
+  assert.match(renderGroupMissing({ code: "gang.nostrvault.app" }), /This group link was cut off[\s\S]*It stops at gang\.nostrvault\.app,/)
+  assert.match(renderGroupMissing({ code: "npub1xyz" }), /isn't a group link/)
 })
