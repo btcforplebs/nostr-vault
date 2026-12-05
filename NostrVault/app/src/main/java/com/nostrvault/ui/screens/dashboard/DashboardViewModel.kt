@@ -326,6 +326,8 @@ class DashboardViewModel @Inject constructor(
     /** One store read at a time; a call during a read waits and reads again after it. */
     internal val storeReadMutex = Mutex()
     internal val seenIds = ConcurrentHashMap.newKeySet<String>()
+    /** [seenIds] is cut back past this size (SeenIdsPrune, V-D16). */
+    @Volatile internal var seenIdsLimit = MAX_SEEN_IDS
 
     /** Newest created_at seen — lets resume re-subscribes fetch only the gap. */
     @Volatile
@@ -529,6 +531,7 @@ class DashboardViewModel @Inject constructor(
         viewModelScope.launch {
             allEventsMutex.withLock { allEvents.clear() }
             seenIds.clear()
+            seenIdsLimit = MAX_SEEN_IDS
             forgetGivenLookups()
             walletGivenGen++
             walletGivenKey = null

@@ -350,10 +350,11 @@ import com.nostrvault.ui.screens.dashboard.DashboardViewModel.Companion.MAX_SEEN
             newestEventCreatedAt = createdAt
         }
 
-        if (seenIds.size > MAX_SEEN_IDS) {
+        if (seenIds.size > seenIdsLimit) {
             val retained = allEventsMutex.withLock { allEvents.mapTo(HashSet()) { it.id } }
             seenIds.retainAll(retained)
             seenIds.add(id)
+            seenIdsLimit = SeenIdsPrune.nextLimit(seenIds.size, MAX_SEEN_IDS)
         }
 
         nostrService.fetchMissingProfiles(listOf(pubkey))
