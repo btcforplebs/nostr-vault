@@ -36,6 +36,7 @@ extension VaultView {
     func listSwapAccountSwitched() {
         displayActivity = []
         activityHasLoadedOnce = false
+        vaultFetchSettled = false
         listHeldSince = nil
     }
 

@@ -8,6 +8,8 @@ struct NoteRow: View {
     /// Layout mode for the note display
     /// Optional inline engagement data rendered inside the card.
     var reactors: [(pubkey: String, emoji: String)]? = nil
+    /// Custom-emoji reactions among `reactors`, by shortcode (NIP-30).
+    var reactionEmojis: [String: CustomEmoji]? = nil
     var latestReactionDate: Date? = nil
     var zappers: [(pubkey: String, amount: Int64)]? = nil
     var reposterPubkeys: [String]? = nil
@@ -23,6 +25,7 @@ struct NoteRow: View {
     @State private var showingReportDialog = false
     @State private var showingBlockConfirm = false
     @State var showingReactors = false
+    @State var reactionEmojiImages: [String: PlatformImage] = [:]
     @State var showingReposters = false
     @State var showingQuoters = false
     @State var isExpanded = false

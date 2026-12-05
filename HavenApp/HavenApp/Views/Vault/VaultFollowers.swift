@@ -129,6 +129,8 @@ extension VaultView {
                             loadPicture: followersFilter != .outside
                         )
                         .onTapGesture { showingProfilePubkey = entry.pubkey }
+                        // A tap opens their profile: say it is a button (V-A14).
+                        .accessibilityAddTraits(.isButton)
                         Divider()
                             .background(Color(red: 0.2, green: 0.2, blue: 0.25))
                     }

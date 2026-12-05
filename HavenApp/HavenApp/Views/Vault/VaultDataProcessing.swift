@@ -356,6 +356,7 @@ extension VaultView {
                         }
                         self.pageNoteAccount = accounts
                         if !self.reactionMap.isEmpty { self.reactionMap = [:] }
+                        if !self.reactionEmojiMap.isEmpty { self.reactionEmojiMap = [:] }
                         if !newDisplay.isEmpty { self.likesHasLoadedOnce = true }
                         self.displayPass &+= 1
                     }
@@ -371,6 +372,7 @@ extension VaultView {
 
                     // Build reaction map: noteId -> [(pubkey, emoji)] + track newest reaction time per note
                     var rxMap: [String: [(pubkey: String, emoji: String)]] = [:]
+                    var rxEmojis: [String: [String: CustomEmoji]] = [:]
                     var latestReaction: [String: Date] = [:]
                     let excludeSelf = (currentLikesFilter == .onMyNotes)
                     for event in currentEvents where event.kind == 7 {
@@ -378,6 +380,9 @@ extension VaultView {
                         if let targetId = event.tags.first(where: { $0.count >= 2 && $0[0] == "e" && targetNoteIds.contains($0[1]) })?[1] {
                             let emoji = event.content.isEmpty ? "+" : event.content
                             rxMap[targetId, default: []].append((pubkey: event.pubkey, emoji: emoji))
+                            if let custom = CustomEmoji.forReaction(content: event.content, tags: event.tags) {
+                                rxEmojis[targetId, default: [:]][custom.shortcode] = custom
+                            }
                             let d = event.createdAtDate
                             if let existing = latestReaction[targetId] {
                                 if d > existing { latestReaction[targetId] = d }
@@ -399,6 +404,7 @@ extension VaultView {
                         }
 
                     let finalRxMap = rxMap
+                    let finalRxEmojis = rxEmojis
                     let finalReactionDates = latestReaction
                     let accounts = Dictionary(result.compactMap { e in accountFor(e, nil).map { (e.id, $0) } },
                                               uniquingKeysWith: { a, _ in a })
@@ -410,6 +416,7 @@ extension VaultView {
                         }
                         self.pageNoteAccount = accounts
                         self.reactionMap = finalRxMap
+                        self.reactionEmojiMap = finalRxEmojis
                         self.latestReactionDates = finalReactionDates
                         if !newDisplay.isEmpty { self.likesHasLoadedOnce = true }
                         self.displayPass &+= 1
@@ -603,12 +610,16 @@ extension VaultView {
                 let displayedIds = Set(displaySlice.map { $0.id })
 
                 var rxMap: [String: [(pubkey: String, emoji: String)]] = [:]
+                var rxEmojis: [String: [String: CustomEmoji]] = [:]
                 var latestReaction: [String: Date] = [:]
                 if !displayedIds.isEmpty {
                     for event in currentEvents where event.kind == 7 {
                         if let targetId = event.tags.first(where: { $0.count >= 2 && $0[0] == "e" && displayedIds.contains($0[1]) })?[1] {
                             let emoji = event.content.isEmpty ? "+" : event.content
                             rxMap[targetId, default: []].append((pubkey: event.pubkey, emoji: emoji))
+                            if let custom = CustomEmoji.forReaction(content: event.content, tags: event.tags) {
+                                rxEmojis[targetId, default: [:]][custom.shortcode] = custom
+                            }
                             let d = event.createdAtDate
                             if let existing = latestReaction[targetId] {
                                 if d > existing { latestReaction[targetId] = d }
@@ -663,6 +674,7 @@ extension VaultView {
                 }
 
                 let finalRxMap = rxMap
+                let finalRxEmojis = rxEmojis
                 let finalReactionDates = latestReaction
                 let finalZMap = zMap
                 let finalRpMap = rpMap
@@ -677,6 +689,7 @@ extension VaultView {
                     self.displayNotes = displaySlice
                     self.pageNoteAccount = accounts
                     self.reactionMap = finalRxMap
+                    self.reactionEmojiMap = finalRxEmojis
                     self.latestReactionDates = finalReactionDates
                     self.zapMap = finalZMap
                     self.repostMap = finalRpMap

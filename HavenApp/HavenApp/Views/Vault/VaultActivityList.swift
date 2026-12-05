@@ -15,7 +15,8 @@ extension VaultView {
         let isEmpty = others ? tagged.isEmpty : lines.isEmpty
         let isLoading = others
             ? otherAccountLoading || (currentAccountChip == .all && (nostrService.isFetching || !activityHasLoadedOnce))
-            : nostrService.isFetching || relayManager.isBooting || !activityHasLoadedOnce
+            : VaultLoadingRule.showsLoading(isBooting: relayManager.isBooting, hasLoadedOnce: activityHasLoadedOnce,
+                                            isFetching: nostrService.isFetching, fetchSettledOnce: vaultFetchSettled)
         return VStack(spacing: 10) {
             if !accountChips.isEmpty {
                 accountChipRow

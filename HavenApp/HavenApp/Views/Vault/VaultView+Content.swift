@@ -107,7 +107,8 @@ extension VaultView {
             zapReceiptCache = [:]
             refreshAll()
         }
-        .onChange(of: nostrService.isFetching) { _, _ in
+        .onChange(of: nostrService.isFetching) { _, fetching in
+            if !fetching { vaultFetchSettled = true }
             listSwapReadChanged()
             if viewMode == .likes { updateLikesSettleState() }
             if viewMode == .zaps { updateZapsSettleState() }

@@ -39,8 +39,15 @@ extension NoteRow {
                     showingReactors = true
                 } label: {
                     HStack(spacing: 4) {
-                        Text(reactionEmojiSummary(uniqueReactors.map(\.emoji), limit: 2))
+                        // A custom emoji draws its image, not a heart (V-A14).
+                        CustomEmojiText.compose(AttributedString(reactionEmojiSummary(
+                            uniqueReactors.map(\.emoji), limit: 2, customShortcodes: Set((reactionEmojis ?? [:]).keys))),
+                            emojis: reactionEmojis ?? [:], images: reactionEmojiImages)
                             .font(.appSystem(size: 10))
+                            .task(id: (reactionEmojis ?? [:]).values.map(\.url).sorted()) {
+                                guard let emojis = reactionEmojis, !emojis.isEmpty else { return }
+                                reactionEmojiImages = await CustomEmojiText.loadImages(for: emojis, fontSize: 10)
+                            }
 
                         HStack(spacing: -4) {
                             ForEach(Array(uniqueReactors.prefix(3).enumerated()), id: \.offset) { _, reactor in

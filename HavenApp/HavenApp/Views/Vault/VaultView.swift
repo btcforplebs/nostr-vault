@@ -65,6 +65,9 @@ struct VaultView: View {
     @State var showingMediaUrl: IdentifiableURL?
     @Namespace var mediaZoom
     @State var activityHasLoadedOnce = false
+    /// A fetch has ended for this account: later fetches don't bring
+    /// "Loading your vault…" back (VaultLoadingRule).
+    @State var vaultFetchSettled = false
     /// Lines newer than this (unix seconds) are new since your last visit.
     @State var activityUnreadSince: Int64 = .max
     /// The account chip picked over the Vault list (VaultAccountChips). Nil
@@ -99,6 +102,9 @@ struct VaultView: View {
     @State var displayLikedNotes: [NostrEvent] = []
     /// Maps note ID -> list of (reactor pubkey, reaction emoji) tuples
     @State var reactionMap: [String: [(pubkey: String, emoji: String)]] = [:]
+    /// Each note's custom-emoji reactions by shortcode, so its row draws
+    /// the image instead of a heart (V-A14).
+    @State var reactionEmojiMap: [String: [String: CustomEmoji]] = [:]
     /// Maps note ID -> most recent reaction date
     @State var latestReactionDates: [String: Date] = [:]
     @State var displayZappedNotes: [NostrEvent] = []
@@ -541,6 +547,7 @@ struct VaultView: View {
             refreshAll()
         }
         .onChange(of: nostrService.isFetching) { _, fetching in
+            if !fetching { vaultFetchSettled = true }
             listSwapReadChanged()
             // The bottom row came on screen during the fetch: page now.
             if !fetching, bottomPaging.fetchEnded(), viewMode == .activity { loadMoreActivity() }

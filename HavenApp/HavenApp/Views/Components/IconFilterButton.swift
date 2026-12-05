@@ -11,6 +11,13 @@ extension EnvironmentValues {
 }
 
 struct IconFilterButton: View {
+    /// iOS: Apple's 44 pt minimum tap height (V-A14; was 36). The Mac's
+    /// pointer keeps the 36 pt bar.
+    #if os(iOS)
+    static let minHeight: CGFloat = 44
+    #else
+    static let minHeight: CGFloat = 36
+    #endif
     @Environment(\.filterButtonWidth) private var width
     let icon: String
     let tooltip: String
@@ -53,7 +60,7 @@ struct IconFilterButton: View {
                         .foregroundColor(isSelected ? color : .secondary)
                 }
             }
-            .frame(minWidth: width, minHeight: 36)
+            .frame(minWidth: width, minHeight: IconFilterButton.minHeight)
             .contentShape(Rectangle())
             .animation(Motion.toggle, value: isSelected)
         }
