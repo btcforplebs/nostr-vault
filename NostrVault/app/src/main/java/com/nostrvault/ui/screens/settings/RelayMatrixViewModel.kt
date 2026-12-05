@@ -7,6 +7,7 @@ import com.nostrvault.data.remote.WebSocketClient
 import com.nostrvault.relay.HavenConfig
 import com.nostrvault.relay.PublicRelayList
 import com.nostrvault.relay.RelayDraft
+import com.nostrvault.relay.RelayListsUnknownNote
 import com.nostrvault.relay.RelayMatrix
 import com.nostrvault.relay.RelayMatrix.Job
 import com.nostrvault.service.FeedService
@@ -107,7 +108,7 @@ class RelayMatrixViewModel @Inject constructor(
         _draft.value = opening
         probe(RelayMatrix.needingProbe(opening.layout.map { it.url }, _results.value.keys))
         viewModelScope.launch {
-            val published = runCatching { nostrService.lookupOwnerRelayLists() }.getOrElse { RelayDraft.Published() }
+            val published = RelayListsUnknownNote.publishedOrCached({ nostrService.lookupOwnerRelayLists() }, nostrService::cachedOwnerRelayLists)
             val cfg = configStore.config.value
             val looked = RelayDraft.start(RelayMatrix.lists(cfg), published, pinned(cfg), RelayDraft.stamps(cfg))
             val state = RelayDraft.replay(looked, editsWhileChecking.orEmpty())

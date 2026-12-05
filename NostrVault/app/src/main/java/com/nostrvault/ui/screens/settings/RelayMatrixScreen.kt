@@ -27,6 +27,7 @@ import com.nostrvault.data.remote.LocalTls
 import com.nostrvault.relay.DMInbox
 import com.nostrvault.relay.RelayBlocklist
 import com.nostrvault.relay.RelayDraft
+import com.nostrvault.relay.RelayListsUnknownNote
 import com.nostrvault.relay.desktopVaultsInEffect
 import com.nostrvault.ui.screens.settings.desktopvaults.DesktopVaultEntryRows
 import com.nostrvault.ui.screens.settings.desktopvaults.desktopVaultEntries
@@ -291,14 +292,10 @@ fun RelayMatrixScreen(
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
                     }
                 } else if (!published.relayListKnown || !published.dmListKnown) {
+                    val blockedIndexers = RelayListsUnknownNote.blockedIndexers { RelayBlocklist.isBlocked(it, cfg.blockedRelays) }
                     item {
                         Text(
-                            "Your relays didn't send your current " +
-                                listOfNotNull(
-                                    "relay list".takeIf { !published.relayListKnown },
-                                    "DM inbox".takeIf { !published.dmListKnown },
-                                ).joinToString(" or ") +
-                                ". Yours shows the last copy this phone saw, and Save keeps those changes on this device.",
+                            RelayListsUnknownNote.text(published.relayListKnown, published.dmListKnown, blockedIndexers).orEmpty(),
                             color = SlowAmber, fontSize = 12.sp,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                         )

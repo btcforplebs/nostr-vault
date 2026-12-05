@@ -99,7 +99,7 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
         if (owner.isBlank()) return@coroutineScope com.nostrvault.relay.RelayDraft.Published()
         val config = configStore.config.value
         val ask = (config.writeRelays + config.readRelays.take(3) + NostrService.PROFILE_RELAYS + com.nostrvault.relay.RelayDraft.INDEXERS)
-            .filterNot(::isLoopbackRelay).distinctBy(com.nostrvault.relay.RelayMatrix::key)
+            .filterNot { isLoopbackRelay(it) || com.nostrvault.relay.RelayBlocklist.isBlocked(it, config.blockedRelays) }.distinctBy(com.nostrvault.relay.RelayMatrix::key)
         val relayList = async { runCatching { lookupNewestReplaceable(10002, owner, ask) }.getOrNull() }
         val dmList = async {
             runCatching {
