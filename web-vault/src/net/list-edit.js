@@ -73,9 +73,11 @@ export async function latestList(ctx, kind, { ask = askRelay, online = globalThi
   if (!online) return { event: local, checked: false, asked: own.length, reached: own.length, answered: 0, noRelayList }
   if (local) on?.({ event: local })
   const relays = listRelays(ctx)
-  let best = local, answered = 0, failed = 0, left = relays.length, indexAnswered = false, settled = false
+  let best = local, answered = 0, failed = 0, left = relays.length, indexAnswered = false, settled = false, eose = 0
   const known = (reached = own.length - failed) => listKnown({ asked: own.length, reached, answered, found: !!best, indexAnswered, standIns })
-  const result = () => ({ event: best, checked: known(), asked: own.length, reached: own.length - failed, answered, noRelayList })
+  // `everyAnswered`: every relay asked sent its EOSE (none failed or timed out), so an absent list is absent everywhere
+  // this page looks (relays-open-cache.js keeps that answer; a relay that failed gets asked again next open).
+  const result = () => ({ event: best, checked: known(), asked: own.length, reached: own.length - failed, answered, noRelayList, everyAnswered: relays.length > 0 && eose === relays.length })
   return new Promise(resolve => {
     const finish = () => {
       if (settled) return
@@ -87,6 +89,7 @@ export async function latestList(ctx, kind, { ask = askRelay, online = globalThi
     for (const relay of relays) {
       Promise.resolve().then(() => ask(relay, filter)).catch(() => ({ events: [], answered: false })).then(r => {
         const mine = own.includes(relay)
+        if (r?.answered) eose++
         if (r?.answered) { if (mine) answered++; else if (relay === INDEX_RELAY) indexAnswered = true }
         else if (mine && r?.connected === false) failed++
         const ev = newest((r?.events ?? []).filter(ok))

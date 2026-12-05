@@ -151,7 +151,7 @@ test("only the account's own relays count, and every one of them must answer, a 
   const by = map => async relay => (map[relay] ?? down)()
   const none = async () => says([])
   // Every relay failed and there's no copy: unknown, not "you have none".
-  assert.deepEqual(await latestList(ctx, 10002, { online: true, ask: down }), { event: undefined, checked: false, asked: 2, reached: 2, answered: 0, noRelayList: false })
+  assert.deepEqual(await latestList(ctx, 10002, { online: true, ask: down }), { event: undefined, checked: false, asked: 2, reached: 2, answered: 0, noRelayList: false, everyAnswered: false })
   // The defaults and purplepag.es all say "none" but the user's relays are down: unknown (Tron #1456 2).
   const publicOnly = await latestList(ctx, 10002, { online: true, ask: async relay => relay.endsWith(".example") ? down() : none() })
   assert.deepEqual([publicOnly.event, publicOnly.checked, publicOnly.answered], [undefined, false, 0])
@@ -298,8 +298,8 @@ test("the Relays page draws early, locks editing while it checks, and loads its 
   const { readFileSync } = await import("node:fs")
   const page = readFileSync(new URL("../src/screens/RelaysPage.jsx", import.meta.url), "utf8")
   const list = readFileSync(new URL("../src/screens/RelayUrlList.jsx", import.meta.url), "utf8")
-  assert.match(page, /latestList\(ctx, 10002, \{ on: early \}\)/)
-  assert.match(list, /latestList\(ctx, kind, \{ on: /)
+  assert.match(page, /cachedList\(ctx, 10002, \{ on: early \}\)/) // latestList, kept 5 minutes (relays-open-cache.js)
+  assert.match(list, /cachedList\(ctx, kind, \{ on: /)
   assert.match(page, /const locked = readOnly \|\| busy \|\| !!loaded\?\.pending/)
   // The grid's jobs carry the approved words (outbox model §2): My posts (write) and Mentions (read).
   for (const job of ["My posts", "Mentions"]) assert.match(page, new RegExp(`label="${job}" hint=\\{ADVANCED_WORDS\\.\\w+\\} disabled=\\{locked\\}`))
