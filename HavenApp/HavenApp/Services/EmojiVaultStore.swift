@@ -33,6 +33,12 @@ final class EmojiVaultStore: ObservableObject {
     @Published private(set) var unmatchedZipFiles: [String] = []
     /// Addresses being added or removed right now.
     @Published private(set) var listing: Set<String> = []
+    /// List changes run one after another, each on the one before (V-A5:
+    /// two quick Adds both built on the old list and one was lost).
+    private let listSerial = SerialRun()
+    /// The 10030 this device last saved, by account: the next change builds
+    /// on it while the relays may not have it yet.
+    private var savedList: [String: NostrEvent] = [:]
 
     struct Progress: Equatable {
         let title: String
@@ -442,10 +448,13 @@ final class EmojiVaultStore: ObservableObject {
         listing.insert(address)
         defer { listing.remove(address) }
         // Old list kept in the vault first, new one stored there before relays (ListVersionSave).
-        let outcome = await nostr.saveListVersion(kind: 10030, author: me, verb: "change") { published in
-            let tags = EmojiVaultLogic.listTags(base: published?.tags ?? [], add: on ? address : nil, remove: on ? nil : address)
-            return tags == (published?.tags ?? []) ? .unchanged : .ready(tags: tags, content: published?.content ?? "")
+        let outcome = await listSerial.run { [self] in
+            await nostr.saveListVersion(kind: 10030, author: me, verb: "change", held: savedList[me]) { published in
+                let tags = EmojiVaultLogic.listTags(base: published?.tags ?? [], add: on ? address : nil, remove: on ? nil : address)
+                return tags == (published?.tags ?? []) ? .unchanged : .ready(tags: tags, content: published?.content ?? "")
+            }
         }
+        if case .saved(let event) = outcome { savedList[me] = event }
         if case .refused(let message, _) = outcome {
             ActionToastManager.shared.show(icon: "exclamationmark.triangle.fill", message: message, tone: .error)
             return false

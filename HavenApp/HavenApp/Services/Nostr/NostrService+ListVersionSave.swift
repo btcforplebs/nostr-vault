@@ -10,8 +10,10 @@ extension NostrService {
     /// and emoji sets (30030) (RESEARCH/NV_EMOJI_LIST_HISTORY_AUDIT.md). Android twin: ListVersionSave.kt.
     @MainActor
     /// `onUndoCopyKept`: the vault has the old copy; runs before anything is signed (nuclear unfollow's
-    /// "Backup saved ✓").
+    /// "Backup saved ✓"). `held`: a copy this device signed that the relays may not have yet; the
+    /// newer of it and theirs is the base (a second quick edit must not build on the old list, V-A5).
     func saveListVersion(kind: Int, author: String, dTag: String? = nil, verb: String,
+                         held: NostrEvent? = nil,
                          onUndoCopyKept: (@MainActor () -> Void)? = nil,
                          build: (NostrEvent?) async -> ListVersionSave.Build) async -> ListVersionSave.Outcome<NostrEvent> {
         guard FileNote.isHex64(author), activeHexPubkey == author else {
@@ -24,7 +26,7 @@ extension NostrService {
                 guard let self else { return .failure(.init(message: "Nothing was changed.")) }
                 let alsoAsk = ListMerge.editLookupAsk(readRelays: ConfigService.shared.config.readRelays)
                 let lookup = await self.lookupNewestReplaceable(kind: kind, for: author, alsoAsk: alsoAsk, dTag: dTag, skipAhead: true)
-                switch ListMerge.editBase(lookup, held: nil, own: Self.ownListRelays(for: author), createdAt: { $0.created_at }) {
+                switch ListMerge.editBase(lookup, held: held, own: Self.ownListRelays(for: author), createdAt: { $0.created_at }) {
                 case .list(let event): return .success(event)
                 case .none: return .success(nil)
                 case .noRelayList: return .failure(.init(message: ListMerge.noRelayListMessage))

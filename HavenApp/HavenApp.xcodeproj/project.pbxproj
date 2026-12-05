@@ -1777,6 +1777,7 @@
 		92F867A8549DC38245196D99 /* AppAppearance.swift in Sources */ = {isa = PBXBuildFile; fileRef = 518E7523B8F652B19F1A342A /* AppAppearance.swift */; };
 		930D56184C661E35EEA0505B /* DashboardRelayRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 090FAA33204672CD9F7F6431 /* DashboardRelayRow.swift */; };
 		9311DBEC8D73D7A39BCD6B9A /* ZapFlightView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D073E928415EAF56E0DB8924 /* ZapFlightView.swift */; };
+		93163802227618F3C7B9201A /* SerialRun.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74AC44C97A09BEF7F4D97F46 /* SerialRun.swift */; };
 		931C6D4020DE7D9294B4290C /* CoreBluetooth.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 2E768B90B9112E1F039B1B39 /* CoreBluetooth.framework */; };
 		931EBF58110053F0C6D44F4F /* TrustMapOuter.swift in Sources */ = {isa = PBXBuildFile; fileRef = B29FD18A15F10C69D2526A16 /* TrustMapOuter.swift */; };
 		9348320A3C53301CF2A5C634 /* Juntos.mp3 in Resources */ = {isa = PBXBuildFile; fileRef = B16BA3C0FD98FA86CA181B2C /* Juntos.mp3 */; };
@@ -2998,6 +2999,7 @@
 		F8F10B5EDE343C59B75BFB68 /* LiveFeedViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47192F4794DB3DF64A802E30 /* LiveFeedViews.swift */; };
 		F8FA6B0E694BF0C80E2E1707 /* ProfileShareHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D321A8DE1CDEFF237C6323E /* ProfileShareHandler.swift */; };
 		F909E9664DAB54DA38575736 /* WelcomeWindowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34B22EE405098B9706D5B1D8 /* WelcomeWindowView.swift */; };
+		F91C345C60EB045284DBDC21 /* SerialRun.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74AC44C97A09BEF7F4D97F46 /* SerialRun.swift */; };
 		F92E912DC9EBF56167EF289E /* FollowListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7E0BC988FC3F464AE8DAD87 /* FollowListView.swift */; };
 		F95DE8B762D3F68564933066 /* ListEntryLabel.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB9124BBAC50593007162E55 /* ListEntryLabel.swift */; };
 		F96E8973F6591A5E9A03770F /* GroupPhoto.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A5E8A1366BA5FB13E486A0E /* GroupPhoto.swift */; };
@@ -3840,6 +3842,7 @@
 		73E44B69C6E3B33929DAA817 /* DesktopVaultListedSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesktopVaultListedSection.swift; sourceTree = "<group>"; };
 		74228F1818DAF3C68C0AC5D6 /* PublicListAsk.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PublicListAsk.swift; sourceTree = "<group>"; };
 		748EA787C2818A0B63087A25 /* NuclearUnfollowService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NuclearUnfollowService.swift; sourceTree = "<group>"; };
+		74AC44C97A09BEF7F4D97F46 /* SerialRun.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SerialRun.swift; sourceTree = "<group>"; };
 		7507E56424A5CF8EA46857DA /* SettingsHelp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsHelp.swift; sourceTree = "<group>"; };
 		75AA234155CEA28881A510FC /* FeedRetryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedRetryView.swift; sourceTree = "<group>"; };
 		75ABEDE255E82775CCD37559 /* NIP49Service.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NIP49Service.swift; sourceTree = "<group>"; };
@@ -6264,6 +6267,7 @@
 				8A2175A5F0DB416041B4A00A /* ScopedImportFile.swift */,
 				EAE10921D7E2D0DECA3F4188 /* SearchOwnNotes.swift */,
 				FB3DD9B811971486D56CE01E /* SecretKeyLeak.swift */,
+				74AC44C97A09BEF7F4D97F46 /* SerialRun.swift */,
 				556F8A537ED16749390E20E4 /* ServerListAdoption.swift */,
 				56E607DAA12110826242922A /* ServerListPublishOutcome.swift */,
 				7507E56424A5CF8EA46857DA /* SettingsHelp.swift */,
@@ -8535,6 +8539,7 @@
 				6ED1704A4DC721DE43A9B408 /* SecretKeyLeak+App.swift in Sources */,
 				280C92A3B847E6F7AD1507CA /* SecretKeyLeak.swift in Sources */,
 				57473C93C84432716881F0CD /* SellerListingsLoader.swift in Sources */,
+				F91C345C60EB045284DBDC21 /* SerialRun.swift in Sources */,
 				5F986B6E89E2593B0C143049 /* ServerListAdoption.swift in Sources */,
 				48D615B3AD31FEC0A7A982EF /* ServerListPublishOutcome.swift in Sources */,
 				F5CC0BCC0CC2388F7CD8D8CD /* SettingsHelp.swift in Sources */,
@@ -10053,6 +10058,7 @@
 				2905C8A66CC5E7A9AC697C71 /* SecretKeyLeak+App.swift in Sources */,
 				9C71A7D3219ADE3ADA5B2D5E /* SecretKeyLeak.swift in Sources */,
 				755E700D83BD19E61250FD48 /* SellerListingsLoader.swift in Sources */,
+				93163802227618F3C7B9201A /* SerialRun.swift in Sources */,
 				FB38626DAD50654DB402C66D /* ServerListAdoption.swift in Sources */,
 				2BA514517B8B78DD053A757B /* ServerListPublishOutcome.swift in Sources */,
 				F1969630DB545EB78256124E /* SettingsHelp.swift in Sources */,
