@@ -31,6 +31,7 @@ import com.nostrvault.ui.components.VideoPiPBridge
 import com.nostrvault.ui.components.VideoControls
 import com.nostrvault.ui.components.VideoPlayer
 import com.nostrvault.ui.components.VideoMinimize
+import com.nostrvault.ui.components.VideoSwipeSeekRules
 import com.nostrvault.ui.components.ZoomableBox
 import com.nostrvault.ui.components.ZoomableImage
 import com.nostrvault.ui.theme.*
@@ -191,6 +192,8 @@ fun MediaViewerScreen(
                                 autoplay = autoplayVideos,
                                 controls = videoControls.shown,
                                 minimize = remember(mediaUri) { VideoMinimize(authorPubkey = null, onMinimized = onBack) },
+                                seekMode = VideoSwipeSeekRules.mode(canPage = items.size > 1),
+                                seekEnabled = currentScale <= 1.05f,
                             )
                         }
                     } else {

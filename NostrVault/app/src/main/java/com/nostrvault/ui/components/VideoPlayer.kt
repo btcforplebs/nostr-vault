@@ -87,12 +87,19 @@ fun VideoPlayer(
     controls: MutableState<Boolean>? = null,
     /** Offers Minimize to the mini player (SharedVideoPlayer); never for a locked DM video. */
     minimize: VideoMinimize? = null,
+    /** Swipe sideways to seek ([VideoSwipeSeek]); null for none. */
+    seekMode: VideoSeekMode? = null,
+    /** Off while zoomed: a drag pans. */
+    seekEnabled: Boolean = true,
+    /** A swipe-seek began (the note viewer closes its delete bar). */
+    onSwipeSeek: () -> Unit = {},
 ) {
+    val seek = seekMode?.let { SwipeSeek(it, seekEnabled, onSwipeSeek) }
     // A blossom: link plays from its checked file, once there is one.
     when (val playable = rememberPlayable(uri).value) {
-        is Playable.Ready -> UrlVideoPlayer(playable.uri, modifier, autoplay, controls, minimize = minimize)
+        is Playable.Ready -> UrlVideoPlayer(playable.uri, modifier, autoplay, controls, minimize = minimize, seek = seek)
         // A locked DM video plays from its opened bytes, never from a file.
-        is Playable.Opened -> UrlVideoPlayer(uri, modifier, autoplay, controls, bytes = playable.bytes)
+        is Playable.Opened -> UrlVideoPlayer(uri, modifier, autoplay, controls, bytes = playable.bytes, seek = seek)
         else -> PlayableStatus(playable, modifier)
     }
 }
@@ -112,6 +119,7 @@ private fun UrlVideoPlayer(
     /** The video itself, already opened (a locked DM video): played from memory, [uri] only names it. */
     bytes: ByteArray? = null,
     minimize: VideoMinimize? = null,
+    seek: SwipeSeek? = null,
 ) {
     val context = LocalContext.current
     val isInPiP by VideoPiPBridge.isInPiP.collectAsState()
@@ -226,6 +234,39 @@ private fun UrlVideoPlayer(
     ) {
         // Video surface
         VideoSurface(player = exoPlayer, modifier = Modifier.fillMaxSize())
+
+        // Swipe-seek reads the video's area under the rail, so the rail's
+        // buttons and scrubber keep their own touches.
+        if (seek != null) {
+            val seekState = remember { VideoSwipeSeekState() }
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .videoSwipeSeek(
+                        player = exoPlayer,
+                        mode = seek.mode,
+                        enabled = seek.enabled && !isInPiP,
+                        state = seekState,
+                        onSeekStart = {
+                            isSeeking = true
+                            showControls = true
+                            seek.onStart()
+                        },
+                        onSeekEnd = {
+                            isSeeking = false
+                            interactionEpoch++
+                        },
+                    ),
+            )
+            // The scrubber follows the pill while the finger moves.
+            LaunchedEffect(seekState.active, seekState.targetMs) {
+                if (seekState.active) {
+                    positionMs = seekState.targetMs
+                    if (durationMs > 0) progress = seekState.targetMs.toFloat() / durationMs
+                }
+            }
+            VideoSwipeSeekPill(seekState, Modifier.align(Alignment.Center))
+        }
 
         // Control rail overlay (never shown while the activity is in a PiP window)
         VideoControlRail(
@@ -442,3 +483,6 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
     is ContextWrapper -> baseContext.findActivity()
     else -> null
 }
+
+/** What [VideoPlayer] passes down for swipe-to-seek. */
+private class SwipeSeek(val mode: VideoSeekMode, val enabled: Boolean, val onStart: () -> Unit)

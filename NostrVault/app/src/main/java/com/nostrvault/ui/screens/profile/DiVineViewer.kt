@@ -59,7 +59,12 @@ internal fun DiVineViewer(reels: List<com.nostrvault.data.model.Reel>, startInde
             Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
                 // Only the visible page gets a player, to keep memory at one instance.
                 if (page == pagerState.currentPage) {
-                    com.nostrvault.ui.components.VideoPlayer(uri = reels[page].videoUrl, modifier = Modifier.fillMaxSize())
+                    com.nostrvault.ui.components.VideoPlayer(
+                        uri = reels[page].videoUrl,
+                        modifier = Modifier.fillMaxSize(),
+                        // Pages up and down, so a plain sideways swipe seeks.
+                        seekMode = com.nostrvault.ui.components.VideoSeekMode.Swipe,
+                    )
                 } else {
                     reels[page].posterUrl?.let {
                         AsyncImage(model = it, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
