@@ -57,7 +57,7 @@ export function WotPane({ ctx, open = null, root = null, nuke = null }) {
   useEffect(() => {
     if (!web) return
     const drawnWeb = { ...web, extended: shownByKey(web.extended, EXTENDED_CAP), further: shownByKey(web.further, FURTHER_CAP) }
-    const c = uniq(["everyone", "close", "furtherOut"].flatMap(l => layerFaceCandidates(drawnWeb, l)))
+    const c = uniq(["everyone", "close"].flatMap(l => layerFaceCandidates(drawnWeb, l)))
     if (c.length) fetchProfiles(vault, c, uniq([...account.relays.read, ...DEFAULT_RELAYS]), { save: false }).catch(() => {})
   }, [web])
 
@@ -93,7 +93,7 @@ export function WotPane({ ctx, open = null, root = null, nuke = null }) {
   const theirs = useMemo(() => (frame?.ring && frame.lists ? buildWeb(frame.root, frame.ring, frame.lists, { blocked }) : null), [frame, blocked])
   useEffect(() => {
     if (!theirs) return
-    const c = uniq(["everyone", "close", "furtherOut"].flatMap(l => layerFaceCandidates({ ...theirs, extended: shownByKey(theirs.extended, EXTENDED_CAP), further: shownByKey(theirs.further, FURTHER_CAP) }, l)))
+    const c = uniq(["everyone", "close"].flatMap(l => layerFaceCandidates({ ...theirs, extended: shownByKey(theirs.extended, EXTENDED_CAP), further: shownByKey(theirs.further, FURTHER_CAP) }, l)))
     if (c.length) fetchProfiles(vault, c, uniq([...account.relays.read, ...DEFAULT_RELAYS]), { save: false }).catch(() => {})
   }, [theirs])
   const ctxRef = useRef(ctx)

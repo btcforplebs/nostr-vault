@@ -51,7 +51,6 @@ export function outerFaces(web, count = OUTER_CANDIDATES) {
 /** Candidates for `layer`'s faces: Everyone's mix, or the picked shell's most linked. */
 export function layerFaceCandidates(web, layer) {
   if (layer === "close") return web.extended.slice(0, LAYER_CANDIDATES)
-  if (layer === "furtherOut") return web.further.slice(0, LAYER_CANDIDATES)
   if (layer === "following") return []
   return outerFaces(web, Math.round(OUTER_CANDIDATES * FACE_SCALE))
 }

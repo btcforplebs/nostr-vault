@@ -204,7 +204,6 @@ test("faces per layer as the iPhone's (×1.8): Everyone a few, Hop 2 many from i
   const ext = Array.from({ length: 500 }, (_, i) => hex("2", i)), far = Array.from({ length: 3 }, (_, i) => hex("3", i))
   const web = { me: ME, follows: [], extended: ext, further: far }
   assert.deepEqual(layerFaceCandidates(web, "close"), ext.slice(0, LAYER_CANDIDATES))
-  assert.deepEqual(layerFaceCandidates(web, "furtherOut"), far)
   assert.deepEqual(layerFaceCandidates(web, "following"), [])
   // Everyone mixes both shells, most linked first.
   assert.deepEqual(layerFaceCandidates(web, "everyone").slice(0, 4), [ext[0], far[0], ext[1], far[1]])

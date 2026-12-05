@@ -19,7 +19,7 @@ export function sceneOf(web, { profile = () => null, status = "", open = null, w
     if (by?.length) linkers[pk] = by.map(f => index.get(f)).filter(i => i !== undefined)
   }
   const drawnWeb = { ...web, extended, further }
-  const wanted = new Set([...web.follows, ...["everyone", "close", "furtherOut"].flatMap(l => layerFaceCandidates(drawnWeb, l))])
+  const wanted = new Set([...web.follows, ...["everyone", "close"].flatMap(l => layerFaceCandidates(drawnWeb, l))])
   if (open) wanted.add(open)
   const profiles = {}
   for (const pk of wanted) { const p = profile(pk); if (p && (p.name || p.picture)) profiles[pk] = [String(p.name ?? "").slice(0, 80), /^https:\/\//i.test(p.picture ?? "") ? p.picture : ""] }
