@@ -13,13 +13,16 @@
 // tags, minus boost bots (podcast-spam.js).
 //
 // result: { feeds: [{ url, sources: Set("favorites" | "link"), people }],
-//           shows: [{ pubkey, title, summary, imageUrl, website, hosts, people, episodes: [nostrEpisode] }],
+//           shows: [{ pubkey, title, summary, imageUrl, website, hosts, claimedHosts, people, episodes: [nostrEpisode] }],
+// hosts are the ones whose own 10064/10164 lists the show (podcast-host-claims.js); only they count toward the ring.
+// claimedHosts are named by the show alone ("claims host").
 //           mentions: [{ podcastId, showId, hint, people, noteIds }] }
 // people: { pubkeys (lowercase, first-seen order), ring: "web" | "circle", latest (unix s) }
 import { capLoose, judge, judgeNote, VERDICTS } from "../../net/web-gate.js"
 import { durationSeconds, feedDate } from "./podcast-feed.js"
 import { podcastIdsInTags, podcastValue } from "./podcast-id.js"
 import { feedUrl, feedUrls, httpUrl, isFakeGuid, isSpamNote } from "./podcast-spam.js"
+import { episodeKey, hostClaims, isOwnerList, keepOwnerList, namedHosts } from "./podcast-host-claims.js"
 
 export const KIND = Object.freeze({ note: 1, nativeEpisode: 54, favorites: 10054, nativeShow: 10154, podstrEpisode: 30054 })
 export const LIST_KINDS = [KIND.favorites, KIND.nativeShow, KIND.nativeEpisode, KIND.podstrEpisode]
@@ -42,7 +45,7 @@ export function addPerson(people, pubkey, ring, at) {
 /** Raw events kept for the result: replaceable lists newest per author, podstr newest per author + d, the rest by id.
  *  Boost-bot notes and episodes with no audio tag are dropped here. */
 export function newIndex() {
-  return { favorites: new Map(), showMeta: new Map(), podstr: new Map(), others: new Map() }
+  return { favorites: new Map(), showMeta: new Map(), podstr: new Map(), others: new Map(), ownerLists: new Map() }
 }
 
 function keepNewest(map, key, ev) {
@@ -58,7 +61,8 @@ export function ingest(index, events) {
     if (ev.kind === KIND.favorites) keepNewest(index.favorites, author, ev)
     else if (ev.kind === KIND.nativeShow) keepNewest(index.showMeta, author, ev)
     else if (ev.kind === KIND.podstrEpisode) { if (tagOf(ev, "audio")) keepNewest(index.podstr, `${author}:${value(ev, "d") ?? ""}`, ev) }
-    else if (ev.kind === KIND.nativeEpisode) { if (tagOf(ev, "audio")) index.others.set(ev.id, ev) }
+    else if (ev.kind === KIND.nativeEpisode) { if (tagOf(ev, "audio")) keepNewest(index.others, episodeKey(ev), ev) }
+    else if (isOwnerList(ev.kind)) keepOwnerList(index.ownerLists, ev)
     else if (ev.kind === KIND.note) { if (!isSpamNote(ev)) index.others.set(ev.id, ev) }
   }
   return index
@@ -81,8 +85,11 @@ export function nostrEpisode(ev) {
   }
 }
 
-/** Hosts a 10154 names with `p` tags. */
-export const showHosts = meta => (meta?.tags ?? []).filter(t => t?.[0] === "p" && HEX64.test(String(t[1] ?? "").toLowerCase())).map(t => t[1].toLowerCase())
+/** Hosts a 10154 names with `p` tags, verified or not (podcast-host-claims.js hostClaims splits them). */
+export const showHosts = namedHosts
+
+/** Hosts a 10154 names whose own lists don't say yet (none, or none held): the hosts to ask relays about. */
+export const hostsToCheck = index => [...new Set([...index.showMeta.values()].flatMap(namedHosts))].filter(pk => !index.ownerLists.has(pk))
 
 /** Web rows first, then more people, then newest; circle-only rows rationed (web-gate.js capLoose). */
 export function ranked(rows) {
@@ -106,7 +113,9 @@ export function discoveryResult(index, gate) {
   }
   const blocked = pk => gate.blocked.has(String(pk).toLowerCase()) && !gate.own.has(String(pk).toLowerCase())
   const feeds = new Map(), shows = new Map(), mentions = new Map()
-  const show = pk => shows.get(pk) ?? { pubkey: pk, title: null, summary: null, imageUrl: null, website: null, hosts: [], people: noPeople(), episodes: [] }
+  const show = pk => shows.get(pk) ?? { pubkey: pk, title: null, summary: null, imageUrl: null, website: null, hosts: [], claimedHosts: [], people: noPeople(), episodes: [] }
+  const claims = new Map()
+  const claimsOf = pk => { if (!claims.has(pk)) claims.set(pk, hostClaims(index.showMeta.get(pk), index.ownerLists)); return claims.get(pk) }
   const addFeed = (url, source, ev, r) => {
     const f = feeds.get(url) ?? { url, sources: new Set(), people: noPeople() }
     f.sources.add(source)
@@ -138,7 +147,7 @@ export function discoveryResult(index, gate) {
     const ep = nostrEpisode(ev)
     if (!ep) continue
     const r = ring(author)
-    const hostRing = showHosts(index.showMeta.get(author)).map(ring).reduce(better, null)
+    const hostRing = claimsOf(author).hosts.map(ring).reduce(better, null)
     if (!r && !hostRing && !shows.has(author)) continue
     let s = show(author)
     const best = better(r, hostRing)
@@ -150,12 +159,12 @@ export function discoveryResult(index, gate) {
   // NIP-F4 show metadata, for shows already in, or whose key or a host passes the gate.
   for (const [author, ev] of index.showMeta) {
     if (blocked(author)) continue
-    const hosts = showHosts(ev)
+    const { hosts, claimed } = claimsOf(author)
     const best = [author, ...hosts].map(ring).reduce(better, null)
     if (!shows.has(author) && !best) continue
     let s = {
       ...show(author), title: value(ev, "title") ?? value(ev, "name"), summary: value(ev, "description") ?? (ev.content || null),
-      imageUrl: httpUrl(value(ev, "image")), website: httpUrl(value(ev, "website")), hosts,
+      imageUrl: httpUrl(value(ev, "image")), website: httpUrl(value(ev, "website")), hosts, claimedHosts: claimed.filter(pk => !blocked(pk)),
     }
     if (best) s = { ...s, people: addPerson(s.people, author, best, ev.created_at) }
     shows.set(author, s)

@@ -8,7 +8,8 @@
 // plays; Blossom-native (Nostr) shows always do.
 import { pool, uniq } from "../../net/pool.js"
 import { parseFeed, MAX_FEED_CHARS } from "./podcast-feed.js"
-import { KIND, nostrEpisode, showHosts } from "./podcast-discovery-index.js"
+import { KIND, nostrEpisode } from "./podcast-discovery-index.js"
+import { hostClaims, namedHosts, newestPerGuid, OWNER_LIST_KINDS, ownerLists } from "./podcast-host-claims.js"
 import { feedKey } from "./podcast-subscriptions.js"
 import { httpUrl } from "./podcast-spam.js"
 
@@ -65,8 +66,10 @@ export async function fetchFeed(url, { fetchImpl = globalThis.fetch, online = gl
   return feed ? { feed } : { error: LOAD_ERRORS.notFeed }
 }
 
-/** A Nostr show from its own events: the newest 10154, its 54s and podstr 30054s (newest per d) with audio.
- *  -> { pubkey, title, summary, imageUrl, website, hosts, episodes } */
+/** A Nostr show from its own events: the newest 10154, its 54s (newest per item guid) and podstr 30054s (newest per d)
+ *  with audio. Hosts are split by their own 10064/10164 in `events` (podcast-host-claims.js): `hosts` are verified,
+ *  `claimedHosts` only named by the show.
+ *  -> { pubkey, title, summary, imageUrl, website, hosts, claimedHosts, episodes } */
 export function nostrShowFrom(pubkey, events) {
   const pk = String(pubkey).toLowerCase()
   const mine = (events ?? []).filter(e => e?.pubkey?.toLowerCase() === pk)
@@ -78,14 +81,22 @@ export function nostrShowFrom(pubkey, events) {
     podstr.set(d, newest([podstr.get(d), e].filter(Boolean)))
   }
   const seen = new Set()
-  const episodes = [...mine.filter(e => e.kind === KIND.nativeEpisode), ...podstr.values()]
+  const episodes = [...newestPerGuid(mine.filter(e => e.kind === KIND.nativeEpisode)), ...podstr.values()]
     .filter(e => !seen.has(e.id) && seen.add(e.id))
     .map(nostrEpisode).filter(Boolean).sort((a, b) => b.published - a.published)
   const v = name => (meta?.tags ?? []).find(t => t[0] === name && t[1])?.[1] ?? null
+  const { hosts, claimed } = hostClaims(meta, ownerLists(events))
   return {
     pubkey: pk, title: v("title") ?? v("name"), summary: v("description") ?? (meta?.content || null),
-    imageUrl: httpUrl(v("image")), website: httpUrl(v("website")), hosts: showHosts(meta), episodes,
+    imageUrl: httpUrl(v("image")), website: httpUrl(v("website")), hosts, claimedHosts: claimed, episodes,
   }
+}
+
+/** The show's newest 10154 among `events`, or null. */
+function nostrMeta(pubkey, events) {
+  const pk = String(pubkey).toLowerCase()
+  return (events ?? []).filter(e => e?.kind === KIND.nativeShow && e.pubkey?.toLowerCase() === pk)
+    .reduce((a, e) => (!a || e.created_at > a.created_at || (e.created_at === a.created_at && e.id < a.id) ? e : a), null)
 }
 
 /** Loads a show unless a fresh copy is held (`force` always). A failed refresh keeps the copy already held.
@@ -102,8 +113,12 @@ export function loadShow(ref, { force = false, relays = [], fetchImpl, query = (
       const r = await fetchFeed(ref.url, { fetchImpl })
       next = r.feed ? { state: "loaded", feed: r.feed, at: Date.now() } : { state: "failed", error: r.error, at: Date.now() }
     } else {
-      const evs = await Promise.resolve(query(uniq(relays), { kinds: [KIND.nativeShow, KIND.nativeEpisode, KIND.podstrEpisode], authors: [ref.pubkey], limit: 300 }, { maxWait: 8000 })).catch(() => [])
-      const show = nostrShowFrom(ref.pubkey, evs)
+      const ask = filter => Promise.resolve(query(uniq(relays), filter, { maxWait: 8000 })).catch(() => [])
+      const evs = await ask({ kinds: [KIND.nativeShow, KIND.nativeEpisode, KIND.podstrEpisode], authors: [ref.pubkey], limit: 300 })
+      const meta = nostrMeta(ref.pubkey, evs)
+      const hosts = meta ? namedHosts(meta) : []
+      const lists = hosts.length ? await ask({ kinds: [...OWNER_LIST_KINDS], authors: hosts, limit: hosts.length * 2 }) : []
+      const show = nostrShowFrom(ref.pubkey, [...evs, ...(lists ?? [])])
       next = show.title || show.episodes.length ? { state: "loaded", show, at: Date.now() } : { state: "failed", error: "Nothing from this show came back from your relays.", at: Date.now() }
     }
     if (next.state === "failed" && had?.state === "loaded") next = had

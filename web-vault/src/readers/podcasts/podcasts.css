@@ -8,6 +8,8 @@
 .podcast-episodes li.on .podcast-play { color: var(--accent-light); border-color: var(--accent-line); }
 .podcast-summary { margin: 8px var(--gutter); white-space: pre-line; overflow-wrap: anywhere; color: var(--text-2); font: var(--t-sub); }
 .podcast-note { margin: 4px var(--gutter); }
+.podcast-hosts a { color: inherit; }
+.podcast-claims { font-style: italic; }
 .podcast-unavailable { margin: 24px var(--gutter); padding: 16px; border-radius: var(--radius); background: var(--s1); border: 1px solid var(--hair); display: grid; gap: 8px; }
 .podcast-unavailable p { margin: 0; }
 .podcast-url { overflow-wrap: anywhere; }

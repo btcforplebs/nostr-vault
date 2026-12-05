@@ -6,12 +6,14 @@
 // Relays, following the feed's rule (no relay the owner did not pick or a follow did not list, Logen 2026-11-08):
 // - follows: your read relays plus each follow's NIP-65 write relays, through the feed's outbox planner;
 // - Hop 2: your read relays with no author filter, kept only when the gate judges the signer inside or one hop out;
-// - NIP-F4 shows someone listed: their own 10154 + 54, from your read relays and their write relays.
+// - NIP-F4 shows someone listed: their own 10154 + 54, from your read relays and their write relays;
+// - hosts a show names: their own 10064 + 10164 (podcast-host-claims.js), from your read relays and their write relays.
 // The pool checks every signature (pool.js verifyRelayEvent). Results stay in memory; nothing is written.
 import { outboxPlan } from "../../net/feed-outbox-plan.js"
 import { followOutboxes } from "../../net/relay-suggestions.js"
 import { pool, uniq } from "../../net/pool.js"
-import { discoveryResult, ingest, KIND, LIST_KINDS, newIndex } from "./podcast-discovery-index.js"
+import { discoveryResult, hostsToCheck, ingest, KIND, LIST_KINDS, newIndex } from "./podcast-discovery-index.js"
+import { OWNER_LIST_KINDS } from "./podcast-host-claims.js"
 
 /** Authors per filter: relays commonly cap a filter near 1,000 keys. */
 export const AUTHOR_CHUNK = 400
@@ -46,6 +48,13 @@ export function showRound(shows, readRelays, lists) {
   return [{ relays, filter: { kinds: [KIND.nativeShow, KIND.nativeEpisode], authors: shows.slice(0, AUTHOR_CHUNK), limit: 300 } }]
 }
 
+/** The asks for the lists of shows the named hosts say they own (both kinds; the newest wins when read). */
+export function hostRound(hosts, readRelays, lists) {
+  const relays = uniq([...readRelays, ...hosts.flatMap(pk => lists.get(pk) ?? [])])
+  if (!relays.length || !hosts.length) return []
+  return [{ relays, filter: { kinds: [...OWNER_LIST_KINDS], authors: hosts.slice(0, AUTHOR_CHUNK), limit: AUTHOR_CHUNK * 2 } }]
+}
+
 async function run(jobs, query) {
   const batches = await Promise.all(jobs.map(j => Promise.resolve(query(j.relays, j.filter, { maxWait: MAX_WAIT_MS })).catch(() => [])))
   const seen = new Set()
@@ -63,6 +72,11 @@ export async function discoverPodcasts({ vault, follows, readRelays, gate, query
   if (listed.length) {
     const showLists = await Promise.resolve(fetchLists({ vault, follows: listed, relays: reads })).catch(() => null) ?? new Map()
     ingest(index, await run(showRound(listed, reads, showLists), query))
+  }
+  const hosts = hostsToCheck(index)
+  if (hosts.length) {
+    const hostLists = await Promise.resolve(fetchLists({ vault, follows: hosts, relays: reads })).catch(() => null) ?? new Map()
+    ingest(index, await run(hostRound(hosts, reads, hostLists), query))
   }
   return index
 }

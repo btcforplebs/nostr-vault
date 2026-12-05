@@ -9,6 +9,7 @@ import { Waiting } from "../../components/Loading.jsx"
 import { AudioComments } from "../AudioComments.jsx"
 import { AudioZap } from "../AudioZap.jsx"
 import { podcastTarget } from "../audio-comments.js"
+import { PodcastHosts } from "./PodcastHosts.jsx"
 import { Cover, EpisodeList } from "./PodcastRows.jsx"
 import { SubscribeButton } from "./SubscribeButton.jsx"
 import { episodeFromFeed, episodeFromNostr, feedPodcaster, plainText } from "./podcast-episode-ref.js"
@@ -40,7 +41,7 @@ export function PodcastShowPage({ ctx, show, onBack, onOpenEpisode }) {
     ? { title: st.feed.title, author: st.feed.author, art: st.feed.imageUrl, summary: st.feed.summary, license: st.feed.license, blocked: st.feed.isBlocked, link: st.feed.link, guid: st.feed.guid, podcaster: feedPodcaster(st.feed), linkedByFeed: true,
         episodes: playableEpisodes(st.feed).map(e => episodeFromFeed(e, st.feed, show.url)).filter(Boolean) }
     : st?.show
-      ? { title: st.show.title ?? "Podcast on Nostr", author: null, art: st.show.imageUrl, summary: st.show.summary, license: null, blocked: false, link: st.show.website, guid: null, podcaster: st.show.pubkey, linkedByFeed: false,
+      ? { title: st.show.title ?? "Podcast on Nostr", author: null, art: st.show.imageUrl, summary: st.show.summary, license: null, blocked: false, link: st.show.website, guid: null, podcaster: st.show.pubkey, linkedByFeed: false, hosts: st.show.hosts ?? [], claimedHosts: st.show.claimedHosts ?? [],
           episodes: st.show.episodes.map(e => episodeFromNostr(e, st.show)).filter(Boolean) }
       : null
 
@@ -61,6 +62,7 @@ export function PodcastShowPage({ ctx, show, onBack, onOpenEpisode }) {
           <div>
             <h2>{c.title}</h2>
             {c.author && <p class="muted small">{c.author}</p>}
+            {c.hosts && <PodcastHosts ctx={ctx} hosts={c.hosts} claimed={c.claimedHosts} />}
             {c.link && <a class="small" href={c.link} target="_blank" rel="noopener noreferrer">Show website</a>}
           </div>
         </div>
