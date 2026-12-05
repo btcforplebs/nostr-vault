@@ -72,5 +72,5 @@ test("the row's line: ms, slow, the reason, or … while probing", () => {
   assert.deepEqual(probeLine({ why: "no such host" }), { text: "no such host", tone: "down" })
   const page = readFileSync(new URL("../src/screens/RelaysPage.jsx", import.meta.url), "utf8")
   assert.match(page, /<RelayName url=\{r\.url\} result=\{probes\[r\.url\]\} \/>/)
-  assert.match(page, /probeRelay\(url\)/)
+  assert.match(page, /cachedProbe\(url\)/) // probeRelay, kept 5 minutes (relays-open-cache.js)
 })

@@ -298,8 +298,8 @@ test("the Relays page draws early, locks editing while it checks, and loads its 
   const { readFileSync } = await import("node:fs")
   const page = readFileSync(new URL("../src/screens/RelaysPage.jsx", import.meta.url), "utf8")
   const list = readFileSync(new URL("../src/screens/RelayUrlList.jsx", import.meta.url), "utf8")
-  assert.match(page, /latestList\(ctx, 10002, \{ on: early \}\)/)
-  assert.match(list, /latestList\(ctx, kind, \{ on: /)
+  assert.match(page, /cachedList\(ctx, 10002, \{ on: early \}\)/) // latestList, kept 5 minutes (relays-open-cache.js)
+  assert.match(list, /cachedList\(ctx, kind, \{ on: /)
   assert.match(page, /const locked = readOnly \|\| busy \|\| !!loaded\?\.pending/)
   // The grid's jobs carry the approved words (outbox model §2): My posts (write) and Mentions (read).
   for (const job of ["My posts", "Mentions"]) assert.match(page, new RegExp(`label="${job}" hint=\\{ADVANCED_WORDS\\.\\w+\\} disabled=\\{locked\\}`))

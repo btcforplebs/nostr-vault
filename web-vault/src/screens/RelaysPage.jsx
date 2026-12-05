@@ -6,14 +6,15 @@
 // Two tabs, as the phone's: Your Relays, and Recommended (RelaysRecommended.jsx), whose Add puts a relay in the draft.
 import { useEffect, useRef, useState } from "preact/hooks"
 import { READ_ONLY } from "../signer/readonly.js"
-import { probeRelay, probeLine } from "../net/relay-probe.js"
+import { probeLine } from "../net/relay-probe.js"
+import { cachedList, keepList, cachedProbe, forgetProbe } from "../net/relays-open-cache.js"
 import { RelayUrlList } from "./RelayUrlList.jsx"
 import { RelaysRecommended } from "./RelaysRecommended.jsx"
 import { RelaysSimple, SIMPLE_WORDS } from "./RelaysSimple.jsx"
 import { RelayStatusPage, RelayStatusName, useRelayStatusBook } from "./RelayStatusPage.jsx"
 import { rowStatus, relayFromHash, relayPageHash } from "../net/relay-row-status.js"
 import { RECOMMENDED_RELAYS } from "../net/pool.js"
-import { latestList, publishList, ListNotSaved, relayUrl, relayUrlError, relayEntries, addRelay, setJob, removeRelay, relayTags, relayProblem, sameRows, sameRelay, publishedLine } from "../net/list-edit.js"
+import { publishList, ListNotSaved, relayUrl, relayUrlError, relayEntries, addRelay, setJob, removeRelay, relayTags, relayProblem, sameRows, sameRelay, publishedLine } from "../net/list-edit.js"
 import { SkeletonList } from "../components/Loading.jsx"
 
 export function RelaysPage({ ctx }) {
@@ -39,9 +40,10 @@ export function RelaysPage({ ctx }) {
   const live = useRelayStatusBook()
 
   const early = ({ event }) => { setLoaded({ event, checked: false, pending: true }); setRows(relayEntries(event)) }
-  const load = () => latestList(ctx, 10002, { on: early }).then(r => { setLoaded(r); setRows(relayEntries(r.event)) }).catch(e => { setLoaded({ event: undefined, checked: false }); setErr(String(e?.message ?? e)) })
+  const load = () => cachedList(ctx, 10002, { on: early }).then(r => { setLoaded(r); setRows(relayEntries(r.event)) }).catch(e => { setLoaded({ event: undefined, checked: false }); setErr(String(e?.message ?? e)) })
   useEffect(() => { load() }, [])
-  // Each relay on the page probed once (an added one as it's added), all at once.
+  // Each relay on the page probed once (an added one as it's added), all at once. The list and the probes are kept
+  // 5 minutes across opens (relays-open-cache.js, P4): a second open within them asks no relay.
   const urls = rows.map(r => r.url).join(" ")
   const mounted = useRef(true)
   useEffect(() => () => { mounted.current = false }, [])
@@ -49,7 +51,7 @@ export function RelaysPage({ ctx }) {
     for (const url of list) {
       if (asked.current.has(url)) continue
       asked.current.add(url)
-      probeRelay(url).then(r => { if (mounted.current) setProbes(p => ({ ...p, [url]: r })) })
+      cachedProbe(url).then(r => { if (mounted.current) setProbes(p => ({ ...p, [url]: r })) })
     }
   }
   useEffect(() => { probe(rows.map(r => r.url)) }, [urls])
@@ -61,7 +63,8 @@ export function RelaysPage({ ctx }) {
     asked.current.delete(url); setChecking(true)
     setProbes(p => { const { [url]: _, ...rest } = p; return rest })
     asked.current.add(url)
-    probeRelay(url).then(r => { if (mounted.current) { setProbes(p => ({ ...p, [url]: r })); setChecking(false) } })
+    forgetProbe(url)
+    cachedProbe(url).then(r => { if (mounted.current) { setProbes(p => ({ ...p, [url]: r })); setChecking(false) } })
   }
 
   const saved = relayEntries(loaded?.event)
@@ -84,10 +87,10 @@ export function RelaysPage({ ctx }) {
     setBusy(true); setErr(""); setStatus("")
     try {
       const { event, relays } = await publishList(ctx, 10002, relayTags(rows, loaded.event), { previous: loaded.event, also: rows.filter(r => r.write).map(r => r.url) })
-      setLoaded({ event, checked: true }); setRows(relayEntries(event))
+      setLoaded({ event, checked: true }); setRows(relayEntries(event)); keepList(ctx, 10002, event)
       setStatus(`${publishedLine(relays)} Reload to use the new list here.`)
     } catch (e) {
-      if (e instanceof ListNotSaved && e.checked) { setLoaded({ event: e.latest, checked: true }); setRows(relayEntries(e.latest)) }
+      if (e instanceof ListNotSaved && e.checked) { setLoaded({ event: e.latest, checked: true }); setRows(relayEntries(e.latest)); keepList(ctx, 10002, e.latest) }
       setErr(String(e?.message ?? e))
     } finally { setBusy(false) }
   }

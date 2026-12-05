@@ -3,8 +3,9 @@
 // (NIP-17); 10006 is the relays your apps should never connect to (NIP-51). Draws early and locks editing until the
 // newest copy is known, as RelaysPage.
 import { useEffect, useState } from "preact/hooks"
-import { latestList, publishList, ListNotSaved, NO_RELAY_LIST, relayUrl, relayUrlError, urlEntries, urlTags, addUrl, removeUrl, sameRows, neverConnectProblem, publishedLine } from "../net/list-edit.js"
+import { publishList, ListNotSaved, NO_RELAY_LIST, relayUrl, relayUrlError, urlEntries, urlTags, addUrl, removeUrl, sameRows, neverConnectProblem, publishedLine } from "../net/list-edit.js"
 import { SkeletonList } from "../components/Loading.jsx"
+import { cachedList, keepList } from "../net/relays-open-cache.js"
 
 // `onCount(n)`: how many relays the draft holds once the list is loaded (the simple Relays view's warnings). `reset`:
 // { urls, at }, a new `at` puts `urls` in the draft (Use recommended relays), to Save like any edit. `onUrls(urls)`: the
@@ -19,7 +20,7 @@ export function RelayUrlList({ ctx, kind, title, note, empty, needsOne = false, 
   const [status, setStatus] = useState("")
   const [err, setErr] = useState("")
   useEffect(() => {
-    latestList(ctx, kind, { on: ({ event }) => { setLoaded({ event, checked: false, pending: true }); setUrls(urlEntries(event)) } }).then(r => { setLoaded(r); setUrls(urlEntries(r.event)) }).catch(e => { setLoaded({ event: undefined, checked: false }); setErr(String(e?.message ?? e)) })
+    cachedList(ctx, kind, { on: ({ event }) => { setLoaded({ event, checked: false, pending: true }); setUrls(urlEntries(event)) } }).then(r => { setLoaded(r); setUrls(urlEntries(r.event)) }).catch(e => { setLoaded({ event: undefined, checked: false }); setErr(String(e?.message ?? e)) })
   }, [kind])
 
   useEffect(() => { if (loaded) onCount?.(urls.length) }, [urls.length, !!loaded])
@@ -42,11 +43,11 @@ export function RelayUrlList({ ctx, kind, title, note, empty, needsOne = false, 
     setBusy(true); setErr(""); setStatus("")
     try {
       const { event, relays } = await publishList(ctx, kind, urlTags(urls, loaded.event), { previous: loaded.event })
-      setLoaded({ event, checked: true }); setUrls(urlEntries(event))
+      setLoaded({ event, checked: true }); setUrls(urlEntries(event)); keepList(ctx, kind, event)
       setStatus(publishedLine(relays))
       if (kind === 10006) ctx.reloadAccount?.().catch(() => {}) // the pool takes the new Never Connect list now
     } catch (e) {
-      if (e instanceof ListNotSaved && e.checked) { setLoaded({ event: e.latest, checked: true }); setUrls(urlEntries(e.latest)) }
+      if (e instanceof ListNotSaved && e.checked) { setLoaded({ event: e.latest, checked: true }); setUrls(urlEntries(e.latest)); keepList(ctx, kind, e.latest) }
       setErr(String(e?.message ?? e))
     } finally { setBusy(false) }
   }
