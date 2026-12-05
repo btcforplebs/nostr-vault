@@ -95,7 +95,6 @@ class LocalNotificationService @Inject constructor(
         // How long an alert waits for its author's name, picture and note (iOS NotificationReadiness).
         private const val AUTHOR_PROFILE_TIMEOUT_MS = 3_000L
         private const val AUTHOR_AVATAR_TIMEOUT_MS = 2_000L
-        private const val NOTE_READY_TIMEOUT_MS = 3_000L
         /**
          * The wait while a DM thread is open: a slow decrypt there (Amber) must
          * end with the message appearing in the thread, not a generic alert first.
@@ -442,15 +441,14 @@ class LocalNotificationService @Inject constructor(
         }
 
         scope.launch {
-            // Not before the note and its author can show (iOS NotificationReadiness).
-            val carried = withTimeoutOrNull(NOTE_READY_TIMEOUT_MS) {
-                var found = carriedNotes(type, id)
-                while (NotificationNote.EVENT_EXTRA !in found) { delay(250); found = carriedNotes(type, id) }
-                found
-            } ?: emptyMap()
+            // The note and its author side by side, capped (NotificationReadiness, RT-3).
             val rules = configStore.config.value.muteRulesFor(npub)
+            val (carried, profile) = NotificationReadiness.both({
+                NotificationReadiness.poll(if (rules.isEmpty) NotificationReadiness.CAP_MS else NotificationReadiness.MUTED_NOTE_MS) {
+                    carriedNotes(type, id).takeIf { NotificationNote.EVENT_EXTRA in it }
+                } ?: emptyMap()
+            }, { awaitAuthor(author, NotificationReadiness.CAP_MS) })
             if (NotificationMutes.hides(rules, NotificationNote.decode(carried[NotificationNote.EVENT_EXTRA]), preview, recipientHex)) return@launch
-            val profile = awaitAuthor(author)
             val shown = notePreview(type, preview, nostrService.get().profiles.value)
             val (title, text) = buildContent(type, profile?.bestName, shown)
             deliver(InAppBanner(id, title, text, type, author, npub, profile?.pictureURL, carried))
@@ -632,19 +630,19 @@ class LocalNotificationService @Inject constructor(
     /**
      * The author's profile once it has loaded, its picture fetched into the
      * image cache, each wait bounded: an alert names a person the app can
-     * already draw. Null when the profile never arrives.
+     * already draw. Null when the profile never arrives. [budgetMs] bounds both waits together (RT-3).
      */
-    private suspend fun awaitAuthor(pubkey: String): FeedProfile? {
+    private suspend fun awaitAuthor(pubkey: String, budgetMs: Long? = null): FeedProfile? {
         if (pubkey.length != 64) return null
         val nostr = nostrService.get()
+        val start = System.currentTimeMillis()
         if (nostr.profiles.value[pubkey] == null) {
             nostr.fetchMissingProfiles(listOf(pubkey))
-            withTimeoutOrNull(AUTHOR_PROFILE_TIMEOUT_MS) {
-                while (nostr.profiles.value[pubkey] == null) delay(250)
-            }
+            NotificationReadiness.poll(budgetMs ?: AUTHOR_PROFILE_TIMEOUT_MS) { nostr.profiles.value[pubkey] }
         }
         val profile = nostr.profiles.value[pubkey]
-        withTimeoutOrNull(AUTHOR_AVATAR_TIMEOUT_MS) { loadAvatar(profile?.pictureURL) }
+        val left = budgetMs?.let { it - (System.currentTimeMillis() - start) } ?: AUTHOR_AVATAR_TIMEOUT_MS
+        if (left > 0) withTimeoutOrNull(left) { loadAvatar(profile?.pictureURL) }
         return profile
     }
 
