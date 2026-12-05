@@ -49,6 +49,14 @@ enum FillYourFeedGuide {
         }
     }
 
+    /// The ready card's "people your follows bring in". The tally stops at
+    /// `ContactManager.extendedNetworkCap`, so a count at the cap reads
+    /// "500+", never an exact 500 (first-run report 12-03, Apple-8c).
+    /// Android: FillYourFeedGuide.reachText.
+    static func reachText(count: Int, cap: Int) -> String {
+        count >= cap ? "\(cap.formatted())+" : count.formatted()
+    }
+
     /// While the meter is up, tapping a person opens the small profile card,
     /// so they can look before they follow.
     static func opensProfileCard(meterShowing: Bool) -> Bool { meterShowing }

@@ -276,9 +276,12 @@ enum ContactManager {
     /// large tie group; ordering on the count alone let a dictionary's
     /// per-process iteration order decide who was inside it, and the discovery
     /// feed changed every time it was recomputed from identical data.
+    /// The most people the follows-of-follows tally keeps (the ready card says "500+" at it).
+    static let extendedNetworkCap = 500
+
     static func rankExtendedNetwork(
         mutualCounts: [String: Int],
-        maxResults: Int = 500
+        maxResults: Int = extendedNetworkCap
     ) -> [String] {
         let sorted = mutualCounts.sorted { lhs, rhs in
             lhs.value == rhs.value ? lhs.key < rhs.key : lhs.value > rhs.value

@@ -107,4 +107,11 @@ final class FillYourFeedGuideTests: XCTestCase {
         store.set(false, account: "new")
         XCTAssertFalse(store.isRequired(account: "new"))
     }
+
+    /// Apple-8c: the tally stops at 500, so "500" was a cap shown as a count.
+    func testReachAtTheCapReadsPlus() {
+        XCTAssertEqual(FillYourFeedGuide.reachText(count: 500, cap: 500), "500+")
+        XCTAssertEqual(FillYourFeedGuide.reachText(count: 499, cap: 500), "499")
+        XCTAssertEqual(FillYourFeedGuide.reachText(count: 12, cap: 500), "12")
+    }
 }
