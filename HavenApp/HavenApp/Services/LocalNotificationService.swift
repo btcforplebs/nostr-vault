@@ -159,10 +159,11 @@ final class LocalNotificationService {
         }
         Task { @MainActor in
             // Not before the note and its author can show (NotificationReadiness).
-            let carried = await Self.awaitRenderable(type: type, id: id, author: author)
+            let mutes = MuteListStore.shared.list(forHex: recipientHex)
+            let carried = await Self.awaitRenderable(type: type, id: id, author: author, hidesNotes: mutes.hidesNotes)
             let name = author.isEmpty ? nil : NostrService.shared.profiles[author]?.bestName
             if let raw = carried[NotificationNote.eventKey], let event = NotificationNote.decode(raw),
-               MuteListStore.shared.list(forHex: recipientHex).hides(id: event.id, content: event.content, tags: event.tags) { return }
+               mutes.hides(id: event.id, content: event.content, tags: event.tags) { return }
             // The relay hands over the note's raw text, so a mention would read
             // `nostr:npub1…`. A reaction's preview is its emoji, not note text.
             let text = type == "reaction" ? preview : NostrContentFormatter.resolveMentionsPlainText(preview)
