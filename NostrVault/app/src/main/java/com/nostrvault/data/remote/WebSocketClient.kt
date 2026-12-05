@@ -182,6 +182,19 @@ class WebSocketClient(
                 .build()
         }
 
+        /**
+         * Whether the caller is the main thread. A connect() from main hands
+         * the dial to [Dispatchers.IO] (LAUNCH-4): the first client lookup
+         * waits for the TLS warm-up, and that wait froze cold launches.
+         * Tests tag their own "main" thread here.
+         */
+        @Volatile internal var onMainThread: () -> Boolean =
+            { android.os.Looper.getMainLooper()?.isCurrentThread == true }
+
+        /** The OkHttp client for a socket; [localOrLan] picks [sharedLocalhostClient]. Tests swap in a slow one. */
+        @Volatile internal var clientFor: (localOrLan: Boolean) -> OkHttpClient =
+            { localOrLan -> if (localOrLan) sharedLocalhostClient else sharedClient }
+
         /** Shared OkHttpClient for this device's relay and LAN relays; trust follows [LocalTls]. */
         val sharedLocalhostClient: OkHttpClient by lazy {
             LocalTls.localClientBuilder()
@@ -264,7 +277,7 @@ class WebSocketClient(
         } else if (refusedByBlocklist && shouldReconnect) {
             refusedByBlocklist = false
             reconnectAttempts = 0
-            doConnect()
+            dial()
         }
     }
 
@@ -272,7 +285,41 @@ class WebSocketClient(
         // The trust-everything client only ever talks to this phone or the LAN,
         // even when a caller asked for it: the external-relay setting can point
         // a "local" socket at a public relay, which must get real TLS checks.
-        get() = if (trustLocalhost && isLocalOrLanHost(url)) sharedLocalhostClient else sharedClient
+        get() = clientFor(trustLocalhost && isLocalOrLanHost(url))
+
+    /** A dial handed off main and not run yet; later connect()s join it. */
+    private val dialQueued = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /**
+     * [doConnect] right here, or on [Dispatchers.IO] when called on main. The
+     * state shows CONNECTING at once either way: callers watch for
+     * DISCONNECTED right after connect() to learn the dial failed.
+     */
+    private fun dial() {
+        if (!onMainThread()) {
+            doConnect()
+            return
+        }
+        if (!dialQueued.compareAndSet(false, true)) return
+        synchronized(socketLock) {
+            if (webSocket == null) {
+                _connectionState.value =
+                    if (reconnectAttempts > 0) ConnectionState.RECONNECTING else ConnectionState.CONNECTING
+            }
+        }
+        scope.launch(Dispatchers.IO) {
+            dialQueued.set(false)
+            // disconnect() came first: it already set DISCONNECTED.
+            if (shouldReconnect) doConnect()
+        }.invokeOnCompletion { cause ->
+            if (cause == null) return@invokeOnCompletion
+            // The scope ended before the dial ran: nothing will move the state on.
+            dialQueued.set(false)
+            synchronized(socketLock) {
+                if (webSocket == null) _connectionState.value = ConnectionState.DISCONNECTED
+            }
+        }
+    }
 
     override fun connect() {
         shouldReconnect = true
@@ -282,7 +329,7 @@ class WebSocketClient(
         if (synchronized(socketLock) { webSocket != null }) return
         reconnectJob?.cancel()
         reconnectAttempts = 0
-        doConnect()
+        dial()
     }
 
     override fun disconnect() {
@@ -362,9 +409,13 @@ class WebSocketClient(
             _connectionState.value = ConnectionState.DISCONNECTED
             return
         }
+        // Outside [socketLock]: the first lookup waits for the TLS warm-up,
+        // and send() from main must not wait behind it.
+        val http = client
 
         synchronized(socketLock) {
             if (webSocket != null) return
+            if (!shouldReconnect) return
             downAtConnect = false
             _connectionState.value = if (reconnectAttempts > 0) {
                 ConnectionState.RECONNECTING
@@ -378,7 +429,7 @@ class WebSocketClient(
             auth?.newSocket()
             // Callbacks take socketLock in isCurrent/release, so none can run
             // before this assignment lands.
-            webSocket = client.newWebSocket(request, object : WebSocketListener() {
+            webSocket = http.newWebSocket(request, object : WebSocketListener() {
             @Volatile private var opened = false
 
             override fun onOpen(webSocket: WebSocket, response: Response) {
