@@ -34,6 +34,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import com.nostrvault.setup.NotificationAsk
 import com.nostrvault.data.local.ConfigStore
@@ -208,9 +209,18 @@ class MainActivity : FragmentActivity() {
 
             // Notifications are asked once, after setup, with the main
             // screen showing: never over setup, never cold on a later launch.
+            // Not over the guide, an empty Discover or a tutorial card (FirstPostsGate).
             LaunchedEffect(config.hasCompletedSetup, config.notificationAskPending) {
                 if (config.hasCompletedSetup && config.notificationAskPending) {
                     delay(NOTIFICATION_ASK_DELAY_MS)
+                    val guide = com.nostrvault.vaultguide.FillYourVaultCoordinator
+                    kotlinx.coroutines.flow.combine(
+                        guide.locked, guide.phase,
+                        com.nostrvault.vaultguide.FirstPostsGate.waiting,
+                        com.nostrvault.tutorials.TutorialCenter.active,
+                    ) { locked, phase, waiting, tutorial ->
+                        com.nostrvault.vaultguide.FirstPostsGate.notificationMayAsk(locked, phase, waiting, tutorial)
+                    }.first { it }
                     askNotificationsOnce()
                 }
             }
