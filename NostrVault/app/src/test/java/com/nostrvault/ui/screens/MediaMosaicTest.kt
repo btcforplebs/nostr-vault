@@ -64,3 +64,47 @@ class MediaMosaicTest {
         assertEquals(mapOf(hex('e') to 1.5f), s.sizes.snapshot())
     }
 }
+
+/** V-D12: a slow write of the shapes never holds up a fling's learn() or the next grid's snapshot(). */
+class MediaMosaicSizesWriteTest {
+    private fun hex(c: Char) = c.toString().repeat(64)
+
+    @Test fun `learning and reading do not wait for a write`() {
+        var text: String? = null
+        val writing = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        val sizes = MediaMosaicSizes(
+            read = { text },
+            write = { writing.countDown(); release.await(); text = it },
+            schedule = { },
+        )
+        sizes.learn(hex('a'), 400f, 300f)
+        val flusher = Thread { sizes.flush() }.apply { start() }
+        assertTrue(writing.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        val learned = java.util.concurrent.CountDownLatch(1)
+        Thread { sizes.learn(hex('b'), 300f, 600f); sizes.snapshot(); learned.countDown() }.start()
+        val quick = learned.await(1, java.util.concurrent.TimeUnit.SECONDS)
+        release.countDown()
+        flusher.join(5_000)
+        assertTrue("learn/snapshot waited for the write", quick)
+        // The shape being written still counts for a grid that opens meanwhile, and after.
+        assertEquals(1.333f, sizes.snapshot()[hex('a')]!!, 0f)
+        assertEquals(0.5f, sizes.snapshot()[hex('b')]!!, 0f)
+    }
+
+    @Test fun `a shape being written counts for a grid that opens during the write`() {
+        var text: String? = null
+        val writing = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        val sizes = MediaMosaicSizes(read = { text }, write = { writing.countDown(); release.await(); text = it }, schedule = { })
+        sizes.learn(hex('c'), 200f, 100f)
+        val flusher = Thread { sizes.flush() }.apply { start() }
+        assertTrue(writing.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        val seen = arrayOfNulls<Map<String, Float>>(1)
+        val t = Thread { seen[0] = sizes.snapshot() }.apply { start() }
+        t.join(1_000)
+        release.countDown()
+        flusher.join(5_000)
+        assertEquals(2f, seen[0]?.get(hex('c')) ?: -1f, 0f)
+    }
+}
