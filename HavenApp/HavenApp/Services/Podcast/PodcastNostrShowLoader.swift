@@ -37,9 +37,16 @@ final class PodcastNostrShowLoader: ObservableObject {
             "kinds": [PodcastDiscoveryKind.nativeShow, PodcastDiscoveryKind.nativeEpisode, PodcastDiscoveryKind.podstrEpisode],
             "authors": [key], "limit": 300,
         ]
-        let events = await NostrService.shared.fetchEvents(filter: filter, from: relays).map {
+        var events = await NostrService.shared.fetchEvents(filter: filter, from: relays).map {
             PodcastDiscoveryEvent(id: $0.id, pubkey: $0.pubkey, createdAt: $0.created_at,
                                   kind: $0.kind, tags: $0.tags, content: $0.content)
+        }
+        // A 10154 host counts only when the host's own 10064/10164 lists it.
+        let meta = events.filter { $0.kind == PodcastDiscoveryKind.nativeShow && $0.pubkey.lowercased() == key }
+            .max { $0.createdAt < $1.createdAt }
+        let hosts = PodcastDiscoveryIndex.hosts(meta)
+        if !hosts.isEmpty {
+            events += await PodcastDiscovery.fetchHostClaims(hosts, readRelays: read)
         }
         shows[key] = PodcastNostrShowBuilder.show(pubkey: key, events: events)
         loadedAt[key] = Date()

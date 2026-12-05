@@ -148,7 +148,8 @@ final class PodcastDiscoveryTests: XCTestCase {
         XCTAssertEqual(r.shows.count, 1)
         let s = r.shows[0]
         XCTAssertEqual(s.title, "Buidlberg")
-        XCTAssertEqual(s.hosts, [key("9")])
+        XCTAssertEqual(s.hosts, [], "key 9 never listed the show back")
+        XCTAssertEqual(s.claimedHosts, [key("9")])
         XCTAssertEqual(s.episodes.count, 1)
         let e = s.episodes[0]
         XCTAssertEqual(e.audioURL, "https://aether.example/33.mp3")
@@ -166,7 +167,68 @@ final class PodcastDiscoveryTests: XCTestCase {
                       ev(54, by: showKey, tags: [["audio", "https://a/1.mp3"]])])
         XCTAssertTrue(index.result(in: web).shows.isEmpty)
         index.ingest(ev(10154, by: showKey, at: 2_000, tags: [["title", "X"], ["p", follow, "host"]]))
+        XCTAssertTrue(index.result(in: web).shows.isEmpty, "a host claim the follow never made lifts nothing")
+        index.ingest(ev(10064, by: follow, tags: [["p", showKey]]))
         XCTAssertEqual(index.result(in: web).shows.map(\.title), ["X"])
+        XCTAssertEqual(index.result(in: web).shows.first?.hosts, [follow])
+    }
+
+    // MARK: - Host claims (F4: a 10154 host is checked against 10064/10164)
+
+    func testFakeHostClaimDoesNotPassTheGate() {
+        var index = PodcastDiscoveryIndex()
+        index.ingest([ev(10154, by: showKey, tags: [["title", "Spoof"], ["p", follow, "host"]]),
+                      ev(54, by: showKey, tags: [["audio", "https://a/1.mp3"]]),
+                      // The follow lists some other show, not this one.
+                      ev(10064, by: follow, tags: [["p", stranger]])])
+        XCTAssertTrue(index.result(in: web).shows.isEmpty)
+        XCTAssertEqual(index.namedHosts, [follow])
+    }
+
+    func testEitherKindVerifiesAndTheNewestAcrossBothWins() {
+        var index = PodcastDiscoveryIndex()
+        index.ingest([ev(10154, by: showKey, tags: [["title", "X"], ["p", follow, "host"]]),
+                      ev(54, by: showKey, tags: [["audio", "https://a/1.mp3"]]),
+                      ev(10164, by: follow, at: 1_000, tags: [["p", showKey]])])
+        XCTAssertEqual(index.result(in: web).shows.first?.hosts, [follow], "10164 alone verifies")
+        // A newer 10064 without the show (an app that only knows 10064 removed it).
+        index.ingest(ev(10064, by: follow, at: 2_000, tags: []))
+        XCTAssertTrue(index.result(in: web).shows.isEmpty, "the newer removal wins across kinds")
+        // An older 10164 that still lists it changes nothing.
+        index.ingest(ev(10164, by: follow, at: 1_500, tags: [["p", showKey]]))
+        XCTAssertTrue(index.result(in: web).shows.isEmpty)
+    }
+
+    func testHostClaimsAloneAreNotShows() {
+        var index = PodcastDiscoveryIndex()
+        index.ingest(ev(10064, by: follow, tags: [["p", showKey]]))
+        XCTAssertTrue(index.result(in: web).shows.isEmpty)
+    }
+
+    func testEditedEpisodeKeepsNewestPerItemGUID() {
+        var index = PodcastDiscoveryIndex()
+        let guid = ["i", "podcast:item:guid:ep-1"]
+        index.ingest([ev(10054, by: follow, tags: [["p", showKey]]),
+                      ev(54, by: showKey, at: 1, tags: [["title", "Old"], ["audio", "https://a/1.mp3"], guid]),
+                      ev(54, by: showKey, at: 3, tags: [["title", "New"], ["audio", "https://a/1.mp3"], guid]),
+                      ev(54, by: showKey, at: 2, tags: [["title", "Mid"], ["audio", "https://a/1.mp3"], guid]),
+                      ev(54, by: showKey, at: 2, tags: [["title", "Other"], ["audio", "https://a/2.mp3"]])])
+        let titles = index.result(in: web).shows.first?.episodes.map(\.title)
+        XCTAssertEqual(titles, ["New", "Other"])
+        let built = PodcastNostrShowBuilder.show(pubkey: showKey, events: [
+            ev(54, by: showKey, at: 1, tags: [["title", "Old"], ["audio", "https://a/1.mp3"], guid]),
+            ev(54, by: showKey, at: 3, tags: [["title", "New"], ["audio", "https://a/1.mp3"], guid]),
+        ])
+        XCTAssertEqual(built.episodes.map(\.title), ["New"])
+    }
+
+    func testBuilderSplitsVerifiedAndClaimedHosts() {
+        let s = PodcastNostrShowBuilder.show(pubkey: showKey, events: [
+            ev(10154, by: showKey, tags: [["p", follow, "host"], ["p", hop2, "cohost"]]),
+            ev(10164, by: hop2, tags: [["p", showKey]]),
+        ])
+        XCTAssertEqual(s.hosts, [hop2])
+        XCTAssertEqual(s.claimedHosts, [follow])
     }
 
     func testPodstrNeedsAudioAndKeepsNewestPerAddress() {
