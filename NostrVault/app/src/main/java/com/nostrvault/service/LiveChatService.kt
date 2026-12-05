@@ -181,6 +181,9 @@ class LiveChatService @Inject constructor(
         val subId = "chat-${System.currentTimeMillis().toString(36)}"
         val seen = kept.associateByTo(mutableMapOf()) { it.id }
         val seenLock = Mutex()
+        // Read without the lock, so a line every relay sends again skips its signature check (the
+        // locked check below stays the one that counts).
+        val seenIds = java.util.concurrent.ConcurrentHashMap.newKeySet<String>().apply { addAll(seen.keys) }
         var publishPending = false
 
         // This join's own clients: leave() can run while the loop below is
@@ -194,11 +197,13 @@ class LiveChatService @Inject constructor(
                 clients.add(client)
                 launch {
                     client.messages.collect { raw ->
-                        val entry = parseChatEntry(raw, subId, json) { HavenBridge.verifyEvent(it) } ?: return@collect
+                        val entry = parseChatEntry(raw, subId, json, seen = { it in seenIds }) { HavenBridge.verifyEvent(it) }
+                            ?: return@collect
                         val startBatch = seenLock.withLock {
                             if (seen.containsKey(entry.id)) false
                             else {
                                 seen[entry.id] = entry
+                                seenIds.add(entry.id)
                                 // Join the batch already waiting, or start one.
                                 !publishPending.also { publishPending = true }
                             }
@@ -298,6 +303,9 @@ private val HEX64 = Regex("[0-9a-f]{64}")
  * signature does. That matters because a line's author can be muted (which
  * publishes the mute list) and opened as a profile route.
  *
+ * An id [seen] already (another relay sent it first) is dropped before the
+ * signature check, which is the costly part.
+ *
  * A zap receipt is signed by the zap provider, and the zapper and their
  * message sit in the embedded request. The request has to verify on its own
  * too; when it doesn't, the zap is still shown, under the provider's key and
@@ -307,6 +315,7 @@ internal fun parseChatEntry(
     raw: String,
     expectedSubId: String,
     json: Json,
+    seen: (String) -> Boolean = { false },
     verify: (String) -> Boolean,
 ): LiveChatService.ChatEntry? = try {
     val array = json.parseToJsonElement(raw) as? JsonArray
@@ -322,7 +331,7 @@ internal fun parseChatEntry(
         val pubkey = event["pubkey"]?.jsonPrimitive?.content
         val createdAt = event["created_at"]?.jsonPrimitive?.content?.toLongOrNull()
         if (id == null || pubkey == null || createdAt == null ||
-            !HEX64.matches(id) || !HEX64.matches(pubkey) || !verify(event.toString())
+            !HEX64.matches(id) || !HEX64.matches(pubkey) || seen(id) || !verify(event.toString())
         ) {
             null
         } else {
