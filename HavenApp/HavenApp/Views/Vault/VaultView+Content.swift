@@ -151,6 +151,8 @@ extension VaultView {
         .onReceive(NotificationCenter.default.publisher(for: .havenOpenRelayFollowers)) { _ in
             withAnimation(Motion.toggle) { viewMode = .followers }
         }
+        // The Mac body had no Vault-list receiver (V-A3).
+        .onReceive(NotificationCenter.default.publisher(for: .havenOpenRelayActivity)) { openRelayActivity($0) }
         .sheet(item: Binding<IdentifiableString?>(
             get: { showingProfilePubkey.map { IdentifiableString(id: $0) } },
             set: { showingProfilePubkey = $0?.id }
@@ -240,6 +242,19 @@ extension VaultView {
                 refreshAll()
                 initialLoad = true
             }
+        }
+    }
+}
+
+extension VaultView {
+    /// The Vault list, from the pill, the return pill or the WoT globe's
+    /// "N bounced" counter (object `.outside`: straight to Outside your web).
+    /// Both bodies (iOS VaultView, Mac Content) answer it.
+    func openRelayActivity(_ note: Notification) {
+        withAnimation(Motion.toggle) { viewMode = .activity }
+        if note.object as? ActivityFilter == .outside, activityFilter != .outside {
+            activityFilter = .outside
+            noteFilterToggle(.activity(.outside), nowOn: true)
         }
     }
 }

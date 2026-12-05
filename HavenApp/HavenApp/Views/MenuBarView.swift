@@ -1,4 +1,5 @@
 import SwiftUI
+import Combine
 
 struct MenuBarView: View {
     @ObservedObject var configService: ConfigService
@@ -167,19 +168,12 @@ struct MenuBarView: View {
         // Notification taps: LocalNotificationService posts these on both platforms,
         // but until now only iOS listened, so clicking a zap, reaction or repost
         // notification on macOS did nothing at all.
-        .onReceive(NotificationCenter.default.publisher(for: .havenOpenRelayLikes)) { _ in
-            selectedTab = .notes
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .havenOpenRelayNotes)) { _ in
-            selectedTab = .notes
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .havenOpenRelayZaps)) { _ in
+        // Every Vault page request, the Vault list included (V-A3: the pill
+        // and the globe's "N bounced" did nothing on Mac).
+        .onReceive(Publishers.MergeMany(VaultOpenRequests.names.map { NotificationCenter.default.publisher(for: $0) })) { _ in
             selectedTab = .notes
         }
         .modifier(OnOpenBookmarksMode { selectedTab = .notes })
-        .onReceive(NotificationCenter.default.publisher(for: .havenOpenRelayFollowers)) { _ in
-            selectedTab = .notes
-        }
         .onReceive(NotificationCenter.default.publisher(for: .havenOpenMentions)) { notification in
             selectedTab = .feed
             if let eventId = notification.object as? String {

@@ -92,6 +92,8 @@ extension MenuBarView {
         .overlay { ReturnPillLayer() }
         .onReceive(NotificationCenter.default.publisher(for: .havenOpenVault)) { _ in
             selectedTab = .notes
+            // Then its Vault list, as iOS does (V-A3).
+            DispatchQueue.main.async { NotificationCenter.default.post(name: .havenOpenRelayActivity, object: nil) }
         }
     }
 
