@@ -228,6 +228,7 @@
 		1254B31953A9E00640351FFC /* EventPublisher.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED0D438DE03F310940F4D19A /* EventPublisher.swift */; };
 		127B91BA16381F88B2B1FCAE /* FeedView+ModeFeeds.swift in Sources */ = {isa = PBXBuildFile; fileRef = 32F57B930134EBFB88685E90 /* FeedView+ModeFeeds.swift */; };
 		12E5F02843FC95E68B305AB4 /* FeedRetryRule.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B6DF8995EC7FADE69464FCC /* FeedRetryRule.swift */; };
+		1315174C49B277F087636082 /* DiscoverHandoff.swift in Sources */ = {isa = PBXBuildFile; fileRef = 962794D6E4E07E9398CCA8F5 /* DiscoverHandoff.swift */; };
 		13223398369D0C304654B50B /* DeletedNotes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0571B58CF85751A2BFC66266 /* DeletedNotes.swift */; };
 		1343B1B1B0D1A27A0DF3B815 /* VaultContentsModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 99FE7C711DFEEEC008C26586 /* VaultContentsModel.swift */; };
 		137B460766611AC47BFECD47 /* DMShareAccountRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = FDED9215AA68DE6E6DC154D9 /* DMShareAccountRow.swift */; };
@@ -1948,6 +1949,7 @@
 		A5F7CA43EEC235D985B9CAF8 /* NotificationAsk.swift in Sources */ = {isa = PBXBuildFile; fileRef = 15F574998943FBDB5B63F2FC /* NotificationAsk.swift */; };
 		A61414C2A90F91F8790B68D6 /* GatedLockCopy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9065299A41018D52E9DF6512 /* GatedLockCopy.swift */; };
 		A61DD90B38EF1308202E31B9 /* ArticleClipShareHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = ECB765BB1B85F451DDEABBFF /* ArticleClipShareHandler.swift */; };
+		A6348BA1218442FC6D4D4A86 /* DiscoverHandoff.swift in Sources */ = {isa = PBXBuildFile; fileRef = 962794D6E4E07E9398CCA8F5 /* DiscoverHandoff.swift */; };
 		A64500F2C79B7858B6CBC5B4 /* PairScanView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F461D9255F75109239BEE9D1 /* PairScanView.swift */; };
 		A6507DB0C00EA44728AC6F5E /* AccountUnreadStore+ListRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = 815D5743884602474E33A86A /* AccountUnreadStore+ListRules.swift */; };
 		A667412213DA79A948F6F2ED /* ShellLayout+Space.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1D86B4CAED70F8DF0C9EE68 /* ShellLayout+Space.swift */; };
@@ -3954,6 +3956,7 @@
 		95DAB8620C73EF55984EF22A /* RelayAccessLimits.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayAccessLimits.swift; sourceTree = "<group>"; };
 		95DDFCB3C82896EDE259BF03 /* NVWidgetBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NVWidgetBridge.swift; sourceTree = "<group>"; };
 		95ECDB003F4997CEABAC3644 /* MediaPagerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaPagerView.swift; sourceTree = "<group>"; };
+		962794D6E4E07E9398CCA8F5 /* DiscoverHandoff.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiscoverHandoff.swift; sourceTree = "<group>"; };
 		9670761629748C0E0753F7FC /* ProfileLookupBatch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileLookupBatch.swift; sourceTree = "<group>"; };
 		96C7292366CB76407559AEB4 /* MacGlassVaultPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacGlassVaultPanel.swift; sourceTree = "<group>"; };
 		97020BD72A959C0373440242 /* MeshDeviceSetSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeshDeviceSetSync.swift; sourceTree = "<group>"; };
@@ -5844,6 +5847,7 @@
 				5157AEB61B781FFADD686ACD /* DesktopVaultsLists.swift */,
 				67883FCA3C65AB21D735F0A7 /* DesktopVaultsLogic.swift */,
 				F617E98161059333EE55B4C5 /* DeviceRemovedHashes.swift */,
+				962794D6E4E07E9398CCA8F5 /* DiscoverHandoff.swift */,
 				5AAD34A0C735A84D73CA7791 /* DiscoveryReach.swift */,
 				B50CD0095C16CF1DF59F2D57 /* DistantPostAuthors.swift */,
 				7E6789CBBC2267F5DDAD6560 /* DM */,
@@ -7382,6 +7386,7 @@
 				55297482FC513EA6FB0BA212 /* DestructiveConfirmation.swift in Sources */,
 				C2D97D1F3941A6AD2185A5A7 /* DeviceRemovedHashes.swift in Sources */,
 				E4D89AF6F04BD76CF75FD742 /* DeviceRemovedStore.swift in Sources */,
+				A6348BA1218442FC6D4D4A86 /* DiscoverHandoff.swift in Sources */,
 				1A0A552944F26FAECD8A310F /* DiscoveryReach.swift in Sources */,
 				9C52CB6508506751B3DB838C /* DiscoveryReachSettingsSection.swift in Sources */,
 				20DABC50536DA3C64EC8C339 /* DiscoveryReachStore.swift in Sources */,
@@ -8898,6 +8903,7 @@
 				93F72291B6A98E1F385A65CA /* DestructiveConfirmation.swift in Sources */,
 				E040EC3FC8AA329D552D8495 /* DeviceRemovedHashes.swift in Sources */,
 				29C353EB5504A8FB58713140 /* DeviceRemovedStore.swift in Sources */,
+				1315174C49B277F087636082 /* DiscoverHandoff.swift in Sources */,
 				6CE6C3BFA8551124EF9E3A4B /* DiscoveryReach.swift in Sources */,
 				037510538669995072180E68 /* DiscoveryReachSettingsSection.swift in Sources */,
 				27687C09499FE0C1B34CAEFC /* DiscoveryReachStore.swift in Sources */,
