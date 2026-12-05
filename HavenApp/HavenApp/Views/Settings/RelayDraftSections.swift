@@ -28,7 +28,9 @@ struct RelayDraftSections: View {
             } else if draft.published.hasAccount, !draft.published.relayListKnown || !draft.published.dmListKnown {
                 Section {
                     Label {
-                        Text("Your \(unknownLists(draft.published)) didn't load. Edits to \(draft.published.relayListKnown || draft.published.dmListKnown ? "it" : "them") are kept on this device and not published.")
+                        Text(RelayListsUnknownNote.text(relayListKnown: draft.published.relayListKnown,
+                                                        dmListKnown: draft.published.dmListKnown,
+                                                        blockedIndexers: RelayListsUnknownNote.blockedIndexers()) ?? "")
                             .font(.appCaption)
                     } icon: {
                         Image(systemName: "exclamationmark.triangle.fill").foregroundColor(.orange)
@@ -83,8 +85,4 @@ struct RelayDraftSections: View {
         .equatable()
     }
 
-    private func unknownLists(_ published: RelayDraft.Published) -> String {
-        [published.relayListKnown ? nil : "relay list", published.dmListKnown ? nil : "DM inbox"]
-            .compactMap { $0 }.joined(separator: " and ")
-    }
 }

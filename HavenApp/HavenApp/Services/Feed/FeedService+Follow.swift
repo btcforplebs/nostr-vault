@@ -159,6 +159,13 @@ extension FeedService {
                     fail(.noRelayList, nil)
                     return
                 case .wait:
+                    // A relay the check needs is on Never Connect: it never
+                    // answers, so say so instead of retrying forever.
+                    if let blocked = FollowPublishFailure.neverConnect(own: NostrService.ownListRelays(for: owner),
+                                                                        answeredBy: lookup.answeredBy) {
+                        fail(blocked, nil)
+                        return
+                    }
                     #if DEBUG
                     print("FeedService: follow list waits — relays didn't answer (\(lookup.answered)/\(lookup.asked)), try \(attempt)")
                     #endif
