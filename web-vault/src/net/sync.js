@@ -9,6 +9,7 @@ import { appendClientTag } from "./client-tag.js"
 import { neverConnectUrls } from "./never-connect.js"
 import { withImportLock } from "./import-lock.js"
 import { planFor } from "./feed-outbox-plan.js"
+import { pageRelays } from "./feed-probe.js"
 import { reachableRead } from "./feed-fallback.js"
 import { sendToInboxes } from "./inbox-targets.js"
 import { unhinted, withRelayHints } from "./relay-hints.js"
@@ -184,33 +185,30 @@ export async function syncFeed(vault, follows, relays, { onProgress = () => {}, 
     // A relay whose notes Haven refused doesn't stop the others; the sync fails once they have all finished.
     // A relay that sends a full page has more: it is paged back (until = the page's oldest) until a page comes back
     // short, so a busy group of follows isn't cut at 500 with the rest never asked again (the next sync starts from the
-    // newest cached note; Tidy 8). FEED_MAX_PAGES is the backstop.
+    // newest cached note; Tidy 8). FEED_MAX_PAGES is the backstop. Every relay gets a small first page at once; the
+    // first to send notes is paged to the end, the others on only while a page brings a note not in hand
+    // (feed-probe.js, LAUNCH-6a): they used to send the same 500 notes each.
     const filter = { kinds: FEED_KINDS, authors: follows.slice(i, i + 250), since, limit: FEED_PAGE }
-    await Promise.all(relays.map(url => pageFrom(url, filter)))
+    await pageRelays(relays, (url, o) => pageOf(url, filter, o), { pageSize: FEED_PAGE, maxPages: FEED_MAX_PAGES, since, onCapped })
     done = Math.min(done + 250, follows.length)
     onProgress({ done, of: follows.length, stored })
   }
-  const pageFrom = async (url, filter) => {
-    let until
-    for (let n = 0; n < FEED_MAX_PAGES; n++) {
-      const page = await query([url], until === undefined ? filter : { ...filter, until }, { maxWait: 8000, ask }).catch(() => [])
-      // Only what was asked for: a relay (a follow's own outbox above all, whose address a follow's 10002 chose) can
-      // answer with anyone's notes, and /feed takes any author's feed kinds and prunes by age only (Tron, #2773).
-      const want = new Set(filter.authors)
-      const asked = page.filter(e => want.has(e?.pubkey) && FEED_KINDS.includes(e.kind))
-      const evs = asked.filter(e => !sent.has(e.id) && sent.add(e.id))
-      // A store Haven doesn't answer is counted, not thrown: one timeout no longer fails the whole sync (Tidy 6).
-      const k = await storeAll(vault.feed, evs, { tally })
-      if (k) onProgress({ done, of: follows.length, stored: (stored += k) })
-      // A full page with nothing we asked for is a relay answering with something else: paging it further only costs.
-      if (page.length < FEED_PAGE || !asked.length) return
-      const oldest = page.reduce((m, e) => Math.min(m, e.created_at), Infinity)
-      const next = evs.length ? oldest : oldest - 1 // a page of nothing new is one second: step past it
-      if (next < since || next === until) return
-      until = next
-    }
-    tally.capped++
+  const onCapped = () => { tally.capped++ }
+  // One page of `filter` from `url`, stored as it lands. -> what pageRelays reads ({ ids, n, oldest })
+  const pageOf = async (url, filter, { until, limit }) => {
+    const page = await query([url], { ...filter, limit, ...(until === undefined ? {} : { until }) }, { maxWait: 8000, ask }).catch(() => [])
+    // Only what was asked for: a relay (a follow's own outbox above all, whose address a follow's 10002 chose) can
+    // answer with anyone's notes, and /feed takes any author's feed kinds and prunes by age only (Tron, #2773).
+    const want = new Set(filter.authors)
+    const asked = page.filter(e => want.has(e?.pubkey) && FEED_KINDS.includes(e.kind))
+    const evs = asked.filter(e => !sent.has(e.id) && sent.add(e.id))
+    // A store Haven doesn't answer is counted, not thrown: one timeout no longer fails the whole sync (Tidy 6).
+    const k = await storeAll(vault.feed, evs, { tally })
+    if (k) onProgress({ done, of: follows.length, stored: (stored += k) })
+    return { ids: asked.map(e => e.id), n: page.length, oldest: page.reduce((m, e) => Math.min(m, e.created_at), Infinity) }
   }
+  // A follow's own outbox relay alone, paged to the end of the window (no other relay to compare it with).
+  const pageFrom = (url, filter) => pageRelays([url], (u, o) => pageOf(u, filter, o), { pageSize: FEED_PAGE, probe: FEED_PAGE, maxPages: FEED_MAX_PAGES, since, onCapped })
   // The follows' own outboxes (feed-outbox-plan.js, W-O1), beside your relays: each extra relay asked only for the
   // follows it was picked for, 250 at a time. The plan may still be arriving; it never holds the first page, and an
   // extra relay failing never fails the sync.
