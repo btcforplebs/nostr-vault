@@ -568,6 +568,8 @@ extension VaultView {
             .buttonStyle(.plain)
             .fixedSize()
             .help("More filters")
+            .accessibilityLabel("More filters")
+            .accessibilityValue(contentFilter == .outside ? "Outside your web" : "")
         }
         .padding(4)
         .background(Color.platformTertiaryGroupedBackground)
@@ -610,6 +612,8 @@ extension VaultView {
             .buttonStyle(.plain)
             .fixedSize()
             .help("More filters")
+            .accessibilityLabel("More filters")
+            .accessibilityValue(on ? "Outside your web" : "")
         }
         .padding(4)
         .background(Color.platformTertiaryGroupedBackground)

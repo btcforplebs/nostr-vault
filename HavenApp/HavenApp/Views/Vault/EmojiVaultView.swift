@@ -19,6 +19,8 @@ struct EmojiVaultView: View {
     @State private var addingSet = false
     @State private var importingZip = false
     @State private var removing: EmojiVaultLogic.SetPage?
+    /// Remove on a found set asks first, like the set pages' Remove (V-A14).
+    @State private var removingFound: EmojiSetBrowse.Found?
     @State private var showUnmatched = false
 
     private var pages: [EmojiVaultLogic.SetPage] {
@@ -111,6 +113,16 @@ struct EmojiVaultView: View {
             if let page = removing {
                 Button("Remove from my emoji", role: .destructive) {
                     Task { _ = await store.setListed(page.address, on: false) }
+                }
+            }
+        } message: {
+            Text("Your emoji list is updated on your relays. Saved copies stay in your vault.")
+        }
+        .confirmationDialog(removingFound.map { "Remove \($0.set.title)?" } ?? "", isPresented: Binding(
+            get: { removingFound != nil }, set: { if !$0 { removingFound = nil } }), titleVisibility: .visible) {
+            if let found = removingFound {
+                Button("Remove from my emoji", role: .destructive) {
+                    Task { _ = await store.setListed(found.set.address, on: false) }
                 }
             }
         } message: {
@@ -326,8 +338,9 @@ struct EmojiVaultView: View {
                         title: isListed ? "Remove" : "Add",
                         listed: isListed,
                         busy: store.listing.contains(found.set.address)) {
+                if isListed { removingFound = found; return }
                 let address = found.set.address
-                Task { _ = await store.setListed(address, on: !isListed) }
+                Task { _ = await store.setListed(address, on: true) }
             }
         }
     }

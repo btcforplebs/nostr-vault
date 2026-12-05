@@ -130,7 +130,8 @@ extension VaultView {
     }
 
     var notesList: some View {
-        let isLoading = nostrService.isFetching || relayManager.isBooting || !notesHasLoadedOnce
+        let isLoading = VaultLoadingRule.showsLoading(isBooting: relayManager.isBooting, hasLoadedOnce: notesHasLoadedOnce,
+                                                      isFetching: nostrService.isFetching, fetchSettledOnce: vaultFetchSettled)
         return Group {
             if displayNotes.isEmpty && isLoading {
                 VStack(spacing: 32) {
@@ -190,6 +191,7 @@ extension VaultView {
                             NoteRow(
                                 event: event,
                                 reactors: showEngagement ? reactionMap[event.id] : nil,
+                                reactionEmojis: showEngagement ? reactionEmojiMap[event.id] : nil,
                                 latestReactionDate: showEngagement ? latestReactionDates[event.id] : nil,
                                 zappers: showEngagement ? zapMap[event.id] : nil,
                                 reposterPubkeys: showEngagement ? repostMap[event.id] : nil,
@@ -275,7 +277,9 @@ extension VaultView {
                         let rowReactionDate = likesFilter != .myLikes ? latestReactionDates[event.id] : nil
                         VStack(alignment: .leading, spacing: 0) {
                             pageNoteLink(event) {
-                                NoteRow(event: event, truncate: true, reactors: rowReactors, latestReactionDate: rowReactionDate,
+                                NoteRow(event: event, truncate: true, reactors: rowReactors,
+                                        reactionEmojis: likesFilter != .myLikes ? reactionEmojiMap[event.id] : nil,
+                                        latestReactionDate: rowReactionDate,
                                         isOtherAccountRow: pageNoteAccount[event.id] != nil)
                                     .relayFocusOutline(focusedEventId == event.id)
                                     .postListRow(inset: 16, gap: 12)

@@ -35,5 +35,10 @@ struct VaultActivityThumbnails: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(urls.count == 1 ? "1 picture" : "\(urls.count) pictures")
+        // The row folds this into its own element; the action keeps the
+        // pictures openable with VoiceOver (V-A14).
+        .accessibilityAction(named: urls.count == 1 ? "Open picture" : "Open pictures") {
+            if let first = urls.first { onTap?(first, urls) }
+        }
     }
 }
