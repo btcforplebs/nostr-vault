@@ -42,6 +42,26 @@ enum NotificationReadiness {
     /// How long it may wait for the note to be readable from the relay.
     static let noteTimeout: TimeInterval = 3
     static let pollInterval: TimeInterval = 0.25
+    /// A note alert's note and its author are read side by side, both within
+    /// this (RT-3, Android #3073): one after the other they held an alert
+    /// about 3 s past its marker. What arrived by then shows; a missing name
+    /// or picture shows without.
+    static let cap: TimeInterval = 0.8
+
+    /// How long a note alert waits for its note. Under mute rules (words,
+    /// hashtags, threads) the full `noteTimeout`, so a muted note can't slip
+    /// through on a short wait.
+    static func noteWait(hidesNotes: Bool) -> TimeInterval {
+        hidesNotes ? noteTimeout : cap
+    }
+
+    /// `note` and `author` at the same time.
+    static func together<A: Sendable, B: Sendable>(_ note: @escaping @Sendable () async -> A,
+                                                   _ author: @escaping @Sendable () async -> B) async -> (A, B) {
+        async let n = note()
+        async let a = author()
+        return await (n, a)
+    }
 
     /// Asks `isReady` until it answers true or `timeout` passes. True when it
     /// became ready, false when the wait ran out.
@@ -50,8 +70,10 @@ enum NotificationReadiness {
         let deadline = Date().addingTimeInterval(timeout)
         while true {
             if await isReady() { return true }
-            guard Date() < deadline else { return false }
-            try? await Task.sleep(nanoseconds: UInt64(interval * 1_000_000_000))
+            let left = deadline.timeIntervalSinceNow
+            guard left > 0 else { return false }
+            // The last sleep stops at the deadline, not up to `interval` past it.
+            try? await Task.sleep(nanoseconds: UInt64(min(interval, left) * 1_000_000_000))
         }
     }
 }
