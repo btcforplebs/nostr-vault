@@ -60,6 +60,9 @@ object TutorialCenter {
     private val _saves = MutableStateFlow(0)
     val saves: StateFlow<Int> = _saves.asStateFlow()
 
+    /** Another tab is up than the active tutorial's: its cards wait (V-D8). Set by the nav graph. */
+    val offPage = MutableStateFlow(false)
+
     /** Where each [tutorialAnchor] is, in its layer's root coordinates. */
     val anchors = mutableStateMapOf<String, PlacedAnchor>()
 

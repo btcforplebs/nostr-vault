@@ -92,7 +92,9 @@ fun TutorialStage(
     }
     val active by TutorialCenter.active.collectAsState()
     val stepIndex by TutorialCenter.stepIndex.collectAsState()
+    val offPage by TutorialCenter.offPage.collectAsState()
     val id = active ?: return
+    if (offPage) return
     val step = id.steps.getOrNull(stepIndex) ?: return
     val placed = step.anchor?.let { TutorialCenter.anchors[it] }
     var waitedForAnchor by remember(id, stepIndex) { mutableStateOf(false) }
