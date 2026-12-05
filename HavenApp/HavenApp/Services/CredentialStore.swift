@@ -86,9 +86,9 @@ enum CredentialStore {
     /// a failure (before the first unlock, say) leaves the old item readable
     /// and it moves at the next launch. Returns how many items changed.
     /// Every keychain service the migration moves: these passwords and the
-    /// NIP-46 client keys, and the FIPS mesh key (FipsMeshService), a private
-    /// key of its own.
-    static let migratedServices = [service, MeshIdentityReset.keychainService]
+    /// NIP-46 client keys, the FIPS mesh key (FipsMeshService), a private
+    /// key of its own, and the per-show podcast keys (ShowKeyStore).
+    static let migratedServices = [service, MeshIdentityReset.keychainService, ShowKeyRules.keychainService]
 
     @discardableResult
     static func migrateToThisDeviceOnly(in keychain: CredentialKeychain = SystemKeychain(),

@@ -58,9 +58,11 @@ final class VaultSocket {
             .store(in: &subs)
     }
 
-    /// The session for `path`, opened on first use.
-    private static func session(path: String) -> VaultSocket? {
-        let base = ConfigService.shared.config.nostrURL
+    /// The session for `path`, opened on first use. `base` names another
+    /// of the owner's Vaults (a desktop Vault's `wss://` address); nil is
+    /// this device's.
+    private static func session(path: String, base other: String? = nil) -> VaultSocket? {
+        let base = other ?? ConfigService.shared.config.nostrURL
         guard let url = URL(string: base + path) else { return nil }
         let key = url.absoluteString
         if let open = sessions[key] { return open }
@@ -92,9 +94,10 @@ final class VaultSocket {
 
     /// Every event a REQ for `filter` returns, or nil when the vault didn't
     /// finish answering (no EOSE before `timeout`).
-    static func query(path: String, filter: [String: Any], timeout: TimeInterval = 8) async -> [NostrEvent]? {
-        guard await RelayProcessManager.shared.ensureRelayReady(timeout: 10.0),
-              let session = session(path: path) else { return nil }
+    static func query(path: String, filter: [String: Any], timeout: TimeInterval = 8,
+                      base: String? = nil) async -> [NostrEvent]? {
+        if base == nil { guard await RelayProcessManager.shared.ensureRelayReady(timeout: 10.0) else { return nil } }
+        guard let session = session(path: path, base: base) else { return nil }
         let subId = "vault-\(UUID().uuidString.prefix(8))"
         guard let frame = Self.text(["REQ", subId, filter]) else { return nil }
         guard case .events(let raw) = await session.perform(key: subId, kind: .req, frame: frame, timeout: timeout) else { return nil }
@@ -107,12 +110,13 @@ final class VaultSocket {
     /// Every event for `filter` however many there are: paged newest first
     /// past the vault's answer cap (VaultPaging), on the one session. nil
     /// when a page wasn't answered.
-    static func queryAll(path: String, filter: [String: Any], timeout: TimeInterval = 8) async -> [NostrEvent]? {
+    static func queryAll(path: String, filter: [String: Any], timeout: TimeInterval = 8,
+                         base: String? = nil) async -> [NostrEvent]? {
         var page = filter
         page["limit"] = VaultPaging.limit
         var byID: [String: NostrEvent] = [:]
         for _ in 0..<VaultPaging.maxPages {
-            guard let found = await query(path: path, filter: page, timeout: timeout) else { return nil }
+            guard let found = await query(path: path, filter: page, timeout: timeout, base: base) else { return nil }
             let known = Set(byID.keys)
             for event in found { byID[event.id] = event }
             guard let until = VaultPaging.nextUntil(page: found.map { (id: $0.id, createdAt: Int($0.created_at)) }, known: known) else { break }
@@ -123,12 +127,13 @@ final class VaultSocket {
 
     /// Sends `event` to the vault and waits for its OK: true only when the
     /// vault accepted it (or already held it).
-    static func publish(_ event: NostrEvent, path: String = "", timeout: TimeInterval = 6) async -> Bool {
-        guard await RelayProcessManager.shared.ensureRelayReady(timeout: 10.0),
-              let encoded = try? JSONEncoder().encode(event),
+    static func publish(_ event: NostrEvent, path: String = "", timeout: TimeInterval = 6,
+                        base: String? = nil) async -> Bool {
+        if base == nil { guard await RelayProcessManager.shared.ensureRelayReady(timeout: 10.0) else { return false } }
+        guard let encoded = try? JSONEncoder().encode(event),
               let dict = try? JSONSerialization.jsonObject(with: encoded) as? [String: Any],
               let frame = Self.text(["EVENT", dict]),
-              let session = session(path: path) else { return false }
+              let session = session(path: path, base: base) else { return false }
         guard case .accepted(let ok) = await session.perform(key: event.id, kind: .event, frame: frame, timeout: timeout) else { return false }
         return ok
     }

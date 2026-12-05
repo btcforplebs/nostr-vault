@@ -40,6 +40,11 @@ struct PodcastHostClaims {
         lists[host] = List(createdAt: e.createdAt, id: e.id, shows: Set(shows))
     }
 
+    /// The shows `host`'s newest list names; nil when no list was read.
+    func shows(host: String) -> Set<String>? {
+        lists[host.lowercased()]?.shows
+    }
+
     /// True when `host`'s newest authored-podcasts list names `show`.
     func verifies(host: String, show: String) -> Bool {
         lists[host.lowercased()]?.shows.contains(show.lowercased()) == true
