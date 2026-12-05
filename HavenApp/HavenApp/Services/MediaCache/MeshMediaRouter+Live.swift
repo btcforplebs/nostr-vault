@@ -273,10 +273,13 @@ final class FipsHostBlocker: URLProtocol {
 struct MeshMediaNote: Equatable {
     var author: String
     var imetaSha256: [String: String]
+    /// Video URL → its imeta poster, for light media (LightMediaRule.videoStill).
+    var videoPosters: [String: String]
 
     init(author: String, tags: [[String]]) {
         self.author = author
         self.imetaSha256 = MeshMediaRouter.imetaSha256s(tags: tags)
+        self.videoPosters = LightMediaRule.videoPosters(tags: tags)
     }
 }
 
