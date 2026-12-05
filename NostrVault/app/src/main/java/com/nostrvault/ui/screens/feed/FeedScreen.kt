@@ -81,7 +81,10 @@ fun FeedScreen(
     // is marked done after its follow list loads gets Feeds in this launch.
     val activeHex by viewModel.activeHexPubkey.collectAsState()
     val tutorialRevision by com.nostrvault.tutorials.TutorialCenter.revision.collectAsState()
-    LaunchedEffect(activeHex, tutorialRevision) {
+    // Fresh from the guide, it waits for Discover's first posts (FirstPostsGate).
+    val waitingForPosts by com.nostrvault.vaultguide.FirstPostsGate.waiting.collectAsState()
+    LaunchedEffect(activeHex, tutorialRevision, waitingForPosts) {
+        if (waitingForPosts) return@LaunchedEffect
         com.nostrvault.tutorials.TutorialCenter.startIfEligible(com.nostrvault.tutorials.TutorialID.FEEDS, activeHex)
     }
     // Hashtags keeps its own list: its rows are not the note list's.
@@ -107,6 +110,11 @@ fun FeedScreen(
     val marketFollowSetIsEmpty by viewModel.marketFollowSetIsEmpty.collectAsState()
     val marketGlobalWarning by viewModel.marketGlobalWarning.collectAsState()
     val notes by viewModel.filteredNotes.collectAsState()
+    LaunchedEffect(waitingForPosts, feedMode, notes) {
+        if (waitingForPosts && com.nostrvault.vaultguide.FirstPostsGate.postsShown(
+                feedMode == FeedMode.DISCOVERY, notes.map { it.id })
+        ) com.nostrvault.vaultguide.FillYourVaultCoordinator.startFeedsTutorial()
+    }
     val mediaNotes by viewModel.mediaNotes.collectAsState()
     val isRefreshing by viewModel.isRefreshing.collectAsState()
     val isRelayImporting by viewModel.isRelayImporting.collectAsState()

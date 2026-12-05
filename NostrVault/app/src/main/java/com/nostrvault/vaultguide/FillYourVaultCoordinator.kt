@@ -202,11 +202,17 @@ object FillYourVaultCoordinator {
     /**
      * "Your web of trust is built": open Discover to find more people, put
      * the meter away and start the Feeds tutorial there. The picked topics
-     * stay followed (Logen: keep them, don't ask).
+     * stay followed (Logen: keep them, don't ask). The tutorial waits for
+     * Discover's first posts ([FirstPostsGate], started by the feed screen).
      */
     fun goToDiscover() {
+        FirstPostsGate.hold(feed?.filteredNotes?.value.orEmpty().map { it.id })
         feed?.switchMode(FeedMode.DISCOVERY)
         closeGuide()
+    }
+
+    /** Discover drew its first posts after [goToDiscover]: the Feeds tutorial starts now. */
+    fun startFeedsTutorial() {
         TutorialID.FILL_YOUR_VAULT.next?.let { TutorialCenter.replay(it) }
     }
 
