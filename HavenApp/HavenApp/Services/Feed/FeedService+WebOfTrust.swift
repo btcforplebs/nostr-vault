@@ -181,6 +181,25 @@ extension FeedService {
         return feedTrustedPubkeys
     }
 
+    /// `relayTabTrustedPubkeys()` for a list rebuild, which runs per arriving
+    /// event: never reads the web's file on the main thread (V-A9). With no
+    /// web loaded it judges by your follows and starts one read off the main
+    /// thread; the lists rebuild when `$wotPubkeys` changes.
+    func listTrustedPubkeys() -> Set<String> {
+        if wotPubkeys.isEmpty {
+            let step = WotListRead.step(graphEmpty: true,
+                                        needsRead: WotFiles.needsRead(loaded: wotCacheStamp, cacheURL: feedWotCacheURL),
+                                        readInFlight: wotListRead != nil)
+            if step == .readOffMain {
+                wotListRead = Task { [weak self] in
+                    await self?.loadWotPubkeysInBackgroundIfChanged()
+                    self?.wotListRead = nil
+                }
+            }
+        }
+        return feedTrustedPubkeys
+    }
+
     /// Who counts as inside the web of `recipientHex`, one of this device's
     /// accounts (`AccountWeb.trusted(forRecipient:)`): the open account its
     /// own web, any other account the relay's pooled web. Alerts, the

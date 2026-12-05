@@ -207,6 +207,8 @@ class FeedService: ObservableObject {
     /// new one. Re-reading on every call re-filtered the whole feed each time
     /// and froze the app on an account with an empty graph.
     var wotCacheStamp: (path: String, modified: Date?)?
+    /// A list rebuild's off-main read of the web, while it runs (V-A9, WotListRead).
+    var wotListRead: Task<Void, Never>?
     /// The pooled `wot_cache.json` last read for other accounts, while the
     /// feed reads the open account's own file (`pooledWotPubkeys()`).
     var pooledWotMemo: (modified: Date?, pubkeys: Set<String>)?

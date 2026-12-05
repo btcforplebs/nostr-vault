@@ -556,6 +556,8 @@ struct VaultView: View {
             if viewMode == .zaps { updateZapsSettleState() }
         }
         // -- handlers from viewContent --
+        // The list judges by the web held in memory (V-A9): redraw when it lands.
+        .onReceive(webArrivals) { _ in scheduleUpdateDisplayData() }
         .onReceive(NotificationCenter.default.publisher(for: .feedInjectionComplete)) { _ in
             refreshAll(.incremental)
         }
