@@ -17,6 +17,7 @@ import { makeWayForLive, playLive } from "./player.js"
 import { LIVE_SCOPES, fetchStreams, loadScope, saveScope, startScope, streamLink } from "./live.js"
 import { LiveChat, chatTime, useLiveChat } from "./LiveChat.jsx"
 import { FollowHost, LiveMoreMenu } from "./LiveActions.jsx"
+import { VideoExtras } from "../components/VideoExtras.jsx"
 
 export { chatTime }
 import { SkeletonGrid } from "../components/Loading.jsx"
@@ -168,12 +169,13 @@ export function LiveVideo({ stream: s, link, mode: forced }) {
       <span>This browser can't play the stream here. Watch it on zap.stream ›</span>
     </a>
   )
-  // The PiP button floats it over other tabs and apps (PiP plan lane D).
+  // The PiP button floats it over other tabs and apps (PiP plan lane D). A LIVE badge, and no speed, jumps or seek.
   return (
     <div class="live-video-wrap">
       <video ref={ref} class="live-video" src={mode === "native" ? s.streaming : undefined} poster={s.image ?? undefined} controls autoplay playsinline
         onError={mode === "native" ? () => setMode("none") : undefined} />
       <PipButton target={ref} />
+      <VideoExtras video={ref} live />
     </div>
   )
 }

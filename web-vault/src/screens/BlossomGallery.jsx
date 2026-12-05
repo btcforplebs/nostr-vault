@@ -24,6 +24,7 @@ import { vaultNotesUsing, notePreview } from "../net/media-notes.js"
 import { MediaListRows } from "./MediaListRows.jsx"
 import { clampAspect, columnsFor, deal, learnShape, shapeOf, shapesNow } from "../net/media-mosaic.js"
 import { MinimizeButton } from "../components/MinimizeVideo.jsx"
+import { VideoExtras } from "../components/VideoExtras.jsx"
 if (import.meta.env) import("../styles/blossom.css")
 
 const hostOf = url => { try { return new URL(url).host } catch { return url } }
@@ -210,12 +211,21 @@ export function Mosaic({ blobs, columns, shapes, tile }) {
   )
 }
 
-function Thumb({ blob, big = false }) {
-  if (blob.kind === "video") return big ? <video src={blob.url} preload="metadata" controls playsinline /> : <VideoTile blob={blob} />
+function Thumb({ blob, big = false, pages = false }) {
+  if (blob.kind === "video") return big ? <ViewerVideo blob={blob} pages={pages} /> : <VideoTile blob={blob} />
   // Audio opened plays in a plain row (the browser's own controls); in the grid it is a labelled square.
   if (big && isAudio(blob)) return <audio class="blossom-audio" src={blob.url} controls preload="metadata" />
   if (blob.kind === "other" || blob.kind === "audio") return <span class="blossom-file" style={{ overflowWrap: "anywhere", textAlign: "center", padding: 4 }}>{isAudio(blob) ? "♪ " : ""}{blob.type || "file"}</span>
   return big ? <img src={blob.url} alt="" loading="eager" decoding="async" /> : <BlossomThumb blob={blob} />
+}
+
+/** The viewer's video: speed, ∓10 s and seek over it (VideoExtras.jsx), hold then slide when a sideways swipe steps. */
+function ViewerVideo({ blob, pages }) {
+  const ref = useRef(null)
+  return <>
+    <video ref={ref} class="vx-video" src={blob.url} preload="metadata" controls playsinline />
+    <VideoExtras key={blob.url} video={ref} mode={pages ? "hold" : "swipe"} />
+  </>
 }
 
 /** A video tile asks its server for nothing until it is on screen (Tim's media-call audit): no src and preload "none"
@@ -272,7 +282,7 @@ function Viewer({ ctx, blob, servers, order = [], onStep, onClose, onDeleted, on
       onClick={e => { if (e.target === ref.current) onClose() }}>
       <div class="mod-body">
         <div class="blossom-view" onTouchStart={touchStart} onTouchEnd={touchEnd}>
-          <Thumb blob={blob} big />
+          <Thumb blob={blob} big pages={!!(prev || next)} />
           {prev && <button class="blossom-step prev" aria-label="Previous file" disabled={!!busy} onClick={() => step(prev)}>‹</button>}
           {next && <button class="blossom-step next" aria-label="Next file" disabled={!!busy} onClick={() => step(next)}>›</button>}
         </div>

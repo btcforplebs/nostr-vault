@@ -129,7 +129,7 @@ test("Back to the video reopens the clip at the player's time (not the viewer's 
 
 test("every surface has the text Minimize, and the bar and Now Playing have Back to the video", () => {
   assert.match(src("components/MinimizeVideo.jsx"), />Minimize<\/button>/)
-  assert.match(src("components/MediaLightbox.jsx"), /<InlineVideo src=\{it\.url\} sound=\{!!it\.sound\} at=\{it\.at \?\? 0\} minimize=\{\{ meta: \{ author, \.\.\.it\.meta \}, onDone: onClose \}\} \/>/)
+  assert.match(src("components/MediaLightbox.jsx"), /<InlineVideo src=\{it\.url\} sound=\{!!it\.sound\} at=\{it\.at \?\? 0\} minimize=\{\{ meta: \{ author, \.\.\.it\.meta \}, onDone: onClose \}\}\s/)
   assert.match(src("components/NoteMedia.jsx"), /<InlineVideo src=\{item\.url\} minimize=\{\{ meta: \{ author \} \}\} \/>/)
   assert.match(src("components/NoteText.jsx"), /<TextVideo key=\{i\} src=\{s\} author=\{author\}/)
   assert.match(src("screens/BlossomGallery.jsx"), /blob\.kind === "video" && <MinimizeButton video=\{\(\) => ref\.current\?\.querySelector\("\.blossom-view video"\)\} url=\{blob\.url\}/)

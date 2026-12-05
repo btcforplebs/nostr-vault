@@ -1,0 +1,20 @@
+/* VideoExtras.jsx: ∓10 s and speed over a video (lightbox, Vault viewer, Reels), the seek pill, the LIVE badge. */
+.vx-bar { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 2; display: flex; align-items: center; gap: 4px;
+  padding: 3px; border-radius: 999px; background: rgb(0 0 0 / .55); color: #fff; transition: opacity .2s; }
+.vx-bar.vx-hidden { opacity: 0; pointer-events: none; }
+.vx-bar button { min-width: 44px; min-height: 40px; padding: 0 8px; display: grid; place-items: center; border: 0; border-radius: 999px;
+  background: none; box-shadow: none; color: inherit; font: 700 13px var(--font); cursor: pointer; }
+.vx-bar button:hover { background: rgb(255 255 255 / .14); }
+.vx-bar button:active { transform: none; background: rgb(255 255 255 / .22); }
+.vx-bar .vx-speed { min-width: 52px; font-variant-numeric: tabular-nums; }
+.vx-seek { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 2; padding: 8px 14px; border-radius: 999px;
+  background: rgb(0 0 0 / .7); color: #fff; font: 700 15px var(--font); font-variant-numeric: tabular-nums; pointer-events: none; }
+.vx-live { position: absolute; top: 8px; left: 8px; z-index: 2; padding: 2px 8px; border-radius: 999px; background: rgb(0 0 0 / .65);
+  color: #fff; font: 700 12px var(--font); letter-spacing: .04em; pointer-events: none; }
+/* A held finger on a video is a seek, not iOS's callout or a text selection. */
+.vx-video { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+/* Lightbox: below the close button and the count. Reels: a plain sideways swipe is ours, up and down still page. */
+.lightbox .vx-bar { top: calc(env(safe-area-inset-top) + 64px); }
+.reel-video.vx-video { touch-action: pan-y; }
+.reel .vx-bar { top: 12px; }
+@media (prefers-reduced-motion: reduce) { .vx-bar { transition: none; } }
