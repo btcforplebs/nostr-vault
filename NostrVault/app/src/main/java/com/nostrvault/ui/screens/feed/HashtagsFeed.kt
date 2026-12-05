@@ -522,14 +522,12 @@ internal fun HashtagsFeed(
                         Spacer(Modifier.height(10.dp))
                         Text(
                             // iOS HashtagsFeedSection.noPostsState names the scope it looked in.
-                            text = selected?.let { "No posts tagged #$it yet" }
-                                ?: if (everyone) "No posts in your hashtags yet"
-                                else "No posts in your hashtags from people you follow or your network yet",
+                            text = HashtagFeedEmptyText.empty(selected, everyone, screened = unfiltered),
                             color = SecondaryText,
                             fontSize = 15.sp,
                             textAlign = TextAlign.Center,
                         )
-                        if (!everyone) {
+                        if (HashtagFeedEmptyText.pointsAtShield(everyone, screened = unfiltered)) {
                             Spacer(Modifier.height(6.dp))
                             Text("The shield above shows everyone.", color = SecondaryText, fontSize = 13.sp)
                         }
