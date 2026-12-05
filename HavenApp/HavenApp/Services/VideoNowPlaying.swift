@@ -17,14 +17,18 @@ final class VideoNowPlaying {
     private var player: AVPlayer?
     private var title = ""
     private var isLive = false
+    /// How Play starts this player again: a live stream rejoins the
+    /// broadcast's edge, as the player's own Play does (L8). Nil plays.
+    private var resume: (@MainActor (AVPlayer) -> Void)?
     private var observers: [NSKeyValueObservation] = []
     private var targets: [(MPRemoteCommand, Any)] = []
 
-    func begin(player: AVPlayer, title: String, isLive: Bool) {
+    func begin(player: AVPlayer, title: String, isLive: Bool, resume: (@MainActor (AVPlayer) -> Void)? = nil) {
         end()
         self.player = player
         self.title = title
         self.isLive = isLive
+        self.resume = resume
         Self.isActive = true
         registerCommands()
         observers = [
@@ -45,6 +49,7 @@ final class VideoNowPlaying {
         center.skipBackwardCommand.isEnabled = false
         center.skipForwardCommand.isEnabled = false
         self.player = nil
+        resume = nil
         Self.isActive = false
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
         // The music works its buttons out again rather than getting back a
@@ -99,9 +104,9 @@ final class VideoNowPlaying {
         center.skipBackwardCommand.preferredIntervals = [NSNumber(value: VideoPlayerControls.skipSeconds)]
         center.skipForwardCommand.preferredIntervals = [NSNumber(value: VideoPlayerControls.skipSeconds)]
 
-        add(center.playCommand) { $0.play() }
+        add(center.playCommand) { VideoNowPlaying.shared.play($0) }
         add(center.pauseCommand) { $0.pause() }
-        add(center.togglePlayPauseCommand) { $0.timeControlStatus == .paused ? $0.play() : $0.pause() }
+        add(center.togglePlayPauseCommand) { $0.timeControlStatus == .paused ? VideoNowPlaying.shared.play($0) : $0.pause() }
         add(center.skipBackwardCommand) { Self.skip($0, by: -VideoPlayerControls.skipSeconds) }
         add(center.skipForwardCommand) { Self.skip($0, by: VideoPlayerControls.skipSeconds) }
         let position = center.changePlaybackPositionCommand.addTarget { event in
@@ -114,6 +119,10 @@ final class VideoNowPlaying {
             return .success
         }
         targets.append((center.changePlaybackPositionCommand, position))
+    }
+
+    private func play(_ player: AVPlayer) {
+        if let resume { resume(player) } else { player.play() }
     }
 
     private func add(_ command: MPRemoteCommand, _ action: @escaping @MainActor (AVPlayer) -> Void) {

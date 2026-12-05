@@ -23,6 +23,8 @@ struct FullScreenVideoPlayer: View {
     /// The shared player is a minimized clip, not a stream: it keeps skip,
     /// speed and the scrubber, and Minimize just closes this again.
     var sharedIsClip = false
+    /// A live stream's own title, for the lock screen (L8).
+    var liveTitle: String? = nil
 
     @State private var player: AVPlayer?
     @ObservedObject private var failures = VideoPlaybackFailures.shared
@@ -177,9 +179,19 @@ struct FullScreenVideoPlayer: View {
     /// A stream, ours or the mini player's.
     private var showsLive: Bool { isLive || (sharedPlayer != nil && !sharedIsClip) }
 
-    /// The lock screen's line for a clip; a live stream shared from the mini
-    /// player keeps the music player's own line.
-    private static let nowPlayingTitle = "Video"
+    /// The lock screen's line: the stream's title live, "Video" for a clip.
+    /// A live stream shared from the mini player keeps the music player's own.
+    private var nowPlayingTitle: String {
+        VideoPlayerControls.nowPlayingTitle(isLive: isLive, streamTitle: liveTitle)
+    }
+
+    /// Lock-screen Play on a live stream rejoins the broadcast, as the
+    /// player's own Play does; a bare play() sat on a stale buffer (L8).
+    private var liveResume: (@MainActor (AVPlayer) -> Void)? {
+        guard isLive else { return nil }
+        let url = url
+        return { VideoPlaybackService.shared.rejoinLive($0, sourceURL: url) }
+    }
 
     /// Closed while the player was being prepared: onDisappear has already
     /// run and cleared this, so nothing plays and the lock screen is not
@@ -231,7 +243,7 @@ struct FullScreenVideoPlayer: View {
         MusicPlayerService.shared.playVideo(
             asset: item.asset, url: playing,
             mimeOverride: VideoPlaybackService.shared.mimeOverride(for: url), at: time, duration: CMTimeGetSeconds(item.duration),
-            title: Self.nowPlayingTitle, artist: author?.bestName ?? "Nostr Vault",
+            title: VideoPlayerControls.nowPlayingTitle(isLive: false, streamTitle: nil), artist: author?.bestName ?? "Nostr Vault",
             artworkURL: author?.pictureURL
         )
         close()
@@ -283,7 +295,7 @@ struct FullScreenVideoPlayer: View {
         guard stillOnScreen else { return standDown(meshPlayer) }
         player = meshPlayer
         meshPlayer.play()
-        VideoNowPlaying.shared.begin(player: meshPlayer, title: Self.nowPlayingTitle, isLive: isLive)
+        VideoNowPlaying.shared.begin(player: meshPlayer, title: nowPlayingTitle, isLive: isLive, resume: liveResume)
     }
 
     private func setupPlayer() {
@@ -296,7 +308,7 @@ struct FullScreenVideoPlayer: View {
             guard stillOnScreen else { return standDown(cachedPlayer) }
             self.player = cachedPlayer
             cachedPlayer.play()
-            VideoNowPlaying.shared.begin(player: cachedPlayer, title: Self.nowPlayingTitle, isLive: isLive)
+            VideoNowPlaying.shared.begin(player: cachedPlayer, title: nowPlayingTitle, isLive: isLive, resume: liveResume)
         }
     }
 }
