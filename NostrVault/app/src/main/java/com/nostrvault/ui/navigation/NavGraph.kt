@@ -242,6 +242,10 @@ fun NostrVaultNavHost(
         if (route == Screen.Feed.route || navController.currentDestination?.route == route) return@LaunchedEffect
         navigateToTutorialRoute(navController, route)
     }
+    // Its cards wait while another tab is up: Feed's, which opens no tab of
+    // its own above, drew arrowless on the Vault tab once its anchor left (V-D8).
+    val tutorialOffPage = !tutorialShowsOn(activeTutorial, selectedTab)
+    LaunchedEffect(tutorialOffPage) { com.nostrvault.tutorials.TutorialCenter.offPage.value = tutorialOffPage }
 
     PendingDeepLinkEffect(isSetupComplete, configStore, feedService, navController)
     WotOpenEffect(navController)
@@ -554,6 +558,11 @@ internal fun tutorialRoute(id: com.nostrvault.tutorials.TutorialID): String = wh
     com.nostrvault.tutorials.TutorialID.FEEDS,
     com.nostrvault.tutorials.TutorialID.IMPORT_TOUR -> Screen.Feed.route
 }
+
+/** Whether [id]'s cards may show while [selectedTab] is lit (V-D8): never on
+ *  another tab. Off the tabs (setup, the wallet) they show as before. */
+internal fun tutorialShowsOn(id: com.nostrvault.tutorials.TutorialID?, selectedTab: String?): Boolean =
+    id == null || selectedTab !in TOP_LEVEL_ROUTES || tutorialRoute(id) == selectedTab
 
 /** Tabs open as the bottom bar opens them, then drop anything their saved
  *  stack brings back (a thread, or the wallet an earlier card opened), so
