@@ -79,8 +79,10 @@ data class DiscoveredNostrShow(
     val summary: String? = null,
     val imageUrl: String? = null,
     val website: String? = null,
-    /** Hosts named by the show's 10154 `p` tags. */
+    /** Hosts the show's 10154 names whose own 10064/10164 lists the show ([PodcastHostClaims]). */
     val hosts: List<String> = emptyList(),
+    /** Hosts the 10154 names but whose own lists don't: shown as "claims host", never counted. */
+    val claimedHosts: List<String> = emptyList(),
     /** Who signed episodes here or listed the show in a 10054 `p` item. */
     val people: PodcastDiscoveryPeople = PodcastDiscoveryPeople(),
     val episodes: List<NostrPodcastEpisode> = emptyList(),

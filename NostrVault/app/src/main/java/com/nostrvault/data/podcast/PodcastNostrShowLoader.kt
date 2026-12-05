@@ -50,9 +50,18 @@ class PodcastNostrShowLoader @Inject constructor(
             if (relays.isEmpty()) return
             val kinds = listOf(PodcastDiscoveryKind.NATIVE_SHOW, PodcastDiscoveryKind.NATIVE_EPISODE, PodcastDiscoveryKind.PODSTR_EPISODE)
             val filter = PodcastDiscovery.filter(kinds, authors = listOf(key), limit = 300)
-            val events = withContext(Dispatchers.IO) {
+            suspend fun ask(filter: String, relays: List<String>) = withContext(Dispatchers.IO) {
                 runCatching { nostrService.queryRawEvents(listOf(filter), relays, timeoutMs = 8_000L) }.getOrDefault(emptyList())
                     .mapNotNull { ev -> PodcastDiscovery.event(ev)?.takeIf { HavenBridge.verifyEvent(ev.toString()) } }
+            }
+            var events = ask(filter, relays)
+            // The hosts the show names: their own 10064/10164 say whether they really host it.
+            val meta = events.filter { it.kind == PodcastDiscoveryKind.NATIVE_SHOW && it.pubkey.lowercase() == key }.maxByOrNull { it.createdAt }
+            val hosts = PodcastHostClaims.namedHosts(meta).filter { it != key }
+            if (hosts.isNotEmpty()) {
+                nostrService.fetchRelayLists(hosts)
+                val hostRelays = (configStore.config.value.readRelays + hosts.flatMap { nostrService.outboxRelays.value[it].orEmpty() }).distinct()
+                events = events + ask(PodcastDiscovery.filter(PodcastHostClaims.OWNER_LIST_KINDS, authors = hosts, limit = hosts.size * 2), hostRelays)
             }
             _shows.update { it + (key to PodcastNostrShowBuilder.show(key, events)) }
             loadedAt[key] = System.currentTimeMillis()

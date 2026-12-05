@@ -87,6 +87,12 @@ class PodcastDiscovery @Inject constructor(
                 // NIP-F4 shows people listed: fetch their own metadata + episodes.
                 val listed = next.result(feedService.podcastGate()).shows.filter { it.episodes.isEmpty() }.map { it.pubkey }
                 if (listed.isNotEmpty()) next.ingest(run(showJobs(listed, readRelays)))
+                // Hosts the shows name: their own 10064/10164 decide whether they count (PodcastHostClaims).
+                val hosts = next.hostsToCheck()
+                if (hosts.isNotEmpty()) {
+                    nostrService.fetchRelayLists(hosts)
+                    next.ingest(run(hostJobs(hosts, readRelays)))
+                }
                 if (!isActive) return@launch
                 index = next
                 rebuild()
@@ -138,6 +144,14 @@ class PodcastDiscovery @Inject constructor(
         if (relays.isEmpty()) return emptyList()
         val kinds = listOf(PodcastDiscoveryKind.NATIVE_SHOW, PodcastDiscoveryKind.NATIVE_EPISODE)
         return listOf(Query(filter(kinds, authors = shows.take(AUTHOR_CHUNK), limit = 300), relays))
+    }
+
+    private fun hostJobs(hosts: List<String>, readRelays: List<String>): List<Query> {
+        val outbox = nostrService.outboxRelays.value
+        val relays = (readRelays + hosts.flatMap { outbox[it].orEmpty() }).distinct()
+        if (relays.isEmpty()) return emptyList()
+        val chunk = hosts.take(AUTHOR_CHUNK)
+        return listOf(Query(filter(PodcastHostClaims.OWNER_LIST_KINDS, authors = chunk, limit = chunk.size * 2), relays))
     }
 
     private suspend fun run(jobs: List<Query>): List<PodcastDiscoveryEvent> = kotlinx.coroutines.coroutineScope {
