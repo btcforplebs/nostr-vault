@@ -27,6 +27,9 @@ struct ValueStreamLedger: Codable, Equatable {
         var isFee = false
         /// "lnaddress" pays; "node" (keysend) can't be paid from a melt.
         var type = "lnaddress"
+        /// The recipient's Nostr key, when known (a verified host, a song's
+        /// author): a boost zaps it when its LNURL takes zaps (§4e).
+        var pubkey: String? = nil
 
         var payable: Bool { type == "lnaddress" && address.contains("@") }
     }

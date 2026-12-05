@@ -101,7 +101,7 @@ final class ValueStreamService: ObservableObject {
             }
         }
         if let author = songAuthor(track) {
-            return (track.artist, ValueRecipients.forSong(authorLud16: profiles[author]?.lud16))
+            return (track.artist, ValueRecipients.forSong(authorLud16: profiles[author]?.lud16, author: author))
         }
         return (track.artist, [])
     }

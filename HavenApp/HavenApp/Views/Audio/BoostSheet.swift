@@ -1,0 +1,146 @@
+import SwiftUI
+
+/// Boost (F4 design §4e): pick an amount, write a message, see who gets
+/// what and the fee, then send. Each recipient is zapped when its LNURL
+/// takes zaps, else paid with a `"Boost @12:34 · …"` comment
+/// (`BoostPlan`, `BoostSender`). Paid with "Pay zaps with" (NWC or the
+/// built-in wallet). Android twin `ui/screens/audio/BoostSheet.kt`.
+struct BoostSheet: View {
+    let track: PlayerTrack
+    let show: String
+    let recipients: [ValueStreamLedger.Recipient]
+    /// Where the listener was when they opened it, for the comment.
+    let seconds: Double
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject private var nostr = NostrService.shared
+    @State private var sats: Int64 = BoostPlan.presets[1]
+    @State private var custom = ""
+    @State private var message = ""
+    @State private var sending = false
+    @State private var results: [String: BoostSender.Result]?
+
+    private var payments: [BoostPlan.Payment] { BoostPlan.payments(sats: amount, recipients: recipients) }
+
+    private var amount: Int64 {
+        if let typed = Int64(custom.trimmingCharacters(in: .whitespaces)), typed > 0 {
+            return min(typed, BoostPlan.maxSats)
+        }
+        return sats
+    }
+
+    private var cashu: Bool { PayZapsWith.choice(accountHex: ZapPayer.activeAccountHex()) == .cashu }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Amount") {
+                    Picker("Amount", selection: $sats) {
+                        ForEach(BoostPlan.presets, id: \.self) { Text("\($0)").tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .disabled(!custom.isEmpty)
+                    TextField("Other amount (sats)", text: $custom)
+                        #if os(iOS)
+                        .keyboardType(.numberPad)
+                        #endif
+                }
+                .disabled(sending || results != nil)
+                Section {
+                    TextField("Message", text: $message, axis: .vertical)
+                        .lineLimit(1...4)
+                        .disabled(sending || results != nil)
+                } header: {
+                    Text("Message")
+                } footer: {
+                    Text("Sent as \"Boost @\(BoostPlan.timestamp(seconds)) · \(track.title): …\", or as the zap's note where they take zaps.")
+                }
+                Section {
+                    ForEach(payments, id: \.recipient.address) { row($0) }
+                    ForEach(BoostPlan.skipped(recipients, payments: payments), id: \.address) { r in
+                        HStack {
+                            Text(name(r)).foregroundColor(.secondary)
+                            Spacer()
+                            Text(r.payable ? "share under 1 sat" : "needs keysend").foregroundColor(.secondary)
+                        }
+                        .font(.appSystem(size: 14))
+                    }
+                } header: {
+                    Text("Who gets it")
+                } footer: {
+                    Text(BoostPlan.feeLine(cashu: cashu))
+                }
+            }
+            .navigationTitle("Boost \(show)")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(results == nil ? "Cancel" : "Done") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    if sending {
+                        ProgressView()
+                    } else if results == nil {
+                        Button("Send \(BoostPlan.total(payments)) sats") { send() }
+                            .disabled(payments.isEmpty)
+                    }
+                }
+            }
+            .interactiveDismissDisabled(sending)
+        }
+        #if os(macOS)
+        .frame(minWidth: 420, minHeight: 460)
+        #endif
+    }
+
+    private func row(_ p: BoostPlan.Payment) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(name(p.recipient))
+                Text(p.recipient.address).font(.appSystem(size: 12)).foregroundColor(.secondary)
+            }
+            Spacer()
+            if let result = results?[p.recipient.address] {
+                status(result)
+            } else {
+                Text("\(p.sats) sats").monospacedDigit().foregroundColor(.secondary)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private func status(_ result: BoostSender.Result) -> some View {
+        switch result {
+        case .paid:
+            Label("Paid", systemImage: "checkmark.circle.fill").foregroundColor(.green)
+        case .mayStillSettle:
+            Label("Waiting on the wallet", systemImage: "clock").foregroundColor(.orange)
+        case .failed(let why):
+            Label(why, systemImage: "xmark.circle.fill").foregroundColor(.red)
+                .multilineTextAlignment(.trailing)
+        }
+    }
+
+    private func name(_ r: ValueStreamLedger.Recipient) -> String {
+        if let key = r.pubkey, let profile = nostr.profiles[key] { return profile.bestName }
+        if r.isFee { return r.name.map { "\($0) (app)" } ?? "App" }
+        return r.name ?? r.address
+    }
+
+    private func item() -> AudioZapItem {
+        if let podcast = track.podcast { return podcast.zapItem }
+        return NowPlayingView.nostrSongZap(track)?.item ?? AudioZapItem()
+    }
+
+    private func send() {
+        let toPay = payments
+        let context = BoostSender.Context(episode: track.title, seconds: seconds, message: message, item: item())
+        sending = true
+        Task {
+            let out = await BoostSender.send(toPay, context: context)
+            results = out
+            sending = false
+        }
+    }
+}
