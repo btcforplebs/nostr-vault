@@ -4,12 +4,15 @@ import { reducedMotion } from "./pager.js"
 import { autoplayOn } from "../net/media-prefs.js"
 import { MinimizeButton } from "./MinimizeVideo.jsx"
 import { current } from "../readers/player.js"
+import { VideoExtras } from "./VideoExtras.jsx"
 
 /** A video in a note, as iOS InlineFeedVideoPlayer (FeedMediaView.swift): muted, looping, playing inline while it is
  *  on screen, with controls. No autoplay when the user asks for reduced motion or turned Autoplay Videos off
  *  (Settings › Media): the video waits for its play control. `minimize`: { meta, onDone? } draws a Minimize over it
- *  (MinimizeVideo.jsx). `sound` with `at`: a minimized clip opened again, playing with sound from `at` seconds. */
-export function InlineVideo({ src, minimize = null, sound = false, at = 0 }) {
+ *  (MinimizeVideo.jsx). `sound` with `at`: a minimized clip opened again, playing with sound from `at` seconds.
+ *  `extras`: { mode, active } draws speed, ∓10 s and swipe-to-seek over it (VideoExtras.jsx): the lightbox only, never
+ *  the feed tile. */
+export function InlineVideo({ src, minimize = null, sound = false, at = 0, extras = null }) {
   const ref = useRef()
   useEffect(() => {
     const v = ref.current
@@ -35,12 +38,13 @@ export function InlineVideo({ src, minimize = null, sound = false, at = 0 }) {
     io.observe(v)
     return () => io.disconnect()
   }, [src, sound])
-  const video = <video ref={ref} class="media-video" src={src} muted={!sound} loop={!sound} playsinline controls preload="metadata" />
-  if (!minimize) return video
+  const video = <video ref={ref} class={extras ? "media-video vx-video" : "media-video"} src={src} muted={!sound} loop={!sound} playsinline controls preload="metadata" />
+  if (!minimize && !extras) return video
   return (
     <span class="video-min-box">
       {video}
-      <MinimizeButton video={() => ref.current} url={src} meta={minimize.meta} onDone={minimize.onDone} overlay />
+      {minimize && <MinimizeButton video={() => ref.current} url={src} meta={minimize.meta} onDone={minimize.onDone} overlay />}
+      {extras && <VideoExtras key={src} video={ref} mode={extras.mode} active={extras.active} />}
     </span>
   )
 }

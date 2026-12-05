@@ -2,6 +2,7 @@
 // the arrows (← → keys) to page; Esc, ✕ or a click outside the picture closes it. Drawn into <body>, so its clicks
 // never reach the card behind it. Swipe up (or ↑, or the Notes button) shows the notes on your vault that use the
 // item on screen (MediaNotesSheet.jsx), as the Vault gallery does; only when this page has a vault (not a guest).
+// A video gets speed, ∓10 s and seek (VideoExtras.jsx): hold then slide when there is more than one item to page.
 import { createPortal } from "preact/compat"
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks"
 import { Chevron, InlineVideo } from "./MediaParts.jsx"
@@ -43,7 +44,8 @@ export function MediaLightbox({ items, author, start = 0, onClose }) {
       <div class="lightbox-track" ref={track} onScroll={() => setAt(pageOf(track.current))}>
         {items.map((it, i) => (
           <div key={it.url} class="lightbox-page" aria-label={`${i + 1} of ${n}`}>
-            {it.type === "video" ? <InlineVideo src={it.url} sound={!!it.sound} at={it.at ?? 0} minimize={{ meta: { author, ...it.meta }, onDone: onClose }} />
+            {it.type === "video" ? <InlineVideo src={it.url} sound={!!it.sound} at={it.at ?? 0} minimize={{ meta: { author, ...it.meta }, onDone: onClose }}
+                extras={{ mode: n > 1 ? "hold" : "swipe", active: i === at }} />
               : <MediaImage item={it} author={author} decoding="async" loading={Math.abs(i - start) > 1 ? "lazy" : undefined} />}
           </div>
         ))}

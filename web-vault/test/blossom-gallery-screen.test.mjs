@@ -118,5 +118,6 @@ test("a video tile loads nothing until it is on screen; the viewer's video loads
   const src = readFileSync(new URL("../src/screens/BlossomGallery.jsx", import.meta.url), "utf8")
   assert.match(src, /<video ref=\{ref\} src=\{on \? `\$\{blob\.url\}#t=0\.1` : undefined\} preload=\{on \? "metadata" : "none"\} muted playsinline \/>/)
   assert.match(src, /new IntersectionObserver\(es => \{ if \(es\.some\(e => e\.isIntersecting\)\) \{ seen\.disconnect\(\); setOn\(true\) \} \}\)/)
-  assert.match(src, /big \? <video src=\{blob\.url\} preload="metadata" controls playsinline \/> : <VideoTile blob=\{blob\} \/>/)
+  assert.match(src, /big \? <ViewerVideo blob=\{blob\} pages=\{pages\} \/> : <VideoTile blob=\{blob\} \/>/)
+  assert.match(src, /<video ref=\{ref\} class="vx-video" src=\{blob\.url\} preload="metadata" controls playsinline \/>/)
 })

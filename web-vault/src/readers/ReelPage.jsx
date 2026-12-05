@@ -1,10 +1,12 @@
 // One page of the diVines feed (the iPhone's ReelPlayerPage): the video, looping, playing only while in view; who posted
 // it · when, its title and caption (tap for more); the rail on the right: Post, Like, Reply, Thread, Share, Mute.
+// Speed and ∓10 s over the top, and a sideways swipe seeks (VideoExtras.jsx): nothing pages sideways here.
 import { useEffect, useRef, useState } from "preact/hooks"
 import { Avatar } from "../components/Avatar.jsx"
 import { AuthorName } from "../components/NoteCard.jsx"
 import { ago } from "../components/time.js"
 import { act, actionState, compose, myReaction, onActionState, shareLink } from "../net/actions.js"
+import { VideoExtras } from "../components/VideoExtras.jsx"
 
 const P = {
   plus: "M12 5v14M5 12h14", heart: "M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8z",
@@ -39,10 +41,11 @@ export function ReelPage({ reel, index, ctx, active, near, muted, onMute, canPos
   return (
     <section class="reel" data-index={index} aria-label="Video">
       {near && !broken
-        ? <video ref={video} class="reel-video" src={reel.video} poster={reel.poster ?? undefined} muted={muted} loop playsInline
+        ? <video ref={video} class="reel-video vx-video" src={reel.video} poster={reel.poster ?? undefined} muted={muted} loop playsInline
             preload={active ? "auto" : "metadata"} onError={() => setBroken(true)} onClick={e => (e.currentTarget.paused ? e.currentTarget.play() : e.currentTarget.pause())} />
         : reel.poster && !broken ? <img class="reel-video" src={reel.poster} alt="" loading="lazy" />
         : <div class="reel-video" />}
+      {near && !broken && <VideoExtras key={reel.video} video={video} mode="swipe" active={active} />}
       {broken && <p class="reel-broken">This video can't be played</p>}
       <div class="reel-shade" aria-hidden="true" />
       <div class="reel-over">
