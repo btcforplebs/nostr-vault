@@ -3,7 +3,9 @@ import Security
 
 /// Raw show nsecs in the Keychain (F4 design §2b, Tron S2/S6).
 ///
-/// - Service `com.havenapp.showkeys`, account = the show's hex pubkey,
+/// - Service `com.havenapp.showkeys`, account = `<owner>:<show>` hex
+///   (`ShowKeyRules.keychainAccount`): every call names its owner, so one
+///   account never lists, signs or backs up another's shows (Tron S3 #3091),
 ///   `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`: never synced to
 ///   iCloud, never restored onto another phone from a device backup.
 /// - iOS: the app's private group (`CredentialStore.privateGroup`), which
@@ -15,7 +17,7 @@ import Security
 ///   keychain's own lock is.
 ///
 /// A stored key is never overwritten with a different one, and nothing
-/// here deletes a key except `delete(show:afterExport:)`, which needs a
+/// here deletes a key except `delete(show:owner:afterExport:)`, which needs a
 /// finished export first. Removing a show from the owner's list, switching
 /// accounts and `CredentialStore.deleteAll` leave these alone (Tron S6).
 /// Android twin: `data/podcast/ShowKeyStore.kt` in `nostrvault_credentials`.
@@ -31,10 +33,10 @@ enum ShowKeyStore {
         case failed(OSStatus)
     }
 
-    static func save(nsec: String, show: String,
+    static func save(nsec: String, show: String, owner: String,
                      in keychain: CredentialKeychain = SystemKeychain(),
                      privateGroup: String? = CredentialStore.privateGroup) -> SaveResult {
-        let account = show.lowercased()
+        let account = ShowKeyRules.keychainAccount(owner: owner, show: show)
         let data = Data(nsec.utf8)
         if let held = read(account, in: keychain, privateGroup: privateGroup) {
             return held == nsec ? .alreadyHeld : .conflict
@@ -50,23 +52,27 @@ enum ShowKeyStore {
         return status == errSecSuccess ? .saved : .failed(status)
     }
 
-    static func nsec(show: String, in keychain: CredentialKeychain = SystemKeychain(),
+    static func nsec(show: String, owner: String, in keychain: CredentialKeychain = SystemKeychain(),
                      privateGroup: String? = CredentialStore.privateGroup) -> String? {
-        read(show.lowercased(), in: keychain, privateGroup: privateGroup)
+        read(ShowKeyRules.keychainAccount(owner: owner, show: show), in: keychain, privateGroup: privateGroup)
     }
 
-    /// Hex pubkeys of every show key this device holds.
-    static func shows(in keychain: CredentialKeychain = SystemKeychain()) -> [String] {
-        Array(Set(keychain.items(service: service).map { $0.account.lowercased() })).sorted()
+    /// Hex pubkeys of `owner`'s show keys on this device. Another account's
+    /// keys stay in the Keychain but aren't listed.
+    static func shows(owner: String, in keychain: CredentialKeychain = SystemKeychain()) -> [String] {
+        Array(Set(keychain.items(service: service).compactMap {
+            ShowKeyRules.show(fromAccount: $0.account, owner: owner)
+        })).sorted()
     }
 
     /// The only way a show key leaves this device's Keychain: an explicit
     /// step after the user exported it (ncryptsec). `exported` false refuses.
     @discardableResult
-    static func delete(show: String, afterExport exported: Bool,
+    static func delete(show: String, owner: String, afterExport exported: Bool,
                        in keychain: CredentialKeychain = SystemKeychain()) -> Bool {
         guard exported else { return false }
-        let status = keychain.delete(service: service, account: show.lowercased(), group: nil)
+        let status = keychain.delete(service: service, account: ShowKeyRules.keychainAccount(owner: owner, show: show),
+                                     group: nil)
         return status == errSecSuccess || status == errSecItemNotFound
     }
 

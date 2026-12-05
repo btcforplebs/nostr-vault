@@ -12,26 +12,81 @@ final class ShowKeyTests: XCTestCase {
 
     func testOnlyShowKindsAreSigned() {
         for kind in [0, 54, 10002, 10063, 10154] {
-            XCTAssertNil(ShowKeyRules.refusal(kind: kind, tags: [], show: show, owner: owner, signedIds: []), "kind \(kind)")
+            XCTAssertNil(ShowKeyRules.refusal(kind: kind, tags: [], show: show, owner: owner, signedIds: [], safe: true), "kind \(kind)")
         }
         for kind in [1, 3, 4, 7, 14, 1059, 1111, 9734, 24242, 30078, 10064, 10164, 7375] {
-            XCTAssertNotNil(ShowKeyRules.refusal(kind: kind, tags: [], show: show, owner: owner, signedIds: []), "kind \(kind)")
+            XCTAssertNotNil(ShowKeyRules.refusal(kind: kind, tags: [], show: show, owner: owner, signedIds: [], safe: true), "kind \(kind)")
         }
     }
 
     func testShowKeyEqualToOwnerIsRefused() {
-        XCTAssertNotNil(ShowKeyRules.refusal(kind: 54, tags: [], show: owner, owner: owner.uppercased(), signedIds: []))
+        XCTAssertNotNil(ShowKeyRules.refusal(kind: 54, tags: [], show: owner, owner: owner.uppercased(), signedIds: [], safe: true))
     }
 
     func testDeletionOnlyOfWhatTheShowSigned() {
         let mine = "e1"
-        XCTAssertNil(ShowKeyRules.refusal(kind: 5, tags: [["e", mine], ["k", "54"]], show: show, owner: owner, signedIds: [mine]))
-        XCTAssertNotNil(ShowKeyRules.refusal(kind: 5, tags: [["e", "someone-else"]], show: show, owner: owner, signedIds: [mine]))
-        XCTAssertNotNil(ShowKeyRules.refusal(kind: 5, tags: [["e", mine], ["k", "1"]], show: show, owner: owner, signedIds: [mine]))
-        XCTAssertNil(ShowKeyRules.refusal(kind: 5, tags: [["a", "10154:\(show):"]], show: show, owner: owner, signedIds: []))
-        XCTAssertNotNil(ShowKeyRules.refusal(kind: 5, tags: [["a", "30078:\(owner):nv-show-key:\(show)"]], show: show, owner: owner, signedIds: []))
-        XCTAssertNotNil(ShowKeyRules.refusal(kind: 5, tags: [["a", "10154:\(other):"]], show: show, owner: owner, signedIds: []))
-        XCTAssertNotNil(ShowKeyRules.refusal(kind: 5, tags: [], show: show, owner: owner, signedIds: []), "names nothing")
+        XCTAssertNil(ShowKeyRules.refusal(kind: 5, tags: [["e", mine], ["k", "54"]], show: show, owner: owner, signedIds: [mine], safe: true))
+        XCTAssertNotNil(ShowKeyRules.refusal(kind: 5, tags: [["e", "someone-else"]], show: show, owner: owner, signedIds: [mine], safe: true))
+        XCTAssertNotNil(ShowKeyRules.refusal(kind: 5, tags: [["e", mine], ["k", "1"]], show: show, owner: owner, signedIds: [mine], safe: true))
+        XCTAssertNil(ShowKeyRules.refusal(kind: 5, tags: [["a", "10154:\(show):"]], show: show, owner: owner, signedIds: [], safe: true))
+        XCTAssertNotNil(ShowKeyRules.refusal(kind: 5, tags: [["a", "30078:\(owner):nv-show-key:\(show)"]], show: show, owner: owner, signedIds: [], safe: true))
+        XCTAssertNotNil(ShowKeyRules.refusal(kind: 5, tags: [["a", "10154:\(other):"]], show: show, owner: owner, signedIds: [], safe: true))
+        XCTAssertNotNil(ShowKeyRules.refusal(kind: 5, tags: [], show: show, owner: owner, signedIds: [], safe: true), "names nothing")
+    }
+
+    // MARK: - M2 gate in the signer (Tron must-fix 1 on #3091)
+
+    func testProfileEpisodesAndShowMetadataWaitForASafeKey() {
+        for kind in [0, 54, 10154] {
+            XCTAssertEqual(ShowKeyRules.refusal(kind: kind, tags: [], show: show, owner: owner, signedIds: [], safe: false),
+                           ShowKeyRules.unsafeRefusal, "kind \(kind)")
+            XCTAssertNil(ShowKeyRules.refusal(kind: kind, tags: [], show: show, owner: owner, signedIds: [], safe: true))
+        }
+        // Relay and media server lists aren't the show going out.
+        for kind in [10002, 10063] {
+            XCTAssertNil(ShowKeyRules.refusal(kind: kind, tags: [], show: show, owner: owner, signedIds: [], safe: false))
+        }
+        // Not-a-show-kind still wins over the safety reason.
+        XCTAssertNotEqual(ShowKeyRules.refusal(kind: 1, tags: [], show: show, owner: owner, signedIds: [], safe: false),
+                          ShowKeyRules.unsafeRefusal)
+    }
+
+    // MARK: - M2 read-back never from this device (Tron must-fix 2 on #3091)
+
+    func testReadBackLeavesOutThisDeviceByHostAndNpub() {
+        typealias V = ShowKeyRules.VaultCandidate
+        let vaults = [
+            V(name: "This Mac", httpsURL: "https://vault.me.com", meshNpub: "npub1self"),
+            V(name: "Same npub", httpsURL: "https://other-name.me.com", meshNpub: "npub1self"),
+            V(name: "Studio", httpsURL: "https://studio.me.com/", meshNpub: "npub1studio"),
+            V(name: "Mesh only", httpsURL: nil, meshNpub: "npub1mesh"),
+            V(name: "", httpsURL: "https://Box.Me.com", meshNpub: nil),
+        ]
+        let got = ShowKeyRules.readBackVaults(vaults, ownMeshNpub: "npub1self", ownHosts: ["VAULT.me.com/"])
+        XCTAssertEqual(got.map(\.name), ["Studio", "box.me.com"])
+        XCTAssertEqual(got.first?.base, "wss://studio.me.com/")
+        XCTAssertEqual(ShowKeyRules.readBackVaults(vaults, ownMeshNpub: nil, ownHosts: ["wss://vault.me.com"]).map(\.name),
+                       ["Same npub", "Studio", "box.me.com"], "host alone still drops this Mac")
+    }
+
+    func testMeshOnlyUsersAreSteeredToExport() {
+        let s = ShowKeyRules.Safety(canReadBack: false)
+        XCTAssertFalse(s.canPublish)
+        XCTAssertFalse(s.line.contains("Desktop Vault"))
+        XCTAssertTrue(s.line.contains("export"))
+    }
+
+    // MARK: - S3 show keys belong to an owner
+
+    func testAnotherAccountCantSeeOrUseTheLastAccountsShowKeys() {
+        let kc = FakeKeychain()
+        XCTAssertEqual(ShowKeyStore.save(nsec: "nsec1k", show: show, owner: owner, in: kc, privateGroup: nil), .saved)
+        XCTAssertEqual(ShowKeyStore.shows(owner: other, in: kc), [])
+        XCTAssertNil(ShowKeyStore.nsec(show: show, owner: other, in: kc, privateGroup: nil))
+        XCTAssertTrue(ShowKeyStore.delete(show: show, owner: other, afterExport: true, in: kc))
+        XCTAssertEqual(ShowKeyStore.shows(owner: owner, in: kc), [show], "another owner's delete can't reach it")
+        XCTAssertEqual(ShowKeyStore.nsec(show: show.uppercased(), owner: owner.uppercased(), in: kc, privateGroup: nil), "nsec1k")
+        XCTAssertNil(ShowKeyRules.show(fromAccount: show, owner: owner), "a bare show account belongs to no one")
     }
 
     // MARK: - M3 restore
@@ -95,31 +150,31 @@ final class ShowKeyTests: XCTestCase {
     func testKeyGoesInThePrivateGroupThisDeviceOnlyAndIsNeverOverwritten() {
         let kc = FakeKeychain()
         let group = "525WQ48Y72.com.havenapp.relay"
-        XCTAssertEqual(ShowKeyStore.save(nsec: "nsec1first", show: show, in: kc, privateGroup: group), .saved)
+        XCTAssertEqual(ShowKeyStore.save(nsec: "nsec1first", show: show, owner: owner, in: kc, privateGroup: group), .saved)
         XCTAssertEqual(kc.rows.first?.service, ShowKeyRules.keychainService)
         XCTAssertEqual(kc.rows.first?.group, group)
         XCTAssertEqual(kc.rows.first?.accessible, CredentialStore.accessible)
-        XCTAssertEqual(ShowKeyStore.save(nsec: "nsec1first", show: show, in: kc, privateGroup: group), .alreadyHeld)
-        XCTAssertEqual(ShowKeyStore.save(nsec: "nsec1other", show: show, in: kc, privateGroup: group), .conflict)
-        XCTAssertEqual(ShowKeyStore.nsec(show: show, in: kc, privateGroup: group), "nsec1first")
-        XCTAssertEqual(ShowKeyStore.shows(in: kc), [show])
+        XCTAssertEqual(ShowKeyStore.save(nsec: "nsec1first", show: show, owner: owner, in: kc, privateGroup: group), .alreadyHeld)
+        XCTAssertEqual(ShowKeyStore.save(nsec: "nsec1other", show: show, owner: owner, in: kc, privateGroup: group), .conflict)
+        XCTAssertEqual(ShowKeyStore.nsec(show: show, owner: owner, in: kc, privateGroup: group), "nsec1first")
+        XCTAssertEqual(ShowKeyStore.shows(owner: owner, in: kc), [show])
     }
 
     func testOnlyAnExportUnlocksDeletion() {
         let kc = FakeKeychain()
-        _ = ShowKeyStore.save(nsec: "nsec1k", show: show, in: kc, privateGroup: nil)
-        XCTAssertFalse(ShowKeyStore.delete(show: show, afterExport: false, in: kc))
-        XCTAssertEqual(ShowKeyStore.shows(in: kc), [show])
+        _ = ShowKeyStore.save(nsec: "nsec1k", show: show, owner: owner, in: kc, privateGroup: nil)
+        XCTAssertFalse(ShowKeyStore.delete(show: show, owner: owner, afterExport: false, in: kc))
+        XCTAssertEqual(ShowKeyStore.shows(owner: owner, in: kc), [show])
         // Factory reset's wipe of the password service leaves show keys.
         CredentialStore.deleteAll(in: kc)
-        XCTAssertEqual(ShowKeyStore.shows(in: kc), [show])
-        XCTAssertTrue(ShowKeyStore.delete(show: show, afterExport: true, in: kc))
-        XCTAssertEqual(ShowKeyStore.shows(in: kc), [])
+        XCTAssertEqual(ShowKeyStore.shows(owner: owner, in: kc), [show])
+        XCTAssertTrue(ShowKeyStore.delete(show: show, owner: owner, afterExport: true, in: kc))
+        XCTAssertEqual(ShowKeyStore.shows(owner: owner, in: kc), [])
     }
 
     func testMigrationMovesShowKeysIntoThePrivateGroup() {
         let kc = FakeKeychain()
-        kc.put(show, "nsec1k", group: kc.defaultGroup, accessible: kSecAttrAccessibleAfterFirstUnlock as String,
+        kc.put(ShowKeyRules.keychainAccount(owner: owner, show: show), "nsec1k", group: kc.defaultGroup, accessible: kSecAttrAccessibleAfterFirstUnlock as String,
                service: ShowKeyRules.keychainService)
         XCTAssertTrue(CredentialStore.migratedServices.contains(ShowKeyRules.keychainService))
         CredentialStore.migrateToThisDeviceOnly(in: kc, privateGroup: "525WQ48Y72.com.havenapp.relay")

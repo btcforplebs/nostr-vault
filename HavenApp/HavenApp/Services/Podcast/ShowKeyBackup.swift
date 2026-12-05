@@ -24,11 +24,23 @@ enum ShowKeyBackup {
 
     // MARK: - Backup
 
-    /// Writes the backup (with this device's publish log merged in) and
-    /// reads it back from every other Vault it went to.
+    /// Writes the backup and reads it back from every other Vault it went
+    /// to. The publish log in it is the union of this device's and every
+    /// earlier backup's (the 30078 is replaceable, so writing only ours
+    /// would wipe the other devices' ids: Tron S4 on #3091). A read-back
+    /// is recorded in `ShowKeySafetyStore`, which unlocks publishing.
     static func backup(show: String, title: String, owner: String) async throws -> ShowKeyRules.Safety {
         let show = show.lowercased(), owner = owner.lowercased()
-        guard let nsec = ShowKeyStore.nsec(show: show), ShowSigner.secretHex(show: show) != nil else { throw BackupError.noKey }
+        guard ZapPayer.activeAccountHex() == owner else { throw BackupError.accountChanged }
+        guard let nsec = ShowKeyStore.nsec(show: show, owner: owner),
+              ShowSigner.secretHex(show: show, owner: owner) != nil else { throw BackupError.noKey }
+        let vaults = otherVaults()
+        for earlier in await earlierPayloads(show: show, owner: owner, vaults: vaults) {
+            var log = ShowPublishLog()
+            for id in earlier.signed ?? [] { log.add(id) }
+            ShowPublishLogStore.merge(log, show: show)
+            ShowPublishLogStore.markOwned(show, at: earlier.created_at)
+        }
         let payload = ShowKeyRules.BackupPayload(
             nsec: nsec, title: title,
             created_at: ShowPublishLogStore.ownedSince(show) ?? Int64(Date().timeIntervalSince1970),
@@ -47,27 +59,58 @@ enum ShowKeyBackup {
               event.pubkey.lowercased() == owner else { throw BackupError.signFailed }
 
         _ = await VaultSocket.publish(event, path: privatePath, timeout: 8)
-        var safety = ShowKeyRules.Safety(exported: ShowKeyExport.exported(show))
-        for vault in otherVaults() {
+        var safety = ShowKeyRules.Safety(exported: ShowKeyExport.exported(show, owner: owner),
+                                         canReadBack: !vaults.isEmpty)
+        for vault in vaults {
             guard await VaultSocket.publish(event, path: privatePath, timeout: 8, base: vault.base) else { continue }
             let back = await VaultSocket.query(path: privatePath, filter: filter(owner: owner, show: show),
                                                timeout: 8, base: vault.base)
             if back?.contains(where: { $0.id == event.id }) == true { safety.readBackFrom.append(vault.name) }
         }
+        ShowKeySafetyStore.record(safety, show: show, owner: owner)
         return safety
     }
 
-    /// The owner's desktop Vaults reachable over HTTPS, as `wss://` bases.
-    /// Mesh-only Vaults aren't reachable from here yet, so they don't count
-    /// toward `Safety` (export instead).
+    /// Whether a read-back is possible at all: an HTTPS Desktop Vault that
+    /// isn't this device. The M2 line steers to export when it isn't.
+    static var canReadBack: Bool { !otherVaults().isEmpty }
+
+    /// The owner's desktop Vaults on other devices reachable over HTTPS, as
+    /// `wss://` bases. Mesh-only Vaults aren't reachable from here yet, so
+    /// they don't count toward `Safety` (export instead). This device is
+    /// left out by its stored mesh npub and by its own relay host, so a Mac
+    /// whose domain is listed can't read back from itself (Tron M2 #3091).
     static func otherVaults() -> [(name: String, base: String)] {
         let config = ConfigService.shared.config
-        return config.desktopVaultsInEffect(ownNpub: config.activeAccountNpub).compactMap { v in
-            guard let https = v.httpsURL, https.hasPrefix("https://") else { return nil }
-            let base = "wss://" + https.dropFirst("https://".count)
-            let name = v.name.isEmpty ? (URL(string: https)?.host ?? https) : v.name
-            return (name, base)
+        let ownNpub = HavenConfig.storedOwnMeshNpub.flatMap(HomeVaultLogic.meshNpub(fromInput:))
+        let candidates = config.desktopVaultsInEffect(ownNpub: HavenConfig.storedOwnMeshNpub).map {
+            ShowKeyRules.VaultCandidate(name: $0.name, httpsURL: $0.httpsURL,
+                                        meshNpub: $0.meshNpub.flatMap(HomeVaultLogic.meshNpub(fromInput:)))
         }
+        return ShowKeyRules.readBackVaults(candidates, ownMeshNpub: ownNpub, ownHosts: [config.sanitizedRelayURL])
+    }
+
+    /// Earlier backups of this show on this device's Vault and the other
+    /// Vaults: decrypted, the owner's, and holding this show's key. Read
+    /// only to merge their logs; nothing is deleted.
+    private static func earlierPayloads(show: String, owner: String,
+                                        vaults: [(name: String, base: String)]) async -> [ShowKeyRules.BackupPayload] {
+        var events = await VaultSocket.queryAll(path: privatePath, filter: filter(owner: owner, show: show), timeout: 8) ?? []
+        for vault in vaults {
+            events += await VaultSocket.query(path: privatePath, filter: filter(owner: owner, show: show),
+                                              timeout: 8, base: vault.base) ?? []
+        }
+        var seen = Set<String>(), out: [ShowKeyRules.BackupPayload] = []
+        for e in events where seen.insert(e.id).inserted && e.pubkey.lowercased() == owner {
+            guard e.tags.contains(where: { $0.count >= 2 && $0[0] == "d" && $0[1] == ShowKeyRules.backupDTag(show: show) }),
+                  let plain = try? await MuteListStore.decryptToSelf(e.content, me: owner, nip04: false),
+                  let data = plain.data(using: .utf8),
+                  let p = try? JSONDecoder().decode(ShowKeyRules.BackupPayload.self, from: data),
+                  let hex = Bech32.decode(p.nsec)?.hexString,
+                  ShowSigner.derivedPubkey(secretHex: hex) == show else { continue }
+            out.append(p)
+        }
+        return out
     }
 
     private static func filter(owner: String, show: String? = nil) -> [String: Any] {
@@ -117,7 +160,7 @@ enum ShowKeyBackup {
             if case .refused = verdict {
                 print("ShowKeyBackup: a backup was refused")
             } else if let payload {
-                if ShowKeyStore.save(nsec: payload.nsec, show: show) == .conflict {
+                if ShowKeyStore.save(nsec: payload.nsec, show: show, owner: owner) == .conflict {
                     print("ShowKeyBackup: a different key is already held for a show; kept it")
                 }
                 ShowPublishLogStore.markOwned(show, at: payload.created_at)
@@ -137,22 +180,27 @@ enum ShowKeyBackup {
 /// and unlocks `ShowKeyStore.delete(show:afterExport:)`.
 @MainActor
 enum ShowKeyExport {
-    private static func key(_ show: String) -> String { "showKeyExported.\(show.lowercased())" }
+    private static func key(_ show: String, _ owner: String) -> String {
+        "showKeyExported." + ShowKeyRules.keychainAccount(owner: owner, show: show)
+    }
 
-    static func exported(_ show: String) -> Bool { UserDefaults.standard.bool(forKey: key(show)) }
+    static func exported(_ show: String, owner: String) -> Bool { UserDefaults.standard.bool(forKey: key(show, owner)) }
 
-    /// The ncryptsec, or the reason it can't be made.
-    static func export(show: String, password: String, confirm: String) -> Result<String, ExportError> {
+    /// The ncryptsec, or the reason it can't be made. Only the active
+    /// account's own shows export.
+    static func export(show: String, owner: String, password: String, confirm: String) -> Result<String, ExportError> {
         let problem = LockedKeyExport.passwordProblem(password, confirm)
         guard problem.isEmpty else { return .failure(.password(problem)) }
-        guard let nsec = ShowKeyStore.nsec(show: show), ShowSigner.secretHex(show: show) != nil else { return .failure(.noKey) }
+        guard ZapPayer.activeAccountHex() == owner.lowercased(),
+              let nsec = ShowKeyStore.nsec(show: show, owner: owner),
+              ShowSigner.secretHex(show: show, owner: owner) != nil else { return .failure(.noKey) }
         guard let locked = try? NIP49Service.encrypt(nsec: nsec, password: password) else { return .failure(.failed) }
         return .success(locked)
     }
 
     /// Called once the user copied or saved the ncryptsec.
-    static func markExported(_ show: String) {
-        UserDefaults.standard.set(true, forKey: key(show))
+    static func markExported(_ show: String, owner: String) {
+        UserDefaults.standard.set(true, forKey: key(show, owner))
     }
 
     enum ExportError: Error, Equatable {

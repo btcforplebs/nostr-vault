@@ -19,13 +19,21 @@ enum ShowKeyRules {
     /// What a show key's kind 5 may name.
     static let deletableKinds: Set<Int> = [54, 10154]
 
+    /// What a show can't publish until its key is safe (Tron M2 on #3091):
+    /// profile, episodes, show metadata. Ep 1 must not go out while the key
+    /// is on one device only.
+    static let needsSafeKinds: Set<Int> = [0, 54, 10154]
+
     /// Why the show key must not sign this, or nil when it may. `signedIds`
-    /// are event ids this show key signed on this account's devices.
+    /// are event ids this show key signed on this account's devices. `safe`:
+    /// the key is known to exist off this device (`Safety.canPublish`, kept
+    /// by `ShowKeySafetyStore`).
     static func refusal(kind: Int, tags: [[String]], show: String, owner: String,
-                        signedIds: Set<String>) -> String? {
+                        signedIds: Set<String>, safe: Bool) -> String? {
         let show = show.lowercased(), owner = owner.lowercased()
         if show == owner { return "the show key is the owner key" }
         guard allowedKinds.contains(kind) else { return "kind \(kind) is not a show kind" }
+        if needsSafeKinds.contains(kind), !safe { return unsafeRefusal }
         guard kind == 5 else { return nil }
         var named = 0
         for t in tags where t.count >= 2 {
@@ -44,6 +52,26 @@ enum ShowKeyRules {
             }
         }
         return named == 0 ? "deletion names nothing" : nil
+    }
+
+    static let unsafeRefusal = "this show's key is only on this device; keep a copy before the show goes out"
+
+    // MARK: - Keychain account (Tron S3 on #3091)
+
+    /// A show key is filed under its owner: `<owner>:<show>`, both hex. Only
+    /// the owner's own shows are listed, signed or backed up, so the next
+    /// account on a device (after a factory reset keeps the keys) can't see
+    /// or sign as the last account's shows.
+    static func keychainAccount(owner: String, show: String) -> String {
+        owner.lowercased() + ":" + show.lowercased()
+    }
+
+    /// The show pubkey of a Keychain account when it is `owner`'s, else nil.
+    static func show(fromAccount account: String, owner: String) -> String? {
+        let parts = account.lowercased().split(separator: ":", omittingEmptySubsequences: false)
+        guard parts.count == 2, String(parts[0]) == owner.lowercased(), isHexKey(owner.lowercased()),
+              isHexKey(String(parts[1])) else { return nil }
+        return String(parts[1])
     }
 
     // MARK: - Backup (§2c, Tron L2/M3)
@@ -109,6 +137,10 @@ enum ShowKeyRules {
         /// Names of other-device Vaults the backup was read back from.
         var readBackFrom: [String] = []
         var exported = false
+        /// A Desktop Vault this device can reach over HTTPS exists. Without
+        /// one (mesh-only, or none) a read-back can't happen yet, so the line
+        /// steers to export only.
+        var canReadBack = true
 
         var canPublish: Bool { !readBackFrom.isEmpty || exported }
 
@@ -118,8 +150,49 @@ enum ShowKeyRules {
                 return "This show's key is saved on \(names)" + (exported ? " and in an export." : ".")
             }
             if exported { return "This show's key is only on this device and in your export. Keep the export safe." }
-            return "This show's key is only on this device. Before the show goes out, keep a copy: export it, or save it to a Desktop Vault."
+            return canReadBack
+                ? "This show's key is only on this device. Before the show goes out, keep a copy: export it, or save it to a Desktop Vault."
+                : "This show's key is only on this device. Before the show goes out, export it and keep the export safe."
         }
+    }
+
+    // MARK: - Where a read-back may come from (Tron M2 on #3091)
+
+    struct VaultCandidate: Equatable {
+        var name: String
+        /// `https://host[:port]`, nil for a mesh-only Vault.
+        var httpsURL: String?
+        /// Normalized mesh npub, nil without one.
+        var meshNpub: String?
+    }
+
+    /// The Vaults a backup read-back counts from, as `(name, wss base)`:
+    /// HTTPS only, and never this device itself, by mesh npub or by host
+    /// (`ownHosts`: this device's relay domain(s)). A read-back from this
+    /// device is one copy, not two.
+    static func readBackVaults(_ vaults: [VaultCandidate], ownMeshNpub: String?,
+                               ownHosts: [String]) -> [(name: String, base: String)] {
+        let own = Set(ownHosts.compactMap(hostKey))
+        let ownNpub = ownMeshNpub?.lowercased()
+        return vaults.compactMap { v in
+            guard let https = v.httpsURL, https.lowercased().hasPrefix("https://"),
+                  let host = hostKey(https) else { return nil }
+            if own.contains(host) { return nil }
+            if let ownNpub, v.meshNpub?.lowercased() == ownNpub { return nil }
+            let name = v.name.isEmpty ? host : v.name
+            return (name, "wss://" + https.dropFirst("https://".count))
+        }
+    }
+
+    /// `host[:port]`, lowercased, without scheme, path or trailing dot.
+    static func hostKey(_ url: String) -> String? {
+        var s = url.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        for scheme in ["wss://", "ws://", "https://", "http://"] where s.hasPrefix(scheme) {
+            s = String(s.dropFirst(scheme.count))
+        }
+        if let slash = s.firstIndex(of: "/") { s = String(s[..<slash]) }
+        while s.hasSuffix(".") { s.removeLast() }
+        return s.isEmpty ? nil : s
     }
 
     static func isHexKey(_ s: String) -> Bool {
