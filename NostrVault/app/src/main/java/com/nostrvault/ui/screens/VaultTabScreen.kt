@@ -173,7 +173,11 @@ fun VaultTabScreen(
     // it; while it is on screen it clears every list's dot, Followers' too;
     // arriving and leaving move its since-last-visit mark.
     val followerSnapshot by viewModel.followerSnapshot.collectAsState()
-    LaunchedEffect(followerSnapshot) { activity.setFollowers(followerSnapshot) }
+    // Keyed on the account too: a switch empties the list's follows, so the
+    // snapshot on hand (null or the new account's) is applied again after it,
+    // whichever of the two view models heard the switch first (V-D6).
+    val activityOwner by activity.activeHex.collectAsState()
+    LaunchedEffect(followerSnapshot, activityOwner) { activity.setFollowers(followerSnapshot) }
     val activityInSight = modeInSight == VaultMode.ACTIVITY
     val listDots by viewModel.newModes.collectAsState()
     LaunchedEffect(activityInSight, followerSnapshot, listDots) {
