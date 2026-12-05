@@ -23,6 +23,10 @@ enum FollowPublishFailure: Equatable {
     /// The account's relay list names one relay, and it or purplepag.es (its
     /// second answer, ListMerge.followCounted) didn't answer.
     case oneRelayList
+    /// `relays` (hosts) are needed to check the newest list but are on Never
+    /// Connect, so they never answer (Relays review 11-28, low note). Same
+    /// text as Android `OnNeverConnect` (#3109).
+    case onNeverConnect([String])
     /// The signer returned nothing (a bunker that refused or timed out).
     case notSigned
     /// The signer signed with a key that isn't the account's.
@@ -49,6 +53,9 @@ enum FollowPublishFailure: Equatable {
             return lead + "only 1 of your relays answered, and it takes 2 of them to check your newest follow list. Nothing changed. Try again in a moment."
         case .relaysDidNotAnswer:
             return lead + "not enough relays answered, so your newest follow list can't be checked. Nothing changed. Try again in a moment."
+        case .onNeverConnect(let relays):
+            let one = relays.count == 1
+            return lead + "\(relays.joined(separator: " and ")) \(one ? "is" : "are") on your Never Connect list, and your newest follow list can't be checked without \(one ? "it" : "them"). Nothing changed. Take \(one ? "it" : "them") off Never Connect, or add another relay, in Settings › Relays, then try again."
         case .notSigned:
             return lead + "your signer didn't sign it. Nothing changed. Check your signer, then try again."
         case .wrongSigner:
@@ -75,6 +82,22 @@ enum FollowPublishFailure: Equatable {
         guard case .relaysDidNotAnswer(let ownAnswered, let ownCount) = reason else { return reason }
         if oneRelay { return ownAnswered < ownCount ? .oneRelayList : reason }
         return ownAnswered < 2 ? .tooFewAnswered(answered: ownAnswered) : reason
+    }
+
+    /// The counted relays (`ListMerge.followCounted`) on Never Connect, when
+    /// they alone keep the list unknown: the account has one relay, or every
+    /// other counted relay answered. Waiting can't help then: they are never
+    /// dialled. Nil otherwise. Android: FollowPublishFailure.notKnown (#3109).
+    static func neverConnect(own: [String], answeredBy: Set<String>,
+                             blocked: (String) -> Bool = RelayBlocklist.isBlocked) -> FollowPublishFailure? {
+        let counted = ListMerge.followCounted(own: own)
+        let off = Set(counted.filter(blocked).map(ListMerge.relayKey))
+        guard !off.isEmpty else { return nil }
+        let answered = Set(answeredBy.map(ListMerge.relayKey))
+        let others = Set(counted.map(ListMerge.relayKey)).subtracting(off)
+        let oneRelay = Set(own.map(ListMerge.relayKey)).count < 2
+        guard oneRelay || others.isSubset(of: answered) else { return nil }
+        return .onNeverConnect(off.sorted().map(RelayListsUnknownNote.host))
     }
 
     /// How many of the account's `own` relays are in `answeredBy`, as
