@@ -262,6 +262,11 @@ fun DashboardScreen(
     val noOlderPages by viewModel.noOlderPages.collectAsState()
     val connectionColor by viewModel.connectionColor.collectAsState()
     val allProfiles by viewModel.profiles.collectAsState()
+    // NostrService's fetches reach this list only while it shows (V-D10).
+    androidx.lifecycle.compose.LifecycleResumeEffect(viewModel) {
+        viewModel.setListOnScreen(true)
+        onPauseOrDispose { viewModel.setListOnScreen(false) }
+    }
     // One scroll position per page (V-D4): a switch lands where that page was left.
     val listStates = rememberSaveable(saver = VaultListStates.Saver) { VaultListStates { LazyListState() } }
     val listState = listStates[viewMode]

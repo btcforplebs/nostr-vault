@@ -465,11 +465,11 @@ class DashboardViewModel @Inject constructor(
         }
 
         // Observe NostrService event updates (from fetchNotesByIds / fetchZapReceipts)
+        // Every fetch in the app ticks it (the feed's too): off screen the merge
+        // and rebuild wait, and run once when the list shows again (V-D10).
         viewModelScope.launch {
             nostrService.eventUpdates.collect {
-                // Merge any new events from NostrService into our allEvents
-                mergeNostrServiceEvents()
-                scheduleUpdateDisplayData()
+                if (serviceMergeGate.request()) mergeServiceEventsAndRebuild()
             }
         }
 
@@ -567,6 +567,21 @@ class DashboardViewModel @Inject constructor(
             refreshFollowers()
             connectToLocalRelay()
         }
+    }
+
+    /** NostrService's fetched events merged in only while the relay half's list is on screen (V-D10). */
+    private val serviceMergeGate = OffScreenGate()
+
+    private suspend fun mergeServiceEventsAndRebuild() {
+        // Merge any new events from NostrService into our allEvents
+        mergeNostrServiceEvents()
+        scheduleUpdateDisplayData()
+    }
+
+    /** The relay half's list shows ([on]) or goes: what NostrService fetched meanwhile is merged once on return. */
+    fun setListOnScreen(on: Boolean) {
+        if (!on) { serviceMergeGate.hidden(); return }
+        if (serviceMergeGate.shown()) viewModelScope.launch { mergeServiceEventsAndRebuild() }
     }
 
     /**
