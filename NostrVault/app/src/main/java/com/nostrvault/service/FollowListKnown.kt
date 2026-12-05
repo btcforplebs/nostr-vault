@@ -34,11 +34,19 @@ internal object FollowListKnown {
      * Null: [lookup] lets a follow edit build on it ([found]: a copy is known, from the relays or held here).
      * Otherwise what to tell the person, as [ListMerge.unknownWhy].
      */
-    fun unknownWhy(own: Collection<String>, lookup: NostrService.ReplaceableLookup, found: Boolean, held: Boolean = false): String? {
+    fun unknownWhy(
+        own: Collection<String>,
+        lookup: NostrService.ReplaceableLookup,
+        found: Boolean,
+        held: Boolean = false,
+        blocked: (String) -> Boolean = ::onNeverConnect,
+    ): String? {
         val mine = counted(own)
         if (mine.isEmpty()) return ListMerge.NO_RELAY_LIST
         val answeredBy = lookup.answeredBy.map(ListMerge::key).toSet()
-        val reachedBy = lookup.reachedBy?.map(ListMerge::key)?.toSet()?.plus(answeredBy)
+        // A relay on Never connect isn't asked ([askAlso]) but still counts as not down, as when it was asked and
+        // refused to dial: it may hold a newer copy (Tom/Tron, PR 2611).
+        val reachedBy = lookup.reachedBy?.map(ListMerge::key)?.toSet()?.plus(answeredBy)?.plus(neverConnect(own, blocked))
         val answered = mine.count { it in answeredBy }
         val reached = if (reachedBy == null) mine.size else mine.count { it in reachedBy }
         if (!known(answered, reached, mine.size, found, held)) return ListMerge.NOT_ANSWERED
@@ -55,16 +63,32 @@ internal object FollowListKnown {
         return if (mine.size == 1) mine + ListMerge.key(INDEXER) else mine
     }
 
-    /** Where the follow lookup asks besides [alsoAsk]: [own], and [INDEXER] when it counts ([counted]). */
-    fun askAlso(own: List<String>): List<String> =
-        if (own.map(ListMerge::key).toSet().size == 1) own + INDEXER else own
+    /**
+     * Where the follow lookup asks besides [alsoAsk]: [own], and [INDEXER] when it counts ([counted]). Never a relay
+     * on Never connect: it is never dialled, and [FollowPublishFailure.notKnown] names it instead.
+     */
+    fun askAlso(own: List<String>, blocked: (String) -> Boolean = ::onNeverConnect): List<String> =
+        (if (own.map(ListMerge::key).toSet().size == 1) own + INDEXER else own).filterNot(blocked)
+
+    /**
+     * The relays that count ([counted]) but are on Never connect: they never answer, so the list can't be known
+     * while the rule needs them (Relays review 11-28, low note). Sorted, as keys.
+     */
+    fun neverConnect(own: Collection<String>, blocked: (String) -> Boolean = ::onNeverConnect): List<String> =
+        counted(own).filter(blocked).sorted()
+
+    private fun onNeverConnect(url: String): Boolean = com.nostrvault.relay.RelayBlocklist.isBlocked(url)
 
     /**
      * Whether the relays confirm there is no list ([ContactManager.saveBase]'s confirmedNone): no list found by the
      * rule above, as [NostrService.ReplaceableLookup.confirmedNone] with relays that never connected left out.
      */
-    fun confirmsNone(own: Collection<String>, lookup: NostrService.ReplaceableLookup, held: Boolean = false): Boolean =
-        lookup.event == null && unknownWhy(own, lookup, found = false, held = held) == null
+    fun confirmsNone(
+        own: Collection<String>,
+        lookup: NostrService.ReplaceableLookup,
+        held: Boolean = false,
+        blocked: (String) -> Boolean = ::onNeverConnect,
+    ): Boolean = lookup.event == null && unknownWhy(own, lookup, found = false, held = held, blocked = blocked) == null
 
     /** "No list": none skipped for being ahead, and every relay asked that wasn't down answered. */
     private fun noneKnown(lookup: NostrService.ReplaceableLookup, answeredBy: Set<String>, reachedBy: Set<String>?): Boolean {
