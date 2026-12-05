@@ -170,6 +170,7 @@ extension VaultView {
         otherAccountLoadTask?.cancel()
         otherPageLoadTask?.cancel()
         accountChip = nil
+        bottomPaging.reset()
         pendingAccountChip = nil
         otherAccountActivity = [:]
         otherAccountEvents = [:]

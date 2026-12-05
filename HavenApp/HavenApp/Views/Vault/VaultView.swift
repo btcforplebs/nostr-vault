@@ -198,6 +198,8 @@ struct VaultView: View {
     #endif
     @State var showingProfilePubkey: String?
     @State var maxDisplayedItems: Int = 100
+    /// The Vault list's bottom ask, held while a fetch runs (V-A13).
+    @State var bottomPaging = VaultBottomPaging()
     @State var isCopied = false
     @State var requestedMissingIds = Set<String>()
     @State var requestedMissingZapNoteIds = Set<String>()
@@ -538,8 +540,10 @@ struct VaultView: View {
             zapReceiptCache = [:]
             refreshAll()
         }
-        .onChange(of: nostrService.isFetching) { _, _ in
+        .onChange(of: nostrService.isFetching) { _, fetching in
             listSwapReadChanged()
+            // The bottom row came on screen during the fetch: page now.
+            if !fetching, bottomPaging.fetchEnded(), viewMode == .activity { loadMoreActivity() }
             if viewMode == .likes { updateLikesSettleState() }
             if viewMode == .zaps { updateZapsSettleState() }
         }

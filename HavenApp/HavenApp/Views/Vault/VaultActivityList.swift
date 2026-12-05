@@ -188,13 +188,18 @@ extension VaultView {
         }
     }
 
-    /// Shows 50 more lines, then pages older events in from the relay.
-    private func loadMoreActivity() {
-        if displayActivity.count >= maxDisplayedItems {
+    /// Shows 50 more lines, then pages older events in from the relay. With
+    /// a fetch running, the ask waits for it to end (V-A13).
+    func loadMoreActivity() {
+        switch bottomPaging.reachedBottom(shown: displayActivity.count, cap: maxDisplayedItems,
+                                          fetching: nostrService.isFetching) {
+        case .showMore:
             maxDisplayedItems += 50
             scheduleUpdateDisplayData()
-        } else if !nostrService.isFetching {
+        case .fetchOlder:
             loadMore()
+        case .wait:
+            break
         }
     }
 
