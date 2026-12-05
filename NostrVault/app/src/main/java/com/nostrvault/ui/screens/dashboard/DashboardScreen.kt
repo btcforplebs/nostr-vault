@@ -231,21 +231,6 @@ fun DashboardScreen(
     val displayLikedNotes by viewModel.displayLikedNotes.collectAsState()
     val displayZappedNotes by viewModel.displayZappedNotes.collectAsState()
 
-    // Quoted events for the cards below. This tab never asked for them at all,
-    // so a quote here was dropped twice over: never fetched, and never drawn.
-    val quotedNotes by feedService.quotedNotes.collectAsState()
-    LaunchedEffect(displayNotes, displayLikedNotes, displayZappedNotes) {
-        val ids = (displayNotes + displayLikedNotes + displayZappedNotes)
-            .flatMap { it.quotedEventIds }
-            .distinct()
-        if (ids.isNotEmpty()) feedService.fetchMissingQuotedNotes(ids)
-    }
-    LaunchedEffect(displayNotes, displayLikedNotes, displayZappedNotes, quotedNotes) {
-        val ids = (displayNotes + displayLikedNotes + displayZappedNotes)
-            .flatMap { it.quotedEventIds }
-            .distinct()
-        if (ids.isNotEmpty()) feedService.fetchMissingQuotedProfiles(ids)
-    }
     val reactionMap by viewModel.reactionMap.collectAsState()
     val zapMap by viewModel.zapMap.collectAsState()
     val repostMap by viewModel.repostMap.collectAsState()
@@ -497,15 +482,17 @@ fun DashboardScreen(
         val quotedIds = remember(visibleNotes) {
             visibleNotes.flatMap { it.quotedEventIds }.distinct()
         }
+        // Once, for the list on screen (V-D16: a second effect asked again for all three lists).
         LaunchedEffect(quotedIds) {
-            if (quotedIds.isNotEmpty()) {
-                feedService.fetchMissingQuotedNotes(quotedIds)
-                feedService.fetchMissingQuotedProfiles(quotedIds)
-            }
+            if (quotedIds.isNotEmpty()) feedService.fetchMissingQuotedNotes(quotedIds)
         }
         val resolvedQuotes by feedService.parentNotesCache.collectAsState()
         val quotedNotes = remember(quotedIds, resolvedQuotes) {
             quotedIds.mapNotNull { id -> feedService.quotedNoteFor(id)?.let { id to it } }.toMap()
+        }
+        // Their authors once the quoted notes are in (an author is known only from its note).
+        LaunchedEffect(quotedNotes.keys) {
+            if (quotedIds.isNotEmpty()) feedService.fetchMissingQuotedProfiles(quotedIds)
         }
 
         // Long-press Report Post / Block User on a row (iOS NoteRow). Reporting
