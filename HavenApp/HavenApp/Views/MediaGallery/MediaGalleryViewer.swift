@@ -34,18 +34,15 @@ struct MediaItemRenderer: View {
                 ProgressView()
                     .tint(.white)
             } else if resolvedType == .video || isVideoByMime {
-                #if os(iOS)
-                // The same player the feed's viewer uses: same controls, PiP,
-                // and the clip keeps playing where the feed left it. Only the
-                // page on screen gets one, so the pages either side stay quiet.
+                // The same player the feed's viewer uses, on the Mac too
+                // (Logen 2026-12-05): same controls, PiP, and the clip keeps
+                // playing where the feed left it. Only the page on screen gets
+                // one, so the pages either side stay quiet.
                 if isOnScreen {
                     FullScreenVideoPlayer(url: mediaItem.url, mimeType: mediaItem.mimeType, onPiPStart: onPiPStart)
                 } else {
                     Color.black
                 }
-                #else
-                VideoPlayerView(url: mediaItem.url, mimeType: mediaItem.mimeType)
-                #endif
             } else if resolvedType == .audio {
                 AudioPlayerView(url: mediaItem.url)
             } else if resolvedType == .unknown {
