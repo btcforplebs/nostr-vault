@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 
 extension VaultView {
@@ -22,6 +23,12 @@ extension VaultView {
     /// less articles and highlights in the Vault tab.
     var notesListKinds: Set<Int> {
         VaultNoteScope.notes.kinds(from: NostrService.relayTabNoteKinds, split: vaultTabHostsMedia)
+    }
+
+    /// The web of trust landing or changing size: the list judges by the web
+    /// held in memory (V-A9, `listTrustedPubkeys`), so it redraws then.
+    var webArrivals: AnyPublisher<Int, Never> {
+        FeedService.shared.$wotPubkeys.map(\.count).removeDuplicates().dropFirst().eraseToAnyPublisher()
     }
 
     func scheduleUpdateDisplayData() {
@@ -246,7 +253,7 @@ extension VaultView {
         let ownAccounts = configService.allAccountHexes
         let notifyOwn = configService.config.notifyOwnAccountTags
         let mutes = MuteListStore.shared.active
-        let trusted = FeedService.shared.relayTabTrustedPubkeys()
+        let trusted = FeedService.shared.listTrustedPubkeys()
 
         #if DEBUG
         print("updateDisplayData: events=\(currentEvents.count) filter=\(currentFilter)")

@@ -137,7 +137,7 @@ final class LiveVaultModel: ObservableObject {
         let whitelist = configService.whitelistedHexPubkeys
         let ownAccounts = configService.allAccountHexes
         let notifyOwn = configService.config.notifyOwnAccountTags
-        let trusted = FeedService.shared.relayTabTrustedPubkeys()
+        let trusted = FeedService.shared.listTrustedPubkeys()
         let zapsOnly = configService.config.zapsOnlyMode
         let follows = self.follows
         Task.detached(priority: .utility) {
