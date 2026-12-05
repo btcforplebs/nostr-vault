@@ -234,6 +234,8 @@ class VaultActivityViewModel @Inject constructor(
 
     private val _isLoadingOlder = MutableStateFlow(false)
 
+    private val visitMark = VaultVisitMark { hex, now -> markAccountSeen(hex, now) }
+
     /** Lines newer than this (unix seconds) arrived since your last visit. */
     private val _unreadSince = MutableStateFlow(Long.MAX_VALUE)
     val unreadSince: StateFlow<Long> = _unreadSince.asStateFlow()
@@ -334,9 +336,12 @@ class VaultActivityViewModel @Inject constructor(
                 _outsideLines.value = emptyList()
                 _shown.value = FIRST_SHOW
                 _hasLoadedOnce.value = false
-                _unreadSince.value = Long.MAX_VALUE
                 follows = emptyList()
+                val from = _activeHex.value
                 _activeHex.value = nostrService.activeHexPubkey.lowercase()
+                // On screen, the old account was seen up to now and the new one's lines newer than its last visit are marked.
+                visitMark.switched(from, nostrService.activeHexPubkey, System.currentTimeMillis() / 1000)
+                _unreadSince.value = visitMark.unreadSince
                 heldSince = null
                 resetAccountChip()
                 refresh()
@@ -592,10 +597,8 @@ class VaultActivityViewModel @Inject constructor(
      * nothing: everything would be "new".
      */
     fun visit(arriving: Boolean) {
-        val owner = nostrService.activeHexPubkey
-        val now = System.currentTimeMillis() / 1000
-        val last = markAccountSeen(owner, now)
-        if (arriving) _unreadSince.value = if (last > 0) last else now
+        visitMark.visit(nostrService.activeHexPubkey, arriving, System.currentTimeMillis() / 1000)
+        _unreadSince.value = visitMark.unreadSince
     }
 
     /**
