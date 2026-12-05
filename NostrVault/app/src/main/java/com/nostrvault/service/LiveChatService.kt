@@ -10,6 +10,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -87,6 +89,22 @@ class LiveChatService @Inject constructor(
          */
         const val REJOIN_OVERLAP_SEC = 60L
 
+        /**
+         * The relays the chat reads from, most authoritative first: the
+         * stream's own `relays` tag, then [STREAMING_RELAYS]. Not the feed
+         * relays (P9-5): a stream naming 2 relays opened 9 sockets with 5 feed
+         * relays, each asking for the same 100-line backlog.
+         */
+        internal fun readRelays(chatRelays: List<String>): List<String> =
+            (chatRelays + STREAMING_RELAYS).distinct()
+
+        /** The relays a sent line also goes to, as before the read cap: [feedRelays] not already read. */
+        internal fun sendOnlyRelays(chatRelays: List<String>, feedRelays: List<String>): List<String> =
+            (chatRelays + STREAMING_RELAYS + feedRelays).distinct() - readRelays(chatRelays).toSet()
+
+        /** How long a send waits for a feed relay's OK when no read socket took the line. */
+        private const val SEND_OK_MS = 10_000L
+
         /** The chat REQ for [address], from [since] (unix seconds) when rejoining. */
         fun chatReq(subId: String, address: String, since: Long?): String =
             """["REQ","$subId",{"kinds":[$CHAT_KIND,$ZAP_RECEIPT_KIND],""" +
@@ -121,6 +139,9 @@ class LiveChatService @Inject constructor(
 
     // Written on IO by join(), read and cleared on Main by send()/leave().
     private val clients = java.util.concurrent.CopyOnWriteArrayList<WebSocketClient>()
+
+    /** The chat's read sockets, for tests (P9-5). */
+    internal val readSocketCount: Int get() = clients.size
     private var job: Job? = null
     private var address: String? = null
     /** The stream joined now, and the one left for the background with its lines kept. */
@@ -141,13 +162,9 @@ class LiveChatService @Inject constructor(
      */
     internal fun satsFromBolt11(invoice: String): Long? = Bolt11.satsOrNull(invoice)
 
-    /**
-     * Relays to talk to, most authoritative first: the stream's own `relays`
-     * tag, then the fallback set, then this vault's feed relays.
-     */
-    private fun relays(stream: LiveStream): List<String> =
-        (stream.chatRelays + STREAMING_RELAYS + configStore.config.value.activeFeedRelays)
-            .distinct()
+    /** Where a chat line goes besides the read sockets ([sendOnlyRelays]): this vault's feed relays. */
+    private fun sendOnly(stream: LiveStream): List<String> =
+        sendOnlyRelays(stream.chatRelays, configStore.config.value.activeFeedRelays)
 
     fun join(stream: LiveStream) = join(stream, kept = emptyList())
 
@@ -190,7 +207,7 @@ class LiveChatService @Inject constructor(
         // still opening them, so the job closes whatever it opened when it ends.
         val opened = java.util.concurrent.CopyOnWriteArrayList<WebSocketClient>()
         val joinJob = scope.launch {
-            for (url in relays(stream)) {
+            for (url in readRelays(stream.chatRelays)) {
                 if (!isActive) break
                 val client = WebSocketClient(url, scope)
                 opened.add(client)
@@ -278,7 +295,12 @@ class LiveChatService @Inject constructor(
         for (client in clients) {
             if (client.send(wire)) accepted = true
         }
-        return accepted
+        // The feed relays get it too, as before the read cap, on the feed's
+        // open sockets when it has them (publishAwaitingOk lends them).
+        val extra = sendOnly(stream).map { url ->
+            scope.async { runCatching { nostrService.publishAwaitingOk(signed, url, SEND_OK_MS).first }.getOrDefault(false) }
+        }
+        return accepted || extra.awaitAll().any { it }
     }
 
     private fun eventJson(event: NostrEvent): String {
