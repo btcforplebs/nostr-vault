@@ -151,7 +151,9 @@ final class CashuWalletService: @unchecked Sendable {
     /// biggest balance down, and the next one only when this one refused
     /// before any money moved. `pending` (the mint may still pay) stops
     /// at once: paying the same invoice from a second mint could pay twice.
-    func payInvoice(bolt11: String) async throws -> CashuMeltResult {
+    /// `maxFeeShare`: refuse a mint whose fee reserve is more than this
+    /// share of the amount (streaming settles, F4 §4c: tiny invoices).
+    func payInvoice(bolt11: String, maxFeeShare: Double? = nil) async throws -> CashuMeltResult {
         // An earlier payment the mint hasn't settled may be this same invoice
         // (a retry after "may still pay"). Starting another one, at any mint,
         // could pay it twice, so nothing new goes out until recover clears it.
@@ -175,6 +177,10 @@ final class CashuWalletService: @unchecked Sendable {
             }
             guard quote.amount + quote.feeReserve <= have else {
                 first = first ?? CashuError.notEnough
+                continue
+            }
+            if let maxFeeShare, Double(quote.feeReserve) > Double(quote.amount) * maxFeeShare {
+                first = first ?? CashuError(code: "fee_too_high", message: "the mint's fee is too big for this amount")
                 continue
             }
             do {

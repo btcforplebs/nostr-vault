@@ -23,11 +23,16 @@ final class PlayerPodcastTests: XCTestCase {
         XCTAssertNil(podcast.podcaster(linkedNpub: "nsec1qqqq"))
     }
 
-    func testNostrShowPaysItsOwnKey() throws {
+    /// Tron M1 (F4 review): a Nostr show pays its verified host, never the
+    /// show key, whose kind 0 a leaked key could edit.
+    func testNostrShowPaysItsVerifiedHostNotItsOwnKey() throws {
         let key = String(repeating: "ab", count: 32)
+        let host = String(repeating: "cd", count: 32)
         let podcast = PlayerPodcast(show: .nostr(key.uppercased()), podcastID: episode, link: nil)
-        let who = try XCTUnwrap(podcast.podcaster(linkedNpub: npub))
-        XCTAssertEqual(who.pubkey, key, "the show's key, whatever a feed says")
+        XCTAssertNil(podcast.podcaster(linkedNpub: npub), "no verified host: nobody, whatever a feed says")
+        XCTAssertNil(podcast.podcaster(linkedNpub: nil, verifiedHosts: [key]), "the show key itself never")
+        let who = try XCTUnwrap(podcast.podcaster(linkedNpub: npub, verifiedHosts: [key, host.uppercased()]))
+        XCTAssertEqual(who.pubkey, host)
         XCTAssertFalse(who.linkedByFeed)
         XCTAssertNil(podcast.feedURL)
         XCTAssertNil(PlayerPodcast(show: .nostr("not-a-key"), podcastID: nil, link: nil).podcaster(linkedNpub: nil))

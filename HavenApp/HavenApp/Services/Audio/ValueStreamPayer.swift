@@ -1,0 +1,49 @@
+import Foundation
+
+/// Pays one streaming settle (F4 design §4c): lightning address → LNURL
+/// callback with the amount and a comment → bolt11 → a melt from the
+/// built-in Cashu wallet, refused when the mint's fee reserve is over 10%.
+/// No keysend. Android twin `service/audio/ValueStreamPayer.kt`.
+enum ValueStreamPayer {
+    enum Outcome: Equatable {
+        case paid(feeSat: Int64)
+        /// Nothing moved; it stays owed (fee too high, LNURL down, below
+        /// the service's minimum, no wallet).
+        case notNow(String)
+        /// The mint may still pay: keep it in flight, never pay again.
+        case mayStillSettle
+    }
+
+    /// The service's `minSendable`, in sats, for the ledger's thresholds.
+    static func minSendableSat(_ address: String) async -> Int64? {
+        guard let pay = try? await LNURLService.resolveAddress(address) else { return nil }
+        return Int64((pay.minSendable + 999) / 1000)
+    }
+
+    static func settle(address: String, msat: Int64, show: String, episode: String, accountHex: String) async -> Outcome {
+        let pay: LNURLService.LNURLPayResponse
+        do { pay = try await LNURLService.resolveAddress(address) } catch { return .notNow("lightning address didn't answer") }
+        guard msat >= Int64(pay.minSendable) else { return .notNow("below the minimum") }
+        guard msat <= Int64(pay.maxSendable) else { return .notNow("above the maximum") }
+        let comment = ValueStreamLedger.comment(show: show, episode: episode, allowed: pay.commentAllowed)
+        let bolt11: String
+        do {
+            bolt11 = try await LNURLService.fetchInvoice(callback: pay.callback, amountMsat: Int(msat),
+                                                         zapRequest: nil, comment: comment)
+        } catch { return .notNow("no invoice") }
+        let wallet: CashuWalletService
+        do { wallet = try CashuWalletService.wallet(accountHex: accountHex) } catch { return .notNow("no built-in wallet") }
+        defer { Task { @MainActor in CashuVaultSyncer.shared.walletChanged(accountHex: accountHex) } }
+        do {
+            let result = try await wallet.payInvoice(bolt11: bolt11, maxFeeShare: ValueStreamLedger.maxFeeShare)
+            let amountSat = msat / 1000
+            return .paid(feeSat: max(0, Int64(result.spent) - Int64(result.change) - amountSat))
+        } catch let e as CashuError where e.mayStillSettle {
+            return .mayStillSettle
+        } catch let e as CashuError where e.code == "fee_too_high" {
+            return .notNow("fee too high")
+        } catch {
+            return .notNow("not paid")
+        }
+    }
+}

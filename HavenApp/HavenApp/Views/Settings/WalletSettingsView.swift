@@ -83,6 +83,8 @@ struct WalletSettingsView: View {
                     }
                 }
             }
+
+            ValueStreamSettingsSection()
         }
         .warmFormBackground()
         .groupedFormStyleCompat()
