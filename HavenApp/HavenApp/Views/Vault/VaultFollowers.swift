@@ -27,6 +27,13 @@ extension VaultView {
 
     private var followersSeenKey: String { "followersSeenAt.\(followersOwnerHex)" }
 
+    /// The active account's ledger; nil while only the account left has one
+    /// read, so a switch never shows its followers or "followed you" (V-A8).
+    var followerSnapshot: FollowerSnapshot? { heldFollowerSnapshot?.value(for: followersOwnerHex) }
+
+    /// The red dot, for the active account only.
+    var hasNewFollowers: Bool { heldNewFollowers?.value(for: followersOwnerHex) ?? false }
+
     /// Whether a follower of `owner` is outside that account's web: the
     /// Notes page's rule with the account's own web (each account judged by
     /// its own, like its alerts).
@@ -44,7 +51,7 @@ extension VaultView {
             let snapshot = FollowerSnapshot.load(owner: owner)
             await MainActor.run {
                 guard owner == followersOwnerHex, let snapshot else { return }
-                followerSnapshot = snapshot
+                heldFollowerSnapshot = AccountOwned(owner: owner, value: snapshot)
                 if viewMode == .activity { scheduleUpdateDisplayData() }
                 if watchedMode == .followers || watchedMode == .activity {
                     markFollowersSeen()
@@ -53,7 +60,7 @@ extension VaultView {
                     // Only follows from inside your web light the dot.
                     let hasNew = snapshot.news(isOutside: followerIsOutside(owner: owner)).contains { $0.followedAt > seen }
                     if hasNew != hasNewFollowers {
-                        withAnimation(Motion.fade) { hasNewFollowers = hasNew }
+                        withAnimation(Motion.fade) { heldNewFollowers = AccountOwned(owner: owner, value: hasNew) }
                     }
                 }
                 fetchFollowerProfiles()
@@ -64,7 +71,7 @@ extension VaultView {
     func markFollowersSeen() {
         UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: followersSeenKey)
         if hasNewFollowers {
-            withAnimation(Motion.fade) { hasNewFollowers = false }
+            withAnimation(Motion.fade) { heldNewFollowers = AccountOwned(owner: followersOwnerHex, value: false) }
         }
     }
 
