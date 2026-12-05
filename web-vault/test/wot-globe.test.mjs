@@ -198,8 +198,8 @@ test("a big web: projecting and seating 2,500 follows and 5,000 dots takes a few
   assert.ok(seated.size > 20 && seated.size < faces.length / 2, `${seated.size} seated of ${faces.length}`)
 })
 
-test("faces per layer as the iPhone's (×1.8): Everyone a few, Vouched and Further out many from their own shell, Following none", () => {
-  assert.deepEqual(LAYER_FACES, { everyone: 65, following: 0, close: 180, furtherOut: 180 })
+test("faces per layer as the iPhone's (×1.8): Everyone a few, Hop 2 many from its own shell, Following none", () => {
+  assert.deepEqual(LAYER_FACES, { everyone: 65, following: 0, close: 180 })
   assert.equal(RING_FACES, 72)
   const ext = Array.from({ length: 500 }, (_, i) => hex("2", i)), far = Array.from({ length: 3 }, (_, i) => hex("3", i))
   const web = { me: ME, follows: [], extended: ext, further: far }

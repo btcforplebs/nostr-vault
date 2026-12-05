@@ -15,7 +15,6 @@ export const LAYER_WEIGHTS = {
   everyone: { follow: 1, extended: 1, further: 1 },
   following: { follow: 1, extended: 0, further: 0 },
   close: { follow: 0, extended: 1.6, further: 0 },
-  furtherOut: { follow: 0, extended: 0, further: 1.6 },
 }
 
 /** TrustMap.direction: a longitude and an even height from the key, the point on the unit sphere. */
@@ -31,9 +30,9 @@ export function direction(pubkey) {
 export const OUTER_FACES = 36, OUTER_CANDIDATES = OUTER_FACES * 6
 /** The globe shows about this many times the iPhone's face counts (TrustGlobeCanvas.faceScale, Logen 10/14). */
 export const FACE_SCALE = 1.8
-/** Faces past your follows for each layer of the picker (TrustMap.faceCount): a few for Everyone, many for Vouched or
- *  Further out, none for Following. Already scaled by FACE_SCALE, as the phone draws them. */
-export const LAYER_FACES = { everyone: Math.round(OUTER_FACES * FACE_SCALE), following: 0, close: Math.round(100 * FACE_SCALE), furtherOut: Math.round(100 * FACE_SCALE) }
+/** Faces past your follows for each layer of the picker (TrustMap.faceCount): a few for Everyone, many for Hop 2, none
+ *  for Following. Already scaled by FACE_SCALE, as the phone draws them. */
+export const LAYER_FACES = { everyone: Math.round(OUTER_FACES * FACE_SCALE), following: 0, close: Math.round(100 * FACE_SCALE) }
 /** Follows drawn as faces, those with a picture (TrustMap.ringFaceCount, scaled); the rest stay stars. */
 export const RING_FACES = Math.round(40 * FACE_SCALE)
 /** Profiles looked at for a single layer's faces: a wide pool, since many people further out have no picture
