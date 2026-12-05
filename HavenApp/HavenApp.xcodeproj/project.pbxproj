@@ -1910,6 +1910,7 @@
 		9DE20CBAB1CAEB1EBD083BCA /* DockClearance.swift in Sources */ = {isa = PBXBuildFile; fileRef = 476EF8F1B938508F9475B764 /* DockClearance.swift */; };
 		9E24F22276F61361D5ACE622 /* TrustRankCopyStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1C7C91CAEA1EE00D27551E2 /* TrustRankCopyStore.swift */; };
 		9E3289AFD61B61080FB5B2FD /* RetryableAsyncImage.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8495489F7284415840FE673 /* RetryableAsyncImage.swift */; };
+		9E3D2B597B4C4F37F58900FD /* AccountReadSlot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D00CB9DD076D8B67DE9FFE8 /* AccountReadSlot.swift */; };
 		9E4140F7B92C109F37813CC1 /* NVZapsTodayCounter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F3A25C07796E884E71CB032 /* NVZapsTodayCounter.swift */; };
 		9E595137C38D1492B73EA14C /* NostrService+Profiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9AD2777B6DB059131373523E /* NostrService+Profiles.swift */; };
 		9E5EA041B52506FAE93C7AF9 /* NostrWebLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE1A64222EFDE647C6491CFB /* NostrWebLink.swift */; };
@@ -2159,6 +2160,7 @@
 		B33DA289DF2C646651D62159 /* DesktopVaultText.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4390CEFD1D1A5FA2BB9FA45E /* DesktopVaultText.swift */; };
 		B349FEF83E4EA2ADDD63CD3F /* MediaPostQueue.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8FD42E02DBEB72A43ECB28F5 /* MediaPostQueue.swift */; };
 		B34D798F193F93438CDCF592 /* ComposerDraftKeeper.swift in Sources */ = {isa = PBXBuildFile; fileRef = 991ECEC99B30D283ED937F6D /* ComposerDraftKeeper.swift */; };
+		B372C61C461E7B8CC942B1BD /* AccountReadSlot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D00CB9DD076D8B67DE9FFE8 /* AccountReadSlot.swift */; };
 		B37F480EFFD00673761D5DD1 /* FeedView+RootContent.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE40C4040B7017248832CFDC /* FeedView+RootContent.swift */; };
 		B386724A8940928483234E37 /* NewToVaultStep.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2FC6197FC5445D1791E20673 /* NewToVaultStep.swift */; };
 		B3A065D965688DBC83174179 /* FeedService.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC33568A91E5B5B737A03D1F /* FeedService.swift */; };
@@ -3193,6 +3195,7 @@
 		0CB3928B13EED1E152C1D081 /* SetupReferral.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetupReferral.swift; sourceTree = "<group>"; };
 		0CED90605A0EC0CF574801DE /* NoteRow+EngagementBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "NoteRow+EngagementBar.swift"; sourceTree = "<group>"; };
 		0CFBEB97D0666193EF481E48 /* ViewerActionBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ViewerActionBar.swift; sourceTree = "<group>"; };
+		0D00CB9DD076D8B67DE9FFE8 /* AccountReadSlot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountReadSlot.swift; sourceTree = "<group>"; };
 		0D05FB0D610DC4D3AB482115 /* AttachmentUploadBadge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttachmentUploadBadge.swift; sourceTree = "<group>"; };
 		0D1E52DF70BE0757C1CDD664 /* FactoryResetGate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FactoryResetGate.swift; sourceTree = "<group>"; };
 		0D29FDC4ED728F58D2825E15 /* HavenConfig+AccountReach.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "HavenConfig+AccountReach.swift"; sourceTree = "<group>"; };
@@ -5955,6 +5958,7 @@
 				CC215700D15BB33A4F8F4EB1 /* AccountDataSweep.swift */,
 				21BE19C66DC5AB6B724C9BA8 /* AccountOwned.swift */,
 				C24B09F436EDE17DCFDCC810 /* AccountReach.swift */,
+				0D00CB9DD076D8B67DE9FFE8 /* AccountReadSlot.swift */,
 				E224D9ABE474A15D697A39D0 /* AccountSingleFlight.swift */,
 				ADE20F9D5EC5160587318D28 /* AccountUnread.swift */,
 				737C297DFD1BEAF9966EB868 /* AccountWeb.swift */,
@@ -7273,6 +7277,7 @@
 				EC86D7ABAFB1D2934C1CD05A /* AccountHexMemo.swift in Sources */,
 				977446F9E3C7EAA0D25D47F8 /* AccountOwned.swift in Sources */,
 				D410A7FE304A764414F0C50D /* AccountReach.swift in Sources */,
+				9E3D2B597B4C4F37F58900FD /* AccountReadSlot.swift in Sources */,
 				66242A66978A22588517FD46 /* AccountSingleFlight.swift in Sources */,
 				3283FAB8FDC6A1A9D3B6254B /* AccountSwitchFlash.swift in Sources */,
 				672A76A54B117639CC833335 /* AccountSwitcherView.swift in Sources */,
@@ -8832,6 +8837,7 @@
 				1A1872F267A35D30C2D8677F /* AccountHexMemo.swift in Sources */,
 				4CEDF70A501E3720EB25ADE7 /* AccountOwned.swift in Sources */,
 				2B03ED08706134B2C69BC248 /* AccountReach.swift in Sources */,
+				B372C61C461E7B8CC942B1BD /* AccountReadSlot.swift in Sources */,
 				5FC32AC9623545321BA3210E /* AccountSingleFlight.swift in Sources */,
 				727A175702DD6CC3114B1248 /* AccountSwitchFlash.swift in Sources */,
 				163562ECAAE6E82C011CFBCE /* AccountSwitcherView.swift in Sources */,

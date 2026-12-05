@@ -26,7 +26,10 @@ final class EmojiListService: ObservableObject {
     private var refreshing: Task<Void, Never>?
     /// Bumped per read; only the newest read's answer is kept.
     private var generation = 0
-    private var lastRefresh = Date.distantPast
+    /// The account the running and last read are for: a switch starts it
+    /// over, so the account left's read neither blocks nor ages the new
+    /// one's (V-A7).
+    private var slot = AccountReadSlot()
     /// How old the library may get before `refresh()` asks again. Every
     /// screen's `FeedActions.make` calls it, and a SwiftUI view re-creates
     /// its actions on each redraw, so at once a minute an idle app opened
@@ -53,7 +56,7 @@ final class EmojiListService: ObservableObject {
 
     /// Asks the relays again when the library is older than `maxAge`. Shows
     /// nothing of another account's.
-    func refresh(maxAge: TimeInterval = refreshEvery) {
+    func refresh(maxAge: TimeInterval = refreshEvery, force: Bool = false) {
         // Saved copies draw first everywhere an emoji shows.
         EmojiVaultStore.shared.useActiveAccount()
         // The Emoji page can open before any screen has made its actions.
@@ -65,8 +68,12 @@ final class EmojiListService: ObservableObject {
             setEvents = [:]
             listEvent = nil
         }
-        guard refreshing == nil, Date().timeIntervalSince(lastRefresh) >= maxAge else { return }
-        lastRefresh = Date()
+        if slot.arrive(owner) {
+            refreshing?.cancel()
+            refreshing = nil
+        }
+        guard slot.isDue(reuseFor: maxAge, force: force) else { return }
+        slot.start()
         generation &+= 1
         let ticket = generation
         // Public relays at most once a day (PublicListAsk); after this
@@ -76,7 +83,7 @@ final class EmojiListService: ObservableObject {
             let loaded = await Self.load(owner: owner, nostrService: nostrService, askPublic: askPublic)
             guard let self, self.generation == ticket else { return }
             self.refreshing = nil
-            guard nostrService.activeHexPubkey == owner else { return }
+            guard self.slot.finish(for: owner), nostrService.activeHexPubkey == owner else { return }
             self.answeredFor = owner
             guard let loaded else { return }
             self.setEvents = loaded.events
@@ -93,8 +100,7 @@ final class EmojiListService: ObservableObject {
     func refreshNow() {
         refreshing?.cancel()
         refreshing = nil
-        lastRefresh = .distantPast
-        refresh(maxAge: 0)
+        refresh(maxAge: 0, force: true)
     }
 
     private struct Loaded {
