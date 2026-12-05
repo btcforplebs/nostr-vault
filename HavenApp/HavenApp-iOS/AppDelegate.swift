@@ -146,6 +146,9 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
             FillYourVaultCoordinator.shared.start()
             // Auto-Mirror runs when the app opens, not only from the Media tab.
             AutoMirrorOnOpen.start()
+            // The built-in wallet's Vault copy: restore at launch, publish
+            // after payments. (The Mac starts it from App/HavenApp.swift.)
+            CashuVaultSyncer.start()
             // The mesh copy v2: resume a cut copy, catch up with linked
             // devices, keep copy-settings.json in step.
             MeshCopyV2Service.shared.startWatching()

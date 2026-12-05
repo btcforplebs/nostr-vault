@@ -30,6 +30,9 @@ final class CashuVaultSyncer: ObservableObject {
     private var restored: Set<String> = []
     private var running: Set<String> = []
     private var again: Set<String> = []
+    /// Retries so far per account after `cantReachVault` (CashuRestoreRetry).
+    private var unreachableTries: [String: Int] = [:]
+    private var retryScheduled: Set<String> = []
     private var subs = Set<AnyCancellable>()
 
     private init() {
@@ -57,7 +60,9 @@ final class CashuVaultSyncer: ObservableObject {
             .store(in: &subs)
     }
 
-    /// Starts the watchers (called once at launch).
+    /// Starts the watchers (called once at launch, on iOS from AppDelegate and
+    /// on the Mac from HavenApp). The relay state publisher sends its current
+    /// value on subscribe, so a Vault already running syncs at once.
     static func start() { _ = shared }
 
     /// Restore (first time this launch) and publish for the active account.
@@ -96,6 +101,7 @@ final class CashuVaultSyncer: ObservableObject {
             outcomes[me] = outcome
             readAt[me] = started
             if !outcome.readAgain { restored.insert(me) }
+            retryIfUnreachable(me, outcome)
             // Nothing settled yet: read again on the next relay start, account
             // switch or finished copy. A part-opened restore still publishes.
             guard case .restored = outcome else { return }
@@ -107,6 +113,25 @@ final class CashuVaultSyncer: ObservableObject {
         let holds = await CashuVaultSync.vaultHoldsWallet(accountHex: me, io: io)
         let desktops = ConfigService.shared.config.meshDevices.filter { $0.role == .mac }.count
         copies[me] = CashuVaultCopies(thisVault: holds, desktopVaults: desktops)
+    }
+
+    /// The Vault didn't answer (usually still starting at launch): read again
+    /// after a back-off, a few times, while the account stays active.
+    private func retryIfUnreachable(_ me: String, _ outcome: CashuRestoreOutcome) {
+        guard outcome == .cantReachVault else {
+            unreachableTries[me] = nil
+            return
+        }
+        let attempt = (unreachableTries[me] ?? 0) + 1
+        guard let wait = CashuRestoreRetry.delay(attempt: attempt),
+              retryScheduled.insert(me).inserted else { return }
+        unreachableTries[me] = attempt
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
+            guard let self else { return }
+            self.retryScheduled.remove(me)
+            guard ZapPayer.activeAccountHex() == me, !self.restored.contains(me) else { return }
+            self.syncActive()
+        }
     }
 
     /// Whether the wallet screens may make a new wallet for `accountHex`: the
@@ -132,11 +157,13 @@ final class CashuVaultSyncer: ObservableObject {
         #endif
     }
 
-    /// The account has a key or signer here and may post to `/private`.
+    /// The account may read and post `/private` and can sign here: the owner
+    /// (when it can sign) or another account with a key or signer
+    /// (`HavenConfig.cashuVaultNpubs`).
     static func mayUseVault(_ hex: String) -> Bool {
         guard hex.count == 64 else { return false }
         let config = ConfigService.shared.config
-        guard let npub = config.vaultPrivateReaderNpubs.first(where: { ZapPayer.hex(ofNpub: $0) == hex }) else { return false }
-        return config.canSignOnThisDevice(npub: npub)
+        let ownerCanSign = config.ownerCanSign(hasNcryptsecPassword: NIP49Service.getPasswordFromKeychain() != nil)
+        return config.cashuVaultNpubs(ownerCanSign: ownerCanSign).contains { ZapPayer.hex(ofNpub: $0) == hex }
     }
 }
