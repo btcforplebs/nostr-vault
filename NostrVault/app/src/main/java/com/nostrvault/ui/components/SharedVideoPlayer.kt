@@ -8,19 +8,14 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -34,11 +29,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -159,6 +151,9 @@ private fun SharedVideoPlayer(player: Player, onMinimize: () -> Unit) {
     var isSeeking by remember { mutableStateOf(false) }
     var showControls by remember { mutableStateOf(true) }
     var interactionEpoch by remember { mutableIntStateOf(0) }
+    // The clip's own speed, carried on by the mini player's player.
+    var speed by remember { mutableFloatStateOf(VideoPlayerControls.clampedSpeed(player.playbackParameters.speed)) }
+    var holdControls by remember { mutableStateOf(false) }
 
     // The bar played sound only; here the picture comes back, and goes again
     // as the viewer closes or the app leaves the screen (MiniPlayerBar's rule
@@ -203,8 +198,8 @@ private fun SharedVideoPlayer(player: Player, onMinimize: () -> Unit) {
         } while (isPlaying)
     }
 
-    LaunchedEffect(showControls, isPlaying, interactionEpoch) {
-        if (showControls && isPlaying && !isSeeking) {
+    LaunchedEffect(showControls, isPlaying, interactionEpoch, holdControls) {
+        if (showControls && isPlaying && !isSeeking && !holdControls) {
             delay(3000)
             showControls = false
         }
@@ -234,65 +229,48 @@ private fun SharedVideoPlayer(player: Player, onMinimize: () -> Unit) {
             ) { MinimizeVideoButton(onClick = onMinimize) }
         }
 
-        AnimatedVisibility(
+        VideoControlRail(
             visible = showControls,
-            enter = fadeIn(Motion.fade()),
-            exit = fadeOut(Motion.fade()),
+            isPlaying = isPlaying,
+            positionMs = positionMs,
+            durationMs = durationMs,
+            progress = progress,
+            onPlayPause = {
+                interactionEpoch++
+                MusicPlayer.togglePlayPause()
+            },
+            onSeekStart = {
+                isSeeking = true
+                interactionEpoch++
+            },
+            onSeek = { fraction ->
+                progress = fraction
+                val target = (fraction * durationMs.coerceAtLeast(1L)).toLong()
+                player.seekTo(target)
+                positionMs = target
+            },
+            onSeekEnd = { isSeeking = false },
             modifier = Modifier.align(Alignment.BottomCenter),
-        ) {
-            Box(Modifier.fillMaxWidth()) {
-                Box(
-                    Modifier
-                        .matchParentSize()
-                        .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f)))),
-                )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .navigationBarsPadding()
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                ) {
-                    IconButton(
-                        onClick = {
-                            interactionEpoch++
-                            MusicPlayer.togglePlayPause()
-                        },
-                        modifier = Modifier.size(40.dp),
-                    ) {
-                        Icon(
-                            imageVector = if (isPlaying) NostrVaultIcons.PauseIcon else NostrVaultIcons.PlayArrow,
-                            contentDescription = if (isPlaying) "Pause" else "Play",
-                            tint = Color.White,
-                            modifier = Modifier.size(24.dp),
-                        )
-                    }
-                    Text(clipTime(positionMs), color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp, fontFamily = FontFamily.Monospace)
-                    ThinSeekBar(
-                        progress = progress,
-                        onSeekStart = {
-                            isSeeking = true
-                            interactionEpoch++
-                        },
-                        onSeek = { fraction ->
-                            progress = fraction
-                            val target = (fraction * durationMs.coerceAtLeast(1L)).toLong()
-                            player.seekTo(target)
-                            positionMs = target
-                        },
-                        onSeekEnd = { isSeeking = false },
-                        modifier = Modifier.weight(1f).padding(horizontal = 6.dp),
-                    )
-                    Text(clipTime(durationMs), color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp, fontFamily = FontFamily.Monospace)
-                }
-            }
-        }
+            extras = VideoRailExtras(
+                speed = speed,
+                onJump = { forward ->
+                    interactionEpoch++
+                    val target = VideoPlayerControls.jumpTarget(player.currentPosition, forward, player.duration)
+                    player.seekTo(target)
+                    positionMs = target
+                    if (durationMs > 0) progress = target.toFloat() / durationMs
+                },
+                onSpeed = { rate ->
+                    interactionEpoch++
+                    speed = VideoPlayerControls.clampedSpeed(rate)
+                    player.setPlaybackSpeed(speed)
+                },
+                onMenu = { open ->
+                    holdControls = open
+                    interactionEpoch++
+                },
+            ),
+        )
     }
 }
 
-private fun clipTime(ms: Long): String {
-    if (ms <= 0) return "0:00"
-    val s = ms / 1000
-    return "%d:%02d".format(s / 60, s % 60)
-}
