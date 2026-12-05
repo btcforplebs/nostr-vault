@@ -30,6 +30,11 @@ struct PodcastsTabView: View {
             .onChange(of: tabs.path) { _, _ in proxy.scrollTo(Self.topAnchor, anchor: .top) }
         }
         .task(id: config.activeAccountHexPubkey) { await store.refresh() }
+        // Your own shows (Shows you publish, New episodes): again after a
+        // page closes, since a new show or episode may have just gone out.
+        .task(id: OwnShowsKey(account: config.activeAccountHexPubkey, depth: tabs.path.count)) {
+            await OwnPodcastShows.shared.refresh()
+        }
         .task { discovery.loadIfNeeded() }
     }
 
@@ -112,4 +117,9 @@ struct PodcastSectionHeader: View {
         }
         .padding(.top, 4)
     }
+}
+
+private struct OwnShowsKey: Equatable {
+    let account: String
+    let depth: Int
 }

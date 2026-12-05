@@ -50,7 +50,7 @@ struct PodcastAddFeedView: View {
         return VStack(alignment: .leading, spacing: 10) {
             Button { tabs.open(.show(.feed(url))) } label: {
                 PodcastShowRow(title: feed.title.isEmpty ? PodcastFormat.host(url) : feed.title,
-                               subtitle: "\(feed.playableEpisodes.count) episodes",
+                               subtitle: PodcastCountText.episodes(feed.playableEpisodes.count),
                                art: feed.imageURL.flatMap(PodcastEpisodeRef.httpURL))
             }
             .buttonStyle(.plain)

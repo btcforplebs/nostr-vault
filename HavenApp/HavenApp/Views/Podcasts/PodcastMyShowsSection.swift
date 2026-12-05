@@ -112,7 +112,7 @@ private struct PodcastMyShowTile: View {
         case .show(let pubkey):
             let show = shows.show(pubkey)
             MusicCollectionTile(title: show?.title ?? "Podcast on Nostr",
-                                subtitle: show.map { "\($0.episodes.count) episodes" } ?? "Nostr show",
+                                subtitle: show.map { PodcastCountText.episodes($0.episodes.count) } ?? "Nostr show",
                                 art: show?.imageURL.flatMap(PodcastEpisodeRef.httpURL),
                                 round: false, size: PodcastMyShowsSection.tileSize, action: open)
         }
