@@ -7,17 +7,45 @@ final class RelayRequestBudgetTests: XCTestCase {
     func testScrollLookupsLeaveDamusOut() {
         XCTAssertFalse(RelayRequestBudget.profileIndexRelays.contains(RelayRequestBudget.damus))
         XCTAssertFalse(RelayRequestBudget.fallbackNoteRelays.contains(RelayRequestBudget.damus))
-        XCTAssertFalse(RelayRequestBudget.liveRingRelays(feedRelays: [RelayRequestBudget.damus]).contains(RelayRequestBudget.damus))
+        XCTAssertFalse(RelayRequestBudget.liveRingRelays(feedRelays: [RelayRequestBudget.damus], askStreamRelay: true).contains(RelayRequestBudget.damus))
     }
 
     /// zap.stream alone went stale (2026-11-01); rings also ask the feed relays.
     func testLiveRingAsksZapStreamAndFeedRelays() {
-        XCTAssertEqual(RelayRequestBudget.liveRingRelays(feedRelays: []), ["wss://relay.zap.stream"])
+        XCTAssertEqual(RelayRequestBudget.liveRingRelays(feedRelays: [], askStreamRelay: true), ["wss://relay.zap.stream"])
         XCTAssertEqual(RelayRequestBudget.liveRingRelays(feedRelays: ["wss://nos.lol", RelayRequestBudget.damus,
-                                                                      "wss://relay.zap.stream", "wss://nos.lol"]),
+                                                                      "wss://relay.zap.stream", "wss://nos.lol"], askStreamRelay: true),
                        ["wss://relay.zap.stream", "wss://nos.lol"])
         let many = (1...10).map { "wss://r\($0).example" }
-        XCTAssertEqual(RelayRequestBudget.liveRingRelays(feedRelays: many).count, RelayRequestBudget.liveRingMaxRelays)
+        XCTAssertEqual(RelayRequestBudget.liveRingRelays(feedRelays: many, askStreamRelay: true).count, RelayRequestBudget.liveRingMaxRelays)
+    }
+
+    /// LAUNCH-2: zap.stream is not asked on every scroll, only on its daily turn.
+    func testLiveRingAsksZapStreamOnlyOnItsTurn() {
+        XCTAssertEqual(RelayRequestBudget.liveRingRelays(feedRelays: ["wss://a.example", RelayRequestBudget.damus], askStreamRelay: false),
+                       ["wss://a.example"])
+        // Nowhere else to ask: zap.stream anyway, so rings never go dark.
+        XCTAssertEqual(RelayRequestBudget.liveRingRelays(feedRelays: [RelayRequestBudget.damus], askStreamRelay: false),
+                       ["wss://relay.zap.stream"])
+    }
+
+    func testZapStreamTurnIsOnceADay() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        XCTAssertTrue(RelayRequestBudget.asksStreamRelay(lastAsked: nil, now: now))
+        XCTAssertFalse(RelayRequestBudget.asksStreamRelay(lastAsked: now, now: now))
+        XCTAssertFalse(RelayRequestBudget.asksStreamRelay(lastAsked: now.addingTimeInterval(-23 * 3600), now: now))
+        XCTAssertTrue(RelayRequestBudget.asksStreamRelay(lastAsked: now.addingTimeInterval(-24 * 3600), now: now))
+        // A clock set back must not lock zap.stream out until it catches up.
+        XCTAssertTrue(RelayRequestBudget.asksStreamRelay(lastAsked: now.addingTimeInterval(3600), now: now))
+    }
+
+    /// LAUNCH-2: index.hzrd149.com timed out on the launch look-ups; only
+    /// Global search, which the user starts, still asks it.
+    func testWotIndexOnlyInSearch() {
+        let wot = "wss://index.hzrd149.com"
+        XCTAssertFalse(RelayRequestBudget.profileIndexRelays.contains(wot))
+        XCTAssertFalse(RelayDraft.indexers.contains(wot))
+        XCTAssertTrue(SearchRelayDefaults.relays.contains(wot))
     }
 
     func testLookupsStillHaveSomewhereToAsk() {
@@ -51,7 +79,9 @@ final class RelayRequestBudgetTests: XCTestCase {
         XCTAssertTrue(try src("Feed/FeedService+NoteFetching.swift").contains("withTimeInterval: RelayRequestBudget.noteFetchWindow"))
         let live = try src("LiveStatusService.swift")
         XCTAssertTrue(live.contains("RelayRequestBudget.liveRingBatchDelay"))
-        XCTAssertTrue(live.contains("RelayRequestBudget.liveRingRelays(feedRelays: ConfigService.shared.config.activeFeedRelays)"))
+        XCTAssertTrue(live.contains("RelayRequestBudget.liveRingRelays(feedRelays: ConfigService.shared.config.activeFeedRelays,"))
+        XCTAssertTrue(live.contains("askStreamRelay: takeStreamRelayTurn())"))
+        XCTAssertTrue(live.contains("RelayRequestBudget.asksStreamRelay(lastAsked:"))
         XCTAssertFalse(live.contains("LiveFeedService.relayURLs"))
     }
 }
