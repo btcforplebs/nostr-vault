@@ -18,6 +18,9 @@ struct PodcastManageShowPage: View {
     @State private var safe = false
 
     private var owner: String { config.activeAccountHexPubkey.lowercased() }
+    /// The account itself is the show: no show key, so no key safety line
+    /// or theft alarm (only the owner's own signer signs it).
+    private var asMe: Bool { ShowPublishFlow.isAsMe(show: show, owner: owner) }
 
     var body: some View {
         let s = loader.show(show)
@@ -36,7 +39,7 @@ struct PodcastManageShowPage: View {
                         .foregroundColor(.secondary)
                 }
             }
-            if let line = ShowPublishFlow.theftLine(count: theft.suspects[show]?.count ?? 0, show: s?.title ?? "this show") {
+            if !asMe, let line = ShowPublishFlow.theftLine(count: theft.suspects[show]?.count ?? 0, show: s?.title ?? "this show") {
                 Label(line, systemImage: "exclamationmark.octagon.fill")
                     .font(.appSystem(size: 13, weight: .semibold))
                     .foregroundColor(.red)
@@ -66,14 +69,14 @@ struct PodcastManageShowPage: View {
             }
         }
         .task {
-            safe = ShowKeySafetyStore.isSafe(show: show, owner: owner)
+            safe = asMe || ShowKeySafetyStore.isSafe(show: show, owner: owner)
             await loader.load(show, force: true)
-            await theft.check(show: show)
+            if !asMe { await theft.check(show: show) }
         }
         .confirmationDialog(ShowPublishFlow.removeTitle, isPresented: $confirmRemove, titleVisibility: .visible) {
             Button("Remove show", role: .destructive, action: remove)
         } message: {
-            Text(ShowPublishFlow.removeBody)
+            Text(asMe ? ShowPublishFlow.removeAsMeBody : ShowPublishFlow.removeBody)
         }
     }
 
@@ -104,7 +107,7 @@ struct PodcastManageShowPage: View {
             do {
                 let current = try await PodcastPublisher.currentOwnerList(owner)
                 _ = try await PodcastPublisher.publishOwnerLists(shows: ShowPublishFlow.removing(show, from: current))
-                message = "Removed from your list. The key is still on this device."
+                message = asMe ? "Removed from your list." : "Removed from your list. The key is still on this device."
             } catch {
                 message = PodcastShowEditorView.message(error)
             }

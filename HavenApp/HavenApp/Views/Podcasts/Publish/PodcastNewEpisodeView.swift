@@ -3,7 +3,8 @@ import UniformTypeIdentifiers
 
 /// New episode for one of your shows (F4 P2-A): pick an audio file, it goes
 /// to every public server in your list (rows per server), then title,
-/// notes and art are signed as a kind 54 by the show key. The publish
+/// notes and art are signed as a kind 54 by the show key (or by you, for
+/// an "as me" show). The publish
 /// button waits until one public server has the file.
 struct PodcastNewEpisodeView: View {
     let show: String
@@ -110,13 +111,17 @@ struct PodcastNewEpisodeView: View {
             title: title.trimmingCharacters(in: .whitespacesAndNewlines), description: about, notes: notes,
             image: cover.isEmpty ? nil : cover, audio: audio,
             publishedAt: Int64(Date().timeIntervalSince1970), guid: PodcastEventBuilder.newGUID())
-        do {
-            _ = try PodcastPublisher.publishEpisode(episode, showKey: show, owner: owner)
-            if let file { try? FileManager.default.removeItem(at: file) }
-            done = true
-            Task { await PodcastNostrShowLoader.shared.load(show, force: true) }
-        } catch {
-            self.error = PodcastShowEditorView.message(error)
+        busy = true
+        Task {
+            defer { busy = false }
+            do {
+                _ = try await PodcastPublisher.publishEpisode(episode, showKey: show, owner: owner)
+                if let file { try? FileManager.default.removeItem(at: file) }
+                done = true
+                await PodcastNostrShowLoader.shared.load(show, force: true)
+            } catch {
+                self.error = PodcastShowEditorView.message(error)
+            }
         }
     }
 }
