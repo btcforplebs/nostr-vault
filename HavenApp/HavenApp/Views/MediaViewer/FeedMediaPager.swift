@@ -65,6 +65,8 @@ struct FeedMediaPager: View {
                         FeedMediaViewer(url: url, enableDragDismiss: true, isOnScreen: url == selection,
                                         extras: extras, onDismiss: onDismiss)
                             .tag(url)
+                            // A sideways swipe pages: a clip seeks on hold, then slide.
+                            .environment(\.videoCanPage, true)
                     }
                 }
                 .tabViewStyle(.page(indexDisplayMode: .automatic))

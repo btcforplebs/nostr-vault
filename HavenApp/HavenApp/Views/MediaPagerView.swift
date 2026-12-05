@@ -76,6 +76,8 @@ struct MediaPagerView<Item: Hashable, ItemContent: View>: View {
 
     var body: some View {
         pagerBody
+            // A clip on a page that turns sideways seeks on hold, then slide.
+            .environment(\.videoCanPage, items.count > 1)
             #if os(iOS)
             // iOS propagates a container value down onto the page content, which is a
             // reasonable place for the position. macOS drops `value` on AXGroup/AXUnknown
