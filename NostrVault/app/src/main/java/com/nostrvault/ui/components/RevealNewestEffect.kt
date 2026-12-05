@@ -6,6 +6,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 /**
  * Keeps a newest-first list at its top when newer rows arrive there.
@@ -24,10 +27,10 @@ fun RevealNewestEffect(listState: LazyListState, keys: () -> List<Any>) {
     LaunchedEffect(listState) {
         var previousFirst: Any? = null
         var wasAtTop = true
-        snapshotFlow {
-            val atTop = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset < 50
-            currentKeys() to atTop
-        }.collect { (list, atTop) ->
+        revealSignals(
+            atTop = { listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset < 50 },
+            keys = { currentKeys() },
+        ).collect { (list, atTop) ->
             if ((wasAtTop || atTop) && isPrepend(previousFirst, list)) {
                 // requestScrollToItem wins over the next layout's key
                 // anchoring; animateScrollToItem could see index 0 and stop.
@@ -38,6 +41,14 @@ fun RevealNewestEffect(listState: LazyListState, keys: () -> List<Any>) {
         }
     }
 }
+
+/**
+ * The list's keys and whether it is at its top, as they change. Two flows, so
+ * a scroll frame only re-reads the cheap at-top check and the keys only when
+ * the rows change (V-D16: one flow rebuilt the whole key list every frame).
+ */
+internal fun revealSignals(atTop: () -> Boolean, keys: () -> List<Any>): Flow<Pair<List<Any>, Boolean>> =
+    combine(snapshotFlow { keys() }, snapshotFlow { atTop() }.distinctUntilChanged()) { k, top -> k to top }
 
 /**
  * Rows came in above the old first one: the first key changed and the old
