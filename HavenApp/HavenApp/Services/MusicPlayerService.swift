@@ -522,6 +522,10 @@ final class MusicPlayerService: ObservableObject {
                 guard item.status == .failed, self.current?.audioURL == url else { return }
                 if self.index + 1 < self.queue.count {
                     self.next()
+                } else if let track = self.current,
+                          MiniPlayerEnd.shouldClear(isVideo: track.isVideo, isLive: track.isLive, ended: false, failed: true) {
+                    // A dead stream or clip leaves the mini player (L12).
+                    self.stop()
                 } else {
                     // Nothing left to play — a stream whose host stopped, say.
                     // Left "playing", it would keep video surfaces from ever
@@ -590,7 +594,9 @@ final class MusicPlayerService: ObservableObject {
     private func trackEnded() {
         // A minimized clip plays once: left to loop, it would run on with
         // the screen off.
-        if current?.isVideo == true { return stop() }
+        // A stream that ended (its host stopped) leaves too (L12).
+        if let track = current,
+           MiniPlayerEnd.shouldClear(isVideo: track.isVideo, isLive: track.isLive, ended: true, failed: false) { return stop() }
         if let track = current {
             AudioResumeStore.shared.finish(track)
             ValueStreamService.shared.ended(track)
