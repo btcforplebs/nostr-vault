@@ -395,22 +395,80 @@ async function storeEach(route, evs) {
  * with nothing (settle-early.js), so an empty list needn't wait for the slowest. -> every event handed on, once all
  * have answered
  */
-export async function eachRelay(relays, filter, on = () => {}, { maxWait = 8000, query = (r, f, o) => pool.querySync(r, f, o), onSettled } = {}) {
+export async function eachRelay(relays, filter, on = () => {}, { maxWait = 8000, query = (r, f, o) => pool.querySync(r, f, o), onSettled, sinceFor, answered } = {}) {
   const seen = new Set(), all = [], urls = uniq(relays)
   const watch = onSettled ? settleWatch(urls.length, onSettled) : null // settle-early.js: empty answers count too
   let failed = 0, last
   await Promise.all(urls.map(async url => {
+    // `sinceFor`: each relay asked from its own mark (relayMarks), not one `since` for all.
+    const f = sinceFor ? { ...filter, ...sinceOf(sinceFor(url)) } : filter
+    const started = nowSec()
     let evs
-    try { evs = await query([url], filter, { maxWait }) } catch (e) { failed++; last = e; watch?.failed(); return }
+    try { evs = await query([url], f, { maxWait }) } catch (e) { failed++; last = e; watch?.failed(); return }
     // Dated ahead of the clock: never drawn or kept (FUTURE_SKEW).
     const now = nowSec()
     const fresh = evs.filter(e => e && !isFuture(e, now) && !seen.has(e.id) && seen.add(e.id))
     // An answer counts once it has been handed on, so a settled screen already shows what that relay sent.
-    if (fresh.length) { all.push(...fresh); await on(fresh) }
+    let kept = true
+    if (fresh.length) { all.push(...fresh); kept = (await on(fresh)) !== false }
+    // askRelay says whether the relay really finished (EOSE): querySync can't tell that from a timeout or a refusal.
+    answered?.(url, { started, got: evs.length, since: f.since ?? 0, kept, complete: evs.complete !== false })
     watch?.answered()
   }))
   if (urls.length && failed === urls.length) throw last
   return all
+}
+
+/** querySync for one relay that also says whether it answered in full: `complete` is true only on its EOSE, not on
+ *  a failed connection (querySync resolves [] then) or a timed-out wait (nostr-tools fires the same EOSE path). */
+export const askRelay = (relays, filter, { maxWait = 8000, ...o } = {}) => new Promise(resolve => {
+  const evs = [], t0 = Date.now()
+  pool.subscribeEose(relays, filter, { ...o, maxWait, onevent: e => evs.push(e), onclose: reasons => {
+    const eose = [].concat(reasons ?? []).every(r => (r?.reason ?? r) === "closed automatically on eose")
+    resolve(Object.assign(evs, { complete: eose && Date.now() - t0 < maxWait - 100 }))
+  } })
+})
+
+// ---- What each relay was last asked, kept in this browser ----
+
+/** The Vault's asks that are kept between visits: "inbound" (Haven's inbox), "own" (likes and highlights, Haven's
+ *  outbox) and "given" (zaps given, keepGiven). Follower lists keep their own (listsChecked). */
+const MARKS = "nv-vault-relay-marks"
+/** When each relay last answered `kind`'s ask in full, everything newer than the last mark kept: { url: at }. A
+ *  reload asks each relay only from there (a minute's slack), not the newest page again (V-W2). */
+export function relayMarks(me, kind, storage = globalThis.localStorage) {
+  try {
+    const v = JSON.parse(storage?.getItem(`${MARKS}:${kind}:${me}`) ?? "{}")
+    return v && typeof v === "object" && !Array.isArray(v) ? v : {}
+  } catch { return {} }
+}
+function markRelay(me, kind, url, at, storage) {
+  try { storage?.setItem(`${MARKS}:${kind}:${me}`, JSON.stringify({ ...relayMarks(me, kind, storage), [url]: at })) } catch {}
+}
+/** Forgets `kind`'s marks: each relay is asked its newest page again. */
+export function forgetMarks(me, kind, storage = globalThis.localStorage) {
+  try { storage?.removeItem(`${MARKS}:${kind}:${me}`) } catch {}
+}
+/**
+ * eachRelay's options for a marked ask. With `since` given, every relay is asked from it; else each from its own mark,
+ * or whole when it has none or `held` is false (what the mark stands for isn't held here: a cleared store, a guest).
+ * A mark moves to when a relay was asked once its answer is in and kept, and only when that answer covers everything
+ * since the old mark: a whole ask (the newest page), or one from no later than the mark that came back short of the
+ * page and finished (EOSE). A full page from a mark leaves a gap below it, so the mark stays and the next ask
+ * starts there again.
+ */
+function marked(me, kind, { since, held = true, limit, storage = globalThis.localStorage }) {
+  if (!me || !storage) return {}
+  const marks = held ? relayMarks(me, kind, storage) : {}
+  return {
+    query: askRelay,
+    sinceFor: url => since || (marks[url] ? marks[url] - 60 : 0),
+    answered: (url, a) => {
+      const mark = held ? marks[url] ?? 0 : 0
+      if (!a.kept || !a.complete) return
+      if (a.since ? mark && a.since <= mark && a.got < limit : true) markRelay(me, kind, url, a.started, storage)
+    },
+  }
 }
 
 const isZap = e => e.kind === 9735
@@ -421,15 +479,20 @@ const isZap = e => e.kind === 9735
  * service), so a forged one is never drawn or kept. A receipt that can't be checked now is drawn, not kept: the
  * screen checks it again. -> events
  */
-export async function fetchInbound(vault, me, relays, { limit = 200, since, trust = async evs => evs, on = () => {}, query, onSettled } = {}) {
-  const keep = evs => vault.inbox ? storeEach(vault.inbox, evs) : null
-  const evs = await eachRelay(relays, { kinds: INBOUND_KINDS, "#p": [me], limit, ...sinceOf(since) }, async fresh => {
+export async function fetchInbound(vault, me, relays, { limit = 200, since, trust = async evs => evs, on = () => {}, query, onSettled, held = true, storage } = {}) {
+  const keep = async evs => !vault.inbox || (await storeEach(vault.inbox, evs)).every(r => r.ok)
+  // Marks only when Haven's inbox keeps what came: a reload reads it from there (relayMarks).
+  const m = vault.inbox ? marked(me, "inbound", { since, held, limit, storage }) : {}
+  const evs = await eachRelay(relays, { kinds: INBOUND_KINDS, "#p": [me], limit, ...(m.sinceFor ? {} : sinceOf(since)) }, async fresh => {
     const rest = fresh.filter(e => !isZap(e)), zaps = fresh.filter(isZap)
-    if (rest.length) { on(rest); await keep(rest) }
-    if (!zaps.length) return
+    let kept = true
+    if (rest.length) { on(rest); kept = await keep(rest) }
+    if (!zaps.length) return kept
     const checked = await trust(zaps).then(ok => ({ ok, sure: true }), () => ({ ok: zaps, sure: false }))
-    if (checked.ok.length) { on(checked.ok); if (checked.sure) await keep(checked.ok) }
-  }, { query, onSettled })
+    if (checked.ok.length) { on(checked.ok); if (checked.sure) kept = (await keep(checked.ok)) && kept }
+    // A receipt that couldn't be checked is drawn, not kept: this relay is asked for it again.
+    return kept && checked.sure
+  }, { ...m, ...(query ? { query } : {}), onSettled })
   return dedupe(evs)
 }
 
@@ -437,12 +500,15 @@ export async function fetchInbound(vault, me, relays, { limit = 200, since, trus
  * The user's own reactions and highlights from the network into Haven's outbox: Import Notes (sync.js syncOwn) only
  * brings notes and articles, and a like made on the phone never passes through this page. -> stored
  */
-export async function fetchOwnExtras(vault, me, relays, { limit = 200, since, query, onSettled } = {}) {
+export async function fetchOwnExtras(vault, me, relays, { limit = 200, since, query, onSettled, held = true, storage } = {}) {
   let stored = 0
+  const m = marked(me, "own", { since, held, limit, storage })
   // Each relay's answer is kept as it lands, so `onSettled` (settle-early.js) finds Haven holding what came so far.
-  await eachRelay(relays, { kinds: [7, HIGHLIGHT_KIND], authors: [me], limit, ...sinceOf(since) }, async evs => {
-    stored += (await storeEach(vault.outbox, evs)).filter(r => r.ok).length
-  }, { query, onSettled })
+  await eachRelay(relays, { kinds: [7, HIGHLIGHT_KIND], authors: [me], limit, ...(m.sinceFor ? {} : sinceOf(since)) }, async evs => {
+    const r = await storeEach(vault.outbox, evs)
+    stored += r.filter(x => x.ok).length
+    return r.every(x => x.ok)
+  }, { ...m, ...(query ? { query } : {}), onSettled })
   return stored
 }
 
@@ -538,11 +604,31 @@ export async function fetchFollowerLists(me, relays, { limit = FULL_LISTS_LIMIT,
 
 /** Zap receipts whose request the user signed (NIP-57 `P` tag), from the network, each relay's handed to `on` once
  *  `trust` has checked it. Most receipts carry the tag. */
-export async function fetchGivenZaps(me, relays, { limit = 100, since, trust = async evs => evs, on = () => {}, query } = {}) {
-  return eachRelay(relays, { kinds: [9735], "#P": [me], limit, ...sinceOf(since) }, async evs => {
-    const ok = await trust(evs).catch(() => [])
+export async function fetchGivenZaps(me, relays, { limit = 100, since, trust = async evs => evs, on = () => {}, query, held = true, storage } = {}) {
+  const m = marked(me, "given", { since, held, limit, storage })
+  return eachRelay(relays, { kinds: [9735], "#P": [me], limit, ...(m.sinceFor ? {} : sinceOf(since)) }, async evs => {
+    let ok
+    try { ok = await trust(evs) } catch { return false } // not checked: asked again next time
     if (ok.length) on(ok)
-  }, { query })
+    return true
+  }, { ...m, ...(query ? { query } : {}) })
+}
+
+const GIVEN = "nv-vault-given-zaps"
+/** Zap receipts kept in this browser, newest first, at most this many: the screen draws zaps given from them on a
+ *  reload, and the relays are asked only for newer ones (relayMarks "given"). */
+export const KEEP_GIVEN = 300
+/** The zaps given this browser holds for `me` (already checked by the trust that drew them), or []. */
+export function readGiven(me, storage = globalThis.localStorage) {
+  try {
+    const v = JSON.parse(storage?.getItem(`${GIVEN}:${me}`) ?? "[]")
+    return Array.isArray(v) ? v.filter(e => e?.kind === 9735 && typeof e.id === "string") : []
+  } catch { return [] }
+}
+/** Keeps the newest KEEP_GIVEN receipts. A full storage forgets the marks, so the next visit asks whole again. */
+export function keepGiven(me, evs, storage = globalThis.localStorage) {
+  const newest = dedupe(evs).sort((a, b) => b.created_at - a.created_at).slice(0, KEEP_GIVEN)
+  try { storage?.setItem(`${GIVEN}:${me}`, JSON.stringify(newest)) } catch { forgetMarks(me, "given", storage) }
 }
 
 /**
@@ -552,18 +638,19 @@ export async function fetchGivenZaps(me, relays, { limit = 100, since, trust = a
  * checking zaps given resolves every payee's zap service, ~20 s for 60 payees. `on.own` is called once, after the
  * user's own likes and highlights are in Haven. `on.settled(kind)` ("inbound", "lists", "own") is called once
  * enough relays answered that kind, even with nothing (settle-early.js), so an empty mode needn't wait on the
- * slowest relay; zaps given still wait for every payee check. `since` asks only for what came after it. -> once all are done,
+ * slowest relay; zaps given still wait for every payee check. `since` asks only for what came after it; without it,
+ * each relay is asked from its own mark (relayMarks) for each kind `held` says is kept here. -> once all are done,
  * the first error, or null
  */
-export async function fetchVault(vault, me, relays, { trust = async evs => evs, on = {}, fetchers = {}, since } = {}) {
+export async function fetchVault(vault, me, relays, { trust = async evs => evs, on = {}, fetchers = {}, since, held = {} } = {}) {
   const f = { fetchInbound, fetchFollowerLists, fetchGivenZaps, fetchOwnExtras, ...fetchers }
   const hand = cb => evs => { if (evs?.length) cb?.(evs) }
   const settled = kind => () => on.settled?.(kind)
   const results = await Promise.allSettled([
-    f.fetchInbound(vault, me, relays, { trust, since, on: hand(on.inbound), onSettled: settled("inbound") }),
+    f.fetchInbound(vault, me, relays, { trust, since, held: held.inbound ?? true, on: hand(on.inbound), onSettled: settled("inbound") }),
     f.fetchFollowerLists(me, relays, { since, on: hand(on.lists), onSettled: settled("lists") }).catch(() => []),
-    f.fetchGivenZaps(me, relays, { since, trust, on: hand(on.given) }).catch(() => []),
-    f.fetchOwnExtras(vault, me, relays, { since, onSettled: settled("own") }).catch(() => 0).then(n => on.own?.(n)),
+    f.fetchGivenZaps(me, relays, { since, trust, held: held.given ?? true, on: hand(on.given) }).catch(() => []),
+    f.fetchOwnExtras(vault, me, relays, { since, held: held.own ?? true, onSettled: settled("own") }).catch(() => 0).then(n => on.own?.(n)),
   ])
   return results.find(r => r.status === "rejected")?.reason ?? null
 }
