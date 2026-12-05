@@ -63,15 +63,21 @@ struct VideoControlBar: View {
             }
             .buttonStyle(.plain)
 
-            Text(Self.timeString(elapsed))
-                .font(.appSystem(size: 12, weight: .medium).monospacedDigit())
-                .foregroundColor(.white.opacity(0.85))
+            if VideoPlayerControls.showsTimeline(isLive: isLive) {
+                Text(Self.timeString(elapsed))
+                    .font(.appSystem(size: 12, weight: .medium).monospacedDigit())
+                    .foregroundColor(.white.opacity(0.85))
 
-            VideoScrubber(player: player, onScrub: { onInteract?() })
+                VideoScrubber(player: player, onScrub: { onInteract?() })
 
-            Text(Self.timeString(duration))
-                .font(.appSystem(size: 12, weight: .medium).monospacedDigit())
-                .foregroundColor(.white.opacity(0.85))
+                Text(Self.timeString(duration))
+                    .font(.appSystem(size: 12, weight: .medium).monospacedDigit())
+                    .foregroundColor(.white.opacity(0.85))
+            } else {
+                // A stream has no length to scrub: the dead bar read 0:00.
+                LiveBadge()
+                Spacer(minLength: 0)
+            }
 
             Button {
                 onInteract?()

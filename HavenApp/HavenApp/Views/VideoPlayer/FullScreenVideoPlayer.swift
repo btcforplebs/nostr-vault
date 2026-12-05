@@ -37,6 +37,10 @@ struct FullScreenVideoPlayer: View {
     @ObservedObject private var pipManager = PiPManager.shared
     /// The broadcast reached its end: the host stopped (livestream review S5).
     @State private var streamEnded = false
+    /// Set by the viewer around the clip: swipe to seek needs a hold where
+    /// a sideways swipe pages, and none while zoomed in.
+    @Environment(\.videoCanPage) private var canPage
+    @Environment(\.videoZoomed) private var zoomed
 
     var body: some View {
         ZStack {
@@ -95,6 +99,8 @@ struct FullScreenVideoPlayer: View {
             }
         }
         .contentShape(Rectangle())
+        .videoSwipeSeek(player: player, mode: VideoPlayerControls.swipeSeekMode(isLive: showsLive, canPage: canPage, zoomed: zoomed),
+                        onActivity: showControlsAWhile)
         .task(id: failures.hasFailed(url)) { await rescueOverMesh() }
         .onTapGesture {
             withAnimation(Motion.fade) {
@@ -242,6 +248,12 @@ struct FullScreenVideoPlayer: View {
     private var pipAction: (() -> Void)? {
         guard PiPRules.showsButton(supported: PiPManager.isSupported) else { return nil }
         return { PiPManager.shared.start() }
+    }
+
+    /// A slide to seek shows the controls, so the scrubber follows it.
+    private func showControlsAWhile() {
+        if !showControls { withAnimation(Motion.fade) { showControls = true } }
+        scheduleAutoHide()
     }
 
     private func scheduleAutoHide() {

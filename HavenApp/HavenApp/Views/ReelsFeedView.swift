@@ -272,6 +272,8 @@ private struct ReelPageView: View {
                     .contentShape(Rectangle())
                     .onTapGesture(count: 2) { likeWithBurst() }
                     .onTapGesture { togglePause() }
+                    // Reels page up and down, so a sideways swipe seeks.
+                    .videoSwipeSeek(player: player, mode: .plain)
 
                 if userPaused {
                     Image(systemName: "play.fill")

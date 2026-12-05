@@ -137,6 +137,8 @@ struct FeedMediaViewer: View {
             .transformEnvironment(\.meshMediaNote) { note in
                 if let own = extras?.meshNote(url) { note = own }
             }
+            // Zoomed in, a drag pans the clip instead of seeking it.
+            .environment(\.videoZoomed, scale > 1)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .scaleEffect(scale * dragShrink)
             .offset(offset)

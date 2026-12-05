@@ -1,7 +1,7 @@
 import Foundation
 
-/// The full-screen player's extra controls, as rules: speed, skip, and what
-/// a live stream leaves out (Logen 2026-11-19: keep our player, add the
+/// The full-screen player's extra controls, as rules: speed, skip, swipe to
+/// seek, and what a live stream leaves out (Logen 2026-11-19: keep our player, add the
 /// missing bits). Views in Views/VideoPlayer/VideoExtraControls.swift.
 enum VideoPlayerControls {
     /// Speeds offered, in menu order.
@@ -27,4 +27,60 @@ enum VideoPlayerControls {
     /// A live stream has no speed or skip: it plays at the broadcast's edge.
     static func showsSpeedAndSkip(isLive: Bool) -> Bool { !isLive }
 
+    /// A live stream has no scrubber or times, which were dead and read
+    /// 0:00: a LIVE badge stands there instead (Logen 2026-12-05).
+    static func showsTimeline(isLive: Bool) -> Bool { !isLive }
+
+    // MARK: Swipe to seek (Logen 2026-12-05, RESEARCH/NV_VIDEO_CONTROLS_2026_12_05.md)
+
+    enum SwipeSeekMode: Equatable {
+        /// Nothing pages sideways here (Reels, a single video, the Mac's
+        /// sheet): a plain sideways swipe seeks.
+        case plain
+        /// A sideways swipe pages: hold first, then slide to seek, so a
+        /// quick swipe still turns the page.
+        case holdThenSlide
+        /// A live stream, or a zoomed-in clip whose drag pans.
+        case off
+    }
+
+    static func swipeSeekMode(isLive: Bool, canPage: Bool, zoomed: Bool) -> SwipeSeekMode {
+        if isLive || zoomed { return .off }
+        return canPage ? .holdThenSlide : .plain
+    }
+
+    /// How long a finger rests before a slide seeks instead of paging.
+    static let swipeSeekHold: Double = 0.3
+
+    /// Seconds one full-width swipe moves. A shorter clip spans the width.
+    static let swipeSeekFullWidth: Double = 90
+
+    /// Where a sideways slide of `dx` points on a `width`-wide video lands,
+    /// from where the clip was when the slide began.
+    static func swipeSeekTarget(start: Double, dx: Double, width: Double, duration: Double?) -> Double {
+        guard width > 0, dx.isFinite else { return skipTarget(current: start, by: 0, duration: duration) }
+        var span = swipeSeekFullWidth
+        if let duration, duration.isFinite, duration > 0 { span = min(span, duration) }
+        return skipTarget(current: start, by: dx / width * span, duration: duration)
+    }
+
+    /// "+0:12", "−1:12": how far the slide moves.
+    static func seekDeltaLabel(from start: Double, to target: Double) -> String {
+        let delta = (target.isFinite ? target : 0) - (start.isFinite ? start : 0)
+        return (delta < 0 ? "−" : "+") + clock(abs(delta))
+    }
+
+    /// "0:42 / 1:03", or "0:42" while the length is unknown.
+    static func seekPositionLabel(_ target: Double, duration: Double?) -> String {
+        guard let duration, duration.isFinite, duration > 0 else { return clock(target) }
+        return clock(target) + " / " + clock(duration)
+    }
+
+    /// "0:42", "1:02:05".
+    static func clock(_ seconds: Double) -> String {
+        guard seconds.isFinite, seconds >= 0 else { return "0:00" }
+        let total = Int(seconds.rounded(.down))
+        let h = total / 3600, m = total % 3600 / 60, s = total % 60
+        return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%d:%02d", m, s)
+    }
 }

@@ -25,6 +25,55 @@ final class VideoPlayerControlsTests: XCTestCase {
         XCTAssertTrue(VideoPlayerControls.showsSpeedAndSkip(isLive: false))
     }
 
+    /// Logen 2026-12-05: the jumps stay 10 s.
+    func testJumpsStayTenSeconds() {
+        XCTAssertEqual(VideoPlayerControls.skipSeconds, 10)
+    }
+
+    /// Rule 1: where nothing pages, a plain sideways swipe seeks. Rule 2:
+    /// where a pager is, hold then slide. A live stream and a zoomed-in
+    /// clip get no seek gesture.
+    func testSwipeSeekModeByPlace() {
+        XCTAssertEqual(VideoPlayerControls.swipeSeekMode(isLive: false, canPage: false, zoomed: false), .plain)
+        XCTAssertEqual(VideoPlayerControls.swipeSeekMode(isLive: false, canPage: true, zoomed: false), .holdThenSlide)
+        XCTAssertEqual(VideoPlayerControls.swipeSeekMode(isLive: true, canPage: false, zoomed: false), .off)
+        XCTAssertEqual(VideoPlayerControls.swipeSeekMode(isLive: true, canPage: true, zoomed: false), .off)
+        XCTAssertEqual(VideoPlayerControls.swipeSeekMode(isLive: false, canPage: false, zoomed: true), .off, "a drag pans")
+        XCTAssertEqual(VideoPlayerControls.swipeSeekHold, 0.3)
+    }
+
+    /// A full-width swipe moves 90 s, or the whole clip when it is shorter,
+    /// and never lands outside the clip.
+    func testSwipeSeekTarget() {
+        let t = VideoPlayerControls.swipeSeekTarget
+        XCTAssertEqual(t(30, 200, 400, 600), 75, "half the width = 45 s")
+        XCTAssertEqual(t(30, -100, 400, 600), 7.5)
+        XCTAssertEqual(t(30, -400, 400, 600), 0, "not before the start")
+        XCTAssertEqual(t(5, 100, 400, 20), 10, "a 20 s clip spans the width")
+        XCTAssertEqual(t(5, 400, 400, 20), 20, "not past the end")
+        XCTAssertEqual(t(5, 400, 400, nil), 95, "length unknown: 90 s")
+        XCTAssertEqual(t(5, 400, 0, 60), 5, "no width, no move")
+        XCTAssertEqual(t(.nan, 200, 400, .nan), 45)
+    }
+
+    /// The pill while sliding: how far, then where it lands of how long.
+    func testSwipeSeekLabels() {
+        XCTAssertEqual(VideoPlayerControls.seekDeltaLabel(from: 30, to: 42), "+0:12")
+        XCTAssertEqual(VideoPlayerControls.seekDeltaLabel(from: 75, to: 3), "−1:12")
+        XCTAssertEqual(VideoPlayerControls.seekDeltaLabel(from: 10, to: 10), "+0:00")
+        XCTAssertEqual(VideoPlayerControls.seekPositionLabel(42, duration: 63), "0:42 / 1:03")
+        XCTAssertEqual(VideoPlayerControls.seekPositionLabel(42, duration: nil), "0:42")
+        XCTAssertEqual(VideoPlayerControls.clock(3725), "1:02:05")
+        XCTAssertEqual(VideoPlayerControls.clock(.nan), "0:00")
+    }
+
+    /// A live stream shows a LIVE badge where the time and the dead
+    /// scrubber were.
+    func testLiveHidesTheTimeline() {
+        XCTAssertFalse(VideoPlayerControls.showsTimeline(isLive: true))
+        XCTAssertTrue(VideoPlayerControls.showsTimeline(isLive: false))
+    }
+
     /// The music player stands aside while a clip holds the lock screen, and
     /// the shared player goes back to 1× wherever full screen lets it go.
     func testLockScreenHandOffAndSpeedReset() throws {
