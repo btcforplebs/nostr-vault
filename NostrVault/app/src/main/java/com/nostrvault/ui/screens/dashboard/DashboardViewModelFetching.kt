@@ -95,11 +95,8 @@ import com.nostrvault.ui.screens.dashboard.DashboardViewModel.Companion.TAG
         return urls
     }
 
-    internal fun DashboardViewModel.resolveWhitelistedHexPubkeys(): Set<String> {
-        return configStore.config.value.whitelistedNpubs
-            ?.mapNotNull { nostrService.npubToHex(it) }
-            ?.toSet() ?: emptySet()
-    }
+    internal fun DashboardViewModel.resolveWhitelistedHexPubkeys(): Set<String> =
+        whitelistHex.of(configStore.config.value.whitelistedNpubs)
 
     /**
      * Query a relay endpoint, collecting events until EOSE or timeout.

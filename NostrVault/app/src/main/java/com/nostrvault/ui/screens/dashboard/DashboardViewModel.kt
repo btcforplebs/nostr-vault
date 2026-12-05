@@ -718,6 +718,9 @@ class DashboardViewModel @Inject constructor(
         nostrService.reportEvent(noteId, pubkey, reason, description.ifBlank { null })
     }
 
+    /** The whitelist's hex keys, decoded once per whitelist (V-D16). */
+    internal val whitelistHex = DecodedNpubs { nostrService.npubToHex(it) }
+
     fun isWhitelisted(pubkey: String): Boolean =
         resolveWhitelistedHexPubkeys().contains(pubkey)
 
