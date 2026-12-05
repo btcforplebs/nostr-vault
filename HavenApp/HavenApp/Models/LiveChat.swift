@@ -55,10 +55,15 @@ enum LiveChat {
     /// beats any list of ours — but only 6 of those 19 streams published one,
     /// so it cannot be the only rung.
     static func chatRelays(streamRelays: [String], userRelays: [String], limit: Int = 5) -> [String] {
+        distinctRelays(streamRelays + defaultChatRelays + userRelays + [streamRelay], limit: limit)
+    }
+
+    /// `candidates` opened as relays, each once, in order, at most `limit`.
+    private static func distinctRelays(_ candidates: [String], limit: Int) -> [String] {
         var ordered: [String] = []
         var seen = Set<String>()
 
-        for candidate in streamRelays + defaultChatRelays + userRelays + [streamRelay] {
+        for candidate in candidates {
             guard let normalized = normalizedRelay(candidate) else { continue }
             // Hosts advertise both `wss://nos.lol` and `wss://nos.lol/`; without
             // folding those together we open two sockets to the same relay and
@@ -70,6 +75,23 @@ enum LiveChat {
             if ordered.count == limit { break }
         }
         return ordered
+    }
+
+    /// Where a stream's chat is read: the stream's own relays and the two
+    /// fallbacks (`defaultChatRelays`), not the feed relays. Each read socket
+    /// asks for the same 100-line backlog, so the feed relays only cost
+    /// sockets (P9-5: a stream naming 2 relays read from 5; Android #3111).
+    static func chatReadRelays(streamRelays: [String], limit: Int = 5) -> [String] {
+        distinctRelays(streamRelays + defaultChatRelays, limit: limit)
+    }
+
+    /// Where a chat line goes besides the read sockets: the rest of what
+    /// `chatRelays` names, so sends reach the same relays as before the read
+    /// cap.
+    static func chatSendOnlyRelays(streamRelays: [String], userRelays: [String], limit: Int = 5) -> [String] {
+        let reads = Set(chatReadRelays(streamRelays: streamRelays, limit: limit).map { $0.lowercased() })
+        return chatRelays(streamRelays: streamRelays, userRelays: userRelays, limit: limit)
+            .filter { !reads.contains($0.lowercased()) }
     }
 
     /// A relay URL we can open, with the trailing slash folded away, or nil.

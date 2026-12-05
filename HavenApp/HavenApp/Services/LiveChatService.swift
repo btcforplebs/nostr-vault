@@ -164,22 +164,9 @@ final class LiveChatService: ObservableObject {
             client.send(text: payload)
             reached = true
         }
-        if !reached {
-            for url in Self.relayURLs(for: stream) {
-                let client = WebSocketClient()
-                client.isTemporary = true
-                client.$connectionState
-                    .receive(on: DispatchQueue.main)
-                    .sink { state in
-                        if state == .connected {
-                            client.send(text: payload)
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { client.disconnect() }
-                        }
-                    }
-                    .store(in: &cancellables)
-                client.connect(url: url)
-            }
-        }
+        if !reached { sendOnce(payload, to: Self.relayURLs(for: stream)) }
+        // The feed relays are no longer read (P9-5); the line still goes there.
+        sendOnce(payload, to: Self.sendOnlyRelayURLs(for: stream))
 
         _ = FeedService.shared.sendToLocalRelay(payload)
 
@@ -204,12 +191,37 @@ final class LiveChatService: ObservableObject {
 
     // MARK: - Private
 
-    /// The stream's own answer first, then the relays that actually carry live
-    /// chat. Reaching for the documented relay first shows an empty room.
+    /// Where the chat is read: the stream's own answer first, then the two
+    /// relays that actually carry live chat. Reaching for the documented
+    /// relay first shows an empty room. The feed relays are not read (P9-5).
     private static func relayURLs(for stream: LiveStream) -> [URL] {
-        LiveChat.chatRelays(streamRelays: stream.chatRelays,
-                            userRelays: ConfigService.shared.config.activeFeedRelays)
+        LiveChat.chatReadRelays(streamRelays: stream.chatRelays).compactMap { URL(string: $0) }
+    }
+
+    /// Where a line is sent besides the read sockets: the feed relays the
+    /// chat used to read too, so sends reach the same relays as before.
+    private static func sendOnlyRelayURLs(for stream: LiveStream) -> [URL] {
+        LiveChat.chatSendOnlyRelays(streamRelays: stream.chatRelays,
+                                    userRelays: ConfigService.shared.config.activeFeedRelays)
             .compactMap { URL(string: $0) }
+    }
+
+    /// Sends `payload` once to each of `urls` on a short-lived socket.
+    private func sendOnce(_ payload: String, to urls: [URL]) {
+        for url in urls {
+            let client = WebSocketClient()
+            client.isTemporary = true
+            client.$connectionState
+                .receive(on: DispatchQueue.main)
+                .sink { state in
+                    if state == .connected {
+                        client.send(text: payload)
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { client.disconnect() }
+                    }
+                }
+                .store(in: &cancellables)
+            client.connect(url: url)
+        }
     }
 
     /// Runs on `verifyQueue`. A row only exists if its event is signed by the
