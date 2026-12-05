@@ -13,7 +13,7 @@ import kotlinx.coroutines.withContext
  * iOS NostrService+VaultDirectRead): the same filters as the socket, through
  * the same per-event path (processVaultEvent), so the lists, dots and zap
  * checks read them as before. Every read takes the whole window, so a note
- * stored late shows too. Not ready: nothing happens here and the socket reads
+ * stored late shows too; with rows held, an unchanged store answers nothing. Not ready: nothing happens here and the socket reads
  * as it always did.
  */
 internal suspend fun DashboardViewModel.readVaultFromStore() = storeReadMutex.withLock {
@@ -24,8 +24,19 @@ internal suspend fun DashboardViewModel.readVaultFromStore() = storeReadMutex.wi
     // The whole window every time (Logen 11-14): a note stored late, dated
     // before the newest held, must show as soon as the store has it.
     val filters = vaultFilters(buildAuthorSet(), owner, "", "")
-    val rows = withContext(Dispatchers.IO) { VaultStoreRead.query(filters) } ?: return@withLock
+    // Held rows: asked only if the store changed since their read (V-D13). Rows already
+    // seen are dropped by processVaultEvent anyway, so an unchanged store has nothing to add.
+    val held = allEventsMutex.withLock { allEvents.isNotEmpty() }
+    val answer = withContext(Dispatchers.IO) {
+        VaultStoreRead.queryIfChanged(filters, storeSince.takeIf { held })
+    } ?: return@withLock
     if (epoch != storeEpoch.get() || nostrService.activeHexPubkey.lowercase() != owner) return@withLock
+    if (answer.unchanged) {
+        storeAnswered = owner
+        _notesHasLoadedOnce.value = true
+        return@withLock
+    }
+    val rows = answer.rows
     withContext(Dispatchers.IO) {
         for (row in rows) {
             try {

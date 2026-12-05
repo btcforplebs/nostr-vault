@@ -321,6 +321,8 @@ class DashboardViewModel @Inject constructor(
     @Volatile internal var storeAnswered: String = ""
     /** Bumped on an account switch: a store read still running for the old account is dropped. */
     internal val storeEpoch = java.util.concurrent.atomic.AtomicInteger(0)
+    /** The store's version at the last whole store read, so an unchanged store is not read again (V-D13). */
+    internal val storeSince = com.nostrvault.relay.VaultStoreRead.Since()
     /** One store read at a time; a call during a read waits and reads again after it. */
     internal val storeReadMutex = Mutex()
     internal val seenIds = ConcurrentHashMap.newKeySet<String>()
@@ -522,6 +524,7 @@ class DashboardViewModel @Inject constructor(
     private fun resetForAccountSwitch() {
         disconnectFromLocalRelay()
         storeEpoch.incrementAndGet()
+        storeSince.forget()
         storeAnswered = ""
         viewModelScope.launch {
             allEventsMutex.withLock { allEvents.clear() }

@@ -40,18 +40,57 @@ object VaultStoreRead {
      * objects), newest first, one per id; null when the store can't answer.
      * Blocking: call off the main thread.
      */
-    fun query(filters: List<String>): List<JsonObject>? {
+    fun query(filters: List<String>): List<JsonObject>? = queryIfChanged(filters, null)?.rows
+
+    /** A read's rows, and whether the store said it is unchanged since [Since]'s last answer (no rows then). */
+    data class Answer(val rows: List<JsonObject>, val unchanged: Boolean)
+
+    /**
+     * [query], skipped when the store and its read rules are as they were for
+     * [since]'s last answer to these filters (V-D11/V-D13): the engine then
+     * answers "unchanged" with no rows, so a Vault entry or tick with nothing
+     * new costs no read, encode or parse. Anything stored since, even dated
+     * before the newest held, makes the read whole again (Logen 11-14). More
+     * than [MAX_FILTERS] filters always read whole.
+     */
+    fun queryIfChanged(filters: List<String>, since: Since?): Answer? {
         if (!HavenBridge.isLoaded || filters.isEmpty()) return null
+        val single = filters.size <= MAX_FILTERS
+        val key = request(filters)
+        val ifNot = if (single) since?.versionFor(key) else null
         val answers = filters.chunked(MAX_FILTERS).map { chunk ->
             val answer = try {
-                queryVaultNative(request(chunk).toByteArray(Charsets.UTF_8))
+                queryVaultNative(request(chunk, ifNot).toByteArray(Charsets.UTF_8))
             } catch (e: UnsatisfiedLinkError) {
                 Log.w(TAG, "QueryVaultC unavailable: ${e.message}")
                 null
             } ?: return null
-            events(answer.toString(Charsets.UTF_8)) ?: return null
+            parse(answer.toString(Charsets.UTF_8)) ?: return null
         }
-        return merge(answers)
+        if (single) since?.answered(key, answers.single().version)
+        if (single && answers.single().unchanged) return Answer(emptyList(), unchanged = true)
+        return Answer(merge(answers.map { it.events }), unchanged = false)
+    }
+
+    /**
+     * The version of one caller's last whole answer, per filters. [forget] when
+     * the caller drops what it held (an account switch), so its next read is whole.
+     */
+    class Since {
+        private var key: String? = null
+        private var version: String? = null
+
+        @Synchronized internal fun versionFor(key: String): String? = version.takeIf { this.key == key }
+
+        @Synchronized internal fun answered(key: String, version: String?) {
+            this.key = key
+            this.version = version
+        }
+
+        @Synchronized fun forget() {
+            key = null
+            version = null
+        }
     }
 
     /** One list from each call's answer: one event per id, newest first. */
@@ -64,16 +103,26 @@ object VaultStoreRead {
         return byId.values.sortedByDescending { (it["created_at"] as? JsonPrimitive)?.longOrNull ?: 0L }
     }
 
-    /** QueryVaultC's request for [filters]. */
-    internal fun request(filters: List<String>): String = filters.joinToString(",", "{\"filters\":[", "]}")
+    /** QueryVaultC's request for [filters], answered "unchanged" when the store is still at [ifNot]. */
+    internal fun request(filters: List<String>, ifNot: String? = null): String =
+        filters.joinToString(",", "{\"filters\":[", "]") +
+            (ifNot?.let { ",\"if_not\":" + kotlinx.serialization.json.JsonPrimitive(it) } ?: "") + "}"
 
-    /** The events in QueryVaultC's [answer]; null for an error ("vault read not ready" too) or a bad answer. */
-    internal fun events(answer: String): List<JsonObject>? {
+    /** One QueryVaultC answer: its events, the store's version, and whether it was unchanged. */
+    internal data class Parsed(val events: List<JsonObject>, val version: String?, val unchanged: Boolean)
+
+    /** QueryVaultC's [answer]; null for an error ("vault read not ready" too) or a bad answer. */
+    internal fun parse(answer: String): Parsed? {
         val obj = runCatching { json.parseToJsonElement(answer) as? JsonObject }.getOrNull() ?: return null
         if (obj["error"] != null) return null
         val events = obj["events"] as? JsonArray ?: return null
-        return events.mapNotNull { it as? JsonObject }
+        val version = (obj["version"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotEmpty() }
+        val unchanged = (obj["unchanged"] as? JsonPrimitive)?.contentOrNull == "true"
+        return Parsed(events.mapNotNull { it as? JsonObject }, version, unchanged && version != null)
     }
+
+    /** The events in QueryVaultC's [answer]; null for an error ("vault read not ready" too) or a bad answer. */
+    internal fun events(answer: String): List<JsonObject>? = parse(answer)?.events
 
     /** Deletes the saved Vault screens of earlier builds. Blocking. */
     fun removeOldSavedScreens(appSupportDir: File) {

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"sort"
 	"sync/atomic"
 	"time"
@@ -39,33 +40,84 @@ const (
 
 type vaultReadRequest struct {
 	Filters []nostr.Filter `json:"filters"`
+	// IfNot: the Version of the caller's last answer for these filters. When
+	// the stores and the read rules are as they were then, the answer is
+	// Unchanged with no events (V-D11/V-D13: a Vault tab entry or tick re-read
+	// the whole window every time).
+	IfNot string `json:"if_not,omitempty"`
 }
 
 type vaultReadAnswer struct {
-	Events []*nostr.Event `json:"events"`
-	Error  string         `json:"error,omitempty"`
+	Events    []*nostr.Event `json:"events"`
+	Version   string         `json:"version,omitempty"`
+	Unchanged bool           `json:"unchanged,omitempty"`
+	Error     string         `json:"error,omitempty"`
+}
+
+// vaultReadVersion names the state a read sees: which outbox and inbox are
+// open, how many writes each has finished, and the rules that hide rows
+// (owner, blocks, accounts, brought-over). Taken before the read, so a write
+// landing during it moves the next version and that read is whole again.
+// Empty (never matched) when a store is not gated, which counts no writes.
+func vaultReadVersion(out, in DBBackend) string {
+	o, ok1 := out.(*gatedDB)
+	i, ok2 := in.(*gatedDB)
+	if !ok1 || !ok2 {
+		return ""
+	}
+	h := fnv.New64a()
+	add := func(parts ...string) {
+		for _, p := range parts {
+			h.Write([]byte(p))
+			h.Write([]byte{0})
+		}
+	}
+	sorted := func(m map[string]struct{}) []string {
+		out := make([]string, 0, len(m))
+		for k := range m {
+			out = append(out, k)
+		}
+		sort.Strings(out)
+		return out
+	}
+	add(config.OwnerPubKey, "|wl")
+	add(sorted(whitelist())...)
+	add("|bl")
+	bl := blacklistedPubkeys()
+	sort.Strings(bl)
+	add(bl...)
+	add("|ab")
+	blocks := accountBlocks()
+	accounts := make([]string, 0, len(blocks))
+	for a := range blocks {
+		accounts = append(accounts, a)
+	}
+	sort.Strings(accounts)
+	for _, a := range accounts {
+		add(a, ":")
+		add(sorted(blocks[a])...)
+	}
+	add("|br")
+	add(sorted(broughtAccounts())...)
+	return fmt.Sprintf("%p.%d.%p.%d.%x", o, o.changes.Load(), i, i.changes.Load(), h.Sum64())
 }
 
 type vaultQuery func(context.Context, nostr.Filter) (chan *nostr.Event, error)
 
-// vaultReadQueries: the outbox and inbox reads with the socket's read rules,
-// or not ready.
-func vaultReadQueries() (outbox, inbox vaultQuery, closing func() bool, err error) {
+// vaultReadStores: the open outbox and inbox the read asks (vaultQueriesFor
+// adds the socket's read rules), or not ready.
+func vaultReadStores() (out, in DBBackend, err error) {
 	c := relayLC.current.Load()
 	if c == nil || c.server == nil { // server == nil: import cycle
-		return nil, nil, nil, errVaultReadNotReady
+		return nil, nil, errVaultReadNotReady
 	}
 	dbMu.Lock()
-	out, in := outboxDB, inboxDB
+	out, in = outboxDB, inboxDB
 	dbMu.Unlock()
-	if out == nil || in == nil {
-		return nil, nil, nil, errVaultReadNotReady
+	if out == nil || in == nil || storeClosing(out) || storeClosing(in) {
+		return nil, nil, errVaultReadNotReady
 	}
-	outbox, inbox, closing = vaultQueriesFor(out, in)
-	if closing() {
-		return nil, nil, nil, errVaultReadNotReady
-	}
-	return outbox, inbox, closing, nil
+	return out, in, nil
 }
 
 // vaultQueriesFor wraps the two stores in the socket's read rules for /
@@ -132,7 +184,7 @@ func queryVault(requestJSON string) []byte {
 	if err := json.Unmarshal([]byte(requestJSON), &req); err != nil {
 		return answer(vaultReadAnswer{Error: "vault read: " + err.Error()})
 	}
-	outbox, inbox, closing, err := vaultReadQueries()
+	out, in, err := vaultReadStores()
 	if err != nil {
 		return answer(vaultReadAnswer{Error: err.Error()})
 	}
@@ -142,18 +194,15 @@ func queryVault(requestJSON string) []byte {
 	}
 	ctx, cancel := context.WithTimeout(c.ctx, vaultReadTimeout)
 	defer cancel()
-	events, err := readVault(ctx, req, outbox, inbox, closing)
+	a, err := readVaultIfChanged(ctx, req, out, in)
 	if err != nil {
 		return answer(vaultReadAnswer{Error: err.Error()})
 	}
-	if events == nil {
-		events = []*nostr.Event{}
-	}
-	marks := vaultReadMarks.Add(1) <= 2 // the launch's first reads only
+	marks := !a.Unchanged && vaultReadMarks.Add(1) <= 2 // the launch's first reads only
 	if marks {
-		startupMark(fmt.Sprintf("vault query read %d", len(events)))
+		startupMark(fmt.Sprintf("vault query read %d", len(a.Events)))
 	}
-	b, err := json.Marshal(vaultReadAnswer{Events: events})
+	b, err := json.Marshal(a)
 	if err != nil {
 		return answer(vaultReadAnswer{Error: err.Error()})
 	}
@@ -163,6 +212,24 @@ func queryVault(requestJSON string) []byte {
 		startupMark(fmt.Sprintf("vault query encoded %d KB", len(b)/1024))
 	}
 	return b
+}
+
+// readVaultIfChanged reads [req] from [out] and [in], or answers Unchanged
+// when req.IfNot is the version they are still at.
+func readVaultIfChanged(ctx context.Context, req vaultReadRequest, out, in DBBackend) (vaultReadAnswer, error) {
+	version := vaultReadVersion(out, in)
+	if version != "" && req.IfNot == version {
+		return vaultReadAnswer{Events: []*nostr.Event{}, Version: version, Unchanged: true}, nil
+	}
+	outbox, inbox, closing := vaultQueriesFor(out, in)
+	events, err := readVault(ctx, req, outbox, inbox, closing)
+	if err != nil {
+		return vaultReadAnswer{}, err
+	}
+	if events == nil {
+		events = []*nostr.Event{}
+	}
+	return vaultReadAnswer{Events: events, Version: version}, nil
 }
 
 // vaultReadMarks counts reads, so only the launch's first ones log marks.

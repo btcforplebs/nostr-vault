@@ -283,6 +283,9 @@ class VaultActivityViewModel @Inject constructor(
 
     private var otherJob: Job? = null
 
+    /** The store's version at the last whole refresh read, so an unchanged store is not read again (V-D11). */
+    private val storeSince = VaultStoreRead.Since()
+
     /** Each other account's events, held across reads and account switches (VaultOtherAccounts). */
     private val otherEvents = HashMap<String, Map<String, VaultActivity.Event>>()
     private val otherEventsMutex = Mutex()
@@ -336,6 +339,7 @@ class VaultActivityViewModel @Inject constructor(
             configStore.accountSwitches.collect {
                 generation++
                 eventsMutex.withLock { events.clear() }
+                storeSince.forget()
                 noOlder = false
                 _lines.value = emptyList()
                 _outsideLines.value = emptyList()
@@ -413,7 +417,9 @@ class VaultActivityViewModel @Inject constructor(
         try {
             // The Mac relay's read runs beside the queue, so a slow Mac never
             // holds the next refresh (an account switch's) behind it.
-            read(filters.socket, storeFilters = filters.store, macAside = { settleNews(asked, owner) }) { release() }
+            // Held rows: the store is asked only if it changed since their read (V-D11).
+            val held = eventsMutex.withLock { events.isNotEmpty() }
+            read(filters.socket, storeFilters = filters.store, since = storeSince.takeIf { held }, macAside = { settleNews(asked, owner) }) { release() }
         } finally {
             release()
             settleNews(asked, owner)
@@ -459,15 +465,17 @@ class VaultActivityViewModel @Inject constructor(
      * once the store's rows are kept. With [macAside] the Mac relay's read
      * runs on its own and [macAside] after it; otherwise it is waited for.
      * Returns how many events were new (the Mac's only when waited for).
+     * With [since] the store answers nothing when it is unchanged since then.
      */
     private suspend fun read(
         filters: List<String>,
         storeFilters: List<String> = filters,
+        since: VaultStoreRead.Since? = null,
         macAside: (suspend () -> Unit)? = null,
         storeDone: suspend () -> Unit = {},
     ): Int {
         val gen = generation
-        val stored = withContext(Dispatchers.IO) { VaultStoreRead.query(storeFilters) }
+        val stored = withContext(Dispatchers.IO) { VaultStoreRead.queryIfChanged(storeFilters, since) }?.rows
             ?: return fetch(filters, relays())
         com.nostrvault.relay.StartupMarks.markOnce("vault store read", "vault store read ${stored.size}")
         val added = keep(stored, gen)
