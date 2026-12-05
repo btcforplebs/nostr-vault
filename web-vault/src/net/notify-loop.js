@@ -1,0 +1,75 @@
+// The notify watch's loop (useNotifyWatch), outside the hook so it can be driven without a page.
+import { receiptTrust } from "./zaps.js"
+import { fetchInbound, fetchFollowerLists, readInbound, readOwn, readLists, keepLists, mergeLists, clampSince } from "./vault-lists.js"
+import { readSeen, onSeen } from "./vault-new.js"
+import { getProfile, fetchProfiles } from "./profiles.js"
+import { getBlocks } from "./blocks.js"
+import {
+  pollDelay, pollOnReturn, notifyOn, permission, readMark, writeMark, readSince, unreadFrom, vaultLines, unreadLines, titleWith, noticesFor, lookingAtVault,
+  setVaultUnread,
+} from "./notify-watch.js"
+import { readTypes, lineWanted } from "./notify-prefs.js"
+import { showNotice, listenNoticeClicks } from "./notify-show.js"
+import { uniq } from "./pool.js"
+
+const nameOf = pk => getProfile(pk)?.name ?? ""
+
+/** Starts the watch for `me` on `relays`. `live.current` is the app's ctx (vault, account), `network.current` the
+ *  Vault list's network. -> stop() */
+export function startNotifyWatch({ me, relays, live, network }) {
+  const base = document.title.replace(/^\(\d+\+?\) /, "")
+  let stopped = false, timer = null, lines = [], polling = false, lastPoll = 0
+  let mark = readMark(me)
+  const since = readSince(me)
+  const from = () => unreadFrom(readSeen(me)?.activity ?? 0, since)
+  const show = () => { const n = unreadLines(lines, from()).length; setVaultUnread(n); document.title = titleWith(n, base) }
+  const rebuild = async () => {
+    const { vault } = live.current
+    const [inbound, own] = await Promise.all([readInbound(vault, me).catch(() => []), readOwn(vault, me).catch(() => [])])
+    lines = vaultLines({ inbound, own, lists: readLists(me), me, blocked: getBlocks().pubkey === me ? getBlocks().blocked : new Set(), trusted: network.current })
+    show()
+  }
+  const raise = async () => {
+    const seenAt = from()
+    const fresh = lines.filter(r => r.created_at > mark && r.created_at > seenAt)
+    if (!fresh.length) return
+    // Names for the text, the faces' profiles the list will draw anyway.
+    await fetchProfiles(live.current.vault, uniq(fresh.flatMap(r => r.actors.slice(0, 2))), relays).catch(() => {})
+    const types = readTypes()
+    const out = noticesFor(lines, { mark, seenAt, nameOf, wanted: kind => lineWanted(kind, types) })
+    mark = out.mark
+    writeMark(me, mark)
+    if (!notifyOn() || permission() !== "granted" || lookingAtVault()) return
+    for (const n of out.notices) await showNotice(n)
+  }
+  const poll = async () => {
+    if (stopped || polling) return
+    polling = true
+    lastPoll = Date.now()
+    const { vault } = live.current
+    const after = clampSince(Math.max(0, mark - 60))
+    if (navigator.onLine !== false) {
+      await Promise.allSettled([
+        fetchInbound(vault, me, relays, { since: after, limit: 100, trust: receiptTrust(live.current) }),
+        fetchFollowerLists(me, relays, { since: after, limit: 100, on: fresh => keepLists(me, mergeLists(readLists(me), fresh, me)) }),
+      ])
+    }
+    if (stopped) return
+    await rebuild().catch(() => {})
+    await raise().catch(() => {})
+    polling = false
+    if (!stopped) timer = setTimeout(poll, pollDelay(document.visibilityState === "hidden"))
+  }
+  const back = () => {
+    if (document.visibilityState !== "visible" || !pollOnReturn({ polling, lastPoll })) return
+    clearTimeout(timer)
+    poll()
+  }
+  document.addEventListener("visibilitychange", back)
+  rebuild().catch(() => {}).then(poll)
+  // A look at the Vault list moves its seen mark: the title's count follows at once.
+  const offSeen = onSeen(show)
+  const offClicks = listenNoticeClicks()
+  addEventListener("hashchange", show)
+  return () => { stopped = true; clearTimeout(timer); document.removeEventListener("visibilitychange", back); offSeen(); offClicks(); setVaultUnread(0); removeEventListener("hashchange", show); document.title = base }
+}
