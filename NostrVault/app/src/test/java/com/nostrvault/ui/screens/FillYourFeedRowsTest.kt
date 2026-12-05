@@ -86,6 +86,38 @@ class FillYourFeedRowsTest {
         assertEquals(listOf(mixed, strangersOnly), rest)
     }
 
+    // NU11: someone followed after their posts came in moved below the strangers on iPhone only.
+    @Test
+    fun screenedAJustFollowedPersonsRowsMoveBelowTheStrangers() {
+        val follows = listOf(note("f1", "friend", 50))
+        val others = listOf(note("s1", "stranger", 40), note("j1", "jordan", 30), note("s2", "stranger2", 20))
+        val (top, rest) = FillYourFeedRows.split(follows, others, setOf("friend", "JORDAN"), screened = true, filling = false)
+        assertEquals(listOf("f1", "j1"), top.map { it.id })
+        assertEquals(listOf("s1", "s2"), rest.map { it.id })
+    }
+
+    @Test
+    fun fillingTheMovedRowsKeepTheTwoPostCap() {
+        val follows = listOf(note("j1", "jordan", 50), note("j2", "jordan", 40))
+        val others = listOf(note("j3", "jordan", 30), note("s1", "stranger", 20))
+        val (top, rest) = FillYourFeedRows.split(follows, others, setOf("jordan"), screened = true, filling = true)
+        assertEquals(listOf("j1", "j2"), top.map { it.id })
+        assertEquals(listOf("s1"), rest.map { it.id })
+    }
+
+    @Test
+    fun underTheWebOfTrustTheGroupsAreDrawnAsTheyAre() {
+        val others = listOf(note("j1", "jordan", 30))
+        val (top, rest) = FillYourFeedRows.split(emptyList(), others, setOf("jordan"), screened = false, filling = false)
+        assertTrue(top.isEmpty())
+        assertEquals(listOf("j1"), rest.map { it.id })
+    }
+
+    @Test
+    fun aMovedRowGetsANewKey() {
+        assertTrue(FillYourFeedRows.followsKey("j1") != "j1")
+    }
+
     @Test
     fun underTheWebOfTrustAnyFollowLiftsTheCard() {
         val mixed = listOf("s1", "f1")
