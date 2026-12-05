@@ -73,3 +73,25 @@ class LiveChatEntryTest {
         assertEquals(false, LiveChatService.animatesScroll(76, 70))
     }
 }
+
+/** A line every relay sends again is not signature-checked again: dedupe comes first. */
+class LiveChatDedupeFirstTest {
+    private val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+    private val id = "a".repeat(64)
+    private val pk = "b".repeat(64)
+    private fun raw() = """["EVENT","s",{"id":"$id","pubkey":"$pk","created_at":100,"kind":1311,"tags":[],"content":"hi","sig":"${"c".repeat(128)}"}]"""
+
+    @Test fun `a line already shown is dropped before its signature is checked`() {
+        var verified = 0
+        val e = parseChatEntry(raw(), "s", json, seen = { it == id }) { verified++; true }
+        org.junit.Assert.assertNull(e)
+        org.junit.Assert.assertEquals(0, verified)
+    }
+
+    @Test fun `a new line is still checked`() {
+        var verified = 0
+        val e = parseChatEntry(raw(), "s", json, seen = { false }) { verified++; true }
+        org.junit.Assert.assertEquals(id, e?.id)
+        org.junit.Assert.assertEquals(1, verified)
+    }
+}
