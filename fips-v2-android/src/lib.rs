@@ -293,11 +293,6 @@ fn state() -> std::sync::MutexGuard<'static, Option<Running>> {
     STATE.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// How long an offer stays valid and how long we wait for its answer. Upstream
-/// defaults to 120 s, which is also how long a missed offer stalls a connect
-/// (the glare path drops the peer's offer while ours goes unanswered).
-const SIGNAL_TTL_SECS: u64 = 30;
-
 pub const ERR_CONFIG: i32 = -1;
 pub const ERR_UNSUPPORTED: i32 = -2;
 pub const ERR_NOT_RUNNING: i32 = -3;
@@ -393,8 +388,7 @@ fn config_yaml(opts: &StartOptions) -> Result<Zeroizing<String>> {
       advertise: true
       policy: configured_only
       share_local_candidates: {lan}
-{lan_ips}      signal_ttl_secs: {SIGNAL_TTL_SECS}
-{relays}dns:
+{lan_ips}{relays}dns:
   enabled: false
 transports:
   udp:
@@ -1175,7 +1169,6 @@ mod tests {
             let yaml = config_yaml(&opts).unwrap();
             let cfg: Config = serde_yaml::from_str(&yaml).expect("parses");
             assert!(!cfg.node.control.enabled);
-            assert_eq!(cfg.node.rendezvous.nostr.signal_ttl_secs, SIGNAL_TTL_SECS);
             assert!(cfg.node.leaf_only, "a phone must never carry other nodes' traffic");
             // Upstream's 128 on purpose: npubs are free, so a low cap lets a
             // handful of strangers hold every slot and lock the owner's own
