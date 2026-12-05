@@ -200,7 +200,15 @@ struct RevealKeySheetView: View {
             revealedNsec = nsec
             // Never lock with the reveal field: a plaintext owner key reveals for
             // any password, so it was never checked (Tron, PR 1658).
-            keptLockedKey = LockedKeyExport.kept(stored)
+            // A key kept in an older layout is re-sealed in the standard one,
+            // so the copy opens in other apps (Tron, PR 3112).
+            keptLockedKey = LockedKeyExport.forCopy(stored) {
+                let fresh = try NIP49Service.encrypt(nsec: nsec, password: password)
+                guard try NIP49Service.decrypt(ncryptsec: fresh, password: password) == nsec else {
+                    throw NIP49Service.NIP49Error.encodingFailed
+                }
+                return fresh
+            }
         } catch {
             errorMessage = "Incorrect password or decryption failed"
         }
