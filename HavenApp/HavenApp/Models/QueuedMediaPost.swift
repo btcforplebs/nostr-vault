@@ -163,6 +163,16 @@ enum PostingAccount {
         return resolve(active: active, owner: owner)
     }
 
+    /// The account an open composer now writes as, when a switch moved it
+    /// off the one it showed (`old` and `new` are the active npub before and
+    /// after, "" = owner); nil when it is still the same account. Mac shows
+    /// "Switched to" for it before Post, as iPhone does (MAC-5, Logen 12-04).
+    static func composerSwitchedTo(old: String, new: String, owner: String) -> String? {
+        let before = resolve(active: old, owner: owner)
+        let after = resolve(active: new, owner: owner)
+        return before == after ? nil : after
+    }
+
     static func switchTarget(postAs: String?, active: String, owner: String) -> String? {
         guard let wanted = postAs?.trimmingCharacters(in: .whitespacesAndNewlines), !wanted.isEmpty else { return nil }
         return resolve(active: active, owner: owner) == wanted ? nil : wanted
