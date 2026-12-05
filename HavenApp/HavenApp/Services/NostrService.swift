@@ -32,6 +32,8 @@ class NostrService: ObservableObject {
     /// The account (hex, lowercased) the store read last filled the events
     /// for; "" until it answers after a launch or a switch. VaultDirectRead.
     var vaultStoreAnswered = ""
+    /// The store version of each Vault read's last answer (V-A12, VaultStoreSince).
+    var vaultStoreSince = VaultStoreSince()
     /// A store read is on; `vaultStoreReadAgain`: one more asked meanwhile.
     @Published var vaultStoreReading = false
     var vaultStoreReadAgain = false

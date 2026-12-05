@@ -30,26 +30,48 @@ extension NostrService {
         // Local, so processEvent never injects these back into the relay.
         let local = ConfigService.shared.config.nostrURL
         let generation = eventsResetGeneration
+        // Rows held from this account's last answer: ask only if the store
+        // changed since (V-A12); an empty screen always reads whole.
+        let holding = vaultStoreAnswered == owner && !events.isEmpty
+        let firstKey = VaultStoreSince.key(owner: owner, generation: generation, filters: passes.first)
+        let afterKey = VaultStoreSince.key(owner: owner, generation: generation, filters: passes.after)
+        let firstIfNot = vaultStoreSince.ifNot(firstKey, holdingRows: holding)
+        let afterIfNot = vaultStoreSince.ifNot(afterKey, holdingRows: holding)
         if vaultStoreAnswered != owner { RelayProcessManager.shared.startupMark("vault store asked") }
 
         Task.detached(priority: .userInitiated) { [weak self] in
             // Not ready while the engine starts: ask again every 20 ms rather
             // than wait for the "ready" log line (VaultDirectRead.retriesNotReady).
             let asked = Date()
-            var rows = Self.queryVaultStore(filters: passes.first)
-            while rows == nil {
+            var answer = Self.queryVaultStore(filters: passes.first, ifNot: firstIfNot)
+            while answer == nil {
                 let booting = await MainActor.run { RelayProcessManager.shared.state == .booting }
                 guard VaultDirectRead.retriesNotReady(booting: booting, waited: Date().timeIntervalSince(asked)) else { break }
                 try? await Task.sleep(nanoseconds: VaultDirectRead.notReadyRetry)
-                rows = Self.queryVaultStore(filters: passes.first)
+                answer = Self.queryVaultStore(filters: passes.first, ifNot: firstIfNot)
             }
-            if let rows, rows.isEmpty == false { RelayProcessManager.startupMarkOffMain("vault store answered \(rows.count)") }
+            if let rows = answer?.rows, rows.isEmpty == false { RelayProcessManager.startupMarkOffMain("vault store answered \(rows.count)") }
             guard let self else { return }
-            guard let rows else {
+            guard let read = answer else {
                 await MainActor.run { self.vaultStoreReadDone(account: nil) }
                 return
             }
+            let rows = read.rows
+            // Nothing written since the rows on screen: no rows to take, no
+            // sort on main, and the lists read below is skipped the same way.
+            if read.unchanged {
+                let current = await MainActor.run {
+                    let current = generation == self.eventsResetGeneration && self.activeHexPubkey.lowercased() == owner
+                    self.vaultStoreReadDone(account: current ? owner : nil)
+                    return current
+                }
+                guard current, !passes.after.isEmpty else { return }
+                await self.readVaultLists(passes.after, key: afterKey, ifNot: afterIfNot, owner: owner,
+                                          generation: generation, from: local)
+                return
+            }
             await self.takeStoreRows(rows, owner: owner, generation: generation, from: local) { current in
+                if current { self.vaultStoreSince.took(firstKey, version: read.version) }
                 self.vaultStoreReadDone(account: current ? owner : nil)
                 if current, rows.isEmpty == false { RelayProcessManager.shared.startupMark("vault store read \(rows.count)") }
                 // The follower lists after the rows are up; they don't hold
@@ -57,12 +79,23 @@ extension NostrService {
                 // the socket as before.
                 guard current, !passes.after.isEmpty else { return }
                 Task.detached(priority: .utility) { [weak self] in
-                    guard let lists = Self.queryVaultStore(filters: passes.after), !lists.isEmpty, let self else { return }
-                    await self.takeStoreRows(lists, owner: owner, generation: generation, from: local) { current in
-                        if current { RelayProcessManager.shared.startupMark("vault store lists \(lists.count)") }
-                    }
+                    await self?.readVaultLists(passes.after, key: afterKey, ifNot: afterIfNot, owner: owner,
+                                               generation: generation, from: local)
                 }
             }
+        }
+    }
+
+    /// The follower lists' read after the rows, skipped like them when the
+    /// store is unchanged since the last lists answer (V-A12).
+    private nonisolated func readVaultLists(_ filters: [[String: Any]], key: String, ifNot: String?, owner: String,
+                                            generation: Int, from local: String) async {
+        guard let read = Self.queryVaultStore(filters: filters, ifNot: ifNot), !read.unchanged else { return }
+        let lists = read.rows
+        await takeStoreRows(lists, owner: owner, generation: generation, from: local) { current in
+            guard current else { return }
+            self.vaultStoreSince.took(key, version: read.version)
+            if !lists.isEmpty { RelayProcessManager.shared.startupMark("vault store lists \(lists.count)") }
         }
     }
 
@@ -97,14 +130,13 @@ extension NostrService {
 
     /// The engine's answer as event dictionaries, newest first; nil when the
     /// store can't answer now (the caller's socket read covers it).
-    nonisolated static func queryVaultStore(filters: [[String: Any]]) -> [[String: Any]]? {
-        guard let body = try? JSONSerialization.data(withJSONObject: ["filters": filters]),
-              let request = String(data: body, encoding: .utf8) else { return nil }
+    nonisolated static func queryVaultStore(filters: [[String: Any]], ifNot: String? = nil) -> VaultStoreRead? {
+        guard let request = VaultStoreRead.request(filters: filters, ifNot: ifNot) else { return nil }
         guard let ptr = request.withCString({ QueryVaultC(UnsafeMutablePointer(mutating: $0)) }) else { return nil }
         defer { free(ptr) }
         let answer = Data(bytes: ptr, count: strlen(ptr))
         RelayProcessManager.startupMarkOffMain("vault store bytes \(answer.count / 1024) KB")
-        return VaultStoreAnswer.rows(answer)
+        return VaultStoreRead(answer)
     }
 
     /// One filter's events from the store, read and decoded off the main

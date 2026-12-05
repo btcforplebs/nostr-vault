@@ -200,6 +200,7 @@ extension NostrService {
         updateOwnerHex()
         eventsOwner = activeHexPubkey.lowercased()
         vaultStoreAnswered = ""
+        vaultStoreSince.forget()
         readVaultFromStore()
         RelayProcessManager.shared.switchNewsDot(from: previous, to: activeHexPubkey)
         prefetchWhitelistedProfiles()
