@@ -27,6 +27,12 @@ sealed interface FollowPublishFailure {
     /** Every own relay answered, yet not enough to know the list (fewer than two relays in all, or "none" unproven). */
     data object NotEnoughAnswered : FollowPublishFailure
 
+    /**
+     * [relays] (hosts) are needed to check the newest list but are on Never connect, so they never answer (Relays
+     * review 11-28: the refusal used to give no reason).
+     */
+    data class OnNeverConnect(val relays: List<String>) : FollowPublishFailure
+
     /** The signer returned nothing. */
     data object SignerDidNotSign : FollowPublishFailure
 
@@ -41,9 +47,21 @@ sealed interface FollowPublishFailure {
          * [NotEnoughAnswered] once all of them did. [answeredBy] is every relay that answered, null when the lookup
          * itself failed (none did).
          */
-        fun notKnown(own: Collection<String>, answeredBy: Collection<String>?): FollowPublishFailure {
+        fun notKnown(
+            own: Collection<String>,
+            answeredBy: Collection<String>?,
+            blocked: (String) -> Boolean = { com.nostrvault.relay.RelayBlocklist.isBlocked(it) },
+        ): FollowPublishFailure {
             val mine = own.map(ListMerge::key).toSet()
             if (mine.isEmpty()) return NoRelayList
+            // A relay the check needs is on Never connect: the reason when it alone keeps the list unknown (one own
+            // relay, or every other counted relay answered).
+            val off = FollowListKnown.neverConnect(own, blocked)
+            if (off.isNotEmpty()) {
+                val keys = answeredBy.orEmpty().map(ListMerge::key).toSet()
+                val others = FollowListKnown.counted(own) - off.toSet()
+                if (mine.size < 2 || others.all { it in keys }) return OnNeverConnect(off.map(::host))
+            }
             if (mine.size < 2) return OneOwnRelay
             val answered = answeredBy.orEmpty().map(ListMerge::key).toSet().count { it in mine }
             // Same order as iOS (Tory, nv-apple 2026-11-27): under two answering first, then "only X of your Y".
@@ -51,6 +69,8 @@ sealed interface FollowPublishFailure {
             if (answered == 1) return OneAnswered
             return if (answered < mine.size) OwnRelaysShort(answered, mine.size) else NotEnoughAnswered
         }
+
+        private fun host(key: String): String = key.substringAfter("://").trimEnd('/')
     }
 }
 
@@ -75,6 +95,13 @@ internal fun followFailedMessage(follow: Boolean, failure: FollowPublishFailure?
         FollowPublishFailure.NotEnoughAnswered ->
             "Couldn't $verb: not enough relays answered, so your newest follow list can't be checked. " +
                 "Nothing changed. Try again in a moment."
+        is FollowPublishFailure.OnNeverConnect -> {
+            val one = failure.relays.size == 1
+            "Couldn't $verb: ${failure.relays.joinToString(" and ")} ${if (one) "is" else "are"} on your Never Connect " +
+                "list, and your newest follow list can't be checked without ${if (one) "it" else "them"}. Nothing " +
+                "changed. Take ${if (one) "it" else "them"} off Never Connect, or add another relay, in Settings › " +
+                "Relays, then try again."
+        }
         FollowPublishFailure.SignerDidNotSign ->
             "Couldn't $verb: your signer didn't sign it. Nothing changed. Check your signer, then try again."
         FollowPublishFailure.AllRefused ->
