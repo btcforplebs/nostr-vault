@@ -271,13 +271,18 @@ class RelayAuthState(private val keep: Int = KEEP) {
     private val waiting = LinkedHashSet<String>()
 
     fun sent(text: String) {
-        val array = runCatching { Json.parseToJsonElement(text) as? JsonArray }.getOrNull() ?: return
-        when (array.str(0)) {
-            "REQ" -> array.str(1)?.let { frames.remove(it); frames[it] = text }
-            "EVENT" -> ((array.getOrNull(1) as? JsonObject)?.get("id") as? JsonPrimitive)?.content?.let {
-                frames.remove(it); frames[it] = text
+        // REQ and CLOSE: only the sub id is read. A feed REQ carries every
+        // followed author, and parsing it whole cost main ~160 ms (LAUNCH-4).
+        when {
+            text.startsWith(REQ_HEAD) -> secondString(text)?.let { frames.remove(it); frames[it] = text }
+            text.startsWith(CLOSE_HEAD) -> secondString(text)?.let { frames.remove(it); waiting.remove(it) }
+            else -> {
+                val array = runCatching { Json.parseToJsonElement(text) as? JsonArray }.getOrNull() ?: return
+                if (array.str(0) != "EVENT") return
+                ((array.getOrNull(1) as? JsonObject)?.get("id") as? JsonPrimitive)?.content?.let {
+                    frames.remove(it); frames[it] = text
+                }
             }
-            "CLOSE" -> array.str(1)?.let { frames.remove(it); waiting.remove(it) }
         }
     }
 
@@ -388,6 +393,31 @@ class RelayAuthState(private val keep: Int = KEEP) {
     companion object {
         const val KEEP = 200
         const val AUTH_REQUIRED = "auth-required"
+
+        private const val REQ_HEAD = "[\"REQ\","
+        private const val CLOSE_HEAD = "[\"CLOSE\","
+
+        /**
+         * The JSON string after the frame's type (`["REQ","<this>",...`), read
+         * without parsing the rest of [text]; null when it isn't a string.
+         */
+        internal fun secondString(text: String): String? {
+            var i = text.indexOf(',') + 1
+            if (i <= 0) return null
+            while (i < text.length && text[i].isWhitespace()) i++
+            if (i >= text.length || text[i] != '"') return null
+            val start = i++
+            while (i < text.length) {
+                when (text[i]) {
+                    '\\' -> i += 2
+                    '"' -> return runCatching {
+                        (Json.parseToJsonElement(text.substring(start, i + 1)) as? JsonPrimitive)?.content
+                    }.getOrNull()
+                    else -> i++
+                }
+            }
+            return null
+        }
 
         /** A sent frame worth reading: REQ, EVENT or CLOSE (one prefix check for the rest). */
         fun isKept(text: String): Boolean =
