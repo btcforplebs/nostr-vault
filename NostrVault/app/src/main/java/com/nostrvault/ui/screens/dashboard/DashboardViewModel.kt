@@ -99,7 +99,8 @@ class DashboardViewModel @Inject constructor(
         internal const val DOT_BASELINE_DELAY_MS = 3_000L
         internal const val ALL_EVENTS_TRIM_SLACK = 200
         internal const val MAX_SEEN_IDS = 10_000
-        internal const val MAX_ZAP_RECEIPT_CACHE = 500
+        /** Every receipt the lists can hold (allEvents' cap + slack), so a rebuild never re-verifies one. */
+        internal const val MAX_ZAP_RECEIPT_CACHE = MAX_ALL_EVENTS + ALL_EVENTS_TRIM_SLACK
         /** Zaps > Given reads the wallet's 200 most recent payments. */
         internal const val WALLET_GIVEN_PAGES = 4
         internal const val WALLET_GIVEN_PAGE_SIZE = 50
@@ -345,7 +346,8 @@ class DashboardViewModel @Inject constructor(
     internal var clientJobs = mutableListOf<Job>()
     internal var isFullReload = false
 
-    internal val zapReceiptCache = ConcurrentHashMap<String, ParsedZapReceipt>()
+    /** Parsed + checked zap receipts by id; least recently used dropped (V-D16: hash order could drop the newest). */
+    internal val zapReceiptCache = com.nostrvault.util.BoundedLruCache<String, ParsedZapReceipt>(MAX_ZAP_RECEIPT_CACHE)
     internal val requestedMissingIds = ConcurrentHashMap.newKeySet<String>()
     internal val requestedMissingZapNoteIds = ConcurrentHashMap.newKeySet<String>()
     internal var hasFetchedZapReceipts = false
