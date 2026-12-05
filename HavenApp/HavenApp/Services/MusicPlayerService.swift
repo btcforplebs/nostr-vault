@@ -55,7 +55,7 @@ final class MusicPlayerService: ObservableObject {
 
     @Published private(set) var queue: [PlayerTrack] = []
     @Published private(set) var index: Int = 0
-    @Published private(set) var isPlaying = false {
+    @Published var isPlaying = false {
         // Video surfaces must not take the session from under this player.
         didSet {
             AudioSessionManager.shared.appAudioIsPlaying = isPlaying
@@ -311,26 +311,11 @@ final class MusicPlayerService: ObservableObject {
 
     /// Set when another app took the sound from a playing live stream, so
     /// coming back to the app carries on with it (`resumeAfterReturning`).
-    private var pausedByInterruption = false
+    var pausedByInterruption = false
 
     /// Whether the current audio interruption stopped something playing,
     /// so its end resumes only what it paused (L7: InterruptionResume).
-    private var interruption = InterruptionResume()
-
-    /// Coming back to the app: a live stream that was playing until another
-    /// app took the sound plays again, unless that app is still playing (L13).
-    /// Songs, and anything the owner paused, stay paused.
-    func resumeAfterReturning() {
-        #if os(iOS)
-        let otherAudioPlaying = AVAudioSession.sharedInstance().isOtherAudioPlaying
-        #else
-        let otherAudioPlaying = false
-        #endif
-        guard LiveForegroundResume.shouldPlay(
-            pausedByInterruption: pausedByInterruption, isLive: current?.isLive == true,
-            isPlaying: isPlaying, otherAudioPlaying: otherAudioPlaying) else { return }
-        resume()
-    }
+    var interruption = InterruptionResume()
 
     func pause() {
         noteResumePosition(flush: true)
@@ -591,35 +576,6 @@ final class MusicPlayerService: ObservableObject {
         return item
     }
 
-    private func trackEnded() {
-        // A minimized clip plays once: left to loop, it would run on with
-        // the screen off.
-        // A stream that ended (its host stopped) leaves too (L12).
-        if let track = current,
-           MiniPlayerEnd.shouldClear(isVideo: track.isVideo, isLive: track.isLive, ended: true, failed: false) { return stop() }
-        if let track = current {
-            AudioResumeStore.shared.finish(track)
-            ValueStreamService.shared.ended(track)
-        }
-        if repeatMode == .one, current?.isLive != true {
-            seek(to: 0)
-            resume()
-        } else if hasNext {
-            next()
-        } else {
-            isPlaying = false
-            seek(to: 0)
-            handSessionBack()
-        }
-    }
-
-    /// The queue is done: other apps get the sound back (review L9),
-    /// unless a full-screen video or PiP holds it now.
-    private func handSessionBack() {
-        guard VideoPlayerCache.shared.activeFullScreenURL == nil else { return }
-        AudioSessionManager.shared.enableMixingWithOthers()
-    }
-
     /// The position tick: twice a second for the bar's clock, every ten in
     /// the background (only an episode's place is kept; the lock screen runs
     /// its own clock), none for a live stream, which has no position
@@ -661,53 +617,6 @@ final class MusicPlayerService: ObservableObject {
         pendingResume = nil
         return pending.seconds > 0.5 ? pending.seconds : nil
     }
-
-    // MARK: - Audio session
-
-    /// The app runs `.ambient` so muted feed videos never stop your music
-    /// from other apps. Music needs `.playback`, which is what keeps it
-    /// going in the background and with the ring/silent switch on.
-    private func activateSession() {
-        // A live voice session owns the audio session until it ends.
-        if AudioSessionManager.shared.callIsActive { return }
-        #if os(iOS)
-        let session = AVAudioSession.sharedInstance()
-        try? session.setCategory(.playback, mode: .default, options: [])
-        try? session.setActive(true)
-        #endif
-    }
-
-    private func deactivateSession() {
-        #if os(iOS)
-        let session = AVAudioSession.sharedInstance()
-        try? session.setActive(false, options: .notifyOthersOnDeactivation)
-        try? session.setCategory(.ambient, mode: .default, options: [.mixWithOthers])
-        #endif
-    }
-
-    #if os(iOS)
-    private func handleInterruption(_ note: Notification) {
-        guard let info = note.userInfo,
-              let raw = info[AVAudioSessionInterruptionTypeKey] as? UInt,
-              let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
-        switch type {
-        case .began:
-            if interruption.began() {
-                isPlaying = false
-                pausedByInterruption = current?.isLive == true
-                updateNowPlaying()
-            }
-        case .ended:
-            let options = AVAudioSession.InterruptionOptions(
-                rawValue: info[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0)
-            // Only what the interruption itself stopped: a stream the live
-            // window paused stays paused, or it plays over the window's video.
-            if interruption.ended(shouldResume: options.contains(.shouldResume)), current != nil { resume() }
-        @unknown default:
-            break
-        }
-    }
-    #endif
 
     // MARK: - Lock screen / Now Playing
 
