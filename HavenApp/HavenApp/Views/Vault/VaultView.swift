@@ -54,7 +54,8 @@ struct VaultView: View {
     @State var likesFilter: LikesFilter = .onMyNotes
     @State var zapsFilter: ZapsFilter = .onMyNotes
     @State var followersFilter: FollowersFilter = .inWeb
-    @State var followerSnapshot: FollowerSnapshot?
+    /// The follower ledger, kept with the account it was read for (V-A8).
+    @State var heldFollowerSnapshot: AccountOwned<FollowerSnapshot>?
 
     // Cached display data (computed in background)
     @State var displayNotes: [NostrEvent] = []
@@ -128,7 +129,8 @@ struct VaultView: View {
     @State var hasNewNotes = false
     @State var hasNewLikes = false
     @State var hasNewZaps = false
-    @State var hasNewFollowers = false
+    /// The Followers red dot, kept with the account it was worked out for (V-A8).
+    @State var heldNewFollowers: AccountOwned<Bool>?
     @State var notificationBaseline: [Int: Int] = [:] // event kind -> count
     @State var hasEstablishedNotificationBaseline = false
 
