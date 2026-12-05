@@ -43,6 +43,8 @@ extension VaultView {
             // onAppear covers a tap that mounted this tab; onReceive, one that
             // arrived while it was already on screen.
             .onAppear { consumeRelayFocus(proxy: proxy) }
+            // Left the Vault: a notification's wait for its line ends (V-A6).
+            .onDisappear { focusTask?.cancel() }
             // Another account's chip picked: a new page reads what it needs.
             .onChange(of: viewMode) { _, _ in vaultPageChanged() }
             // Another account or All picked: its list starts at the top, not
@@ -455,11 +457,15 @@ extension VaultView {
         }
 
         focusTask?.cancel()
+        let wait = VaultFocusWait(page: viewMode, account: followersOwnerHex)
+        // Moved on (another page, account or note): the wait ends (V-A6).
+        let holds = { wait.holds(page: viewMode, account: followersOwnerHex,
+                                 openedSomething: !navigationPath.isEmpty || showingNoteId != nil) }
         focusTask = Task { @MainActor in
             // The event can still be arriving from the relay and the display
             // lists rebuild on a debounce, so look for up to ~10 s.
             for _ in 0..<40 {
-                if Task.isCancelled { return }
+                if Task.isCancelled || !holds() { return }
                 if let id = focusTargetId(for: request) {
                     try? await Task.sleep(for: .milliseconds(150))
                     withAnimation(Motion.toggle) { proxy.scrollTo(id, anchor: .center) }
@@ -472,7 +478,7 @@ extension VaultView {
                 }
                 try? await Task.sleep(for: .milliseconds(250))
             }
-            if Task.isCancelled { return }
+            if Task.isCancelled || !holds() { return }
             openNote(fallbackNoteId(for: request))
         }
     }
