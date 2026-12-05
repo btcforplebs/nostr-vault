@@ -313,10 +313,17 @@ final class MusicPlayerService: ObservableObject {
     private var interruptedWhilePlaying = false
 
     /// Coming back to the app: a live stream that was playing until another
-    /// app took the sound plays again. Songs, and anything the owner paused,
-    /// stay paused.
+    /// app took the sound plays again, unless that app is still playing (L13).
+    /// Songs, and anything the owner paused, stay paused.
     func resumeAfterReturning() {
-        guard pausedByInterruption, current?.isLive == true, !isPlaying else { return }
+        #if os(iOS)
+        let otherAudioPlaying = AVAudioSession.sharedInstance().isOtherAudioPlaying
+        #else
+        let otherAudioPlaying = false
+        #endif
+        guard LiveForegroundResume.shouldPlay(
+            pausedByInterruption: pausedByInterruption, isLive: current?.isLive == true,
+            isPlaying: isPlaying, otherAudioPlaying: otherAudioPlaying) else { return }
         resume()
     }
 
