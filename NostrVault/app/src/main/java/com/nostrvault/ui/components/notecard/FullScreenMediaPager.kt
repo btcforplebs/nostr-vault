@@ -308,6 +308,10 @@ internal fun FullScreenMediaPager(
                                     modifier = Modifier.fillMaxSize(),
                                     controls = videoControls.shown,
                                     minimize = if (minimize) remember(url) { VideoMinimize(authors.getOrNull(page), onMinimized = close) } else null,
+                                    seekMode = VideoSwipeSeekRules.mode(canPage = urls.size > 1),
+                                    seekEnabled = currentScale <= 1.05f && !closing,
+                                    // A seek is not a delete: the hold may have toggled the bar.
+                                    onSwipeSeek = { showDeleteBar = false },
                                 )
                             }
                         }

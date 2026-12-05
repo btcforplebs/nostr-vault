@@ -84,14 +84,19 @@ internal fun LiveFullScreen(
         AndroidView(
             factory = { ctx ->
                 PlayerView(ctx).apply {
-                    this.player = player
-                    useController = true
+                    showLive(player)
                     resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                 }
             },
             // The portrait page takes the player back when this goes.
             onRelease = { it.player = null },
             modifier = Modifier.fillMaxSize(),
+        )
+        LivePlayerBadge(
+            Modifier
+                .align(Alignment.TopStart)
+                .safeDrawingPadding()
+                .padding(start = 14.dp, top = 14.dp),
         )
         if (chatShown) {
             Box(

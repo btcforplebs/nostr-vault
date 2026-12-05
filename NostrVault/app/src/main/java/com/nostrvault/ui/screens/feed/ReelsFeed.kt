@@ -79,7 +79,11 @@ import com.nostrvault.data.model.ReelsScope
 import com.nostrvault.ui.components.AvatarImage
 import com.nostrvault.ui.components.NostrMentions
 import com.nostrvault.ui.components.ThinSeekBar
+import com.nostrvault.ui.components.VideoSeekMode
 import com.nostrvault.ui.components.VideoSurface
+import com.nostrvault.ui.components.VideoSwipeSeekPill
+import com.nostrvault.ui.components.VideoSwipeSeekState
+import com.nostrvault.ui.components.videoSwipeSeek
 import com.nostrvault.ui.components.buildLoopingExoPlayer
 import com.nostrvault.ui.components.claimSound
 import com.nostrvault.ui.components.formatTimestamp
@@ -278,6 +282,7 @@ private fun ReelPage(
     var showHeart by remember { mutableStateOf(false) }
     var progress by remember { mutableFloatStateOf(0f) }
     var isSeeking by remember { mutableStateOf(false) }
+    val seekState = remember { VideoSwipeSeekState() }
 
     // The player exists only inside the warm window. Leaving it — or leaving
     // composition, when the pager drops the page or the feed leaves Reels —
@@ -393,11 +398,14 @@ private fun ReelPage(
             )
         }
 
-        // Tap to pause, double-tap to like. Under the chrome, so the buttons
-        // still get their own taps.
+        // Tap to pause, double-tap to like, swipe sideways to seek (reels
+        // page up and down, so a plain swipe is free). Under the chrome, so
+        // the buttons still get their own taps.
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .videoSwipeSeek(player, VideoSeekMode.Swipe, enabled = isCurrent, state = seekState,
+                    onSeekStart = { isSeeking = true }, onSeekEnd = { isSeeking = false })
                 .pointerInput(Unit) {
                     detectTapGestures(
                         onTap = { if (player != null) userPaused = !userPaused },
@@ -408,6 +416,8 @@ private fun ReelPage(
                     )
                 },
         )
+
+        VideoSwipeSeekPill(seekState, Modifier.align(Alignment.Center))
 
         AnimatedVisibility(
             visible = userPaused,
