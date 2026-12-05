@@ -33,16 +33,19 @@ struct PlayerPodcast: Hashable, Sendable {
     /// - an RSS show: the npub its feed names (`linkedNpub`), checksum-checked.
     ///   Anyone can put any npub in their own feed, so it is "linked by the
     ///   feed", never verified (design §2);
-    /// - a Nostr show: the key that signs its episodes, which is the show.
-    func podcaster(linkedNpub: String?) -> PlayerPodcaster? {
+    /// - a Nostr show: its first **verified** host (their own 10064/10164
+    ///   lists the show). Never the show key itself: its kind 0 `lud16` is
+    ///   show-signed, so a leaked show key could redirect every zap (Tron M1).
+    func podcaster(linkedNpub: String?, verifiedHosts: [String] = []) -> PlayerPodcaster? {
         switch show {
         case .feed:
             guard let hex = AudioZapRecipient.podcasterHex(npub: linkedNpub) else { return nil }
             return PlayerPodcaster(pubkey: hex, linkedByFeed: true)
         case .nostr(let pubkey):
-            let key = pubkey.lowercased()
-            guard key.count == 64, key.allSatisfy(\.isHexDigit) else { return nil }
-            return PlayerPodcaster(pubkey: key, linkedByFeed: false)
+            let showKey = pubkey.lowercased()
+            guard let host = verifiedHosts.map({ $0.lowercased() })
+                .first(where: { $0 != showKey && $0.count == 64 && $0.allSatisfy(\.isHexDigit) }) else { return nil }
+            return PlayerPodcaster(pubkey: host, linkedByFeed: false)
         }
     }
 }

@@ -1,0 +1,145 @@
+import Foundation
+
+/// Streaming sats while listening (F4 design §4c-§4f). Off by default. The
+/// player reports its position on every tick; this counts content time on
+/// the media clock, owes each recipient its share (`ValueStreamLedger`),
+/// and settles in batches from the built-in Cashu wallet
+/// (`ValueStreamPayer`). Settles happen when a recipient is owed enough,
+/// when an episode ends, after 10 minutes paused and when the app leaves
+/// the foreground. Ledger and settings stay on this device (the day cap is
+/// per device in v1). Android twin `service/audio/ValueStreamService.kt`.
+@MainActor
+final class ValueStreamService: ObservableObject {
+    static let shared = ValueStreamService()
+
+    @Published var settings: ValueStreamLedger.Settings { didSet { save() } }
+    @Published private(set) var ledger: ValueStreamLedger
+    /// Per-episode off switch from the ⚡ pill (S2-A).
+    @Published var pausedEpisodes: Set<String> = []
+    /// Why streaming isn't running for what's playing, for the pill.
+    @Published private(set) var note: String?
+    /// Sats paid today, fees included.
+    var paidToday: Int64 { ledger.paidPerDay[ValueStreamLedger.day(Self.now())] ?? 0 }
+
+    private struct Playing {
+        var id: String
+        var show: String
+        var title: String
+        var recipients: [ValueStreamLedger.Recipient]
+        var lastElapsed: Double
+        var lastWall: Date
+    }
+
+    private var playing: Playing?
+    private var settling = false
+    private var pausedAt: Date?
+    private let defaults: UserDefaults
+    private static let settingsKey = "valueStream.settings"
+    private static let ledgerKey = "valueStream.ledger"
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        settings = defaults.data(forKey: Self.settingsKey)
+            .flatMap { try? JSONDecoder().decode(ValueStreamLedger.Settings.self, from: $0) } ?? .init()
+        ledger = defaults.data(forKey: Self.ledgerKey)
+            .flatMap { try? JSONDecoder().decode(ValueStreamLedger.self, from: $0) } ?? .init()
+        ledger.dropOld(now: Self.now())
+    }
+
+    static func now() -> Int64 { Int64(Date().timeIntervalSince1970) }
+
+    // MARK: - From the player
+
+    /// Every tick while playing, and once on pause/stop (`playing` false).
+    func observe(_ track: PlayerTrack, elapsed: Double, rate: Double, playing isPlaying: Bool) {
+        guard settings.enabled, track.podcast != nil || Self.songAuthor(track) != nil else { return }
+        if playing?.id != track.id { start(track, at: elapsed) }
+        guard var p = playing else { return }
+        let wall = Date().timeIntervalSince(p.lastWall)
+        let seconds = ValueStreamLedger.contentSeconds(from: p.lastElapsed, to: elapsed, wall: wall,
+                                                       rate: rate, playing: isPlaying)
+        p.lastElapsed = elapsed
+        p.lastWall = Date()
+        playing = p
+        if isPlaying { pausedAt = nil } else if pausedAt == nil { pausedAt = Date() }
+        guard !pausedEpisodes.contains(p.id), !p.recipients.isEmpty else { return }
+        let ok = ledger.accrue(seconds: seconds, settings: settings, recipients: p.recipients,
+                               episode: p.id, day: ValueStreamLedger.day(Self.now()), now: Self.now())
+        note = ok ? ValueRecipients.skippedLine(p.recipients) : "Cap reached: streaming stopped."
+        if let since = pausedAt, Date().timeIntervalSince(since) >= 600 { settle(flush: true) } else { settle(flush: false) }
+    }
+
+    func ended(_ track: PlayerTrack) { if playing?.id == track.id { settle(flush: true) } }
+    func leftForeground() { settle(flush: true) }
+
+    private func start(_ track: PlayerTrack, at elapsed: Double) {
+        if playing != nil { settle(flush: true) }
+        let (show, recipients) = Self.recipients(for: track)
+        playing = Playing(id: track.id, show: show, title: track.title, recipients: recipients,
+                          lastElapsed: elapsed, lastWall: Date())
+        note = recipients.isEmpty ? "No one here takes sats yet." : ValueRecipients.skippedLine(recipients)
+    }
+
+    // MARK: - Who
+
+    /// An RSS show's value block; a Nostr show's verified hosts' own
+    /// `lud16` (never the show key's, Tron M1); a song's author.
+    static func recipients(for track: PlayerTrack) -> (show: String, [ValueStreamLedger.Recipient]) {
+        let profiles = NostrService.shared.profiles
+        if let podcast = track.podcast {
+            switch podcast.show {
+            case .feed(let url):
+                let feed = PodcastFeedLoader.shared.feed(url)
+                return (feed?.title ?? track.artist, ValueRecipients.forFeed(feed?.valueRecipients ?? []))
+            case .nostr(let key):
+                let show = PodcastNostrShowLoader.shared.show(key)
+                let hosts = show?.hosts ?? []
+                var lud16: [String: String] = [:]
+                for h in hosts { if let a = profiles[h]?.lud16 { lud16[h] = a } }
+                return (show?.title ?? track.artist,
+                        ValueRecipients.forNostrShow(show: key, verifiedHosts: hosts, lud16: lud16))
+            }
+        }
+        if let author = songAuthor(track) {
+            return (track.artist, ValueRecipients.forSong(authorLud16: profiles[author]?.lud16))
+        }
+        return (track.artist, [])
+    }
+
+    static func songAuthor(_ track: PlayerTrack) -> String? {
+        guard case .nostrTrack(let address)? = track.source else { return nil }
+        let parts = address.split(separator: ":")
+        return parts.count >= 2 ? String(parts[1]).lowercased() : nil
+    }
+
+    // MARK: - Settle
+
+    private func settle(flush: Bool) {
+        guard !settling, let p = playing else { save(); return }
+        let due = ledger.due(flush: flush, minSat: [:])
+        guard !due.isEmpty else { save(); return }
+        settling = true
+        let account = ZapPayer.activeAccountHex()
+        let day = ValueStreamLedger.day(Self.now())
+        for d in due { ledger.markInFlight(d.address, msat: d.msat) }
+        save()
+        Task {
+            for d in due {
+                let outcome = await ValueStreamPayer.settle(address: d.address, msat: d.msat, show: p.show,
+                                                            episode: p.title, accountHex: account)
+                switch outcome {
+                case .paid(let fee): ledger.settled(d.address, msat: d.msat, feeSat: fee, episode: p.id, day: day)
+                case .notNow: ledger.failed(d.address, msat: d.msat)
+                case .mayStillSettle: break
+                }
+                save()
+            }
+            settling = false
+        }
+    }
+
+    private func save() {
+        if let data = try? JSONEncoder().encode(settings) { defaults.set(data, forKey: Self.settingsKey) }
+        if let data = try? JSONEncoder().encode(ledger) { defaults.set(data, forKey: Self.ledgerKey) }
+    }
+}

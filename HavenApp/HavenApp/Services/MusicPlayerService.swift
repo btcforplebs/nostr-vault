@@ -166,6 +166,7 @@ final class MusicPlayerService: ObservableObject {
                 MainActor.assumeIsolated {
                     self?.inBackground = background
                     self?.refreshTick()
+                    if background { ValueStreamService.shared.leftForeground() }
                 }
             })
         }
@@ -326,6 +327,9 @@ final class MusicPlayerService: ObservableObject {
         if current?.source == .web { WebAudioSession.shared.pause() }
         player.pause()
         isPlaying = false
+        if let track = current, !track.isLive {
+            ValueStreamService.shared.observe(track, elapsed: elapsed, rate: Double(player.defaultRate), playing: false)
+        }
         updateNowPlaying()
     }
 
@@ -575,7 +579,10 @@ final class MusicPlayerService: ObservableObject {
         // A minimized clip plays once: left to loop, it would run on with
         // the screen off.
         if current?.isVideo == true { return stop() }
-        if let track = current { AudioResumeStore.shared.finish(track) }
+        if let track = current {
+            AudioResumeStore.shared.finish(track)
+            ValueStreamService.shared.ended(track)
+        }
         if repeatMode == .one, current?.isLive != true {
             seek(to: 0)
             resume()
@@ -618,6 +625,10 @@ final class MusicPlayerService: ObservableObject {
         guard seconds.isFinite, !awaitsHandOffSeek else { return }
         elapsed = seconds
         if isPlaying { noteResumePosition() }
+        // Streaming sats (F4 §4c): counted on the media clock, off by default.
+        if let track = current, !track.isLive {
+            ValueStreamService.shared.observe(track, elapsed: seconds, rate: Double(player.defaultRate), playing: isPlaying)
+        }
     }
 
     /// Keeps the current episode's place (AudioResumeStore).
