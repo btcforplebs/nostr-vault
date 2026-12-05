@@ -29,6 +29,15 @@ final class RelayRequestBudgetTests: XCTestCase {
                        ["wss://relay.zap.stream"])
     }
 
+    func testDashboardLiveCountAsksZapStreamOnlyOnItsTurn() {
+        let read = ["wss://a.example", "wss://b.example"]
+        XCTAssertEqual(RelayRequestBudget.dashboardLiveRelays(readRelays: read, askStreamRelay: false), read)
+        XCTAssertEqual(RelayRequestBudget.dashboardLiveRelays(readRelays: read, askStreamRelay: true), read + ["wss://relay.zap.stream"])
+        XCTAssertEqual(RelayRequestBudget.dashboardLiveRelays(readRelays: [], askStreamRelay: false), ["wss://relay.zap.stream"])
+        let many = (1...10).map { "wss://r\($0).example" }
+        XCTAssertEqual(RelayRequestBudget.dashboardLiveRelays(readRelays: many, askStreamRelay: true).count, 6)
+    }
+
     func testZapStreamTurnIsOnceADay() {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         XCTAssertTrue(RelayRequestBudget.asksStreamRelay(lastAsked: nil, now: now))
@@ -80,8 +89,13 @@ final class RelayRequestBudgetTests: XCTestCase {
         let live = try src("LiveStatusService.swift")
         XCTAssertTrue(live.contains("RelayRequestBudget.liveRingBatchDelay"))
         XCTAssertTrue(live.contains("RelayRequestBudget.liveRingRelays(feedRelays: ConfigService.shared.config.activeFeedRelays,"))
-        XCTAssertTrue(live.contains("askStreamRelay: takeStreamRelayTurn())"))
-        XCTAssertTrue(live.contains("RelayRequestBudget.asksStreamRelay(lastAsked:"))
+        XCTAssertTrue(live.contains("askStreamRelay: LiveStreamRelayTurn.take())"))
+        XCTAssertTrue(try src("LiveStreamRelayTurn.swift").contains("RelayRequestBudget.asksStreamRelay(lastAsked: last, now: now)"))
+        // The dashboard's live count, the other launch path, takes the same turn.
+        let dashboard = try src("FeedDashboardStore.swift")
+        XCTAssertTrue(dashboard.contains("RelayRequestBudget.dashboardLiveRelays(readRelays: config.readRelays,"))
+        XCTAssertTrue(dashboard.contains("askStreamRelay: LiveStreamRelayTurn.take())"))
+        XCTAssertFalse(dashboard.contains("LiveFeedService.relayURLs"))
         XCTAssertFalse(live.contains("LiveFeedService.relayURLs"))
     }
 }

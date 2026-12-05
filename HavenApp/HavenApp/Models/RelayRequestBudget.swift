@@ -49,7 +49,16 @@ enum RelayRequestBudget {
         return Array(relays.prefix(liveRingMaxRelays))
     }
 
-    /// How often a live-ring lookup also asks zap.stream.
+    /// The feed dashboard's live-count relays: the read relays, plus
+    /// zap.stream on its daily turn (or when there is nothing else to ask).
+    static func dashboardLiveRelays(readRelays: [String], askStreamRelay: Bool) -> [String] {
+        var relays = readRelays
+        if askStreamRelay && !relays.contains(LiveChat.streamRelay) { relays.append(LiveChat.streamRelay) }
+        if relays.isEmpty { relays = [LiveChat.streamRelay] }
+        return Array(relays.prefix(liveRingMaxRelays))
+    }
+
+    /// How often a live lookup at launch also asks zap.stream.
     static let liveRingStreamRelayInterval: TimeInterval = 24 * 60 * 60
 
     /// Whether this live-ring lookup asks zap.stream: never asked, or last

@@ -80,23 +80,12 @@ final class LiveStatusService: ObservableObject {
         // relay again (NV_HEALTH_C3). Each lookup ends at its EOSE.
         let subId = "ring-\(UUID().uuidString.prefix(8))"
         let relays = RelayRequestBudget.liveRingRelays(feedRelays: ConfigService.shared.config.activeFeedRelays,
-                                                       askStreamRelay: takeStreamRelayTurn())
+                                                       askStreamRelay: LiveStreamRelayTurn.take())
         for url in relays.compactMap({ URL(string: $0) }) {
             LookupSocketPool.shared.query(url: url, subId: subId, filters: filters, timeout: Self.lookupTimeout,
                                           onMessage: { [weak self] message in self?.handle(message) })
         }
     }
-
-    /// zap.stream is asked at most once a day, across launches.
-    private func takeStreamRelayTurn() -> Bool {
-        let key = Self.streamRelayAskedKey
-        let now = Date()
-        guard RelayRequestBudget.asksStreamRelay(lastAsked: UserDefaults.standard.object(forKey: key) as? Date, now: now)
-        else { return false }
-        UserDefaults.standard.set(now, forKey: key)
-        return true
-    }
-    private static let streamRelayAskedKey = "liveRingStreamRelayAskedAt"
 
     private func handle(_ message: String) {
         guard let data = message.data(using: .utf8),
