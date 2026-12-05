@@ -32,6 +32,10 @@ enum PodcastDiscoveryKind {
     /// there), so only an event with an `audio` tag counts.
     static let podstrEpisode = 30054
 
+    /// The owner's list of shows it hosts (`p` = show key), signed by the
+    /// owner. F4's example says 10064, its prose 10164 (nips PR 2535): both.
+    static let authoredPodcasts = [10064, 10164]
+
     static let lists = [favorites, nativeShow, nativeEpisode, podstrEpisode]
 }
 
@@ -80,8 +84,12 @@ struct DiscoveredNostrShow: Hashable, Codable, Sendable, Identifiable {
     var summary: String?
     var imageURL: String?
     var website: String?
-    /// Hosts named by the show's 10154 `p` tags.
+    /// Hosts named by the show's 10154 `p` tags whose own 10064/10164
+    /// lists the show (`PodcastHostClaims`). Only these count for the WoT
+    /// gate, the people shelf and search.
     var hosts: [String] = []
+    /// Hosts the show names that haven't listed it back: "claims host".
+    var claimedHosts: [String] = []
     /// Who signed episodes here or listed the show in a 10054 `p` item.
     var people = PodcastDiscoveryPeople()
     var episodes: [NostrPodcastEpisode] = []

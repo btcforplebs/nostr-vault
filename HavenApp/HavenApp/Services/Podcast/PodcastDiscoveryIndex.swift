@@ -21,10 +21,19 @@ struct PodcastDiscoveryIndex {
     private var showMeta: [String: PodcastDiscoveryEvent] = [:]
     /// podstr episodes, newest per author + `d`.
     private var podstr: [String: PodcastDiscoveryEvent] = [:]
-    /// Notes and NIP-F4 episodes, by id.
+    /// Notes by id; NIP-F4 episodes newest per author + item guid
+    /// (an edit is a new 54 with the same guid), else by id.
     private var others: [String: PodcastDiscoveryEvent] = [:]
+    /// Hosts' own 10064/10164 lists, which back a 10154 `p` host claim.
+    private var claims = PodcastHostClaims()
 
     var eventCount: Int { favorites.count + showMeta.count + podstr.count + others.count }
+
+    /// Every host a show's 10154 names, so the caller can fetch their
+    /// 10064/10164 lists.
+    var namedHosts: [String] {
+        Array(Set(showMeta.values.flatMap { Self.hosts($0) }))
+    }
 
     mutating func ingest(_ events: [PodcastDiscoveryEvent]) {
         for e in events { ingest(e) }
@@ -40,7 +49,13 @@ struct PodcastDiscoveryIndex {
             keepNewest(&podstr, key: author + ":" + (e.value("d") ?? ""), e)
         case PodcastDiscoveryKind.nativeEpisode:
             guard e.firstTag("audio") != nil else { return }
-            others[e.id] = e
+            if let guid = Self.itemGUID(e) {
+                keepNewest(&others, key: "54:" + author + ":" + guid, e)
+            } else {
+                others[e.id] = e
+            }
+        case let k where PodcastDiscoveryKind.authoredPodcasts.contains(k):
+            claims.ingest(e)
         case PodcastDiscoveryKind.note:
             guard !PodcastSpamFilter.isSpam(e) else { return }
             others[e.id] = e
@@ -108,7 +123,7 @@ struct PodcastDiscoveryIndex {
             let author = e.pubkey.lowercased()
             guard !blocked(author), let ep = Self.episode(e) else { continue }
             let r = ring(e)
-            let hostRing = Self.hosts(showMeta[author]).compactMap { ring(person: $0) }.max()
+            let hostRing = verifiedHosts(showMeta[author], show: author).compactMap { ring(person: $0) }.max()
             guard r != nil || hostRing != nil || shows[author] != nil else { continue }
             var s = shows[author] ?? DiscoveredNostrShow(pubkey: author)
             if let best = [r, hostRing].compactMap({ $0 }).max() { s.people.add(author, ring: best, at: e.createdAt) }
@@ -120,7 +135,7 @@ struct PodcastDiscoveryIndex {
         // NIP-F4 show metadata, for shows already in, or whose key or a host
         // passes the gate.
         for (author, e) in showMeta where !blocked(author) {
-            let hosts = Self.hosts(e)
+            let (hosts, claimed) = claims.split(hosts: Self.hosts(e), show: author)
             let best = ([ring(e)] + hosts.map { ring(person: $0) }).compactMap { $0 }.max()
             guard shows[author] != nil || best != nil else { continue }
             var s = shows[author] ?? DiscoveredNostrShow(pubkey: author)
@@ -129,6 +144,7 @@ struct PodcastDiscoveryIndex {
             s.imageURL = e.value("image")
             s.website = e.value("website")
             s.hosts = hosts
+            s.claimedHosts = claimed
             if let best { s.people.add(author, ring: best, at: e.createdAt) }
             shows[author] = s
         }
@@ -165,6 +181,18 @@ struct PodcastDiscoveryIndex {
     }
 
     // MARK: - Helpers
+
+    /// Hosts a show names that also list the show themselves (F4: a 10154
+    /// `p` host "must be checked against" the host's 10064/10164).
+    private func verifiedHosts(_ meta: PodcastDiscoveryEvent?, show: String) -> [String] {
+        claims.split(hosts: Self.hosts(meta), show: show).verified
+    }
+
+    /// An episode's NIP-73 item guid, the key that survives an edit.
+    static func itemGUID(_ e: PodcastDiscoveryEvent) -> String? {
+        for (id, _) in PodcastID.all(inTags: e.tags) { if case .episode(let g) = id, !g.isEmpty { return g } }
+        return nil
+    }
 
     static func ring(_ v: WebGate.Verdict) -> PodcastDiscoveryRing? {
         switch v {

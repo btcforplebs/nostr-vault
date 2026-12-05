@@ -67,6 +67,13 @@ final class PodcastDiscovery: ObservableObject {
                 guard !Task.isCancelled else { return }
                 index.ingest(more)
             }
+            // Hosts a 10154 names: their own 10064/10164 back the claim.
+            let hosts = index.namedHosts
+            if !hosts.isEmpty {
+                let lists = await Self.fetchHostClaims(hosts, readRelays: readRelays)
+                guard !Task.isCancelled else { return }
+                index.ingest(lists)
+            }
             self.index = index
             self.rebuild()
             self.isLoading = false
@@ -118,6 +125,22 @@ final class PodcastDiscovery: ObservableObject {
                                      "authors": Array(shows.prefix(authorChunk)), "limit": 300]
         let relays = Set(readRelays + shows.flatMap { outbox[$0] ?? [] })
         if !relays.isEmpty { jobs.append((filter, Array(relays))) }
+        return await run(jobs)
+    }
+
+    /// The hosts' authored-podcasts lists (10064 and 10164), from the read
+    /// relays and each host's write relays.
+    static func fetchHostClaims(_ hosts: [String], readRelays: [String]) async -> [PodcastDiscoveryEvent] {
+        let outbox = NostrService.shared.outboxRelays
+        FeedService.shared.requestRelayLists(for: Set(hosts))
+        var jobs: [(filter: [String: Any], relays: [String])] = []
+        for start in stride(from: 0, to: hosts.count, by: authorChunk) {
+            let chunk = Array(hosts[start..<min(start + authorChunk, hosts.count)])
+            let relays = Set(readRelays + chunk.flatMap { outbox[$0] ?? [] })
+            guard !relays.isEmpty else { continue }
+            jobs.append((["kinds": PodcastDiscoveryKind.authoredPodcasts, "authors": chunk,
+                          "limit": chunk.count * 2], Array(relays)))
+        }
         return await run(jobs)
     }
 
