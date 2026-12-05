@@ -30,7 +30,7 @@ import { newestByMode, readSeen, writeSeen, markSeen, baseline, newModes } from 
 import {
   MODES, FILTERS, CLEARABLE, ALL_TITLE, isMode, defaultFilter, nextFilter, validFilter, previewOf, cutPreview, highlightSource, followersOf, followersInWeb, followersSeenAt, markFollowersSeen,
   readOwn, readInbound, readOlder, fetchVault, READ_PAGE, keepVault, keptVault, sinceKept,
-  readLists, keepLists, mergeLists, itemsFor, peopleOf, clampSince,
+  readLists, keepLists, mergeLists, itemsFor, peopleOf, clampSince, readGiven, keepGiven, HIGHLIGHT_KIND,
 } from "../net/vault-lists.js"
 import { PagedList, FIRST_ROWS, MORE_ROWS } from "../components/PagedList.jsx"
 import { SkeletonGrid, SkeletonList } from "../components/Loading.jsx"
@@ -74,7 +74,7 @@ export function useVault(ctx, root) {
   const [inboundAll, setInbound] = useState(() => k?.inbound ?? [])
   // Kind 3 lists naming the user, cut down (vault-lists.js compactLists) and kept in this browser between visits.
   const [lists, setLists] = useState(() => k?.lists ?? readLists(me))
-  const [givenAll, setGiven] = useState(() => k?.given ?? []) // zap receipts the user paid
+  const [givenAll, setGiven] = useState(() => k?.given ?? readGiven(me)) // zap receipts the user paid, kept here (V-W2)
   // Zap receipts their payee's zap service didn't publish (forged), by id. Checked after the first draw, since
   // resolving a zap service takes the network; until then a receipt still needs a valid signed zap request.
   const [forged, setForged] = useState(() => k?.forged ?? new Set())
@@ -127,8 +127,11 @@ export function useVault(ctx, root) {
     const settled = () => { setFetched(true); setListsFetched(true); setGivenFetched(true); setOwnFetched(true) }
     if (!navigator.onLine) { setStatus("Offline: showing what this browser's relay holds"); settled(); return }
     setStatus("Checking your relays…")
+    // Each relay is asked only for what came after its last full answer (relayMarks), when what that answer brought
+    // is held here: Haven's inbox and outbox, the zaps given this browser keeps. Else its newest page again (V-W2).
+    const held = { inbound: i.length > 0, own: o.some(e => e.kind === 7 || e.kind === HIGHLIGHT_KIND), given: readGiven(me).length > 0 }
     // Each answer draws as it lands: the list never waits on the slowest (zaps given, net/vault-lists.js fetchVault).
-    const err = await fetchVault(vault, me, relays, { trust, on: {
+    const err = await fetchVault(vault, me, relays, { trust, held, on: {
       inbound: fresh => { arrive("inbound", fresh); setFetched(true) },
       lists: l => { arrive("lists", l); setListsFetched(true) },
       given: g => { setGiven(prev => merge(prev, g)); setGivenFetched(true) },
@@ -187,6 +190,8 @@ export function useVault(ctx, root) {
     const f = () => { scrolled.current = el ? el.scrollTop : scrollY }
     on.addEventListener("scroll", f, { passive: true }); return () => on.removeEventListener("scroll", f)
   }, [])
+  // Zaps given are kept between visits: the relays are then asked only for newer ones (relayMarks "given").
+  useEffect(() => { if (given.length) keepGiven(me, given) }, [given])
   const keep = useRef()
   keep.current = { me, mode, filter, own, inbound: inboundAll, lists, given: givenAll, forged, notes, shown, older }
   useEffect(() => () => { const { me: who, ...state } = keep.current; keepVault(who, { ...state, scrollY: scrolled.current }) }, [])
