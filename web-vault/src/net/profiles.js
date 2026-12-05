@@ -67,9 +67,16 @@ export async function fetchProfiles(vault, pubkeys, relays, { force = false, sav
 // Network asks in flight at once, per relay: a relay answers several, but 8 chunks of 200 one after another each
 // waited on the slowest relay (6 s), and a big Followers list never finished naming.
 const WAVE = 3
+// How long the index relays (PROFILE_RELAYS) get before the account's own relays are asked for whoever they haven't
+// named (LAUNCH-6b). The first-minute rig's index relays answer in under 0.7 s.
+export const INDEX_WAIT_MS = 1500
 
 async function load(vault, want, relays, { force, save, query }) {
-  const urls = uniq([...relays, ...PROFILE_RELAYS])
+  // The index relays first, the account's own relays then only for whoever they had no profile for (LAUNCH-6b): each
+  // chunk went to all six, and the same ~170 profiles came down three times in the signed-in first minute
+  // (RESEARCH/NV_LAUNCH6_WEB_FIRST_MINUTE_2026_12_05.md). force (a profile opened, Refresh) still asks every relay: it
+  // is there for the newest copy, which may be on one relay only.
+  const index = PROFILE_RELAYS, own = uniq(relays).filter(u => !index.includes(u))
   const chunks = []
   for (let i = 0; i < want.length; i += 200) chunks.push(want.slice(i, i + 200))
   // Haven first, for every chunk: a local read takes milliseconds, a relay's answer seconds.
@@ -78,17 +85,24 @@ async function load(vault, want, relays, { force, save, query }) {
     if (local.map(store).some(Boolean)) changed()
   }
   if (globalThis.navigator?.onLine === false) return
+  const from = (urls, authors) => Promise.all(urls.map(async url => {
+    const evs = await query([url], { kinds: [0], authors }, { maxWait: 6000 }).catch(() => [])
+    // Only what is newer than what is held: the same kind 0 from a second relay isn't drawn or written again.
+    const fresh = evs.filter(store)
+    if (!fresh.length) return
+    changed()
+    if (save) await storeAll(vault.feed, fresh)
+  }))
   const ask = async chunk => {
     const missing = force ? chunk : chunk.filter(pk => !cache.has(pk))
     if (!missing.length) return
-    await Promise.all(urls.map(async url => {
-      const evs = await query([url], { kinds: [0], authors: missing }, { maxWait: 6000 }).catch(() => [])
-      // Only what is newer than what is held: the same kind 0 from a second relay isn't drawn or written again.
-      const fresh = evs.filter(store)
-      if (!fresh.length) return
-      changed()
-      if (save) await storeAll(vault.feed, fresh)
-    }))
+    if (force) return from(uniq([...own, ...index]), missing)
+    // An index relay that hangs (up to maxWait) doesn't hold the rest back: the own relays are asked at INDEX_WAIT_MS
+    // at the latest, for whoever is still unnamed then.
+    const first = from(index, missing)
+    await Promise.race([first, new Promise(r => setTimeout(r, INDEX_WAIT_MS))])
+    const still = missing.filter(pk => !cache.has(pk))
+    await Promise.all([first, still.length ? from(own, still) : null])
   }
   for (let i = 0; i < chunks.length; i += WAVE) await Promise.all(chunks.slice(i, i + WAVE).map(ask))
 }
