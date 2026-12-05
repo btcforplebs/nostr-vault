@@ -158,6 +158,10 @@ targets:
       - sdk: build/libnvfips.a
         embed: false
         implicit: true
+      # fips nv/master always compiles its macOS BLE backend
+      # (transport/ble/io_macos), so libnvfips references CoreBluetooth
+      # symbols. NV's node config only enables udp: nothing starts BLE.
+      - sdk: CoreBluetooth.framework
       # Genmoji in the reaction picker reads supportsImagePlayground (macOS 15.1+).
       - sdk: ImagePlayground.framework
         weak: true

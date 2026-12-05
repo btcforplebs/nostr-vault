@@ -1729,6 +1729,7 @@
 		92F867A8549DC38245196D99 /* AppAppearance.swift in Sources */ = {isa = PBXBuildFile; fileRef = 518E7523B8F652B19F1A342A /* AppAppearance.swift */; };
 		930D56184C661E35EEA0505B /* DashboardRelayRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 090FAA33204672CD9F7F6431 /* DashboardRelayRow.swift */; };
 		9311DBEC8D73D7A39BCD6B9A /* ZapFlightView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D073E928415EAF56E0DB8924 /* ZapFlightView.swift */; };
+		931C6D4020DE7D9294B4290C /* CoreBluetooth.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 2E768B90B9112E1F039B1B39 /* CoreBluetooth.framework */; };
 		931EBF58110053F0C6D44F4F /* TrustMapOuter.swift in Sources */ = {isa = PBXBuildFile; fileRef = B29FD18A15F10C69D2526A16 /* TrustMapOuter.swift */; };
 		9348320A3C53301CF2A5C634 /* Juntos.mp3 in Resources */ = {isa = PBXBuildFile; fileRef = B16BA3C0FD98FA86CA181B2C /* Juntos.mp3 */; };
 		9356EED44EBAB8CA6CEF22D4 /* NostrService+ListPublishing.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6E037E60F09160D6697CB3C /* NostrService+ListPublishing.swift */; };
@@ -3304,6 +3305,7 @@
 		2DC3CF62D154BEFC6898E6F7 /* ComposeView+Uploads.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ComposeView+Uploads.swift"; sourceTree = "<group>"; };
 		2DCD804A581AEDBA816CC307 /* GenmojiAddSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GenmojiAddSheet.swift; sourceTree = "<group>"; };
 		2E6332D0F94F277B7B5DB49F /* LookupSocketPool.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LookupSocketPool.swift; sourceTree = "<group>"; };
+		2E768B90B9112E1F039B1B39 /* CoreBluetooth.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreBluetooth.framework; path = System/Library/Frameworks/CoreBluetooth.framework; sourceTree = SDKROOT; };
 		2E7C7603B98892D587D21C27 /* HashtagFeedEmptyText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HashtagFeedEmptyText.swift; sourceTree = "<group>"; };
 		2E884308913F1B4723D26D1C /* VideoPlaybackService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoPlaybackService.swift; sourceTree = "<group>"; };
 		2E96162F29A4D24806FDDE07 /* BlossomService+OwnerImport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BlossomService+OwnerImport.swift"; sourceTree = "<group>"; };
@@ -4588,6 +4590,7 @@
 			files = (
 				0731D8B3DE085946811D3C1A /* libhaven.a in Frameworks */,
 				C8BF90EF7401FB5C2772C5E4 /* libnvfips.a in Frameworks */,
+				931C6D4020DE7D9294B4290C /* CoreBluetooth.framework in Frameworks */,
 				76917C64740ED4AF16FE2C5B /* ImagePlayground.framework in Frameworks */,
 				A48F920B274A38D5BD818EBB /* LiveKit in Frameworks */,
 			);
@@ -4943,6 +4946,7 @@
 		2F6458DDD6182931FDCAB6E1 /* Frameworks */ = {
 			isa = PBXGroup;
 			children = (
+				2E768B90B9112E1F039B1B39 /* CoreBluetooth.framework */,
 				88CF7814498AE3BF8A1B20E2 /* ImagePlayground.framework */,
 				DA8EC80FB31CC3B6EB777D12 /* libhaven_ios.a */,
 				27A87225270090D65AC98D48 /* libhaven.a */,
