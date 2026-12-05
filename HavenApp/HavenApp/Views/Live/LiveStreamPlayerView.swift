@@ -56,7 +56,8 @@ struct LiveStreamPlayerView: View {
                 // while you browse the rest of the app.
                 FullScreenVideoPlayer(url: url, onPiPStart: { dismiss() },
                                       sharedPlayer: miniPlayer,
-                                      onSharedResume: { MusicPlayerService.shared.resume() })
+                                      onSharedResume: { MusicPlayerService.shared.resume() },
+                                      liveTitle: stream.title)
                     .aspectRatio(16.0 / 9.0, contentMode: .fit)
                     .overlay(alignment: .topLeading) { if !isFullScreen { videoControlsLeading } }
                     .overlay(alignment: .topTrailing) { if !isFullScreen { videoControlsTrailing } }

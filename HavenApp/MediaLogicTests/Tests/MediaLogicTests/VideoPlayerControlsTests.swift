@@ -114,6 +114,33 @@ final class VideoPlayerControlsTests: XCTestCase {
         XCTAssertTrue(music.contains("func refreshRemoteCommandStates() {\n        guard !VideoNowPlaying.isActive else { return }"))
     }
 
+    /// L8: the lock screen named a live sheet "Video".
+    func testLockScreenTitleForALiveStreamIsItsTitle() {
+        XCTAssertEqual(VideoPlayerControls.nowPlayingTitle(isLive: true, streamTitle: "Bitcoin Talk"), "Bitcoin Talk")
+        XCTAssertEqual(VideoPlayerControls.nowPlayingTitle(isLive: true, streamTitle: "  Bitcoin Talk \n"), "Bitcoin Talk")
+        XCTAssertEqual(VideoPlayerControls.nowPlayingTitle(isLive: true, streamTitle: nil), "Live")
+        XCTAssertEqual(VideoPlayerControls.nowPlayingTitle(isLive: true, streamTitle: "  "), "Live")
+        XCTAssertEqual(VideoPlayerControls.nowPlayingTitle(isLive: false, streamTitle: nil), "Video")
+        XCTAssertEqual(VideoPlayerControls.nowPlayingTitle(isLive: false, streamTitle: "ignored"), "Video")
+    }
+
+    /// L8: lock-screen Play on a live stream was a bare play(), which sat on
+    /// a stale buffer; it goes through the player's rejoin like its own Play.
+    func testLockScreenPlayOnALiveStreamRejoins() throws {
+        let now = try source("HavenApp/Services/VideoNowPlaying.swift")
+        XCTAssertFalse(now.contains("add(center.playCommand) { $0.play() }"))
+        XCTAssertTrue(now.contains("add(center.playCommand) { VideoNowPlaying.shared.play($0) }"))
+        XCTAssertTrue(now.contains("VideoNowPlaying.shared.play($0) : $0.pause()"), "toggle plays the same way")
+        XCTAssertTrue(now.contains("if let resume { resume(player) } else { player.play() }"))
+        let full = try source("HavenApp/Views/VideoPlayer/FullScreenVideoPlayer.swift")
+        XCTAssertTrue(full.contains("VideoPlaybackService.shared.rejoinLive($0, sourceURL: url)"))
+        XCTAssertEqual(full.components(separatedBy: "title: nowPlayingTitle, isLive: isLive, resume: liveResume)").count - 1, 2,
+                       "the URL and the mesh path both hand the lock screen the title and the rejoin")
+        XCTAssertFalse(full.contains("static let nowPlayingTitle"))
+        let sheet = try source("HavenApp/Views/Live/LiveStreamPlayerView.swift")
+        XCTAssertTrue(sheet.contains("liveTitle: stream.title"))
+    }
+
     private func source(_ path: String) throws -> String {
         let app = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent()

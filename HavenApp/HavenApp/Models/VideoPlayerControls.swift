@@ -31,6 +31,14 @@ enum VideoPlayerControls {
     /// 0:00: a LIVE badge stands there instead (Logen 2026-12-05).
     static func showsTimeline(isLive: Bool) -> Bool { !isLive }
 
+    /// The lock screen's line (L8): a live stream's own title, "Live" when
+    /// it has none; a clip is "Video".
+    static func nowPlayingTitle(isLive: Bool, streamTitle: String?) -> String {
+        guard isLive else { return "Video" }
+        let title = streamTitle?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return title.isEmpty ? "Live" : title
+    }
+
     // MARK: Swipe to seek (Logen 2026-12-05, RESEARCH/NV_VIDEO_CONTROLS_2026_12_05.md)
 
     enum SwipeSeekMode: Equatable {
