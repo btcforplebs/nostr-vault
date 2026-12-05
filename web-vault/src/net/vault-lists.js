@@ -448,17 +448,51 @@ export async function fetchOwnExtras(vault, me, relays, { limit = 200, since, qu
 
 /** A whole ask's page per relay: no relay holds every list (8 relays at 500 gave 905 followers, Tidy's audit 11-20). */
 export const FULL_LISTS_LIMIT = 500
+/** A whole ask pages back with `until`, so a relay holding more than one page gives them all (Followers stopped at
+ *  500, Vault tab review 11-27). At most this many pages (10,000 lists) per relay. */
+export const MAX_LIST_PAGES = 20
+/** A relay asked whole after another already answered whole is asked this small page first, and paged on only while
+ *  a page brings at least LIST_NEW_SHARE of authors not yet held: relays mostly hold the same lists, ~19 KB each, and
+ *  the first visit fetched the same 500 from every relay (46.6 MB). */
+export const LIST_PROBE = 50
+export const LIST_NEW_SHARE = 0.2
 // Whole asks out now, per account and relay: the desktop's Your space panel and the Vault tab both ask on a first visit.
 const asking = new Map()
 
+/** One relay's whole set of kind 3 lists naming `me`, page by page with `until` (newest first); each page is handed
+ *  to `hand` as it lands. `authors`: whose lists are already in hand, shared by the relays of one fetch (filled in
+ *  here). `probe`: start small and stop once a page brings too few new authors. Events on a cursor's second are read
+ *  again and dropped by id. -> every event the relay sent */
+async function pageLists(url, me, { authors, probe, hand, query, maxWait = 8000 }) {
+  const all = [], ids = new Set()
+  let until = 0, size = probe ? LIST_PROBE : FULL_LISTS_LIMIT
+  for (let page = 0; page < MAX_LIST_PAGES; page++) {
+    const got = await query([url], { kinds: [3], "#p": [me], limit: size, ...untilOf(until) }, { maxWait })
+    const now = nowSec()
+    const fresh = got.filter(e => e && !ids.has(e.id) && ids.add(e.id))
+    const kept = fresh.filter(e => !isFuture(e, now)) // dated ahead of the clock: never drawn or kept (FUTURE_SKEW)
+    const added = kept.filter(e => !authors.has(e.pubkey)).length
+    for (const e of kept) authors.add(e.pubkey)
+    if (kept.length) { all.push(...kept); hand(kept) }
+    if (got.length < size || !fresh.length) break // the relay has no older ones
+    if (probe && added < LIST_NEW_SHARE * fresh.length) break // what's left there is mostly in hand already
+    until = fresh.reduce((m, e) => Math.min(m, e.created_at), Infinity)
+    size = FULL_LISTS_LIMIT
+  }
+  return all
+}
+
 /**
- * Kind 3 lists naming the user, from the network, each relay's handed to `on` as it lands (compactLists).
- * A list is ~75 KB and every relay sends its own copy, so each relay is asked for the whole set once per browser: after
- * that, with no `since` given, only for lists dated after its last answered ask (listsChecked, a minute's slack). They
- * merge into the kept ones (keepLists). Marks are per relay, so a relay added later still gets its whole ask. A whole
- * ask already out to a relay is joined, not repeated. -> every event handed on (once per id), once all have answered
+ * Kind 3 lists naming the user, from the network, each answer handed to `on` as it lands (compactLists).
+ * A list is ~19 KB on average (up to ~75 KB) and every relay sends its own copy, so each relay is asked for the whole
+ * set once per browser: after that, with no `since` given, only for lists dated after its last answered ask
+ * (listsChecked, a minute's slack). A whole ask pages back with `until` (pageLists), and whole asks go to one relay
+ * at a time: the first to answer is read to the end, each one after it only as far as it still brings new followers.
+ * They merge into the kept ones (keepLists). Marks are per relay, so a relay added later still gets its whole ask.
+ * A whole ask already out to a relay is joined, not repeated. -> every event handed on (once per id), once all have
+ * answered
  */
-export async function fetchFollowerLists(me, relays, { limit = FULL_LISTS_LIMIT, since, on = () => {}, query, onSettled, storage = globalThis.localStorage } = {}) {
+export async function fetchFollowerLists(me, relays, { limit = FULL_LISTS_LIMIT, since, on = () => {}, query = (r, f, o) => pool.querySync(r, f, o), onSettled, storage = globalThis.localStorage } = {}) {
   // Safe only because this event came through pool.js (nostr-tools SimplePool passes verifyEvent).
   // If you ever call this with an event from another source, check `signed` first — a forged kind 3 invents followers.
   // `followedAt` is this browser's own note (mergeLists): a relay can add any key to an event's JSON, and the
@@ -466,27 +500,38 @@ export async function fetchFollowerLists(me, relays, { limit = FULL_LISTS_LIMIT,
   const hand = evs => on(compactLists(evs.map(({ followedAt, ...ev }) => ev), me))
   const urls = uniq(relays), marks = listsChecked(me, storage), seen = new Set(), all = []
   const watch = onSettled ? settleWatch(urls.length, onSettled) : null
-  let failed = 0, last
-  await Promise.all(urls.map(async url => {
-    const checked = marks[url] ?? 0, from = since || (checked ? checked - 60 : 0), key = `${me} ${url}`
+  const fromOf = url => since || (marks[url] ? marks[url] - 60 : 0)
+  const authors = new Set()
+  let wholeDone = false, failed = 0, last
+  const ask = async url => {
+    const checked = marks[url] ?? 0, from = fromOf(url), key = `${me} ${url}`
     let evs
     try {
       if (!from && asking.has(key)) { evs = await asking.get(key); if (evs.length) hand(evs) }
-      else {
+      else if (!from) {
         const started = nowSec()
-        // A whole ask takes the full page whatever the caller's usual one: a smaller one would mark part of it checked.
-        const run = eachRelay([url], { kinds: [3], "#p": [me], limit: from ? limit : Math.max(limit, FULL_LISTS_LIMIT), ...sinceOf(from) }, hand, { query })
-        if (!from) asking.set(key, run)
+        const run = pageLists(url, me, { authors, probe: wholeDone, hand, query })
+        asking.set(key, run)
         try { evs = await run } finally { if (asking.get(key) === run) asking.delete(key) }
-        // The mark moves only when this ask covered everything since it: a whole ask, or one from no later than the mark.
         // A whole ask that brought nothing may have run out of time (querySync's maxWait), so it is asked whole again:
         // a relay with no lists costs nothing to ask.
-        if ((!from && evs.length) || (checked && from <= checked)) markListsChecked(me, url, started, storage)
+        if (evs.length) markListsChecked(me, url, started, storage)
+      } else {
+        const started = nowSec()
+        evs = await eachRelay([url], { kinds: [3], "#p": [me], limit, ...sinceOf(from) }, hand, { query })
+        // The mark moves only when this ask covered everything since it: one from no later than the mark.
+        if (checked && from <= checked) markListsChecked(me, url, started, storage)
       }
     } catch (e) { failed++; last = e; watch?.failed(); return }
-    for (const e of evs) if (!seen.has(e.id)) { seen.add(e.id); all.push(e) }
+    for (const e of evs) { authors.add(e.pubkey); if (!seen.has(e.id)) { seen.add(e.id); all.push(e) } }
+    if (!from && evs.length) wholeDone = true
     watch?.answered()
-  }))
+  }
+  const whole = urls.filter(u => !fromOf(u))
+  await Promise.all([
+    ...urls.filter(u => fromOf(u)).map(ask),
+    (async () => { for (const u of whole) await ask(u) })(), // one relay at a time, so the next knows what's in hand
+  ])
   if (urls.length && failed === urls.length) throw last
   return all
 }
