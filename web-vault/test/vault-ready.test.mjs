@@ -161,13 +161,16 @@ test("the screen lets go once the first page and its authors' names are stored; 
 test("the first page counts as in once a page of notes is stored, without waiting for the slowest relay", async t => {
   localStorage.m.clear()
   t.mock.method(pool, "ensureRelay", async () => ({}))
+  const notes = FOLLOWS.slice(0, FIRST_PAGE).map(p => ev(1, p))
   t.mock.method(pool, "querySync", async (urls, f) => {
     const k = f.kinds.join()
     if (k === "0,3,10002,10006") return [ev(0, ME), ev(3, ME, FOLLOWS.map(p => ["p", p]))]
     if (k === "1" || k === "30023") return []
     if (k === "0") return f.authors.map(p => ev(0, p))
-    // One relay sends a full page at once; every other relay never answers.
-    return urls[0] === "wss://relay.primal.net" ? f.authors.slice(0, FIRST_PAGE).map(p => ev(1, p)) : new Promise(() => {})
+    // One relay sends a full page at once (the same notes each time it is asked, as a relay does); every other relay
+    // never answers.
+    if (urls[0] !== "wss://relay.primal.net") return new Promise(() => {})
+    return notes.filter(e => f.authors.includes(e.pubkey) && (f.until === undefined || e.created_at <= f.until)).slice(0, f.limit)
   })
   const v = vault()
   const opened = await Promise.race([
