@@ -17,7 +17,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.*
 import com.nostrvault.ui.screens.dashboard.DashboardViewModel.Companion.TAG
-import com.nostrvault.ui.screens.dashboard.DashboardViewModel.Companion.MAX_ZAP_RECEIPT_CACHE
 import com.nostrvault.ui.screens.dashboard.DashboardViewModel.Companion.WALLET_GIVEN_PAGES
 import com.nostrvault.ui.screens.dashboard.DashboardViewModel.Companion.WALLET_GIVEN_PAGE_SIZE
 import com.nostrvault.ui.screens.dashboard.DashboardViewModel.WalletGiven
@@ -166,10 +165,6 @@ import com.nostrvault.ui.screens.dashboard.DashboardViewModel.WalletGiven
 
             val parsed = ParsedZapReceipt(senderPubkey, targetId, amountSats, com.nostrvault.relay.HavenBridge.verifyEvent(descJson))
             zapReceiptCache[event.id] = parsed
-            if (zapReceiptCache.size > MAX_ZAP_RECEIPT_CACHE) {
-                val toRemove = zapReceiptCache.keys.take(zapReceiptCache.size - MAX_ZAP_RECEIPT_CACHE)
-                toRemove.forEach { zapReceiptCache.remove(it) }
-            }
             return parsed
         } catch (_: Exception) {
             return null
