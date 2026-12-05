@@ -21,4 +21,24 @@ enum LockedKeyExport {
         guard let clean = stored?.trimmingCharacters(in: .whitespacesAndNewlines), clean.hasPrefix("ncryptsec1") else { return nil }
         return clean
     }
+
+    /// Whether `ncryptsec` is the standard NIP-49 layout other apps open:
+    /// version 2, 91 bytes, key_security byte as associated data. Older app
+    /// builds kept a 90-byte form (no key_security byte) or a version-1
+    /// AES-GCM one; go-nostr and nostr-tools refuse both (Tron, PR 3112).
+    static func isStandard(_ ncryptsec: String) -> Bool {
+        guard let decoded = Bech32.decode(ncryptsec.lowercased()), decoded.hrp == "ncryptsec" else { return false }
+        return decoded.data.count == 91 && decoded.data[decoded.data.startIndex] == 0x02
+    }
+
+    /// What Reveal Private Key copies: the kept ncryptsec when it is already
+    /// standard; an older one re-sealed by `reseal` (the revealed key locked
+    /// again with the password just checked against it). nil when nothing is
+    /// kept or the re-seal failed, and the sheet asks for a new password.
+    static func forCopy(_ stored: String?, reseal: () throws -> String) -> String? {
+        guard let kept = kept(stored) else { return nil }
+        if isStandard(kept) { return kept }
+        guard let fresh = try? reseal(), isStandard(fresh) else { return nil }
+        return fresh
+    }
 }

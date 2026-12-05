@@ -108,4 +108,19 @@ final class ValueStreamTests: XCTestCase {
         XCTAssertEqual(ValueRecipients.forSong(authorLud16: "me@ln.example").map(\.address), ["me@ln.example"])
         XCTAssertTrue(ValueRecipients.forSong(authorLud16: nil).isEmpty)
     }
+
+    // MARK: - Invoice check (F4-FIX 2)
+
+    /// A streaming settle checks the service's invoice is for exactly the
+    /// batch (ZapInvoiceCheck, as Boost and zaps do) before it melts.
+    func testSettleChecksTheInvoiceBeforeItMelts() throws {
+        let url = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("HavenApp/Services/Audio/ValueStreamPayer.swift")
+        let text = try String(contentsOf: url, encoding: .utf8)
+        let check = try XCTUnwrap(text.range(of: "ZapInvoiceCheck.problem(invoice: bolt11, amountMsat: Int(msat)) == nil"))
+        let melt = try XCTUnwrap(text.range(of: "wallet.payInvoice("))
+        XCTAssertLessThan(check.lowerBound, melt.lowerBound, "the check runs before the melt")
+    }
 }

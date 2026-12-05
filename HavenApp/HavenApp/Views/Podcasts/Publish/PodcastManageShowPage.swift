@@ -31,7 +31,7 @@ struct PodcastManageShowPage: View {
                     Text(s?.title ?? draft?.title ?? "Your show")
                         .font(.appSystem(size: 22, weight: .bold))
                         .accessibilityAddTraits(.isHeader)
-                    Text(s == nil ? "Not published yet" : "\(s?.episodes.count ?? 0) episodes")
+                    Text(s == nil ? "Not published yet" : PodcastCountText.episodes(s?.episodes.count ?? 0))
                         .font(.appSystem(size: 13))
                         .foregroundColor(.secondary)
                 }
@@ -51,11 +51,13 @@ struct PodcastManageShowPage: View {
             actions(published: s != nil)
             if let s, !s.episodes.isEmpty {
                 Text("Episodes").font(.appSystem(size: 16, weight: .semibold)).padding(.top, 6)
-                ForEach(s.episodes) { ep in
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(ep.title).font(.appSystem(size: 14, weight: .medium))
-                        Text(Date(timeIntervalSince1970: TimeInterval(ep.published)), style: .date)
-                            .font(.appSystem(size: 12)).foregroundColor(.secondary)
+                // Playable like any show's episodes: the play button plays,
+                // the row opens the episode page.
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ForEach(s.episodes.sorted { $0.published > $1.published }
+                        .compactMap { PodcastEpisodeRef(nostr: $0, show: s) }) { episode in
+                        PodcastEpisodeRow(episode: episode) { tabs.open(.episode(episode)) }
+                        Divider()
                     }
                 }
             }

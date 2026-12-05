@@ -1,14 +1,16 @@
 import SwiftUI
 
-/// "New episodes": the latest episodes across your shows and your follows'
-/// Nostr shows, newest first, from what Your shows and discovery already
-/// loaded (no extra reads; RSS shows people only listed aren't fetched).
+/// "New episodes": the latest episodes across your shows, the shows you
+/// publish and your follows' Nostr shows, newest first, from what Your
+/// shows, OwnPodcastShows and discovery already loaded (no extra reads; RSS
+/// shows people only listed aren't fetched).
 struct PodcastNewEpisodesSection: View {
     @ObservedObject private var store = PodcastSubscriptionStore.shared
     @ObservedObject private var tabs = PodcastsTabState.shared
     @ObservedObject private var feeds = PodcastFeedLoader.shared
     @ObservedObject private var shows = PodcastNostrShowLoader.shared
     @ObservedObject private var discovery = PodcastDiscovery.shared
+    @ObservedObject private var own = OwnPodcastShows.shared
 
     /// Episodes taken from each show before merging: enough to fill
     /// "Show all" without walking whole back catalogues.
@@ -44,6 +46,12 @@ struct PodcastNewEpisodesSection: View {
                 refs += show.episodes.sorted { $0.published > $1.published }.prefix(Self.perShow)
                     .compactMap { PodcastEpisodeRef(nostr: $0, show: show) }
             }
+        }
+        // Your own shows, so what you published plays from here and search.
+        for key in own.keys {
+            guard let show = shows.show(key) else { continue }
+            refs += show.episodes.sorted { $0.published > $1.published }.prefix(Self.perShow)
+                .compactMap { PodcastEpisodeRef(nostr: $0, show: show) }
         }
         for show in discovery.result.shows where show.people.ring == .web {
             refs += show.episodes.sorted { $0.published > $1.published }.prefix(Self.perShow)

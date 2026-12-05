@@ -2,15 +2,18 @@ import SwiftUI
 
 /// "Shows you publish": the active account's own NIP-F4 shows (the show
 /// keys this device holds for it) as covers, ending in "+ New show"
-/// (F4 P2-A). A show is managed from its own page.
+/// (F4 P2-A). A show is managed from its own page. A search keeps the ones
+/// whose title or summary matches.
 struct PodcastPublishedShowsSection: View {
     @ObservedObject private var tabs = PodcastsTabState.shared
-    @ObservedObject private var config = ConfigService.shared
+    @ObservedObject private var own = OwnPodcastShows.shared
     @ObservedObject private var loader = PodcastNostrShowLoader.shared
-    @State private var shows: [String] = []
 
     var body: some View {
-        if tabs.query.isEmpty {
+        let matching = own.keys.filter { key in
+            tabs.filter.matches([loader.show(key)?.title, loader.show(key)?.summary])
+        }
+        if tabs.query.isEmpty || !matching.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Shows you publish")
                     .font(.appSystem(size: 18, weight: .bold))
@@ -18,26 +21,19 @@ struct PodcastPublishedShowsSection: View {
                     .padding(.top, 4)
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(alignment: .top, spacing: 12) {
-                        ForEach(shows, id: \.self) { key in tile(key) }
-                        newTile
+                        ForEach(matching, id: \.self) { key in tile(key) }
+                        if tabs.query.isEmpty { newTile }
                     }
                     .padding(.vertical, 2)
                 }
             }
-            .task(id: config.activeAccountHexPubkey) { reload() }
-            .onChange(of: tabs.path) { _, _ in reload() }
         }
-    }
-
-    private func reload() {
-        let owner = config.activeAccountHexPubkey.lowercased()
-        shows = owner.isEmpty ? [] : ShowKeyStore.shows(owner: owner)
     }
 
     private func tile(_ key: String) -> some View {
         let show = loader.show(key)
         return MusicCollectionTile(title: show?.title ?? "Your show",
-                                   subtitle: show.map { "\($0.episodes.count) episodes" } ?? "Not published yet",
+                                   subtitle: show.map { PodcastCountText.episodes($0.episodes.count) } ?? "Not published yet",
                                    art: show?.imageURL.flatMap(PodcastEpisodeRef.httpURL),
                                    round: false, size: PodcastMyShowsSection.tileSize) {
             tabs.open(.manageShow(key))
