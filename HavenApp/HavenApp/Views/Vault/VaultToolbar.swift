@@ -46,7 +46,7 @@ extension VaultView {
     /// Gone once a page comes back empty: there is nothing older to load.
     @ViewBuilder
     var loadOlderButton: some View {
-        if !noOlderPages.contains(noteScope) {
+        if !noOlderPages.hasEnded(noteScope, account: followersOwnerHex) {
             loadOlderButtonBody
         }
     }

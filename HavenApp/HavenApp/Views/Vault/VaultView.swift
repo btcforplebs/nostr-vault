@@ -47,7 +47,7 @@ struct VaultView: View {
     /// Articles only: just the recipes.
     @State var recipesOnly = false
     /// Articles or Highlights asked for an older page and got nothing back.
-    @State var noOlderPages: Set<VaultNoteScope> = []
+    @State var noOlderPages = VaultOlderPages<VaultNoteScope>()
     @State var isLoadingOlder = false
     /// The Vault tab is showing Media, so none of this view's lists is in sight.
     @State var vaultShowsMedia = false
@@ -519,7 +519,7 @@ struct VaultView: View {
         }
         // A full refresh empties the lists back to their first page.
         .onChange(of: nostrService.events.isEmpty) { _, empty in
-            if empty { noOlderPages = [] }
+            if empty { noOlderPages.reset() }
         }
         // Your accounts tagging each other came in or left the list.
         .onChange(of: configService.config.notifyOwnAccountTags) { _, _ in
@@ -530,7 +530,7 @@ struct VaultView: View {
             listSwapAccountSwitched()
             notesHasLoadedOnce = false
             activityHasLoadedOnce = false
-            noOlderPages = []
+            noOlderPages.reset()
             likesHasLoadedOnce = false
             likesInitialSettled = false
             zapsHasLoadedOnce = false
