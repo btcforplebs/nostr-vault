@@ -19,6 +19,7 @@ import { ago } from "../components/time.js"
 import { useBlocks } from "../components/useBlocks.js"
 import { useTrustedWeb } from "../components/useDmTrust.js"
 import { readSince, unreadFrom, getVaultUnread } from "../net/notify-watch.js"
+import { onRound, addRoundWork } from "../net/notify-live.js"
 import { Faces, Who as Names } from "../components/ActivityFaces.jsx"
 import { fetchProfiles } from "../net/profiles.js"
 import { formatSats, fetchNotes, reactionEmojiSummary } from "../net/notifications.js"
@@ -30,7 +31,7 @@ import { newestByMode, readSeen, writeSeen, markSeen, baseline, newModes } from 
 import {
   MODES, FILTERS, CLEARABLE, ALL_TITLE, isMode, defaultFilter, nextFilter, validFilter, previewOf, cutPreview, highlightSource, followersOf, followersInWeb, followersSeenAt, markFollowersSeen,
   readOwn, readInbound, readOlder, fetchVault, READ_PAGE, keepVault, keptVault, sinceKept,
-  readLists, keepLists, mergeLists, itemsFor, peopleOf, clampSince, readGiven, keepGiven, HIGHLIGHT_KIND,
+  readLists, keepLists, mergeLists, itemsFor, peopleOf, clampSince, readGiven, keepGiven, HIGHLIGHT_KIND, fetchGivenZaps, fetchOwnExtras,
 } from "../net/vault-lists.js"
 import { PagedList, FIRST_ROWS, MORE_ROWS } from "../components/PagedList.jsx"
 import { SkeletonGrid, SkeletonList } from "../components/Loading.jsx"
@@ -48,7 +49,6 @@ import "../styles/notifications.css"
 import { ReactionText } from "../components/CustomEmoji.jsx"
 
 const nowSec = () => Math.floor(Date.now() / 1000)
-const VAULT_RECHECK_MS = 60_000 // the list looks for new answers this often while it is on screen
 const MEDIA_RECHECK_MS = 5 * 60_000 // and Media asks the media servers again this often
 const scroller = el => el?.closest(".desk-list") ?? null
 const modeOf = (hash = location.hash) => { const m = /^#\/?vault\/([a-z]+)/.exec(hash)?.[1]; return isMode(m) ? m : null }
@@ -87,8 +87,8 @@ export function useVault(ctx, root) {
   const inbound = useMemo(() => forged.size ? inboundAll.filter(e => !forged.has(e.id)) : inboundAll, [inboundAll, forged])
   const given = useMemo(() => forged.size ? givenAll.filter(e => !forged.has(e.id)) : givenAll, [givenAll, forged])
   // New answers go in on their own, as in other Nostr clients (no pill, no Refresh, Logen 2026-11-04). Below the top
-  // the row being read keeps its height (components/feed-stay.js). The list looks again every VAULT_RECHECK_MS while
-  // it is on screen, and when the page comes back to the front or online.
+  // the row being read keeps its height (components/feed-stay.js). The list looks again after each round of the
+  // notify watch (notify-live.js onRound), and when the page comes back to the front or online.
   const [notes, setNotes] = useState(() => k?.notes ?? new Map())
   const [status, setStatus] = useState("")
   const [loaded, setLoaded] = useState(!!k)
@@ -119,6 +119,8 @@ export function useVault(ctx, root) {
     stay.current = null
     if (spot) holdSpot(root.current, scroller(root.current), spot)
   }, [inboundAll, lists])
+  // What this browser holds of each marked ask (vault-lists.js relayMarks), read by load: until then, a kept tab's.
+  const held = useRef({ inbound: true, own: true, given: readGiven(me).length > 0 })
   const load = async () => {
     const [o, i] = await Promise.all([readOwn(vault, me).catch(() => []), readInbound(vault, me)])
     setOwn(o); setInbound(i); setLoaded(true); setShown(FIRST_ROWS)
@@ -129,9 +131,9 @@ export function useVault(ctx, root) {
     setStatus("Checking your relays…")
     // Each relay is asked only for what came after its last full answer (relayMarks), when what that answer brought
     // is held here: Haven's inbox and outbox, the zaps given this browser keeps. Else its newest page again (V-W2).
-    const held = { inbound: i.length > 0, own: o.some(e => e.kind === 7 || e.kind === HIGHLIGHT_KIND), given: readGiven(me).length > 0 }
+    held.current = { inbound: i.length > 0, own: o.some(e => e.kind === 7 || e.kind === HIGHLIGHT_KIND), given: readGiven(me).length > 0 }
     // Each answer draws as it lands: the list never waits on the slowest (zaps given, net/vault-lists.js fetchVault).
-    const err = await fetchVault(vault, me, relays, { trust, held, on: {
+    const err = await fetchVault(vault, me, relays, { trust, held: held.current, on: {
       inbound: fresh => { arrive("inbound", fresh); setFetched(true) },
       lists: l => { arrive("lists", l); setListsFetched(true) },
       given: g => { setGiven(prev => merge(prev, g)); setGivenFetched(true) },
@@ -165,22 +167,32 @@ export function useVault(ctx, root) {
     if (!link && k.scrollY) requestAnimationFrame(() => { const el = scroller(root.current); if (el) el.scrollTop = k.scrollY; else scrollTo(0, k.scrollY) })
     update(sinceKept(k))
   }, [me])
-  // On screen, the list looks again on its own: every VAULT_RECHECK_MS, and when the page is back in front or online.
-  // Media also asks the media servers again, less often (MEDIA_RECHECK_MS).
+  // On screen, the list reads Haven again after each round of the app's one notify poll, or a live arrival (RT-1,
+  // V-W3: it had its own poll every minute beside that one), and when the page is back in front. Its own asks (own
+  // likes and highlights, zaps given) ride on that round while it is open. Media also asks the media servers again,
+  // less often (MEDIA_RECHECK_MS).
   const modeNow = useRef(mode)
   modeNow.current = mode
   useEffect(() => {
     let mediaAt = Date.now()
-    const look = () => {
-      if (document.hidden || !navigator.onLine) return
-      update(clampSince(Math.max(0, looked.current - 60))).catch(() => {})
+    const reread = async () => {
+      if (document.hidden) return
+      looked.current = nowSec()
+      const [o, i] = await Promise.all([readOwn(vault, me).catch(() => []), readInbound(vault, me)])
+      setOwn(prev => merge(prev, o)); arrive("inbound", i.filter(e => !keep.current.inbound.some(x => x.id === e.id)))
+      const have = new Map((keep.current.lists ?? []).map(l => [l.pubkey, l.created_at]))
+      arrive("lists", readLists(me).filter(l => !(have.get(l.pubkey) >= l.created_at)))
       if (modeNow.current === "media" && Date.now() - mediaAt >= MEDIA_RECHECK_MS) { mediaAt = Date.now(); setRefreshes(n => n + 1) }
     }
-    const t = setInterval(look, VAULT_RECHECK_MS)
-    t.unref?.()
-    const back = () => { if (!document.hidden) look() }
-    addEventListener("online", look); document.addEventListener("visibilitychange", back)
-    return () => { clearInterval(t); removeEventListener("online", look); document.removeEventListener("visibilitychange", back) }
+    const offRound = onRound(() => { reread().catch(() => {}) })
+    const offWork = addRoundWork(() => navigator.onLine === false ? null : Promise.allSettled([
+      fetchGivenZaps(me, relays, { trust, held: held.current.given, on: g => setGiven(prev => merge(prev, g)) }),
+      fetchOwnExtras(vault, me, relays, { held: held.current.own }),
+    ]))
+    const online = () => { update(clampSince(Math.max(0, looked.current - 60))).catch(() => {}) }
+    const back = () => { reread().catch(() => {}) }
+    addEventListener("online", online); document.addEventListener("visibilitychange", back)
+    return () => { offRound(); offWork(); removeEventListener("online", online); document.removeEventListener("visibilitychange", back) }
   }, [me])
   // What the tab keeps when it's left. The scroll (the desktop's list column, else the page) is noted as it moves:
   // by the time the screen unmounts, the next one may already have changed it.

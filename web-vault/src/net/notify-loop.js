@@ -11,6 +11,7 @@ import {
 import { readTypes, lineWanted } from "./notify-prefs.js"
 import { showNotice, listenNoticeClicks } from "./notify-show.js"
 import { uniq } from "./pool.js"
+import { watchMentions, roundWork, roundDone } from "./notify-live.js"
 
 const nameOf = pk => getProfile(pk)?.name ?? ""
 
@@ -52,13 +53,15 @@ export function startNotifyWatch({ me, relays, live, network }) {
       await Promise.allSettled([
         fetchInbound(vault, me, relays, { since: after, limit: 100, trust: receiptTrust(live.current) }),
         fetchFollowerLists(me, relays, { since: after, limit: 100, on: fresh => keepLists(me, mergeLists(readLists(me), fresh, me)) }),
+        ...roundWork(), // the Vault list's own asks while it is open: one poll, not two (V-W3)
       ])
     }
     if (stopped) return
     await rebuild().catch(() => {})
     await raise().catch(() => {})
+    roundDone({ live: false })
     polling = false
-    if (!stopped) timer = setTimeout(poll, pollDelay(document.visibilityState === "hidden"))
+    if (!stopped) timer = setTimeout(poll, pollDelay(document.visibilityState === "hidden", mentions.up()))
   }
   const back = () => {
     if (document.visibilityState !== "visible" || !pollOnReturn({ polling, lastPoll })) return
@@ -66,10 +69,14 @@ export function startNotifyWatch({ me, relays, live, network }) {
     poll()
   }
   document.addEventListener("visibilitychange", back)
+  // What tags the user as it is published (RT-1): filed, counted and raised at once; a reopen polls what was missed.
+  const mentions = watchMentions({ vault: live.current.vault, me, relays, trust: evs => receiptTrust(live.current)(evs),
+    onArrive: async () => { if (stopped) return; await rebuild().catch(() => {}); await raise().catch(() => {}); roundDone({ live: true }) },
+    onReopen: () => { if (!stopped && !polling) { clearTimeout(timer); poll() } } })
   rebuild().catch(() => {}).then(poll)
   // A look at the Vault list moves its seen mark: the title's count follows at once.
   const offSeen = onSeen(show)
   const offClicks = listenNoticeClicks()
   addEventListener("hashchange", show)
-  return () => { stopped = true; clearTimeout(timer); document.removeEventListener("visibilitychange", back); offSeen(); offClicks(); setVaultUnread(0); removeEventListener("hashchange", show); document.title = base }
+  return () => { stopped = true; clearTimeout(timer); mentions.close(); document.removeEventListener("visibilitychange", back); offSeen(); offClicks(); setVaultUnread(0); removeEventListener("hashchange", show); document.title = base }
 }

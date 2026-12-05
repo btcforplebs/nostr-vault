@@ -1,6 +1,6 @@
-// New Vault activity while this tab is open (the phone's Vault tab notifications, pull only): no push server, no Web
-// Push. While a page of the app is open, even in a background tab, the user's relays are asked
-// every POLL_MS for what tags them. What came in is folded into the Vault list's lines (vault-lists.js activityRows),
+// New Vault activity while this tab is open (the phone's Vault tab notifications): no push server, no Web Push.
+// While a page of the app is open, a live REQ on the user's relays brings what tags them as it comes (notify-live.js),
+// and they are asked again every POLL_MS (LIVE_POLL_MS while the live REQ is up). What came in is folded into the Vault list's lines (vault-lists.js activityRows),
 // a line newer than the user last looked raises one browser notification (Notification API, off until the user turns
 // it on in Settings), and the count of lines newer than the Vault list's "seen" mark is shown in the tab's title.
 import { activityRows, followersOf } from "./vault-lists.js"
@@ -10,8 +10,12 @@ export const POLL_MS = 60_000
 // A hidden tab asks every five minutes instead: a tab left open all day polled relay.damus.io ~1,440 times, and damus
 // bans busy addresses (net/relay-budget.js). Coming back to the tab asks at once if the last poll is older than POLL_MS.
 export const HIDDEN_POLL_MS = 5 * 60_000
-/** How long until the next poll: POLL_MS while the tab is seen, HIDDEN_POLL_MS while it is hidden. */
-export const pollDelay = hidden => (hidden ? HIDDEN_POLL_MS : POLL_MS)
+/** While the live REQ is up (notify-live.js watchMentions), the poll is only its fallback: a relay that dropped the
+ *  REQ without closing it, a receipt that couldn't be checked yet (RT-1). */
+export const LIVE_POLL_MS = 5 * 60_000
+/** How long until the next poll: POLL_MS while the tab is seen, HIDDEN_POLL_MS while it is hidden, LIVE_POLL_MS while
+ *  the live REQ is up. */
+export const pollDelay = (hidden, live = false) => (hidden ? HIDDEN_POLL_MS : live ? LIVE_POLL_MS : POLL_MS)
 /** Whether coming back to the tab should poll now: none running and the last one older than POLL_MS. */
 export const pollOnReturn = ({ polling, lastPoll, now = Date.now() }) => !polling && now - lastPoll >= POLL_MS
 /** At most this many notifications at once; more become one "N new in your Vault". */

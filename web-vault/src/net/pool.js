@@ -546,7 +546,10 @@ function checkInFull(ev) {
   return verifyInWasm(ev) || verifyInJs(ev)
 }
 
-export const pool = new LivePool({ enablePing: true, enableReconnect: true, verifyEvent: verifyRelayEvent })
+// nostr-tools closes a relay idle 20 s by default, so the notify poll (every 60 s) opened every socket again each time
+// (V-W4). Kept open past one poll; a hidden tab still puts them down (hidden-sockets.js), and the cap drops idle ones.
+export const RELAY_IDLE_MS = 90_000
+export const pool = new LivePool({ enablePing: true, enableReconnect: true, verifyEvent: verifyRelayEvent, idleTimeout: RELAY_IDLE_MS })
 
 // The apps' read set (iPhone/Mac and Android, Logen 2026-10-31); a new account starts on RECOMMENDED_RELAYS. Without
 // nostr-pub.wellorder.net since 2026-11-12: it hangs the handshake 10-12 s or answers 503 (Tron's slow-load review).
