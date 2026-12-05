@@ -107,6 +107,20 @@ test("loadShow holds a feed, shares one fetch, and keeps a good copy over a fail
   assert.equal(showState(ref).feed.title, "T")
 })
 
+test("fake host claim on a show page: a named host whose own list doesn't name the show reads as a claim", () => {
+  const pk = "d".repeat(64), real = "a".repeat(64), fake = "b".repeat(64)
+  const s = nostrShowFrom(pk, [
+    { id: "m", pubkey: pk, kind: 10154, created_at: 1, tags: [["title", "X"], ["p", real, "host"], ["p", fake, "host"]], content: "" },
+    { id: "l1", pubkey: real, kind: 10164, created_at: 1, tags: [["p", pk]], content: "" },
+    { id: "l2", pubkey: fake, kind: 10064, created_at: 1, tags: [["p", "c".repeat(64)]], content: "" },
+    { id: "e1", pubkey: pk, kind: 54, created_at: 1, tags: [["title", "Old cut"], ["audio", "https://b/1.mp3"], ["i", "podcast:item:guid:u1"]], content: "" },
+    { id: "e2", pubkey: pk, kind: 54, created_at: 2, tags: [["title", "New cut"], ["audio", "https://b/1.mp3"], ["i", "podcast:item:guid:u1"]], content: "" },
+  ])
+  assert.deepEqual(s.hosts, [real])
+  assert.deepEqual(s.claimedHosts, [fake])
+  assert.deepEqual(s.episodes.map(e => e.title), ["New cut"])
+})
+
 test("a Nostr show from its own events: newest metadata, podstr newest per d, someone else's events ignored", () => {
   const pk = "d".repeat(64)
   const s = nostrShowFrom(pk, [

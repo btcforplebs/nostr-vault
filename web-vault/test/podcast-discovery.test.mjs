@@ -94,7 +94,8 @@ test("a listed NIP-F4 show gets its metadata and episodes even when its key is o
   assert.equal(r.shows.length, 1)
   const s = r.shows[0]
   assert.equal(s.title, "Buidlberg")
-  assert.deepEqual(s.hosts, [key("9")])
+  assert.deepEqual(s.hosts, [], "no 10064/10164 from the host: not verified")
+  assert.deepEqual(s.claimedHosts, [key("9")])
   assert.equal(s.episodes.length, 1)
   const e = s.episodes[0]
   assert.equal(e.audioUrl, "https://aether.example/33.mp3")
@@ -106,11 +107,65 @@ test("a listed NIP-F4 show gets its metadata and episodes even when its key is o
   assert.equal(r.feeds.length, 0, "an episode web page is not a feed")
 })
 
-test("a stranger's NIP-F4 show with no listing is hidden; one a follow hosts is shown", () => {
+test("a stranger's NIP-F4 show with no listing is hidden; one a follow hosts is shown once the follow's own list names it", () => {
   const index = ingest(newIndex(), [ev(10154, showKey, { tags: [["title", "X"]] }), ev(54, showKey, { tags: [["audio", "https://a/1.mp3"]] })])
   assert.equal(discoveryResult(index, gate).shows.length, 0)
-  ingest(index, [ev(10154, showKey, { at: 2000, tags: [["title", "X"], ["p", follow, "host"]] })])
+  ingest(index, [ev(10154, showKey, { at: 2000, tags: [["title", "X"], ["p", follow, "host"]] }), ev(10064, follow, { tags: [["p", showKey]] })])
   assert.deepEqual(discoveryResult(index, gate).shows.map(s => s.title), ["X"])
+  assert.deepEqual(discoveryResult(index, gate).shows[0].hosts, [follow])
+})
+
+test("fake host claim: a stranger's show naming your follow as host stays hidden, and the follow reads as 'claims host'", () => {
+  const fake = [ev(10154, showKey, { tags: [["title", "Borrowed name"], ["p", follow, "host"]] }), ev(54, showKey, { tags: [["audio", "https://a/1.mp3"]] })]
+  assert.equal(result(fake).shows.length, 0, "a host the show names but whose lists don't list it adds no ring")
+  // The follow lists some other show: still a claim.
+  assert.equal(result([...fake, ev(10164, follow, { tags: [["p", key("7")]] })]).shows.length, 0)
+  // Listed by someone, so the row is in, but the host stays a claim.
+  const listed = result([...fake, ev(10054, hop2, { tags: [["p", showKey]] })]).shows[0]
+  assert.deepEqual(listed.hosts, [])
+  assert.deepEqual(listed.claimedHosts, [follow])
+  assert.equal(listed.people.ring, "circle", "only the hop-2 lister counts, not the claimed follow")
+})
+
+test("host lists: either 10064 or 10164 verifies, and the newest across both wins", () => {
+  const meta = ev(10154, showKey, { tags: [["title", "X"], ["p", follow, "host"]] })
+  const ep = ev(54, showKey, { tags: [["audio", "https://a/1.mp3"]] })
+  const shown = evs => result([meta, ep, ...evs]).shows.map(s => s.hosts)
+  assert.deepEqual(shown([ev(10164, follow, { tags: [["p", showKey]] })]), [[follow]])
+  // Dropped from the newer 10164: no longer a host.
+  assert.deepEqual(shown([ev(10064, follow, { at: 5, tags: [["p", showKey]] }), ev(10164, follow, { at: 6, tags: [] })]), [])
+  // Added back in a newer 10064.
+  assert.deepEqual(shown([ev(10164, follow, { at: 6, tags: [] }), ev(10064, follow, { at: 7, tags: [["p", showKey]] })]), [[follow]])
+})
+
+test("readers keep the newest 54 per item guid; a 54 with no guid stands alone", () => {
+  const g = guid => ["i", `podcast:item:guid:${guid}`]
+  const eps = result([
+    ev(10054, follow, { tags: [["p", showKey]] }),
+    ev(54, showKey, { at: 1, tags: [["title", "Ep 1"], ["audio", "https://a/1.mp3"], g("one")] }),
+    ev(54, showKey, { at: 3, tags: [["title", "Ep 1 (fixed)"], ["audio", "https://a/1b.mp3"], g("one")] }),
+    ev(54, showKey, { at: 2, tags: [["title", "Ep 2"], ["audio", "https://a/2.mp3"], g("two")] }),
+    ev(54, showKey, { at: 4, tags: [["title", "No guid A"], ["audio", "https://a/x.mp3"]] }),
+    ev(54, showKey, { at: 5, tags: [["title", "No guid B"], ["audio", "https://a/y.mp3"]] }),
+  ]).shows[0].episodes.map(e => e.title)
+  assert.deepEqual(new Set(eps), new Set(["Ep 1 (fixed)", "Ep 2", "No guid A", "No guid B"]))
+})
+
+test("discoverPodcasts asks named hosts for their 10064 and 10164 from their write relays", async () => {
+  const asked = []
+  const query = (relays, filter) => {
+    asked.push({ relays, filter })
+    if (filter.kinds.includes(10054) && filter.authors?.includes(follow)) return [ev(10054, follow, { tags: [["p", showKey]] }), ev(10154, showKey, { tags: [["title", "X"], ["p", hop2, "host"]] })]
+    if (filter.kinds.includes(10064) && filter.authors?.includes(hop2)) return [ev(10164, hop2, { tags: [["p", showKey]] })]
+    return []
+  }
+  const fetchLists = ({ follows }) => new Map(follows.includes(hop2) ? [[hop2, ["wss://host-writes"]]] : [])
+  const index = await discoverPodcasts({ follows: [follow], readRelays: ["wss://read"], gate, query, fetchLists })
+  const last = asked[asked.length - 1]
+  assert.deepEqual(last.filter.kinds, [10064, 10164])
+  assert.deepEqual(last.filter.authors, [hop2])
+  assert.deepEqual(last.relays, ["wss://read", "wss://host-writes"])
+  assert.deepEqual(discoveryResult(index, gate).shows[0].hosts, [hop2])
 })
 
 test("podstr needs audio and keeps the newest per address", () => {
