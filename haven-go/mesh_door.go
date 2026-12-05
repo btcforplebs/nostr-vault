@@ -296,7 +296,12 @@ func (l *meshListener) Accept() (net.Conn, error) {
 		select {
 		case l.slots <- struct{}{}:
 			mc := &meshConn{Conn: c, release: func() { <-l.slots }}
+			// Set under mc.mu before the timer can run Close, which reads
+			// it under the same lock (Mac-R2: assigned after AfterFunc, a
+			// timer that fired first raced the write).
+			mc.mu.Lock()
 			mc.timer = time.AfterFunc(meshConnMaxLifetime, func() { mc.Close() })
+			mc.mu.Unlock()
 			return mc, nil
 		default:
 			c.Close() // full: refuse now rather than queue
@@ -307,13 +312,19 @@ func (l *meshListener) Accept() (net.Conn, error) {
 type meshConn struct {
 	net.Conn
 	release func()
+	mu      sync.Mutex // guards timer
 	timer   *time.Timer
 	once    sync.Once
 }
 
 func (c *meshConn) Close() error {
 	c.once.Do(func() {
-		c.timer.Stop()
+		c.mu.Lock()
+		t := c.timer
+		c.mu.Unlock()
+		if t != nil {
+			t.Stop()
+		}
 		c.release()
 	})
 	return c.Conn.Close()
