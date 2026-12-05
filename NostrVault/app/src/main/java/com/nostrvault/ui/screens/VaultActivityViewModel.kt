@@ -84,6 +84,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import com.nostrvault.util.throttleLatest
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.delay
@@ -164,6 +165,9 @@ class VaultActivityViewModel @Inject constructor(
         /** A burst of stored-note markers makes one store read. */
         const val STORE_MARKER_SETTLE_MS = 500L
         const val SHOW_STEP = 50
+
+        /** An import tick's wait before the list reads, at most one read per wait (RT-4). */
+        const val INBOX_TICK_SETTLE_MS = 1_500L
         /** The first page is twice a step, as on iOS; a filter change starts again at one step. */
         const val FIRST_SHOW = 100
         /** Kinds of others' events that reach the list. */
@@ -302,8 +306,8 @@ class VaultActivityViewModel @Inject constructor(
         // The relay's importer writes inbound events straight to its DBs; the
         // log poller's tick says when, so they show up live.
         viewModelScope.launch {
-            RelayForegroundService.inboxActivityTick.drop(1).collectLatest {
-                delay(1_500)
+            // Throttled, not restarted per tick: a 1/s burst held the list back to its end (RT-4).
+            RelayForegroundService.inboxActivityTick.drop(1).throttleLatest(INBOX_TICK_SETTLE_MS) {
                 refresh()
                 loadOtherAccounts()
             }

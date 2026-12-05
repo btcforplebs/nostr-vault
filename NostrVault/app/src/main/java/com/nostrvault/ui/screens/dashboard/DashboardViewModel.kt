@@ -28,6 +28,7 @@ import com.nostrvault.util.RelayGiven
 import com.nostrvault.util.WalletTransaction
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.*
+import com.nostrvault.util.throttleLatest
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -422,8 +423,9 @@ class DashboardViewModel @Inject constructor(
         // import ("in your inbox" / "in your chat relay"), re-send the
         // subscriptions so the new events stream in without pull-to-refresh.
         viewModelScope.launch {
-            RelayForegroundService.inboxActivityTick.drop(1).collectLatest {
-                delay(1_500)  // let the import burst settle; restarts on further activity
+            // Let the import burst settle, at most one read per 1.5 s: restarted
+            // per tick, a 1/s burst held the list back to its end (RT-4).
+            RelayForegroundService.inboxActivityTick.drop(1).throttleLatest(1_500) {
                 // The store has them whatever their date (a notification's
                 // note included, Logen 11-14); the socket only tops up.
                 readVaultFromStore()
