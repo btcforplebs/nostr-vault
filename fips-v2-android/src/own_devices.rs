@@ -2,8 +2,9 @@
 //! Mac app, in place of the fipsv2-probe helper's `serve --peer`).
 //!
 //! With `own_devices` set at start:
-//! - traversal offers are answered only from those npubs (`offer_allowlist`),
-//!   so this node's public address goes to no one else;
+//! - traversal offers are answered only from those npubs (fips's
+//!   `policy: configured_only` answers configured via-Nostr peers only), so
+//!   this node's public address goes to no one else;
 //! - each one is dialed at start, as a configured peer;
 //! - mesh packets from anyone else never reach their stack: they go to the
 //!   strangers' stack ([`crate::strangers`]), which is capped, or are
@@ -17,7 +18,7 @@ use std::net::Ipv6Addr;
 use std::sync::mpsc::{Receiver, Sender};
 
 use anyhow::Result;
-use fips::identity::PeerIdentity;
+use fips::fips_core::identity::PeerIdentity;
 
 /// The owner's devices, as the mesh knows them.
 pub struct OwnDevices {
@@ -70,7 +71,7 @@ impl OwnDevices {
 
     /// The `node.limits` block that keeps a session slot for each of these
     /// npubs however full strangers make the table (`reserved_npubs`; the
-    /// fork's v0.5.3 fix makes this node initiate to a listed key whose setup
+    /// fork's patch F makes this node initiate to a listed key whose setup
     /// was refused, so a forger claiming one gets nothing). Empty for no
     /// devices: unlike the allowlist, an empty list reserves nothing.
     pub fn reserved_yaml(&self) -> String {
@@ -79,16 +80,6 @@ impl OwnDevices {
         }
         let list: Vec<String> = self.npubs.iter().map(|n| format!("\"{n}\"")).collect();
         format!("  limits:\n    reserved_npubs: [{}]\n", list.join(", "))
-    }
-
-    /// The `rendezvous.nostr` line that answers offers from these npubs only.
-    /// `me` is this node: with no devices it is the whole list, since FIPS
-    /// reads an empty allowlist as none and would answer everyone.
-    pub fn allowlist_yaml(&self, me: &str) -> String {
-        let me = [me.to_string()];
-        let npubs = if self.npubs.is_empty() { &me[..] } else { &self.npubs[..] };
-        let list: Vec<String> = npubs.iter().map(|n| format!("\"{n}\"")).collect();
-        format!("      offer_allowlist: [{}]\n", list.join(", "))
     }
 }
 
@@ -141,7 +132,7 @@ pub fn filter(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fips::identity::Identity;
+    use fips::Identity;
 
     fn v6(src: Ipv6Addr) -> Vec<u8> {
         let mut p = vec![0u8; 60];
@@ -223,7 +214,6 @@ mod tests {
         assert!(own.contains(&npub));
         assert!(!own.contains(&Identity::generate().npub()));
         assert!(!own.contains("npub1nope"));
-        assert_eq!(own.allowlist_yaml("npub1me"), format!("      offer_allowlist: [\"{npub}\", \"{other}\"]\n"));
         // Something that is not an npub never reaches the config, and a list
         // of only those stays closed rather than open.
         let hostile = format!("{npub}\"]\n      policy: open #");
@@ -241,41 +231,39 @@ mod tests {
 
     #[test]
     fn the_config_answers_and_dials_own_devices_only() {
-        let nsec = crate::generate_nsec();
+        // Answered = configured peers using Nostr traversal (configured_only).
+        let answered = |cfg: &fips::Config| -> Vec<String> {
+            cfg.peers.iter().filter(|p| p.uses_nostr()).map(|p| p.npub.clone()).collect()
+        };
         let (phone, page, friend) = (Identity::generate().npub(), Identity::generate().npub(), Identity::generate().npub());
         let opts = crate::StartOptions {
             own_devices: vec![phone.clone(), page.clone()],
             peers: vec![phone.clone()],
             ..Default::default()
         };
-        let yaml = crate::config_yaml(&nsec, &opts).unwrap();
-        assert!(yaml.contains(&format!("offer_allowlist: [\"{phone}\", \"{page}\"]")), "{}", yaml.as_str());
+        let yaml = crate::config_yaml(&opts).unwrap();
         let cfg: fips::Config = serde_yaml::from_str(&yaml).expect("parses");
-        assert_eq!(cfg.node.rendezvous.nostr.offer_allowlist, vec![phone.clone(), page.clone()]);
         let dialed: Vec<_> = cfg.peers.iter().map(|p| p.npub.clone()).collect();
-        assert_eq!(dialed, vec![phone.clone(), page], "each own device dialed once");
+        assert_eq!(dialed, vec![phone.clone(), page.clone()], "each own device dialed once");
+        assert_eq!(answered(&cfg), vec![phone.clone(), page], "the page npub is a configured peer, so its offers are answered");
         assert!(!yaml.contains(&friend));
         assert!(cfg.node.leaf_only);
 
-        // No list: no allowlist line, as before.
-        let open = crate::config_yaml(&nsec, &crate::StartOptions::default()).unwrap();
-        assert!(!open.contains("offer_allowlist"));
         // A bad npub, own device or peer, is skipped rather than failing the start.
         let opts = crate::StartOptions { own_devices: vec!["npub1nope".into(), phone.clone()], peers: vec!["npub1typo".into()], ..Default::default() };
-        let yaml = crate::config_yaml(&nsec, &opts).unwrap();
+        let yaml = crate::config_yaml(&opts).unwrap();
         assert!(!yaml.contains("npub1nope") && !yaml.contains("npub1typo"));
         let cfg: fips::Config = serde_yaml::from_str(&yaml).expect("parses");
-        assert_eq!(cfg.node.rendezvous.nostr.offer_allowlist, vec![phone.clone()]);
-        assert_eq!(cfg.peers.iter().map(|p| p.npub.clone()).collect::<Vec<_>>(), vec![phone.clone()]);
-        // Only bad ones: closed, answering this node alone, never open.
+        assert_eq!(answered(&cfg), vec![phone.clone()]);
+        // Only bad ones: answering no one, never open.
         let opts = crate::StartOptions { own_devices: vec!["npub1nope".into()], ..Default::default() };
-        let yaml = crate::config_yaml(&nsec, &opts).unwrap();
-        assert!(yaml.contains("offer_allowlist"), "{}", yaml.as_str());
+        let cfg: fips::Config = serde_yaml::from_str(&crate::config_yaml(&opts).unwrap()).expect("parses");
+        assert!(answered(&cfg).is_empty());
         // Strangers are a part of own-devices mode: an open node has no door.
         let open_strangers = crate::StartOptions { strangers_port: 7778, ..Default::default() };
-        assert!(crate::config_yaml(&nsec, &open_strangers).is_err());
+        assert!(crate::config_yaml(&open_strangers).is_err());
         let with = crate::StartOptions { own_devices: vec![phone.clone()], strangers_port: 7778, public_seeds: true, ..Default::default() };
-        let yaml = crate::config_yaml(&nsec, &with).unwrap();
-        assert!(yaml.contains(&format!("offer_allowlist: [\"{phone}\"]")), "offers stay own-devices-only");
+        let cfg: fips::Config = serde_yaml::from_str(&crate::config_yaml(&with).unwrap()).expect("parses");
+        assert_eq!(answered(&cfg), vec![phone], "offers stay own-devices-only");
     }
 }

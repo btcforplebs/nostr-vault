@@ -38,7 +38,7 @@ pub extern "C" fn NvFipsStart(nsec: *const c_char, options_json: *const c_char) 
             }
         }
     };
-    if config_yaml(&nsec, &opts).is_err() {
+    if decode_nsec(&nsec).is_err() || config_yaml(&opts).is_err() {
         return ERR_CONFIG;
     }
     guarded(ERR_START, move || match start(&nsec, &opts) {

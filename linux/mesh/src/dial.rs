@@ -56,7 +56,7 @@ use std::time::Duration;
 
 use base64::Engine as _;
 use nostr::nips::nip44;
-use nostr::{Event, EventBuilder, FromBech32, JsonUtil, Keys, Kind, PublicKey, Tag, TagKind, Timestamp};
+use nostr::prelude::{Event, EventBuilder, FinalizeEvent, FromBech32, Keys, Kind, PublicKey, Tag, Timestamp};
 use serde_json::{Value, json};
 
 /// The socket's name in `mesh/`.
@@ -259,7 +259,7 @@ impl Dialer {
         };
         // Only the owner's devices the engine runs with: the box reaches your
         // vaults, no one else's. Compared re-encoded, as main reads them.
-        let npub = match fips::identity::PeerIdentity::from_npub(npub) {
+        let npub = match fips::fips_core::identity::PeerIdentity::from_npub(npub) {
             Ok(id) => id.npub(),
             Err(_) => return refuse("not an npub"),
         };
@@ -287,14 +287,14 @@ impl Dialer {
     fn copy_start_auth(&self, npub: &str, base: &str) -> Result<String, String> {
         let u = start_url(base)?;
         let tags = [
-            Tag::custom(TagKind::custom("u"), [u]),
-            Tag::custom(TagKind::custom("method"), ["POST"]),
-            Tag::custom(TagKind::custom("p"), [npub.to_string()]),
+            Tag::custom("u", [u]),
+            Tag::custom("method", ["POST"]),
+            Tag::custom("p", [npub.to_string()]),
         ];
         let ev = EventBuilder::new(Kind::HttpAuth, "")
             .tags(tags)
             .custom_created_at(Timestamp::now())
-            .sign_with_keys(&self.keys)
+            .finalize(&self.keys)
             .map_err(|e| format!("signing: {e}"))?;
         Ok(base64::engine::general_purpose::STANDARD.encode(serde_json::to_vec(&ev).map_err(|e| e.to_string())?))
     }
@@ -308,8 +308,8 @@ impl Dialer {
             return Err("not a pairing event".into());
         }
         let me = self.keys.public_key();
-        let to: Vec<&PublicKey> = ev.tags.public_keys().collect();
-        if to.len() != 1 || *to[0] != me {
+        let to: Vec<PublicKey> = ev.tags.public_keys().collect();
+        if to.len() != 1 || to[0] != me {
             return Err("not addressed to this box".into());
         }
         ev.verify().map_err(|_| "bad signature".to_string())?;
@@ -331,7 +331,7 @@ impl Dialer {
         let ev = EventBuilder::new(Kind::from(PAIR_KIND), sealed)
             .tags([Tag::public_key(to)])
             .custom_created_at(Timestamp::now())
-            .sign_with_keys(&self.keys)
+            .finalize(&self.keys)
             .map_err(|e| format!("signing: {e}"))?;
         serde_json::to_value(&ev).map_err(|e| e.to_string())
     }
@@ -408,7 +408,7 @@ fn peer_uid(conn: &UnixStream) -> std::io::Result<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nostr::JsonUtil;
+
 
     fn npub() -> (String, String) {
         let nsec = nvfips::generate_nsec();
@@ -452,10 +452,10 @@ mod tests {
         );
         assert_eq!(a["ok"], true, "{a}");
         let raw = base64::engine::general_purpose::STANDARD.decode(a["auth"].as_str().unwrap()).unwrap();
-        let ev = nostr::Event::from_json(raw).unwrap();
+        let ev = nostr::prelude::Event::from_json(raw).unwrap();
         ev.verify().unwrap();
         assert_eq!(ev.kind, Kind::HttpAuth);
-        assert_eq!(nostr::ToBech32::to_bech32(&ev.pubkey).unwrap(), box_npub, "signed by the box's mesh key");
+        assert_eq!(nostr::prelude::ToBech32::to_bech32(&ev.pubkey).unwrap(), box_npub, "signed by the box's mesh key");
         let tag = |k: &str| ev.tags.iter().find(|t| t.kind().to_string() == k).and_then(|t| t.content()).map(str::to_owned);
         assert_eq!(tag("u").unwrap(), "http://127.0.0.1:4242/copy/v2/start", "token never in the proof");
         assert_eq!(tag("method").unwrap(), "POST");
@@ -475,7 +475,7 @@ mod tests {
     /// A device's sealed kind-21195 to `to_hex`, as the phones send it.
     fn sealed(from: &Keys, to: &PublicKey, content: &str, kind: u16) -> Value {
         let sealed = nip44::encrypt(from.secret_key(), to, content, nip44::Version::V2).unwrap();
-        let ev = EventBuilder::new(Kind::from(kind), sealed).tags([Tag::public_key(*to)]).sign_with_keys(from).unwrap();
+        let ev = EventBuilder::new(Kind::from(kind), sealed).tags([Tag::public_key(*to)]).finalize(from).unwrap();
         serde_json::to_value(&ev).unwrap()
     }
 
@@ -514,15 +514,15 @@ mod tests {
     fn pair_ack_seals_and_signs_only_a_check_words_ack() {
         let (d, box_npub) = dialer(vec![], 10002);
         let phone = Keys::generate();
-        let phone_npub = nostr::ToBech32::to_bech32(&phone.public_key()).unwrap();
+        let phone_npub = nostr::prelude::ToBech32::to_bech32(&phone.public_key()).unwrap();
         let r = d.answer(&json!({"op": "pair_ack", "npub": phone_npub, "content": WORDS_ACK}).to_string());
         assert_eq!(r["ok"], true, "{r}");
         let ev = Event::from_json(r["event"].to_string()).unwrap();
         ev.verify().unwrap();
         assert_eq!(ev.kind, Kind::from(21195u16));
-        assert_eq!(nostr::ToBech32::to_bech32(&ev.pubkey).unwrap(), box_npub, "signed by the box's mesh key");
-        let to: Vec<&PublicKey> = ev.tags.public_keys().collect();
-        assert_eq!(to, vec![&phone.public_key()]);
+        assert_eq!(nostr::prelude::ToBech32::to_bech32(&ev.pubkey).unwrap(), box_npub, "signed by the box's mesh key");
+        let to: Vec<PublicKey> = ev.tags.public_keys().collect();
+        assert_eq!(to, vec![phone.public_key()]);
         let opened = nip44::decrypt(phone.secret_key(), &ev.pubkey, &ev.content).unwrap();
         assert_eq!(opened, WORDS_ACK, "the phone reads the ack byte for byte");
         // Nothing but that shape: the scan form (no w), a hello, extra keys,

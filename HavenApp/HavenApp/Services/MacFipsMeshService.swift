@@ -188,9 +188,10 @@ final class MacFipsMeshService: ObservableObject {
     nonisolated private static func startAndShare(options: String, port: UInt16) -> String? {
         guard let nsec = meshNsec() else { return "Could not create the mesh key" }
         // FIPS's per-peer connected UDP socket stops rx on this Mac about a
-        // second after the handshake (seen 2026-10-13). Our fips fork keeps
-        // it off on macOS unless FIPS_MACOS_CONNECTED_UDP=1 is set
-        // (src/node/dataplane/connected_udp.rs), so nothing is set here.
+        // second after the handshake (seen 2026-10-13). fips master turns it
+        // on for macOS, so NvFipsStart sets FIPS_MACOS_CONNECTED_UDP=0 when
+        // neither it nor FIPS_CONNECTED_UDP is set (fips-v2-android
+        // keep_mac_connected_udp_off), so nothing is set here.
         let rc = NvFipsStart(nsec, options)
         guard rc == 0 else { return "Mesh did not start (\(rc))" }
         // Strangers' door: Haven's mesh port listens only while sharing.

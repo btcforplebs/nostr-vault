@@ -31,7 +31,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
-use fips::identity::{Identity, PeerIdentity, decode_nsec, encode_nsec};
+use fips::Identity;
+use fips::fips_core::identity::{PeerIdentity, decode_nsec, encode_nsec};
 use fips::Config;
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
@@ -199,7 +200,7 @@ struct Running {
     reading: Vec<Reading>,
     ctl: Arc<stack::Control>,
     /// Commands into the node's rx loop (adding a peer at runtime).
-    control: tokio::sync::mpsc::Sender<fips::control::ControlMessage>,
+    control: crate::node::NodeControl,
     stack_thread: std::thread::JoinHandle<()>,
     /// The datagram API socket `relay_push` connects through; `None` when off.
     relay_socket: Option<std::path::PathBuf>,
@@ -231,7 +232,7 @@ const PEER_WATCH_EVERY: Duration = Duration::from_secs(2);
 
 impl PeerWatch {
     fn start(
-        control: tokio::sync::mpsc::Sender<fips::control::ControlMessage>,
+        control: crate::node::NodeControl,
         peers: Arc<std::sync::Mutex<Vec<String>>>,
         sessions: Arc<std::sync::Mutex<Vec<String>>>,
     ) -> Option<Self> {
@@ -240,7 +241,7 @@ impl PeerWatch {
         let thread = std::thread::Builder::new()
             .name("fips-peers".into())
             .spawn(move || {
-                while !flag.load(Ordering::Relaxed) && !control.is_closed() {
+                while !flag.load(Ordering::Relaxed) {
                     // A missed read keeps the last list: a busy node is not
                     // every device gone.
                     match mesh_peers(&control) {
@@ -292,11 +293,6 @@ fn state() -> std::sync::MutexGuard<'static, Option<Running>> {
     STATE.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// How long an offer stays valid and how long we wait for its answer. Upstream
-/// defaults to 120 s, which is also how long a missed offer stalls a connect
-/// (the glare path drops the peer's offer while ours goes unanswered).
-const SIGNAL_TTL_SECS: u64 = 30;
-
 pub const ERR_CONFIG: i32 = -1;
 pub const ERR_UNSUPPORTED: i32 = -2;
 pub const ERR_NOT_RUNNING: i32 = -3;
@@ -324,10 +320,19 @@ pub const ERR_NO_TREE: i32 = -10;
 const MAX_INBOUND_FPR: f64 = 0.30;
 
 /// Every caller string is decoded or quoted before it reaches the template:
-/// the nsec and npubs are re-encoded from their decoded keys, and relay URLs
-/// are JSON strings (valid YAML), so no input can add keys or peers.
-fn config_yaml(nsec: &str, opts: &StartOptions) -> Result<Zeroizing<String>> {
-    let nsec = Zeroizing::new(encode_nsec(&decode_nsec(nsec).context("nsec")?));
+/// npubs are re-encoded from their decoded keys, and relay URLs are JSON
+/// strings (valid YAML), so no input can add keys or peers.
+///
+/// The node's key is not in it: the engine reads no key from its config (a
+/// `node.identity.nsec` would be ignored and the node would start under a
+/// fresh key), so [`start`] hands it to `Node::with_identity` instead.
+///
+/// Answering Nostr traversal offers: under `policy: configured_only` the
+/// engine answers offers only from the configured peers that use Nostr
+/// traversal, which here are the dialed npubs (own devices and
+/// `StartOptions::peers`). The public seeds are configured with fixed
+/// addresses, so they are not answered by offer.
+fn config_yaml(opts: &StartOptions) -> Result<Zeroizing<String>> {
     let lan_ips = lan_addrs::candidates_yaml(&opts.lan_addrs, opts.lan)?;
     let relays = if opts.relays.is_empty() {
         String::new()
@@ -338,8 +343,6 @@ fn config_yaml(nsec: &str, opts: &StartOptions) -> Result<Zeroizing<String>> {
     let own = own_devices::OwnDevices::parse_for(&opts.own_devices, opts.read_anyone)?;
     // An open node already serves everyone.
     anyhow::ensure!(opts.strangers_port == 0 || own.is_some(), "strangers_port needs own_devices");
-    let me = Identity::from_secret_key(decode_nsec(nsec.as_str()).context("nsec")?).npub();
-    let allowlist = own.as_ref().map(|o| o.allowlist_yaml(&me)).unwrap_or_default();
     // Strangers can fill the session table (1024 entries, free keys): own
     // devices keep a slot past it (attack review 2026-11-12, item 2).
     let limits = own.as_ref().map(|o| o.reserved_yaml()).unwrap_or_default();
@@ -374,8 +377,6 @@ fn config_yaml(nsec: &str, opts: &StartOptions) -> Result<Zeroizing<String>> {
     // The control socket binds under /tmp, which an app sandbox cannot write.
     Ok(Zeroizing::new(format!(
         r#"node:
-  identity:
-    nsec: "{nsec}"
   leaf_only: true
 {limits}  control:
     enabled: false
@@ -386,9 +387,8 @@ fn config_yaml(nsec: &str, opts: &StartOptions) -> Result<Zeroizing<String>> {
       enabled: true
       advertise: true
       policy: configured_only
-{allowlist}      share_local_candidates: {lan}
-{lan_ips}      signal_ttl_secs: {SIGNAL_TTL_SECS}
-{relays}dns:
+      share_local_candidates: {lan}
+{lan_ips}{relays}dns:
   enabled: false
 transports:
   udp:
@@ -396,12 +396,10 @@ transports:
     advertise_on_nostr: true
     public: false
 {peers}"#,
-        nsec = nsec.as_str(),
         lan = opts.lan,
         lan_ips = lan_ips,
         port = opts.udp_port,
         native_api = native_api,
-        allowlist = allowlist,
         limits = limits,
     )))
 }
@@ -411,7 +409,7 @@ pub fn generate_nsec() -> String {
 }
 
 /// Parse and validate the generated config. Parsing alone accepts a malformed
-/// `offer_allowlist` or `reserved_npubs` entry and the node then drops it,
+/// `reserved_npubs` or peer npub entry and the node then drops it,
 /// which would refuse the owner's own device with no error.
 fn mesh_config(yaml: &str) -> Result<Config> {
     let config: Config = serde_yaml::from_str(yaml).context("mesh config")?;
@@ -427,7 +425,8 @@ pub fn start(nsec: &str, opts: &StartOptions) -> Result<()> {
     }
     let fallback = udp_port::fallback(opts)?;
     let opts = fallback.as_ref().unwrap_or(opts);
-    let yaml = config_yaml(nsec, opts)?;
+    let identity = Identity::from_secret_key(decode_nsec(nsec).context("nsec")?);
+    let yaml = config_yaml(opts)?;
     let own = own_devices::OwnDevices::parse_for(&opts.own_devices, opts.read_anyone)?;
     let relay_socket = relay_link::socket_path(&opts.relay_socket)?;
     if let Some(path) = &relay_socket {
@@ -438,7 +437,7 @@ pub fn start(nsec: &str, opts: &StartOptions) -> Result<()> {
     drop(yaml);
 
     let node::Spawned { npub, address, mtu, tun, control, stop: stop_tx, thread: node_thread } =
-        node::spawn(config, "fips-node")?;
+        node::spawn(identity, config, "fips-node")?;
     tracing::info!(%npub, %address, mtu, "fips mesh started");
 
     // One stack serves and reads over the TUN. It starts with sharing off.
@@ -612,7 +611,7 @@ pub fn ingress(npub: &str) -> Result<String, i32> {
         IngressRoute::ViaMesh => {
             // Checked on every ask: the parent can drop at any time (§5 of the
             // 2026-11-08 reach test lost it 31 s in).
-            let tree = control_request(&control, "tree_parent", serde_json::json!({}));
+            let tree = control_request(&control, "show_tree", serde_json::json!({}));
             if !has_tree_parent(tree.as_ref().ok().and_then(|d| d.as_ref())) {
                 tracing::info!("mesh ingress {npub}: no tree parent yet");
                 return Err(ERR_NO_TREE);
@@ -686,7 +685,7 @@ const ADD_PEER_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Ask the node to dial `npub` through its advert. A known peer is a no-op.
 fn add_peer(
-    control: &tokio::sync::mpsc::Sender<fips::control::ControlMessage>,
+    control: &crate::node::NodeControl,
     npub: &str,
 ) -> Result<()> {
     control_request(control, "add_peer", serde_json::json!({ "npub": npub })).map(|_| ())
@@ -697,13 +696,13 @@ fn add_peer(
 /// The read's own packets then find the vault through the tree, so it never
 /// learns this node's address.
 fn seed_identity(
-    control: &tokio::sync::mpsc::Sender<fips::control::ControlMessage>,
+    control: &crate::node::NodeControl,
     npub: &str,
 ) -> Result<()> {
     control_request(control, "cache_identity", serde_json::json!({ "npub": npub })).map(|_| ())
 }
 
-/// The fork's `tree_parent` answer says this node hangs off a tree. Anything
+/// The `show_tree` answer says this node hangs off a tree. Anything
 /// else (an error, no data, an older fork without the command) is no parent:
 /// the read is refused rather than sent into no route.
 fn has_tree_parent(data: Option<&serde_json::Value>) -> bool {
@@ -715,12 +714,11 @@ fn has_tree_parent(data: Option<&serde_json::Value>) -> bool {
 const STATUS_PEERS_TIMEOUT: Duration = Duration::from_millis(500);
 
 /// Npubs of the node's peers: devices on a direct link to this one, which is
-/// what "in reach" means to the app. The fork's `peers` command answers the
-/// rows `show_peers` gives on a control socket. Every row counts, `stale`
+/// what "in reach" means to the app, from `show_peers`. Every row counts, `stale`
 /// too: that only means quiet for a heartbeat interval, and the node drops
 /// a dead link itself.
-fn mesh_peers(control: &tokio::sync::mpsc::Sender<fips::control::ControlMessage>) -> Result<Vec<String>> {
-    control_request_within(control, "peers", serde_json::json!({}), STATUS_PEERS_TIMEOUT).map(|d| peer_npubs(d.as_ref()))
+fn mesh_peers(control: &crate::node::NodeControl) -> Result<Vec<String>> {
+    control_request_within(control, "show_peers", serde_json::json!({}), STATUS_PEERS_TIMEOUT).map(|d| peer_npubs(d.as_ref()))
 }
 
 /// The npubs in a `peers` answer, in order, without repeats.
@@ -738,7 +736,7 @@ fn peer_npubs(data: Option<&serde_json::Value>) -> Vec<String> {
 
 /// One control command, answered by the node's rx loop. Its data on "ok".
 fn control_request(
-    control: &tokio::sync::mpsc::Sender<fips::control::ControlMessage>,
+    control: &crate::node::NodeControl,
     command: &str,
     params: serde_json::Value,
 ) -> Result<Option<serde_json::Value>> {
@@ -747,38 +745,12 @@ fn control_request(
 
 /// [`control_request`] with its own wait.
 fn control_request_within(
-    control: &tokio::sync::mpsc::Sender<fips::control::ControlMessage>,
+    control: &crate::node::NodeControl,
     command: &str,
     params: serde_json::Value,
     timeout: Duration,
 ) -> Result<Option<serde_json::Value>> {
-    let request = fips::control::protocol::Request { command: command.into(), params: Some(params) };
-    let (tx, mut rx) = tokio::sync::oneshot::channel();
-    let end = Instant::now() + timeout;
-    // A full queue is a burst of opens, not a failure: wait for room.
-    let mut message = (request, tx);
-    loop {
-        match control.try_send(message) {
-            Ok(()) => break,
-            Err(tokio::sync::mpsc::error::TrySendError::Full(m)) if Instant::now() < end => {
-                message = m;
-                std::thread::sleep(Duration::from_millis(5));
-            }
-            Err(e) => anyhow::bail!("node busy or stopped: {e}"),
-        }
-    }
-    let response = loop {
-        match rx.try_recv() {
-            Ok(response) => break response,
-            Err(tokio::sync::oneshot::error::TryRecvError::Closed) => anyhow::bail!("node stopped"),
-            Err(tokio::sync::oneshot::error::TryRecvError::Empty) if Instant::now() < end => {
-                std::thread::sleep(Duration::from_millis(5));
-            }
-            Err(_) => anyhow::bail!("node did not answer in {timeout:?}"),
-        }
-    };
-    anyhow::ensure!(response.status == "ok", "{}", response.message.unwrap_or_default());
-    Ok(response.data)
+    control.request(command, params, timeout)
 }
 
 /// Stop the node, and the stack with it.
@@ -939,7 +911,7 @@ mod jni_api {
                 }
             }
         };
-        if config_yaml(&nsec, &opts).is_err() {
+        if decode_nsec(&nsec).is_err() || config_yaml(&opts).is_err() {
             return ERR_CONFIG;
         }
         guarded(ERR_START, move || match start(&nsec, &opts) {
@@ -1041,7 +1013,6 @@ mod tests {
 
     #[test]
     fn every_config_the_app_generates_validates() {
-        let nsec = generate_nsec();
         let phone = Identity::generate().npub();
         let shapes = [
             StartOptions::default(),
@@ -1055,38 +1026,149 @@ mod tests {
             },
         ];
         for opts in shapes {
-            let yaml = config_yaml(&nsec, &opts).unwrap();
+            let yaml = config_yaml(&opts).unwrap();
             mesh_config(&yaml).unwrap_or_else(|e| panic!("{e:#}\n{}", yaml.as_str()));
         }
     }
 
+    /// The engine's `node` sections ignore keys they do not know, so a key
+    /// renamed or dropped upstream (as `node.identity.nsec` was) would vanish
+    /// with no error. Every key the template writes must come back when the
+    /// parsed config is written out again.
+    #[test]
+    fn every_key_the_template_sets_is_one_the_engine_reads() {
+        fn missing(set: &serde_yaml::Value, read: &serde_yaml::Value, at: &str, out: &mut Vec<String>) {
+            use serde_yaml::Value;
+            match (set, read) {
+                (Value::Mapping(set), Value::Mapping(read)) => {
+                    for (k, v) in set {
+                        let key = k.as_str().unwrap_or("?");
+                        let path = if at.is_empty() { key.to_string() } else { format!("{at}.{key}") };
+                        match read.get(k) {
+                            Some(r) => missing(v, r, &path, out),
+                            // An empty list the engine leaves out when written back.
+                            None if v.as_sequence().is_some_and(|s| s.is_empty()) => {}
+                            None => out.push(path),
+                        }
+                    }
+                }
+                (Value::Sequence(set), Value::Sequence(read)) => {
+                    for (i, v) in set.iter().enumerate() {
+                        match read.get(i) {
+                            Some(r) => missing(v, r, &format!("{at}[{i}]"), out),
+                            None => out.push(format!("{at}[{i}]")),
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        let phone = Identity::generate().npub();
+        let shapes = [
+            StartOptions::default(),
+            StartOptions { peers: vec![phone.clone()], relays: vec!["wss://relay.primal.net".into()], lan: true, ..Default::default() },
+            StartOptions {
+                own_devices: vec![phone.clone()],
+                strangers_port: 7778,
+                public_seeds: true,
+                read_anyone: true,
+                relay_socket: "/tmp/nvr-test.sock".into(),
+                ..Default::default()
+            },
+        ];
+        for opts in shapes {
+            let yaml = config_yaml(&opts).unwrap();
+            let set: serde_yaml::Value = serde_yaml::from_str(&yaml).unwrap();
+            let read = serde_yaml::to_value(mesh_config(&yaml).unwrap()).unwrap();
+            let mut out = Vec::new();
+            missing(&set, &read, "", &mut out);
+            assert!(out.is_empty(), "keys the engine drops: {out:?}\n{}", yaml.as_str());
+        }
+        // The control: a key the engine no longer reads is caught.
+        let yaml = config_yaml(&StartOptions::default()).unwrap().replace("  leaf_only: true\n", "  leaf_only: true\n  identity:\n    nsec: \"x\"\n");
+        let set: serde_yaml::Value = serde_yaml::from_str(&yaml).unwrap();
+        let read = serde_yaml::to_value(mesh_config(&yaml).unwrap()).unwrap();
+        let mut out = Vec::new();
+        missing(&set, &read, "", &mut out);
+        assert_eq!(out, vec!["node.identity.nsec".to_string()]);
+    }
+
+    /// The mesh key must survive a restart: a new npub on start unpairs every
+    /// device. Starts the app's own config twice from one nsec (offline:
+    /// no Nostr, loopback UDP) and checks both runs are that nsec's npub, and
+    /// that the key is not in the config at all.
+    /// A node config that touches no relay and binds loopback only.
+    fn offline_yaml(opts: &StartOptions) -> String {
+        config_yaml(opts)
+            .unwrap()
+            .replace("      enabled: true\n      advertise: true\n", "      enabled: false\n      advertise: false\n")
+            .replace("    advertise_on_nostr: true\n", "    advertise_on_nostr: false\n")
+            .replace(&format!("bind_addr: \"0.0.0.0:{}\"", opts.udp_port), "bind_addr: \"127.0.0.1:0\"")
+    }
+
+    /// Goes through `node::spawn`, the one door every node start (app,
+    /// box, tests) uses, so dropping the call there fails this test.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_mac_node_starts_with_connected_udp_off_unless_told() {
+        // Only spawn sets it in this process, so "set" means a tester did,
+        // or an earlier spawn already ran the same code.
+        let told = std::env::var_os("FIPS_MACOS_CONNECTED_UDP").is_some()
+            || std::env::var_os("FIPS_CONNECTED_UDP").is_some();
+        let opts = StartOptions { read_anyone: true, ..Default::default() };
+        let id = Identity::generate();
+        let n = node::spawn(id, mesh_config(&offline_yaml(&opts)).unwrap(), "fips-test-mac-udp").expect("node");
+        let after = std::env::var("FIPS_MACOS_CONNECTED_UDP");
+        let _ = n.stop.send(());
+        let _ = n.thread.join();
+        if !told {
+            assert_eq!(after.as_deref(), Ok("0"), "spawn must keep connected UDP off on a Mac");
+        }
+    }
+
+    #[test]
+    fn a_restart_keeps_the_npub() {
+        let nsec = generate_nsec();
+        let want = Identity::from_secret_key(decode_nsec(&nsec).unwrap()).npub();
+        // read_anyone with no devices: own-devices mode, nothing dialed by Nostr.
+        let opts = StartOptions { read_anyone: true, ..Default::default() };
+        let yaml = config_yaml(&opts).unwrap();
+        assert!(!yaml.contains("nsec") && !yaml.contains(nsec.as_str()), "{}", yaml.as_str());
+        let offline = offline_yaml(&opts);
+        let mut seen = Vec::new();
+        for run in 0..2 {
+            let id = Identity::from_secret_key(decode_nsec(&nsec).unwrap());
+            let n = node::spawn(id, mesh_config(&offline).unwrap(), &format!("fips-test-restart-{run}")).expect("node");
+            seen.push((n.npub.clone(), n.address));
+            let _ = n.stop.send(());
+            let _ = n.thread.join();
+        }
+        assert_eq!(seen[0].0, want, "first start runs as the nsec's npub");
+        assert_eq!(seen[1], seen[0], "a restart keeps the npub and address");
+        // The control: the engine's own constructor makes a new key each start.
+        let fresh = fips::Node::new(mesh_config(&offline).unwrap()).unwrap().npub();
+        assert_ne!(fresh, want, "Node::new ignores the app's key");
+    }
+
     #[test]
     fn a_malformed_list_entry_stops_the_mesh_config() {
-        let nsec = generate_nsec();
         let opts = StartOptions { own_devices: vec![Identity::generate().npub()], ..Default::default() };
-        let yaml = config_yaml(&nsec, &opts).unwrap();
-        let typo = yaml.replace("offer_allowlist: [\"", "offer_allowlist: [\"npub1typo\", \"");
-        assert_ne!(typo, *yaml, "the allowlist line is there to break");
-        assert!(serde_yaml::from_str::<Config>(&typo).is_ok(), "parsing alone accepts the typo");
-        let err = mesh_config(&typo).expect_err("a typo in offer_allowlist must stop the start");
-        assert!(format!("{err:#}").contains("offer_allowlist"), "{err:#}");
-
-        // The app now writes this list itself (own devices): break the real line.
+        let yaml = config_yaml(&opts).unwrap();
+        // The app writes this list itself (own devices): break the real line.
         let reserved = yaml.replace("reserved_npubs: [\"", "reserved_npubs: [\"npub1typo\", \"");
         assert_ne!(reserved, *yaml);
+        assert!(serde_yaml::from_str::<Config>(&reserved).is_ok(), "parsing alone accepts the typo");
         let err = mesh_config(&reserved).expect_err("a typo in reserved_npubs must stop the start");
         assert!(format!("{err:#}").contains("reserved_npubs"), "{err:#}");
     }
 
     #[test]
     fn config_parses_with_and_without_peers() {
-        let nsec = generate_nsec();
         for peers in [vec![], vec!["npub15mrkrlapfs52syawrthvyfhg349pkjd8zdkk6qfc4unj5jgxfwqsjmp6wn".to_string()]] {
             let opts = StartOptions { peers, relays: vec!["wss://nos.lol".into()], ..Default::default() };
-            let yaml = config_yaml(&nsec, &opts).unwrap();
+            let yaml = config_yaml(&opts).unwrap();
             let cfg: Config = serde_yaml::from_str(&yaml).expect("parses");
             assert!(!cfg.node.control.enabled);
-            assert_eq!(cfg.node.rendezvous.nostr.signal_ttl_secs, SIGNAL_TTL_SECS);
             assert!(cfg.node.leaf_only, "a phone must never carry other nodes' traffic");
             // Upstream's 128 on purpose: npubs are free, so a low cap lets a
             // handful of strangers hold every slot and lock the owner's own
@@ -1117,11 +1199,11 @@ mod tests {
     #[test]
     fn seed_identity_caches_the_vault_key_without_a_dial() {
         let nsec = generate_nsec();
-        let yaml = format!(
-            "node:\n  identity:\n    nsec: \"{nsec}\"\n  leaf_only: true\n  control:\n    enabled: false\n  rendezvous:\n    nostr:\n      enabled: false\ndns:\n  enabled: false\ntransports:\n  udp:\n    bind_addr: \"127.0.0.1:0\"\npeers: []\n"
-        );
+        let yaml = (
+            "node:\n  leaf_only: true\n  control:\n    enabled: false\n  rendezvous:\n    nostr:\n      enabled: false\ndns:\n  enabled: false\ntransports:\n  udp:\n    bind_addr: \"127.0.0.1:0\"\npeers: []\n"
+        ).to_string();
         let config: Config = serde_yaml::from_str(&yaml).expect("test config");
-        let node = node::spawn(config, "fips-test-seed").expect("node");
+        let node = node::spawn(Identity::from_secret_key(decode_nsec(&nsec).unwrap()), config, "fips-test-seed").expect("node");
         let (to_mesh, from_mesh) = &node.tun;
         // ICMPv6 destination unreachable back from the node within `wait`.
         let no_route = |dest: Ipv6Addr, wait: Duration| -> bool {
@@ -1176,29 +1258,29 @@ mod tests {
     }
 
     /// Two offline nodes on loopback UDP, one dialing the other: each lists
-    /// the other in `mesh_peers` once the link is up (fork `peers` command).
+    /// the other in `mesh_peers` once the link is up (`show_peers`).
     /// Before this, status `peers` was always empty and every "in reach" read
     /// false.
     #[test]
     fn mesh_peers_lists_a_linked_device() {
         let port = |s: std::net::UdpSocket| s.local_addr().unwrap().port();
         let b_port = port(std::net::UdpSocket::bind("127.0.0.1:0").unwrap());
-        let yaml = |nsec: &str, bind: String, peers: String| {
+        let yaml = |bind: String, peers: String| {
             format!(
-                "node:\n  identity:\n    nsec: \"{nsec}\"\n  control:\n    enabled: false\n  rendezvous:\n    nostr:\n      enabled: false\ndns:\n  enabled: false\ntransports:\n  udp:\n    bind_addr: \"{bind}\"\n{peers}"
+                "node:\n  control:\n    enabled: false\n  rendezvous:\n    nostr:\n      enabled: false\ndns:\n  enabled: false\ntransports:\n  udp:\n    bind_addr: \"{bind}\"\n{peers}"
             )
         };
         let (a_nsec, b_nsec) = (generate_nsec(), generate_nsec());
         let b_npub = Identity::from_secret_key(decode_nsec(&b_nsec).unwrap()).npub();
         let a_npub = Identity::from_secret_key(decode_nsec(&a_nsec).unwrap()).npub();
-        let b_cfg: Config = serde_yaml::from_str(&yaml(&b_nsec, format!("127.0.0.1:{b_port}"), "peers: []\n".into())).unwrap();
-        let b = node::spawn(b_cfg, "fips-test-peers-b").expect("node b");
+        let b_cfg: Config = serde_yaml::from_str(&yaml(format!("127.0.0.1:{b_port}"), "peers: []\n".into())).unwrap();
+        let b = node::spawn(Identity::from_secret_key(decode_nsec(&b_nsec).unwrap()), b_cfg, "fips-test-peers-b").expect("node b");
         assert!(mesh_peers(&b.control).unwrap().is_empty(), "control: no peers before the link");
         let dial_b = format!(
             "peers:\n  - npub: \"{b_npub}\"\n    addresses:\n      - transport: udp\n        addr: \"127.0.0.1:{b_port}\"\n    connect_policy: auto_connect\n"
         );
-        let a_cfg: Config = serde_yaml::from_str(&yaml(&a_nsec, "127.0.0.1:0".into(), dial_b)).unwrap();
-        let a = node::spawn(a_cfg, "fips-test-peers-a").expect("node a");
+        let a_cfg: Config = serde_yaml::from_str(&yaml("127.0.0.1:0".into(), dial_b)).unwrap();
+        let a = node::spawn(Identity::from_secret_key(decode_nsec(&a_nsec).unwrap()), a_cfg, "fips-test-peers-a").expect("node a");
         let end = Instant::now() + Duration::from_secs(15);
         let (mut on_a, mut on_b) = (Vec::new(), Vec::new());
         while Instant::now() < end {
@@ -1218,26 +1300,26 @@ mod tests {
     }
 
     /// A reading phone answers offers from its own devices only, or from no
-    /// one: an open node answers anyone who knows its npub, with its public
-    /// and LAN address (Tron, #1023).
+    /// one: an open node would answer anyone who knows its npub, with its
+    /// public and LAN address (Tron, #1023). On the master engine
+    /// `policy: configured_only` answers only configured peers that use Nostr
+    /// traversal, so "answered" is exactly the dialed npubs, and the public
+    /// seeds (fixed addresses) are never answered by offer.
     #[test]
     fn read_anyone_answers_own_devices_only() {
-        let nsec = generate_nsec();
-        let me = Identity::from_secret_key(decode_nsec(&nsec).unwrap()).npub();
-        let allow = |opts: &StartOptions| -> Vec<String> {
-            let cfg: Config = serde_yaml::from_str(&config_yaml(&nsec, opts).unwrap()).unwrap();
-            cfg.node.rendezvous.nostr.offer_allowlist
+        let answered = |opts: &StartOptions| -> Vec<String> {
+            let cfg: Config = serde_yaml::from_str(&config_yaml(opts).unwrap()).unwrap();
+            assert_eq!(cfg.node.rendezvous.nostr.policy, fips::config::NostrRendezvousPolicy::ConfiguredOnly);
+            cfg.peers.iter().filter(|p| p.uses_nostr()).map(|p| p.npub.clone()).collect()
         };
-        // The control: the open client engine of today answers everyone.
-        assert!(allow(&StartOptions { public_seeds: true, lan: true, ..Default::default() }).is_empty());
-        // No devices: only this node itself, so no one else is answered.
+        // An open phone now answers no one it was not told to dial.
+        assert!(answered(&StartOptions { public_seeds: true, lan: true, ..Default::default() }).is_empty());
         let none = StartOptions { read_anyone: true, public_seeds: true, lan: true, ..Default::default() };
-        assert_eq!(allow(&none), vec![me.clone()]);
+        assert!(answered(&none).is_empty());
         let mac = Identity::generate().npub();
         let mine = StartOptions { own_devices: vec![mac.clone()], read_anyone: true, public_seeds: true, ..Default::default() };
-        assert_eq!(allow(&mine), vec![mac]);
-        // Without the seeds (middle server None) it still answers no one.
-        assert_eq!(allow(&StartOptions { read_anyone: true, ..Default::default() }), vec![me.clone()]);
+        assert_eq!(answered(&mine), vec![mac]);
+        assert!(answered(&StartOptions { read_anyone: true, ..Default::default() }).is_empty());
     }
 
     /// Own devices are dialed; anyone else is read through the mesh with no
@@ -1266,22 +1348,25 @@ mod tests {
         // Each is skipped as a bad npub: the start goes on, the payload never lands.
         for peers in [vec![extra_peer], vec![alias]] {
             let opts = StartOptions { peers, ..Default::default() };
-            let yaml = config_yaml(&nsec, &opts).unwrap();
+            let yaml = config_yaml(&opts).unwrap();
             assert!(!yaml.contains("203.0.113.7") && !yaml.contains("pwned"), "{}", yaml.as_str());
             let cfg: Config = serde_yaml::from_str(&yaml).expect("parses");
             assert!(cfg.peers.is_empty());
         }
+        // The key never reaches the template, so it cannot rewrite it; a
+        // malformed one is refused before the node starts.
         let bad_nsec = format!("{nsec}\"\n  limits:\n    max_peers: 9999 #");
-        assert!(config_yaml(&bad_nsec, &StartOptions::default()).is_err());
+        assert!(start(&bad_nsec, &StartOptions::default()).is_err());
+        assert!(!config_yaml(&StartOptions::default()).unwrap().contains("nsec"));
         // A relay is quoted, never parsed as YAML: the hostile string stays one URL.
         let relay = "wss://a\"]\n      dm_relays: [\"wss://b".to_string();
         let opts = StartOptions { relays: vec![relay.clone()], ..Default::default() };
-        let cfg: Config = serde_yaml::from_str(&config_yaml(&nsec, &opts).unwrap()).expect("parses");
+        let cfg: Config = serde_yaml::from_str(&config_yaml(&opts).unwrap()).expect("parses");
         assert_eq!(cfg.node.rendezvous.nostr.advert_relays, vec![relay.clone()]);
         assert_eq!(cfg.node.rendezvous.nostr.dm_relays, vec![relay]);
         // Clean input still works, and a peer comes out as one plain auto-connect npub.
         let opts = StartOptions { peers: vec![npub.into()], ..Default::default() };
-        let cfg: Config = serde_yaml::from_str(&config_yaml(&nsec, &opts).unwrap()).unwrap();
+        let cfg: Config = serde_yaml::from_str(&config_yaml(&opts).unwrap()).unwrap();
         assert_eq!(cfg.peers.len(), 1);
         assert_eq!(cfg.peers[0].npub, npub);
         assert!(cfg.peers[0].alias.is_none());
@@ -1291,9 +1376,8 @@ mod tests {
     fn the_inbound_filter_cap_admits_the_public_seeds_filter() {
         // The seed's FilterAnnounce measured 2026-11-08: fill 0.735, fpr 0.21.
         let seed_fpr = 0.735_f64.powi(5);
-        let nsec = generate_nsec();
         let opts = StartOptions { public_seeds: true, ..Default::default() };
-        let cfg = mesh_config(&config_yaml(&nsec, &opts).unwrap()).unwrap();
+        let cfg = mesh_config(&config_yaml(&opts).unwrap()).unwrap();
         assert!(
             cfg.node.bloom.max_inbound_fpr > seed_fpr,
             "cap {} refuses the seed's filter (fpr {seed_fpr:.3})",

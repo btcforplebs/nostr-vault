@@ -28,7 +28,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
-use fips::upper::tun::TunOutboundTx;
+use fips::ipv6tun::tun::TunOutboundTx;
 
 use crate::stack;
 
