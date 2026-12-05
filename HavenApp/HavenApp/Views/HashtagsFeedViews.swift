@@ -128,7 +128,7 @@ struct HashtagsFeedSection<Row: View, ThreadRow: View>: View {
         if !notes.isEmpty {
             sectionHeader("From people you follow")
             ForEach(notes) { note in
-                row(note).onAppear {
+                withPills(row(note), [note.pubkey]).onAppear {
                     // Capped in the guide: paging their backlog would only load hidden posts.
                     if !guideOrder { model.rowAppeared(note, in: .follows) }
                 }
@@ -143,7 +143,7 @@ struct HashtagsFeedSection<Row: View, ThreadRow: View>: View {
         if !others.isEmpty {
             if !everyone && !screened { sectionHeader("More from your network") }
             ForEach(others) { note in
-                row(note).onAppear { model.rowAppeared(note, in: .others) }
+                withPills(row(note), [note.pubkey]).onAppear { model.rowAppeared(note, in: .others) }
             }
             if model.loadingOlder == .others { olderSpinner }
         }
@@ -340,7 +340,7 @@ struct HashtagsFeedSection<Row: View, ThreadRow: View>: View {
             if !top.isEmpty {
                 sectionHeader("From people you follow")
                 ForEach(top) { thread in
-                    threadRow(thread).onAppear {
+                    withPills(threadRow(thread), thread.entries.map(\.note.pubkey)).onAppear {
                         if !guideOrder, thread.id == top.last?.id { model.reachedEnd(of: .follows) }
                     }
                 }
@@ -355,11 +355,21 @@ struct HashtagsFeedSection<Row: View, ThreadRow: View>: View {
         if !rest.isEmpty {
             if !everyone && !screened { sectionHeader("More from your network") }
             ForEach(rest) { thread in
-                threadRow(thread).onAppear {
+                withPills(threadRow(thread), thread.entries.map(\.note.pubkey)).onAppear {
                     if thread.id == rest.last?.id { model.reachedEnd(of: .others) }
                 }
             }
             if model.loadingOlder == .others { olderSpinner }
+        }
+    }
+
+    /// "+ Follow Name" under the row while the meter is up (GuideFollowPills).
+    private func withPills<V: View>(_ content: V, _ pubkeys: [String]) -> some View {
+        VStack(spacing: 4) {
+            content
+            if guide.meterShowing {
+                GuideFollowPillRow(authors: GuideFollowPills.authors(pubkeys, self: configService.activeAccountHexPubkey))
+            }
         }
     }
 

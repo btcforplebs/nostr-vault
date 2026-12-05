@@ -81,67 +81,10 @@ struct FeedProfileCard: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 14) {
-                    AvatarView(url: profile?.pictureURL, pubkey: pubkey, size: 64)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(name)
-                            .font(.appTitle3.weight(.bold))
-                            .lineLimit(2)
-                            .accessibilityAddTraits(.isHeader)
-                        if let nip05 = profile?.nip05, !nip05.isEmpty {
-                            Text(nip05).font(.appSubheadline).foregroundColor(.secondary).lineLimit(1)
-                        }
-                    }
-                }
-                if let about = profile?.about?.trimmingCharacters(in: .whitespacesAndNewlines), !about.isEmpty {
-                    Text(about)
-                        .font(.appSubheadline)
-                        .lineLimit(6)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                if let followingCount {
-                    (Text("\(followingCount)").bold() + Text(" following"))
-                        .font(.appFootnote)
-                        .foregroundColor(.secondary)
-                }
-                Button(action: toggleFollow) {
-                    Label(isFollowing ? "Following" : "Follow",
-                          systemImage: isFollowing ? "checkmark" : "person.badge.plus")
-                        .font(.appBody.weight(.semibold))
-                        .foregroundColor(.white)
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .background(Capsule().fill(isFollowing ? Color(light: Color.surface3, dark: Color(white: 0.25)) : Color.havenPurple))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(isFollowing ? "Following \(name). Tap to unfollow." : "Follow \(name)")
-
-                if !pinsFullProfileButton {
-                    fullProfileButton
-                }
-
-                Text("Recent posts")
-                    .font(.appCaption.weight(.semibold))
-                    .textCase(.uppercase)
-                    .foregroundColor(.secondary)
-                    .padding(.top, 6)
-                if posts.isEmpty {
-                    Text(loadingPosts ? "Loading posts…" : "No recent posts found.")
-                        .font(.appSubheadline)
-                        .foregroundColor(.secondary)
-                }
-                ForEach(posts, id: \.id) { post in
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(post.content)
-                            .font(.appSubheadline)
-                            .lineLimit(6)
-                            .fixedSize(horizontal: false, vertical: true)
-                        // The feed's format ("2m"), so the two places match.
-                        Text(CondensedNoteLine.relativeTime(post.createdAtDate))
-                            .font(.appCaption)
-                            .foregroundColor(.secondary)
-                    }
-                    .padding(.vertical, 6)
-                    Divider()
+                // Follow right under the fixed-height header, above all that
+                // loads late, so it never moves under a tap (FeedProfileCardLayout).
+                ForEach(FeedProfileCardLayout.slots(pinsFullProfile: pinsFullProfileButton), id: \.self) { slot in
+                    part(slot)
                 }
             }
             .padding(20)
@@ -159,6 +102,89 @@ struct FeedProfileCard: View {
         .task(id: pubkey) { await load() }
         .sheet(isPresented: $showingFullProfile) {
             ProfileView(pubkey: pubkey, onDismiss: { showingFullProfile = false })
+        }
+    }
+
+    @ViewBuilder
+    private func part(_ slot: FeedProfileCardLayout.Slot) -> some View {
+        switch slot {
+        case .header: header
+        case .follow: followButton
+        case .fullProfile: fullProfileButton
+        case .about:
+            if let about = profile?.about?.trimmingCharacters(in: .whitespacesAndNewlines), !about.isEmpty {
+                Text(about)
+                    .font(.appSubheadline)
+                    .lineLimit(6)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        case .followingCount:
+            if let followingCount {
+                (Text("\(followingCount)").bold() + Text(" following"))
+                    .font(.appFootnote)
+                    .foregroundColor(.secondary)
+            }
+        case .posts: recentPosts
+        }
+    }
+
+    /// One height loaded or not: the name can take 2 lines once it arrives.
+    private var header: some View {
+        HStack(spacing: 14) {
+            AvatarView(url: profile?.pictureURL, pubkey: pubkey, size: 64)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(name)
+                    .font(.appTitle3.weight(.bold))
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.8)
+                    .accessibilityAddTraits(.isHeader)
+                if let nip05 = profile?.nip05, !nip05.isEmpty {
+                    Text(nip05).font(.appSubheadline).foregroundColor(.secondary).lineLimit(1)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: FeedProfileCardLayout.headerHeight,
+               maxHeight: FeedProfileCardLayout.headerHeight, alignment: .leading)
+    }
+
+    private var followButton: some View {
+        Button(action: toggleFollow) {
+            Label(isFollowing ? "Following" : "Follow",
+                  systemImage: isFollowing ? "checkmark" : "person.badge.plus")
+                .font(.appBody.weight(.semibold))
+                .foregroundColor(.white)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background(Capsule().fill(isFollowing ? Color(light: Color.surface3, dark: Color(white: 0.25)) : Color.havenPurple))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(isFollowing ? "Following \(name). Tap to unfollow." : "Follow \(name)")
+    }
+
+    @ViewBuilder
+    private var recentPosts: some View {
+        Text("Recent posts")
+            .font(.appCaption.weight(.semibold))
+            .textCase(.uppercase)
+            .foregroundColor(.secondary)
+            .padding(.top, 6)
+        if posts.isEmpty {
+            Text(loadingPosts ? "Loading posts…" : "No recent posts found.")
+                .font(.appSubheadline)
+                .foregroundColor(.secondary)
+        }
+        ForEach(posts, id: \.id) { post in
+            VStack(alignment: .leading, spacing: 4) {
+                Text(post.content)
+                    .font(.appSubheadline)
+                    .lineLimit(6)
+                    .fixedSize(horizontal: false, vertical: true)
+                // The feed's format ("2m"), so the two places match.
+                Text(CondensedNoteLine.relativeTime(post.createdAtDate))
+                    .font(.appCaption)
+                    .foregroundColor(.secondary)
+            }
+            .padding(.vertical, 6)
+            Divider()
         }
     }
 
