@@ -92,6 +92,15 @@ internal fun WizardOptionCard(
     }
 }
 
+/** How the wizard's main button looks; iOS WizardPrimaryButton. */
+internal object WizardButtonLook {
+    const val DISABLED_ALPHA = 0.4f
+
+    /** Dimmed while it can't be pressed; a spinner in it stays full. */
+    fun alpha(enabled: Boolean, isLoading: Boolean): Float =
+        if (enabled || isLoading) 1f else DISABLED_ALPHA
+}
+
 @Composable
 internal fun WizardPrimaryButton(
     text: String,
@@ -114,15 +123,12 @@ internal fun WizardPrimaryButton(
     ) {
         Box(
             contentAlignment = Alignment.Center,
+            // Disabled reads disabled: the whole button at 40%, as on iOS
+            // (WizardPrimaryButton.swift). A white label on grey looked tappable (NU7).
             modifier = Modifier
                 .fillMaxSize()
-                .background(
-                    brush = if (enabled) WizardGradient
-                    else Brush.horizontalGradient(
-                        listOf(Color(0xFF52525B), Color(0xFF52525B)),
-                    ),
-                    shape = RoundedCornerShape(12.dp),
-                ),
+                .alpha(WizardButtonLook.alpha(enabled, isLoading))
+                .background(brush = WizardGradient, shape = RoundedCornerShape(12.dp)),
         ) {
             if (isLoading) {
                 CircularProgressIndicator(
