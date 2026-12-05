@@ -73,10 +73,15 @@ class MusicPlaybackService : MediaSessionService() {
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
 
-    /** Swiping the app away while paused stops the service; while playing, music carries on. */
+    /**
+     * Swiping the app away while paused, or on an item that ended or failed, stops the service;
+     * while playing or buffering, music carries on (L12).
+     */
     override fun onTaskRemoved(rootIntent: android.content.Intent?) {
         val player = session?.player
-        if (player == null || !player.playWhenReady || player.mediaItemCount == 0) stopSelf()
+        if (player == null ||
+            !MiniPlayerEnd.keepServiceOnTaskRemoved(player.playWhenReady, player.playbackState, player.mediaItemCount)
+        ) stopSelf()
     }
 
     override fun onDestroy() {

@@ -208,11 +208,16 @@ object MusicPlayer {
 
     private val listener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) {
-            // A minimized clip plays once: at its end the mini player goes,
-            // rather than sitting on a finished clip.
-            if (events.contains(Player.EVENT_PLAYBACK_STATE_CHANGED) &&
-                player.playbackState == Player.STATE_ENDED &&
-                queue.getOrNull(player.currentMediaItemIndex)?.isVideo == true
+            // A minimized clip or live stream plays once: when it ends or fails
+            // the mini player goes, rather than sitting on a dead item (L12).
+            val t = queue.getOrNull(player.currentMediaItemIndex)
+            if ((events.contains(Player.EVENT_PLAYBACK_STATE_CHANGED) || events.contains(Player.EVENT_PLAYER_ERROR)) &&
+                MiniPlayerEnd.shouldClear(
+                    isVideo = t?.isVideo == true,
+                    isLive = t?.isLive == true,
+                    state = player.playbackState,
+                    errorCode = player.playerError?.errorCode,
+                )
             ) {
                 stop()
                 return
