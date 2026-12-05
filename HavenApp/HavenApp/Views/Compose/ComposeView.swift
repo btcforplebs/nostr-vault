@@ -310,9 +310,20 @@ struct ComposeView: View {
             // notification tap) moves the note to the new account: the typed
             // text stays, and the avatar and signer are the new account's.
             // Post still locks the account it signs with (postNote).
-            .onChange(of: configService.config.activeAccountNpub) { _, active in
+            .onChange(of: configService.config.activeAccountNpub) { previous, active in
                 postAsPicked = PostingAccount.resolve(active: active, owner: configService.config.ownerNpub)
+                #if os(macOS)
+                // Mac: say which account Post now uses, as iPhone does (MAC-5).
+                if let npub = PostingAccount.composerSwitchedTo(old: previous, new: active, owner: configService.config.ownerNpub),
+                   let hex = Bech32.decode(npub)?.hexString {
+                    AccountSwitchFlash.shared.show(hex: hex)
+                }
+                #endif
             }
+            #if os(macOS)
+            // iOS draws the bubble in its banner window; a Mac sheet draws its own.
+            .overlay { AccountSwitchFlashLayer() }
+            #endif
             .onAppear {
                 // A reply for another account's note: be that account before
                 // anything is typed, so the avatar, the signer and a remote

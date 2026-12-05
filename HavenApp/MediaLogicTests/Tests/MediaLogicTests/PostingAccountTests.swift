@@ -48,4 +48,13 @@ final class PostingAccountTests: XCTestCase {
         XCTAssertNil(PostingAccount.switchTarget(postAs: nil, active: alt, owner: owner))
         XCTAssertNil(PostingAccount.switchTarget(postAs: "  ", active: alt, owner: owner))
     }
+
+    /// MAC-5: a switch under an open composer names the account Post will
+    /// now use; no switch (either stored form of the owner) names none.
+    func testComposerSwitchedToNamesTheNewAccount() {
+        XCTAssertEqual(PostingAccount.composerSwitchedTo(old: "", new: alt, owner: owner), alt)
+        XCTAssertEqual(PostingAccount.composerSwitchedTo(old: alt, new: "", owner: owner), owner)
+        XCTAssertNil(PostingAccount.composerSwitchedTo(old: "", new: owner, owner: owner))
+        XCTAssertNil(PostingAccount.composerSwitchedTo(old: alt, new: alt, owner: owner))
+    }
 }
