@@ -79,7 +79,8 @@ final class LiveStatusService: ObservableObject {
         // On the shared lookup sockets: a flush used to dial every ring
         // relay again (NV_HEALTH_C3). Each lookup ends at its EOSE.
         let subId = "ring-\(UUID().uuidString.prefix(8))"
-        let relays = RelayRequestBudget.liveRingRelays(feedRelays: ConfigService.shared.config.activeFeedRelays)
+        let relays = RelayRequestBudget.liveRingRelays(feedRelays: ConfigService.shared.config.activeFeedRelays,
+                                                       askStreamRelay: LiveStreamRelayTurn.take())
         for url in relays.compactMap({ URL(string: $0) }) {
             LookupSocketPool.shared.query(url: url, subId: subId, filters: filters, timeout: Self.lookupTimeout,
                                           onMessage: { [weak self] message in self?.handle(message) })

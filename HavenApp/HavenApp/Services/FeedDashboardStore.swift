@@ -58,7 +58,9 @@ final class FeedDashboardStore: ObservableObject {
         let feedRelays = Self.urls(config.activeFeedRelays, cap: 6)
         let ownRelays = Self.urls([config.nostrURL] + config.readRelays, cap: 6)
         let marketRelays = Self.urls(MarketplaceFeedService.relayStrings, cap: 6)
-        let liveRelays = Array(LiveFeedService.relayURLs.prefix(6))
+        let liveRelays = RelayRequestBudget.dashboardLiveRelays(readRelays: config.readRelays,
+                                                                askStreamRelay: LiveStreamRelayTurn.take())
+            .compactMap { URL(string: $0) }
         let chunks = stride(from: 0, to: follows.count, by: Self.authorsPerFilter).map {
             Array(follows[$0..<min($0 + Self.authorsPerFilter, follows.count)])
         }
