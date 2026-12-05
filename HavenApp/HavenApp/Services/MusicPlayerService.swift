@@ -57,7 +57,10 @@ final class MusicPlayerService: ObservableObject {
     @Published private(set) var index: Int = 0
     @Published private(set) var isPlaying = false {
         // Video surfaces must not take the session from under this player.
-        didSet { AudioSessionManager.shared.appAudioIsPlaying = isPlaying }
+        didSet {
+            AudioSessionManager.shared.appAudioIsPlaying = isPlaying
+            interruption.setPlaying(isPlaying)
+        }
     }
     @Published private(set) var isBuffering = false
     /// Seconds into the current track, refreshed twice a second while playing.
@@ -148,6 +151,8 @@ final class MusicPlayerService: ObservableObject {
                 let playing = status != .paused
                 if !self.awaitsHandOffSeek, let current = self.current, current.source != .web,
                    playing != self.isPlaying {
+                    // May come before an interruption's .began (L7).
+                    if !playing { self.interruption.watcherSawPause() }
                     self.isPlaying = playing
                     self.updateNowPlaying()
                 }
@@ -308,9 +313,9 @@ final class MusicPlayerService: ObservableObject {
     /// coming back to the app carries on with it (`resumeAfterReturning`).
     private var pausedByInterruption = false
 
-    /// Playing (song or stream) when the current audio interruption began,
-    /// so its end resumes only what it paused.
-    private var interruptedWhilePlaying = false
+    /// Whether the current audio interruption stopped something playing,
+    /// so its end resumes only what it paused (L7: InterruptionResume).
+    private var interruption = InterruptionResume()
 
     /// Coming back to the app: a live stream that was playing until another
     /// app took the sound plays again, unless that app is still playing (L13).
@@ -330,7 +335,7 @@ final class MusicPlayerService: ObservableObject {
     func pause() {
         noteResumePosition(flush: true)
         pausedByInterruption = false
-        interruptedWhilePlaying = false
+        interruption.ownerStopped()
         if current?.source == .web { WebAudioSession.shared.pause() }
         player.pause()
         isPlaying = false
@@ -681,8 +686,7 @@ final class MusicPlayerService: ObservableObject {
               let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
         switch type {
         case .began:
-            interruptedWhilePlaying = isPlaying
-            if isPlaying {
+            if interruption.began() {
                 isPlaying = false
                 pausedByInterruption = current?.isLive == true
                 updateNowPlaying()
@@ -692,9 +696,7 @@ final class MusicPlayerService: ObservableObject {
                 rawValue: info[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0)
             // Only what the interruption itself stopped: a stream the live
             // window paused stays paused, or it plays over the window's video.
-            let wasPlaying = interruptedWhilePlaying
-            interruptedWhilePlaying = false
-            if wasPlaying, options.contains(.shouldResume), current != nil { resume() }
+            if interruption.ended(shouldResume: options.contains(.shouldResume)), current != nil { resume() }
         @unknown default:
             break
         }
