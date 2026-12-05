@@ -12,24 +12,25 @@ object PodcastNostrShowBuilder {
         var show = DiscoveredNostrShow(key)
         val own = events.filter { it.pubkey.lowercase() == key }
         own.filter { it.kind == PodcastDiscoveryKind.NATIVE_SHOW }.maxByOrNull { it.createdAt }?.let { meta ->
+            // Hosts' own 10064/10164 come in [events] too (not signed by the show).
+            val claims = PodcastHostClaims.claims(meta, PodcastHostClaims.ownerLists(events))
             show = show.copy(
                 title = meta.value("title") ?: meta.value("name"),
                 summary = meta.value("description") ?: meta.content.ifEmpty { null },
                 imageUrl = meta.value("image"),
                 website = meta.value("website"),
-                hosts = PodcastDiscoveryIndex.hosts(meta),
+                hosts = claims.hosts,
+                claimedHosts = claims.claimed,
             )
         }
         val episodes = mutableListOf<NostrPodcastEpisode>()
         // podstr episodes are replaceable: newest per `d`.
         val podstr = HashMap<String, PodcastDiscoveryEvent>()
-        val seen = HashSet<String>()
+        // NIP-F4 episodes: an edit is a new 54 with the same item guid, so newest per guid.
+        PodcastHostClaims.newestPerGuid(own.filter { it.kind == PodcastDiscoveryKind.NATIVE_EPISODE })
+            .mapNotNullTo(episodes, PodcastDiscoveryIndex::episode)
         for (e in own) {
             when (e.kind) {
-                PodcastDiscoveryKind.NATIVE_EPISODE -> {
-                    if (!seen.add(e.id)) continue
-                    PodcastDiscoveryIndex.episode(e)?.let(episodes::add)
-                }
                 PodcastDiscoveryKind.PODSTR_EPISODE -> {
                     val d = e.value("d") ?: ""
                     val old = podstr[d]

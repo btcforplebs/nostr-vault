@@ -38,10 +38,16 @@ class PodcastDiscoveryIndex {
     private val showMeta = HashMap<String, PodcastDiscoveryEvent>()
     /** podstr episodes, newest per author + `d`. */
     private val podstr = HashMap<String, PodcastDiscoveryEvent>()
-    /** Notes and NIP-F4 episodes, by id. */
+    /** Notes by id; NIP-F4 episodes newest per show + item guid ([PodcastHostClaims.episodeKey]). */
     private val others = LinkedHashMap<String, PodcastDiscoveryEvent>()
+    /** Hosts' own lists of shows (10064/10164), newest per author across both kinds. */
+    private val ownerLists = HashMap<String, PodcastDiscoveryEvent>()
 
-    val eventCount: Int get() = favorites.size + showMeta.size + podstr.size + others.size
+    val eventCount: Int get() = favorites.size + showMeta.size + podstr.size + others.size + ownerLists.size
+
+    /** Hosts a held 10154 names whose own lists aren't held yet: the hosts to ask relays about. */
+    fun hostsToCheck(): List<String> =
+        showMeta.values.flatMap(PodcastHostClaims::namedHosts).distinct().filter { it !in ownerLists }
 
     fun ingest(events: Iterable<PodcastDiscoveryEvent>) {
         for (e in events) ingest(e)
@@ -58,8 +64,10 @@ class PodcastDiscoveryIndex {
             }
             PodcastDiscoveryKind.NATIVE_EPISODE -> {
                 if (e.firstTag("audio") == null) return
-                others[e.id] = e
+                val k = PodcastHostClaims.episodeKey(e)
+                if (PodcastHostClaims.isNewer(e, others[k])) others[k] = e
             }
+            PodcastHostClaims.AUTHORED_PODCASTS, PodcastHostClaims.AUTHORED_PODCASTS_ALT -> PodcastHostClaims.keep(ownerLists, e)
             PodcastDiscoveryKind.NOTE -> {
                 if (PodcastSpamFilter.isSpam(e)) return
                 others[e.id] = e
@@ -86,6 +94,8 @@ class PodcastDiscoveryIndex {
             return r
         }
         fun ring(e: PodcastDiscoveryEvent) = ring(e.pubkey)
+        val claims = HashMap<String, PodcastHostClaims.Claims>()
+        fun claimsOf(show: String) = claims.getOrPut(show) { PodcastHostClaims.claims(showMeta[show], ownerLists) }
 
         val feeds = LinkedHashMap<String, DiscoveredPodcastFeed>()
         val shows = LinkedHashMap<String, DiscoveredNostrShow>()
@@ -122,7 +132,7 @@ class PodcastDiscoveryIndex {
             if (gate.isBlocked(author)) continue
             val ep = episode(e) ?: continue
             val r = ring(e)
-            val hostRing = hosts(showMeta[author]).mapNotNull { ring(it) }.maxOrNull()
+            val hostRing = claimsOf(author).hosts.mapNotNull { ring(it) }.maxOrNull()
             if (r == null && hostRing == null && shows[author] == null) continue
             var s = shows[author] ?: DiscoveredNostrShow(author)
             listOfNotNull(r, hostRing).maxOrNull()?.let { s = s.copy(people = s.people.add(author, it, e.createdAt)) }
@@ -133,7 +143,7 @@ class PodcastDiscoveryIndex {
         // NIP-F4 show metadata, for shows already in, or whose key or a host passes the gate.
         for ((author, e) in showMeta) {
             if (gate.isBlocked(author)) continue
-            val hosts = hosts(e)
+            val (hosts, claimed) = claimsOf(author)
             val best = (listOf(ring(e)) + hosts.map { ring(it) }).filterNotNull().maxOrNull()
             if (shows[author] == null && best == null) continue
             var s = (shows[author] ?: DiscoveredNostrShow(author)).copy(
@@ -142,6 +152,7 @@ class PodcastDiscoveryIndex {
                 imageUrl = e.value("image"),
                 website = e.value("website"),
                 hosts = hosts,
+                claimedHosts = claimed.filterNot { gate.isBlocked(it) },
             )
             if (best != null) s = s.copy(people = s.people.add(author, best, e.createdAt))
             shows[author] = s
@@ -224,10 +235,8 @@ class PodcastDiscoveryIndex {
             )
         }
 
-        fun hosts(meta: PodcastDiscoveryEvent?): List<String> =
-            meta?.tags.orEmpty().mapNotNull { t ->
-                if (t.size >= 2 && t[0] == "p" && isHexKey(t[1].lowercase())) t[1].lowercase() else null
-            }
+        /** Hosts a 10154 names, verified or not ([PodcastHostClaims.claims] splits them). */
+        fun hosts(meta: PodcastDiscoveryEvent?): List<String> = PodcastHostClaims.namedHosts(meta)
 
         fun httpUrl(s: String): String? {
             val t = s.trim()

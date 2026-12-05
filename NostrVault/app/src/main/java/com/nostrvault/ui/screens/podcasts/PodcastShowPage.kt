@@ -57,6 +57,9 @@ private data class ShowContent(
     val episodes: List<PodcastEpisodeRef>,
     /** The show's NIP-73 ID, which show comments, likes and zaps name. */
     val podcastId: PodcastId? = null,
+    /** A Nostr show's verified hosts and those it only names (PodcastHostClaims). */
+    val hosts: List<String> = emptyList(),
+    val claimedHosts: List<String> = emptyList(),
 )
 
 /**
@@ -103,6 +106,7 @@ fun PodcastShowPage(show: PodcastShowRef, model: PodcastsViewModel, onBack: () -
                     summary = s.summary?.let(PodcastText::plain),
                     art = s.imageUrl?.let(PodcastDiscoveryIndex::httpUrl),
                     episodes = s.episodes.mapNotNull { PodcastEpisodeRef.of(it, s) },
+                    hosts = s.hosts, claimedHosts = s.claimedHosts,
                 )
             }
         }
@@ -153,6 +157,7 @@ private fun Header(c: ShowContent, show: PodcastShowRef, model: PodcastsViewMode
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(c.title, color = PrimaryText, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 3, modifier = Modifier.semantics { heading() })
                 c.author?.let { Text(it, color = SecondaryText, fontSize = 14.sp, maxLines = 2) }
+                PodcastHostsLine(c.hosts, c.claimedHosts, model)
                 SubscribeButton(show.subscription, model)
             }
         }

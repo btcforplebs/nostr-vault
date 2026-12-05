@@ -165,7 +165,8 @@ class PodcastDiscoveryTest {
         assertEquals(1, r.shows.size)
         val s = r.shows[0]
         assertEquals("Buidlberg", s.title)
-        assertEquals(listOf(key('9')), s.hosts)
+        assertEquals("no 10064/10164 from the host: not verified", emptyList<String>(), s.hosts)
+        assertEquals(listOf(key('9')), s.claimedHosts)
         assertEquals(1, s.episodes.size)
         val e = s.episodes[0]
         assertEquals("https://aether.example/33.mp3", e.audioUrl)
@@ -186,7 +187,72 @@ class PodcastDiscoveryTest {
         ))
         assertTrue(index.result(gate).shows.isEmpty())
         index.ingest(ev(10154, showKey, at = 2_000, tags = listOf(listOf("title", "X"), listOf("p", follow, "host"))))
+        index.ingest(ev(10064, follow, tags = listOf(listOf("p", showKey))))
         assertEquals(listOf("X"), index.result(gate).shows.map { it.title })
+        assertEquals(listOf(follow), index.result(gate).shows[0].hosts)
+    }
+
+    @Test
+    fun fakeHostClaimAddsNoRingAndReadsAsClaim() {
+        val fake = listOf(
+            ev(10154, showKey, tags = listOf(listOf("title", "Borrowed name"), listOf("p", follow, "host"))),
+            ev(54, showKey, tags = listOf(listOf("audio", "https://a/1.mp3"))),
+        )
+        val index = PodcastDiscoveryIndex().apply { ingest(fake) }
+        assertTrue("a host the show names but whose lists don't list it adds no ring", index.result(gate).shows.isEmpty())
+        assertEquals(listOf(follow), index.hostsToCheck())
+        // The follow lists some other show: still a claim.
+        index.ingest(ev(10164, follow, tags = listOf(listOf("p", key('7')))))
+        assertTrue(index.result(gate).shows.isEmpty())
+        assertTrue(index.hostsToCheck().isEmpty())
+        // Listed by someone, so the row is in, but the host stays a claim.
+        index.ingest(ev(10054, hop2, tags = listOf(listOf("p", showKey))))
+        val s = index.result(gate).shows.single()
+        assertEquals(emptyList<String>(), s.hosts)
+        assertEquals(listOf(follow), s.claimedHosts)
+        assertEquals("only the hop-2 lister counts", PodcastDiscoveryRing.CIRCLE, s.people.ring)
+    }
+
+    @Test
+    fun hostListEitherKindVerifiesAndNewestAcrossBothWins() {
+        fun hosts(vararg lists: PodcastDiscoveryEvent) = PodcastDiscoveryIndex().apply {
+            ingest(ev(10154, showKey, tags = listOf(listOf("title", "X"), listOf("p", follow, "host"))))
+            ingest(ev(54, showKey, tags = listOf(listOf("audio", "https://a/1.mp3"))))
+            ingest(lists.toList())
+        }.result(gate).shows.map { it.hosts }
+        assertEquals(listOf(listOf(follow)), hosts(ev(10164, follow, tags = listOf(listOf("p", showKey)))))
+        assertEquals(emptyList<List<String>>(), hosts(ev(10064, follow, at = 5, tags = listOf(listOf("p", showKey))), ev(10164, follow, at = 6)))
+        assertEquals(listOf(listOf(follow)), hosts(ev(10164, follow, at = 6), ev(10064, follow, at = 7, tags = listOf(listOf("p", showKey)))))
+    }
+
+    @Test
+    fun readersKeepNewest54PerItemGuid() {
+        fun g(guid: String) = listOf("i", "podcast:item:guid:$guid")
+        val index = PodcastDiscoveryIndex()
+        index.ingest(listOf(
+            ev(10054, follow, tags = listOf(listOf("p", showKey))),
+            ev(54, showKey, at = 1, tags = listOf(listOf("title", "Ep 1"), listOf("audio", "https://a/1.mp3"), g("one"))),
+            ev(54, showKey, at = 3, tags = listOf(listOf("title", "Ep 1 (fixed)"), listOf("audio", "https://a/1b.mp3"), g("one"))),
+            ev(54, showKey, at = 2, tags = listOf(listOf("title", "Ep 2"), listOf("audio", "https://a/2.mp3"), g("two"))),
+            ev(54, showKey, at = 4, tags = listOf(listOf("title", "No guid A"), listOf("audio", "https://a/x.mp3"))),
+            ev(54, showKey, at = 5, tags = listOf(listOf("title", "No guid B"), listOf("audio", "https://a/y.mp3"))),
+        ))
+        assertEquals(setOf("Ep 1 (fixed)", "Ep 2", "No guid A", "No guid B"), index.result(gate).shows.single().episodes.map { it.title }.toSet())
+    }
+
+    @Test
+    fun fakeHostClaimOnShowPage() {
+        val real = key('a'); val fake = key('b')
+        val s = PodcastNostrShowBuilder.show(showKey, listOf(
+            ev(10154, showKey, at = 1, tags = listOf(listOf("title", "X"), listOf("p", real, "host"), listOf("p", fake, "host"))),
+            ev(10164, real, at = 1, tags = listOf(listOf("p", showKey))),
+            ev(10064, fake, at = 1, tags = listOf(listOf("p", key('c')))),
+            ev(54, showKey, at = 1, tags = listOf(listOf("title", "Old cut"), listOf("audio", "https://b/1.mp3"), listOf("i", "podcast:item:guid:u1"))),
+            ev(54, showKey, at = 2, tags = listOf(listOf("title", "New cut"), listOf("audio", "https://b/1.mp3"), listOf("i", "podcast:item:guid:u1"))),
+        ))
+        assertEquals(listOf(real), s.hosts)
+        assertEquals(listOf(fake), s.claimedHosts)
+        assertEquals(listOf("New cut"), s.episodes.map { it.title })
     }
 
     @Test
