@@ -86,6 +86,8 @@ class NostrVaultApp : Application(), ImageLoaderFactory {
         com.nostrvault.vaultguide.FillYourVaultCoordinator.init(this)
         Motion.install(this)
         createNotificationChannels()
+        // Back from absence: a catch-up round from the relays, on any tab (RT-5).
+        val foregroundCatchUp = com.nostrvault.relay.ForegroundCatchUp { com.nostrvault.relay.HavenBridge.requestCatchUp() }
         // The relay pauses its screen-only work while no activity is visible.
         androidx.lifecycle.ProcessLifecycleOwner.get().lifecycle.addObserver(
             com.nostrvault.relay.AppForegroundReporter { on ->
@@ -95,6 +97,7 @@ class NostrVaultApp : Application(), ImageLoaderFactory {
                     runCatching { com.nostrvault.relay.HavenBridge.setAppForeground(on) }
                 }
                 if (!on) trimGoMemory()
+                foregroundCatchUp.onForeground(on)
                 // A list another app clobbered while we were away (docs/LIST_WIPE_ALARM.md).
                 if (on) listWipeWatcher.onForeground()
                 // A cut mesh copy resumes, a linked device due one gets a catch-up (Tron, #1784).
