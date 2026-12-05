@@ -6,7 +6,6 @@ import "C"
 
 import (
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -34,8 +33,6 @@ import (
 	"github.com/nbd-wtf/go-nostr"
 	"github.com/nbd-wtf/go-nostr/nip46"
 	"github.com/spf13/afero"
-	"golang.org/x/crypto/chacha20poly1305"
-	"golang.org/x/crypto/scrypt"
 )
 
 // Import log bridge: lets the host app poll for Go log messages during import.
@@ -1355,44 +1352,13 @@ func EncryptNIP49C(nsecHex *C.char, password *C.char) *C.char {
 		return nil
 	}
 
-	// NIP-49: scrypt with N=2^16, r=8, p=1
-	logN := byte(16)
-	N := 1 << int(logN) // 65536
-
-	salt := make([]byte, 16)
-	if _, err := rand.Read(salt); err != nil {
-		slog.Error("EncryptNIP49C: rand salt failed", "err", err)
-		return nil
-	}
-
-	derivedKey, err := scrypt.Key(pw, salt, N, 8, 1, 32)
+	// Standard 91-byte NIP-49 (key_security byte, NFKC password), so other
+	// apps can import what we export.
+	payload, err := encryptNIP49Payload(keyBytes, pw)
 	if err != nil {
-		slog.Error("EncryptNIP49C: scrypt failed", "err", err)
+		slog.Error("EncryptNIP49C: encrypt failed", "err", err)
 		return nil
 	}
-
-	nonce := make([]byte, chacha20poly1305.NonceSizeX) // 24 bytes
-	if _, err := rand.Read(nonce); err != nil {
-		slog.Error("EncryptNIP49C: rand nonce failed", "err", err)
-		return nil
-	}
-
-	aead, err := chacha20poly1305.NewX(derivedKey)
-	if err != nil {
-		slog.Error("EncryptNIP49C: NewX failed", "err", err)
-		return nil
-	}
-
-	// Encrypt (ciphertext includes 16-byte Poly1305 tag appended)
-	ciphertext := aead.Seal(nil, nonce, keyBytes, nil)
-
-	// NIP-49 payload: version(1) + logN(1) + salt(16) + nonce(24) + encrypted(48 = 32+16)
-	payload := make([]byte, 0, 1+1+16+24+len(ciphertext))
-	payload = append(payload, 0x02) // NIP-49 version 2
-	payload = append(payload, logN)
-	payload = append(payload, salt...)
-	payload = append(payload, nonce...)
-	payload = append(payload, ciphertext...)
 
 	encoded, err := encodeBech32("ncryptsec", payload)
 	if err != nil {
