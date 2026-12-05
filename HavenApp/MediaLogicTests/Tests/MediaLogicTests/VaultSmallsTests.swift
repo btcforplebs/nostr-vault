@@ -54,11 +54,15 @@ final class VaultSmallsTests: XCTestCase {
         XCTAssertEqual(src.components(separatedBy: ".help(\"More filters\")\n            .accessibilityLabel(\"More filters\")").count - 1, 2)
     }
 
+    /// A 44 pt tap target on iOS; the drawn bar stays 36 pt (Tidy: a visible
+    /// change to the bar is Logen's call, the a11y goal is the tap target).
     func testFilterButtonsAre44PointsTallOnIOS() throws {
         let src = try source("HavenApp/Views/Components/IconFilterButton.swift")
-        XCTAssertTrue(src.contains("#if os(iOS)\n    static let minHeight: CGFloat = 44"))
+        XCTAssertTrue(src.contains("static let minHeight: CGFloat = 36\n"), "drawn height unchanged")
+        XCTAssertTrue(src.contains("#if os(iOS)\n    static let tapHeight: CGFloat = 44"))
         XCTAssertTrue(src.contains(".frame(minWidth: width, minHeight: IconFilterButton.minHeight)"))
-        XCTAssertFalse(src.contains(".frame(minWidth: width, minHeight: 36)"))
+        XCTAssertTrue(src.contains(".padding(.vertical, IconFilterButton.tapSlop)\n            .contentShape(Rectangle())\n            .padding(.vertical, -IconFilterButton.tapSlop)"),
+                      "tap area grown, layout taken back")
     }
 
     // MARK: Display
