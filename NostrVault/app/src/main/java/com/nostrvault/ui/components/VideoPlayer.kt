@@ -8,17 +8,10 @@ import android.net.Uri
 import android.view.TextureView
 import android.view.ViewGroup
 import android.widget.FrameLayout
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.*
@@ -26,13 +19,9 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -43,7 +32,6 @@ import androidx.media3.exoplayer.ExoPlayer
 import com.nostrvault.ui.components.VideoCache.cachedFor
 import androidx.media3.ui.AspectRatioFrameLayout
 import com.nostrvault.MainActivity
-import com.nostrvault.ui.theme.Motion
 import com.nostrvault.ui.theme.NostrVaultIcons
 import kotlinx.coroutines.delay
 
@@ -236,187 +224,67 @@ private fun UrlVideoPlayer(
         VideoSurface(player = exoPlayer, modifier = Modifier.fillMaxSize())
 
         // Control rail overlay (never shown while the activity is in a PiP window)
-        AnimatedVisibility(
+        VideoControlRail(
             visible = showControls && !isInPiP,
-            enter = fadeIn(Motion.fade()),
-            exit = fadeOut(Motion.fade()),
+            isPlaying = isPlaying,
+            positionMs = positionMs,
+            durationMs = durationMs,
+            progress = progress,
+            onPlayPause = {
+                interactionEpoch++
+                if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
+            },
+            onSeekStart = {
+                isSeeking = true
+                interactionEpoch++
+            },
+            onSeek = { fraction ->
+                progress = fraction
+                val duration = exoPlayer.duration.coerceAtLeast(1L)
+                exoPlayer.seekTo((fraction * duration).toLong())
+                positionMs = (fraction * duration).toLong()
+            },
+            onSeekEnd = { isSeeking = false },
             modifier = Modifier.align(Alignment.BottomCenter),
         ) {
-            Box(modifier = Modifier.fillMaxWidth()) {
-                // Soft scrim so white controls read on bright footage
-                Box(
-                    modifier = Modifier
-                        .matchParentSize()
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f)),
-                            ),
-                        ),
+            IconButton(
+                onClick = {
+                    interactionEpoch++
+                    isMuted = !isMuted
+                    exoPlayer.volume = if (isMuted) 0f else 1f
+                },
+                modifier = Modifier.size(40.dp),
+            ) {
+                Icon(
+                    imageVector = if (isMuted) NostrVaultIcons.VolumeOff
+                                  else NostrVaultIcons.VolumeUp,
+                    contentDescription = if (isMuted) "Unmute" else "Mute",
+                    tint = Color.White,
+                    modifier = Modifier.size(20.dp),
                 )
+            }
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .navigationBarsPadding()
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
+            // Hidden while muted: the bar would play the clip out loud.
+            if (minimize != null && bytes == null && !isMuted) {
+                MinimizeVideoButton { minimizeToBar(context, exoPlayer, uri, minimize) }
+            }
+
+            if (supportsPiP) {
+                IconButton(
+                    onClick = {
+                        (context.findActivity() as? MainActivity)?.enterVideoPiP()
+                    },
+                    modifier = Modifier.size(40.dp),
                 ) {
-                    IconButton(
-                        onClick = {
-                            interactionEpoch++
-                            if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
-                        },
-                        modifier = Modifier.size(40.dp),
-                    ) {
-                        Icon(
-                            imageVector = if (isPlaying) NostrVaultIcons.PauseIcon
-                                          else NostrVaultIcons.PlayArrow,
-                            contentDescription = if (isPlaying) "Pause" else "Play",
-                            tint = Color.White,
-                            modifier = Modifier.size(24.dp),
-                        )
-                    }
-
-                    Text(
-                        text = formatPlayerTime(positionMs),
-                        color = Color.White.copy(alpha = 0.85f),
-                        fontSize = 12.sp,
-                        fontFamily = FontFamily.Monospace,
+                    Icon(
+                        imageVector = NostrVaultIcons.PictureInPicture,
+                        contentDescription = "Picture in picture",
+                        tint = Color.White,
+                        modifier = Modifier.size(20.dp),
                     )
-
-                    ThinSeekBar(
-                        progress = progress,
-                        onSeekStart = {
-                            isSeeking = true
-                            interactionEpoch++
-                        },
-                        onSeek = { fraction ->
-                            progress = fraction
-                            val duration = exoPlayer.duration.coerceAtLeast(1L)
-                            exoPlayer.seekTo((fraction * duration).toLong())
-                            positionMs = (fraction * duration).toLong()
-                        },
-                        onSeekEnd = { isSeeking = false },
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(horizontal = 6.dp),
-                    )
-
-                    Text(
-                        text = formatPlayerTime(durationMs),
-                        color = Color.White.copy(alpha = 0.85f),
-                        fontSize = 12.sp,
-                        fontFamily = FontFamily.Monospace,
-                    )
-
-                    IconButton(
-                        onClick = {
-                            interactionEpoch++
-                            isMuted = !isMuted
-                            exoPlayer.volume = if (isMuted) 0f else 1f
-                        },
-                        modifier = Modifier.size(40.dp),
-                    ) {
-                        Icon(
-                            imageVector = if (isMuted) NostrVaultIcons.VolumeOff
-                                          else NostrVaultIcons.VolumeUp,
-                            contentDescription = if (isMuted) "Unmute" else "Mute",
-                            tint = Color.White,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-
-                    // Hidden while muted: the bar would play the clip out loud.
-                    if (minimize != null && bytes == null && !isMuted) {
-                        MinimizeVideoButton { minimizeToBar(context, exoPlayer, uri, minimize) }
-                    }
-
-                    if (supportsPiP) {
-                        IconButton(
-                            onClick = {
-                                (context.findActivity() as? MainActivity)?.enterVideoPiP()
-                            },
-                            modifier = Modifier.size(40.dp),
-                        ) {
-                            Icon(
-                                imageVector = NostrVaultIcons.PictureInPicture,
-                                contentDescription = "Picture in picture",
-                                tint = Color.White,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-                    }
                 }
             }
         }
-    }
-}
-
-/**
- * Hairline capsule scrubber — 3dp track that thickens to 6dp under a drag,
- * matching the iOS VideoScrubber. Tap or drag anywhere on its (tall) hit
- * area to seek.
- */
-@Composable
-internal fun ThinSeekBar(
-    progress: Float,
-    onSeekStart: () -> Unit,
-    onSeek: (Float) -> Unit,
-    onSeekEnd: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    var dragging by remember { mutableStateOf(false) }
-    val trackHeight by animateDpAsState(
-        targetValue = if (dragging) 6.dp else 3.dp,
-        animationSpec = Motion.control(),
-        label = "seekbar-height",
-    )
-
-    BoxWithConstraints(
-        contentAlignment = Alignment.CenterStart,
-        modifier = modifier
-            .height(32.dp)
-            .pointerInput(Unit) {
-                detectTapGestures { offset ->
-                    onSeekStart()
-                    onSeek((offset.x / size.width).coerceIn(0f, 1f))
-                    onSeekEnd()
-                }
-            }
-            .pointerInput(Unit) {
-                detectHorizontalDragGestures(
-                    onDragStart = { offset ->
-                        dragging = true
-                        onSeekStart()
-                        onSeek((offset.x / size.width).coerceIn(0f, 1f))
-                    },
-                    onDragEnd = {
-                        dragging = false
-                        onSeekEnd()
-                    },
-                    onDragCancel = {
-                        dragging = false
-                        onSeekEnd()
-                    },
-                ) { change, _ ->
-                    change.consume()
-                    onSeek((change.position.x / size.width).coerceIn(0f, 1f))
-                }
-            },
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(trackHeight)
-                .background(Color.White.copy(alpha = 0.3f), RoundedCornerShape(50)),
-        )
-        Box(
-            modifier = Modifier
-                .width(maxWidth * progress.coerceIn(0f, 1f))
-                .height(trackHeight)
-                .background(Color.White.copy(alpha = 0.85f), RoundedCornerShape(50)),
-        )
     }
 }
 
@@ -544,12 +412,6 @@ internal fun VideoSurface(
             )
         }
     }
-}
-
-private fun formatPlayerTime(ms: Long): String {
-    if (ms <= 0) return "0:00"
-    val totalSeconds = ms / 1000
-    return "%d:%02d".format(totalSeconds / 60, totalSeconds % 60)
 }
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {
