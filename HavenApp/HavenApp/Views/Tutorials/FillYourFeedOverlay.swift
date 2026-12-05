@@ -655,7 +655,7 @@ private struct ReadyCard: View {
             .accessibilityHidden(true)
             VStack(spacing: 2) {
                 if let reach, reach > 0 {
-                    Text(reach.formatted())
+                    Text(FillYourFeedGuide.reachText(count: reach, cap: ContactManager.extendedNetworkCap))
                         .font(.appTitle.weight(.bold))
                         .foregroundColor(.ink)
                     Text("people your \(guide.meter.count) follows bring into your web of trust")
