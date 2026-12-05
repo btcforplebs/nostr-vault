@@ -2,6 +2,7 @@ package com.nostrvault.service.music
 
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
@@ -17,6 +18,8 @@ import androidx.media3.session.MediaSessionService
 class MusicPlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
     private var exo: ExoPlayer? = null
+    /** [exo] as the session sees it: no lock-screen seek into a live stream's past (L11). */
+    private var exoForSession: Player? = null
     /** The minimized web page's player while a page is the source (Audio plan B9). */
     private var web: WebPagePlayer? = null
 
@@ -46,7 +49,9 @@ class MusicPlaybackService : MediaSessionService() {
         // the live window is reloaded at the live edge.
         player.addListener(LiveRejoinListener(player))
         exo = player
-        session = MediaSession.Builder(this, player).build()
+        val forSession = LiveSafePlayer(player)
+        exoForSession = forSession
+        session = MediaSession.Builder(this, forSession).build()
         instance = this
     }
 
@@ -68,7 +73,7 @@ class MusicPlaybackService : MediaSessionService() {
     fun endWebPage() {
         val s = session ?: return
         web?.clear()
-        exo?.let { if (s.player !== it) s.player = it }
+        exoForSession?.let { if (s.player !== it) s.player = it }
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
@@ -90,6 +95,7 @@ class MusicPlaybackService : MediaSessionService() {
         exo?.release()
         web?.release()
         exo = null
+        exoForSession = null
         web = null
         session = null
         super.onDestroy()
