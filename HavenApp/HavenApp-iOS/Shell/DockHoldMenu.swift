@@ -125,7 +125,10 @@ struct DockHoldButton<Label: View>: View {
     var tapOpensMenu = false
     /// The menu this button drives: the dock's shared list, or another
     /// instance with its own overlay (the Post button's fan, `PostFanButton`).
-    @ObservedObject var menu: DockHoldMenu = .shared
+    /// Not observed (DOCK-P1): every dock button redrew on each of the
+    /// menu's publishes (anchor, entries, centered, beside, isOpen) on every
+    /// hold. A button only draws "open here", mirrored below.
+    var menu: DockHoldMenu = .shared
     @ViewBuilder let label: () -> Label
 
     @State private var frame: CGRect = .zero
@@ -137,13 +140,20 @@ struct DockHoldButton<Label: View>: View {
     @State private var holdTask: Task<Void, Never>?
     @State private var openHaptic: UIImpactFeedbackGenerator?
     @State private var tickHaptic: UISelectionFeedbackGenerator?
+    /// `menu.isOpen` on the button this hold opened it from; false on the
+    /// others, so they never redraw for a hold (DockHoldFollow).
+    @State private var menuOpen = false
 
     var body: some View {
         label()
             .contentShape(Rectangle())
-            .scaleEffect(openedHere && menu.isOpen ? 1.08 : (pressing ? 0.94 : 1))
+            .scaleEffect(openedHere && menuOpen ? 1.08 : (pressing ? 0.94 : 1))
             .animation(.spring(response: 0.2, dampingFraction: 0.7), value: pressing)
-            .animation(.spring(response: 0.2, dampingFraction: 0.7), value: menu.isOpen)
+            .animation(.spring(response: 0.2, dampingFraction: 0.7), value: menuOpen)
+            .onReceive(menu.$isOpen.removeDuplicates()) { open in
+                let follow = DockHoldFollow.mirror(open: open, openedHere: openedHere)
+                if follow != menuOpen { menuOpen = follow }
+            }
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame = $0 }
             .gesture(
                 DragGesture(minimumDistance: 0, coordinateSpace: .global)

@@ -597,6 +597,7 @@
 		2F3F505489956F935B223140 /* GroupService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9EFCD519C30F0A4BB143E7FB /* GroupService.swift */; };
 		2F4DF3ED91B653CBF8D0C550 /* MessagesTabHoldItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = E765EBB9C68C48B350CCD2DD /* MessagesTabHoldItem.swift */; };
 		2FA24FBB818321C2129380F1 /* HavenConfig+VaultWhitelist.swift in Sources */ = {isa = PBXBuildFile; fileRef = F15FF0204E747F1C394AD0BB /* HavenConfig+VaultWhitelist.swift */; };
+		2FBA6051BF27F2577401EED7 /* DockHoldFollow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 191B21F7BB7DE6EE7DD2E74C /* DockHoldFollow.swift */; };
 		300FF8BE2E8CD6AA3EC9F969 /* NVThumbnails.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0419EB3F68D0DEFEAAB8BEC5 /* NVThumbnails.swift */; };
 		301F1D136C485BD4679F9EA6 /* ConfigService+Secrets.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE409C648E0E33182E082142 /* ConfigService+Secrets.swift */; };
 		305543D05B24677D3185A8E9 /* VaultSearchLogic.swift in Sources */ = {isa = PBXBuildFile; fileRef = 60872FCCCF59C889353D525F /* VaultSearchLogic.swift */; };
@@ -2955,6 +2956,7 @@
 		F44CDC074507FF9601403A04 /* GroupListStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 188B5AA925A1AB61BA429675 /* GroupListStore.swift */; };
 		F453242408423CC09490129F /* ImportTourStep.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7CA03816123BAFD2424954F9 /* ImportTourStep.swift */; };
 		F46CA663712EBDE189072AD3 /* GenmojiImage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2EFF51C982DC4BD7D23DB4FF /* GenmojiImage.swift */; };
+		F477CC4B96C7A47D9BA5F82C /* DockHoldFollow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 191B21F7BB7DE6EE7DD2E74C /* DockHoldFollow.swift */; };
 		F48E512307641A1F721662E9 /* ShareLinkedData.swift in Sources */ = {isa = PBXBuildFile; fileRef = 17163EA755D614A59098581B /* ShareLinkedData.swift */; };
 		F49E32FCADAF1E2E1573892F /* FollowListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7E0BC988FC3F464AE8DAD87 /* FollowListView.swift */; };
 		F4A6ED2061162E903CB9BCCF /* DeleteAccountView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B21ED9CDC3721B689FC21229 /* DeleteAccountView.swift */; };
@@ -3302,6 +3304,7 @@
 		1810634848EE1957C7E49DAF /* ConfigService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConfigService.swift; sourceTree = "<group>"; };
 		18605ACA49472CAC235200F3 /* VideoTimeLeft.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoTimeLeft.swift; sourceTree = "<group>"; };
 		188B5AA925A1AB61BA429675 /* GroupListStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroupListStore.swift; sourceTree = "<group>"; };
+		191B21F7BB7DE6EE7DD2E74C /* DockHoldFollow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DockHoldFollow.swift; sourceTree = "<group>"; };
 		19B6B870C61AB1313009408E /* NWCService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NWCService.swift; sourceTree = "<group>"; };
 		1A126A53D63DD4442630E87E /* GifItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GifItem.swift; sourceTree = "<group>"; };
 		1A1FE8EB0BD34D66E28C3353 /* RelayDrainWait.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayDrainWait.swift; sourceTree = "<group>"; };
@@ -6071,6 +6074,7 @@
 				1682A24F97C40C3570CB32C1 /* DMTrust.swift */,
 				8A39FE3AB127539B3DE26A7C /* DMUnreadRule.swift */,
 				476EF8F1B938508F9475B764 /* DockClearance.swift */,
+				191B21F7BB7DE6EE7DD2E74C /* DockHoldFollow.swift */,
 				59E8B88393BC807874308374 /* DockInset.swift */,
 				31E15EF1DA5602985C8C09FF /* DockTabMenus.swift */,
 				D71EA5A677224AC81E73AEED /* DraftEnvelope.swift */,
@@ -7627,6 +7631,7 @@
 				E3F6BE8ECE1D00E9B291FCF3 /* DistantPostAuthors.swift in Sources */,
 				04A3F321E28FCCB4CC224283 /* DivineComposeView.swift in Sources */,
 				9DE20CBAB1CAEB1EBD083BCA /* DockClearance.swift in Sources */,
+				F477CC4B96C7A47D9BA5F82C /* DockHoldFollow.swift in Sources */,
 				14A0DBD8CBFCE10ECA53C485 /* DockHoldHover.swift in Sources */,
 				56306706B175F8D4376071C5 /* DockHoldMenu.swift in Sources */,
 				B2205E2281C35A3C72370D71 /* DockHoldMenuRow.swift in Sources */,
@@ -9196,6 +9201,7 @@
 				72F1A09DC1BA48EA2A411726 /* DistantPostAuthors.swift in Sources */,
 				DCE772251391A5A6446A595C /* DivineComposeView.swift in Sources */,
 				33DC6E222AE0280108199AAA /* DockClearance.swift in Sources */,
+				2FBA6051BF27F2577401EED7 /* DockHoldFollow.swift in Sources */,
 				BF5F617A740BAB43FADD3BAD /* DockInset.swift in Sources */,
 				D16FA2AF2347313B0470602A /* DockTabMenus.swift in Sources */,
 				D4DB885E355420E6D6846426 /* DraftEnvelope.swift in Sources */,
