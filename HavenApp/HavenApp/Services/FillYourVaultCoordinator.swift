@@ -47,6 +47,8 @@ final class FillYourVaultCoordinator: ObservableObject {
     /// Count the last time the rule ran, per account; nil before the list is known.
     private var lastCount: (account: String, count: Int)?
     private var wasActive = false
+    /// Discover opened from the ready card, its tutorial waiting for posts.
+    private var discoverHandoff = DiscoverHandoff()
 
     private init() {}
 
@@ -102,6 +104,12 @@ final class FillYourVaultCoordinator: ObservableObject {
             .removeDuplicates()
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.loadMeterState() }
+            .store(in: &cancellables)
+
+        // The rows the feed draws: Discover's first ones let its tutorial go.
+        feed.$filteredNotes.map(\.count).removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] rows in self?.discoverRowsShown(rows) }
             .store(in: &cancellables)
     }
 
@@ -165,11 +173,22 @@ final class FillYourVaultCoordinator: ObservableObject {
     /// "Your web of trust is built": open Discover to find more people, put
     /// the meter away and start the Feeds tutorial there. The picked topics
     /// stay followed (Logen: keep them, don't ask).
+    /// The Feeds tutorial and the notification ask wait until Discover
+    /// shows its first posts (DiscoverHandoff), not over a blank screen.
     func goToDiscover() {
+        discoverHandoff.open(next: TutorialCenter.shared.next(after: .fillYourVault))
+        holdOtherTutorials()
         FeedService.shared.switchMode(.discovery)
         closeGuide()
-        let center = TutorialCenter.shared
-        if let next = center.next(after: .fillYourVault) { center.replay(next) }
+        discoverRowsShown(FeedService.shared.filteredNotes.count)
+    }
+
+    private func discoverRowsShown(_ rows: Int) {
+        guard discoverHandoff.holds else { return }
+        let next = discoverHandoff.rowsShown(rows, onDiscover: FeedService.shared.feedMode == .discovery)
+        guard !discoverHandoff.holds else { return }
+        holdOtherTutorials()
+        if let next { TutorialCenter.shared.replay(next) }
     }
 
     /// The bolt has crossed the meter: show the web-of-trust card.
@@ -182,7 +201,7 @@ final class FillYourVaultCoordinator: ObservableObject {
     /// Fill your vault is done once 5 are followed, but its bolt and
     /// "built" card are still up: no page tutorial may start over them.
     private func holdOtherTutorials() {
-        TutorialCenter.shared.held = celebrateVaultMaster || phase == .ready
+        TutorialCenter.shared.held = celebrateVaultMaster || phase == .ready || discoverHandoff.holds
     }
 
     /// Skip, "Not now" or "Hide the meter": the guide closes (done past 5,
@@ -212,6 +231,11 @@ final class FillYourVaultCoordinator: ObservableObject {
         required = requiredStore.isRequired(account: account)
         meterCollapsed = meter.count >= VaultMeter.goal
         profileCardPubkey = nil
+        // Another account: the old one's Discover wait doesn't carry over.
+        if discoverHandoff.holds {
+            discoverHandoff.cancel()
+            holdOtherTutorials()
+        }
         if !TutorialCenter.shared.isActive(.fillYourVault) { phase = .off }
     }
 
