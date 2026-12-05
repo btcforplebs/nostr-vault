@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/nbd-wtf/go-nostr"
@@ -34,6 +35,10 @@ type gatedDB struct {
 	// writes: every write holds it shared; a compaction holds it alone while
 	// the store flushes, when Badger would refuse writes (store_compact.go).
 	writes sync.RWMutex
+
+	// changes counts finished writes (save, replace, delete), so a reader can
+	// tell the store is as it last read it (vault_read.go's version).
+	changes atomic.Uint64
 }
 
 func newGatedDB(inner DBBackend) *gatedDB {
@@ -118,6 +123,7 @@ func (g *gatedDB) DeleteEvent(ctx context.Context, evt *nostr.Event) error {
 	defer g.leave()
 	g.writes.RLock()
 	defer g.writes.RUnlock()
+	defer g.changes.Add(1)
 	return g.inner.DeleteEvent(ctx, evt)
 }
 
@@ -133,6 +139,7 @@ func (g *gatedDB) SaveEvent(ctx context.Context, evt *nostr.Event) error {
 	defer g.leave()
 	g.writes.RLock()
 	defer g.writes.RUnlock()
+	defer g.changes.Add(1)
 	return g.inner.SaveEvent(ctx, evt)
 }
 
@@ -148,6 +155,7 @@ func (g *gatedDB) ReplaceEvent(ctx context.Context, evt *nostr.Event) error {
 	defer g.leave()
 	g.writes.RLock()
 	defer g.writes.RUnlock()
+	defer g.changes.Add(1)
 	return g.inner.ReplaceEvent(ctx, evt)
 }
 
