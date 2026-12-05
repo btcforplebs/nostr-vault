@@ -8,8 +8,10 @@ import Foundation
 enum ZapPayer {
     /// Pays `bolt11` for `accountHex` (the active account when nil). `using`
     /// pins one wallet regardless of the choice: the NWC wallet screen pays
-    /// from the wallet whose balance it shows.
-    static func pay(bolt11: String, accountHex: String? = nil, using pinned: ZapWallet? = nil) async throws -> String {
+    /// from the wallet whose balance it shows. `maxFeeShare` refuses a
+    /// built-in wallet melt whose fee reserve is over that share (boosts).
+    static func pay(bolt11: String, accountHex: String? = nil, using pinned: ZapWallet? = nil,
+                    maxFeeShare: Double? = nil) async throws -> String {
         let account: String
         if let accountHex { account = accountHex } else { account = await activeAccountHex() }
         switch pinned ?? PayZapsWith.choice(accountHex: account) {
@@ -22,7 +24,7 @@ enum ZapPayer {
             // Paid, refused after the mint call or still pending: the proofs
             // may have changed, so the Vault copy is brought up to date (A2).
             defer { Task { @MainActor in CashuVaultSyncer.shared.walletChanged(accountHex: account) } }
-            let result = try await wallet.payInvoice(bolt11: bolt11)
+            let result = try await wallet.payInvoice(bolt11: bolt11, maxFeeShare: maxFeeShare)
             return result.preimage ?? ""
         }
     }

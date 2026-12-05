@@ -26,13 +26,13 @@ enum ValueRecipients {
             let host = raw.lowercased()
             guard host != show, seen.insert(host).inserted,
                   let address = lud16[host], address.contains("@") else { return nil }
-            return Recipient(name: nil, address: address, split: 1)
+            return Recipient(name: nil, address: address, split: 1, pubkey: host)
         }
     }
 
-    static func forSong(authorLud16: String?) -> [Recipient] {
+    static func forSong(authorLud16: String?, author: String? = nil) -> [Recipient] {
         guard let a = authorLud16, a.contains("@") else { return [] }
-        return [Recipient(name: nil, address: a, split: 1)]
+        return [Recipient(name: nil, address: a, split: 1, pubkey: author)]
     }
 
     /// "2 of 3 recipients can be paid; Alice's node needs keysend."

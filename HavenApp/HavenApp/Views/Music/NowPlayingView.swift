@@ -88,6 +88,8 @@ struct NowPlayingView: View {
 
                 pageButtons(track)
 
+                StreamPill(track: track)
+
                 Spacer(minLength: 0)
 
                 bottomBar(track)
