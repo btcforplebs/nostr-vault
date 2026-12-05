@@ -68,7 +68,8 @@ class VideoControls {
  * Features:
  * - Auto-play with looping (matches iOS FullScreenVideoPlayer behaviour)
  * - Tap to toggle the control rail; auto-hides after 3s while playing
- * - Bottom rail: play/pause · elapsed · scrubber · duration · mute · Minimize · PiP
+ * - Bottom rail: play/pause · elapsed · scrubber · duration · mute · Minimize · PiP,
+ *   with back / forward 10 s and a speed chip above it ([VideoControlRail])
  *   (Minimize only when the viewer passes [VideoMinimize]: the clip goes to the mini player)
  *   (same layout as the iOS VideoControlBar)
  * - Picture-in-Picture: registers with [VideoPiPBridge] so MainActivity can
@@ -124,6 +125,9 @@ private fun UrlVideoPlayer(
     var positionMs by remember { mutableLongStateOf(0L) }
     var durationMs by remember { mutableLongStateOf(0L) }
     var isSeeking by remember { mutableStateOf(false) }
+    var speed by remember { mutableFloatStateOf(1f) }
+    // The speed list is open: the rail stays up until it closes.
+    var holdControls by remember { mutableStateOf(false) }
     val ownControls = remember { mutableStateOf(true) }
     var showControls by (controls ?: ownControls)
     // Bumped on every control interaction to restart the auto-hide countdown
@@ -196,8 +200,8 @@ private fun UrlVideoPlayer(
     }
 
     // Auto-hide controls after 3 seconds; any interaction restarts the countdown
-    LaunchedEffect(showControls, isPlaying, interactionEpoch) {
-        if (showControls && isPlaying && !isSeeking) {
+    LaunchedEffect(showControls, isPlaying, interactionEpoch, holdControls) {
+        if (showControls && isPlaying && !isSeeking && !holdControls) {
             delay(3000)
             showControls = false
         }
@@ -246,6 +250,25 @@ private fun UrlVideoPlayer(
             },
             onSeekEnd = { isSeeking = false },
             modifier = Modifier.align(Alignment.BottomCenter),
+            extras = VideoRailExtras(
+                speed = speed,
+                onJump = { forward ->
+                    interactionEpoch++
+                    val target = VideoPlayerControls.jumpTarget(exoPlayer.currentPosition, forward, exoPlayer.duration)
+                    exoPlayer.seekTo(target)
+                    positionMs = target
+                    if (durationMs > 0) progress = target.toFloat() / durationMs
+                },
+                onSpeed = { rate ->
+                    interactionEpoch++
+                    speed = VideoPlayerControls.clampedSpeed(rate)
+                    exoPlayer.setPlaybackSpeed(speed)
+                },
+                onMenu = { open ->
+                    holdControls = open
+                    interactionEpoch++
+                },
+            ),
         ) {
             IconButton(
                 onClick = {
