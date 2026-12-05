@@ -137,15 +137,22 @@ class VaultDashboardViewModel @Inject constructor(
 
     private var counting = false
 
+    /** The store's version at the last GM count, and that count (V-D9). */
+    private val greetingSince = com.nostrvault.relay.VaultStoreRead.Since()
+    @Volatile private var lastGreetings: Pair<VaultDashboardRefresh.GreetingKey, GreetingCounts.Counts>? = null
+
     init {
         viewModelScope.launch {
             // The follow list backup is written by FeedService; follow it live.
             followingBackupService.snapshots.collect { refreshFollowList() }
         }
         viewModelScope.launch {
+            // The screen refreshes when it opens; the status only on a change to RUNNING (V-D9).
+            var previous: RelayForegroundService.RelayStatus? = null
             RelayForegroundService.relayStatus.collect { status ->
                 readRelayStart()
-                if (status == RelayForegroundService.RelayStatus.RUNNING) refresh()
+                if (VaultDashboardRefresh.onStatus(previous, status)) refresh()
+                previous = status
             }
         }
         viewModelScope.launch {
@@ -195,12 +202,24 @@ class VaultDashboardViewModel @Inject constructor(
         val owner = nostrService.activeHexPubkey.lowercase()
         if (owner.isEmpty()) { _greetings.value = null; return }
         viewModelScope.launch {
+            val todayStart = java.time.LocalDate.now().atStartOfDay(java.time.ZoneId.systemDefault()).toEpochSecond()
+            val key = VaultDashboardRefresh.GreetingKey(owner, todayStart)
             val counts = withContext(Dispatchers.IO) {
+                // One newest note, asked only if the store changed since the last count (V-D9):
+                // every note is read again only then, or on a new day.
+                val probe = com.nostrvault.relay.VaultStoreRead.queryIfChanged(
+                    listOf(GreetingCounts.pageFilter(owner, null, 1)),
+                    greetingSince,
+                )
+                VaultDashboardRefresh.reuse(lastGreetings, key, probe?.unchanged == true)?.let { return@withContext it }
                 val notes = GreetingCounts.readAll(owner, pageSize = GREETING_PAGE, maxPages = GREETING_MAX_PAGES) { filter ->
                     com.nostrvault.relay.VaultStoreRead.query(listOf(filter))
-                } ?: return@withContext null
-                val todayStart = java.time.LocalDate.now().atStartOfDay(java.time.ZoneId.systemDefault()).toEpochSecond()
-                GreetingCounts.count(notes, owner, todayStart)
+                } ?: run {
+                    // Not counted: the next refresh must not take the store as counted.
+                    greetingSince.forget()
+                    return@withContext null
+                }
+                GreetingCounts.count(notes, owner, todayStart).also { lastGreetings = key to it }
             }
             if (counts != null && nostrService.activeHexPubkey.lowercase() == owner) _greetings.value = counts
         }
