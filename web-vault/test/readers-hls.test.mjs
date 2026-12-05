@@ -6,7 +6,7 @@ import { registerHooks } from "node:module"
 import { readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import { transformSync } from "rolldown/utils"
-import { playMode, attachHls, HLS_CONFIG } from "../src/readers/hls.js"
+import { playMode, attachHls, HLS_CONFIG, NETWORK_RETRIES, retryDelay } from "../src/readers/hls.js"
 
 registerHooks({
   load(url, context, next) {
@@ -42,19 +42,19 @@ test("the full hls.js build: zap.stream sends audio as its own rendition, which 
 /** A fake hls.js: records calls, lets a test fire errors. */
 function fakeHls({ supported = true } = {}) {
   const log = []
-  let onError
+  let on = {}
   class Hls {
     static isSupported() { return supported }
-    static Events = { ERROR: "hlsError" }
+    static Events = { ERROR: "hlsError", FRAG_LOADED: "hlsFragLoaded" }
     static ErrorTypes = { MEDIA_ERROR: "mediaError", NETWORK_ERROR: "networkError" }
-    constructor(cfg) { log.push(["new", cfg]); Hls.last = this }
-    on(ev, fn) { if (ev === "hlsError") onError = fn }
+    constructor(cfg) { log.push(["new", cfg]); Hls.last = this; on = {} }
+    on(ev, fn) { on[ev] = fn }
     loadSource(u) { log.push(["load", u]) }
     attachMedia(v) { log.push(["attach", v]) }
     recoverMediaError() { log.push(["recover"]) }
     destroy() { log.push(["destroy"]) }
   }
-  return { log, load: async () => ({ default: Hls }), fire: data => onError("hlsError", data) }
+  return { log, load: async () => ({ default: Hls }), fire: data => on.hlsError("hlsError", data), fragLoaded: () => on.hlsFragLoaded() }
 }
 const tick = () => new Promise(r => setTimeout(r, 0))
 
@@ -67,7 +67,7 @@ test("attaches the stream with the no-worker config and stops cleanly", async ()
   assert.deepEqual(f.log.at(-1), ["destroy"])
 })
 
-test("a non-fatal error is ignored; one media error is recovered; a second, or a network error, falls back", async () => {
+test("a non-fatal error is ignored; one media error is recovered; a second falls back", async () => {
   let fails = 0
   const f = fakeHls()
   attachHls({}, "u", () => fails++, f.load)
@@ -79,13 +79,55 @@ test("a non-fatal error is ignored; one media error is recovered; a second, or a
   f.fire({ fatal: true, type: "mediaError" })
   assert.equal(fails, 1)
   assert.deepEqual(f.log.at(-1), ["destroy"])
+})
 
-  const g = fakeHls()
-  let gf = 0
-  attachHls({}, "u", () => gf++, g.load)
+/** Timers a test runs by hand: `due()` lists the waits asked for, `run()` fires the pending one. */
+function handTimers() {
+  const waits = []
+  let pending = null
+  return { waits, setTimer: (fn, ms) => { waits.push(ms); pending = fn; return waits.length }, clearTimer: () => { pending = null }, run: () => { const f = pending; pending = null; f?.() } }
+}
+
+test("a fatal network error rebuilds hls.js after 1, 2 and 4 s; a fourth in a row gives up (bug-day L4)", async () => {
+  assert.equal(NETWORK_RETRIES, 3)
+  assert.deepEqual([0, 1, 2].map(retryDelay), [1000, 2000, 4000])
+  const f = fakeHls(), t = handTimers()
+  let fails = 0
+  attachHls({ paused: true }, "u", () => fails++, f.load, t)
   await tick()
-  g.fire({ fatal: true, type: "networkError" })
-  assert.equal(gf, 1)
+  for (let i = 0; i < NETWORK_RETRIES; i++) {
+    f.fire({ fatal: true, type: "networkError" })
+    assert.equal(fails, 0, `gave up on network error ${i + 1}`)
+    assert.deepEqual(f.log.at(-1), ["destroy"])
+    t.run()
+    assert.deepEqual(f.log.slice(-3), [["new", HLS_CONFIG], ["load", "u"], ["attach", { paused: true }]], `rebuilt after error ${i + 1}`)
+  }
+  assert.deepEqual(t.waits, [1000, 2000, 4000])
+  f.fire({ fatal: true, type: "networkError" })
+  assert.equal(fails, 1)
+  assert.equal(f.log.filter(([k]) => k === "new").length, 1 + NETWORK_RETRIES)
+})
+
+test("a fragment loading again earns the retries back; a playing element plays again after the rebuild", async () => {
+  const f = fakeHls(), t = handTimers()
+  let fails = 0, plays = 0, onMeta = null
+  const v = { paused: false, play: () => { plays++; return Promise.resolve() }, addEventListener: (k, fn) => { if (k === "loadedmetadata") onMeta = fn } }
+  attachHls(v, "u", () => fails++, f.load, t)
+  await tick()
+  for (let i = 0; i < 6; i++) { f.fire({ fatal: true, type: "networkError" }); t.run(); f.fragLoaded() }
+  assert.equal(fails, 0, "six drops spread over a long stream are not six in a row")
+  onMeta()
+  assert.equal(plays, 1, "the stream carries on playing")
+})
+
+test("stopping during the wait means no rebuild", async () => {
+  const f = fakeHls(), t = handTimers()
+  const stop = attachHls({}, "u", () => assert.fail("no failure"), f.load, t)
+  await tick()
+  f.fire({ fatal: true, type: "networkError" })
+  stop()
+  t.run()
+  assert.equal(f.log.filter(([k]) => k === "new").length, 1)
 })
 
 test("falls back when hls.js is unsupported or fails to load; stopping first means nothing starts", async () => {

@@ -11,6 +11,8 @@ import { SKIP_BACK, SKIP_FORWARD, allowsSpeed, clampedSpeed, itemNoun, loadError
 const listeners = new Map() // listener → wants the playing position (time) as it moves
 let audio = null
 let stopHls = null // the hls.js feeding a minimized stream, when the browser can't play HLS itself
+let hlsGaveUp = false // that hls.js stopped for good: Play builds a new one rather than playing an empty element
+let hlsLoad // how hls.js is loaded: attachHls's own import unless a test sets one (setHlsLoader)
 const EMPTY = { queue: [], index: -1, playing: false, time: 0, duration: 0, error: "", shuffled: false, repeat: "off", unshuffled: [], rate: 1 }
 // Where each episode was left (Audio plan B2), made on first use so tests and the build never touch storage early.
 let resume = null
@@ -63,6 +65,7 @@ function load(index) {
   a.defaultPlaybackRate = rate
   a.playbackRate = rate
   stopHls?.(); stopHls = null
+  hlsGaveUp = false
   nowPlaying(t)
   if (!t.live && !t.video && !skipsBySeconds(t)) rememberRecent(trackArtist(t))
   if (start > 0) {
@@ -77,7 +80,7 @@ function load(index) {
     a.load?.()
     a.addEventListener?.("loadedmetadata", () => { if (current() === t) a.play()?.catch?.(() => {}) }, { once: true })
     // Sound only: the audio rendition (or the smallest picture), not the full video (perf review 2026-12-02 #2).
-    stopHls = attachHls(a, t.mediaUrl, () => set({ playing: false, error: "The stream didn't load." }), undefined, { soundOnly: true })
+    stopHls = attachHls(a, t.mediaUrl, () => { hlsGaveUp = true; set({ playing: false, error: "The stream didn't load." }) }, hlsLoad, { soundOnly: true })
     return
   }
   a.src = t.mediaUrl
@@ -274,9 +277,12 @@ function ended() {
   next()
 }
 
+/** A minimized stream whose hls.js gave up: Play (the bar's, the lock screen's) starts it over with a new one. */
+const restartDeadStream = () => (current()?.live && hlsGaveUp ? (load(state.index), true) : false)
+
 export function play() {
   const a = element()
-  if (!current() || !a.paused) return
+  if (restartDeadStream() || !current() || !a.paused) return
   const p = a.play()
   if (p?.catch) p.catch(() => {})
 }
@@ -285,7 +291,7 @@ export function pause() { const a = element(); if (current() && !a.paused) a.pau
 
 export function toggle() {
   const a = element()
-  if (!current()) return
+  if (!current() || restartDeadStream()) return
   if (a.paused) { const p = a.play(); if (p?.catch) p.catch(() => {}) } else a.pause()
 }
 
@@ -308,4 +314,7 @@ export function previous() {
 export function seek(seconds) { const a = element(); if (current() && !current().live) a.currentTime = Math.max(0, seconds) }
 
 /** For tests: forget the element and the queue. */
-export function resetPlayer() { stopHls?.(); stopHls = null; audio = null; resume = null; const gone = state.queue; state = { ...EMPTY }; release(gone); for (const f of listeners.keys()) f(state) }
+export function resetPlayer() { stopHls?.(); stopHls = null; hlsGaveUp = false; audio = null; resume = null; const gone = state.queue; state = { ...EMPTY }; release(gone); for (const f of listeners.keys()) f(state) }
+
+/** For tests: how hls.js is loaded (undefined: the real import). */
+export function setHlsLoader(load) { hlsLoad = load }

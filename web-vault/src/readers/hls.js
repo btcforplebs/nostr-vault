@@ -37,30 +37,49 @@ export async function soundOnlySource(url, fetchText = u => fetch(u).then(r => (
   try { return audioRendition(await fetchText(url), url) ?? url } catch { return url }
 }
 
+/** A fatal network error (a dropped connection, a stream server that blinked) is tried again this many times, after
+ *  1 s, 2 s and 4 s, before the player gives up. A stream that plays a fragment again earns its tries back. */
+export const NETWORK_RETRIES = 3
+export const retryDelay = n => 1000 * 2 ** n
+
 /** Plays `url` in `video` with hls.js. `onFail` runs once on a fatal error hls.js couldn't recover from (the
- *  player then shows the link out). Returns a stop function. `load` is for tests. `soundOnly`: only the sound is
- *  wanted (a minimized stream), so it loads the audio rendition, or the lowest level where there is none, without
- *  low-latency mode. */
-export function attachHls(video, url, onFail, load = () => import("hls.js"), { soundOnly = false, fetchText } = {}) {
-  let hls = null, stopped = false, recovered = false
+ *  player then shows the link out). A fatal network error rebuilds hls.js after a wait, up to NETWORK_RETRIES
+ *  times in a row, and carries on playing if it was. Returns a stop function. `load`, `setTimer` and `clearTimer`
+ *  are for tests. `soundOnly`: only the sound is wanted (a minimized stream), so it loads the audio rendition, or the
+ *  lowest level where there is none, without low-latency mode. */
+export function attachHls(video, url, onFail, load = () => import("hls.js"), { soundOnly = false, fetchText, setTimer = setTimeout, clearTimer = clearTimeout } = {}) {
+  let hls = null, stopped = false, recovered = false, retries = 0, timer = null
   const source = soundOnly ? soundOnlySource(url, fetchText) : Promise.resolve(url)
-  Promise.all([load(), source]).then(([{ default: Hls }, src]) => {
-    if (stopped) return
-    if (!Hls.isSupported()) return onFail?.()
+  const start = (Hls, src, resume) => {
     hls = new Hls(soundOnly ? SOUND_ONLY_CONFIG : HLS_CONFIG)
     // No audio rendition to switch to: the smallest picture (hls.js keeps its levels lowest bitrate first).
     if (soundOnly && src === url) hls.on(Hls.Events.MANIFEST_PARSED, () => { if (hls) hls.autoLevelCapping = 0 })
+    hls.on(Hls.Events.FRAG_LOADED, () => { retries = 0 })
     hls.on(Hls.Events.ERROR, (_, data) => {
       if (!data?.fatal) return
-      // One retry for a media error (a decode hiccup) as hls.js advises; anything else, or a second one, gives up.
+      // One retry for a media error (a decode hiccup) as hls.js advises.
       if (data.type === Hls.ErrorTypes.MEDIA_ERROR && !recovered) { recovered = true; return hls.recoverMediaError() }
+      // A network error: a new hls.js after a wait (a dead one never loads again by itself).
+      if (data.type === Hls.ErrorTypes.NETWORK_ERROR && retries < NETWORK_RETRIES) {
+        const playing = video.paused === false
+        hls.destroy(); hls = null
+        timer = setTimer(() => { timer = null; if (!stopped) start(Hls, src, playing) }, retryDelay(retries++))
+        return
+      }
       stop()
       onFail?.()
     })
+    // A new source pauses the element: play again once there is something, as it was playing.
+    if (resume) video.addEventListener?.("loadedmetadata", () => { if (!stopped) video.play?.()?.catch?.(() => {}) }, { once: true })
     hls.loadSource(src)
     hls.attachMedia(video)
+  }
+  Promise.all([load(), source]).then(([{ default: Hls }, src]) => {
+    if (stopped) return
+    if (!Hls.isSupported()) return onFail?.()
+    start(Hls, src, false)
   }).catch(() => { if (!stopped) onFail?.() })
-  const stop = () => { stopped = true; hls?.destroy(); hls = null }
+  const stop = () => { stopped = true; if (timer != null) clearTimer(timer); timer = null; hls?.destroy(); hls = null }
   return stop
 }
 
