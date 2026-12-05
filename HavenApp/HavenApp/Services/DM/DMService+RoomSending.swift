@@ -92,10 +92,15 @@ extension DMService {
                 for await (member, relays) in group { out[member] = relays }
                 return out
             }
-            let lookups = recipients.map { (member: $0, relays: found[$0] ?? []) }
+            // Published to `relays`; counted only on the member's own (B6).
+            let nostr = NostrService.shared
+            let lookups = recipients.map {
+                (member: $0, relays: found[$0] ?? [],
+                 theirs: DMRoomDelivery.theirRelayCount(dmInbox: nostr.dmRelayLists[$0], inbox: nostr.relayLists[$0]))
+            }
             let answer = self.beginRoomDelivery(
                 messageId: message.id, conversation: room, account: ownHexPubkey,
-                relayCounts: lookups.map { ($0.member, $0.relays.count) }, resend: resend
+                relayCounts: lookups.map { ($0.member, $0.theirs) }, resend: resend
             ) { [weak self] in
                 guard let self else { return }
                 if self.switchGeneration == generation { self.publishToInbox(selfWrap) }
@@ -103,7 +108,7 @@ extension DMService {
                     self.publishAuthenticated(selfWrap, url: relayURL, sender: ownHexPubkey)
                 }
             }
-            for (member, relays) in lookups {
+            for (member, relays, _) in lookups {
                 guard let event = wraps[member] else { continue }
                 for relayURL in relays {
                     self.publishAuthenticated(event, url: relayURL, sender: ownHexPubkey) { accepted, _ in

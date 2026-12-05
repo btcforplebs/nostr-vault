@@ -64,6 +64,15 @@ struct DMRoomDelivery {
         return outcome
     }
 
+    /// How many of a member's own relays a wrap went to: their message
+    /// inbox, else their relay list's inbox. When they have neither, the wrap
+    /// still goes to the sender's own write relays (DMSendRelays.pick), but
+    /// they never read those, so a relay there taking it reaches nobody and
+    /// is not counted (B6, Tron).
+    static func theirRelayCount(dmInbox: [String]?, inbox: [String]?) -> Int {
+        DMSendRelays.pick(dmInbox: dmInbox, inbox: inbox, ownWrite: []).count
+    }
+
     /// Whether Try again is offered. In a group chat only while this run
     /// still knows whom the message missed; otherwise it would go to everyone
     /// again (Remove only).

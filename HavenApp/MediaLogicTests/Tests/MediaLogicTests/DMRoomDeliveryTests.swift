@@ -26,6 +26,38 @@ final class DMRoomDeliveryTests: XCTestCase {
         XCTAssertEqual(none.outcome, .failed(missed: ["alice", "bob"], why: DMDelivery.noRelays()))
     }
 
+    /// B6 (Tron LOW): a member with no inbox list gets the wrap on the
+    /// sender's own write relays, which they never read. That relay taking
+    /// it must not count them as reached.
+    func testOnlyTheSendersOwnWriteRelayTakingItIsNotDelivered() {
+        let own = ["wss://my-write.example"]
+        // Where it is published: the fallback still picks the sender's relay.
+        XCTAssertEqual(DMSendRelays.pick(dmInbox: nil, inbox: nil, ownWrite: own), own)
+        // What counts for the member: none of theirs.
+        XCTAssertEqual(DMRoomDelivery.theirRelayCount(dmInbox: nil, inbox: nil), 0)
+        var d = DMRoomDelivery(relayCounts: [("alice", 1),
+                                             ("bob", DMRoomDelivery.theirRelayCount(dmInbox: nil, inbox: nil))])
+        // Bob's only "relay" (the sender's own) takes it: ignored.
+        XCTAssertNil(d.record("bob", accepted: true))
+        XCTAssertEqual(d.record("alice", accepted: true), .failed(missed: ["bob"], why: DMDelivery.noRelays()))
+    }
+
+    func testTheirOwnListsStillCount() {
+        XCTAssertEqual(DMRoomDelivery.theirRelayCount(dmInbox: ["wss://a.example", "wss://b.example"], inbox: nil), 2)
+        XCTAssertEqual(DMRoomDelivery.theirRelayCount(dmInbox: [], inbox: ["wss://c.example"]), 1)
+        XCTAssertEqual(DMRoomDelivery.theirRelayCount(dmInbox: ["ws://127.0.0.1:3355"], inbox: nil), 0)
+    }
+
+    /// The room counts each member's own relays, not the publish list.
+    func testRoomSendingTalliesTheirRelaysNotTheFallback() throws {
+        let app = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+        let src = try String(contentsOf: app.appendingPathComponent("HavenApp/Services/DM/DMService+RoomSending.swift"), encoding: .utf8)
+        XCTAssertFalse(src.contains("relayCounts: lookups.map { ($0.member, $0.relays.count) }"))
+        XCTAssertTrue(src.contains("relayCounts: lookups.map { ($0.member, $0.theirs) }"))
+        XCTAssertTrue(src.contains("DMRoomDelivery.theirRelayCount(dmInbox: nostr.dmRelayLists[$0], inbox: nostr.relayLists[$0])"))
+    }
+
     func testDeadlineMissesOnlyThoseStillWaiting() {
         var d = DMRoomDelivery(relayCounts: [("alice", 1), ("bob", 1), ("carol", 3)])
         XCTAssertNil(d.record("bob", accepted: true))
