@@ -11,13 +11,17 @@ extension EnvironmentValues {
 }
 
 struct IconFilterButton: View {
-    /// iOS: Apple's 44 pt minimum tap height (V-A14; was 36). The Mac's
-    /// pointer keeps the 36 pt bar.
-    #if os(iOS)
-    static let minHeight: CGFloat = 44
-    #else
+    /// The drawn height: the bar keeps its look (Tidy, V-A14 follow-up).
     static let minHeight: CGFloat = 36
+    /// iOS: Apple's 44 pt minimum tap height. The tap area reaches past the
+    /// drawn 36 pt by `tapSlop` above and below without moving the layout.
+    /// The Mac's pointer needs none.
+    #if os(iOS)
+    static let tapHeight: CGFloat = 44
+    #else
+    static let tapHeight: CGFloat = 36
     #endif
+    static var tapSlop: CGFloat { (tapHeight - minHeight) / 2 }
     @Environment(\.filterButtonWidth) private var width
     let icon: String
     let tooltip: String
@@ -61,7 +65,10 @@ struct IconFilterButton: View {
                 }
             }
             .frame(minWidth: width, minHeight: IconFilterButton.minHeight)
+            // Grow the tap area, then take the padding back off the layout.
+            .padding(.vertical, IconFilterButton.tapSlop)
             .contentShape(Rectangle())
+            .padding(.vertical, -IconFilterButton.tapSlop)
             .animation(Motion.toggle, value: isSelected)
         }
         .buttonStyle(.plain)
