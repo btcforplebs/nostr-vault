@@ -123,18 +123,21 @@ async function info() {
 
 // Haven needs its owner at start: the first saved owner is Haven's owner; any others, the owner's account (the
 // key the vault app signs pushed notes with) and the test key are whitelisted.
-async function startHaven(owners) {
+async function startHaven(owners, account) {
   const t = Date.now()
   haven = await loadHaven()
   const loadMs = Date.now() - t
   // Its own stores ("haven:relay:<route>"): the vault's are "haven:<pubkey>:<route>" on the same origin.
-  await haven.start({ ...havenAuthors({ owners, account: loadOwnerAccount(LS, { bind: pk, log }), extra: [pk] }), storePrefix: "relay" })
+  await haven.start({ ...havenAuthors({ owners, account, extra: [pk] }), storePrefix: "relay" })
   relay = new HavenClient(haven.conn("page", { mode: "nip01", route: "/" }))
   return { loadMs, startMs: Date.now() - t - loadMs }
 }
 
 ;(async () => {
-  const owners = loadOwners({ log, storage: LS })
+  // The owner's account, proven by its signature (owner-proof.js): never taken as a vault's mesh address, neither from
+  // what was saved nor typed in the box (Web-L6). Proving another account reloads the page, so it is read once here.
+  const account = loadOwnerAccount(LS, { bind: pk, log })
+  const owners = loadOwners({ log, account, storage: LS })
   // Photos come from the author's own 10063 vault; the separate photo addresses (blob nodes) are gone.
   LS.removeItem("fips-photo-vaults")
   try {
@@ -144,14 +147,14 @@ async function startHaven(owners) {
       $("status").textContent = "Add your vault's npub below to start Haven"
       log("boot", { haven: false, persistGranted })
     } else {
-      const ms = await startHaven(owners)
+      const ms = await startHaven(owners, account)
       await refreshCount()
       const i = await info()
       log("boot", { haven: true, ...ms, count, persistGranted, quotaMB: i.quotaMB, usageMB: i.usageMB, prev: i.prevSession })
       $("status").textContent = `Haven ready (owner ${npubEncode([...owners][0]).slice(0, 16)}…)`
     }
   } catch (e) { $("status").textContent = "HAVEN FAILED TO START: " + e; log("init-error", { err: String(e) }); haven = relay = undefined }
-  mountFipsPanel({ haven, owners, log, storage: LS, bind: pk, autoStart: true })
+  mountFipsPanel({ haven, owners, log, account, storage: LS, bind: pk, autoStart: true })
 
   // heartbeat every 5s; generator event every 10s; beacon a heartbeat every 60s
   let n = 0
