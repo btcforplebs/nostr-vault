@@ -56,6 +56,7 @@ extern void SetHavenEnvC(const char* key, const char* value);
 extern void StartRelayC(int importMode);
 extern void StopRelayC(void);
 extern void RequestRelaySyncC(void);
+extern void RequestCatchUpC(void);
 extern void SetMeshServingC(int on);
 extern void RequestMacSyncCheckC(void);
 // The built-in Cashu wallet (haven-go/cashu_wallet_cshared.go). Each returns JSON the caller frees.
@@ -173,6 +174,11 @@ Java_com_nostrvault_relay_HavenBridge_relayDraining(JNIEnv *env, jobject thiz) {
 JNIEXPORT void JNICALL
 Java_com_nostrvault_relay_HavenBridge_requestRelaySync(JNIEnv *env, jobject thiz) {
     RequestRelaySyncC();
+}
+
+JNIEXPORT void JNICALL
+Java_com_nostrvault_relay_HavenBridge_requestCatchUpNative(JNIEnv *env, jobject thiz) {
+    RequestCatchUpC();
 }
 
 JNIEXPORT void JNICALL

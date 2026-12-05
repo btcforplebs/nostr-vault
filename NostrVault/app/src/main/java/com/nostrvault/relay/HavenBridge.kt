@@ -75,6 +75,21 @@ object HavenBridge {
      */
     external fun requestRelaySync()
 
+    private external fun requestCatchUpNative()
+
+    /**
+     * The app came back from absence: an inbox + owner catch-up round, like
+     * [requestRelaySync], that may post a "while you were away" summary (RT-5).
+     * The engine spaces rounds at least 60 s apart (minSyncGap). Safe before
+     * the library loads or with the relay down.
+     * Maps to Go: RequestCatchUpC()
+     */
+    fun requestCatchUp() {
+        if (!isLoaded) return
+        runCatching { requestCatchUpNative() }
+            .onFailure { android.util.Log.w("HavenBridge", "requestCatchUp: $it") }
+    }
+
     private external fun setMeshServingNative(on: Boolean)
 
     /**
