@@ -19,6 +19,76 @@ enum ShowPublishFlow {
     /// the key already has a safe copy, else to the copy step.
     static func afterCreate(isSafe: Bool) -> Step { isSafe ? .publishing : .keepCopy }
 
+    // MARK: - Who signs (Logen 9f8514ac)
+
+    /// "Publish as me" (the default): the account itself is the show (F4
+    /// allows it), so 10154 and 54 are signed by the owner's own signer,
+    /// local or bunker. No show key is made or backed up, and there is no
+    /// copy step or theft alarm. "Separate show key" is the other choice.
+    enum Signer: Equatable {
+        case asMe
+        case ownKey
+    }
+
+    /// Whether the account already has its own 10154, so an "as me" show.
+    /// 10154 is replaceable: one per account, and a second would replace it.
+    enum AsMeSlot: Equatable {
+        case free
+        case taken
+        /// No relay answered: treated as taken so nothing gets replaced.
+        case unknown
+    }
+
+    static func asMeSlot(found: Bool, answered: Int) -> AsMeSlot {
+        if found { return .taken }
+        return answered > 0 ? .free : .unknown
+    }
+
+    /// The choice a new show starts on: "as me" unless that slot is used.
+    static func defaultSigner(_ slot: AsMeSlot) -> Signer { slot == .free ? .asMe : .ownKey }
+
+    /// Why "Publish as me" is greyed out, or nil when it can be picked.
+    static func asMeBlocked(_ slot: AsMeSlot) -> String? {
+        switch slot {
+        case .free: return nil
+        case .taken: return "Your account already is a show. Edit that one, or give this show its own key."
+        case .unknown: return "Couldn't check your relays for a show on your account, so this needs its own key."
+        }
+    }
+
+    /// The show is the account itself.
+    static func isAsMe(show: String, owner: String) -> Bool {
+        !owner.isEmpty && show.lowercased() == owner.lowercased()
+    }
+
+    /// What a show publish signs as the show. "As me" sends the 10154 only:
+    /// the owner's kind 0, 10002 and 10063 are theirs and never rewritten
+    /// (show info lives in the 10154). A show key gets all four.
+    static func showTemplates(_ show: PodcastEventBuilder.Show, signer: Signer, writeRelays: [String],
+                              servers: [String]) -> [AudioEventTemplate] {
+        switch signer {
+        case .asMe: return [PodcastEventBuilder.show(show)]
+        case .ownKey:
+            return [PodcastEventBuilder.show(show), PodcastEventBuilder.profile(show),
+                    PodcastEventBuilder.relayList(writeRelays: writeRelays),
+                    PodcastEventBuilder.serverList(servers)]
+        }
+    }
+
+    static func signerNote(_ signer: Signer) -> String {
+        switch signer {
+        case .asMe:
+            return "Your account is the show. Episodes go out under your name, zaps go to your lightning address, and there's no extra key to keep safe. One per account."
+        case .ownKey:
+            return "Your show gets its own Nostr key. You stay its host: your account lists it, so apps can check the claim."
+        }
+    }
+
+    static let removeAsMeBody = """
+        It comes off your list of shows, so apps stop showing it as yours. \
+        Episodes already out stay on Nostr under your account; nothing is deleted.
+        """
+
     // MARK: - Fields
 
     /// Why the show can't be saved yet, or nil.

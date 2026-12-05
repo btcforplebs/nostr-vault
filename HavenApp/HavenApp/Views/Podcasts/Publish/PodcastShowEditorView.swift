@@ -1,8 +1,10 @@
 import SwiftUI
 
-/// New show, or edit one of yours (F4 P2-A). New: details → a new show key
-/// → keep a copy of it (`ShowKeyCopyStep`, Tron M2) → publish the show's
-/// 10154/0/10002/10063 and add it to your 10064/10164. Edit keeps the
+/// New show, or edit one of yours (F4 P2-A). New: details and who signs
+/// it. "Publish as me" (default): the owner's signer sends the 10154 only.
+/// "Separate show key": a new show key → keep a copy of it
+/// (`ShowKeyCopyStep`, Tron M2) → publish the show's 10154/0/10002/10063.
+/// Either way the show is added to your 10064/10164. Edit keeps the
 /// show's `podcast:guid`. Details are kept as a draft per show until the
 /// show is out, so leaving at the copy step loses nothing.
 struct PodcastShowEditorView: View {
@@ -21,6 +23,9 @@ struct PodcastShowEditorView: View {
     @State private var guid: String?
     @State private var step: ShowPublishFlow.Step = .details
     @State private var error: String?
+    @State private var signer: ShowPublishFlow.Signer = .asMe
+    /// nil until the relay check answers.
+    @State private var asMeSlot: ShowPublishFlow.AsMeSlot?
 
     private var owner: String { config.activeAccountHexPubkey.lowercased() }
 
@@ -50,6 +55,7 @@ struct PodcastShowEditorView: View {
             }
         }
         .onAppear(perform: load)
+        .task { await checkAsMe() }
     }
 
     private var form: some View {
@@ -66,12 +72,13 @@ struct PodcastShowEditorView: View {
                 .textInputAutocapitalization(.never)
                 #endif
             TextField("Category, e.g. music (optional)", text: $category).textFieldStyle(.roundedBorder)
-            Text("Your show gets its own Nostr key. You stay its host: your account lists it, so apps can check the claim.")
-                .font(.appSystem(size: 12))
-                .foregroundColor(.secondary)
+            if editing == nil {
+                ShowSignerPicker(signer: $signer, slot: asMeSlot)
+            }
             Button(editing == nil ? "Create show" : "Save changes", action: save)
                 .buttonStyle(.borderedProminent)
-                .disabled(ShowPublishFlow.showProblem(title: title, image: cover, website: website) != nil)
+                .disabled(ShowPublishFlow.showProblem(title: title, image: cover, website: website) != nil
+                          || (editing == nil && asMeSlot == nil))
             if let why = ShowPublishFlow.showProblem(title: title, image: cover, website: website), !title.isEmpty {
                 Text(why).font(.appSystem(size: 12)).foregroundColor(.secondary)
             }
@@ -101,8 +108,24 @@ struct PodcastShowEditorView: View {
         website = s.websites.first ?? ""; category = s.categories.first ?? ""; guid = s.guid
     }
 
+    /// New show: is the "as me" slot free? Default follows the answer.
+    private func checkAsMe() async {
+        guard editing == nil, asMeSlot == nil else { return }
+        let slot = await PodcastPublisher.asMeSlot(owner)
+        asMeSlot = slot
+        signer = ShowPublishFlow.defaultSigner(slot)
+    }
+
     private func save() {
         error = nil
+        // The choice changed after a failed try: drop the other signer's key.
+        if editing == nil, let k = showKey, ShowPublishFlow.isAsMe(show: k, owner: owner) != (signer == .asMe) {
+            showKey = nil
+        }
+        if showKey == nil, signer == .asMe {
+            guard asMeSlot == .free, !owner.isEmpty else { return }
+            showKey = owner
+        }
         if showKey == nil {
             guard let key = ShowSigner.create(owner: owner) else {
                 error = "Couldn't make a key for the show. Nothing was saved."
@@ -114,7 +137,8 @@ struct PodcastShowEditorView: View {
         let d = draft
         guid = d.guid
         ShowDraftStore.save(d, show: showKey, owner: owner)
-        step = ShowPublishFlow.afterCreate(isSafe: ShowKeySafetyStore.isSafe(show: showKey, owner: owner))
+        let asMe = ShowPublishFlow.isAsMe(show: showKey, owner: owner)
+        step = ShowPublishFlow.afterCreate(isSafe: asMe || ShowKeySafetyStore.isSafe(show: showKey, owner: owner))
         if step == .publishing { publish() }
     }
 
@@ -122,14 +146,22 @@ struct PodcastShowEditorView: View {
         guard let showKey else { return }
         step = .publishing
         let d = draft
+        let isNew = editing == nil
         Task {
             do {
-                try await PodcastPublisher.publishShow(d, showKey: showKey, servers: config.config.activeBlossomMirrors)
+                try await PodcastPublisher.publishShow(d, showKey: showKey, servers: config.config.activeBlossomMirrors,
+                                                       isNew: isNew)
                 ShowDraftStore.clear(show: showKey, owner: owner)
                 await PodcastNostrShowLoader.shared.load(showKey, force: true)
                 step = .done
             } catch {
                 self.error = Self.message(error)
+                if case .asMeTaken? = error as? PodcastPublisher.PublishError {
+                    // Someone (another device) made one meanwhile: switch over.
+                    self.showKey = nil
+                    asMeSlot = .taken
+                    signer = .ownKey
+                }
                 step = .details
             }
         }
@@ -138,6 +170,7 @@ struct PodcastShowEditorView: View {
     static func message(_ error: Error) -> String {
         switch error as? PodcastPublisher.PublishError {
         case .listUnread?: return "Couldn't read your list of shows from your relays, so nothing was sent. Try again."
+        case .asMeTaken?: return "Your account already is a show, so nothing was sent. Give this one its own key."
         case .show(.accountChanged)?: return "The account changed. Nothing was sent."
         case .show(.noKey)?: return "This show's key isn't on this device for this account."
         case .show(.refused(let why))?: return "Not sent: \(why)."
