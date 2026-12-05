@@ -69,6 +69,7 @@ import com.nostrvault.ui.screens.live.LiveChatMediaButton
 import com.nostrvault.ui.screens.live.LiveFollowButton
 import com.nostrvault.ui.screens.live.LiveFullScreen
 import com.nostrvault.ui.screens.live.LivePiPVideo
+import com.nostrvault.ui.screens.live.LivePlayerBadge
 import com.nostrvault.ui.components.VideoPiPBridge
 import com.nostrvault.ui.screens.live.LiveMuteConfirm
 import com.nostrvault.ui.screens.live.LiveShareButton
@@ -78,6 +79,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material.icons.filled.Fullscreen
 import com.nostrvault.ui.screens.live.LiveStreamViewModel
+import com.nostrvault.ui.screens.live.showLive
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -351,10 +353,7 @@ fun LiveStreamScreen(
             Box {
                 AndroidView(
                     factory = { ctx ->
-                        PlayerView(ctx).apply {
-                            this.player = player
-                            useController = true
-                        }
+                        PlayerView(ctx).apply { showLive(player) }
                     },
                     // Let go of the surface, so a shared player carries on
                     // as sound only in the mini player.
@@ -390,6 +389,7 @@ fun LiveStreamScreen(
                         )
                     }
                 }
+                LivePlayerBadge(Modifier.align(Alignment.TopStart).padding(start = 58.dp, top = 18.dp))
                 Row(modifier = Modifier.align(Alignment.TopEnd)) {
                 // Picture-in-picture: the stream floats over other screens and apps.
                 if (supportsPiP) {
