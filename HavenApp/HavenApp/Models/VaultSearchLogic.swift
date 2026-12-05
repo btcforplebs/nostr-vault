@@ -32,6 +32,14 @@ enum VaultSearchLogic {
         }
     }
 
+    /// Items grouped by their section, in order, for the result chips and
+    /// lists to read instead of filtering every note per section per render.
+    static func bySection<T>(_ items: [T], kind: (T) -> Int) -> [Section: [T]] {
+        var groups: [Section: [T]] = [:]
+        for item in items { groups[section(forKind: kind(item)), default: []].append(item) }
+        return groups
+    }
+
     static let articleKind = 30023
     /// NIP-68 pictures, NIP-71 videos (normal and short), and the older
     /// addressable video kinds.
@@ -64,9 +72,14 @@ enum VaultSearchLogic {
         return HashtagSearchRank.order(counts, query: query)
     }
 
+    /// Built once, not per note (V-A11: a search landing on main compiled it
+    /// for every matched note). Matching with one is thread-safe.
+    private static let hashtagRegex = try? NSRegularExpression(pattern: "#(\\w+)")
+    private static let linkRegex = try? NSRegularExpression(pattern: "https?://[^\\s]+")
+
     /// `#word` hashtags in a note's text, lowercased, without the `#`.
     static func hashtagsInText(_ text: String) -> [String] {
-        guard let regex = try? NSRegularExpression(pattern: "#(\\w+)") else { return [] }
+        guard let regex = hashtagRegex else { return [] }
         let range = NSRange(text.startIndex..., in: text)
         return regex.matches(in: text, range: range).compactMap { match in
             guard let r = Range(match.range(at: 1), in: text) else { return nil }
@@ -87,7 +100,7 @@ enum VaultSearchLogic {
     /// sentence is not part of the link; a closing bracket the URL itself
     /// opened is (`…/wiki/Foo_(bar)`).
     static func links(notes: [(id: String, content: String)]) -> [Link] {
-        guard let regex = try? NSRegularExpression(pattern: "https?://[^\\s]+") else { return [] }
+        guard let regex = linkRegex else { return [] }
         var seen = Set<String>()
         var links: [Link] = []
         for note in notes {
