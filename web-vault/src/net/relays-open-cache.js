@@ -12,15 +12,17 @@ const probes = new Map() // url -> { at, p: Promise of the probe's result }
 const listKey = (ctx, kind) => `${ctx.session.pubkey}:${kind}`
 
 /**
- * latestList, or what it last gave for this account and kind if that was checked and is under RELAYS_CACHE_MS old. A
- * copy that couldn't be checked isn't kept: the next open asks again. (Save checks the newest copy itself before it
+ * latestList, or what it last gave for this account and kind if under RELAYS_CACHE_MS old. Kept: a checked copy, and
+ * "no list" when every relay asked sent its EOSE (most accounts have no 10050 or 10006, and asking for it every open is
+ * what P4 is about; Tidy). Not kept: a copy that couldn't be checked, or an absent list with a relay that failed or
+ * timed out, so the next open asks again. (Save checks the newest copy itself before it
  * signs, list-edit.js publishList, so a list another app changed meanwhile is still caught there.)
  */
 export async function cachedList(ctx, kind, opts, { load = latestList, now = Date.now } = {}) {
   const hit = lists.get(listKey(ctx, kind))
   if (hit && now() - hit.at < RELAYS_CACHE_MS) return hit.r
   const r = await load(ctx, kind, opts)
-  if (r?.checked) lists.set(listKey(ctx, kind), { at: now(), r })
+  if (r?.checked || (r && !r.event && r.everyAnswered)) lists.set(listKey(ctx, kind), { at: now(), r })
   return r
 }
 

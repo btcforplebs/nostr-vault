@@ -151,7 +151,7 @@ test("only the account's own relays count, and every one of them must answer, a 
   const by = map => async relay => (map[relay] ?? down)()
   const none = async () => says([])
   // Every relay failed and there's no copy: unknown, not "you have none".
-  assert.deepEqual(await latestList(ctx, 10002, { online: true, ask: down }), { event: undefined, checked: false, asked: 2, reached: 2, answered: 0, noRelayList: false })
+  assert.deepEqual(await latestList(ctx, 10002, { online: true, ask: down }), { event: undefined, checked: false, asked: 2, reached: 2, answered: 0, noRelayList: false, everyAnswered: false })
   // The defaults and purplepag.es all say "none" but the user's relays are down: unknown (Tron #1456 2).
   const publicOnly = await latestList(ctx, 10002, { online: true, ask: async relay => relay.endsWith(".example") ? down() : none() })
   assert.deepEqual([publicOnly.event, publicOnly.checked, publicOnly.answered], [undefined, false, 0])
