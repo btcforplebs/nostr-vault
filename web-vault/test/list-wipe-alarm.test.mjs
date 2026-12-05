@@ -64,5 +64,11 @@ test("banner wording names the app, or says it didn't name itself", () => {
 test("your own emoji sets (30030) are kept and guarded like the emoji list (Apple ListShrinkRule twin)", () => {
   assert.ok(isProtectedKind(30030))
   assert.equal(listName(30030), "emoji set")
-  assert.deepEqual(PROTECTED_KINDS, [0, 3, 10000, 10001, 10002, 10003, 10004, 10006, 10007, 10015, 10030, 10050, 10063, 30000, 30002, 30003, 30030])
+  assert.deepEqual(PROTECTED_KINDS, [0, 3, 10000, 10001, 10002, 10003, 10004, 10006, 10007, 10015, 10030, 10050, 10063, 10064, 10164, 30000, 30002, 30003, 30030])
+})
+
+test("the podcasts you own (10064 and 10164, audio hosting plan S3) are guarded", () => {
+  assert.ok(isProtectedKind(10064) && isProtectedKind(10164))
+  assert.equal(listName(10064), "podcasts list")
+  assert.equal(listName(10164), "podcasts list")
 })

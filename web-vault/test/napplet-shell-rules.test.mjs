@@ -201,6 +201,17 @@ test("step 12 review: no napplet gets a pin, bookmark, interest or set list sign
   }
 })
 
+test("audio hosting S3: no napplet gets the podcasts-you-own lists (10064, 10164) or app data (30078) signed, or deleted", () => {
+  for (const kind of [10064, 10164, 30078]) {
+    const tags = kind >= 30000 ? [["d", "nv-show-key:" + "b".repeat(64)]] : []
+    for (const grant of [{ firstParty: true }, { publish: "allow" }, null]) assert.equal(signDecision(grant, { kind, content: "", tags }).ok, false, `kind ${kind}`)
+    assert.equal(protectedKind(kind), true)
+    const a = kind >= 30000 ? `${kind}:${"a".repeat(64)}:nv-show-key:${"b".repeat(64)}` : `${kind}:${"a".repeat(64)}:`
+    assert.equal(signDecision({ firstParty: true }, { kind: 5, content: "", tags: [["a", a]] }).ok, false, `delete ${kind}`)
+    assert.equal(signDecision({ firstParty: true }, { kind: 5, content: "", tags: [["e", "c".repeat(64)], ["k", String(kind)]] }).ok, false, `delete by k ${kind}`)
+  }
+})
+
 test("step 12 review: a blossom: link's own ?xs= servers go through the fetch policy", () => {
   const src = fs.readFileSync(new URL("../src/napplet/shell-deps.js", import.meta.url), "utf8")
   assert.match(src, /candidateServers\(b, servers\)\.filter\(s => !blockedUrl\(s\)\)/)
