@@ -270,11 +270,18 @@ abstract class HashtagNotesViewModel(
         // subscription only adds what is new.
         // Screened (Fill your feed), follows don't change what's shown: a
         // follow from the guide must not wipe and reload the list under the
-        // reader.
-        val switchingScreen = screen != screening
-        val sameFollows = followSet == follows || (screen && trust == null)
-        val resuming = !switchingScreen && tags == shownTags && sameFollows && trust == shownTrust &&
-            (_fromFollows.value.isNotEmpty() || _fromOthers.value.isNotEmpty())
+        // reader. A follow only adds people, so it keeps them too (HashtagFeedResume).
+        val previousFollows = follows
+        val resuming = HashtagFeedResume.resumes(
+            switchingScreen = screen != screening,
+            sameTags = tags == shownTags,
+            hasPosts = _fromFollows.value.isNotEmpty() || _fromOthers.value.isNotEmpty(),
+            screenedOpen = screen && trust == null,
+            oldFollows = previousFollows,
+            newFollows = followSet,
+            oldTrust = shownTrust,
+            newTrust = trust,
+        )
         shownTags = tags
         shownTrust = trust
         val gen = synchronized(lock) {
@@ -289,6 +296,8 @@ abstract class HashtagNotesViewModel(
             // screened out with the strangers); only Everyone is one list.
             topGroup = if (TopicFeedFilter.keepsFollowsGroup(trust != null, screen)) followSet else emptySet()
             if (!resuming) exhausted.clear()
+            // New people followed: their older posts may still be out there.
+            else if (followSet != previousFollows) exhausted.remove(Section.FOLLOWS)
             generation
         }
         // Rebuilt below; a resumed list keeps what it learned about its end.
