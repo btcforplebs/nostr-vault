@@ -4,7 +4,8 @@ import android.util.Log
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -261,7 +262,11 @@ fun DashboardScreen(
     val noOlderPages by viewModel.noOlderPages.collectAsState()
     val connectionColor by viewModel.connectionColor.collectAsState()
     val allProfiles by viewModel.profiles.collectAsState()
-    val listState = rememberLazyListState()
+    // One scroll position per page (V-D4): a switch lands where that page was left.
+    val listStates = rememberSaveable(saver = VaultListStates.Saver) { VaultListStates { LazyListState() } }
+    val listState = listStates[viewMode]
+    // Effects started once follow the page on screen, not the first page's state.
+    val currentListState by rememberUpdatedState(listState)
     val context = LocalContext.current
     val colors = LocalNostrVaultColors.current
 
@@ -294,11 +299,11 @@ fun DashboardScreen(
                     delay(150) // let the list lay the row out
                     val index = focusShownNotes(viewModel).indexOfFirst { it.id == id }
                     if (index >= 0) {
-                        listState.animateScrollToItem(index)
-                        val layout = listState.layoutInfo
+                        currentListState.animateScrollToItem(index)
+                        val layout = currentListState.layoutInfo
                         layout.visibleItemsInfo.firstOrNull { it.key == id }?.let { item ->
                             val center = (layout.viewportStartOffset + layout.viewportEndOffset) / 2
-                            listState.animateScrollBy((item.offset + item.size / 2 - center).toFloat())
+                            currentListState.animateScrollBy((item.offset + item.size / 2 - center).toFloat())
                         }
                         focusedEventId = id
                         delay(3_000)
@@ -313,7 +318,7 @@ fun DashboardScreen(
     }
 
     // Trigger load-more when near bottom
-    val shouldLoadMore by remember {
+    val shouldLoadMore by remember(listState) {
         derivedStateOf {
             val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
             val total = listState.layoutInfo.totalItemsCount
@@ -347,11 +352,11 @@ fun DashboardScreen(
 
     // Tapping the Vault tab again goes to the top of the list (iOS #275).
     LaunchedEffect(Unit) {
-        TabReselect.of(Screen.Dashboard).collect { listState.animateScrollToItem(0) }
+        TabReselect.of(Screen.Dashboard).collect { currentListState.animateScrollToItem(0) }
     }
-    // A chip switch opens the page at its top (Logen 2026-11-14).
+    // A chip switch opens every page at its top (Logen 2026-11-14): their rows are another account's now.
     val pageChip by viewModel.pageChip.collectAsState()
-    com.nostrvault.ui.components.ScrollTopOnChange(listState, pageChip)
+    listStates.all.forEach { com.nostrvault.ui.components.ScrollTopOnChange(it, pageChip) }
     // New notes, likes or zaps landing above the top row show, as on "Vault".
     RevealNewestEffect(listState) {
         when (viewMode) {
