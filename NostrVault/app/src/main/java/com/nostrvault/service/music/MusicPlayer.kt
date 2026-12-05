@@ -145,6 +145,7 @@ object MusicPlayer {
     fun init(context: Context) {
         appContext = context.applicationContext
         WebPageSource.install()
+        OtherAppAudio.install(context)
         com.nostrvault.service.audio.AudioResumeStore.init(context)
     }
 
@@ -241,7 +242,7 @@ object MusicPlayer {
     /**
      * Set when another app took the sound from a playing live stream while
      * this app was in the background, so coming back carries on with it
-     * ([setAppInForeground]). The app's own videos take the sound only while
+     * ([setAppInForeground]) once that app's sound has stopped. The app's own videos take the sound only while
      * it is in front, and the mini player stays paused for those, as it does
      * for songs and for anything the owner paused.
      */
@@ -257,6 +258,8 @@ object MusicPlayer {
         pausedByInterruption = false
         val c = controller ?: return
         if (_current.value?.isLive != true || c.playWhenReady) return
+        // Spotify (or any other app) still playing: the stream stays paused (L13).
+        if (!LiveForegroundResume.shouldPlay(wanted = true, otherAudioPlaying = OtherAppAudio.isPlaying())) return
         if (c.playbackState == Player.STATE_IDLE) c.prepare()
         c.play()
     }

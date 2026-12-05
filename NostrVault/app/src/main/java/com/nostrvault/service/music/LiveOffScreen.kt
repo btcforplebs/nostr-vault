@@ -7,9 +7,13 @@ import androidx.media3.common.Player
  * stops: paused, the live player still filled its buffer and reloaded the
  * playlist (about 41 MB in two minutes with the screen off, perf review
  * 2026-12-02 #4). Back on screen it rejoins the broadcast where it is now,
- * playing again if it was playing, or if another app had taken the sound.
+ * playing again if it was playing, or if another app had taken the sound,
+ * unless another app is playing sound now (L13): then it stays paused.
  */
-class LiveOffScreen(private val player: Player) : Player.Listener {
+class LiveOffScreen(
+    private val player: Player,
+    private val otherAudioPlaying: () -> Boolean = { OtherAppAudio.isPlaying() },
+) : Player.Listener {
     private var pausedByOtherApp = false
     private var stoppedOffScreen = false
     private var wasPlaying = false
@@ -30,7 +34,10 @@ class LiveOffScreen(private val player: Player) : Player.Listener {
     /** ON_START. */
     fun onStart() {
         if (!stoppedOffScreen && !pausedByOtherApp) return
-        val play = (stoppedOffScreen && wasPlaying) || pausedByOtherApp
+        val play = LiveForegroundResume.shouldPlay(
+            wanted = (stoppedOffScreen && wasPlaying) || pausedByOtherApp,
+            otherAudioPlaying = otherAudioPlaying(),
+        )
         stoppedOffScreen = false
         pausedByOtherApp = false
         wasPlaying = false
