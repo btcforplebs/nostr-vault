@@ -21,7 +21,7 @@ test("searchPeople: one per pubkey (newest), then by name match", async () => {
   const r = await searchPeople("jack", { query: async (relays, filter) => { asked = filter; return sent } })
   assert.deepEqual(r.map(e => [e.pubkey[0], e.created_at]), [["2", 5], ["1", 1]])
   assert.deepEqual(asked.kinds, [0])
-  for (const f of ["screens/WelcomeScreen.jsx", "screens/ReferrerStep.jsx", "components/ReadOnlySignIn.jsx"]) {
+  for (const f of ["screens/WelcomeBrowse.jsx", "screens/ReferrerStep.jsx", "components/ReadOnlySignIn.jsx"]) {
     const { readFileSync } = await import("node:fs")
     assert.match(readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8"), /await searchPeople\(/, f)
   }

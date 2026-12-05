@@ -135,7 +135,7 @@ globalThis.nvLog = logLines
 
 function App() {
   const [session, setSession] = useState(loadSession)
-  const [signer, setSigner] = useState(() => session && signerFor(session, pool))
+  const [signer, setSigner] = useState(() => (handed && handed.session.pubkey === session?.pubkey ? handed.signer : null) ?? (session && signerFor(session, pool)))
   const signerNow = useRef(signer); signerNow.current = signer // box mode signs the box relay's AUTH with whichever signer is current
   // NIP-42 on the user's own relays signs with whichever account and signer are current (relay-auth.js, W-O9).
   useEffect(() => { setRelayAuth({ session, signer }) }, [session, signer])
@@ -467,4 +467,16 @@ if (loadSession()) navigator.storage?.persist?.().then(granted => log("persist",
 // tab isn't blocked, and this one reloads onto the new build. Sign-out deletes the stores too, but drops the session
 // first; onSignedOutElsewhere handles that.
 addEventListener("idbstore-versionchange", () => { if (loadSession()) location.reload() }, { once: true })
-render(<><App /><UpdateBar /></>, document.getElementById("app"))
+// Started by boot.jsx: with nothing for someone already signed in, or with what the guest screens' sign-in made
+// ({ signer, session, firstEvents }) when it happened before this module loaded (src/guest/guest-boot.jsx).
+let handed = null
+export function start(signedIn = null) {
+  if (signedIn) {
+    handed = signedIn
+    firstEvents = signedIn.firstEvents ?? null; logging = true; clearAuthUrl(); saveSession(signedIn.session)
+    log("signed-in", { method: signedIn.session.method })
+    if (!BOX) preloadHaven()
+    registerWorker()
+  }
+  render(<><App /><UpdateBar /></>, document.getElementById("app"))
+}

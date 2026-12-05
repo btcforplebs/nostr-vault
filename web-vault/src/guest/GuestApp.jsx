@@ -17,11 +17,12 @@ import { SkeletonRows } from "../components/FeedExtras.jsx"
 import "../styles/guest.css"
 
 /** `bootHash`: the address the page opened with, before the desktop layout rewrote it (it carries the link's relay
- *  hints). `onSignedIn`: main.jsx's, which saves the session and starts the app. */
-export function GuestApp({ bootHash, onSignedIn }) {
+ *  hints). `onSignedIn`: main.jsx's, which saves the session and starts the app (guest-boot.jsx hands it over). */
+export function GuestApp({ bootHash, onSignedIn, startWith = null }) {
   const [hash, setHash] = useState(location.hash)
-  const [signingIn, setSigningIn] = useState(false)
-  const [creating, setCreating] = useState(false)
+  // `startWith`: "signin" or "create" when Welcome, drawn on its own first (guest-boot.jsx), was tapped.
+  const [signingIn, setSigningIn] = useState(startWith === "signin")
+  const [creating, setCreating] = useState(startWith === "create")
   const ctx = useMemo(() => guestContext(guestRelays(bootHash)), [])
   useEffect(() => {
     setActionContext(ctx)
