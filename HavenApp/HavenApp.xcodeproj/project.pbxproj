@@ -764,6 +764,7 @@
 		3EBEC2F605993B37DDB345AB /* NoteRow+EngagementBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0CED90605A0EC0CF574801DE /* NoteRow+EngagementBar.swift */; };
 		3ECA71AB2B03A0121F13BA9E /* FollowPublishFailure.swift in Sources */ = {isa = PBXBuildFile; fileRef = 48BEB45D553BCE4A74C65F23 /* FollowPublishFailure.swift */; };
 		3F0795E41E737AE32C43A280 /* ConfigService+DesktopVaults.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D25CFED269B308D78127A9F /* ConfigService+DesktopVaults.swift */; };
+		3F1021FDA6CB2D0310B1DE58 /* VaultStoreSince.swift in Sources */ = {isa = PBXBuildFile; fileRef = F22A121760858724168DCC95 /* VaultStoreSince.swift */; };
 		3F1912B0B6E9174C7D16751A /* TrustWebView+HopLayers.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6EBC10C59E71295572B111A0 /* TrustWebView+HopLayers.swift */; };
 		3F21BB94AF95CD331C1DD1EE /* BlossomService+LocalUpload.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAB509F2A30B9B45176A3489 /* BlossomService+LocalUpload.swift */; };
 		3F250B1A05771CA62C2D6227 /* NostrService+Search.swift in Sources */ = {isa = PBXBuildFile; fileRef = 66A0902B97D14CA8823200AE /* NostrService+Search.swift */; };
@@ -990,6 +991,7 @@
 		515DE6D307A4933B47E7C799 /* UploadShareHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF6F98928C8180139589F245 /* UploadShareHandler.swift */; };
 		51695FC51DCA2DE164F3F296 /* MusicPlayerService+Interruptions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 302BDCD55A79B0CC4094A826 /* MusicPlayerService+Interruptions.swift */; };
 		51860C5B141689612762EC0D /* MenuBarStatusView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 325A99A7D646C515AB620EE5 /* MenuBarStatusView.swift */; };
+		51973B0B8E2589615B249E6D /* VaultStoreSince.swift in Sources */ = {isa = PBXBuildFile; fileRef = F22A121760858724168DCC95 /* VaultStoreSince.swift */; };
 		51AFD9FFCB02E5638830DEF3 /* HavenConfig+VaultWhitelist.swift in Sources */ = {isa = PBXBuildFile; fileRef = F15FF0204E747F1C394AD0BB /* HavenConfig+VaultWhitelist.swift */; };
 		51B97456F51C47EEA17B69BA /* VaultActivityBeside.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD4B45DE383F6C996BFC0A51 /* VaultActivityBeside.swift */; };
 		51C497337C343316D3135D02 /* ProfileShareTarget.swift in Sources */ = {isa = PBXBuildFile; fileRef = E8F22A484AF66D3490824187 /* ProfileShareTarget.swift */; };
@@ -4646,6 +4648,7 @@
 		F140CAA9372DB2C56C2E9F7B /* PillStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PillStyle.swift; sourceTree = "<group>"; };
 		F15FF0204E747F1C394AD0BB /* HavenConfig+VaultWhitelist.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "HavenConfig+VaultWhitelist.swift"; sourceTree = "<group>"; };
 		F1D86B4CAED70F8DF0C9EE68 /* ShellLayout+Space.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ShellLayout+Space.swift"; sourceTree = "<group>"; };
+		F22A121760858724168DCC95 /* VaultStoreSince.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VaultStoreSince.swift; sourceTree = "<group>"; };
 		F2B3366EB807139F9BCD79B3 /* ChromeMorphCapsule.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChromeMorphCapsule.swift; sourceTree = "<group>"; };
 		F2D7C54CF33EA42BA75DDE99 /* GroupInfoView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroupInfoView.swift; sourceTree = "<group>"; };
 		F2E4A1A677883AF16D2C982B /* DesktopVaultDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesktopVaultDetailView.swift; sourceTree = "<group>"; };
@@ -6363,6 +6366,7 @@
 				0DCCEF6A04471A1EE6CC26A7 /* VaultSeedRelays.swift */,
 				1C421342CE309F6D5E901538 /* VaultSessionCore.swift */,
 				E3948FD4D07D86EBFBDEEBF7 /* VaultStatus.swift */,
+				F22A121760858724168DCC95 /* VaultStoreSince.swift */,
 				FF21CF6914CD51F0FB36D7B3 /* VaultTopics.swift */,
 				0B5E98764373253F27F8526F /* VertexReputation.swift */,
 				D7A4FD3654AE750DE84204DB /* VideoPlayerControls.swift */,
@@ -8770,6 +8774,7 @@
 				D47D70ECF006E3E8495E8F7F /* VaultSocket.swift in Sources */,
 				590F1A984A5CE7E1E4413E50 /* VaultStatus.swift in Sources */,
 				48A06492D483B397B3FEDEED /* VaultStatusStore.swift in Sources */,
+				51973B0B8E2589615B249E6D /* VaultStoreSince.swift in Sources */,
 				877A4D383E8C194407386DBC /* VaultTabHoldItem.swift in Sources */,
 				5E43362AF8A7D8614611FD4F /* VaultTabView.swift in Sources */,
 				42F21166D791BAE4B5A9D2D4 /* VaultToolbar.swift in Sources */,
@@ -10297,6 +10302,7 @@
 				0A2BC17BD50DA203AF274ECD /* VaultSocket.swift in Sources */,
 				10D0B294AE3FDE585FA0A020 /* VaultStatus.swift in Sources */,
 				AE7A7168AA4032B34114748A /* VaultStatusStore.swift in Sources */,
+				3F1021FDA6CB2D0310B1DE58 /* VaultStoreSince.swift in Sources */,
 				B0EE7DC4594BAA8CB1C4ACEF /* VaultTabView.swift in Sources */,
 				8E4D715FC9DA25CBB47B5A9C /* VaultToolbar.swift in Sources */,
 				DE57A19134F6118ED22022E4 /* VaultTopics.swift in Sources */,
