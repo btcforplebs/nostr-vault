@@ -63,10 +63,14 @@ internal class MediaMosaicSizes(
     private val schedule: (Runnable) -> Unit,
 ) {
     private val pending = LinkedHashMap<String, Float>()
+    /** Shapes being written now: still counted by [snapshot] until the write lands. */
+    private val inFlight = LinkedHashMap<String, Float>()
     private var scheduled = false
+    /** One write at a time; held outside the shapes' lock, so a fling's [learn] never waits on it. */
+    private val writeLock = Any()
 
     @Synchronized
-    fun snapshot(): Map<String, Float> = parse(read()).apply { putAll(pending) }
+    fun snapshot(): Map<String, Float> = parse(read()).apply { putAll(inFlight); putAll(pending) }
 
     /** Keep the shape of a picture that loaded ([width] x [height]) for the next visit. */
     @Synchronized
@@ -76,16 +80,22 @@ internal class MediaMosaicSizes(
         if (!scheduled) { scheduled = true; schedule(Runnable { flush() }) }
     }
 
-    /** Write what was learned, oldest dropped past [CAP]. */
-    @Synchronized
-    fun flush() {
-        scheduled = false
-        if (pending.isEmpty()) return
+    /**
+     * Write what was learned, oldest dropped past [CAP]. The read, merge and
+     * write of up to [CAP] lines run outside the shapes' lock (V-D12: they ran
+     * on main, under it, during a fling).
+     */
+    fun flush() = synchronized(writeLock) {
+        val batch = synchronized(this) {
+            scheduled = false
+            if (pending.isEmpty()) return
+            LinkedHashMap(pending).also { inFlight.putAll(it); pending.clear() }
+        }
         val all = parse(read())
-        for ((k, a) in pending) { all.remove(k); all[k] = a }
-        pending.clear()
+        for ((k, a) in batch) { all.remove(k); all[k] = a }
         val keep = all.entries.toList().takeLast(CAP)
         write(keep.joinToString("\n") { "${it.key} ${it.value}" })
+        synchronized(this) { for ((k, a) in batch) if (inFlight[k] == a) inFlight.remove(k) }
     }
 
     companion object {
@@ -106,15 +116,17 @@ internal class MediaMosaicSizes(
 
         @Volatile private var shared: MediaMosaicSizes? = null
 
-        /** The app's store, in its own SharedPreferences, written 1.5 s after the first new shape. */
+        /** The app's store, in its own SharedPreferences, written off main 1.5 s after the first new shape. */
         fun of(context: android.content.Context): MediaMosaicSizes = shared ?: synchronized(this) {
             shared ?: run {
                 val prefs = context.applicationContext.getSharedPreferences("media_mosaic_shapes", android.content.Context.MODE_PRIVATE)
-                val main = android.os.Handler(android.os.Looper.getMainLooper())
+                val writer = java.util.concurrent.Executors.newSingleThreadScheduledExecutor { r ->
+                    Thread(r, "nv-mosaic-shapes").apply { isDaemon = true }
+                }
                 MediaMosaicSizes(
                     read = { prefs.getString("shapes", null) },
                     write = { prefs.edit().putString("shapes", it).apply() },
-                    schedule = { main.postDelayed(it, 1500) },
+                    schedule = { writer.schedule(it, 1500, java.util.concurrent.TimeUnit.MILLISECONDS) },
                 ).also { shared = it }
             }
         }
