@@ -18,6 +18,7 @@ enum PodcastNostrShowBuilder {
             show.summary = meta.value("description") ?? (meta.content.isEmpty ? nil : meta.content)
             show.imageURL = meta.value("image")
             show.website = meta.value("website")
+            show.guid = PodcastID.all(inTags: meta.tags).compactMap { if case .show(let g) = $0.id { return g } else { return nil } }.first
             (show.hosts, show.claimedHosts) = claims.split(hosts: PodcastDiscoveryIndex.hosts(meta), show: key)
         }
         // podstr episodes are replaceable: newest per `d`. NIP-F4 episodes

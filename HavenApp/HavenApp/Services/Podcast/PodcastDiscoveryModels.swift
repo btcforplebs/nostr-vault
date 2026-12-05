@@ -84,6 +84,8 @@ struct DiscoveredNostrShow: Hashable, Codable, Sendable, Identifiable {
     var summary: String?
     var imageURL: String?
     var website: String?
+    /// The 10154's NIP-73 `podcast:guid`, kept on edit.
+    var guid: String?
     /// Hosts named by the show's 10154 `p` tags whose own 10064/10164
     /// lists the show (`PodcastHostClaims`). Only these count for the WoT
     /// gate, the people shelf and search.

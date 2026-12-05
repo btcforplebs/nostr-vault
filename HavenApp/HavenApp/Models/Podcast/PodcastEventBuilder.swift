@@ -14,7 +14,7 @@ struct AudioEventTemplate: Equatable, Sendable {
 /// - the **owner**: 10064 and 10164 (both kinds until nips PR 2535 settles).
 /// Android twin `data/podcast/PodcastEventBuilder.kt`.
 enum PodcastEventBuilder {
-    struct Show: Equatable, Sendable {
+    struct Show: Codable, Equatable, Sendable {
         var title: String
         var description: String = ""
         var image: String?
