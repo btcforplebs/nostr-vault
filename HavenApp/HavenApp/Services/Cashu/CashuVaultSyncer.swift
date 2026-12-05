@@ -39,7 +39,10 @@ final class CashuVaultSyncer: ObservableObject {
         RelayProcessManager.shared.$state
             .receive(on: DispatchQueue.main)
             .sink { [weak self] state in
-                if state == .running { self?.syncActive() }
+                guard state == .running else { return }
+                // A fresh relay start gets the full retry budget again.
+                self?.unreachableTries.removeAll()
+                self?.syncActive()
             }
             .store(in: &subs)
         ConfigService.shared.$config
@@ -47,7 +50,11 @@ final class CashuVaultSyncer: ObservableObject {
             .removeDuplicates()
             .dropFirst()
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.syncActive() }
+            .sink { [weak self] _ in
+                // Switching back to an account gets the full retry budget again.
+                self?.unreachableTries.removeAll()
+                self?.syncActive()
+            }
             .store(in: &subs)
         // A finished mesh copy may have just brought the wallet into this
         // device's Vault: read again if the last read settled nothing.

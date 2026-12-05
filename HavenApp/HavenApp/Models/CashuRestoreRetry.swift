@@ -5,7 +5,8 @@ import Foundation
 /// running some seconds before the Vault answers queries (about 22 s on an
 /// iPhone sim), so the first read usually fails. Nothing else retries it until
 /// the next relay start, account switch or mesh copy. Backs off 5, 10, 20, 40
-/// then 60 s, and gives up after `maxAttempts` (about 6 minutes in all).
+/// then 60 s, and gives up after `maxAttempts` (315 s in all). The syncer
+/// resets the count on each relay start and account switch.
 enum CashuRestoreRetry {
     static let maxAttempts = 8
 
