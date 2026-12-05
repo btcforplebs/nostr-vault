@@ -2,7 +2,7 @@
 // build web-relay's wasm first (../web-relay/tools/build-haven-wasm.sh) and `npm ci` there for the @fips packages.
 import { execSync } from "node:child_process"
 import { precompress } from "../web-relay/vite.config.js"
-import { preloadHaven } from "./nv-preload.js"
+import { preloadHaven, appModules } from "./nv-preload.js"
 import { readFileSync } from "node:fs"
 import { loaderCsp, LOADER_FILE, nappletOriginFile } from "./src/napplet/csp.js"
 import { nappletParentHost } from "./src/napplet/origin.js"
@@ -54,5 +54,5 @@ export default {
   resolve: { dedupe: ["nostr-tools", "preact"] },
   define: { __NV_COMMIT__: JSON.stringify(commit), __NV_BOX__: JSON.stringify(box), __NV_DESK_NAPPLETS__: JSON.stringify(deskNapplets), __NV_RANK_FIXTURES__: JSON.stringify(rankFixtures), __NV_NAPPLET_HOST__: JSON.stringify(process.env.NV_NAPPLET_HOST || "") },
   server: { fs: { allow: [".."] } },
-  plugins: [precompress(), nappletLoaderCsp(), ...(box ? [] : [preloadHaven()])], // haven.wasm's preload: index.html, for someone signed in
+  plugins: [precompress(), nappletLoaderCsp(), appModules({ box }), ...(box ? [] : [preloadHaven()])], // haven.wasm's preload: index.html, for someone signed in
 }

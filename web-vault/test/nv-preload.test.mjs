@@ -63,17 +63,23 @@ test("the build links index.html to the script before the app's own, named by th
   const plugin = preloadHaven()
   plugin.configResolved({ base: "/vault/" })
   const tags = plugin.transformIndexHtml.handler.call({ emitFile: f => emitted.push(f) }, "<html></html>", {
-    bundle: { "assets/haven-Bn4oz0MM.wasm": { type: "asset" }, "assets/index-Ab12Cd34.js": { type: "chunk" } },
+    bundle: { "assets/haven-Bn4oz0MM.wasm": { type: "asset" }, "assets/index-Ab12Cd34.js": { type: "chunk" },
+      "assets/main-Ab12Cd34.js": { type: "chunk", fileName: "assets/main-Ab12Cd34.js", facadeModuleId: "/w/main.jsx", imports: [] } },
   })
   assert.equal(emitted.length, 1, "one asset: the script")
   assert.match(emitted[0].fileName, /^assets\/nv-preload-[\w-]{8}\.js$/)
   assert.equal(emitted[0].source, bootScript("/vault/assets/haven-Bn4oz0MM.wasm"))
-  assert.deepEqual(tags, [{ tag: "script", attrs: { defer: true, src: `/vault/${emitted[0].fileName}` }, injectTo: "head-prepend" }])
+  // The app's file links first (boot-split.test.mjs), then the script that reads them, not deferred (NU9).
+  assert.deepEqual(tags, [
+    { tag: "link", attrs: { rel: "nv-app", href: "/vault/assets/main-Ab12Cd34.js" }, injectTo: "head-prepend" },
+    { tag: "script", attrs: { src: `/vault/${emitted[0].fileName}` }, injectTo: "head-prepend" },
+  ])
   // A different wasm URL is a different script, so a cached one can never preload an older build's file.
   const other = preloadHaven()
   other.configResolved({ base: "/vault/" })
   const again = []
-  other.transformIndexHtml.handler.call({ emitFile: f => again.push(f) }, "", { bundle: { "assets/haven-Zz99Yy88.wasm": {} } })
+  other.transformIndexHtml.handler.call({ emitFile: f => again.push(f) }, "", { bundle: { "assets/haven-Zz99Yy88.wasm": {},
+    "assets/main-Ab12Cd34.js": { type: "chunk", fileName: "assets/main-Ab12Cd34.js", facadeModuleId: "/w/main.jsx" } } })
   assert.notEqual(again[0].fileName, emitted[0].fileName)
   assert.notEqual(again[0].source, emitted[0].source)
 })

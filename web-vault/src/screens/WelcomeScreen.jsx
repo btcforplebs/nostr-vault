@@ -8,11 +8,15 @@
 // with Download APK under it (the newest Android APK straight from GitHub).
 // On a computer, one quiet line above Create an account names every app instead.
 import { useState } from "preact/hooks"
-import { Browse } from "./WelcomeBrowse.jsx"
+import { lazyScreen } from "./lazy.jsx"
 import { learn } from "../shell.js"
 import { APP_LINKS, appDownload, openLatestApk } from "../components/get-app.js"
 import { BRING_ACCOUNT, CREATE_ACCOUNT } from "../net/first-run.js"
 import "../styles/welcome.css"
+
+// "Just look around" (WelcomeBrowse.jsx) loads when it is tapped: its search needs the relay pool, the signature check
+// and the person rows, ~150 KB that Welcome itself never draws (NU9).
+const Browse = lazyScreen("Browse", () => import("./WelcomeBrowse.jsx"), { fallback: () => null })
 
 // The iPhone's chips, SF Symbols drawn on a 24 grid: externaldrive.connected.to.line.below, lock.shield, bolt.fill.
 const CHIPS = [
