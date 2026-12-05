@@ -2,7 +2,8 @@ import Foundation
 
 /// Pays one streaming settle (F4 design §4c): lightning address → LNURL
 /// callback with the amount and a comment → bolt11 → a melt from the
-/// built-in Cashu wallet, refused when the mint's fee reserve is over 10%.
+/// built-in Cashu wallet, refused when the invoice isn't for exactly the
+/// amount asked (`ZapInvoiceCheck`) or the mint's fee reserve is over 10%.
 /// No keysend. Android twin `service/audio/ValueStreamPayer.kt`.
 enum ValueStreamPayer {
     enum Outcome: Equatable {
@@ -31,6 +32,11 @@ enum ValueStreamPayer {
             bolt11 = try await LNURLService.fetchInvoice(callback: pay.callback, amountMsat: Int(msat),
                                                          zapRequest: nil, comment: comment)
         } catch { return .notNow("no invoice") }
+        // Never melt more than was asked, or a dead invoice (LUD-06): a
+        // service could send a bigger invoice than the batch.
+        guard ZapInvoiceCheck.problem(invoice: bolt11, amountMsat: Int(msat)) == nil else {
+            return .notNow("their invoice didn't match")
+        }
         let wallet: CashuWalletService
         do { wallet = try CashuWalletService.wallet(accountHex: accountHex) } catch { return .notNow("no built-in wallet") }
         defer { Task { @MainActor in CashuVaultSyncer.shared.walletChanged(accountHex: accountHex) } }
