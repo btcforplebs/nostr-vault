@@ -381,28 +381,33 @@ internal fun HashtagsFeed(
     // Both sections grouped in one pass, so replies from a follow and from
     // your network land in the same card. A card goes on top when anyone you
     // follow posted in it: follows first still holds, nothing is split.
-    val threadSections = remember(isThreaded, fromFollows, fromOthers, unfiltered) {
+    // Screened, someone just followed moves below the strangers (FillYourFeedRows.split).
+    val followedList by viewModel.followedPubkeys.collectAsState()
+    val followedSet = remember(followedList) { followedList.toHashSet() }
+    val (shownFollows, shownOthers) = remember(fromFollows, fromOthers, followedSet, unfiltered) {
+        val count = followedSet.count { !viewModel.isOwnNote(it) }
+        FillYourFeedRows.split(fromFollows, fromOthers, followedSet, unfiltered, FillYourFeedRows.filling(unfiltered, count))
+    }
+    val threadSections = remember(isThreaded, shownFollows, shownOthers, unfiltered) {
         if (!isThreaded) null else {
-            val followIds = fromFollows.mapTo(HashSet()) { it.id }
+            val followIds = shownFollows.mapTo(HashSet()) { it.id }
             val blocked = viewModel.blockedPubkeys()
             val threads = FeedThreadGrouping.withoutBlocked(
                 // Screened, the order is the ranking (posts people responded to first).
-                FeedThreadGrouping.build(fromFollows + fromOthers, keepFeedOrder = unfiltered) { id ->
+                FeedThreadGrouping.build(shownFollows + shownOthers, keepFeedOrder = unfiltered) { id ->
                     viewModel.findNote(id)?.takeIf { it.pubkey !in blocked }
                 },
                 blocked,
             ) { id -> viewModel.findNote(id) }
             FillYourFeedRows.partitionThreads(
                 threads, { thread -> thread.entries.map { it.note.id } },
-                followIds, fromOthers.mapTo(HashSet()) { it.id }, screened = unfiltered,
+                followIds, shownOthers.mapTo(HashSet()) { it.id }, screened = unfiltered,
             )
         }
     }
 
     // Follow on the row while the meter is up (GuideFollowPills).
     val meterShowing = rememberGuideMeterShowing()
-    val followedList by viewModel.followedPubkeys.collectAsState()
-    val followedSet = remember(followedList) { followedList.toHashSet() }
     val guidePills: @Composable (List<String>) -> Unit = { pubkeys ->
         if (meterShowing) GuideFollowPillRow(
             authors = GuideFollowPills.authors(pubkeys.filterNot(viewModel::isOwnNote), self = ""),
@@ -549,7 +554,7 @@ internal fun HashtagsFeed(
                 if (top.isNotEmpty()) {
                     item(key = "hashtags-follows-header") { HashtagSectionHeader("From people you follow") }
                 }
-                items(top, key = { "thread-${it.rootId}" }) { thread ->
+                items(top, key = { "thread-${FillYourFeedRows.followsKey(it.rootId)}" }) { thread ->
                     if (thread === top.last()) LaunchedEffect(thread.rootId) { viewModel.reachedEnd(follows) }
                     threadRow(thread)
                     guidePills(thread.entries.map { it.note.pubkey })
@@ -570,10 +575,10 @@ internal fun HashtagsFeed(
             if (strangersFirst) { othersBlock(); followsBlock() } else { followsBlock(); othersBlock() }
         } else {
             val followsBlock: () -> Unit = {
-                if (fromFollows.isNotEmpty()) {
+                if (shownFollows.isNotEmpty()) {
                     item(key = "hashtags-follows-header") { HashtagSectionHeader("From people you follow") }
                 }
-                items(fromFollows, key = { it.id }) { note ->
+                items(shownFollows, key = { FillYourFeedRows.followsKey(it.id) }) { note ->
                     LaunchedEffect(note.id) { viewModel.rowAppeared(note.id, follows) }
                     fullRow(note)
                     guidePills(listOf(note.pubkey))
@@ -581,10 +586,10 @@ internal fun HashtagsFeed(
                 if (loadingOlder == follows) item(key = "hashtags-follows-older") { HashtagOlderSpinner() }
             }
             val othersBlock: () -> Unit = {
-                if (fromOthers.isNotEmpty() && othersHeader != null) {
+                if (shownOthers.isNotEmpty() && othersHeader != null) {
                     item(key = "hashtags-others-header") { HashtagSectionHeader(othersHeader) }
                 }
-                items(fromOthers, key = { it.id }) { note ->
+                items(shownOthers, key = { it.id }) { note ->
                     LaunchedEffect(note.id) { viewModel.rowAppeared(note.id, others) }
                     fullRow(note)
                     guidePills(listOf(note.pubkey))
