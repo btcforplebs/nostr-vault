@@ -134,12 +134,13 @@ internal fun VaultActivityScreen(
     var outside by rememberSaveable { mutableStateOf(false) }
     val outsideAll by activity.outsideLines.collectAsState()
     // In Zaps Only mode, likes are hidden.
-    val lines = remember(all, outsideAll, shownCount, zapsOnly, filter, outside) {
+    val matching = remember(all, outsideAll, zapsOnly, filter, outside) {
         // Filtered before the page cap, so a page of likes doesn't hide the
         // mentions behind it.
-        if (outside) outsideAll.take(shownCount)
-        else all.filter { filter.includes(it.kind) && !(zapsOnly && it.kind == VaultActivity.Kind.REACTION) }.take(shownCount)
+        if (outside) outsideAll
+        else all.filter { filter.includes(it.kind) && !(zapsOnly && it.kind == VaultActivity.Kind.REACTION) }
     }
+    val lines = remember(matching, shownCount) { matching.take(shownCount) }
     // More than one account: "All · <acct> · <acct>" chips widen the list.
     val accountHexes by activity.accountHexes.collectAsState()
     val activeHex by activity.activeHex.collectAsState()
@@ -153,16 +154,20 @@ internal fun VaultActivityScreen(
     val currentChip = VaultAccountChips.resolve(pickedChip, accountHexes, activeHex)
     // Outside your web is this account's alone: the chips don't widen it.
     val others = !outside && !VaultAccountChips.isDefault(currentChip, activeHex)
-    val rows: List<VaultAccountLine> = remember(lines, all, otherLines, currentChip, accountHexes, activeHex, shownCount, zapsOnly, filter, others) {
+    // Every account's matching rows, uncapped: the paging asks how many there are (V-D7).
+    val otherRows: List<VaultAccountLine> = remember(all, otherLines, currentChip, accountHexes, activeHex, zapsOnly, filter, others) {
         if (!others) {
-            lines.map { VaultAccountLine(activeHex, it) }
+            emptyList()
         } else {
             val perAccount = VaultAccountChips.accounts(currentChip, accountHexes).associateWith { hex ->
                 (if (hex == activeHex) all else otherLines[hex].orEmpty())
                     .filter { filter.includes(it.kind) && !(zapsOnly && it.kind == VaultActivity.Kind.REACTION) }
             }
-            VaultAccountChips.merge(perAccount, accountHexes, shownCount)
+            VaultAccountChips.merge(perAccount, accountHexes, Int.MAX_VALUE)
         }
+    }
+    val rows: List<VaultAccountLine> = remember(lines, otherRows, activeHex, shownCount, others) {
+        if (!others) lines.map { VaultAccountLine(activeHex, it) } else otherRows.take(shownCount)
     }
     /** A row that tagged several accounts, waiting for "Reply or react as" (VaultAccountPickSheet). */
     var pickFor by remember { mutableStateOf<VaultAccountLine?>(null) }
@@ -205,7 +210,13 @@ internal fun VaultActivityScreen(
             last >= listState.layoutInfo.totalItemsCount - 3
         }
     }
-    LaunchedEffect(atEnd, rows.size) { if (atEnd && rows.isNotEmpty()) activity.loadMore() }
+    // Re-asked when a page of older events is done too: with a filter on,
+    // a page can add no row, and the end stays in sight (V-D5, V-D7).
+    val loadingOlder by activity.isLoadingOlder.collectAsState()
+    val available = if (others) otherRows.size else matching.size
+    LaunchedEffect(atEnd, rows.size, loadingOlder) {
+        if (atEnd && rows.isNotEmpty() && !loadingOlder) activity.loadMore(available)
+    }
 
     ScrollCondenseEffect(
         scrollKey = listState,

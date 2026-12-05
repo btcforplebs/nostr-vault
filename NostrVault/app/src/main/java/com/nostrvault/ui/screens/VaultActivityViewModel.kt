@@ -233,6 +233,7 @@ class VaultActivityViewModel @Inject constructor(
     val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
 
     private val _isLoadingOlder = MutableStateFlow(false)
+    val isLoadingOlder: StateFlow<Boolean> = _isLoadingOlder.asStateFlow()
 
     private val visitMark = VaultVisitMark { hex, now -> markAccountSeen(hex, now) }
 
@@ -415,13 +416,17 @@ class VaultActivityViewModel @Inject constructor(
         }
     }
 
-    /** Shows 50 more lines, then pages older events in from the relays. */
-    fun loadMore() {
-        if (_shown.value < _lines.value.size) {
-            _shown.value += SHOW_STEP
-            return
+    /**
+     * Shows 50 more lines, then pages older events in from the relays.
+     * [available]: the rows the screen's list could show from what is held,
+     * after its filter (VaultPaging, V-D7).
+     */
+    fun loadMore(available: Int = _lines.value.size) {
+        when (VaultPaging.step(_shown.value, available, noOlder, _isLoadingOlder.value)) {
+            VaultPaging.Step.SHOW_MORE -> { _shown.value += SHOW_STEP; return }
+            VaultPaging.Step.NONE -> return
+            VaultPaging.Step.PAGE_OLDER -> Unit
         }
-        if (noOlder || _isLoadingOlder.value) return
         viewModelScope.launch {
             val owner = nostrService.activeHexPubkey
             if (owner.isEmpty()) return@launch

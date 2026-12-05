@@ -372,6 +372,9 @@ class DashboardViewModel @Inject constructor(
     /** Notes that passed the Notes filter on the last rebuild, before the cap. */
     @Volatile internal var notesFilteredCount = 0
 
+    /** Notes' older pages found nothing new: the relays have nothing older (V-D5). */
+    @Volatile internal var notesNoOlder = false
+
     // Bounded settle for the Zaps view: guarantees the spinner gives up within
     // ~6s and shows the empty state instead of "loading zaps" forever when the
     // owner simply has no zaps yet. Armed on entering Zaps / changing its filter.
@@ -549,6 +552,7 @@ class DashboardViewModel @Inject constructor(
             dotSeenAt.clear()
             _newActivity.value = emptySet()
             olderGeneration++
+            notesNoOlder = false
             olderCursors.clear()
             _noOlderPages.value = emptySet()
             _isLoadingOlder.value = false
