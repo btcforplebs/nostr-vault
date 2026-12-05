@@ -120,7 +120,11 @@ struct VaultSearchBar: View {
 final class VaultSearchModel: ObservableObject {
     struct Results {
         var people: [FeedProfile] = []
-        var notes: [FeedNote] = []
+        var notes: [FeedNote] = [] {
+            didSet { notesBySection = VaultSearchLogic.bySection(notes, kind: \.kind) }
+        }
+        /// `notes` by section, kept with them (V-A11).
+        private(set) var notesBySection: [VaultSearchLogic.Section: [FeedNote]] = [:]
         var hashtags: [String] = []
         var links: [VaultSearchLogic.Link] = []
 
@@ -134,7 +138,7 @@ final class VaultSearchModel: ObservableObject {
         }
 
         func notes(in section: VaultSearchLogic.Section) -> [FeedNote] {
-            notes.filter { VaultSearchLogic.section(forKind: $0.kind) == section }
+            notesBySection[section] ?? []
         }
 
         var isEmpty: Bool { people.isEmpty && notes.isEmpty && hashtags.isEmpty && links.isEmpty }
