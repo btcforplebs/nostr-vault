@@ -134,6 +134,8 @@ struct FeedMediaView: View {
                     url: url,
                     showPlayOverlay: !isThumbnail,
                     avoidFullDownload: LightMediaRule.avoidsFullVideoDownload(isThumbnail: isThumbnail, light: lightMedia.isOn),
+                    still: LightMediaRule.videoStill(light: lightMedia.isOn, hasPoster: poster != nil),
+                    poster: poster,
                     fills: isThumbnail && !fitsThumbnail,
                     onAspectRatio: { ratio in if ratio > 0 { videoAspectRatio = ratio } }
                 )
@@ -157,6 +159,11 @@ struct FeedMediaView: View {
         .frame(maxHeight: fitsThumbnail ? nil : isThumbnail ? .infinity : videoHeightCap)
         .mediaFrame(isThumbnail: isThumbnail)
         .mediaZoomSource(url, namespace: onTap == nil ? nil : zoomNamespace)
+    }
+
+    /// The note's imeta poster for this video, if it published one.
+    private var poster: URL? {
+        meshNote?.videoPosters[url.absoluteString].flatMap(URL.init(string:))
     }
 
     /// The video's own shape once a frame or the player says so; the note's
@@ -497,6 +504,9 @@ private struct FeedVideoThumbnailView: View {
     /// byte-range requests instead of downloading the entire video first. Used by
     /// condensed views so scrolling past a video never autoloads it.
     var avoidFullDownload: Bool = false
+    /// Light media never opens the video for a frame (LightMediaRule.videoStill).
+    var still: LightMediaRule.VideoStill = .frameFromVideo
+    var poster: URL? = nil
     /// True for a square cropped tile: the frame fills it, cropped, like the
     /// photo tiles next to it. Otherwise the frame sits whole on black.
     var fills: Bool = false
@@ -536,6 +546,11 @@ private struct FeedVideoThumbnailView: View {
             }
         }
         .onAppear { loadThumbnail() }
+        // Light media ended (or began): fetch the still the new way.
+        .onChange(of: still) { _, _ in
+            loadFailed = false
+            if thumbnail == nil { loadThumbnail() }
+        }
     }
 
     private func loadThumbnail() {
@@ -544,8 +559,22 @@ private struct FeedVideoThumbnailView: View {
             reportAspect(cached)
             return
         }
+        let still = self.still, poster = self.poster
         Task {
-            let thumb = await MediaCacheService.shared.generateThumbnail(for: url, allowFullDownload: !avoidFullDownload)
+            let thumb: PlatformImage?
+            switch still {
+            case .frameFromVideo:
+                thumb = await MediaCacheService.shared.generateThumbnail(for: url, allowFullDownload: !avoidFullDownload)
+            case .poster:
+                if let poster, let data = await MediaCacheService.shared.fetchData(url: poster) {
+                    thumb = await ImageDownsampler.downsample(data: data, maxDimension: 300)
+                } else {
+                    thumb = nil
+                }
+            case .cachedOrGlyph:
+                let url = self.url
+                thumb = await Task.detached(priority: .utility) { MediaCacheService.shared.cachedThumbnail(for: url) }.value
+            }
             await MainActor.run {
                 if let thumb = thumb {
                     self.thumbnail = thumb
