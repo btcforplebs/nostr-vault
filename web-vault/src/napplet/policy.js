@@ -27,9 +27,12 @@ export const PRIVATE_KINDS = new Set([
  *  (step 12 safety review): an empty one signed for a napplet would wipe the list, and the ask can't show that.
  *  Tron's #2144 read: 10019 (where nutzaps are paid: a napplet's own mint would take your money) and the other
  *  NIP-51 lists and sets (10004 communities, 10005 chats, 10007 search relays, 10009 groups, 10012 relay feeds,
- *  10020 media follows, 30002 relay sets, 30004 curation sets, 30015 interest sets). */
+ *  10020 media follows, 30002 relay sets, 30004 curation sets, 30015 interest sets).
+ *  Tron's S3 on the audio hosting plan (RESEARCH/NV_AUDIO_HOSTING_F4_2026_12_05.md §7): 10064 and 10164, the
+ *  account's list of podcasts it owns (both spellings until nips PR 2535 settles; an empty one strips every show's
+ *  hosts), and 30078 app data (the encrypted show-key backups, `nv-show-key:*`), which a kind 5 must not delete. */
 export const ACCOUNT_KINDS = new Set([0, 3, 10000, 10001, 10002, 10003, 10004, 10005, 10006, 10007, 10009, 10012, 10015, 10019, 10020, 10030, 10050, 10063,
-  30000, 30002, 30003, 30004, 30015, 30030])
+  10064, 10164, 30000, 30002, 30003, 30004, 30015, 30030, 30078])
 
 /** Kinds no napplet ever gets signed, ours included: a credential (relay AUTH, Blossom auth, HTTP auth, NWC), or the
  *  account's end (62, NIP-62 Request to Vanish). */
