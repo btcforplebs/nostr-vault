@@ -43,7 +43,7 @@ test("the napplet places everyone exactly as the classic tab (same nodes, same f
   assert.ok(web.extended.length >= 3 && web.further.length >= 10 && web.followsMe.size >= 2, `web ${web.extended.length}/${web.further.length}/${web.followsMe.size}`)
   const napWeb = box.webOf(scene)
   const names = scene.profiles
-  for (const layer of ["everyone", "following", "close", "furtherOut"]) for (const back of [false, true]) {
+  for (const layer of ["everyone", "following", "close"]) for (const back of [false, true]) {
     // Classic: WotScreen.jsx's memos for your own globe.
     const lit = back ? web.followsMe : null
     const shown = { extended: shownByKey(web.extended, EXTENDED_CAP), further: shownByKey(web.further, FURTHER_CAP) }
@@ -196,4 +196,15 @@ test("find: built once per scene, so a keystroke doesn't rebuild the web's Sets 
   assert.equal(box.findContext(web, names), box.findContext(web, names))
   assert.notEqual(box.findContext(web, { ...names }), box.findContext(web, names), "a new scene's names, a new context")
   assert.deepEqual(plain(box.findPeople(web, names, "ann")), [F[2]])
+})
+
+// Dock dead code: the profiles fetched for the globe's faces are Everyone's mix and Hop 2's, never a further-out-only
+// list no layer draws (it asked up to ~200 more strangers' profiles than any face shows).
+test("the face prefetch asks only for layers a picker offers", async () => {
+  const { readFileSync } = await import("node:fs")
+  for (const f of ["napplet/wot-scene.js", "napplet/WotPane.jsx"]) {
+    const s = readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8")
+    assert.ok(!/"furtherOut"/.test(s), f)
+    assert.match(s, /\["everyone", "close"\]\.flatMap\(l => layerFaceCandidates\(/)
+  }
 })

@@ -146,7 +146,6 @@ test("the layer picker: the iPhone's names, counts never counting you, and the g
   assert.deepEqual(LAYER_WEIGHTS.everyone, { follow: 1, extended: 1, further: 1 })
   assert.deepEqual(LAYER_WEIGHTS.following, { follow: 1, extended: 0, further: 0 })
   assert.deepEqual(LAYER_WEIGHTS.close, { follow: 0, extended: 1.6, further: 0 })
-  assert.deepEqual(LAYER_WEIGHTS.furtherOut, { follow: 0, extended: 0, further: 1.6 })
   for (const [id, , of] of LAYERS) if (of) assert.ok(LAYER_WEIGHTS[id][of] > 0 && Object.values(LAYER_WEIGHTS[id]).filter(Boolean).length === 1, id)
 })
 

@@ -9,7 +9,6 @@ export const WOT_ICON = {
   everyone: [dot(12, 12, 2), dot(12, 5.5, 2), dot(12, 18.5, 2), dot(6.4, 8.8, 2), dot(17.6, 8.8, 2), dot(6.4, 15.2, 2), dot(17.6, 15.2, 2)].join(""), // circle.hexagongrid
   following: FEED_ICON.following, // person.2.fill
   close: "M12 10a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6.5 20v-.5a5.5 5.5 0 0 1 11 0v.5M5 11a2.4 2.4 0 1 0 0-4.8M19 11a2.4 2.4 0 1 1 0-4.8M2 18v-.4A4 4 0 0 1 5 13.7M22 18v-.4a4 4 0 0 0-3-3.9", // person.3.sequence.fill
-  furtherOut: "M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18z", // circle.dashed (dashed when drawn)
   search: "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20.5 20.5 16 16",
   followsBack: "M7 4 3 8l4 4M3 8h18M17 12l4 4-4 4M21 16H3", // arrow.left.arrow.right
   rebuild: "M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5", // arrow.clockwise
@@ -24,5 +23,5 @@ const HopIcon = ({ digit, size }) => (
 )
 export const WotIcon = ({ name, size = 18 }) => /^hop\d$/.test(name) ? <HopIcon digit={name.slice(3)} size={size} /> : (
   <svg viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
-    stroke-linejoin="round" stroke-dasharray={name === "furtherOut" ? "2.6 2.4" : undefined} aria-hidden="true"><path d={WOT_ICON[name]} /></svg>
+    stroke-linejoin="round" aria-hidden="true"><path d={WOT_ICON[name]} /></svg>
 )
