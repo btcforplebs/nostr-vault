@@ -58,8 +58,20 @@ struct DMThreadView: View {
     /// Several other people in this chat (DMRoom): its id lists them.
     private var isRoom: Bool { DMRoom.isRoom(counterpartyPubkey) }
 
-    private var conversation: DMConversation? {
-        dmService.conversations.first(where: { $0.id == counterpartyPubkey })
+    /// This chat's conversation, resolved as the chat opens and again each
+    /// time the list publishes, not on every read: `messages` alone is read
+    /// five times a body (MSG-3).
+    @State private var conversation: DMConversation?
+
+    init(counterpartyPubkey: String, initialMessage: String? = nil, showsClose: Bool = false) {
+        self.counterpartyPubkey = counterpartyPubkey
+        self.initialMessage = initialMessage
+        self.showsClose = showsClose
+        _conversation = State(initialValue: DMThreadView.resolve(DMService.shared.conversations, counterpartyPubkey))
+    }
+
+    private static func resolve(_ all: [DMConversation], _ id: String) -> DMConversation? {
+        all.first(where: { $0.id == id })
     }
 
     private var messages: [DMMessage] {
@@ -401,6 +413,9 @@ struct DMThreadView: View {
                 dmService.visibleConversation = counterpartyPubkey
                 // The header's name for someone not loaded yet (B6).
                 nostrService.fetchMissingProfiles(for: DMRoom.members(counterpartyPubkey))
+            }
+            .onReceive(dmService.$conversations) { all in
+                conversation = DMThreadView.resolve(all, counterpartyPubkey)
             }
             .onChange(of: messageInput) { _, text in
                 DMDrafts.shared.set(text, account: draftAccount, counterparty: counterpartyPubkey)
