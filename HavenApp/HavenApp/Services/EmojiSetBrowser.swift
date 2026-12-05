@@ -20,10 +20,10 @@ final class EmojiSetBrowser: ObservableObject {
     /// The sets an Add back is working on.
     @Published private(set) var restoring: Set<String> = []
 
-    /// The account the results are for; another account's are never shown.
-    private var owner = ""
+    /// The account the results are for (another account's are never
+    /// shown), and its browse: a switch starts it over (V-A7).
+    private var slot = AccountReadSlot()
     private var generation = 0
-    private var lastBrowse = Date.distantPast
     /// A browse opens a socket per relay: reopening the page within this
     /// keeps the last answer.
     static let reuseFor: TimeInterval = 5 * 60
@@ -34,15 +34,16 @@ final class EmojiSetBrowser: ObservableObject {
         let nostr = NostrService.shared
         let me = nostr.activeHexPubkey
         guard !me.isEmpty else { return }
-        if me != owner {
-            owner = me
+        if slot.arrive(me) {
             found = []
             ownVersions = []
             asked = false
-            lastBrowse = .distantPast
+            // The account left's browse may still be running: it no longer
+            // holds this one back, and its answer is dropped (ticket).
+            loading = false
         }
-        guard force || !loading, force || Date().timeIntervalSince(lastBrowse) >= Self.reuseFor else { return }
-        lastBrowse = Date()
+        guard slot.isDue(reuseFor: Self.reuseFor, force: force) else { return }
+        slot.start()
         generation &+= 1
         let ticket = generation
         loading = true
@@ -70,7 +71,7 @@ final class EmojiSetBrowser: ObservableObject {
                 for await batch in group { all += batch }
                 return all
             }
-            guard let self, self.generation == ticket, nostr.activeHexPubkey == me else { return }
+            guard let self, self.generation == ticket, nostr.activeHexPubkey == me, self.slot.finish(for: me) else { return }
             let candidates = events.map {
                 EmojiSetBrowse.Candidate(id: $0.id, pubkey: $0.pubkey, createdAt: Int64($0.created_at), kind: $0.kind, tags: $0.tags)
             }
