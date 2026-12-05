@@ -41,9 +41,11 @@ import com.nostrvault.ui.screens.dashboard.DashboardViewModel.Companion.OLDER_PA
         // cap the list stopped at 50: older notes loaded underneath but never
         // showed (iOS #273).
         if (_viewMode.value == VaultViewMode.NOTES) {
-            val hiddenBelowCap = relayNotesHiddenBelowCap(notesFilteredCount, maxDisplayedItems)
+            // The screen asks again after each page (V-D5): nothing older ends it.
+            val step = com.nostrvault.ui.screens.VaultPaging.step(maxDisplayedItems, notesFilteredCount, notesNoOlder, loading = false)
+            if (step == com.nostrvault.ui.screens.VaultPaging.Step.NONE) return
             maxDisplayedItems += 50
-            if (hiddenBelowCap) {
+            if (step == com.nostrvault.ui.screens.VaultPaging.Step.SHOW_MORE) {
                 scheduleUpdateDisplayData()
                 return
             }
@@ -65,7 +67,12 @@ import com.nostrvault.ui.screens.dashboard.DashboardViewModel.Companion.OLDER_PA
             _isLoadingMore.value = true
 
             viewModelScope.launch(Dispatchers.IO) {
-                val untilSecs = oldest.time / 1000 - 1
+                // From the oldest note held, not the oldest shown: with a filter on
+                // (Replies, a chip), the shown one is newer and the page would only
+                // bring back what is held, read as "nothing older" (V-D5).
+                val pagedApart = setOf(VaultNoteScope.ARTICLE_KIND, VaultNoteScope.HIGHLIGHT_KIND)
+                val oldestHeld = allEventsMutex.withLock { allEvents.filter { it.kind !in pagedApart }.minOfOrNull { it.createdAt } }
+                val untilSecs = minOf(oldest.time / 1000, oldestHeld ?: Long.MAX_VALUE) - 1
                 val authorsJson = authors.joinToString(",") { "\"$it\"" }
                 val authorFilter = """{"kinds":[1,6,7,30023,1111,9802,9735,1068],"authors":[$authorsJson],"until":$untilSecs,"limit":200}"""
 
@@ -86,10 +93,14 @@ import com.nostrvault.ui.screens.dashboard.DashboardViewModel.Companion.OLDER_PA
                 val page = (outboxRaw + inboxRaw).filter {
                     vaultRowAdmitted(it.kind, it.pubkey, it.createdAt, it.tags, now) { r, p -> validZapReceipt(r, p) }
                 }
-                allEventsMutex.withLock {
+                val fresh = allEventsMutex.withLock {
+                    val known = allEvents.mapTo(HashSet()) { it.id }
+                    val fresh = page.count { it.id !in known }
                     allEvents.addAll(page)
                     trimAllEventsLocked()
+                    fresh
                 }
+                if (fresh == 0) notesNoOlder = true
 
                 withContext(Dispatchers.Main.immediate) {
                     _isLoadingMore.value = false

@@ -324,9 +324,12 @@ fun DashboardScreen(
     // Articles and Highlights are short: their end is always in sight, so
     // they page with a button rather than on sight (iOS sparseNotesScope).
     val pagesByButton = viewMode == VaultViewMode.NOTES && noteScope.pagesByButton
-    LaunchedEffect(shouldLoadMore, isRefreshing, pagesByButton) {
+    // Also re-asked when a page is done and when rows land: a short list's
+    // end stays in sight, so keyed on that alone it paged once and stopped (V-D5).
+    val itemCount = listState.layoutInfo.totalItemsCount
+    LaunchedEffect(shouldLoadMore, isRefreshing, pagesByButton, isLoadingMore, itemCount) {
         android.util.Log.d("DashboardScreen", "shouldLoadMore=$shouldLoadMore, isRefreshing=$isRefreshing, items=${listState.layoutInfo.totalItemsCount}")
-        if (shouldLoadMore && !isRefreshing && !pagesByButton) {
+        if (shouldLoadMore && !isRefreshing && !pagesByButton && !isLoadingMore) {
             android.util.Log.d("DashboardScreen", "Triggering loadMore()")
             viewModel.loadMore()
         }
