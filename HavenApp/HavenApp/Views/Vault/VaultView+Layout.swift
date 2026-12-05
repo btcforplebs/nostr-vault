@@ -118,7 +118,11 @@ extension VaultView {
                         ScrollView {
                             listContent
 
-                            if !displayNotes.isEmpty || !displayLikedNotes.isEmpty {
+                            // Articles/Highlights page by button on Mac too (V-A4):
+                            // the bottom sentinel's loadMore leaves them out.
+                            if sparseNotesScope {
+                                loadOlderButton
+                            } else if !displayNotes.isEmpty || !displayLikedNotes.isEmpty {
                                 Color.clear
                                     .frame(height: 1)
                                     .padding(.bottom, 20)
@@ -158,7 +162,9 @@ extension VaultView {
                 VStack(spacing: 0) {
                     listContent
 
-                    if !displayNotes.isEmpty || !displayLikedNotes.isEmpty {
+                    if sparseNotesScope {
+                        loadOlderButton
+                    } else if !displayNotes.isEmpty || !displayLikedNotes.isEmpty {
                         Color.clear
                             .frame(height: 1)
                             .padding(.bottom, 20)

@@ -364,7 +364,7 @@ extension VaultView {
     /// that empties the events can't drop the page.
     func loadFirstPageInScope() {
         guard sparseNotesScope, relayManager.isRunning, !relayManager.isBooting,
-              !nostrService.isFetching, !noOlderPages.contains(noteScope) else { return }
+              !nostrService.isFetching, !noOlderPages.hasEnded(noteScope, account: followersOwnerHex) else { return }
         let kinds = noteScope.kinds(from: NostrService.relayTabNoteKinds, split: true)
         guard !nostrService.events.contains(where: { kinds.contains($0.kind) }) else { return }
         loadOlderInScope()
@@ -375,6 +375,9 @@ extension VaultView {
     func loadOlderInScope() {
         guard !isLoadingOlder, let url = URL(string: configService.config.nostrURL) else { return }
         let scope = noteScope
+        // The account this page is for: an answer after a switch ends its
+        // scope for that account only (V-A4).
+        let account = followersOwnerHex
         let kinds = scope.kinds(from: NostrService.relayTabNoteKinds, split: true)
         let oldestLoaded = nostrService.events.last(where: { kinds.contains($0.kind) })?.created_at
         let oldest = oldestLoaded ?? Int64(Date().timeIntervalSince1970)
@@ -389,7 +392,7 @@ extension VaultView {
                 // tapping again would only ask for the same page.
                 let nowOldest = nostrService.events.last(where: { kinds.contains($0.kind) })?.created_at
                 if count == 0 || nowOldest == nil || nowOldest == oldestLoaded {
-                    noOlderPages.insert(scope)
+                    noOlderPages.end(scope, account: account)
                 }
             }
         }
