@@ -38,6 +38,12 @@ object AudioPublishPlan {
     /** The Vault keeps blobs up to this size (`haven-go/blob_spool.go`). */
     const val VAULT_CAP: Long = 256L * 1024 * 1024
 
+    /** The Vault refused the copy, said before any public server answers. */
+    const val VAULT_MISSED = "Your Vault didn't take a copy."
+
+    /** The same, once a public server has the file. */
+    const val VAULT_MISSED_PUBLIC_HAS_IT = "Your Vault didn't take a copy. The public servers still have it."
+
     /**
      * Public servers to upload to, in the owner's order, once each. Mesh (`fipsmesh://`), `.fips`, LAN and loopback
      * addresses are not public URLs and never go in an event.

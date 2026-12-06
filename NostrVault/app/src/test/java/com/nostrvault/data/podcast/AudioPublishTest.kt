@@ -203,6 +203,7 @@ class AudioPublishTest {
         assertNull(ShowPublishFlow.showProblem("X", "https://img/a.jpg", "https://site"))
         assertNull(ShowPublishFlow.showProblem("X", "", ""))
         assertEquals("Give the episode a title.", ShowPublishFlow.episodeProblem("", true, true))
+        assertEquals("Give the song a title.", ShowPublishFlow.episodeProblem("", true, true, what = "song"))
         assertEquals("Pick an audio file.", ShowPublishFlow.episodeProblem("E", false, false))
         assertNotNull(ShowPublishFlow.episodeProblem("E", true, false))
         assertNull(ShowPublishFlow.episodeProblem("E", true, true))

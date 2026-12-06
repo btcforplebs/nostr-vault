@@ -109,7 +109,7 @@ fun NewSongPage(onClose: () -> Unit) {
             Field(genre, "Genre (optional)") { genre = it }
             Field(notes, "Lyrics or notes (optional)", single = false) { notes = it }
             PublishCoverPicker(cover, { cover = it }, model)
-            val problem = ShowPublishFlow.episodeProblem(title, file != null, audio != null)
+            val problem = ShowPublishFlow.episodeProblem(title, file != null, audio != null, what = "song")
             Button(enabled = problem == null && !busy, onClick = {
                 val a = audio ?: return@Button
                 val song = MusicTrackBuilder.Song(

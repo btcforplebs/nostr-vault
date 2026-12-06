@@ -82,8 +82,9 @@ object ShowPublishFlow {
     }
 
     /** Why the episode can't go out yet, or null. */
-    fun episodeProblem(title: String, hasFile: Boolean, uploaded: Boolean): String? = when {
-        title.isBlank() -> "Give the episode a title."
+    /** Why an episode (or, with [what] "song", a song) can't go out yet, or null. */
+    fun episodeProblem(title: String, hasFile: Boolean, uploaded: Boolean, what: String = "episode"): String? = when {
+        title.isBlank() -> "Give the $what a title."
         !hasFile -> "Pick an audio file."
         !uploaded -> "Waiting for a public server to take the file."
         else -> null

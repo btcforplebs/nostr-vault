@@ -56,9 +56,10 @@ class AudioPublishService(private val blossom: BlossomService) {
             ?: throw PublishError("Couldn't sign the upload with this account.")
 
         _vaultNote.value = AudioPublishPlan.vaultSkip(size)
-        if (_vaultNote.value == null && !blossom.saveToLocalRelay(file, sha, mime, auth)) {
-            _vaultNote.value = "Your Vault didn't take a copy. The public servers still have it."
-        }
+        // saveToLocalRelay blocks on its HTTP call, and callers run this from the UI's scope.
+        val vaultMissed = _vaultNote.value == null &&
+            !withContext(Dispatchers.IO) { blossom.saveToLocalRelay(file, sha, mime, auth) }
+        if (vaultMissed) _vaultNote.value = AudioPublishPlan.VAULT_MISSED
 
         // Upload once, to the first server that will take it.
         var first: String? = null
@@ -76,6 +77,7 @@ class AudioPublishService(private val blossom: BlossomService) {
             }
         }
         val source = first ?: throw PublishError("No public server took the file.")
+        if (vaultMissed) _vaultNote.value = AudioPublishPlan.VAULT_MISSED_PUBLIC_HAS_IT
 
         // Everyone else fetches it from there; the file goes up again only where mirroring isn't offered.
         coroutineScope {
