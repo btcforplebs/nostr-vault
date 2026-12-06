@@ -55,15 +55,19 @@ jobs:
           mkdir x && dpkg-deb -x "$d" x
           cat x/usr/share/nostr-vault/desktop/DEBUG_BUILD
           maps=$(find x/usr/share/nostr-vault/web -name '*.js.map' | wc -l); echo "$maps source maps"; test "$maps" -gt 5
-          # Not minified: the boot bundle (the one index.html loads) is many short lines, not a few long ones.
+          # The boot bundle (the one index.html loads).
           js=$(sed -n 's/.*<script[^>]*src="\/\(assets\/[^"]*\.js\)".*/\1/p' x/usr/share/nostr-vault/web/index.html | head -1)
           echo "boot bundle $js"; f=x/usr/share/nostr-vault/web/$js
           lines=$(wc -l <"$f"); bytes=$(wc -c <"$f"); echo "$lines lines, $bytes bytes"
-          test "$lines" -gt 1000 && test $((bytes / lines)) -lt 200
+          # Not minified: short lines (a minified bundle is a few lines of thousands of bytes each).
+          if [ $((bytes / lines)) -ge 200 ]; then echo "the boot bundle looks minified"; exit 1; fi
           grep -c 'sourceMappingURL' "$f"
           rm -rf x
       - name: Steps for Guy, with this build's file name
         run: |
+          # GitHub turns "~" in an asset name into ".": name the file that way here, so the .sha256 and the steps match
+          # what people download (the package's own Version keeps ~debug).
+          (cd linux/native/out && for f in nostr-vault_*~debug_amd64.deb; do mv "$f" "$(echo "$f" | tr '~' .)"; done)
           d=$(cd linux/native/out && ls nostr-vault_*_amd64.deb)
           sed "s/@DEB@/$d/g" linux/native/DEBUG_STEPS.md >linux/native/out/DEBUG_STEPS.md
           (cd linux/native/out && sha256sum "$d" >"$d.sha256" && cat "$d.sha256")
@@ -93,7 +97,7 @@ jobs:
         run: |
           cd out; ls -l
           d=$(ls nostr-vault_*_amd64.deb)
-          v=$(echo "$d" | sed 's/^nostr-vault_\(.*\)_amd64\.deb$/\1/')
+          v=$(echo "$d" | sed 's/^nostr-vault_\(.*\)\.debug_amd64\.deb$/\1~debug/')
           tag="debug-$(echo "$v" | sed 's/~debug$//; s/[+~]/-/g')-${GITHUB_SHA::8}"
           case "$tag" in *-linux*) echo "tag must not contain -linux"; exit 1 ;; esac
           { echo "**DEBUG BUILD - not a release. Do not install unless asked.** For chasing the blank window on one Radeon 780M machine."
