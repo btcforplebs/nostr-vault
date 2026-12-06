@@ -14,6 +14,9 @@
 # The same programs as the Docker image (linux/Dockerfile), built the same way; keep the two in step.
 #
 # NV_DEB_VERSION overrides the version (default: the app's MARKETING_VERSION + "+" + the commit count).
+# NV_DEBUG_BUILD=1: a debug package, for chasing a problem on someone's machine, never a release: the web app is not
+# minified and has source maps, the version ends in ~debug, and the window turns on WebKit's inspector and a console
+# log (the DEBUG_BUILD file, read by desktop/nostr-vault-desktop).
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
@@ -31,6 +34,7 @@ if [ -z "${NV_DEB_VERSION:-}" ]; then
   count=$(git -C "$root" rev-list --count HEAD 2>/dev/null) || die "no git here: set NV_DEB_VERSION"
   NV_DEB_VERSION="${marketing:?no MARKETING_VERSION in HavenApp/project.yml}+$count"
 fi
+[ "${NV_DEBUG_BUILD:-0}" = 1 ] && case "$NV_DEB_VERSION" in *~debug*) ;; *) NV_DEB_VERSION="$NV_DEB_VERSION~debug" ;; esac
 version=$NV_DEB_VERSION
 printf '%s' "$version" | grep -Eq '^[0-9][0-9A-Za-z.+~]*$' || die "bad version $version"
 echo "build: Nostr Vault $version ($commit) for $archs"
@@ -41,7 +45,8 @@ rm -rf "$work"; mkdir -p "$work" "$out"
 if [ "${NV_SKIP_WEB:-0}" != 1 ] || [ ! -s "$here/.web/index.html" ]; then
   (cd "$root" && web-relay/tools/build-haven-wasm.sh)
   (cd "$root/web-relay" && npm ci --ignore-scripts --no-audit --no-fund)
-  (cd "$root/web-vault" && npm ci --ignore-scripts --no-audit --no-fund && NV_BOX=1 NV_COMMIT=$commit npm run build)
+  webargs=""; [ "${NV_DEBUG_BUILD:-0}" = 1 ] && webargs="-- --minify false --sourcemap"
+  (cd "$root/web-vault" && npm ci --ignore-scripts --no-audit --no-fund && NV_BOX=1 NV_COMMIT=$commit npm run build $webargs)
   test -s "$root/web-vault/dist/index.html" || die "the web app didn't build"
   rm -rf "$here/.web"; cp -R "$root/web-vault/dist" "$here/.web"
 fi
