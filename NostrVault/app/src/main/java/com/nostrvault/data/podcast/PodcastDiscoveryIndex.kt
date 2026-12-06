@@ -42,8 +42,10 @@ class PodcastDiscoveryIndex {
     private val others = LinkedHashMap<String, PodcastDiscoveryEvent>()
     /** Hosts' own lists of shows (10064/10164), newest per author across both kinds. */
     private val ownerLists = HashMap<String, PodcastDiscoveryEvent>()
+    /** Podcast zap receipts (9735) by id, for [PodcastBoosts]; the booster's request inside is checked there. */
+    private val receipts = LinkedHashMap<String, PodcastDiscoveryEvent>()
 
-    val eventCount: Int get() = favorites.size + showMeta.size + podstr.size + others.size + ownerLists.size
+    val eventCount: Int get() = favorites.size + showMeta.size + podstr.size + others.size + ownerLists.size + receipts.size
 
     /** Hosts a held 10154 names whose own lists aren't held yet: the hosts to ask relays about. */
     fun hostsToCheck(): List<String> =
@@ -72,6 +74,7 @@ class PodcastDiscoveryIndex {
                 if (PodcastSpamFilter.isSpam(e)) return
                 others[e.id] = e
             }
+            PodcastBoosts.RECEIPT_KIND -> receipts[e.id] = e
         }
     }
 
@@ -82,6 +85,18 @@ class PodcastDiscoveryIndex {
     }
 
     // ---- Result
+
+    /**
+     * "Boosted by people you follow" from what is held ([PodcastBoosts]).
+     * [verify] checks each receipt's 9734 signature.
+     */
+    fun boosted(
+        gate: PodcastGate,
+        follows: Set<String>,
+        now: Long = System.currentTimeMillis() / 1000,
+        verify: (String) -> Boolean = { com.nostrvault.relay.VerifiedEvents.verify(it) },
+    ): List<PodcastBoostRow> =
+        PodcastBoosts.rows(receipts.values, others.values.filter { it.kind == PodcastDiscoveryKind.NOTE }, follows, gate, now, verify = verify)
 
     fun result(gate: PodcastGate): PodcastDiscoveryResult {
         val memo = HashMap<String, PodcastDiscoveryRing?>()

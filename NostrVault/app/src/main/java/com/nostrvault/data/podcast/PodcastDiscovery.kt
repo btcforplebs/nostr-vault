@@ -37,7 +37,9 @@ import javax.inject.Singleton
  * Relays, following the feed's rule (no relay the owner did not pick or a
  * follow did not list, Logen 2026-11-08):
  * - follows: the owner's read relays plus each follow's NIP-65 write relays,
- *   through the feed's outbox planner ([FeedOutboxPlan]);
+ *   through the feed's outbox planner ([FeedOutboxPlan]): their lists, podcast
+ *   notes, and the zap receipts naming them as booster with `#P` (Fountain
+ *   writes those to the booster's own relays, [PodcastBoosts]);
  * - Hop 2: the read relays with no author filter, kept only when the gate
  *   judges the signer inside or one hop out;
  * - NIP-F4 shows someone listed: their own events, from the read relays and
@@ -83,7 +85,8 @@ class PodcastDiscovery @Inject constructor(
         loadJob = scope.launch {
             try {
                 val next = PodcastDiscoveryIndex()
-                next.ingest(run(firstRound(follows, readRelays, outbox)))
+                val round = firstRound(follows, readRelays, outbox, System.currentTimeMillis() / 1000)
+                next.ingest(run(round.map { Query(it.first, it.second) }))
                 // NIP-F4 shows people listed: fetch their own metadata + episodes.
                 val listed = next.result(feedService.podcastGate()).shows.filter { it.episodes.isEmpty() }.map { it.pubkey }
                 if (listed.isNotEmpty()) next.ingest(run(showJobs(listed, readRelays)))
@@ -106,7 +109,9 @@ class PodcastDiscovery @Inject constructor(
 
     /** Re-judges what was fetched when the web changes (a follow, a block) without asking the relays again. */
     fun rebuild() {
-        _result.value = index.result(feedService.podcastGate())
+        val gate = feedService.podcastGate()
+        val follows = feedService.followedPubkeys.value.toSet()
+        _result.value = index.result(gate).copy(boosted = index.boosted(gate, follows))
     }
 
     private fun watchWeb() {
@@ -118,25 +123,6 @@ class PodcastDiscovery @Inject constructor(
     // ---- Relay rounds
 
     private data class Query(val filter: String, val relays: List<String>)
-
-    private fun firstRound(follows: List<String>, readRelays: List<String>, outbox: Map<String, List<String>>): List<Query> {
-        val jobs = mutableListOf<Query>()
-        fun forAuthors(authors: List<String>, relays: List<String>) {
-            if (relays.isEmpty()) return
-            for (chunk in authors.chunked(AUTHOR_CHUNK)) {
-                jobs += Query(filter(PodcastDiscoveryKind.LISTS, authors = chunk, limit = 500), relays)
-                jobs += Query(filter(listOf(PodcastDiscoveryKind.NOTE), authors = chunk, k = PODCAST_TAG_KINDS, limit = 500), relays)
-            }
-        }
-        forAuthors(follows, readRelays)
-        for ((relay, authors) in outbox) forAuthors(authors, listOf(relay))
-        // Hop 2: anyone, judged by the gate afterwards.
-        if (readRelays.isNotEmpty()) {
-            jobs += Query(filter(PodcastDiscoveryKind.LISTS, limit = 300), readRelays)
-            jobs += Query(filter(listOf(PodcastDiscoveryKind.NOTE), k = PODCAST_TAG_KINDS, limit = 500), readRelays)
-        }
-        return jobs
-    }
 
     private fun showJobs(shows: List<String>, readRelays: List<String>): List<Query> {
         val outbox = nostrService.outboxRelays.value
@@ -177,12 +163,54 @@ class PodcastDiscovery @Inject constructor(
         private const val QUERY_TIMEOUT_MS = 8_000L
         val PODCAST_TAG_KINDS = listOf(PodcastId.Episode("").kind, PodcastId.Show("").kind)
 
-        /** A REQ filter as JSON. */
-        fun filter(kinds: List<Int>, authors: List<String>? = null, k: List<String>? = null, limit: Int): String =
+        /**
+         * The first round of asks as (filter, relays). [outbox]: relay -> follows who write there.
+         * Follows' boost receipts: the follow is the uppercase `P` (booster), never the author
+         * (the lightning service signs), last [PodcastBoosts.WINDOW_S].
+         */
+        fun firstRound(
+            follows: List<String>,
+            readRelays: List<String>,
+            outbox: Map<String, List<String>>,
+            now: Long,
+        ): List<Pair<String, List<String>>> {
+            val jobs = mutableListOf<Pair<String, List<String>>>()
+            fun forAuthors(authors: List<String>, relays: List<String>) {
+                if (relays.isEmpty()) return
+                for (chunk in authors.chunked(AUTHOR_CHUNK)) {
+                    jobs += filter(PodcastDiscoveryKind.LISTS, authors = chunk, limit = 500) to relays
+                    jobs += filter(listOf(PodcastDiscoveryKind.NOTE), authors = chunk, k = PODCAST_TAG_KINDS, limit = 500) to relays
+                    jobs += filter(
+                        listOf(PodcastDiscoveryKind.RECEIPT), boosters = chunk, k = PODCAST_TAG_KINDS,
+                        since = now - PodcastBoosts.WINDOW_S, limit = 500,
+                    ) to relays
+                }
+            }
+            forAuthors(follows, readRelays)
+            for ((relay, authors) in outbox) forAuthors(authors, listOf(relay))
+            // Hop 2: anyone, judged by the gate afterwards.
+            if (readRelays.isNotEmpty()) {
+                jobs += filter(PodcastDiscoveryKind.LISTS, limit = 300) to readRelays
+                jobs += filter(listOf(PodcastDiscoveryKind.NOTE), k = PODCAST_TAG_KINDS, limit = 500) to readRelays
+            }
+            return jobs
+        }
+
+        /** A REQ filter as JSON. [boosters]: the `#P` tag (a zap receipt's sender). */
+        fun filter(
+            kinds: List<Int>,
+            authors: List<String>? = null,
+            k: List<String>? = null,
+            limit: Int,
+            boosters: List<String>? = null,
+            since: Long? = null,
+        ): String =
             buildString {
                 append("{\"kinds\":[").append(kinds.joinToString(",")).append(']')
                 if (authors != null) append(",\"authors\":[").append(authors.joinToString(",") { "\"$it\"" }).append(']')
+                if (boosters != null) append(",\"#P\":[").append(boosters.joinToString(",") { "\"$it\"" }).append(']')
                 if (k != null) append(",\"#k\":[").append(k.joinToString(",") { "\"$it\"" }).append(']')
+                if (since != null) append(",\"since\":").append(since)
                 append(",\"limit\":").append(limit).append('}')
             }
 

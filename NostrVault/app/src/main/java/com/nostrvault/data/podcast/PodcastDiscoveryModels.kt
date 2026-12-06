@@ -28,6 +28,8 @@ object PodcastDiscoveryKind {
     const val FAVORITES = 10054
     /** NIP-F4 show metadata, signed by the show's own key. */
     const val NATIVE_SHOW = 10154
+    /** NIP-57 zap receipt: a podcast boost when it carries NIP-73 tags ([PodcastBoosts]). */
+    const val RECEIPT = 9735
     /** podstr episode. xray reuses 30054 for assessments, so only an event with an `audio` tag counts. */
     const val PODSTR_EPISODE = 30054
 
@@ -135,6 +137,8 @@ data class PodcastDiscoveryResult(
     val feeds: List<DiscoveredPodcastFeed> = emptyList(),
     val shows: List<DiscoveredNostrShow> = emptyList(),
     val mentions: List<PodcastMention> = emptyList(),
+    /** "Boosted by people you follow" ([PodcastBoosts]), most boosters first. */
+    val boosted: List<PodcastBoostRow> = emptyList(),
 ) {
-    val isEmpty: Boolean get() = feeds.isEmpty() && shows.isEmpty() && mentions.isEmpty()
+    val isEmpty: Boolean get() = feeds.isEmpty() && shows.isEmpty() && mentions.isEmpty() && boosted.isEmpty()
 }
