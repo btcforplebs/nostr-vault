@@ -2,7 +2,7 @@
 // NostrTrackTest, the per-author relay plan, blocks and mutes, and the profile Music tab.
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { followsSongs, latestSongs, musicRelayPlan, parseSong, personSongs, seconds, songItem, visibleSongs, withoutWavlake } from "../src/readers/nostr-music.js"
+import { MUSIC_FALLBACK_RELAY, SONG_PAGE, followsSongs, latestSongs, musicRelayPlan, parseSong, personSongs, seconds, songItem, visibleSongs, withoutWavlake } from "../src/readers/nostr-music.js"
 import { muteSet } from "../src/net/blocks.js"
 import { visibleTabs, isNoteTab } from "../src/net/profile-tabs.js"
 
@@ -80,7 +80,7 @@ test("follows' songs are asked per relay for that relay's authors only, others' 
   const asked = []
   const query = async (urls, f) => { asked.push([urls[0], f.authors]); return [ev(blossom, { pubkey: f.authors[0] }), ev(blossom, { pubkey: "stranger", id: "s" })] }
   const songs = await followsSongs({ follows: ["a"], readRelays: ["wss://relay.primal.net"], query, fetchLists: async () => new Map() })
-  assert.deepEqual(asked, [["wss://relay.primal.net", ["a"]]])
+  assert.deepEqual(asked, [["wss://relay.primal.net", ["a"]]], "a follow with songs on their own relays is not asked elsewhere")
   assert.deepEqual(songs.map(s => s.pubkey), ["a"])
   assert.equal(songItem(songs[0]).source.kind, "nostrTrack")
 })
@@ -111,4 +111,34 @@ test("an album plays in track_number order, kept where its newest song falls", (
   assert.deepEqual(latestSongs(songs).map(s => s.d), ["t1", "t2", "t3", "d2t1", "solo"])
   assert.equal(song("x", "07/12", 1).trackNumber, 7)
   assert.equal(song("y", "0", 1).trackNumber, null)
+})
+
+// gruuv fit (RESEARCH NV_GRUUV_FIT_2026_12_05): the 500 cap and gruuv's relay as a fallback.
+test("a bulk uploader no longer crowds the others out: full pages are read back with until", async () => {
+  const bulk = Array.from({ length: SONG_PAGE + 40 }, (_, i) => ev([["d", `b${i}`], ["title", `B${i}`], ["url", `https://e.com/b${i}.mp3`]], { pubkey: "bulk", id: `b${i}`, created_at: 10_000 - i }))
+  const quiet = ev([["d", "q"], ["title", "Quiet"], ["url", "https://e.com/q.mp3"]], { pubkey: "quiet", id: "q", created_at: 5 })
+  const all = [...bulk, quiet]
+  const filters = []
+  const query = async (urls, f) => {
+    filters.push(f)
+    return all.filter(e => f.authors.includes(e.pubkey) && (!f.until || e.created_at <= f.until)).slice(0, f.limit)
+  }
+  const songs = await followsSongs({ follows: ["bulk", "quiet"], readRelays: ["wss://relay.primal.net"], query, fetchLists: async () => new Map() })
+  assert.equal(songs.length, SONG_PAGE + 41)
+  assert.ok(songs.some(s => s.pubkey === "quiet"), "the quiet follow's song shows")
+  assert.equal(filters.length, 2, "one more page, which comes back short")
+  assert.equal(filters[1].until, 10_000 - (SONG_PAGE - 1))
+})
+
+test("a follow with no songs on their own relays is asked on gruuv's relay, by author only", async () => {
+  const asked = []
+  const query = async (urls, f) => {
+    asked.push([urls[0], f.authors, Object.keys(f).sort().join(",")])
+    if (urls[0] !== MUSIC_FALLBACK_RELAY) return [ev(blossom, { pubkey: "a" })]
+    return [ev([["d", "w"], ["title", "Weev"], ["url", "https://e.com/w.mp3"]], { pubkey: "weev", id: "w" }), ev(blossom, { pubkey: "stranger", id: "s" })]
+  }
+  const songs = await followsSongs({ follows: ["a", "weev"], readRelays: ["wss://relay.primal.net"], query, fetchLists: async () => new Map() })
+  assert.deepEqual(asked.filter(a => a[0] === MUSIC_FALLBACK_RELAY).map(a => a[1]), [["weev"]])
+  assert.ok(asked.every(a => a[2] === "authors,kinds,limit"), "never an ask without authors")
+  assert.deepEqual(songs.map(s => s.pubkey).sort(), ["a", "weev"])
 })

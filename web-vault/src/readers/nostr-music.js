@@ -126,6 +126,31 @@ export function musicRelayPlan(authors, lists, readRelays) {
   return new Map([...out].map(([u, s]) => [u, [...s].sort()]))
 }
 
+export const SONG_PAGE = 500
+const MAX_PAGES = 8
+const CHUNK = 300
+/** Follows whose own relays have no songs are also asked here (gruuv's home relay; most of their uploads live on it). */
+export const MUSIC_FALLBACK_RELAY = "wss://drops.basspistol.org"
+
+/** Every song event `filter` matches on `url`, paged back with `until` while a page comes back full and brings new
+ *  events (a bulk uploader no longer fills the 500 slots everyone on that relay shares). At most MAX_PAGES. */
+export async function pagedSongs(url, filter, query) {
+  const seen = new Map()
+  let until
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const evs = await Promise.resolve(query([url], { ...filter, limit: SONG_PAGE, ...(until ? { until } : {}) }, { maxWait: 8000 })).catch(() => [])
+    let fresh = 0, oldest = Infinity
+    for (const e of evs ?? []) {
+      if (!e?.id) continue
+      if (!seen.has(e.id)) { seen.set(e.id, e); fresh++ }
+      if (Number.isFinite(e.created_at)) oldest = Math.min(oldest, e.created_at)
+    }
+    if ((evs?.length ?? 0) < SONG_PAGE || !fresh || !Number.isFinite(oldest)) break
+    until = oldest
+  }
+  return [...seen.values()]
+}
+
 /** Your follows' songs. `query`/`fetchLists` are for tests. -> songs, newest first (unfiltered: blocks and mutes are
  *  applied when drawing, so a new block doesn't refetch) */
 export async function followsSongs({ vault, follows, readRelays, query = (r, f, o) => pool.querySync(r, f, o), fetchLists = followOutboxes }) {
@@ -133,12 +158,18 @@ export async function followsSongs({ vault, follows, readRelays, query = (r, f, 
   if (!authors.length) return []
   const lists = await Promise.resolve(fetchLists({ vault, follows: authors, relays: readRelays })).catch(() => new Map())
   const plan = musicRelayPlan(authors, lists ?? new Map(), readRelays)
-  const asks = []
-  for (const [url, pks] of plan) for (let i = 0; i < pks.length; i += 300) {
-    asks.push(Promise.resolve(query([url], { kinds: SONG_KINDS, authors: pks.slice(i, i + 300), limit: 500 }, { maxWait: 8000 })).catch(() => []))
+  const ask = async (url, pks) => {
+    const asks = []
+    for (let i = 0; i < pks.length; i += CHUNK) asks.push(pagedSongs(url, { kinds: SONG_KINDS, authors: pks.slice(i, i + CHUNK) }, query))
+    return (await Promise.all(asks)).flat()
   }
-  const evs = (await Promise.all(asks)).flat()
-  return latestSongs(evs.filter(e => authors.includes(e?.pubkey)).map(parseSong).filter(Boolean))
+  const mine = new Set(authors)
+  const evs = (await Promise.all([...plan].map(([url, pks]) => ask(url, pks)))).flat().filter(e => mine.has(e?.pubkey))
+  // Follows with nothing on their own relays: ask gruuv's relay for those authors only (never the whole catalogue).
+  const found = new Set(evs.map(e => e.pubkey))
+  const missing = authors.filter(pk => !found.has(pk))
+  if (missing.length && !plan.has(MUSIC_FALLBACK_RELAY)) evs.push(...(await ask(MUSIC_FALLBACK_RELAY, missing)).filter(e => mine.has(e?.pubkey)))
+  return latestSongs(evs.map(parseSong).filter(Boolean))
 }
 
 /** One person's songs (the profile Music tab): their write relays and yours. */
