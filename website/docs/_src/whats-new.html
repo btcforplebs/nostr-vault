@@ -7,7 +7,7 @@
   "eyebrow": "Help",
   "h1": "What's new in <span>Nostr Vault</span>",
   "lede": "Release notes for every app, newest first, with the platforms each change is on.",
-  "description": "Nostr Vault release notes for iPhone, iPad, Mac, Android, the web and Linux, from 3.3.2 back to the 2.7.2 builds, with what changed on each platform.",
+  "description": "Nostr Vault release notes for iPhone, iPad, Mac, Android, the web and Linux, from 3.3.3 back to the 2.7.2 builds, with what changed on each platform.",
   "labels": {
     "ios": ["Join a group", "Create a group", "Join with code", "Request to join", "Share group", "Direct", "Groups", "Active recently", "Voice room", "Message Requests", "Carded", "Uncarded", "Follower Counts from Vertex", "Sign in now", "Relay settings", "Podcasts", "Leave the mesh?", "Open Links in Nostr Vault", "Your Devices", "Back to your web", "Build your wider network", "Show message text", "Save", "Link a device", "Copy from my other vault", "Look up and back up my lists", "Catch Up", "Underrated", "Import media", "Live now", "On this day", "Your space", "Edit rail", "Picture in Picture", "Delete Account", "Leave Nostr Forever", "Bookmark", "Bookmarks", "Requests", "Hide Nostr Vault logo on posts", "Save for later", "Send privately", "Create an account", "Bring an account", "Add a comment (optional)", "Plebs vs Zombies", "Preview", "Edit", "Mesh", "Desktop vault · full history", "Sync now", "Open in Fanfares", "Already unlocked?", "Save", "Delete from media servers", "Delete everywhere", "Share as a note", "No signing key", "Private block", "Block Someone", "Block privately", "Public", "Private", "Nuclear unfollow", "Show list", "Are you sure?", "Backup saved ✓", "Zapped", "Sending…", "Not sent", "Try again", "Dark", "Light", "Accent", "In your vault", "Relay details", "Photo not found", "Outside your web", "Blocked", "Reach", "Your web", "Your web + a few one hop out", "Sent, waiting for your wallet", "Zap…", "Remove", "New Message", "Your old sets", "Find emoji sets", "Add Genmoji", "Make Genmoji", "Copy", "Share", "Appearance", "Mesh settings", "Desktop Vaults", "Pull", "Why?", "Only you", "1 hop", "2 hops", "Show a code for another device", "Who told you about Nostr Vault?", "Pay in wallet app", "Audio"],
     "mac": ["Open Nostr Vault", "New Note", "Open Links in Nostr Vault", "Show message text", "Your Devices", "Mesh", "Desktop vault · full history", "Open in Fanfares", "Already unlocked?", "Private block", "Block Someone", "Block privately", "Public", "Private", "Nuclear unfollow", "Show list", "Are you sure?", "Backup saved ✓", "Zapped", "Sending…", "Not sent", "Try again", "Dark", "Light", "Accent", "In your vault", "Relay details", "Photo not found", "Outside your web", "Blocked", "Reach", "Your web", "Your web + a few one hop out", "Sent, waiting for your wallet", "Zap…", "Remove", "Appearance", "Mesh settings", "Desktop Vaults", "Run in background", "Pay in wallet app"],
@@ -16,6 +16,26 @@
   }
 }
 -->
+
+<section id="v3-3-3">
+<p class="eyebrow">Linux 3.3.3</p>
+<h2>3.3.3</h2>
+<ul>
+    <li><strong>No more blank window from fonts.</strong> On some computers the window stayed empty because WebKit got
+        stuck on the fonts: a damaged font cache, or so many fonts that listing them took minutes. The window now
+        keeps its own font cache, so a damaged one in <code>~/.cache/fontconfig</code> can't stop it (your own cache is
+        never changed). A page that still spins gets one more try with a small set of the window's own fonts, kept
+        once it works. See <a class="inline" href="/docs/start/linux/#desktop">On a desktop: the window</a>.</li>
+    <li><strong>Voice rooms from the window.</strong> The window can use your microphone for the vault's own pages.
+        Its web view has no WebRTC yet, so <strong>Join</strong> in a voice room opens the group in your web browser.
+        See <a class="inline" href="/docs/voice-rooms/#known">Voice rooms</a>.</li>
+    <li><strong>The latest web app.</strong> The window and <code>http://&lt;machine&gt;:8080/</code> carry the
+        newest web app, with everything in the <a class="inline" href="#v3-3-2">3.3.2 notes</a> for the web.</li>
+</ul>
+<p>Get it from the <a class="inline" href="https://github.com/btcforplebs/nostr-vault/releases/tag/v3.3.3-linux">v3.3.3-linux
+    release</a>. If the window was blank before, install the package, then log out and back in (or run
+    <code>pkill -f nostr-vault-desktop</code>) before you open it again.</p>
+</section>
 
 <section id="v3-3-2">
 <p class="eyebrow">Android 3.3.2 (141) &middot; the web &middot; iPhone, iPad and Mac 3.3.2 (92) in the TestFlight beta</p>
