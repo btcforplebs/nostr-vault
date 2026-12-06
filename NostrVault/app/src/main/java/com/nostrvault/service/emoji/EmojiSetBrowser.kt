@@ -99,7 +99,7 @@ class EmojiSetBrowser @Inject constructor(
         coroutineScope {
             relays.map { url ->
                 launch(Dispatchers.IO) {
-                    val client = WebSocketClient(url = url, scope = this, autoReconnect = false)
+                    val client = WebSocketClient(url = url, scope = this, autoReconnect = false, answersAuth = true)
                     try {
                         withTimeoutOrNull(TIMEOUT_MS) {
                             val subId = "emojisets-${UUID.randomUUID().toString().take(6)}"

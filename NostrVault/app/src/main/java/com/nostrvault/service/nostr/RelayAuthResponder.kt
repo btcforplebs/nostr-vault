@@ -143,6 +143,13 @@ class RelayAuthLink internal constructor(val url: String, private val send: (Str
     private var connection = 0
     private var account = ""
 
+    /**
+     * Told when this socket's sign-in ends: true after the refused frames
+     * were sent again, false when it gave up or never signed. The client
+     * hands a CLOSED it held back ([awaitsRetry]) to its readers on false.
+     */
+    @Volatile var onSettled: ((resent: Boolean) -> Unit)? = null
+
     @Synchronized fun newSocket() {
         state = RelayAuthState()
         connection++
@@ -205,13 +212,19 @@ class RelayAuthLink internal constructor(val url: String, private val send: (Str
                     // never writes a give-up: it goes back to Idle and stays quiet.
                     if (p == null || who.isEmpty() || p.account != who) {
                         synchronized(this@RelayAuthLink) { if (conn == connection) state.signAborted() }
+                        onSettled?.invoke(false)
                         return@launch
                     }
                     val signed = runCatching { p.sign(url, step.challenge, who, silent) }.getOrNull()
                     val next = synchronized(this@RelayAuthLink) {
                         if (conn != connection) return@launch
-                        if (signed == null && p.account != who) { state.signAborted(); return@launch }
-                        if (signed == null) state.signFailed() else { state.authSent(signed.first); null }
+                        if (signed == null && p.account != who) { state.signAborted(); null }
+                        else if (signed == null) state.signFailed() else { state.authSent(signed.first); null }
+                    }
+                    if (signed == null && next !is RelayAuthState.Step.GiveUp) {
+                        // Aborted (the account changed): nothing more will come for a held CLOSED.
+                        onSettled?.invoke(false)
+                        return@launch
                     }
                     if (next != null) apply(next, conn, silent) else send("[\"AUTH\",${signed!!.second}]")
                 }
@@ -220,11 +233,13 @@ class RelayAuthLink internal constructor(val url: String, private val send: (Str
                 RelayStatusRecorder.signedIn(url)
                 Log.d(TAG, "Signed in to $url: sending ${step.frames.size} refused frame(s) again")
                 step.frames.forEach { send(it) }
+                onSettled?.invoke(true)
             }
             is RelayAuthState.Step.GiveUp -> {
                 if (step.byRelay) RelayStatusRecorder.signInRefused(url, step.why)
                 Log.d(TAG, "Sign-in to $url given up: ${step.why}")
                 RelayAuthResponder.giveUp(synchronized(this) { account }, url)
+                onSettled?.invoke(false)
             }
         }
     }

@@ -71,6 +71,13 @@ class LookupSocketPool(
         /** Longer than any lookup window, so a scroll keeps reusing the socket. */
         const val IDLE_MS = 20_000L
         const val COOLDOWN_MS = 120_000L
+        /**
+         * How long a post waits past its timeout while its socket is still
+         * signing in for it (NIP-42): Amber's approval screen allows 120 s,
+         * a bunker 90 s. Without it a slow signature lost the post at 10 s.
+         */
+        const val AUTH_HOLD_MS = 120_000L
+        private const val AUTH_POLL_MS = 250L
         /** Same cap the per-lookup sockets had; past it, lookups to new relays are skipped. */
         const val MAX_SOCKETS = 32
 
@@ -258,17 +265,34 @@ class LookupSocketPool(
             if (joined != null) null else register(url, sub, wire = eventId, overCap = true) { frame }
         }
         joined?.let { first ->
-            withTimeoutOrNull(timeoutMs) { first.done.await() }
+            val firstEntry = synchronized(lock) { entries[relayKey(url)] }
+            awaitPost(firstEntry?.connection, first, timeoutMs)
             return first.reply ?: (false to "it didn't answer")
         }
         entry ?: return false to "relay unavailable"
         var outcome = Outcome.TIMEOUT
         try {
-            outcome = withTimeoutOrNull(timeoutMs) { sub.done.await() } ?: Outcome.TIMEOUT
+            outcome = awaitPost(entry.connection, sub, timeoutMs) ?: Outcome.TIMEOUT
         } finally {
             synchronized(lock) { unregister(entry, sub, sendClose = false) }
         }
         return sub.reply ?: (false to if (outcome == Outcome.FAILED) "connection failed" else "it didn't answer")
+    }
+
+    /**
+     * [sub]'s answer within [timeoutMs], or later while [connection] is still
+     * signing in to send it again ([RelayConnection.awaitsAuthRetry]), up to
+     * [AUTH_HOLD_MS] more; null when neither came.
+     */
+    private suspend fun awaitPost(connection: RelayConnection?, sub: Sub, timeoutMs: Long): Outcome? {
+        withTimeoutOrNull(timeoutMs) { sub.done.await() }?.let { return it }
+        if (connection == null) return null
+        return withTimeoutOrNull(AUTH_HOLD_MS) {
+            while (connection.awaitsAuthRetry(sub.wireId)) {
+                withTimeoutOrNull(AUTH_POLL_MS) { sub.done.await() }?.let { return@withTimeoutOrNull it }
+            }
+            null
+        }
     }
 
     /** Close every pooled socket (account switch, app teardown). Cooldowns are kept. */

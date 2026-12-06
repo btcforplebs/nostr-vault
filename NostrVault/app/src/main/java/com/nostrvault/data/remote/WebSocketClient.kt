@@ -5,6 +5,7 @@ import com.nostrvault.BuildConfig
 import com.nostrvault.relay.RelayBlocklist
 import com.nostrvault.service.RelayAuthLink
 import com.nostrvault.service.RelayAuthResponder
+import com.nostrvault.service.RelayAuthState
 import com.nostrvault.service.RelayStatusRecorder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -60,8 +61,13 @@ class WebSocketClient(
     private val keepUpInBackground: Boolean = false,
     /**
      * Answer the relay's NIP-42 AUTH on this socket ([RelayAuthResponder]):
-     * the feed's and the post/lookup pool's sockets. The DM and Vault sockets
-     * sign in on their own and leave this off.
+     * the feed's, the post/lookup pool's, the live DM socket and the other
+     * read sockets (threads, profiles, hashtags, reels, zaps...). The DM
+     * read pass and the Vault sockets sign in on their own and leave this off.
+     * While the socket signs in, a `CLOSED "auth-required:"` for a REQ it
+     * will send again is held back from [messages], so a reader that ends
+     * at CLOSED waits for the resend's answer; it is passed on if the
+     * sign-in gives up ([heldClosed]).
      */
     answersAuth: Boolean = false,
 ) : RelayConnection {
@@ -250,6 +256,27 @@ class WebSocketClient(
 
     private val auth: RelayAuthLink? = if (answersAuth) RelayAuthResponder.link(url, ::send) else null
 
+    /** CLOSED frames held back while this socket signs in, by sub id; see [answersAuth]. */
+    private val heldClosed = LinkedHashMap<String, String>()
+
+    init {
+        auth?.onSettled = { resent ->
+            val release = synchronized(heldClosed) { heldClosed.values.toList().also { heldClosed.clear() } }
+            // Resent: the REQs' new answers come from the relay. Gave up: the readers get the refusal.
+            if (!resent) release.forEach { _messages.tryEmit(it) }
+        }
+    }
+
+    /** True when [text] is a CLOSED this socket holds back until its sign-in settles. */
+    private fun holdsClosed(text: String): Boolean {
+        val link = auth ?: return false
+        if (!text.startsWith("[\"CLOSED\"")) return false
+        val id = RelayAuthState.secondString(text) ?: return false
+        return synchronized(heldClosed) {
+            link.awaitsRetry(id).also { if (it) heldClosed[id] = text }
+        }
+    }
+
     /** What this client last told [RelayStatusRecorder]: a dial under way, a socket open. */
     private val statusDialing = java.util.concurrent.atomic.AtomicBoolean(false)
     private val statusOpen = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -427,6 +454,7 @@ class WebSocketClient(
             // A fresh NIP-42 state per socket, from the dial: OkHttp queues
             // frames sent before the handshake, and they ride this socket.
             auth?.newSocket()
+            synchronized(heldClosed) { heldClosed.clear() }
             // Callbacks take socketLock in isCurrent/release, so none can run
             // before this assignment lands.
             webSocket = http.newWebSocket(request, object : WebSocketListener() {
@@ -462,6 +490,7 @@ class WebSocketClient(
                 RelayStatusRecorder.frame(url, text)
                 // Before the collectors: the pool asks [awaitsAuthRetry] when it reads this frame.
                 auth?.receive(text)
+                if (holdsClosed(text)) return
                 _messages.tryEmit(text)
             }
 

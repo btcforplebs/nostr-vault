@@ -354,7 +354,7 @@ abstract class HashtagNotesViewModel(
         }.toString()
 
         for (url in relays) {
-            val client = WebSocketClient(url, viewModelScope)
+            val client = WebSocketClient(url, viewModelScope, answersAuth = true)
             clients += client
             jobs += viewModelScope.launch(Dispatchers.Default) {
                 client.messages.collect { raw -> onMessage(raw, subId, gen, blocked, wantedAuthors, wantedTags) }
@@ -457,7 +457,7 @@ abstract class HashtagNotesViewModel(
             viewModelScope.launch { if (thisPage == page) stopPage() }
         }
         for (url in context.relays) {
-            val client = WebSocketClient(url, viewModelScope)
+            val client = WebSocketClient(url, viewModelScope, answersAuth = true)
             pageClients += client
             pageJobs += viewModelScope.launch(Dispatchers.Default) {
                 client.messages.collect { raw ->
@@ -532,7 +532,7 @@ abstract class HashtagNotesViewModel(
                 for (url in relays) {
                     // Big buffer: a responder lookup can return thousands of frames,
                     // and a dropped EOSE would hold it to the timeout.
-                    val client = WebSocketClient(url, viewModelScope, autoReconnect = false, messageBuffer = 4096)
+                    val client = WebSocketClient(url, viewModelScope, autoReconnect = false, messageBuffer = 4096, answersAuth = true)
                     clients += client
                     lookupJobs += launch(Dispatchers.Default) {
                         client.messages.collect { raw ->

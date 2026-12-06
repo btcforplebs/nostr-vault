@@ -201,7 +201,7 @@ class MarketplaceFeedService @Inject constructor(
 
         job = scope.launch {
             for (url in RELAYS) {
-                val client = WebSocketClient(url, scope)
+                val client = WebSocketClient(url, scope, answersAuth = true)
                 clients.add(client)
                 launch {
                     client.messages.collect { raw ->
