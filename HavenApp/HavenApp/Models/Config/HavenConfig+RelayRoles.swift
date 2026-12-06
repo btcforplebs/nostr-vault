@@ -128,6 +128,14 @@ extension HavenConfig {
         return relays.isEmpty ? Self.fallbackWriteRelays : relays
     }
 
+    /// The write relays a show key lists in its public 10002: the broadcast
+    /// relays others can reach, never a Desktop Vault (`writeRelays` puts
+    /// those first). Falls back to `fallbackWriteRelays` when none is left.
+    var showRelayListWriteRelays: [String] {
+        let shown = Self.publicRelayListTags(ownRelays: [], read: [], write: blastrRelays).map { $0[1] }
+        return shown.isEmpty ? Self.fallbackWriteRelays : shown
+    }
+
     /// The owner's own relays others can reach: the Haven domain (unless it is
     /// this device only) and the Mac relay.
     var ownPublicRelays: [String] {
