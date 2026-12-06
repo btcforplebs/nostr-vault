@@ -267,10 +267,12 @@ extension RelayProcessManager {
         // whatever its date (Logen 11-14). Your own and your whitelisted
         // accounts' notes the catch-up stored, and the end of each round
         // (so a Vault tab entry's pull shows once it lands), count too.
-        // Reads coalesce while one runs.
+        // The notified events are read by id, the rest since the newest held,
+        // gathered over 2 s and not in the background (VaultStoreReadPlan:
+        // one whole read per trigger froze LogePhone on 12-05).
         if !batch.notifyMarkers.isEmpty || !batch.inboxActivityKinds.isEmpty || batch.vaultStoreChanged,
            state == .running {
-            NostrService.shared.readVaultFromStore()
+            NostrService.shared.readVaultAfterChange(notifiedIds: VaultStoreReadPlan.notifiedIds(batch.notifyMarkers))
         }
         // Each account's count in the account switcher.
         if let listRules {

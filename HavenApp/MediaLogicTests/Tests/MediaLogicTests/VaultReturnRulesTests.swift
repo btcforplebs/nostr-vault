@@ -69,7 +69,7 @@ final class VaultReturnRulesTests: XCTestCase {
     func testANotificationReadsTheStore() throws {
         let capture = try vaultAppSource("HavenApp/Services/Relay/RelayProcessManager+OutputCapture.swift")
         let markers = try XCTUnwrap(capture.range(of: "LocalNotificationService.shared.handle(marker)"))
-        let read = try XCTUnwrap(capture.range(of: "NostrService.shared.readVaultFromStore()", options: .backwards))
+        let read = try XCTUnwrap(capture.range(of: "NostrService.shared.readVaultAfterChange(notifiedIds:"))
         XCTAssertLessThan(markers.lowerBound, read.lowerBound)
         XCTAssertTrue(capture.contains("if !batch.notifyMarkers.isEmpty"))
     }
