@@ -23,7 +23,7 @@ import com.nostrvault.ui.theme.LocalNostrVaultColors
 
 /**
  * "From your follows" at the top of the Music tab (Audio plan B3): songs the people you follow posted on Nostr.
- * The newest few, with the rest a tap away; hidden while there are none. iOS: NostrMusicSection.swift.
+ * The newest few, with the rest a tap away; hidden while there are none. Their playlists follow (34139). iOS: NostrMusicSection.swift.
  */
 @Composable
 fun NostrMusicSection(actions: MusicActions, wavlakeIds: Set<String>) {
@@ -35,12 +35,24 @@ fun NostrMusicSection(actions: MusicActions, wavlakeIds: Set<String>) {
     val follows = actions.followedPubkeys()
     LaunchedEffect(follows.size, blocked, wavlakeIds) { model.load(follows, blocked, wavlakeIds) }
     LaunchedEffect(tracks) { model.loadProfiles(tracks.filter { it.artist == null }.map { it.pubkey }.distinct()) }
-    if (tracks.isEmpty()) return
+    Column(Modifier.fillMaxWidth()) {
+        if (tracks.isNotEmpty()) FollowsSongs(tracks, profiles, showsAll) { showsAll = it }
+        NostrPlaylistsSection(actions, tracks, profiles)
+    }
+}
+
+@Composable
+private fun FollowsSongs(
+    tracks: List<com.nostrvault.service.audio.NostrTrack>,
+    profiles: Map<String, com.nostrvault.data.model.FeedProfile>,
+    showsAll: Boolean,
+    setShowsAll: (Boolean) -> Unit,
+) {
     val shown = if (showsAll) tracks else tracks.take(SHORT_COUNT)
     Column(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.weight(1f)) { MusicSectionTitle("From your follows") }
-            if (tracks.size > SHORT_COUNT) TextButton(onClick = { showsAll = !showsAll }) {
+            if (tracks.size > SHORT_COUNT) TextButton(onClick = { setShowsAll(!showsAll) }) {
                 Text(if (showsAll) "Show less" else "Show all ${tracks.size}", color = LocalNostrVaultColors.current.primary,
                     fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             }
