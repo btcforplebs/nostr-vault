@@ -120,4 +120,14 @@ object ShowPublishFlow {
 
     /** The guid an edit keeps, or a new one for a new show. */
     fun guid(existing: String?): String = existing?.takeIf { it.isNotEmpty() } ?: PodcastEventBuilder.newGuid()
+
+    // ── Relay OKs ──
+
+    /** The write relays a show-key event waits on: wss:// only (the app's sends refuse others), no loopback, once each. */
+    fun okRelays(writeRelays: List<String>): List<String> = writeRelays.map { it.trim() }
+        .filter { it.startsWith("wss://") && !it.contains(' ') && !com.nostrvault.service.NostrService.isLoopbackRelay(it) }
+        .distinct()
+
+    /** True when at least one relay took an event of the [required] kind ([taken]: kind to relays that said `OK`). */
+    fun landed(taken: List<Pair<Int, Int>>, required: Int): Boolean = taken.any { it.first == required && it.second > 0 }
 }

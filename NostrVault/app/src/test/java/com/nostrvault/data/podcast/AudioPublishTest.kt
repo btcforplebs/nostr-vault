@@ -229,4 +229,17 @@ class AudioPublishTest {
         val d = show.copy(cohosts = listOf("c".repeat(64)))
         assertEquals(d, json.decodeFromString(PodcastEventBuilder.Show.serializer(), json.encodeToString(PodcastEventBuilder.Show.serializer(), d)))
     }
+
+    /** A show is out only once a relay said OK to its 10154 (Tod, F4 item 3); loopback and ws:// can't answer. */
+    @Test
+    fun showIsOutOnlyOnceARelayTookIt() {
+        assertEquals(
+            listOf("wss://relay.example", "wss://two.example"),
+            ShowPublishFlow.okRelays(listOf("wss://relay.example", " wss://relay.example ", "ws://10.0.2.2:10547", "wss://127.0.0.1:3355", "wss://two.example")),
+        )
+        assertTrue(ShowPublishFlow.landed(listOf(10154 to 1, 0 to 0), 10154))
+        assertFalse("only the profile landed", ShowPublishFlow.landed(listOf(10154 to 0, 0 to 2), 10154))
+        assertFalse("no relays at all", ShowPublishFlow.landed(emptyList(), 10154))
+        assertTrue(ShowPublishFlow.landed(listOf(54 to 1), 54))
+    }
 }

@@ -184,6 +184,7 @@ internal fun Field(value: String, label: String, single: Boolean = true, uri: Bo
 fun publishMessage(e: Throwable): String = when (e) {
     is PodcastPublisher.PublishError.ListUnread -> "Couldn't read your list of shows from your relays, so nothing was sent. Try again."
     is PodcastPublisher.PublishError.AsMeTaken -> "Your account already is a show, so nothing was sent. Give this one its own key."
+    is PodcastPublisher.PublishError.NotOnRelays -> "None of your relays took it, so it isn't out yet. Your details are kept; try again."
     is PodcastPublisher.PublishError.AccountChanged -> "The account changed. Nothing was sent."
     is PodcastPublisher.PublishError.Show -> when (val c = e.cause0) {
         is ShowSigner.SignError.AccountChanged -> "The account changed. Nothing was sent."
