@@ -28,6 +28,19 @@ test("the row holds three tabs; every other kind on show sits behind More, in or
   assert.deepEqual(ids(full.more), ["reposts", "tagged", "articles", "shop"])
 })
 
+test("someone with songs gets Music pinned in the row, in front of Replies; More keeps the rest in order", () => {
+  const ids = ts => ts.map(t => t.id)
+  const song = [{ id: "s" }]
+  const music = splitTabRow(visibleTabs([], [], false, song))
+  assert.deepEqual([ids(music.row), ids(music.more)], [["notes", "media", "music"], ["replies", "reposts", "tagged"]])
+  const full = splitTabRow(visibleTabs([article("a", 1, "t")], [{}], true, song))
+  assert.deepEqual([ids(full.row), ids(full.more)], [["notes", "media", "music"], ["replies", "reposts", "tagged", "articles", "shop"]])
+  // No songs: today's row, Music nowhere.
+  const none = splitTabRow(visibleTabs([], [], false, []))
+  assert.deepEqual(ids(none.row), ["notes", "media", "replies"])
+  assert.ok(!ids(none.more).includes("music"))
+})
+
 test("a repost goes to Reposts, and its media stays out of Media", () => {
   const pic = note("https://x.example/a.jpg", 5)
   const repost = finalizeEvent({ kind: 6, created_at: 9, tags: [["e", ID], ["p", pk]], content: JSON.stringify(note("https://x.example/b.jpg", 1)) }, sk)

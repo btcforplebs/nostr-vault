@@ -28,8 +28,15 @@ export const isNoteTab = id => id !== "articles" && id !== "shop" && id !== "mus
 /** Tabs drawn in the row itself; the rest open from its fourth, More, as a list (Logen 2026-11-27). */
 export const ROW_TABS = 3
 
-/** -> { row, more }: the first ROW_TABS of the tabs on show, and the rest, behind More. */
-export const splitTabRow = tabs => ({ row: tabs.slice(0, ROW_TABS), more: tabs.slice(ROW_TABS) })
+/** -> { row, more }: the first ROW_TABS of the tabs on show, and the rest, behind More. Someone with songs gets Music
+ *  pinned in the row's last slot, in front of Replies (Logen 2026-12-06, RESEARCH NV_PROFILE_MUSIC §4 A): Notes /
+ *  Media / Music, then More. Without songs the row is unchanged. */
+export function splitTabRow(tabs) {
+  const music = tabs.find(t => t.id === "music")
+  const rest = music ? tabs.filter(t => t !== music) : tabs
+  const row = rest.slice(0, music ? ROW_TABS - 1 : ROW_TABS)
+  return { row: music ? [...row, music] : row, more: rest.slice(row.length) }
+}
 
 /** The tabs on show: the late ones (Articles, Shop) only when the profile has some; Shop always on your own
  *  (`shopAlways`), as the iPhone's MyProfileView. */
