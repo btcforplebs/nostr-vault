@@ -170,6 +170,26 @@ class AudioPublishTest {
     }
 
     @Test
+    fun showRelayListNeverNamesPrivateHostsOrPlainWs() {
+        val relays = listOf(
+            "wss://192.168.1.20:4869", "wss://mac-mini.tail1234.ts.net", "ws://relay.example.com",
+            "wss://studio.local", "wss://10.0.0.5", "wss://relay.primal.net", "wss://relay.primal.net/",
+        )
+        val list = ShowPublishFlow.showTemplates(show, ShowPublishFlow.Signer.OWN_KEY, relays, emptyList())
+            .single { it.kind == 10002 }
+        assertEquals(listOf(listOf("r", "wss://relay.primal.net", "write")), list.tags)
+    }
+
+    @Test
+    fun showRelayListIsBuiltFromBroadcastRelaysNotDesktopVaults() {
+        // writeRelays puts every Desktop Vault host first; the show's public 10002 must not use it.
+        val src = java.io.File("src/main/java/com/nostrvault/service/podcast/PodcastPublisher.kt").readText()
+        val call = src.substringAfter("ShowPublishFlow.showTemplates(").substringBefore("\n")
+        assertFalse(call, "writeRelays" in call)
+        assertTrue(src.substringAfter("fun showRelays()").substringBefore("\n\n"), src.contains("config.value.blastrRelays"))
+    }
+
+    @Test
     fun asMeIsTheDefaultOnlyWhileTheSlotIsFree() {
         assertEquals(ShowPublishFlow.AsMeSlot.FREE, ShowPublishFlow.asMeSlot(false, 2))
         assertEquals(ShowPublishFlow.AsMeSlot.TAKEN, ShowPublishFlow.asMeSlot(true, 1))
