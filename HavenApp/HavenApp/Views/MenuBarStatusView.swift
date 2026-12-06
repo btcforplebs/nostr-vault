@@ -140,6 +140,8 @@ enum MacWindow {
         let type: String
         let id: String
         let npub: String?
+        /// What the alert carried, e.g. which group a group alert is from.
+        var carried: [String: String] = [:]
     }
 
     /// A main-window tab asked for from the Go menu. Parked like
