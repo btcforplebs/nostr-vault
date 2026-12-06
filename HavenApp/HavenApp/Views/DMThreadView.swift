@@ -16,6 +16,8 @@ struct DMThreadView: View {
     @StateObject private var dmService = DMService.shared
 
     @State private var messageInput: String = ""
+    /// The `@Name`s in the box, sent as nprofile (ChatMentionTokens).
+    @State private var mentions = ChatMentionTokens()
     @State private var isSending: Bool = false
     /// What a long send is doing (compressing, then sending a video), shown above the message box.
     @State private var sendStage: String?
@@ -301,8 +303,8 @@ struct DMThreadView: View {
                         .disabled(!canSend)
                     }
                     // @ suggests the people in this chat; a DM mention adds no p tag.
-                    .chatMentionSuggestions(text: $messageInput, members: DMRoom.members(counterpartyPubkey),
-                                            me: dmService.loadedAccountPubkey, relay: nil)
+                    .chatMentionSuggestions(text: $messageInput, tokens: $mentions, members: DMRoom.members(counterpartyPubkey),
+                                            me: dmService.loadedAccountPubkey)
                     .padding(.horizontal, 14)
                     .padding(.bottom, 14)
                     .padding(.top, 4)
@@ -529,7 +531,8 @@ struct DMThreadView: View {
         }
 
         isSending = true
-        let messageToSend = trimmed
+        // Each @Name picked from the strip goes out as nostr:nprofile1… (a DM adds no p tag).
+        let messageToSend = mentions.resolve(trimmed, relay: nil).content
         messageInput = ""
         tray.clearFailures()
         #if os(iOS)
@@ -539,7 +542,7 @@ struct DMThreadView: View {
         // again once that commit has landed, unless it's new typing.
         DispatchQueue.main.async {
             let leftover = messageInput.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !leftover.isEmpty && messageToSend.contains(leftover) {
+            if !leftover.isEmpty && trimmed.contains(leftover) {
                 messageInput = ""
             }
         }

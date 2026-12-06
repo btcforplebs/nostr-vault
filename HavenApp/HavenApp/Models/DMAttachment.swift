@@ -32,7 +32,12 @@ enum DMAttachment {
     /// out video links (DMs show them as videos; Live chat keeps them as text). A locked file link
     /// (DMFile, `#nv-dm=`) counts as a photo, or a video when its type says so, whatever its path (even without
     /// `withVideos`: its key must never show as text); the bubble opens it with its key.
-    static func split(_ content: String, withVideos: Bool = false) -> (text: String, images: [URL], videos: [URL]) {
+    ///
+    /// `types` (url → MIME, `ChatMediaTypes`) makes a link with no extension a photo (`image/*`) or a video
+    /// (`video/*`, with `withVideos`) too. A link wrapped in `<>`, `()` or `[]`, or followed by `,` `.` `!` `?` `;` `:`,
+    /// counts as the link inside.
+    static func split(_ content: String, withVideos: Bool = false,
+                      types: [String: String] = [:]) -> (text: String, images: [URL], videos: [URL]) {
         var images: [URL] = []
         var videos: [URL] = []
         let lines = content.components(separatedBy: "\n").compactMap { line -> String? in
@@ -45,11 +50,16 @@ enum DMAttachment {
                         if !videos.contains(url) { videos.append(url) }
                     } else if !images.contains(url) { images.append(url) }
                     removedAny = true
-                } else if let url = imageURL(String(word)) {
+                } else if let url = imageURL(trimmedLink(String(word))) {
                     if !images.contains(url) { images.append(url) }
                     removedAny = true
-                } else if withVideos, let url = mediaURL(String(word), extensions: SupportedMediaFormats.videoExtensions) {
+                } else if withVideos, let url = mediaURL(trimmedLink(String(word)), extensions: SupportedMediaFormats.videoExtensions) {
                     if !videos.contains(url) { videos.append(url) }
+                    removedAny = true
+                } else if let (url, isVideo) = typed(trimmedLink(String(word)), types: types), withVideos || !isVideo {
+                    if isVideo {
+                        if !videos.contains(url) { videos.append(url) }
+                    } else if !images.contains(url) { images.append(url) }
                     removedAny = true
                 } else {
                     kept.append(word)
@@ -61,6 +71,24 @@ enum DMAttachment {
         }
         guard !images.isEmpty || !videos.isEmpty else { return (content, [], []) }
         return (lines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines), images, videos)
+    }
+
+    /// A word without the brackets or sentence punctuation around a link.
+    static func trimmedLink(_ word: String) -> String {
+        var token = Substring(word.trimmingCharacters(in: .whitespacesAndNewlines))
+        while let first = token.first, "<([".contains(first) { token = token.dropFirst() }
+        while let last = token.last, ">)],.!?;:".contains(last) { token = token.dropLast() }
+        return String(token)
+    }
+
+    /// A link `types` names as a photo or video, as it is shown (`ChatMediaTypes.displayURL`).
+    private static func typed(_ token: String, types: [String: String]) -> (URL, Bool)? {
+        guard !types.isEmpty, let mime = types[token], let url = URL(string: token),
+              let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http", url.host?.isEmpty == false
+        else { return nil }
+        if mime.hasPrefix("image/") { return (ChatMediaTypes.displayURL(url, mime: mime), false) }
+        if mime.hasPrefix("video/") { return (ChatMediaTypes.displayURL(url, mime: mime), true) }
+        return nil
     }
 
     private static func imageURL(_ word: String) -> URL? {

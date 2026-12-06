@@ -2,15 +2,15 @@ import SwiftUI
 
 /// The `@` suggestion strip over a DM or group composer (ChatMentionQuery):
 /// type `@` and the chat's members show in one row; tap one and the `@word`
-/// becomes `nostr:nprofile1…`, which the bubble shows as their name.
-/// Only names already held are shown, as in the bubbles: nothing is fetched.
+/// becomes `@Name` (ChatMentionTokens), turned into `nostr:nprofile1…` at Send.
+/// It fetches nothing itself; the chat loads its members' names.
 struct ChatMentionSuggestions: ViewModifier {
     @Binding var text: String
+    /// The `@Name`s picked here, resolved by the chat's Send.
+    @Binding var tokens: ChatMentionTokens
     /// Everyone in the chat (yourself is left out).
     let members: [String]
     let me: String
-    /// The relay hint put in the nprofile (a group's relay); nil in a DM.
-    let relay: String?
     @EnvironmentObject private var nostrService: NostrService
     @State private var token: ChatMentionQuery.Token?
 
@@ -33,6 +33,7 @@ struct ChatMentionSuggestions: ViewModifier {
         }
         .onChange(of: text) { old, new in
             token = ChatMentionQuery.token(old: old, new: new)
+            if new.isEmpty { tokens.clear() }
         }
     }
 
@@ -65,14 +66,17 @@ struct ChatMentionSuggestions: ViewModifier {
     }
 
     private func pick(_ pubkey: String) {
-        guard let token, let next = ChatMentionQuery.insert(token, pubkey: pubkey, relay: relay, into: text) else { return }
+        guard let token else { return }
+        let label = tokens.label(name: nostrService.profiles[pubkey]?.bestName, pubkey: pubkey)
+        guard let next = ChatMentionQuery.insert(token, label: label, into: text) else { return }
         self.token = nil
         text = next
     }
 }
 
 extension View {
-    func chatMentionSuggestions(text: Binding<String>, members: [String], me: String, relay: String?) -> some View {
-        modifier(ChatMentionSuggestions(text: text, members: members, me: me, relay: relay))
+    func chatMentionSuggestions(text: Binding<String>, tokens: Binding<ChatMentionTokens>, members: [String],
+                                me: String) -> some View {
+        modifier(ChatMentionSuggestions(text: text, tokens: tokens, members: members, me: me))
     }
 }
