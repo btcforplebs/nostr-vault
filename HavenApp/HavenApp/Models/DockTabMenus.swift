@@ -94,3 +94,27 @@ enum WOTDockMenu {
         return TrustMap.Layer(rawValue: String(id.dropFirst(layerPrefix.count))).map(Pick.layer)
     }
 }
+
+// MARK: - Placement
+
+/// Where a thumb-centered dock menu sits across the screen (Messages and WoT,
+/// Logen 2026-12-06): its middle on the finger's x when it opens, slid back
+/// in so it keeps `margin` from both screen edges. A menu wider than the
+/// screen less its margins sits in the middle. Android and web match this
+/// with the same numbers (dp / CSS px).
+enum DockMenuPlacement {
+    /// Space kept between the menu and either screen edge.
+    static let margin: Double = 12
+
+    /// The menu's middle x, in the same coordinates as `fingerX` and the
+    /// screen edges.
+    static func centerX(fingerX: Double, menuWidth: Double,
+                        screenMinX: Double, screenMaxX: Double,
+                        margin: Double = DockMenuPlacement.margin) -> Double {
+        let half = menuWidth / 2
+        let low = screenMinX + margin + half
+        let high = screenMaxX - margin - half
+        guard low <= high else { return (screenMinX + screenMaxX) / 2 }
+        return min(max(fingerX, low), high)
+    }
+}
