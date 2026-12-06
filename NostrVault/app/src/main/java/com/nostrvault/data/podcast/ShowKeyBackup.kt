@@ -152,14 +152,25 @@ class ShowKeyBackup @Inject constructor(
             events += VaultSocket.queryAll(url, fields, { signAuth(url, it) }, timeoutMs = 8_000).orEmpty()
         }
         val seen = HashSet<String>()
-        val backups = ShowKeyRules.newestPerDTag(
+        val groups = ShowKeyRules.newestFirstPerDTag(
             events.filter { seen.add(it.id) && dTag(it)?.startsWith(ShowKeyRules.BACKUP_PREFIX) == true },
         ) { dTag(it).orEmpty() to it.createdAt }
-        if (backups.isEmpty()) return emptyList()
+        if (groups.isEmpty()) return emptyList()
         val listed = ownerListShows(o)
-        return backups.map { e ->
+        return groups.map { copies ->
+            // Newest first, keep the first copy that opens and holds its show's key (Tron on #3141): one corrupt or
+            // stale copy on one Vault must not hide an older good one.
+            var e = copies.first()
+            var payload: ShowKeyRules.BackupPayload? = null
+            for (copy in copies) {
+                if (copy.pubkey.lowercase() != o) continue
+                val p = payload(copy, o) ?: continue
+                if (keyPubkey(p) != ShowKeyRules.show(fromDTag = dTag(copy).orEmpty())) continue
+                e = copy
+                payload = p
+                break
+            }
             val d = dTag(e).orEmpty()
-            val payload = if (e.pubkey.lowercase() == o) payload(e, o) else null
             val verdict = ShowKeyRules.restoreVerdict(e.pubkey, o, d, payload?.let(::keyPubkey), listed)
             val show = ShowKeyRules.show(fromDTag = d).orEmpty()
             if (verdict is ShowKeyRules.RestoreVerdict.Refused) {

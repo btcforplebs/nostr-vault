@@ -20,6 +20,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.nostrvault.ui.screens.music.MusicBackButton
+import com.nostrvault.ui.screens.podcasts.publish.PodcastManageShowPage
+import com.nostrvault.ui.screens.podcasts.publish.PodcastNewEpisodePage
+import com.nostrvault.ui.screens.podcasts.publish.PodcastPublishViewModel
+import com.nostrvault.ui.screens.podcasts.publish.PodcastShowEditorPage
 import com.nostrvault.ui.theme.PrimaryText
 
 /**
@@ -30,6 +34,7 @@ import com.nostrvault.ui.theme.PrimaryText
 @Composable
 fun PodcastsTabScreen(onOpenProfile: (String) -> Unit, modifier: Modifier = Modifier) {
     val model: PodcastsViewModel = hiltViewModel()
+    val publish: PodcastPublishViewModel = hiltViewModel()
     val path by PodcastsTabState.path.collectAsState()
     val account by model.activeAccount.collectAsState()
     LaunchedEffect(account) { model.refreshStore() }
@@ -57,6 +62,10 @@ fun PodcastsTabScreen(onOpenProfile: (String) -> Unit, modifier: Modifier = Modi
                     Text("Add RSS link", color = PrimaryText, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                     PodcastAddFeedScreen(model)
                 }
+                PodcastsPage.NewShow -> PodcastShowEditorPage(null, publish, onBack = PodcastsTabState::back)
+                is PodcastsPage.EditShow -> PodcastShowEditorPage(page.show, publish, onBack = PodcastsTabState::back)
+                is PodcastsPage.ManageShow -> PodcastManageShowPage(page.show, publish, onBack = PodcastsTabState::back)
+                is PodcastsPage.NewEpisode -> PodcastNewEpisodePage(page.show, publish, onBack = PodcastsTabState::back)
             }
         }
     }

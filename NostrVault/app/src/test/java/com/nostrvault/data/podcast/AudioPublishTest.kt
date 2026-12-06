@@ -212,4 +212,20 @@ class AudioPublishTest {
         assertTrue(ShowPublishFlow.theftLine(2, "X")!!.contains("2 events"))
         assertEquals("kept", ShowPublishFlow.guid("kept"))
     }
+
+    @Test
+    fun editKeepsTheGuidReadBackFromTheShow() {
+        val t = PodcastEventBuilder.show(PodcastEventBuilder.Show(title = "S", owner = owner, guid = "kept-guid"))
+        val built = PodcastNostrShowBuilder.show(showKey, listOf(PodcastDiscoveryEvent("s", showKey, 1, t.kind, t.tags, t.content)))
+        assertEquals("kept-guid", built.guid)
+        assertEquals("kept-guid", ShowPublishFlow.guid(built.guid))
+        assertTrue(ShowPublishFlow.guid(null).isNotEmpty())
+    }
+
+    @Test
+    fun draftRoundTripsAsJson() {
+        val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+        val d = show.copy(cohosts = listOf("c".repeat(64)))
+        assertEquals(d, json.decodeFromString(PodcastEventBuilder.Show.serializer(), json.encodeToString(PodcastEventBuilder.Show.serializer(), d)))
+    }
 }

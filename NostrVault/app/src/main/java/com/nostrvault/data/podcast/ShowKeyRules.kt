@@ -104,6 +104,10 @@ object ShowKeyRules {
 
     fun backupDTag(show: String): String = BACKUP_PREFIX + show.lowercase()
 
+    /** Every copy per `d` tag, newest first, one list per tag. [key]: (d, created_at). */
+    fun <T> newestFirstPerDTag(events: List<T>, key: (T) -> Pair<String, Long>): List<List<T>> =
+        events.groupBy { key(it).first }.values.map { group -> group.sortedByDescending { key(it).second } }
+
     /** One event per `d` tag, the newest (the same backup can come back from several Vaults). [key]: (d, created_at). */
     fun <T> newestPerDTag(events: List<T>, key: (T) -> Pair<String, Long>): List<T> =
         events.groupBy { key(it).first }.values.map { group -> group.maxBy { key(it).second } }

@@ -19,6 +19,7 @@ object PodcastNostrShowBuilder {
                 summary = meta.value("description") ?: meta.content.ifEmpty { null },
                 imageUrl = meta.value("image"),
                 website = meta.value("website"),
+                guid = PodcastId.allInTags(meta.tags).map { it.first }.filterIsInstance<PodcastId.Show>().firstOrNull()?.guid,
                 hosts = claims.hosts,
                 claimedHosts = claims.claimed,
             )

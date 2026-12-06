@@ -79,6 +79,8 @@ data class DiscoveredNostrShow(
     val summary: String? = null,
     val imageUrl: String? = null,
     val website: String? = null,
+    /** The 10154's NIP-73 `podcast:guid`, kept on edit. */
+    val guid: String? = null,
     /** Hosts the show's 10154 names whose own 10064/10164 lists the show ([PodcastHostClaims]). */
     val hosts: List<String> = emptyList(),
     /** Hosts the 10154 names but whose own lists don't: shown as "claims host", never counted. */
