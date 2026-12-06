@@ -83,6 +83,7 @@ struct MacRail: View {
                                 }
                             }
                     }
+                    .messagesAnchor(.leading)
                     MacRailItem(title: "Profile", selected: selectedTab == .profile) { selectedTab = .profile } icon: {
                         // The live account picture: the zap flight lands here.
                         AvatarView(url: nostrService.profiles[activeHex]?.pictureURL, pubkey: activeHex, size: 22)

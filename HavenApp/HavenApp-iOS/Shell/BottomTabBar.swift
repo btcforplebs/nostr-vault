@@ -121,6 +121,7 @@ struct BottomTabBar: View {
         case "messages":
             tabItem(index: 1, title: "Messages", icon: RailSection.symbol("messages"),
                     hasRedBadge: messagesUnread) { messagesReselected() }
+                .messagesAnchor(.bottom)
         case "profile":
             // The account picture is on top of the rail; Profile is an icon here.
             tabItem(index: 2, title: "Profile", icon: RailSection.symbol("profile")) { profileReselected() }
