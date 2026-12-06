@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nostrvault.data.local.ConfigStore
 import com.nostrvault.data.model.FeedProfile
+import com.nostrvault.data.model.muteRulesForActiveAccount
 import com.nostrvault.relay.HavenBridge
 import com.nostrvault.service.NostrService
 import com.nostrvault.service.audio.NostrMusicRelayPlan
@@ -27,7 +28,7 @@ import javax.inject.Inject
 
 /**
  * "Listening now": your follows' music status (kind 30315 `d` music, gruuv fit item 5), read on their song relays
- * ([NostrMusicRelayPlan]), minus blocks and muted people. Re-read at most every 2 minutes. iOS: NostrNowPlayingSource.
+ * ([NostrMusicRelayPlan]), minus blocks and statuses the mute list hides (a muted word). Re-read at most every 2 minutes. iOS: NostrNowPlayingSource.
  */
 @HiltViewModel
 class NostrNowPlayingViewModel @Inject constructor(
@@ -75,7 +76,9 @@ class NostrNowPlayingViewModel @Inject constructor(
     }
 
     private fun publish(lowerBlocked: Set<String>) {
-        _listening.value = NostrNowPlaying.current(received, System.currentTimeMillis() / 1000).filter { it.pubkey !in lowerBlocked }
+        val mutes = configStore.config.value.muteRulesForActiveAccount()
+        _listening.value = NostrNowPlaying.current(received, System.currentTimeMillis() / 1000)
+            .filter { it.pubkey !in lowerBlocked && !mutes.hides(it.eventId, it.text, emptyList()) }
     }
 
     companion object {
