@@ -356,7 +356,7 @@ object CredentialStore {
      */
     fun wipeAll(): Boolean = try {
         val edit = prefs.edit()
-        for (key in prefs.all.keys) if (!key.startsWith(SHOW_KEY_PREFIX)) edit.remove(key)
+        for (key in com.nostrvault.data.podcast.ShowKeyRules.wipedByFactoryReset(prefs.all.keys)) edit.remove(key)
         edit.commit()
     } catch (e: Exception) {
         Log.e(TAG, "Failed to wipe the credential store: ${e.message}")
@@ -369,8 +369,6 @@ object CredentialStore {
     } catch (e: Exception) {
         emptySet()
     }
-
-    private const val SHOW_KEY_PREFIX = "show-key-"
 
     fun deleteMeshNsec(): Boolean =
         delete(MESH_IDENTITY)

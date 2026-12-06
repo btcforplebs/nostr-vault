@@ -90,6 +90,12 @@ object ShowKeyRules {
         return parts[1]
     }
 
+    /**
+     * The credential entries Factory Reset's wipe removes: everything except show keys (Tron S6). Pure, so the
+     * data-loss guard is tested (Tron L3 on #3141).
+     */
+    fun wipedByFactoryReset(entries: Collection<String>): List<String> = entries.filterNot { it.startsWith(STORE_PREFIX) }
+
     // ── Backup (§2c, Tron L2/M3) ──
 
     /** NIP-78 app data, owner-signed, NIP-44 owner→owner, on the owner's Vault `/private` relays only. */
@@ -97,6 +103,10 @@ object ShowKeyRules {
     const val BACKUP_PREFIX = "nv-show-key:"
 
     fun backupDTag(show: String): String = BACKUP_PREFIX + show.lowercase()
+
+    /** One event per `d` tag, the newest (the same backup can come back from several Vaults). [key]: (d, created_at). */
+    fun <T> newestPerDTag(events: List<T>, key: (T) -> Pair<String, Long>): List<T> =
+        events.groupBy { key(it).first }.values.map { group -> group.maxBy { key(it).second } }
 
     /** The show pubkey a backup's `d` tag names, or null when it isn't one. */
     fun show(fromDTag: String): String? {

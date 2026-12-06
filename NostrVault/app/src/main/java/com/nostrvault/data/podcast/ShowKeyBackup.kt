@@ -80,6 +80,9 @@ class ShowKeyBackup @Inject constructor(
         val sealed = encryptToSelf(plain, o) ?: throw BackupError.EncryptFailed()
         // Never publish anything that isn't ciphertext.
         if (sealed.isEmpty() || sealed.lowercase().contains("nsec1") || sealed.contains("\"nsec\"")) throw BackupError.EncryptFailed()
+        // The read-back proves the event is stored, not that it opens: check it does, so a signer that encrypted
+        // with another key can't make the show count as safe (Tron L1 on #3141).
+        if (decryptFromSelf(sealed, o) != plain) throw BackupError.EncryptFailed()
         val event = signBackup(sealed, ShowKeyRules.backupDTag(s), o) ?: throw BackupError.SignFailed()
 
         if (local != null) VaultSocket.publish(local, event, { signAuth(local, it) }, timeoutMs = 8_000)
@@ -139,10 +142,19 @@ class ShowKeyBackup @Inject constructor(
     suspend fun restore(owner: String): List<Restored> {
         val o = owner.lowercase()
         if (showSigner.activeOwner != o) return emptyList()
-        val local = localPrivateURL() ?: return emptyList()
-        val events = VaultSocket.queryAll(local, "\"kinds\":[${ShowKeyRules.BACKUP_KIND}],\"authors\":[\"$o\"]", { signAuth(local, it) })
-            ?: return emptyList()
-        val backups = events.filter { dTag(it)?.startsWith(ShowKeyRules.BACKUP_PREFIX) == true }
+        // This phone's /private, and every HTTPS Desktop Vault's: on a new phone (the lost-phone case M2 is for)
+        // this phone's /private is empty until pairing fills it, while the Desktop Vault already has the backup.
+        val fields = "\"kinds\":[${ShowKeyRules.BACKUP_KIND}],\"authors\":[\"$o\"]"
+        val events = ArrayList<NostrEvent>()
+        localPrivateURL()?.let { local -> events += VaultSocket.queryAll(local, fields, { signAuth(local, it) }).orEmpty() }
+        for (vault in otherVaults()) {
+            val url = vault.base.trimEnd('/') + PRIVATE_PATH
+            events += VaultSocket.queryAll(url, fields, { signAuth(url, it) }, timeoutMs = 8_000).orEmpty()
+        }
+        val seen = HashSet<String>()
+        val backups = ShowKeyRules.newestPerDTag(
+            events.filter { seen.add(it.id) && dTag(it)?.startsWith(ShowKeyRules.BACKUP_PREFIX) == true },
+        ) { dTag(it).orEmpty() to it.createdAt }
         if (backups.isEmpty()) return emptyList()
         val listed = ownerListShows(o)
         return backups.map { e ->

@@ -11,7 +11,8 @@ import kotlinx.serialization.json.Json
  * key was exported. None of it is secret. Apple twin: `ShowPublishLogStore`, `ShowKeySafetyStore`,
  * `ShowKeyExport.exported` (UserDefaults).
  *
- * Kept in prefs, so a Factory Reset clears it and the next publish waits for a fresh read-back or export: it errs safe.
+ * Factory Reset leaves this file, as it leaves the show keys themselves (Tron S6), so the two stay in step. Clearing
+ * app data clears both.
  */
 class ShowKeyState(private val prefs: SharedPreferences) {
     constructor(context: Context) : this(context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE))

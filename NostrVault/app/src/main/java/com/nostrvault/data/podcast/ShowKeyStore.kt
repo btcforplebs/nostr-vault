@@ -11,7 +11,8 @@ import com.nostrvault.data.local.CredentialStore
  *   lists, signs or backs up another's shows.
  * - A stored key is never overwritten with a different one, and nothing here deletes a key except [delete], which
  *   needs a finished export first. Removing a show from the owner's list, switching or removing accounts, and
- *   Factory Reset's [CredentialStore.wipeAll] leave these alone (Tron S6). Start fresh keeps the old store file.
+ *   Factory Reset's [CredentialStore.wipeAll] leave these alone ([ShowKeyRules.wipedByFactoryReset], Tron S6).
+ *   Start fresh keeps the old store file.
  *
  * Apple twin `ShowKeyStore.swift` (Keychain `com.havenapp.showkeys`).
  */
@@ -54,9 +55,12 @@ object ShowKeyStore {
     fun shows(owner: String, store: Backing = Credentials): List<String> =
         store.accounts().mapNotNull { ShowKeyRules.show(fromAccount = it, owner = owner) }.distinct().sorted()
 
-    /** The only way a show key leaves this phone: an explicit step after the user exported it. [exported] false refuses. */
-    fun delete(show: String, owner: String, exported: Boolean, store: Backing = Credentials): Boolean {
-        if (!exported) return false
+    /**
+     * The only way a show key leaves this phone: an explicit step after the user exported it. Reads the export mark
+     * itself ([exported], [ShowKeyState.exported] in the app), so a caller can't just say it was exported (Tron L4).
+     */
+    fun delete(show: String, owner: String, exported: (String, String) -> Boolean, store: Backing = Credentials): Boolean {
+        if (!exported(show, owner)) return false
         return store.remove(ShowKeyRules.storeAccount(owner, show))
     }
 }

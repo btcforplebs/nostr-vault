@@ -177,7 +177,7 @@ class ShowKeyRulesTest {
         assertEquals(ShowKeyStore.SaveResult.Saved, ShowKeyStore.save("11".repeat(32), show, owner, store))
         assertEquals(emptyList<String>(), ShowKeyStore.shows(other, store))
         assertNull(ShowKeyStore.secretHex(show, other, store))
-        assertTrue(ShowKeyStore.delete(show, other, exported = true, store = store))
+        assertTrue(ShowKeyStore.delete(show, other, exported = { _, _ -> true }, store = store))
         assertEquals("another owner's delete can't reach it", listOf(show), ShowKeyStore.shows(owner, store))
         assertEquals("11".repeat(32), ShowKeyStore.secretHex(show.uppercase(), owner.uppercase(), store))
         assertNull("a bare show entry belongs to no one", ShowKeyRules.show(fromAccount = "show-key-$show", owner = owner))
@@ -191,9 +191,9 @@ class ShowKeyRulesTest {
         assertEquals(ShowKeyStore.SaveResult.AlreadyHeld, ShowKeyStore.save("11".repeat(32), show, owner, store))
         assertEquals(ShowKeyStore.SaveResult.Conflict, ShowKeyStore.save("22".repeat(32), show, owner, store))
         assertEquals("11".repeat(32), ShowKeyStore.secretHex(show, owner, store))
-        assertFalse(ShowKeyStore.delete(show, owner, exported = false, store = store))
+        assertFalse(ShowKeyStore.delete(show, owner, exported = { _, _ -> false }, store = store))
         assertEquals(listOf(show), ShowKeyStore.shows(owner, store))
-        assertTrue(ShowKeyStore.delete(show, owner, exported = true, store = store))
+        assertTrue(ShowKeyStore.delete(show, owner, exported = { s, o -> s == show && o == owner }, store = store))
         assertEquals(emptyList<String>(), ShowKeyStore.shows(owner, store))
     }
 
@@ -202,12 +202,32 @@ class ShowKeyRulesTest {
     fun keysLiveInTheCredentialStoreAndSurviveFactoryReset() {
         val src = File("src/main/java/com/nostrvault/data/local/CredentialStore.kt").readText()
         val wipe = src.substringAfter("fun wipeAll()").substringBefore("} catch")
-        assertTrue("wipeAll keeps show keys", wipe.contains("startsWith(SHOW_KEY_PREFIX)"))
-        assertTrue(src.contains("SHOW_KEY_PREFIX = \"${ShowKeyRules.STORE_PREFIX}\""))
+        assertTrue("wipeAll removes only what wipedByFactoryReset names", wipe.contains("ShowKeyRules.wipedByFactoryReset(prefs.all.keys)"))
+        assertFalse("wipeAll must not clear() the whole store", wipe.contains(".clear()"))
         val store = File("src/main/java/com/nostrvault/data/podcast/ShowKeyStore.kt").readText()
         assertTrue(store.contains("CredentialStore.storeConfigSecret"))
         for (rules in listOf("backup_rules.xml", "data_extraction_rules.xml")) {
             assertFalse("no new pref file is included", File("src/main/res/xml/$rules").readText().contains("nv_show_keys"))
         }
+    }
+
+    /** Tron L3 on #3141: the S6 data-loss guard itself. */
+    @Test
+    fun factoryResetWipesEverythingButShowKeys() {
+        val entries = listOf(
+            "nsec-hex-$owner", "owner-key-password", "keychain-npub1x", "fips-mesh-nsec",
+            ShowKeyRules.storeAccount(owner, show), ShowKeyRules.storeAccount(other, show),
+        )
+        assertEquals(listOf("nsec-hex-$owner", "owner-key-password", "keychain-npub1x", "fips-mesh-nsec"),
+            ShowKeyRules.wipedByFactoryReset(entries))
+    }
+
+    @Test
+    fun restoreKeepsTheNewestBackupPerShowAcrossVaults() {
+        val d1 = ShowKeyRules.backupDTag(show)
+        val d2 = ShowKeyRules.backupDTag(other)
+        val events = listOf(Triple("old", d1, 1L), Triple("new", d1, 5L), Triple("same-new-from-desktop", d1, 3L), Triple("b", d2, 2L))
+        val kept = ShowKeyRules.newestPerDTag(events) { it.second to it.third }.map { it.first }.toSet()
+        assertEquals(setOf("new", "b"), kept)
     }
 }
