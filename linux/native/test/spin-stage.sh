@@ -104,7 +104,10 @@ sleep 3
 alive "$b" || alive "$i" || alive "$w" && no "strays: still running after the window started: $(for p in $b $i $w; do alive $p && echo $p; done | tr '\n' ' ')" \
   || ok "strays: the window ended them, the whole tree ($(grep -o 'ending .*' "$L" | head -1))"
 alive "$o" && ok "strays: another app's WebKit process ($o) is left alone" || no "strays: another app's WebKit process was ended"
-drawn "$OUT/$MODE-spin-2-reap.png" "$MODE: and the window draws" >/dev/null || true
+# Longer than drawn's usual 90 s: the window carries on a step whose cached copy spins, and a page that spins gets the
+# small font set step (nv_fonts.py, 45 s) before the fresh cache that fixes this one (Tod 2026-12-06: fonts first, as
+# for Guy's 780M).
+DRAWN_TRIES=50; drawn "$OUT/$MODE-spin-2-reap.png" "$MODE: and the window draws" >/dev/null || true; DRAWN_TRIES=30
 stop; unserve; kill "$o" 2>/dev/null
 
 # 2b. A running window's WebKit is never a stray (Tron, PR 2622 review): not when the window was started by its

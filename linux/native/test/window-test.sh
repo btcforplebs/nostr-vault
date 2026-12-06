@@ -129,16 +129,16 @@ start() { n=$1; shift; dbus-run-session -- "$@" >"$OUT/$MODE-$STAGE-$n.log" 2>&1
 stop() { kill "$APID" 2>/dev/null; pkill -u "$(id -u)" -f WebKitWebProcess 2>/dev/null; pkill -u "$(id -u)" -f nostr-vault-desktop 2>/dev/null; [ -n "${RUN:-}" ] && pkill -u "$(id -u)" -f "python3 -I $RUN/" 2>/dev/null; APID=""; sleep 2; }
 # (The last, only python3 -I $RUN/<copy> (sway's config is in $RUN too): a control copy that started itself over in another drawing mode is no longer a
 # child of its dbus-run-session, and its name doesn't say nostr-vault-desktop: left, it opened windows in later stages.)
-# drawn <png> <what> [<png before>]: up to 90 s for the window to draw something that isn't flat (and, given a
+# drawn <png> <what> [<png before>]: up to 90 s (DRAWN_TRIES x 3 s) for the window to draw something that isn't flat (and, given a
 # picture from before, isn't that picture: a dead view can keep showing its last frame).
 drawn() {
-  for i in $(seq 1 30); do
+  for i in $(seq 1 "${DRAWN_TRIES:-30}"); do
     sleep 3; shot "$1"; c=$(colours "$1")
     if [ "$c" -ge "$MIN_COLOURS" ] && { [ -z "${3:-}" ] || [ "$(pixels "$1")" != "$(pixels "$3")" ]; }; then
       ok "$2 ($c colours, after $((i*3)) s)"; return 0
     fi
   done
-  no "$2: still flat or unchanged after 90 s ($c colours)"; return 1
+  no "$2: still flat or unchanged after $(( ${DRAWN_TRIES:-30} * 3 )) s ($c colours)"; return 1
 }
 webproc() { pgrep -u "$(id -u)" -f WebKitWebProcess | head -1; }
 wenv() { [ -n "$1" ] && tr '\0' '\n' <"/proc/$1/environ" 2>/dev/null | sed -n "s/^$2=//p"; } # wenv <pid> <name>
