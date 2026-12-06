@@ -142,3 +142,46 @@ test("a follow with no songs on their own relays is asked on gruuv's relay, by a
   assert.ok(asked.every(a => a[2] === "authors,kinds,limit"), "never an ask without authors")
   assert.deepEqual(songs.map(s => s.pubkey).sort(), ["a", "weev"])
 })
+
+// Profile Music shelf (Logen 2026-12-06, RESEARCH NV_PROFILE_MUSIC §4 B): the person's 34139s, shaped like Henrik
+// Flyman's Sunami albums (each an ordered list of his own 36787s).
+const { latestPlaylists, parsePlaylist, personMusic, profileShelf } = await import("../src/readers/nostr-playlists.js")
+const H = "9c73236f".padEnd(64, "0"), X = "ab".repeat(32)
+const tune = (pk, d, title, extra = [], at = 50) => ({ kind: 36787, created_at: at, id: `${pk.slice(0, 2)}${d}${at}`, pubkey: pk, content: "",
+  tags: [["d", d], ["title", title], ["url", `https://e.com/${d}.mp3`], ...extra] })
+const album = (d, title, refs, { pubkey = H, at = 90 } = {}) => ({ kind: 34139, created_at: at, id: `al${d}${at}`, pubkey, content: "",
+  tags: [["d", d], ["title", title], ["image", `https://e.com/${d}.jpg`], ["alt", `Playlist: ${title}`], ["public", "true"], ...refs.map(r => ["a", r])] })
+const own = d => `36787:${H}:${d}`
+
+test("personMusic: their songs and their albums, in one go, strangers' events left out", async () => {
+  const asked = []
+  const query = async (urls, f) => {
+    asked.push(f.kinds)
+    if (f.kinds.includes(34139)) return [album("hem", "Hemtrakter", [own("norrland"), own("fjall")]), album("x", "Not his", [own("norrland")], { pubkey: X })]
+    return [tune(H, "fjall", "Fjäll", [], 60), tune(H, "norrland", "Norrland", [], 70), tune(X, "s", "Stranger")]
+  }
+  const { songs, lists } = await personMusic(H, ["wss://r", "wss://r"], { query })
+  assert.deepEqual(asked.map(k => k.join()).sort(), ["34139", "36787,31337"])
+  assert.deepEqual(songs.map(s => s.title), ["Norrland", "Fjäll"])
+  assert.deepEqual(lists.map(l => l.title), ["Hemtrakter"])
+  const shelf = profileShelf(lists, songs, H)
+  assert.equal(shelf.label, "Albums")
+  assert.deepEqual(shelf.lists[0].tracks.map(s => s.title), ["Norrland", "Fjäll"], "the album's own order, not newest first")
+})
+
+test("profileShelf: only their own songs; a list with none found is hidden; any foreign song makes them Playlists", () => {
+  const songs = latestSongs([tune(H, "a", "A"), tune(H, "b", "B"), tune(H, "gone", "Gone", [["deleted"]], 99)].map(parseSong))
+  const lists = latestPlaylists([
+    album("one", "One", [own("b"), `36787:${X}:theirs`, own("a"), own("gone")]),
+    album("empty", "Empty", [own("missing")], { at: 80 }),
+  ].map(parsePlaylist))
+  const shelf = profileShelf(lists, songs, H)
+  assert.deepEqual(shelf.lists.map(l => l.title), ["One"])
+  assert.deepEqual(shelf.lists[0].tracks.map(s => s.title), ["B", "A"], "the foreign and deleted songs are dropped")
+  assert.equal(shelf.label, "Playlists")
+  assert.deepEqual(profileShelf(null, songs, H), { label: "Albums", lists: [] })
+  assert.equal(profileShelf(lists, songs, X).lists.length, 0, "someone else's lists never show on this profile")
+  // Even if a foreign song is loaded, it stays off this person's shelf.
+  const withTheirs = [...songs, parseSong(tune(X, "theirs", "Theirs"))]
+  assert.deepEqual(profileShelf(lists, withTheirs, H).lists[0].tracks.map(s => s.title), ["B", "A"])
+})

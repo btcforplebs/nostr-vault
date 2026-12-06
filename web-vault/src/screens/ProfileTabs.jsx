@@ -2,14 +2,16 @@
 // `notes` is the profile's own stream (kind 1s and 6s) and `tagged` the notes that tag it, each from useNoteStream;
 // `articles` its kind 30023s, null while they load (the Articles tab shows only once there are some). `pubkey` keeps
 // their own notes out of Tagged, `blocked` keeps out people the user blocked. `shop` is their listings (net/profile-tabs.js
-// fetchShop), null while they load; `own` keeps the Shop tab up on your own profile with nothing listed.
+// fetchShop), null while they load; `own` keeps the Shop tab up on your own profile with nothing listed. `songs` and
+// `lists` are their songs and 34139s (readers/nostr-playlists.js personMusic), for the Music tab.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks"
 import { NoteCardMemo } from "../components/NoteCard.jsx"
 import { ArticleCard } from "../components/ArticleCard.jsx"
 import { MediaGrid } from "../components/MediaGrid.jsx"
 import { OlderButton, SkeletonRows } from "../components/FeedExtras.jsx"
 import { SkeletonGrid } from "../components/Loading.jsx"
-import { Tracks } from "../readers/MusicScreen.jsx"
+import { profileShelf } from "../readers/nostr-playlists.js"
+import { ProfileMusic } from "./ProfileMusic.jsx"
 import { songItem, visibleSongs } from "../readers/nostr-music.js"
 import { AUTO_PAGES, QUIET_PAGES, emptyText, isNoteTab, latestArticles, mergeOlder, shopEmptyText, splitProfileNotes, taggedNotes, visibleTabs } from "../net/profile-tabs.js"
 import { ListingView, MarketTile } from "../readers/MarketplaceScreen.jsx"
@@ -75,7 +77,7 @@ export function useNoteStream(open, older, deps) {
   return { items, opening, paging, hasMore, loadOlder, reload, prepend }
 }
 
-export function ProfileTabs({ notes, tagged, articles, shop, songs = null, own = false, pubkey, blocked, inside }) {
+export function ProfileTabs({ notes, tagged, articles, shop, songs = null, lists = null, own = false, pubkey, blocked, inside }) {
   const [tab, setTab] = useState("notes")
   const [listing, setListing] = useState(null)
   const split = useMemo(() => splitProfileNotes(notes.items), [notes.items])
@@ -83,7 +85,10 @@ export function ProfileTabs({ notes, tagged, articles, shop, songs = null, own =
   const arts = useMemo(() => (articles ? latestArticles(articles) : []), [articles])
   const listings = shop ?? []
   // Their songs on Nostr (Audio plan B3), minus blocks and mutes; a tab only once there are some.
-  const tunes = useMemo(() => visibleSongs(songs ?? [], blocked).map(s => songItem(s)), [songs, blocked])
+  const shown = useMemo(() => visibleSongs(songs ?? [], blocked), [songs, blocked])
+  const tunes = useMemo(() => shown.map(s => songItem(s)), [shown])
+  // Their albums or playlists (kind 34139), above the songs.
+  const shelf = useMemo(() => profileShelf(lists, shown, pubkey), [lists, shown, pubkey])
   const tabs = visibleTabs(arts, listings, own, tunes)
   const on = tabs.some(t => t.id === tab) ? tab : "notes"
   const stream = on === "tagged" ? tagged : notes
@@ -120,7 +125,7 @@ export function ProfileTabs({ notes, tagged, articles, shop, songs = null, own =
           {olderLeft && <button type="button" class="more" onClick={stream.loadOlder}>Look further back</button>}
         </>
       ) : on === "media" ? <MediaGrid tiles={list} />
-        : on === "music" ? <Tracks tracks={list} />
+        : on === "music" ? <ProfileMusic shelf={shelf} tracks={list} />
         : on === "articles" ? list.map(a => <ArticleCard key={a.id} event={a} />)
         : list.map(n => <NoteCardMemo key={n.id} event={n} memoryOnly={on === "tagged"} />)}
       {list.length > 0 && isNoteTab(on) && !stream.opening && <OlderButton onOlder={stream.loadOlder} state={stream.paging ? "busy" : stream.hasMore ? "" : "end"} />}
