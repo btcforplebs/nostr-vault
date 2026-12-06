@@ -80,6 +80,10 @@ class AppDelegate: NSObject, ObservableObject {
                 // Posts waiting for an outside media server. Started before the
                 // relay guards so a queued post is never stranded by a setting.
                 MediaPostQueue.shared.start()
+                // Groups run from launch, not from the window: a Mac in Run in
+                // background (or menu bar only) still gets group alerts and the
+                // unread dot. The window's own call stays and is a no-op redial.
+                GroupService.shared.start()
                 // Starts, or quietly finishes, the Fill your vault guide once the
                 // follow list is known.
                 // Draws in the window only; it starts with the window in
@@ -399,8 +403,12 @@ extension AppDelegate: UNUserNotificationCenterDelegate {
             return
         }
         let npub = userInfo["notif_npub"] as? String
+        // Passed on as iOS does: a group alert names its group here, and
+        // without it the tap fell back to the inbox.
+        var carried: [String: String] = [:]
+        for case let (key as String, value as String) in userInfo { carried[key] = value }
         Task { @MainActor in
-            AppDelegate.deliverNotificationTap(type: type, id: id, npub: npub)
+            AppDelegate.deliverNotificationTap(type: type, id: id, npub: npub, carried: carried)
         }
         completionHandler()
     }
@@ -413,12 +421,14 @@ extension AppDelegate: UNUserNotificationCenterDelegate {
     /// mounted the post reaches it; when it is not, the route is parked and the
     /// window replays it as it mounts.
     @MainActor
-    static func deliverNotificationTap(type: String, id: String, npub: String?) {
+    static func deliverNotificationTap(type: String, id: String, npub: String?,
+                                       carried: [String: String] = [:]) {
         if MacWindow.isMainWindowMounted {
             MacWindow.openMainFromAppKit()
-            LocalNotificationService.navigate(type: type, id: id, npub: npub)
+            LocalNotificationService.navigate(type: type, id: id, npub: npub, carried: carried)
         } else {
-            MacWindow.pendingRoute = MacWindow.NotificationRoute(type: type, id: id, npub: npub)
+            MacWindow.pendingRoute = MacWindow.NotificationRoute(type: type, id: id, npub: npub,
+                                                                 carried: carried)
             MacWindow.openMainFromAppKit()
             // Safety net for a stale `isMainWindowMounted == false`. That flag
             // is view-tree bookkeeping kept by onAppear/onDisappear, so a
@@ -433,7 +443,8 @@ extension AppDelegate: UNUserNotificationCenterDelegate {
                 MainActor.assumeIsolated {
                     guard MacWindow.isMainWindowMounted,
                           let route = MacWindow.consumePendingRoute() else { return }
-                    LocalNotificationService.navigate(type: route.type, id: route.id, npub: route.npub)
+                    LocalNotificationService.navigate(type: route.type, id: route.id, npub: route.npub,
+                                                     carried: route.carried)
                 }
             }
         }

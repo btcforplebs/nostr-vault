@@ -216,7 +216,8 @@ struct MenuBarView: View {
             // one main-queue hop so this view's own receivers are subscribed.
             if let route = MacWindow.consumePendingRoute() {
                 DispatchQueue.main.async {
-                    LocalNotificationService.navigate(type: route.type, id: route.id, npub: route.npub)
+                    LocalNotificationService.navigate(type: route.type, id: route.id, npub: route.npub,
+                                                       carried: route.carried)
                 }
             }
             #endif
