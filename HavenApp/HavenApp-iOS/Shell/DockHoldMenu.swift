@@ -97,6 +97,9 @@ final class DockHoldMenu: ObservableObject {
         self.onPick = onPick
         rowFrames = [:]
         hovered = nil
+        // A tutorial card draws over everything, this menu too; it waits
+        // until the menu closes (the WoT card sat on the menu's rows).
+        TutorialCenter.shared.setCovered(Self.tutorialCoverKey, true)
         withAnimation(.spring(response: 0.22, dampingFraction: 0.84)) { isOpen = true }
     }
 
@@ -110,7 +113,11 @@ final class DockHoldMenu: ObservableObject {
         withAnimation(.easeOut(duration: 0.14)) { isOpen = false }
         hovered = nil
         onPick = nil
+        TutorialCenter.shared.setCovered(Self.tutorialCoverKey, false)
     }
+
+    private static let tutorialCoverKey = "dockHoldMenu"
+
 }
 
 // MARK: - Hold Button
@@ -131,6 +138,10 @@ struct DockHoldButton<Label: View>: View {
     /// A plain tap opens the menu and leaves it open for a tap on a row,
     /// instead of running `onTap` (the Duo rail's account picture).
     var tapOpensMenu = false
+    /// Set for a list that can outgrow the screen (Messages with many
+    /// groups): given how many rows fit, the rows to show. Used instead of
+    /// `entries` when set.
+    var entriesFitting: ((Int) -> [DockHoldEntry])?
     /// The menu this button drives: the dock's shared list, or another
     /// instance with its own overlay (the Post button's fan, `PostFanButton`).
     /// Not observed (DOCK-P1): every dock button redrew on each of the
@@ -219,8 +230,21 @@ struct DockHoldButton<Label: View>: View {
         openedHere = true
         openHaptic?.impactOccurred()
         tickHaptic?.prepare()
-        menu.open(from: frame, entries: entries(), centered: centered, beside: beside,
+        let rows = entriesFitting.map { $0(rowsThatFit()) } ?? entries()
+        menu.open(from: frame, entries: rows, centered: centered, beside: beside,
                   thumbX: thumbCentered ? fingerX : nil, onPick: onPick)
+    }
+
+    /// Rows that fit between this tab and the top of the window's safe area
+    /// (above the tab), or the window's safe height (beside a rail tab).
+    private func rowsThatFit() -> Int {
+        let window = UIApplication.shared.connectedScenes
+            .compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
+        let insets = window?.safeAreaInsets ?? .zero
+        let room = beside
+            ? (window?.bounds.height ?? frame.minY) - insets.top - insets.bottom
+            : frame.minY - insets.top
+        return DockMenuRoom.rows(room: Double(room))
     }
 
     private func ended(_ value: DragGesture.Value) {

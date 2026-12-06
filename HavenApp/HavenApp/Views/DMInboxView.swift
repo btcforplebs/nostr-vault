@@ -126,6 +126,11 @@ struct DMInboxView: View {
             selectedConversation = nil
         case .group(let ref):
             openGroup(ref)
+        case .allGroups:
+            tabRaw = MessagesTab.groups.rawValue
+            openedGroup = nil
+            openedConversation = nil
+            selectedConversation = nil
         }
     }
 

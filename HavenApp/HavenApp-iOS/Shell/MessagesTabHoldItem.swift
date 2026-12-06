@@ -19,8 +19,8 @@ struct MessagesTabHoldItem<Label: View>: View {
     @ViewBuilder let label: () -> Label
 
     var body: some View {
-        DockHoldButton(onTap: onTap, entries: entries, onPick: pick, beside: beside,
-                       thumbCentered: true, label: label)
+        DockHoldButton(onTap: onTap, entries: { entries(maxRows: .max) }, onPick: pick, beside: beside,
+                       thumbCentered: true, entriesFitting: { entries(maxRows: $0) }, label: label)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Messages")
             .accessibilityValue(unread ? "New activity" : "")
@@ -41,12 +41,12 @@ struct MessagesTabHoldItem<Label: View>: View {
         }
     }
 
-    private func entries() -> [DockHoldEntry] {
+    private func entries(maxRows: Int) -> [DockHoldEntry] {
         let showing = selected
             ? MessagesTab.restored(UserDefaults.standard.string(forKey: "messages.tab") ?? "")
             : nil
         return MessagesDockMenu.items(directUnread: DMService.shared.totalUnreadCount > 0,
-                                      groups: groupRows, showing: showing)
+                                      groups: groupRows, showing: showing, maxRows: maxRows)
             .map(DockHoldEntry.init)
     }
 

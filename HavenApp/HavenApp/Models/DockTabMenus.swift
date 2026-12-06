@@ -22,6 +22,8 @@ struct DockMenuItem: Equatable {
 enum MessagesDockMenu {
     static let directID = "direct"
     static let groupPrefix = "group:"
+    /// The row that opens the Groups list, when not every group fits.
+    static let allGroupsID = "groups"
 
     struct GroupRow: Equatable {
         let ref: GroupRef
@@ -32,25 +34,52 @@ enum MessagesDockMenu {
     enum Pick: Equatable {
         case direct
         case group(GroupRef)
+        /// The Groups list (the menu had no room for every group).
+        case allGroups
     }
 
     /// `showing` is the list on screen when Messages is the tab you are on,
     /// nil otherwise; only DM can be marked current (a group opens over the
     /// Groups list, which has no row here).
-    static func items(directUnread: Bool, groups: [GroupRow], showing: MessagesTab?) -> [DockMenuItem] {
+    ///
+    /// `maxRows` is how many rows fit on screen. With more groups than fit
+    /// (about 17 on an iPhone ran off the top), the unread groups are kept
+    /// first, then the rest in list order, and the top row is All groups,
+    /// which opens the Groups list and carries the dot of any group left out.
+    static func items(directUnread: Bool, groups: [GroupRow], showing: MessagesTab?,
+                      maxRows: Int = .max) -> [DockMenuItem] {
         var rows = [DockMenuItem(id: directID, title: "DM", symbol: "bubble.left.and.bubble.right",
                                  unread: directUnread, current: showing == .direct)]
-        rows += groups.map {
+        let shown = fitting(groups, room: maxRows - 1)
+        rows += shown.map {
             DockMenuItem(id: groupPrefix + $0.ref.canonicalId, title: $0.name, symbol: "person.2",
                          unread: $0.unread)
         }
+        if shown.count < groups.count {
+            let leftOut = groups.filter { g in !shown.contains { $0.ref == g.ref } }
+            rows.append(DockMenuItem(id: allGroupsID, title: "All groups", symbol: "ellipsis.circle",
+                                     unread: leftOut.contains(where: \.unread)))
+        }
         return rows
+    }
+
+    /// The groups that fit in `room` rows, in list order: all of them when
+    /// they fit, otherwise one row goes to All groups and the rest are
+    /// filled unread first.
+    static func fitting(_ groups: [GroupRow], room: Int) -> [GroupRow] {
+        guard groups.count > room else { return groups }
+        let take = max(0, room - 1)
+        let unread = groups.indices.filter { groups[$0].unread }
+        let read = groups.indices.filter { !groups[$0].unread }
+        let kept = Set((unread + read).prefix(take))
+        return groups.indices.filter(kept.contains).map { groups[$0] }
     }
 
     /// The row's id back to what it opens; nil for a group that has left
     /// the list since the menu opened.
     static func pick(_ id: String, groups: [GroupRef]) -> Pick? {
         if id == directID { return .direct }
+        if id == allGroupsID { return .allGroups }
         guard id.hasPrefix(groupPrefix) else { return nil }
         let canonical = String(id.dropFirst(groupPrefix.count))
         return groups.first { $0.canonicalId == canonical }.map(Pick.group)
@@ -116,5 +145,20 @@ enum DockMenuPlacement {
         let high = screenMaxX - margin - half
         guard low <= high else { return (screenMinX + screenMaxX) / 2 }
         return min(max(fingerX, low), high)
+    }
+}
+
+// MARK: - Room
+
+/// How many hold-menu rows fit in the room the screen leaves: the rows are
+/// 42 pt with 2 pt between them, inside 6 pt of padding, 10 pt clear of the
+/// tab and 12 pt clear of the safe area's top. Never fewer than 3 (DM, one
+/// group, All groups).
+enum DockMenuRoom {
+    static let rowHeight: Double = 44
+    static let chrome: Double = 6 * 2 + 10 + 12
+
+    static func rows(room: Double) -> Int {
+        max(3, Int(((room - chrome + 2) / rowHeight).rounded(.down)))
     }
 }

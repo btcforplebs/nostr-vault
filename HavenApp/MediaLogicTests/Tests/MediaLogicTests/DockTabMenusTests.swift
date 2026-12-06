@@ -72,6 +72,52 @@ final class DockTabMenusTests: XCTestCase {
 
     // MARK: WoT
 
+    // MARK: Room (17 groups ran off the top, Logen 2026-12-06)
+
+    private func manyGroups(_ n: Int, unread: Set<Int> = []) -> [MessagesDockMenu.GroupRow] {
+        (0..<n).map { .init(ref: GroupRef(relayURL: "wss://g.example", groupId: "g\($0)"), name: "G\($0)",
+                            unread: unread.contains($0)) }
+    }
+
+    func testEveryGroupShowsWhenTheyFit() {
+        let rows = MessagesDockMenu.items(directUnread: false, groups: manyGroups(5), showing: nil, maxRows: 6)
+        XCTAssertEqual(rows.map(\.title), ["DM", "G0", "G1", "G2", "G3", "G4"])
+    }
+
+    func testTooManyGroupsEndWithAllGroupsAndNeverPassTheCap() {
+        let rows = MessagesDockMenu.items(directUnread: false, groups: manyGroups(17), showing: nil, maxRows: 8)
+        XCTAssertEqual(rows.count, 8)
+        XCTAssertEqual(rows.first?.id, MessagesDockMenu.directID)
+        XCTAssertEqual(rows.last?.id, MessagesDockMenu.allGroupsID)
+        XCTAssertEqual(rows.dropFirst().dropLast().map(\.title), ["G0", "G1", "G2", "G3", "G4", "G5"])
+        XCTAssertFalse(rows.last!.unread)
+    }
+
+    func testUnreadGroupsAreKeptFirstInListOrder() {
+        let rows = MessagesDockMenu.items(directUnread: false, groups: manyGroups(17, unread: [3, 15, 16]),
+                                          showing: nil, maxRows: 5)
+        // DM, three slots for groups, All groups: the three unread ones win.
+        XCTAssertEqual(rows.map(\.title), ["DM", "G3", "G15", "G16", "All groups"])
+    }
+
+    func testAllGroupsCarriesTheDotOfAGroupLeftOut() {
+        let rows = MessagesDockMenu.items(directUnread: false, groups: manyGroups(17, unread: [1, 2, 9]),
+                                          showing: nil, maxRows: 4)
+        XCTAssertEqual(rows.map(\.title), ["DM", "G1", "G2", "All groups"])
+        XCTAssertTrue(rows.last!.unread)
+    }
+
+    func testAllGroupsPicksTheGroupsList() {
+        XCTAssertEqual(MessagesDockMenu.pick(MessagesDockMenu.allGroupsID, groups: []), .allGroups)
+    }
+
+    func testRoomRows() {
+        // iPhone 17 Pro: dock top ~790 pt, safe-area top 62 -> 728 pt of room.
+        XCTAssertEqual(DockMenuRoom.rows(room: 728), 15)
+        XCTAssertEqual(DockMenuRoom.rows(room: 44 * 3 + DockMenuRoom.chrome - 2), 3)
+        XCTAssertEqual(DockMenuRoom.rows(room: 0), 3)
+    }
+
     func testWOTLevelsWithoutVouchesOrHops() {
         XCTAssertEqual(WOTDockMenu.layers(hasVouches: false, unlockedHops: []), [.everyone, .following])
     }
