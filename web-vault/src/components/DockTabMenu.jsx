@@ -9,7 +9,7 @@
 // (AccountSwitch.jsx holdHandlers and .account-switch): rows are found by the same selector, so a slide marks them.
 // Picks go through addresses the screens already take (#/feed?feed=, #/vault/<mode>, #/group/<key>, #/wot?layer=, #/wot?find=1).
 import { createPortal } from "preact/compat"
-import { useEffect, useRef, useState } from "preact/hooks"
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks"
 import { holdHandlers } from "./AccountSwitch.jsx"
 import { FEED_ICON, LIST_ICON } from "./FeedPickerMenu.jsx"
 import { TAB_ICON, savedMessagesTab, setMessagesTab, unreadGroups } from "./MessagesTabs.jsx"
@@ -30,12 +30,26 @@ import { READERS } from "../readers/index.js"
 import "../styles/account-switch.css"
 import "../styles/dock-menu.css"
 
-/** The tabs with a hold menu. Feed and Messages open on the tab's left edge, WoT and Vault on its right (as the dock). */
 // GroupsSection.jsx's groupHash, without pulling its sheets into the boot bundle.
 const groupHash = ref => `#/group/${encodeURIComponent(groupKey(ref))}`
 
+/** The tabs with a hold menu. Feed opens on the tab's left edge and Vault on its right (as the dock); Messages and WoT
+ *  under the finger. */
 export const DOCK_MENU_TABS = ["feed", "messages", "wot", "vault"]
 const RIGHT_SIDE = new Set(["wot", "vault"])
+/** Menus that open under the finger, not on their tab's side (Logen 12-06, as the phone's #3184 and Android's #3185). */
+export const THUMB_TABS = new Set(["messages", "wot"])
+export const THUMB_MARGIN = 12
+
+/**
+ * A thumb-centred menu's left edge, in CSS px: its middle on the finger's x when it opens, kept `margin` from both
+ * viewport edges. A menu wider than the viewport less the margins sits in the middle. Pure, for the tests; the same
+ * rule as DockMenuPlacement on Apple and Android.
+ */
+export function thumbLeft(x, width, viewport, margin = THUMB_MARGIN) {
+  if (width > viewport - 2 * margin) return (viewport - width) / 2
+  return Math.min(Math.max(x - width / 2, margin), viewport - margin - width)
+}
 const VAULT_PAGES = [...MODES.map(m => ({ id: m.id, title: m.title, href: `#/vault/${m.id}` })), BOOKMARKS_PAGE, EMOJI_PAGE, NOTIFICATIONS_PAGE]
 const VAULT_ICON_OF = { bookmarks: "bookmarks", emoji: "emoji", notifications: "bell" }
 
@@ -100,18 +114,26 @@ export function useDockMenus(ctx, { route, directUnread }) {
   // Which menu is open lives in DockMenuHost, so opening and closing one redraws the menu only, not the bar.
   const setOpen = useRef(null)
   const handlers = useRef(null)
+  // The finger's x at touch-down and while it slides, so the menu that opens knows where the thumb is.
+  const thumbX = useRef(null)
   const set = f => setOpen.current?.(f)
-  handlers.current ??= Object.fromEntries(DOCK_MENU_TABS.map(t => [t, holdHandlers(() => set(t), { onDismiss: () => set(o => (o === t ? null : o)) })]))
+  handlers.current ??= Object.fromEntries(DOCK_MENU_TABS.map(t => [t, withThumbX(holdHandlers(() => set(t), { onDismiss: () => set(o => (o === t ? null : o)) }), thumbX)]))
   useEffect(() => () => Object.values(handlers.current).forEach(h => h.onPointerCancel()), [])
   const holdFor = t => handlers.current[t] ?? {}
-  const menu = <DockMenuHost bind={setOpen} ctx={ctx} route={route} directUnread={directUnread} />
+  const menu = <DockMenuHost bind={setOpen} ctx={ctx} route={route} directUnread={directUnread} thumbX={thumbX} />
   return { holdFor, menu }
 }
 
-function DockMenuHost({ bind, ctx, route, directUnread }) {
+/** Records the pointer's x into `into` before the hold's own handlers run (the hold opens from inside them). */
+export function withThumbX(h, into) {
+  const note = (name) => e => { if (Number.isFinite(e?.clientX)) into.current = e.clientX; return h[name](e) }
+  return { ...h, onPointerDown: note("onPointerDown"), onPointerMove: note("onPointerMove"), onContextMenu: note("onContextMenu") }
+}
+
+function DockMenuHost({ bind, ctx, route, directUnread, thumbX }) {
   const [open, setOpen] = useState(null)
   bind.current = setOpen
-  const list = open && <DockMenu tab={open} ctx={ctx} route={route} directUnread={directUnread} onClose={() => setOpen(null)} />
+  const list = open && <DockMenu tab={open} ctx={ctx} route={route} directUnread={directUnread} thumbX={THUMB_TABS.has(open) ? thumbX.current : null} onClose={() => setOpen(null)} />
   // On <body>, as the avatar's: the bar's backdrop-filter would make it the containing block and clip it.
   return list && globalThis.document?.body ? createPortal(list, document.body) : list
 }
@@ -132,8 +154,18 @@ function rowsNow(tab, ctx, route, directUnread, g) {
   return dockRows("vault", { vaultNow: vaultNow(globalThis.location?.hash, keptVault(me)?.mode), vaultNews: getVaultUnread() > 0 })
 }
 
-function DockMenu({ tab, ctx, route, directUnread, onClose }) {
+function DockMenu({ tab, ctx, route, directUnread, thumbX, onClose }) {
   const ref = useRef()
+  const thumb = Number.isFinite(thumbX)
+  // Thumb-centred: measured and placed before the first paint, so it never shows a frame at an edge. Set on the
+  // element, not through `style`, so a redraw (a group landing) leaves it where it opened.
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!thumb || !el) return
+    const vw = document.documentElement?.clientWidth || globalThis.innerWidth
+    // offsetWidth, not getBoundingClientRect: the open animation scales it, which would shift it off the finger.
+    el.style.left = `${Math.round(thumbLeft(thumbX, el.offsetWidth, vw))}px`
+  }, [])
   // Groups and their dots stay live while the menu is up (a group's name or a message may land meanwhile).
   const [, tick] = useState(0)
   useEffect(() => onGroups(() => tick(n => n + 1)), [])
@@ -158,7 +190,7 @@ function DockMenu({ tab, ctx, route, directUnread, onClose }) {
     addEventListener("keydown", key, true)
     return () => { clearTimeout(t); removeEventListener("pointerdown", away); removeEventListener("keydown", key, true) }
   }, [])
-  const side = sideOf(tab)
+  const side = thumb ? undefined : sideOf(tab)
   const pick = row => { onClose(); goTo(row) }
   // Drawn top to bottom, so the last row is on top and the first sits over the finger.
   return (
@@ -183,7 +215,7 @@ const RowIcon = ({ d }) => (
   <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={d} /></svg>
 )
 
-/** Lines the menu up with its tab's outer edge: the left edge for Feed and Messages, the right for WoT and Vault. */
+/** Lines the menu up with its tab's outer edge: the left edge for Feed, the right for Vault (and Messages / WoT if no x). */
 function sideOf(tab, doc = globalThis.document, win = globalThis) {
   const r = doc?.querySelector?.(`.tabbar [data-dock-tab="${tab}"]`)?.getBoundingClientRect?.()
   if (!r) return undefined
