@@ -18,6 +18,7 @@ import { getProfile } from "../net/profiles.js"
 import { preparePhoto } from "../net/dm-photo.js"
 import { sendGroupPhoto } from "../net/group-photo.js"
 import { GroupVoiceRoom } from "./GroupVoiceRoom.jsx"
+import { openVoiceInBrowser, voiceNeedsBrowser } from "../net/voice-handoff.js"
 import { discardGroupMessage, previewGroup, reactInGroup, removeGroupReaction, retryGroupMessage, sendGroupMessage } from "../net/groups.js"
 import { groupHost, groupKey } from "../net/group-ref.js"
 import { backToMessages } from "./ConversationScreen.jsx"
@@ -63,6 +64,8 @@ export function GroupChatScreen({ ctx, groupKey: key }) {
   const [status, setStatus] = useState("")
   const [info, setInfo] = useState(false)
   const [voice, setVoice] = useState(false) // the voice room in place of the chat (group audio G5)
+  // The Linux window has no WebRTC: Join opens the room in the browser, from the tap itself (net/voice-handoff.js).
+  const openVoice = () => { if (voiceNeedsBrowser()) openVoiceInBrowser(ref); setVoice(true) }
   // "Active recently" is re-read each minute, so someone drops off when their 10 minutes pass.
   const [now, setNow] = useState(() => Math.floor(Date.now() / 1000))
   useEffect(() => { const t = setInterval(() => setNow(Math.floor(Date.now() / 1000)), 60_000); return () => clearInterval(t) }, [])
@@ -144,13 +147,13 @@ export function GroupChatScreen({ ctx, groupKey: key }) {
         <button class="small group-back" onClick={() => backToMessages()}>Back</button>
         <h2 class="dm-title"><GroupFace name={name} picture={st?.info?.picture} size={24} /><span class="group-name">{name}</span></h2>
         {inGroup && <span class="group-head-actions">
-          {!info && !voice && <GroupVoiceJoin st={st} groupRef={ref} canSign={g.canSign} onOpen={() => setVoice(true)} />}
+          {!info && !voice && <GroupVoiceJoin st={st} groupRef={ref} canSign={g.canSign} onOpen={openVoice} />}
           <button type="button" class="small" aria-pressed={info} onClick={() => setInfo(!info)}>{info ? "Chat" : "Info"}</button>
         </span>}
       </header>
       {line.trouble && <div class="status-line error" role="alert">{line.text}</div>}
       {!inGroup ? <GroupPreview ctx={ctx} groupRef={ref} st={st} g={g} code={inviteCodeOf(location.hash)} /> : <>
-      {!info && !voice && <GroupPresenceStrip st={st} groupRef={ref} active={active} onOpen={() => setVoice(true)} load={pk => follows.has(pk)} nameOf={nameOf} />}
+      {!info && !voice && <GroupPresenceStrip st={st} groupRef={ref} active={active} onOpen={openVoice} load={pk => follows.has(pk)} nameOf={nameOf} />}
       {voice && !info ? <GroupVoiceRoom ctx={ctx} groupRef={ref} name={name} onClose={() => setVoice(false)} /> : info ? <GroupInfo ctx={ctx} groupRef={ref} st={st} inGroup={inGroup} canSign={g.canSign} onLeft={() => backToMessages()} /> : <>
         <div class="dm-thread">
           {!rows.length && <p class="empty">{st?.loaded ? "No messages yet" : `Loading ${groupHost(ref)}…`}</p>}

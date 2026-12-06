@@ -15,6 +15,7 @@ on:
       - "HavenApp/Resources/Assets.xcassets/MenuBarIcon.imageset/**"
       - "linux/mesh/**"
       - "web-vault/src/net/client-tag.js"
+      - "web-vault/src/net/voice-handoff.js" # mic-test.sh's handoff check mirrors it
       - "web-vault/tools/client-tag-e2e.mjs"
       - ".github/workflows/linux-deb.yml"
 
