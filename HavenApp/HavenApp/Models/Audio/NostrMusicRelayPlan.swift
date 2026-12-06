@@ -34,4 +34,35 @@ enum NostrMusicRelayPlan {
         for (relay, picked) in extras { result[relay, default: []].formUnion(picked) }
         return result.filter { !$0.value.isEmpty }.mapValues { $0.sorted() }
     }
+
+    /// The relay asked, only as a fallback, for follows whose own relays
+    /// returned no songs: it holds most gruuv songs (Logen 2026-12-06, gruuv
+    /// fit item 6). Always asked with those authors only, never for everyone.
+    static let fallbackRelay = "wss://drops.basspistol.org"
+
+    /// Follows that returned no song events at all from their own relays.
+    static func fallbackAuthors(_ authors: [String], found: Set<String>) -> [String] {
+        let have = Set(found.map { $0.lowercased() })
+        return Array(Set(authors.filter { !have.contains($0.lowercased()) })).sorted()
+    }
+
+    /// One relay ask paged with `until`, so a bulk uploader's newest songs
+    /// don't crowd out everyone else's under the per-ask limit (gruuv fit
+    /// item 1). Asks again while a full page brought new events, with
+    /// `until` = the oldest `created_at` seen in it, at most `maxPages` times.
+    /// `fetch(until)` returns `(id, createdAt, event)` triples.
+    static func paged<Event>(limit: Int, maxPages: Int = 8,
+                             fetch: (_ until: Int?) async -> [(id: String, createdAt: Int, event: Event)]) async -> [Event] {
+        var seen = Set<String>()
+        var out: [Event] = []
+        var until: Int? = nil
+        for _ in 0..<maxPages {
+            let page = await fetch(until)
+            var fresh = 0
+            for item in page where seen.insert(item.id).inserted { out.append(item.event); fresh += 1 }
+            guard page.count >= limit, fresh > 0, let oldest = page.map(\.createdAt).min() else { break }
+            until = oldest
+        }
+        return out
+    }
 }
