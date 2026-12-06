@@ -497,7 +497,7 @@ private struct FeedGIFView: View {
 
 // MARK: - FeedVideoThumbnailView
 
-private struct FeedVideoThumbnailView: View {
+struct FeedVideoThumbnailView: View {
     let url: URL
     var showPlayOverlay: Bool = false
     /// When true, the preview frame is extracted from the remote asset via
