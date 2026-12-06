@@ -213,7 +213,8 @@ internal object VaultSocket {
         }
     }
 
-    private fun eventOf(obj: JsonObject): NostrEvent? = runCatching {
+    /** A wire event as [NostrEvent], or null when a field is missing. Not verified here. */
+    internal fun eventOf(obj: JsonObject): NostrEvent? = runCatching {
         NostrEvent(
             id = obj["id"]!!.jsonPrimitive.content,
             pubkey = obj["pubkey"]!!.jsonPrimitive.content,
