@@ -30,6 +30,12 @@ struct NostrTrack: Identifiable, Hashable {
     let pageURL: URL?
     /// Place on its album (`track_number`), when the song says.
     var trackNumber: Int? = nil
+    /// Disc of its album (`disc_number`), when the song says.
+    var discNumber: Int? = nil
+    /// Soft-deleted: gruuv re-publishes a song with a bare `["deleted"]` tag.
+    /// Kept through `latest` so the newest version of the address wins over an
+    /// older live copy on another relay, then dropped.
+    var deleted = false
     /// Genres (`t` tags) and the event's text (lyrics or notes), for editing your own.
     var genres: [String] = []
     var notes: String = ""
@@ -78,7 +84,9 @@ struct NostrTrack: Identifiable, Hashable {
             wavlakeID: isWavlake ? d.lowercased() : nil,
             isPreview: preview,
             pageURL: preview ? fullSongPage(first("alt")) : nil,
-            trackNumber: first("track_number").flatMap { Int($0) }.flatMap { $0 > 0 ? $0 : nil },
+            trackNumber: first("track_number").flatMap(position),
+            discNumber: first("disc_number").flatMap(position),
+            deleted: tags.contains { $0.first == "deleted" },
             genres: tags.filter { $0.count >= 2 && $0[0] == "t" }.map { $0[1] },
             notes: content)
     }
@@ -91,7 +99,16 @@ struct NostrTrack: Identifiable, Hashable {
         return secs >= 1 ? Int(secs.rounded()) : nil
     }
 
-    /// The newest event for each address; newest first.
+    /// A track or disc number from "3" or "3/12" (gruuv), else nil.
+    static func position(_ raw: String) -> Int? {
+        guard let head = raw.trimmingCharacters(in: .whitespaces).split(separator: "/").first,
+              let n = Int(head.trimmingCharacters(in: .whitespaces)), n > 0 else { return nil }
+        return n
+    }
+
+    /// The newest event for each address, minus soft-deleted ones; newest
+    /// first. One author's album stays together, in disc then `track_number`
+    /// order, where its newest song falls (web nostr-music.js latestSongs).
     static func latest(_ tracks: [NostrTrack]) -> [NostrTrack] {
         var byAddress: [String: NostrTrack] = [:]
         for track in tracks {
@@ -101,7 +118,26 @@ struct NostrTrack: Identifiable, Hashable {
             }
             byAddress[track.address] = track
         }
-        return byAddress.values.sorted { $0.createdAt != $1.createdAt ? $0.createdAt > $1.createdAt : $0.eventId < $1.eventId }
+        let newest = byAddress.values.filter { !$0.deleted }
+            .sorted { $0.createdAt != $1.createdAt ? $0.createdAt > $1.createdAt : $0.eventId < $1.eventId }
+        func albumKey(_ t: NostrTrack) -> String? {
+            guard let album = t.album, t.trackNumber != nil else { return nil }
+            return t.pubkey + "|" + album.trimmingCharacters(in: .whitespaces).lowercased()
+        }
+        var albums: [String: [NostrTrack]] = [:]
+        for track in newest { if let key = albumKey(track) { albums[key, default: []].append(track) } }
+        var out: [NostrTrack] = []
+        for track in newest {
+            guard let key = albumKey(track) else { out.append(track); continue }
+            guard let group = albums.removeValue(forKey: key) else { continue }
+            out += group.enumerated().sorted { a, b in
+                let (x, y) = (a.element, b.element)
+                if (x.discNumber ?? 1) != (y.discNumber ?? 1) { return (x.discNumber ?? 1) < (y.discNumber ?? 1) }
+                if x.trackNumber != y.trackNumber { return (x.trackNumber ?? 0) < (y.trackNumber ?? 0) }
+                return a.offset < b.offset
+            }.map(\.element)
+        }
+        return out
     }
 
     /// Drops the songs Wavlake's own catalog already shows (by track id).
