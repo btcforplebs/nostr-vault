@@ -41,4 +41,7 @@ object PodcastsTabState {
 
     fun open(page: PodcastsPage) { _path.value = _path.value + page }
     fun back() { _path.value = _path.value.dropLast(1) }
+
+    /** Only [page] over the tab (none for null): the Post fan's Episode starts here, not over pages left open. */
+    fun openOnly(page: PodcastsPage?) { _path.value = listOfNotNull(page) }
 }

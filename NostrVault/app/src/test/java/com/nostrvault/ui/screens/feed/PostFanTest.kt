@@ -14,7 +14,7 @@ class PostFanTest {
     private val types = PostFanType.entries
     private val n = types.size
     private val min = 64f
-    private val max = 172f + 64f
+    private val max = 208f + 64f
 
     /** A finger [r] px from the button's centre at [deg] (90 = up, 180 = left). */
     private fun at(deg: Double, r: Float): Pair<Float, Float> {
@@ -22,7 +22,7 @@ class PostFanTest {
         return (r * cos(rad)).toFloat() to (-r * sin(rad)).toFloat()
     }
 
-    private fun pickAt(deg: Double, r: Float = 172f): PostFanType? {
+    private fun pickAt(deg: Double, r: Float = 208f): PostFanType? {
         val (dx, dy) = at(deg, r)
         return PostFan.pick(dx, dy, n, min, max)?.let { types[it] }
     }
@@ -104,10 +104,14 @@ class PostFanTest {
 
     @Test fun fanOrderMatchesApple() {
         assertEquals(
-            listOf(PostFanType.NOTE, PostFanType.POLL, PostFanType.ARTICLE, PostFanType.LISTING, PostFanType.RECIPE),
+            listOf(
+                PostFanType.NOTE, PostFanType.POLL, PostFanType.ARTICLE, PostFanType.LISTING, PostFanType.RECIPE,
+                PostFanType.SONG, PostFanType.EPISODE,
+            ),
             types,
         )
-        assertEquals(listOf("Note", "Poll", "Article", "Sell", "Recipe"), types.map { it.label })
+        assertEquals(listOf("Note", "Poll", "Article", "Sell", "Recipe", "Song", "Episode"), types.map { it.label })
+        assertEquals(listOf(PostFanType.SONG, PostFanType.EPISODE), types.filter { it.isAudio })
     }
 
     @Test fun diVineIsNotInTheFan() {
@@ -124,7 +128,9 @@ class PostFanTest {
     }
 
     @Test fun typesAreDistinct() {
-        assertEquals(n, types.map { it.composer }.toSet().size)
+        // Note and the audio types open no composer; the rest each open their own.
+        val composers = types.filter { it.composer != null }.map { it.composer }
+        assertEquals(composers.size, composers.toSet().size)
         assertEquals(n, types.map { it.label }.toSet().size)
     }
 }
