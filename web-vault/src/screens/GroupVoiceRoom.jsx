@@ -11,6 +11,7 @@ import { currentRoom, joinVoiceRoom, requestToken, tokenErrorText } from "../net
 import { groupHost, groupKey } from "../net/group-ref.js"
 import { groupRefOptions } from "../net/groups.js"
 import { checkSigned } from "../net/sync.js"
+import { VOICE_HANDOFF_NOTE, voiceHandoffUrl, voiceNeedsBrowser } from "../net/voice-handoff.js"
 
 /** Asks for the pass and joins. -> null, or why not (a sentence). Exported for the headless check. */
 export async function enterVoiceRoom(ctx, ref, { loadLivekit = () => import("livekit-client") } = {}) {
@@ -43,6 +44,7 @@ export function GroupVoiceRoom({ ctx, groupRef: ref, name, onClose }) {
   const [status, setStatus] = useState("")
   const [joining, setJoining] = useState(false)
   const view = roomView(room, ref)
+  const toBrowser = voiceNeedsBrowser()
 
   const join = async () => {
     setJoining(true); setStatus("")
@@ -51,7 +53,7 @@ export function GroupVoiceRoom({ ctx, groupRef: ref, name, onClose }) {
     if (why) setStatus(why)
   }
   // Opened from Join: join at once, unless this page is already in this room.
-  useEffect(() => { if (!view) join() }, [groupKey(ref)])
+  useEffect(() => { if (!view && !toBrowser) join() }, [groupKey(ref)])
 
   const leave = async () => { await currentRoom()?.leave(); onClose?.() }
   const toggleMute = () => currentRoom()?.setMuted(!room?.muted)
@@ -62,6 +64,8 @@ export function GroupVoiceRoom({ ctx, groupRef: ref, name, onClose }) {
         <h3>Voice room</h3>
         <button type="button" class="small" onClick={onClose}>Back to chat</button>
       </header>
+      {toBrowser && <p class="status-line" role="status">{VOICE_HANDOFF_NOTE} <a href={voiceHandoffUrl(ref)} target="_blank" rel="noopener">Open it again</a></p>}
+      {!toBrowser && <>
       <p class="muted small">Audio goes through {groupHost(ref)}'s voice server, which can hear it.</p>
       {(joining || view?.connecting) && <p class="status-line" role="status">Joining…</p>}
       {(status || view?.failed) && <p class="status-line error" role="alert">{status || view.failed} <button type="button" class="link" onClick={join}>Try again</button></p>}
@@ -80,6 +84,7 @@ export function GroupVoiceRoom({ ctx, groupRef: ref, name, onClose }) {
           {!view.listenOnly && <button type="button" class={view.muted ? "primary" : ""} aria-pressed={view.muted} onClick={toggleMute}>{view.muted ? "Unmute" : "Mute"}</button>}
           <button type="button" class="danger" onClick={leave}>Leave</button>
         </div>
+      </>}
       </>}
     </section>
   )

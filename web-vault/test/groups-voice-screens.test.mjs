@@ -60,7 +60,9 @@ test("the presence strip's In voice: the 39004's people, or the live room's once
 test("the group chat: Join sits in the header beside Info, the Join bar is gone, Active recently is under the header", () => {
   const src = readFileSync(new URL("../src/screens/GroupChatScreen.jsx", import.meta.url), "utf8")
   const head = src.slice(src.indexOf("<header"), src.indexOf("</header>"))
-  assert.match(head, /<GroupVoiceJoin [^>]*onOpen=\{\(\) => setVoice\(true\)\}/)
+  assert.match(head, /<GroupVoiceJoin [^>]*onOpen=\{openVoice\}/)
+  // The Linux window (no WebRTC) opens the room in the browser from the Join tap itself (voice-handoff.test.mjs).
+  assert.match(src, /const openVoice = \(\) => \{ if \(voiceNeedsBrowser\(\)\) openVoiceInBrowser\(ref\); setVoice\(true\) \}/)
   assert.ok(head.indexOf("<GroupVoiceJoin") < head.indexOf('{info ? "Chat" : "Info"}'), "Join, then Info, at the top right")
   assert.doesNotMatch(src, /GroupVoiceBar /)
   assert.match(src, /<GroupPresenceStrip st=\{st\} groupRef=\{ref\} active=\{active\}/)

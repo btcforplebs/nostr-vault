@@ -8,6 +8,8 @@
 # The control must not get the mic: a copy of the window whose permission handler never grants it (.deb, .rpm, Arch),
 # or, in a Flatpak, the same Flatpak run with --nosocket=pulseaudio (its finish-args are what let it reach the sound
 # server). RTCPeerConnection, which a voice room also needs, is reported; with NV_MT_RTC=1 it must make an offer.
+# Without it (every packaged WebKitGTK today), Join hands the room to the browser: voice-handoff-probe.py taps a Join in
+# the same window and the window must pass nostrvault.app to the system's handler (recorded, never opened).
 # NV_MT_FLATPAK=1: the window is the installed Flatpak app.nostrvault.Desktop. As root it runs as a throwaway user
 # (nvwt); as anyone else, as that user (a Flatpak test). Needs Xvfb, pulseaudio, pactl, dbus-run-session.
 set -u
@@ -18,12 +20,14 @@ here=$(cd "$(dirname "$0")" && pwd)
 if [ "$(id -u)" = 0 ] && [ -z "${NV_MT_INNER:-}" ]; then
   id nvwt >/dev/null 2>&1 || useradd -m nvwt 2>/dev/null || adduser -D nvwt
   mkdir -p "$OUT" && chmod 777 "$OUT"
-  cp "$0" /tmp/nvmt-mic-test.sh && cp "$here/mic-probe.py" /tmp/nvmt-mic-probe.py && chmod 755 /tmp/nvmt-mic-test.sh && chmod 644 /tmp/nvmt-mic-probe.py
-  exec runuser -u nvwt -- env NV_MT_INNER=1 NV_MT_PROBE=/tmp/nvmt-mic-probe.py NV_MT_RTC="${NV_MT_RTC:-0}" \
+  cp "$0" /tmp/nvmt-mic-test.sh && cp "$here/mic-probe.py" /tmp/nvmt-mic-probe.py && cp "$here/voice-handoff-probe.py" /tmp/nvmt-handoff-probe.py
+  chmod 755 /tmp/nvmt-mic-test.sh && chmod 644 /tmp/nvmt-mic-probe.py /tmp/nvmt-handoff-probe.py
+  exec runuser -u nvwt -- env NV_MT_INNER=1 NV_MT_PROBE=/tmp/nvmt-mic-probe.py NV_MT_HPROBE=/tmp/nvmt-handoff-probe.py NV_MT_RTC="${NV_MT_RTC:-0}" \
     NV_MT_FLATPAK="${NV_MT_FLATPAK:-0}" PATH="$PATH" HOME=/home/nvwt sh /tmp/nvmt-mic-test.sh "$OUT"
 fi
 mkdir -p "$OUT"
 PROBE=${NV_MT_PROBE:-$here/mic-probe.py}
+HPROBE=${NV_MT_HPROBE:-$here/voice-handoff-probe.py}
 
 pass=0; fail=0
 ok() { echo "PASS: $*"; pass=$((pass+1)); }
@@ -60,16 +64,18 @@ esac
 probe() {
   n=$1; shift
   timeout 120 dbus-run-session -- "$@" >"$OUT/mic-$n.log" 2>"$OUT/mic-$n.err"
-  grep -E '^(GUM|LEVEL|RTC) ' "$OUT/mic-$n.log" | sed "s/^/  $n: /"
+  grep -E '^(GUM|LEVEL|RTC|UA|NEEDS|LAUNCH|CONTROL) ' "$OUT/mic-$n.log" | sed "s/^/  $n: /"
 }
 
 if [ "${NV_MT_FLATPAK:-0}" = 1 ]; then
   probe window flatpak run --command=python3 app.nostrvault.Desktop -I - /app/bin/nostr-vault-desktop <"$PROBE"
   probe control flatpak run --nosocket=pulseaudio --command=python3 app.nostrvault.Desktop -I - /app/bin/nostr-vault-desktop <"$PROBE"
+  probe handoff flatpak run --command=python3 app.nostrvault.Desktop -I - /app/bin/nostr-vault-desktop <"$HPROBE"
   CTL_WHAT="the Flatpak without --socket=pulseaudio"
 else
   BIN=$(command -v nostr-vault-desktop) || { echo "ABORT: no nostr-vault-desktop"; exit 1; }
   probe window python3 -I "$PROBE" "$BIN"
+  probe handoff python3 -I "$HPROBE" "$BIN"
   # The control: the same window, but its permission handler never grants the mic.
   CTL=$(mktemp /tmp/nvmt-control.XXXXXX)
   sed 's/^    return bool(req.get_property("is-for-audio-device")).*/    return False/' "$BIN" >"$CTL"
@@ -88,6 +94,15 @@ case "$rtc" in
   ok) ok "RTCPeerConnection offers the mic's track" ;;
   *) if [ "${NV_MT_RTC:-0}" = 1 ]; then no "RTCPeerConnection: ${rtc:-no answer}"
      else echo "NOTE: RTCPeerConnection: ${rtc:-no answer} (this WebKitGTK; a voice room needs it)"; fi ;;
+esac
+# Join with no WebRTC: the browser gets the room (one address, nostrvault.app); with WebRTC, the window keeps it.
+hl=$(grep '^LAUNCH ' "$OUT/mic-handoff.log" 2>/dev/null); hc=$(grep '^CONTROL ' "$OUT/mic-handoff.log" 2>/dev/null)
+case "$rtc" in
+  ok) echo "NOTE: this WebKitGTK has WebRTC: voice rooms join in the window, no handoff checked" ;;
+  *) case "$hl" in "LAUNCH https://nostrvault.app/vault/#/group/"*) ok "Join, with no WebRTC, opens the room in the browser: ${hl#LAUNCH }" ;;
+       *) no "Join, with no WebRTC, didn't reach the browser: ${hl:-nothing launched} ($(tail -3 "$OUT/mic-handoff.err" 2>/dev/null | tr '\n' ' '))" ;; esac
+     case "$hc" in "CONTROL none") ok "the control (a page with RTCPeerConnection) keeps the room in the window" ;;
+       *) no "the control handed the room off anyway: ${hc:-no answer}" ;; esac ;;
 esac
 cg=$(grep '^GUM ' "$OUT/mic-control.log" 2>/dev/null)
 case "$cg" in "GUM fail "*) ok "the control ($CTL_WHAT) didn't get the mic: ${cg#GUM fail }" ;;

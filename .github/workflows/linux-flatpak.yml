@@ -16,6 +16,7 @@ on:
       - "linux/native/test/ua-probe.py"
       - "linux/native/test/mic-test.sh"
       - "linux/native/test/mic-probe.py"
+      - "linux/native/test/voice-handoff-probe.py"
       - ".github/workflows/linux-flatpak.yml"
 
 # Read-only token: the build runs npm and Go tooling.
