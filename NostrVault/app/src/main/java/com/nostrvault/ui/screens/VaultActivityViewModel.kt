@@ -95,6 +95,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -148,12 +149,16 @@ class VaultActivityViewModel @Inject constructor(
          * newest held, showed a notification but no row while the read asked only for what was newer. The
          * socket (the Mac relay, or the store not ready) still only tops up from [since].
          */
-        fun refreshFilters(owner: String, since: Long?): RefreshFilters {
-            fun filters(clause: String) = listOf(
-                """{"kinds":${kindsJson(VaultMode.RELAY_TAB_NOTE_KINDS)},"authors":["$owner"]$clause,"limit":$PAGE}""",
-                """{"kinds":${kindsJson(TAGGED_KINDS)},"#p":["$owner"]$clause,"limit":$PAGE}""",
-            )
-            return RefreshFilters(store = filters(""), socket = filters(since?.let { ",\"since\":$it" } ?: ""))
+        fun refreshFilters(owner: String, since: Long?, storeSince: Long? = null): RefreshFilters {
+            fun filters(since: Long?): List<String> {
+                val clause = since?.let { ",\"since\":$it" } ?: ""
+                return listOf(
+                    """{"kinds":${kindsJson(VaultMode.RELAY_TAB_NOTE_KINDS)},"authors":["$owner"]$clause,"limit":$PAGE}""",
+                    """{"kinds":${kindsJson(TAGGED_KINDS)},"#p":["$owner"]$clause,"limit":$PAGE}""",
+                )
+            }
+            // [storeSince]: a since-read between whole reads (VaultStoreReadPlan, LogePhone freeze 12-05).
+            return RefreshFilters(store = filters(storeSince), socket = filters(since))
         }
 
         fun kindsJson(kinds: Set<Int>) = kinds.sorted().joinToString(",", "[", "]")
@@ -286,12 +291,21 @@ class VaultActivityViewModel @Inject constructor(
     /** The store's version at the last whole refresh read, so an unchanged store is not read again (V-D11). */
     private val storeSince = VaultStoreRead.Since()
 
+    /** Whole store reads at most once a minute, since-reads between (LogePhone freeze, Apple #3162). */
+    private val readPlan = VaultStoreReadPlan()
+    private var wholeDueJob: Job? = null
+
+    /** Whether an activity is visible: reads wait for it, so nothing is read in the background. */
+    private val onScreen = MutableStateFlow(com.nostrvault.data.remote.AppOnScreen.onScreen)
+    private val onScreenListener: (Boolean) -> Unit = { onScreen.value = it }
+
     /** Each other account's events, held across reads and account switches (VaultOtherAccounts). */
     private val otherEvents = HashMap<String, Map<String, VaultActivity.Event>>()
     private val otherEventsMutex = Mutex()
 
     init {
         RelayForegroundService.newsDot.setJudged(true)
+        com.nostrvault.data.remote.AppOnScreen.addListener(onScreenListener)
         // The rows from the store as soon as the engine is up, before its port
         // is (VaultStoreRead); the read below once it takes connections tops up.
         viewModelScope.launch {
@@ -340,6 +354,7 @@ class VaultActivityViewModel @Inject constructor(
                 generation++
                 eventsMutex.withLock { events.clear() }
                 storeSince.forget()
+                readPlan.forget()
                 noOlder = false
                 _lines.value = emptyList()
                 _outsideLines.value = emptyList()
@@ -392,10 +407,20 @@ class VaultActivityViewModel @Inject constructor(
     }
 
     private suspend fun refreshOnce() {
+        // Off screen: the asks fold into one read on the return (LogePhone freeze 12-05).
+        if (!onScreen.value) {
+            android.util.Log.d("VaultActivityVM", "store read waits for the screen")
+            onScreen.first { it }
+        }
         val owner = nostrService.activeHexPubkey
         if (owner.isEmpty()) return
         val newest = eventsMutex.withLock { events.values.maxOfOrNull { it.createdAt } }
-        val filters = refreshFilters(owner, VaultActivity.refreshSince(newest, VaultActivity.nowSeconds()))
+        val key = VaultStoreReadPlan.key(owner, generation)
+        val askedAt = System.currentTimeMillis()
+        val plan = readPlan.read(key, askedAt, newest)
+        val storeFrom = (plan as? VaultStoreReadPlan.Read.Since)?.since
+        android.util.Log.d("VaultActivityVM", "store read ${storeFrom?.let { "since=$it" } ?: "whole"}")
+        val filters = refreshFilters(owner, VaultActivity.refreshSince(newest, VaultActivity.nowSeconds()), storeFrom)
         // The dot's lists the relay proposed before this read: it settles them.
         val asked = RelayForegroundService.newsDot.proposed()
         readsRunning.incrementAndGet()
@@ -418,11 +443,27 @@ class VaultActivityViewModel @Inject constructor(
             // The Mac relay's read runs beside the queue, so a slow Mac never
             // holds the next refresh (an account switch's) behind it.
             // Held rows: the store is asked only if it changed since their read (V-D11).
+            // A since-read leaves the whole read's version alone, so the next whole read can still be skipped.
             val held = eventsMutex.withLock { events.isNotEmpty() }
-            read(filters.socket, storeFilters = filters.store, since = storeSince.takeIf { held }, macAside = { settleNews(asked, owner) }) { release() }
+            val whole = storeFrom == null
+            read(filters.socket, storeFilters = filters.store, since = storeSince.takeIf { held && whole }, macAside = { settleNews(asked, owner) }) {
+                if (whole) readPlan.wholeAnswered(key, askedAt)
+                release()
+            }
+            // A note stored late with an older date still shows: the whole read due at the floor follows.
+            if (!whole) wholeReadLater(key)
         } finally {
             release()
             settleNews(asked, owner)
+        }
+    }
+
+    /** One refresh once [key]'s whole read is due, unless one is already waiting. */
+    private fun wholeReadLater(key: String) {
+        if (wholeDueJob?.isActive == true) return
+        wholeDueJob = viewModelScope.launch {
+            delay(readPlan.wholeDueInMs(key, System.currentTimeMillis()) + 50)
+            refresh()
         }
     }
 
@@ -500,13 +541,18 @@ class VaultActivityViewModel @Inject constructor(
 
     /** Keeps the valid events of [raw] if no switch came since [gen]. Returns how many were new. */
     private suspend fun keep(raw: List<JsonObject>, gen: Int): Int {
-        val now = VaultActivity.nowSeconds()
-        val valid = raw.mapNotNull(::parse).filter { !VaultActivity.isFuture(it.createdAt, now) && keepsZap(it) }
+        val valid = parseValid(raw, VaultActivity.nowSeconds())
         if (gen != generation) return 0
         val added = eventsMutex.withLock { valid.count { events.put(it.id, it) == null } }
         if (added > 0 || !_hasLoadedOnce.value) scheduleRebuild()
         return added
     }
+
+    /** The events of [raw] worth keeping, parsed and zap-checked off the main thread (LogePhone freeze 12-05). */
+    private suspend fun parseValid(raw: List<JsonObject>, now: Long): List<VaultActivity.Event> =
+        withContext(Dispatchers.Default) {
+            raw.mapNotNull(::parse).filter { !VaultActivity.isFuture(it.createdAt, now) && keepsZap(it) }
+        }
 
     /** NIP-57: only a receipt from the publisher your LNURL names (as the Zaps list). */
     private suspend fun keepsZap(event: VaultActivity.Event): Boolean {
@@ -720,6 +766,7 @@ class VaultActivityViewModel @Inject constructor(
         if (waiting == null) _otherLoading.value = !VaultAccountChips.isDefault(chip, me) &&
             VaultAccountChips.accounts(chip, accounts).any { it != me && it !in _otherLines.value }
         otherJob = viewModelScope.launch {
+            onScreen.first { it }
             val built = wanted.map { hex -> async { hex to linesFor(hex) } }.awaitAll()
             if (gen != generation) return@launch
             // Folded in quietly: an account whose lines did not change keeps them.
@@ -750,7 +797,7 @@ class VaultActivityViewModel @Inject constructor(
                 VaultOtherAccounts.localRelays(config.nostrURL, config.localInboxURL), QUERY_TIMEOUT_MS,
             )
         }.getOrDefault(emptyList())
-        val fresh = raw.mapNotNull(::parse).filter { !VaultActivity.isFuture(it.createdAt, now) && keepsZap(it) }
+        val fresh = parseValid(raw, now)
         val events = otherEventsMutex.withLock {
             VaultOtherAccounts.fold(otherEvents[hex].orEmpty(), fresh).also { otherEvents[hex] = it }
         }.values.toList()
@@ -819,6 +866,7 @@ class VaultActivityViewModel @Inject constructor(
     }
 
     override fun onCleared() {
+        com.nostrvault.data.remote.AppOnScreen.removeListener(onScreenListener)
         RelayForegroundService.newsDot.setJudged(false)
         super.onCleared()
     }
