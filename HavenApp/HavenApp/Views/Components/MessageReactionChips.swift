@@ -3,7 +3,7 @@ import SwiftUI
 /// The reactions on a chat bubble (DM or group), as small chips that sit on
 /// the bubble's bottom corner like iMessage tapbacks: one per emoji, with a
 /// count when more than one person sent it, outlined in the accent when one
-/// of them is you. At most four; the rest read "+n".
+/// of them is you. At most four; the rest read "+n". Tapping them lists who reacted.
 /// Android twin: none yet (spec RESEARCH/NV_MESSAGES_MENTIONS_REACTIONS_2026_12_03.md §3).
 struct MessageReactionChips: View, Equatable {
     let chips: [ReactionGrouping.Group]
@@ -48,17 +48,43 @@ struct MessageReactionChips: View, Equatable {
 extension View {
     /// The chips on the bubble's bottom corner: trailing for a received
     /// bubble, leading for a sent one (the corner away from its tail).
+    /// Tapping them lists who reacted (MessageReactorsSheet).
     @ViewBuilder
     func messageReactionChips(_ chips: [ReactionGrouping.Group], me: String, fromMe: Bool) -> some View {
         if chips.isEmpty {
             self
         } else {
-            self
-                .overlay(alignment: fromMe ? .bottomLeading : .bottomTrailing) {
-                    MessageReactionChips(chips: chips, me: me)
-                        .offset(x: fromMe ? -6 : 6, y: MessageReactionChips.overhang)
-                }
-                .padding(.bottom, MessageReactionChips.overhang)
+            modifier(MessageReactionChipsOverlay(chips: chips, me: me, fromMe: fromMe))
         }
+    }
+}
+
+private struct MessageReactionChipsOverlay: ViewModifier {
+    let chips: [ReactionGrouping.Group]
+    let me: String
+    let fromMe: Bool
+    @EnvironmentObject private var nostrService: NostrService
+    @State private var showingReactors = false
+
+    func body(content: Content) -> some View {
+        content
+            .overlay(alignment: fromMe ? .bottomLeading : .bottomTrailing) {
+                Button { showingReactors = true } label: {
+                    MessageReactionChips(chips: chips, me: me)
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Shows who reacted")
+                .offset(x: fromMe ? -6 : 6, y: MessageReactionChips.overhang)
+            }
+            .padding(.bottom, MessageReactionChips.overhang)
+            .sheet(isPresented: $showingReactors) {
+                MessageReactorsSheet(chips: chips, me: me, nostrService: nostrService)
+                    #if os(iOS)
+                    .presentationDetents([.medium, .large])
+                    .presentationDragIndicator(.visible)
+                    #else
+                    .frame(minWidth: 320, minHeight: 360)
+                    #endif
+            }
     }
 }
