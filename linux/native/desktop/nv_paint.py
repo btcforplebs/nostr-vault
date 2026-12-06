@@ -45,6 +45,7 @@ import time
 import weakref
 
 import nv_heal  # a fresh cache for a page that never answers; stray WebKit processes (nv_heal.py)
+import nv_fonts  # a page that spins in fontconfig: the window's own small font set (nv_fonts.py)
 
 MODES = ("dmabuf", "no-dmabuf", "no-compositing")
 DMABUF = "WEBKIT_DISABLE_DMABUF_RENDERER"
@@ -53,7 +54,7 @@ OURS = "NV_DESKTOP_RENDERER"  # the mode this process runs in, set by choose() (
 TRIED = "NV_DESKTOP_TRIED"  # the modes that failed before this exec, comma-separated
 STEP_ENV = "NV_DESKTOP_STEP"  # "1": this process is a new step a failed check started (choose() saves it)
 STEP = "trying"  # renderer.json: the step under way (save_step), until its check ends
-CHAIN = (OURS, TRIED, nv_heal.RESET, nv_heal.SAFE, nv_heal.NOJIT)  # what a step carries over (never a "pending")
+CHAIN = (OURS, TRIED, nv_heal.RESET, nv_heal.SAFE, nv_heal.NOJIT, nv_fonts.FONTS)  # what a step carries over (never a "pending")
 STEP_MAX_AGE_S = 24 * 3600
 FIRST_CHECK_S = 2
 EVERY_S = 2
@@ -70,6 +71,8 @@ mode = None
 tried = []
 why = ""  # how choose() picked the mode, for the log
 spent = 0.0  # seconds of this step's check spent before the window was closed (resume)
+font_note = ""  # what nv_fonts.apply() did, for the log
+own_note = ""  # what nv_fonts.use_own_cache() did, for the log
 
 
 def nvidia():
@@ -161,9 +164,20 @@ def resume():
     os.environ[OURS] = t["mode"]
     if os.environ.get(nv_heal.NOJIT):
         nv_heal.apply_nojit()
+    if os.environ.get(nv_fonts.FONTS) == "1":
+        use_fonts()
     s = t.get("spent")
     spent = float(s) if isinstance(s, (int, float)) and 0 < s < 3600 else 0.0
     return True
+
+
+def use_fonts():
+    """The small font set (nv_fonts.py) for this process, its note for the log."""
+    global font_note
+    font_note = nv_fonts.apply()
+    if not font_note:
+        os.environ[nv_fonts.FONTS] = "none"  # tried in this chain (font_step doesn't ask again), not on
+        font_note = "the window's own small font set was asked for, but no known font was found: the computer's fonts stay"
 
 
 def choose():
@@ -172,6 +186,10 @@ def choose():
     resumed = resume()
     nv_heal.pending_reset()  # before WebKit loads: nothing has its cache open yet
     nv_heal.pending_safe()  # (and nothing has its databases open)
+    if nv_fonts.on() and not font_note:
+        use_fonts()  # the font step (Checker.font_step) asked for it before this process started over
+    global own_note
+    own_note = nv_fonts.use_own_cache() or ""  # every start: never the shared font caches (a bad one hangs WebKit)
     new_step = os.environ.pop(STEP_ENV, None) == "1"
     own = os.environ.get(OURS)
     if own in MODES or own == "user":
@@ -186,6 +204,8 @@ def choose():
         os.environ[OURS] = mode
         if load_state().get("nojit"):
             nv_heal.apply_nojit()
+        if load_state().get(nv_fonts.STATE) and nv_fonts.may():
+            use_fonts()
         return
     else:
         st = load_state()
@@ -197,6 +217,8 @@ def choose():
             why = "the NVIDIA driver is loaded" if mode == "no-dmabuf" else "the default"
         if st.get("nojit"):
             nv_heal.apply_nojit()
+        if st.get(nv_fonts.STATE) and nv_fonts.may():
+            use_fonts()
         tried = []
     apply(mode)
     if new_step:
@@ -265,7 +287,12 @@ class Checker:
         self._stalled = False
         self.meter = nv_heal.SpinMeter()
         log(f"drawing mode {mode} ({why})" + (f"; failed before: {', '.join(tried)}" if tried else "")
-            + ("; JavaScript's JIT off" if os.environ.get(nv_heal.NOJIT) else ""))
+            + ("; JavaScript's JIT off" if os.environ.get(nv_heal.NOJIT) else "")
+            + ("; the window's own small font set" if nv_fonts.on() else ""))
+        if own_note:
+            log(own_note)
+        if font_note:
+            log(font_note)
         if nv_heal.note:
             log(nv_heal.note)
         self.reap_leftovers()
@@ -356,6 +383,11 @@ class Checker:
             save_state(st)
             self.log(f"JavaScript's JIT was off for WebKitGTK {old}, not {webkit_version_string()}: the next start "
                      "tries it on again")
+        if st.get(nv_fonts.STATE) and st[nv_fonts.STATE] != webkit_version_string():
+            old = st.pop(nv_fonts.STATE)
+            save_state(st)
+            self.log(f"the window's own small font set was on for WebKitGTK {old}, not {webkit_version_string()}: the "
+                     "next start tries the computer's fonts again")
         global spent
         if spent:
             # At least long enough to tell a spin (nv_heal.SpinMeter): its samples from before the close are gone.
@@ -539,6 +571,14 @@ class Checker:
                 st["nojit"] = ver
                 changed = True
                 self.log(f"remembered: JavaScript's JIT stays off with WebKitGTK {ver} (an update tries it on again)")
+        if nv_fonts.on():
+            ver = webkit_version_string()
+            self.log("it draws with the window's own small font set")
+            if st.get(nv_fonts.STATE) != ver:
+                st[nv_fonts.STATE] = ver
+                changed = True
+                self.log(f"remembered: the small font set stays on with WebKitGTK {ver} (an update tries the "
+                         "computer's fonts again)")
         if changed:
             save_state(st)
         if os.environ.pop(nv_heal.RESET, None) == "done":
@@ -580,6 +620,13 @@ class Checker:
         if spin is not None:
             self.log(f"its web process was busy {spin:.0%} of a CPU for the last {nv_heal.SPIN_S} s or more without "
                      "answering: the page spins, and would in any drawing mode")
+        if not self.js_ok and nv_fonts.on():
+            # The small font set didn't help: the rest of the chain goes on with the computer's fonts.
+            nv_fonts.drop()
+            os.environ[nv_fonts.FONTS] = "tried"
+            self.log("the window's own small font set didn't help: back to the computer's fonts")
+        if not self.js_ok and spin is not None and self.font_step(reason):
+            return
         if not self.js_ok and nv_heal.may_reset(st):
             # A page that never answers may be a copy of the web app that spins, kept in WebKit's cache: the same
             # copy spins in every drawing mode. First the same mode again with a fresh cache (nv_heal.py).
@@ -608,6 +655,8 @@ class Checker:
                      + ": starting over safe, with only its refillable caches moved aside, in the same mode")
             self.next_step()
             return
+        if not self.js_ok and nxt is None and self.font_step(reason):
+            return  # (a Flatpak's web process is the portal's: its spin can't be measured, so it gets here)
         if not self.js_ok and nxt is None and not os.environ.get(nv_heal.NOJIT):
             # Guy's Radeon 780M (Zen 4, AVX-512) spins where an Intel laptop on the same Zorin draws: maybe a machine
             # code path only that CPU takes. The interpreter takes none: slower, but it may draw (2026-12-02).
@@ -629,6 +678,7 @@ class Checker:
             st["failed"] = webkit_version_string()
             save_state(st)
             nv_heal.drop_nojit()  # the browser page runs no web process
+            nv_fonts.drop()
             # Start over, and the new process shows the browser page (watch: "last time"), rather than ending this
             # page's web process here: a web process hung before its first message made WebKit abort this process
             # when it was ended (g_error "failed to receive credentials", Flatpak aarch64 CI 2026-11-25).
@@ -641,6 +691,17 @@ class Checker:
         apply(nxt)
         os.environ[TRIED] = ",".join(done)
         self.next_step()
+
+    def font_step(self, reason):
+        """A page that never answered (spinning, or with every other step tried): once a chain, start over in the
+        same mode with the window's own small font set (nv_fonts.py) -> whether it did."""
+        if not nv_fonts.may():
+            return False
+        os.environ[nv_fonts.FONTS] = "1"  # use_fonts() in the new process writes the set and points fontconfig at it
+        self.log(f"the window didn't draw in mode {mode} ({reason}): starting over with its own small font set (a "
+                 "page that spins before it draws may be WebKit listing a very large set of fonts), in the same mode")
+        self.next_step()
+        return True
 
     def show_browser_page(self, after_all):
         """A page drawn by GTK (no web process) in place of the web view: open the vault in the browser."""
@@ -697,9 +758,11 @@ class Checker:
         st.pop("failed", None)
         st.pop("works", None)
         st.pop("nojit", None)
+        st.pop(nv_fonts.STATE, None)
         drop_step(st)
         save_state(st)
         nv_heal.drop_nojit()
+        nv_fonts.drop()
         for k in (OURS, TRIED, DMABUF, COMPOSITING):
             if mode != "user" or k in (OURS, TRIED):
                 os.environ.pop(k, None)

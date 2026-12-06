@@ -290,6 +290,10 @@ jobs:
           docker exec nv sh /w/linux/native/test/window-test.sh x11 spin /tmp/nvwt-out || r=1
           docker exec nv sh /w/linux/native/test/window-test.sh wayland spin /tmp/nvwt-out || r=1
           exit $r
+      - name: Before setup, X11 - a huge font set spins the page's first layout (its own small font set, remembered)
+        run: docker exec nv sh /w/linux/native/test/window-test.sh x11 fonts /tmp/nvwt-out
+      - name: Before setup, X11 - a bad shared fontconfig cache (~/.cache/fontconfig) doesn't hang the window (its own cache)
+        run: docker exec nv sh /w/linux/native/test/window-test.sh x11 fontcache /tmp/nvwt-out
       - name: X11 - a half-width tile (600 px) doesn't clip the window
         run: docker exec nv sh /w/linux/native/test/window-test.sh x11 narrow /tmp/nvwt-out
       - name: X11 - Ctrl+V with an empty clipboard and with text (WebKitGTK 2.54.0/2.54.1 crash on the empty one)
