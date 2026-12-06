@@ -18,7 +18,7 @@ registerHooks({
     return { format: "module", source: code, shortCircuit: true }
   },
 })
-const { dockRows, offeredLayers, vaultNow, goTo, DOCK_MENU_TABS, MESSAGES_RESET } = await import("../src/components/DockTabMenu.jsx")
+const { dockRows, offeredLayers, vaultNow, goTo, DOCK_MENU_TABS, MESSAGES_RESET, THUMB_TABS, thumbLeft, withThumbX } = await import("../src/components/DockTabMenu.jsx")
 const { asksLayer, spendLayer, wotLayerShown, noteWotLayer, wotLayerToOpen } = await import("../src/screens/wot-find.js")
 
 const ids = rows => rows.map(r => r.id)
@@ -142,4 +142,46 @@ test("the open menu's state lives in its own child, so the bar doesn't redraw on
   const hook = src.slice(src.indexOf("export function useDockMenus"), src.indexOf("function DockMenuHost"))
   assert.doesNotMatch(hook, /useState/, "useDockMenus holds no state of its own")
   assert.match(src, /function DockMenuHost\(\{ bind[^]*?useState\(null\)[^]*?bind\.current = setOpen/)
+})
+
+// Messages and WoT open under the finger (Logen 12-06, Apple #3184, Android #3185): middle on the pointer's x, 12 px
+// from both edges, centred when too wide. Profile, Feed and Vault keep their places.
+test("thumb menus: only Messages and WoT", () => {
+  assert.deepEqual([...THUMB_TABS].sort(), ["messages", "wot"])
+})
+
+test("thumb placement: centred on the finger", () => {
+  assert.equal(thumbLeft(200, 260, 390), 70)
+  assert.equal(thumbLeft(195, 260, 390), 65)
+})
+
+test("thumb placement: clamps 12 px from the left edge", () => {
+  assert.equal(thumbLeft(60, 260, 390), 12)
+  assert.equal(thumbLeft(0, 260, 390), 12)
+  assert.equal(thumbLeft(142, 260, 390), 12, "exactly at the clamp")
+})
+
+test("thumb placement: clamps 12 px from the right edge", () => {
+  assert.equal(thumbLeft(380, 260, 390), 390 - 12 - 260)
+  assert.equal(thumbLeft(390, 260, 390), 118)
+  assert.equal(thumbLeft(248, 260, 390), 118, "exactly at the clamp")
+})
+
+test("thumb placement: a menu wider than the viewport less margins sits in the middle", () => {
+  assert.equal(thumbLeft(10, 300, 320), 10)
+  assert.equal(thumbLeft(310, 300, 320), 10)
+  assert.equal(thumbLeft(100, 296, 320), 12, "exactly fits: both margins")
+})
+
+test("thumb placement: a custom margin", () => {
+  assert.equal(thumbLeft(0, 100, 400, 20), 20)
+  assert.equal(thumbLeft(400, 100, 400, 20), 280)
+})
+
+test("the hold notes the pointer's x before its own handler runs (the menu opens from inside it)", () => {
+  const into = { current: null }, seen = []
+  const h = withThumbX({ onPointerDown: () => seen.push(["down", into.current]), onPointerMove: () => seen.push(["move", into.current]),
+    onContextMenu: () => seen.push(["ctx", into.current]), onPointerUp: () => seen.push(["up", into.current]) }, into)
+  h.onPointerDown({ clientX: 40 }); h.onPointerMove({ clientX: 55 }); h.onContextMenu({ clientX: 70 }); h.onPointerUp({ clientX: 99 })
+  assert.deepEqual(seen, [["down", 40], ["move", 55], ["ctx", 70], ["up", 70]])
 })
