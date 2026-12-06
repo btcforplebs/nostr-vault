@@ -299,13 +299,13 @@ test("setBlock publishes nothing when the kind 10002 lookup times out", async ()
   assert.equal(sent.length, 0)
 })
 
-test("reports carry the NIP-56 type on what's reported, and the iPhone's reason tag", () => {
+test("reports carry the NIP-56 type on what's reported, with no separate reason tag", () => {
   const note = finalizeEvent({ kind: 1, created_at: 1, tags: [], content: "x" }, generateSecretKey())
   const r = reportTemplate({ note, reason: "spam", at: 5 })
-  assert.deepEqual(r.tags, [["e", note.id, "spam"], ["p", note.pubkey], ["reason", "spam"]])
+  assert.deepEqual(r.tags, [["e", note.id, "spam"], ["p", note.pubkey]])
   assert.equal(r.kind, 1984); assert.equal(r.content, "Reported for Spam")
   const u = reportTemplate({ pubkey: A, reason: "violence", details: "  threats  " })
-  assert.deepEqual(u.tags, [["p", A, "other"], ["reason", "violence"]], "NIP-56 has no violence type")
+  assert.deepEqual(u.tags, [["p", A, "other"]], "NIP-56 has no violence type")
   assert.equal(u.content, "threats")
   assert.deepEqual(REASONS.map(x => x.id), ["spam", "nudity", "violence", "illegal", "impersonation", "other"], "the iPhone's list")
   assert.throws(() => reportTemplate({ pubkey: A, reason: "bogus" }), /reason/)
