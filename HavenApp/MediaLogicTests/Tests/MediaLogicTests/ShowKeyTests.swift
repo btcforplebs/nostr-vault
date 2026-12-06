@@ -103,6 +103,24 @@ final class ShowKeyTests: XCTestCase {
         if case .refused = ShowKeyRules.restoreVerdict(eventAuthor: owner, owner: owner, dTag: "nv-wallet", derivedPubkey: show, ownerListShows: [show]) {} else { XCTFail("not a backup") }
     }
 
+    func testRestoreTriesEveryVaultsCopiesNewestFirstOncePerId() {
+        typealias E = (id: String, d: String, createdAt: Int64)
+        let a = ShowKeyRules.backupDTag(show: show), b = ShowKeyRules.backupDTag(show: other)
+        // This device's /private, then a Desktop Vault's: the same backup
+        // ("x") comes back from both; "y" is newer but only on the desktop.
+        let events: [E] = [("x", a, 100), ("z", b, 50), ("x", a, 100), ("y", a, 200), ("w", a, 10)]
+        let groups = ShowKeyRules.newestFirstPerDTag(events) { $0 }
+        XCTAssertEqual(groups.map { $0.map(\.id) }, [["y", "x", "w"], ["z"]])
+        XCTAssertTrue(ShowKeyRules.newestFirstPerDTag([E]()) { $0 }.isEmpty)
+    }
+
+    func testRestoreSummary() {
+        XCTAssertEqual(ShowKeyRules.restoreSummary([]), "No show keys were found in your Vaults.")
+        XCTAssertEqual(ShowKeyRules.restoreSummary([.ok]), "1 show key is on this device.")
+        XCTAssertEqual(ShowKeyRules.restoreSummary([.ok, .notInList, .refused("x")]),
+                       "2 show keys are on this device. 1 isn't on your list of shows; edit the show and save to add it back. 1 couldn't be used and was left alone.")
+    }
+
     func testBackupDTagRoundTrips() {
         XCTAssertEqual(ShowKeyRules.show(fromDTag: ShowKeyRules.backupDTag(show: show.uppercased())), show)
         XCTAssertNil(ShowKeyRules.show(fromDTag: "nv-show-key:nothex"))

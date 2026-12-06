@@ -16,6 +16,9 @@ enum PodcastPublisher {
         case listUnread
         /// "As me" asked for, but the account already has a 10154.
         case asMeTaken
+        /// No relay took one of the show's events, so the show isn't out
+        /// and the owner's list wasn't touched. The draft stays.
+        case notTaken
     }
 
     /// A new or edited show, then the owner's 10064 and 10164 with the show
@@ -35,18 +38,33 @@ enum PodcastPublisher {
                                                       writeRelays: ConfigService.shared.config.writeRelays,
                                                       servers: servers)
         var sent: [NostrEvent] = []
+        // One relay OK per show event before the show counts as out and
+        // the owner's list is written (Tao, F4 follow-up 3).
+        var landed: [ShowKeyRelayOK] = []
+        let relays = ConfigService.shared.config.writeRelays
         switch signer {
         case .asMe:
             if isNew {
                 let slot = await asMeSlot(owner, nostr: nostr)
                 guard slot == .free else { throw PublishError.asMeTaken }
             }
-            for t in templates { sent.append(try await signAsOwner(t, owner: owner, nostr: nostr)) }
-            AsMeShowStore.mark(owner)
+            for t in templates {
+                let ok = ShowKeyRelayOK(relays: relays)
+                landed.append(ok)
+                sent.append(try await signAsOwner(t, owner: owner, nostr: nostr, onRelayResult: ok.record))
+            }
         case .ownKey:
             for t in templates { sent.append(try signAsShow(t, show: showKey, owner: owner)) }
-            for e in sent { send(e, nostr: nostr) }
+            for e in sent {
+                let ok = ShowKeyRelayOK(relays: relays)
+                landed.append(ok)
+                send(e, nostr: nostr, onRelayResult: ok.record)
+            }
         }
+        for ok in landed {
+            guard await ok.outcome() == .accepted else { throw PublishError.notTaken }
+        }
+        if signer == .asMe { AsMeShowStore.mark(owner) }
 
         let shows = PodcastEventBuilder.adding(showKey, to: current)
         sent += try await publishOwnerLists(shows: shows, nostr: nostr)
@@ -118,12 +136,13 @@ enum PodcastPublisher {
 
     /// Signs and sends with the owner's own signer (local or bunker), only
     /// while `owner` is still the active account.
-    private static func signAsOwner(_ t: AudioEventTemplate, owner: String, nostr: NostrService) async throws -> NostrEvent {
+    private static func signAsOwner(_ t: AudioEventTemplate, owner: String, nostr: NostrService,
+                                    onRelayResult: ((String, Bool, String) -> Void)? = nil) async throws -> NostrEvent {
         let lock = ModePostPublisher.lockAccount(configService: .shared)
         guard lock.hex.lowercased() == owner else { throw PublishError.show(.accountChanged) }
         do {
             return try await ModePostPublisher.publish(kind: t.kind, content: t.content, tags: t.tags,
-                                                       nostrService: nostr, lockedTo: lock)
+                                                       nostrService: nostr, lockedTo: lock, onRelayResult: onRelayResult)
         } catch ModePostPublisher.PublishError.accountChanged {
             throw PublishError.show(.accountChanged)
         } catch { throw PublishError.owner }
@@ -137,12 +156,13 @@ enum PodcastPublisher {
         }
     }
 
-    private static func send(_ event: NostrEvent, nostr: NostrService) {
+    private static func send(_ event: NostrEvent, nostr: NostrService,
+                             onRelayResult: ((String, Bool, String) -> Void)? = nil) {
         nostr.postEvent(event, directBroadcast: false)
         nostr.broadcastRawEvent([
             "id": event.id, "pubkey": event.pubkey, "created_at": event.created_at, "kind": event.kind,
             "tags": event.tags, "content": event.content, "sig": event.sig,
-        ])
+        ], onRelayResult: onRelayResult)
     }
 }
 

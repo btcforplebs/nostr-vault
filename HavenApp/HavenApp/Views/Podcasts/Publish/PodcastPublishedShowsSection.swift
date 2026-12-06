@@ -3,11 +3,17 @@ import SwiftUI
 /// "Shows you publish": the active account's own NIP-F4 shows (the show
 /// keys this device holds for it) as covers, ending in "+ New show"
 /// (F4 P2-A). A show is managed from its own page. A search keeps the ones
-/// whose title or summary matches.
+/// whose title or summary matches. "Restore show keys from my Vaults" reads
+/// the show key backups from this device's and every other Vault's
+/// `/private` (`ShowKeyBackup.restore`), for a new device. Android twin
+/// `PodcastPublishedShowsSection.kt`.
 struct PodcastPublishedShowsSection: View {
     @ObservedObject private var tabs = PodcastsTabState.shared
     @ObservedObject private var own = OwnPodcastShows.shared
     @ObservedObject private var loader = PodcastNostrShowLoader.shared
+    @ObservedObject private var config = ConfigService.shared
+    @State private var restoring = false
+    @State private var restoreLine: String?
 
     var body: some View {
         let matching = own.keys.filter { key in
@@ -26,6 +32,7 @@ struct PodcastPublishedShowsSection: View {
                     }
                     .padding(.vertical, 2)
                 }
+                if tabs.query.isEmpty { restoreEntry }
             }
         }
     }
@@ -39,6 +46,32 @@ struct PodcastPublishedShowsSection: View {
             tabs.open(.manageShow(key))
         }
         .task { if loader.show(key) == nil { await loader.load(key) } }
+    }
+
+    private var restoreEntry: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Button(restoring ? "Looking in your Vaults…" : "Restore show keys from my Vaults", action: restore)
+                .font(.appSystem(size: 13, weight: .semibold))
+                .foregroundColor(.accentText)
+                .buttonStyle(.plain)
+                .disabled(restoring)
+            if let restoreLine {
+                Text(restoreLine).font(.appSystem(size: 12)).foregroundColor(.secondary)
+            }
+        }
+    }
+
+    private func restore() {
+        let owner = config.activeAccountHexPubkey.lowercased()
+        guard !owner.isEmpty else { restoreLine = "No account is active."; return }
+        restoring = true
+        restoreLine = nil
+        Task {
+            let restored = await ShowKeyBackup.restore(owner: owner)
+            await own.refresh()
+            restoreLine = ShowKeyRules.restoreSummary(restored.map(\.verdict))
+            restoring = false
+        }
     }
 
     private var newTile: some View {

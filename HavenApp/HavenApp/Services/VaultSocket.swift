@@ -40,7 +40,12 @@ final class VaultSocket {
                 guard let self else { return }
                 switch state {
                 case .connected: self.apply(self.core.connected())
-                case .disconnected, .error: self.apply(self.core.disconnected())
+                // `connect` resets the client first, and that reset's
+                // `.disconnected` lands after the dial began: only a socket
+                // that was open has closed. Taking the reset as a close
+                // failed the first request on every new session.
+                case .disconnected: if self.core.link == .up { self.apply(self.core.disconnected()) }
+                case .error: self.apply(self.core.disconnected())
                 case .connecting: break
                 }
             }
