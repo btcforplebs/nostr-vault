@@ -4,6 +4,8 @@ import Foundation
 /// message. It is already hosted, so it goes as its link, with no upload; a
 /// blob only on this device's relay is put on your media servers first
 /// (`BlossomService.hostLocalBlob`), since nobody else can reach 127.0.0.1.
+/// Not in a NIP-17 DM: there a blob only on this device is read back
+/// (`localBytes`) and goes locked like a picked photo, never made public.
 struct ChatHostedMedia: Equatable {
     let item: MediaItem
 
@@ -37,6 +39,21 @@ struct ChatHostedMedia: Equatable {
         var errorDescription: String? {
             "That one is only on this device and couldn't be put on your media servers. Check them in Settings, then try again."
         }
+    }
+
+    /// Only on this device's relay (a loopback link), so not public yet.
+    var isOnThisDeviceOnly: Bool { MediaShareLink.isLoopback(item.url) }
+
+    /// The blob's bytes from this device's own relay, for a locked DM file.
+    @MainActor
+    func localBytes(configService: ConfigService, nostrService: NostrService) async throws -> Data {
+        guard let sha256 else { throw HostError.notOnServers }
+        let blossom = BlossomService(configService: configService, nostrService: nostrService)
+        guard let url = URL(string: "\(await blossom.localBlossomURL())/\(sha256)") else { throw HostError.notOnServers }
+        let (data, response) = try await blossom.localhostSession.data(from: url)
+        let code = (response as? HTTPURLResponse)?.statusCode ?? -1
+        guard code == 200 else { throw DMFileTransfer.TransferError.http(code) }
+        return data
     }
 
     /// The link others can open, with its extension (players go by it).

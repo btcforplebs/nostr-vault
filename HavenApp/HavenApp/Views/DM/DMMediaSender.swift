@@ -14,8 +14,22 @@ struct DMMediaSender {
     /// One item as a kind 15 stamped `stamp`. `stage` names what it is doing
     /// (compressing, sending a video), for the line above the message box.
     func sendLocked(_ item: DMPickedMedia, at stamp: Int64, stage: @escaping (String?) -> Void) async throws {
+        if let hosted = item.hosted, hosted.isOnThisDeviceOnly {
+            // From your vault but only on this device: it goes locked like a
+            // picked file, so a private photo never lands on a public server.
+            stage(hosted.isVideo ? "Sending video…" : nil)
+            let plain = try await hosted.localBytes(configService: configService, nostrService: nostrService)
+            if hosted.isVideo {
+                guard DMFile.videoFits(byteCount: plain.count) else { throw DMFileTransfer.TransferError.videoTooLarge(plain.count) }
+            } else if plain.count > DMFile.maxFileBytes {
+                throw DMFileTransfer.TransferError.tooLarge
+            }
+            let enc = try await Task.detached(priority: .userInitiated) { try DMFile.encrypt(plain) }.value
+            try await upload(plain, enc, mime: hosted.mime, at: stamp)
+            return
+        }
         if let hosted = item.hosted {
-            // From your vault: already public, so its link goes as a message of its own (not locked).
+            // From your vault and already on a public server: its link goes as a message of its own.
             stage(nil)
             let url = try await hosted.publicURL(configService: configService, nostrService: nostrService)
             try await dmService.sendDM(content: url.absoluteString, to: to, at: stamp)

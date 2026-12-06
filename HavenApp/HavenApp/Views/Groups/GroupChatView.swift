@@ -15,6 +15,10 @@ struct GroupChatView: View {
     /// The `@Name`s in the draft, sent as nprofile (ChatMentionTokens).
     @State private var mentions = ChatMentionTokens()
     @State private var sending = false
+    /// Off screen: a send still running discards the tray when it ends,
+    /// and a pick still being read discards what it reads.
+    @State private var offScreen = false
+    @State private var attachTask: Task<Void, Never>?
     @State private var sendError: String?
     @State private var showingInfo = false
     @State private var showingVoiceRoom = false
@@ -110,6 +114,7 @@ struct GroupChatView: View {
         }
         .onAppear {
             groups.start(); markSeen()
+            offScreen = false
             GroupChatPresence.shared.appeared(ref)
             nostrService.fetchMissingProfiles(for: mentionCandidates)
         }
@@ -119,7 +124,12 @@ struct GroupChatView: View {
         // Read while open: what arrives here never lights the Groups tab dot.
         .onChange(of: state?.timeline.messages.last?.id) { _, _ in markSeen() }
         .onChange(of: isListed) { _, listed in if !listed { dismiss() } }
-        .onDisappear { tray.discardAll() }
+        .onDisappear {
+            offScreen = true
+            attachTask?.cancel()
+            // A send under way keeps its files until it ends (it discards them then).
+            if !sending { tray.discardAll() }
+        }
     }
 
     /// The relay's member list, or (hidden or not in yet) whoever has posted here.
@@ -257,7 +267,7 @@ struct GroupChatView: View {
                 HStack(alignment: .bottom, spacing: 10) {
                     // One + for several photos and videos, your vault, and Paste Photo (plan §4).
                     ChatAttachMenu(room: tray.room(nip04: false), disabled: sending,
-                                   onPicked: { items in Task { await attach(items) } },
+                                   onPicked: { items in attachTask = Task { await attach(items) } },
                                    onVault: attachFromVault, onPaste: pasteClipboardImage)
                     TextField("Message…", text: $draft, axis: .vertical)
                         .textFieldStyle(.plain)
@@ -297,6 +307,8 @@ struct GroupChatView: View {
         for item in picked {
             switch await DMAttachmentTray.media(from: item) {
             case .success(let media):
+                // Left the chat while it was read: its copy goes, nothing is added.
+                if offScreen || Task.isCancelled { media.discard(); continue }
                 if !tray.add(media, nip04: false) { sendError = Self.full; return }
             case .failure(let error):
                 sendError = error.message
@@ -340,6 +352,11 @@ struct GroupChatView: View {
         tray.clearFailures()
         // Whatever didn't go comes back: the words, their @Names and the reply.
         func giveBack(_ why: String) {
+            // Left the chat: groups keep no draft, so say so where it shows.
+            if offScreen {
+                ErrorNotificationManager.shared.show("Your group message didn't send: \(why) Type it again in the chat.")
+                return
+            }
             sendError = why
             if draft.isEmpty { draft = typed; mentions = picked }
             if replyingTo == nil { replyingTo = parent }
@@ -364,6 +381,7 @@ struct GroupChatView: View {
                 }
             }
             sending = false
+            if offScreen { tray.discardAll() }
         }
     }
 }
