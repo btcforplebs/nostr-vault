@@ -88,7 +88,7 @@ struct GroupJoinSheet: View {
                     Section {
                         Label("Requested · waiting for an admin", systemImage: "clock")
                     } footer: {
-                        Text("The group's relay has your request. It shows in Groups until an admin lets you in.")
+                        Text("The group's relay has your request, and it shows in Groups. Nostr Vault can't approve requests yet, so ask an admin for an invite code.")
                     }
                 }
                 if let failure {

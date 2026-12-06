@@ -26,7 +26,7 @@ struct GroupShareSection: View {
             }
         } footer: {
             if groups.states[ref]?.info?.isClosed == true {
-                Text("It's a closed group: people who open the link can ask to join, and an admin lets them in.")
+                Text("It's a closed group: people who open the link can ask to join, but Nostr Vault can't approve requests yet. Share an invite to let them in.")
             }
         }
     }

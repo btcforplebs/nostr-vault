@@ -94,7 +94,7 @@ internal fun GroupDetailsForm(
         Column(Modifier.weight(1f)) {
             Text("Invite only", color = PrimaryText, fontSize = 15.sp)
             Text(
-                if (details.closed) "People join with an invite code, or an admin adds them."
+                if (details.closed) "People join with an invite code."
                 else "Anyone with the group's link can join.",
                 color = SecondaryText, fontSize = 13.sp,
             )

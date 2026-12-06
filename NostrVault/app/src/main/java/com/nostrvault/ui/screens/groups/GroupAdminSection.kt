@@ -81,7 +81,7 @@ internal fun GroupAdminSection(
             Column(Modifier.weight(1f)) {
                 Text("Invite only", color = PrimaryText, fontSize = 15.sp)
                 Text(
-                    if (info?.isClosed == true) "People join with an invite code, or an admin adds them." else "Anyone with the link can join.",
+                    if (info?.isClosed == true) "People join with an invite code." else "Anyone with the link can join.",
                     color = SecondaryText, fontSize = 13.sp,
                 )
             }

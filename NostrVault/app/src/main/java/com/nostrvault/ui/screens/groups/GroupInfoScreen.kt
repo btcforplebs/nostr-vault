@@ -117,7 +117,7 @@ fun GroupInfoScreen(
                 if (!info?.about.isNullOrEmpty()) Text(info!!.about, color = PrimaryText, fontSize = 14.sp, modifier = Modifier.padding(top = 12.dp))
                 val flags = listOfNotNull(
                     "Private: only members can read it.".takeIf { info?.isPrivate == true },
-                    "Closed: an admin approves who joins.".takeIf { info?.isClosed == true },
+                    "Closed: people join with an invite code.".takeIf { info?.isClosed == true },
                 )
                 if (flags.isNotEmpty()) Text(flags.joinToString(" "), color = SecondaryText, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
             }

@@ -37,7 +37,7 @@ struct GroupInfoView: View {
                 }
                 if state?.info?.isPrivate == true || state?.info?.isClosed == true {
                     Text([state?.info?.isPrivate == true ? "Private: only members can read it." : nil,
-                          state?.info?.isClosed == true ? "Closed: an admin approves who joins." : nil]
+                          state?.info?.isClosed == true ? "Closed: people join with an invite code." : nil]
                         .compactMap { $0 }.joined(separator: " "))
                         .font(.appSystem(size: 13))
                         .foregroundColor(.secondary)
