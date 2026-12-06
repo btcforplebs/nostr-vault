@@ -559,9 +559,12 @@ extension FeedView {
         }
     }
 
-    /// A type picked from the Post fan: that composer, whatever the feed shows.
+    /// A type picked from the Post fan: that composer, whatever the feed
+    /// shows. Song and Episode open the Audio sheet on that type.
     private func openComposer(kind: PostFanKind) {
-        if let composer = ModeComposer(rawValue: kind.rawValue) {
+        if let audio = kind.audioKind {
+            AudioPublishSheetState.shared.open(audio)
+        } else if let composer = ModeComposer(rawValue: kind.rawValue) {
             modeComposer = composer
         } else {
             composeContext = ComposeContext(replyTo: nil, quoteTo: nil)
