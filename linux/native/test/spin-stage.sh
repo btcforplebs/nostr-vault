@@ -270,24 +270,27 @@ safe_run safe-first 0
 # 5. A page that spins whatever the cache, the saved data or the drawing mode (Guy's Radeon 780M Zorin, 2026-12-02:
 # the web process at 100% CPU in every mode; an Intel laptop on the same Zorin draws). spin-server.py's 4th argument:
 # the first N app.js loads spin (never cached), later ones draw.
-#   a. It spins twice: the fresh cache, then (the page spins: no other drawing mode) one step with JavaScript's JIT off,
-#      which draws and is remembered: the next start runs with the JIT off at once. No drawing mode is tried.
+#   a. It spins three times: the window's own small font set (nv_fonts.py: dropped, it didn't help), the fresh cache,
+#      then (the page spins: no other drawing mode) one step with JavaScript's JIT off, which draws and is remembered: the next start runs with the JIT off at once. No drawing mode is tried.
 #   b. It spins forever, and the window is closed partway (Guy closed it at 20 s, and every open began again at the
 #      top): the next open carries on from the step it was in, then the JIT-off step, then the browser page.
 first=$(python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import nv_paint; print(nv_paint.ladder()[0])' "$SHARE_DIR")
 fresh; : >"$OUT/$MODE-spin-jit-requests.log"
-python3 -I "$SERVER" "$PORT" "$OUT/$MODE-spin-jit-requests.log" "$tok" 2 & SPID=$!; sleep 1
+python3 -I "$SERVER" "$PORT" "$OUT/$MODE-spin-jit-requests.log" "$tok" 3 & SPID=$!; sleep 1
 start jit env NV_PAINT_GIVE_UP_S=$G $CMD
 L="$OUT/$MODE-spin-jit.log"
 waitlog "$L" "the page spins" $((G + 30)) && ok "5a: the window sees its web process spin: $(grep -o 'busy [0-9]*% of a CPU' "$L" | head -1)" \
   || { no "5a: the window never saw its web process spin"; grep "drawing check" "$L" | tail -5; }
-if waitlog "$L" "starting over with JavaScript's JIT off" $((2 * G + 60)); then
+if waitlog "$L" "starting over with JavaScript's JIT off" $((3 * G + 80)); then
   ok "5a: after the fresh cache it skips the drawing modes ($(grep -o 'skipping the other drawing modes ([^)]*)' "$L" | head -1)) for one step with JavaScript's JIT off"
 else no "5a: no JIT-off step"; grep -E "didn't draw|skipping|trying" "$L" | head; fi
 sleep 12; wp=$(pgrep -u "$(id -u)" -f WebKitWebProcess | tail -1) # the newest: the step before's is killed at 5 s
 [ "$(wenv "$wp" JSC_useJIT)" = 0 ] && [ "$(wenv "$wp" LP_NATIVE_VECTOR_WIDTH)" = 256 ] \
   && ok "5a: its web process runs with JSC_useJIT=0 LP_NATIVE_VECTOR_WIDTH=256" || no "5a: web process '$wp' env: JSC_useJIT='$(wenv "$wp" JSC_useJIT)'"
 drawn "$OUT/$MODE-spin-5a-nojit.png" "5a: with the JIT off the window draws"
+grep -q "starting over with its own small font set" "$L" && grep -q "small font set didn't help" "$L" \
+  && ok "5a: the small font set came first, and was dropped when the page still spun" \
+  || no "5a: no small-font-set step, or it wasn't dropped: $(grep -c 'small font set' "$L") lines"
 grep -q "trying the window again with mode" "$L" && no "5a: it tried another drawing mode for a page that spins" \
   || ok "5a: no drawing mode was tried (the page spins in every one)"
 waitlog "$L" "remembered: JavaScript's JIT stays off" 20 && [ -n "$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1])).get("nojit", ""))' "$RJ" 2>/dev/null)" ] \
