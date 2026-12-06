@@ -7,8 +7,8 @@ import SwiftUI
 /// web's levels and Search (`MessagesTabHoldItem`, `WOTTabHoldItem`).
 extension BottomTabBar {
     func messagesHoldItem(beside: Bool = false) -> some View {
-        // The bar observes the unread total (`DMUnreadBadge`) and redraws this.
-        let unread = DMUnreadBadge.shared.count > 0
+        // The bar observes `DMUnreadBadge` and `GroupUnreadBadge` and redraws this.
+        let unread = messagesUnread
         return MessagesTabHoldItem(
             selected: selectedTab == 1,
             unread: unread,
