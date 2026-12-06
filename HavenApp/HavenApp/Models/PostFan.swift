@@ -10,12 +10,13 @@ import Foundation
 /// Only the types the app has a composer for today. Photos and videos ride
 /// a Note, and there is no composer for going live, so neither is here.
 /// diVine keeps its composer (the Reels feed's Post opens it) but is not
-/// on the fan.
+/// on the fan. Song and Episode (Logen 2026-12-06) open the Audio sheet
+/// on that type, not a composer, and sit last.
 /// The numbers and the order live here so Android and web can match them.
 enum PostFanKind: String, CaseIterable, Identifiable {
-    // Raw values match `ModeComposer`'s, so every kind but `note` maps
-    // straight onto the composer that already exists for it.
-    case note, poll, article, listing, recipe
+    // Raw values match `ModeComposer`'s, so every kind but `note` and the
+    // audio ones maps straight onto the composer that already exists for it.
+    case note, poll, article, listing, recipe, song, episode
 
     var id: String { rawValue }
 
@@ -26,6 +27,8 @@ enum PostFanKind: String, CaseIterable, Identifiable {
         case .article: return "Article"
         case .listing: return "Sell"
         case .recipe: return "Recipe"
+        case .song: return "Song"
+        case .episode: return "Episode"
         }
     }
 
@@ -36,6 +39,8 @@ enum PostFanKind: String, CaseIterable, Identifiable {
         case .article: return "doc.richtext"
         case .listing: return "tag"
         case .recipe: return "fork.knife"
+        case .song: return "music.note"
+        case .episode: return "mic"
         }
     }
 
@@ -46,13 +51,25 @@ enum PostFanKind: String, CaseIterable, Identifiable {
         case .article: return "Write an article"
         case .listing: return "Sell something"
         case .recipe: return "Post a recipe"
+        case .song: return "Publish a song"
+        case .episode: return "Publish an episode"
+        }
+    }
+
+    /// The Audio sheet type this kind opens, or nil for a composer.
+    var audioKind: AudioPublishKind? {
+        switch self {
+        case .song: return .song
+        case .episode: return .episode
+        default: return nil
         }
     }
 }
 
 enum PostFanLayout {
     /// Distance from the button's middle to each type's middle, in points.
-    static let radius: CGFloat = 176
+    /// 208 keeps seven circles (15° apart) from touching.
+    static let radius: CGFloat = 208
     /// Each type's circle.
     static let itemSide: CGFloat = 48
     /// The label's box, for keeping it clear of its circle.

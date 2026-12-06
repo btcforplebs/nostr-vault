@@ -8,11 +8,18 @@ final class PostFanTests: XCTestCase {
 
     func testNoteIsFirstAndEveryKindIsAComposerThatExists() {
         XCTAssertEqual(all.first, .note)
-        XCTAssertEqual(all.map(\.title), ["Note", "Poll", "Article", "Sell", "Recipe"])
-        // Every kind but Note maps onto ModeComposer by raw value.
-        XCTAssertEqual(Set(all.dropFirst().map(\.rawValue)),
+        XCTAssertEqual(all.map(\.title), ["Note", "Poll", "Article", "Sell", "Recipe", "Song", "Episode"])
+        // Every kind but Note and the audio ones maps onto ModeComposer by raw value.
+        XCTAssertEqual(Set(all.dropFirst().filter { $0.audioKind == nil }.map(\.rawValue)),
                        ["article", "recipe", "listing", "poll"])
         XCTAssertFalse(all.map(\.rawValue).contains("divine"), "diVine is off the fan")
+    }
+
+    func testSongAndEpisodeComeLastAndOpenTheAudioSheetOnTheirType() {
+        XCTAssertEqual(Array(all.suffix(2)), [.song, .episode])
+        XCTAssertEqual(PostFanKind.song.audioKind, .song)
+        XCTAssertEqual(PostFanKind.episode.audioKind, .episode)
+        XCTAssertEqual(all.filter { $0.audioKind != nil }, [.song, .episode])
     }
 
     func testFanIsAQuarterTurnStartingStraightUp() {
