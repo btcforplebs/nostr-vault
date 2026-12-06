@@ -111,6 +111,7 @@ test("an album plays in track_number order, kept where its newest song falls", (
   assert.deepEqual(latestSongs(songs).map(s => s.d), ["t1", "t2", "t3", "d2t1", "solo"])
   assert.equal(song("x", "07/12", 1).trackNumber, 7)
   assert.equal(song("y", "0", 1).trackNumber, null)
+})
 
 // gruuv fit (RESEARCH NV_GRUUV_FIT_2026_12_05): the 500 cap and gruuv's relay as a fallback.
 test("a bulk uploader no longer crowds the others out: full pages are read back with until", async () => {
