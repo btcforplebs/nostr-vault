@@ -23,7 +23,7 @@ import com.nostrvault.ui.theme.LocalNostrVaultColors
 
 /**
  * "From your follows" at the top of the Music tab (Audio plan B3): songs the people you follow posted on Nostr.
- * The newest few, with the rest a tap away; hidden while there are none. Their playlists follow (34139). iOS: NostrMusicSection.swift.
+ * The newest few, with the rest a tap away; hidden while there are none. "Listening now" (30315) sits above, their playlists (34139) below. iOS: NostrMusicSection.swift.
  */
 @Composable
 fun NostrMusicSection(actions: MusicActions, wavlakeIds: Set<String>) {
@@ -36,6 +36,7 @@ fun NostrMusicSection(actions: MusicActions, wavlakeIds: Set<String>) {
     LaunchedEffect(follows.size, blocked, wavlakeIds) { model.load(follows, blocked, wavlakeIds) }
     LaunchedEffect(tracks) { model.loadProfiles(tracks.filter { it.artist == null }.map { it.pubkey }.distinct()) }
     Column(Modifier.fillMaxWidth()) {
+        NostrNowPlayingRow(actions)
         if (tracks.isNotEmpty()) FollowsSongs(tracks, profiles, showsAll) { showsAll = it }
         NostrPlaylistsSection(actions, tracks, profiles)
     }
