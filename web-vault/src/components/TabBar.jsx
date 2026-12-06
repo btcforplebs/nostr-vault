@@ -1,5 +1,5 @@
 import { Avatar } from "./Avatar.jsx"
-import { useUnreadTotal } from "./useUnreadTotal.js"
+import { useMessagesUnread } from "./useUnreadTotal.js"
 import { useVaultUnread } from "./useVaultUnread.js"
 import { dashboardHref, openDashboard } from "../net/dashboard-route.js"
 import { useEffect, useState } from "preact/hooks"
@@ -39,7 +39,8 @@ const TABS = [["feed", "Feed"], ["messages", "Messages"], ["profile", "Profile"]
  *  Messages tab wears a red dot while a message is unread, the Vault tab while a Vault line is (the iPhone moves its
  *  dot the same way). */
 export function TabBar({ ctx, route, pubkey }) {
-  const unread = useUnreadTotal(ctx)
+  // DMs (Requests left out) and groups both light the Messages dot; the hold menu's DM row still counts DMs only.
+  const { direct, total: unread } = useMessagesUnread(ctx)
   const vaultNew = useVaultUnread()
   const news = unread > 0 || vaultNew > 0
   const folded = useFolded()
@@ -47,7 +48,7 @@ export function TabBar({ ctx, route, pubkey }) {
   const { holdProps, menu } = useAccountSwitch(ctx)
   // Hold Feed, Messages, WoT or Vault for that tab's places (DockTabMenu.jsx), as on the iPhone's dock. The held tabs
   // aren't draggable: a mouse sliding off a link otherwise starts the browser's link drag, which cancels the press.
-  const dock = useDockMenus(ctx, { route, directUnread: unread > 0 })
+  const dock = useDockMenus(ctx, { route, directUnread: direct > 0 })
   return (
     <nav class="tabbar" aria-label="Sections">
       <div class="tabs-full" inert={folded || undefined}>

@@ -3,6 +3,7 @@ import { DEFAULT_RELAYS, uniq } from "../net/pool.js"
 import { useTrustedWeb } from "./useDmTrust.js"
 import { startNotifyWatch } from "../net/notify-loop.js"
 import { useDmNotify } from "./useDmNotify.js"
+import { useGroupNotify } from "./useGroupNotify.js"
 
 /**
  * While the app is open for an account: asks the user's relays for new Vault activity every POLL_MS (a background tab
@@ -27,5 +28,6 @@ export function useNotifyWatch(ctx) {
 export function NotifyWatch({ ctx }) {
   useNotifyWatch(ctx)
   useDmNotify(ctx)
+  useGroupNotify(ctx)
   return null
 }

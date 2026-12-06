@@ -10,7 +10,7 @@ import { npubEncode } from "nostr-tools/nip19"
 import { Avatar } from "../components/Avatar.jsx"
 import { useProfile } from "../components/useProfile.js"
 import { READ_ONLY_SHORT } from "../signer/readonly.js"
-import { badgeCount, useUnreadTotal } from "../components/useUnreadTotal.js"
+import { badgeCount, useMessagesUnread } from "../components/useUnreadTotal.js"
 import { useVaultUnread } from "../components/useVaultUnread.js"
 import { learn } from "../shell.js"
 import { resetBrowser } from "../screens/SettingsScreen.jsx"
@@ -31,7 +31,7 @@ const PIN = "M9 4h6l-1 6 3 3H7l3-3zM12 13v7"
 
 export function Sidebar({ ctx, side, rail }) {
   const readOnly = ctx.signer?.readOnly
-  const unread = useUnreadTotal(ctx)
+  const unread = useMessagesUnread(ctx).total // unread DMs plus groups with something unread
   const vaultNew = useVaultUnread() // unread Vault lines: a dot on Vault (the iPhone's vaultHasNews)
   // badge: a count after the name (iPadSidebarView's red capsule); on the rail, where names hide, a dot on the icon.
   const row = (id, label, keys, badge = 0) => (
