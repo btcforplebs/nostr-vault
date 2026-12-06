@@ -4,7 +4,7 @@
 // rest asked by address. Soft-deleted playlists (a bare ["deleted"] tag) are dropped after the newest-version pick.
 import { followOutboxes } from "../net/relay-suggestions.js"
 import { pool, uniq } from "../net/pool.js"
-import { SONG_KINDS, musicRelayPlan, parseSong } from "./nostr-music.js"
+import { SONG_KINDS, musicRelayPlan, parseSong, personSongs } from "./nostr-music.js"
 
 export const PLAYLIST_KIND = 34139
 
@@ -74,4 +74,28 @@ export async function playlistSongs(list, known, relays, { query = (r, f, o) => 
     for (const [a, s] of by) have.set(a, s)
   }
   return list.refs.map(a => have.get(a)).filter(s => s && !s.deleted)
+}
+
+/** One person's music for their profile Music tab (Logen 2026-12-06, RESEARCH NV_PROFILE_MUSIC §4 B): their songs
+ *  (nostr-music.js personSongs) and their 34139s, asked at once from their write relays and yours. Lives here, not in
+ *  nostr-music.js, so the two readers don't import each other. -> { songs, lists } */
+export async function personMusic(pubkey, relays, { query = (r, f, o) => pool.querySync(r, f, o) } = {}) {
+  const [songs, evs] = await Promise.all([
+    personSongs(pubkey, relays, { query }),
+    Promise.resolve(query(uniq(relays), { kinds: [PLAYLIST_KIND], authors: [pubkey], limit: 50 }, { maxWait: 8000 })).catch(() => []),
+  ])
+  return { songs, lists: latestPlaylists(evs.filter(e => e?.pubkey === pubkey).map(parsePlaylist).filter(Boolean)) }
+}
+
+/** The profile's shelf: each of `pubkey`'s lists with its tracks, in the list's order, taken from `songs` (theirs,
+ *  already loaded and filtered). Refs to anyone else's songs, and songs not loaded or gone, are dropped; a list with
+ *  none left is not shown. `label` is "Albums" when every list is only their own songs (Sunami calls these
+ *  playlists, but each is an album), else "Playlists". -> { label, lists: [{ ...list, tracks: [song] }] } */
+export function profileShelf(lists, songs, pubkey) {
+  const have = new Map(songs.map(s => [s.address, s]))
+  const own = a => a.split(":")[1] === pubkey
+  const mine = (lists ?? []).filter(l => l.pubkey === pubkey)
+    .map(l => ({ ...l, tracks: l.refs.filter(own).map(a => have.get(a)).filter(Boolean) }))
+    .filter(l => l.tracks.length)
+  return { label: mine.every(l => l.refs.every(own)) ? "Albums" : "Playlists", lists: mine }
 }

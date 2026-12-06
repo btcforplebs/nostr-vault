@@ -1,5 +1,5 @@
 // The icon tab row over a profile's list (ProfileTabs.jsx), shared by your profile and someone else's: three icon
-// tabs, then a fourth, More, that opens a list of the other kinds (net/profile-tabs.js splitTabRow). While one of those
+// tabs (Music pinned third when they have songs), then a fourth, More, that opens a list of the other kinds (net/profile-tabs.js splitTabRow). While one of those
 // is open, More wears its icon and count, so the row still says where you are.
 import { useEffect, useRef, useState } from "preact/hooks"
 import { splitTabRow } from "../net/profile-tabs.js"
