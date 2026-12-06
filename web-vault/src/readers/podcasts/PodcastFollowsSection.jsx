@@ -1,5 +1,6 @@
 // The Podcasts page's discovery shelves, Music-style (NV_PODCASTS_MUSIC_STYLE_2026_12_01.md §2; iPhone
 // PodcastFollowsSection, Android PodcastFollowsSection.kt): "Shared by your follows" (square covers, ring web),
+// "Boosted by people you follow" (PodcastBoostedSection.jsx),
 // "Podcasters to follow" (round faces, PodcastPeople.jsx) and "New shows to try" (square covers, ring circle). Shows
 // your follows and Hop 2 list or publish on Nostr (B5). A feed this browser can't load is left off the shelves.
 // Mentioned is gone (Logen 2026-12-01). Search comes from the page.
@@ -7,6 +8,7 @@ import { useEffect, useState } from "preact/hooks"
 import { fetchProfiles, getProfile, onProfiles } from "../../net/profiles.js"
 import { Waiting } from "../../components/Loading.jsx"
 import { Row } from "../MusicScreen.jsx"
+import { PodcastBoostedSection } from "./PodcastBoostedSection.jsx"
 import { PodcastPeople } from "./PodcastPeople.jsx"
 import { ShowRow } from "./PodcastRows.jsx"
 import { hostLabel, peopleLine } from "./podcast-episode-ref.js"
@@ -29,8 +31,8 @@ function discoveredRow(r, nameOf) {
     signer: r.pubkey, hosts: r.hosts ?? [] }
 }
 
-export function PodcastDiscoverySections({ ctx, discovery, query, onOpenShow }) {
-  const { result, loading, gate } = discovery
+export function PodcastDiscoverySections({ ctx, discovery, query, onOpenShow, onOpenEpisode = () => {}, myFeeds = [] }) {
+  const { result, boosted = [], loading, gate } = discovery
   const [, setTick] = useState(0)
   const [open, setOpen] = useState({})
   const toggle = id => setOpen(o => ({ ...o, [id]: !o[id] }))
@@ -46,7 +48,7 @@ export function PodcastDiscoverySections({ ctx, discovery, query, onOpenShow }) 
   const follows = cut("follows", ring.follows), hop2 = cut("hop2", ring.hop2)
 
   // Names for each row's first person, Nostr shows with no title of their own, and the people shelf.
-  const named = result ? [...new Set(rows.flatMap(r => r.people.pubkeys.slice(0, 1)).concat(result.shows.map(s => s.pubkey), people.map(p => p.pubkey)))] : []
+  const named = result ? [...new Set(rows.flatMap(r => r.people.pubkeys.slice(0, 1)).concat(result.shows.map(s => s.pubkey), people.map(p => p.pubkey), boosted.flatMap(b => b.boosters.slice(0, 1))))] : []
   useEffect(() => {
     if (named.length) fetchProfiles(ctx?.vault, named, ctx?.account?.relays?.read ?? [], { save: false }).catch(() => {})
     return onProfiles(() => setTick(t => t + 1))
@@ -57,7 +59,10 @@ export function PodcastDiscoverySections({ ctx, discovery, query, onOpenShow }) 
   useEffect(() => { for (const url of onScreen) loadShow({ type: "feed", url }) }, [onScreen.join(",")])
 
   if (!result) return loading ? <Waiting>Looking for shows…</Waiting> : null
+  const boostedShelf = <PodcastBoostedSection boosted={boosted} shows={result.shows} query={query} nameOf={nameOf} onOpenShow={onOpenShow}
+    onOpenEpisode={onOpenEpisode} knownFeeds={[...myFeeds, ...result.feeds.map(f => f.url)]} />
   if (!ring.follows.length && !ring.hop2.length && !people.length) {
+    if (boosted.length) return boostedShelf
     return <p class="muted small podcast-note">{searching ? "No shows people share match." : "Shows the people you follow share appear here."}</p>
   }
   const shelf = (id, title, all, shown) => all.length > 0 && (
@@ -75,6 +80,7 @@ export function PodcastDiscoverySections({ ctx, discovery, query, onOpenShow }) 
   )
   return <>
     {shelf("follows", "Shared by your follows", ring.follows, follows)}
+    {boostedShelf}
     <PodcastPeople people={people} nameOf={nameOf} />
     {shelf("hop2", "New shows to try", ring.hop2, hop2)}
   </>

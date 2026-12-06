@@ -24,7 +24,7 @@ import { podcastIdsInTags, podcastValue } from "./podcast-id.js"
 import { feedUrl, feedUrls, httpUrl, isFakeGuid, isSpamNote } from "./podcast-spam.js"
 import { episodeKey, hostClaims, isOwnerList, keepOwnerList, namedHosts } from "./podcast-host-claims.js"
 
-export const KIND = Object.freeze({ note: 1, nativeEpisode: 54, favorites: 10054, nativeShow: 10154, podstrEpisode: 30054 })
+export const KIND = Object.freeze({ note: 1, nativeEpisode: 54, receipt: 9735, favorites: 10054, nativeShow: 10154, podstrEpisode: 30054 })
 export const LIST_KINDS = [KIND.favorites, KIND.nativeShow, KIND.nativeEpisode, KIND.podstrEpisode]
 
 const RANK = { circle: 0, web: 1 }
@@ -43,9 +43,10 @@ export function addPerson(people, pubkey, ring, at) {
 }
 
 /** Raw events kept for the result: replaceable lists newest per author, podstr newest per author + d, the rest by id.
- *  Boost-bot notes and episodes with no audio tag are dropped here. */
+ *  Boost-bot notes and episodes with no audio tag are dropped here. Podcast zap receipts (9735) are kept for
+ *  podcast-boosts.js. */
 export function newIndex() {
-  return { favorites: new Map(), showMeta: new Map(), podstr: new Map(), others: new Map(), ownerLists: new Map() }
+  return { favorites: new Map(), showMeta: new Map(), podstr: new Map(), others: new Map(), ownerLists: new Map(), receipts: new Map() }
 }
 
 function keepNewest(map, key, ev) {
@@ -64,6 +65,8 @@ export function ingest(index, events) {
     else if (ev.kind === KIND.nativeEpisode) { if (tagOf(ev, "audio")) keepNewest(index.others, episodeKey(ev), ev) }
     else if (isOwnerList(ev.kind)) keepOwnerList(index.ownerLists, ev)
     else if (ev.kind === KIND.note) { if (!isSpamNote(ev)) index.others.set(ev.id, ev) }
+    // Zap receipts are signed by the lightning service; podcast-boosts.js checks the booster's request inside.
+    else if (ev.kind === KIND.receipt) index.receipts?.set(ev.id, ev)
   }
   return index
 }

@@ -205,13 +205,15 @@ test("real live shapes", () => {
 })
 
 test("the relay plan: follows on your read relays and their outbox picks, Hop 2 unfiltered on your read relays only", () => {
-  const jobs = firstRound([follow, hop2], ["wss://read"], new Map([["wss://out", [hop2]]]))
-  assert.deepEqual(jobs.map(j => [j.relays, j.filter.authors ?? "any", j.filter.kinds]), [
-    [["wss://read"], [follow, hop2], [10054, 10154, 54, 30054]], [["wss://read"], [follow, hop2], [1]],
-    [["wss://out"], [hop2], [10054, 10154, 54, 30054]], [["wss://out"], [hop2], [1]],
+  const jobs = firstRound([follow, hop2], ["wss://read"], new Map([["wss://out", [hop2]]]), 100 * 86400)
+  assert.deepEqual(jobs.map(j => [j.relays, j.filter.authors ?? j.filter["#P"] ?? "any", j.filter.kinds]), [
+    [["wss://read"], [follow, hop2], [10054, 10154, 54, 30054]], [["wss://read"], [follow, hop2], [1]], [["wss://read"], [follow, hop2], [9735]],
+    [["wss://out"], [hop2], [10054, 10154, 54, 30054]], [["wss://out"], [hop2], [1]], [["wss://out"], [hop2], [9735]],
     [["wss://read"], "any", [10054, 10154, 54, 30054]], [["wss://read"], "any", [1]],
   ])
   assert.deepEqual(jobs[1].filter["#k"], PODCAST_TAG_KINDS)
+  // Boost receipts: the follow is the uppercase P (booster), never the author (the lightning service signs), last 30 days.
+  assert.deepEqual(jobs[2].filter, { kinds: [9735], "#P": [follow, hop2], "#k": PODCAST_TAG_KINDS, since: 70 * 86400, limit: 500 })
 })
 
 test("discoverPodcasts asks, then fetches listed shows' own episodes from their write relays", async () => {
