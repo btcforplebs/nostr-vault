@@ -28,6 +28,11 @@ struct NostrTrack: Identifiable, Hashable {
     let isPreview: Bool
     /// Where the full song lives, for a preview.
     let pageURL: URL?
+    /// Place on its album (`track_number`), when the song says.
+    var trackNumber: Int? = nil
+    /// Genres (`t` tags) and the event's text (lyrics or notes), for editing your own.
+    var genres: [String] = []
+    var notes: String = ""
 
     /// `kind:pubkey:d`, the address comments and zaps point at.
     var address: String { "\(kind):\(pubkey):\(d)" }
@@ -72,7 +77,10 @@ struct NostrTrack: Identifiable, Hashable {
             duration: first("duration").flatMap(seconds),
             wavlakeID: isWavlake ? d.lowercased() : nil,
             isPreview: preview,
-            pageURL: preview ? fullSongPage(first("alt")) : nil)
+            pageURL: preview ? fullSongPage(first("alt")) : nil,
+            trackNumber: first("track_number").flatMap { Int($0) }.flatMap { $0 > 0 ? $0 : nil },
+            genres: tags.filter { $0.count >= 2 && $0[0] == "t" }.map { $0[1] },
+            notes: content)
     }
 
     /// Seconds from a `duration` tag: "178", "84.5", or milliseconds
