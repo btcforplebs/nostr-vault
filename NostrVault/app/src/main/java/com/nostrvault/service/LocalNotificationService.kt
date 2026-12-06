@@ -29,6 +29,7 @@ import com.nostrvault.data.model.FeedProfile
 import com.nostrvault.data.model.muteRulesFor
 import com.nostrvault.relay.HavenBridge
 import com.nostrvault.relay.PushPrefs
+import com.nostrvault.service.groups.GroupMessageAlerts
 import com.nostrvault.ui.components.NostrMentions
 import com.nostrvault.ui.navigation.NotificationNote
 import com.nostrvault.ui.navigation.NotificationTarget
@@ -174,7 +175,7 @@ class LocalNotificationService @Inject constructor(
          * switch shouldn't hide it. Everything else stays silent.
          */
         fun allowsWithPushOff(type: String, appInForeground: Boolean): Boolean =
-            appInForeground && isDm(type)
+            appInForeground && (isDm(type) || type == GroupMessageAlerts.TYPE)
 
         /** Whether [prefs] let a [type] marker through. */
         fun wants(prefs: PushPrefs, type: String, appInForeground: Boolean): Boolean = when (type) {
@@ -182,7 +183,7 @@ class LocalNotificationService @Inject constructor(
             "reply" -> prefs.replies
             // A quote of your note is a mention of you, so the Mentions switch governs it.
             "quote" -> prefs.mentions
-            "dm", "giftwrap" -> prefs.dms
+            "dm", "giftwrap", GroupMessageAlerts.TYPE -> prefs.dms
             "zap" -> prefs.zaps
             "reaction" -> prefs.reactions
             "repost" -> prefs.reposts
@@ -452,6 +453,12 @@ class LocalNotificationService @Inject constructor(
         }
     }
 
+    /** A group chat message (GroupMessageAlerts), gated like a DM by phone notifications and the DM switch. */
+    fun announceGroup(banner: InAppBanner) {
+        val config = configStore.config.value
+        if (mayShow(banner.type, config.enablePushNotifications, config.pushPrefsFor(banner.npub), appInForeground) && markSeen(banner.id)) deliver(banner)
+    }
+
     /**
      * Every kind, as on iOS: a pill while the app is open, a system
      * notification otherwise. A pill that goes unread is filed ([fileMissed]).
@@ -474,7 +481,7 @@ class LocalNotificationService @Inject constructor(
     private fun gatheredForReturn(banner: InAppBanner): Boolean {
         if (!appInForeground) return false
         val createdAt = NotificationNote.decode(banner.carried[NotificationNote.EVENT_EXTRA])?.createdAt?.times(1000)
-        return when (ReturnPillManager.gather(banner.type, banner.id, createdAt)) {
+        return when (ReturnPillManager.gather(banner.type, banner.id, createdAt, group = banner.title.takeIf { banner.type == GroupMessageAlerts.TYPE })) {
             ReturnPillManager.Gathered.FIRST -> { playPillSound(banner); true }
             ReturnPillManager.Gathered.ADDED -> true
             ReturnPillManager.Gathered.NO -> false
@@ -974,7 +981,8 @@ class LocalNotificationService @Inject constructor(
             npub, configStore.config.value.allAccountNpubs(),
             nostr.npubToHex(npub)?.let { nostr.profiles.value[it]?.bestName },
         )
-        val shownText = trayText(type, title, text)
+        val shownText = if (type != GroupMessageAlerts.TYPE) trayText(type, title, text)
+        else GroupMessageAlerts.trayText(text, configStore.config.value.showDMTextInNotifications)
         val notification = NotificationCompat.Builder(context, channelId)
             // Status-bar icons are drawn from alpha only, so use the
             // purpose-built 24dp silhouette rather than the full-colour

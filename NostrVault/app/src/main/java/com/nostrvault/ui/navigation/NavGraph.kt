@@ -121,6 +121,8 @@ fun NostrVaultNavHost(
     nostrService: NostrService,
     logStore: LogStore,
     dmUnreadCount: StateFlow<Int>,
+    /** Any joined group with unread messages (GroupUnread): the Messages dot lights for it too. */
+    groupsUnread: StateFlow<Boolean>,
     hasNewRelayActivity: StateFlow<Boolean>,
     accountUnread: StateFlow<com.nostrvault.data.model.AccountUnread>,
 ) {
@@ -168,6 +170,7 @@ fun NostrVaultNavHost(
     }
     val isOwner = config.activeAccountNpub.isNullOrBlank()
     val unreadDMs by dmUnreadCount.collectAsState()
+    val unreadGroups by groupsUnread.collectAsState()
     val relayActivity by hasNewRelayActivity.collectAsState()
     val vaultZapsOnly = config.zapsOnlyMode
     val switchAccounts = navAccounts.accounts
@@ -385,7 +388,8 @@ fun NostrVaultNavHost(
                     activeDisplayName = navAccounts.displayName,
                     isOwner = isOwner,
                     foldProgress = { if (condenseTab) ScrollChrome.progress else 0f },
-                    hasUnreadDMs = unreadDMs > 0,
+                    // DM or group unread; Requests stay out (Logen 283d8461).
+                    hasUnreadDMs = MessagesDot.lit(unreadDMs, unreadGroups),
                     hasNewRelayActivity = relayActivity,
                     onNavigate = { screen ->
                         tabTaps.tap(screen, android.os.SystemClock.uptimeMillis())

@@ -16,7 +16,6 @@ import com.nostrvault.service.groups.GroupService
 import com.nostrvault.ui.components.icon
 import com.nostrvault.ui.screens.dm.MessagesTab
 import com.nostrvault.ui.screens.dm.MessagesTabPrefs
-import com.nostrvault.ui.screens.dm.MessagesTabUnread
 import com.nostrvault.ui.screens.groups.GroupsViewModel
 import com.nostrvault.ui.theme.NostrVaultIcons
 import dagger.hilt.EntryPoint
@@ -29,6 +28,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 @InstallIn(SingletonComponent::class)
 interface DockTabPickersEntryPoint {
     fun groupService(): GroupService
+    fun groupUnread(): com.nostrvault.service.groups.GroupUnread
     fun trustMapOuterWatch(): TrustMapOuterWatch
     fun feedService(): FeedService
 }
@@ -132,15 +132,16 @@ fun MessagesDockPickerOverlay(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val groups = remember(context) {
-        EntryPointAccessors.fromApplication(context.applicationContext, DockTabPickersEntryPoint::class.java).groupService()
+    val entry = remember(context) {
+        EntryPointAccessors.fromApplication(context.applicationContext, DockTabPickersEntryPoint::class.java)
     }
+    val groups = remember(entry) { entry.groupService() }
+    val readState = remember(entry) { entry.groupUnread() }
     val prefs = remember(context) { MessagesTabPrefs(context) }
     val rows = rowsWhileOpen(MessagesDockPicker.menu) {
         val entries = groups.entries.value
         val states = groups.states.value
-        val marks = prefs.marks(groups.account, entries.map { it.ref })
-        val unread = MessagesTabUnread.unreadGroups(entries, states, marks)
+        val unread = readState.unread.value
         MessagesDockMenu.items(
             directUnread = directUnread,
             groups = entries.map { MessagesDockMenu.GroupRow(it.ref, GroupsViewModel.displayName(it, states[it.ref]), it.ref in unread) },

@@ -260,18 +260,11 @@ private fun DMInboxList(
     val tabPrefs = remember { MessagesTabPrefs(context) }
     var tab by remember { mutableStateOf(tabPrefs.tab) }
     fun pick(next: MessagesTab) { tab = next; tabPrefs.tab = next }
-    val account by viewModel.activeAccount.collectAsState()
-    val readMarks = rememberGroupReadMarks(tabPrefs, account, groupEntries, groupStates)
-    val unreadGroups = MessagesTabUnread.unreadGroups(groupEntries, groupStates, readMarks.marks)
-    // The group last opened from here: back on the list, what arrived while it was open counts as read.
-    var openedGroup by rememberSaveable { mutableStateOf<String?>(null) }
-    LaunchedEffect(Unit) {
-        groupEntries.firstOrNull { it.ref.canonicalId == openedGroup }?.let { readMarks.markRead(it.ref, groupStates[it.ref]) }
-        openedGroup = null
-    }
+    // Read marks live app-wide (GroupUnread): a group read from a notification is read here too,
+    // and the chat on screen reads what arrives while it is open.
+    val unreadGroups by groups.unread.collectAsState()
     val openGroup: (com.nostrvault.data.model.groups.GroupRef) -> Unit = { ref ->
-        readMarks.markRead(ref, groupStates[ref])
-        openedGroup = ref.canonicalId
+        groups.markRead(ref)
         onGroupClick(ref)
     }
     // A list picked from the Messages tab's swipe-up menu (iOS #3024).
