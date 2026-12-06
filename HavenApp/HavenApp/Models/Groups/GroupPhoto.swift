@@ -12,6 +12,11 @@ enum GroupPhoto {
         DMAttachment.content(text: text, imageURL: url)
     }
 
+    /// The link as sent: the Blossom URL with the photo's extension when it has none.
+    static func link(_ url: URL, mime: String) -> URL {
+        DMAttachment.videoLink(url, extension: DMFile.fileExtension(mime))
+    }
+
     /// `["imeta", "url …", "m …", "x …", "size …", "dim WxH"]`; unknown fields left out.
     static func imeta(url: URL, mime: String, sha256: String, byteCount: Int, width: Int?, height: Int?) -> [String] {
         var fields = ["url \(url.absoluteString)", "m \(mime)", "x \(sha256)"]

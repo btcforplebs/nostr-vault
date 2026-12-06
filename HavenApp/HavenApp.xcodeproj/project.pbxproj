@@ -1077,6 +1077,7 @@
 		5676553788B5B087DCC51A20 /* RelayProcessManager+StartupMarks.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1E86774B03C002CF9C52500 /* RelayProcessManager+StartupMarks.swift */; };
 		567D911077CA1B08DAEE62D5 /* VaultActivityThumbnails.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C7E5BAC0F73460D1EED71C3 /* VaultActivityThumbnails.swift */; };
 		569CA523726603213D68EE68 /* ChromeFold.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2C74DEB1B130E9A13A641C5 /* ChromeFold.swift */; };
+		56C6421BDACB62AB0C5885F2 /* GroupChatProfiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = EFF802A0BCCAE392E26468AE /* GroupChatProfiles.swift */; };
 		56EEDA6B7B3D72AF28F287C2 /* RelayAuthResponder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8DC7AD9B9A351F9430F4FFB2 /* RelayAuthResponder.swift */; };
 		56F2E155683A90D2F9BAF359 /* ZapInvoiceCheck.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5D2CE6DFCDE4E46DC7C6BB3 /* ZapInvoiceCheck.swift */; };
 		570308960C6A8DD9B9C7DE4E /* FeedSpeedPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1C54EC3846583043C553DC3 /* FeedSpeedPolicy.swift */; };
@@ -3079,6 +3080,7 @@
 		FA707DCC1E83124978483119 /* NostrService+Profiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9AD2777B6DB059131373523E /* NostrService+Profiles.swift */; };
 		FA82CB413FB87E4C93835C7B /* LeaveNostrService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3EC8D4A0D7C68FF72B9CCF4D /* LeaveNostrService.swift */; };
 		FA85C3B0A6B2562BB1B27D75 /* MusicPlayerService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4305ED0FAA1EFC4C5F3CFE00 /* MusicPlayerService.swift */; };
+		FAA4F8B7FB7D01433774F4BB /* GroupChatProfiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = EFF802A0BCCAE392E26468AE /* GroupChatProfiles.swift */; };
 		FAB3A7DED7F3A6EF78D3FE45 /* GIFStrip.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55988AB309029C613A94DC42 /* GIFStrip.swift */; };
 		FABF82531CFA2A3D7E04D127 /* ProfileShareHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D321A8DE1CDEFF237C6323E /* ProfileShareHandler.swift */; };
 		FAEDE6A3BE57D2B10D7296B5 /* EmojiNote.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1471A91DECBB5D725A1715F2 /* EmojiNote.swift */; };
@@ -4702,6 +4704,7 @@
 		EF5467C5412FB74901660F13 /* RelayProcessManager+MimeDetection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "RelayProcessManager+MimeDetection.swift"; sourceTree = "<group>"; };
 		EF6D369FE712087D6F266EBA /* PodcasterZapRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PodcasterZapRow.swift; sourceTree = "<group>"; };
 		EFC519F29A70073D2E13FFEC /* HavenConfig+ActiveRelays.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "HavenConfig+ActiveRelays.swift"; sourceTree = "<group>"; };
+		EFF802A0BCCAE392E26468AE /* GroupChatProfiles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroupChatProfiles.swift; sourceTree = "<group>"; };
 		F0E954DDA6E5AFEA4818CE3A /* WebMediaDriver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebMediaDriver.swift; sourceTree = "<group>"; };
 		F10FAB057E10D3468126BB35 /* VaultEngagement.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VaultEngagement.swift; sourceTree = "<group>"; };
 		F115D421BA4BFFE49D654F12 /* ShowKeyRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShowKeyRules.swift; sourceTree = "<group>"; };
@@ -7065,6 +7068,7 @@
 			children = (
 				DCA8AFC6CFB1AD18540E77E8 /* GroupActivity.swift */,
 				AB6879A7B22A1B3950EE3749 /* GroupAdmin.swift */,
+				EFF802A0BCCAE392E26468AE /* GroupChatProfiles.swift */,
 				3AD80330016DED50092F7286 /* GroupFrames.swift */,
 				A349759AFA487909F50AC645 /* GroupLink.swift */,
 				93701594EE23B7EBE031ABEC /* GroupList10009.swift */,
@@ -7919,6 +7923,7 @@
 				9B812C74476BB60F4E2B054E /* GroupActivity.swift in Sources */,
 				44C836BC3013F087243BFE98 /* GroupAdmin.swift in Sources */,
 				B1054D0E7A74CEF1BC99EE32 /* GroupAdminSection.swift in Sources */,
+				FAA4F8B7FB7D01433774F4BB /* GroupChatProfiles.swift in Sources */,
 				A30D4DEAB87870FD30F19918 /* GroupChatView.swift in Sources */,
 				1AA51CCF10F248783B7841CC /* GroupCreateSheet.swift in Sources */,
 				0EC1FB10086C053BCD5A93AE /* GroupDetailsFields.swift in Sources */,
@@ -9502,6 +9507,7 @@
 				4024521112E2A0025CAB62AF /* GroupActivity.swift in Sources */,
 				EA649130C41ECC400164809C /* GroupAdmin.swift in Sources */,
 				978E0E0BFB9E74EDD87C58BE /* GroupAdminSection.swift in Sources */,
+				56C6421BDACB62AB0C5885F2 /* GroupChatProfiles.swift in Sources */,
 				430721FF9E1407CCDF781465 /* GroupChatView.swift in Sources */,
 				41B6890F4E8BBB22E521CA29 /* GroupCreateSheet.swift in Sources */,
 				7021FA3E35E0A68A05B59A06 /* GroupDetailsFields.swift in Sources */,

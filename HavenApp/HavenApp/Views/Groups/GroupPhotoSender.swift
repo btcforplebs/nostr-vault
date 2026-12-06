@@ -18,9 +18,12 @@ struct GroupPhotoSender {
                                                           configService: ConfigService.shared,
                                                           nostrService: NostrService.shared)
             let size = Self.pixelSize(photo.data)
-            let imeta = GroupPhoto.imeta(url: blob.url, mime: photo.mimeType, sha256: blob.sha256,
+            // A Blossom server may answer `https://host/<sha256>`; other apps tell a photo by its
+            // extension, so the link goes out with one (as Android's GroupPhotoUpload does).
+            let url = GroupPhoto.link(blob.url, mime: photo.mimeType)
+            let imeta = GroupPhoto.imeta(url: url, mime: photo.mimeType, sha256: blob.sha256,
                                          byteCount: blob.byteCount, width: size?.width, height: size?.height)
-            return await GroupService.shared.send(GroupPhoto.content(text: text, url: blob.url), to: ref,
+            return await GroupService.shared.send(GroupPhoto.content(text: text, url: url), to: ref,
                                                   extraTags: [imeta])
         } catch {
             return error.localizedDescription
