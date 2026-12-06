@@ -77,13 +77,13 @@ struct YourDevicesSection: View {
         #endif
     }
 
-    /// Connected now (the running engine's peers). The Mac's engine reports no
-    /// peers, so there the dot only says the device is linked.
+    /// Connected now (the running engine's peers and sessions); nil while
+    /// the engine is off, when the dot only says the device is linked.
     private func connected(_ device: MeshDevice) -> Bool? {
         #if os(iOS)
         return mesh.reach(device.npub)?.reached
         #else
-        return nil
+        return mesh.running ? mesh.reachedNpubs.contains(device.npub) : nil
         #endif
     }
 
