@@ -68,9 +68,11 @@ import sqlite3
 import signal
 import time
 
+import nv_fonts  # the small font set's variables: a process this window starts gets none
+
 RESET = "NV_DESKTOP_CACHE_RESET"  # "pending": move the cache aside before WebKit loads; "done": this chain did
 RESET_EVERY_S = 24 * 3600
-KEEP = ("window.log",)  # this app's own files in the cache folder; the rest is WebKit's
+KEEP = ("window.log", "fontconfig")  # this app's own files in the cache folder (nv_fonts.py's font set); the rest is WebKit's
 SW_DIR = "serviceworkers"  # WebKit's service worker registrations, in the data folder
 STRAY_TERM_S = 2
 SANDBOX = ("bwrap", "xdg-dbus-proxy")
@@ -351,7 +353,7 @@ class SpinMeter:
 def child_env(env=None):
     """A copy of env (default: this process's) without OWN_VARS, for a process this window starts."""
     env = dict(os.environ if env is None else env)
-    for k in OWN_VARS:
+    for k in OWN_VARS + nv_fonts.own_vars():
         env.pop(k, None)
     return env
 
@@ -360,7 +362,7 @@ def launch_context():
     """A Gio.AppLaunchContext that leaves OWN_VARS out of what it launches."""
     from gi.repository import Gio
     ctx = Gio.AppLaunchContext()
-    for k in OWN_VARS:
+    for k in OWN_VARS + nv_fonts.own_vars():
         ctx.unsetenv(k)
     return ctx
 

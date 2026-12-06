@@ -36,7 +36,7 @@ set -u
 MODE=${1:-}; STAGE=${2:-}; OUT=${3:-}
 CMD=${NV_WT_CMD:-nostr-vault-desktop}
 MIN_COLOURS=${NV_WT_MIN_COLOURS:-64} # a drawn page has hundreds (anti-aliased text); a blank window has 1 or 2
-case "$MODE.$STAGE" in x11.setup|x11.vault|x11.blank|wayland.blank|x11.spin|wayland.spin|x11.paste|x11.desk|x11.narrow|x11.close|wayland.setup|wayland.vault|wayland.desk|wayland.close) ;; *) echo "usage: $0 <x11|wayland> <setup|vault> <out dir>  (or: x11 paste <out dir>)" >&2; exit 2 ;; esac
+case "$MODE.$STAGE" in x11.setup|x11.vault|x11.fonts|x11.blank|wayland.blank|x11.spin|wayland.spin|x11.paste|x11.desk|x11.narrow|x11.close|wayland.setup|wayland.vault|wayland.desk|wayland.close) ;; *) echo "usage: $0 <x11|wayland> <setup|vault> <out dir>  (or: x11 paste <out dir>)" >&2; exit 2 ;; esac
 [ -n "$OUT" ] || { echo "no out dir" >&2; exit 2; }
 
 if [ "$(id -u)" = 0 ] && [ -z "${NV_WT_INNER:-}" ]; then
@@ -50,8 +50,20 @@ if [ "$(id -u)" = 0 ] && [ -z "${NV_WT_INNER:-}" ]; then
   cp "$(dirname "$0")/close-probe.py" /tmp/nvwt-close-probe.py && chmod 644 /tmp/nvwt-close-probe.py
   cp "$(dirname "$0")/blank-stage.sh" /tmp/blank-stage.sh && chmod 644 /tmp/blank-stage.sh
   cp "$(dirname "$0")/spin-stage.sh" /tmp/spin-stage.sh && chmod 644 /tmp/spin-stage.sh
+  cp "$(dirname "$0")/font-stage.sh" /tmp/font-stage.sh && chmod 644 /tmp/font-stage.sh
   cp "$(dirname "$0")/spin-server.py" /tmp/nvwt-spin-server.py && chmod 644 /tmp/nvwt-spin-server.py
   cp "$(dirname "$0")/safe-server.py" /tmp/nvwt-safe-server.py && chmod 644 /tmp/nvwt-safe-server.py
+  if [ "$STAGE" = fonts ]; then
+    # font-stage.sh's huge font set, in the system's fonts for the stage only (a big one makes WebKit's font list spin).
+    FD=/usr/local/share/fonts/nv-wt-huge
+    python3 -I "$(dirname "$0")/huge-fonts.py" "$FD" "${NV_WT_FONTS:-4000}" "${NV_WT_FONT_NAMES:-120}" \
+      || { echo "ABORT: couldn't write the huge font set"; exit 1; }
+    fc-cache -f >/dev/null 2>&1 || true  # (without fc-cache, each process scans the fonts itself: slower, same list)
+    runuser -u nvwt -- env NV_WT_INNER=1 NV_WT_CMD="$CMD" NV_WT_CONTROL="${NV_WT_CONTROL:-1}" ${NV_DESKTOP_SHARE:+NV_DESKTOP_SHARE="$NV_DESKTOP_SHARE"} \
+      NV_WT_MIN_COLOURS="$MIN_COLOURS" PATH="$PATH" HOME=/home/nvwt sh /tmp/nvwt-window-test.sh "$MODE" "$STAGE" "$OUT"; r=$?
+    rm -rf "$FD"; fc-cache -f >/dev/null 2>&1 || true
+    exit $r
+  fi
   if [ "$STAGE" = spin ]; then
     # spin-stage.sh's stand-in vault: vault.env names an owner and its port, put back as it was after (before setup).
     E=/etc/nostr-vault/vault.env; [ -e "$E" ] && cp -p "$E" /tmp/nvwt-vault.env.orig
@@ -243,6 +255,13 @@ if [ "$STAGE" = blank ]; then
   echo "RESULT $MODE $STAGE pass=$pass fail=$fail"
   [ "$fail" = 0 ]; exit
 fi
+
+if [ "$STAGE" = fonts ]; then
+  . "$(dirname "$0")/font-stage.sh"
+  echo "RESULT $MODE $STAGE pass=$pass fail=$fail"
+  [ "$fail" = 0 ]; exit
+fi
+
 if [ "$STAGE" = spin ]; then
   . "$(dirname "$0")/spin-stage.sh"
   echo "RESULT $MODE $STAGE pass=$pass fail=$fail"

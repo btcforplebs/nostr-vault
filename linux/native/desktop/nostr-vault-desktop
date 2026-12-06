@@ -30,6 +30,7 @@ import urllib.request
 sys.path.insert(0, os.environ.get("NV_DESKTOP_SHARE", "/usr/share/nostr-vault/desktop"))
 import nv_paint  # noqa: E402
 import nv_heal  # noqa: E402  (stray WebKit trees; what the window starts gets none of its variables)
+import nv_fonts  # noqa: E402  (a page that spins listing a huge font set: its own small one)
 
 nv_paint.choose()
 
@@ -460,6 +461,7 @@ class App(Gtk.Application):
         ctx = WebKit2.WebContext.new_with_website_data_manager(WebKit2.WebsiteDataManager(
             base_data_directory=os.path.join(GLib.get_user_data_dir(), "nostr-vault-desktop"),
             base_cache_directory=os.path.join(GLib.get_user_cache_dir(), "nostr-vault-desktop")))
+        nv_fonts.expose(ctx)  # the font step's own small font set, readable in WebKit's sandbox (nv_fonts.py)
         ucm = WebKit2.UserContentManager()
         ucm.register_script_message_handler("nv")
         ucm.connect("script-message-received::nv", self.on_message)
