@@ -53,6 +53,8 @@ import com.nostrvault.ui.components.MediaSourceKey
 import com.nostrvault.ui.components.MediaZoomSources
 import com.nostrvault.ui.components.MessageMentionText
 import com.nostrvault.ui.components.ChatMentionStrip
+import com.nostrvault.ui.components.ChatMentionTokens
+import com.nostrvault.ui.components.hideKeyboardOnDragDown
 import com.nostrvault.service.sendDMReaction
 import com.nostrvault.service.removeDMReaction
 import com.nostrvault.ui.components.MessageReactionChips
@@ -147,6 +149,7 @@ class DMThreadViewModel @Inject constructor(
         }
         openedFor = hex
         messageField.clearText()
+        mentionTokens.clear()
         tray.discardAll()
         _closedBySwitch.value = true
     }
@@ -214,12 +217,19 @@ class DMThreadViewModel @Inject constructor(
 
     fun setMessageText(text: String) { messageField.setTextAndPlaceCursorAtEnd(text) }
 
-    /** A member picked from the @ strip: their nprofile replaces the @query. Text only, never a p tag (NIP-17). */
+    /** "@Name" picked into the box -> whose it is (ChatMentionTokens). Main thread only. */
+    private val mentionTokens = mutableMapOf<String, String>()
+
+    /**
+     * A member picked from the @ strip: a readable "@Name" replaces the @query, and becomes their
+     * nostr:nprofile at Send. Text only, never a p tag (NIP-17).
+     */
     fun insertMention(active: com.nostrvault.ui.components.MessageMentionQuery.Active, pubkey: String) {
-        val insertion = com.nostrvault.ui.components.MessageMentionQuery.insertion(pubkey) ?: return
-        val (_, caret) = com.nostrvault.ui.components.MessageMentionQuery.apply(messageField.text.toString(), active, insertion)
+        val token = ChatMentionTokens.token(ChatMentionTokens.nameOf(pubkey, nostrService.profiles.value[pubkey]), pubkey, mentionTokens)
+        val (_, caret) = ChatMentionTokens.insert(messageField.text.toString(), active, token)
+        mentionTokens[token] = pubkey
         messageField.edit {
-            replace(active.start, active.end.coerceAtMost(length), insertion)
+            replace(active.start, active.end.coerceAtMost(length), "$token ")
             selection = androidx.compose.ui.text.TextRange(caret)
         }
     }
@@ -275,6 +285,10 @@ class DMThreadViewModel @Inject constructor(
             return
         }
 
+        val tokens = mentionTokens.toMap()
+        mentionTokens.clear()
+        val content = ChatMentionTokens.resolve(text, tokens) { com.nostrvault.relay.HavenBridge.encodeNprofile(it) }.content
+
         // Not this chat's scope: leaving while a photo or video prepares must not lose it (B5).
         dmService.launchDetached {
             _isSending.value = true
@@ -287,7 +301,7 @@ class DMThreadViewModel @Inject constructor(
                     // NIP-17: words as a kind 14, then each photo or video locked as its own kind 15, in
                     // order (DMMultiSend); one that fails stays on the tray in red and the rest still go.
                     failed = DMMultiSend.run(
-                        context, text, items, counterpartyPubkey, blossomService, dmService,
+                        context, content, items, counterpartyPubkey, blossomService, dmService,
                         stillOk = { stillSameAccount(account) },
                         onWordsSent = { wordsSent = true },
                         onProgress = { _sendStage.value = it },
@@ -295,7 +309,7 @@ class DMThreadViewModel @Inject constructor(
                         onFailed = { item, reason -> tray.markFailed(item.id, reason) },
                     )
                 } else {
-                    sendLegacy(text, items.firstOrNull(), account)
+                    sendLegacy(content, items.firstOrNull(), account)
                 }
                 if (left && failed > 0) {
                     val name = chatName()
@@ -313,7 +327,10 @@ class DMThreadViewModel @Inject constructor(
                     return@launchDetached
                 }
                 // Hand the message back unless something new was typed meanwhile (not words already sent).
-                if (messageField.text.isEmpty() && !wordsSent) messageField.setTextAndPlaceCursorAtEnd(text)
+                if (messageField.text.isEmpty() && !wordsSent) {
+                    messageField.setTextAndPlaceCursorAtEnd(text)
+                    withContext(Dispatchers.Main) { mentionTokens.putAll(tokens) }
+                }
                 _sendError.value = DMSendFailure.message(e)
             } finally {
                 _sendStage.value = null
@@ -530,7 +547,8 @@ fun DMThreadScreen(
                     // iOS spacing: 10 between bubbles, 12 at the sides.
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.fillMaxSize(),
+                    // Dragging the chat down lowers the keyboard (group chat UX item 5).
+                    modifier = Modifier.fillMaxSize().hideKeyboardOnDragDown(),
                 ) {
                     items(
                         items = messages,

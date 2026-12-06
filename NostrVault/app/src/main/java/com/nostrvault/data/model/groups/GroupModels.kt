@@ -68,6 +68,8 @@ data class GroupMessage(
     val createdAt: Long,
     val kind: Int,
     val isFromMe: Boolean,
+    /** Its NIP-92 `imeta` photos and videos, so a link with no file extension still shows as one (chat UX item 1). */
+    val media: List<GroupImeta> = emptyList(),
 ) {
     companion object {
         /**
@@ -83,8 +85,38 @@ data class GroupMessage(
                 createdAt = event.createdAt,
                 kind = event.kind,
                 isFromMe = me.isNotEmpty() && event.pubkey == me.lowercase(),
+                media = GroupImeta.list(event.tags),
             )
         }
+    }
+}
+
+/** One NIP-92 `imeta` tag of a message that names a photo or video: its link and whether it is a video. */
+data class GroupImeta(val url: String, val isVideo: Boolean) {
+    companion object {
+        private const val MAX = 20
+
+        /**
+         * The `["imeta", "url <link>", "m <mime>", …]` tags whose mime is an image or video type and whose link is
+         * http(s). Others (audio, no mime, no url) are left out: the message's text shows them as it would anyway.
+         */
+        fun list(tags: List<List<String>>): List<GroupImeta> = tags.asSequence()
+            .filter { it.firstOrNull() == "imeta" }
+            .mapNotNull { tag ->
+                val fields = tag.drop(1).mapNotNull { f -> f.indexOf(' ').takeIf { it > 0 }?.let { f.substring(0, it) to f.substring(it + 1).trim() } }
+                val url = fields.firstOrNull { it.first == "url" }?.second ?: return@mapNotNull null
+                val mime = fields.firstOrNull { it.first == "m" }?.second?.lowercase() ?: return@mapNotNull null
+                val lower = url.lowercase()
+                if (!lower.startsWith("https://") && !lower.startsWith("http://")) return@mapNotNull null
+                when {
+                    mime.startsWith("image/") -> GroupImeta(url, isVideo = false)
+                    mime.startsWith("video/") -> GroupImeta(url, isVideo = true)
+                    else -> null
+                }
+            }
+            .distinctBy { it.url }
+            .take(MAX)
+            .toList()
     }
 }
 

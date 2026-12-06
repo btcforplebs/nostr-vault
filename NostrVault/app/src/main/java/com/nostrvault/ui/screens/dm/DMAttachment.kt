@@ -34,9 +34,12 @@ object DMAttachment {
      * with those links taken out. Only http(s) links whose path ends in an
      * image or GIF extension count; anything else stays in the text as the
      * sender wrote it. [withVideos] also takes out video links (a DM shows
-     * them as videos; Live chat keeps them as text).
+     * them as videos; Live chat keeps them as text). [typed] are links the
+     * message's NIP-92 `imeta` tags say are photos (false) or videos (true):
+     * they count whatever their path, so a Blossom link with no extension
+     * still shows (group chat UX item 1).
      */
-    fun split(content: String, withVideos: Boolean = false): Parts {
+    fun split(content: String, withVideos: Boolean = false, typed: Map<String, Boolean> = emptyMap()): Parts {
         val images = mutableListOf<String>()
         val videos = mutableListOf<String>()
         val lines = content.split("\n").mapNotNull { line ->
@@ -46,9 +49,14 @@ object DMAttachment {
                 // A locked file (kind 15, DMFile) is a photo or video by its type, whatever its link's path says.
                 val locked = word.trim().takeIf { com.nostrvault.service.DMFile.isFileLink(it) }
                 val lockedVideo = locked != null && com.nostrvault.service.DMFile.isVideoLink(locked)
-                val url = if (locked != null) locked.takeIf { !lockedVideo } else mediaUrl(word, imageOrGifExtensions)
+                val tagged = typed[word.trim()]
+                val url = if (locked != null) locked.takeIf { !lockedVideo }
+                    else if (tagged == false) word.trim()
+                    else if (tagged == true) null
+                    else mediaUrl(word, imageOrGifExtensions)
                 val video = when {
                     lockedVideo -> locked?.takeIf { withVideos }
+                    tagged == true -> word.trim().takeIf { withVideos }
                     url == null && locked == null && withVideos -> mediaUrl(word, videoExtensions)
                     else -> null
                 }

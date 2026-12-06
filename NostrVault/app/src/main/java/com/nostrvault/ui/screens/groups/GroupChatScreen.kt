@@ -63,6 +63,8 @@ import com.nostrvault.ui.components.AvatarImage
 import com.nostrvault.ui.components.MessageMentionText
 import com.nostrvault.ui.components.ChatMentionStrip
 import com.nostrvault.ui.components.MessageMentionQuery
+import com.nostrvault.ui.components.ChatMentionTokens
+import com.nostrvault.ui.components.hideKeyboardOnDragDown
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import com.nostrvault.ui.components.MessageReactionChips
@@ -111,6 +113,8 @@ fun GroupChatScreen(
     val chips = remember(reactions) { MessageReactions.chipsByTarget(reactions, viewModel.groups.account, ::reactionDisplayEmoji) }
     // A TextFieldValue, so the @ picker knows where the caret is.
     var draft by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue("")) }
+    // "@Name" picked into the box -> whose it is; each still in the text becomes nostr:nprofile at Send (ChatMentionTokens).
+    val mentionTokens = remember { androidx.compose.runtime.mutableStateMapOf<String, String>() }
     var sending by remember { mutableStateOf(false) }
     var sendError by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -125,6 +129,9 @@ fun GroupChatScreen(
     var wasListed by remember { mutableStateOf(false) }
     LaunchedEffect(listed) { if (listed) wasListed = true else if (wasListed) onBack() }
     LaunchedEffect(items.size) { if (items.isNotEmpty()) listState.animateScrollToItem(items.size - 1) }
+    // The @ strip offers members by name, so their profiles load when the chat opens (item 2).
+    val memberKeys = state?.members.orEmpty().map { it.pubkey }
+    LaunchedEffect(memberKeys) { if (memberKeys.isNotEmpty()) viewModel.fetchProfiles(memberKeys) }
 
     // One photo per message (step 6): picked, then uploaded when Send is tapped.
     var photo by remember { mutableStateOf<android.net.Uri?>(null) }
@@ -135,7 +142,11 @@ fun GroupChatScreen(
         val text = draft.text
         val picked = photo
         if ((text.isBlank() && picked == null) || sending || !viewModel.canSign) return
+        val tokens = mentionTokens.toMap()
+        // The group's relay goes in each nprofile as its hint, as on web.
+        val resolved = ChatMentionTokens.resolve(text, tokens) { com.nostrvault.relay.HavenBridge.encodeNprofile(it, listOf(ref.relayUrl)) }
         draft = TextFieldValue("")
+        mentionTokens.clear()
         photo = null
         sendError = null
         sending = true
@@ -145,11 +156,14 @@ fun GroupChatScreen(
             val why = if (picked != null && uploaded == null) "Couldn't upload the photo."
                 // A mention in a group also tags its person (MessageMentionQuery.groupPTags); a photo adds its imeta.
                 else viewModel.groups.sending.send(
-                    GroupPhotoUpload.content(text, uploaded), ref, MessageMentionQuery.groupPTags(text), listOfNotNull(uploaded?.imeta()),
+                    GroupPhotoUpload.content(resolved.content, uploaded), ref, MessageMentionQuery.groupPTags(resolved.content), listOfNotNull(uploaded?.imeta()),
                 )
             if (why != null) {
                 sendError = why
-                if (draft.text.isEmpty()) draft = TextFieldValue(text, TextRange(text.length))
+                if (draft.text.isEmpty()) {
+                    draft = TextFieldValue(text, TextRange(text.length))
+                    mentionTokens.putAll(tokens)
+                }
                 if (photo == null) photo = picked
             }
             sending = false
@@ -201,7 +215,8 @@ fun GroupChatScreen(
             LazyColumn(
                 state = listState,
                 verticalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 14.dp),
+                // Dragging the chat down lowers the keyboard (item 5).
+                modifier = Modifier.weight(1f).fillMaxWidth().hideKeyboardOnDragDown().padding(horizontal = 14.dp),
             ) {
                 item(key = "top") { Spacer(Modifier.size(6.dp)) }
                 if (items.isEmpty()) {
@@ -222,9 +237,10 @@ fun GroupChatScreen(
                     when (item) {
                         is GroupChatItem.Message -> {
                             val m = item.message
-                            if (!m.isFromMe) LaunchedEffect(m.senderPubkey) { viewModel.fetchProfiles(listOf(m.senderPubkey)) }
+                            // The sender and anyone the message names, so mentions show as names (item 2).
+                            LaunchedEffect(m.id) { viewModel.fetchProfiles(GroupChatMedia.profilesFor(m)) }
                             GroupBubble(
-                                text = m.content, fromMe = m.isFromMe,
+                                text = m.content, media = m.media, fromMe = m.isFromMe,
                                 sender = if (m.isFromMe) null else m.senderPubkey,
                                 senderName = viewModel.memberName(m.senderPubkey, profiles),
                                 profile = profiles[m.senderPubkey], createdAt = m.createdAt, state = null,
@@ -264,10 +280,10 @@ fun GroupChatScreen(
                 profiles = profiles,
                 me = viewModel.groups.account,
                 onPick = { active, pubkey ->
-                    MessageMentionQuery.insertion(pubkey)?.let { ins ->
-                        val (text, caret) = MessageMentionQuery.apply(draft.text, active, ins)
-                        draft = TextFieldValue(text, TextRange(caret))
-                    }
+                    val token = ChatMentionTokens.token(ChatMentionTokens.nameOf(pubkey, profiles[pubkey]), pubkey, mentionTokens)
+                    val (text, caret) = ChatMentionTokens.insert(draft.text, active, token)
+                    mentionTokens[token] = pubkey
+                    draft = TextFieldValue(text, TextRange(caret))
                 },
                 modifier = Modifier.background(WindowBackground),
             )
@@ -354,6 +370,8 @@ private fun GroupComposer(
 @Composable
 private fun GroupBubble(
     text: String,
+    /** The message's `imeta` photos and videos (GroupImeta); none for ours still on the way. */
+    media: List<com.nostrvault.data.model.groups.GroupImeta> = emptyList(),
     fromMe: Boolean,
     sender: String?,
     senderName: String,
@@ -386,13 +404,13 @@ private fun GroupBubble(
             if (!fromMe && sender != null) {
                 Text(senderName, color = SecondaryText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 6.dp))
             }
-            // A photo's link draws as the photo (step 6); the words stay below it.
-            val parts = remember(text) { com.nostrvault.ui.screens.dm.DMAttachment.split(text) }
-            GroupBubblePhotos(parts.images, Modifier.padding(bottom = 4.dp))
+            // A photo's or video's link draws as it (step 6, item 1: imeta counts too); the words stay below.
+            val parts = remember(text, media) { GroupChatMedia.parts(text, media) }
+            GroupBubblePhotos(parts.images, Modifier.padding(bottom = 4.dp), videos = parts.videos)
             val bg = if (fromMe) Modifier.background(Brush.linearGradient(listOf(colors.primary, colors.primary.copy(alpha = 0.85f))), shape)
                 else Modifier.background(SecondaryGroupedBg, shape)
             // Known people's mentions are tappable names (MessageMentions). Long press: react or copy.
-            if (parts.text.isNotEmpty() || parts.images.isEmpty()) MessageMentionText(
+            if (parts.text.isNotEmpty() || (parts.images.isEmpty() && parts.videos.isEmpty())) MessageMentionText(
                 text = parts.text, profiles = profiles, onProfileClick = onProfileClick,
                 color = if (fromMe) OnAccent else PrimaryText, fontSize = 15.sp,
                 // Ours still on the way (or not sent) is dimmed, as on Apple.
