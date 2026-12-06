@@ -84,7 +84,9 @@ struct AudioYoursSection: View {
             }
             .accessibilityElement(children: .combine)
             Spacer(minLength: 4)
-            Button(action: primary.run) { Label(primary.title, systemImage: primary.symbol) }
+            Button(action: primary.run) {
+                Label(primary.title, systemImage: primary.symbol).lineLimit(1).fixedSize()
+            }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
                 .accessibilityLabel("\(primary.title) \(title)")

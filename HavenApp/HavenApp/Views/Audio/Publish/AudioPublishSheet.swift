@@ -94,8 +94,10 @@ struct AudioPublishSheet: View {
         }
     }
 
-    /// Changes what the form edits and starts it fresh.
+    /// Changes what the form edits and starts it fresh. Files handed over
+    /// from Song belong to one new album only: any other change drops them.
     private func edit(_ change: () -> Void) {
+        albumFiles = []
         change()
         formID = UUID()
     }
