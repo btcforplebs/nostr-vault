@@ -3,7 +3,9 @@ import Foundation
 /// Songs your follows posted on Nostr (Audio plan B3): kinds 36787 and
 /// 31337, read from each author's own relays (`NostrMusicRelayPlan`), shown
 /// only for authors inside your web and not blocked or muted (`WebGate`).
-/// No per-author cap (Logen 2026-12-01). Songs Wavlake's own catalog already
+/// No per-author cap (Logen 2026-12-01): each ask is paged with `until`.
+/// Follows with no songs on their own relays are asked once more on
+/// `NostrMusicRelayPlan.fallbackRelay`, for them only. Songs Wavlake's own catalog already
 /// shows are dropped by track id, so a song shows once.
 @MainActor
 final class NostrMusicSource: ObservableObject {
@@ -12,7 +14,7 @@ final class NostrMusicSource: ObservableObject {
     @Published private(set) var tracks: [NostrTrack] = []
     @Published private(set) var isLoading = false
 
-    /// Most songs one relay is asked for; newest first.
+    /// Songs per page of one relay ask (paged with `until`); newest first.
     static let perRelayLimit = 500
     /// Authors per REQ: some relays refuse long author lists.
     static let authorsPerRequest = 300
@@ -44,7 +46,11 @@ final class NostrMusicSource: ObservableObject {
             authors: authors, writeRelays: nostr.outboxRelays,
             readRelays: ConfigService.shared.config.readRelays, unreachableRelays: feed.downRelayKeys)
         isLoading = true
-        let events = await Self.fetch(plan: plan)
+        var events = await Self.fetch(plan: plan)
+        let missing = NostrMusicRelayPlan.fallbackAuthors(authors, found: Set(events.map(\.pubkey)))
+        if !missing.isEmpty {
+            events += await Self.fetch(plan: [NostrMusicRelayPlan.fallbackRelay: missing])
+        }
         guard thisLoad == generation else { return }
         isLoading = false
         let parsed = events.compactMap { event in
@@ -73,9 +79,12 @@ final class NostrMusicSource: ObservableObject {
                 for start in stride(from: 0, to: authors.count, by: authorsPerRequest) {
                     let chunk = Array(authors[start..<min(start + authorsPerRequest, authors.count)])
                     group.addTask {
-                        await NostrService.shared.fetchEvents(
-                            filter: ["kinds": NostrTrack.kinds, "authors": chunk, "limit": perRelayLimit],
-                            from: [relay], timeout: 8)
+                        await NostrMusicRelayPlan.paged(limit: perRelayLimit) { until in
+                            var filter: [String: Any] = ["kinds": NostrTrack.kinds, "authors": chunk, "limit": perRelayLimit]
+                            if let until { filter["until"] = until }
+                            let page = await NostrService.shared.fetchEvents(filter: filter, from: [relay], timeout: 8)
+                            return page.map { (id: $0.id, createdAt: Int($0.created_at), event: $0) }
+                        }
                     }
                 }
             }
