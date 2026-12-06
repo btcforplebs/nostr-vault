@@ -3,7 +3,7 @@ import SwiftUI
 
 /// "From your follows" at the top of the Music tab (Audio plan B3): songs
 /// the people you follow posted on Nostr. Shows the newest few, with the
-/// rest a tap away; hidden while there are none.
+/// rest a tap away; hidden while there are none. Their playlists follow.
 struct NostrMusicSection: View {
     @ObservedObject private var source = NostrMusicSource.shared
     /// Not FeedService itself: observing it would redraw this on every feed change.
@@ -28,6 +28,7 @@ struct NostrMusicSection: View {
                 }
                 NostrTrackList(tracks: shown)
             }
+            NostrPlaylistShelf()
         }
         .task(id: followCount) { await source.load() }
         .onReceive(FeedService.shared.$followedPubkeys.map(\.count).removeDuplicates()) { followCount = $0 }
