@@ -1,0 +1,35 @@
+package com.nostrvault.ui.screens.groups
+
+import com.nostrvault.data.model.groups.GroupImeta
+import com.nostrvault.data.model.groups.GroupMessage
+import com.nostrvault.ui.components.NostrMentions
+import com.nostrvault.ui.screens.dm.DMAttachment
+
+/**
+ * What a group bubble draws (group chat UX items 1 and 2, RESEARCH/NV_GROUP_CHAT_UX_2026_12_05.md): its words,
+ * photos and videos, with the message's `imeta` tags read so a Blossom link with no extension still shows inline,
+ * and whose profiles to load so the sender and the people it names show by name. Pure, so JVM tests run it.
+ * Apple twin: GroupChatView's bubble (`DMAttachment.split` + GroupMessage imeta).
+ */
+internal object GroupChatMedia {
+    /** The message split into words, photos and videos, `imeta` links counting by their type. */
+    fun parts(text: String, media: List<GroupImeta>): DMAttachment.Parts =
+        DMAttachment.split(text, withVideos = true, typed = media.associate { it.url to it.isVideo })
+
+    private val VIDEO_EXTENSIONS = setOf("mp4", "mov", "webm", "avi", "mkv", "m4v")
+
+    /**
+     * A video's link as handed to the full-screen viewer, which tells videos by their extension: one without
+     * gets a `#.mp4` fragment (never sent to the server, so the same file loads).
+     */
+    fun viewerLink(url: String): String {
+        val ext = url.substringBefore('#').substringBefore('?').substringAfterLast('/').substringAfterLast('.', "").lowercase()
+        return if (ext in VIDEO_EXTENSIONS) url else url.substringBefore('#') + "#.mp4"
+    }
+
+    /** Whose profiles this message needs: its sender (not you) and anyone it mentions. */
+    fun profilesFor(message: GroupMessage): List<String> =
+        ((if (message.isFromMe) emptyList() else listOf(message.senderPubkey)) +
+            NostrMentions.mentionedPubkeys(message.content).map { it.lowercase() }.filter { it.length == 64 })
+            .distinct()
+}
