@@ -27,6 +27,8 @@ final class PodcastDiscovery: ObservableObject {
     @Published private(set) var lastLoadedAt: Date?
 
     private var index = PodcastDiscoveryIndex()
+    /// Follows' boost receipts, checked once when fetched (`PodcastBoostReceipt`).
+    private var receipts: [PodcastBoostReceipt] = []
     private var loadTask: Task<Void, Never>?
     private var webWatch: AnyCancellable?
 
@@ -59,6 +61,8 @@ final class PodcastDiscovery: ObservableObject {
             guard let self, !Task.isCancelled else { return }
             var index = PodcastDiscoveryIndex()
             index.ingest(events)
+            let receipts = await Self.receipts(in: events)
+            guard !Task.isCancelled else { return }
             // NIP-F4 shows people listed: fetch their own metadata + episodes.
             let listed = index.result(in: FeedService.shared.feedGate).shows
                 .filter { $0.episodes.isEmpty }.map(\.pubkey)
@@ -75,6 +79,7 @@ final class PodcastDiscovery: ObservableObject {
                 index.ingest(lists)
             }
             self.index = index
+            self.receipts = receipts
             self.rebuild()
             self.isLoading = false
             self.lastLoadedAt = Date()
@@ -84,7 +89,24 @@ final class PodcastDiscovery: ObservableObject {
     /// Re-judges what was fetched when the web changes (a follow, a block,
     /// a mute) without asking the relays again.
     private func rebuild() {
-        result = index.result(in: FeedService.shared.feedGate)
+        let web = FeedService.shared.feedGate
+        var next = index.result(in: web)
+        // "People you follow": follows only, and never someone the web blocks
+        // or mutes.
+        let follows = Set(FeedService.shared.followedPubkeys.map { $0.lowercased() })
+        next.boosts = PodcastBoosts.build(
+            receipts: receipts, notes: index.boostNotes, now: Int64(Date().timeIntervalSince1970),
+            isFollow: { follows.contains($0) && WebGate.judge(WebGate.Subject(signer: $0), in: web, reach: .webAndLoose) == .inside })
+        result = next
+    }
+
+    /// Checks each receipt's zap request signature off the main thread.
+    private static func receipts(in events: [PodcastDiscoveryEvent]) async -> [PodcastBoostReceipt] {
+        let raw = events.filter { $0.kind == PodcastBoostReceipt.receiptKind }
+        guard !raw.isEmpty else { return [] }
+        return await Task.detached(priority: .userInitiated) {
+            raw.compactMap { PodcastBoostReceipt($0, verify: { NostrEventVerifier.isValid(json: $0) }) }
+        }.value
     }
 
     private func watchWeb() {
@@ -100,12 +122,17 @@ final class PodcastDiscovery: ObservableObject {
     private static func fetchRound(follows: [String], readRelays: [String],
                                    outbox: [String: [String]]) async -> [PodcastDiscoveryEvent] {
         var jobs: [(filter: [String: Any], relays: [String])] = []
+        let since = Int(Date().timeIntervalSince1970) - Int(PodcastBoosts.window)
         func forAuthors(_ authors: [String], on relays: [String]) {
             guard !relays.isEmpty else { return }
             for chunk in stride(from: 0, to: authors.count, by: authorChunk).map({ Array(authors[$0..<min($0 + authorChunk, authors.count)]) }) {
                 jobs.append((["kinds": PodcastDiscoveryKind.lists, "authors": chunk, "limit": 500], relays))
                 jobs.append((["kinds": [PodcastDiscoveryKind.note], "authors": chunk,
                               "#k": podcastTagKinds, "limit": 500], relays))
+                // Boost receipts sent by these follows (`P`), from the same
+                // relays: the app writes them to the booster's own relays.
+                jobs.append((["kinds": [PodcastBoostReceipt.receiptKind], "#P": chunk, "#k": podcastTagKinds,
+                              "since": since, "limit": 500], relays))
             }
         }
         forAuthors(follows, on: readRelays)

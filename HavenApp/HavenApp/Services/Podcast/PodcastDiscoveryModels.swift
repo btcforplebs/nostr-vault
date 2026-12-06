@@ -138,6 +138,9 @@ struct PodcastDiscoveryResult: Hashable, Codable, Sendable {
     var feeds: [DiscoveredPodcastFeed] = []
     var shows: [DiscoveredNostrShow] = []
     var mentions: [PodcastMention] = []
+    /// Episodes and shows your follows boosted (`PodcastBoosts`), not
+    /// stored: rebuilt from what was fetched.
+    var boosts: [PodcastBoost] = []
 
     var isEmpty: Bool { feeds.isEmpty && shows.isEmpty && mentions.isEmpty }
 }

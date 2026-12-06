@@ -20,8 +20,10 @@ struct PodcastFollowsSection: View {
             let split = PodcastsPageFilter.split(rows)
             if all.isEmpty {
                 if tabs.query.isEmpty { emptyLine }
+                PodcastBoostedSection()
             } else {
                 followsShelf(split.follows)
+                PodcastBoostedSection()
                 if tabs.query.isEmpty { PodcastPeopleShelf(rows: all) }
                 if !split.newShows.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
