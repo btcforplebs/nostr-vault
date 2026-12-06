@@ -27,6 +27,7 @@ f 755 "$here/desktop/nostr-vault-desktop" usr/bin/nostr-vault-desktop
 f 644 "$here/desktop/setup.html" usr/share/nostr-vault/desktop/setup.html
 f 644 "$here/desktop/nv_paint.py" usr/share/nostr-vault/desktop/nv_paint.py
 f 644 "$here/desktop/nv_heal.py" usr/share/nostr-vault/desktop/nv_heal.py
+f 644 "$here/desktop/nv_fonts.py" usr/share/nostr-vault/desktop/nv_fonts.py
 # A debug build (build.sh NV_DEBUG_BUILD=1): the window's inspector and console log on (nostr-vault-desktop).
 if [ "${NV_DEBUG_BUILD:-0}" = 1 ]; then
   install -d -m 755 "$pkg/usr/share/nostr-vault/desktop"; printf '%s\n' "$version" >"$pkg/usr/share/nostr-vault/desktop/DEBUG_BUILD"
