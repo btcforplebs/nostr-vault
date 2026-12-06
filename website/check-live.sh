@@ -56,22 +56,42 @@ page /docs/ site '<title>Docs'
 page /relay/ app '/relay/assets/index-'
 page /vault/ app '/vault/assets/index-'
 
-# The web app's code, and the haven.wasm it runs: named inside the hashed index script, or inside one of the chunks
-# it imports at load (the bundler may move haven/vault.js into a shared chunk such as vault-<hash>.js).
+# The web app's code, and the haven.wasm it runs: named inside the hashed index script, or inside a chunk it loads at
+# boot: one it imports (the bundler may move haven/vault.js into a shared chunk such as vault-<hash>.js), or one of
+# those chunks' own static imports. Since 12-06 the index is a small boot script that imports main-<hash>.js at run
+# time (import(`./main-...`)), and main imports vault-<hash>.js, which names the wasm.
+# imports <file>: the chunks a script imports, static (from"./x.js") and, with "all", dynamic (import(`./x.js`)).
+imports() {
+  { grep -oE 'from"\./[A-Za-z0-9_.-]+\.js"' "$1"
+    [ "${2:-}" = all ] && grep -oE 'import\([`"]\./[A-Za-z0-9_.-]+\.js[`"]\)' "$1"; } \
+    | grep -oE '[A-Za-z0-9_.-]+\.js' | sort -u
+}
 js=$(grep -o '/vault/assets/index-[A-Za-z0-9_-]*\.js' "$tmp/b" | head -n 1)
 if [ -z "$js" ]; then bad "/vault/ names no index script"; else
   get "$js"; [ "$code" = 200 ] && ok "$js 200" || bad "$js is $code"
   wasm=$(grep -o 'haven-[A-Za-z0-9_-]*\.wasm' "$tmp/b" | head -n 1)
   if [ -z "$wasm" ]; then
-    for chunk in $(grep -oE 'from"\./[A-Za-z0-9_.-]+\.js"' "$tmp/b" | sed 's/^from"\.\///; s/"$//' | sort -u); do
-      get "/vault/assets/$chunk"
-      [ "$code" = 200 ] && wasm=$(grep -o 'haven-[A-Za-z0-9_-]*\.wasm' "$tmp/b" | head -n 1)
-      [ -n "$wasm" ] && { js="$js -> $chunk"; break; }
+    imports "$tmp/b" all > "$tmp/l1"; : > "$tmp/l2"; found=""
+    for chunk in $(cat "$tmp/l1"); do
+      get "/vault/assets/$chunk"; [ "$code" = 200 ] || continue
+      wasm=$(grep -o 'haven-[A-Za-z0-9_-]*\.wasm' "$tmp/b" | head -n 1)
+      [ -n "$wasm" ] && { found=$chunk; break; }
+      imports "$tmp/b" | sed "s|^|$chunk |" >> "$tmp/l2"
     done
+    if [ -z "$wasm" ]; then
+      for pair in $(sort -u -k2,2 "$tmp/l2" | tr ' ' ':'); do
+        from=${pair%%:*}; chunk=${pair#*:}
+        grep -qx "$chunk" "$tmp/l1" && continue # already read
+        get "/vault/assets/$chunk"; [ "$code" = 200 ] || continue
+        wasm=$(grep -o 'haven-[A-Za-z0-9_-]*\.wasm' "$tmp/b" | head -n 1)
+        [ -n "$wasm" ] && { found="$from -> $chunk"; break; }
+      done
+    fi
+    [ -n "$wasm" ] && js="$js -> $found"
   fi
-  if [ -z "$wasm" ]; then bad "$js and its imported chunks name no haven-*.wasm"; else
+  if [ -z "$wasm" ]; then bad "$js and the chunks it loads at boot name no haven-*.wasm"; else
     get "/vault/assets/$wasm"
-    [ "$code" = 200 ] && [ "$(header content-type)" = application/wasm ] && ok "/vault/assets/$wasm 200 application/wasm" \
+    [ "$code" = 200 ] && [ "$(header content-type)" = application/wasm ] && ok "/vault/assets/$wasm 200 application/wasm ($js)" \
       || bad "/vault/assets/$wasm is $code $(header content-type)"
   fi
 fi
