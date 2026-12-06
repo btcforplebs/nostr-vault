@@ -1,0 +1,64 @@
+<!--page
+{
+  "title": "Podcasts and music",
+  "nav": "Podcasts and music",
+  "section": "use",
+  "order": 1.5,
+  "eyebrow": "Using Nostr Vault",
+  "h1": "Podcasts and <span>music</span>",
+  "lede": "Listen to podcasts and songs, see what the people you follow boost and play, and publish your own shows and songs.",
+  "description": "The Audio feed in Nostr Vault: Podcasts and Music tabs, Boosted by people you follow, playlists and Listening now from your follows, Boost, streaming sats, and publishing your own episodes, shows and songs on iPhone, iPad, Mac and Android.",
+  "checked": "Nostr Vault 3.3.3 (iPhone, iPad, Mac 97; Android 147) and the web app, December 2026",
+  "labels": {
+    "ios": ["Audio", "Music", "Podcasts", "Podcasters to follow", "Share My Shows", "Boosted by people you follow", "Listening now", "Song", "Episode", "Publish as me", "Boost", "Stream sats while listening", "Streaming sats", "Paid today"],
+    "mac": ["Audio", "Podcasts", "Boosted by people you follow", "Listening now", "Boost"],
+    "android": ["Audio", "Music", "Podcasts", "Podcasters to follow", "Share my shows", "Boosted by people you follow", "Listening now", "Song", "Episode", "Publish a song", "New show", "Publish as me", "Boost", "Stream sats while listening", "Paid today"],
+    "web": ["Audio", "Podcasts", "Share my shows", "Boosted by people you follow", "Listening now", "Playlists"]
+  }
+}
+-->
+
+<section id="listen">
+<p class="eyebrow">Listening</p>
+<h2>The Audio feed</h2>
+<p>Open the <strong>Audio</strong> feed (see <a class="inline" href="/docs/feeds/">Feeds</a>). It has two tabs:</p>
+<ul>
+    <li><strong>Music</strong>: tracks from Wavlake and songs the people you follow post on Nostr. Since 3.3.3,
+        <strong>Listening now</strong> at the top shows what your follows are playing (from their music status), and
+        their playlists sit under their songs. Deleted songs stay hidden and albums play in track order.</li>
+    <li><strong>Podcasts</strong>: search, <strong>Podcasters to follow</strong>, your shows, and comments, likes and
+        zaps on episodes. Since 3.3.3, <strong>Boosted by people you follow</strong> lists episodes your follows sent
+        sats to, named for who boosted them.</li>
+</ul>
+<p>Your podcast subscriptions stay private unless you turn on <strong>Share My Shows</strong> (Android and web:
+    <strong>Share my shows</strong>).</p>
+</section>
+
+<section id="boost">
+<p class="eyebrow">Paying the show</p>
+<h2>Boost and streaming sats</h2>
+<p>On iPhone, iPad, Mac and Android, an episode or Nostr song whose maker takes sats shows <strong>Boost</strong> in
+    the player. Pick an amount, add a message, check who gets what and the fee, and send. It pays with the wallet
+    you zap with (see <a class="inline" href="/docs/wallet/">Wallet and zaps</a>).</p>
+<p><strong>Stream sats while listening</strong> (<span class="path">Settings &rarr; Wallet</span>, under
+    <strong>Streaming sats</strong>) pays per minute you listen, with a rate, a most-per-episode and a most-per-day
+    limit, and shows <strong>Paid today</strong>. It is off by default and pays only from the built-in wallet, not
+    a connected Lightning wallet. While it's on, the player shows a &#9889; pill that pauses it for one episode.</p>
+</section>
+
+<section id="publish">
+<p class="eyebrow">Your own audio</p>
+<h2>Publish an episode or a song</h2>
+<p>On iPhone, iPad, Mac and Android (since 3.3.3):</p>
+<ol>
+    <li>Hold the Post button, or slide up from it, and pick <strong>Song</strong> or <strong>Episode</strong>. On
+        Android, <strong>Publish a song</strong> also sits under Music, and <strong>New show</strong> under
+        Podcasts.</li>
+    <li>Pick the audio file. For a song, several files make an album.</li>
+    <li>For an episode, pick the show or make a new one. A new show is published as you (<strong>Publish as
+        me</strong>, the default), or with its own key that your Vault backs up.</li>
+    <li>Add a title and cover, then publish. The file goes to your media servers (and your Vault keeps a copy), and
+        the episode or song goes to your relays.</li>
+</ol>
+<p>The web plays and lists everything above but can't publish audio yet.</p>
+</section>
