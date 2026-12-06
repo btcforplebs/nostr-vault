@@ -439,6 +439,8 @@ final class HashtagSuggestionsModel: ObservableObject {
         for relay in relays {
             let client = WebSocketClient()
             client.isTemporary = true
+            // NIP-42 on your own relays: a refused REQ is signed for and sent again.
+            client.answerRelayAuth()
             clients.append(client)
             var sent = false
             client.$connectionState

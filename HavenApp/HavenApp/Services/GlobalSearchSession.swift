@@ -340,6 +340,8 @@ final class GlobalSearchSession {
         let index = clients.count
         let client = WebSocketClient()
         client.isTemporary = true
+        // NIP-42 on your own relays: a refused REQ is signed for and sent again.
+        client.answerRelayAuth()
         clients.append(client)
 
         var subIds: [String] = []
@@ -407,6 +409,8 @@ final class GlobalSearchSession {
             sendClose(subId, clientIndex: sub.clientIndex)
             closeClientIfIdle(sub.clientIndex)
         case "CLOSED":
+            // Refused until we sign in, and signing: the resent REQ answers.
+            if clients[sub.clientIndex].closedAwaitsSignIn(type, subId) { return }
             openSubs[subId] = nil
             let reason = (arr.count >= 3 ? arr[2] as? String : nil) ?? ""
             progress[sub.sourceId]?.closed(reason: Self.shortReason(reason))

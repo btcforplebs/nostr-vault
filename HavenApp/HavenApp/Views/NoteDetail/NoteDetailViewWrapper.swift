@@ -120,6 +120,8 @@ struct NoteDetailViewWrapper: View {
         for url in relays {
             let client = WebSocketClient()
             client.isTemporary = true
+            // NIP-42 on your own relays: a refused REQ is signed for and sent again.
+            client.answerRelayAuth()
 
             client.messageSubject
                 .receive(on: DispatchQueue.main)

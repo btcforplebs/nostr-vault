@@ -38,6 +38,8 @@ extension NoteDetailView {
         for url in relayURLs {
             let client = WebSocketClient()
             client.isTemporary = true // Clean up when done
+            // NIP-42 on your own relays: a refused REQ is signed for and sent again.
+            client.answerRelayAuth()
             activeClients.append(client)
 
             client.messageSubject
@@ -237,6 +239,8 @@ extension NoteDetailView {
         for url in relayURLs {
             let client = WebSocketClient()
             client.isTemporary = true
+            // NIP-42 on your own relays: a refused REQ is signed for and sent again.
+            client.answerRelayAuth()
 
             client.messageSubject
                 .receive(on: DispatchQueue.main)
@@ -312,6 +316,8 @@ extension NoteDetailView {
         for url in relayURLs {
             let client = WebSocketClient()
             client.isTemporary = true
+            // NIP-42 on your own relays: a refused REQ is signed for and sent again.
+            client.answerRelayAuth()
 
             client.messageSubject
                 .receive(on: DispatchQueue.main)

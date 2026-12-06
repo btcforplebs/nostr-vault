@@ -26,9 +26,13 @@ extension ProfileFeedLoader {
 
         for (relay, url) in urls.enumerated() {
             let client = WebSocketClient()
+            // NIP-42 on your own relays: a refused REQ is signed for and sent again,
+            // and its CLOSED is not the relay's answer.
+            client.answerRelayAuth()
             followerClients.append(client)
             client.messageSubject
                 .receive(on: parseQueue)
+                .filter { [weak client] text in client?.closedAwaitsSignIn(frame: text) != true }
                 .compactMap(ProfileRelayMessage.init)
                 .receive(on: DispatchQueue.main)
                 .sink { [weak self] message in

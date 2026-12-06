@@ -47,6 +47,8 @@ extension NostrService {
         for url in uniqueRelays {
             let client = WebSocketClient()
             client.isTemporary = true
+            // NIP-42 on your own relays: a refused REQ is signed for and sent again.
+            client.answerRelayAuth()
 
             let urlString = url.absoluteString
             client.messageSubject

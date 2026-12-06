@@ -56,6 +56,32 @@ final class RelayAuthResponderTests: XCTestCase {
         XCTAssertEqual(receive(&s, "[\"OK\",\"a1\",true,\"\"]"), .resend([post]))
     }
 
+    /// The AUTH's OK resends the post; until the post's own OK, the caller's
+    /// timeout keeps waiting (it used to see "not waiting" right after the
+    /// AUTH's OK and could time the resent post out).
+    func testResentPostAwaitsItsOwnOK() {
+        var s = RelayAuthState()
+        s.sent(event("e1"))
+        XCTAssertEqual(receive(&s, "[\"AUTH\",\"ch\"]"), .sign(challenge: "ch"))
+        XCTAssertEqual(receive(&s, "[\"OK\",\"e1\",false,\"auth-required: sign in\"]"), .none)
+        s.authSent(id: "a1")
+        XCTAssertEqual(receive(&s, "[\"OK\",\"a1\",true,\"\"]"), .resend([event("e1")]))
+        XCTAssertTrue(s.awaitsRetry("e1", auto: { false }), "resent: its OK is on its way")
+        XCTAssertEqual(receive(&s, "[\"OK\",\"e1\",true,\"\"]"), .none)
+        XCTAssertFalse(s.awaitsRetry("e1", auto: { false }), "answered: the caller reports it")
+    }
+
+    /// A resent REQ is not held: readers only ask on CLOSED, and its EOSE is not read here.
+    func testResentREQIsNotHeld() {
+        var s = RelayAuthState()
+        s.sent(req("r1"))
+        XCTAssertEqual(receive(&s, "[\"AUTH\",\"ch\"]"), .sign(challenge: "ch"))
+        XCTAssertEqual(receive(&s, "[\"CLOSED\",\"r1\",\"auth-required: x\"]"), .none)
+        s.authSent(id: "a1")
+        XCTAssertEqual(receive(&s, "[\"OK\",\"a1\",true,\"\"]"), .resend([req("r1")]))
+        XCTAssertFalse(s.awaitsRetry("r1", auto: { true }))
+    }
+
     // MARK: - Forget (groups: a failed send, join or leave never goes out later; Tron #2940)
 
     /// Bunker: the refused EVENT fails at once (no auto sign-in); a later

@@ -395,6 +395,9 @@ struct RelayAuthState {
     private var frames: [String: String] = [:]
     private var order: [String] = []
     private var waiting: [String] = []
+    /// EVENT ids sent again after the AUTH's OK whose own OK hasn't come:
+    /// a post's timeout keeps waiting for it (`awaitsRetry`).
+    private var resent: Set<String> = []
 
     init() {}
 
@@ -447,9 +450,12 @@ struct RelayAuthState {
                 }
                 phase = .accepted
                 let again = waiting.compactMap { frames[$0] }
+                resent = Set(waiting.filter { frames[$0]?.hasPrefix("[\"EVENT\"") == true })
                 waiting = []
                 return .resend(again)
             }
+            // The resent post's answer: its caller reads it next.
+            if let id = str(1) { resent.remove(id) }
             if accepted == false { return refused(str(1), reason: str(3), auto: auto) }
             return .none
         default:
@@ -461,6 +467,7 @@ struct RelayAuthState {
     /// when a later sign-in is accepted (groups: a send, join or leave that
     /// already showed as failed).
     mutating func forget(_ id: String) {
+        resent.remove(id)
         frames[id] = nil
         order.removeAll { $0 == id }
         waiting.removeAll { $0 == id }
@@ -489,6 +496,8 @@ struct RelayAuthState {
     }
 
     func awaitsRetry(_ id: String, auto: () -> Bool) -> Bool {
+        // Signed in and sent again: its OK is on its way.
+        if resent.contains(id) { return true }
         guard waiting.contains(id) else { return false }
         switch phase {
         case .signing, .sent: return true

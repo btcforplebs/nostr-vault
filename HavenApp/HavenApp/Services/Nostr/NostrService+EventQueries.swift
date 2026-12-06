@@ -78,6 +78,9 @@ extension NostrService {
 
             let client = WebSocketClient()
             client.isTemporary = true
+            // NIP-42 on your own relays (RelayAuthResponder): a refused REQ is
+            // signed for and sent again; processMessage ignores the CLOSED.
+            client.answerRelayAuth()
             // Held until it disconnects. Nothing else kept it: it was freed when this
             // function returned, before `connect` ran, so no request was ever sent.
             trackTemporaryClient(client)
@@ -124,6 +127,9 @@ extension NostrService {
 
             let client = WebSocketClient()
             client.isTemporary = true
+            // NIP-42 on your own relays (RelayAuthResponder): a refused REQ is
+            // signed for and sent again; processMessage ignores the CLOSED.
+            client.answerRelayAuth()
             // Held until it disconnects. Nothing else kept it: it was freed when this
             // function returned, before `connect` ran, so no request was ever sent.
             trackTemporaryClient(client)
@@ -185,6 +191,7 @@ extension NostrService {
             let urlString = url.absoluteString
             let client = WebSocketClient()
             client.isTemporary = true
+            client.answerRelayAuth()
             trackTemporaryClient(client)
             page.clients.append(client)
             client.messageSubject
@@ -199,6 +206,8 @@ extension NostrService {
                         DispatchQueue.main.async { if let id { page.ids.insert(id) } }
                         self?.processMessage(message, from: urlString)
                     } else if type == "EOSE" || type == "CLOSED" {
+                        // Refused until we sign in, and signing: the resent REQ answers.
+                        if client?.closedAwaitsSignIn(type, subId) == true { return }
                         DispatchQueue.main.async {
                             client?.disconnect()
                             page.pending -= 1
@@ -244,6 +253,9 @@ extension NostrService {
 
             let client = WebSocketClient()
             client.isTemporary = true
+            // NIP-42 on your own relays (RelayAuthResponder): a refused REQ is
+            // signed for and sent again; processMessage ignores the CLOSED.
+            client.answerRelayAuth()
             // Held until it disconnects. Nothing else kept it: it was freed when this
             // function returned, before `connect` ran, so no request was ever sent.
             trackTemporaryClient(client)

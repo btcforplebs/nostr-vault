@@ -150,6 +150,22 @@ class WebSocketClient: NSObject, ObservableObject, URLSessionWebSocketDelegate, 
         stateQueue.sync { auth }?.awaitsRetry(id) ?? false
     }
 
+    /// A read socket's `CLOSED` for `subId` that is not the end: the relay
+    /// refused it until we sign in, and this socket is signing in to send the
+    /// REQ again (threads, profiles, hashtags, search…). Callers that treat
+    /// CLOSED as EOSE skip it and keep waiting for the resent REQ's answer.
+    func closedAwaitsSignIn(_ type: String?, _ subId: String?) -> Bool {
+        guard type == "CLOSED", let subId else { return false }
+        return awaitsAuthRetry(subId)
+    }
+
+    /// `closedAwaitsSignIn` for a raw frame, for pipelines that parse later:
+    /// one prefix check for every frame that isn't a CLOSED.
+    func closedAwaitsSignIn(frame text: String) -> Bool {
+        guard text.hasPrefix("[\"CLOSED\"") else { return false }
+        return closedAwaitsSignIn("CLOSED", RelayAuthState.subId(text, prefix: "[\"CLOSED\","))
+    }
+
     /// The caller gave up on event `id`: a later accepted sign-in must not
     /// send it again (RelayAuthLink.forget).
     func forgetAuthRetry(_ id: String) {
