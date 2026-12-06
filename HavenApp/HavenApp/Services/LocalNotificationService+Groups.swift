@@ -35,7 +35,7 @@ extension LocalNotificationService {
             await Self.awaitAuthor(message.senderPubkey)
             guard GroupService.shared.account == account else { return }
             let title = CleanMode.shown(GroupAlertRule.title(groupName: groups.displayName(ref)))
-            let sender = NostrService.shared.profiles[message.senderPubkey]?.bestName.map(CleanMode.shown)
+            let sender = (NostrService.shared.profiles[message.senderPubkey]?.bestName).map(CleanMode.shown)
             let text = NostrContentFormatter.resolveMentionsPlainText(message.content)
             let body = CleanMode.shown(GroupAlertRule.body(senderName: sender, text: text,
                                                            showsText: config.showDMTextInNotifications))

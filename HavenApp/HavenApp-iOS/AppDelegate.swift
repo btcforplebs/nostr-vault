@@ -231,6 +231,9 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
             // Sync DMs from external relays: never a signer prompt with the
             // app closed (a bunker waits for the next foreground).
             DMService.shared.syncInBackground()
+            // Group chats: redial the sockets the system dropped, so a
+            // message since then raises its alert (LocalNotificationService+Groups).
+            GroupService.shared.start()
 
             // With a Mac relay set, catch up from it (and the other relays):
             // new events land in the local relay and notify through the same
