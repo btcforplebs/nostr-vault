@@ -11,6 +11,7 @@ import { decode } from "nostr-tools/nip19"
 import { PlayerBar } from "./PlayerBar.jsx"
 import { Waiting } from "../components/Loading.jsx"
 import { NostrMusicSection } from "./NostrMusicSection.jsx"
+import { NostrListeningNow } from "./NostrListeningNow.jsx"
 
 if (import.meta.env) import("./readers.css")
 
@@ -65,7 +66,9 @@ export function MusicScreen({ ctx }) {
         </div>
       )}
       {error && (error === OFFLINE ? <button type="button" class="status-line link music-retry" onClick={() => { setTracks(null); loadTrending() }}>{error}</button> : <div class="status-line">{error}</div>)}
-      {/* Songs your follows posted on Nostr (Audio plan B3), above Trending and Following. */}
+      {/* What your follows are playing now (their music status), then the songs they posted on Nostr (Audio plan B3),
+          above Trending and Following. */}
+      {!page && !results && !query.trim() && <NostrListeningNow ctx={ctx} blocked={blocked} />}
       {!page && !results && !query.trim() && <NostrMusicSection ctx={ctx} blocked={blocked} wavlakeIds={new Set((tracks ?? []).map(t => String(t.id).toLowerCase()))} />}
       {body}
       <a class="music-credit muted small" href="https://wavlake.com" target="_blank" rel="noopener noreferrer">Music from Wavlake</a>
