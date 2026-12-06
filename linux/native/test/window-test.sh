@@ -36,7 +36,7 @@ set -u
 MODE=${1:-}; STAGE=${2:-}; OUT=${3:-}
 CMD=${NV_WT_CMD:-nostr-vault-desktop}
 MIN_COLOURS=${NV_WT_MIN_COLOURS:-64} # a drawn page has hundreds (anti-aliased text); a blank window has 1 or 2
-case "$MODE.$STAGE" in x11.setup|x11.vault|x11.fonts|x11.blank|wayland.blank|x11.spin|wayland.spin|x11.paste|x11.desk|x11.narrow|x11.close|wayland.setup|wayland.vault|wayland.desk|wayland.close) ;; *) echo "usage: $0 <x11|wayland> <setup|vault> <out dir>  (or: x11 paste <out dir>)" >&2; exit 2 ;; esac
+case "$MODE.$STAGE" in x11.setup|x11.vault|x11.fonts|x11.fontcache|x11.blank|wayland.blank|x11.spin|wayland.spin|x11.paste|x11.desk|x11.narrow|x11.close|wayland.setup|wayland.vault|wayland.desk|wayland.close) ;; *) echo "usage: $0 <x11|wayland> <setup|vault> <out dir>  (or: x11 paste <out dir>)" >&2; exit 2 ;; esac
 [ -n "$OUT" ] || { echo "no out dir" >&2; exit 2; }
 
 if [ "$(id -u)" = 0 ] && [ -z "${NV_WT_INNER:-}" ]; then
@@ -53,6 +53,22 @@ if [ "$(id -u)" = 0 ] && [ -z "${NV_WT_INNER:-}" ]; then
   cp "$(dirname "$0")/font-stage.sh" /tmp/font-stage.sh && chmod 644 /tmp/font-stage.sh
   cp "$(dirname "$0")/spin-server.py" /tmp/nvwt-spin-server.py && chmod 644 /tmp/nvwt-spin-server.py
   cp "$(dirname "$0")/safe-server.py" /tmp/nvwt-safe-server.py && chmod 644 /tmp/nvwt-safe-server.py
+  if [ "$STAGE" = fontcache ]; then
+    # font-stage.sh's bad shared cache: the throwaway user's own fontconfig cache (~/.cache/fontconfig) lists a huge
+    # font set whose files are gone, its folder's time put back, so fontconfig still takes the cache as good: phantom
+    # fonts, read from the cache alone (as Logen's corrupted cache files, 2026-12-06, which hung WebKit's page).
+    FD=/usr/local/share/fonts/nv-wt-poison
+    rm -rf "$FD"; python3 -I "$(dirname "$0")/huge-fonts.py" "$FD" "${NV_WT_FONTS:-4000}" "${NV_WT_FONT_NAMES:-120}" \
+      || { echo "ABORT: couldn't write the font set"; exit 1; }
+    touch -r "$FD" /tmp/nvwt-poison-ref; touch -r /usr/local/share/fonts /tmp/nvwt-poison-ref2
+    rm -rf /home/nvwt/.cache/fontconfig
+    runuser -u nvwt -- env HOME=/home/nvwt XDG_CACHE_HOME=/home/nvwt/.cache fc-cache -f >/dev/null 2>&1
+    find "$FD" -name '*.ttf' -delete; touch -r /tmp/nvwt-poison-ref "$FD"; touch -r /tmp/nvwt-poison-ref2 /usr/local/share/fonts
+    runuser -u nvwt -- env NV_WT_INNER=1 NV_WT_CMD="$CMD" NV_WT_CONTROL="${NV_WT_CONTROL:-1}" ${NV_DESKTOP_SHARE:+NV_DESKTOP_SHARE="$NV_DESKTOP_SHARE"} \
+      NV_WT_MIN_COLOURS="$MIN_COLOURS" PATH="$PATH" HOME=/home/nvwt sh /tmp/nvwt-window-test.sh "$MODE" "$STAGE" "$OUT"; r=$?
+    rm -rf "$FD" /home/nvwt/.cache/fontconfig /tmp/nvwt-poison-ref /tmp/nvwt-poison-ref2; fc-cache -f >/dev/null 2>&1 || true
+    exit $r
+  fi
   if [ "$STAGE" = fonts ]; then
     # font-stage.sh's huge font set, in the system's fonts for the stage only (a big one makes WebKit's font list spin).
     FD=/usr/local/share/fonts/nv-wt-huge
@@ -256,7 +272,7 @@ if [ "$STAGE" = blank ]; then
   [ "$fail" = 0 ]; exit
 fi
 
-if [ "$STAGE" = fonts ]; then
+if [ "$STAGE" = fonts ] || [ "$STAGE" = fontcache ]; then
   . "$(dirname "$0")/font-stage.sh"
   echo "RESULT $MODE $STAGE pass=$pass fail=$fail"
   [ "$fail" = 0 ]; exit

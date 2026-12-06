@@ -72,6 +72,7 @@ tried = []
 why = ""  # how choose() picked the mode, for the log
 spent = 0.0  # seconds of this step's check spent before the window was closed (resume)
 font_note = ""  # what nv_fonts.apply() did, for the log
+own_note = ""  # what nv_fonts.use_own_cache() did, for the log
 
 
 def nvidia():
@@ -187,6 +188,8 @@ def choose():
     nv_heal.pending_safe()  # (and nothing has its databases open)
     if nv_fonts.on() and not font_note:
         use_fonts()  # the font step (Checker.font_step) asked for it before this process started over
+    global own_note
+    own_note = nv_fonts.use_own_cache() or ""  # every start: never the shared font caches (a bad one hangs WebKit)
     new_step = os.environ.pop(STEP_ENV, None) == "1"
     own = os.environ.get(OURS)
     if own in MODES or own == "user":
@@ -286,6 +289,8 @@ class Checker:
         log(f"drawing mode {mode} ({why})" + (f"; failed before: {', '.join(tried)}" if tried else "")
             + ("; JavaScript's JIT off" if os.environ.get(nv_heal.NOJIT) else "")
             + ("; the window's own small font set" if nv_fonts.on() else ""))
+        if own_note:
+            log(own_note)
         if font_note:
             log(font_note)
         if nv_heal.note:

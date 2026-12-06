@@ -23,10 +23,28 @@ fontconfig, FONTCONFIG_FILE pointing at a fonts.conf this file writes:
   - When the window draws with it, renderer.json's "fonts" keeps it on for that WebKitGTK version (an update tries the
     system's fonts again, as the JIT-off step). The browser page's "Try the window again" forgets it.
 The window's own GTK parts (the title bar, its pages) use the same small set while it is on.
+
+A fontconfig cache that is bad (Logen's box, 2026-12-06: corrupted cache files in ~/.cache/fontconfig hung WebKit's
+page; deleting them, it drew) must never hang the window either. So from the first try on (use_own_cache, from
+nv_paint.choose()), the window's fontconfig reads and writes only its own cache folder, own/cache next to the small
+set's: FONTCONFIG_FILE points at own/fonts.conf, which lists the computer's own font folders (and the user's, and a
+Flatpak's host fonts) and its rule files, and no <cachedir> but ours. The first start builds that cache once (the
+web process and the window each scan the fonts: a few seconds on a big collection). The user's cache and the system's
+are never read, written or deleted. A rule file that names a cache folder or includes other files (50-user.conf and
+51-local.conf include the user's and the local config) is left out, and the user's own config files are taken in
+directly when they don't name a cache folder or include anything (FOREIGN): so no other cache folder gets in.
 """
+import glob
 import os
 
 FONTS = "NV_DESKTOP_FONTS"  # "1": this process's pages use the window's own small font set (apply)
+OWN = "NV_DESKTOP_FONT_CACHE"  # "1": this process's fontconfig uses only the window's own cache (use_own_cache)
+# The computer's font folders, as the system's fonts.conf lists them (the XDG ones by prefix), and a Flatpak's host
+# fonts. A folder that doesn't exist is left out.
+SYSTEM_DIRS = ("/usr/share/fonts", "/usr/local/share/fonts", "/usr/X11R6/lib/X11/fonts", "/run/host/fonts",
+               "/run/host/user-fonts", "/run/host/local-fonts")
+RULE_DIRS = ("/etc/fonts/conf.d",)  # the system's rule files (aliases, hinting, which fonts to prefer)
+FOREIGN = ("<cachedir", "<include")  # a config file with either is not taken in (see the top of this file)
 FILE = "FONTCONFIG_FILE"
 STATE = "fonts"  # renderer.json: the WebKitGTK version that drew with the small font set
 ROOTS = ("/usr/share/fonts", "/usr/local/share/fonts", "/run/host/fonts")  # (/run/host/fonts: the host's, in a Flatpak)
@@ -72,13 +90,25 @@ def conf_path():
     return os.path.join(home(), "fonts.conf")
 
 
+def own_dir():
+    return os.path.join(home(), "own")
+
+
+def own_conf_path():
+    return os.path.join(own_dir(), "fonts.conf")
+
+
 def on():
     return os.environ.get(FONTS) == "1"
 
 
+def own_on():
+    return os.environ.get(OWN) == "1"
+
+
 def user_set():
     """Someone set FONTCONFIG_FILE themselves (not this window): it stays theirs."""
-    return bool(os.environ.get(FILE)) and not on()
+    return bool(os.environ.get(FILE)) and not on() and not own_on()
 
 
 def may():
@@ -132,6 +162,61 @@ def conf_text(fonts_dir, cache_dir):
     return "\n".join(out)
 
 
+def _clean(path):
+    """A config file fit to take in: readable, and naming no cache folder and including nothing (FOREIGN)."""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            text = f.read(1 << 20)
+    except OSError:
+        return False
+    return not any(w in text for w in FOREIGN)
+
+
+def own_conf_text(cache_dir, rule_dirs=RULE_DIRS, system_dirs=SYSTEM_DIRS):
+    """own/fonts.conf: the computer's font folders and rules, the user's config, and only our cache folder."""
+    home_dir = os.path.expanduser("~")
+    cfg = os.environ.get("XDG_CONFIG_HOME") or os.path.join(home_dir, ".config")
+    out = ['<?xml version="1.0"?>', '<!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">',
+           "<!-- Nostr Vault's fontconfig with its own cache (nv_fonts.py): written by the app, safe to delete. -->",
+           "<fontconfig>"]
+    out += [f"  <dir>{_x(d)}</dir>" for d in system_dirs if os.path.isdir(d)]
+    out += ['  <dir prefix="xdg">fonts</dir>', f"  <dir>{_x(os.path.join(home_dir, '.fonts'))}</dir>"]
+    rules = [p for d in rule_dirs for p in sorted(glob.glob(os.path.join(d, "*.conf")))]
+    mine = [os.path.join(cfg, "fontconfig", "fonts.conf")] + sorted(glob.glob(os.path.join(cfg, "fontconfig", "conf.d", "*.conf")))
+    mine += ["/etc/fonts/local.conf"]
+    left = []
+    for p in rules + mine:
+        if os.path.isfile(p):
+            if _clean(p):
+                out.append(f'  <include ignore_missing="yes">{_x(p)}</include>')
+            else:
+                left.append(p)
+    out += [f"  <cachedir>{_x(cache_dir)}</cachedir>", "</fontconfig>", ""]
+    return "\n".join(out), left
+
+
+def use_own_cache():
+    """Before WebKit loads, every start: this process's fontconfig (and its web processes') reads and writes only
+    the window's own cache folder (own/) -> a line for the log, or None (FONTCONFIG_FILE set by hand, or the small
+    set already on: it has its own cache too)."""
+    if on() or user_set():
+        return None
+    cache = os.path.join(own_dir(), "cache")
+    try:
+        os.makedirs(cache, exist_ok=True)
+        text, left = own_conf_text(cache)
+        tmp = own_conf_path() + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(text)
+        os.replace(tmp, own_conf_path())
+    except OSError as e:
+        return "fonts: couldn't write the window's own fontconfig (" + repr(e) + "): the shared font cache is used"
+    os.environ[OWN] = "1"
+    os.environ[FILE] = own_conf_path()
+    return ("fonts: the window's own font cache (" + cache + "), not the shared ones"
+            + (f"; config files left out (they name a cache folder or include others): {', '.join(left)}" if left else ""))
+
+
 def build(roots=ROOTS):
     """Writes the small font set (links to the found files, the conf) -> the number of fonts in it (0: none found,
     nothing written). An existing set is written again: the files may have moved since."""
@@ -174,14 +259,19 @@ def apply(roots=ROOTS):
 
 
 def drop():
+    """The small set off: back to the window's own cache of the computer's fonts (or, without it, fontconfig's own)."""
     if os.environ.pop(FONTS, None) == "1":
-        os.environ.pop(FILE, None)
+        if own_on() and os.path.isfile(own_conf_path()):
+            os.environ[FILE] = own_conf_path()
+        else:
+            os.environ.pop(FILE, None)
+            os.environ.pop(OWN, None)
 
 
 def expose(ctx):
     """The WebContext (before its first web process): lets the sandboxed web process read the conf and the links,
-    and write the cache. No-op when the font step is off."""
-    if not on() or not hasattr(ctx, "add_path_to_sandbox"):
+    and write the cache. No-op when neither the small set nor the own cache is on."""
+    if not (on() or own_on()) or not hasattr(ctx, "add_path_to_sandbox"):
         return False
     ctx.add_path_to_sandbox(home(), False)
     return True
@@ -190,4 +280,4 @@ def expose(ctx):
 def own_vars():
     """The variables a process this window starts must not inherit (nv_heal.child_env): FONTCONFIG_FILE only when it
     is this window's."""
-    return (FONTS, FILE) if on() else (FONTS,)
+    return (FONTS, OWN, FILE) if on() or own_on() else (FONTS, OWN)
