@@ -10,7 +10,6 @@ import com.nostrvault.data.podcast.PodcastEventBuilder
 import com.nostrvault.data.podcast.PodcastHostClaims
 import com.nostrvault.data.podcast.ShowPublishFlow
 import com.nostrvault.data.podcast.ShowSigner
-import com.nostrvault.relay.RelayConfiguration
 import com.nostrvault.service.NostrEvent
 import com.nostrvault.service.NostrService
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -84,7 +83,7 @@ class PodcastPublisher @Inject constructor(
      * every Desktop Vault first, and those hosts must never be published (Tron 3.3.3 must-fix).
      */
     private fun showRelays(): List<String> =
-        configStore.config.value.blastrRelays.ifEmpty { RelayConfiguration.FALLBACK_WRITE_RELAYS }
+        ShowPublishFlow.showRelayListRelays(configStore.config.value.blastrRelays)
 
     /** Takes [showKey] off the owner's 10064/10164. Nothing is deleted and the key stays (Tron S6). */
     suspend fun removeShow(showKey: String, owner: String): List<NostrEvent> {

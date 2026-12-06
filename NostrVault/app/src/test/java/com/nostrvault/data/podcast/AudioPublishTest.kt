@@ -181,12 +181,20 @@ class AudioPublishTest {
     }
 
     @Test
+    fun showRelayListFallsBackWhenNoPublicBroadcastRelayIsLeft() {
+        val fallback = com.nostrvault.relay.RelayConfiguration.FALLBACK_WRITE_RELAYS
+        assertEquals(fallback, ShowPublishFlow.showRelayListRelays(listOf("wss://192.168.1.20:4869", "ws://relay.example.com")))
+        assertEquals(fallback, ShowPublishFlow.showRelayListRelays(emptyList()))
+        assertEquals(listOf("wss://relay.primal.net"), ShowPublishFlow.showRelayListRelays(listOf("wss://mac.tail1.ts.net", "wss://relay.primal.net")))
+    }
+
+    @Test
     fun showRelayListIsBuiltFromBroadcastRelaysNotDesktopVaults() {
         // writeRelays puts every Desktop Vault host first; the show's public 10002 must not use it.
         val src = java.io.File("src/main/java/com/nostrvault/service/podcast/PodcastPublisher.kt").readText()
         val call = src.substringAfter("ShowPublishFlow.showTemplates(").substringBefore("\n")
         assertFalse(call, "writeRelays" in call)
-        assertTrue(src.substringAfter("fun showRelays()").substringBefore("\n\n"), src.contains("config.value.blastrRelays"))
+        assertTrue(src.substringAfter("fun showRelays()").substringBefore("\n\n"), src.contains("showRelayListRelays(configStore.config.value.blastrRelays)"))
     }
 
     @Test
