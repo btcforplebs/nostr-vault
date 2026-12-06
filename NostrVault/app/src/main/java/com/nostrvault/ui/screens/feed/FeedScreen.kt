@@ -100,6 +100,8 @@ fun FeedScreen(
         else -> null
     }
     val postAction: () -> Unit = { modeComposer?.let(onComposeMode) ?: onCompose() }
+    /** Song or Episode picked from the Post fan, while it opens (PostFanAudio.kt). */
+    var audioPick by remember { mutableStateOf<PostFanType?>(null) }
     val canSign = com.nostrvault.ui.components.rememberCanSign()
     val liveStreams by viewModel.liveStreams.collectAsState()
     val liveLoading by viewModel.liveLoading.collectAsState()
@@ -456,8 +458,11 @@ fun FeedScreen(
                 modeComposer = modeComposer,
                 meterLift = meterLift,
                 onPost = postAction,
-                onPickType = { type -> type.composer?.let(onComposeMode) ?: onCompose() },
+                onPickType = { type ->
+                    if (type.isAudio) audioPick = type else type.composer?.let(onComposeMode) ?: onCompose()
+                },
             )
+            PostFanAudioLauncher(audioPick, onOpenAudio = { viewModel.setFeedMode(FeedMode.MUSIC) }, onDone = { audioPick = null })
         },
     ) { padding ->
         Box(modifier = Modifier.fillMaxSize()) {

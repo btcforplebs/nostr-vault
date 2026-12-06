@@ -63,14 +63,20 @@ import kotlin.math.sin
  * Android can compose today (Logen 2026-12-04, Tod thread f2e3d285).
  * diVine is left out of the fan and Sell sits before Recipe, matching
  * Apple (Logen 2026-12-04, Tod thread 41cbdb51); the diVine composer still
- * opens from its own mode.
+ * opens from its own mode. Song and Episode (Logen 2026-12-06, Apple #3172)
+ * sit last and open audio publishing, not a composer ([isAudio]).
  */
 enum class PostFanType(val label: String, val composer: ModeComposerKind?) {
     NOTE("Note", null),
     POLL("Poll", ModeComposerKind.POLL),
     ARTICLE("Article", ModeComposerKind.ARTICLE),
     LISTING("Sell", ModeComposerKind.LISTING),
-    RECIPE("Recipe", ModeComposerKind.RECIPE);
+    RECIPE("Recipe", ModeComposerKind.RECIPE),
+    SONG("Song", null),
+    EPISODE("Episode", null);
+
+    /** Publishes audio (PostFanAudio.kt) rather than opening a composer. */
+    val isAudio: Boolean get() = this == SONG || this == EPISODE
 
     val icon: ImageVector
         get() = when (this) {
@@ -79,6 +85,8 @@ enum class PostFanType(val label: String, val composer: ModeComposerKind?) {
             ARTICLE -> NostrVaultIcons.Articles
             RECIPE -> NostrVaultIcons.Recipes
             LISTING -> NostrVaultIcons.Marketplace
+            SONG -> NostrVaultIcons.Music
+            EPISODE -> NostrVaultIcons.Mic
         }
 
     companion object {
@@ -95,7 +103,8 @@ enum class PostFanType(val label: String, val composer: ModeComposerKind?) {
  */
 object PostFan {
     /** Ring radius, item circle and the label's distance in from the ring. */
-    val RADIUS: Dp = 172.dp
+    /** 208 keeps seven circles (15 degrees apart) clear of each other, as on Apple. */
+    val RADIUS: Dp = 208.dp
     val ITEM: Dp = 46.dp
     val LABEL_IN: Dp = 40.dp
     /** Closer than this to the button's centre picks nothing (still on the capsule). */
