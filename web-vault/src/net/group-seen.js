@@ -16,6 +16,9 @@ function writeSeen(me, seen, storage) {
 const seenListeners = new Set()
 export function onGroupSeen(cb) { seenListeners.add(cb); return () => seenListeners.delete(cb) }
 
+/** What was seen in each of the account's groups: { [group key]: newest message time seen }. */
+export const groupSeen = (me, storage = globalThis.localStorage) => readSeen(me, storage)
+
 /** The group's chat was looked at with its newest message at `at`: read up to there. Never moves backwards. */
 export function markGroupSeen(me, key, at, storage = globalThis.localStorage) {
   if (!me || !key || !Number.isFinite(at)) return
@@ -26,15 +29,16 @@ export function markGroupSeen(me, key, at, storage = globalThis.localStorage) {
   for (const f of seenListeners) f()
 }
 
-/** The keys of the account's groups with a message from someone else newer than what was seen. `g` is getGroups(). */
-export function unreadGroups(g, storage = globalThis.localStorage) {
+/** The keys of the account's groups with a message from someone else newer than what was seen. `g` is getGroups().
+ *  A message from someone in `blocked` never makes a group unread. */
+export function unreadGroups(g, storage = globalThis.localStorage, blocked = new Set()) {
   const out = new Set()
   if (!g?.me) return out
   const seen = readSeen(g.me, storage)
   let seeded = false
   for (const e of g.entries ?? []) {
     const key = groupKey(e.ref), st = g.groups?.get(key)
-    const theirs = st?.messages?.findLast?.(m => !m.mine)
+    const theirs = st?.messages?.findLast?.(m => !m.mine && !blocked.has(m.from))
     if (!theirs) continue
     if (!(key in seen)) {
       // First sight: only once loaded, so a half-read history isn't taken as everything there was.
