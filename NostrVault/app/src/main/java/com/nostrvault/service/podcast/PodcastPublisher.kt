@@ -63,7 +63,7 @@ class PodcastPublisher @Inject constructor(
         val current = currentOwnerList(owner)
         val asMe = ShowPublishFlow.isAsMe(showKey, owner)
         val signer = if (asMe) ShowPublishFlow.Signer.AS_ME else ShowPublishFlow.Signer.OWN_KEY
-        val templates = ShowPublishFlow.showTemplates(show, signer, configStore.config.value.writeRelays, servers)
+        val templates = ShowPublishFlow.showTemplates(show, signer, showRelays(), servers)
         val sent = ArrayList<NostrEvent>()
         if (asMe) {
             if (isNew && asMeSlot(owner) != ShowPublishFlow.AsMeSlot.FREE) throw PublishError.AsMeTaken()
@@ -77,6 +77,13 @@ class PodcastPublisher @Inject constructor(
         sent += publishOwnerLists(PodcastEventBuilder.adding(showKey, current), owner)
         return sent
     }
+
+    /**
+     * The relays a show-key show names in its public 10002: the broadcast relays only. [HavenConfig.writeRelays] puts
+     * every Desktop Vault first, and those hosts must never be published (Tron 3.3.3 must-fix).
+     */
+    private fun showRelays(): List<String> =
+        ShowPublishFlow.showRelayListRelays(configStore.config.value.blastrRelays)
 
     /** Takes [showKey] off the owner's 10064/10164. Nothing is deleted and the key stays (Tron S6). */
     suspend fun removeShow(showKey: String, owner: String): List<NostrEvent> {

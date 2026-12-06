@@ -1,5 +1,7 @@
 package com.nostrvault.data.podcast
 
+import com.nostrvault.relay.PublicRelayList
+import com.nostrvault.relay.RelayConfiguration
 import java.net.URI
 
 /**
@@ -44,6 +46,14 @@ object ShowPublishFlow {
 
     /** The show is the account itself. */
     fun isAsMe(show: String, owner: String): Boolean = owner.isNotEmpty() && show.lowercase() == owner.lowercase()
+
+    /**
+     * The relays a show-key show names in its public 10002: the public broadcast relays, or the fallback write relays
+     * when none is left after the filter (matches Apple's `showRelayListWriteRelays`). Never Desktop Vault hosts.
+     */
+    fun showRelayListRelays(blastrRelays: List<String>): List<String> =
+        blastrRelays.filter { PublicRelayList.tags(emptyList(), emptyList(), listOf(it)).isNotEmpty() }
+            .ifEmpty { RelayConfiguration.FALLBACK_WRITE_RELAYS }
 
     /**
      * What a show publish signs as the show. "As me" sends the 10154 only: the owner's kind 0, 10002 and 10063 are

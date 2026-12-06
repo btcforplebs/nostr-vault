@@ -1,5 +1,6 @@
 package com.nostrvault.data.podcast
 
+import com.nostrvault.relay.PublicRelayList
 import com.nostrvault.service.audio.AudioPublishPlan
 import com.nostrvault.service.audio.PublishedAudio
 import kotlinx.serialization.Serializable
@@ -95,9 +96,13 @@ object PodcastEventBuilder {
         return AudioEventTemplate(0, json, emptyList())
     }
 
-    /** The show's NIP-65 list: the owner's write relays, so outbox readers find the show. */
+    /**
+     * The show's NIP-65 list: the owner's broadcast relays, so outbox readers find the show. It is public and signed
+     * by the show, so it goes through the same filter as the account's own 10002: wss:// only, no LAN, `.local` or
+     * tailnet hosts. Callers pass the broadcast relays, never Desktop Vault hosts (Tron 3.3.3 must-fix).
+     */
     fun relayList(writeRelays: List<String>): AudioEventTemplate =
-        AudioEventTemplate(10002, "", unique(writeRelays).map { listOf("r", it, "write") })
+        AudioEventTemplate(10002, "", PublicRelayList.tags(ownRelays = emptyList(), read = emptyList(), write = writeRelays))
 
     /** The show's BUD-03 server list, so readers can find a dead link elsewhere by hash. */
     fun serverList(servers: List<String>): AudioEventTemplate =
