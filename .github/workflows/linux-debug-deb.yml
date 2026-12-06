@@ -1,0 +1,105 @@
+name: Linux debug .deb (prerelease, never Latest)
+
+# A debug nostr-vault .deb for amd64, to chase a problem on one person's machine (Guy's Radeon 780M Zorin box, blank
+# window, web process at 100% CPU): linux/native/build.sh with NV_DEBUG_BUILD=1 (web app not minified + source maps,
+# version ~debug, WebKit inspector + console log on in the window). Runs only from a tara/linux-debug-* branch or by
+# hand; never on master pushes or PRs. It publishes a PRERELEASE whose tag starts with "debug-" and has no "-linux",
+# so linux-image.yml (release published, "-linux" tags) pushes no box image, and it is never marked Latest.
+on:
+  workflow_dispatch:
+  push:
+    branches: ["tara/linux-debug-*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    container: debian:bookworm
+    steps:
+      - name: Build tools (as linux-deb.yml)
+        run: |
+          apt-get update -q
+          apt-get install -y -q --no-install-recommends git curl ca-certificates build-essential clang libclang-dev \
+            libnftnl-dev libmnl-dev libdbus-1-dev pkg-config dpkg-dev binutils python3 xz-utils
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # build.sh's version is the commit count
+          persist-credentials: false
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: haven-go/go.mod
+          cache-dependency-path: haven-go/go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          check-latest: true
+      - name: Rust (linux/mesh/rust-toolchain.toml pins the version)
+        run: |
+          curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+          "$HOME/.cargo/bin/rustup" toolchain install "$(sed -n 's/^channel = "\(.*\)"/\1/p' linux/mesh/rust-toolchain.toml)" --profile minimal
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - name: The window's launcher still parses
+        run: python3 -I -m py_compile linux/native/desktop/nostr-vault-desktop linux/native/desktop/nv_paint.py linux/native/desktop/nv_heal.py
+      - name: Build (debug)
+        run: NV_DEBUG_BUILD=1 linux/native/build.sh amd64
+      - name: It is a debug package
+        run: |
+          cd linux/native/out
+          ls -l; cat nostr-vault-linux.json
+          d=$(ls nostr-vault_*_amd64.deb)
+          v=$(dpkg-deb -f "$d" Version); echo "version $v"
+          case "$v" in *~debug) ;; *) echo "version doesn't end in ~debug"; exit 1 ;; esac
+          mkdir x && dpkg-deb -x "$d" x
+          cat x/usr/share/nostr-vault/desktop/DEBUG_BUILD
+          maps=$(find x/usr/share/nostr-vault/web -name '*.js.map' | wc -l); echo "$maps source maps"; test "$maps" -gt 5
+          # Not minified: the boot bundle (the one index.html loads) is many short lines, not a few long ones.
+          js=$(sed -n 's/.*<script[^>]*src="\/\(assets\/[^"]*\.js\)".*/\1/p' x/usr/share/nostr-vault/web/index.html | head -1)
+          echo "boot bundle $js"; f=x/usr/share/nostr-vault/web/$js
+          lines=$(wc -l <"$f"); bytes=$(wc -c <"$f"); echo "$lines lines, $bytes bytes"
+          test "$lines" -gt 1000 && test $((bytes / lines)) -lt 200
+          grep -c 'sourceMappingURL' "$f"
+          rm -rf x
+      - name: Steps for Guy, with this build's file name
+        run: |
+          d=$(cd linux/native/out && ls nostr-vault_*_amd64.deb)
+          sed "s/@DEB@/$d/g" linux/native/DEBUG_STEPS.md >linux/native/out/DEBUG_STEPS.md
+          (cd linux/native/out && sha256sum "$d" >"$d.sha256" && cat "$d.sha256")
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nostr-vault-debug-deb-amd64
+          path: |
+            linux/native/out/*.deb
+            linux/native/out/*.sha256
+            linux/native/out/DEBUG_STEPS.md
+          retention-days: 14
+
+  prerelease:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: nostr-vault-debug-deb-amd64
+          path: out
+      - name: Publish as a debug prerelease (never Latest)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cd out; ls -l
+          d=$(ls nostr-vault_*_amd64.deb)
+          v=$(echo "$d" | sed 's/^nostr-vault_\(.*\)_amd64\.deb$/\1/')
+          tag="debug-$(echo "$v" | sed 's/~debug$//; s/[+~]/-/g')-${GITHUB_SHA::8}"
+          case "$tag" in *-linux*) echo "tag must not contain -linux"; exit 1 ;; esac
+          { echo "**DEBUG BUILD - not a release. Do not install unless asked.** For chasing the blank window on one Radeon 780M machine."
+            echo; echo "Version $v from ${GITHUB_SHA::12} (master plus linux/ debug build switches, branch ${GITHUB_REF_NAME})."
+            echo; cat DEBUG_STEPS.md; } >notes.md
+          gh release create "$tag" --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "DEBUG $v (Linux x86_64, not a release)" --notes-file notes.md \
+            "$d" "$d.sha256" DEBUG_STEPS.md
+          gh release view "$tag" --json url,isPrerelease,isDraft,tagName

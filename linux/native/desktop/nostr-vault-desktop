@@ -28,6 +28,15 @@ import urllib.request
 # How WebKit draws (DMA-BUF on, off, or no GPU compositing), picked before WebKit loads; the window then checks that it
 # draws and starts over in the next way if it doesn't (nv_paint.py).
 sys.path.insert(0, os.environ.get("NV_DESKTOP_SHARE", "/usr/share/nostr-vault/desktop"))
+# A debug build (build.sh NV_DEBUG_BUILD=1) ships a DEBUG_BUILD file next to nv_paint.py: the window then turns on
+# WebKit's inspector (right-click > Inspect Element, and in any browser at http://127.0.0.1:9222 while it runs) and
+# writes the page's console to ~/.cache/nostr-vault-desktop/console.log. Either can be overridden from the shell
+# (NV_DESKTOP_DEBUG=0, WEBKIT_INSPECTOR_HTTP_SERVER=...). Release packages have no such file: nothing changes there.
+DEBUG_BUILD = os.path.exists(os.path.join(os.environ.get("NV_DESKTOP_SHARE", "/usr/share/nostr-vault/desktop"),
+                                          "DEBUG_BUILD"))
+if DEBUG_BUILD:
+    os.environ.setdefault("NV_DESKTOP_DEBUG", "1")
+    os.environ.setdefault("WEBKIT_INSPECTOR_HTTP_SERVER", "127.0.0.1:9222")
 import nv_paint  # noqa: E402
 import nv_heal  # noqa: E402  (stray WebKit trees; what the window starts gets none of its variables)
 
@@ -954,11 +963,34 @@ def release_memory():
     return False
 
 
+def debug_console():
+    """Debug build: the page's console (WebKit writes it to its processes' stdout) goes to console.log next to
+    window.log when there is no terminal to read it in."""
+    if not DEBUG_BUILD or os.environ.get("NV_DESKTOP_DEBUG") != "1":
+        return
+    path = os.path.join(os.path.dirname(log_path()), "console.log")
+    if not os.isatty(1):
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+            os.dup2(fd, 1)
+            os.close(fd)
+        except OSError as e:
+            log("debug build: couldn't open console.log: " + repr(e))
+            path = "nowhere"
+    log(f"debug build {' '.join(sys.argv[1:]) or '(window)'}: inspector "
+        + (f"at http://{os.environ['WEBKIT_INSPECTOR_HTTP_SERVER']}" if os.environ.get("WEBKIT_INSPECTOR_HTTP_SERVER")
+           else "off") + f"; console -> {'this terminal' if os.isatty(1) else path}; WebKitGTK %d.%d.%d" % webkit_version()
+        + "; " + " ".join(f"{k}={v}" for k, v in sorted(os.environ.items())
+                          if k.startswith(("JSC_", "WEBKIT_", "LP_", "GALLIUM_", "LIBGL_", "MESA_", "NV_"))))
+
+
 def main():
     if not Gtk.init_check()[0]:
         print("nostr-vault-desktop: no display. The vault runs anyway; open http://<this machine>:8080/ "
               "from a phone or computer on your network.", file=sys.stderr)
         return 1
+    debug_console()
     return App().run(sys.argv)
 
 
