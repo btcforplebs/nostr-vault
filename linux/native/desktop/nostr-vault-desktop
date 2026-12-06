@@ -119,6 +119,11 @@ def webkit_version():
     return (WebKit2.get_major_version(), WebKit2.get_minor_version(), WebKit2.get_micro_version())
 
 
+def mic_only(req):
+    # A getUserMedia request for audio and no video (a voice room's mic).
+    return bool(req.get_property("is-for-audio-device")) and not req.get_property("is-for-video-device")
+
+
 # WebKitGTK 2.54.0 and 2.54.1 crash the whole window (SIGSEGV) when they paste from an empty clipboard: GTK answers
 # "no targets" with a NULL list and a count of -1, and Clipboard::formats() reads that as a list of 2^64 entries.
 # Fixed in 2.54.2 (WebKit 75cdc5a66f, https://bugs.webkit.org/show_bug.cgi?id=324466), but distros that pin a snapshot
@@ -473,6 +478,11 @@ class App(Gtk.Application):
         s.set_javascript_can_access_clipboard(True)
         s.set_enable_write_console_messages_to_stdout(os.environ.get("NV_DESKTOP_DEBUG") == "1")
         s.set_user_agent_with_application_details(UA_MARK, "1")
+        # Voice rooms: the mic (getUserMedia) and WebRTC, both off by default in WebKitGTK. on_permission lets only the
+        # vault's own pages have the mic. enable-webrtc is WebKitGTK 2.38+; an older one has no WebRTC to turn on.
+        s.set_enable_media_stream(True)
+        if hasattr(s, "set_enable_webrtc"):
+            s.set_enable_webrtc(True)
         view.set_background_color(Gdk.RGBA(0, 0, 0, 1))
         view.connect("decide-policy", self.on_policy)
         view.connect("permission-request", self.on_permission)
@@ -685,10 +695,13 @@ class App(Gtk.Application):
         return None
 
     def on_permission(self, view, req):
-        # Notifications (new DMs, mentions) and the clipboard, for the vault's own pages only.
-        ok = (WebKit2.NotificationPermissionRequest,)
+        # Notifications (new DMs, mentions), the clipboard and the mic (voice rooms), for the vault's own pages only.
+        # The mic alone: a request that also wants the camera is denied (the QR scanner has no camera in the window).
+        ok = (WebKit2.NotificationPermissionRequest, WebKit2.DeviceInfoPermissionRequest)
         if hasattr(WebKit2, "ClipboardPermissionRequest"):
             ok += (WebKit2.ClipboardPermissionRequest,)
+        if isinstance(req, WebKit2.UserMediaPermissionRequest):
+            ok += (WebKit2.UserMediaPermissionRequest,) if mic_only(req) else ()
         if isinstance(req, ok) and (view.get_uri() or "").startswith(self.origin()):
             req.allow()
         else:

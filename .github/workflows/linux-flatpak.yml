@@ -14,6 +14,8 @@ on:
       - "linux/native/test/window-test.sh"
       - "linux/native/test/blank-stage.sh"
       - "linux/native/test/ua-probe.py"
+      - "linux/native/test/mic-test.sh"
+      - "linux/native/test/mic-probe.py"
       - ".github/workflows/linux-flatpak.yml"
 
 # Read-only token: the build runs npm and Go tooling.
@@ -105,6 +107,11 @@ jobs:
           # (No control run: a Flatpak can't run a copy of its own script. The .deb's window test runs it.)
           for m in x11 wayland; do NV_WT_CMD="flatpak run app.nostrvault.Desktop" NV_WT_CONTROL=0 sh ../native/test/window-test.sh $m vault "$RUNNER_TEMP/window" || r=1; done
           exit $r
+      - name: The window gets the mic for a voice room (a fake PulseAudio sine; the control runs with --nosocket=pulseaudio)
+        working-directory: linux/flatpak
+        run: |
+          sudo apt-get install -y -q --no-install-recommends pulseaudio pulseaudio-utils
+          NV_MT_FLATPAK=1 sh ../native/test/mic-test.sh "$RUNNER_TEMP/window"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

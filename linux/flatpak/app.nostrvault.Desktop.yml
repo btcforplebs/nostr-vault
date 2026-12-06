@@ -17,6 +17,7 @@ finish-args:
   - --socket=wayland
   - --socket=fallback-x11
   - --device=dri # WebKitGTK
+  - --socket=pulseaudio # voice rooms: the mic and the room's sound (PulseAudio, or PipeWire's pipewire-pulse)
   - --talk-name=org.kde.StatusNotifierWatcher # the tray
   - --env=NV_DESKTOP_SHARE=/app/share/nostr-vault/desktop
 modules:
