@@ -3,6 +3,8 @@ import Foundation
 /// The page's shelves, top to bottom (Music-style plan §2).
 enum PodcastsPageSection: String, CaseIterable, Sendable {
     case follows
+    /// "Boosted by people you follow" (`PodcastBoosts`).
+    case boosted
     case people
     case newShows
     case newEpisodes
@@ -11,7 +13,7 @@ enum PodcastsPageSection: String, CaseIterable, Sendable {
     /// How many items show before "Show all". Nil: no cap (a sideways shelf).
     var cap: Int? {
         switch self {
-        case .follows: return 8
+        case .follows, .boosted: return 8
         case .newEpisodes: return 5
         case .people, .newShows, .myShows: return nil
         }

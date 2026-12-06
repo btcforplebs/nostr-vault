@@ -27,6 +27,11 @@ struct PodcastDiscoveryIndex {
     /// Hosts' own 10064/10164 lists, which back a 10154 `p` host claim.
     private var claims = PodcastHostClaims()
 
+    /// Fountain-style notes kept after the spam filter, for the boosts row.
+    var boostNotes: [PodcastDiscoveryEvent] {
+        others.values.filter { $0.kind == PodcastDiscoveryKind.note }
+    }
+
     var eventCount: Int { favorites.count + showMeta.count + podstr.count + others.count }
 
     /// Every host a show's 10154 names, so the caller can fetch their

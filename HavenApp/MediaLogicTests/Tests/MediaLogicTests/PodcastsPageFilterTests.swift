@@ -65,7 +65,8 @@ final class PodcastsPageFilterTests: XCTestCase {
         }
         XCTAssertTrue(PodcastsPageFilter.hasMore(9, .follows))
         XCTAssertFalse(PodcastsPageFilter.hasMore(8, .follows), "exactly the cap: no Show all")
-        XCTAssertEqual(PodcastsPageSection.allCases, [.follows, .people, .newShows, .newEpisodes, .myShows],
+        XCTAssertEqual(PodcastsPageFilter.capped(rows, .boosted, expanded: false).count, 8)
+        XCTAssertEqual(PodcastsPageSection.allCases, [.follows, .boosted, .people, .newShows, .newEpisodes, .myShows],
                        "page order, top to bottom")
     }
 }
