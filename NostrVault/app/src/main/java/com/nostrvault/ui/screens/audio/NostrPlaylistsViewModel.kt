@@ -80,6 +80,8 @@ class NostrPlaylistsViewModel @Inject constructor(
             }
             if (parsed.isEmpty() && _playlists.value.isNotEmpty()) return@launch
             _playlists.value = parsed
+            val missing = parsed.map { it.pubkey }.distinct().filter { it !in nostrService.profiles.value }
+            if (missing.isNotEmpty()) nostrService.fetchMissingProfiles(missing)
         }
     }
 
