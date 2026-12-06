@@ -6,7 +6,8 @@ import SwiftUI
 /// (`ShowKeyCopyStep`, Tron M2) → publish the show's 10154/0/10002/10063.
 /// Either way the show is added to your 10064/10164. Edit keeps the
 /// show's `podcast:guid`. Details are kept as a draft per show until the
-/// show is out, so leaving at the copy step loses nothing.
+/// show is out (a relay took each of its events), so leaving at the copy
+/// step, or no relay taking it, loses nothing.
 struct PodcastShowEditorView: View {
     /// nil: a new show. Else the show key (hex) being edited.
     let editing: String?
@@ -182,6 +183,7 @@ struct PodcastShowEditorView: View {
     static func message(_ error: Error) -> String {
         switch error as? PodcastPublisher.PublishError {
         case .listUnread?: return "Couldn't read your list of shows from your relays, so nothing was sent. Try again."
+        case .notTaken?: return "No relay took your show, so it isn't out yet. Your details are kept. Try again."
         case .asMeTaken?: return "Your account already is a show, so nothing was sent. Give this one its own key."
         case .show(.accountChanged)?: return "The account changed. Nothing was sent."
         case .show(.noKey)?: return "This show's key isn't on this device for this account."

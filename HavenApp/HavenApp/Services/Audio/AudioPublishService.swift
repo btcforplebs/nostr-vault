@@ -48,9 +48,11 @@ final class AudioPublishService: ObservableObject {
         guard let auth = await blossom.makeUploadAuth(sha256: sha) else { throw PublishError.noAuth }
 
         vaultNote = AudioPublishPlan.vaultSkip(size: size)
+        var vaultMissed = false
         if vaultNote == nil {
             let saved = await blossom.saveToLocalRelay(fileURL: file, sha256: sha, contentType: mime, mirrorToExternal: false)
-            if !saved { vaultNote = "Your Vault didn't take a copy. The public servers still have it." }
+            // "The public servers have it" only once one has (below).
+            if !saved { vaultMissed = true; vaultNote = "Your Vault didn't take a copy." }
         }
 
         // Upload once, to the first server that will take it.
@@ -69,6 +71,7 @@ final class AudioPublishService: ObservableObject {
             }
         }
         guard let source = first else { throw PublishError.noServerTookIt }
+        if vaultMissed { vaultNote = "Your Vault didn't take a copy. A public server has it." }
 
         // Everyone else fetches it from there; the file goes up again only
         // where mirroring isn't offered.

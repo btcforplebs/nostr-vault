@@ -90,6 +90,38 @@ enum ShowKeyRules {
         return isHexKey(k) ? k : nil
     }
 
+    /// Backups from every Vault, one list per `d` tag, newest first, each
+    /// event once (the same backup comes back from several Vaults). Restore
+    /// keeps the first copy that opens, so one corrupt or stale copy can't
+    /// hide an older good one. `key`: (id, d, created_at). Android twin
+    /// `ShowKeyRules.newestFirstPerDTag`.
+    static func newestFirstPerDTag<T>(_ events: [T], key: (T) -> (id: String, d: String, createdAt: Int64)) -> [[T]] {
+        var seen = Set<String>(), order: [String] = [], groups: [String: [T]] = [:]
+        for e in events {
+            let k = key(e)
+            guard seen.insert(k.id).inserted else { continue }
+            if groups[k.d] == nil { order.append(k.d) }
+            groups[k.d, default: []].append(e)
+        }
+        return order.map { d in groups[d]!.sorted { key($0).createdAt > key($1).createdAt } }
+    }
+
+    /// The line under "Restore show keys from my Vaults". Android twin
+    /// `PodcastPublishViewModel.restoreKeys`.
+    static func restoreSummary(_ verdicts: [RestoreVerdict]) -> String {
+        guard !verdicts.isEmpty else { return "No show keys were found in your Vaults." }
+        let refused = verdicts.filter { if case .refused = $0 { return true } else { return false } }.count
+        let ok = verdicts.count - refused
+        let notListed = verdicts.filter { $0 == .notInList }.count
+        var line = ok == 1 ? "1 show key is on this device." : "\(ok) show keys are on this device."
+        if notListed > 0 {
+            line += notListed == 1 ? " 1 isn't on your list of shows; edit the show and save to add it back."
+                : " \(notListed) aren't on your list of shows; edit each show and save to add it back."
+        }
+        if refused > 0 { line += " \(refused) couldn't be used and \(refused == 1 ? "was" : "were") left alone." }
+        return line
+    }
+
     /// What the encrypted content holds.
     struct BackupPayload: Codable, Equatable {
         var nsec: String

@@ -127,39 +127,51 @@ enum ShowKeyBackup {
         var verdict: ShowKeyRules.RestoreVerdict
     }
 
-    /// Every show key backup on this device's Vault, checked and, when the
-    /// key is the owner's and matches its `d` tag, saved to the Keychain.
-    /// `notInList` keys are saved too (they are real) and reported so the
-    /// user can add them back or ignore them. Nothing is ever deleted.
+    /// Every show key backup on this device's Vault `/private` and on each
+    /// other Vault's (`otherVaults()`): on a new phone this device's
+    /// `/private` is empty until pairing fills it, while the Desktop Vault
+    /// already has the backup. Per show, copies are tried newest first and
+    /// the first that opens and holds its show's key is used, so one
+    /// corrupt or stale copy can't hide an older good one (Android #3141).
+    /// A key that checks out is saved to the Keychain. `notInList` keys are
+    /// saved too (they are real) and reported so the user can add them back
+    /// or ignore them. Nothing is ever deleted.
     static func restore(owner: String) async -> [Restored] {
         let owner = owner.lowercased()
-        guard ZapPayer.activeAccountHex() == owner,
-              let events = await VaultSocket.queryAll(path: privatePath, filter: filter(owner: owner), timeout: 8)
-        else { return [] }
-        let backups = events.filter { e in
-            e.tags.contains { $0.count >= 2 && $0[0] == "d" && $0[1].hasPrefix(ShowKeyRules.backupPrefix) }
+        guard ZapPayer.activeAccountHex() == owner else { return [] }
+        var events = await VaultSocket.queryAll(path: privatePath, filter: filter(owner: owner), timeout: 8) ?? []
+        for vault in otherVaults() {
+            events += await VaultSocket.query(path: privatePath, filter: filter(owner: owner),
+                                              timeout: 8, base: vault.base) ?? []
         }
-        guard !backups.isEmpty else { return [] }
+        let groups = ShowKeyRules.newestFirstPerDTag(events.filter { dTag($0).hasPrefix(ShowKeyRules.backupPrefix) }) {
+            (id: $0.id, d: dTag($0), createdAt: Int64($0.created_at))
+        }
+        guard !groups.isEmpty, ZapPayer.activeAccountHex() == owner else { return [] }
         var claims = PodcastHostClaims()
         claims.ingest(await PodcastDiscovery.fetchHostClaims([owner], readRelays: ConfigService.shared.config.readRelays))
         let listed = claims.shows(host: owner)
 
         var out: [Restored] = []
-        for e in backups {
-            let d = e.tags.first { $0.count >= 2 && $0[0] == "d" }?[1] ?? ""
+        for copies in groups {
+            guard var e = copies.first else { continue }
             var payload: ShowKeyRules.BackupPayload?
-            if e.pubkey.lowercased() == owner,
-               let plain = try? await MuteListStore.decryptToSelf(e.content, me: owner, nip04: false),
-               let data = plain.data(using: .utf8) {
-                payload = try? JSONDecoder().decode(ShowKeyRules.BackupPayload.self, from: data)
+            for copy in copies where copy.pubkey.lowercased() == owner {
+                guard let p = await open(copy, owner: owner),
+                      keyPubkey(p) == ShowKeyRules.show(fromDTag: dTag(copy)) else { continue }
+                e = copy
+                payload = p
+                break
             }
-            let derived = payload.flatMap { Bech32.decode($0.nsec)?.hexString }.flatMap(ShowSigner.derivedPubkey(secretHex:))
+            let d = dTag(e)
             let verdict = ShowKeyRules.restoreVerdict(eventAuthor: e.pubkey, owner: owner, dTag: d,
-                                                      derivedPubkey: derived, ownerListShows: listed)
+                                                      derivedPubkey: payload.flatMap(keyPubkey), ownerListShows: listed)
             let show = ShowKeyRules.show(fromDTag: d) ?? ""
             if case .refused = verdict {
                 print("ShowKeyBackup: a backup was refused")
             } else if let payload {
+                // The account may have changed while the Vaults answered.
+                guard ZapPayer.activeAccountHex() == owner else { return out }
                 if ShowKeyStore.save(nsec: payload.nsec, show: show, owner: owner) == .conflict {
                     print("ShowKeyBackup: a different key is already held for a show; kept it")
                 }
@@ -171,6 +183,23 @@ enum ShowKeyBackup {
             out.append(Restored(show: show, title: payload?.title ?? "", verdict: verdict))
         }
         return out
+    }
+
+    private static func dTag(_ e: NostrEvent) -> String {
+        e.tags.first { $0.count >= 2 && $0[0] == "d" }?[1] ?? ""
+    }
+
+    /// The decrypted payload, or nil when it doesn't open.
+    private static func open(_ e: NostrEvent, owner: String) async -> ShowKeyRules.BackupPayload? {
+        guard let plain = try? await MuteListStore.decryptToSelf(e.content, me: owner, nip04: false),
+              let data = plain.data(using: .utf8) else { return nil }
+        return try? JSONDecoder().decode(ShowKeyRules.BackupPayload.self, from: data)
+    }
+
+    /// The pubkey of the payload's nsec, nil when it isn't a key.
+    private static func keyPubkey(_ p: ShowKeyRules.BackupPayload) -> String? {
+        guard let hex = Bech32.decode(p.nsec)?.hexString else { return nil }
+        return ShowSigner.derivedPubkey(secretHex: hex)
     }
 }
 
