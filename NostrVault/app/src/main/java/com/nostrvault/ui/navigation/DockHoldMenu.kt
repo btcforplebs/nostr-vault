@@ -54,6 +54,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.semantics
@@ -101,6 +102,12 @@ class DockHoldMenu<T> {
     /** The tab's bounds, root coordinates; the menu rises from them. */
     var anchor by mutableStateOf(Rect.Zero)
         private set
+    /**
+     * The finger's x (root coordinates) when the menu opened, for a menu that
+     * opens under the thumb (Messages, WoT; #3184's twin). Null: by the tab's side.
+     */
+    var thumbX by mutableStateOf<Float?>(null)
+        private set
     /** Each row's bounds, root coordinates. */
     internal val rowBounds = mutableStateMapOf<T, Rect>()
     /** The rows the menu lists now; a row gone since it was laid out keeps stale bounds. */
@@ -139,8 +146,9 @@ class DockHoldMenu<T> {
         if (isOpen) hovered = itemAt(at, slack.x, slack.y)
     }
 
-    fun open(from: Rect) {
+    fun open(from: Rect, thumbX: Float? = null) {
         anchor = from
+        this.thumbX = thumbX
         hovered = null
         finger = null
         isOpen = true
@@ -225,6 +233,8 @@ internal fun <T> Modifier.dockHold(
     coordinates: () -> LayoutCoordinates?,
     view: View,
     onTap: () -> Unit,
+    /** Open centred on the finger's x (Messages, WoT) instead of by the tab's side. */
+    thumbCentered: Boolean = false,
     onPick: (T) -> Unit,
 ): Modifier = pointerInput(menu) {
     val openPx = DockHold.OPEN_SLIDE.toPx()
@@ -265,7 +275,7 @@ internal fun <T> Modifier.dockHold(
         // Held, or slid: open, and track the finger from this frame on.
         DockHold.perform(view, DockHold.Haptic.OPEN)
         val button = coordinates()?.boundsInRoot() ?: Rect.Zero
-        menu.open(button)
+        menu.open(button, thumbX = if (thumbCentered) toRoot(at).x else null)
         var slid = early == DockHold.Early.OPEN
         var visitedRow = false
         var last = toRoot(at)
@@ -360,14 +370,17 @@ fun <T> DockHoldMenuOverlay(
         } else {
             maxOf(marginPx, anchor.left - rootOrigin.x)
         }
-        val origin = TransformOrigin(if (centered) 0.5f else if (trailing) 1f else 0f, 1f)
+        // Under the thumb (Messages, WoT): the finger's x in this overlay's px.
+        val thumbX = menu.thumbX?.let { it - rootOrigin.x }
+        val origin = TransformOrigin(if (centered || thumbX != null) 0.5f else if (trailing) 1f else 0f, 1f)
         val align = when {
+            thumbX != null -> Alignment.BottomStart
             centered -> Alignment.BottomCenter
             trailing -> Alignment.BottomEnd
             else -> Alignment.BottomStart
         }
         val xPx = when {
-            centered -> 0
+            thumbX != null || centered -> 0
             trailing -> -sidePx.roundToInt()
             else -> sidePx.roundToInt()
         }
@@ -382,7 +395,8 @@ fun <T> DockHoldMenuOverlay(
                 exit = dockMenuExit(origin),
                 modifier = Modifier
                     .align(align)
-                    .offset { IntOffset(xPx, -bottomPx.roundToInt()) },
+                    .offset { IntOffset(xPx, -bottomPx.roundToInt()) }
+                    .then(if (thumbX != null) Modifier.underThumb(thumbX, widthPx, marginPx) else Modifier),
             ) {
                 DockMenuPanel {
                     for (item in items.reversed()) {
@@ -403,6 +417,18 @@ fun <T> DockHoldMenuOverlay(
         }
     }
 }
+
+/**
+ * Shifts the menu so its middle is under [thumbX], kept [marginPx] from both
+ * edges ([DockMenuPlacement]). Measured and placed in one pass, so it never
+ * shows a frame at the screen's edge first.
+ */
+private fun Modifier.underThumb(thumbX: Float, widthPx: Float, marginPx: Float): Modifier =
+    layout { measurable, constraints ->
+        val p = measurable.measure(constraints)
+        val left = DockMenuPlacement.left(thumbX, p.width.toFloat(), widthPx, marginPx)
+        layout(p.width, p.height) { p.place(left.roundToInt(), 0) }
+    }
 
 /**
  * The menu's card: glass, 22 dp corners, a soft shadow, 6 dp inside, rows

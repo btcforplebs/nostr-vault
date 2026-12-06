@@ -117,4 +117,40 @@ class DockTabMenusTest {
         val fields = WotDockPicker::class.java.declaredFields.map { it.name }
         assertFalse("hasVouches came from the globe only", fields.any { it.startsWith("hasVouches") })
     }
+
+    // ── Placement under the thumb (#3184's twin) ──
+
+    private val w = 400f
+    private val menu = 222f
+    private val m = 12f
+
+    @Test fun `menu centres on the finger`() {
+        assertEquals(200f - 111f, DockMenuPlacement.left(200f, menu, w, m), 0.001f)
+        assertEquals(150f - 111f, DockMenuPlacement.left(150f, menu, w, m), 0.001f)
+    }
+
+    @Test fun `a finger near the left edge clamps the menu 12 from it`() {
+        assertEquals(12f, DockMenuPlacement.left(40f, menu, w, m), 0.001f)
+        assertEquals(12f, DockMenuPlacement.left(0f, menu, w, m), 0.001f)
+    }
+
+    @Test fun `a finger near the right edge clamps the menu 12 from it`() {
+        assertEquals(400f - 12f - 222f, DockMenuPlacement.left(390f, menu, w, m), 0.001f)
+        assertEquals(400f - 12f - 222f, DockMenuPlacement.left(500f, menu, w, m), 0.001f)
+    }
+
+    @Test fun `exactly at the clamp edges the finger still centres it`() {
+        assertEquals(12f, DockMenuPlacement.left(12f + 111f, menu, w, m), 0.001f)
+        assertEquals(166f, DockMenuPlacement.left(400f - 12f - 111f, menu, w, m), 0.001f)
+    }
+
+    @Test fun `a menu wider than the screen less margins sits in the middle`() {
+        assertEquals((300f - 290f) / 2, DockMenuPlacement.left(10f, 290f, 300f, m), 0.001f)
+        assertEquals((300f - 290f) / 2, DockMenuPlacement.left(290f, 290f, 300f, m), 0.001f)
+    }
+
+    @Test fun `a custom margin is kept`() {
+        assertEquals(24f, DockMenuPlacement.left(0f, menu, w, 24f), 0.001f)
+        assertEquals(400f - 24f - 222f, DockMenuPlacement.left(400f, menu, w, 24f), 0.001f)
+    }
 }

@@ -91,10 +91,10 @@ internal fun Modifier.tabHoldGesture(
     is TabHold.Vault -> dockHold(VaultTabPicker.menu, coordinates, view, onTap) { pick ->
         (current() as? TabHold.Vault)?.onPick?.invoke(pick)
     }
-    is TabHold.Messages -> dockHold(MessagesDockPicker.menu, coordinates, view, onTap) { id ->
+    is TabHold.Messages -> dockHold(MessagesDockPicker.menu, coordinates, view, onTap, thumbCentered = true) { id ->
         (current() as? TabHold.Messages)?.onPick?.invoke(id)
     }
-    is TabHold.Wot -> dockHold(WotDockPicker.menu, coordinates, view, onTap) { id ->
+    is TabHold.Wot -> dockHold(WotDockPicker.menu, coordinates, view, onTap, thumbCentered = true) { id ->
         (current() as? TabHold.Wot)?.onPick?.invoke(id)
     }
     is TabHold.Accounts -> dockHold(AccountTabPicker.menu, coordinates, view, onTap) { npub ->

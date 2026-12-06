@@ -88,3 +88,20 @@ object WotDockMenu {
         return TrustMap.Layer.entries.firstOrNull { it.name == name }?.let { Pick.Layer(it) }
     }
 }
+
+/**
+ * Where the Messages and WoT menus sit across the screen (Logen 2026-12-06):
+ * their middle is the finger's x when the menu opens, clamped so the menu
+ * keeps [marginPx] from both edges. A menu wider than the screen less the
+ * margins sits in the middle. All in the overlay's own px, left = 0.
+ * Apple twin: DockMenuPlacement.centerX in HavenApp/HavenApp/Models/DockTabMenus.swift (#3184).
+ */
+object DockMenuPlacement {
+    /** The menu's left edge for a finger at [fingerX], a menu [menuWidth] wide, in a [width]-wide overlay. */
+    fun left(fingerX: Float, menuWidth: Float, width: Float, marginPx: Float): Float {
+        val lo = marginPx
+        val hi = width - marginPx - menuWidth
+        if (hi < lo) return (width - menuWidth) / 2
+        return (fingerX - menuWidth / 2).coerceIn(lo, hi)
+    }
+}
