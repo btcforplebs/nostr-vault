@@ -8,8 +8,9 @@ import XCTest
 /// `CLOSED "auth-required:"` for every REQ and `OK false "auth-required:"`
 /// for every EVENT until the socket signs in.
 ///
-/// Run the relay (khatru, the haven-go fork; source in the PR) and point the
-/// tests at it, with `nak` on PATH for throwaway keys and signatures:
+/// Run the relay (khatru from haven-go/third_party; its ~40-line main.go is
+/// in the research doc's appendix and the PR description) and point the
+/// tests at it, with `nak` installed for throwaway keys and signatures:
 ///     NV_AUTH_RELAY=ws://127.0.0.1:7943 swift test --filter RelayAuthLiveRelayTests
 /// Skipped without `NV_AUTH_RELAY`.
 final class RelayAuthLiveRelayTests: XCTestCase {
