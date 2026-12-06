@@ -373,6 +373,8 @@ fun ProfileScreen(
                     onFollow = viewModel::toggleFollow,
                     onMessage = { onNavigateToDMThread(pubkey) },
                     onBlock = viewModel::toggleBlock,
+                    // The grid's report dialog: report (NIP-56) and block.
+                    onReport = { gridReportTarget = pubkey },
                     onNuclearUnfollow = { com.nostrvault.ui.navigation.NuclearUnfollowRequest.start(pubkey) }.takeIf { canSign },
                     onPrivateBlock = { viewModel.blockPrivately() }.takeIf { canSign },
                     onZap = { viewModel.zap() },

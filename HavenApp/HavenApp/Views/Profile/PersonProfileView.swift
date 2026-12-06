@@ -41,6 +41,7 @@ struct PersonProfileView: View, Equatable {
     @State private var zapBurst = false
     @State private var showingTrustWeb = false
     @State private var showingShare = false
+    @State private var showingReport = false
 
     init(pubkey: String, embeddedInNavigation: Bool = false, onDismiss: (() -> Void)? = nil) {
         self.pubkey = pubkey
@@ -110,6 +111,13 @@ struct PersonProfileView: View, Equatable {
                 #if os(macOS)
                 .frame(minWidth: 440, minHeight: 400)
                 #endif
+        }
+        // Report (NIP-56 kind 1984 naming them), which also blocks them, as
+        // reporting does everywhere in the app (UGCReportingDialog).
+        .sheet(isPresented: $showingReport) {
+            UGCReportingDialog(eventId: nil, pubkey: pubkey, onDismiss: { showingReport = false }) { }
+                .environmentObject(nostrService)
+                .environmentObject(configService)
         }
         .sheet(isPresented: $showingNuclearUnfollow) {
             NuclearUnfollowView(target: pubkey, name: displayName)
@@ -287,7 +295,7 @@ struct PersonProfileView: View, Equatable {
         }
     }
 
-    /// The rarer actions, with Block last and apart so it is never a mis-tap
+    /// The rarer actions, with Report and Block last and apart so it is never a mis-tap
     /// away from Message.
     private var moreMenu: some View {
         Menu {
@@ -303,6 +311,9 @@ struct PersonProfileView: View, Equatable {
                 OpenInWebButton(link: link)
             }
             Divider()
+            Button(role: .destructive) { showingReport = true } label: {
+                Label("Report", systemImage: "flag")
+            }
             // Cuts them and the people you follow who let them into your web
             // (RESEARCH/NV_NUCLEAR_UNFOLLOW_SPEC.md).
             Button(role: .destructive) { showingNuclearUnfollow = true } label: {

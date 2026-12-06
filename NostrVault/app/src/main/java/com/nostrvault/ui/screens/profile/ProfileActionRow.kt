@@ -3,6 +3,7 @@ package com.nostrvault.ui.screens.profile
 import androidx.compose.foundation.background
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DoNotTouch
+import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.PanTool
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.filled.PersonRemove
@@ -27,7 +28,8 @@ import com.nostrvault.ui.theme.*
 /**
  * One line, never scrolled: the labelled actions share the width and the
  * icon-only ones keep a fixed square. On narrow screens or with large text
- * Message drops its word first, then Zap. Block lives in ⋯, away from Message.
+ * Message drops its word first, then Zap. Report and Block live in ⋯, away
+ * from Message.
  */
 @Composable
 internal fun ProfileActionRow(
@@ -41,6 +43,8 @@ internal fun ProfileActionRow(
     onFollow: () -> Unit,
     onMessage: () -> Unit,
     onBlock: () -> Unit,
+    /** Report: the NIP-56 reason picker (UGCReportDialog), which also blocks. */
+    onReport: () -> Unit,
     onZap: () -> Unit,
     onZapLongPress: () -> Unit,
     onTrustWeb: () -> Unit,
@@ -131,6 +135,12 @@ internal fun ProfileActionRow(
                             )
                         }
                         HorizontalDivider()
+                        // iOS PersonProfileView: Report sits above Block, both red.
+                        DropdownMenuItem(
+                            text = { Text("Report", color = ErrorRed) },
+                            leadingIcon = { Icon(Icons.Outlined.Flag, contentDescription = null, tint = ErrorRed, modifier = Modifier.size(20.dp)) },
+                            onClick = { menuOpen = false; onReport() },
+                        )
                         // iOS: Block is destructive red; Unblock is an ordinary item.
                         val blockColor = if (isBlocked) LocalContentColor.current else ErrorRed
                         DropdownMenuItem(
