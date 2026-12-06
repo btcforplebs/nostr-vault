@@ -28,9 +28,17 @@ export function seconds(raw) {
   return s >= 1 ? Math.round(s) : null
 }
 
+/** A track or disc number from "3" or "3/12" (gruuv's track_number, disc_number), else null. */
+export function position(raw) {
+  const v = Number.parseInt(String(raw ?? "").trim().split("/")[0], 10)
+  return Number.isFinite(v) && v > 0 ? v : null
+}
+
 /** A song, or null for anything that isn't a playable one (no `d`, no title, no http(s) audio link, a reused 31337).
  *  -> { id: event id, kind, pubkey, d, address, createdAt, title, artist, album, audioUrl, fallbacks, art, duration,
- *       wavlakeId, isPreview, pageUrl, hashtags } */
+ *       wavlakeId, isPreview, pageUrl, hashtags, trackNumber, discNumber, deleted }
+ *  A soft-deleted song (gruuv re-publishes it with a bare ["deleted"] tag) parses with deleted: true, so the newest
+ *  version of its address wins over an older live copy on another relay and is then dropped (latestSongs). */
 export function parseSong(ev) {
   if (!SONG_KINDS.includes(ev?.kind)) return null
   const tags = Array.isArray(ev.tags) ? ev.tags : []
@@ -50,6 +58,7 @@ export function parseSong(ev) {
   if (!audio || !title) return null
   const wavlake = first("client") === "wavlake" || hostOf(audio).endsWith("wavlake.com")
   const preview = first("access_mode") === "paywall" || audio.includes("preview=true")
+  const deleted = tags.some(t => t?.[0] === "deleted")
   const alt = first("alt"), at = alt?.indexOf("https://") ?? -1
   const pubkey = String(ev.pubkey).toLowerCase()
   return {
@@ -59,17 +68,33 @@ export function parseSong(ev) {
     wavlakeId: wavlake ? d.toLowerCase() : null, isPreview: preview,
     pageUrl: preview && at >= 0 ? webUrl(alt.slice(at).split(/\s+/)[0]) : null,
     hashtags: tags.filter(t => t?.[0] === "t" && t[1]).map(t => String(t[1]).trim().toLowerCase().replace(/^#/, "")),
+    trackNumber: position(first("track_number")), discNumber: position(first("disc_number")), deleted,
   }
 }
 
-/** The newest version of each address, newest first. */
+/** The newest version of each address, minus soft-deleted ones, newest first. One author's album stays together, in
+ *  disc then track_number order, where its newest song falls (songs without a track number keep newest first). */
 export function latestSongs(songs) {
   const by = new Map()
   for (const s of songs) {
     const had = by.get(s.address)
     if (!had || s.createdAt > had.createdAt || (s.createdAt === had.createdAt && s.id < had.id)) by.set(s.address, s)
   }
-  return [...by.values()].sort((a, b) => b.createdAt - a.createdAt || (a.id < b.id ? -1 : 1))
+  const newest = [...by.values()].filter(s => !s.deleted).sort((a, b) => b.createdAt - a.createdAt || (a.id < b.id ? -1 : 1))
+  const albumKey = s => (s.album && s.trackNumber ? `${s.pubkey}|${s.album.trim().toLowerCase()}` : null)
+  const albums = new Map()
+  for (const s of newest) { const k = albumKey(s); if (k) albums.set(k, [...(albums.get(k) ?? []), s]) }
+  const out = []
+  for (const s of newest) {
+    const k = albumKey(s)
+    if (!k) { out.push(s); continue }
+    const group = albums.get(k)
+    if (!group) continue
+    albums.delete(k)
+    out.push(...group.map((g, i) => [g, i]).sort(([a, i], [b, j]) =>
+      (a.discNumber ?? 1) - (b.discNumber ?? 1) || a.trackNumber - b.trackNumber || i - j).map(([g]) => g))
+  }
+  return out
 }
 
 /** Drops the songs Wavlake's own catalog already shows (by track id). */
