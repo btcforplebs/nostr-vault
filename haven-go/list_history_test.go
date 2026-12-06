@@ -151,6 +151,23 @@ func TestListHistoryKeepsEveryOwnerVersion(t *testing.T) {
 	})
 }
 
+// The podcasts-you-own lists (10064 and its twin 10164) keep every version, so
+// the web wipe alarm has history to compare against (audio hosting plan S3).
+func TestListHistoryKeepsOwnedPodcastLists(t *testing.T) {
+	forEachHistoryBackend(t, func(t *testing.T, f *listHistoryFixture) {
+		for _, kind := range []int{10064, 10164} {
+			v1 := signedList(t, f.sk, kind, f.now.Add(-20*time.Minute), nostr.Tags{{"p", hexid('a')}, {"p", hexid('b')}})
+			v2 := signedList(t, f.sk, kind, f.now.Add(-10*time.Minute), nostr.Tags{{"p", hexid('a')}})
+			f.publish(v1, v2)
+			got := f.versionIDs(kind, "")
+			want := []string{v2.ID, v1.ID}
+			if strings.Join(got, ",") != strings.Join(want, ",") {
+				t.Fatalf("kind %d versions = %v, want %v", kind, got, want)
+			}
+		}
+	})
+}
+
 // A stranger's list and an owner's note are not kept.
 func TestListHistoryIgnoresStrangersAndNonLists(t *testing.T) {
 	forEachHistoryBackend(t, func(t *testing.T, f *listHistoryFixture) {
