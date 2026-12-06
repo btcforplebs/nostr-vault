@@ -79,6 +79,7 @@
                 <p class="docs-nav-title">Using the app</p>
                 <ul>
                     <li><a href="/docs/feeds/">Feeds</a></li>
+                    <li><a href="/docs/podcasts/">Podcasts and music</a></li>
                     <li><a href="/docs/messages/" aria-current="page">Messages</a></li>
                     <li><a href="/docs/notifications/">How notifications arrive</a></li>
                     <li><a href="/docs/relays/">Relays</a></li>
@@ -159,8 +160,7 @@
                 <p>The picker at the top left switches between <strong>Direct</strong> (one-to-one and small group messages) and
                     <strong>Groups</strong> (group chats on a relay, <a href="#groups">below</a>). Hold the Messages tab, or slide up
                     from it, to jump straight to your DMs or to one group; a red dot marks any with something new.</p>
-                <p>Before 3.3.2, iPhone, iPad and Mac kept Messages under the Vault tab (the App Store's 3.3.1 still does; 3.3.2 is
-                    in the <a class="inline" href="/docs/beta/">TestFlight beta</a>).</p>
+                <p>Before 3.3.2, iPhone, iPad and Mac kept Messages under the Vault tab.</p>
                 </section>
 
                 <section id="new">
@@ -184,11 +184,11 @@
                 <section id="photos">
                 <p class="eyebrow">Photos and videos</p>
                 <h2 id="sending-a-photo-or-video">Sending a photo or video</h2>
-                <p>In a conversation, tap the photo button (<strong>Attach photos or videos</strong> on iPhone, iPad and Mac,
-                    <strong>Attach photo or video</strong> on Android, <strong>Photo</strong> on the web) and pick one. You can also paste with <strong>Paste Photo</strong>, or drag one in on a Mac or iPad. The same
+                <p>In a conversation, tap the photo button and pick one. On iPhone, iPad and Mac it's the <strong>+</strong> button
+                    (since 3.3.3): <strong>Photos &amp; videos</strong>, <strong>From your vault</strong> or <strong>Paste
+                    Photo</strong>. It's <strong>Attach photo or video</strong> on Android and <strong>Photo</strong> on the web. You can also paste with <strong>Paste Photo</strong>, or drag one in on a Mac or iPad. The same
                     button sends videos on every platform.</p>
-                <p>Since 3.3.2 you can pick up to 10 photos or videos and send them in one message (Android and the web; iPhone,
-                    iPad and Mac in the <a class="inline" href="/docs/beta/">TestFlight beta</a>).</p>
+                <p>Since 3.3.2 you can pick up to 10 photos or videos and send them in one message (every app).</p>
                 <ul>
                     <li>Photos (not GIFs) are re-saved, which removes their location. GIFs have their metadata stripped. With
                         <a class="inline" href="/docs/media/#upload-quality">Upload Quality</a> set to Original, photos go at full
@@ -286,8 +286,10 @@
                     <li><strong>Join with one tap.</strong> Open a group link and you see a preview first: name, photo, about, how
                         many members, whether it's open or closed, and people you follow who are in it. Opening a link never joins
                         you. Tap <strong>Join</strong> for an open group. For a closed group, <strong>Join with code</strong> fills
-                        in the link's code, or <strong>Request to join</strong> asks the admins; until one answers, the group shows
-                        as <strong>Requested &middot; waiting for an admin</strong>, with <strong>Cancel request</strong>.</li>
+                        in the link's code, or <strong>Request to join</strong> leaves a request on the group's relay; it shows as
+                        <strong>Requested &middot; waiting for an admin</strong>, with <strong>Cancel request</strong>. Nostr Vault
+                        can't approve requests yet, so for a closed group ask an admin for an invite code (since 3.3.3 the apps say
+                        so).</li>
                     <li><strong>Join a group</strong> at the top of Groups takes a pasted link, an <code>naddr</code>, a
                         <code>host'group-id</code> or a whole invite.</li>
                     <li><strong>Share a group.</strong> Any member can tap <strong>Share group</strong> in Group info. It shares a
@@ -297,12 +299,13 @@
                         gang.nostrvault.app unless you type another relay. Admins edit the group, remove people and delete messages
                         from Group info (web: Info).</li>
                     <li><strong>In a group chat</strong>: send photos, react, @mention members, and see who was
-                        <strong>Active recently</strong>. A group with a <strong>Voice room</strong> has <strong>Join</strong> in the
+                        <strong>Active recently</strong>. Since 3.3.3, photos, GIFs and videos show at their own shape (iPhone, iPad, Mac and Android),
+                        a tap on a reaction shows who reacted (iPhone, iPad and Mac), and a new group message lights the Messages dot
+                        and notifies like a DM (iPhone, iPad, Mac and the web). A group with a <strong>Voice room</strong> has <strong>Join</strong> in the
                         header (<a class="inline" href="/docs/voice-rooms/">Voice rooms</a>).</li>
                 </ul>
                 <p>Groups you join are saved in your group list (kind 10009), so your other devices and other apps see them.
-                    Android and the web have groups in 3.3.2; iPhone, iPad and Mac in the
-                    <a class="inline" href="/docs/beta/">TestFlight beta</a>.</p>
+                    Every app has groups since 3.3.2.</p>
                 </section>
 
                 <section id="notifications">
@@ -362,7 +365,7 @@
                 </section>
             </article>
             <div class="docs-pager" role="navigation" aria-label="Next and previous">
-                <a class="prev" href="/docs/feeds/"><span>Previous</span>Feeds</a>
+                <a class="prev" href="/docs/podcasts/"><span>Previous</span>Podcasts and music</a>
                 <a class="next" href="/docs/notifications/"><span>Next</span>How notifications arrive</a>
             </div>
         </main>

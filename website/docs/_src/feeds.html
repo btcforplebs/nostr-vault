@@ -8,10 +8,10 @@
   "h1": "Your <span>feeds</span>",
   "lede": "Pick which feeds you see, in what order, and how far out they reach.",
   "description": "Switch, hide and reorder Nostr Vault feeds, filter them by your web of trust, tune reposts, replies and languages, and fill an empty feed on a new account.",
-  "checked": "Nostr Vault 3.3.2 (iPhone, iPad, Mac 92; Android 141) and the web app, December 2026",
+  "checked": "Nostr Vault 3.3.3 (iPhone, iPad, Mac 97; Android 147) and the web app, December 2026",
   "labels": {
-    "ios": ["Following", "Catch Up", "Underrated", "Collapse Menu on Scroll", "Discover", "Global", "Hashtags", "Popular", "Media", "diVines", "Articles", "Recipes", "Marketplace", "Live", "Polls", "Music", "Edit Feeds", "Reset to Default", "Web of Trust", "Everyone", "Everyone is locked", "All languages", "Auto-load", "Reposts", "Replies", "Threaded View", "Build your wider network", "Back to your web", "Open Links in Nostr Vault", "Feed & Display", "Show Reposts", "Show Replies", "Auto-Load New Posts", "Send Delay", "Reload Feed", "New Posts Pill", "Zaps Only", "Show ranks", "Report Post", "Block User", "Let's fill it", "Your Feeds", "Fill Your Feed", "Reach", "Your web", "Your web + a few one hop out", "Outside your web", "Appearance", "Mode", "Dark", "Light", "Match Phone", "Match iPad", "Match Mac", "Accent", "Any Colour", "Icon follows accent", "Photos, videos and the trust globe stay dark in every mode.", "Private block"],
-    "android": ["Following", "Catch Up", "Underrated", "Discover", "Global", "Hashtags", "Popular", "Media", "diVines", "Articles", "Recipes", "Marketplace", "Live", "Polls", "Music", "Edit Feeds", "Reset to Default", "Everyone", "Sensitive Content Warning", "All languages", "Build your wider network", "Open Links in Nostr Vault", "Show Reposts", "Show Replies", "Auto-Load New Posts", "Send Delay", "Reload Feed", "New Posts Pill", "Zaps Only", "Appearance", "Dark", "Light", "Match Phone", "Custom colour", "Icon Follows Accent", "Keep Tab Bar Full Size", "Reach", "Your web", "Your web + a few one hop out", "Photos, videos and the trust globe stay dark in every mode.", "Private block"],
+    "ios": ["Report", "Following", "Catch Up", "Underrated", "Collapse Menu on Scroll", "Discover", "Global", "Hashtags", "Popular", "Media", "diVines", "Articles", "Recipes", "Marketplace", "Live", "Polls", "Music", "Edit Feeds", "Reset to Default", "Web of Trust", "Everyone", "Everyone is locked", "All languages", "Auto-load", "Reposts", "Replies", "Threaded View", "Build your wider network", "Back to your web", "Open Links in Nostr Vault", "Feed & Display", "Show Reposts", "Show Replies", "Auto-Load New Posts", "Send Delay", "Reload Feed", "New Posts Pill", "Zaps Only", "Show ranks", "Report Post", "Block User", "Let's fill it", "Your Feeds", "Fill Your Feed", "Reach", "Your web", "Your web + a few one hop out", "Outside your web", "Appearance", "Mode", "Dark", "Light", "Match Phone", "Match iPad", "Match Mac", "Accent", "Any Colour", "Icon follows accent", "Photos, videos and the trust globe stay dark in every mode.", "Private block"],
+    "android": ["Report", "Following", "Catch Up", "Underrated", "Discover", "Global", "Hashtags", "Popular", "Media", "diVines", "Articles", "Recipes", "Marketplace", "Live", "Polls", "Music", "Edit Feeds", "Reset to Default", "Everyone", "Sensitive Content Warning", "All languages", "Build your wider network", "Open Links in Nostr Vault", "Show Reposts", "Show Replies", "Auto-Load New Posts", "Send Delay", "Reload Feed", "New Posts Pill", "Zaps Only", "Appearance", "Dark", "Light", "Match Phone", "Custom colour", "Icon Follows Accent", "Keep Tab Bar Full Size", "Reach", "Your web", "Your web + a few one hop out", "Photos, videos and the trust globe stay dark in every mode.", "Private block"],
     "web": ["Following", "Discover", "Global", "Popular", "Catch Up", "Underrated", "Media", "diVines", "Polls", "Articles", "Recipes", "Marketplace", "Live", "Audio", "Music", "Podcasts", "Post style", "Carded", "Uncarded", "Edit Feeds", "Reset to Default", "Back to your web", "Reach", "+ a few one hop out", "Outside your web", "Appearance", "Accent", "Dark", "Light", "Auto", "Private block"]
   }
 }
@@ -41,9 +41,8 @@
     <li><strong>Live</strong>: live streams, loaded fresh each time.</li>
     <li><strong>Polls</strong>: polls you can vote in.</li>
     <li><strong>Audio</strong>: <strong>Music</strong> (tracks from Wavlake and songs your follows post) and
-        <strong>Podcasts</strong> tabs. On the web and Android since 3.3.2; the App Store's 3.3.1 for iPhone, iPad
-        and Mac still has <strong>Music</strong>, and Audio is in the
-        <a class="inline" href="/docs/beta/">TestFlight beta</a>.</li>
+        <strong>Podcasts</strong> tabs (since 3.3.2). See <a class="inline" href="/docs/podcasts/">Podcasts and
+        music</a>.</li>
 </ul>
 </section>
 
@@ -173,7 +172,7 @@
     <strong>Icon Follows Accent</strong>) matches the app icon; iPhone asks each time it changes.</p>
 <p>The web app's Appearance also has <strong>Post style</strong>: <strong>Carded</strong> (each post on its own
     card) or <strong>Uncarded</strong> (flat, with a thin accent line between posts).
-    Android has it too since 3.3.2 (Appearance &rarr; Posts); iPhone, iPad and Mac in the <a class="inline" href="/docs/beta/">TestFlight beta</a>.</p>
+    Since 3.3.2 every app has it (Android: Appearance &rarr; Posts).</p>
 </section>
 
 <section id="spam">
@@ -192,7 +191,8 @@
         published.</li>
     <li>From a post's menu, <strong>Block User</strong> hides someone everywhere, including their reposts and
         replies; <strong>Report Post</strong> reports it. A profile's &bull;&bull;&bull; menu also has
-        <strong>Private block</strong>, which nobody else can see. See
+        <strong>Private block</strong>, which nobody else can see, and (iPhone, iPad, Mac and Android since 3.3.3)
+        <strong>Report</strong> to report the person. See
         <a class="inline" href="/docs/web-of-trust/#block">Block, private block and nuclear unfollow</a>.</li>
     <li>Until you have a web of trust, Live leaves out adult streams. diVines leaves out videos with a content
         warning.</li>
