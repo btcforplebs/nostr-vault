@@ -97,7 +97,12 @@ struct GroupChatView: View {
         } message: { _ in
             Text("The group's relay removes it for every member.")
         }
-        .onAppear { groups.start(); markSeen() }
+        .onAppear {
+            groups.start(); markSeen()
+            nostrService.fetchMissingProfiles(for: mentionCandidates)
+        }
+        // The @ strip offers the members by name, so their profiles are read as the list arrives.
+        .onChange(of: state?.members?.count) { _, _ in nostrService.fetchMissingProfiles(for: mentionCandidates) }
         // Read while open: what arrives here never lights the Groups tab dot.
         .onChange(of: state?.timeline.messages.last?.id) { _, _ in markSeen() }
         .onChange(of: isListed) { _, listed in if !listed { dismiss() } }
@@ -144,6 +149,8 @@ struct GroupChatView: View {
                 .padding(.vertical, 12)
             }
             .defaultScrollAnchor(.bottom)
+            // Drag the chat down and the keyboard follows the finger, as in DMs.
+            .scrollDismissesKeyboard(.interactively)
             .onChange(of: items.count) { _, _ in
                 withAnimation(Motion.scrollJump) { proxy.scrollTo("bottom", anchor: .bottom) }
             }
@@ -165,7 +172,8 @@ struct GroupChatView: View {
                         onReact: { pick in Task { if let why = await groups.react(pick, to: m, in: ref) { sendError = why } } },
                         onUnreact: { r in Task { if let why = await groups.removeReaction(r.id, in: ref) { sendError = why } } },
                         onDelete: groups.isAdmin(ref) && groups.canSign ? { deleting = m } : nil)
-                .onAppear { if !m.isFromMe { nostrService.fetchMissingProfiles(for: [m.senderPubkey]) } }
+                // The sender and everyone the words @mention: a group is not sealed, so names may be fetched.
+                .onAppear { nostrService.fetchMissingProfiles(for: GroupChatProfiles.wanted(m)) }
         case .outgoing(let o):
             GroupBubble(text: o.text, fromMe: true, sender: nil, senderName: "", profile: nil,
                         time: Date(timeIntervalSince1970: TimeInterval(o.createdAt)), state: o.state,
