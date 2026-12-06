@@ -327,6 +327,10 @@ extension MenuBarView {
                                     settingsPaneRequest = .fipsMesh
                                     selectedTab = .settings
                                 }
+                                Button("Relay settings") {
+                                    settingsPaneRequest = .relays
+                                    selectedTab = .settings
+                                }
                                 Divider()
                                 Button("View Profile") { selectedTab = .profile }
                                 if hasMultipleAccounts {
