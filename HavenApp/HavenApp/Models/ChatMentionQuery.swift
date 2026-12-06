@@ -78,6 +78,14 @@ enum ChatMentionQuery {
         return out
     }
 
+    /// `text` with the token replaced by `label` and a space (ChatMentionTokens' `@Name`).
+    static func insert(_ token: Token, label: String, into text: String) -> String? {
+        var chars = Array(text)
+        guard token.start >= 0, token.end <= chars.count, token.start <= token.end else { return nil }
+        chars.replaceSubrange(token.start..<token.end, with: Array(label + " "))
+        return String(chars)
+    }
+
     /// `text` with the token replaced by `nostr:<nprofile> ` (a space after,
     /// so typing goes on).
     static func insert(_ token: Token, pubkey: String, relay: String?, into text: String) -> String? {

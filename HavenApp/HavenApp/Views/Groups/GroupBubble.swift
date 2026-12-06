@@ -21,6 +21,15 @@ struct GroupBubble: View {
     let onReact: ((ReactionPick) -> Void)?
     let onUnreact: ((MessageReaction) -> Void)?
     var onDelete: (() -> Void)? = nil
+    /// What its links are when their path doesn't say (imeta, or a probed bare Blossom link).
+    var mediaTypes: [String: String] = [:]
+    /// Opens a photo or video in the media viewer; the second argument is all of the message's.
+    var onOpenMedia: ((URL, [URL]) -> Void)? = nil
+    var mediaZoom: Namespace.ID? = nil
+
+    private var parts: (text: String, images: [URL], videos: [URL]) {
+        DMAttachment.split(text, withVideos: true, types: mediaTypes)
+    }
 
     private var shape: UnevenRoundedRectangle {
         fromMe
@@ -43,7 +52,7 @@ struct GroupBubble: View {
                         .padding(.horizontal, 6)
                 }
                 content
-                    .messageReactionMenu(enabled: onReact != nil && state == nil, copyText: DMAttachment.split(text).text,
+                    .messageReactionMenu(enabled: onReact != nil && state == nil, copyText: parts.text,
                                          mine: myReactions, onPick: { onReact?($0) }, onRemove: { onUnreact?($0) },
                                          onDelete: onDelete)
                     .messageReactionChips(reactions, me: me, fromMe: fromMe)
@@ -54,17 +63,32 @@ struct GroupBubble: View {
         }
     }
 
-    /// The photos (GroupPhoto: a link on its own line) above the words' bubble.
+    /// The photos and videos (a link on its own line, GroupPhoto; or named by imeta) above the words' bubble.
     private var content: some View {
-        let split = DMAttachment.split(text)
+        let split = parts
+        let side = min(240, containerWidth * 0.6)
+        let all = split.images + split.videos
         return VStack(alignment: fromMe ? .trailing : .leading, spacing: 4) {
             ForEach(split.images, id: \.absoluteString) { url in
-                RetryableAsyncImage(url: url, contentMode: .fill, targetSize: CGSize(width: 600, height: 600))
-                    .frame(width: min(240, containerWidth * 0.6), height: min(240, containerWidth * 0.6))
-                    .clipShape(RoundedRectangle(cornerRadius: 14))
-                    .accessibilityLabel("Photo")
+                Button { onOpenMedia?(url, all) } label: {
+                    RetryableAsyncImage(url: url, contentMode: .fill, targetSize: CGSize(width: 600, height: 600))
+                        .frame(width: side, height: side)
+                        .clipShape(RoundedRectangle(cornerRadius: 14))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .mediaZoomSource(url, namespace: mediaZoom)
+                .accessibilityLabel("Photo")
             }
-            if !split.text.isEmpty || split.images.isEmpty {
+            ForEach(split.videos, id: \.absoluteString) { url in
+                Button { onOpenMedia?(url, all) } label: {
+                    DMVideoTile(url: url, size: side)
+                        .clipShape(RoundedRectangle(cornerRadius: 14))
+                }
+                .buttonStyle(.plain)
+                .mediaZoomSource(url, namespace: mediaZoom)
+            }
+            if !split.text.isEmpty || all.isEmpty {
                 Text(CleanMode.shown(MessageBubbleView.linked(split.text, fromMe: fromMe, names: mentionNames)))
                     .font(.appSystem(size: 15))
                     .foregroundColor(fromMe ? .onAccent : .primary)

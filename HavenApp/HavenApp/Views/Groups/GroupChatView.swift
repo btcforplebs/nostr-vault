@@ -8,14 +8,21 @@ import PhotosUI
 struct GroupChatView: View {
     let ref: GroupRef
     @ObservedObject private var groups = GroupService.shared
+    /// Types learnt for bare Blossom links, so they show as photos and videos.
+    @ObservedObject private var mediaProbe = ChatMediaTypeProbe.shared
     @EnvironmentObject var nostrService: NostrService
     @State private var draft = ""
+    /// The `@Name`s in the draft, sent as nprofile (ChatMentionTokens).
+    @State private var mentions = ChatMentionTokens()
     @State private var sending = false
     @State private var sendError: String?
     @State private var showingInfo = false
     @State private var showingVoiceRoom = false
     /// A mentioned person's profile, opened from a bubble.
     @State private var showingProfile: IdentifiableString?
+    /// A photo or video opened from a bubble.
+    @State private var showingMedia: IdentifiableURL?
+    @Namespace private var mediaZoom
     /// A photo picked for the group (GroupPhotoSender): uploading, then sent with the words.
     @State private var photoItem: PhotosPickerItem?
     @State private var sendingPhoto = false
@@ -89,6 +96,7 @@ struct GroupChatView: View {
                 .environmentObject(nostrService)
                 .environmentObject(ConfigService.shared)
         }
+        .mediaViewer(item: $showingMedia, namespace: mediaZoom)
         .confirmationDialog("Delete this message for everyone?", isPresented: Binding(
             get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible, presenting: deleting) { m in
             Button("Delete for everyone", role: .destructive) {
@@ -121,6 +129,17 @@ struct GroupChatView: View {
     }
 
     private func openProfile(_ pubkey: String) { showingProfile = IdentifiableString(id: pubkey) }
+
+    private func openMedia(_ url: URL, _ all: [URL]) { showingMedia = IdentifiableURL(url: url, allURLs: all) }
+
+    /// The message's imeta types, then what the probe learnt for its bare links.
+    private func mediaTypes(_ m: GroupMessage) -> [String: String] {
+        var out = m.mediaTypes
+        for url in ChatMediaTypes.unknownBlobLinks(in: m.content, known: out) {
+            if let mime = mediaProbe.types[url.absoluteString], !mime.isEmpty { out[url.absoluteString] = mime }
+        }
+        return out
+    }
 
     private func markSeen() {
         GroupSeenStore.shared.markOpened(ref, account: groups.account, messages: state?.timeline.messages ?? [])
@@ -171,9 +190,13 @@ struct GroupChatView: View {
                         myReactions: groups.myReactions(on: m.id, in: ref),
                         onReact: { pick in Task { if let why = await groups.react(pick, to: m, in: ref) { sendError = why } } },
                         onUnreact: { r in Task { if let why = await groups.removeReaction(r.id, in: ref) { sendError = why } } },
-                        onDelete: groups.isAdmin(ref) && groups.canSign ? { deleting = m } : nil)
+                        onDelete: groups.isAdmin(ref) && groups.canSign ? { deleting = m } : nil,
+                        mediaTypes: mediaTypes(m), onOpenMedia: openMedia, mediaZoom: mediaZoom)
                 // The sender and everyone the words @mention: a group is not sealed, so names may be fetched.
-                .onAppear { nostrService.fetchMissingProfiles(for: GroupChatProfiles.wanted(m)) }
+                .onAppear {
+                    nostrService.fetchMissingProfiles(for: GroupChatProfiles.wanted(m))
+                    mediaProbe.probe(ChatMediaTypes.unknownBlobLinks(in: m.content, known: m.mediaTypes))
+                }
         case .outgoing(let o):
             GroupBubble(text: o.text, fromMe: true, sender: nil, senderName: "", profile: nil,
                         time: Date(timeIntervalSince1970: TimeInterval(o.createdAt)), state: o.state,
@@ -181,7 +204,7 @@ struct GroupChatView: View {
                         onRetry: { groups.retry(o.id) }, onRemove: { groups.discard(o.id) },
                         mentionNames: MessageMentions.known(in: o.text, profiles: nostrService.profiles),
                         onProfile: openProfile, reactions: [], me: groups.account,
-                        myReactions: [], onReact: nil, onUnreact: nil)
+                        myReactions: [], onReact: nil, onUnreact: nil, onOpenMedia: openMedia, mediaZoom: mediaZoom)
         }
     }
 
@@ -233,8 +256,7 @@ struct GroupChatView: View {
                     .accessibilityLabel("Send")
                 }
                 // @ suggests the group's members; each one mentioned gets a p tag.
-                .chatMentionSuggestions(text: $draft, members: mentionCandidates, me: groups.account,
-                                        relay: ref.relayURL)
+                .chatMentionSuggestions(text: $draft, tokens: $mentions, members: mentionCandidates, me: groups.account)
             } else {
                 Text(GroupService.readOnly)
                     .font(.appSystem(size: 13))
@@ -250,15 +272,16 @@ struct GroupChatView: View {
 
     /// Uploads the picked photo and sends it with whatever is typed.
     private func sendPhoto(_ item: PhotosPickerItem) {
-        let text = draft
+        let typed = draft, picked = mentions
+        let text = picked.resolve(typed, relay: ref.relayURL).content
         draft = ""
         sendError = nil
         sendingPhoto = true
         Task {
-            let picked = DMPickedMedia(source: .pickedPhoto(item, isGIF: false), preview: nil)
-            if let why = await GroupPhotoSender(ref: ref).send(picked, text: text) {
+            let media = DMPickedMedia(source: .pickedPhoto(item, isGIF: false), preview: nil)
+            if let why = await GroupPhotoSender(ref: ref).send(media, text: text) {
                 sendError = why
-                if draft.isEmpty { draft = text }
+                if draft.isEmpty { draft = typed; mentions = picked }
             }
             sendingPhoto = false
         }
@@ -266,7 +289,9 @@ struct GroupChatView: View {
 
     private func send() {
         guard canSend else { return }
-        let text = draft
+        let typed = draft, picked = mentions
+        // Each @Name picked from the strip goes out as nostr:nprofile1… (its p tag follows from that).
+        let text = picked.resolve(typed, relay: ref.relayURL).content
         draft = ""
         sendError = nil
         sending = true
@@ -275,7 +300,7 @@ struct GroupChatView: View {
             // the words back; after that the bubble carries the outcome.
             if let why = await groups.send(text, to: ref) {
                 sendError = why
-                if draft.isEmpty { draft = text }
+                if draft.isEmpty { draft = typed; mentions = picked }
             }
             sending = false
         }
