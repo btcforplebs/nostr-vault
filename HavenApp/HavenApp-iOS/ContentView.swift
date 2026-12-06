@@ -141,6 +141,8 @@ struct ContentView: View {
         // A group link (NVDeepLinkRouter): the group's preview over whatever tab is up.
         .groupPreviewPresenter()
         .modifier(PlayerSheetHost())
+        // The Audio sheet (Song / Album / Episode / Yours), from any entry.
+        .modifier(AudioPublishSheetHost())
         .modifier(OpensWOTTab(selectedTab: $selectedTab,
                               pendingMentionNoteId: $pendingMentionNoteId,
                               pendingProfilePubkey: $pendingProfilePubkey))

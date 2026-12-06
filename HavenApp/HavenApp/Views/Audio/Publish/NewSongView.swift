@@ -1,12 +1,16 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Publish a song as kind 36787 under your own account (F4 design §1c,
-/// call 5): pick an audio file, it goes to every public server in your list,
-/// then title, artist, album and art go out with it. The Music tab's
-/// "From your follows" reads the same tags.
+/// The Audio sheet's Song form: publish a song as kind 36787 under your own
+/// account (F4 design §1c, call 5), or edit one already out (same `d`, same
+/// file). A new file goes to every public server in your list first.
+/// Picking two or more files hands them to the Album form.
 struct NewSongView: View {
-    @Environment(\.dismiss) private var dismiss
+    /// A song of yours to edit; nil for a new one.
+    var editing: NostrTrack? = nil
+    var onPickedMany: ([URL]) -> Void = { _ in }
+    var onFinished: () -> Void = {}
+
     @ObservedObject private var config = ConfigService.shared
     @StateObject private var upload = AudioPublishService(blossom: BlossomService(configService: .shared, nostrService: .shared))
     @State private var title = ""
@@ -23,94 +27,118 @@ struct NewSongView: View {
     @State private var done = false
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack {
-                    Text("Publish a song")
-                        .font(.appSystem(size: 22, weight: .bold))
-                        .accessibilityAddTraits(.isHeader)
-                    Spacer()
-                    Button("Close") { dismiss() }
-                }
-                if done {
-                    Label("Your song is out.", systemImage: "checkmark.circle")
-                } else {
+        VStack(alignment: .leading, spacing: 12) {
+            if done {
+                Label(editing == nil ? "Your song is out." : "Your changes are out.", systemImage: "checkmark.circle")
+                Button(editing == nil ? "Publish another" : "Done", action: onFinished)
+                    .buttonStyle(.borderedProminent)
+            } else {
+                if editing == nil {
                     Button { picking = true } label: {
-                        Label(file == nil ? "Choose audio file" : (file?.lastPathComponent ?? ""), systemImage: "music.note")
+                        Label(file == nil ? "Choose audio files" : (file?.lastPathComponent ?? ""), systemImage: "music.note")
                     }
                     .buttonStyle(.bordered)
                     .disabled(busy)
-                    if !upload.order.isEmpty { AudioUploadRows(service: upload) }
-                    TextField("Title", text: $title).textFieldStyle(.roundedBorder)
-                    TextField("Artist", text: $artist).textFieldStyle(.roundedBorder)
-                    TextField("Album (optional)", text: $album).textFieldStyle(.roundedBorder)
-                    TextField("Genre (optional)", text: $genre).textFieldStyle(.roundedBorder)
-                    TextField("Lyrics or notes (optional)", text: $notes, axis: .vertical)
-                        .lineLimit(3...8)
-                        .textFieldStyle(.roundedBorder)
-                    PublishCoverPicker(url: $cover)
-                    let problem = ShowPublishFlow.episodeProblem(title: title, hasFile: file != nil, uploaded: audio != nil)
-                    Button(action: publish) {
-                        HStack { if busy { ProgressView().controlSize(.small) }; Text("Publish song") }
+                    if file == nil {
+                        Text("Pick more than one file to make an album.")
+                            .font(.appSystem(size: 12)).foregroundColor(.secondary)
                     }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(problem != nil || busy)
+                    if !upload.order.isEmpty { AudioUploadRows(service: upload) }
                 }
-                if let error {
-                    Label(error, systemImage: "exclamationmark.triangle")
-                        .font(.appSystem(size: 13)).foregroundColor(.secondary)
+                TextField("Title", text: $title).textFieldStyle(.roundedBorder)
+                TextField("Artist", text: $artist).textFieldStyle(.roundedBorder)
+                TextField("Album (optional)", text: $album).textFieldStyle(.roundedBorder)
+                TextField("Genre (optional)", text: $genre).textFieldStyle(.roundedBorder)
+                TextField("Lyrics or notes (optional)", text: $notes, axis: .vertical)
+                    .lineLimit(3...8)
+                    .textFieldStyle(.roundedBorder)
+                PublishCoverPicker(url: $cover)
+                Button(action: publish) {
+                    HStack { if busy { ProgressView().controlSize(.small) }; Text(editing == nil ? "Publish song" : "Save changes") }
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(problem != nil || busy)
+                if let problem, file != nil || !title.isEmpty {
+                    Text(problem).font(.appSystem(size: 12)).foregroundColor(.secondary)
                 }
             }
-            .padding(20)
+            if let error {
+                Label(error, systemImage: "exclamationmark.triangle")
+                    .font(.appSystem(size: 13)).foregroundColor(.secondary)
+            }
         }
-        .fileImporter(isPresented: $picking, allowedContentTypes: [.audio], allowsMultipleSelection: false) { result in
-            if case .success(let urls) = result, let url = urls.first { send(url) }
+        .fileImporter(isPresented: $picking, allowedContentTypes: [.audio], allowsMultipleSelection: true) { result in
+            guard case .success(let urls) = result, !urls.isEmpty else { return }
+            if AudioPublishKind.forPick(count: urls.count, current: .song) == .album {
+                onPickedMany(urls)
+            } else {
+                send(urls[0])
+            }
         }
-        #if os(macOS)
-        .frame(minWidth: 460, minHeight: 560)
-        #endif
+        .onAppear(perform: prefill)
+    }
+
+    private var problem: String? {
+        if editing != nil {
+            return title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Give the song a title." : nil
+        }
+        return ShowPublishFlow.episodeProblem(title: title, hasFile: file != nil, uploaded: audio != nil)
+    }
+
+    private func prefill() {
+        guard let t = editing, title.isEmpty else { return }
+        title = t.title; artist = t.artist ?? ""; album = t.album ?? ""
+        genre = t.genres.first ?? ""; notes = t.notes; cover = t.artworkURL?.absoluteString ?? ""
     }
 
     private func send(_ picked: URL) {
         error = nil
         audio = nil
-        let scoped = picked.startAccessingSecurityScopedResource()
-        defer { if scoped { picked.stopAccessingSecurityScopedResource() } }
-        let local = FileManager.default.temporaryDirectory.appendingPathComponent("song-\(UUID().uuidString).\(picked.pathExtension)")
-        do { try FileManager.default.copyItem(at: picked, to: local) } catch {
-            self.error = "Couldn't read that file."
+        guard let local = PickedAudioFile.copy(picked, prefix: "song") else {
+            error = "Couldn't read that file."
             return
         }
         file = local
-        if title.isEmpty { title = picked.deletingPathExtension().lastPathComponent }
+        if title.isEmpty { title = PickedAudioFile.title(picked) }
         busy = true
         Task {
             defer { busy = false }
             do {
                 audio = try await upload.publish(file: local, servers: config.config.activeBlossomMirrors)
-            } catch AudioPublishService.PublishError.noServer {
-                error = "You have no public media server. Add one in Settings."
             } catch {
-                self.error = "No public server took the file. Try again."
+                self.error = PickedAudioFile.uploadMessage(error)
             }
         }
     }
 
     private func publish() {
-        guard let audio else { return }
-        let song = MusicTrackBuilder.Song(d: MusicTrackBuilder.newD(), title: title.trimmingCharacters(in: .whitespacesAndNewlines),
-                                          artist: artist.isEmpty ? nil : artist, album: album.isEmpty ? nil : album,
-                                          image: cover.isEmpty ? nil : cover, audio: audio,
-                                          genres: genre.isEmpty ? [] : [genre], notes: notes)
+        let fields = MusicTrackBuilder.Fields(
+            title: title.trimmingCharacters(in: .whitespacesAndNewlines), artist: artist.isEmpty ? nil : artist,
+            album: album.isEmpty ? nil : album, image: cover.isEmpty ? nil : cover,
+            genres: genre.isEmpty ? [] : [genre], notes: notes, trackNumber: editing?.trackNumber)
+        let template: AudioEventTemplate
+        if let editing {
+            guard let tags = OwnAudioLibrary.shared.tags[editing.address] else {
+                error = "Couldn't find this song's event. Close and open the sheet again."
+                return
+            }
+            template = MusicTrackBuilder.edited(tags: tags, fields: fields)
+        } else {
+            guard let audio else { return }
+            template = MusicTrackBuilder.song(.init(d: MusicTrackBuilder.newD(), title: fields.title, artist: fields.artist,
+                                                    album: fields.album, image: fields.image, audio: audio,
+                                                    genres: fields.genres, notes: notes))
+        }
         busy = true
+        error = nil
         Task {
             defer { busy = false }
-            do {
-                _ = try await PodcastPublisher.publishSong(song)
+            let result = await OwnAudioLibrary.shared.publish([template])
+            if result.failed {
+                error = editing == nil ? "Couldn't publish the song. Try again." : "Couldn't save the changes. Try again."
+            } else {
                 if let file { try? FileManager.default.removeItem(at: file) }
                 done = true
-            } catch {
-                self.error = "Couldn't publish the song. Try again."
             }
         }
     }

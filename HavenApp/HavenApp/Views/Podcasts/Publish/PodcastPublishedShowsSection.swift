@@ -42,7 +42,7 @@ struct PodcastPublishedShowsSection: View {
     }
 
     private var newTile: some View {
-        Button { tabs.open(.newShow) } label: {
+        Button { AudioPublishSheetState.shared.open(.episode, newShow: true) } label: {
             VStack(alignment: .leading, spacing: 4) {
                 RoundedRectangle(cornerRadius: 10)
                     .strokeBorder(Color.secondary.opacity(0.4), style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))

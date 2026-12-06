@@ -9,6 +9,8 @@ import UniformTypeIdentifiers
 struct PodcastNewEpisodeView: View {
     let show: String
     let onBack: () -> Void
+    /// Off in the Audio sheet, which has its own title.
+    var showsHeader = true
 
     @ObservedObject private var config = ConfigService.shared
     @StateObject private var upload = AudioPublishService(blossom: BlossomService(configService: .shared, nostrService: .shared))
@@ -27,13 +29,15 @@ struct PodcastNewEpisodeView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            MusicBackButton(action: onBack)
-            Text("New episode")
-                .font(.appSystem(size: 22, weight: .bold))
-                .accessibilityAddTraits(.isHeader)
+            if showsHeader {
+                MusicBackButton(action: onBack)
+                Text("New episode")
+                    .font(.appSystem(size: 22, weight: .bold))
+                    .accessibilityAddTraits(.isHeader)
+            }
             if done {
                 Label("Episode is out.", systemImage: "checkmark.circle")
-                Button("Back to the show", action: onBack).buttonStyle(.borderedProminent)
+                Button(showsHeader ? "Back to the show" : "Publish another", action: onBack).buttonStyle(.borderedProminent)
             } else {
                 fileRow
                 if !upload.order.isEmpty { AudioUploadRows(service: upload) }

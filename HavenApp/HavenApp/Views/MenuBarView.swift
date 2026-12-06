@@ -144,6 +144,7 @@ struct MenuBarView: View {
             .environmentObject(configService)
             .frame(minWidth: 560, minHeight: 620)
         }
+        .modifier(AudioPublishSheetHost())
         .sheet(isPresented: $showingCompose) {
             ComposeView(onDismiss: { showingCompose = false })
                 .environmentObject(nostrService)

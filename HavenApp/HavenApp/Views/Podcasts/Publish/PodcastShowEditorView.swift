@@ -11,6 +11,8 @@ struct PodcastShowEditorView: View {
     /// nil: a new show. Else the show key (hex) being edited.
     let editing: String?
     let onBack: () -> Void
+    /// In the Audio sheet: the new show is out, go on to its first episode.
+    var onCreated: ((String) -> Void)? = nil
 
     @ObservedObject private var config = ConfigService.shared
     @ObservedObject private var tabs = PodcastsTabState.shared
@@ -43,10 +45,12 @@ struct PodcastShowEditorView: View {
                 HStack(spacing: 8) { ProgressView(); Text("Publishing your show…") }
             case .done:
                 Label("Your show is out.", systemImage: "checkmark.circle")
-                Button("Add the first episode") {
-                    if let showKey { tabs.back(); tabs.open(.newEpisode(showKey)) }
+                if editing == nil {
+                    Button("Add the first episode") {
+                        if let showKey { AudioPublishSheetState.shared.open(.episode, show: showKey) }
+                    }
+                    .buttonStyle(.borderedProminent)
                 }
-                .buttonStyle(.borderedProminent)
             }
             if let error {
                 Label(error, systemImage: "exclamationmark.triangle")
@@ -73,7 +77,14 @@ struct PodcastShowEditorView: View {
                 #endif
             TextField("Category, e.g. music (optional)", text: $category).textFieldStyle(.roundedBorder)
             if editing == nil {
-                ShowSignerPicker(signer: $signer, slot: asMeSlot)
+                // "As me" is the default; a separate key waits under More
+                // options unless the account already is a show.
+                if asMeSlot == .free {
+                    DisclosureGroup("More options") { ShowSignerPicker(signer: $signer, slot: asMeSlot) }
+                        .font(.appSystem(size: 13, weight: .semibold))
+                } else {
+                    ShowSignerPicker(signer: $signer, slot: asMeSlot)
+                }
             }
             Button(editing == nil ? "Create show" : "Save changes", action: save)
                 .buttonStyle(.borderedProminent)
@@ -153,6 +164,7 @@ struct PodcastShowEditorView: View {
                                                        isNew: isNew)
                 ShowDraftStore.clear(show: showKey, owner: owner)
                 await PodcastNostrShowLoader.shared.load(showKey, force: true)
+                if isNew, let onCreated { onCreated(showKey); return }
                 step = .done
             } catch {
                 self.error = Self.message(error)
