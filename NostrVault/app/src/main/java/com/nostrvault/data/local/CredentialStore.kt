@@ -349,12 +349,25 @@ object CredentialStore {
      */
     fun readMeshNsec(): String? = prefs.getString(MESH_IDENTITY, null)
 
-    /** Factory Reset: every key and password in the store, at once (commit: the app relaunches right after). */
+    /**
+     * Factory Reset: every key and password in the store, at once (commit: the app relaunches right after), except
+     * podcast show keys ([com.nostrvault.data.podcast.ShowKeyStore], Tron S6): a show key may exist nowhere else and
+     * can't be made again, and each is filed under its owner, so the next account can't use it.
+     */
     fun wipeAll(): Boolean = try {
-        prefs.edit().clear().commit()
+        val edit = prefs.edit()
+        for (key in com.nostrvault.data.podcast.ShowKeyRules.wipedByFactoryReset(prefs.all.keys)) edit.remove(key)
+        edit.commit()
     } catch (e: Exception) {
         Log.e(TAG, "Failed to wipe the credential store: ${e.message}")
         false
+    }
+
+    /** Every entry name starting with [prefix] (show keys); empty while the store is closed. */
+    fun accountsWithPrefix(prefix: String): Set<String> = try {
+        prefs.all.keys.filter { it.startsWith(prefix) }.toSet()
+    } catch (e: Exception) {
+        emptySet()
     }
 
     fun deleteMeshNsec(): Boolean =
