@@ -120,4 +120,27 @@ final class NostrTrackTests: XCTestCase {
         // as the feed's outbox plan does.
         XCTAssertEqual(plan, ["wss://relay.primal.net": ["a", "c"]])
     }
+
+    // gruuv fit (RESEARCH NV_GRUUV_FIT_2026_12_05): soft deletes and album track order.
+    func testSoftDeletedSongIsGoneEvenWithAnOlderLiveCopy() throws {
+        let live = try XCTUnwrap(parse(blossom, created: 100, id: "a"))
+        let gone = try XCTUnwrap(parse(blossom + [["deleted"]], created: 200, id: "b"))
+        XCTAssertTrue(gone.deleted)
+        XCTAssertTrue(NostrTrack.latest([live, gone]).isEmpty)
+        XCTAssertTrue(NostrTrack.latest([gone, live]).isEmpty)
+        XCTAssertEqual(NostrTrack.latest([live]).count, 1)
+    }
+
+    func testAlbumPlaysInTrackNumberOrderWhereItsNewestSongFalls() throws {
+        func song(_ d: String, _ n: String, _ at: Int, extra: [[String]] = []) -> NostrTrack? {
+            parse([["d", d], ["title", d], ["url", "https://e.com/\(d).mp3"], ["album", "Kid A"], ["track_number", n]] + extra,
+                  created: at, id: d)
+        }
+        let lone = parse([["d", "solo"], ["title", "solo"], ["url", "https://e.com/s.mp3"]], created: 150, id: "solo")
+        let songs = [song("t3", "3", 300), song("t1", "1/10", 100), song("t2", "2", 200), lone,
+                     song("d2t1", "1", 50, extra: [["disc_number", "2"]])].compactMap { $0 }
+        XCTAssertEqual(NostrTrack.latest(songs).map(\.d), ["t1", "t2", "t3", "d2t1", "solo"])
+        XCTAssertEqual(song("x", "07/12", 1)?.trackNumber, 7)
+        XCTAssertNil(song("y", "0", 1)?.trackNumber)
+    }
 }
