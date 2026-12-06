@@ -36,14 +36,17 @@ fun RetryableAsyncImage(
     meshAuthor: String? = null,
     /** The decoded picture's size, once it lands. */
     onLoaded: ((androidx.compose.ui.geometry.Size) -> Unit)? = null,
+    /** Decode to fit this many pixels a side instead of the first layout's box (a box that grows once the picture's shape is known). */
+    sizePx: Int? = null,
 ) {
     var retryKey by remember { mutableIntStateOf(0) }
     var loadState by remember { mutableStateOf<AsyncImagePainter.State>(AsyncImagePainter.State.Empty) }
     val context = LocalContext.current
     // Built once per picture and retry, not on every recomposition of the tile.
-    val request = remember(context, model, retryKey, meshAuthor) {
+    val request = remember(context, model, retryKey, meshAuthor, sizePx) {
         ImageRequest.Builder(context)
             .data(model)
+            .apply { if (sizePx != null) size(sizePx) }
             .setParameter("retry", retryKey, memoryCacheKey = null)
             .meshAuthor(meshAuthor)
             .crossfade(false) // Instant rendering from cache

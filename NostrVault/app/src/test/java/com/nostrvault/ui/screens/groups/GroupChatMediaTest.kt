@@ -34,4 +34,16 @@ class GroupChatMediaTest {
         assertEquals(listOf(a, b), GroupChatMedia.profilesFor(m))
         assertEquals(listOf(b), GroupChatMedia.profilesFor(m.copy(senderPubkey = me, isFromMe = true)))
     }
+
+    @Test fun boxKeepsTheMediaShape() {
+        // Landscape: full bubble width.
+        assertEquals(300f to 150f, GroupChatMedia.boxSize(300f, 400f, 2f))
+        // Tall portrait: capped height, narrower, same shape (never a square crop).
+        val (w, h) = GroupChatMedia.boxSize(300f, 400f, 9f / 16f)
+        assertEquals(400f, h, 1e-3f)
+        assertEquals(225f, w, 1e-3f)
+        // Unknown yet: placeholder shape.
+        assertEquals(300f to 225f, GroupChatMedia.boxSize(300f, 400f, null))
+        assertEquals(300f to 225f, GroupChatMedia.boxSize(300f, 400f, Float.NaN))
+    }
 }
