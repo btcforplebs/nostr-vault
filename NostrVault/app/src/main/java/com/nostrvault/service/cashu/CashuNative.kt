@@ -74,11 +74,12 @@ class CashuException(val code: String, message: String) : Exception(message) {
         "no_change" -> "This mint can't give change, so paying from it would lose sats. Nothing was sent."
         "unknown_mint" -> "That mint isn't in your built-in wallet."
         "no_wallet" -> "There's no built-in wallet for this account on this device yet."
+        "fee_too_high" -> "The mint's fee is too big for this amount. Nothing was sent."
         else -> "Your built-in wallet couldn't pay: $message"
     }
 
     companion object {
-        private val BEFORE_PAYING = setOf("not_enough", "busy", "no_change", "unknown_mint", "no_wallet", "bad_args")
+        private val BEFORE_PAYING = setOf("not_enough", "busy", "no_change", "unknown_mint", "no_wallet", "bad_args", "fee_too_high")
         fun noWallet() = CashuException("no_wallet", "No built-in wallet for this account.")
         fun notEnough() = CashuException("not_enough", "Not enough sats in the built-in wallet.")
     }

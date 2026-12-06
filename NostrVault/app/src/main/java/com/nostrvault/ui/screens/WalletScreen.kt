@@ -577,6 +577,10 @@ private fun WalletSettingsTab(viewModel: WalletViewModel) {
             )
         }
 
+        // Streaming sats while listening (F4 S1): its own section, from the built-in wallet.
+        Spacer(Modifier.height(24.dp))
+        com.nostrvault.ui.screens.settings.ValueStreamSettingsSection()
+
         Spacer(Modifier.height(32.dp))
     }
 }

@@ -1,0 +1,187 @@
+package com.nostrvault.service.audio
+
+import kotlinx.serialization.Serializable
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
+
+/**
+ * Streaming sats while listening (F4 design §4c-§4d). Pure, so tests pin the rules:
+ * - accrue `rate × content-minutes` on the media clock (2× speed pays per minute of episode; pauses and skipped
+ *   parts don't count);
+ * - split by the episode's recipients, fee recipients off the top, keysend-only (`node`) recipients skipped and not
+ *   moved to others (call 3);
+ * - settle a recipient in batches: once it is owed max(min, 50 sats), or on a flush (episode end, 10 min paused,
+ *   background) once it is owed its minimum; refuse a settle whose fee reserve is over 10%;
+ * - hard caps per episode and per day, fees included;
+ * - leftovers under a minimum stay owed 30 days, then are dropped.
+ * Apple twin `Models/Audio/ValueStreamLedger.swift`.
+ */
+@Serializable
+data class ValueStreamLedger(
+    val owed: Map<String, Owed> = emptyMap(),
+    /** Paid, fees included, per episode id and per UTC day ("2026-12-05"). */
+    val paidPerEpisode: Map<String, Long> = emptyMap(),
+    val paidPerDay: Map<String, Long> = emptyMap(),
+    /** Sub-msat remainder of the clock, so short ticks add up. */
+    val carryMsat: Double = 0.0,
+) {
+    @Serializable
+    data class Settings(
+        val enabled: Boolean = false,
+        val satsPerMinute: Int = 10,
+        val capPerEpisode: Int = 500,
+        val capPerDay: Int = 2_000,
+    )
+
+    /** One payee: a lightning address and its share. */
+    @Serializable
+    data class Recipient(
+        val name: String? = null,
+        val address: String,
+        val split: Int,
+        val isFee: Boolean = false,
+        /** "lnaddress" pays; "node" (keysend) can't be paid from a melt. */
+        val type: String = "lnaddress",
+        /** The recipient's Nostr key, when known (a verified host, a song's author): a boost zaps it (§4e). */
+        val pubkey: String? = null,
+    ) {
+        val payable: Boolean get() = type == "lnaddress" && address.contains("@")
+    }
+
+    @Serializable
+    data class Owed(
+        val msat: Long = 0,
+        val since: Long,
+        /** A settle went to the mint and hasn't come back (wallet §4 risk 3). */
+        val inFlightMsat: Long = 0,
+    )
+
+    data class Due(val address: String, val msat: Long)
+
+    val owedTotal: Long get() = owed.values.sumOf { it.msat + it.inFlightMsat }
+
+    /**
+     * Adds [seconds] of content at the settings' rate, if streaming is on and neither cap is reached. Returns the new
+     * ledger and false when a cap stopped it.
+     */
+    fun accrue(
+        seconds: Double, settings: Settings, recipients: List<Recipient>,
+        episode: String, day: String, now: Long,
+    ): Pair<ValueStreamLedger, Boolean> {
+        if (!settings.enabled || seconds <= 0) return this to true
+        if (capped(settings, episode, day)) return this to false
+        val msat = settings.satsPerMinute.toDouble() * 1000 * seconds / 60 + carryMsat
+        val parts = shares(msat, recipients)
+        val next = owed.toMutableMap()
+        var used = 0.0
+        for ((address, m) in parts) {
+            val whole = m.toLong()
+            if (whole <= 0) continue
+            val o = next[address] ?: Owed(since = now)
+            next[address] = o.copy(msat = o.msat + whole)
+            used += whole.toDouble()
+        }
+        val carry = if (parts.isEmpty()) 0.0 else maxOf(0.0, msat - used)
+        return copy(owed = next, carryMsat = carry) to true
+    }
+
+    fun capped(settings: Settings, episode: String, day: String): Boolean =
+        (paidPerEpisode[episode] ?: 0) + owedTotal / 1000 >= settings.capPerEpisode ||
+            (paidPerDay[day] ?: 0) + owedTotal / 1000 >= settings.capPerDay
+
+    /** Recipients to pay now, with the msat to send (whole sats). [minSat] is each address's LNURL minimum in sats. */
+    fun due(flush: Boolean, minSat: Map<String, Long>): List<Due> = owed.mapNotNull { (address, o) ->
+        if (o.inFlightMsat != 0L) return@mapNotNull null
+        val sats = o.msat / 1000
+        val min = maxOf(minSat[address] ?: 1, 1)
+        val threshold = if (flush) min else maxOf(min, FLOOR_SATS)
+        if (sats >= threshold) Due(address, sats * 1000) else null
+    }.sortedBy { it.address }
+
+    fun markInFlight(address: String, msat: Long): ValueStreamLedger {
+        val o = owed[address] ?: return this
+        if (o.msat < msat) return this
+        return copy(owed = owed + (address to o.copy(msat = o.msat - msat, inFlightMsat = o.inFlightMsat + msat)))
+    }
+
+    /** The settle came back paid: count it, fees included. */
+    fun settled(address: String, msat: Long, feeSat: Long, episode: String, day: String): ValueStreamLedger {
+        val o = owed[address] ?: return this
+        val left = o.copy(inFlightMsat = maxOf(0, o.inFlightMsat - msat))
+        val nextOwed = if (left.msat == 0L && left.inFlightMsat == 0L) owed - address else owed + (address to left)
+        val sats = msat / 1000 + maxOf(feeSat, 0)
+        return copy(
+            owed = nextOwed,
+            paidPerEpisode = paidPerEpisode + (episode to (paidPerEpisode[episode] ?: 0) + sats),
+            paidPerDay = paidPerDay + (day to (paidPerDay[day] ?: 0) + sats),
+        )
+    }
+
+    /** The settle failed before money moved: it is owed again. */
+    fun failed(address: String, msat: Long): ValueStreamLedger {
+        val o = owed[address] ?: return this
+        val back = minOf(msat, o.inFlightMsat)
+        return copy(owed = owed + (address to o.copy(inFlightMsat = o.inFlightMsat - back, msat = o.msat + back)))
+    }
+
+    /** Drops what has been owed 30 days or more and is not in flight; also the dropped addresses. */
+    fun dropOld(now: Long): Pair<ValueStreamLedger, List<String>> {
+        val cutoff = now - LEFTOVER_DAYS * 86_400
+        val old = owed.filter { it.value.since <= cutoff && it.value.inFlightMsat == 0L }.keys
+        return copy(owed = owed - old) to old.sorted()
+    }
+
+    companion object {
+        const val FLOOR_SATS = 50L
+        const val MAX_FEE_SHARE = 0.10
+        const val LEFTOVER_DAYS = 30L
+
+        /**
+         * Content seconds a tick may count: the media position moved forward by about what the wall clock and rate
+         * allow. A seek (a jump) counts nothing; a pause counts nothing.
+         */
+        fun contentSeconds(from: Double, to: Double, wall: Double, rate: Double, playing: Boolean): Double {
+            if (!playing || wall <= 0 || to <= from) return 0.0
+            val moved = to - from
+            val expected = wall * maxOf(rate, 0.1)
+            return if (moved <= expected * 1.5 + 1) moved else 0.0
+        }
+
+        /**
+         * Each payable recipient's share of [msat]: fee recipients take their percent off the top, the rest is split
+         * by `split`. Unpayable shares are dropped, not moved (call 3).
+         */
+        fun shares(msat: Double, recipients: List<Recipient>): Map<String, Double> {
+            val out = LinkedHashMap<String, Double>()
+            var rest = msat
+            for (r in recipients.filter { it.isFee }) {
+                val cut = msat * r.split.coerceIn(0, 100) / 100
+                rest -= cut
+                if (r.payable) out[r.address] = (out[r.address] ?: 0.0) + cut
+            }
+            val normal = recipients.filter { !it.isFee }
+            val total = normal.sumOf { maxOf(it.split, 0) }
+            if (total <= 0 || rest <= 0) return out
+            for (r in normal.filter { it.payable }) {
+                out[r.address] = (out[r.address] ?: 0.0) + rest * maxOf(r.split, 0) / total
+            }
+            return out
+        }
+
+        /** True when the mint's fee reserve is too big a share of a settle. */
+        fun feeTooHigh(amountSat: Long, feeReserveSat: Long): Boolean =
+            feeReserveSat.toDouble() > amountSat.toDouble() * MAX_FEE_SHARE
+
+        fun day(time: Long): String = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+            .apply { timeZone = TimeZone.getTimeZone("UTC") }
+            .format(Date(time * 1000))
+
+        /** The comment a settle carries, cut to the service's limit. */
+        fun comment(show: String, episode: String, allowed: Int?): String? {
+            if (allowed == null || allowed <= 0) return null
+            return "Stream · $show · $episode · via Nostr Vault".take(allowed)
+        }
+    }
+}
