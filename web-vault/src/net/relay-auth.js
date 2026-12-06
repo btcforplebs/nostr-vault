@@ -43,6 +43,11 @@ let lists = blankLists()
 const declined = new Set() // relays whose sign-in the signer didn't sign: quiet until signInNow
 const tries = new WeakMap() // relay -> { conn, who, p }: the one sign-in on its current connection
 const held = new Map() // relay url -> Set of REQs waiting for `Sign in now` (bunker accounts)
+// relay url -> Map of event id -> EVENT a bunker account's relay refused before `Sign in now`: sent once more on the
+// tap, so a post made before the sign-in still lands (gap 3 of RESEARCH/NV_NIP42_AUTH_REQUIRED_2026_12_07.md).
+// Its publish has already failed for the caller; a send the caller withdrew (forgetAuthRetry) isn't sent.
+const heldPosts = new Map()
+const HELD_POSTS_MAX = 50 // per relay; the oldest is dropped
 // Group relays (groups rebuild W1): the relays of the account's kind 10009 groups and of a join in progress count as
 // its own lists, so they are signed in to by the same rules (Apple GroupRelayKeys.swift). Keyed by account: another
 // account's group relays never count. This applies to every socket to such a relay, not only the groups' own.
@@ -66,7 +71,7 @@ export const signedByAccountNow = ev => ev?.pubkey === me || (!me && !leftAccoun
 /** main.jsx: the account signed in now and its signer (null when signed out). A new account starts afresh. */
 export function setRelayAuth({ session: s = null, signer: g = null } = {}) {
   const pk = s?.pubkey ?? "", changed = pk !== me
-  if (changed) { if (me) leftAccount = true; lists = blankLists(); declined.clear(); held.clear(); withdrawn.clear() }
+  if (changed) { if (me) leftAccount = true; lists = blankLists(); declined.clear(); held.clear(); heldPosts.clear(); withdrawn.clear() }
   me = pk; session = s; signer = g
   if (!changed) return
   const dropped = new Set()
@@ -230,13 +235,31 @@ export function publishSignedIn(relay, event, send) {
   return send(event).catch(async err => {
     if (!String(err?.message ?? "").startsWith("auth-required") || DM_KINDS.has(event?.kind)) throw err
     const url = norm(relay.url), mode = signInMode(url)
-    if (mode === "button") relaySignIn(url, "asked", "tap Sign in now")
+    if (mode === "button") { holdPost(url, event); relaySignIn(url, "asked", "tap Sign in now") }
     if (mode !== "auto" || declined.has(url)) throw err
     if (!(await signOnce(relay))) throw err
     // Its send, join or leave may have failed while the sign-in ran (a deadline, the user gave up): not sent again.
     if (withdrawn.has(event?.id)) throw new Error(WITHDRAWN)
     return send(event)
   })
+}
+
+function holdPost(url, event) {
+  if (!event?.id) return
+  if (!heldPosts.has(url)) heldPosts.set(url, new Map())
+  const m = heldPosts.get(url)
+  m.delete(event.id)
+  m.set(event.id, event)
+  if (m.size > HELD_POSTS_MAX) m.delete(m.keys().next().value)
+}
+
+// After `Sign in now` on `relay`: each held EVENT goes out once, through the relay's own publish (so a refusal again
+// is held again for the next tap, never resent in a loop). Withdrawn ones are dropped. -> the sends, for tests.
+function resendHeldPosts(url, relay) {
+  const m = heldPosts.get(url)
+  heldPosts.delete(url)
+  if (!m) return []
+  return [...m.values()].filter(ev => !withdrawn.has(ev.id)).map(ev => Promise.resolve().then(() => relay.publish(ev)).then(() => true, () => false))
 }
 
 /**
@@ -257,10 +280,15 @@ export async function signInNow(url, net) {
   if (!(await signOnce(relay))) return false
   for (const resend of [...(held.get(key) ?? [])]) resend(relay)
   resendHeldReads(key, relay) // the DM reads a bunker account held for it (dm-read-auth.js)
+  lastHeldPostSends = resendHeldPosts(key, relay)
   return true
 }
 
+let lastHeldPostSends = []
+/** Tests: the sends of the held posts the last `Sign in now` made. -> whether each was accepted. */
+export const heldPostSends = () => Promise.all(lastHeldPostSends)
+
 /** Tests: forget everything. */
 export function resetRelayAuth() {
-  setRelayAuth({}); me = ""; leftAccount = false; lists = blankLists(); declined.clear(); held.clear(); withdrawn.clear(); groupRelays = { pk: "", urls: new Set() }
+  setRelayAuth({}); me = ""; leftAccount = false; lists = blankLists(); declined.clear(); held.clear(); heldPosts.clear(); withdrawn.clear(); lastHeldPostSends = []; groupRelays = { pk: "", urls: new Set() }
 }
