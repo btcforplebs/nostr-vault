@@ -25,7 +25,8 @@ extension GroupService {
                                                  tags: GroupFrames.chatTags(ref, mentioning: body, me: account) + extraTags) else {
             return Self.notSigned
         }
-        outgoing[event.id] = Outgoing(id: event.id, ref: ref, text: body, createdAt: event.createdAt, frame: frame, state: .sending)
+        outgoing[event.id] = Outgoing(id: event.id, ref: ref, text: body, createdAt: event.createdAt,
+                                      tags: event.tags, frame: frame, state: .sending)
         transmit(event.id)
         return nil
     }
@@ -71,7 +72,7 @@ extension GroupService {
         switch state {
         case .sent:
             let event = GroupWireEvent(id: id, pubkey: account, createdAt: item.createdAt, kind: GroupKinds.chat,
-                                       tags: GroupFrames.chatTags(item.ref), content: item.text)
+                                       tags: item.tags.isEmpty ? GroupFrames.chatTags(item.ref) : item.tags, content: item.text)
             // In the chat now, whether or not the relay echoes it back.
             if let message = GroupMessage(event: event, ref: item.ref, me: account) {
                 states[item.ref]?.timeline.insert(message)

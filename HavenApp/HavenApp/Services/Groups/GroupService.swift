@@ -53,6 +53,9 @@ final class GroupService: ObservableObject {
         let ref: GroupRef
         let text: String
         let createdAt: Int
+        /// The signed tags (imeta, q, p, h…), so the copy put in the
+        /// timeline at OK is the event that went out, not a bare one.
+        var tags: [[String]] = []
         let frame: String
         var state: GroupSend.State
     }

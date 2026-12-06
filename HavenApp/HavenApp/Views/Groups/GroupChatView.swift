@@ -15,6 +15,10 @@ struct GroupChatView: View {
     /// The `@Name`s in the draft, sent as nprofile (ChatMentionTokens).
     @State private var mentions = ChatMentionTokens()
     @State private var sending = false
+    /// Off screen: a send still running discards the tray when it ends,
+    /// and a pick still being read discards what it reads.
+    @State private var offScreen = false
+    @State private var attachTask: Task<Void, Never>?
     @State private var sendError: String?
     @State private var showingInfo = false
     @State private var showingVoiceRoom = false
@@ -23,9 +27,12 @@ struct GroupChatView: View {
     /// A photo or video opened from a bubble.
     @State private var showingMedia: IdentifiableURL?
     @Namespace private var mediaZoom
-    /// A photo picked for the group (GroupPhotoSender): uploading, then sent with the words.
-    @State private var photoItem: PhotosPickerItem?
-    @State private var sendingPhoto = false
+    /// Photos, videos and vault items waiting to go with the next message (GroupMediaSender).
+    @State private var tray = DMAttachmentTray()
+    /// "2 of 3" while they upload.
+    @State private var sendStage: String?
+    /// The message the next one replies to (GroupReply), shown over the box.
+    @State private var replyingTo: GroupMessage?
     @State private var width: CGFloat = 360
     /// The message an admin asked to delete for everyone (confirmed first).
     @State private var deleting: GroupMessage?
@@ -37,7 +44,7 @@ struct GroupChatView: View {
     private var items: [GroupChatItem] { groups.chatItems(ref) }
     private var state: GroupService.GroupState? { groups.states[ref] }
     private var canSend: Bool {
-        groups.canSign && !sending && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        groups.canSign && !sending && (!tray.isEmpty || !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
     }
 
     var body: some View {
@@ -107,6 +114,7 @@ struct GroupChatView: View {
         }
         .onAppear {
             groups.start(); markSeen()
+            offScreen = false
             GroupChatPresence.shared.appeared(ref)
             nostrService.fetchMissingProfiles(for: mentionCandidates)
         }
@@ -116,10 +124,11 @@ struct GroupChatView: View {
         // Read while open: what arrives here never lights the Groups tab dot.
         .onChange(of: state?.timeline.messages.last?.id) { _, _ in markSeen() }
         .onChange(of: isListed) { _, listed in if !listed { dismiss() } }
-        .onChange(of: photoItem) { _, item in
-            guard let item else { return }
-            photoItem = nil
-            sendPhoto(item)
+        .onDisappear {
+            offScreen = true
+            attachTask?.cancel()
+            // A send under way keeps its files until it ends (it discards them then).
+            if !sending { tray.discardAll() }
         }
     }
 
@@ -131,6 +140,20 @@ struct GroupChatView: View {
     }
 
     private func openProfile(_ pubkey: String) { showingProfile = IdentifiableString(id: pubkey) }
+
+    /// The loaded message `m` replies to.
+    private func parent(of m: GroupMessage) -> GroupMessage? {
+        guard let id = m.replyTo else { return nil }
+        return state?.timeline.messages.first { $0.id == id }
+    }
+
+    /// What the reply strip on `m` shows: its parent's author and first line.
+    private func quote(for m: GroupMessage) -> (name: String, line: String)? {
+        guard m.replyTo != nil else { return nil }
+        guard let p = parent(of: m) else { return ("Earlier message", "Not loaded") }
+        return (p.isFromMe ? "You" : groups.memberName(p.senderPubkey, profiles: nostrService.profiles),
+                GroupReply.preview(p.content))
+    }
 
     private func openMedia(_ url: URL, _ all: [URL]) { showingMedia = IdentifiableURL(url: url, allURLs: all) }
 
@@ -162,7 +185,7 @@ struct GroupChatView: View {
                             .padding(.top, 40)
                     }
                     ForEach(items) { item in
-                        bubble(item).id(item.id)
+                        bubble(item, proxy: proxy).id(item.id)
                     }
                     Color.clear.frame(height: 1).id("bottom")
                 }
@@ -179,7 +202,7 @@ struct GroupChatView: View {
     }
 
     @ViewBuilder
-    private func bubble(_ item: GroupChatItem) -> some View {
+    private func bubble(_ item: GroupChatItem, proxy: ScrollViewProxy) -> some View {
         switch item {
         case .message(let m):
             GroupBubble(text: m.content, fromMe: m.isFromMe, sender: m.isFromMe ? nil : m.senderPubkey,
@@ -193,7 +216,10 @@ struct GroupChatView: View {
                         onReact: { pick in Task { if let why = await groups.react(pick, to: m, in: ref) { sendError = why } } },
                         onUnreact: { r in Task { if let why = await groups.removeReaction(r.id, in: ref) { sendError = why } } },
                         onDelete: groups.isAdmin(ref) && groups.canSign ? { deleting = m } : nil,
-                        mediaTypes: mediaTypes(m), onOpenMedia: openMedia, mediaZoom: mediaZoom)
+                        mediaTypes: mediaTypes(m), onOpenMedia: openMedia, mediaZoom: mediaZoom,
+                        onReply: groups.canSign ? { replyingTo = m } : nil,
+                        quote: quote(for: m),
+                        onQuote: parent(of: m).map { p in { withAnimation(Motion.scrollJump) { proxy.scrollTo(p.id, anchor: .center) } } })
                 // The sender and everyone the words @mention: a group is not sealed, so names may be fetched.
                 .onAppear {
                     nostrService.fetchMissingProfiles(for: GroupChatProfiles.wanted(m))
@@ -222,22 +248,27 @@ struct GroupChatView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             if groups.canSign {
-                HStack(alignment: .bottom, spacing: 10) {
-                    PhotosPicker(selection: $photoItem, matching: .images) {
-                        Group {
-                            if sendingPhoto {
-                                ProgressView().controlSize(.small)
-                            } else {
-                                Image(systemName: "photo")
-                                    .font(.appSystem(size: 17, weight: .medium))
-                                    .foregroundColor(.accentText)
-                            }
-                        }
-                        .frame(width: 34, height: 34)
+                if let replyingTo {
+                    GroupReplyBar(name: replyingTo.isFromMe ? "yourself"
+                                    : groups.memberName(replyingTo.senderPubkey, profiles: nostrService.profiles),
+                                  line: GroupReply.preview(replyingTo.content)) { self.replyingTo = nil }
+                }
+                if let sendStage {
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.small)
+                        Text(sendStage).font(.appSystem(size: 13)).foregroundColor(.secondary)
+                        Spacer()
                     }
-                    .buttonStyle(.plain)
-                    .disabled(sendingPhoto || sending)
-                    .accessibilityLabel("Send a photo")
+                }
+                if !tray.isEmpty {
+                    DMAttachmentRow(items: tray.items, isSending: sending) { tray.remove($0) }
+                        .padding(.horizontal, -14)
+                }
+                HStack(alignment: .bottom, spacing: 10) {
+                    // One + for several photos and videos, your vault, and Paste Photo (plan §4).
+                    ChatAttachMenu(room: tray.room(nip04: false), disabled: sending,
+                                   onPicked: { items in attachTask = Task { await attach(items) } },
+                                   onVault: attachFromVault, onPaste: pasteClipboardImage)
                     TextField("Message…", text: $draft, axis: .vertical)
                         .textFieldStyle(.plain)
                         .lineLimit(1...5)
@@ -272,39 +303,85 @@ struct GroupChatView: View {
         .background(Color.platformWindowBackground)
     }
 
-    /// Uploads the picked photo and sends it with whatever is typed.
-    private func sendPhoto(_ item: PhotosPickerItem) {
-        let typed = draft, picked = mentions
-        let text = picked.resolve(typed, relay: ref.relayURL).content
-        draft = ""
-        sendError = nil
-        sendingPhoto = true
-        Task {
-            let media = DMPickedMedia(source: .pickedPhoto(item, isGIF: false), preview: nil)
-            if let why = await GroupPhotoSender(ref: ref).send(media, text: text) {
-                sendError = why
-                if draft.isEmpty { draft = typed; mentions = picked }
+    private func attach(_ picked: [PhotosPickerItem]) async {
+        for item in picked {
+            switch await DMAttachmentTray.media(from: item) {
+            case .success(let media):
+                // Left the chat while it was read: its copy goes, nothing is added.
+                if offScreen || Task.isCancelled { media.discard(); continue }
+                if !tray.add(media, nip04: false) { sendError = Self.full; return }
+            case .failure(let error):
+                sendError = error.message
             }
-            sendingPhoto = false
         }
     }
 
+    private func attachFromVault(_ items: [MediaItem]) {
+        for item in items where !tray.add(DMPickedMedia(source: .hosted(ChatHostedMedia(item: item)), preview: nil), nip04: false) {
+            sendError = Self.full
+            return
+        }
+    }
+
+    private func pasteClipboardImage() {
+        guard let data = PlatformClipboard.getImageData() else {
+            sendError = "There's no photo on the clipboard."
+            return
+        }
+        switch DMAttachmentTray.photo(data) {
+        case .success(let media): if !tray.add(media, nip04: false) { sendError = Self.full }
+        case .failure(let error): sendError = error.message
+        }
+    }
+
+    private static var full: String { "A message holds at most \(DMMultiAttach.maxItems) photos or videos." }
+
     private func send() {
         guard canSend else { return }
-        let typed = draft, picked = mentions
+        let typed = draft, picked = mentions, parent = replyingTo
         // Each @Name picked from the strip goes out as nostr:nprofile1… (its p tag follows from that).
         let text = picked.resolve(typed, relay: ref.relayURL).content
+        let replyTags = parent.map {
+            GroupReply.tags(parentId: $0.id, parentPubkey: $0.senderPubkey, relay: ref.relayURL, me: groups.account)
+        } ?? []
+        let media = tray.items
         draft = ""
+        replyingTo = nil
         sendError = nil
         sending = true
+        tray.clearFailures()
+        // Whatever didn't go comes back: the words, their @Names and the reply.
+        func giveBack(_ why: String) {
+            // Left the chat: groups keep no draft, so say so where it shows.
+            if offScreen {
+                ErrorNotificationManager.shared.show("Your group message didn't send: \(why) Type it again in the chat.")
+                return
+            }
+            sendError = why
+            if draft.isEmpty { draft = typed; mentions = picked }
+            if replyingTo == nil { replyingTo = parent }
+        }
         Task {
-            // A failure before anything went out (not signed, read-only) gives
-            // the words back; after that the bubble carries the outcome.
-            if let why = await groups.send(text, to: ref) {
-                sendError = why
-                if draft.isEmpty { draft = typed; mentions = picked }
+            if media.isEmpty {
+                // A failure before anything went out (not signed, read-only) gives
+                // the words back; after that the bubble carries the outcome.
+                if let why = await groups.send(text, to: ref, extraTags: replyTags) { giveBack(why) }
+            } else {
+                let outcome = await GroupMediaSender(ref: ref).send(media, text: text, extraTags: replyTags) { sendStage = $0 }
+                if !outcome.failed.isEmpty {
+                    for (id, why) in outcome.failed { tray.markFailed(id, reason: why) }
+                    giveBack("Not sent: \(outcome.failed.count == 1 ? "one item" : "\(outcome.failed.count) items") couldn't be uploaded.")
+                } else if let why = outcome.sendError {
+                    giveBack(why)
+                } else {
+                    for item in media {
+                        tray.sent(item.id)
+                        item.discard()
+                    }
+                }
             }
             sending = false
+            if offScreen { tray.discardAll() }
         }
     }
 }

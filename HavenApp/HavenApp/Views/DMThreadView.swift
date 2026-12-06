@@ -245,30 +245,12 @@ struct DMThreadView: View {
 
                     // Message input
                     HStack(alignment: .bottom, spacing: 10) {
-                        // Photos and videos from one button (Logen 2026-11-06).
-                        // Up to 10 at once, sent in the order picked (DMMultiAttach); NIP-04 takes one.
-                        PhotosPicker(selection: $pickedPhotoItems, maxSelectionCount: max(1, tray.room(nip04: useNIP04)),
-                                     selectionBehavior: .ordered, matching: .any(of: [.images, .videos])) {
-                            Image(systemName: "photo")
-                                .font(.appSystem(size: 17, weight: .medium))
-                                .foregroundColor(.accentText)
-                                .frame(width: 34, height: 34)
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(isSending || tray.room(nip04: useNIP04) == 0)
-                        .accessibilityLabel("Attach photos or videos")
-                        #if os(iOS)
-                        // A photo copied in another app, without a keyboard for ⌘V:
-                        // press and hold (or right-click) the photo button.
-                        .contextMenu {
-                            Button {
-                                pasteClipboardImage()
-                            } label: {
-                                Label("Paste Photo", systemImage: "doc.on.clipboard")
-                            }
-                            .disabled(isSending)
-                        }
-                        #endif
+                        // One + for photos and videos (up to 10, in pick order, DMMultiAttach;
+                        // NIP-04 takes one), items from your vault, and Paste Photo.
+                        ChatAttachMenu(room: tray.room(nip04: useNIP04), disabled: isSending,
+                                       onPicked: { pickedPhotoItems = $0 },
+                                       onVault: attachFromVault,
+                                       onPaste: pasteClipboardImage)
 
                         TextField("Message...", text: $messageInput, axis: .vertical)
                             .textFieldStyle(.plain)
@@ -483,6 +465,15 @@ struct DMThreadView: View {
             case .success(let media): tray.add(media, nip04: useNIP04)
             case .failure(let error): sendError = error.message
             }
+        }
+    }
+
+    /// Vault items go on the tray as links: already hosted, nothing to upload.
+    private func attachFromVault(_ items: [MediaItem]) {
+        for item in items where !tray.add(DMPickedMedia(source: .hosted(ChatHostedMedia(item: item)), preview: nil),
+                                          nip04: useNIP04) {
+            sendError = "A message holds at most \(DMMultiAttach.maxItems) photos or videos."
+            break
         }
     }
 

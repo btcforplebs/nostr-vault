@@ -26,6 +26,11 @@ struct GroupBubble: View {
     /// Opens a photo or video in the media viewer; the second argument is all of the message's.
     var onOpenMedia: ((URL, [URL]) -> Void)? = nil
     var mediaZoom: Namespace.ID? = nil
+    /// Reply to it (long-press menu); nil hides Reply.
+    var onReply: (() -> Void)? = nil
+    /// The message it replies to (author, first line), shown at its top; tap scrolls there.
+    var quote: (name: String, line: String)? = nil
+    var onQuote: (() -> Void)? = nil
 
     private var parts: (text: String, images: [URL], videos: [URL]) {
         DMAttachment.split(text, withVideos: true, types: mediaTypes)
@@ -54,7 +59,7 @@ struct GroupBubble: View {
                 content
                     .messageReactionMenu(enabled: onReact != nil && state == nil, copyText: parts.text,
                                          mine: myReactions, onPick: { onReact?($0) }, onRemove: { onUnreact?($0) },
-                                         onDelete: onDelete)
+                                         onDelete: onDelete, onReply: onReply)
                     .messageReactionChips(reactions, me: me, fromMe: fromMe)
                 status
             }
@@ -69,16 +74,19 @@ struct GroupBubble: View {
         let side = min(240, containerWidth * 0.6)
         let all = split.images + split.videos
         return VStack(alignment: fromMe ? .trailing : .leading, spacing: 4) {
-            ForEach(split.images, id: \.absoluteString) { url in
-                Button { onOpenMedia?(url, all) } label: {
-                    RetryableAsyncImage(url: url, contentMode: .fill, targetSize: CGSize(width: 600, height: 600))
-                        .frame(width: side, height: side)
-                        .clipShape(RoundedRectangle(cornerRadius: 14))
-                        .contentShape(Rectangle())
+            if let quote {
+                GroupReplyQuote(name: quote.name, line: quote.line, fromMe: fromMe, onTap: onQuote)
+                    .frame(maxWidth: side + 40, alignment: fromMe ? .trailing : .leading)
+            }
+            if split.images.count > 1 {
+                // Several photos: two across, as one block.
+                let cell = (side - 4) / 2
+                LazyVGrid(columns: [GridItem(.fixed(cell), spacing: 4), GridItem(.fixed(cell), spacing: 4)], spacing: 4) {
+                    ForEach(split.images, id: \.absoluteString) { url in photo(url, side: cell, all: all, corner: 8) }
                 }
-                .buttonStyle(.plain)
-                .mediaZoomSource(url, namespace: mediaZoom)
-                .accessibilityLabel("Photo")
+                .frame(width: side)
+            } else {
+                ForEach(split.images, id: \.absoluteString) { url in photo(url, side: side, all: all, corner: 14) }
             }
             ForEach(split.videos, id: \.absoluteString) { url in
                 Button { onOpenMedia?(url, all) } label: {
@@ -117,6 +125,18 @@ struct GroupBubble: View {
             }
         }
         .opacity(state == nil ? 1 : 0.6)
+    }
+
+    private func photo(_ url: URL, side: CGFloat, all: [URL], corner: CGFloat) -> some View {
+        Button { onOpenMedia?(url, all) } label: {
+            RetryableAsyncImage(url: url, contentMode: .fill, targetSize: CGSize(width: 600, height: 600))
+                .frame(width: side, height: side)
+                .clipShape(RoundedRectangle(cornerRadius: corner))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .mediaZoomSource(url, namespace: mediaZoom)
+        .accessibilityLabel("Photo")
     }
 
     @ViewBuilder

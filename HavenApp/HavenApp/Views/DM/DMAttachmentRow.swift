@@ -40,6 +40,10 @@ struct DMAttachmentRow: View {
             Group {
                 if let preview = item.preview {
                     preview.resizable().scaledToFill()
+                } else if let hosted = item.hosted, hosted.isVideo {
+                    VideoThumbnailView(url: hosted.item.url)
+                } else if let hosted = item.hosted {
+                    RetryableAsyncImage(url: hosted.item.url, contentMode: .fill, targetSize: CGSize(width: 128, height: 128))
                 } else {
                     Color.secondary.opacity(0.2)
                 }
