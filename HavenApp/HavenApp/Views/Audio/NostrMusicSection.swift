@@ -3,7 +3,8 @@ import SwiftUI
 
 /// "From your follows" at the top of the Music tab (Audio plan B3): songs
 /// the people you follow posted on Nostr. Shows the newest few, with the
-/// rest a tap away; hidden while there are none. Their playlists follow.
+/// rest a tap away; hidden while there are none. Who is listening now
+/// comes first, their playlists after.
 struct NostrMusicSection: View {
     @ObservedObject private var source = NostrMusicSource.shared
     /// Not FeedService itself: observing it would redraw this on every feed change.
@@ -14,6 +15,7 @@ struct NostrMusicSection: View {
 
     var body: some View {
         Group {
+            NostrListeningNowRow()
             if !source.tracks.isEmpty {
                 let shown = showsAll ? source.tracks : Array(source.tracks.prefix(Self.shortCount))
                 MusicSectionHeader(title: "From your follows") {
