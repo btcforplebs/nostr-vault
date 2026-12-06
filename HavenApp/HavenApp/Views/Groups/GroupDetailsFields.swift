@@ -40,7 +40,7 @@ struct GroupDetailsFields: View {
             Toggle("Invite only", isOn: $details.closed)
         } footer: {
             Text(details.closed
-                 ? "People can't join by themselves. An admin adds them, or they use an invite code."
+                 ? "People can't join by themselves. They join with an invite code."
                  : "Anyone with the group's address can join.")
         }
         .onChange(of: photoItem) { _, item in

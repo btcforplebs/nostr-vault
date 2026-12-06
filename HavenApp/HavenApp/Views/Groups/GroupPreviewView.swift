@@ -126,7 +126,7 @@ struct GroupPreviewView: View {
     @ViewBuilder
     private var facts: some View {
         if let info {
-            Label(info.isClosed ? "Closed: an admin lets people in" : "Open: anyone can join",
+            Label(info.isClosed ? "Closed: join with an invite code" : "Open: anyone can join",
                   systemImage: info.isClosed ? "lock.fill" : "lock.open.fill")
             if info.isPrivate {
                 Label("Private: only members can read it", systemImage: "eye.slash")
@@ -213,7 +213,7 @@ struct GroupPreviewView: View {
         } else if !groups.canSign {
             Text(GroupService.readOnly)
         } else if isRequested {
-            Text("The group's relay has your request. You're added when an admin approves it.")
+            Text("The group's relay has your request. Nostr Vault can't approve requests yet, so ask an admin for an invite code.")
         } else if !isMember, isClosed {
             Text("Request to join asks the admins without a code.")
         }
