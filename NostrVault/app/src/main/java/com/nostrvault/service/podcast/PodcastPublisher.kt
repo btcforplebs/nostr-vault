@@ -14,6 +14,9 @@ import com.nostrvault.service.NostrEvent
 import com.nostrvault.service.NostrService
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -40,6 +43,8 @@ class PodcastPublisher @Inject constructor(
         class ListUnread : PublishError("Couldn't read your list of shows from your relays. Nothing was sent.")
         /** "As me" asked for, but the account already has a 10154. */
         class AsMeTaken : PublishError("Your account already is a show.")
+        /** No relay took the show-key event that matters, so it isn't out (nothing listed, the draft stays). */
+        class NotOnRelays : PublishError("No relay took it.")
     }
 
     /**
@@ -66,7 +71,8 @@ class PodcastPublisher @Inject constructor(
             markAsMe(owner)
         } else {
             for (t in templates) sent += signAsShow(t, showKey, owner)
-            sent.forEach(::sendShowEvent)
+            // The show must be on a relay before the owner lists it and the app says it's out.
+            sendShowEvents(sent, required = PodcastDiscoveryKind.NATIVE_SHOW)
         }
         sent += publishOwnerLists(PodcastEventBuilder.adding(showKey, current), owner)
         return sent
@@ -118,7 +124,7 @@ class PodcastPublisher @Inject constructor(
     suspend fun publishEpisode(episode: PodcastEventBuilder.Episode, showKey: String, owner: String): NostrEvent {
         val t = PodcastEventBuilder.episode(episode)
         if (ShowPublishFlow.isAsMe(showKey, owner)) return signAsOwner(t, owner.lowercase())
-        return signAsShow(t, showKey, owner).also(::sendShowEvent)
+        return signAsShow(t, showKey, owner).also { sendShowEvents(listOf(it), required = it.kind) }
     }
 
     /** A song (36787) under the owner's own npub. */
@@ -163,11 +169,22 @@ class PodcastPublisher @Inject constructor(
     }
 
     /**
-     * A show-signed event: this phone's Vault plus the owner's write relays. The show has no relay list of its own
-     * until its 10002 is out, so the owner's are named here rather than left to an outbox lookup.
+     * Show-signed events: this phone's Vault plus the owner's write relays, waiting for each relay's `OK`. The show
+     * has no relay list of its own until its 10002 is out, so the owner's are named here rather than left to an
+     * outbox lookup. Throws [PublishError.NotOnRelays] unless a relay took the [required] kind.
      */
-    private fun sendShowEvent(event: NostrEvent) {
-        nostrService.postEvent(event)
-        configStore.config.value.writeRelays.takeIf { it.isNotEmpty() }?.let { nostrService.publishFireAndForget(event, it) }
+    private suspend fun sendShowEvents(events: List<NostrEvent>, required: Int) {
+        val relays = ShowPublishFlow.okRelays(configStore.config.value.writeRelays)
+        val taken = coroutineScope {
+            events.map { e ->
+                nostrService.postEvent(e)
+                async { e.kind to relays.map { url -> async { nostrService.publishAwaitingOk(e, url, OK_WAIT_MS).first } }.awaitAll().count { it } }
+            }.awaitAll()
+        }
+        if (!ShowPublishFlow.landed(taken, required)) throw PublishError.NotOnRelays()
+    }
+
+    private companion object {
+        const val OK_WAIT_MS = 10_000L
     }
 }
