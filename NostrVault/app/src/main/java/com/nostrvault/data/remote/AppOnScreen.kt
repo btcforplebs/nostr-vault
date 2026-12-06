@@ -18,6 +18,8 @@ object AppOnScreen {
     /** Called on every change, on the reporting thread (main). */
     fun addListener(listener: (Boolean) -> Unit) { listeners += listener }
 
+    fun removeListener(listener: (Boolean) -> Unit) { listeners -= listener }
+
     fun set(on: Boolean) {
         if (onScreen == on) return
         onScreen = on
