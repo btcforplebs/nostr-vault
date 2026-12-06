@@ -47,9 +47,15 @@ class ProfileExtrasLoader(
     val nostrTracks: StateFlow<List<com.nostrvault.service.audio.NostrTrack>> = _nostrTracks.asStateFlow()
     private var receivedSongs: List<com.nostrvault.service.audio.NostrTrack> = emptyList()
 
-    private var loadedPubkey: String? = null
+    @Volatile private var loadedPubkey: String? = null
     private val jobs = mutableListOf<Job>()
 
+    /** The relays this load asked, and what they answered: an outbox read later folds into it. */
+    private val asked = mutableSetOf<String>()
+    private var held: List<FeedNote> = emptyList()
+    private var loadToken = 0
+
+    @Synchronized
     fun load(pubkey: String, relays: List<String>, force: Boolean = false) {
         if (pubkey.isEmpty() || (!force && loadedPubkey == pubkey)) return
         jobs.forEach { it.cancel() }
@@ -60,11 +66,33 @@ class ProfileExtrasLoader(
             _nostrTracks.value = emptyList(); receivedSongs = emptyList()
         }
         loadedPubkey = pubkey
-        jobs += scope.launch(Dispatchers.Default) { loadEvents(pubkey, relays) }
+        val token = ++loadToken
+        held = emptyList()
+        asked.clear()
+        asked += relays
+        jobs += scope.launch(Dispatchers.Default) { loadEvents(pubkey, relays, token) }
         jobs += scope.launch(Dispatchers.IO) { loadMusic(pubkey) }
     }
 
-    private suspend fun loadEvents(pubkey: String, relays: List<String>) {
+    /**
+     * Their outbox, known only after [load] (no relay list cached for someone
+     * you don't follow): the relays not asked yet are asked now and what they
+     * hold folds into the tabs. Before this a profile read the outbox only if
+     * it was cached when the profile opened, so Music and Articles often never
+     * showed for people outside your follows (Tory's parity check 12-06).
+     */
+    @Synchronized
+    fun addRelays(pubkey: String, relays: List<String>) {
+        if (pubkey != loadedPubkey) return
+        val fresh = ProfileExtras.unasked(asked, relays)
+        if (fresh.isEmpty()) return
+        asked += fresh
+        android.util.Log.d("ProfileExtras", "outbox known late: asking ${fresh.size} more relays")
+        val token = loadToken
+        jobs += scope.launch(Dispatchers.Default) { loadEvents(pubkey, fresh, token) }
+    }
+
+    private suspend fun loadEvents(pubkey: String, relays: List<String>, token: Int) {
         val events = nostrService.queryRawEvents(
             filters = ProfileExtras.filters(pubkey),
             relayUrls = relays,
@@ -73,13 +101,21 @@ class ProfileExtrasLoader(
         if (loadedPubkey != pubkey) return
         // No answer at all is a failed fetch, not proof the tabs are empty.
         if (events.isEmpty() && (_articles.value.isNotEmpty() || _reels.value.isNotEmpty() || _nostrTracks.value.isNotEmpty())) return
-        val notes = events.mapNotNull { ev -> noteFrom(ev, pubkey) }
+        val notes = fold(token, events.mapNotNull { ev -> noteFrom(ev, pubkey) }) ?: return
         _articles.value = ProfileExtras.articles(notes)
         _reels.value = ProfileExtras.reels(notes)
         receivedSongs = notes.mapNotNull { n ->
             com.nostrvault.service.audio.NostrTrack.parse(n.kind, n.id, n.pubkey, n.createdAt.time / 1000, n.tags)
         }
         publishSongs()
+    }
+
+    /** This load's answers so far plus [fresh], one per id; null when a newer load started. */
+    @Synchronized
+    private fun fold(token: Int, fresh: List<FeedNote>): List<FeedNote>? {
+        if (token != loadToken) return null
+        held = (held + fresh).distinctBy { it.id }
+        return held
     }
 
     /** The newest version of each song, without the ones Wavlake's catalog shows here. */
@@ -125,6 +161,10 @@ object ProfileExtras {
         // Songs they posted on Nostr (Audio plan B3).
         """{"kinds":[${com.nostrvault.service.audio.NostrTrack.KINDS.joinToString(",")}],"authors":["$pubkey"],"limit":200}""",
     )
+
+    /** The relays of [relays] not in [asked], trimmed, once each: an outbox known late reads only these. */
+    fun unasked(asked: Set<String>, relays: List<String>): List<String> =
+        relays.map { it.trim() }.filter { it.isNotEmpty() && it !in asked }.distinct()
 
     /** `kind:pubkey:d`, the address every version of one event shares. */
     private fun address(note: FeedNote): String =

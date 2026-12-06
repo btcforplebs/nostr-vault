@@ -30,6 +30,15 @@ class ProfileExtrasTest {
         assertEquals("https://cdn.example/p.jpg", reels.single().posterUrl)
     }
 
+    @Test fun aLateOutboxAsksOnlyRelaysNotAskedYet() {
+        val asked = setOf("wss://relay.primal.net", "wss://relay.divine.video")
+        assertEquals(
+            listOf("wss://nostr.mom", "wss://their.relay"),
+            ProfileExtras.unasked(asked, listOf(" wss://relay.primal.net", "wss://nostr.mom", "", "wss://their.relay", "wss://nostr.mom")),
+        )
+        assertEquals(emptyList<String>(), ProfileExtras.unasked(asked, listOf("wss://relay.primal.net")))
+    }
+
     @Test fun relaysIncludeDivineAndDropDuplicates() {
         val relays = ProfileExtras.relays(
             ownRelay = "ws://127.0.0.1:3355",

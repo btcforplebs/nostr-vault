@@ -165,7 +165,16 @@ class ProfileViewModel @Inject constructor(
         tabReveal.extrasLoadStarting()
         extras.load(pubkey, relays, force)
         tabReveal.extrasLoadStarted()
+        // Their outbox once it is known (the stream fetches an uncached list), not only if it was cached.
+        outboxWatch?.cancel()
+        outboxWatch = viewModelScope.launch {
+            withTimeoutOrNull(OUTBOX_WAIT_MS) {
+                nostrService.outboxRelays.map { it[pubkey].orEmpty().take(3) }.distinctUntilChanged()
+                    .collect { extras.addRelays(pubkey, it) }
+            }
+        }
     }
+    private var outboxWatch: kotlinx.coroutines.Job? = null
 
     private val _zapBursts = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     /** One per profile zap that went through: the zap button's burst (iOS ZapBurstView). */
