@@ -437,6 +437,7 @@
 		22D217B1EDF268AA149F3B7C /* DMUnreadRule.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A39FE3AB127539B3DE26A7C /* DMUnreadRule.swift */; };
 		22D85D37A5171D24419B12C2 /* ZapPayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4214412C9047EAF88745D3C /* ZapPayer.swift */; };
 		22E115AC3B2BA02029B92A36 /* RelaySaveSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B3AD149CCC00D7662019EA1 /* RelaySaveSheet.swift */; };
+		22EB06290C76FCB57D247FED /* ReportTags.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3E515E8903F7F9203E3768A /* ReportTags.swift */; };
 		23004E70DDB38018D103B675 /* ProfileShareReviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E3BAD623C758946DC5D1406 /* ProfileShareReviewView.swift */; };
 		23036A044AF977324F67B873 /* BoostPlan.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EB3090634EEA4DEA983797F /* BoostPlan.swift */; };
 		234F65B7759DBB752BC42696 /* ZapReceiptWatcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1CDBA172AE28824F02A10662 /* ZapReceiptWatcher.swift */; };
@@ -849,6 +850,7 @@
 		44301273464A7F36161CC317 /* NVLiveNowStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 45A77B14EF0831DFFDED69C2 /* NVLiveNowStore.swift */; };
 		443513AFB69CE37E9C30FA03 /* NoteDetailView+Parents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F6F3DA371A22E888542EB92 /* NoteDetailView+Parents.swift */; };
 		445527EDBD91D297AA159AE1 /* MeshSiteIngress.swift in Sources */ = {isa = PBXBuildFile; fileRef = C955166884F1CE9A5BA4B36E /* MeshSiteIngress.swift */; };
+		449E9FF1956911D3B92B42A5 /* ReportTags.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3E515E8903F7F9203E3768A /* ReportTags.swift */; };
 		44C836BC3013F087243BFE98 /* GroupAdmin.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB6879A7B22A1B3950EE3749 /* GroupAdmin.swift */; };
 		44CD4B45BB1992B54B6B594B /* FeedService+Follow.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA7C28CF4FEF54D4C0FE1E90 /* FeedService+Follow.swift */; };
 		44DE283DB5141C6E5477A90E /* SetupOwnerKey.swift in Sources */ = {isa = PBXBuildFile; fileRef = 648E05F35CCEDA3203E337DF /* SetupOwnerKey.swift */; };
@@ -4406,6 +4408,7 @@
 		B38B2E43D8E128440FC8402E /* FeedMediaViewer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedMediaViewer.swift; sourceTree = "<group>"; };
 		B3912DD3B5132A5A7C5402A0 /* ImportTourStage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImportTourStage.swift; sourceTree = "<group>"; };
 		B3BCEFB561BABBB904949610 /* TutorialsSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TutorialsSettingsView.swift; sourceTree = "<group>"; };
+		B3E515E8903F7F9203E3768A /* ReportTags.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReportTags.swift; sourceTree = "<group>"; };
 		B44E8D738D881A979171E48B /* FeedSubscriptionLedger.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedSubscriptionLedger.swift; sourceTree = "<group>"; };
 		B45940346A919562645BEC62 /* ChromeCollapse.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChromeCollapse.swift; sourceTree = "<group>"; };
 		B4597403B6C0EA50C4595637 /* PodcastNewEpisodesSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PodcastNewEpisodesSection.swift; sourceTree = "<group>"; };
@@ -6448,6 +6451,7 @@
 				7E944BA26FF2F1C88F23319A /* RelayRequestBudget.swift */,
 				A16CF3E05F48339B0A18C305 /* RelayStatusBook.swift */,
 				7B9E1C6D0AD53A5D012CE5DE /* RelayStatusLine.swift */,
+				B3E515E8903F7F9203E3768A /* ReportTags.swift */,
 				E0039FDA639F750CD6823F0C /* ReturnSummary.swift */,
 				8A2175A5F0DB416041B4A00A /* ScopedImportFile.swift */,
 				EAE10921D7E2D0DECA3F4188 /* SearchOwnNotes.swift */,
@@ -8764,6 +8768,7 @@
 				10C7C92131713FCAC7998CE9 /* RelayStatusRecorder.swift in Sources */,
 				0DDF794A74AB58B552FBF70F /* RelaysSheet.swift in Sources */,
 				BD8E845120B9D266B7C81475 /* RelaysSimpleView.swift in Sources */,
+				449E9FF1956911D3B92B42A5 /* ReportTags.swift in Sources */,
 				69F558CD9D801A6F41CD6405 /* RepostedNoteView.swift in Sources */,
 				41C29C2EB2A531C24E5E2991 /* ResetLeftovers.swift in Sources */,
 				EC9B93457FB387AC0A53E7DE /* RestoreBackupRow.swift in Sources */,
@@ -10336,6 +10341,7 @@
 				A7087D95D9EBFCE740A0C799 /* RelayStatusRecorder.swift in Sources */,
 				D4633A2CAC733D4DFD0E69F1 /* RelaysSheet.swift in Sources */,
 				6DD1F7C4AE25A8D7151A6F84 /* RelaysSimpleView.swift in Sources */,
+				22EB06290C76FCB57D247FED /* ReportTags.swift in Sources */,
 				E57940E9526A319B7172ED31 /* RepostedNoteView.swift in Sources */,
 				1390B120F0BFF45F0071CBD3 /* ResetLeftovers.swift in Sources */,
 				2690B7B549BA47D9415A4AB6 /* RestoreBackupRow.swift in Sources */,

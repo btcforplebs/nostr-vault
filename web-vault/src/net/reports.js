@@ -9,7 +9,7 @@ const HEX64 = /^[0-9a-f]{64}$/
 const now = () => Math.floor(Date.now() / 1000)
 
 /** The iPhone's reasons, in its order. `type` is the NIP-56 report type a reader understands; NIP-56 has no
- *  "violence", so that one goes out as "other" and keeps its name in the `reason` tag and the text. */
+ *  "violence", so that one goes out as "other" and keeps its name in the text. */
 export const REASONS = [
   { id: "spam", label: "Spam", type: "spam" },
   { id: "nudity", label: "Nudity / Sexual Content", type: "nudity" },
@@ -21,7 +21,8 @@ export const REASONS = [
 
 /**
  * A kind 1984 for a note (`note`: its event) or a person (`pubkey`). NIP-56: the person in a `p` tag, a reported note
- * in an `e` tag, the report type on the tag naming what's reported; plus the iPhone's `reason` tag.
+ * in an `e` tag, the report type on the tag naming what's reported. No separate `reason` tag (twins: ReportTags.swift,
+ * ReportTags.kt).
  */
 export function reportTemplate({ note, pubkey, reason, details = "", at = now() }) {
   const r = REASONS.find(x => x.id === reason)
@@ -30,7 +31,6 @@ export function reportTemplate({ note, pubkey, reason, details = "", at = now() 
   if (!HEX64.test(who ?? "")) throw new Error("There's no one to report.")
   if (note && !HEX64.test(note.id ?? "")) throw new Error("That note can't be reported.")
   const tags = note ? [["e", note.id, r.type], ["p", who]] : [["p", who, r.type]]
-  tags.push(["reason", r.id])
   const text = String(details).trim()
   return { kind: 1984, created_at: at, tags, content: text || `Reported ${note ? "" : "user "}for ${r.label}` }
 }

@@ -10,15 +10,7 @@ extension NostrService {
     ///   - reason: Short reason for reporting (e.g., "spam", "illegal")
     ///   - description: Optional additional details
     func reportEvent(eventId: String, pubkey: String, reason: String, description: String? = nil) {
-        var tags = [
-            ["e", eventId, "", "report"],
-            ["p", pubkey]
-        ]
-
-        // Add reason-specific tag if provided
-        if !reason.isEmpty {
-            tags.append(["reason", reason])
-        }
+        let tags = ReportTags.event(id: eventId, pubkey: pubkey, reason: reason)
 
         Task {
             guard let signed = await signEventAsync(kind: 1984, content: description ?? "Reported for \(reason)", tags: tags) else {
@@ -40,13 +32,7 @@ extension NostrService {
     ///   - reason: Short reason for reporting (e.g., "spam", "illegal")
     ///   - description: Optional additional details
     func reportUser(pubkey: String, reason: String, description: String? = nil) {
-        var tags = [
-            ["p", pubkey]
-        ]
-
-        if !reason.isEmpty {
-            tags.append(["reason", reason])
-        }
+        let tags = ReportTags.user(pubkey: pubkey, reason: reason)
 
         Task {
             guard let signed = await signEventAsync(kind: 1984, content: description ?? "Reported user for \(reason)", tags: tags) else {
