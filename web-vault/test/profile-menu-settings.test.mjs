@@ -20,7 +20,7 @@ registerHooks({
 const { MENU_SETTINGS } = await import("../src/components/AccountSwitch.jsx")
 
 test("the profile menu: App settings, Mesh settings and Relay settings, each opening its page", () => {
-  assert.deepEqual(MENU_SETTINGS.map(m => [m.title, m.href]), [["App settings", "#/settings"], ["Mesh settings", "#/settings/relay-access"], ["Relay settings", "#/settings/relays"]])
+  assert.deepEqual(MENU_SETTINGS.map(m => [m.title, m.href]), [["App settings", "#/settings"], ["Mesh settings", "#/relay"], ["Relay settings", "#/settings/relays"]])
   const src = readFileSync(new URL("../src/components/AccountSwitch.jsx", import.meta.url), "utf8")
   assert.ok(!/loadAccounts\(\)\.length > 1/.test(src), "the menu opens with one account too")
 })
