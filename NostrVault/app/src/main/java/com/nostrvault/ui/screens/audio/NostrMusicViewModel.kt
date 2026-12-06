@@ -8,6 +8,7 @@ import com.nostrvault.data.model.FeedProfile
 import com.nostrvault.relay.HavenBridge
 import com.nostrvault.service.NostrService
 import com.nostrvault.service.fetchRelayLists
+import com.nostrvault.service.audio.NostrMusicFetch
 import com.nostrvault.service.audio.NostrMusicRelayPlan
 import com.nostrvault.service.audio.NostrTrack
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -28,7 +29,7 @@ import javax.inject.Inject
 
 /**
  * Songs your follows posted on Nostr (Audio plan B3): kinds 36787 and 31337, read from each author's own relays
- * ([NostrMusicRelayPlan]), for follows you have not blocked, minus songs your mute list hides. No per-author cap (Logen 2026-12-01). Songs Wavlake's
+ * ([NostrMusicRelayPlan]), for follows you have not blocked, minus songs your mute list hides. No per-author cap (Logen 2026-12-01); each ask pages back ([NostrMusicFetch]). Songs Wavlake's
  * own catalog already shows are dropped by track id. iOS: Services/Audio/NostrMusicSource.swift.
  */
 @HiltViewModel
@@ -61,12 +62,17 @@ class NostrMusicViewModel @Inject constructor(
         )
         viewModelScope.launch {
             val events = withContext(Dispatchers.IO) {
-                plan.flatMap { (relay, who) -> who.chunked(AUTHORS_PER_REQUEST).map { relay to it } }
-                    .map { (relay, chunk) ->
-                        async {
-                            nostrService.queryRawEvents(listOf(filter(chunk)), listOf(relay), timeoutMs = 8_000L)
+                suspend fun read(relay: String, who: List<String>) = who.chunked(AUTHORS_PER_REQUEST).map { chunk ->
+                    async {
+                        NostrMusicFetch.paged(NostrTrack.KINDS, chunk) { f ->
+                            nostrService.queryRawEvents(listOf(f), listOf(relay), timeoutMs = 8_000L)
                         }
-                    }.awaitAll().flatten()
+                    }
+                }
+                val outbox = plan.flatMap { (relay, who) -> read(relay, who) }.awaitAll().flatten()
+                // Follows whose own relays had no songs (weev: his are on primal and basspistol only).
+                val silent = NostrMusicFetch.silentAuthors(authors, outbox)
+                outbox + if (silent.isEmpty()) emptyList() else read(NostrMusicFetch.FALLBACK_RELAY, silent).awaitAll().flatten()
             }
             if (loadedKey != key) return@launch
             val parsed = withContext(Dispatchers.Default) { events.distinctBy { (it["id"] as? JsonPrimitive)?.contentOrNull }.mapNotNull(::trackFrom) }
@@ -93,10 +99,6 @@ class NostrMusicViewModel @Inject constructor(
         private const val FRESH_MS = 10 * 60 * 1000L
         /** Authors per REQ: some relays refuse long author lists. */
         private const val AUTHORS_PER_REQUEST = 300
-        private const val PER_RELAY_LIMIT = 500
-
-        fun filter(authors: List<String>): String =
-            """{"kinds":[${NostrTrack.KINDS.joinToString(",")}],"authors":[${authors.joinToString(",") { "\"$it\"" }}],"limit":$PER_RELAY_LIMIT}"""
 
         /** A signature-checked song event, or null. */
         fun trackFrom(ev: JsonObject): NostrTrack? {
