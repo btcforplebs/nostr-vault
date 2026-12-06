@@ -12,6 +12,11 @@ enum GroupPhoto {
         DMAttachment.content(text: text, imageURL: url)
     }
 
+    /// Several: the words, then each link on its own line (GroupMediaSender).
+    static func content(text: String, links: [URL]) -> String {
+        links.reduce(text.trimmingCharacters(in: .whitespacesAndNewlines)) { DMAttachment.content(text: $0, mediaURL: $1) }
+    }
+
     /// The link as sent: the Blossom URL with the photo's extension when it has none.
     static func link(_ url: URL, mime: String) -> URL {
         DMAttachment.videoLink(url, extension: DMFile.fileExtension(mime))

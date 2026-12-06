@@ -1,0 +1,57 @@
+import Foundation
+
+/// A photo or video picked from your vault (the Blossom grid) for a chat
+/// message. It is already hosted, so it goes as its link, with no upload; a
+/// blob only on this device's relay is put on your media servers first
+/// (`BlossomService.hostLocalBlob`), since nobody else can reach 127.0.0.1.
+struct ChatHostedMedia: Equatable {
+    let item: MediaItem
+
+    var mime: String {
+        if let m = item.mimeType?.lowercased(), !m.isEmpty { return m }
+        switch item.type {
+        case .video: return "video/mp4"
+        case .image: return item.isAnimatedGIF ? "image/gif" : "image/jpeg"
+        default: return "application/octet-stream"
+        }
+    }
+
+    var isVideo: Bool { mime.hasPrefix("video/") || item.type == .video }
+
+    /// The blob's sha256: its URL's last path part without the extension.
+    var sha256: String? {
+        let name = item.url.deletingPathExtension().lastPathComponent.lowercased()
+        return name.count == 64 && name.allSatisfy(\.isHexDigit) ? name : nil
+    }
+
+    /// The imeta for it (NIP-92), when its hash is known.
+    func imeta(url: URL) -> [String] {
+        var fields = ["imeta", "url \(url.absoluteString)", "m \(mime)"]
+        if let sha256 { fields.append("x \(sha256)") }
+        if let size = item.size, size > 0 { fields.append("size \(size)") }
+        return fields
+    }
+
+    enum HostError: LocalizedError {
+        case notOnServers
+        var errorDescription: String? {
+            "That one is only on this device and couldn't be put on your media servers. Check them in Settings, then try again."
+        }
+    }
+
+    /// The link others can open, with its extension (players go by it).
+    @MainActor
+    func publicURL(configService: ConfigService, nostrService: NostrService) async throws -> URL {
+        var url = item.url
+        if MediaShareLink.isLoopback(url) {
+            guard let sha256,
+                  let hosted = await BlossomService(configService: configService, nostrService: nostrService)
+                    .hostLocalBlob(sha256: sha256, contentType: mime)
+            else { throw HostError.notOnServers }
+            url = hosted
+        } else {
+            url = item.shareURL(with: configService)
+        }
+        return DMAttachment.videoLink(url, extension: DMFile.fileExtension(mime))
+    }
+}

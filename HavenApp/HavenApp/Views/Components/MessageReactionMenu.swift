@@ -23,6 +23,8 @@ struct MessageReactionMenu: ViewModifier {
     let onRemove: (MessageReaction) -> Void
     /// A group admin's "Delete for everyone" (9005); nil hides it.
     var onDelete: (() -> Void)? = nil
+    /// Reply to this message (groups, a `q` tag); nil hides it.
+    var onReply: (() -> Void)? = nil
     @State private var showingPicker = false
 
     func body(content: Content) -> some View {
@@ -55,6 +57,9 @@ struct MessageReactionMenu: ViewModifier {
             }
         }
         Button { showingPicker = true } label: { Label("More Emoji…", systemImage: "face.smiling") }
+        if let onReply {
+            Button(action: onReply) { Label("Reply", systemImage: "arrowshape.turn.up.left") }
+        }
         ForEach(mine, id: \.id) { reaction in
             Button(role: .destructive) { onRemove(reaction) } label: {
                 Label("Remove \(ReactionGrouping.emoji(for: reaction.content))", systemImage: "xmark.circle")
@@ -90,8 +95,8 @@ extension View {
     func messageReactionMenu(enabled: Bool, copyText: String?, mine: [MessageReaction],
                              onPick: @escaping (ReactionPick) -> Void,
                              onRemove: @escaping (MessageReaction) -> Void,
-                             onDelete: (() -> Void)? = nil) -> some View {
+                             onDelete: (() -> Void)? = nil, onReply: (() -> Void)? = nil) -> some View {
         modifier(MessageReactionMenu(enabled: enabled, copyText: copyText, mine: mine, onPick: onPick, onRemove: onRemove,
-                                     onDelete: onDelete))
+                                     onDelete: onDelete, onReply: onReply))
     }
 }

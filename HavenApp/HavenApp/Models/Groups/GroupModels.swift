@@ -68,6 +68,8 @@ struct GroupMessage: Identifiable, Equatable {
     /// What its links are, from its `imeta` tags (url → MIME), so a photo or
     /// video shows even when its link has no extension (ChatMediaTypes).
     let mediaTypes: [String: String]
+    /// The message this one replies to (GroupReply: a `q`, or an `e` marked reply).
+    let replyTo: String?
 
     var timestamp: Date { Date(timeIntervalSince1970: TimeInterval(createdAt)) }
 
@@ -81,6 +83,7 @@ struct GroupMessage: Identifiable, Equatable {
         createdAt = event.createdAt
         kind = event.kind
         mediaTypes = ChatMediaTypes.imeta(event.tags)
+        replyTo = GroupReply.parentId(event.tags)
         isFromMe = !me.isEmpty && event.pubkey == me.lowercased()
     }
 }

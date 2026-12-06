@@ -8,7 +8,13 @@ struct BlossomMediaPickerSheet: View {
     @Binding var isLoading: Bool
     let onSelect: (MediaItem) -> Void
     let onAppearLoad: () -> Void
+    /// Several at once (a chat's + menu): tap marks items in order, Add sends
+    /// them all. Nil keeps the single tap-to-pick that Compose uses.
+    var onSelectMany: (([MediaItem]) -> Void)? = nil
+    /// How many may be marked when picking several.
+    var maxSelection: Int = 10
     @Environment(\.dismiss) var dismiss
+    @State private var marked: [MediaItem] = []
 
     @AppStorage(MediaTypeFilter.storageKey) private var typeFilterRaw: String =
         MediaTypeFilter.rawSelection(Set(MediaTypeFilter.allCases))
@@ -92,7 +98,8 @@ struct BlossomMediaPickerSheet: View {
                                 .background(Color.black.opacity(0.1))
                                 .clipShape(RoundedRectangle(cornerRadius: 8))
                                 .contentShape(Rectangle())
-                                .onTapGesture { onSelect(item) }
+                                .overlay(alignment: .topTrailing) { mark(item) }
+                                .onTapGesture { tap(item) }
                                 .accessibilityAddTraits(.isButton)
                         }
                         .padding(.horizontal, 8)
@@ -113,7 +120,15 @@ struct BlossomMediaPickerSheet: View {
                     typeFilterButtons
                 }
                 ToolbarItem(placement: .primaryAction) {
-                    sortMenu
+                    if let onSelectMany {
+                        Button(marked.isEmpty ? "Add" : "Add \(marked.count)") {
+                            onSelectMany(marked)
+                        }
+                        .fontWeight(.semibold)
+                        .disabled(marked.isEmpty)
+                    } else {
+                        sortMenu
+                    }
                 }
             }
         }
@@ -121,6 +136,37 @@ struct BlossomMediaPickerSheet: View {
             // Shapes learned since the last grid was drawn are picked up.
             MediaMosaicShown.shared.forget()
             onAppearLoad()
+        }
+    }
+
+    private func tap(_ item: MediaItem) {
+        guard onSelectMany != nil else { return onSelect(item) }
+        if let index = marked.firstIndex(of: item) {
+            marked.remove(at: index)
+        } else if marked.count < maxSelection {
+            marked.append(item)
+        }
+    }
+
+    /// The pick order on a marked tile, an empty ring on the others (picking several only).
+    @ViewBuilder
+    private func mark(_ item: MediaItem) -> some View {
+        if onSelectMany != nil {
+            let position = marked.firstIndex(of: item).map { $0 + 1 }
+            ZStack {
+                Circle()
+                    .fill(position == nil ? Color.black.opacity(0.25) : Color.havenPurple)
+                Circle().strokeBorder(Color.white, lineWidth: 1.5)
+                if let position {
+                    Text("\(position)")
+                        .font(.appSystem(size: 12, weight: .bold))
+                        .foregroundColor(.white)
+                }
+            }
+            .frame(width: 24, height: 24)
+            .padding(6)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
         }
     }
 

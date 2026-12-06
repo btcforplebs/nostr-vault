@@ -14,6 +14,13 @@ struct DMMediaSender {
     /// One item as a kind 15 stamped `stamp`. `stage` names what it is doing
     /// (compressing, sending a video), for the line above the message box.
     func sendLocked(_ item: DMPickedMedia, at stamp: Int64, stage: @escaping (String?) -> Void) async throws {
+        if let hosted = item.hosted {
+            // From your vault: already public, so its link goes as a message of its own (not locked).
+            stage(nil)
+            let url = try await hosted.publicURL(configService: configService, nostrService: nostrService)
+            try await dmService.sendDM(content: url.absoluteString, to: to, at: stamp)
+            return
+        }
         if case .video(let video) = item.source {
             // Compressed with the feed's export, then sealed and hashed off the main thread (up to 100 MB).
             stage("Compressing video…")
@@ -43,6 +50,9 @@ struct DMMediaSender {
     /// NIP-04: the item goes up through the same upload as a post's media and
     /// the link it gets is what the message carries.
     func legacyLink(_ item: DMPickedMedia) async throws -> URL {
+        if let hosted = item.hosted {
+            return try await hosted.publicURL(configService: configService, nostrService: nostrService)
+        }
         if case .video(let video) = item.source {
             let url = try await ModePostPublisher.upload(
                 fileURL: video.file, mimeType: video.mimeType,

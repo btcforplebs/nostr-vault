@@ -14,6 +14,8 @@ struct DMPickedMedia: Identifiable {
         /// Pasted or dropped: the provider is gone afterwards, so the bytes stay.
         case photoData(Data)
         case video(DMVideoAttachment)
+        /// Picked from your vault: already hosted, it goes as its link (ChatHostedMedia).
+        case hosted(ChatHostedMedia)
     }
 
     let id = UUID()
@@ -22,7 +24,16 @@ struct DMPickedMedia: Identifiable {
     /// Why the last try didn't send; shown in red, and Retry sends it again.
     var failure: String?
 
-    var isVideo: Bool { if case .video = source { return true } else { return false } }
+    var isVideo: Bool {
+        switch source {
+        case .video: return true
+        case .hosted(let media): return media.isVideo
+        default: return false
+        }
+    }
+
+    /// A vault item: shown from its link rather than a thumbnail.
+    var hosted: ChatHostedMedia? { if case .hosted(let media) = source { return media } else { return nil } }
 
     /// A video's copy on disk goes with it.
     func discard() {
@@ -51,7 +62,7 @@ struct DMPickedMedia: Identifiable {
             raw = data
         case .photoData(let data):
             raw = data
-        case .video:
+        case .video, .hosted:
             throw PrepareError.unreadable
         }
         guard raw.count <= 50 * 1024 * 1024 else { throw PrepareError.tooBig }
