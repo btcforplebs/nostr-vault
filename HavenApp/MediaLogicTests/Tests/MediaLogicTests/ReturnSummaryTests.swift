@@ -51,6 +51,60 @@ final class ReturnSummaryTests: XCTestCase {
         XCTAssertEqual(s.text, "1 update")
     }
 
+    // MARK: - Where the pill points (Logen 2026-12-06)
+
+    /// Group messages never show in the Vault list, so a pill of only
+    /// messages points at Messages; one group alone opens its chat.
+    func testOnlyOneGroupPointsAtThatGroup() {
+        var s = ReturnSummary()
+        s.add(type: GroupAlertRule.type, key: "g1", group: "NV GANG")
+        s.add(type: GroupAlertRule.type, key: "g2", group: "NV GANG")
+        XCTAssertTrue(s.onlyMessages)
+        XCTAssertEqual(s.onlyGroup, "NV GANG")
+        XCTAssertEqual(s.text, "2 in NV GANG")
+    }
+
+    func testDMsOnlyPointAtMessagesNotAGroup() {
+        var s = ReturnSummary()
+        s.add(type: "dm", key: "d1")
+        s.add(type: "giftwrap", key: "d2")
+        XCTAssertTrue(s.onlyMessages)
+        XCTAssertNil(s.onlyGroup)
+    }
+
+    func testDMAndGroupOpenTheInbox() {
+        var s = ReturnSummary()
+        s.add(type: "dm", key: "d1")
+        s.add(type: GroupAlertRule.type, key: "g1", group: "NV GANG")
+        XCTAssertTrue(s.onlyMessages)
+        XCTAssertNil(s.onlyGroup)
+    }
+
+    func testTwoGroupsOpenTheInbox() {
+        var s = ReturnSummary()
+        s.add(type: GroupAlertRule.type, key: "g1", group: "NV GANG")
+        s.add(type: GroupAlertRule.type, key: "g2", group: "Bitcoin Chat")
+        XCTAssertTrue(s.onlyMessages)
+        XCTAssertNil(s.onlyGroup)
+    }
+
+    func testAMixStillPointsAtTheVault() {
+        var s = ReturnSummary()
+        s.add(type: GroupAlertRule.type, key: "g1", group: "NV GANG")
+        s.add(type: "zap", key: "z1")
+        XCTAssertFalse(s.onlyMessages)
+        XCTAssertNil(s.onlyGroup)
+        var m = ReturnSummary()
+        m.add(type: "dm", key: "d1")
+        m.add(type: "mention", key: "m1")
+        XCTAssertFalse(m.onlyMessages)
+    }
+
+    func testEmptyIsNotOnlyMessages() {
+        XCTAssertFalse(ReturnSummary().onlyMessages)
+        XCTAssertNil(ReturnSummary().onlyGroup)
+    }
+
     func testEmpty() {
         XCTAssertTrue(ReturnSummary().isEmpty)
         XCTAssertEqual(ReturnSummary().text, "")

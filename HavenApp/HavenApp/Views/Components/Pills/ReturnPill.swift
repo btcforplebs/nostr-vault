@@ -7,6 +7,8 @@ import SwiftUI
 @MainActor
 final class VaultAnchor: ObservableObject {
     static let shared = VaultAnchor()
+    /// The Messages item, for a pill of only messages.
+    static let messages = VaultAnchor()
 
     enum Edge { case bottom, leading }
 
@@ -35,6 +37,14 @@ extension View {
         }
         .onDisappear { VaultAnchor.shared.clear(edge: edge) }
     }
+
+    /// Marks this as the Messages item a pill of only messages points at.
+    func messagesAnchor(_ edge: VaultAnchor.Edge) -> some View {
+        onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+            VaultAnchor.messages.set($0, edge: edge)
+        }
+        .onDisappear { VaultAnchor.messages.clear(edge: edge) }
+    }
 }
 
 /// The return pill (`ReturnPillManager`) over the whole screen: above the
@@ -47,7 +57,8 @@ struct ReturnPillLayer: View {
     var onFrame: (CGRect?) -> Void = { _ in }
 
     @ObservedObject private var manager = ReturnPillManager.shared
-    @ObservedObject private var anchor = VaultAnchor.shared
+    @ObservedObject private var vaultAnchor = VaultAnchor.shared
+    @ObservedObject private var messagesAnchor = VaultAnchor.messages
     @ObservedObject private var row = FloatingButtonRow.shared
     @State private var pillSize: CGSize = .zero
 
@@ -95,6 +106,9 @@ struct ReturnPillLayer: View {
         row.chromeHeight > 0 ? row.chromeHeight + Self.gap : 20
     }
 
+    /// Only messages: Messages; anything else: the Vault.
+    private var anchor: VaultAnchor { manager.summary.onlyMessages ? messagesAnchor : vaultAnchor }
+
     private func placement(in geo: GeometryProxy, origin: CGPoint) -> Placement {
         let size = geo.size
         let w = pillSize.width, h = pillSize.height
@@ -133,7 +147,7 @@ struct ReturnPillLayer: View {
     private func pill(arrow: Arrow, arrowAt: CGFloat) -> some View {
         Button { manager.open() } label: {
             HStack(spacing: 8) {
-                Image(systemName: VaultDashboard.symbol)
+                Image(systemName: manager.summary.onlyMessages ? "envelope.fill" : VaultDashboard.symbol)
                     .font(PillSize.regular.iconFont)
                 Text(manager.summary.text)
                     .font(PillSize.regular.font)
@@ -152,7 +166,8 @@ struct ReturnPillLayer: View {
         }
         .buttonStyle(ReturnPillButtonStyle())
         .accessibilityLabel("While you were away: \(manager.summary.spokenText)")
-        .accessibilityHint("Opens the Vault")
+        .accessibilityHint(manager.summary.onlyGroup != nil ? "Opens the group"
+                           : manager.summary.onlyMessages ? "Opens Messages" : "Opens the Vault")
     }
 
     @ViewBuilder

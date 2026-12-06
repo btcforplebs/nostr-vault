@@ -161,6 +161,7 @@ extension MenuBarView {
                                 SidebarTabButton(icon: "bubble.left.and.bubble.right", title: "Messages", isSelected: selectedTab == .messages) {
                                     selectedTab = .messages
                                 }
+                                .messagesAnchor(.leading)
 
                                 // Profile tab with live account avatar
                                 Button(action: { selectedTab = .profile }) {

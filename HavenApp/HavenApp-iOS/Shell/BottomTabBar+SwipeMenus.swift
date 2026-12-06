@@ -24,6 +24,8 @@ extension BottomTabBar {
             tabItemLabel(index: 1, title: "Messages", icon: RailSection.symbol("messages"),
                          hasRedBadge: unread)
         }
+        // What a return pill of only messages points at.
+        .messagesAnchor(.bottom)
     }
 
     func wotHoldItem(beside: Bool = false) -> some View {

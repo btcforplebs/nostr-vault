@@ -461,7 +461,8 @@ final class LocalNotificationService {
             .flatMap(NotificationNote.decode)
             .map { Date(timeIntervalSince1970: TimeInterval($0.createdAt)) }
         switch ReturnPillManager.shared.gather(type: type, key: key, createdAt: createdAt,
-                                               group: carried[GroupAlertRule.nameKey] as? String) {
+                                               group: carried[GroupAlertRule.nameKey] as? String,
+                                               carried: carried) {
         case .first: playSound(); return
         case .added: return
         case .no: break

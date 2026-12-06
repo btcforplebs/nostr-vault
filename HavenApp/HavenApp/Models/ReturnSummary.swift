@@ -73,6 +73,18 @@ struct ReturnSummary: Equatable {
     func count(_ category: Category) -> Int { keys[category]?.count ?? 0 }
     func count(group name: String) -> Int { groups[name]?.count ?? 0 }
 
+    /// Only DMs and group chat messages came in: the pill points at Messages
+    /// and opens the inbox, not the Vault list, which never shows group
+    /// messages (Logen 2026-12-06).
+    var onlyMessages: Bool { !isEmpty && keys.allSatisfy { $0.key == .dm || $0.value.isEmpty } }
+
+    /// The one group, when only that group's messages came in: the pill
+    /// opens its chat.
+    var onlyGroup: String? {
+        guard onlyMessages, count(.dm) == 0, groupOrder.count == 1 else { return nil }
+        return groupOrder[0]
+    }
+
     /// Each listed kind with its count and words, in pill order: groups
     /// ("2 in Bitcoin Chat") come right after DMs.
     private var parts: [(count: Int, text: String)] {
