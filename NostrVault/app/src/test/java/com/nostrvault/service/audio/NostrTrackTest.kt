@@ -127,4 +127,29 @@ class NostrTrackTest {
         assertTrue("a muted hashtag", NostrTrack.isMuted(t, rules(tags = listOf("punk"))))
         assertTrue("the event as a muted thread", NostrTrack.isMuted(t, rules(threads = listOf("e1"))))
     }
+
+    // gruuv fit (RESEARCH NV_GRUUV_FIT_2026_12_05): soft deletes and album track order. Web: nostr-music.test.mjs.
+    @Test
+    fun softDeletedSongIsGoneEvenWithAnOlderLiveCopy() {
+        val live = parse(blossom, created = 100, id = "a")!!
+        val gone = parse(blossom + listOf(listOf("deleted")), created = 200, id = "b")!!
+        assertTrue(gone.deleted)
+        assertEquals(emptyList<NostrTrack>(), NostrTrack.latest(listOf(live, gone)))
+        assertEquals(emptyList<NostrTrack>(), NostrTrack.latest(listOf(gone, live)))
+        assertEquals(1, NostrTrack.latest(listOf(live)).size)
+    }
+
+    @Test
+    fun albumPlaysInTrackNumberOrderWhereItsNewestSongFalls() {
+        fun song(d: String, n: String, at: Long, extra: List<List<String>> = emptyList()) = parse(
+            listOf(listOf("d", d), listOf("title", d), listOf("url", "https://e.com/$d.mp3"), listOf("album", "Kid A"),
+                listOf("track_number", n)) + extra, created = at, id = d,
+        )!!
+        val lone = parse(listOf(listOf("d", "solo"), listOf("title", "solo"), listOf("url", "https://e.com/s.mp3")), created = 150, id = "solo")!!
+        val songs = listOf(song("t3", "3", 300), song("t1", "1/10", 100), song("t2", "2", 200), lone,
+            song("d2t1", "1", 50, listOf(listOf("disc_number", "2"))))
+        assertEquals(listOf("t1", "t2", "t3", "d2t1", "solo"), NostrTrack.latest(songs).map { it.d })
+        assertEquals(7, song("x", "07/12", 1).trackNumber)
+        assertNull(song("y", "0", 1).trackNumber)
+    }
 }
