@@ -5,7 +5,7 @@ import test, { after, beforeEach } from "node:test"
 import assert from "node:assert/strict"
 import { generateSecretKey, getPublicKey, finalizeEvent, verifyEvent } from "nostr-tools/pure"
 import { LivePool, pool } from "../src/net/pool.js"
-import { setRelayAuth, sawEvent, isOwnRelay, signInMode, signInNow, canSignInNow, resetRelayAuth, publishSignedIn, SIGN_IN_FAILED } from "../src/net/relay-auth.js"
+import { setRelayAuth, sawEvent, isOwnRelay, signInMode, signInNow, canSignInNow, resetRelayAuth, publishSignedIn, SIGN_IN_FAILED, heldPostSends, forgetAuthRetry } from "../src/net/relay-auth.js"
 import { getRelayStatus, resetRelayStatus } from "../src/net/relay-status.js"
 
 after(() => pool.destroy())
@@ -204,6 +204,50 @@ check("a bunker is never prompted on its own: the live REQ waits for Sign in now
     sub.close()
     await until(() => log.some(e => e[0] === "CLOSE" && e[1] === resent))
     assert.ok(log.some(e => e[0] === "CLOSE" && e[1] === resent), "closing the caller's subscription closes the re-sent REQ")
+  } finally { p.destroy() }
+})
+
+check("a bunker post refused before Sign in now is sent once more on the tap (gap 3)", async () => {
+  const log = [], count = { n: 0 }
+  signIn({ method: "nip46", signer: signerOf(A, { count }) })
+  const p = newPool(log)
+  try {
+    const mine = finalizeEvent({ kind: 1, created_at: 2, tags: [], content: "before the tap" }, A)
+    await assert.rejects(Promise.all(p.publish([OWN], mine)), /auth-required/, "the caller still hears the refusal at once")
+    assert.equal(count.n, 0, "no prompt by itself")
+    assert.equal(await signInNow(OWN, p), true)
+    assert.deepEqual(await heldPostSends(), [true])
+    assert.deepEqual(log.filter(e => e[0] === "EVENT").map(e => e[1]), [false, true], "refused, then sent once after the tap")
+    assert.equal(await signInNow(OWN, p), true)
+    assert.deepEqual(await heldPostSends(), [], "a second tap sends nothing again")
+  } finally { p.destroy() }
+})
+
+check("a bunker post the caller withdrew is not sent on the tap", async () => {
+  const log = []
+  signIn({ method: "nip46" })
+  const p = newPool(log)
+  try {
+    const mine = finalizeEvent({ kind: 9021, created_at: 2, tags: [], content: "" }, A)
+    await assert.rejects(Promise.all(p.publish([OWN], mine)), /auth-required/)
+    forgetAuthRetry(mine.id) // groups.js: this join showed "failed" to the user
+    assert.equal(await signInNow(OWN, p), true)
+    assert.deepEqual(await heldPostSends(), [])
+    assert.deepEqual(log.filter(e => e[0] === "EVENT").map(e => e[1]), [false])
+  } finally { p.destroy() }
+})
+
+check("an account switch drops the held bunker posts", async () => {
+  const log = []
+  signIn({ method: "nip46" })
+  const p = newPool(log)
+  try {
+    const mine = finalizeEvent({ kind: 1, created_at: 2, tags: [], content: "x" }, A)
+    await assert.rejects(Promise.all(p.publish([OWN], mine)), /auth-required/)
+    setRelayAuth({ session: { method: "nip46", pubkey: getPublicKey(B) }, signer: signerOf(B) })
+    signIn({ method: "nip46" })
+    await signInNow(OWN, p)
+    assert.deepEqual(await heldPostSends(), [])
   } finally { p.destroy() }
 })
 
