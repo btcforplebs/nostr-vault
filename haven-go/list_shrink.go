@@ -25,6 +25,8 @@ var protectedListKinds = map[int]struct{}{
 	10030: {}, // emoji list
 	10050: {}, // DM relays
 	10063: {}, // media servers
+	10064: {}, // podcasts you own (NIP-F4 example kind; audio hosting plan, Tron S3)
+	10164: {}, // podcasts you own (NIP-F4 prose kind; written beside 10064 until nips PR 2535 settles)
 	30000: {}, // follow sets
 	30002: {}, // relay sets
 	30003: {}, // bookmark sets

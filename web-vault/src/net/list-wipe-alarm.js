@@ -5,8 +5,7 @@
 // ListWipeAlarmRule.kt (HavenApp/MediaLogicTests/.../Fixtures/ListAlarm/alarm-cases.json).
 
 /** The lists the vault keeps history for (haven-go protectedListKinds). */
-// 10064/10164: the podcasts you own (audio hosting plan, Tron S3); the vault keeps their history once haven-go's
-// protectedListKinds has them too.
+// 10064/10164: the podcasts you own (audio hosting plan, Tron S3); haven-go keeps their history too.
 export const PROTECTED_KINDS = [0, 3, 10000, 10001, 10002, 10003, 10004, 10006, 10007, 10015, 10030, 10050, 10063, 10064, 10164, 30000, 30002, 30003, 30030]
 const PROTECTED = new Set(PROTECTED_KINDS)
 const META = new Set(["d", "title", "name", "description", "image", "alt", "client"])
