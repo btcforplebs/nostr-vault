@@ -30,6 +30,14 @@ data class NostrTrack(
     val pageUrl: String?,
     /** Its `t` tags, lowercase, so a muted hashtag hides it. */
     val hashtags: List<String> = emptyList(),
+    /** gruuv's `track_number` / `disc_number` ("3" or "3/12"), so an album plays in order. */
+    val trackNumber: Int? = null,
+    val discNumber: Int? = null,
+    /**
+     * Soft-deleted: gruuv re-publishes a song with a bare `["deleted"]` tag. Kept through parsing so the newest
+     * version of its address wins over an older live copy on another relay, then dropped by [latest].
+     */
+    val deleted: Boolean = false,
 ) {
     /** `kind:pubkey:d`, the address comments and zaps point at. */
     val address: String get() = "$kind:$pubkey:$d"
@@ -73,8 +81,14 @@ data class NostrTrack(
                 pageUrl = if (preview) fullSongPage(first("alt")) else null,
                 hashtags = tags.filter { it.size >= 2 && it[0] == "t" }.map { it[1].trim().lowercase().removePrefix("#") }
                     .filter { it.isNotEmpty() }.distinct(),
+                trackNumber = position(first("track_number")), discNumber = position(first("disc_number")),
+                deleted = tags.any { it.firstOrNull() == "deleted" },
             )
         }
+
+        /** A track or disc number from "3" or "3/12", else null. */
+        fun position(raw: String?): Int? =
+            raw?.trim()?.substringBefore('/')?.trim()?.toIntOrNull()?.takeIf { it > 0 }
 
         /** Seconds from a `duration` tag: "178", "84.5", or milliseconds ("179775", seen on 31337). */
         fun seconds(raw: String): Int? {
@@ -83,11 +97,30 @@ data class NostrTrack(
             return if (secs >= 1) Math.round(secs).toInt() else null
         }
 
-        /** The newest event for each address; newest first. */
-        fun latest(tracks: List<NostrTrack>): List<NostrTrack> =
-            tracks.groupBy { it.address }
+        /**
+         * The newest event for each address, minus soft-deleted ones, newest first. One author's album stays
+         * together, in disc then track number order, where its newest song falls (songs without a track number keep
+         * newest first). Web: nostr-music.js latestSongs.
+         */
+        fun latest(tracks: List<NostrTrack>): List<NostrTrack> {
+            val newest = tracks.groupBy { it.address }
                 .map { (_, versions) -> versions.maxWith(compareBy<NostrTrack> { it.createdAt }.thenByDescending { it.eventId }) }
+                .filter { !it.deleted }
                 .sortedWith(compareByDescending<NostrTrack> { it.createdAt }.thenBy { it.eventId })
+            fun albumKey(t: NostrTrack): String? =
+                if (t.album != null && t.trackNumber != null) "${t.pubkey}|${t.album.trim().lowercase()}" else null
+            val albums = LinkedHashMap<String, MutableList<NostrTrack>>()
+            for (t in newest) albumKey(t)?.let { albums.getOrPut(it) { mutableListOf() }.add(t) }
+            val out = ArrayList<NostrTrack>(newest.size)
+            for (t in newest) {
+                val key = albumKey(t)
+                if (key == null) { out.add(t); continue }
+                val group = albums.remove(key) ?: continue
+                // sortedWith is stable, so equal disc+track keep newest-first order.
+                out.addAll(group.sortedWith(compareBy<NostrTrack>({ it.discNumber ?: 1 }, { it.trackNumber })))
+            }
+            return out
+        }
 
         /**
          * Hidden by the mute list: a muted word in its title, artist or album, a muted hashtag, or its event id as
