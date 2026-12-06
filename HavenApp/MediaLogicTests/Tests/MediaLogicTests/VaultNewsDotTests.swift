@@ -41,9 +41,12 @@ final class VaultNewsDotTests: XCTestCase {
         let mark = try XCTUnwrap(manager.range(of: "func markVaultDashboardViewed(dmUnread: Int) {"))
         XCTAssertTrue(manager[mark.upperBound...].prefix(200).contains("markRelayViewed(.activity)"))
         let bar = try source("HavenApp-iOS/Shell/BottomTabBar.swift")
-        // Unread DMs dot the Messages tab, not the Vault (Logen 2026-12-02).
+        // Unread DMs and groups dot the Messages tab, not the Vault (Logen
+        // 2026-12-02, groups 2026-12-06); the folded avatar shows either.
         XCTAssertTrue(bar.contains("private var vaultHasNews: Bool { relayManager.hasNewRelayActivity }"))
-        XCTAssertTrue(bar.contains("hasRedBadge: dmUnread.count > 0"))
+        XCTAssertTrue(bar.contains("hasRedBadge: messagesUnread"))
+        XCTAssertTrue(bar.contains("MessagesDot.isShown(dmUnread: dmUnread.count, groupUnread: groupUnread.any)"))
+        XCTAssertTrue(bar.contains("NewsDot(isShown: foldedHasNews"))
         XCTAssertTrue(bar.contains("VaultNewsDot.seen(relayManager.dmUnreadSeen, afterUnread: unread)"))
     }
 
