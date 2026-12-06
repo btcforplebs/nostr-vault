@@ -8,7 +8,6 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.Bitmap
 import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.RingtoneManager
@@ -19,9 +18,7 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
-import androidx.core.graphics.drawable.toBitmap
 import coil.ImageLoader
-import coil.request.ImageRequest
 import com.nostrvault.BuildConfig
 import com.nostrvault.MainActivity
 import com.nostrvault.R
@@ -642,7 +639,7 @@ class LocalNotificationService @Inject constructor(
         }
         val profile = nostr.profiles.value[pubkey]
         val left = budgetMs?.let { it - (System.currentTimeMillis() - start) } ?: AUTHOR_AVATAR_TIMEOUT_MS
-        if (left > 0) withTimeoutOrNull(left) { loadAvatar(profile?.pictureURL) }
+        if (left > 0) withTimeoutOrNull(left) { loadNotificationAvatar(context, imageLoader.get(), profile?.pictureURL) }
         return profile
     }
 
@@ -966,7 +963,7 @@ class LocalNotificationService @Inject constructor(
         // appears, reading only alpha, so it has to be ic_notification rather than
         // the full-colour launcher art; the large icon is the sender's profile
         // picture when we have one.
-        val largeIcon = loadAvatar(pictureUrl)
+        val largeIcon = loadNotificationAvatar(context, imageLoader.get(), pictureUrl)
         // Resolved after the avatar fetch: a sound picked meanwhile has
         // retired the channel that was current when this started.
         val channelId = if (filedPill) ensureFiledChannel() else ensureChannel()
@@ -1011,20 +1008,4 @@ class LocalNotificationService @Inject constructor(
         .setContentTitle(DM_TITLE_UNNAMED)
         .setCategory(NotificationCompat.CATEGORY_SOCIAL)
         .build()
-
-    /** Load the sender's avatar into a software bitmap via Coil; null on any failure. */
-    private suspend fun loadAvatar(url: String?): Bitmap? {
-        if (url.isNullOrBlank()) return null
-        return try {
-            val request = ImageRequest.Builder(context)
-                .data(url)
-                .allowHardware(false) // notifications need a software bitmap
-                .size(128)
-                .build()
-            imageLoader.get().execute(request).drawable?.toBitmap()
-        } catch (e: Exception) {
-            Log.w(TAG, "avatar load failed: ${e.message}")
-            null
-        }
-    }
 }
