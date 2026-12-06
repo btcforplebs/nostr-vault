@@ -1,5 +1,8 @@
 import Foundation
 import WebKit
+#if os(iOS)
+import UIKit
+#endif
 
 /// One in-app browser: its web view and what the chrome shows.
 ///
@@ -32,18 +35,51 @@ final class InAppBrowserModel: ObservableObject {
     /// False until the `.fips` block rules are in: no page loads before.
     @Published private(set) var ready = false
 
-    let webView: WKWebView
+    /// Made again after a background drop (iOS, `dropForBackground`).
+    @Published private(set) var webView: WKWebView
     /// Links the browser does not open (`nostr:`, `mailto:`…), handed back to the app.
     var onExternal: ((URL) -> Void)?
 
     private let handler: FipsSchemeHandler
-    private let navigation = InAppBrowserNavigation()
+    private let navigation: InAppBrowserNavigation
     private var observers: [NSKeyValueObservation] = []
     private var pending: URL?
     private var recovery = BrowserCrashRecovery()
+    /// The `.fips` block rules once compiled, for a web view made again.
+    private var rules: WKContentRuleList?
+    #if os(iOS)
+    /// The page dropped on background, opened again on return.
+    private var dropped: URL?
+    private var closed = false
+    private var appObservers: [NSObjectProtocol] = []
+    #endif
 
     init(url: URL, ingress: @escaping FipsSchemeHandler.Ingress = FipsSchemeHandler.live) {
-        handler = FipsSchemeHandler(ingress: ingress)
+        let handler = FipsSchemeHandler(ingress: ingress)
+        let navigation = InAppBrowserNavigation()
+        self.handler = handler
+        self.navigation = navigation
+        webView = Self.makeWebView(handler: handler, navigation: navigation)
+
+        handler.onStatus = { [weak self] status in self?.meshStatus = status }
+        navigation.onExternal = { [weak self] url in self?.onExternal?(url) }
+        navigation.onLeaveMesh = { [weak self] url in self?.leavingMesh = url }
+        navigation.onFailure = { [weak self] error in
+            self?.failure = (error as NSError).localizedDescription
+        }
+        navigation.onProcessGone = { [weak self] in self?.processGone() }
+        observe()
+        #if os(iOS)
+        observeApp()
+        #endif
+        pending = url
+        Task { await installRules() }
+    }
+
+    /// One web view: its own non-persistent store, the `nvfips://` handler,
+    /// the link scripts and the navigation rules. The `.fips` block rules
+    /// are added after (`installRules`), before any page loads.
+    private static func makeWebView(handler: FipsSchemeHandler, navigation: InAppBrowserNavigation) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
         config.setURLSchemeHandler(handler, forURLScheme: FipsURL.scheme)
@@ -54,7 +90,7 @@ final class InAppBrowserModel: ObservableObject {
         #if os(iOS)
         config.allowsInlineMediaPlayback = true
         #endif
-        webView = WKWebView(frame: .zero, configuration: config)
+        let webView = WKWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = navigation
         webView.uiDelegate = navigation
         webView.allowsBackForwardNavigationGestures = true
@@ -66,17 +102,7 @@ final class InAppBrowserModel: ObservableObject {
         #else
         webView.underPageBackgroundColor = .black
         #endif
-
-        handler.onStatus = { [weak self] status in self?.meshStatus = status }
-        navigation.onExternal = { [weak self] url in self?.onExternal?(url) }
-        navigation.onLeaveMesh = { [weak self] url in self?.leavingMesh = url }
-        navigation.onFailure = { [weak self] error in
-            self?.failure = (error as NSError).localizedDescription
-        }
-        navigation.onProcessGone = { [weak self] in self?.processGone() }
-        observe()
-        pending = url
-        Task { await installRules() }
+        return webView
     }
 
     private func installRules() async {
@@ -85,6 +111,7 @@ final class InAppBrowserModel: ObservableObject {
             failure = "The browser couldn't start safely."
             return
         }
+        self.rules = rules
         webView.configuration.userContentController.add(rules)
         ready = true
         if let pending {
@@ -221,5 +248,58 @@ final class InAppBrowserModel: ObservableObject {
     func close() {
         webView.stopLoading()
         observers.removeAll()
+        #if os(iOS)
+        closed = true
+        dropped = nil
+        appObservers.forEach(NotificationCenter.default.removeObserver)
+        appObservers.removeAll()
+        #endif
     }
+
+    #if os(iOS)
+    // MARK: - Background (LogePhone freeze, 2026-12-05)
+
+    /// A page left open behind the app kept its web content process: 697 MB
+    /// beside the app's 1.2 GB on LogePhone on 12-05, and 1.86 GB at that
+    /// day's 13:03Z jetsam, which pushed the whole phone out of memory. In
+    /// the background the web view is let go (its process with it) and the
+    /// page opens again, fresh, on return. A minimized page that plays
+    /// (WebAudioSession) stays: its sound is the point.
+    private func observeApp() {
+        let center = NotificationCenter.default
+        appObservers = [
+            center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.dropForBackground() }
+            },
+            center.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.reopenAfterBackground() }
+            },
+        ]
+    }
+
+    func dropForBackground() {
+        guard !closed, dropped == nil, WebAudioSession.shared.model !== self else { return }
+        guard let url = webView.url ?? pending ?? URL(string: address), url.scheme != "about" else { return }
+        dropped = url
+        pending = nil
+        let old = webView
+        old.stopLoading()
+        observers.removeAll()
+        old.navigationDelegate = nil
+        old.uiDelegate = nil
+        // A fresh view in its place (no page, no process until it loads);
+        // the old one goes when the browser screen lets it go.
+        webView = Self.makeWebView(handler: handler, navigation: navigation)
+        if let rules { webView.configuration.userContentController.add(rules) }
+        observe()
+        isLoading = false
+        progress = 0
+    }
+
+    func reopenAfterBackground() {
+        guard !closed, let url = dropped else { return }
+        dropped = nil
+        if ready { load(url) } else { pending = url }
+    }
+    #endif
 }

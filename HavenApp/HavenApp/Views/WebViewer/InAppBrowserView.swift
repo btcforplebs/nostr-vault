@@ -25,6 +25,8 @@ struct InAppBrowserView: View {
             progressBar
             ZStack {
                 BrowserWebView(webView: model.webView)
+                    // A web view made again after the background (InAppBrowserModel) is placed anew.
+                    .id(ObjectIdentifier(model.webView))
                     .ignoresSafeArea(.container, edges: .bottom)
                 if let failure = model.failure { failureCard(failure) }
             }
