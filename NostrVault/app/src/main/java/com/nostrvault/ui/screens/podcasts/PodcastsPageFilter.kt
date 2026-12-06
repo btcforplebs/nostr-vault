@@ -93,13 +93,15 @@ data class PodcastsPart<T>(val rows: List<T>, val total: Int) {
 /** Everything the Podcasts page draws, after search, in shelf order. Empty parts are hidden. */
 data class PodcastsPageContent(
     val follows: PodcastsPart<PodcastsFound>,
+    /** "Boosted by people you follow" ([PodcastBoostTiles]). */
+    val boosted: PodcastsPart<PodcastBoostTile> = PodcastsPart(emptyList(), 0),
     val people: List<PodcastPerson>,
     val tryNew: PodcastsPart<PodcastsFound>,
     val newEpisodes: PodcastsPart<PodcastEpisodeRef>,
     val myShows: List<PodcastsMyShow>,
 ) {
     /** Nothing found through your follows: shelves 1-3 are all empty. */
-    val discoveryEmpty: Boolean get() = follows.total == 0 && people.isEmpty() && tryNew.total == 0
+    val discoveryEmpty: Boolean get() = follows.total == 0 && boosted.total == 0 && people.isEmpty() && tryNew.total == 0
 
     /** True when nothing at all matched. */
     val isEmpty: Boolean get() = discoveryEmpty && myShows.isEmpty() && newEpisodes.total == 0
@@ -123,6 +125,7 @@ object PodcastsPageFilter {
     const val NEW_EPISODES_CAP = 5
     const val FOLLOWS_CAP = 12
     const val TRY_NEW_CAP = 12
+    const val BOOSTED_CAP = 12
 
     /** Every word of the query is in one of the fields, ignoring case. A blank query matches everything. */
     fun matches(query: String, fields: List<String?>): Boolean {
@@ -148,6 +151,7 @@ object PodcastsPageFilter {
         expanded: Set<String> = emptySet(),
         names: (String) -> String? = { null },
         skip: PodcastsPeopleSkip = PodcastsPeopleSkip(),
+        feedFailed: (String) -> Boolean = { false },
     ): PodcastsPageContent {
         // Discovered rows: Nostr shows then RSS feeds, each already ranked; feeds a publisher blocked are left out.
         val rows = found.shows.map { PodcastsFound.Nostr(it) } +
@@ -167,11 +171,34 @@ object PodcastsPageFilter {
 
         return PodcastsPageContent(
             follows = cap(web, FOLLOWS_CAP, Section.FOLLOWS in expanded),
+            boosted = cap(boosted(mine, found, feeds, query, names, feedFailed), BOOSTED_CAP, Section.BOOSTED in expanded),
             people = people,
             tryNew = cap(circle, TRY_NEW_CAP, Section.TRY_NEW in expanded),
             newEpisodes = cap(newEpisodes, NEW_EPISODES_CAP, Section.NEW_EPISODES in expanded),
             myShows = mine.filter { matches(query, listOf(it.title, it.author)) },
         )
+    }
+
+    /**
+     * Boosted rows as tiles, resolved against the feeds the page knows (your
+     * shows and shared feeds) and discovery's Nostr episodes; searched on the
+     * title, the boosters' words and names.
+     */
+    fun boosted(
+        mine: List<PodcastsMyShow>,
+        found: PodcastDiscoveryResult,
+        feeds: (String) -> PodcastFeed?,
+        query: String,
+        names: (String) -> String?,
+        feedFailed: (String) -> Boolean = { false },
+    ): List<PodcastBoostTile> {
+        if (found.boosted.isEmpty()) return emptyList()
+        val urls = mine.mapNotNull { (it.item as? PodcastSubscription.Feed)?.url } + found.feeds.map { it.url }
+        val byGuid = PodcastBoostTiles.feedsByGuid(urls, feeds)
+        val nostr = PodcastBoostTiles.nostrEpisodesByGuid(found.shows)
+        return found.boosted
+            .map { PodcastBoostTiles.tile(it, byGuid, nostr, feeds, feedFailed) }
+            .filter { t -> matches(query, listOf(t.title) + t.row.messages.map { it.text } + t.row.boosters.map(names)) }
     }
 
     /** Latest episodes across your shows, newest first, each once; matched on episode or show title. */
@@ -189,5 +216,6 @@ object PodcastsPageFilter {
         const val NEW_EPISODES = "new"
         const val FOLLOWS = "follows"
         const val TRY_NEW = "try"
+        const val BOOSTED = "boosted"
     }
 }

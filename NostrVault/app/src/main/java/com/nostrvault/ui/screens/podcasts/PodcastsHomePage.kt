@@ -40,7 +40,7 @@ import kotlinx.coroutines.withContext
 
 /**
  * The Podcasts tab's page in Music's shape (RESEARCH/NV_PODCASTS_MUSIC_STYLE_2026_12_01.md §2):
- * search, then shelves: Shared by your follows, Podcasters to follow (round
+ * search, then shelves: Shared by your follows, Boosted by people you follow, Podcasters to follow (round
  * people), New shows to try, New episodes, Your shows with the + tile. No
  * filter menu: the shelves are the order (Logen 2026-12-01). A lazy list, so
  * only shelves on screen are built and only their feeds are fetched.
@@ -63,7 +63,8 @@ fun PodcastsHomePage(model: PodcastsViewModel, listState: LazyListState, onOpenP
     LaunchedEffect(result) {
         model.loadProfiles(
             result.shows.flatMap { it.people.pubkeys + it.pubkey + it.hosts } +
-                result.feeds.flatMap { it.people.pubkeys },
+                result.feeds.flatMap { it.people.pubkeys } +
+                result.boosted.flatMap { it.boosters.take(1) },
         )
     }
     // Your shows load for their covers and New episodes, as the Subscribed list did.
@@ -82,7 +83,10 @@ fun PodcastsHomePage(model: PodcastsViewModel, listState: LazyListState, onOpenP
     }
     val content by produceState<PodcastsPageContent?>(null, mine, result, states, query, expanded, profiles) {
         value = withContext(Dispatchers.Default) {
-            PodcastsPageFilter.build(mine, result, feed, query, expanded, { profiles[it]?.bestName }, model.peopleSkip())
+            PodcastsPageFilter.build(
+                mine, result, feed, query, expanded, { profiles[it]?.bestName }, model.peopleSkip(),
+                feedFailed = { states[PodcastSubscription.feedKey(it)] is PodcastFeedLoader.State.Failed },
+            )
         }
     }
     val searching = query.isNotBlank()
@@ -96,6 +100,7 @@ fun PodcastsHomePage(model: PodcastsViewModel, listState: LazyListState, onOpenP
         item(key = "search") { PodcastsSearchField(query, PodcastsTabState::setQuery) }
         val c = content ?: return@LazyColumn
         showShelf("Shared by your follows", c.follows, PodcastsPageFilter.Section.FOLLOWS, expanded, PODCAST_SHELF_LEAD, model, profiles)
+        boostedShelf(c.boosted, expanded, model, profiles)
         if (c.people.isNotEmpty()) item(key = "people") {
             Column {
                 PodcastShelfHeader("Podcasters to follow", c.people.size, c.people.size, null, false)
