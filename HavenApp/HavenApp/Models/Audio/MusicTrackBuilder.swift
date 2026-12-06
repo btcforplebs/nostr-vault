@@ -19,22 +19,63 @@ enum MusicTrackBuilder {
         var genres: [String] = []
         /// Lyrics or notes.
         var notes: String = ""
+        /// Place on its album, from 1. Written as `track_number`.
+        var trackNumber: Int? = nil
     }
+
+    /// What the publish form sets. Everything else on a song is kept on edit.
+    struct Fields: Equatable, Sendable {
+        var title: String
+        var artist: String? = nil
+        var album: String? = nil
+        var image: String? = nil
+        var genres: [String] = []
+        var notes: String = ""
+        var trackNumber: Int? = nil
+    }
+
+    /// The tag names `Fields` writes. An edit replaces only these.
+    static let fieldTags: Set<String> = ["title", "artist", "album", "image", "t", "alt", "track_number"]
 
     static func newD() -> String { UUID().uuidString.lowercased() }
 
     static func song(_ s: Song) -> AudioEventTemplate {
-        var tags: [[String]] = [["d", s.d], ["title", s.title]]
-        if let a = s.artist, !a.isEmpty { tags.append(["artist", a]) }
-        if let a = s.album, !a.isEmpty { tags.append(["album", a]) }
-        if let i = s.image, !i.isEmpty { tags.append(["image", i]) }
-        if let url = s.audio.primary { tags.append(["url", url]) }
-        if !s.audio.imeta.isEmpty { tags.append(s.audio.imeta) }
-        for f in s.audio.fallbacks { tags.append(["fallback", f]) }
-        if let d = s.audio.duration { tags.append(["duration", String(d)]) }
-        for g in s.genres where !g.isEmpty { tags.append(["t", g.lowercased()]) }
-        let by = s.artist.flatMap { $0.isEmpty ? nil : " by \($0)" } ?? ""
-        tags.append(["alt", "Song: \(s.title)\(by)"])
+        var tags: [[String]] = [["d", s.d]]
+        var audioTags: [[String]] = []
+        if let url = s.audio.primary { audioTags.append(["url", url]) }
+        if !s.audio.imeta.isEmpty { audioTags.append(s.audio.imeta) }
+        for f in s.audio.fallbacks { audioTags.append(["fallback", f]) }
+        if let d = s.audio.duration { audioTags.append(["duration", String(d)]) }
+        let fields = Fields(title: s.title, artist: s.artist, album: s.album, image: s.image, genres: s.genres,
+                            notes: s.notes, trackNumber: s.trackNumber)
+        tags += fieldTagList(fields, keeping: audioTags)
         return AudioEventTemplate(kind: kind, content: s.notes, tags: tags)
+    }
+
+    /// An edit of a song already out: same `d` (so it replaces it), same
+    /// audio and any tags we don't write (another app's), new fields.
+    static func edited(tags original: [[String]], fields: Fields) -> AudioEventTemplate {
+        let kept = original.filter { tag in
+            guard let name = tag.first else { return false }
+            return !fieldTags.contains(name)
+        }
+        let d = kept.filter { $0.first == "d" }
+        let rest = kept.filter { $0.first != "d" }
+        return AudioEventTemplate(kind: kind, content: fields.notes, tags: d + fieldTagList(fields, keeping: rest))
+    }
+
+    /// title, artist, album, image, then `middle` (audio), then track
+    /// number, genres and alt: the order `song` has always written.
+    private static func fieldTagList(_ f: Fields, keeping middle: [[String]]) -> [[String]] {
+        var tags: [[String]] = [["title", f.title]]
+        if let a = f.artist, !a.isEmpty { tags.append(["artist", a]) }
+        if let a = f.album, !a.isEmpty { tags.append(["album", a]) }
+        if let i = f.image, !i.isEmpty { tags.append(["image", i]) }
+        tags += middle
+        if let n = f.trackNumber, n > 0 { tags.append(["track_number", String(n)]) }
+        for g in f.genres where !g.isEmpty { tags.append(["t", g.lowercased()]) }
+        let by = f.artist.flatMap { $0.isEmpty ? nil : " by \($0)" } ?? ""
+        tags.append(["alt", "Song: \(f.title)\(by)"])
+        return tags
     }
 }

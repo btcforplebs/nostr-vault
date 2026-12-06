@@ -90,7 +90,7 @@ extension FeedView {
         .feedTopBar(height: noteDetailSelection != nil ? PadTopBar.height : PadTopBar.phoneHeight) {
             feedLeadingBarItem
         } trailing: {
-            AudioTopBarGate(isAudioFeed: feedService.feedMode == .music) { feedTrailingBarItem }
+            feedTrailingBarItem
         }
         #endif
         .onAppear {

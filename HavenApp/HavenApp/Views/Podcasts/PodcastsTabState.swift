@@ -6,12 +6,10 @@ enum PodcastsPage: Hashable {
     case show(PodcastShowRef)
     case episode(PodcastEpisodeRef)
     case addFeed
-    /// Publishing (F4 P2-A): a new show, one of your shows, its editor and
-    /// a new episode for it. The String is the show's hex pubkey.
-    case newShow
+    /// One of your shows and its editor (F4 P2-A). The String is the show's
+    /// hex pubkey. New shows and episodes are made in the Audio sheet.
     case manageShow(String)
     case editShow(String)
-    case newEpisode(String)
 }
 
 /// The Podcasts tab's search, which shelves are expanded ("Show all"), and

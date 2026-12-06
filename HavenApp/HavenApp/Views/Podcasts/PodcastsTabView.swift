@@ -76,10 +76,8 @@ struct PodcastsTabView: View {
                     .accessibilityAddTraits(.isHeader)
                 PodcastAddFeedView()
             }
-        case .newShow: PodcastShowEditorView(editing: nil, onBack: tabs.back)
         case .editShow(let show): PodcastShowEditorView(editing: show, onBack: tabs.back)
         case .manageShow(let show): PodcastManageShowPage(show: show, onBack: tabs.back)
-        case .newEpisode(let show): PodcastNewEpisodeView(show: show, onBack: tabs.back)
         }
     }
 }

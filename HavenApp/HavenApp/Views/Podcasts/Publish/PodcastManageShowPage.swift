@@ -83,7 +83,7 @@ struct PodcastManageShowPage: View {
     private func actions(published: Bool) -> some View {
         HStack(spacing: 10) {
             if published {
-                Button { tabs.open(.newEpisode(show)) } label: { Label("New episode", systemImage: "plus") }
+                Button { AudioPublishSheetState.shared.open(.episode, show: show) } label: { Label("New episode", systemImage: "plus") }
                     .buttonStyle(.borderedProminent)
                     .disabled(!safe)
             }

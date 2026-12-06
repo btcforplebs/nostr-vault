@@ -154,7 +154,6 @@ struct MusicBrowserView: View {
             let artists = visible(listing.artists)
             let songs = visible(tracks)
             NostrMusicSection()
-            PublishSongButton()
             if !artists.isEmpty {
                 header("Artists you follow") { EmptyView() }
                 artistRow(artists)
