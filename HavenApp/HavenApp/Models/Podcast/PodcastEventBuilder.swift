@@ -87,10 +87,13 @@ enum PodcastEventBuilder {
         return AudioEventTemplate(kind: 0, content: String(data: data, encoding: .utf8) ?? "{}", tags: [])
     }
 
-    /// The show's NIP-65 list: the owner's write relays, so outbox readers
-    /// find the show.
+    /// The show's NIP-65 list: the owner's public write relays, so outbox
+    /// readers find the show. It goes through the same filter as the
+    /// account's own 10002 (wss only, no LAN, `.local` or `.ts.net` host),
+    /// so a public, show-signed event never names a home Vault.
     static func relayList(writeRelays: [String]) -> AudioEventTemplate {
-        AudioEventTemplate(kind: 10002, content: "", tags: unique(writeRelays).map { ["r", $0, "write"] })
+        let tags = HavenConfig.publicRelayListTags(ownRelays: [], read: [], write: writeRelays)
+        return AudioEventTemplate(kind: 10002, content: "", tags: tags)
     }
 
     /// The show's BUD-03 server list, so readers can find a dead link

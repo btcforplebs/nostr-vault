@@ -35,7 +35,7 @@ enum PodcastPublisher {
         let current = try await currentOwnerList(owner, nostr: nostr)
         let signer: ShowPublishFlow.Signer = ShowPublishFlow.isAsMe(show: showKey, owner: owner) ? .asMe : .ownKey
         let templates = ShowPublishFlow.showTemplates(show, signer: signer,
-                                                      writeRelays: ConfigService.shared.config.writeRelays,
+                                                      writeRelays: ConfigService.shared.config.showRelayListWriteRelays,
                                                       servers: servers)
         var sent: [NostrEvent] = []
         // One relay OK per show event before the show counts as out and
