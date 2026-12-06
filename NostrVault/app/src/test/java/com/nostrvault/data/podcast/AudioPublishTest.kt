@@ -1,0 +1,215 @@
+package com.nostrvault.data.podcast
+
+import com.nostrvault.data.audio.MusicTrackBuilder
+import com.nostrvault.data.model.WebGate
+import com.nostrvault.service.MirrorReply
+import com.nostrvault.service.audio.AudioPublishPlan
+import com.nostrvault.service.audio.AudioPublishPlan.Status
+import com.nostrvault.service.audio.NostrTrack
+import com.nostrvault.service.audio.PublishedAudio
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * F4 publish engine (design §1, P1-D): what we write, we read back with our own parsers, and the server rules. Same
+ * cases as Apple MediaLogicTests AudioPublishTests + ShowPublishAsMeTests.
+ */
+class AudioPublishTest {
+    private val owner = "1".repeat(64)
+    private val showKey = "4".repeat(64)
+    private val sha = "ab".repeat(32)
+    private val audio = PublishedAudio(
+        listOf("https://blossom.nostr.build/$sha.m4a", "https://blossom.primal.net/$sha.m4a"),
+        "audio/mp4", sha, 48_211_933, 3127,
+    )
+    private val show = PodcastEventBuilder.Show(
+        title = "Sand In The Streets", description = "Street music.", image = "https://img/a.jpg",
+        websites = listOf("https://site"), owner = owner, guid = "show-guid", categories = listOf("Music"), language = "en",
+    )
+
+    private fun ev(t: AudioEventTemplate, by: String, id: String, at: Long = 1_000) =
+        PodcastDiscoveryEvent(id, by, at, t.kind, t.tags, t.content)
+
+    // ── Round trips through our readers ──
+
+    @Test
+    fun showAndEpisodeRoundTripThroughDiscoveryWithAVerifiedHost() {
+        val episode = PodcastEventBuilder.Episode("Ep 3", "Third.", "# Notes", null, audio, 1_795_000_000, "ep-3")
+        val lists = PodcastEventBuilder.ownerLists(listOf(showKey))
+        assertEquals(listOf(10064, 10164), lists.map { it.kind })
+        val index = PodcastDiscoveryIndex()
+        index.ingest(listOf(
+            ev(PodcastEventBuilder.show(show), showKey, "s"),
+            ev(PodcastEventBuilder.episode(episode), showKey, "e"),
+            ev(lists[0], owner, "l"),
+        ))
+        // The owner is a follow: the verified host lifts the show in.
+        val r = index.result(PodcastGate(WebGate.Web(own = setOf("0".repeat(64)), web = setOf(owner))))
+        assertEquals(1, r.shows.size)
+        val s = r.shows[0]
+        assertEquals("Sand In The Streets", s.title)
+        assertEquals(listOf(owner), s.hosts)
+        val e = s.episodes[0]
+        assertEquals("Ep 3", e.title)
+        assertEquals(audio.urls[0], e.audioUrl)
+        assertEquals("audio/mp4", e.mimeType)
+        assertEquals(3127, e.duration)
+        assertEquals(1_795_000_000L, e.published)
+        assertEquals(listOf<PodcastId>(PodcastId.Episode("ep-3")), e.podcastIds)
+    }
+
+    @Test
+    fun anEditedEpisodeKeepsItsGuidAndReplacesTheOld() {
+        val ep = PodcastEventBuilder.Episode(title = "Typo", audio = audio, publishedAt = 1, guid = "ep-1")
+        val old = ev(PodcastEventBuilder.episode(ep), showKey, "a", 1)
+        val new = ev(PodcastEventBuilder.episode(ep.copy(title = "Fixed")), showKey, "b", 2)
+        assertEquals(listOf("Fixed"), PodcastNostrShowBuilder.show(showKey, listOf(old, new)).episodes.map { it.title })
+    }
+
+    @Test
+    fun songRoundTripsThroughNostrTrack() {
+        val song = MusicTrackBuilder.Song("song-1", "Gutter Bloom", "Logan", "Streets", "https://img/c.jpg", audio, listOf("Indie"))
+        val t = MusicTrackBuilder.song(song)
+        assertEquals(36787, t.kind)
+        val track = NostrTrack.parse(t.kind, "x", owner, 1, t.tags)!!
+        assertEquals("Gutter Bloom", track.title)
+        assertEquals("Logan", track.artist)
+        assertEquals("Streets", track.album)
+        assertEquals("song-1", track.d)
+        assertEquals(audio.urls[0], track.audioUrl)
+        assertEquals(listOf(audio.urls[1]), track.fallbacks)
+        assertEquals(3127, track.duration)
+        assertEquals("https://img/c.jpg", track.artworkUrl)
+        assertEquals(listOf("indie"), track.hashtags)
+    }
+
+    // ── Event shape ──
+
+    @Test
+    fun episodeCarriesEveryCopyAndAnImeta() {
+        val t = PodcastEventBuilder.episode(PodcastEventBuilder.Episode(title = "E", audio = audio, publishedAt = 5, guid = "g"))
+        assertEquals(audio.urls, t.tags.filter { it.first() == "audio" }.map { it[1] })
+        assertEquals(
+            listOf("imeta", "url ${audio.urls[0]}", "m audio/mp4", "x $sha", "size 48211933", "duration 3127", "fallback ${audio.urls[1]}"),
+            t.tags.first { it.first() == "imeta" },
+        )
+    }
+
+    @Test
+    fun showNamesTheOwnerAsHostAndKeepsItsGuid() {
+        val t = PodcastEventBuilder.show(show)
+        assertTrue(listOf("p", owner, "host") in t.tags)
+        assertTrue(listOf("i", "podcast:guid:show-guid") in t.tags)
+        assertTrue(listOf("k", "podcast:guid") in t.tags)
+        assertEquals("", t.content)
+    }
+
+    @Test
+    fun showProfileIsSortedJson() {
+        assertEquals(
+            """{"about":"Street music.","name":"Sand In The Streets","picture":"https://img/a.jpg","website":"https://site"}""",
+            PodcastEventBuilder.profile(show).content,
+        )
+    }
+
+    @Test
+    fun ownerListKeepsShowsAlreadyThere() {
+        assertEquals(listOf("7".repeat(64), showKey), PodcastEventBuilder.adding(showKey, listOf("7".repeat(64), showKey.uppercase())))
+    }
+
+    @Test
+    fun showServerListHasOnlyPublicServers() {
+        val t = PodcastEventBuilder.serverList(listOf(
+            "https://blossom.primal.net/", "fipsmesh://abc", "http://192.168.1.5:3355",
+            "https://mac.local", "https://100.101.1.2", "https://blossom.primal.net",
+        ))
+        assertEquals(listOf(listOf("server", "https://blossom.primal.net")), t.tags)
+    }
+
+    // ── Plan ──
+
+    @Test
+    fun onlyAPublicServerLetsTheEventOut() {
+        assertFalse(AudioPublishPlan.canPublish(mapOf("a" to Status.Failed("x"), "b" to Status.Sending)))
+        assertTrue(AudioPublishPlan.canPublish(mapOf("a" to Status.Failed("x"), "b" to Status.Done("https://b/x"))))
+        val rows = mapOf("a" to Status.Done("https://a/1"), "b" to Status.Failed("x"), "c" to Status.Done("https://c/1"))
+        assertEquals(listOf("https://c/1", "https://a/1"), AudioPublishPlan.hostedUrls(listOf("c", "b", "a"), rows))
+    }
+
+    @Test
+    fun vaultCapAndMime() {
+        assertNull(AudioPublishPlan.vaultSkip(AudioPublishPlan.VAULT_CAP))
+        assertNotNull(AudioPublishPlan.vaultSkip(AudioPublishPlan.VAULT_CAP + 1))
+        assertEquals("audio/mp4", AudioPublishPlan.mime(forExtension = "M4A"))
+        assertEquals("audio/mpeg", AudioPublishPlan.mime(forExtension = "mp3"))
+        assertNull(AudioPublishPlan.mime(forExtension = "mov"))
+        assertEquals("audio/mp4", AudioPublishPlan.mime("audio/x-m4a", "voice"))
+        assertNull(AudioPublishPlan.mime("video/mp4", "clip"))
+    }
+
+    @Test
+    fun mirrorAnswers() {
+        assertNull("200/201: read the descriptor", MirrorReply.forStatus(200))
+        assertEquals(MirrorReply.Unsupported, MirrorReply.forStatus(404))
+        assertEquals(MirrorReply.Unsupported, MirrorReply.forStatus(501))
+        assertEquals(MirrorReply.Refused(413), MirrorReply.forStatus(413))
+    }
+
+    // ── "Publish as me" (Logen 9f8514ac) ──
+
+    @Test
+    fun asMeSendsOnlyThe10154NeverTheOwnersProfileOrLists() {
+        val kinds = ShowPublishFlow.showTemplates(show, ShowPublishFlow.Signer.AS_ME, listOf("wss://r"), listOf("https://s.com")).map { it.kind }
+        assertEquals(listOf(PodcastDiscoveryKind.NATIVE_SHOW), kinds)
+        val all = ShowPublishFlow.showTemplates(show, ShowPublishFlow.Signer.OWN_KEY, listOf("wss://r"), listOf("https://s.com")).map { it.kind }
+        assertEquals(listOf(PodcastDiscoveryKind.NATIVE_SHOW, 0, 10002, 10063), all)
+    }
+
+    @Test
+    fun asMeIsTheDefaultOnlyWhileTheSlotIsFree() {
+        assertEquals(ShowPublishFlow.AsMeSlot.FREE, ShowPublishFlow.asMeSlot(false, 2))
+        assertEquals(ShowPublishFlow.AsMeSlot.TAKEN, ShowPublishFlow.asMeSlot(true, 1))
+        assertEquals(ShowPublishFlow.AsMeSlot.UNKNOWN, ShowPublishFlow.asMeSlot(false, 0))
+        assertEquals(ShowPublishFlow.Signer.AS_ME, ShowPublishFlow.defaultSigner(ShowPublishFlow.AsMeSlot.FREE))
+        assertEquals(ShowPublishFlow.Signer.OWN_KEY, ShowPublishFlow.defaultSigner(ShowPublishFlow.AsMeSlot.UNKNOWN))
+        assertNull(ShowPublishFlow.asMeBlocked(ShowPublishFlow.AsMeSlot.FREE))
+        assertNotNull(ShowPublishFlow.asMeBlocked(ShowPublishFlow.AsMeSlot.TAKEN))
+        assertTrue(ShowPublishFlow.isAsMe(owner.uppercase(), owner))
+        assertFalse(ShowPublishFlow.isAsMe("", ""))
+    }
+
+    @Test
+    fun ownerListNamesItselfSoTheHostClaimVerifies() {
+        val list = PodcastEventBuilder.ownerLists(PodcastEventBuilder.adding(owner, listOf("b".repeat(64))))
+        val lists = PodcastHostClaims.ownerLists(listOf(ev(list[0], owner, "1")))
+        val shows = PodcastHostClaims.listedShows(lists[owner])
+        assertTrue(owner in shows)
+        assertTrue("existing shows stay listed", "b".repeat(64) in shows)
+    }
+
+    // ── Screen rules ──
+
+    @Test
+    fun fieldsAndSteps() {
+        assertEquals(ShowPublishFlow.Step.KEEP_COPY, ShowPublishFlow.afterCreate(false))
+        assertEquals(ShowPublishFlow.Step.PUBLISHING, ShowPublishFlow.afterCreate(true))
+        assertNotNull(ShowPublishFlow.showProblem("  ", null, null))
+        assertNotNull(ShowPublishFlow.showProblem("X", "http://img/a.jpg", null))
+        assertNotNull(ShowPublishFlow.showProblem("X", null, "javascript:alert(1)"))
+        assertNull(ShowPublishFlow.showProblem("X", "https://img/a.jpg", "https://site"))
+        assertNull(ShowPublishFlow.showProblem("X", "", ""))
+        assertEquals("Give the episode a title.", ShowPublishFlow.episodeProblem("", true, true))
+        assertEquals("Pick an audio file.", ShowPublishFlow.episodeProblem("E", false, false))
+        assertNotNull(ShowPublishFlow.episodeProblem("E", true, false))
+        assertNull(ShowPublishFlow.episodeProblem("E", true, true))
+        assertEquals(listOf("b".repeat(64)), ShowPublishFlow.removing("A".repeat(64), listOf("a".repeat(64), "b".repeat(64))))
+        assertTrue(ShowPublishFlow.REMOVE_BODY.contains("can't take a key back"))
+        assertNull(ShowPublishFlow.theftLine(0, "X"))
+        assertTrue(ShowPublishFlow.theftLine(2, "X")!!.contains("2 events"))
+        assertEquals("kept", ShowPublishFlow.guid("kept"))
+    }
+}
