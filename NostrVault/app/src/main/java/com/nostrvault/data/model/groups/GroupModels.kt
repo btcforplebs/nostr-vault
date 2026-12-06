@@ -91,8 +91,11 @@ data class GroupMessage(
     }
 }
 
-/** One NIP-92 `imeta` tag of a message that names a photo or video: its link and whether it is a video. */
-data class GroupImeta(val url: String, val isVideo: Boolean) {
+/**
+ * One NIP-92 `imeta` tag of a message that names a photo or video: its link, whether it is a video, its
+ * width ÷ height from `dim` (null when absent or bad) and a video's poster (`image`, or the older `thumb`).
+ */
+data class GroupImeta(val url: String, val isVideo: Boolean, val ratio: Float? = null, val poster: String? = null) {
     companion object {
         private const val MAX = 20
 
@@ -108,15 +111,27 @@ data class GroupImeta(val url: String, val isVideo: Boolean) {
                 val mime = fields.firstOrNull { it.first == "m" }?.second?.lowercase() ?: return@mapNotNull null
                 val lower = url.lowercase()
                 if (!lower.startsWith("https://") && !lower.startsWith("http://")) return@mapNotNull null
+                val ratio = fields.firstOrNull { it.first == "dim" }?.second?.let(::dimRatio)
+                val poster = (fields.firstOrNull { it.first == "image" } ?: fields.firstOrNull { it.first == "thumb" })
+                    ?.second?.takeIf { it.lowercase().startsWith("https://") || it.lowercase().startsWith("http://") }
                 when {
-                    mime.startsWith("image/") -> GroupImeta(url, isVideo = false)
-                    mime.startsWith("video/") -> GroupImeta(url, isVideo = true)
+                    mime.startsWith("image/") -> GroupImeta(url, isVideo = false, ratio = ratio)
+                    mime.startsWith("video/") -> GroupImeta(url, isVideo = true, ratio = ratio, poster = poster)
                     else -> null
                 }
             }
             .distinctBy { it.url }
             .take(MAX)
             .toList()
+
+        /** `<w>x<h>` as width ÷ height, or null when either side is missing or not positive. */
+        internal fun dimRatio(dim: String): Float? {
+            val parts = dim.split('x', 'X')
+            if (parts.size != 2) return null
+            val w = parts[0].trim().toFloatOrNull() ?: return null
+            val h = parts[1].trim().toFloatOrNull() ?: return null
+            return if (w > 0f && h > 0f && w.isFinite() && h.isFinite()) w / h else null
+        }
     }
 }
 

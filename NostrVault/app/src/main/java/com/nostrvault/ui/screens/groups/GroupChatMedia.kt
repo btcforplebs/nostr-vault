@@ -27,6 +27,19 @@ internal object GroupChatMedia {
         return if (ext in VIDEO_EXTENSIONS) url else url.substringBefore('#') + "#.mp4"
     }
 
+    /** The ratio unknown media is drawn at until its first decode lands. */
+    const val PLACEHOLDER_RATIO = 4f / 3f
+
+    /**
+     * The width and height (dp) a bubble photo or video gets: its own shape ([ratio], width ÷ height), as wide as
+     * the bubble allows, and narrower when it would stand taller than [maxHeight], so it is never cropped.
+     */
+    fun boxSize(maxWidth: Float, maxHeight: Float, ratio: Float?): Pair<Float, Float> {
+        val r = ratio?.takeIf { it > 0f && it.isFinite() } ?: PLACEHOLDER_RATIO
+        val width = minOf(maxWidth, maxHeight * r)
+        return width to width / r
+    }
+
     /** Whose profiles this message needs: its sender (not you) and anyone it mentions. */
     fun profilesFor(message: GroupMessage): List<String> =
         ((if (message.isFromMe) emptyList() else listOf(message.senderPubkey)) +

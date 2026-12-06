@@ -406,7 +406,7 @@ private fun GroupBubble(
             }
             // A photo's or video's link draws as it (step 6, item 1: imeta counts too); the words stay below.
             val parts = remember(text, media) { GroupChatMedia.parts(text, media) }
-            GroupBubblePhotos(parts.images, Modifier.padding(bottom = 4.dp), videos = parts.videos)
+            GroupBubblePhotos(parts.images, Modifier.padding(bottom = 4.dp), videos = parts.videos, media = media)
             val bg = if (fromMe) Modifier.background(Brush.linearGradient(listOf(colors.primary, colors.primary.copy(alpha = 0.85f))), shape)
                 else Modifier.background(SecondaryGroupedBg, shape)
             // Known people's mentions are tappable names (MessageMentions). Long press: react or copy.

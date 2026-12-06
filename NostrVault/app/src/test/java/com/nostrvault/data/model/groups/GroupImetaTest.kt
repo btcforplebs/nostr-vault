@@ -15,7 +15,7 @@ class GroupImetaTest {
             listOf("imeta", "url https://b.example/aaa", "m image/jpeg"),
         )
         assertEquals(
-            listOf(GroupImeta("https://b.example/aaa", false), GroupImeta("https://b.example/bbb", true)),
+            listOf(GroupImeta("https://b.example/aaa", false, ratio = 1f), GroupImeta("https://b.example/bbb", true)),
             GroupImeta.list(tags),
         )
     }
@@ -25,5 +25,22 @@ class GroupImetaTest {
             listOf(listOf("h", "g1"), listOf("imeta", "url https://b.example/aaa", "m image/webp")), "https://b.example/aaa")
         val m = GroupMessage.from(e, GroupRef("wss://r.example", "g1"), "")!!
         assertEquals(listOf(GroupImeta("https://b.example/aaa", false)), m.media)
+    }
+
+    @Test fun readsDimAndPoster() {
+        val tags = listOf(
+            listOf("imeta", "url https://b.example/p", "m image/gif", "dim 480x270"),
+            listOf("imeta", "url https://b.example/v", "m video/mp4", "dim 1080X1920", "image https://b.example/poster.jpg"),
+            listOf("imeta", "url https://b.example/w", "m video/mp4", "dim 0x10", "thumb file:///etc/x"),
+        )
+        val list = GroupImeta.list(tags)
+        assertEquals(480f / 270f, list[0].ratio!!, 1e-4f)
+        assertEquals(null, list[0].poster)
+        assertEquals(1080f / 1920f, list[1].ratio!!, 1e-4f)
+        assertEquals("https://b.example/poster.jpg", list[1].poster)
+        assertEquals(null, list[2].ratio)
+        assertEquals(null, list[2].poster)
+        assertEquals(null, GroupImeta.dimRatio("abc"))
+        assertEquals(null, GroupImeta.dimRatio("10x"))
     }
 }
