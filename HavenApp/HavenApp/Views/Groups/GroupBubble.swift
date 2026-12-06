@@ -23,6 +23,8 @@ struct GroupBubble: View {
     var onDelete: (() -> Void)? = nil
     /// What its links are when their path doesn't say (imeta, or a probed bare Blossom link).
     var mediaTypes: [String: String] = [:]
+    /// Each link's width / height from its imeta `dim` (GroupMessage.mediaAspects).
+    var mediaAspects: [String: Double] = [:]
     /// Opens a photo or video in the media viewer; the second argument is all of the message's.
     var onOpenMedia: ((URL, [URL]) -> Void)? = nil
     var mediaZoom: Namespace.ID? = nil
@@ -79,22 +81,33 @@ struct GroupBubble: View {
                     .frame(maxWidth: side + 40, alignment: fromMe ? .trailing : .leading)
             }
             if split.images.count > 1 {
-                // Several photos: two across, as one block.
+                // Several photos: two across, as one block, cropped square; a tap opens the whole photo.
                 let cell = (side - 4) / 2
                 LazyVGrid(columns: [GridItem(.fixed(cell), spacing: 4), GridItem(.fixed(cell), spacing: 4)], spacing: 4) {
-                    ForEach(split.images, id: \.absoluteString) { url in photo(url, side: cell, all: all, corner: 8) }
+                    ForEach(split.images, id: \.absoluteString) { url in
+                        mediaButton(url, all: all, label: "Photo") {
+                            GroupMediaGridCell(url: url, side: cell, animates: animates(url))
+                                .clipShape(RoundedRectangle(cornerRadius: 8))
+                        }
+                    }
                 }
                 .frame(width: side)
             } else {
-                ForEach(split.images, id: \.absoluteString) { url in photo(url, side: side, all: all, corner: 14) }
+                // One photo or GIF: its own shape, the bubble's width.
+                ForEach(split.images, id: \.absoluteString) { url in
+                    mediaButton(url, all: all, label: animates(url) ? "GIF" : "Photo") {
+                        GroupMediaPhoto(url: url, width: wide, maxHeight: tall,
+                                        hint: ChatMediaTypes.aspect(of: url, in: mediaAspects), animates: animates(url))
+                            .clipShape(RoundedRectangle(cornerRadius: 14))
+                    }
+                }
             }
             ForEach(split.videos, id: \.absoluteString) { url in
-                Button { onOpenMedia?(url, all) } label: {
-                    DMVideoTile(url: url, size: side)
+                mediaButton(url, all: all, label: "Video") {
+                    GroupMediaVideo(url: url, width: wide, maxHeight: tall,
+                                    hint: ChatMediaTypes.aspect(of: url, in: mediaAspects))
                         .clipShape(RoundedRectangle(cornerRadius: 14))
                 }
-                .buttonStyle(.plain)
-                .mediaZoomSource(url, namespace: mediaZoom)
             }
             if !split.text.isEmpty || all.isEmpty {
                 Text(CleanMode.shown(MessageBubbleView.linked(split.text, fromMe: fromMe, names: mentionNames)))
@@ -127,16 +140,22 @@ struct GroupBubble: View {
         .opacity(state == nil ? 1 : 0.6)
     }
 
-    private func photo(_ url: URL, side: CGFloat, all: [URL], corner: CGFloat) -> some View {
-        Button { onOpenMedia?(url, all) } label: {
-            RetryableAsyncImage(url: url, contentMode: .fill, targetSize: CGSize(width: 600, height: 600))
-                .frame(width: side, height: side)
-                .clipShape(RoundedRectangle(cornerRadius: corner))
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .mediaZoomSource(url, namespace: mediaZoom)
-        .accessibilityLabel("Photo")
+    /// How wide a lone photo or video is drawn: the bubble's room, less the avatar.
+    private var wide: CGFloat { min(320, max(160, containerWidth * 0.75 - (fromMe ? 0 : 36))) }
+    /// The tallest a lone photo or video is drawn; a taller one narrows to keep its shape.
+    private var tall: CGFloat { min(440, wide * 4 / 3) }
+
+    private func animates(_ url: URL) -> Bool {
+        GroupMediaKind.animates(url, mime: mediaTypes[url.absoluteString] ?? mediaTypes[url.deletingPathExtension().absoluteString])
+    }
+
+    /// Opens the photo or video (with the message's others) in the media viewer.
+    private func mediaButton<Label: View>(_ url: URL, all: [URL], label: String,
+                                          @ViewBuilder content: () -> Label) -> some View {
+        Button { onOpenMedia?(url, all) } label: { content().contentShape(Rectangle()) }
+            .buttonStyle(.plain)
+            .mediaZoomSource(url, namespace: mediaZoom)
+            .accessibilityLabel(label)
     }
 
     @ViewBuilder

@@ -68,6 +68,8 @@ struct GroupMessage: Identifiable, Equatable {
     /// What its links are, from its `imeta` tags (url → MIME), so a photo or
     /// video shows even when its link has no extension (ChatMediaTypes).
     let mediaTypes: [String: String]
+    /// Each link's width / height, from its `imeta` `dim` (ChatMediaTypes.aspects).
+    let mediaAspects: [String: Double]
     /// The message this one replies to (GroupReply: a `q`, or an `e` marked reply).
     let replyTo: String?
 
@@ -83,6 +85,7 @@ struct GroupMessage: Identifiable, Equatable {
         createdAt = event.createdAt
         kind = event.kind
         mediaTypes = ChatMediaTypes.imeta(event.tags)
+        mediaAspects = ChatMediaTypes.aspects(event.tags)
         replyTo = GroupReply.parentId(event.tags)
         isFromMe = !me.isEmpty && event.pubkey == me.lowercased()
     }

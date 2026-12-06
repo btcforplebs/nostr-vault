@@ -1487,6 +1487,7 @@
 		771B44F2EC31F97382B25FD5 /* SharePortalCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 917B91A2C603813E27C76D21 /* SharePortalCard.swift */; };
 		772FB4A1BF5A9331EC697F3B /* HomeVaultLogic.swift in Sources */ = {isa = PBXBuildFile; fileRef = F4DFF0F3B08146C008FD0857 /* HomeVaultLogic.swift */; };
 		7752D4E4232FD60ED6D809BE /* VaultHandoffDecision.swift in Sources */ = {isa = PBXBuildFile; fileRef = 59C5CCF098D81BC670F5AD77 /* VaultHandoffDecision.swift */; };
+		77855339F9179E9A82733592 /* GroupMedia.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B0270E2873A582A87CC74C8 /* GroupMedia.swift */; };
 		77B0B3690B14A5102B5A66CA /* LocalTLSPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = C40FE00243820A6D15633BB8 /* LocalTLSPolicy.swift */; };
 		77EF823FB3FAEC4AF1A29BA7 /* MeshCopyV2.swift in Sources */ = {isa = PBXBuildFile; fileRef = 41CF6E91B459C440D659F195 /* MeshCopyV2.swift */; };
 		78034C2C5C2946CB1DA1D1CB /* GroupUnreadBadge.swift in Sources */ = {isa = PBXBuildFile; fileRef = DFC5FB9ECB1309C974511E1A /* GroupUnreadBadge.swift */; };
@@ -1773,6 +1774,7 @@
 		8F5A474B71C88E7CC52941EB /* HavenConfig+DMInbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F3F697CC1A3F0653BB6D0B3 /* HavenConfig+DMInbox.swift */; };
 		8F5ED58EB40D0601CFD82060 /* HoldToConfirmButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3A6344C6C038AF79FCEC23D /* HoldToConfirmButton.swift */; };
 		8F8199339D065CB5F1B0D40E /* FeedLayoutMode.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C7B0FCECC367D25BBB73718 /* FeedLayoutMode.swift */; };
+		8FACE47B2E73008CDFC9DA0F /* GroupMedia.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B0270E2873A582A87CC74C8 /* GroupMedia.swift */; };
 		8FADA0354E5907D4829F7FC1 /* LocalNetworkPermission.swift in Sources */ = {isa = PBXBuildFile; fileRef = ABAAD88CEF9ECC233DEED6B0 /* LocalNetworkPermission.swift */; };
 		8FB4AC11983C87F32165B037 /* FeedService+LocalRelayInjection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5101A381AFB18BEE714448F1 /* FeedService+LocalRelayInjection.swift */; };
 		8FB50D5263E4049584ECD74F /* RelayListsUnknownNote.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC1238A9F2169CDE24F84FE0 /* RelayListsUnknownNote.swift */; };
@@ -3687,6 +3689,7 @@
 		4AED9F5C683DD139EDE3D72F /* GlobeHops.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobeHops.swift; sourceTree = "<group>"; };
 		4AF8C3D95D50DEAAD88124DE /* ComposeNotePreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposeNotePreview.swift; sourceTree = "<group>"; };
 		4B0150629188CC97FBA6F669 /* QuietNavigationTitle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuietNavigationTitle.swift; sourceTree = "<group>"; };
+		4B0270E2873A582A87CC74C8 /* GroupMedia.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroupMedia.swift; sourceTree = "<group>"; };
 		4B18E40719FE3CAA3BFDDB0F /* LiveNoteCleanup+Lookup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "LiveNoteCleanup+Lookup.swift"; sourceTree = "<group>"; };
 		4B1F1E6C41B17F799F474FFD /* GroupRef.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroupRef.swift; sourceTree = "<group>"; };
 		4B5A4A8F28D8FA1A5E59F7EC /* Confident.mp3 */ = {isa = PBXFileReference; lastKnownFileType = audio.mp3; path = Confident.mp3; sourceTree = "<group>"; };
@@ -7056,6 +7059,7 @@
 				F2D7C54CF33EA42BA75DDE99 /* GroupInfoView.swift */,
 				B19C49F1DF332B5453C32452 /* GroupInviteSheet.swift */,
 				7CD691383C272B4A7791DAF6 /* GroupJoinSheet.swift */,
+				4B0270E2873A582A87CC74C8 /* GroupMedia.swift */,
 				66C0D42C6468F7C3527A25DD /* GroupMediaSender.swift */,
 				5EC9C059085BF6331158E5F1 /* GroupPresenceStrip.swift */,
 				64BE06DBC13168BDBA0A0C17 /* GroupPreviewPresenter.swift */,
@@ -8011,6 +8015,7 @@
 				C5AC0AFA492C6166A58D8358 /* GroupLink.swift in Sources */,
 				98AFAE2E365564F8E844CBB2 /* GroupList10009.swift in Sources */,
 				F44CDC074507FF9601403A04 /* GroupListStore.swift in Sources */,
+				8FACE47B2E73008CDFC9DA0F /* GroupMedia.swift in Sources */,
 				10541C55617E9FBB3A983706 /* GroupMediaSender.swift in Sources */,
 				A086E708D1B26FC95277CDB9 /* GroupModels.swift in Sources */,
 				30B6B7CDEF60BD3EAE44F44B /* GroupPhoto.swift in Sources */,
@@ -9612,6 +9617,7 @@
 				068C45AC274B8048A48B7403 /* GroupLink.swift in Sources */,
 				E351A9525738F5E807579903 /* GroupList10009.swift in Sources */,
 				963CBA6599D27BCCDC413A9D /* GroupListStore.swift in Sources */,
+				77855339F9179E9A82733592 /* GroupMedia.swift in Sources */,
 				515BF3C0F63E4E65E269AAE1 /* GroupMediaSender.swift in Sources */,
 				DFAD311ED2D7C6C543A2641D /* GroupModels.swift in Sources */,
 				F96E8973F6591A5E9A03770F /* GroupPhoto.swift in Sources */,

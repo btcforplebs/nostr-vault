@@ -216,7 +216,7 @@ struct GroupChatView: View {
                         onReact: { pick in Task { if let why = await groups.react(pick, to: m, in: ref) { sendError = why } } },
                         onUnreact: { r in Task { if let why = await groups.removeReaction(r.id, in: ref) { sendError = why } } },
                         onDelete: groups.isAdmin(ref) && groups.canSign ? { deleting = m } : nil,
-                        mediaTypes: mediaTypes(m), onOpenMedia: openMedia, mediaZoom: mediaZoom,
+                        mediaTypes: mediaTypes(m), mediaAspects: m.mediaAspects, onOpenMedia: openMedia, mediaZoom: mediaZoom,
                         onReply: groups.canSign ? { replyingTo = m } : nil,
                         quote: quote(for: m),
                         onQuote: parent(of: m).map { p in { withAnimation(Motion.scrollJump) { proxy.scrollTo(p.id, anchor: .center) } } })

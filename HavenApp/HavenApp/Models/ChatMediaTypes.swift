@@ -20,6 +20,49 @@ enum ChatMediaTypes {
         return out
     }
 
+    /// url → width / height, from every `imeta` tag with a usable `dim`
+    /// (`1920x1080`), so a chat photo or video is drawn at its own shape
+    /// before it has loaded.
+    static func aspects(_ tags: [[String]]) -> [String: Double] {
+        var out: [String: Double] = [:]
+        for tag in tags where tag.first == "imeta" {
+            var url: String?
+            var ratio: Double?
+            for field in tag.dropFirst() {
+                if field.hasPrefix("url ") { url = String(field.dropFirst(4)).trimmingCharacters(in: .whitespaces) }
+                if field.hasPrefix("dim ") {
+                    ratio = MediaMosaicLayout.aspect(fromDim: String(field.dropFirst(4)).trimmingCharacters(in: .whitespaces))
+                }
+            }
+            if let url, let ratio, !url.isEmpty { out[url] = ratio }
+        }
+        return out
+    }
+
+    /// The aspect `aspects` gave for a link as it is shown: a bare blob link
+    /// is shown with the type's extension added (`displayURL`), so the tag's
+    /// url is the shown one without it.
+    static func aspect(of url: URL, in aspects: [String: Double]) -> Double? {
+        if let ratio = aspects[url.absoluteString] { return ratio }
+        let bare = url.deletingPathExtension()
+        return isBareBlobLink(bare) ? aspects[bare.absoluteString] : nil
+    }
+
+    /// The size a lone photo or video is drawn at in a chat bubble: `width`
+    /// wide at its own shape, no crop. A tall one is held to `maxHeight` and
+    /// narrowed to keep its shape; a very wide one keeps `minHeight` and is
+    /// letterboxed. Unknown shape (not loaded, no `dim`): a square.
+    static func bubbleSize(aspect: Double?, width: Double, maxHeight: Double, minHeight: Double = 80) -> (width: Double, height: Double) {
+        guard let aspect, aspect > 0, aspect.isFinite, width > 0 else { return (width, min(width, maxHeight)) }
+        var w = width
+        var h = width / aspect
+        if h > maxHeight {
+            h = maxHeight
+            w = h * aspect
+        }
+        return (w, max(h, minHeight))
+    }
+
     /// A Blossom blob link with no extension: http(s), last path part a
     /// 64-character hex sha256. Its type can only be learnt from the server.
     static func isBareBlobLink(_ url: URL) -> Bool {
