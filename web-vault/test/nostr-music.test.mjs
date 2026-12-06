@@ -92,3 +92,23 @@ test("the profile Music tab shows only with songs, and is not a note tab", async
   assert.ok(!visibleTabs([], [], false, []).some(t => t.id === "music"))
   assert.ok(!isNoteTab("music"))
 })
+
+// gruuv fit (RESEARCH NV_GRUUV_FIT_2026_12_05): soft deletes and album track order.
+test("a soft-deleted song is gone, even when an older live copy is on another relay", () => {
+  const live = parseSong(ev(blossom, { created_at: 100, id: "a" }))
+  const gone = parseSong(ev([...blossom, ["deleted"]], { created_at: 200, id: "b" }))
+  assert.equal(gone.deleted, true)
+  assert.deepEqual(latestSongs([live, gone]), [])
+  assert.deepEqual(latestSongs([gone, live]), [])
+  assert.equal(latestSongs([live]).length, 1)
+})
+
+test("an album plays in track_number order, kept where its newest song falls", () => {
+  const song = (d, n, at, album = "Kid A", extra = []) =>
+    parseSong(ev([["d", d], ["title", d], ["url", `https://e.com/${d}.mp3`], ["album", album], ["track_number", n], ...extra], { created_at: at, id: d }))
+  const lone = parseSong(ev([["d", "solo"], ["title", "solo"], ["url", "https://e.com/s.mp3"]], { created_at: 150, id: "solo" }))
+  const songs = [song("t3", "3", 300), song("t1", "1/10", 100), song("t2", "2", 200), lone, song("d2t1", "1", 50, "Kid A", [["disc_number", "2"]])]
+  assert.deepEqual(latestSongs(songs).map(s => s.d), ["t1", "t2", "t3", "d2t1", "solo"])
+  assert.equal(song("x", "07/12", 1).trackNumber, 7)
+  assert.equal(song("y", "0", 1).trackNumber, null)
+})
