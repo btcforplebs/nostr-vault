@@ -34,15 +34,19 @@ class PlayerPodcastTest {
         assertNull(podcast.podcaster("nsec1qqqq"))
     }
 
+    /** Tron M1 (F4 review): a Nostr show pays its verified host, never the show key, whose kind 0 a leaked key could edit. */
     @Test
-    fun nostrShowPaysItsOwnKey() {
+    fun nostrShowPaysItsVerifiedHostNotItsOwnKey() {
         val key = "ab".repeat(32)
+        val host = "cd".repeat(32)
         val podcast = PlayerPodcast(PodcastShowRef.Nostr(key.uppercase()), episode, null)
-        val who = podcast.podcaster(npub)!!
-        assertEquals("the show's key, whatever a feed says", key, who.pubkey)
+        assertNull("no verified host: nobody, whatever a feed says", podcast.podcaster(npub))
+        assertNull("the show key itself never", podcast.podcaster(null, listOf(key)))
+        val who = podcast.podcaster(npub, listOf(key, host.uppercase()))!!
+        assertEquals(host, who.pubkey)
         assertFalse(who.linkedByFeed)
         assertNull(podcast.feedUrl)
-        assertNull(PlayerPodcast(PodcastShowRef.Nostr("not-a-key"), null, null).podcaster(null))
+        assertNull(PlayerPodcast(PodcastShowRef.Nostr("not-a-key"), null, null).podcaster(null, listOf("not-a-key")))
     }
 
     @Test

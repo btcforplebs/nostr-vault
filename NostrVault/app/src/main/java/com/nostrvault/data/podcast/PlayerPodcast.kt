@@ -22,7 +22,8 @@ data class PlayerPodcast(
     val feedUrl: String? get() = (show as? PodcastShowRef.Feed)?.url
 
     /** Who the player's zap pays, if anyone (see [PodcasterZap.podcaster]). */
-    fun podcaster(linkedNpub: String?): PlayerPodcaster? = PodcasterZap.podcaster(show, linkedNpub)
+    fun podcaster(linkedNpub: String?, verifiedHosts: List<String> = emptyList()): PlayerPodcaster? =
+        PodcasterZap.podcaster(show, linkedNpub, verifiedHosts)
 
     companion object {
         fun of(episode: PodcastEpisodeRef) = PlayerPodcast(episode.show, episode.podcastId, episode.link)
@@ -37,12 +38,20 @@ object PodcasterZap {
     /**
      * - an RSS show: the npub its feed names, checksum-checked. Anyone can put
      *   any npub in their own feed, so it is "linked by the feed", never verified (design §2);
-     * - a Nostr show: the key that signs its episodes, which is the show.
+     * - a Nostr show: its first **verified** host (their own 10064/10164 lists the show, [DiscoveredNostrShow.hosts]).
+     *   Never the show key itself: its kind 0 `lud16` is show-signed, so a leaked show key could redirect every zap
+     *   (Tron M1, F4).
      */
-    fun podcaster(show: PodcastShowRef, linkedNpub: String?): PlayerPodcaster? = when (show) {
-        is PodcastShowRef.Feed -> AudioZapRecipient.podcasterHex(linkedNpub)?.let { PlayerPodcaster(it, linkedByFeed = true) }
-        is PodcastShowRef.Nostr -> show.pubkey.lowercase().takeIf(PodcastDiscoveryIndex::isHexKey)?.let { PlayerPodcaster(it, linkedByFeed = false) }
-    }
+    fun podcaster(show: PodcastShowRef, linkedNpub: String?, verifiedHosts: List<String> = emptyList()): PlayerPodcaster? =
+        when (show) {
+            is PodcastShowRef.Feed -> AudioZapRecipient.podcasterHex(linkedNpub)?.let { PlayerPodcaster(it, linkedByFeed = true) }
+            is PodcastShowRef.Nostr -> {
+                val showKey = show.pubkey.lowercase()
+                verifiedHosts.map { it.lowercase() }
+                    .firstOrNull { it != showKey && PodcastDiscoveryIndex.isHexKey(it) }
+                    ?.let { PlayerPodcaster(it, linkedByFeed = false) }
+            }
+        }
 
     /** The show's NIP-73 ID for its comments, likes and zaps: the feed's GUID, else the namespace's from its URL. */
     fun showId(feed: PodcastFeed, feedUrl: String): PodcastId = feed.id ?: PodcastId.Show(PodcastId.feedGuid(feedUrl))
