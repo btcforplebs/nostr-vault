@@ -98,6 +98,8 @@
 .music-tile img.round, .music-art.round, .music-hero img.round { border-radius: 50%; }
 .music-tile-title { font: 600 13px/1.3 var(--font); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .music-tracks { list-style: none; margin: 0; padding: 0 var(--gutter); display: grid; gap: 2px; }
+.nostr-playlists { list-style: none; margin: 0; padding: 0 var(--gutter); display: grid; gap: 2px; }
+.nostr-playlists .music-tracks { padding: 0 0 8px 12px; }
 .music-track { width: 100%; display: flex; align-items: center; gap: 10px; padding: 6px; border-radius: 8px; background: none; border: 0;
   color: var(--text); text-align: left; cursor: pointer; }
 .music-track:hover { background: var(--s1); }
