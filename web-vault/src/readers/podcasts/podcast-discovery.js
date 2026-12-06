@@ -4,7 +4,8 @@
 // podcast-discovery-index.js; this only asks relays.
 //
 // Relays, following the feed's rule (no relay the owner did not pick or a follow did not list, Logen 2026-11-08):
-// - follows: your read relays plus each follow's NIP-65 write relays, through the feed's outbox planner;
+// - follows: your read relays plus each follow's NIP-65 write relays, through the feed's outbox planner (their lists,
+//   podcast notes, and the zap receipts that name them as booster with `#P`);
 // - Hop 2: your read relays with no author filter, kept only when the gate judges the signer inside or one hop out;
 // - NIP-F4 shows someone listed: their own 10154 + 54, from your read relays and their write relays;
 // - hosts a show names: their own 10064 + 10164 (podcast-host-claims.js), from your read relays and their write relays.
@@ -14,6 +15,7 @@ import { followOutboxes } from "../../net/relay-suggestions.js"
 import { pool, uniq } from "../../net/pool.js"
 import { discoveryResult, hostsToCheck, ingest, KIND, LIST_KINDS, newIndex } from "./podcast-discovery-index.js"
 import { OWNER_LIST_KINDS } from "./podcast-host-claims.js"
+import { BOOST_WINDOW_S } from "./podcast-boosts.js"
 
 /** Authors per filter: relays commonly cap a filter near 1,000 keys. */
 export const AUTHOR_CHUNK = 400
@@ -21,7 +23,7 @@ const MAX_WAIT_MS = 8000
 export const PODCAST_TAG_KINDS = ["podcast:item:guid", "podcast:guid"]
 
 /** The first round of asks: [{ relays, filter }]. `outbox`: outboxPlan's Map url -> [pubkey]. */
-export function firstRound(follows, readRelays, outbox) {
+export function firstRound(follows, readRelays, outbox, now = Math.floor(Date.now() / 1000)) {
   const jobs = []
   const forAuthors = (authors, relays) => {
     if (!relays.length) return
@@ -29,6 +31,8 @@ export function firstRound(follows, readRelays, outbox) {
       const chunk = authors.slice(i, i + AUTHOR_CHUNK)
       jobs.push({ relays, filter: { kinds: LIST_KINDS, authors: chunk, limit: 500 } })
       jobs.push({ relays, filter: { kinds: [KIND.note], authors: chunk, "#k": PODCAST_TAG_KINDS, limit: 500 } })
+      // Their boosts: Fountain writes the receipt to the booster's own relays (podcast-boosts.js).
+      jobs.push({ relays, filter: { kinds: [KIND.receipt], "#P": chunk, "#k": PODCAST_TAG_KINDS, since: now - BOOST_WINDOW_S, limit: 500 } })
     }
   }
   forAuthors(follows, readRelays)

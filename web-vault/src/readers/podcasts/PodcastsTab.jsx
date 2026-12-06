@@ -50,7 +50,8 @@ export function PodcastsTab({ ctx }) {
             <input type="search" class="music-search" value={query} onInput={e => setQuery(e.currentTarget.value)} placeholder="Search your shows and shows people share"
               aria-label="Search your shows and shows people share" enterkeyhint="search" autocapitalize="off" autocorrect="off" spellcheck={false} />
           </div>
-          <PodcastDiscoverySections ctx={ctx} discovery={discovery} query={query} onOpenShow={openShow} />
+          <PodcastDiscoverySections ctx={ctx} discovery={discovery} query={query} onOpenShow={openShow} onOpenEpisode={openEpisode}
+            myFeeds={subs.rows.filter(r => r.ref.type === "feed").map(r => r.ref.url)} />
           <PodcastNewEpisodes episodes={episodes} open={allNew} searching={searching} onToggle={() => setAllNew(!allNew)} onOpenEpisode={openEpisode} />
           <PodcastMyShows s={subs.s} rows={mine} searching={searching} readOnly={readOnly} onOpenShow={openShow} onAdd={openAdd} />
         </>}

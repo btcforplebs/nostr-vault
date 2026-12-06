@@ -6,7 +6,8 @@ import { useBlocks } from "../../components/useBlocks.js"
 import { useGateWeb } from "../../components/useGateWeb.js"
 import { DEFAULT_RELAYS } from "../../net/pool.js"
 import { discoverPodcasts } from "./podcast-discovery.js"
-import { discoveryResult } from "./podcast-discovery-index.js"
+import { discoveryResult, KIND } from "./podcast-discovery-index.js"
+import { boostedRows } from "./podcast-boosts.js"
 
 export const STALE_AFTER_MS = 15 * 60_000
 let held = null // { key, at, index: Promise }
@@ -32,7 +33,14 @@ export function usePodcastDiscovery(ctx) {
     return () => { live = false }
   }, [key, tick])
   const result = useMemo(() => (index ? discoveryResult(index, gate) : null), [index, gate])
-  return { result, loading: !index, refresh: () => setTick(t => t + 1), gate }
+  const boosted = useMemo(() => (index ? boostedFrom(index, follows, gate) : []), [index, gate, key])
+  return { result, boosted, loading: !index, refresh: () => setTick(t => t + 1), gate }
+}
+
+/** "Boosted by people you follow" from what discovery already holds (podcast-boosts.js). */
+export function boostedFrom(index, follows, gate, now) {
+  const notes = [...index.others.values()].filter(e => e.kind === KIND.note)
+  return boostedRows({ receipts: [...(index.receipts?.values() ?? [])], notes, follows, gate, now })
 }
 
 /** For tests: forget the held discovery. */
