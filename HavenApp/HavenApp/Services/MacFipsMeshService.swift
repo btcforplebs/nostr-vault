@@ -24,6 +24,8 @@ final class MacFipsMeshService: ObservableObject {
         var address: String?
         /// Npubs the engine is connected to now: My Devices' in-reach dots.
         var peers: [String]?
+        /// Npubs reached end to end through a seed (no direct link).
+        var sessions: [String]?
     }
 
     @Published private(set) var status: Status?
@@ -54,6 +56,13 @@ final class MacFipsMeshService: ObservableObject {
     nonisolated private static let ownNpubKey = "fipsMesh.macOwnNpub"
 
     var running: Bool { status?.running == true }
+
+    /// Npubs on the mesh now, directly or through a seed, as the iPhone's
+    /// `reachedNpubs`. Empty while the engine is not running.
+    var reachedNpubs: Set<String> {
+        guard let s = status, s.running else { return [] }
+        return Set((s.peers ?? []) + (s.sessions ?? []))
+    }
 
     /// Reads (or creates) the mesh key off the main thread, for the page.
     func loadOwnNpub() {

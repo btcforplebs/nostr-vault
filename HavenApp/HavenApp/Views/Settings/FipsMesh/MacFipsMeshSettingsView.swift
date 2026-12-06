@@ -84,7 +84,7 @@ struct MacFipsMeshSettingsView: View {
 
     /// Who the engine is connected to now; empty while it is not running.
     private var peers: Set<String> {
-        mesh.running ? Set(mesh.status?.peers ?? []) : []
+        mesh.reachedNpubs
     }
 
     // MARK: 2 This Device
@@ -217,10 +217,9 @@ struct MacFipsMeshSettingsView: View {
 
     // MARK: 4 Sync
 
-    // No sync status here: the Mac stays silent about sync (Logen, 3.3.0).
     private var syncSection: some View {
         Section {
-            Text("Your phones sync with this Mac. Check sync from Mesh on the phone.")
+            Text("Your phones sync with this Mac when it's in reach. Sync status and Sync now are in Settings › Your Devices.")
                 .font(.appCaption)
                 .foregroundColor(.secondary)
             // The iPhone's twin is in FipsMeshShareSection (was a "Photos go to" picker).

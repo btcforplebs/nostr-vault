@@ -150,7 +150,8 @@ struct YourDevicesSettingsView: View {
                         .foregroundColor(.secondary)
                 }
                 ForEach(devices) { device in
-                    YourDeviceCard(device: device, status: device.role.label, isPublicOnWeb: publicOnWeb.contains(device.npub))
+                    YourDeviceCard(device: device, status: YourDevicesLogic.statusLine(device, peers: peers),
+                                   isPublicOnWeb: publicOnWeb.contains(device.npub))
                 }
                 Button(action: connect) {
                     Label("Connect a phone", systemImage: "qrcode")
@@ -160,11 +161,21 @@ struct YourDevicesSettingsView: View {
             } footer: {
                 Text(Self.connectFooter + " Rename or remove a device under Mesh, below.")
             }
-            // No sync status on the Mac: it stays silent about sync (Logen, 3.3.0).
+            // The iPhone's Sync status and Sync now (Logen 2026-12-06, was
+            // silent since 3.3.0): the devices this Mac copied from.
+            MeshSyncStatusSection(devices: devices)
         }
         .warmFormBackground()
         .groupedFormStyleCompat()
-        .onAppear { mesh.loadOwnNpub() }
+        .onAppear {
+            mesh.loadOwnNpub()
+            mesh.refresh()
+        }
+    }
+
+    /// In reach now, while the engine runs; nil (role only) while it is off.
+    private var peers: Set<String>? {
+        mesh.running ? mesh.reachedNpubs : nil
     }
     #endif
 }
