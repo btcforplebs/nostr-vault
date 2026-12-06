@@ -230,4 +230,11 @@ class ShowKeyRulesTest {
         val kept = ShowKeyRules.newestPerDTag(events) { it.second to it.third }.map { it.first }.toSet()
         assertEquals(setOf("new", "b"), kept)
     }
+
+    @Test
+    fun restoreTriesEveryCopyNewestFirst() {
+        val d1 = ShowKeyRules.backupDTag(show)
+        val events = listOf(Triple("old", d1, 1L), Triple("new", d1, 5L), Triple("mid", d1, 3L))
+        assertEquals(listOf(listOf("new", "mid", "old")), ShowKeyRules.newestFirstPerDTag(events) { it.second to it.third }.map { g -> g.map { it.first } })
+    }
 }

@@ -12,6 +12,11 @@ sealed class PodcastsPage {
     data class Episode(val episode: PodcastEpisodeRef) : PodcastsPage()
     /** "Add RSS link", opened from the + tile in Your shows. */
     data object AddFeed : PodcastsPage()
+    /** Publishing (F4 P2-D): a new show, one of your shows, its editor and a new episode. The String is the show's hex pubkey. */
+    data object NewShow : PodcastsPage()
+    data class ManageShow(val show: String) : PodcastsPage()
+    data class EditShow(val show: String) : PodcastsPage()
+    data class NewEpisode(val show: String) : PodcastsPage()
 }
 
 /**

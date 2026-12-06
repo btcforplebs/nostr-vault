@@ -119,6 +119,8 @@ fun PodcastsHomePage(model: PodcastsViewModel, listState: LazyListState, onOpenP
                 }
             }
         }
+        // Your own shows on Nostr (F4 P2-D).
+        item(key = "published") { com.nostrvault.ui.screens.podcasts.publish.PodcastPublishedShowsSection(searching) }
         when {
             searching && c.isEmpty -> item(key = "no-match") {
                 Text("Nothing here matches “${query.trim()}”.", color = SecondaryText, fontSize = 14.sp, modifier = Modifier.fillMaxWidth())

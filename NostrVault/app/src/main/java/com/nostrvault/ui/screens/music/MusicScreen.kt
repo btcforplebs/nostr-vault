@@ -327,6 +327,7 @@ fun MusicScreen(actions: MusicActions, contentPadding: PaddingValues) {
                         item(key = "nostr-follows") {
                             com.nostrvault.ui.screens.audio.NostrMusicSection(actions, shownTrending.map { it.id.lowercase() }.toSet())
                         }
+                        item(key = "publish-song") { com.nostrvault.ui.screens.audio.publish.PublishSongButton() }
                         if (shownRecents.isNotEmpty()) item(key = "your-artists") {
                             ArtistRow("Your artists", shownRecents)
                         }
@@ -353,6 +354,7 @@ fun MusicScreen(actions: MusicActions, contentPadding: PaddingValues) {
                         item(key = "nostr-follows") {
                             com.nostrvault.ui.screens.audio.NostrMusicSection(actions, shownTrending.map { it.id.lowercase() }.toSet())
                         }
+                        item(key = "publish-song") { com.nostrvault.ui.screens.audio.publish.PublishSongButton() }
                         if (shownFollowed.isNotEmpty()) item(key = "followed-artists") {
                             ArtistRow("Artists you follow", shownFollowed)
                         }
