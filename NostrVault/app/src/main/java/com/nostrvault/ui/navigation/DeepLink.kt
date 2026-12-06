@@ -241,6 +241,10 @@ object DeepLinkRouter {
             "giftwrap" -> eventId?.takeIf { isHex64(it) }?.let(peerOf)?.takeIf { isHex64(it) || isRoomId(it) }
                 ?.let { DeepLinkTarget(Screen.DMThread.createRoute(it), account) }
                 ?: DeepLinkTarget(Screen.DMInbox.route, account)
+            // A group chat message opens that group, over Messages (Logen 283d8461).
+            com.nostrvault.service.groups.GroupMessageAlerts.TYPE ->
+                com.nostrvault.service.groups.GroupMessageAlerts.decode(author)
+                    ?.let { DeepLinkTarget(Screen.GroupChat.createRoute(it), account, overTab = Screen.DMInbox.route) }
             // A post-related notification opens the post at once, from the
             // copy it carried, as on iOS. Without a copy a mention or reply
             // still opens by id. The Relay tab route is left for what has no

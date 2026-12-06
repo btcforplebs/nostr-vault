@@ -180,6 +180,7 @@ fun FeedbackPill(feedback: FeedbackNotification) {
 fun ActivityPill(banner: InAppBanner) {
     val icon = when (banner.type) {
         "dm", "giftwrap" -> NostrVaultIcons.Messages
+        com.nostrvault.service.groups.GroupMessageAlerts.TYPE -> NostrVaultIcons.Groups
         "mention", "quote" -> NostrVaultIcons.At
         "reply" -> NostrVaultIcons.Reply
         "zap" -> NostrVaultIcons.Zap

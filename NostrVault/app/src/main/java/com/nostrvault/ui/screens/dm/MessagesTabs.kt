@@ -1,9 +1,6 @@
 package com.nostrvault.ui.screens.dm
 
 import android.content.Context
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import com.nostrvault.data.model.groups.GroupList10009
 import com.nostrvault.data.model.groups.GroupRef
 import com.nostrvault.service.DMConversation
@@ -92,38 +89,4 @@ class MessagesTabPrefs(context: Context) {
         private const val TAB_KEY = "tab"
         internal fun markKey(account: String, ref: GroupRef) = "read:$account:${ref.relayUrl}|${ref.groupId}"
     }
-}
-
-/** Each group's read mark for [account]: first sight sets one, opening a group moves it to its newest message. */
-internal class GroupReadMarks(
-    private val prefs: MessagesTabPrefs,
-    private val account: String,
-    initial: Map<GroupRef, Long>,
-) {
-    var marks by androidx.compose.runtime.mutableStateOf(initial)
-        private set
-
-    fun add(new: Map<GroupRef, Long>) {
-        if (new.isEmpty()) return
-        prefs.setMarks(account, new)
-        marks = marks + new
-    }
-
-    fun markRead(ref: GroupRef, state: GroupService.GroupState?) =
-        add(mapOf(ref to maxOf(MessagesTabUnread.newest(state), marks[ref] ?: 0L)))
-}
-
-@Composable
-internal fun rememberGroupReadMarks(
-    prefs: MessagesTabPrefs,
-    account: String,
-    entries: List<GroupList10009.Entry>,
-    states: Map<GroupRef, GroupService.GroupState>,
-): GroupReadMarks {
-    val refs = entries.map { it.ref }
-    val marks = androidx.compose.runtime.remember(account, refs) { GroupReadMarks(prefs, account, prefs.marks(account, refs)) }
-    androidx.compose.runtime.LaunchedEffect(marks, states) {
-        marks.add(MessagesTabUnread.baselines(entries, states, marks.marks))
-    }
-    return marks
 }

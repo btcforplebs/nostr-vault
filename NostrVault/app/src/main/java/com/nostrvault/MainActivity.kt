@@ -83,6 +83,9 @@ class MainActivity : FragmentActivity() {
     @Inject lateinit var configStore: ConfigStore
     @Inject lateinit var dmService: DMService
     @Inject lateinit var groupService: com.nostrvault.service.groups.GroupService
+    @Inject lateinit var groupUnread: com.nostrvault.service.groups.GroupUnread
+    // Injected so it listens from launch: group messages ring like DMs.
+    @Inject lateinit var groupMessageAlerts: com.nostrvault.service.groups.GroupMessageAlerts
     @Inject lateinit var feedService: FeedService
     @Inject lateinit var emojiPalette: com.nostrvault.data.local.EmojiPaletteStore
     @Inject lateinit var emojiList: com.nostrvault.service.EmojiListRepository
@@ -299,6 +302,7 @@ class MainActivity : FragmentActivity() {
                                     nostrService = nostrService,
                                     logStore = logStore,
                                     dmUnreadCount = dmService.totalUnreadCountFlow,
+                                    groupsUnread = groupUnread.any,
                                     hasNewRelayActivity = RelayForegroundService.hasNewRelayActivity,
                                     accountUnread = accountUnread.state,
                                 )

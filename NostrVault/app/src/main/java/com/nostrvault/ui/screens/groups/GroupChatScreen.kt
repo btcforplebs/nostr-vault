@@ -120,6 +120,7 @@ fun GroupChatScreen(
     val listState = rememberLazyListState()
 
     LaunchedEffect(Unit) { viewModel.start() }
+    GroupChatReading(ref, viewModel.readState)
     // Left, or another account now: the chat closes. Not before the rows first load.
     var wasListed by remember { mutableStateOf(false) }
     LaunchedEffect(listed) { if (listed) wasListed = true else if (wasListed) onBack() }

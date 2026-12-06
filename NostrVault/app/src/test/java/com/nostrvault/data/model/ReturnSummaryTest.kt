@@ -29,6 +29,26 @@ class ReturnSummaryTest {
         assertEquals("1 mention", s.text)
     }
 
+    /** A group message names its group, never "DM" (Logen 283d8461). */
+    @Test fun groupMessagesAreCountedUnderTheGroupsName() {
+        val s = ReturnSummary()
+        s.add("dm", "d1")
+        s.add("group", "g1", group = "Study")
+        s.add("group", "g2", group = "Study")
+        assertFalse(s.add("group", "g2", group = "Study"))
+        assertEquals("1 DM · 2 in Study", s.text)
+        assertEquals("1 DM, 2 in Study", s.spokenText)
+        assertEquals(3, s.total)
+        assertEquals(0, s.count(ReturnSummary.Category.OTHER))
+    }
+
+    @Test fun groupsCountTowardTheListedLimit() {
+        val s = ReturnSummary()
+        s.add("mention", "m"); s.add("zap", "z"); s.add("dm", "d")
+        s.add("group", "g1", group = "Study"); s.add("group", "g2", group = "Book club")
+        assertEquals("1 mention · 1 zap · 1 DM · +2 more", s.text)
+    }
+
     @Test fun quoteIsAMentionAndGiftWrapIsADm() {
         val s = ReturnSummary()
         s.add("quote", "q")

@@ -38,31 +38,41 @@ class ReturnSummary {
     }
 
     private val keys = HashMap<Category, MutableSet<String>>()
+    /** Group chat messages by the group's name, in the order the groups first came in. */
+    private val groups = LinkedHashMap<String, MutableSet<String>>()
 
     /**
      * Counts one arrival once, however many times it is announced (a relay
      * marker and the system alert for the same event). False when [key] was
-     * already counted.
+     * already counted. A group message names its [group], never "DM" (Logen 283d8461).
      */
-    fun add(type: String, key: String): Boolean = keys.getOrPut(Category.of(type)) { HashSet() }.add(key)
+    fun add(type: String, key: String, group: String? = null): Boolean =
+        if (group != null) groups.getOrPut(group) { HashSet() }.add(key)
+        else keys.getOrPut(Category.of(type)) { HashSet() }.add(key)
 
     val isEmpty: Boolean get() = total == 0
-    val total: Int get() = keys.values.sumOf { it.size }
+    val total: Int get() = keys.values.sumOf { it.size } + groups.values.sumOf { it.size }
     fun count(category: Category): Int = keys[category]?.size ?: 0
+    fun count(group: String): Int = groups[group]?.size ?: 0
 
-    /** "5 mentions · 2 zaps · 1 DM"; past [MAX_LISTED] kinds, "… · +4 more". */
+    /** Each kind present, then each group ("3 in Study"), with its count. */
+    private val listed: List<Pair<Int, String>>
+        get() = Category.entries.filter { count(it) > 0 }.map { count(it) to "${count(it)} ${it.label(count(it))}" } +
+            groups.map { (name, ids) -> ids.size to "${ids.size} in $name" }
+
+    /** "5 mentions · 2 zaps · 1 DM · 3 in Study"; past [MAX_LISTED] kinds, "… · +4 more". */
     val text: String
         get() {
-            val present = Category.entries.filter { count(it) > 0 }
-            val parts = present.take(MAX_LISTED).map { "${count(it)} ${it.label(count(it))}" }.toMutableList()
-            val rest = present.drop(MAX_LISTED).sumOf { count(it) }
+            val present = listed
+            val parts = present.take(MAX_LISTED).map { it.second }.toMutableList()
+            val rest = present.drop(MAX_LISTED).sumOf { it.first }
             if (rest > 0) parts += "+$rest more"
             return parts.joinToString(" · ")
         }
 
     /** The same, for TalkBack: commas, not dots. */
     val spokenText: String
-        get() = Category.entries.filter { count(it) > 0 }.joinToString(", ") { "${count(it)} ${it.label(count(it))}" }
+        get() = listed.joinToString(", ") { it.second }
 
     companion object {
         /** Past this many kinds the rest fold into "+N more", so the pill stays one line on a phone. */

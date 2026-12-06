@@ -35,7 +35,10 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
@@ -129,6 +132,10 @@ class GroupService internal constructor(
     private val _relayStates = MutableStateFlow<Map<String, WebSocketClient.ConnectionState>>(emptyMap())
     val relayStates: StateFlow<Map<String, WebSocketClient.ConnectionState>> = _relayStates.asStateFlow()
     /** The 10009 read finished (found or not) for this account. */
+    private val _arrivals = MutableSharedFlow<Pair<GroupRef, GroupMessage>>(extraBufferCapacity = 64)
+    /** Chat messages from others that came in live (past the history's EOSE), once each: what group alerts ring for. */
+    val arrivals: SharedFlow<Pair<GroupRef, GroupMessage>> = _arrivals.asSharedFlow()
+
     private val _listLoaded = MutableStateFlow(false)
     val listLoaded: StateFlow<Boolean> = _listLoaded.asStateFlow()
 
@@ -456,7 +463,7 @@ class GroupService internal constructor(
             GroupKinds.CHAT -> {
                 if (sub.role != SubRole.CONTENT) return
                 val message = GroupMessage.from(event, ref, account) ?: return
-                insert(ref, message)
+                if (insert(ref, message) && live && !message.isFromMe) _arrivals.tryEmit(ref to message)
                 if (event.id in _outgoing.value) _outgoing.value = _outgoing.value - event.id
             }
             GroupReacting.DELETE_KIND -> {
@@ -576,10 +583,12 @@ class GroupService internal constructor(
     /** A join or leave changed this device's rows: write it into the account's kind 10009 (D4, GroupList.kt). */
     internal fun listChanged() = list.write()
 
-    /** Adds [message] to [ref]'s chat, once. */
-    internal fun insert(ref: GroupRef, message: GroupMessage) {
+    /** Adds [message] to [ref]'s chat, once; true when it was new. */
+    internal fun insert(ref: GroupRef, message: GroupMessage): Boolean {
         val timeline = timelines.getOrPut(ref) { GroupTimeline() }
-        if (timeline.insert(message)) update(ref) { it.copy(messages = timeline.messages, problem = null) }
+        if (!timeline.insert(message)) return false
+        update(ref) { it.copy(messages = timeline.messages, problem = null) }
+        return true
     }
 
     companion object {

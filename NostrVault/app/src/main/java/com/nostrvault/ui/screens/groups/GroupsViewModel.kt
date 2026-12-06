@@ -25,6 +25,8 @@ class GroupsViewModel @Inject constructor(
     val blossomService: com.nostrvault.service.BlossomService,
     /** Your follows, for "people you follow are here" on a group preview. */
     feedService: com.nostrvault.service.FeedService,
+    /** Each group's read mark and unread state, app-wide. */
+    val readState: com.nostrvault.service.groups.GroupUnread,
 ) : ViewModel() {
     val entries: StateFlow<List<GroupList10009.Entry>> = groups.entries
     val states: StateFlow<Map<GroupRef, GroupService.GroupState>> = groups.states
@@ -32,12 +34,14 @@ class GroupsViewModel @Inject constructor(
     val relayStates: StateFlow<Map<String, WebSocketClient.ConnectionState>> = groups.relayStates
     val profiles: StateFlow<Map<String, FeedProfile>> = nostrService.profiles
     val follows: StateFlow<List<String>> = feedService.followedPubkeys
+    val unread: StateFlow<Set<GroupRef>> = readState.unread
     val requests: StateFlow<List<com.nostrvault.service.groups.GroupRequests.Request>> = groups.requests.list
 
     val canSign: Boolean get() = groups.sending.canSign
     val allowLoopback: Boolean get() = groups.allowLoopback
 
     fun start() = groups.start()
+    fun markRead(ref: GroupRef) = readState.markRead(ref)
     fun fetchProfiles(pubkeys: List<String>) = nostrService.fetchMissingProfiles(pubkeys)
 
     /** What to call a member: "You", their profile name, or the start of their key. */

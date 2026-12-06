@@ -105,7 +105,12 @@ open class InAppBanners(private val drawnFor: (laneId: String) -> Long) {
 
         /** A filed DM keeps its sender and text in the app: the generic line only. iOS `filedPillTitle`/`filedPillBody`. */
         fun filedTitle(type: String, title: String): String = if (isDm(type)) DM_FILED_TITLE else title
-        fun filedText(type: String, text: String): String = if (isDm(type)) DM_FILED_TEXT else text
+        fun filedText(type: String, text: String): String = when {
+            isDm(type) -> DM_FILED_TEXT
+            // A group keeps its name as the title; the line names no sender and quotes nothing.
+            type == com.nostrvault.service.groups.GroupMessageAlerts.TYPE -> DM_FILED_TITLE
+            else -> text
+        }
 
         private fun isDm(type: String) = type == "dm" || type == "giftwrap"
         const val DM_FILED_TITLE = "New message"

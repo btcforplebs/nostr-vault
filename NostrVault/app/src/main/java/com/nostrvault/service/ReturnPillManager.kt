@@ -70,14 +70,14 @@ object ReturnPillManager {
      * Called for every arrival pill before it is shown. [createdAt] is the
      * event's own time in epoch ms, when known (see [ReturnWindow.arrive]).
      */
-    fun gather(type: String, key: String, createdAt: Long? = null, now: Long = System.currentTimeMillis()): Gathered =
+    fun gather(type: String, key: String, createdAt: Long? = null, now: Long = System.currentTimeMillis(), group: String? = null): Gathered =
         synchronized(lock) {
             val w = window ?: return Gathered.NO
             if (!w.arrive(now, createdAt)) return Gathered.NO
             val first = summary.isEmpty
             // The folded strangers' alert keeps one id however many follow, and
             // each call is one more stranger, so each counts.
-            summary.add(type, if (type == "followers") "followers-${followerSerial++}" else key)
+            summary.add(type, if (type == "followers") "followers-${followerSerial++}" else key, group)
             publish()
             _isShowing.value = true
             scheduleHide(w, now)
