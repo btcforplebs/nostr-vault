@@ -107,8 +107,10 @@ struct GroupChatView: View {
         }
         .onAppear {
             groups.start(); markSeen()
+            GroupChatPresence.shared.appeared(ref)
             nostrService.fetchMissingProfiles(for: mentionCandidates)
         }
+        .onDisappear { GroupChatPresence.shared.disappeared(ref) }
         // The @ strip offers the members by name, so their profiles are read as the list arrives.
         .onChange(of: state?.members?.count) { _, _ in nostrService.fetchMissingProfiles(for: mentionCandidates) }
         // Read while open: what arrives here never lights the Groups tab dot.

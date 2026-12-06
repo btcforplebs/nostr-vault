@@ -22,6 +22,8 @@ struct BottomTabBar: View {
     /// The unread total only: observing all of DMService redrew the bar on
     /// every change to any conversation (Messages perf review 2026-11-28 #2).
     @ObservedObject private var dmUnread = DMUnreadBadge.shared
+    /// Any group unread, on its own for the same reason (`GroupUnreadBadge`).
+    @ObservedObject private var groupUnread = GroupUnreadBadge.shared
     /// Not observed: only handed to the Feed tab and its triple-tap. Watching
     /// it rebuilt the bar on every live note (dock perf review 2026-11-29 #1).
     let feedService: FeedService
@@ -118,7 +120,7 @@ struct BottomTabBar: View {
             messagesHoldItem(beside: true)
         case "messages":
             tabItem(index: 1, title: "Messages", icon: RailSection.symbol("messages"),
-                    hasRedBadge: dmUnread.count > 0) { messagesReselected() }
+                    hasRedBadge: messagesUnread) { messagesReselected() }
         case "profile":
             // The account picture is on top of the rail; Profile is an icon here.
             tabItem(index: 2, title: "Profile", icon: RailSection.symbol("profile")) { profileReselected() }
@@ -258,6 +260,10 @@ struct BottomTabBar: View {
     /// The Vault tab's dot: something came in. Unread messages dot the
     /// Messages tab instead (Logen 2026-12-02).
     private var vaultHasNews: Bool { relayManager.hasNewRelayActivity }
+    /// The Messages dot: DM unread or any group unread (`MessagesDot`).
+    var messagesUnread: Bool { MessagesDot.isShown(dmUnread: dmUnread.count, groupUnread: groupUnread.any) }
+    /// The folded avatar's dot: Vault news or messages.
+    private var foldedHasNews: Bool { MessagesDot.foldedAvatarShown(vaultNews: vaultHasNews, messagesUnread: messagesUnread) }
 
 
     // MARK: - Collapsed Content
@@ -300,11 +306,11 @@ struct BottomTabBar: View {
                     )
                     .zapFlightOrigin()
                     .overlay(alignment: .topTrailing) {
-                        NewsDot(isShown: vaultHasNews, size: 11)
+                        NewsDot(isShown: foldedHasNews, size: 11)
                             .offset(x: 3, y: -3)
                     }
             }
-            .accessibilityValue(vaultHasNews ? "New activity" : "")
+            .accessibilityValue(foldedHasNews ? "New activity" : "")
 
             // Contextual FAB icon — triggers compose or relay dashboard.
             // A read-only sign-in can't sign a post: no compose button.

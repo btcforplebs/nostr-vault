@@ -161,6 +161,7 @@ final class GroupService: ObservableObject {
                 .sink { [weak self] _ in self?.start() }
                 .store(in: &lifecycle)
             #endif
+            followUnreadBadge(into: &lifecycle)
         }
         let active = ConfigService.shared.activeAccountHexPubkey
         guard started, active == account else {
@@ -412,7 +413,11 @@ final class GroupService: ObservableObject {
         switch event.kind {
         case GroupKinds.chat:
             guard role == .content, let message = GroupMessage(event: event, ref: ref, me: account) else { return }
-            if states[ref]?.timeline.insert(message) == true { states[ref]?.problem = nil }
+            if states[ref]?.timeline.insert(message) == true {
+                states[ref]?.problem = nil
+                // After the history's EOSE it is new: the DM-style notice (LocalNotificationService+Groups).
+                LocalNotificationService.shared.groupMessageArrived(message, ref: ref, live: states[ref]?.loaded == true)
+            }
             outgoing[event.id] = nil
         case GroupKinds.reaction:
             // Its `h` must be this group, like a message's.

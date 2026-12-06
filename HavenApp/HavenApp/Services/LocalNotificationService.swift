@@ -452,15 +452,16 @@ final class LocalNotificationService {
     ///   `NotificationPolicy.filesPill`), the alert is filed quietly in
     ///   Notification Center with these userInfo extras; a DM with its
     ///   generic line only. Nil when the alert is already there.
-    private func showInAppBanner(id: String, type: String, title: String, body: String, npub: String,
-                                 carried: [AnyHashable: Any] = [:], fileIfMissed: [String: Any]?) {
+    func showInAppBanner(id: String, type: String, title: String, body: String, npub: String,
+                         carried: [AnyHashable: Any] = [:], fileIfMissed: [String: Any]?) {
         let key = NotificationPolicy.dedupKey(eventId: id)
         // Just back from the background: one bottom pill and one sound for
         // everything, not a top pill and a sound each (ReturnPillManager).
         let createdAt = (carried[NotificationNote.eventKey] as? String)
             .flatMap(NotificationNote.decode)
             .map { Date(timeIntervalSince1970: TimeInterval($0.createdAt)) }
-        switch ReturnPillManager.shared.gather(type: type, key: key, createdAt: createdAt) {
+        switch ReturnPillManager.shared.gather(type: type, key: key, createdAt: createdAt,
+                                               group: carried[GroupAlertRule.nameKey] as? String) {
         case .first: playSound(); return
         case .added: return
         case .no: break
@@ -551,7 +552,7 @@ final class LocalNotificationService {
         #endif
     }
 
-    private func playSound() {
+    func playSound() {
         let sound = NotificationSound(rawValue: ConfigService.shared.config.notificationSoundName) ?? .defaultSound
         // A system sound mixes with whatever else is playing. AVAudioPlayer
         // ran in the app's audio session, which until launch set it to
@@ -573,6 +574,7 @@ final class LocalNotificationService {
         case "reply":          return ("arrowshape.turn.up.left.fill", Color.havenPurple)
         case "quote":          return ("quote.bubble.fill", Color.blue)
         case "dm", "giftwrap": return ("envelope.fill", Color.blue)
+        case GroupAlertRule.type: return ("person.3.fill", Color.blue)
         case "zap":            return ("bolt.fill", Color.havenZapGold)
         case "reaction":       return ("heart.fill", Color.red)
         case "repost":         return ("arrow.2.squarepath", Color.green)
@@ -639,6 +641,8 @@ final class LocalNotificationService {
             // the object is the counterparty the inbox should open.
             let peer = DMService.shared.message(withEventId: id)?.conversationId
             NotificationCenter.default.post(name: .havenOpenDMInbox, object: peer)
+        case GroupAlertRule.type:
+            openGroup(carried, messageId: id)
         default:
             break
         }
@@ -651,8 +655,8 @@ final class LocalNotificationService {
              body: body, npub: npub, extra: carried)
     }
 
-    private func post(id: String, type: String, title: String, body: String, npub: String,
-                      extra: [String: Any] = [:], quiet: Bool = false) {
+    func post(id: String, type: String, title: String, body: String, npub: String,
+              extra: [String: Any] = [:], quiet: Bool = false) {
         Task { await post(id: id, type: type, title: title, body: body, npub: npub, extra: extra, quiet: quiet) }
     }
 

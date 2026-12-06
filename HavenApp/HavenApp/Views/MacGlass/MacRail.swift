@@ -15,6 +15,7 @@ struct MacRail: View {
     @ObservedObject private var nostrService = NostrService.shared
     /// The Messages item's dot: the unread total only.
     @ObservedObject private var dmUnread = DMUnreadBadge.shared
+    @ObservedObject private var groupUnread = GroupUnreadBadge.shared
     @Binding var selectedTab: MenuBarView.Tab
     @Binding var settingsPaneRequest: SettingsView.SettingsTab?
     let onNewPost: () -> Void
@@ -76,7 +77,7 @@ struct MacRail: View {
                         // Unread messages dot here, not on the Vault (Logen 2026-12-02).
                         Image(systemName: "bubble.left.and.bubble.right")
                             .overlay(alignment: .topTrailing) {
-                                if dmUnread.count > 0 {
+                                if MessagesDot.isShown(dmUnread: dmUnread.count, groupUnread: groupUnread.any) {
                                     Circle().fill(Color.red).frame(width: 8, height: 8).offset(x: 3, y: -2)
                                         .accessibilityLabel(Text("Unread messages"))
                                 }

@@ -54,28 +54,53 @@ struct ReturnSummary: Equatable {
     /// marker and the system alert for the same event). False when `key` was
     /// already counted.
     @discardableResult
-    mutating func add(type: String, key: String) -> Bool {
-        keys[Category(type: type), default: []].insert(key).inserted
+    mutating func add(type: String, key: String, group: String? = nil) -> Bool {
+        // A group chat message is counted under its group's name, never as a DM.
+        if type == GroupAlertRule.type {
+            let name = GroupAlertRule.title(groupName: group)
+            if groups[name] == nil { groupOrder.append(name) }
+            return groups[name, default: []].insert(key).inserted
+        }
+        return keys[Category(type: type), default: []].insert(key).inserted
     }
 
+    /// Group chat messages by group name, in the order the groups first came in.
+    private var groups: [String: Set<String>] = [:]
+    private var groupOrder: [String] = []
+
     var isEmpty: Bool { total == 0 }
-    var total: Int { keys.values.reduce(0) { $0 + $1.count } }
+    var total: Int { keys.values.reduce(0) { $0 + $1.count } + groups.values.reduce(0) { $0 + $1.count } }
     func count(_ category: Category) -> Int { keys[category]?.count ?? 0 }
+    func count(group name: String) -> Int { groups[name]?.count ?? 0 }
+
+    /// Each listed kind with its count and words, in pill order: groups
+    /// ("2 in Bitcoin Chat") come right after DMs.
+    private var parts: [(count: Int, text: String)] {
+        var out: [(count: Int, text: String)] = []
+        for category in Category.allCases {
+            let n = count(category)
+            if n > 0 { out.append((n, "\(n) \(category.label(n))")) }
+            if category == .dm { out += groupParts }
+        }
+        return out
+    }
+
+    private var groupParts: [(count: Int, text: String)] {
+        groupOrder.map { name in (count(group: name), "\(count(group: name)) in \(name)") }
+    }
 
     /// "5 mentions · 2 zaps · 1 DM"; past `maxListed` kinds, "… · +4 more".
     var text: String {
-        let present = Category.allCases.filter { count($0) > 0 }
-        var parts = present.prefix(Self.maxListed).map { "\(count($0)) \($0.label(count($0)))" }
-        let rest = present.dropFirst(Self.maxListed).reduce(0) { $0 + count($1) }
-        if rest > 0 { parts.append("+\(rest) more") }
-        return parts.joined(separator: " · ")
+        let present = parts
+        var listed = present.prefix(Self.maxListed).map(\.text)
+        let rest = present.dropFirst(Self.maxListed).reduce(0) { $0 + $1.count }
+        if rest > 0 { listed.append("+\(rest) more") }
+        return listed.joined(separator: " · ")
     }
 
     /// The same, for VoiceOver: commas, not dots.
     var spokenText: String {
-        Category.allCases.filter { count($0) > 0 }
-            .map { "\(count($0)) \($0.label(count($0)))" }
-            .joined(separator: ", ")
+        parts.map(\.text).joined(separator: ", ")
     }
 }
 
