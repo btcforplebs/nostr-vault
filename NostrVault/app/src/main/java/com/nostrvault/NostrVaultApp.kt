@@ -65,6 +65,9 @@ class NostrVaultApp : Application(), ImageLoaderFactory {
     @Inject
     lateinit var autoMirrorOnOpen: com.nostrvault.service.AutoMirrorOnOpen
 
+    @Inject
+    lateinit var valueStream: dagger.Lazy<com.nostrvault.service.audio.ValueStreamService>
+
     override fun onCreate() {
         com.nostrvault.relay.StartupMarks.mark("app create")
         warmUpOffMain()
@@ -78,6 +81,8 @@ class NostrVaultApp : Application(), ImageLoaderFactory {
         com.nostrvault.data.local.DeletedNotesStore.init(this)
         com.nostrvault.service.deleted.DeletedPostsStore.shared = deletedPostsStore
         com.nostrvault.service.music.MusicPlayer.init(this)
+        // Streaming sats (F4): built on the first song or episode, not at launch.
+        com.nostrvault.service.music.MusicPlayer.observer = com.nostrvault.service.music.PlaybackObserver.later { valueStream.get() }
         com.nostrvault.ui.screens.music.MusicFeedState.init(this)
         com.nostrvault.ui.screens.audio.AudioTabState.init(this)
         com.nostrvault.data.model.FeedMenuSettings.init(this)

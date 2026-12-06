@@ -112,7 +112,11 @@ class CashuWalletService internal constructor(
      * biggest balance down, and the next one only when this one refused before
      * any money moved. `pending` (the mint may still pay) stops at once.
      */
-    suspend fun payInvoice(bolt11: String): CashuMeltResult {
+    /**
+     * [maxFeeShare]: refuse a mint whose fee reserve is more than this share of the amount (streaming settles and
+     * boosts, F4 §4c: tiny invoices). The refusal is "fee_too_high", before anything is spent.
+     */
+    suspend fun payInvoice(bolt11: String, maxFeeShare: Double? = null): CashuMeltResult {
         // An earlier payment the mint hasn't settled may be this same invoice
         // (a retry after "may still pay"). Starting another one, at any mint,
         // could pay it twice, so nothing new goes out until recover clears it.
@@ -138,6 +142,10 @@ class CashuWalletService internal constructor(
                 first = first ?: e
                 continue
             }
+            if (maxFeeShare != null && quote.feeReserve.toDouble() > quote.amount.toDouble() * maxFeeShare) {
+                first = first ?: CashuException(FEE_TOO_HIGH, "the mint's fee is too big for this amount")
+                continue
+            }
             if (quote.amount + quote.feeReserve > have) {
                 first = first ?: CashuException.notEnough()
                 continue
@@ -153,6 +161,8 @@ class CashuWalletService internal constructor(
     }
 
     companion object {
+        const val FEE_TOO_HIGH = "fee_too_high"
+
         /** Mints with sats to spend, biggest first (ties by URL, so the order is fixed). */
         fun payOrder(balance: CashuBalance): List<Pair<String, Long>> =
             balance.perMint.orEmpty().filter { it.value > 0 }.entries

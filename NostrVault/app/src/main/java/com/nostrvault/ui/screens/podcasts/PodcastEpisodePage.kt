@@ -91,7 +91,8 @@ fun PodcastEpisodePage(episode: PodcastEpisodeRef, model: PodcastsViewModel, onB
                 }
             }
         }
-        PodcasterZap.podcaster(episode.show, linkedNpub)?.let { who ->
+        // A Nostr show pays its verified host, never the show key (Tron M1).
+        PodcasterZap.podcaster(episode.show, linkedNpub, verifiedHosts(episode.show, model))?.let { who ->
             PodcasterZapRow(who, AudioZapItem(episode.podcastId?.let { AudioCommentTarget.Podcast(it, episode.link) }))
         }
         episode.summary?.takeIf { it.isNotEmpty() }?.let { SelectionContainer { Text(it, color = PrimaryText, fontSize = 14.sp) } }

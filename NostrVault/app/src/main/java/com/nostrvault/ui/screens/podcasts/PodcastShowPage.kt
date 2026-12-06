@@ -168,7 +168,8 @@ private fun Header(c: ShowContent, show: PodcastShowRef, model: PodcastsViewMode
             )
         }
         // A feed's npub is its own claim, read out as "linked by the feed" (B4, B8).
-        PodcasterZap.podcaster(show, c.linkedNpub)?.let { who ->
+        // A Nostr show pays its verified host, never the show key (Tron M1).
+        PodcasterZap.podcaster(show, c.linkedNpub, c.hosts)?.let { who ->
             PodcasterZapRow(who, AudioZapItem(c.podcastId?.let { AudioCommentTarget.Podcast(it, null) }))
         }
         c.license?.let { Text("License: $it", color = SecondaryText, fontSize = 12.sp) }

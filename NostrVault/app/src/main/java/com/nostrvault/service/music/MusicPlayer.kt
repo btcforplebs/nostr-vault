@@ -94,6 +94,14 @@ object MusicPlayer {
     private val _durationMs = MutableStateFlow(0L)
     val durationMs: StateFlow<Long> = _durationMs.asStateFlow()
     /** The current item's speed: 1 unless its source allows one. */
+    /** Streaming sats ([PlaybackObserver]); set once by the service. */
+    @Volatile var observer: PlaybackObserver? = null
+
+    private fun report(c: MediaController) {
+        val t = _current.value?.takeIf { !it.isLive && !it.isVideo && !it.isWeb } ?: return
+        observer?.observe(t, c.currentPosition.coerceAtLeast(0) / 1000.0, c.playbackParameters.speed.toDouble(), c.isPlaying)
+    }
+
     private val _rate = MutableStateFlow(1f)
     val rate: StateFlow<Float> = _rate.asStateFlow()
     private val _hasNext = MutableStateFlow(false)
@@ -228,7 +236,7 @@ object MusicPlayer {
         /** A new item: its own speed, and an episode picks up where it was left (Audio plan B2). */
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             val c = controller ?: return
-            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) lastItem?.let { finishResume(it) }
+            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) lastItem?.let { finishResume(it); observer?.ended(it) }
             val t = queue.getOrNull(c.currentMediaItemIndex)
             lastItem = t
             applyItemSettings(c, t)
@@ -257,6 +265,7 @@ object MusicPlayer {
     /** Called from MainActivity's onStart/onStop. */
     fun setAppInForeground(foreground: Boolean) {
         appInForeground = foreground
+        if (!foreground) observer?.leftForeground()
         // Back in front, the position moves again at its on-screen pace.
         if (foreground) sync()
         if (!foreground || !pausedByInterruption) return
@@ -294,6 +303,7 @@ object MusicPlayer {
             val d = c.duration
             if (d > 0) _durationMs.value = d
             if (c.isPlaying) noteResume()
+            report(c)
             if (c.isPlaying) tickDelayMs()?.let { main.postDelayed(this, it) }
         }
     }
@@ -313,6 +323,8 @@ object MusicPlayer {
         _positionMs.value = c.currentPosition.coerceAtLeast(0)
         _durationMs.value = c.duration.takeIf { it > 0 }
             ?: ((queue.getOrNull(idx)?.durationSec ?: 0) * 1000L)
+        report(c)
+        if (c.playbackState == Player.STATE_ENDED) _current.value?.let { t -> observer?.ended(t) }
         main.removeCallbacks(ticker)
         if (c.isPlaying && tickDelayMs() != null) main.post(ticker)
     }
