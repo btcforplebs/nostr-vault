@@ -17,7 +17,8 @@ struct WOTTabHoldItem<Label: View>: View {
     @ViewBuilder let label: () -> Label
 
     var body: some View {
-        DockHoldButton(onTap: onTap, entries: entries, onPick: pick, beside: beside, label: label)
+        DockHoldButton(onTap: onTap, entries: entries, onPick: pick, beside: beside,
+                       thumbCentered: true, label: label)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("WoT")
             .accessibilityValue(WOTDockRoute.shared.current.title)

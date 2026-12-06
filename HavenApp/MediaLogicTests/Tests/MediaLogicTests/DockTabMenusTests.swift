@@ -100,4 +100,48 @@ final class DockTabMenusTests: XCTestCase {
         XCTAssertNil(WOTDockMenu.pick("layer:nowhere"))
         XCTAssertNil(WOTDockMenu.pick("nonsense"))
     }
+
+    // MARK: Thumb placement
+
+    /// iPhone 16 Pro width: 402pt, a 180pt menu.
+    private func x(_ finger: Double, width: Double = 180, minX: Double = 0, maxX: Double = 402) -> Double {
+        DockMenuPlacement.centerX(fingerX: finger, menuWidth: width, screenMinX: minX, screenMaxX: maxX)
+    }
+
+    func testMenuCentersOnTheFinger() {
+        XCTAssertEqual(x(201), 201)
+        XCTAssertEqual(x(150), 150)
+        XCTAssertEqual(x(260), 260)
+    }
+
+    func testMenuStaysClearOfTheLeftEdge() {
+        // Half of 180 plus the 12pt margin: the middle can come no closer than 102.
+        XCTAssertEqual(x(40), 102)
+        XCTAssertEqual(x(0), 102)
+        XCTAssertEqual(x(102), 102)
+    }
+
+    func testMenuStaysClearOfTheRightEdge() {
+        XCTAssertEqual(x(380), 300)
+        XCTAssertEqual(x(402), 300)
+        XCTAssertEqual(x(300), 300)
+    }
+
+    func testScreenOffsetIsHonored() {
+        // A screen (or window) that starts at x 100, in global coordinates.
+        XCTAssertEqual(x(110, minX: 100, maxX: 502), 202)
+        XCTAssertEqual(x(500, minX: 100, maxX: 502), 400)
+        XCTAssertEqual(x(300, minX: 100, maxX: 502), 300)
+    }
+
+    func testMenuWiderThanTheScreenSitsInTheMiddle() {
+        XCTAssertEqual(x(10, width: 400), 201)
+        XCTAssertEqual(x(390, width: 400), 201)
+        // Exactly fits: one legal middle.
+        XCTAssertEqual(x(10, width: 378), 201)
+    }
+
+    func testCustomMargin() {
+        XCTAssertEqual(DockMenuPlacement.centerX(fingerX: 0, menuWidth: 100, screenMinX: 0, screenMaxX: 400, margin: 0), 50)
+    }
 }

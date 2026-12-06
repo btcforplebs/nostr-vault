@@ -64,6 +64,10 @@ final class DockHoldMenu: ObservableObject {
     /// Beside its tab, toward the middle of the screen, instead of above it:
     /// the tab is on a side rail (the iPhone Duo's), with no room above.
     @Published private(set) var beside = false
+    /// Set for a thumb-centered menu (Messages, WoT; Logen 2026-12-06): the
+    /// finger's x, global coordinates, when the menu opened. The menu's
+    /// middle sits there, kept on screen (`DockMenuPlacement`).
+    @Published private(set) var thumbX: CGFloat?
     /// Each row's frame, global coordinates.
     var rowFrames: [String: CGRect] = [:]
     private var onPick: ((String) -> Void)?
@@ -84,10 +88,11 @@ final class DockHoldMenu: ObservableObject {
     }
 
     func open(from anchor: CGRect, entries: [DockHoldEntry], centered: Bool = false, beside: Bool = false,
-              onPick: @escaping (String) -> Void) {
+              thumbX: CGFloat? = nil, onPick: @escaping (String) -> Void) {
         self.anchor = anchor
         self.centered = centered
         self.beside = beside
+        self.thumbX = thumbX
         self.entries = entries
         self.onPick = onPick
         rowFrames = [:]
@@ -120,6 +125,9 @@ struct DockHoldButton<Label: View>: View {
     var centered = false
     /// Open beside the tab, not above it (a tab on the Duo's side rail).
     var beside = false
+    /// Center the menu on the finger's x when it opens, kept on screen,
+    /// instead of lining it up with the tab's side.
+    var thumbCentered = false
     /// A plain tap opens the menu and leaves it open for a tap on a row,
     /// instead of running `onTap` (the Duo rail's account picture).
     var tapOpensMenu = false
@@ -136,6 +144,9 @@ struct DockHoldButton<Label: View>: View {
     @State private var moved = false
     @State private var openedHere = false
     @State private var downAt = Date()
+    /// Where the finger is, global coordinates: the hold timer opens the
+    /// menu without a drag value in hand.
+    @State private var fingerX: CGFloat = 0
     @State private var visitedRow = false
     @State private var holdTask: Task<Void, Never>?
     @State private var openHaptic: UIImpactFeedbackGenerator?
@@ -177,6 +188,7 @@ struct DockHoldButton<Label: View>: View {
             let tick = UISelectionFeedbackGenerator()
             tick.prepare()
             tickHaptic = tick
+            fingerX = value.location.x
             holdTask?.cancel()
             holdTask = Task { @MainActor in
                 try? await Task.sleep(nanoseconds: UInt64(DockHoldMenu.holdDelay * 1_000_000_000))
@@ -184,6 +196,7 @@ struct DockHoldButton<Label: View>: View {
                 openMenu()
             }
         }
+        if !openedHere { fingerX = value.location.x }
         if hypot(value.translation.width, value.translation.height) > DockHoldMenu.slideOpen { moved = true }
         // A slight slide opens it at once, without waiting for the hold.
         if moved, !openedHere {
@@ -206,7 +219,8 @@ struct DockHoldButton<Label: View>: View {
         openedHere = true
         openHaptic?.impactOccurred()
         tickHaptic?.prepare()
-        menu.open(from: frame, entries: entries(), centered: centered, beside: beside, onPick: onPick)
+        menu.open(from: frame, entries: entries(), centered: centered, beside: beside,
+                  thumbX: thumbCentered ? fingerX : nil, onPick: onPick)
     }
 
     private func ended(_ value: DragGesture.Value) {
@@ -234,7 +248,10 @@ struct DockHoldButton<Label: View>: View {
             return
         }
         if !moved && frame.contains(value.location) {
-            if tapOpensMenu { openMenu() } else { onTap() }
+            if tapOpensMenu {
+                fingerX = value.location.x
+                openMenu()
+            } else { onTap() }
         }
     }
 }
@@ -250,7 +267,7 @@ struct DockHoldMenuOverlay: View {
     @State private var listSize: CGSize = .zero
 
     var body: some View {
-        if menu.beside { besideRail } else { aboveDock }
+        if menu.beside { besideRail } else if let x = menu.thumbX { underThumb(x) } else { aboveDock }
     }
 
     /// Beside a side-rail tab, toward the middle of the screen, its middle
@@ -286,6 +303,40 @@ struct DockHoldMenuOverlay: View {
                 }
             }
             .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(menu.isOpen)
+    }
+
+    /// Above the dock, its middle on the finger's x and kept clear of both
+    /// screen edges, growing up from the bottom middle.
+    private func underThumb(_ fingerX: CGFloat) -> some View {
+        GeometryReader { geo in
+            let space = geo.frame(in: .global)
+            let mid = DockMenuPlacement.centerX(fingerX: Double(fingerX), menuWidth: Double(listSize.width),
+                                                screenMinX: Double(space.minX), screenMaxX: Double(space.maxX))
+            let leading = CGFloat(mid) - space.minX - listSize.width / 2
+            ZStack(alignment: .bottomLeading) {
+                if menu.isOpen {
+                    Color.shade.opacity(0.28)
+                        .ignoresSafeArea()
+                        .contentShape(Rectangle())
+                        .onTapGesture { menu.close() }
+                        .transition(.opacity)
+
+                    list
+                        .onGeometryChange(for: CGSize.self) { $0.size } action: { listSize = $0 }
+                        .offset(x: leading)
+                        .padding(.bottom, max(12, space.maxY - menu.anchor.minY + 10))
+                        // Hidden until measured, so it never flashes at the edge.
+                        .opacity(listSize == .zero ? 0 : 1)
+                        .transition(
+                            .scale(scale: 0.6, anchor: .bottom)
+                                .combined(with: .opacity)
+                        )
+                }
+            }
+            .frame(width: geo.size.width, height: geo.size.height, alignment: .bottomLeading)
         }
         .ignoresSafeArea()
         .allowsHitTesting(menu.isOpen)
