@@ -77,6 +77,7 @@ func (rl *Relay) HandleWebsocket(w http.ResponseWriter, r *http.Request) {
 		Request:            r,
 		Challenge:          hex.EncodeToString(challenge),
 		negentropySessions: xsync.NewMapOf[string, *NegentropySession](),
+		writeWait:          rl.WriteWait,
 	}
 	ws.Context, ws.cancel = context.WithCancel(context.Background())
 
@@ -109,8 +110,13 @@ func (rl *Relay) HandleWebsocket(w http.ResponseWriter, r *http.Request) {
 
 		ws.conn.SetReadLimit(rl.MaxMessageSize)
 		ws.conn.SetReadDeadline(time.Now().Add(rl.PongWait))
+		// Only the pong answering our own ping extends the deadline. A
+		// client may send pongs unasked; counting those would keep a
+		// connection that never reads alive forever. (haven fork)
 		ws.conn.SetPongHandler(func(string) error {
-			ws.conn.SetReadDeadline(time.Now().Add(rl.PongWait))
+			if ws.pingPending.CompareAndSwap(true, false) {
+				ws.conn.SetReadDeadline(time.Now().Add(rl.PongWait))
+			}
 			return nil
 		})
 
@@ -438,6 +444,7 @@ func (rl *Relay) HandleWebsocket(w http.ResponseWriter, r *http.Request) {
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
+				ws.pingPending.Store(true)
 				err := ws.WriteMessage(websocket.PingMessage, nil)
 				if err != nil {
 					if !strings.HasSuffix(err.Error(), "use of closed network connection") {

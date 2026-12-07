@@ -45,6 +45,9 @@ type RelayManagementAPI struct {
 	Generic                     func(ctx context.Context, request nip86.Request) (nip86.Response, error)
 }
 
+// nip86MaxBody caps a management request body (haven fork).
+const nip86MaxBody = 64 << 10
+
 func (rl *Relay) HandleNIP86(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/nostr+json+rpc")
 
@@ -55,22 +58,27 @@ func (rl *Relay) HandleNIP86(w http.ResponseWriter, r *http.Request) {
 		mp          nip86.MethodParams
 		evt         nostr.Event
 		payloadHash [32]byte
+		payload     []byte
+		err         error
 	)
 
-	payload, err := io.ReadAll(r.Body)
+	// haven fork: refuse a request with no Nostr auth header before reading
+	// its body, and cap the body, so an unauthenticated POST cannot make the
+	// relay buffer an unbounded payload in memory.
+	spl := strings.Split(r.Header.Get("Authorization"), "Nostr ")
+	if len(spl) != 2 {
+		resp.Error = "missing auth"
+		goto respond
+	}
+
+	payload, err = io.ReadAll(http.MaxBytesReader(w, r.Body, nip86MaxBody))
 	if err != nil {
-		resp.Error = "empty request"
+		resp.Error = "empty or oversized request"
 		goto respond
 	}
 	payloadHash = sha256.Sum256(payload)
 
 	{
-		auth := r.Header.Get("Authorization")
-		spl := strings.Split(auth, "Nostr ")
-		if len(spl) != 2 {
-			resp.Error = "missing auth"
-			goto respond
-		}
 
 		evtj, err := base64.StdEncoding.DecodeString(spl[1])
 		if err != nil {
@@ -86,7 +94,10 @@ func (rl *Relay) HandleNIP86(w http.ResponseWriter, r *http.Request) {
 			goto respond
 		}
 
-		if uTag := evt.Tags.Find("u"); uTag == nil || nostr.NormalizeURL(rl.getBaseURL(r)) != nostr.NormalizeURL(uTag[1]) {
+		if uTag := evt.Tags.Find("u"); uTag == nil {
+			resp.Error = "missing 'u' tag"
+			goto respond
+		} else if nostr.NormalizeURL(rl.getBaseURL(r)) != nostr.NormalizeURL(uTag[1]) {
 			resp.Error = fmt.Sprintf("invalid 'u' tag, got '%s', expected '%s'",
 				nostr.NormalizeURL(rl.getBaseURL(r)), nostr.NormalizeURL(uTag[1]))
 			goto respond
