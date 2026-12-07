@@ -309,6 +309,20 @@ struct NowPlayingView: View {
                     AudioZapPill(pubkey: artistHex, artist: song.artist, inset: inset)
                 }
             } else if let zap = Self.nostrSongZap(track) {
+                if case .nostrTrack(let address)? = track.source {
+                    Menu {
+                        NostrSongShareItems(address: address, title: track.title, artist: track.artist) { sheet = .share($0) }
+                    } label: {
+                        actionLabel("Share", icon: "square.and.arrow.up", showsWord: showsWords, inset: inset)
+                    }
+                    .menuStyle(.button)
+                    .buttonStyle(.plain)
+                    #if os(macOS)
+                    .menuIndicator(.hidden)
+                    #endif
+                    .fixedSize()
+                    .accessibilityLabel("Share")
+                }
                 AudioZapPill(pubkey: zap.author, artist: track.artist, inset: inset, item: zap.item,
                              saysWhenNoAddress: true)
             } else if let podcast = track.podcast {
@@ -327,20 +341,25 @@ struct NowPlayingView: View {
     private func actionButton(_ title: String, icon: String, showsWord: Bool = true, inset: CGFloat = 14,
                               action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Group {
-                if showsWord {
-                    Label(title, systemImage: icon)
-                } else {
-                    Image(systemName: icon)
-                }
-            }
-            .font(.appSystem(size: 14, weight: .semibold))
-            .padding(.horizontal, inset)
-            .padding(.vertical, 8)
-            .background(Capsule().fill(Color.secondary.opacity(0.15)))
+            actionLabel(title, icon: icon, showsWord: showsWord, inset: inset)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(title)
+    }
+
+    /// A page button's capsule, also the label of the Share menu.
+    private func actionLabel(_ title: String, icon: String, showsWord: Bool, inset: CGFloat) -> some View {
+        Group {
+            if showsWord {
+                Label(title, systemImage: icon)
+            } else {
+                Image(systemName: icon)
+            }
+        }
+        .font(.appSystem(size: 14, weight: .semibold))
+        .padding(.horizontal, inset)
+        .padding(.vertical, 8)
+        .background(Capsule().fill(Color.secondary.opacity(0.15)))
     }
 
     /// AirPlay, Up Next, and the song's other actions.

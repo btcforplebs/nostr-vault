@@ -159,6 +159,12 @@ extension ComposeView {
                 tags.append(qTag)
             }
 
+            // NIP-18 `q` for each Nostr song the text embeds ("Post about this").
+            for qTag in SongShare.quoteTags(in: finalContent, relayHint: configService.config.publicRelayHint)
+            where !tags.contains(where: { $0.count >= 2 && $0[0] == "q" && $0[1] == qTag[1] }) {
+                tags.append(qTag)
+            }
+
             // NIP-30: an `emoji` tag for each custom emoji the post uses.
             tags.append(contentsOf: await MainActor.run { customEmojiTags(for: baseContent) })
 
