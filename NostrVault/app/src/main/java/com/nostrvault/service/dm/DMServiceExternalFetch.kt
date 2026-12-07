@@ -336,7 +336,7 @@ import com.nostrvault.service.DMService.Companion.TAG
 
         for (relayUrl in relays) {
             // The DM live socket: keeps redialling in the background.
-            val client = WebSocketClient(url = relayUrl, scope = scope, keepUpInBackground = true)
+            val client = WebSocketClient(url = relayUrl, scope = scope, keepUpInBackground = true, answersAuth = true)
             liveExternalClients.add(client)
             val subId = "dm-live-${UUID.randomUUID().toString().take(8)}"
 

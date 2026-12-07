@@ -5,6 +5,8 @@ import com.nostrvault.relay.RelayStatusBook
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -299,6 +301,57 @@ class RelayAuthResponderTest {
         assertTrue("wss://dm.example.com" in keys)
         assertFalse("wss://purplepag.es" in keys)
         assertFalse("wss://user.kindpag.es" in keys)
+    }
+
+    /** Tron, #3211: the resent post's OK is a round trip away; the pool must keep waiting for it. */
+    @Test
+    fun `a resent post waits for its own OK after the sign-in`() {
+        val s = socket()
+        s.send(post)
+        s.relay("""["OK","ev1",false,"auth-required: paid members only"]""")
+        s.relay("""["AUTH","c"]""")
+        s.relay("""["OK","auth1",true,""]""")
+        assertEquals(post, s.wire.last())
+        assertTrue("the resend's answer hasn't come", s.link.awaitsRetry("ev1"))
+        s.relay("""["OK","ev1",true,""]""")
+        assertFalse(s.link.awaitsRetry("ev1"))
+    }
+
+    /** Tron, #3211: a relay that refuses with auth-required but never sends AUTH. */
+    @Test
+    fun `no challenge in time settles the held refusals`() {
+        val sched = TestCoroutineScheduler()
+        RelayAuthResponder.scope = CoroutineScope(UnconfinedTestDispatcher(sched))
+        val s = socket()
+        val settled = mutableListOf<Boolean>()
+        s.link.onSettled = { settled += it }
+        s.send(post)
+        s.relay("""["OK","ev1",false,"auth-required: paid members only"]""")
+        assertTrue(s.link.awaitsRetry("ev1"))
+        sched.advanceTimeBy(RelayAuthResponder.CHALLENGE_WAIT_MS + 1)
+        sched.runCurrent()
+        assertFalse(s.link.awaitsRetry("ev1"))
+        assertEquals(listOf(false), settled)
+        // A late challenge still signs in, but the given-up post is not sent behind the user's back.
+        s.relay("""["AUTH","c"]""")
+        s.relay("""["OK","auth1",true,""]""")
+        assertEquals(1, s.wire.count { it == post })
+    }
+
+    /** Tron, #3211: an abort for an old socket must not release the new socket's held CLOSEDs. */
+    @Test
+    fun `a stale socket's aborted sign-in does not settle the new socket`() {
+        val sched = TestCoroutineScheduler()
+        RelayAuthResponder.scope = CoroutineScope(StandardTestDispatcher(sched))
+        val s = socket()
+        val settled = mutableListOf<Boolean>()
+        s.link.onSettled = { settled += it }
+        s.send(req)
+        s.relay("""["AUTH","c"]""")
+        s.link.newSocket()
+        policy.account0 = "bb"
+        sched.runCurrent()
+        assertEquals(emptyList<Boolean>(), settled)
     }
 
     private fun arr(text: String) = Json.parseToJsonElement(text) as JsonArray

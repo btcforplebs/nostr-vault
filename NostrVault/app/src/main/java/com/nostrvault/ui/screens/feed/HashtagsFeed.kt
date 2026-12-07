@@ -233,7 +233,7 @@ class HashtagsFeedViewModel @Inject constructor(
             )
         }.toString()
         val byId = ConcurrentHashMap<String, List<List<String>>>()
-        val clients = relays.map { WebSocketClient(it, viewModelScope) }
+        val clients = relays.map { WebSocketClient(it, viewModelScope, answersAuth = true) }
         try {
             withTimeoutOrNull(SUGGESTIONS_TIMEOUT_MS) {
                 coroutineScope {

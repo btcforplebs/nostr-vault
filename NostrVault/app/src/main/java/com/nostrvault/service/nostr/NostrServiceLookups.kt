@@ -152,7 +152,7 @@ internal const val RELAY_LIST_BATCH_MS = 50L
             if (!isValidRelayUrl(relayUrl)) continue
             scope.launch(Dispatchers.IO) {
                 tempClientSemaphore.withPermit {
-                    val client = WebSocketClient(url = relayUrl, scope = scope)
+                    val client = WebSocketClient(url = relayUrl, scope = scope, answersAuth = true)
                     tempClientsLock.withLock { temporaryClients.add(client) }
 
                     scope.launch {
@@ -252,7 +252,7 @@ internal const val RELAY_LIST_BATCH_MS = 50L
         coroutineScope {
             targets.map { url ->
                 launch(Dispatchers.IO) {
-                    val client = WebSocketClient(url = url, scope = this, autoReconnect = false)
+                    val client = WebSocketClient(url = url, scope = this, autoReconnect = false, answersAuth = true)
                     val ask = askReplaceable(client, json, kind, pubkey, dTag, timeoutMs) { obj ->
                         val ev = parseSignedEvent(obj.toString()) ?: return@askReplaceable
                         if (ev.kind != kind || ev.pubkey != pubkey || !HavenBridge.verifyEvent(obj.toString())) return@askReplaceable

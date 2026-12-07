@@ -231,7 +231,7 @@ class LiveFeedService @Inject constructor(
 
         job = scope.launch {
             for (url in relays) {
-                val client = WebSocketClient(url, scope)
+                val client = WebSocketClient(url, scope, answersAuth = true)
                 clients.add(client)
                 launch {
                     client.messages.collect { raw ->

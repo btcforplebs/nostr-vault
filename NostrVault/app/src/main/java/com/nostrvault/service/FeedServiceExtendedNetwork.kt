@@ -88,6 +88,7 @@ import com.nostrvault.service.FeedService.Companion.EXTENDED_NETWORK_CHUNK
                             url = relayUrl,
                             scope = scope,
                             trustLocalhost = relayUrl.contains("localhost") || relayUrl.contains("127.0.0.1"),
+                            answersAuth = true,
                         )
                         // This relay has answered when it has EOSE'd every chunk
                         // it was asked for — not after the first one, which is

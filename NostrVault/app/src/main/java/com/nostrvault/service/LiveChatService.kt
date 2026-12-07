@@ -209,7 +209,7 @@ class LiveChatService @Inject constructor(
         val joinJob = scope.launch {
             for (url in readRelays(stream.chatRelays)) {
                 if (!isActive) break
-                val client = WebSocketClient(url, scope)
+                val client = WebSocketClient(url, scope, answersAuth = true)
                 opened.add(client)
                 clients.add(client)
                 launch {

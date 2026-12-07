@@ -287,6 +287,7 @@ class ReelsFeedService @Inject constructor(
                 url = url,
                 scope = scope,
                 trustLocalhost = url.contains("localhost") || url.contains("127.0.0.1"),
+                answersAuth = true,
             )
             clients += client
             clientJobs += scope.launch(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) {

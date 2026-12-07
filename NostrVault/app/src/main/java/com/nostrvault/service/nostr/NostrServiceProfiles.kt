@@ -193,7 +193,7 @@ import com.nostrvault.service.NostrService.Companion.TRIM_CACHED_PROFILES
 
     /** Open a long-lived metadata-pool connection that survives across flushes. */
     private fun NostrService.createMetadataClient(relayUrl: String): WebSocketClient {
-        val client = WebSocketClient(url = relayUrl, scope = scope)
+        val client = WebSocketClient(url = relayUrl, scope = scope, answersAuth = true)
         scope.launch(Dispatchers.Default) {
             client.messages.collect { msg ->
                 launch(Dispatchers.Default) { processRelayMessage(msg, relayUrl) }

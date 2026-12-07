@@ -49,7 +49,7 @@ class EventInspector(
     private val scope: CoroutineScope,
     cachedEventJson: String? = null,
     private val connectionFactory: (String) -> RelayConnection = { url ->
-        WebSocketClient(url = url, scope = scope, trustLocalhost = isLocalhost(url), autoReconnect = false)
+        WebSocketClient(url = url, scope = scope, trustLocalhost = isLocalhost(url), autoReconnect = false, answersAuth = true)
     },
     private val verify: (String) -> Boolean = HavenBridge::verifyEvent,
     private val lookupTimeoutMs: Long = 6_000,

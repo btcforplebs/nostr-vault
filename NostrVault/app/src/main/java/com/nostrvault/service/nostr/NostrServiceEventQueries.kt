@@ -125,7 +125,7 @@ import com.nostrvault.service.NostrService.Companion.countFrom
 
         for (relayUrl in relayUrls) {
             scope.launch(Dispatchers.IO) {
-                val client = WebSocketClient(url = relayUrl, scope = scope)
+                val client = WebSocketClient(url = relayUrl, scope = scope, answersAuth = true)
                 tempClientsLock.withLock { temporaryClients.add(client) }
 
                 scope.launch(Dispatchers.Default) {
