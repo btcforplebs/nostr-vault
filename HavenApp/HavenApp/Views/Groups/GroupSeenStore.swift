@@ -25,8 +25,19 @@ final class GroupSeenStore: ObservableObject {
     }
 
     /// True when any of the account's groups has something you haven't seen.
+    /// Muted and Mentions-only groups (`GroupMuteStore`) are left out: their
+    /// rows keep a grey dot, but they never light the tab, rail or dock.
     func anyUnread(account: String, groups: GroupService) -> Bool {
-        groups.entries.contains { isUnread($0.ref, account: account, groups: groups) }
+        let mutes = GroupMuteStore.shared
+        return groups.entries.contains {
+            !mutes.isQuiet($0.ref, account: account) && isUnread($0.ref, account: account, groups: groups)
+        }
+    }
+
+    /// The red dot for a picker row (dock hold menu, top-left menu): never
+    /// for a quiet group.
+    func isLoudUnread(_ ref: GroupRef, account: String, groups: GroupService) -> Bool {
+        !GroupMuteStore.shared.isQuiet(ref, account: account) && isUnread(ref, account: account, groups: groups)
     }
 
     /// Takes a loaded group's history as read the first time it is seen here.

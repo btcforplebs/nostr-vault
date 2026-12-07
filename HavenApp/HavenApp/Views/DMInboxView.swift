@@ -90,7 +90,7 @@ struct DMInboxView: View {
                            groups: groups.entries.map { entry in
                                .init(ref: entry.ref,
                                      name: GroupService.displayName(entry, state: groups.states[entry.ref]),
-                                     unread: groupSeen.isUnread(entry.ref, account: groups.account, groups: groups))
+                                     unread: groupSeen.isLoudUnread(entry.ref, account: groups.account, groups: groups))
                            },
                            openGroup: openGroup)
     }

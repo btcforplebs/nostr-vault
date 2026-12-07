@@ -26,7 +26,10 @@ extension LocalNotificationService {
             blocked: ConfigService.shared.blockedHexPubkeys(forAccount: npub),
             onScreen: appInForeground && GroupChatPresence.shared.showing == ref)
         guard arrival != .none,
-              !MuteListStore.shared.list(forHex: account).hides(id: message.id, content: message.content, tags: [])
+              !MuteListStore.shared.list(forHex: account).hides(id: message.id, content: message.content, tags: []),
+              // This group's own setting (Group info / long-press): muted or Mentions only.
+              GroupMuteRule.alerts(GroupMuteStore.shared.setting(ref, account: account), now: GroupMuteStore.now,
+                                   mentionsMe: GroupMuteRule.mentions(message.content, me: account))
         else { return }
         // The open chat shows the message itself: only the sound.
         if arrival == .ping { playSound(); return }

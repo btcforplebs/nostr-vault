@@ -24,7 +24,8 @@ extension GroupService {
     func followUnreadBadge(into bag: inout Set<AnyCancellable>) {
         let seen = GroupSeenStore.shared
         objectWillChange.map { _ in () }
-            .merge(with: seen.objectWillChange.map { _ in () })
+            .merge(with: seen.objectWillChange.map { _ in () },
+                   GroupMuteStore.shared.objectWillChange.map { _ in () })
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.refreshUnreadBadge() }
             .store(in: &bag)
