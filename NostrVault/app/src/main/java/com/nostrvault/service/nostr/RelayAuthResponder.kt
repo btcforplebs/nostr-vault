@@ -5,6 +5,7 @@ import com.nostrvault.relay.RelayStatusBook
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -50,6 +51,14 @@ object RelayAuthResponder {
     }
 
     @Volatile private var policy: Policy? = null
+    /**
+     * How long a socket that refused with `auth-required:` waits for the
+     * relay's AUTH challenge before it hands held CLOSEDs and posts their
+     * refusal (a relay that never sends one; Tron, #3211).
+     */
+    internal var challengeWaitMs = CHALLENGE_WAIT_MS
+    internal const val CHALLENGE_WAIT_MS = 5_000L
+
     internal var scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val links = ConcurrentHashMap<String, MutableSet<RelayAuthLink>>()
 
@@ -127,6 +136,7 @@ object RelayAuthResponder {
 
     internal fun resetForTests() {
         policy = null
+        challengeWaitMs = CHALLENGE_WAIT_MS
         dmReadSignInNow = null
         links.clear()
         givenUp.clear()
@@ -142,6 +152,8 @@ class RelayAuthLink internal constructor(val url: String, private val send: (Str
     /** Bumped by [newSocket]; a signature for an older socket is not sent. */
     private var connection = 0
     private var account = ""
+    /** The [connection] whose wait for a late challenge is armed; see [RelayAuthResponder.challengeWaitMs]. */
+    private var challengeWaitFor = -1
 
     /**
      * Told when this socket's sign-in ends: true after the refused frames
@@ -168,8 +180,26 @@ class RelayAuthLink internal constructor(val url: String, private val send: (Str
         if (type == "NOTICE") return
         val frame = runCatching { Json.parseToJsonElement(text) as? JsonArray }.getOrNull() ?: return
         val auto = { RelayAuthResponder.signsAutomatically(url) }
-        val (step, conn) = synchronized(this) { state.receive(frame, auto) to connection }
+        val (step, conn, arm) = synchronized(this) {
+            val step = state.receive(frame, auto)
+            val arm = challengeWaitFor != connection && state.waitsForChallenge()
+            if (arm) challengeWaitFor = connection
+            Triple(step, connection, arm)
+        }
+        if (arm) armChallengeWait(conn)
         apply(step, conn, silent = true)
+    }
+
+    /** No AUTH challenge in time after a refusal: stop holding this socket's refused frames. */
+    private fun armChallengeWait(conn: Int) {
+        RelayAuthResponder.scope.launch {
+            delay(RelayAuthResponder.challengeWaitMs)
+            val settled = synchronized(this@RelayAuthLink) { conn == connection && state.noChallenge() }
+            if (settled) {
+                Log.d(TAG, "No sign-in challenge from $url: passing the refusals on")
+                onSettled?.invoke(false)
+            }
+        }
     }
 
     /**
@@ -211,8 +241,11 @@ class RelayAuthLink internal constructor(val url: String, private val send: (Str
                     // A socket dialled for another account (or none) never signs and
                     // never writes a give-up: it goes back to Idle and stays quiet.
                     if (p == null || who.isEmpty() || p.account != who) {
-                        synchronized(this@RelayAuthLink) { if (conn == connection) state.signAborted() }
-                        onSettled?.invoke(false)
+                        val current = synchronized(this@RelayAuthLink) {
+                            (conn == connection).also { if (it) state.signAborted() }
+                        }
+                        // A stale socket's abort must not release the new socket's held CLOSEDs.
+                        if (current) onSettled?.invoke(false)
                         return@launch
                     }
                     val signed = runCatching { p.sign(url, step.challenge, who, silent) }.getOrNull()
@@ -284,13 +317,17 @@ class RelayAuthState(private val keep: Int = KEEP) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?) = size > keep
     }
     private val waiting = LinkedHashSet<String>()
+    /** Sent again after the sign-in and not answered yet: [awaitsRetry] stays true for them. */
+    private val resent = LinkedHashSet<String>()
+    /** The challenge didn't come in time ([noChallenge]): later refusals are not held. */
+    private var challengeLate = false
 
     fun sent(text: String) {
         // REQ and CLOSE: only the sub id is read. A feed REQ carries every
         // followed author, and parsing it whole cost main ~160 ms (LAUNCH-4).
         when {
             text.startsWith(REQ_HEAD) -> secondString(text)?.let { frames.remove(it); frames[it] = text }
-            text.startsWith(CLOSE_HEAD) -> secondString(text)?.let { frames.remove(it); waiting.remove(it) }
+            text.startsWith(CLOSE_HEAD) -> secondString(text)?.let { frames.remove(it); waiting.remove(it); resent.remove(it) }
             else -> {
                 val array = runCatching { Json.parseToJsonElement(text) as? JsonArray }.getOrNull() ?: return
                 if (array.str(0) != "EVENT") return
@@ -301,7 +338,13 @@ class RelayAuthState(private val keep: Int = KEEP) {
         }
     }
 
-    fun receive(frame: JsonArray, auto: () -> Boolean): Step = when (frame.str(0)) {
+    fun receive(frame: JsonArray, auto: () -> Boolean): Step {
+        // The answer to a resent frame has come (accepted or not): stop waiting on it.
+        if (frame.str(0) == "OK" || frame.str(0) == "CLOSED") frame.str(1)?.let { resent.remove(it) }
+        return answer(frame, auto)
+    }
+
+    private fun answer(frame: JsonArray, auto: () -> Boolean): Step = when (frame.str(0)) {
         "AUTH" -> {
             val value = frame.str(1)
             if (value.isNullOrEmpty() || phase != Phase.Idle) Step.None
@@ -318,7 +361,8 @@ class RelayAuthState(private val keep: Int = KEEP) {
                 val accepted = (frame.getOrNull(2) as? JsonPrimitive)?.booleanOrNull ?: false
                 if (accepted) {
                     phase = Phase.Accepted
-                    val again = waiting.mapNotNull { frames[it] }
+                    // Posts wait for the resend's OK ([awaitsRetry]); a REQ's answer is its events.
+                    val again = waiting.mapNotNull { id -> frames[id]?.also { if (it.startsWith(EVENT_HEAD)) resent.add(id) } }
                     waiting.clear()
                     Step.Resend(again)
                 } else {
@@ -348,6 +392,18 @@ class RelayAuthState(private val keep: Int = KEEP) {
     fun forget(id: String) {
         frames.remove(id)
         waiting.remove(id)
+        resent.remove(id)
+    }
+
+    /** Refused for sign-in with no challenge yet, and the wait for it isn't over. */
+    fun waitsForChallenge(): Boolean = phase == Phase.Idle && challenge == null && !challengeLate && waiting.isNotEmpty()
+
+    /** The challenge didn't come in time: drop the refused frames; true when that ended a wait. */
+    fun noChallenge(): Boolean {
+        if (phase != Phase.Idle || challenge != null || challengeLate) return false
+        challengeLate = true
+        waiting.clear()
+        return true
     }
 
     /** Signing was not tried (the socket belongs to another account): back to Idle, no give-up. */
@@ -371,11 +427,13 @@ class RelayAuthState(private val keep: Int = KEEP) {
     }
 
     fun awaitsRetry(id: String, auto: () -> Boolean): Boolean {
+        // Sent again after the sign-in: its answer is one round trip away.
+        if (id in resent && phase == Phase.Accepted) return true
         if (id !in waiting) return false
         return when (phase) {
             Phase.Signing, is Phase.Sent -> true
-            // Refused before the challenge came: it is on its way.
-            Phase.Idle -> challenge == null && auto()
+            // Refused before the challenge came: it is on its way (for a while).
+            Phase.Idle -> challenge == null && !challengeLate && auto()
             else -> false
         }
     }
@@ -411,6 +469,7 @@ class RelayAuthState(private val keep: Int = KEEP) {
 
         private const val REQ_HEAD = "[\"REQ\","
         private const val CLOSE_HEAD = "[\"CLOSE\","
+        private const val EVENT_HEAD = "[\"EVENT\""
 
         /**
          * The JSON string after the frame's type (`["REQ","<this>",...`), read

@@ -288,10 +288,12 @@ class LookupSocketPool(
         withTimeoutOrNull(timeoutMs) { sub.done.await() }?.let { return it }
         if (connection == null) return null
         return withTimeoutOrNull(AUTH_HOLD_MS) {
+            if (!connection.awaitsAuthRetry(sub.wireId)) return@withTimeoutOrNull null
             while (connection.awaitsAuthRetry(sub.wireId)) {
                 withTimeoutOrNull(AUTH_POLL_MS) { sub.done.await() }?.let { return@withTimeoutOrNull it }
             }
-            null
+            // The answer that ended the wait is read before the pool's reader hands it on.
+            withTimeoutOrNull(AUTH_POLL_MS) { sub.done.await() }
         }
     }
 
