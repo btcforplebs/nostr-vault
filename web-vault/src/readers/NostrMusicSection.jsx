@@ -10,6 +10,7 @@ import { followsSongs, ownMusicRelays, songItem, visibleSongs, withoutWavlake } 
 import { heldFollows, insertPublished } from "./follows-songs-hold.js"
 import { followsPlaylists, playlistSongs } from "./nostr-playlists.js"
 import { SongRowZap } from "./SongRowZap.jsx"
+import { SongShareMenu } from "./SongShareMenu.jsx"
 import { DEFAULT_RELAYS } from "../net/pool.js"
 import { onPublished } from "../net/published-events.js"
 import { fetchProfiles } from "../net/profiles.js"
@@ -57,7 +58,7 @@ export function NostrMusicSection({ ctx, blocked, wavlakeIds }) {
         <h3 class="music-head music-head-row">From your follows
           {items.length > SHORT && <button type="button" class="link small" onClick={() => setAll(!all)}>{all ? "Show less" : `Show all ${items.length}`}</button>}
         </h3>
-        <Tracks tracks={all ? items : items.slice(0, SHORT)} extra={t => <SongRowZap track={t} checked={checked} />} />
+        <Tracks tracks={all ? items : items.slice(0, SHORT)} extra={t => <><SongRowZap track={t} checked={checked} /><SongShareMenu address={t.source.id} title={t.title} artist={t.artist} /></>} />
       </section>}
       {playlists.length > 0 && <FollowsPlaylists lists={playlists} songs={songs} relays={read} blocked={blocked} />}
     </>
