@@ -47,7 +47,14 @@ object AppModule {
 
     @Provides
     @Singleton
-    fun provideProfileRepository(): ProfileRepository = ProfileRepository
+    fun provideProfileRepository(@ApplicationContext context: Context): ProfileRepository {
+        // NostrService is built inside super.onCreate() and reads the profile
+        // cache at once; without a data folder that read came back empty and
+        // the next save overwrote the file, so every profile was a stranger
+        // again after each restart.
+        ProfileRepository.init(context)
+        return ProfileRepository
+    }
 
     @Provides
     @Singleton

@@ -22,9 +22,14 @@ object ProfileRepository {
 
     val isInitialized: Boolean get() = dataDir != null
 
-    fun init(context: Context) {
-        dataDir = File(context.filesDir, "nostrvault_data").also { it.mkdirs() }
+    fun init(context: Context) = init(context.filesDir)
+
+    internal fun init(filesDir: File) {
+        dataDir = File(filesDir, "nostrvault_data").also { it.mkdirs() }
     }
+
+    /** Tests only: back to the state before [init]. */
+    internal fun resetForTest() { dataDir = null }
 
     private val profilesFile: File? get() = dataDir?.let { File(it, "profiles.json") }
     private val relayListsFile: File? get() = dataDir?.let { File(it, "relay_lists.json") }
