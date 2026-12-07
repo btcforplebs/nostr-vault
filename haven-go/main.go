@@ -45,10 +45,7 @@ func main() {
 		nostr.WithPenaltyBox(),
 		poolDialGate(),
 		poolDialSucceeded(),
-		nostr.WithRelayOptions(
-			nostr.WithRequestHeader{
-				"User-Agent": []string{config.UserAgent},
-			}),
+		enginePoolRelayOptions(),
 	)
 
 	if len(os.Args) > 1 {
