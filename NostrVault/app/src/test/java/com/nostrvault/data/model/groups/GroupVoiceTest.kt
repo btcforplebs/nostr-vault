@@ -270,4 +270,44 @@ class GroupVoiceTest {
         assertEquals(GroupVoice.TokenResult.Failed(GroupVoice.TokenError.NoGroup), GroupVoice.credentials(404, "", me))
         assertEquals(GroupVoice.TokenResult.Failed(GroupVoice.TokenError.Server(502)), GroupVoice.credentials(502, "", me))
     }
+
+    // ── Hardening: audio only, and a muted mic is stopped ──
+
+    @Test fun onlyAudioIsSubscribed() {
+        assertTrue(GroupVoice.subscribes(io.livekit.android.room.track.Track.Kind.AUDIO))
+        assertFalse(GroupVoice.subscribes(io.livekit.android.room.track.Track.Kind.VIDEO))
+        val service = java.io.File("src/main/java/com/nostrvault/service/groups/GroupVoiceService.kt").readText()
+        assertTrue("no auto subscribe", "ConnectOptions(autoSubscribe = false)" in service)
+    }
+
+    @Test fun muteUnpublishesAndStopsTheMicTrack() {
+        val service = java.io.File("src/main/java/com/nostrvault/service/groups/GroupVoiceService.kt").readText()
+        val setMuted = service.substringAfter("fun setMuted(").substringBefore("fun leave()")
+        assertTrue("mute goes through stopMic", Regex("""if \(muted\) stopMic\(r\)""").containsMatchIn(setMuted))
+        assertTrue("stopMic unpublishes with stop", Regex("""unpublishTrack\(track, true\)""").containsMatchIn(service.substringAfter("fun stopMic(")))
+    }
+
+    // ── Hardening: names and share tokens ──
+
+    @Test fun groupNamesAreCappedAndStripped() {
+        assertEquals("Study", GroupInfo.cleanName("  Stu\u0000dy\n\u202E "))
+        assertEquals(100, GroupInfo.cleanName("x".repeat(500)).length)
+        assertEquals("", GroupInfo.cleanName(null))
+        val list = GroupList10009.entries(listOf(listOf("group", "g1", "wss://r.example.com", "a\u202Eb" + "y".repeat(200))))
+        assertEquals(100, list.single().name!!.length)
+        assertFalse(list.single().name!!.contains('\u202E'))
+    }
+
+    @Test fun shareTokensKeepTheRelayPath() {
+        val root = GroupRef("wss://groups.example.com", "g1")
+        val pathA = GroupRef("wss://host.example.com/a", "g1")
+        val pathB = GroupRef("wss://host.example.com/b", "g1")
+        assertEquals("groups.example.com'g1", root.shareId)
+        assertEquals("wss://host.example.com/a'g1", pathA.shareId)
+        assertFalse(pathA.shareId == pathB.shareId)
+        assertEquals(pathA, GroupRef.parse(pathA.shareId).refOrNull())
+        assertTrue(GroupLink.shareText("G", pathA).lines().contains("wss://host.example.com/a'g1"))
+        val web = GroupLink.webLink(pathA)
+        assertEquals(pathA, GroupRef.parse(GroupLink.fromWebLink(web)!!.ref).refOrNull())
+    }
 }

@@ -171,6 +171,6 @@ internal fun explain(error: GroupRef.ParseError): String = when (error) {
     GroupRef.ParseError.BAD_RELAY -> "That relay address doesn't look right."
     GroupRef.ParseError.INSECURE_RELAY -> "Group relays must use wss:// (encrypted)."
     GroupRef.ParseError.MESH_RELAY -> "Groups can't use a .fips or mesh address."
-    GroupRef.ParseError.LOOPBACK_RELAY -> "That address points at this device."
+    GroupRef.ParseError.LOOPBACK_RELAY -> "That address points at this device or your local network."
     GroupRef.ParseError.BAD_ID -> "Group ids use letters, numbers, - and _."
 }

@@ -163,7 +163,7 @@ fun GroupPreviewScreen(
                             "Private".takeIf { facts.isPrivate },
                         )
                         Text(
-                            (listOf(ref.canonicalId) + flags).joinToString(" · "),
+                            (listOf(ref.shareId) + flags).joinToString(" · "),
                             color = SecondaryText, fontSize = 12.sp, fontFamily = FontFamily.Monospace,
                         )
                     }

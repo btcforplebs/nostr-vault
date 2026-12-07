@@ -7,6 +7,7 @@ import androidx.compose.runtime.*
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nostrvault.data.local.ConfigStore
+import com.nostrvault.data.model.muteRulesForActiveAccount
 import com.nostrvault.data.model.BareNostrRefs
 import com.nostrvault.data.model.FeedNote
 import com.nostrvault.data.model.FeedProfile
@@ -387,7 +388,10 @@ class SearchViewModel @Inject constructor(
         val unblocked = SearchBlockFilter.apply(results, feedService.blockedHexForActiveAccount()) {
             feedService.findNote(it)?.pubkey
         }
-        val mine = if (hidesOwnNotes) SearchOwnNotesFilter.apply(unblocked, nostrService.ownSearchPubkeys()) else unblocked
+        val unmuted = SearchBlockFilter.applyMutes(
+            unblocked, configStore.config.value.muteRulesForActiveAccount(), setOf(nostrService.activeHexPubkey.lowercase()),
+        )
+        val mine = if (hidesOwnNotes) SearchOwnNotesFilter.apply(unmuted, nostrService.ownSearchPubkeys()) else unmuted
         val shown = _filter.value.apply(mine, nostrService.activeHexPubkey, feedService.followedPubkeys.value.toSet())
         val circle = circle ?: return shown.also { _outside.value = GlobalSearchResults() }
         val split = SearchResultsOrder.apply(shown, sessionQuery, circle)

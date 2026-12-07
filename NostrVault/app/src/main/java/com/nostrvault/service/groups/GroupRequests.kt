@@ -1,6 +1,7 @@
 package com.nostrvault.service.groups
 
 import com.nostrvault.data.model.groups.GroupFrames
+import com.nostrvault.data.model.groups.GroupInfo
 import com.nostrvault.data.model.groups.GroupList10009
 import com.nostrvault.data.model.groups.GroupRef
 import com.nostrvault.data.model.groups.GroupWireEvent
@@ -82,7 +83,7 @@ class GroupRequests internal constructor(private val g: GroupService) {
         if (g.pendingJoins.values.any { it.ref == ref }) return
         drop(ref)
         var store = g.store()
-        store = store.joined(GroupList10009.Entry(ref, g.states.value[ref]?.info?.name ?: r.name), g.allowLoopback)
+        store = store.joined(GroupList10009.Entry(ref, g.states.value[ref]?.info?.name ?: r.name?.let { GroupInfo.cleanName(it).ifEmpty { null } }), g.allowLoopback)
         g.save(store)
         g.reopen(ref)
         g.listChanged()

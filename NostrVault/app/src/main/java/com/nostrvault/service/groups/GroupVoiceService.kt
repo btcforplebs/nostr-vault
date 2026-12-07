@@ -11,12 +11,14 @@ import com.nostrvault.data.model.groups.GroupRef
 import com.nostrvault.data.model.groups.GroupVoice
 import com.nostrvault.service.NostrService
 import dagger.hilt.android.qualifiers.ApplicationContext
+import io.livekit.android.ConnectOptions
 import io.livekit.android.LiveKit
 import io.livekit.android.RoomOptions
 import io.livekit.android.events.RoomEvent
 import io.livekit.android.events.collect
 import io.livekit.android.room.Room
 import io.livekit.android.room.participant.Participant
+import io.livekit.android.room.track.RemoteTrackPublication
 import io.livekit.android.room.track.Track
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -122,7 +124,8 @@ class GroupVoiceService @Inject constructor(
         room = r
         roomJob = scope.launch { r.events.collect { event -> if (mine == attempt) onEvent(ref, r, event) } }
         try {
-            r.connect(credentials.serverUrl, credentials.token)
+            // Nothing is pulled until asked for: only audio is subscribed (subscribeAudio).
+            r.connect(credentials.serverUrl, credentials.token, ConnectOptions(autoSubscribe = false))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -134,6 +137,7 @@ class GroupVoiceService @Inject constructor(
             return
         }
         if (mine != attempt) return
+        subscribeAudio(r)
         val micAllowed = hasMic()
         // A full pass talks if the microphone is allowed; a listen-only pass joins muted.
         val talk = credentials.canPublish && micAllowed
@@ -156,7 +160,9 @@ class GroupVoiceService @Inject constructor(
         }
         val mine = attempt
         scope.launch {
-            val ok = runCatching { r.localParticipant.setMicrophoneEnabled(!muted) }.getOrDefault(false)
+            val ok = runCatching {
+                if (muted) stopMic(r) else r.localParticipant.setMicrophoneEnabled(true)
+            }.getOrDefault(false)
             if (mine != attempt) return@launch
             val now = _state.value as? State.InRoom ?: return@launch
             _state.value = now.copy(muted = if (ok) muted else now.muted, noMicPermission = false, people = people(r))
@@ -207,11 +213,34 @@ class GroupVoiceService @Inject constructor(
             is RoomEvent.Reconnected -> _state.value = s.copy(reconnecting = false, people = people(r))
             is RoomEvent.ParticipantConnected, is RoomEvent.ParticipantDisconnected,
             is RoomEvent.ActiveSpeakersChanged, is RoomEvent.TrackMuted, is RoomEvent.TrackUnmuted,
-            is RoomEvent.TrackPublished, is RoomEvent.TrackUnpublished, is RoomEvent.TrackSubscribed,
+            is RoomEvent.TrackPublished -> {
+                subscribeAudio(r)
+                _state.value = s.copy(people = people(r))
+            }
+            is RoomEvent.TrackUnpublished, is RoomEvent.TrackSubscribed,
             is RoomEvent.TrackUnsubscribed,
             -> _state.value = s.copy(people = people(r))
             else -> Unit
         }
+    }
+
+    /** Subscribes to every remote microphone track not subscribed yet; video and data are never pulled. */
+    private fun subscribeAudio(r: Room) {
+        for (p in r.remoteParticipants.values) for (pub in p.trackPublications.values) {
+            val remote = pub as? RemoteTrackPublication ?: continue
+            if (GroupVoice.subscribes(remote.kind) && !remote.subscribed) remote.setSubscribed(true)
+        }
+    }
+
+    /**
+     * Mute: the microphone track is unpublished and stopped, so the device
+     * stops recording (a muted LiveKit track keeps the mic open). Unmute
+     * publishes a fresh track through setMicrophoneEnabled(true).
+     */
+    private fun stopMic(r: Room): Boolean {
+        val track = r.localParticipant.getTrackPublication(Track.Source.MICROPHONE)?.track ?: return true
+        r.localParticipant.unpublishTrack(track, true)
+        return true
     }
 
     private fun people(r: Room): List<Person> {

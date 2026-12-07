@@ -1,6 +1,7 @@
 package com.nostrvault.service
 
 import com.nostrvault.relay.DMInbox
+import com.nostrvault.util.LocalHost
 
 /**
  * Outbox model, reply side (NIP-65): a note that tags people also goes to
@@ -65,7 +66,8 @@ object InboxTargets {
     /**
      * The relays to send to: up to [RELAYS_PER_PERSON] inbox relays of each of
      * [people], from [inboxes] (pubkey -> kind 10002 read relays), with no
-     * relay twice. Blastr relays and loopback relays are left out; a person
+     * relay twice. Blastr relays and relays that aren't on the public
+     * network ([isPublicRelay]) are left out; a person
      * whose list isn't in [inboxes] gets nothing.
      */
     fun relays(people: List<String>, inboxes: Map<String, List<String>>): List<String> {
@@ -75,12 +77,29 @@ object InboxTargets {
             val list = inboxes[person] ?: continue
             list.asSequence()
                 .map(DMInbox::normalizedRelayURL)
-                .filter { it.isNotEmpty() && !it.contains("blastr") && !NostrService.isLoopbackRelay(it) }
+                .filter { it.isNotEmpty() && !it.contains("blastr") && isPublicRelay(it) }
                 .distinctBy { it.lowercase() }
                 .take(RELAYS_PER_PERSON)
                 .forEach { if (seen.add(it.lowercase())) out.add(it) }
         }
         return out
+    }
+
+    /**
+     * A relay someone else's list may send this device to: `wss://` on a
+     * public host. Never this device, the local network (LAN, link-local,
+     * `.local`, carrier NAT) or Tor, however the host is spelled: a stranger's
+     * kind 10002 must not make the app post into the user's own network.
+     */
+    fun isPublicRelay(url: String): Boolean {
+        val uri = runCatching { java.net.URI(url.trim()) }.getOrNull() ?: return false
+        if (uri.scheme?.lowercase() != "wss" || uri.rawUserInfo != null) return false
+        val authority = uri.rawAuthority ?: return false
+        val host = (uri.host ?: if (authority.startsWith("[")) authority.substringBefore(']') + "]" else authority.substringBefore(':'))
+            .let(LocalHost::normalize)
+        if (host.isEmpty() || host.endsWith(".onion")) return false
+        if (!host.contains('.') && !host.contains(':')) return false
+        return !LocalHost.isLocal(host)
     }
 
     /**

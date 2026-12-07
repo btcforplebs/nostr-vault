@@ -36,7 +36,7 @@ object GroupList10009 {
         return tags.filter { it.size >= 3 && it[0] == "group" }.mapNotNull { tag ->
             val ref = GroupRef.make(tag[2], tag[1], allowLoopbackWs).refOrNull() ?: return@mapNotNull null
             if (!seen.add(ref)) return@mapNotNull null
-            Entry(ref, tag.getOrNull(3)?.trim()?.ifEmpty { null })
+            Entry(ref, GroupInfo.cleanName(tag.getOrNull(3)).ifEmpty { null })
         }
     }
 
