@@ -5,7 +5,7 @@ import assert from "node:assert/strict"
 import { generateSecretKey, getPublicKey, finalizeEvent } from "nostr-tools/pure"
 import { editedTags, wipeGuard, setFollow, followsOf, newestList, relation, askRelay, MAX_SKEW } from "../src/net/follows.js"
 import { pool, PROFILE_RELAYS } from "../src/net/pool.js"
-import { readPersonNotes, syncPersonNotes, fetchPersonLists, openPersonNotes } from "../src/net/person.js"
+import { readPersonNotes, syncPersonNotes, fetchPersonLists, openPersonNotes, forgetLists } from "../src/net/person.js"
 import { DEFAULT_RELAYS } from "../src/net/pool.js"
 
 const me = generateSecretKey(), mePk = getPublicKey(me)
@@ -435,11 +435,13 @@ test("their lists: no 10002 on the first ask -> asked once more; found says whet
   assert.ok(late.found)
   assert.ok(followsOf(late.contacts).includes(mePk), "the kind 3 from the first ask is kept")
   asks = 0
+  forgetLists()
   const none = await fetchPersonLists(them_pk, [], { query: async () => { asks++; return [] } })
   assert.equal(asks, 2, "asked twice, no more")
   assert.equal(none.found, false)
   assert.deepEqual(none.relays.write, DEFAULT_RELAYS)
   asks = 0
+  forgetLists()
   await fetchPersonLists(them_pk, [], { query: async () => { asks++; return [rl] } })
   assert.equal(asks, 1, "a 10002 on the first ask: no second")
 })
