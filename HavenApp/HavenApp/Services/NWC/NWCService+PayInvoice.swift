@@ -108,47 +108,40 @@ extension NWCService {
                         
                         RelayProcessManager.shared.addLog("NWC: Received \(type) from relay", level: "INFO")
                         
-                        if type == "EVENT",
-                           array.count >= 3,
-                           let eventDict = array[2] as? [String: Any],
-                           let eventData = try? JSONSerialization.data(withJSONObject: eventDict),
-                           let responseEvent = try? JSONDecoder().decode(NostrEvent.self, from: eventData) {
-                            
-                            // Decrypt response
-                            do {
-                                let decryptedStr = try NIP04Service.decrypt(
-                                    ciphertext: responseEvent.content,
-                                    remotePubkey: connData.pubkey,
-                                    localPrivkey: connData.secret
-                                )
-                                #if DEBUG
-                                print("NWC: Decrypted response payload: \(decryptedStr)")
-                                #endif
-                                
-                                if let decData = decryptedStr.data(using: .utf8) {
-                                    let responseObj = try JSONDecoder().decode(NWCResponse.self, from: decData)
-                                    isCompleted = true
-                                    wsClient.disconnect()
-                                    _ = cancellable // extend lifetime
-                                    // Only a preimage proves the payment. A reply with
-                                    // neither a preimage nor an error is not counted as paid.
-                                    if let preimage = (responseObj.result?["preimage"]?.value as? String)?
-                                        .trimmingCharacters(in: .whitespaces), !preimage.isEmpty {
-                                        continuation.resume(returning: preimage)
-                                    } else if let nwcErr = responseObj.error {
-                                        RelayProcessManager.shared.addLog("NWC: Relay returned error: \(nwcErr.message)", level: "ERROR")
-                                        continuation.resume(throwing: NSError(domain: "NWC", code: 1, userInfo: [NSLocalizedDescriptionKey: nwcErr.message]))
-                                    } else {
-                                        RelayProcessManager.shared.addLog("NWC: pay_invoice reply had no preimage; waiting for the receipt", level: "WARN")
-                                        continuation.resume(throwing: NWCError.noPreimage)
-                                    }
-                                }
-                            } catch {
-                                RelayProcessManager.shared.addLog("NWC: Failed to decrypt or decode response: \(error)", level: "ERROR")
+                        if type == "EVENT", array.count >= 3, let eventDict = array[2] as? [String: Any] {
+                            // Only our wallet's signed reply to this request counts, and
+                            // only a preimage that hashes to the invoice's payment hash
+                            // proves payment. Anything else is ignored, so the wait ends
+                            // as "may still pay" and never invites a second payment.
+                            let answer = NWCReply.payAnswer(
+                                eventDict,
+                                walletPubkey: connData.pubkey,
+                                requestId: signedEvent.id,
+                                invoice: bolt11,
+                                sigValid: { NostrEventVerifier.isValid($0) },
+                                decrypt: { try NIP04Service.decrypt(ciphertext: $0, remotePubkey: connData.pubkey, localPrivkey: connData.secret) }
+                            )
+                            switch answer {
+                            case .ignore:
+                                RelayProcessManager.shared.addLog("NWC: Ignored an event that isn't our wallet's reply", level: "WARN")
+                                return
+                            case .paid(let preimage):
                                 isCompleted = true
                                 wsClient.disconnect()
-                                let nwcError: NWCError = (error is NIP04Service.NIP04Error) ? .encryptionError : .responseDecodeError
-                                continuation.resume(throwing: nwcError)
+                                _ = cancellable // extend lifetime
+                                continuation.resume(returning: preimage)
+                            case .walletError(let message):
+                                isCompleted = true
+                                wsClient.disconnect()
+                                _ = cancellable
+                                RelayProcessManager.shared.addLog("NWC: Relay returned error: \(message)", level: "ERROR")
+                                continuation.resume(throwing: NSError(domain: "NWC", code: 1, userInfo: [NSLocalizedDescriptionKey: message]))
+                            case .unproven:
+                                isCompleted = true
+                                wsClient.disconnect()
+                                _ = cancellable
+                                RelayProcessManager.shared.addLog("NWC: pay_invoice reply didn't prove payment; waiting for the receipt", level: "WARN")
+                                continuation.resume(throwing: NWCError.noPreimage)
                             }
                         } else if type == "OK" {
                             RelayProcessManager.shared.addLog("NWC: OK response: \(array.count > 2 ? String(describing: array[2]) : "no message")", level: "INFO")

@@ -2357,6 +2357,7 @@
 		BAB09220216F1119EAD2E2AE /* GroupVoiceInRoomBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 774676875E6A669DA3540628 /* GroupVoiceInRoomBar.swift */; };
 		BABDA5FCF122C81D469907CB /* HavenConfig+MacRelay.swift in Sources */ = {isa = PBXBuildFile; fileRef = 24C33761D243B306C9D6A5A1 /* HavenConfig+MacRelay.swift */; };
 		BACF949E388063B494855596 /* WebGate+FeedNote.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD8F9A185F050EBA1A7CAE91 /* WebGate+FeedNote.swift */; };
+		BAD2D9568EE2C4F377051E91 /* NWCReply.swift in Sources */ = {isa = PBXBuildFile; fileRef = 32F4CC295A0446875A78778B /* NWCReply.swift */; };
 		BADF96FFDAD0786D3A218C25 /* ZapHistory.swift in Sources */ = {isa = PBXBuildFile; fileRef = 83B7AE001906426D0D833C0D /* ZapHistory.swift */; };
 		BAF1A9E027B0644539A5EFE2 /* FeedRetryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 75AA234155CEA28881A510FC /* FeedRetryView.swift */; };
 		BB0F85C63A35B8A9EC209A91 /* PlainLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 44FA8B5C2592FA9E88658049 /* PlainLog.swift */; };
@@ -3011,6 +3012,7 @@
 		EFEB92E56FE4F13428FBC377 /* MacGlassVaultPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 96C7292366CB76407559AEB4 /* MacGlassVaultPanel.swift */; };
 		F00A894E046067CFE613FBCE /* ProfileLoaders.swift in Sources */ = {isa = PBXBuildFile; fileRef = EAFAB741BC14D1DD7D596EA9 /* ProfileLoaders.swift */; };
 		F026AFD6E39A3E289A293E56 /* GlobeLive.swift in Sources */ = {isa = PBXBuildFile; fileRef = FFF3B13B96C33F298EC93D3C /* GlobeLive.swift */; };
+		F063E191E7BC8B5A0ADA9048 /* NWCReply.swift in Sources */ = {isa = PBXBuildFile; fileRef = 32F4CC295A0446875A78778B /* NWCReply.swift */; };
 		F0A25A9631B2DA7F4906AB39 /* Ping.mp3 in Resources */ = {isa = PBXBuildFile; fileRef = C375F066296CAA325CD86CFE /* Ping.mp3 */; };
 		F0AF6ED280C56771FFA77AD1 /* MusicPlayerService+Interruptions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 302BDCD55A79B0CC4094A826 /* MusicPlayerService+Interruptions.swift */; };
 		F0C0A519BB8FCE9E8CEBD878 /* PostStyleSettingsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA8E2D9D8C1560A47F02210B /* PostStyleSettingsSection.swift */; };
@@ -3596,6 +3598,7 @@
 		325A99A7D646C515AB620EE5 /* MenuBarStatusView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBarStatusView.swift; sourceTree = "<group>"; };
 		327390102914F7A1B1AED7A0 /* HavenConfig+RelayRoles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "HavenConfig+RelayRoles.swift"; sourceTree = "<group>"; };
 		32EA96B6514D35753903D9D6 /* QueuedMediaPost.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QueuedMediaPost.swift; sourceTree = "<group>"; };
+		32F4CC295A0446875A78778B /* NWCReply.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NWCReply.swift; sourceTree = "<group>"; };
 		32F57B930134EBFB88685E90 /* FeedView+ModeFeeds.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "FeedView+ModeFeeds.swift"; sourceTree = "<group>"; };
 		332F03725477EEBFD25F9939 /* FeedService+Lifecycle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "FeedService+Lifecycle.swift"; sourceTree = "<group>"; };
 		335E411FA83EA30FA9DA19C5 /* MediaServersModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaServersModel.swift; sourceTree = "<group>"; };
@@ -6473,6 +6476,7 @@
 				D538F539037CD8BD316AEAE2 /* NpubValidation+Typed.swift */,
 				86633B902F0A5821CF7C13F2 /* NuclearUnfollowPlan.swift */,
 				FF9413A39E4C5825C455EB73 /* NWCBackup.swift */,
+				32F4CC295A0446875A78778B /* NWCReply.swift */,
 				D3B410605BF99F9DAB06729E /* OnThisDay.swift */,
 				FB431D810E209891157D10ED /* OrderedMerge.swift */,
 				87778D726A4A23DA06E1BEA4 /* OtherVaultCopy.swift */,
@@ -8530,6 +8534,7 @@
 				9E4140F7B92C109F37813CC1 /* NVZapsTodayCounter.swift in Sources */,
 				B120ED529E6E8C6FF7F86216 /* NWCBackup.swift in Sources */,
 				3F870335A2EACD8F9B9D12B9 /* NWCBackupService.swift in Sources */,
+				F063E191E7BC8B5A0ADA9048 /* NWCReply.swift in Sources */,
 				54C0A8DD3924CDC531D58971 /* NWCService+Balance.swift in Sources */,
 				DCE9E17677F4ED12996F22AC /* NWCService+Call.swift in Sources */,
 				D3487E06957A30CDE910284C /* NWCService+MakeInvoice.swift in Sources */,
@@ -10135,6 +10140,7 @@
 				A7C5A7A53D447B8B99B261D0 /* NVShareQueue.swift in Sources */,
 				1537D83798764DDC608EB717 /* NWCBackup.swift in Sources */,
 				7EE14A48E36B7618196FEC55 /* NWCBackupService.swift in Sources */,
+				BAD2D9568EE2C4F377051E91 /* NWCReply.swift in Sources */,
 				4A9359EE17E8A4A68E7A3A50 /* NWCService+Balance.swift in Sources */,
 				F9F88CC794DCE937CF91DCD5 /* NWCService+Call.swift in Sources */,
 				4C0F49BD399D9137BD219F4E /* NWCService+MakeInvoice.swift in Sources */,
