@@ -11,6 +11,7 @@ import com.nostrvault.service.fetchRelayLists
 import com.nostrvault.service.audio.NostrMusicFetch
 import com.nostrvault.service.audio.NostrMusicRelayPlan
 import com.nostrvault.service.audio.NostrTrack
+import com.nostrvault.service.audio.PublishedSongs
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -44,6 +45,19 @@ class NostrMusicViewModel @Inject constructor(
     private var received: List<NostrTrack> = emptyList()
     private var loadedKey: String? = null
     private var loadedAt = 0L
+    private var lastBlocked: Set<String> = emptySet()
+    private var lastWavlakeIds: Set<String> = emptySet()
+
+    init {
+        // A song published on this device shows at once, and the next load asks the relays again.
+        viewModelScope.launch {
+            PublishedSongs.songs.collect { mine ->
+                if (mine.isEmpty()) return@collect
+                loadedAt = 0L
+                publish(lastBlocked, lastWavlakeIds)
+            }
+        }
+    }
 
     /** Loads (or reuses for 10 min) the songs of [follows] minus [blocked]; [wavlakeIds] are already shown. */
     fun load(follows: Set<String>, blocked: Set<String>, wavlakeIds: Set<String>) {
@@ -59,6 +73,7 @@ class NostrMusicViewModel @Inject constructor(
         val plan = NostrMusicRelayPlan.plan(
             authors = authors, writeRelays = nostrService.outboxRelays.value,
             readRelays = configStore.config.value.readRelays,
+            ownRelays = NostrMusicRelayPlan.ownRelays(configStore.config.value.writeRelays),
         )
         viewModelScope.launch {
             val events = withContext(Dispatchers.IO) {
@@ -84,9 +99,11 @@ class NostrMusicViewModel @Inject constructor(
 
     /** Judges again (a block, Wavlake's lists arriving) without a new fetch. */
     fun publish(blocked: Set<String>, wavlakeIds: Set<String>) {
+        lastBlocked = blocked
+        lastWavlakeIds = wavlakeIds
         val mutes = configStore.config.value.muteRulesForActiveAccount()
         val lowerBlocked = blocked.map(String::lowercase).toSet()
-        val shown = received.filter { it.pubkey !in lowerBlocked && !NostrTrack.isMuted(it, mutes) }
+        val shown = PublishedSongs.merged(received, PublishedSongs.songs.value).filter { it.pubkey !in lowerBlocked && !NostrTrack.isMuted(it, mutes) }
         _tracks.value = NostrTrack.removingWavlake(NostrTrack.latest(shown), wavlakeIds)
     }
 

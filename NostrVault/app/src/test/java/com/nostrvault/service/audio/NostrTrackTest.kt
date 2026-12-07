@@ -115,6 +115,40 @@ class NostrTrackTest {
     }
 
     @Test
+    fun ownRelaysAreAskedForEveryAuthorEvenWithAStaleList() {
+        // BTCforPlebs 2026-12-07: its 10002 named only localhost + nos.lol; the song sat on primal + relay.btcforplebs.
+        val own = NostrMusicRelayPlan.ownRelays(listOf("wss://relay.primal.net/", "wss://my.relay.example"))
+        assertEquals(listOf("wss://relay.primal.net", "wss://relay.btcforplebs.com", "wss://my.relay.example"), own)
+        val plan = NostrMusicRelayPlan.plan(
+            authors = listOf("bfp", "c"),
+            writeRelays = mapOf("bfp" to listOf("ws://localhost:3355", "wss://nos.example")),
+            readRelays = listOf("wss://relay.primal.net/"),
+            unreachableRelays = listOf("wss://my.relay.example"),
+            ownRelays = own,
+        )
+        assertEquals("joins the read relay's entry, no second spelling", listOf("bfp", "c"), plan["wss://relay.primal.net/"])
+        assertEquals(null, plan["wss://relay.primal.net"])
+        assertEquals(listOf("bfp", "c"), plan["wss://relay.btcforplebs.com"])
+        assertEquals("a down own relay is skipped", null, plan["wss://my.relay.example"])
+    }
+
+    @Test
+    fun aPublishedSongReplacesItsOlderVersion() {
+        val old = parse(blossom)!!
+        val newer = old.copy(eventId = "e2", createdAt = old.createdAt + 10, title = "v2")
+        val other = old.copy(eventId = "e3", d = "other", createdAt = old.createdAt - 5)
+        val merged = PublishedSongs.merged(listOf(old, other), listOf(newer))
+        assertEquals(listOf("v2", other.title), merged.map { it.title })
+    }
+
+    @Test
+    fun cantTakeZapsNoteNamesTheArtist() {
+        assertEquals("BTCforPlebs can't take zaps yet: no lightning address on their profile.",
+            com.nostrvault.ui.screens.audio.cantTakeZapsNote(" BTCforPlebs"))
+        assert(com.nostrvault.ui.screens.audio.cantTakeZapsNote(" ").startsWith("This artist"))
+    }
+
+    @Test
     fun theMuteListHidesASong() {
         val t = parse(blossom + listOf(listOf("t", "Punk"), listOf("t", "#folk")))!!
         assertEquals(listOf("punk", "folk"), t.hashtags)

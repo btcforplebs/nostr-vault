@@ -136,7 +136,11 @@ class PodcastPublisher @Inject constructor(
 
     /** A song (36787) under the owner's own npub. */
     suspend fun publishSong(song: MusicTrackBuilder.Song, owner: String): NostrEvent =
-        signAsOwner(MusicTrackBuilder.song(song), owner.lowercase())
+        signAsOwner(MusicTrackBuilder.song(song), owner.lowercase()).also { ev ->
+            // Shown in the Music tab right away (Music tab check 2026-12-07).
+            com.nostrvault.service.audio.NostrTrack.parse(ev.kind, ev.id, ev.pubkey, ev.createdAt, ev.tags)
+                ?.let(com.nostrvault.service.audio.PublishedSongs::add)
+        }
 
     /** The owner's authored-podcasts list, written under 10064 and 10164. */
     suspend fun publishOwnerLists(shows: List<String>, owner: String): List<NostrEvent> =

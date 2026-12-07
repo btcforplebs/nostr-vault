@@ -56,6 +56,7 @@ class NostrNowPlayingViewModel @Inject constructor(
         val plan = NostrMusicRelayPlan.plan(
             authors = authors, writeRelays = nostrService.outboxRelays.value,
             readRelays = configStore.config.value.readRelays,
+            ownRelays = NostrMusicRelayPlan.ownRelays(configStore.config.value.writeRelays),
         )
         val now = nowMs / 1000
         viewModelScope.launch {

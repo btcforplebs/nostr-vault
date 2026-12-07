@@ -176,14 +176,23 @@ data class NostrTrack(
  * Which relays the Music tab asks for whose songs (Logen 2026-12-01: each author's own relays). A listed author is
  * asked only on relays in their NIP-65 list: your read relays that the list names, else the outbox relays
  * [com.nostrvault.service.FeedOutboxPlan] picks to cover them. An author with no list yet, or only down relays, is
- * asked on your read relays. iOS: NostrMusicRelayPlan.
+ * asked on your read relays. Every author is also asked on [ownRelays] (the recommended relays plus yours):
+ * the app publishes songs there, so a song whose author's NIP-65 list is stale still shows (Music tab check
+ * 2026-12-07: BTCforPlebs's list named only localhost + nos.lol, the song sat on primal + relay.btcforplebs).
+ * iOS: NostrMusicRelayPlan.
  */
 object NostrMusicRelayPlan {
+    /** Where the app writes songs: the recommended relays, then the account's own write relays. */
+    fun ownRelays(accountWriteRelays: List<String>): List<String> =
+        (com.nostrvault.relay.RelayConfiguration.FALLBACK_RELAYS + accountWriteRelays)
+            .distinctBy { com.nostrvault.service.FeedOutboxPlan.normalizedKey(it) ?: it }
+
     fun plan(
         authors: Collection<String>,
         writeRelays: Map<String, List<String>>,
         readRelays: List<String>,
         unreachableRelays: Collection<String> = emptyList(),
+        ownRelays: List<String> = emptyList(),
     ): Map<String, List<String>> {
         val key = com.nostrvault.service.FeedOutboxPlan::normalizedKey
         val down = unreachableRelays.mapNotNull(key).toSet()
@@ -201,6 +210,13 @@ object NostrMusicRelayPlan {
             follows = authors, writeRelays = writeRelays, feedRelays = reads, unreachableRelays = unreachableRelays,
         )
         extras.forEach { (relay, picked) -> result.getOrPut(relay) { mutableSetOf() }.addAll(picked) }
+        // One entry per relay: an own relay already in the plan under another spelling joins that entry.
+        val byKey = result.keys.associateBy { key(it) }
+        for (raw in ownRelays) {
+            val k = key(raw) ?: continue
+            if (k in down) continue
+            result.getOrPut(byKey[k] ?: raw) { mutableSetOf() }.addAll(authors)
+        }
         return result.filterValues { it.isNotEmpty() }.mapValues { it.value.sorted() }
     }
 }

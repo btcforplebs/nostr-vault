@@ -61,6 +61,7 @@ class NostrPlaylistsViewModel @Inject constructor(
         val plan = NostrMusicRelayPlan.plan(
             authors = authors, writeRelays = nostrService.outboxRelays.value,
             readRelays = configStore.config.value.readRelays,
+            ownRelays = NostrMusicRelayPlan.ownRelays(configStore.config.value.writeRelays),
         )
         viewModelScope.launch {
             val events = withContext(Dispatchers.IO) {

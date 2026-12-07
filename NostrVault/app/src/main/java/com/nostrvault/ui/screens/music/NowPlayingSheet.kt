@@ -185,7 +185,11 @@ fun NowPlayingSheet(actions: MusicActions, onDismiss: () -> Unit) {
                         if (takesZaps(profiles[author])) com.nostrvault.ui.screens.audio.AudioZapPill(
                             hex = author, name = t.artist, zapModel = zapModel,
                             item = com.nostrvault.data.audio.AudioZapItem(target),
-                        )
+                        ) else if (profiles[author] != null) {
+                            // Loaded, but no lightning address: say so instead of hiding the zap (Music tab check 2026-12-07).
+                            Text(com.nostrvault.ui.screens.audio.cantTakeZapsNote(t.artist), color = SecondaryText, fontSize = 12.sp,
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp))
+                        }
                     }
                 }
                 // An episode: pay its podcaster and name the episode (NIP-73), as the episode page does.
