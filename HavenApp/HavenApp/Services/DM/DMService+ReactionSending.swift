@@ -31,9 +31,9 @@ extension DMService {
     private func sendReactionRumor(kind: Int, content: String, tags: [[String]], in conversationId: String) async throws {
         let me = loadedAccountPubkey
         guard !me.isEmpty else { throw Self.roomError("No active account loaded") }
-        let members = DMRoom.members(conversationId)
-        guard !members.isEmpty, members.allSatisfy(DMRoom.isHexPubkey), !members.contains(me) else {
-            throw Self.roomError("This chat's members can't be read.")
+        // The same member cap as a message (sendRoomDM): one wrap per member.
+        guard let members = DMRoom.sendMembers(conversationId, me: me) else {
+            throw Self.roomError("This chat's members can't be read, or there are more than \(DMRoom.maxMembers).")
         }
         let generation = switchGeneration
         let isNIP46 = ConfigService.shared.config.activeSigningMode() == "nip46"

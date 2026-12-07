@@ -32,6 +32,21 @@ enum DMRoom {
         id(others(sender: sender, pTags: pTags, me: me))
     }
 
+    /// Most other people a chat is sent to, one copy each (a message, a
+    /// reaction or taking one back). More is no chat any client sends to one
+    /// by one, and each copy may be a signer request.
+    static let maxMembers = 25
+
+    /// The members of `id` a send goes to, one wrap each: nil when they
+    /// can't be read (a bad key, yourself among them, nobody) or there are
+    /// more than `maxMembers`.
+    static func sendMembers(_ id: String, me: String) -> [String]? {
+        let list = Self.members(id)
+        guard !list.isEmpty, list.count <= maxMembers, list.allSatisfy(isHexPubkey),
+              !list.contains(me) else { return nil }
+        return list
+    }
+
     /// Whether `id` is a conversation with more than one other person.
     static func isRoom(_ id: String) -> Bool { id.hasPrefix(prefix) }
 

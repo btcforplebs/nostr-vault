@@ -26,7 +26,9 @@ enum ThreadReadRelays {
     }
 
     /// `local`, then `read`, then the author's first inbox relays; each
-    /// relay once, in that order.
+    /// relay once, in that order. The author's relays are theirs to write,
+    /// so only public ones count (`PublicRelayPolicy`, as InboxTargets):
+    /// never this device or the local network. `local` and `read` are yours.
     static func urls(local: String?, read: [String], authorInbox: [String]) -> [String] {
         var seen = Set<String>()
         var out: [String] = []
@@ -39,7 +41,7 @@ enum ThreadReadRelays {
         }
         if let local { add(local) }
         read.forEach(add)
-        authorInbox.filter { $0.lowercased().hasPrefix("ws") }.prefix(authorInboxRelays).forEach(add)
+        authorInbox.filter(PublicRelayPolicy.allows).prefix(authorInboxRelays).forEach(add)
         return out
     }
 

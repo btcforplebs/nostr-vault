@@ -23,7 +23,7 @@ extension DMService {
 
     /// More people than this is not a chat any client sends to one by one;
     /// a list of strangers would also mean that many signer requests.
-    static let maxRoomMembers = 25
+    static let maxRoomMembers = DMRoom.maxMembers
 
     static func roomError(_ text: String) -> NSError {
         NSError(domain: "DMService", code: -1, userInfo: [NSLocalizedDescriptionKey: text])
