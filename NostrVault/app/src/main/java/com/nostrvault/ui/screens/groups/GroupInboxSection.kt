@@ -1,7 +1,9 @@
 package com.nostrvault.ui.screens.groups
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -18,6 +20,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -30,6 +36,7 @@ import com.nostrvault.data.model.FeedProfile
 import com.nostrvault.data.model.groups.GroupList10009
 import com.nostrvault.data.model.groups.GroupRef
 import com.nostrvault.data.remote.WebSocketClient
+import com.nostrvault.service.groups.GroupMuteSetting
 import com.nostrvault.service.groups.GroupService
 import com.nostrvault.ui.theme.LocalNostrVaultColors
 import com.nostrvault.ui.theme.NostrVaultIcons
@@ -55,6 +62,12 @@ internal fun LazyListScope.groupInboxSection(
     onGroupClick: (GroupRef) -> Unit,
     /** Groups with a message newer than what was read here (MessagesTabUnread). */
     unread: Set<GroupRef> = emptySet(),
+    /** Groups muted right now (GroupMute): a grey dot and a bell-slash. */
+    muted: Set<GroupRef> = emptySet(),
+    /** Each group's stored notification setting, for the long-press menu's check. */
+    muteSettings: Map<GroupRef, GroupMuteSetting> = emptyMap(),
+    /** A pick from a row's long-press menu. */
+    onSetMute: (GroupRef, GroupMuteSetting) -> Unit = { _, _ -> },
 ) {
     items(items = entries, key = { "group:" + it.ref.canonicalId + "|" + it.ref.relayUrl }) { entry ->
         GroupRow(
@@ -65,6 +78,9 @@ internal fun LazyListScope.groupInboxSection(
             memberName = memberName,
             onFetchProfiles = onFetchProfiles,
             hasUnread = entry.ref in unread,
+            isMuted = entry.ref in muted,
+            muteSetting = muteSettings[entry.ref],
+            onSetMute = { onSetMute(entry.ref, it) },
             onClick = { onGroupClick(entry.ref) },
         )
     }
@@ -123,7 +139,8 @@ internal fun LazyListScope.groupsEmptyRow(text: String) {
     }
 }
 
-/** One group: its picture, name, and the last message, or why there is none. */
+/** One group: its picture, name, and the last message, or why there is none. Long-press: notifications. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun GroupRow(
     entry: GroupList10009.Entry,
@@ -133,67 +150,80 @@ private fun GroupRow(
     memberName: (String, Map<String, FeedProfile>) -> String,
     onFetchProfiles: (List<String>) -> Unit,
     hasUnread: Boolean,
+    isMuted: Boolean,
+    muteSetting: GroupMuteSetting?,
+    onSetMute: (GroupMuteSetting) -> Unit,
     onClick: () -> Unit,
 ) {
-    val accent = LocalNostrVaultColors.current.primary
+    // A muted group's dot is grey: something new, but it won't call for you.
+    val accent = if (isMuted) TertiaryText else LocalNostrVaultColors.current.primary
     val last = state?.messages?.lastOrNull()
     if (last != null) LaunchedEffect(last.senderPubkey) { onFetchProfiles(listOf(last.senderPubkey)) }
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(SecondaryGroupedBg)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 18.dp),
-    ) {
-        Box {
-            GroupPicture(state?.info?.pictureUrl, 52.dp)
-            // The same dot the Direct rows punch into the avatar.
-            if (hasUnread) {
-                Box(
-                    Modifier
-                        .align(Alignment.TopEnd)
-                        .size(14.dp)
-                        .background(SecondaryGroupedBg, CircleShape)
-                        .padding(2.dp)
-                        .background(accent, CircleShape),
-                )
-            }
-        }
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    GroupsViewModel.displayName(entry, state),
-                    color = PrimaryText,
-                    fontSize = 15.sp,
-                    fontWeight = if (hasUnread) FontWeight.Bold else FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                if (last != null) {
-                    Spacer(Modifier.width(6.dp))
-                    Text(RelativeTime.abbreviated(last.createdAt, System.currentTimeMillis() / 1000), color = SecondaryText, fontSize = 12.sp)
+    var menu by remember { mutableStateOf(false) }
+    Box {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(SecondaryGroupedBg)
+                .combinedClickable(onClick = onClick, onLongClick = { menu = true }, onLongClickLabel = "Notifications")
+                .padding(horizontal = 16.dp, vertical = 18.dp),
+        ) {
+            Box {
+                GroupPicture(state?.info?.pictureUrl, 52.dp)
+                // The same dot the Direct rows punch into the avatar.
+                if (hasUnread) {
+                    Box(
+                        Modifier
+                            .align(Alignment.TopEnd)
+                            .size(14.dp)
+                            .background(SecondaryGroupedBg, CircleShape)
+                            .padding(2.dp)
+                            .background(accent, CircleShape),
+                    )
                 }
             }
-            Spacer(Modifier.height(5.dp))
-            when {
-                problem != null -> Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(NostrVaultIcons.Alert, null, tint = WarningYellow, modifier = Modifier.size(14.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text(problem, color = SecondaryText, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        GroupsViewModel.displayName(entry, state),
+                        color = PrimaryText,
+                        fontSize = 15.sp,
+                        fontWeight = if (hasUnread) FontWeight.Bold else FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (isMuted) {
+                        Spacer(Modifier.width(4.dp))
+                        Icon(NostrVaultIcons.NotificationsMuted, contentDescription = "Muted", tint = TertiaryText, modifier = Modifier.size(14.dp))
+                    }
+                    Spacer(Modifier.weight(1f))
+                    if (last != null) {
+                        Spacer(Modifier.width(6.dp))
+                        Text(RelativeTime.abbreviated(last.createdAt, System.currentTimeMillis() / 1000), color = SecondaryText, fontSize = 12.sp)
+                    }
                 }
-                last != null -> Text(
-                    "${memberName(last.senderPubkey, profiles)}: ${last.content}",
-                    color = SecondaryText, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                )
-                state?.loaded == true -> Text("No messages yet", color = SecondaryText, fontSize = 13.sp)
-                else -> Text("Loading…", color = SecondaryText, fontSize = 13.sp)
+                Spacer(Modifier.height(5.dp))
+                when {
+                    problem != null -> Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(NostrVaultIcons.Alert, null, tint = WarningYellow, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(problem, color = SecondaryText, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                    last != null -> Text(
+                        "${memberName(last.senderPubkey, profiles)}: ${last.content}",
+                        color = SecondaryText, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    )
+                    state?.loaded == true -> Text("No messages yet", color = SecondaryText, fontSize = 13.sp)
+                    else -> Text("Loading…", color = SecondaryText, fontSize = 13.sp)
+                }
             }
+            Spacer(Modifier.width(8.dp))
+            Icon(NostrVaultIcons.Navigate, contentDescription = null, tint = TertiaryText, modifier = Modifier.size(18.dp))
         }
-        Spacer(Modifier.width(8.dp))
-        Icon(NostrVaultIcons.Navigate, contentDescription = null, tint = TertiaryText, modifier = Modifier.size(18.dp))
+        GroupMuteMenu(expanded = menu, current = muteSetting, onPick = onSetMute, onDismiss = { menu = false })
     }
 }
 

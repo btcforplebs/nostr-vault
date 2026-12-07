@@ -86,6 +86,7 @@ import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.ManageAccounts
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.OfflineBolt
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PanTool
@@ -172,6 +173,7 @@ object NostrVaultIcons {
     val Feed: ImageVector = Icons.Filled.Feed              // newspaper
     val DMs: ImageVector = Icons.Filled.Forum              // bubble.left.and.bubble.right
     val Notifications: ImageVector = Icons.Filled.NotificationsActive // bell.badge
+    val NotificationsMuted: ImageVector = Icons.Filled.NotificationsOff // bell.slash
     val Import: ImageVector = Icons.Filled.Download        // square.and.arrow.down
     val Backup: ImageVector = Icons.Filled.Backup          // externaldrive.fill
     val Following: ImageVector = Icons.Filled.ManageAccounts // person.crop.circle.badge.clock

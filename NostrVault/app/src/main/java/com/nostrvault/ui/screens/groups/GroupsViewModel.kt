@@ -27,6 +27,8 @@ class GroupsViewModel @Inject constructor(
     feedService: com.nostrvault.service.FeedService,
     /** Each group's read mark and unread state, app-wide. */
     val readState: com.nostrvault.service.groups.GroupUnread,
+    /** Each group's notification setting on this device (GroupMute). */
+    val mute: com.nostrvault.service.groups.GroupMute,
 ) : ViewModel() {
     val entries: StateFlow<List<GroupList10009.Entry>> = groups.entries
     val states: StateFlow<Map<GroupRef, GroupService.GroupState>> = groups.states
@@ -35,6 +37,8 @@ class GroupsViewModel @Inject constructor(
     val profiles: StateFlow<Map<String, FeedProfile>> = nostrService.profiles
     val follows: StateFlow<List<String>> = feedService.followedPubkeys
     val unread: StateFlow<Set<GroupRef>> = readState.unread
+    val muted: StateFlow<Set<GroupRef>> = mute.muted
+    val muteSettings: StateFlow<Map<GroupRef, com.nostrvault.service.groups.GroupMuteSetting>> = mute.settings
     val requests: StateFlow<List<com.nostrvault.service.groups.GroupRequests.Request>> = groups.requests.list
 
     val canSign: Boolean get() = groups.sending.canSign
