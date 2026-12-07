@@ -2,11 +2,17 @@ package com.nostrvault.service.groups
 
 import com.nostrvault.data.model.groups.GroupKinds
 import com.nostrvault.data.model.groups.GroupList10009
+import com.nostrvault.data.model.groups.GroupRef
 import com.nostrvault.data.model.groups.GroupWireEvent
 import com.nostrvault.service.EventPublisher
 import com.nostrvault.service.NostrEvent
 import com.nostrvault.service.NostrService
 import com.nostrvault.service.ListMerge
+import com.nostrvault.service.ListVersionMerge
+import com.nostrvault.service.decryptOwnList
+import com.nostrvault.service.encryptOwnList
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -38,6 +44,14 @@ internal class GroupList(private val g: GroupService) {
         signWithNostr(tags, content, notBefore)
     }
     internal var post: (GroupWireEvent) -> Unit = { event -> postWithNostr(event) }
+    /** Opens the list's encrypted content (account, content) to its JSON text; null when this device can't. */
+    internal var openPrivate: suspend (String, String) -> String? = { me, content -> openWithNostr(me, content) }
+    /** Encrypts the private half's JSON text to the account itself; null when this device can't. */
+    internal var sealPrivate: suspend (String, String) -> String? = { me, text -> sealWithNostr(me, text) }
+    /** Whether a group is private or closed, so its entry stays out of the public tags. */
+    internal var secret: (GroupRef) -> Boolean = { ref ->
+        g._states.value[ref]?.info?.let { it.isPrivate || it.isClosed } == true
+    }
 
     /** One write at a time, so two changes can't each edit the same old list. */
     private val mutex = Mutex()
@@ -53,7 +67,9 @@ internal class GroupList(private val g: GroupService) {
     fun write() {
         if (!g.sending.canSign) return
         val store = g.store()
-        if (store.joins(g.allowLoopback).isEmpty() && store.leaves(g.allowLoopback).isEmpty()) return
+        if (store.joins(g.allowLoopback).isEmpty() && store.leaves(g.allowLoopback).isEmpty() &&
+            !GroupList10009.listsSecretPublicly(g.publishedList?.tags.orEmpty(), secret)
+        ) return
         g.scope.launch { writeNow() }
     }
 
@@ -65,7 +81,9 @@ internal class GroupList(private val g: GroupService) {
         val store = g.store()
         val joins = store.joins(g.allowLoopback)
         val leaves = store.leaves(g.allowLoopback)
-        if (joins.isEmpty() && leaves.isEmpty()) return@withLock false
+        if (joins.isEmpty() && leaves.isEmpty() &&
+            !GroupList10009.listsSecretPublicly(g.publishedList?.tags.orEmpty(), secret)
+        ) return@withLock false
 
         val read = runCatching { lookup(me) }.onFailure { if (it is CancellationException) throw it }
             .getOrElse { Base.Unknown(ListMerge.NOT_ANSWERED) }
@@ -80,15 +98,30 @@ internal class GroupList(private val g: GroupService) {
             is Base.Found -> GroupList10009.newest(listOfNotNull(read.event, g.publishedList), me)
             Base.None -> g.publishedList
         }
-        var tags = base?.tags.orEmpty()
-        for (entry in joins) tags = GroupList10009.adding(entry, tags)
-        for (ref in leaves) tags = GroupList10009.removing(ref, tags)
-        if (base != null && tags == base.tags) {
-            written(base)
+        // Never edit a list whose private half can't be read: writing would drop it.
+        val privateTags = privateTags(me, base?.content.orEmpty()) ?: run {
+            lastRefusal = PRIVATE_UNREADABLE
+            GroupService.log("10009 not written: $lastRefusal")
+            return@withLock false
+        }
+        if (gen != g.generation) return@withLock false
+        val halves = GroupList10009.edited(base?.tags.orEmpty(), privateTags, joins, leaves, secret)
+        val tags = halves.tags
+        if (base != null && tags == base.tags && halves.privateTags == privateTags) {
+            written(base, privateTags)
             return@withLock true
         }
+        val content = when {
+            halves.privateTags == privateTags -> base?.content.orEmpty()
+            else -> sealPrivate(me, privateJson(halves.privateTags)) ?: run {
+                lastRefusal = PRIVATE_UNSEALED
+                GroupService.log("10009 not written: $lastRefusal")
+                return@withLock false
+            }
+        }
+        if (gen != g.generation) return@withLock false
         val signed = try {
-            signer(tags, base?.content.orEmpty(), (base?.createdAt ?: 0) + 1)
+            signer(tags, content, (base?.createdAt ?: 0) + 1)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -96,10 +129,10 @@ internal class GroupList(private val g: GroupService) {
             null
         }
         if (signed == null || gen != g.generation || signed.pubkey != me ||
-            signed.kind != GroupKinds.SIMPLE_GROUPS_LIST || signed.tags != tags
+            signed.kind != GroupKinds.SIMPLE_GROUPS_LIST || signed.tags != tags || signed.content != content
         ) return@withLock false
         post(signed)
-        written(signed)
+        written(signed, halves.privateTags)
         lastRefusal = null
         true
     }
@@ -108,15 +141,49 @@ internal class GroupList(private val g: GroupService) {
      * Takes the list just written (or found already up to date) as the
      * published one: the joins and leaves it now has are done.
      */
-    private suspend fun written(event: GroupWireEvent) = withContext(g.main) {
+    private suspend fun written(event: GroupWireEvent, privateTags: List<List<String>>) = withContext(g.main) {
         if (GroupList10009.newest(listOfNotNull(event, g.publishedList), g.account) != event) return@withContext
         g.publishedList = event
-        val store = g.store().withRemote(GroupList10009.entries(event, g.allowLoopback), g.allowLoopback)
+        val store = g.store().withRemote(GroupList10009.entries(event.tags + privateTags, g.allowLoopback), g.allowLoopback)
         g.save(store)
         g.apply(store.shown(g.allowLoopback))
     }
 
+    /**
+     * The `group` tags in a list's encrypted content: empty when it has none,
+     * null when it has some this device can't open (or they aren't a list).
+     */
+    internal suspend fun privateTags(me: String, content: String): List<List<String>>? {
+        if (content.isBlank()) return emptyList()
+        val text = runCatching { openPrivate(me, content) }.onFailure { if (it is CancellationException) throw it }
+            .getOrNull() ?: return null
+        return ListVersionMerge.privateTags(text)
+    }
+
+    /**
+     * Every group [event] lists, public and private. When its private half
+     * can't be opened here, the private rows last read are kept rather than
+     * dropped (they are still in the list, just unreadable right now).
+     */
+    internal suspend fun entries(event: GroupWireEvent, previous: List<GroupList10009.Entry>): List<GroupList10009.Entry> {
+        val public = GroupList10009.entries(event.tags, g.allowLoopback)
+        val priv = privateTags(event.pubkey, event.content)
+        if (priv != null) return GroupList10009.entries(event.tags + priv, g.allowLoopback)
+        val shown = public.map { it.ref }.toSet()
+        return public + previous.filter { it.ref !in shown }
+    }
+
     // ── Nostr ────────────────────────────────────────────────────────────
+
+    private suspend fun openWithNostr(me: String, content: String): String? {
+        val ns = g.nostrService ?: return null
+        return ns.decryptOwnList(me, content, nip04 = content.contains("?iv="))
+    }
+
+    private suspend fun sealWithNostr(me: String, text: String): String? {
+        val ns = g.nostrService ?: return null
+        return ns.encryptOwnList(me, text, nip04 = false)
+    }
 
     private suspend fun lookupWithNostr(me: String): Base {
         val ns = g.nostrService ?: return Base.Unknown(null)
@@ -156,6 +223,14 @@ internal class GroupList(private val g: GroupService) {
     private fun postWithNostr(event: GroupWireEvent) {
         val signed = lastSigned?.takeIf { it.id == event.id } ?: return
         g.nostrService?.postEvent(signed)
+    }
+
+    private fun privateJson(tags: List<List<String>>): String =
+        JsonArray(tags.map { t -> JsonArray(t.map { JsonPrimitive(it) }) }).toString()
+
+    companion object {
+        const val PRIVATE_UNREADABLE = "its private part couldn't be opened on this device"
+        const val PRIVATE_UNSEALED = "its private part couldn't be encrypted on this device"
     }
 
     private fun NostrEvent.toWire(): GroupWireEvent =

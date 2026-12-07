@@ -63,7 +63,7 @@ object GroupAdminFrames {
         val visibility = if (carried.any { it[0] == "public" || it[0] == "private" }) emptyList() else listOf(listOf("public"))
         return listOf(
             listOf("h", ref.groupId),
-            listOf("name", details.name.trim()),
+            listOf("name", GroupInfo.cleanName(details.name)),
             listOf("about", details.about.trim()),
             listOf("picture", details.picture.trim()),
             listOf(if (details.closed) "closed" else "open"),

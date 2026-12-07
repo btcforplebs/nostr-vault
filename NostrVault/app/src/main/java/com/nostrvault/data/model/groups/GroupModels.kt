@@ -23,10 +23,23 @@ data class GroupInfo(
     val pictureUrl: String? get() = picture.takeIf { it.lowercase().startsWith("https://") }
 
     companion object {
+        const val MAX_NAME_LENGTH = 100
+
+        /**
+         * A group name as shown and written to the 10009: control and
+         * invisible format characters (line breaks, bidi overrides) removed,
+         * trimmed, and cut to [MAX_NAME_LENGTH] characters.
+         */
+        fun cleanName(raw: String?): String {
+            val kept = raw.orEmpty().filterNot { Character.isISOControl(it) || Character.getType(it) == Character.FORMAT.toInt() }.trim()
+            if (kept.codePointCount(0, kept.length) <= MAX_NAME_LENGTH) return kept
+            return kept.substring(0, kept.offsetByCodePoints(0, MAX_NAME_LENGTH)).trim()
+        }
+
         /** The 39000's fields. A 39000 for another group (its `d` differs) is null. */
         fun from(event: GroupWireEvent, ref: GroupRef): GroupInfo? {
             if (event.kind != GroupKinds.METADATA || event.firstTagValue("d") != ref.groupId) return null
-            val name = event.firstTagValue("name")?.trim().orEmpty()
+            val name = cleanName(event.firstTagValue("name"))
             return GroupInfo(
                 ref = ref,
                 name = name.ifEmpty { ref.groupId },

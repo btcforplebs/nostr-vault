@@ -89,6 +89,10 @@ object GroupVoice {
     fun pubkeyFromIdentity(identity: String): String? =
         identity.take(64).lowercase().takeIf { GroupWireEvent.isHex64(it) }
 
+    /** A voice room pulls only audio: a video or screen track someone publishes is never subscribed. */
+    fun subscribes(kind: io.livekit.android.room.track.Track.Kind): Boolean =
+        kind == io.livekit.android.room.track.Track.Kind.AUDIO
+
     /**
      * The voice room foreground service's type: `microphone` only while the
      * mic is on (a full pass, unmuted, permission granted); `mediaPlayback`

@@ -1,6 +1,7 @@
 package com.nostrvault.data.model.groups
 
 import com.nostrvault.fips.FipsUrl
+import com.nostrvault.util.LocalHost
 import java.io.ByteArrayOutputStream
 import java.net.URI
 
@@ -25,6 +26,14 @@ data class GroupRef(
     /** NIP-29's `<host>'<group-id>`. */
     val canonicalId: String get() = "$host'$groupId"
 
+    /**
+     * The `relay'id` to share or type in: `host'id` for a relay at its host's
+     * root, the full `wss://host/path'id` when the relay has a path, so two
+     * groups that differ only by path never share one token.
+     */
+    val shareId: String get() =
+        if (relayUrl.substringAfter("://").contains('/')) "$relayUrl'$groupId" else canonicalId
+
     /** The relay's host (with port, if any), for rows and errors. */
     val host: String get() = relayUrl.substringAfter("://").substringBefore('/')
 
@@ -39,7 +48,7 @@ data class GroupRef(
         INSECURE_RELAY,
         /** A `.fips` or mesh address. */
         MESH_RELAY,
-        /** This device (127.0.0.1, localhost, ::1, 0.0.0.0), where the Vault relay listens. */
+        /** This device (any loopback spelling, where the Vault relay listens) or the local network. */
         LOOPBACK_RELAY,
         /** The id has characters NIP-29 doesn't allow, or is too long. */
         BAD_ID,
@@ -133,10 +142,14 @@ data class GroupRef(
             if (FipsUrl.isFipsHost(host)) return Relay.Refused(ParseError.MESH_RELAY)
             // This device's own relays (the Vault) listen on loopback: a group
             // must never point the app at them, over ws or wss.
-            if (isLoopback(host) && !allowLoopbackWs) return Relay.Refused(ParseError.LOOPBACK_RELAY)
+            // Nor at the local network (a LAN box, the router): only the local
+            // test relay may use loopback, and only with the debug flag.
+            if (LocalHost.isLocal(host) && !(allowLoopbackWs && LocalHost.isLoopback(host))) {
+                return Relay.Refused(ParseError.LOOPBACK_RELAY)
+            }
             when (scheme) {
                 "wss" -> Unit
-                "ws" -> if (!allowLoopbackWs || !isLoopback(host)) return Relay.Refused(ParseError.INSECURE_RELAY)
+                "ws" -> if (!allowLoopbackWs || !LocalHost.isLoopback(host)) return Relay.Refused(ParseError.INSECURE_RELAY)
                 "fipsmesh", "nvfips" -> return Relay.Refused(ParseError.MESH_RELAY)
                 else -> return Relay.Refused(ParseError.BAD_RELAY)
             }
@@ -147,9 +160,6 @@ data class GroupRef(
             val hostPart = if (host.contains(':')) "[$host]" else host
             return Relay.Ok("$scheme://$hostPart$port$path")
         }
-
-        private fun isLoopback(host: String): Boolean =
-            host == "127.0.0.1" || host == "localhost" || host == "::1" || host == "0.0.0.0"
 
         private fun strictUtf8(bytes: ByteArray): String? = try {
             Charsets.UTF_8.newDecoder()

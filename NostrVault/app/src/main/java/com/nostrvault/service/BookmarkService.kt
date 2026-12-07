@@ -55,7 +55,7 @@ class BookmarkService @Inject constructor(
     }
 
     private fun eventOf(obj: JsonObject): NostrEvent? = runCatching {
-        if (!HavenBridge.verifyEvent(obj.toString())) return null
+        if (!verify(obj.toString())) return null
         NostrEvent(
             id = obj["id"]!!.jsonPrimitive.content,
             pubkey = obj["pubkey"]!!.jsonPrimitive.content,
@@ -154,10 +154,44 @@ class BookmarkService @Inject constructor(
         return BookmarkList.privateEntries(plain)
     }
 
-    /** The events behind [entries], by entry, from the vault and the relays. */
+    // Seams for tests.
+    internal var query: suspend (List<String>, List<String>) -> List<JsonObject> = { filters, urls ->
+        nostrService.queryRawEvents(filters, urls)
+    }
+    internal var verify: (String) -> Boolean = { HavenBridge.verifyEvent(it) }
+    internal var privateNow: suspend () -> Set<BookmarkList.Entry> = {
+        val list = _list.value
+        _privateSet.value?.takeIf { list != null && it.first == list.id }?.second ?: privateEntries().toSet()
+    }
+    internal var relays: suspend (String) -> Relays = { hex ->
+        val config = configStore.config.value
+        Relays(listOfNotNull(config.localRelayURL("")), nostrService.ownListRelays(hex), config.readRelays.take(3))
+    }
+
+    /** Where bookmarked events are looked up: this device's vault, the account's own relays, a few read relays. */
+    data class Relays(val vault: List<String>, val own: List<String>, val read: List<String>)
+
+    /**
+     * The events behind [entries], by entry. This device's vault is asked
+     * first; only what it lacks goes out. A private bookmark's id is never
+     * sent to a read relay, only to the account's own relays: which posts you
+     * bookmarked privately is the private part.
+     */
     suspend fun events(entries: List<BookmarkList.Entry>): Map<BookmarkList.Entry, NostrEvent> {
-        val hex = configStore.activeAccountHexPubkey.value
-        val urls = sources(hex)
+        if (entries.isEmpty()) return emptyMap()
+        val r = relays(configStore.activeAccountHexPubkey.value)
+        val out = fetch(entries, r.vault).toMutableMap()
+        val left = entries.filter { it !in out }
+        if (left.isEmpty()) return out
+        val secret = runCatching { privateNow() }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+            .getOrDefault(left.toSet())
+        out += fetch(left.filter { it !in secret }, (r.own + r.read).distinct() - r.vault.toSet())
+        out += fetch(left.filter { it in secret }, r.own.distinct() - r.vault.toSet())
+        return out
+    }
+
+    private suspend fun fetch(entries: List<BookmarkList.Entry>, urls: List<String>): Map<BookmarkList.Entry, NostrEvent> {
+        if (entries.isEmpty() || urls.isEmpty()) return emptyMap()
         val out = mutableMapOf<BookmarkList.Entry, NostrEvent>()
         // Only 64-hex ids and pubkeys go into a filter: they are written into its JSON as they are, and one
         // malformed tag on the list would break the whole request.
@@ -165,7 +199,7 @@ class BookmarkService @Inject constructor(
         val ids = entries.filterIsInstance<BookmarkList.Entry.Event>().map { it.id }.filter { hex64.matches(it) }
         for (chunk in ids.chunked(100)) {
             val filter = "{\"ids\":[${chunk.joinToString(",") { "\"$it\"" }}]}"
-            runCatching { nostrService.queryRawEvents(listOf(filter), urls) }.getOrDefault(emptyList())
+            runCatching { query(listOf(filter), urls) }.getOrDefault(emptyList())
                 .mapNotNull(::eventOf).filter { it.id in chunk }
                 .forEach { out[BookmarkList.Entry.Event(it.id)] = it }
         }
@@ -176,7 +210,7 @@ class BookmarkService @Inject constructor(
         for ((key, coords) in groups) {
             val ds = coords.joinToString(",") { "\"${it.third.replace("\\", "\\\\").replace("\"", "\\\"")}\"" }
             val filter = "{\"kinds\":[${key.first}],\"authors\":[\"${key.second}\"],\"#d\":[$ds]}"
-            runCatching { nostrService.queryRawEvents(listOf(filter), urls) }.getOrDefault(emptyList())
+            runCatching { query(listOf(filter), urls) }.getOrDefault(emptyList())
                 .mapNotNull(::eventOf).forEach { ev ->
                     val entry = BookmarkList.entry(ev.id, ev.pubkey, ev.kind, ev.tags)
                     if (entry in wanted && (out[entry]?.createdAt ?: -1) < ev.createdAt) out[entry] = ev

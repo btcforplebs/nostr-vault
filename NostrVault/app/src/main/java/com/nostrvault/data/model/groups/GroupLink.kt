@@ -44,9 +44,9 @@ object GroupLink {
         return Bech32Tlv.encode("naddr", out.toByteArray())
     }
 
-    /** How a link names [ref]: its naddr when the relay's key is known, else `host'id`. */
+    /** How a link names [ref]: its naddr when the relay's key is known, else [GroupRef.shareId]. */
     fun linkRef(ref: GroupRef, relayKey: String? = null): String =
-        if (relayKey != null && GroupWireEvent.isHex64(relayKey)) naddr(ref, relayKey) else ref.canonicalId
+        if (relayKey != null && GroupWireEvent.isHex64(relayKey)) naddr(ref, relayKey) else ref.shareId
 
     /** The public link: `https://nostrvault.app/g/<naddr or host%27id>`, plus `?code=` for an admin's invite. */
     fun webLink(ref: GroupRef, relayKey: String? = null, code: String? = null): String =
@@ -65,7 +65,7 @@ object GroupLink {
         append("Join “").append(name).append("” on Nostr Vault:\n")
         append(webLink(ref, relayKey, code)).append('\n')
         append(appLink(ref, relayKey, code)).append('\n')
-        append(ref.canonicalId)
+        append(ref.shareId)
         code.clean()?.let { append("\nInvite code: ").append(it) }
     }
 

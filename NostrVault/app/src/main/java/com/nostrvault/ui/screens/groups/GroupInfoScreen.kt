@@ -110,7 +110,7 @@ fun GroupInfoScreen(
                     Column {
                         Text(name, color = PrimaryText, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                         SelectionContainer {
-                            Text(ref.canonicalId, color = SecondaryText, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+                            Text(ref.shareId, color = SecondaryText, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
                         }
                     }
                 }

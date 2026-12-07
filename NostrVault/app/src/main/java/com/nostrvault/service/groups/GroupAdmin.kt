@@ -2,6 +2,7 @@ package com.nostrvault.service.groups
 
 import com.nostrvault.data.model.groups.GroupAdminFrames
 import com.nostrvault.data.model.groups.GroupFrames
+import com.nostrvault.data.model.groups.GroupInfo
 import com.nostrvault.data.model.groups.GroupList10009
 import com.nostrvault.data.model.groups.GroupRef
 import com.nostrvault.data.model.groups.GroupSend
@@ -77,7 +78,7 @@ class GroupAdmin internal constructor(private val g: GroupService) {
             if (made is GroupSend.State.Failed) return Created.Failed(made.reason)
             val edited = submit(ref, GroupAdminFrames.EDIT_METADATA, GroupAdminFrames.metadataTags(ref, details))
             if (gen != g.generation) return Created.Failed(GroupService.ACCOUNT_CHANGED)
-            val store = g.store().joined(GroupList10009.Entry(ref, details.name.trim()), g.allowLoopback)
+            val store = g.store().joined(GroupList10009.Entry(ref, GroupInfo.cleanName(details.name)), g.allowLoopback)
             g.save(store)
             g.apply(store.shown(g.allowLoopback))
             g.reopen(ref)
