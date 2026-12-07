@@ -7,6 +7,9 @@ struct LinkPreviewCard: View {
 
     @State private var metadata: LinkPreviewMetadata?
     @State private var isLoading = true
+    /// Settings › Privacy › Load Link Previews. Off, the card asks nothing of
+    /// the linked site and shows only the domain.
+    @AppStorage(LinkPreviewSettings.enabledKey) private var loadPreviews = true
 
     var body: some View {
         // A Wavlake song plays right here instead of opening a web page.
@@ -22,7 +25,12 @@ struct LinkPreviewCard: View {
 
     private var preview: some View {
         Group {
-            if let metadata = metadata, metadata.title != nil {
+            if !loadPreviews {
+                LinkFallbackCard(url: url)
+            } else if let videoId = YouTubeLink.videoId(from: url), metadata != nil || isLoading {
+                // The thumbnail needs no lookup, so it shows while the title loads.
+                YouTubeLinkCard(url: url, videoId: videoId, metadata: metadata)
+            } else if let metadata = metadata, metadata.title != nil {
                 cardContent(metadata)
             } else if isLoading {
                 shimmerPlaceholder
@@ -36,7 +44,10 @@ struct LinkPreviewCard: View {
         // when it reuses its identity, and a card that only ever loaded once
         // would keep showing the first link's preview if its row were ever
         // handed a second URL.
-        .task(id: url) { await loadMetadata() }
+        .task(id: LoadKey(url: url, enabled: loadPreviews)) {
+            guard loadPreviews else { return }
+            await loadMetadata()
+        }
     }
 
     // MARK: - Card Content
@@ -151,6 +162,11 @@ struct LinkPreviewCard: View {
     private var displayDomain: String {
         guard let host = url.host else { return url.absoluteString }
         return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+    }
+
+    private struct LoadKey: Equatable {
+        let url: URL
+        let enabled: Bool
     }
 
     private func loadMetadata() async {
