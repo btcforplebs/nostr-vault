@@ -24,7 +24,13 @@ import android.util.LruCache
 import coil.compose.AsyncImage
 import com.nostrvault.ui.theme.*
 import androidx.core.text.HtmlCompat
+import com.nostrvault.util.LinkPreviewPrefs
 import com.nostrvault.util.UrlSafety
+import com.nostrvault.util.YouTubeLink
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
@@ -46,14 +52,25 @@ fun LinkPreviewCard(
     url: String,
     modifier: Modifier = Modifier,
 ) {
+    // A stream link plays in place, like a quoted stream does. Its data comes
+    // from relays, not from the linked site, so the preview switch leaves it be.
+    remember(url) { liveStreamCoordinate(url) }?.let { coordinate ->
+        LiveStreamReferenceCard(coordinate, fallbackUrl = url, modifier = modifier)
+        return
+    }
+    // Settings → Privacy → Load link previews off: no request to any site.
+    if (!LinkPreviewPrefs.loads(LocalContext.current)) {
+        LinkFallbackCard(url, modifier)
+        return
+    }
     // A Wavlake song plays right here instead of opening a web page.
     com.nostrvault.data.music.WavlakeLink.trackId(url)?.let { trackId ->
         com.nostrvault.ui.screens.music.WavlakeTrackCard(trackId, modifier, fallbackUrl = url)
         return
     }
-    // A stream link plays in place, like a quoted stream does.
-    remember(url) { liveStreamCoordinate(url) }?.let { coordinate ->
-        LiveStreamReferenceCard(coordinate, fallbackUrl = url, modifier = modifier)
+    // A YouTube video: thumbnail from its ID, title from oEmbed, no page scrape.
+    YouTubeLink.videoId(url)?.let { videoId ->
+        YouTubePreviewCard(videoId, url, modifier)
         return
     }
     val colors = LocalNostrVaultColors.current
@@ -147,6 +164,137 @@ fun LinkPreviewCard(
                 )
             }
         }
+    }
+}
+
+/**
+ * A YouTube link as a full-width 16:9 card: the i.ytimg thumbnail (built from the ID, no lookup) with a play
+ * glyph, then the oEmbed title and channel. If oEmbed fails the thumbnail stays and the title reads "YouTube".
+ * The tap opens the link as before; nothing of YouTube's player loads in the app.
+ */
+@Composable
+private fun YouTubePreviewCard(videoId: String, url: String, modifier: Modifier) {
+    val colors = LocalNostrVaultColors.current
+    val uriHandler = LocalUriHandler.current
+    var oembed by remember(videoId) { mutableStateOf(youTubeOembedCache.get(videoId)) }
+    LaunchedEffect(videoId) {
+        if (oembed == null) {
+            val result = fetchYouTubeOembed(videoId)
+            // A failure is not cached: the next showing tries again.
+            if (result.title != null) youTubeOembedCache.put(videoId, result)
+            oembed = result
+        }
+    }
+    val title = oembed?.title ?: "YouTube"
+    val channel = oembed?.author
+    val shorts = remember(url) { YouTubeLink.isShorts(url) }
+    val oled = LocalOledMode.current
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = TertiaryGroupedBg,
+        border = BorderStroke(
+            if (oled) 0.8.dp else 0.5.dp,
+            colors.primary.copy(alpha = if (oled) 0.18f else 0.12f),
+        ),
+        modifier = modifier
+            .widthIn(max = 560.dp)
+            .fillMaxWidth()
+            .semantics(mergeDescendants = true) {
+                contentDescription = "YouTube video: $title" + (channel?.let { ", by $it" } ?: "")
+            }
+            .clickable {
+                try { uriHandler.openUri(url) } catch (_: Exception) {}
+            },
+    ) {
+        Column {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black),
+            ) {
+                AsyncImage(
+                    model = YouTubeLink.thumbnailUrl(videoId),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.matchParentSize(),
+                )
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.size(48.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)),
+                ) {
+                    Icon(NostrVaultIcons.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(28.dp))
+                }
+                if (shorts) {
+                    Text(
+                        text = "Shorts",
+                        color = Color.White,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(8.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(Color.Black.copy(alpha = 0.6f))
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                    )
+                }
+            }
+            Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+                Text(
+                    text = com.nostrvault.util.CleanMode.shown(title),
+                    color = PrimaryText,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 15.sp,
+                    lineHeight = 19.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = listOfNotNull(channel?.let { com.nostrvault.util.CleanMode.shown(it) }, "youtube.com").joinToString(" · "),
+                    color = TertiaryText,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+private val youTubeOembedCache = LruCache<String, YouTubeLink.Oembed>(200)
+
+/** youtube.com/oembed for [videoId]: no cookies, no referrer, no redirects followed, 16 KB read cap. */
+private suspend fun fetchYouTubeOembed(videoId: String): YouTubeLink.Oembed = withContext(Dispatchers.IO) {
+    val empty = YouTubeLink.Oembed(null, null)
+    val target = YouTubeLink.oembedUrl(videoId)
+    if (!UrlSafety.isSafeRemoteUrl(target)) return@withContext empty
+    try {
+        val conn = (URL(target).openConnection() as HttpURLConnection).apply {
+            setRequestProperty("User-Agent", "NostrVault/1.0")
+            setRequestProperty("Accept", "application/json")
+            useCaches = false
+            connectTimeout = 5000
+            readTimeout = 5000
+            instanceFollowRedirects = false
+        }
+        try {
+            if (conn.responseCode != 200) return@withContext empty
+            val body = conn.inputStream.bufferedReader().use { reader ->
+                val sb = StringBuilder()
+                val buf = CharArray(4096)
+                while (sb.length < 16_384) {
+                    val n = reader.read(buf)
+                    if (n < 0) break
+                    sb.append(buf, 0, n)
+                }
+                sb.toString()
+            }
+            YouTubeLink.parseOembed(body) ?: empty
+        } finally {
+            conn.disconnect()
+        }
+    } catch (_: Exception) {
+        empty
     }
 }
 
