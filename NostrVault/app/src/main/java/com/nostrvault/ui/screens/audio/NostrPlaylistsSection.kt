@@ -86,7 +86,7 @@ fun NostrPlaylistsSection(actions: MusicActions, songs: List<NostrTrack>, profil
                 Column(Modifier.padding(start = 16.dp)) {
                     if (tracks.isEmpty()) Text("Looking for its songs…", color = SecondaryText, fontSize = 13.sp,
                         modifier = Modifier.padding(vertical = 6.dp))
-                    tracks.forEachIndexed { index, track -> NostrTrackRow(track, tracks, index, profiles) }
+                    tracks.forEachIndexed { index, track -> NostrTrackRow(track, tracks, index, profiles, actions.onShare) }
                 }
             }
         }
