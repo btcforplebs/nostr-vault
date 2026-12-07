@@ -260,9 +260,12 @@ import com.nostrvault.service.NostrService.Companion.TRIM_CACHED_PROFILES
         profileEmitLock.withLock {
             pendingProfiles[pubkey] = profile
             if (notify) pendingProfileNotify.add(pubkey)
-            if (profileEmitJob?.isActive == true) return
+            // An open profile's header doesn't wait for the batch (fix 7).
+            val now = notify && pubkey in openProfiles
+            if (profileEmitJob?.isActive == true && !now) return
+            profileEmitJob?.cancel()
             profileEmitJob = scope.launch(Dispatchers.Default) {
-                delay(PROFILE_EMIT_DEBOUNCE_MS)
+                if (!now) delay(PROFILE_EMIT_DEBOUNCE_MS)
                 flushProfileEmissions()
             }
         }
