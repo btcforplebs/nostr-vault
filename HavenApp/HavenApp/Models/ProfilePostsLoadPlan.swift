@@ -26,11 +26,12 @@ enum ProfilePostsLoadPlan {
         "wss://relay.snort.social",
     ]
 
-    /// The relays to add once the lookup is over: none when their write
+    /// The relays to add once the lookup is over: none when live write
     /// relays are known (those are asked already), otherwise the fallback
     /// relays not asked yet. `asked` holds `relayKey`s.
     static func fallbackRelays(writeRelays: [String]?, asked: Set<String>) -> [String] {
-        if let writeRelays, !writeRelays.isEmpty { return [] }
+        // A list naming only dead relays is as good as none.
+        if let writeRelays, writeRelays.contains(where: { !HavenConfig.isDeadRelay($0) }) { return [] }
         return noRelayListFallback.filter { !asked.contains(relayKey($0)) }
     }
 
@@ -42,6 +43,32 @@ enum ProfilePostsLoadPlan {
     /// on a profile with no posts.
     static func shouldRetry(postsFound: Int, alreadyRetried: Bool, everyRelayFinished: Bool) -> Bool {
         postsFound == 0 && !alreadyRetried && !everyRelayFinished
+    }
+
+    /// Up to three of this person's write relays not asked yet, in the
+    /// order their list gives. Dead relays (`HavenConfig.deadRelayHosts`)
+    /// are skipped: each one held "Loading…" for the whole answer timeout
+    /// on every open, since only the owner's own lists were cleaned of them
+    /// (profile load measure 12-07, 3 of 5 people). `asked` holds `relayKey`s.
+    static func writeRelaysToAsk(_ writeRelays: [String], asked: Set<String>) -> [String] {
+        var seen = asked
+        return Array(writeRelays.filter {
+            !HavenConfig.isDeadRelay($0) && seen.insert(relayKey($0)).inserted
+        }.prefix(3))
+    }
+
+    /// The relays an opening load asks: your own relay when it is up, three
+    /// of your read relays, then three of this person's write relays. One
+    /// socket per relay whatever the spelling ("wss://x" and "wss://x/"
+    /// opened two to primal), and no dead relays.
+    static func openingRelays(local: String?, readRelays: [String], writeRelays: [String]?) -> [String] {
+        var asked = Set<String>()
+        var relays: [String] = []
+        for relay in ([local].compactMap { $0 } + readRelays.prefix(3))
+        where !HavenConfig.isDeadRelay(relay) && asked.insert(relayKey(relay)).inserted {
+            relays.append(relay)
+        }
+        return relays + writeRelaysToAsk(writeRelays ?? [], asked: asked)
     }
 
     /// One spelling per relay, so "wss://x/" and "wss://X" count once.

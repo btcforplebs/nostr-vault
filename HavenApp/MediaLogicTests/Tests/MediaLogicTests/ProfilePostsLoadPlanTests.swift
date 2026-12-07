@@ -43,4 +43,46 @@ final class ProfilePostsLoadPlanTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(ProfilePostsLoadPlan.relayListTimeout, 10)
         XCTAssertGreaterThanOrEqual(ProfilePostsLoadPlan.relayAnswerTimeout, 8)
     }
+
+    // MARK: - Which relays an open asks (profile load measure 12-07, fix 3)
+
+    /// Dead relays in someone's list held "Loading…" for the full 8 s.
+    func testWriteRelaysSkipDeadRelays() {
+        XCTAssertEqual(
+            ProfilePostsLoadPlan.writeRelaysToAsk(
+                ["wss://nostr.hiharding.com/", "wss://nos.lol/", "wss://offchain.pub/"], asked: []),
+            ["wss://nostr.hiharding.com/"])
+    }
+
+    /// A dead or already-asked relay leaves room for the next one on the list.
+    func testWriteRelaysTakeThreeLiveNewOnes() {
+        let asked: Set<String> = [ProfilePostsLoadPlan.relayKey("wss://relay.primal.net")]
+        XCTAssertEqual(
+            ProfilePostsLoadPlan.writeRelaysToAsk(
+                ["wss://relay.primal.net/", "wss://relay2.angor.io/", "wss://nos.lol", "wss://a.example", "wss://b.example"],
+                asked: asked),
+            ["wss://relay2.angor.io/", "wss://a.example", "wss://b.example"])
+    }
+
+    /// "wss://relay.primal.net" (read) and "wss://relay.primal.net/" (their
+    /// list) opened two sockets to the same relay.
+    func testOpeningRelaysOneSocketPerRelay() {
+        XCTAssertEqual(
+            ProfilePostsLoadPlan.openingRelays(
+                local: "ws://127.0.0.1:3355",
+                readRelays: ["wss://relay.primal.net", "wss://relay.btcforplebs.com"],
+                writeRelays: ["wss://relay.primal.net/", "wss://nos.lol/", "wss://relay.nogood.tech/"]),
+            ["ws://127.0.0.1:3355", "wss://relay.primal.net", "wss://relay.btcforplebs.com", "wss://relay.nogood.tech/"])
+    }
+
+    func testOpeningRelaysWithoutLocalOrList() {
+        XCTAssertEqual(
+            ProfilePostsLoadPlan.openingRelays(local: nil, readRelays: ["wss://a.example", "wss://A.example/"], writeRelays: nil),
+            ["wss://a.example"])
+    }
+
+    /// A list of nothing but dead relays falls back to the big public relays.
+    func testOnlyDeadWriteRelaysCountsAsNoList() {
+        XCTAssertEqual(ProfilePostsLoadPlan.fallbackRelays(writeRelays: ["wss://nos.lol", "wss://offchain.pub"], asked: []).count, 3)
+    }
 }
