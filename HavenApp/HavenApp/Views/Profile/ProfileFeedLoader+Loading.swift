@@ -12,7 +12,7 @@ extension ProfileFeedLoader {
             strings.append(config.nostrURL)
         }
         strings += config.readRelays.prefix(3)
-        strings += (nostrService.outboxRelays[pubkey] ?? []).prefix(3)
+        strings += ProfilePostsLoadPlan.writeRelaysToAsk(nostrService.outboxRelays[pubkey] ?? [], asked: [])
         strings.append(ReelsFeedService.divineRelay)
         var seen = Set<String>()
         return strings.filter { seen.insert($0).inserted }.compactMap { URL(string: $0) }
@@ -128,27 +128,12 @@ extension ProfileFeedLoader {
     /// The relays the profile reads from: your own relay when it is up,
     /// three of your read relays, and three of this person's outbox relays.
     var profileRelayURLs: [URL] {
-        var relayURLs: [URL] = []
-        if RelayProcessManager.shared.isRunning && !RelayProcessManager.shared.isBooting {
-            if let local = URL(string: config.nostrURL) {
-                relayURLs.append(local)
-            }
-        }
-        // Use up to 3 external relays to improve chances of finding the user's data.
-        relayURLs.append(contentsOf: config.readRelays.prefix(3).compactMap { URL(string: $0) })
-
-        // NIP-65 outbox model: we're fetching events FROM this user, so query their
-        // write/outbox relays (where they actually publish), not their read/inbox
-        // relays (where others send things TO them).
-        if let userRelays = nostrService.outboxRelays[pubkey] {
-            let existingStrings = Set(relayURLs.map { $0.absoluteString })
-            for relayStr in userRelays.prefix(3) {
-                if !existingStrings.contains(relayStr), let url = URL(string: relayStr) {
-                    relayURLs.append(url)
-                }
-            }
-        }
-        return relayURLs
+        let relayUp = RelayProcessManager.shared.isRunning && !RelayProcessManager.shared.isBooting
+        return ProfilePostsLoadPlan.openingRelays(
+            local: relayUp ? config.nostrURL : nil,
+            readRelays: config.readRelays,
+            writeRelays: nostrService.outboxRelays[pubkey]
+        ).compactMap { URL(string: $0) }
     }
 
     private func fetchAuthorNotes() {
@@ -286,7 +271,9 @@ extension ProfileFeedLoader {
                 // A list that lands after the lookup gave up still joins
                 // while the page is loading.
                 guard let self, token == self.notesLoadToken, self.isLoadingNotes else { return }
-                for str in outbox.prefix(3) { self.joinOpeningLoad(str) }
+                for str in ProfilePostsLoadPlan.writeRelaysToAsk(outbox, asked: self.askedRelays) {
+                    self.joinOpeningLoad(str)
+                }
                 self.openingRelayAnswered(Self.outboxLookup, finished: true)
             }
             .store(in: &profileCancellables)
