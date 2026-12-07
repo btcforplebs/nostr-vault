@@ -209,44 +209,22 @@ extension ProfileFeedLoader {
     }
 
     /// Opens one relay of the profile's load and sends it the opening REQ.
-    /// Its index in `profileClients` is how its answers are counted.
+    /// Its index in `profileLinks` is how its answers are counted. It rides
+    /// the relay's shared lookup socket (`ProfileRelayLink`).
     private func openProfileRelay(_ url: URL) {
-        let relay = profileClients.count
-        let filters = openingFilters
-        let client = WebSocketClient()
-        // NIP-42 on your own relays: a refused REQ is signed for and sent again,
-        // and its CLOSED is not the relay's answer.
-        client.answerRelayAuth()
-        profileClients.append(client)
+        let relay = profileLinks.count
+        let filters = openingFilters.compactMap { $0 as? [String: Any] }
+        let link = ProfileRelayLink(
+            url: url, parseQueue: parseQueue,
+            onMessage: { [weak self] message in self?.handleProfileNoteMessage(message, relay: relay) },
+            onUnanswered: { [weak self] subId in
+                // Refused, cooling down or never answered: it will send
+                // nothing, so it has answered too.
+                if subId.hasPrefix("profile-") { self?.openingRelayAnswered(relay, finished: false) }
+            })
+        profileLinks.append(link)
         askedRelays.insert(Self.relayKey(url.absoluteString))
-
-        client.messageSubject
-            .receive(on: parseQueue)
-            .filter { [weak client] text in client?.closedAwaitsSignIn(frame: text) != true }
-            .compactMap(ProfileRelayMessage.init)
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] message in
-                self?.handleProfileNoteMessage(message, relay: relay)
-            }
-            .store(in: &profileCancellables)
-
-        client.$connectionState
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self, weak client] state in
-                // A relay that can't be reached has answered too: it
-                // will send nothing.
-                if state == .error { self?.openingRelayAnswered(relay, finished: false) }
-                if state == .connected {
-                    let req: [Any] = ["REQ", "profile-\(UUID().uuidString.prefix(6))"] + filters
-                    if let data = try? JSONSerialization.data(withJSONObject: req),
-                       let str = String(data: data, encoding: .utf8) {
-                        client?.send(text: str)
-                    }
-                }
-            }
-            .store(in: &profileCancellables)
-
-        client.connect(url: url)
+        link.request(subId: "profile-\(UUID().uuidString.prefix(6))", filters: filters, keepOpen: true)
 
         // A relay that connects and never answers counts as answered.
         let token = notesLoadToken
@@ -261,8 +239,8 @@ extension ProfileFeedLoader {
     /// relays standing in when they list none.
     private func joinOpeningLoad(_ str: String) {
         guard !askedRelays.contains(Self.relayKey(str)), let url = URL(string: str) else { return }
-        openingPending.insert(profileClients.count)
-        openingWriteRelays.insert(profileClients.count)
+        openingPending.insert(profileLinks.count)
+        openingWriteRelays.insert(profileLinks.count)
         openProfileRelay(url)
     }
 
