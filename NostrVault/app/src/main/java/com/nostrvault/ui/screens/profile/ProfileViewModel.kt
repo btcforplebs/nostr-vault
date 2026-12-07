@@ -17,6 +17,7 @@ import com.nostrvault.service.ZapSendService
 import com.nostrvault.service.lookupRelayList
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
@@ -327,8 +328,9 @@ class ProfileViewModel @Inject constructor(
 
     /** A stream is open to page on (see [canPageOlder]). */
     private val _streamOpen = MutableStateFlow(false)
-    /** Marks this profile open, so its header skips the emit debounce (fix 7). */
+    /** This profile marked open, so its header skips the emit debounce (fix 7); first pages on disk (fix 2). */
     private val openMark = nostrService.openProfiles.Mark()
+    private val pageCache = com.nostrvault.data.local.ProfilePageCache.shared
     // Declared before init: loadProfile() can reach startStream() before its
     // first suspension, while the constructor is still running.
 
@@ -507,6 +509,8 @@ class ProfileViewModel @Inject constructor(
             // Merged, not assigned: a refresh keeps what the relays already
             // loaded (their notes are in seenNoteIds, so they won't come back).
             if (cached.isNotEmpty()) mergeNotes(cached)
+            // And their first page from the last visit, kept on disk (fix 2).
+            launch(Dispatchers.IO) { pageCache.load(pk).takeIf { it.isNotEmpty() && _pubkey.value == pk }?.let(::mergeNotes) }
 
             retriedEmpty = false
             listMissingFor = null
@@ -630,6 +634,7 @@ class ProfileViewModel @Inject constructor(
             startStream(pk)
             return
         }
+        pageCache.saveLater(pk, _profileNotes.value)
         _isLoading.value = false
     }
 
@@ -980,15 +985,10 @@ class ProfileViewModel @Inject constructor(
 
     fun quotedNoteFor(identifier: String): FeedNote? = feedService.quotedNoteFor(identifier)
 
-    fun fetchMissingQuotedNotes(identifiers: List<String>) =
-        feedService.fetchMissingQuotedNotes(identifiers)
-
-    fun fetchMissingQuotedProfiles(identifiers: List<String>) =
-        feedService.fetchMissingQuotedProfiles(identifiers)
-
     override fun onCleared() {
         super.onCleared()
         openMark.clear()
+        _pubkey.value.takeIf { it.isNotEmpty() }?.let { pageCache.saveLater(it, _profileNotes.value) }
         stream?.close()
         stream = null
     }
