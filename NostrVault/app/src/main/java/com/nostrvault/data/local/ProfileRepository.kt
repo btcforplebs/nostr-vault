@@ -38,6 +38,8 @@ object ProfileRepository {
     private val serverListsFile: File? get() = dataDir?.let { File(it, "server_lists.json") }
     private val listStampsFile: File? get() = dataDir?.let { File(it, "list_created_at.json") }
     private val relayListChecksFile: File? get() = dataDir?.let { File(it, "relay_list_checked_at.json") }
+    /** One file per recently opened profile; see [ProfilePageCache]. */
+    val profilePagesDir: File? get() = dataDir?.let { File(it, "profile_pages") }
 
     // ---- Load from disk ----
 
