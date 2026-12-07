@@ -14,7 +14,7 @@ import com.nostrvault.service.FeedService
 import com.nostrvault.service.NostrService
 import com.nostrvault.service.fetchOpenedProfile
 import com.nostrvault.service.ZapSendService
-import com.nostrvault.service.fetchRelayList
+import com.nostrvault.service.lookupRelayList
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
@@ -501,6 +501,7 @@ class ProfileViewModel @Inject constructor(
             if (cached.isNotEmpty()) mergeNotes(cached)
 
             retriedEmpty = false
+            listMissingFor = null
             startStream(pk)
 
             // Fallback: stop the spinner even if no EOSE arrives (relay list
@@ -592,6 +593,8 @@ class ProfileViewModel @Inject constructor(
 
     /** The first load in progress; null once it is over. */
     @Volatile private var firstLoad: ProfileFirstLoad? = null
+    /** The pubkey whose relay list was looked for and not found. */
+    @Volatile private var listMissingFor: String? = null
     /** Set once an empty first load has been asked again. */
     @Volatile private var retriedEmpty = false
 
@@ -632,9 +635,12 @@ class ProfileViewModel @Inject constructor(
         viewModelScope.launch {
             val cached = nostrService.outboxRelays.value[pk].orEmpty().take(3)
             val outbox = cached.ifEmpty {
-                nostrService.fetchRelayList(pk)
-                withTimeoutOrNull(ProfileFirstLoad.LIST_WAIT_MS) { listed().first() }.orEmpty()
+                // The fallback relays beside the lookup, not 6 s after it; a retry skips a list known missing.
+                s.addRelays(ProfileFirstLoad.FALLBACK_RELAYS)
+                if (listMissingFor == pk) emptyList()
+                else awaitProfileOutbox(listed(), { nostrService.lookupRelayList(pk) }, { nostrService.outboxRelays.value[pk].orEmpty().take(3) })
             }
+            if (outbox.isEmpty()) listMissingFor = pk
             if (stream !== s) return@launch
             if (outbox.isNotEmpty()) {
                 // profileRelayUrls caps the list, so a cached third outbox may not be open yet.
