@@ -24,6 +24,7 @@ struct NostrTrackList: View {
                         if player.current?.id == playerID {
                             player.togglePlayPause()
                         } else {
+                            NostrSongZapTags.remember(tracks)
                             player.play(tracks: tracks.map { PlayerTrack($0, artistName: artistName($0)) },
                                         startAt: offset)
                         }
@@ -95,11 +96,8 @@ private struct NostrTrackRow: View {
                     .foregroundColor(.secondary)
             }
             // Zap the artist (the song's signer) right from the list; the zap names the song (`a`).
-            AudioZapPill(pubkey: track.pubkey, artist: artist, inset: 8,
-                         item: AudioZapItem(target: .track(address: track.address)),
-                         compact: true, saysWhenNoAddress: true)
-                .environmentObject(NostrService.shared)
-                .environmentObject(ConfigService.shared)
+            SongZapButton(address: track.address, author: track.pubkey, artist: artist,
+                          zapTags: track.zapTags, inset: 8, compact: true)
         }
         .padding(.vertical, 4)
     }

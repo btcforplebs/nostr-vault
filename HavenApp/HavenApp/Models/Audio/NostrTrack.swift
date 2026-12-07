@@ -39,6 +39,8 @@ struct NostrTrack: Identifiable, Hashable {
     /// Genres (`t` tags) and the event's text (lyrics or notes), for editing your own.
     var genres: [String] = []
     var notes: String = ""
+    /// NIP-57 split tags (`["zap", pubkey, relay, weight]`), read by `SongZapSplit`.
+    var zapTags: [[String]] = []
 
     /// `kind:pubkey:d`, the address comments and zaps point at.
     var address: String { "\(kind):\(pubkey):\(d)" }
@@ -88,7 +90,8 @@ struct NostrTrack: Identifiable, Hashable {
             discNumber: first("disc_number").flatMap(position),
             deleted: tags.contains { $0.first == "deleted" },
             genres: tags.filter { $0.count >= 2 && $0[0] == "t" }.map { $0[1] },
-            notes: content)
+            notes: content,
+            zapTags: tags.filter { $0.first == "zap" })
     }
 
     /// Seconds from a `duration` tag: "178", "84.5", or milliseconds
