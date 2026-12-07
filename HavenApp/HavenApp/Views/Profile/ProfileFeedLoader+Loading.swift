@@ -127,12 +127,16 @@ extension ProfileFeedLoader {
 
     /// The relays the profile reads from: your own relay when it is up,
     /// three of your read relays, and three of this person's outbox relays.
-    var profileRelayURLs: [URL] {
+    var profileRelayURLs: [URL] { profileRelayURLs(includingWriteRelays: true) }
+
+    /// `includingWriteRelays: false` gives the leading relays that are not
+    /// this person's: their count is where the write relays start.
+    private func profileRelayURLs(includingWriteRelays: Bool) -> [URL] {
         let relayUp = RelayProcessManager.shared.isRunning && !RelayProcessManager.shared.isBooting
         return ProfilePostsLoadPlan.openingRelays(
             local: relayUp ? config.nostrURL : nil,
             readRelays: config.readRelays,
-            writeRelays: nostrService.outboxRelays[pubkey]
+            writeRelays: includingWriteRelays ? nostrService.outboxRelays[pubkey] : nil
         ).compactMap { URL(string: $0) }
     }
 
@@ -184,6 +188,8 @@ extension ProfileFeedLoader {
         notesLoadToken += 1
         openingIncomplete = false
         openingPending = Set(relayURLs.indices)
+        openingWriteRelays = Set(profileRelayURLs(includingWriteRelays: false).count..<relayURLs.count)
+        openingWriteFinished = 0
         openingFilters = filters
         for url in relayURLs { openProfileRelay(url) }
         lookUpOutboxIfMissing()
@@ -239,9 +245,12 @@ extension ProfileFeedLoader {
     }
 
     /// Adds a relay to the opening load already under way.
+    /// Relays joining late are theirs: their write relays, or the public
+    /// relays standing in when they list none.
     private func joinOpeningLoad(_ str: String) {
         guard !askedRelays.contains(Self.relayKey(str)), let url = URL(string: str) else { return }
         openingPending.insert(profileClients.count)
+        openingWriteRelays.insert(profileClients.count)
         openProfileRelay(url)
     }
 
@@ -305,10 +314,31 @@ extension ProfileFeedLoader {
 
     /// `finished` is false for a timeout, a failed connection or a CLOSED:
     /// the relay may have more than it sent.
+    ///
+    /// Loading also ends early, once there are posts and one of their own
+    /// relays has sent everything it has (`ProfilePostsLoadPlan.canEndEarly`):
+    /// a slow or dead relay no longer holds "Loading…", the empty tabs'
+    /// paging and the refresh spinner for its whole timeout. The opening
+    /// subscription stays open, so what the rest send still comes in.
     private func openingRelayAnswered(_ relay: Int, finished: Bool) {
         guard openingPending.remove(relay) != nil else { return }
         if !finished { openingIncomplete = true }
-        if openingPending.isEmpty { finishOpeningLoad() }
+        if finished && openingWriteRelays.contains(relay) { openingWriteFinished += 1 }
+        guard isLoadingNotes else { return }
+        if openingPending.isEmpty {
+            finishOpeningLoad()
+            return
+        }
+        flushPendingNotes()
+        let readPending = openingPending.subtracting(openingWriteRelays).subtracting([Self.outboxLookup]).count
+        if ProfilePostsLoadPlan.canEndEarly(
+            postsFound: profileNotes.count,
+            lookupPending: openingPending.contains(Self.outboxLookup),
+            readPending: readPending,
+            writeAsked: openingWriteRelays.count,
+            writeFinished: openingWriteFinished) {
+            finishOpeningLoad()
+        }
     }
 
     /// Every relay has answered or given up. No posts at all, with a relay

@@ -85,4 +85,35 @@ final class ProfilePostsLoadPlanTests: XCTestCase {
     func testOnlyDeadWriteRelaysCountsAsNoList() {
         XCTAssertEqual(ProfilePostsLoadPlan.fallbackRelays(writeRelays: ["wss://nos.lol", "wss://offchain.pub"], asked: []).count, 3)
     }
+
+    // MARK: - Ending "Loading…" early (fix 4)
+
+    func testEndsEarlyOnceOneOfTheirRelaysHasSentEverything() {
+        XCTAssertTrue(ProfilePostsLoadPlan.canEndEarly(
+            postsFound: 9, lookupPending: false, readPending: 1, writeAsked: 3, writeFinished: 1))
+    }
+
+    func testNoPostsWaitsForEveryRelay() {
+        XCTAssertFalse(ProfilePostsLoadPlan.canEndEarly(
+            postsFound: 0, lookupPending: false, readPending: 0, writeAsked: 3, writeFinished: 3))
+    }
+
+    /// Their relays are not known yet: the posts so far may be a sliver.
+    func testRelayListLookupInFlightWaits() {
+        XCTAssertFalse(ProfilePostsLoadPlan.canEndEarly(
+            postsFound: 9, lookupPending: true, readPending: 0, writeAsked: 0, writeFinished: 0))
+    }
+
+    func testNoneOfTheirRelaysFinishedWaits() {
+        XCTAssertFalse(ProfilePostsLoadPlan.canEndEarly(
+            postsFound: 9, lookupPending: false, readPending: 0, writeAsked: 2, writeFinished: 0))
+    }
+
+    /// No write relays asked at all: every read relay must have answered.
+    func testWithoutTheirRelaysTheReadRelaysDecide() {
+        XCTAssertFalse(ProfilePostsLoadPlan.canEndEarly(
+            postsFound: 4, lookupPending: false, readPending: 1, writeAsked: 0, writeFinished: 0))
+        XCTAssertTrue(ProfilePostsLoadPlan.canEndEarly(
+            postsFound: 4, lookupPending: false, readPending: 0, writeAsked: 0, writeFinished: 0))
+    }
 }
