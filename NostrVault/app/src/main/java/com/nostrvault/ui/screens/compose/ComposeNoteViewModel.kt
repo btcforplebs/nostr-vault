@@ -760,6 +760,10 @@ class ComposeNoteViewModel @Inject constructor(
                 com.nostrvault.ui.screens.live.LiveStreamShare.quoteTags(baseContent).forEach { q ->
                     if (tags.none { it.size >= 2 && it[0] == "q" && it[1] == q[1] }) tags.add(q)
                 }
+                // NIP-18: `q` + author `p` for each song the text quotes ("Post about this").
+                com.nostrvault.ui.screens.audio.NostrSongShare.quoteTags(baseContent).forEach { t ->
+                    if (tags.none { it.size >= 2 && it[0] == t[0] && it[1] == t[1] }) tags.add(t)
+                }
                 // NIP-18: `q` + author `p` for each note1 / nevent pasted into the text.
                 tags.addAll(pastedQuoteTags(baseContent, tags))
 

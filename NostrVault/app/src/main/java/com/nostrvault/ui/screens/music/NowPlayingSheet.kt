@@ -179,6 +179,9 @@ fun NowPlayingSheet(actions: MusicActions, onDismiss: () -> Unit) {
                 }
                 // A Nostr song: pay its author and name the song's address (Audio plan B8).
                 (t.source as? com.nostrvault.service.audio.AudioSource.NostrTrack)?.let { src ->
+                    // Share a Nostr song: post about it, copy its naddr, or hand it to another app (Music tab check fix 4).
+                    com.nostrvault.ui.screens.audio.NostrSongMenu(src.address, t.title, t.artist,
+                        onPostAbout = { onDismiss(); actions.onShare(it) }, chip = true)
                     com.nostrvault.data.audio.AudioCommentTarget.track(src.address)?.let { target ->
                         val author = target.author.orEmpty()
                         LaunchedEffect(author) { zapModel.loadProfile(author) }

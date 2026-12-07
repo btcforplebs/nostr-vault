@@ -58,7 +58,14 @@ fun artistName(track: NostrTrack, profiles: Map<String, FeedProfile>): String =
  * song plays its preview and says so. iOS: NostrTrackList.swift.
  */
 @Composable
-fun NostrTrackRow(track: NostrTrack, list: List<NostrTrack>, index: Int, profiles: Map<String, FeedProfile>) {
+fun NostrTrackRow(
+    track: NostrTrack,
+    list: List<NostrTrack>,
+    index: Int,
+    profiles: Map<String, FeedProfile>,
+    /** Opens compose with this text ("Post about this"); null leaves that item out of the Share menu. */
+    onPostAbout: ((String) -> Unit)? = null,
+) {
     val current by MusicPlayer.current.collectAsState()
     val playing by MusicPlayer.isPlaying.collectAsState()
     val isCurrent = current?.id == nostrPlayerId(track)
@@ -103,5 +110,6 @@ fun NostrTrackRow(track: NostrTrack, list: List<NostrTrack>, index: Int, profile
         }
         Spacer(Modifier.width(6.dp))
         NostrTrackZapButton(track, artist)
+        NostrSongMenu(track.address, track.title, artist, onPostAbout)
     }
 }

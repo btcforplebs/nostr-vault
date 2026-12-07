@@ -470,7 +470,7 @@ fun ProfileScreen(
                 }
                 itemsIndexed(nostrTracks, key = { _, t -> "nostr-track-" + t.address }) { index, track ->
                     Box(Modifier.padding(horizontal = 16.dp)) {
-                        com.nostrvault.ui.screens.audio.NostrTrackRow(track, nostrTracks, index, profiles = emptyMap())
+                        com.nostrvault.ui.screens.audio.NostrTrackRow(track, nostrTracks, index, profiles = emptyMap(), onPostAbout = musicActions.onShare)
                     }
                 }
             } else if (selectedSection == ProfileSection.SHOP) {

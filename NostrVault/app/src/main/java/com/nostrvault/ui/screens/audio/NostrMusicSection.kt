@@ -37,7 +37,7 @@ fun NostrMusicSection(actions: MusicActions, wavlakeIds: Set<String>) {
     LaunchedEffect(tracks) { model.loadProfiles(tracks.filter { it.artist == null }.map { it.pubkey }.distinct()) }
     Column(Modifier.fillMaxWidth()) {
         NostrNowPlayingRow(actions)
-        if (tracks.isNotEmpty()) FollowsSongs(tracks, profiles, showsAll) { showsAll = it }
+        if (tracks.isNotEmpty()) FollowsSongs(tracks, profiles, showsAll, actions.onShare) { showsAll = it }
         NostrPlaylistsSection(actions, tracks, profiles)
     }
 }
@@ -47,6 +47,7 @@ private fun FollowsSongs(
     tracks: List<com.nostrvault.service.audio.NostrTrack>,
     profiles: Map<String, com.nostrvault.data.model.FeedProfile>,
     showsAll: Boolean,
+    onPostAbout: (String) -> Unit,
     setShowsAll: (Boolean) -> Unit,
 ) {
     val shown = if (showsAll) tracks else tracks.take(SHORT_COUNT)
@@ -58,7 +59,7 @@ private fun FollowsSongs(
                     fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             }
         }
-        shown.forEachIndexed { index, track -> NostrTrackRow(track, shown, index, profiles) }
+        shown.forEachIndexed { index, track -> NostrTrackRow(track, shown, index, profiles, onPostAbout) }
         Spacer(Modifier)
     }
 }

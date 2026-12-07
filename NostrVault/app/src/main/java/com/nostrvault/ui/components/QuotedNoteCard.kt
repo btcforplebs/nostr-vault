@@ -91,6 +91,13 @@ fun QuotedNoteCard(
         return
     }
 
+    // A quoted song plays from the card instead of printing its lyrics (Music tab check 2026-12-07).
+    val song = remember(note.id) { com.nostrvault.ui.screens.audio.nostrSongOf(note) }
+    if (song != null) {
+        com.nostrvault.ui.screens.audio.NostrSongQuoteCard(song, profile, modifier)
+        return
+    }
+
     val meta = if (note.kind == ArticleMeta.KIND) {
         remember(note.id, note.tags) { ArticleMeta.from(note) }
     } else null
