@@ -1,7 +1,7 @@
 // The notes a bookmark list names (Vault › Bookmarks, and the Reader's Bookmarks on desktop, napplet/reader-bookmarks.js):
 // ids through this browser's vault and the relays, addresses asked of the relays. Reads only.
 import { fetchNotes } from "./notifications.js"
-import { pool } from "./pool.js"
+import { pool, uniq } from "./pool.js"
 
 /** The events for `list` (bookmarks.js entries), in its order, null where none was found. */
 export async function fetchEntries(ctx, list, relays) {
@@ -16,3 +16,11 @@ export async function fetchEntries(ctx, list, relays) {
   }))
   return list.map(e => (e.startsWith("e:") ? byId.get(e.slice(2)) : byAddr.get(e)) ?? null)
 }
+
+/** The account's own relays (its 10002, read and write): where a private bookmark is looked for when this browser's
+ *  vault doesn't have it. Never the default or third-party relays: a private list's ids stay between the account and
+ *  the relays it chose. */
+export const ownRelays = ctx => uniq([...(ctx?.account?.relays?.read ?? []), ...(ctx?.account?.relays?.write ?? [])])
+
+/** fetchEntries for a private list: the vault first, then only the missing ones, only from the account's own relays. */
+export const fetchPrivateEntries = (ctx, list) => fetchEntries(ctx, list, ownRelays(ctx))

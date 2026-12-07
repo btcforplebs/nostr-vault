@@ -5,6 +5,7 @@
 // W3 adds the write (one tag added or removed on the raw list read this session; never after a failed read).
 import { GROUP_KINDS, groupKey, groupRef } from "./group-ref.js"
 import { ListNotSaved, publishList } from "./list-edit.js"
+import { editGroupList } from "./groups-list-private.js"
 
 /** The newest of several copies, by NIP-01's replaceable rule: later created_at wins, a tie goes to the lower id.
  *  Copies by another author or of another kind are ignored. */
@@ -127,26 +128,23 @@ const writing = new Map() // account -> the write running for it (one at a time,
  * client's entries, ones this app can't open, `r` tags) and the content stay exactly as they were. publishList reads
  * the list again right before signing and refuses when the relays don't answer; when another app saved since, the
  * same edits are made once more on that newer copy, never signed over it.
+ * A private or closed group (`hidden(ref)`) goes into the list's encrypted part, not its public tags
+ * (groups-list-private.js).
  * `publish` is for tests.
  */
-export function writeGroupList({ ctx, me, published, checked, store, publish = publishList } = {}) {
+export function writeGroupList({ ctx, me, published, checked, store, hidden = () => false, publish = publishList } = {}) {
   if (!checked || !me || !store || !ctx?.signer || ctx.signer.readOnly || ctx.session?.method === "readonly" || ctx.session?.pubkey !== me)
     return Promise.resolve(null)
   const joins = store.joins, leaves = store.leaves
-  if (!joins.length && !leaves.length) return Promise.resolve(null)
+  const toMove = listEntries(published?.tags).some(e => hidden(e.ref))
+  if (!joins.length && !leaves.length && !toMove) return Promise.resolve(null)
   const run = (writing.get(me) ?? Promise.resolve()).catch(() => {}).then(async () => {
-    const edit = tags => {
-      let out = (tags ?? []).map(t => t.slice())
-      for (const e of joins) out = addingEntry(e, out)
-      for (const r of leaves) out = removingEntry(r, out)
-      return out
-    }
     let base = published ?? null
     for (let tries = 0; tries < 2; tries++) {
-      const tags = edit(base?.tags)
-      if (sameTags(tags, base?.tags)) return base
+      const { tags, content } = await editGroupList(base, { joins, leaves, hidden, crypto: ctx.signer.crypto, me })
+      if (sameTags(tags, base?.tags) && content === (base?.content ?? "")) return base
       try {
-        return (await publish(ctx, GROUP_KINDS.simpleGroupsList, tags, { previous: base ?? undefined })).event ?? null
+        return (await publish(ctx, GROUP_KINDS.simpleGroupsList, tags, { previous: base ?? undefined, content })).event ?? null
       } catch (e) {
         // A newer copy from another app (its own relays answered): the edits again on top of it, once.
         if (e instanceof ListNotSaved && e.checked && e.latest?.pubkey === me && e.latest.id !== base?.id && !tries) { base = e.latest; continue }

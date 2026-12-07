@@ -5,7 +5,8 @@
 //   = the group relay, author = the relay's NIP-11 key. With no known key the path is `host'id` percent-encoded
 //   instead: nostr-tools (and most JS clients) refuse an naddr without an author ("missing TLV 2 for naddr").
 // - The app link: nostrvault://group?ref=<naddr or host'id>[&code=<code>].
-// - The share text, one item per line: "Join <name> in Nostr Vault:", the https link, the app link, `host'id`, and
+// - The share text, one item per line: "Join <name> in Nostr Vault:", the https link, the app link, `host'id` (the
+//   whole relay URL'id when the relay has a path), and
 //   "Invite code: <code>" when there is one. Any line of it pastes into Join a group.
 import { naddrEncode } from "nostr-tools/nip19"
 import { GROUP_KINDS, canonicalId, groupKey, parseGroupRef } from "./group-ref.js"
@@ -22,8 +23,16 @@ export function groupNaddr(ref, relayPk) {
   return naddrEncode({ kind: GROUP_KINDS.metadata, pubkey: pk, identifier: ref.id, relays: [ref.relay] })
 }
 
-/** What the link and the app link carry for the group: the naddr, else `host'id`. */
-const groupToken = (ref, relayPk) => groupNaddr(ref, relayPk) || canonicalId(ref)
+/** The group by name alone: NIP-29's `host'id` for a relay at its host's root, the whole `wss://host/path'id` for one
+ *  with a path (`host'id` would name a different relay: the one at the root). Both paste into Join a group. */
+export function groupShareId(ref) {
+  let path = ""
+  try { path = new URL(ref.relay).pathname.replace(/\/+$/, "") } catch {}
+  return path ? `${ref.relay}'${ref.id}` : canonicalId(ref)
+}
+
+/** What the link and the app link carry for the group: the naddr, else groupShareId. */
+const groupToken = (ref, relayPk) => groupNaddr(ref, relayPk) || groupShareId(ref)
 const withCode = code => (String(code ?? "").trim() ? `code=${enc(String(code).trim())}` : "")
 
 /** https://nostrvault.app/g/<naddr | host'id>[?code=] */
@@ -40,7 +49,7 @@ export function groupAppLink(ref, relayPk, code) {
 
 /** The text Share group (any member) and Share invite (an admin, with `code`) send. */
 export function groupShareText(name, ref, relayPk, code) {
-  const lines = [`Join ${name || ref.id} in Nostr Vault:`, groupShareUrl(ref, relayPk, code), groupAppLink(ref, relayPk, code), canonicalId(ref)]
+  const lines = [`Join ${name || ref.id} in Nostr Vault:`, groupShareUrl(ref, relayPk, code), groupAppLink(ref, relayPk, code), groupShareId(ref)]
   if (String(code ?? "").trim()) lines.push(`Invite code: ${String(code).trim()}`)
   return lines.join("\n")
 }

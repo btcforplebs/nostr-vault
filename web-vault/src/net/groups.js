@@ -22,7 +22,8 @@ import {
   GROUP_KINDS, chatTags, confirmsMember, contentFilter, reactionFilter, groupReaction, groupDeletion, reactionTags, reactionDeleteTags, groupHost, groupRef, groupInfo, groupKey, groupMembers, groupMessage,
   GROUP_REF_ERRORS, insertMessage, isAuthRequired, isDuplicate, joinTags, leaveTags, membershipFilter, metadataFilters, relayReason,
 } from "./group-ref.js"
-import { listEntries, loadGroupStore, saveGroupStore, writeGroupList } from "./groups-list.js"
+import { loadGroupStore, saveGroupStore, tagNames, writeGroupList } from "./groups-list.js"
+import { listEntriesWithPrivate } from "./groups-list-private.js"
 import { voiceParticipants, voiceSupport } from "./groups-voice.js"
 import { ADMIN_KINDS, deletedIds, moderationFilter } from "./group-admin.js"
 
@@ -200,8 +201,10 @@ export function refreshList() {
     try { found = await latestList(ctx, GROUP_KINDS.simpleGroupsList) } catch {}
     if (gen !== S.gen) return
     if (found?.event) {
+      const entries = await listEntriesWithPrivate(found.event, listCrypto())
+      if (gen !== S.gen) return
       S.published = found.event
-      S.store.setRemote(listEntries(found.event.tags, opts()))
+      S.store.setRemote(entries)
       saveGroupStore(S.me, S.store)
     }
     S.listChecked = !!found?.checked
@@ -213,14 +216,21 @@ export function refreshList() {
   return run
 }
 
+/** How the 10009's private part is opened (groups-list-private.js): this session's signer, as the account. */
+const listCrypto = () => ({ crypto: S.ctx?.signer?.crypto, me: S.me, opts: opts() })
+/** A private or closed group, by what its 39000 says: it goes in the 10009's encrypted part, not the public tags. */
+const hiddenGroup = ref => { const i = S.groups.get(groupKey(ref))?.info; return !!(i?.isPrivate || i?.isClosed) }
+
 /** groups-list.js writes this browser's joins and leaves into the 10009 (W3); a failed write keeps them here. */
 function writeList() {
   const gen = S.gen
-  Promise.resolve(writeGroupList({ ctx: S.ctx, me: S.me, published: S.published, checked: S.listChecked, store: S.store, opts: opts() }))
-    .then(ev => {
+  Promise.resolve(writeGroupList({ ctx: S.ctx, me: S.me, published: S.published, checked: S.listChecked, store: S.store, hidden: hiddenGroup }))
+    .then(async ev => {
       if (!ev || gen !== S.gen) return
+      const entries = await listEntriesWithPrivate(ev, listCrypto())
+      if (gen !== S.gen) return
       S.published = ev
-      S.store.setRemote(listEntries(ev.tags, opts()))
+      S.store.setRemote(entries)
       saveGroupStore(S.me, S.store)
       apply(S.store.shown)
     }, () => {})
@@ -477,6 +487,8 @@ function receive(ev, s) {
       if (ev.created_at < (g.metadataAt ?? 0)) return
       const info = groupInfo(ev, ref); if (info) { g.info = info; g.metadataAt = ev.created_at }
       if (info && fromRelay(ev, ref.relay)) g.metadataTags = ev.tags
+      // A private or closed group still in the 10009's public tags moves into its encrypted part.
+      if (info && (info.isPrivate || info.isClosed) && S.listChecked && (S.published?.tags ?? []).some(t => tagNames(t, ref))) writeList()
       // The voice room only from the relay's own key (a keyless relay's 39000 names the group, nothing more).
       const voice = voiceSupport(ev, ref, S.signers.get(ref.relay)?.pk); if (voice) g.voice = voice
       break

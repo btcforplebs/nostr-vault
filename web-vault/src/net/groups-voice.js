@@ -15,7 +15,7 @@
 // - The LiveKit server must be a public wss:// (no mesh, no loopback, no plain ws), as a group relay must.
 // - Audio only: no camera track is ever made. A listen-only pass (pyramid gives one to a non-member of a public group)
 //   joins with the microphone off and no way to turn it on.
-import { groupRelay, isValidGroupId, relayReason } from "./group-ref.js"
+import { groupKey, groupRelay, isValidGroupId, relayReason } from "./group-ref.js"
 
 export const VOICE_KINDS = Object.freeze({ participants: 39004, auth: 27235 })
 /** pyramid refuses an auth event more than 60 s from its clock. */
@@ -216,6 +216,28 @@ export function tokenErrorText(error, host = "The group's relay") {
 
 /** The fetch the token request uses (tests replace it). */
 export const voiceNet = { fetch: (...a) => globalThis.fetch(...a) }
+/** The most of a token answer read: a LiveKit pass is a JWT of a few hundred bytes. */
+export const MAX_TOKEN_BYTES = 64 * 1024
+
+/** A response's text, up to `max` bytes; null when it is longer (the rest is never read). */
+export async function cappedText(res, max = MAX_TOKEN_BYTES) {
+  if (Number(res.headers?.get?.("content-length") || 0) > max) return null
+  const reader = res.body?.getReader?.()
+  if (!reader) { const t = await res.text(); return new TextEncoder().encode(t).byteLength > max ? null : t }
+  const chunks = []
+  let size = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    size += value.byteLength
+    if (size > max) { try { await reader.cancel() } catch {} return null }
+    chunks.push(value)
+  }
+  const all = new Uint8Array(size)
+  let at = 0
+  for (const c of chunks) { all.set(c, at); at += c.byteLength }
+  return new TextDecoder().decode(all)
+}
 
 /**
  * Signs a NIP-98 GET with the account's signer and asks `ref`'s relay for a LiveKit pass. `signer` is the session's
@@ -236,8 +258,9 @@ export async function requestToken({ ref, signer, account, checkSigned, allowLoo
   let res, body
   try {
     res = await voiceNet.fetch(url, { method: "GET", headers: { Authorization: authorizationHeader(signed) }, credentials: "omit", referrerPolicy: "no-referrer" })
-    body = await res.text()
+    body = await cappedText(res)
   } catch { return { ok: false, error: { kind: "network" } } }
+  if (body === null) return { ok: false, error: { kind: TOKEN_ERRORS.badResponse } }
   return credentials(res.status, body, account, { allowLoopback })
 }
 
@@ -257,11 +280,16 @@ export function onVoiceRoom(cb) { roomListeners.add(cb); return () => roomListen
 /** The room this page is in now: its state, or null. */
 export const voiceRoomState = () => (current ? current.state : null)
 const tell = () => { for (const cb of [...roomListeners]) try { cb(voiceRoomState()) } catch {} }
+/** Leaves the room when it is `ref`'s (the group's chat closing: nothing would be left on screen to leave it with). */
+export async function leaveVoiceRoomOf(ref) {
+  if (current && current.state.ref && groupKey(current.state.ref) === groupKey(ref)) await current.leave()
+}
 
 export async function joinVoiceRoom({ livekit, creds, ref, onChange = () => {} }) {
   if (current) await current.leave()
   const { Room, RoomEvent, Track } = livekit
-  const room = new Room({ adaptiveStream: false, dynacast: false, audioCaptureDefaults: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } })
+  // Muting stops the microphone track (the browser's mic light goes off), not just its sending.
+  const room = new Room({ adaptiveStream: false, dynacast: false, audioCaptureDefaults: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, publishDefaults: { stopMicTrackOnMute: true } })
   const audioEls = new Map() // track sid -> <audio>
   const state = { phase: "connecting", reason: "", muted: true, canPublish: !!creds.canPublish, speakers: [], here: [], ref }
   const me = pubkeyFromIdentity(creds.identity)
@@ -292,7 +320,10 @@ export async function joinVoiceRoom({ livekit, creds, ref, onChange = () => {} }
     },
   }
   current = handle
+  // Audio only: nothing is subscribed by itself; each audio track is asked for, a video one never is.
+  const takeAudio = pub => { if (pub?.kind === Track.Kind.Audio && !pub.isSubscribed) { try { pub.setSubscribed(true) } catch {} } }
   room
+    .on(RoomEvent.TrackPublished, pub => takeAudio(pub))
     .on(RoomEvent.TrackSubscribed, (track, pub) => {
       if (track.kind !== Track.Kind.Audio) return // audio only: a video track someone else sends is never shown
       const el = track.attach()
@@ -307,7 +338,7 @@ export async function joinVoiceRoom({ livekit, creds, ref, onChange = () => {} }
     .on(RoomEvent.Disconnected, () => { if (state.phase !== "left") { state.phase = "left"; if (current === handle) current = null; emit() } })
   emit()
   try {
-    await room.connect(creds.serverUrl, creds.token, { autoSubscribe: true })
+    await room.connect(creds.serverUrl, creds.token, { autoSubscribe: false })
   } catch (e) {
     if (current === handle) current = null
     state.phase = "failed"; state.reason = "Couldn't connect to the voice room."
@@ -316,6 +347,7 @@ export async function joinVoiceRoom({ livekit, creds, ref, onChange = () => {} }
   }
   if (state.phase === "left") { try { await room.disconnect() } catch {} return handle }
   state.phase = "live"
+  for (const p of room.remoteParticipants?.values?.() ?? []) for (const pub of p.trackPublications?.values?.() ?? []) takeAudio(pub)
   people()
   // A full pass starts with the microphone on, as the other NIP-29 clients do; listen-only stays muted.
   if (state.canPublish) {

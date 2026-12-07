@@ -45,7 +45,7 @@ import { aboutYourPost } from "../screens/useNotifications.js"
 import { aboutPreview } from "../net/notifications.js"
 import { whoText } from "../net/notify-watch.js"
 import { loadBookmarks, onBookmarks, entries as bookmarkEntries } from "../net/bookmarks.js"
-import { fetchEntries } from "../net/bookmark-notes.js"
+import { fetchEntries, fetchPrivateEntries } from "../net/bookmark-notes.js"
 import { npubEncode } from "nostr-tools/nip19"
 import { getProfile, fetchProfiles } from "../net/profiles.js"
 import { fetchFollowers, fetchFollowersInWeb, keptFollowers, totalSettled, webKey, webKeysOf } from "../net/followers.js"
@@ -170,7 +170,7 @@ export function ReaderPane({ ctx, open = null, hidden = false, beside = null, op
       read: async () => {
         const s = await loadBookmarks(liveCtx)
         const relays = uniq([...liveCtx.account.relays.read, ...DEFAULT_RELAYS])
-        const [pub, priv] = await Promise.all([fetchEntries(liveCtx, bookmarkEntries(s.event?.tags ?? []), relays), fetchEntries(liveCtx, [...s.privateSet], relays)])
+        const [pub, priv] = await Promise.all([fetchEntries(liveCtx, bookmarkEntries(s.event?.tags ?? []), relays), fetchPrivateEntries(liveCtx, [...s.privateSet])])
         return { public: pub, private: priv, privateNote: s.privateNote }
       },
     })
