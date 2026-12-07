@@ -17,8 +17,9 @@ extension WebSocketClient {
     }
 
     /// Calls `onTimeout` on the main queue `wait` seconds from now, unless
-    /// `isDone()` by then. While this socket awaits a sign-in for `eventId`
-    /// (`awaitsAuthRetry`), checks again every `step` until `cap`.
+    /// `isDone()` by then. While this socket is signing in for `eventId`, or
+    /// waits for its resent OK (`holdsPublishForSignIn`), checks again every
+    /// `step` until `cap`. A relay that refused but never sent AUTH ends at `wait`.
     func schedulePublishTimeout(eventId: String?,
                                 wait: TimeInterval = PublishTimeout.wait,
                                 step: TimeInterval = PublishTimeout.step,
@@ -29,7 +30,7 @@ extension WebSocketClient {
         func check(after delay: TimeInterval) {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
                 guard !isDone() else { return }
-                if let self, let eventId, self.awaitsAuthRetry(eventId),
+                if let self, let eventId, self.holdsPublishForSignIn(eventId),
                    Date().timeIntervalSince(start) + step <= cap {
                     check(after: step)
                     return

@@ -52,6 +52,18 @@ final class RelayAuthLiveRelayTests: XCTestCase {
         XCTAssertEqual(result.endedOnClosed, false, "the auth-required CLOSED did not end the read")
     }
 
+    /// Main is busy while the relay answers: the CLOSED, the AUTH's OK and the
+    /// resend are all handled on the socket queue before the reader (on main)
+    /// sees the CLOSED. It must still not end the read (Tron #3210 item 1).
+    func testReadWithBusyMainStillGetsTheResentAnswer() throws {
+        install(signDelay: 0)
+        let id = try seed()
+        let result = read(optIn: true, id: id, busyMain: 1.5)
+        XCTAssertEqual(result.events, [id])
+        XCTAssertTrue(result.eose)
+        XCTAssertEqual(result.endedOnClosed, false)
+    }
+
     /// Control: the same read without the opt-in (every secondary read on
     /// master) ends on the relay's CLOSED with nothing.
     func testReadWithoutOptInEndsOnClosedEmpty() throws {
@@ -85,6 +97,15 @@ final class RelayAuthLiveRelayTests: XCTestCase {
         let outcome = publish(wait: 1, step: 0.25, cap: 20)
         XCTAssertEqual(outcome, "accepted", "the post landed after the slow sign-in")
         XCTAssertEqual(try query().count, 1, "the relay has the post")
+    }
+
+    /// Main is busy until the resent post's OK is in too: the first OK false
+    /// is not reported as a failure (Tron #3210 item 3).
+    func testPostWithBusyMainIsNotReportedFailed() throws {
+        install(signDelay: 0)
+        let outcome = publish(wait: 5, step: 0.25, cap: 20, busyMain: 1.5)
+        XCTAssertEqual(outcome, "accepted")
+        XCTAssertEqual(try query().count, 1)
     }
 
     /// The hold is bounded: a signer that never answers still times out at the cap.
@@ -129,13 +150,18 @@ final class RelayAuthLiveRelayTests: XCTestCase {
     private struct ReadResult { var events: [String] = []; var eose = false; var endedOnClosed: Bool? }
 
     /// The shape of the app's secondary reads: one REQ, done on EOSE or CLOSED.
-    private func read(optIn: Bool, id: String) -> ReadResult {
+    /// `busyMain`: the reader runs on main, and main sleeps that long right
+    /// after the REQ goes out, so the socket queue reads every answer first.
+    private func read(optIn: Bool, id: String, busyMain: TimeInterval = 0) -> ReadResult {
         let client = WebSocketClient()
         if optIn { client.answerRelayAuth() }
         let subId = "t-\(UUID().uuidString.prefix(6))"
         var result = ReadResult()
         var done = false
-        client.messageSubject.sink { text in
+        let frames: AnyPublisher<String, Never> = busyMain > 0
+            ? client.messageSubject.receive(on: DispatchQueue.main).eraseToAnyPublisher()
+            : client.messageSubject.eraseToAnyPublisher()
+        frames.sink { text in
             guard !done, let json = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [Any],
                   let type = json.first as? String, json.count >= 2, json[1] as? String == subId else { return }
             if type == "EVENT", let ev = json[safe: 2] as? [String: Any], let eid = ev["id"] as? String {
@@ -150,6 +176,7 @@ final class RelayAuthLiveRelayTests: XCTestCase {
         client.$connectionState.first { $0 == .connected }.sink { _ in
             let req = "[\"REQ\",\"\(subId)\",{\"ids\":[\"\(id)\"]}]"
             client.send(text: req)
+            if busyMain > 0 { DispatchQueue.main.async { Thread.sleep(forTimeInterval: busyMain) } }
         }.store(in: &bag)
         client.connect(url: URL(string: relay)!)
         spin(until: 8) { done }
@@ -158,7 +185,8 @@ final class RelayAuthLiveRelayTests: XCTestCase {
     }
 
     /// The shape of `broadcastRawEvent`: OK true/false, or the publish timeout.
-    private func publish(wait: TimeInterval, step: TimeInterval, cap: TimeInterval, deadline: TimeInterval = 20) -> String? {
+    private func publish(wait: TimeInterval, step: TimeInterval, cap: TimeInterval, deadline: TimeInterval = 20,
+                         busyMain: TimeInterval = 0) -> String? {
         guard let json = try? run(["event", "--sec", secret, "-c", "post \(UUID().uuidString)"]),
               let line = json.split(separator: "\n").first(where: { $0.hasPrefix("{") }),
               let event = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
@@ -171,13 +199,14 @@ final class RelayAuthLiveRelayTests: XCTestCase {
             guard outcome == nil, let json = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [Any],
                   json.count >= 3, json[0] as? String == "OK", json[1] as? String == eventId else { return }
             let ok = json[2] as? Bool ?? false
-            if !ok, client.awaitsAuthRetry(eventId) { return }
+            if !ok, client.takeAuthRefusal(eventId) { return }
             outcome = ok ? "accepted" : "refused: \(json[safe: 3] ?? "")"
         }.store(in: &bag)
         client.$connectionState.first { $0 == .connected }.receive(on: DispatchQueue.main).sink { _ in
             client.send(text: String(decoding: frame, as: UTF8.self))
             client.schedulePublishTimeout(eventId: eventId, wait: wait, step: step, cap: cap,
                                           isDone: { outcome != nil }) { outcome = "timeout" }
+            if busyMain > 0 { DispatchQueue.main.async { Thread.sleep(forTimeInterval: busyMain) } }
         }.store(in: &bag)
         client.connect(url: URL(string: relay)!)
         spin(until: deadline) { outcome != nil }

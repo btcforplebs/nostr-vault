@@ -64,8 +64,6 @@ extension NWCService {
         return try await withCheckedThrowingContinuation { continuation in
             let wsClient = WebSocketClient()
             wsClient.isTemporary = true
-            // NIP-42 on your own relays: a refused REQ is signed for and sent again.
-            wsClient.answerRelayAuth()
             var isCompleted = false
             var cancellable: AnyCancellable? = nil
             var stateCancellable: AnyCancellable? = nil

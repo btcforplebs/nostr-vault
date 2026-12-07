@@ -82,6 +82,73 @@ final class RelayAuthResponderTests: XCTestCase {
         XCTAssertFalse(s.awaitsRetry("r1", auto: { true }))
     }
 
+    // MARK: - The caller reads frames after this state (Tron #3210 items 1, 3, 4)
+
+    /// The AUTH's OK is in before the reader reaches the refusal CLOSED: the
+    /// CLOSED is still not the answer, and a second refusal (of the resend) is.
+    func testREQRefusalReadAfterAuthOKIsHeldOnce() {
+        var s = RelayAuthState()
+        s.sent(req("r1"))
+        XCTAssertEqual(receive(&s, "[\"AUTH\",\"ch\"]"), .sign(challenge: "ch"))
+        XCTAssertEqual(receive(&s, "[\"CLOSED\",\"r1\",\"auth-required: x\"]"), .none)
+        s.authSent(id: "a1")
+        XCTAssertEqual(receive(&s, "[\"OK\",\"a1\",true,\"\"]"), .resend([req("r1")]))
+        XCTAssertTrue(s.takeRefusal("r1", auto: { true }), "the resent REQ answers")
+        XCTAssertFalse(s.takeRefusal("r1", auto: { true }), "taken once: a later CLOSED ends the read")
+    }
+
+    /// The reader read the CLOSED while signing: that took the refusal, so the
+    /// resend's own refusal is the answer.
+    func testREQRefusalReadWhileSigningIsNotTakenTwice() {
+        var s = RelayAuthState()
+        s.sent(req("r1"))
+        XCTAssertEqual(receive(&s, "[\"AUTH\",\"ch\"]"), .sign(challenge: "ch"))
+        XCTAssertEqual(receive(&s, "[\"CLOSED\",\"r1\",\"auth-required: x\"]"), .none)
+        XCTAssertTrue(s.takeRefusal("r1", auto: { true }))
+        s.authSent(id: "a1")
+        XCTAssertEqual(receive(&s, "[\"OK\",\"a1\",true,\"\"]"), .resend([req("r1")]))
+        XCTAssertFalse(s.takeRefusal("r1", auto: { true }))
+    }
+
+    /// Both the AUTH's OK and the resent post's OK are in before main reads
+    /// the first OK false: the post is not reported failed.
+    func testPostRefusalReadAfterResentOKIsHeld() {
+        var s = RelayAuthState()
+        s.sent(event("e1"))
+        XCTAssertEqual(receive(&s, "[\"AUTH\",\"ch\"]"), .sign(challenge: "ch"))
+        XCTAssertEqual(receive(&s, "[\"OK\",\"e1\",false,\"auth-required: x\"]"), .none)
+        s.authSent(id: "a1")
+        XCTAssertEqual(receive(&s, "[\"OK\",\"a1\",true,\"\"]"), .resend([event("e1")]))
+        XCTAssertEqual(receive(&s, "[\"OK\",\"e1\",true,\"\"]"), .none)
+        XCTAssertTrue(s.takeRefusal("e1", auto: { true }), "the first OK false is not the answer")
+    }
+
+    /// Not signing (a bunker, not own): the refusal is the answer.
+    func testRefusalWithoutSignInIsTheAnswer() {
+        var s = RelayAuthState()
+        s.sent(req("r1"))
+        _ = receive(&s, "[\"AUTH\",\"ch\"]", auto: false)
+        XCTAssertEqual(receive(&s, "[\"CLOSED\",\"r1\",\"auth-required: x\"]", auto: false), .none)
+        XCTAssertFalse(s.takeRefusal("r1", auto: { false }))
+    }
+
+    /// A refused post on a relay that never sends AUTH: no hold past 10 s.
+    /// Signing or resent: held.
+    func testPublishHoldNeedsSignInUnderWay() {
+        var s = RelayAuthState()
+        s.sent(event("e1"))
+        XCTAssertEqual(receive(&s, "[\"OK\",\"e1\",false,\"auth-required: x\"]"), .none)
+        XCTAssertTrue(s.awaitsRetry("e1", auto: { true }), "the sink still waits for the challenge")
+        XCTAssertFalse(s.holdsPublish("e1"), "no challenge: the 10 s timeout ends it")
+        XCTAssertEqual(receive(&s, "[\"AUTH\",\"ch\"]"), .sign(challenge: "ch"))
+        XCTAssertTrue(s.holdsPublish("e1"), "signing")
+        s.authSent(id: "a1")
+        XCTAssertEqual(receive(&s, "[\"OK\",\"a1\",true,\"\"]"), .resend([event("e1")]))
+        XCTAssertTrue(s.holdsPublish("e1"), "resent, its OK is on its way")
+        XCTAssertEqual(receive(&s, "[\"OK\",\"e1\",true,\"\"]"), .none)
+        XCTAssertFalse(s.holdsPublish("e1"))
+    }
+
     // MARK: - Forget (groups: a failed send, join or leave never goes out later; Tron #2940)
 
     /// Bunker: the refused EVENT fails at once (no auto sign-in); a later

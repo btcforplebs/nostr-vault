@@ -260,7 +260,7 @@ extension NostrService {
                     let relayMsg = json.count >= 4 ? (json[3] as? String ?? "") : ""
                     // Refused until we sign in, and signing is under way: wait
                     // for the answer to the resend (the timeout below holds too).
-                    if !success, let eventId, client.awaitsAuthRetry(eventId) { return }
+                    if !success, let eventId, client.takeAuthRefusal(eventId) { return }
                     hasReported = true
                     onRelayResult?(urlStr, success, relayMsg)
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {

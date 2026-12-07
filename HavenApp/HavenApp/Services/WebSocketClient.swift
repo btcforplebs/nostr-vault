@@ -156,7 +156,21 @@ class WebSocketClient: NSObject, ObservableObject, URLSessionWebSocketDelegate, 
     /// CLOSED as EOSE skip it and keep waiting for the resent REQ's answer.
     func closedAwaitsSignIn(_ type: String?, _ subId: String?) -> Bool {
         guard type == "CLOSED", let subId else { return false }
-        return awaitsAuthRetry(subId)
+        return takeAuthRefusal(subId)
+    }
+
+    /// The caller reads the relay's refusal of `id` (a CLOSED or an OK false)
+    /// and asks whether it is the answer. True while this socket signs in to
+    /// send it again, or once it was already sent again before the caller got
+    /// here (the AUTH's OK is read on the socket queue, ahead of the caller).
+    /// Call it once per refusal frame.
+    func takeAuthRefusal(_ id: String) -> Bool {
+        stateQueue.sync { auth }?.takeRefusal(id) ?? false
+    }
+
+    /// A post's timeout holds past 10 s (`RelayAuthState.holdsPublish`).
+    func holdsPublishForSignIn(_ id: String) -> Bool {
+        stateQueue.sync { auth }?.holdsPublish(id) ?? false
     }
 
     /// `closedAwaitsSignIn` for a raw frame, for pipelines that parse later:

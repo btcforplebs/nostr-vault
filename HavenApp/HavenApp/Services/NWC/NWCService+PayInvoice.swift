@@ -59,8 +59,6 @@ extension NWCService {
         return try await withCheckedThrowingContinuation { continuation in
             let wsClient = WebSocketClient()
             wsClient.isTemporary = true
-            // NIP-42 on your own relays: a refused REQ is signed for and sent again.
-            wsClient.answerRelayAuth()
             var isCompleted = false
             // Once `pay_invoice` is out the wallet may pay at any time, so no answer from here on
             // is "may still pay" (ZapWaitOutcome), not a failure.
@@ -158,7 +156,9 @@ extension NWCService {
                             RelayProcessManager.shared.addLog("NWC: NOTICE from relay: \(msg)", level: "WARN")
                         } else if type == "AUTH" {
                             #if DEBUG
-                            print("NWCService: Relay requested AUTH (answered by RelayAuthResponder on your own relays)")
+                            // Never answered as the account: a 22242 from your npub would tie it
+                            // to this NWC client key and every payment on it (PR 3210 review).
+                            print("NWCService: Relay requested AUTH (not answered)")
                             #endif
                         } else {
                             #if DEBUG
