@@ -83,6 +83,7 @@ struct NostrSongQuoteCard: View {
         if isCurrent {
             player.togglePlayPause()
         } else {
+            NostrSongZapTags.remember([track])
             player.play(tracks: [PlayerTrack(track, artistName: artist)], startAt: 0)
         }
     }

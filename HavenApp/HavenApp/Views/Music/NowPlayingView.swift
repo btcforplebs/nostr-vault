@@ -323,8 +323,10 @@ struct NowPlayingView: View {
                     .fixedSize()
                     .accessibilityLabel("Share")
                 }
-                AudioZapPill(pubkey: zap.author, artist: track.artist, inset: inset, item: zap.item,
-                             saysWhenNoAddress: true)
+                if case .nostrTrack(let address)? = track.source {
+                    SongZapButton(address: address, author: zap.author, artist: track.artist,
+                                  zapTags: NostrSongZapTags.tags(for: address), inset: inset)
+                }
             } else if let podcast = track.podcast {
                 AudioEpisodeZapPill(podcast: podcast, inset: inset)
             } else if let host = track.hostPubkey {

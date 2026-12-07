@@ -25,6 +25,7 @@ struct NewSongView: View {
     @State private var busy = false
     @State private var error: String?
     @State private var done = false
+    @State private var splits: [SongZapSplit.Recipient] = []
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -53,6 +54,7 @@ struct NewSongView: View {
                     .lineLimit(3...8)
                     .textFieldStyle(.roundedBorder)
                 PublishCoverPicker(url: $cover)
+                SongSplitEditor(recipients: $splits, owner: owner)
                 Button(action: publish) {
                     HStack { if busy { ProgressView().controlSize(.small) }; Text(editing == nil ? "Publish song" : "Save changes") }
                 }
@@ -89,7 +91,11 @@ struct NewSongView: View {
         guard let t = editing, title.isEmpty else { return }
         title = t.title; artist = t.artist ?? ""; album = t.album ?? ""
         genre = t.genres.first ?? ""; notes = t.notes; cover = t.artworkURL?.absoluteString ?? ""
+        let shared = SongZapSplit.recipients(tags: t.zapTags, author: t.pubkey)
+        splits = SongZapSplit.isSplit(shared, author: t.pubkey) ? shared : []
     }
+
+    private var owner: String { config.activeAccountHexPubkey.lowercased() }
 
     private func send(_ picked: URL) {
         error = nil
@@ -115,7 +121,8 @@ struct NewSongView: View {
         let fields = MusicTrackBuilder.Fields(
             title: title.trimmingCharacters(in: .whitespacesAndNewlines), artist: artist.isEmpty ? nil : artist,
             album: album.isEmpty ? nil : album, image: cover.isEmpty ? nil : cover,
-            genres: genre.isEmpty ? [] : [genre], notes: notes, trackNumber: editing?.trackNumber)
+            genres: genre.isEmpty ? [] : [genre], notes: notes, trackNumber: editing?.trackNumber,
+            zapTags: SongZapSplit.tags(splits, author: editing?.pubkey ?? owner))
         let template: AudioEventTemplate
         if let editing {
             guard let tags = OwnAudioLibrary.shared.tags[editing.address] else {
@@ -127,7 +134,8 @@ struct NewSongView: View {
             guard let audio else { return }
             template = MusicTrackBuilder.song(.init(d: MusicTrackBuilder.newD(), title: fields.title, artist: fields.artist,
                                                     album: fields.album, image: fields.image, audio: audio,
-                                                    genres: fields.genres, notes: notes))
+                                                    genres: fields.genres, notes: notes,
+                                                    zapTags: fields.zapTags ?? []))
         }
         busy = true
         error = nil

@@ -21,6 +21,8 @@ enum MusicTrackBuilder {
         var notes: String = ""
         /// Place on its album, from 1. Written as `track_number`.
         var trackNumber: Int? = nil
+        /// NIP-57 split tags from `SongZapSplit.tags`; empty = the signer gets it all.
+        var zapTags: [[String]] = []
     }
 
     /// What the publish form sets. Everything else on a song is kept on edit.
@@ -32,10 +34,12 @@ enum MusicTrackBuilder {
         var genres: [String] = []
         var notes: String = ""
         var trackNumber: Int? = nil
+        /// Split tags to write; nil keeps the song's own (the Album form doesn't edit splits).
+        var zapTags: [[String]]? = nil
     }
 
     /// The tag names `Fields` writes. An edit replaces only these.
-    static let fieldTags: Set<String> = ["title", "artist", "album", "image", "t", "alt", "track_number"]
+    static let fieldTags: Set<String> = ["title", "artist", "album", "image", "t", "alt", "track_number", "zap"]
 
     static func newD() -> String { UUID().uuidString.lowercased() }
 
@@ -47,7 +51,7 @@ enum MusicTrackBuilder {
         for f in s.audio.fallbacks { audioTags.append(["fallback", f]) }
         if let d = s.audio.duration { audioTags.append(["duration", String(d)]) }
         let fields = Fields(title: s.title, artist: s.artist, album: s.album, image: s.image, genres: s.genres,
-                            notes: s.notes, trackNumber: s.trackNumber)
+                            notes: s.notes, trackNumber: s.trackNumber, zapTags: s.zapTags)
         tags += fieldTagList(fields, keeping: audioTags)
         return AudioEventTemplate(kind: kind, content: s.notes, tags: tags)
     }
@@ -57,6 +61,7 @@ enum MusicTrackBuilder {
     static func edited(tags original: [[String]], fields: Fields) -> AudioEventTemplate {
         let kept = original.filter { tag in
             guard let name = tag.first else { return false }
+            if name == "zap" { return fields.zapTags == nil }
             return !fieldTags.contains(name)
         }
         let d = kept.filter { $0.first == "d" }
@@ -74,6 +79,7 @@ enum MusicTrackBuilder {
         tags += middle
         if let n = f.trackNumber, n > 0 { tags.append(["track_number", String(n)]) }
         for g in f.genres where !g.isEmpty { tags.append(["t", g.lowercased()]) }
+        tags += (f.zapTags ?? []).filter { $0.first == "zap" && $0.count >= 2 }
         let by = f.artist.flatMap { $0.isEmpty ? nil : " by \($0)" } ?? ""
         tags.append(["alt", "Song: \(f.title)\(by)"])
         return tags
