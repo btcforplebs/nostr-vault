@@ -3,12 +3,34 @@
 // the few that allow it get the iPhone's image, title and description. Only public https pages are asked: a
 // stranger's note must not make the browser knock on loopback or the LAN. No cookies and no referrer go with it.
 import { isPublicRelay } from "./polls.js"
+import { fetchOEmbed, oembedFor } from "./oembed.js"
 
 const MAX_BYTES = 50_000 // as iOS: the <head> is near the top, the rest of a page isn't read
 const TIMEOUT_MS = 10_000
 const MAX_PARALLEL = 4
 const MAX_CACHED = 200
 const MAX_TEXT = 300
+
+// ---- the setting (Settings › Privacy › Load Link Previews), on unless turned off ----
+
+const SETTING = "nv-link-previews"
+let previewsOn = null // cached; null = read it again
+
+/** Off: no page, oEmbed or thumbnail request at all, every link the plain card. */
+export function linkPreviews(storage = globalThis.localStorage) {
+  if (previewsOn !== null && storage === globalThis.localStorage) return previewsOn
+  let v = true
+  try { v = storage?.getItem(SETTING) !== "0" } catch {}
+  if (storage === globalThis.localStorage) previewsOn = v
+  return v
+}
+export function setLinkPreviews(value, storage = globalThis.localStorage) {
+  try { if (value) storage?.removeItem(SETTING); else storage?.setItem(SETTING, "0") } catch {}
+  previewsOn = null
+  return linkPreviews(storage)
+}
+// Another tab changed it.
+globalThis.addEventListener?.("storage", e => { if (e.key === SETTING || e.key === null) previewsOn = null })
 
 /** Only a public https page is fetched (isPublicRelay's host rules, read as https). */
 export function canPreview(url) {
@@ -76,11 +98,13 @@ async function head(res) {
 }
 
 /** One page's preview, or null: CORS refused, not HTML, not 2xx, too slow, or no title. Never throws. */
-export async function fetchPreview(url, { fetch: get = globalThis.fetch } = {}) {
-  if (!canPreview(url)) return null
+export async function fetchPreview(url, { fetch: get = globalThis.fetch, enabled = linkPreviews } = {}) {
+  if (!enabled() || !canPreview(url)) return null
   const ctl = new AbortController()
   const timer = setTimeout(() => ctl.abort(), TIMEOUT_MS)
   try {
+    // YouTube, Vimeo: their oEmbed answers a browser where the page itself never would (oembed.js).
+    if (oembedFor(url)) return await fetchOEmbed(url, { fetch: get, signal: ctl.signal })
     const res = await get(url, { mode: "cors", credentials: "omit", referrerPolicy: "no-referrer", redirect: "follow", signal: ctl.signal, headers: { Accept: "text/html" } })
     if (!res.ok || !/text\/html/i.test(res.headers.get("content-type") ?? "")) return null
     // A redirect may land somewhere this browser shouldn't read from, and relative og:image resolves against it.
@@ -102,6 +126,7 @@ const next = () => { while (running < MAX_PARALLEL && waiting.length) { running+
 
 /** The cached preview promise for `url`, starting the fetch if there is none. */
 export function preview(url, opts) {
+  if (!(opts?.enabled ?? linkPreviews)()) return Promise.resolve(null) // off: nothing asked, nothing cached
   let p = cache.get(url)
   if (p) return p
   p = new Promise(start => waiting.push(start))
@@ -115,7 +140,7 @@ export function preview(url, opts) {
 
 /** The preview if it has already arrived (a re-render shows it at once), else undefined. */
 const settled = new Map()
-export function cachedPreview(url) { return settled.get(url) }
+export function cachedPreview(url) { return linkPreviews() ? settled.get(url) : undefined }
 export function loadPreview(url, opts) {
   return preview(url, opts).then(meta => {
     settled.set(url, meta)
@@ -125,4 +150,4 @@ export function loadPreview(url, opts) {
 }
 
 /** Tests only. */
-export function resetPreviews() { cache.clear(); settled.clear(); waiting.length = 0; running = 0 }
+export function resetPreviews() { cache.clear(); settled.clear(); waiting.length = 0; running = 0; previewsOn = null }

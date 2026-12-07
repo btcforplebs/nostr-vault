@@ -31,6 +31,7 @@
 /* The page's own preview (LinkPreviewCard cardContent): a 72pt og:image, then site, title, description, domain. */
 .link-card-rich { align-items: flex-start; gap: 10px; border: 1px solid var(--hair); text-decoration: none; }
 .link-card-image { flex: none; width: 72px; height: 72px; border-radius: 6px; object-fit: cover; background: var(--s3); }
+.link-card-video .link-card-image { width: 128px; height: 72px; } /* a video's 16:9 frame, not cropped square */
 .link-card-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 .link-card-site, .link-card-host { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 10px var(--font); color: var(--text-3); }
 .link-card-host { font-weight: 400; }

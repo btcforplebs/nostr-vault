@@ -91,7 +91,7 @@ export function settingsHandlers(pipe) {
     h("set", p => {
       if (p.key === "sendDelay" && SEND_DELAY_CHOICES.includes(p.value)) { pipe.ctl.set("sendDelay", p.value); return ok }
       if (p.key === "uploadQuality" && UPLOAD_QUALITY_CHOICES.some(c => c.value === p.value)) { pipe.ctl.set("uploadQuality", p.value); return ok }
-      if ((p.key === "autoplay" || p.key === "notify" || p.key === "vertex") && typeof p.value === "boolean") { pipe.ctl.set(p.key, p.value); return ok }
+      if ((p.key === "autoplay" || p.key === "notify" || p.key === "vertex" || p.key === "linkPreviews") && typeof p.value === "boolean") { pipe.ctl.set(p.key, p.value); return ok }
       if (p.key === "alert" && TYPES.some(t => t.id === p.value?.id) && typeof p.value?.on === "boolean") { pipe.ctl.set("alert", { id: p.value.id, on: p.value.on }); return ok }
       return { ok: false, error: "not a setting this page changes" }
     }),

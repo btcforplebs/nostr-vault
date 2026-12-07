@@ -9,6 +9,7 @@ import { settingsAnswer, settingsHandlers, SETTINGS_TOPIC } from "./settings-ans
 import { sendDelaySeconds, setSendDelaySeconds } from "../net/send-delay.js"
 import { autoplayOn, setAutoplay } from "../net/media-prefs.js"
 import { setVertexLookups, vertexLookups } from "../net/vertex.js"
+import { linkPreviews, setLinkPreviews } from "../components/link-preview.js"
 import { setUploadQuality, uploadQuality } from "../net/upload-quality.js"
 import { notifyOn, onNotifyPref, permission, setNotifyOn, turnOn } from "../net/notify-watch.js"
 import { readTypes, setType, onTypes } from "../net/notify-prefs.js"
@@ -42,7 +43,7 @@ export function SettingsPane({ ctx, page = "" }) {
     ctx.vault.outbox.count({ authors: [ctx.session.pubkey] }).then(setEvents).catch(() => {})
   }, [ctx.session.pubkey])
   useEffect(() => { const a = onNotifyPref(bump), b = onTypes(bump); return () => { a(); b() } }, [])
-  const read = () => ({ keyPage: hasKeyPage(ctx), box: !!BOX, events, kept, sendDelay: sendDelaySeconds(), autoplay: autoplayOn(), vertex: vertexLookups(), uploadQuality: uploadQuality(),
+  const read = () => ({ keyPage: hasKeyPage(ctx), box: !!BOX, events, kept, sendDelay: sendDelaySeconds(), autoplay: autoplayOn(), vertex: vertexLookups(), linkPreviews: linkPreviews(), uploadQuality: uploadQuality(),
     notify: { on: notifyOn() && permission() === "granted", why }, types: readTypes(), copied })
   const latest = useRef(read)
   latest.current = read
@@ -58,6 +59,7 @@ export function SettingsPane({ ctx, page = "" }) {
       if (key === "sendDelay") setSendDelaySeconds(value)
       else if (key === "autoplay") setAutoplay(value)
       else if (key === "vertex") setVertexLookups(value)
+      else if (key === "linkPreviews") setLinkPreviews(value)
       else if (key === "uploadQuality") setUploadQuality(value)
       else if (key === "alert") setType(value.id, value.on)
       else if (key === "notify") {
