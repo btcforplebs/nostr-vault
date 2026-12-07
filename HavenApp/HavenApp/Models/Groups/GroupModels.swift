@@ -21,11 +21,27 @@ struct GroupInfo: Equatable {
         return url
     }
 
+    /// Longest group name kept, in characters.
+    static let maxNameLength = 100
+
+    /// A group name as the app keeps it: control characters (newlines, tabs,
+    /// bidi overrides…) dropped, trimmed, and at most `maxNameLength`
+    /// characters. The name comes from the relay and goes back out in the
+    /// account's 10009, so it is bounded here once.
+    static func cleanName(_ raw: String) -> String {
+        let kept = String(String.UnicodeScalarView(raw.unicodeScalars.filter {
+            $0.properties.generalCategory != .control && !(0x202A...0x202E).contains($0.value)
+                && !(0x2066...0x2069).contains($0.value)
+        }))
+        let trimmed = kept.trimmingCharacters(in: .whitespacesAndNewlines)
+        return String(trimmed.prefix(maxNameLength)).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     /// The 39000's fields. A 39000 for another group (its `d` differs) is nil.
     init?(event: GroupWireEvent, ref: GroupRef) {
         guard event.kind == GroupKinds.metadata, event.firstTagValue("d") == ref.groupId else { return nil }
         self.ref = ref
-        let name = event.firstTagValue("name")?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let name = Self.cleanName(event.firstTagValue("name") ?? "")
         self.name = name.isEmpty ? ref.groupId : name
         picture = event.firstTagValue("picture") ?? ""
         about = event.firstTagValue("about") ?? ""

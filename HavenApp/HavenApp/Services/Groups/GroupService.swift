@@ -250,14 +250,18 @@ final class GroupService: ObservableObject {
         let wire = found.map {
             GroupWireEvent(id: $0.id, pubkey: $0.pubkey, createdAt: Int($0.created_at), kind: $0.kind, tags: $0.tags, content: $0.content)
         }
+        let newestFound = GroupList10009.newest(wire, author: me)
+        var privateTags: [[String]]? = []
+        if let newestFound { privateTags = await Self.privateGroupTags(newestFound.content, author: me) }
+        guard gen == generation else { return }
         var store = GroupListStore.load(account: me)
         // A read that finished first (an earlier launch's, or one before the
         // 10002 came in) may have held a newer copy: never step back to an older one.
         // (Android refreshList does the same.)
-        if let newest = GroupList10009.newest(wire, author: me),
+        if let newest = newestFound,
            publishedList.map({ GroupList10009.newest([newest, $0], author: me) == newest }) ?? true {
             publishedList = newest
-            store.remote = GroupList10009.entries(of: newest, allowLoopbackWS: Self.allowLoopback)
+            store.remote = listEntries(newest, privateTags: privateTags, held: store.remote)
             GroupListStore.save(store, account: me)
         }
         apply(store.shown)
@@ -438,6 +442,7 @@ final class GroupService: ObservableObject {
             if let info = GroupInfo(event: event, ref: ref) {
                 states[ref]?.info = info
                 states[ref]?.metadataAt = event.createdAt
+                if info.isPrivate || info.isClosed { hiddenGroupSeen(ref) }
             }
             receiveVoice(event, ref: ref, relayKey: sockets[ref.relayURL]?.relayKey ?? .unknown)
         case GroupKinds.livekitParticipants:

@@ -39,8 +39,7 @@ enum GroupVoiceToken {
         if let known = probeCache[key] { return known }
         var req = URLRequest(url: url, timeoutInterval: 8)
         req.httpMethod = "GET"
-        guard let (_, response) = try? await URLSession.shared.data(for: req),
-              let http = response as? HTTPURLResponse else { return false }
+        guard let (_, http) = await CappedBody.fetch(req, seconds: 8) else { return false }
         let yes = GroupVoice.probeSupportsRooms(status: http.statusCode,
                                                 contentType: http.value(forHTTPHeaderField: "Content-Type"))
         probeCache[key] = yes
@@ -70,8 +69,8 @@ enum GroupVoiceToken {
         req.httpMethod = "GET"
         req.setValue(GroupVoice.authorizationHeader(signedEventJSON: json), forHTTPHeaderField: "Authorization")
         req.setValue("application/json", forHTTPHeaderField: "Accept")
-        guard let (body, response) = try? await URLSession.shared.data(for: req),
-              let http = response as? HTTPURLResponse else { return .failure(.network) }
+        // At most 64 KB, and 15 s for the whole answer.
+        guard let (body, http) = await CappedBody.fetch(req, seconds: 15) else { return .failure(.network) }
         return GroupVoice.credentials(status: http.statusCode, body: body, account: account)
             .mapError { .token($0) }
     }
