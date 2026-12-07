@@ -59,6 +59,9 @@ class GroupListTest {
             GroupWireEvent.of((900 + signed.size).toString().padStart(64, '0'), me, maxOf(notBefore, 5000), 10009, tags, content)
         }
         g.list.post = { posted += it }
+        // Stand-in encryption: "sealed:" + the JSON text. "kept" is a sealed empty half.
+        g.list.openPrivate = { _, c -> if (c == "kept") "[]" else c.removePrefix("sealed:").takeIf { c.startsWith("sealed:") } }
+        g.list.sealPrivate = { _, text -> "sealed:$text" }
     }
 
     private fun TestScope.start() { g.start(); runCurrent() }
@@ -170,5 +173,48 @@ class GroupListTest {
         assertEquals(tags, GroupList10009.adding(GroupList10009.Entry(ref, "Study"), tags))
         assertEquals(listOf(listOf("r", "x")), GroupList10009.removing(ref, tags))
         assertNull(GroupList10009.removing(other, tags).firstOrNull { it.getOrNull(1) == "x1" })
+    }
+
+    // ── Private and closed groups stay out of the public tags ──
+
+    @Test fun aPrivateGroupJoinGoesInTheEncryptedHalfOnly() = runTest(scheduler) {
+        g.list.secret = { it == ref }
+        base = GroupList.Base.Found(list(4000, listOf(listOf("group", "x1", "wss://other.example.com"))))
+        start()
+        joinHere(ref, "Study")
+        val (tags, content, _) = signed.single()
+        assertEquals(listOf(listOf("group", "x1", "wss://other.example.com")), tags)
+        assertEquals("""sealed:[["group","studygroup1","$relayUrl","Study"]]""", content)
+        assertTrue(g.store().joins(false).isEmpty())
+        assertEquals(setOf(ref, other), g.entries.value.map { it.ref }.toSet())
+    }
+
+    @Test fun aPrivateGroupListedPubliclyIsMovedToTheEncryptedHalf() = runTest(scheduler) {
+        g.list.secret = { it == ref }
+        base = GroupList.Base.Found(list(4000, listOf(listOf("group", "studygroup1", relayUrl, "Study"), listOf("r", "x"))))
+        start()
+        joinHere(other)
+        val (tags, content, _) = signed.single()
+        assertEquals(listOf(listOf("r", "x"), listOf("group", "x1", "wss://other.example.com")), tags)
+        assertEquals("""sealed:[["group","studygroup1","$relayUrl","Study"]]""", content)
+    }
+
+    @Test fun leavingAPrivateGroupDropsItFromTheEncryptedHalf() = runTest(scheduler) {
+        val ev = list(4000, emptyList(), """sealed:[["group","studygroup1","$relayUrl"],["group","x1","wss://other.example.com"]]""")
+        base = GroupList.Base.Found(ev)
+        g.readList = { listOf(ev) }
+        start()
+        assertEquals("the encrypted half's groups show", setOf(ref, other), g.entries.value.map { it.ref }.toSet())
+        leaveHere(ref)
+        assertEquals("""sealed:[["group","x1","wss://other.example.com"]]""", signed.single().second)
+    }
+
+    @Test fun anEncryptedHalfThatCantBeOpenedIsNeverOverwritten() = runTest(scheduler) {
+        base = GroupList.Base.Found(list(4000, emptyList(), "opaque"))
+        start()
+        joinHere(ref)
+        assertTrue(signed.isEmpty())
+        assertEquals(GroupList.PRIVATE_UNREADABLE, g.list.lastRefusal)
+        assertFalse("the join waits", g.store().joins(false).isEmpty())
     }
 }

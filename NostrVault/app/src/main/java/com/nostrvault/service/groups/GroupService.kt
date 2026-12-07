@@ -280,8 +280,10 @@ class GroupService internal constructor(
         var store = store()
         val newest = found?.let { GroupList10009.newest(it, me) }
         if (newest != null && (publishedList == null || GroupList10009.newest(listOf(newest, publishedList!!), me) == newest)) {
+            val entries = list.entries(newest, store.remote(allowLoopback))
+            if (gen != generation) return
             publishedList = newest
-            store = store.withRemote(GroupList10009.entries(newest, allowLoopback), allowLoopback)
+            store = store().withRemote(entries, allowLoopback)
             save(store)
         }
         apply(store.shown(allowLoopback))
@@ -432,7 +434,11 @@ class GroupService internal constructor(
                 val sub = subFor(frame.subscription, socket) ?: return
                 liveSubs += frame.subscription
                 if (sub.role == SubRole.CONTENT) update(sub.ref) { it.copy(loaded = true) }
-                if (sub.role == SubRole.METADATA) update(sub.ref) { it.copy(metadataLoaded = true) }
+                if (sub.role == SubRole.METADATA) {
+                    update(sub.ref) { it.copy(metadataLoaded = true) }
+                    // A private or closed group still in the public list moves to its encrypted half.
+                    if (_listLoaded.value) list.write()
+                }
             }
             is GroupSocket.Frame.Answer -> when (val a = frame.answer) {
                 is GroupFrames.Answer.Closed -> {

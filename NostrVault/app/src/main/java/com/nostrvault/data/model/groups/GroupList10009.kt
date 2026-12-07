@@ -76,4 +76,46 @@ object GroupList10009 {
         val seen = HashSet<GroupRef>()
         return (remote + joins).filter { it.ref !in leaves && seen.add(it.ref) }
     }
+
+    /** The list's two halves: the public tags and the `group` tags kept in its encrypted content. */
+    data class Halves(val tags: List<List<String>>, val privateTags: List<List<String>>)
+
+    /**
+     * [tags] and [privateTags] with this device's [joins] and [leaves] applied.
+     * A group [secret] says is private or closed goes in the encrypted half and
+     * never in the public tags, so the public list doesn't show who is in it;
+     * one already listed publicly is moved over. Every other tag is kept.
+     */
+    fun edited(
+        tags: List<List<String>>,
+        privateTags: List<List<String>>,
+        joins: List<Entry>,
+        leaves: Set<GroupRef>,
+        secret: (GroupRef) -> Boolean,
+    ): Halves {
+        var pub = tags
+        var priv = privateTags
+        for (e in entries(tags, allowLoopbackWs = true)) if (secret(e.ref)) {
+            val tag = tags.first { names(it, e.ref) }
+            pub = removing(e.ref, pub)
+            if (priv.none { names(it, e.ref) }) priv = priv + listOf(tag)
+        }
+        for (e in joins) {
+            if (secret(e.ref)) {
+                pub = removing(e.ref, pub)
+                priv = adding(e, priv)
+            } else if (priv.none { names(it, e.ref) }) {
+                pub = adding(e, pub)
+            }
+        }
+        for (ref in leaves) {
+            pub = removing(ref, pub)
+            priv = removing(ref, priv)
+        }
+        return Halves(pub, priv)
+    }
+
+    /** True when [tags] lists a group [secret] says belongs in the encrypted half. */
+    fun listsSecretPublicly(tags: List<List<String>>, secret: (GroupRef) -> Boolean): Boolean =
+        entries(tags, allowLoopbackWs = true).any { secret(it.ref) }
 }
