@@ -7,6 +7,8 @@ import { NoteText } from "./NoteText.jsx"
 import { SnoCard } from "./SnoObject.jsx"
 import { SNO_KIND } from "../readers/sno.js"
 import { LiveEmbed, embeddedStream } from "../readers/LiveEmbed.jsx"
+import { SongQuoteCard } from "../readers/SongQuoteCard.jsx"
+import { SONG_KINDS, parseSong } from "../readers/nostr-music.js"
 import { ago } from "./time.js"
 import { wantProfile } from "../net/profile-batch.js"
 import { getBlocks, isBlockedNote, onBlocks } from "../net/blocks.js"
@@ -76,6 +78,10 @@ export function QuotedNote({ q, short, depth = 0, memoryOnly = false, trusted })
   // draws without its picture: the tile's <img> would tell their image host your IP.
   const stream = embeddedStream(ev)
   if (stream) return <LiveEmbed stream={stream} load={trusted ? !!trusted(ev.pubkey) : true} />
+
+  // A song is a playable card (art, title, artist, play), not its lyrics as text.
+  const song = SONG_KINDS.includes(ev.kind) ? parseSong(ev) : null
+  if (song && !song.deleted) return <SongQuoteCard song={song} load={trusted ? !!trusted(ev.pubkey) : true} />
 
   return <QuoteCard ev={ev} depth={depth} memoryOnly={memoryOnly} trusted={trusted} />
 }

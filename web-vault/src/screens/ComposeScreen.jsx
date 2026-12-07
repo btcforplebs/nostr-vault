@@ -26,6 +26,8 @@ import { PostResult } from "./compose/PostResult.jsx"
 import { canGoBack } from "../components/nav-depth.js"
 import { takeKeyboard } from "./compose/keyboard.js"
 import { draftKey, forgetIfSent, idbDrafts, reachedRelay } from "./compose/drafts.js"
+import { seeded, takeSeed } from "./compose/compose-seed.js"
+import { songQuoteTags } from "../readers/song-share.js"
 import { ComposeKinds, composeType } from "./compose/ComposeKinds.jsx"
 import { ArticleCompose } from "./compose/ArticleCompose.jsx"
 import { RecipeCompose } from "./compose/RecipeCompose.jsx"
@@ -115,6 +117,8 @@ export function buildPost({ text, mentions, photos, target, parent, drop = [], e
   for (const p of photos) { const t = imetaTag(p); if (t) tags.push(t) }
   // NIP-24 t tags for the typed #hashtags (ComposeView+Posting), so hashtag feeds find the note.
   for (const t of hashtagTags(text)) if (!tags.some(x => x[0] === "t" && x[1] === t[1])) tags.push(t)
+  // NIP-18 q tags for the songs the note embeds (SongShare.quoteTags), so other apps count it as a quote of the song.
+  for (const t of songQuoteTags(body)) if (!tags.some(x => x[0] === "q" && x[1] === t[1])) tags.push(t)
   // NIP-30: one emoji tag per custom emoji (picked in the Emoji napplet) still in the text.
   for (const t of emojiTags(text, emojis)) if (!tags.some(x => x[0] === "emoji" && x[1] === t[1])) tags.push(t)
   return { content: base.content, tags }
@@ -210,9 +214,11 @@ function NoteCompose({ ctx, fixed = null, inline = false }) {
   useEffect(() => {
     let live = true
     setLoaded(null); clearDraft(); setMention(null); setWaitPost(false)
+    // A new post handed text by "Post about this" (compose-seed.js) starts with it, under the draft.
+    const seed = target ? null : takeSeed()
     drafts.current.get(key).catch(() => null).then(d => {
       if (!live) return
-      if (d) setDraft({ text: d.text ?? "", mentions: d.mentions ?? {}, emojis: d.emojis ?? {}, photos: (d.photos ?? []).map(p => ({ ...p, id: ++nextPhoto, status: "done", preview: p.url })) })
+      if (d || seed) setDraft({ text: seeded(d?.text, seed), mentions: d?.mentions ?? {}, emojis: d?.emojis ?? {}, photos: (d?.photos ?? []).map(p => ({ ...p, id: ++nextPhoto, status: "done", preview: p.url })) })
       setLoaded(key)
     })
     return () => { live = false }
