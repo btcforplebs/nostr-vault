@@ -337,6 +337,11 @@ class ProfileViewModel @Inject constructor(
             shop.load(_pubkey.value)
             loadExtras(_pubkey.value)
         }
+        // Quoted notes, their authors and mentioned people for the list (fix 6).
+        viewModelScope.launch {
+            ProfileQuoteAsks.collect(filteredNotes, feedService.quotedNotes, { nostrService.profiles.value },
+                askNotes = { feedService.fetchMissingQuotedNotes(it) }, askPeople = { nostrService.fetchMissingProfiles(it) })
+        }
         // Follow / Unfollow reads the real list, as iOS does: a tap queued
         // until the list loads, or a publish rolled back, shows as it is.
         viewModelScope.launch {
