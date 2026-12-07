@@ -93,3 +93,19 @@ to check havend answers. On each published Linux release it pushes both as one i
 `ghcr.io/btcforplebs/nostr-vault-linux:<version>` (the tag without the `v`, never `latest`), and writes the index
 digest into the release notes. The Start9 and Umbrel packages pin that digest. Pull requests that touch the image
 only build and start it.
+
+## Release
+
+The Android release must stay GitHub's **Latest**: Obtainium and `releases/latest` links take the Latest release's
+files, and a Linux release's Alpine `.apk` packages look like an Android app (v3.3.3-linux took Latest on
+2026-12-07 and broke Obtainium). So a Linux release is always published with `--latest=false`, never `--latest`.
+Use `linux/release.sh`, which does that and checks Latest afterwards:
+
+```sh
+linux/release.sh draft v3.3.4-linux <full commit sha> <files dir> notes.md   # add --prerelease for a beta
+linux/release.sh publish v3.3.4-linux   # fails if Latest isn't an Android release (vX.Y.Z-bN) afterwards
+```
+
+The files dir holds the `nostr-vault-linux-release-files` artifact from `linux-deb.yml`, the Alpine `.apk`s, the
+Flatpaks and `SHA256SUMS`. Nothing for Linux reads `releases/latest`: the docs and this README link release tags,
+and the web app's APK button picks the Android release by tag (`web-vault/src/components/get-app.js`).
