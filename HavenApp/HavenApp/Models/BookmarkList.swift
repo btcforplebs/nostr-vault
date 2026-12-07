@@ -80,6 +80,25 @@ enum BookmarkList {
         return privateEntries.contains(entry) ? .privately : .add
     }
 
+    /// `entries` split by where they may be looked up: private ones (in
+    /// `privately`) and the rest. A private bookmark's id is itself private,
+    /// so it is never asked of a relay that isn't the account's own.
+    static func split(_ entries: [Entry], privately: Set<Entry>) -> (shared: [Entry], hidden: [Entry]) {
+        (entries.filter { !privately.contains($0) }, entries.filter { privately.contains($0) })
+    }
+
+    /// Where private bookmarks this device's vault doesn't hold are asked
+    /// for: the account's own relays only (its 10002), never read relays or
+    /// defaults, and not the vault again.
+    static func privateLookupRelays(own: [String], local: String) -> [String] {
+        let skip = local.lowercased()
+        var seen = Set<String>()
+        return own.filter { url in
+            let key = url.lowercased()
+            return key != skip && seen.insert(key).inserted
+        }
+    }
+
     /// The private bookmarks: the decrypted content, a JSON array of tags.
     /// Empty when it is anything else.
     static func privateEntries(plaintext: String) -> [Entry] {

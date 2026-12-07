@@ -59,11 +59,12 @@ enum InboxTargets {
         s.count == 64 && s.allSatisfy { $0.isHexDigit }
     }
 
+    /// A tagged person's list is theirs to write: only public relays are
+    /// kept (`PublicRelayPolicy`), never this device or the local network.
     private static func clean(_ relays: [String]) -> [String] {
         var seen = Set<String>()
         return relays.map(normalized).filter {
-            let l = $0.lowercased()
-            return (l.hasPrefix("wss://") || l.hasPrefix("ws://")) && seen.insert(key($0)).inserted
+            PublicRelayPolicy.allows($0) && seen.insert(key($0)).inserted
         }
     }
 

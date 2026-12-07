@@ -160,6 +160,7 @@ struct GroupJoinSheet: View {
         case .insecureRelay: return "Group relays must use wss:// (encrypted)."
         case .meshRelay: return "Groups can't use a .fips or mesh address."
         case .loopbackRelay: return "That address points at this device."
+        case .privateRelay: return "That address is on your local network, not a public relay."
         case .badId: return "Group ids use letters, numbers, - and _."
         }
     }

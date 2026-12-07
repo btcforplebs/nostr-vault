@@ -70,8 +70,9 @@ final class VaultOwnStuffLoader {
 
         let bookmarks = BookmarkService.shared
         await bookmarks.refresh()
-        let entries = bookmarks.publicEntries + (await bookmarks.privateEntries())
-        let events = await bookmarks.events(for: entries)
+        let hidden = await bookmarks.privateEntries()
+        let entries = bookmarks.publicEntries + hidden
+        let events = await bookmarks.events(for: entries, privately: Set(hidden))
         for entry in entries { if let event = events[entry] { add(note(event)) } }
         return notes
     }

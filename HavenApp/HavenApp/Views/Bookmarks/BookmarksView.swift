@@ -99,7 +99,7 @@ struct BookmarksView: View {
     private func loadEvents() async {
         loading = true
         let wanted = bookmarks.publicEntries + privateEntries
-        let found = await bookmarks.events(for: wanted.filter { events[$0] == nil })
+        let found = await bookmarks.events(for: wanted.filter { events[$0] == nil }, privately: Set(privateEntries))
         events.merge(found) { held, new in held.created_at >= new.created_at ? held : new }
         nostrService.fetchMissingProfiles(for: Array(Set(found.values.map(\.pubkey))))
         loading = false

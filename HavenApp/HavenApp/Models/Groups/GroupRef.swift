@@ -15,8 +15,17 @@ struct GroupRef: Hashable, Codable {
     let relayURL: String
     let groupId: String
 
-    /// NIP-29's `<host>'<group-id>`.
-    var canonicalId: String { "\(host)'\(groupId)" }
+    /// NIP-29's `<host>'<group-id>` for a relay at its root. A relay with a
+    /// path (`wss://host/a`) is written whole, `wss://host/a'<group-id>`, so
+    /// two groups that differ only by path never share a link, a mute or a
+    /// read mark. `parse` reads both forms back to the same ref.
+    var canonicalId: String { hasPath ? "\(relayURL)'\(groupId)" : "\(host)'\(groupId)" }
+
+    /// The relay URL has a path after its host.
+    var hasPath: Bool {
+        guard let rest = relayURL.components(separatedBy: "://").last else { return false }
+        return rest.contains("/")
+    }
 
     /// The relay's host (with port, if any), for rows and errors.
     var host: String {
@@ -36,6 +45,8 @@ struct GroupRef: Hashable, Codable {
         case meshRelay
         /// This device (127.0.0.1, localhost, ::1, 0.0.0.0), where the Vault relay listens.
         case loopbackRelay
+        /// The local network (192.168.x, 10.x, .local…), not a public relay.
+        case privateRelay
         /// The id has characters NIP-29 doesn't allow, or is too long.
         case badId
     }
@@ -105,29 +116,30 @@ struct GroupRef: Hashable, Codable {
         guard let parts = URLComponents(string: trimmed),
               let scheme = parts.scheme?.lowercased(),
               // IPv6 hosts may come back bracketed ("[::1]"): compare and rebuild them bare.
-              let host = parts.host?.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]")), !host.isEmpty,
+              // A trailing dot names the same host ("relay.example." is "relay.example").
+              case let host = PublicRelayPolicy.normalizedHost(parts.host ?? ""), !host.isEmpty,
               parts.user == nil, parts.password == nil, parts.query == nil, parts.fragment == nil
         else { return .failure(.badRelay) }
         if FipsURL.isFipsHost(host) { return .failure(.meshRelay) }
         // This device's own relays (the Vault) listen on loopback: a group
         // must never point the app at them, over ws or wss.
-        if isLoopback(host), !allowLoopbackWS { return .failure(.loopbackRelay) }
+        let loopback = PublicRelayPolicy.isLoopback(host)
+        if loopback, !allowLoopbackWS { return .failure(.loopbackRelay) }
         switch scheme {
         case "wss": break
         case "ws":
-            guard allowLoopbackWS, isLoopback(host) else { return .failure(.insecureRelay) }
+            guard allowLoopbackWS, loopback else { return .failure(.insecureRelay) }
         case "fipsmesh", FipsURL.scheme: return .failure(.meshRelay)
         default: return .failure(.badRelay)
         }
+        // Nor at the local network: a group from someone else must not make
+        // the device call a router or a box on the LAN.
+        if !loopback, PublicRelayPolicy.isPrivateNetwork(host) { return .failure(.privateRelay) }
         var path = parts.percentEncodedPath
         while path.hasSuffix("/") { path.removeLast() }
         let hostPart = host.contains(":") ? "[\(host)]" : host
         let port = parts.port.map { ":\($0)" } ?? ""
         return .success("\(scheme)://\(hostPart)\(port)\(path)")
-    }
-
-    private static func isLoopback(_ host: String) -> Bool {
-        host == "127.0.0.1" || host == "localhost" || host == "::1" || host == "0.0.0.0"
     }
 }
 

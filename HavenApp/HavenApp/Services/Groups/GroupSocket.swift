@@ -187,12 +187,12 @@ final class GroupSocket {
         relayKeyTask = Task { @MainActor [weak self] in
             var req = URLRequest(url: info, timeoutInterval: 8)
             req.setValue("application/nostr+json", forHTTPHeaderField: "Accept")
-            let answer = try? await URLSession.shared.data(for: req)
+            // At most 64 KB, and 8 s for the whole answer (a drip can't hold it open).
+            let answer = await CappedBody.fetch(req, seconds: 8)
             guard let self, !Task.isCancelled, !self.closed else { return }
             self.relayKeyTask = nil
-            // No answer at all: ask again on the next connection.
-            guard let (data, response) = answer,
-                  let http = response as? HTTPURLResponse else { return }
+            // No answer at all (or one too big): ask again on the next connection.
+            guard let (data, http) = answer else { return }
             switch http.statusCode {
             case 200..<300: self.relayKey = GroupRouting.relayKey(fromInfo: data)
             case 400..<500: self.relayKey = .none

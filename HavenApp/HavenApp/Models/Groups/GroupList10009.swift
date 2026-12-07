@@ -55,7 +55,7 @@ enum GroupList10009 {
         for tag in tags where tag.count >= 3 && tag[0] == "group" {
             guard case .success(let ref) = GroupRef.make(relay: tag[2], groupId: tag[1], allowLoopbackWS: allowLoopbackWS),
                   seen.insert(ref).inserted else { continue }
-            let name = tag.count >= 4 ? tag[3].trimmingCharacters(in: .whitespacesAndNewlines) : ""
+            let name = tag.count >= 4 ? GroupInfo.cleanName(tag[3]) : ""
             out.append(Entry(ref: ref, name: name.isEmpty ? nil : name))
         }
         return out
@@ -63,7 +63,10 @@ enum GroupList10009 {
 
     /// `["group", id, relay, name?]` for each entry, in order.
     static func tags(_ entries: [Entry]) -> [[String]] {
-        entries.map { e in ["group", e.ref.groupId, e.ref.relayURL] + (e.name.map { [$0] } ?? []) }
+        entries.map { e in
+            let name = e.name.map(GroupInfo.cleanName) ?? ""
+            return ["group", e.ref.groupId, e.ref.relayURL] + (name.isEmpty ? [] : [name])
+        }
     }
 
     /// Whether `tag` is a `group` entry for `ref`. Relays are compared after
@@ -88,6 +91,59 @@ enum GroupList10009 {
     /// `tags` without any `group` entry for `ref`; every other tag kept as it was.
     static func removing(_ ref: GroupRef, from tags: [[String]]) -> [[String]] {
         tags.filter { !names($0, ref) }
+    }
+
+    // MARK: - Private part (NIP-51 encrypted content)
+
+    /// A private or closed group's entry goes in the list's encrypted
+    /// content, never its public tags: anyone can read the tags, and they'd
+    /// show who is in a group its relay keeps hidden.
+    ///
+    /// Returns the new public and private tags: `leaves` dropped from both,
+    /// each join added where `hidden` says, and (with `move`) every public
+    /// entry for a hidden group moved into the private part, name kept.
+    /// Every other tag, public or private, stays as it was. `move` is off
+    /// when the private part couldn't be opened here, so nothing is moved
+    /// into a part that won't be written.
+    static func edit(tags: [[String]], privateTags: [[String]], joins: [Entry], leaves: Set<GroupRef>,
+                     move: Bool = true, hidden: (GroupRef) -> Bool) -> (tags: [[String]], privateTags: [[String]]) {
+        var pub = tags, priv = privateTags
+        for ref in leaves {
+            pub = removing(ref, from: pub)
+            priv = removing(ref, from: priv)
+        }
+        for entry in joins where !leaves.contains(entry.ref) {
+            if hidden(entry.ref) {
+                pub = removing(entry.ref, from: pub)
+                priv = adding(entry, to: priv)
+            } else if !priv.contains(where: { names($0, entry.ref) }) {
+                pub = adding(entry, to: pub)
+            }
+        }
+        if move {
+            for entry in entries(tags: pub, allowLoopbackWS: true) where hidden(entry.ref) {
+                let tag = pub.first { names($0, entry.ref) }
+                pub = removing(entry.ref, from: pub)
+                if !priv.contains(where: { names($0, entry.ref) }), let tag { priv.append(tag) }
+            }
+        }
+        return (pub, priv)
+    }
+
+    /// Whether `tags` (the public part) lists a group `hidden` says is private or closed.
+    static func listsHidden(_ tags: [[String]], hidden: (GroupRef) -> Bool) -> Bool {
+        entries(tags: tags, allowLoopbackWS: true).contains { hidden($0.ref) }
+    }
+
+    /// The decrypted content as tags: a JSON array of tags. Empty text is no
+    /// tags; anything else that isn't a tag array is nil, so a write never
+    /// replaces a private part it couldn't read.
+    static func privateTags(plaintext: String) -> [[String]]? {
+        let t = plaintext.trimmingCharacters(in: .whitespacesAndNewlines)
+        if t.isEmpty { return [] }
+        guard let data = t.data(using: .utf8),
+              let tags = try? JSONDecoder().decode([[String]].self, from: data) else { return nil }
+        return tags
     }
 
     /// The rows to show: the published list without the groups left here,

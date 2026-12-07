@@ -123,11 +123,28 @@ final class BookmarkService: ObservableObject {
         return BookmarkList.privateEntries(plaintext: plain)
     }
 
-    /// The events behind `entries`, by entry, from the vault and the relays.
-    func events(for entries: [BookmarkList.Entry]) async -> [BookmarkList.Entry: NostrEvent] {
+    /// The events behind `entries`, by entry. Public ones from the vault and
+    /// the relays; private ones (`privately`, and any in `privateSet`) from
+    /// this device's vault first, then only the ids it lacks from the
+    /// account's own relays (`BookmarkList.privateLookupRelays`).
+    func events(for entries: [BookmarkList.Entry], privately: Set<BookmarkList.Entry> = []) async -> [BookmarkList.Entry: NostrEvent] {
         let hex = author
-        let urls = sources(for: hex)
+        let parts = BookmarkList.split(entries, privately: privately.union(privateSet))
+        var out = await fetch(parts.shared, from: sources(for: hex))
+        guard !parts.hidden.isEmpty else { return out }
+        let local = await fetch(parts.hidden, from: [config.nostrURL])
+        out.merge(local) { held, new in held.created_at >= new.created_at ? held : new }
+        let missing = parts.hidden.filter { local[$0] == nil }
+        let own = BookmarkList.privateLookupRelays(own: NostrService.ownListRelays(for: hex), local: config.nostrURL)
+        if !missing.isEmpty, !own.isEmpty {
+            out.merge(await fetch(missing, from: own)) { held, new in held.created_at >= new.created_at ? held : new }
+        }
+        return out
+    }
+
+    private func fetch(_ entries: [BookmarkList.Entry], from urls: [String]) async -> [BookmarkList.Entry: NostrEvent] {
         var out: [BookmarkList.Entry: NostrEvent] = [:]
+        guard !entries.isEmpty, !urls.isEmpty else { return out }
         let ids = entries.compactMap { if case .event(let id) = $0 { return id } else { return nil } }
         for chunk in stride(from: 0, to: ids.count, by: 100).map({ Array(ids[$0..<min($0 + 100, ids.count)]) }) {
             for event in await NostrService.shared.fetchEvents(filter: ["ids": chunk], from: urls, includeLoopback: true)
