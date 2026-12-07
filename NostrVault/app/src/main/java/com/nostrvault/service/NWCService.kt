@@ -4,6 +4,7 @@ import android.util.Log
 import com.nostrvault.data.local.ConfigStore
 import com.nostrvault.data.remote.WebSocketClient
 import com.nostrvault.relay.HavenBridge
+import com.nostrvault.util.Bolt11
 import com.nostrvault.util.WalletTransaction
 import kotlinx.coroutines.*
 import kotlinx.serialization.Serializable
@@ -34,12 +35,52 @@ class NWCService @Inject constructor(
          * [NWCNoPreimageException]: nothing proves it paid, so it is never
          * counted as paid.
          */
-        internal fun paidPreimage(response: NWCResponse): String {
+        internal fun paidPreimage(response: NWCResponse, bolt11: String): String {
             val preimage = (response.result?.get("preimage") as? JsonPrimitive)
                 ?.takeIf { it.isString }?.content?.trim()
-            if (!preimage.isNullOrEmpty()) return preimage
+            if (!preimage.isNullOrEmpty()) {
+                // Only the preimage that hashes to the invoice's payment hash proves payment.
+                if (preimageMatches(preimage, bolt11)) return preimage
+                throw NWCNoPreimageException()
+            }
             response.error?.let { throw NWCWalletException(it.code, it.message.ifBlank { it.code }) }
             throw NWCNoPreimageException()
+        }
+
+        /** True when sha256(hex [preimage]) is [bolt11]'s payment hash. False if either can't be read. */
+        internal fun preimageMatches(preimage: String, bolt11: String): Boolean {
+            val hash = Bolt11.paymentHash(bolt11) ?: return false
+            val p = preimage.lowercase()
+            if (p.length != 64 || p.any { it !in "0123456789abcdef" }) return false
+            val bytes = ByteArray(32) { i -> p.substring(i * 2, i * 2 + 2).toInt(16).toByte() }
+            val digest = java.security.MessageDigest.getInstance("SHA-256").digest(bytes)
+            return digest.joinToString("") { "%02x".format(it) } == hash.lowercase()
+        }
+
+        /**
+         * True when [event] is the wallet's reply to our request: kind 23195,
+         * signed by [walletPubkey], tagged `e` = [requestId], with a valid
+         * signature. Anything else on the socket is ignored, so a relay can't
+         * finish a request with a reply the wallet never sent.
+         */
+        internal fun isWalletReply(
+            event: JsonObject,
+            walletPubkey: String,
+            requestId: String,
+            verify: (String) -> Boolean = HavenBridge::verifyEvent,
+        ): Boolean {
+            if (event["kind"]?.jsonPrimitive?.intOrNull != RESPONSE_KIND) return false
+            val author = (event["pubkey"] as? JsonPrimitive)?.contentOrNull ?: return false
+            if (!author.equals(walletPubkey, ignoreCase = true)) return false
+            val tags = event["tags"] as? JsonArray ?: return false
+            val tagsRequest = tags.any { t ->
+                val a = t as? JsonArray ?: return@any false
+                a.size >= 2 &&
+                    (a[0] as? JsonPrimitive)?.contentOrNull == "e" &&
+                    (a[1] as? JsonPrimitive)?.contentOrNull.equals(requestId, ignoreCase = true)
+            }
+            if (!tagsRequest) return false
+            return verify(event.toString())
         }
 
         private const val TAG = "NWCService"
@@ -99,7 +140,7 @@ class NWCService @Inject constructor(
         )
         // A phone wallet or a slow route can take well over 15 s; the zap's
         // receipt still confirms it after this (ZapConfirm).
-        paidPreimage(sendNWCRequest(request, ZapConfirm.WALLET_WAIT_MS))
+        paidPreimage(sendNWCRequest(request, ZapConfirm.WALLET_WAIT_MS), bolt11)
     }
 
     /**
@@ -222,9 +263,9 @@ class NWCService @Inject constructor(
                         when (type) {
                             "EVENT" -> {
                                 if (parsed.size < 3) return@collect
+                                if (parsed[1].jsonPrimitive.contentOrNull != subId) return@collect
                                 val respEvent = parsed[2].jsonObject
-                                val respKind = respEvent["kind"]?.jsonPrimitive?.intOrNull
-                                if (respKind != RESPONSE_KIND) return@collect
+                                if (!isWalletReply(respEvent, connection.pubkey, eventId)) return@collect
 
                                 val respContent = respEvent["content"]?.jsonPrimitive?.contentOrNull
                                     ?: return@collect
