@@ -87,6 +87,18 @@ class AudioPublishTest {
         assertEquals(listOf("indie"), track.hashtags)
     }
 
+    @Test
+    fun songZapSplitsRoundTripAsZapTags() {
+        val a = "a1".repeat(32); val b = "b2".repeat(32)
+        val splits = listOf(com.nostrvault.data.audio.ZapSplit(a, null, 3.0), com.nostrvault.data.audio.ZapSplit(b, "wss://r.example", 1.5))
+        val t = MusicTrackBuilder.song(MusicTrackBuilder.Song("song-2", "Split", audio = audio, zapSplits = splits))
+        assertEquals(
+            listOf(listOf("zap", a, "wss://relay.primal.net", "3"), listOf("zap", b, "wss://r.example", "1.5")),
+            t.tags.filter { it[0] == "zap" },
+        )
+        assertEquals(listOf(a to 3.0, b to 1.5), NostrTrack.parse(t.kind, "x", owner, 1, t.tags)!!.zapSplits.map { it.pubkey to it.weight })
+    }
+
     // ── Event shape ──
 
     @Test

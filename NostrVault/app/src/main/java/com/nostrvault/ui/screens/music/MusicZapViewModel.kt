@@ -31,6 +31,36 @@ class MusicZapViewModel @Inject constructor(
     /** So the pill can tell whether the artist takes zaps (a lightning address on their profile). */
     fun loadProfile(hex: String) = nostrService.fetchMissingProfiles(listOf(hex))
 
+    /**
+     * Looks up the profiles of a song's split recipients; one still unknown after the usual lookup is read from the
+     * relay its `zap` tag names (signature checked), so its lightning address is known (NIP-57 Appendix G).
+     */
+    fun loadSplitProfiles(splits: List<com.nostrvault.data.audio.ZapSplit>) {
+        if (splits.isEmpty()) return
+        nostrService.fetchMissingProfiles(splits.map { it.pubkey })
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            kotlinx.coroutines.delay(HINT_WAIT_MS)
+            for (s in splits) {
+                val relay = s.relay ?: continue
+                if (profiles.value[s.pubkey] != null) continue
+                val filter = """{"kinds":[0],"authors":["${s.pubkey}"],"limit":1}"""
+                val ev = nostrService.queryRawEvents(listOf(filter), listOf(relay), timeoutMs = 6_000L)
+                    .filter { (it["pubkey"] as? kotlinx.serialization.json.JsonPrimitive)?.content == s.pubkey }
+                    .maxByOrNull { (it["created_at"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toLongOrNull() ?: 0L }
+                    ?: continue
+                if (!com.nostrvault.relay.HavenBridge.verifyEvent(ev.toString())) continue
+                val content = (ev["content"] as? kotlinx.serialization.json.JsonPrimitive)?.content ?: continue
+                val profile = com.nostrvault.data.local.ProfileRepository.parseMetadataContent(content, s.pubkey, null)?.first ?: continue
+                if (profiles.value[s.pubkey] == null) nostrService.showLocalProfile(s.pubkey, profile)
+            }
+        }
+    }
+
+    /** Pays each split recipient their part of the zap, naming the song ([item]) on every zap. No 0-sat zaps. */
+    fun zapSplit(shares: List<com.nostrvault.data.audio.ZapSplits.Share>, item: com.nostrvault.data.audio.AudioZapItem?) {
+        shares.filter { it.sats > 0 }.forEach { zap(it.pubkey, it.sats, item) }
+    }
+
     /** Pays [hex]; [item] names the song or podcast item it is for (Audio plan B8). */
     fun zap(hex: String, amount: Int = defaultZapSats, item: com.nostrvault.data.audio.AudioZapItem? = null) {
         viewModelScope.launch {
@@ -39,6 +69,11 @@ class MusicZapViewModel @Inject constructor(
                 zapSendService.zapNote(noteId = item?.commentId ?: "", notePubkey = hex, amountSats = amount, item = item)
             }
         }
+    }
+
+    private companion object {
+        /** How long the usual profile lookup gets before a split recipient's own relay is asked. */
+        const val HINT_WAIT_MS = 4_000L
     }
 }
 

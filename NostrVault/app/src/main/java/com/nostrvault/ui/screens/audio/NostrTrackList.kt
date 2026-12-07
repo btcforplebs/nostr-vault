@@ -43,7 +43,9 @@ import com.nostrvault.ui.theme.SecondaryText
 fun nostrPlayerId(track: NostrTrack) = "nostr:" + track.address
 
 /** A Nostr song in the player: its address is its id and source. iOS: PlayerTrack(_ track: NostrTrack). */
-fun NostrTrack.toPlayerTrack(artistName: String?) = PlayerTrack(
+fun NostrTrack.toPlayerTrack(artistName: String?): PlayerTrack = also { com.nostrvault.service.audio.SongZapSplits.remember(it) }.toPlayerTrackOnly(artistName)
+
+private fun NostrTrack.toPlayerTrackOnly(artistName: String?) = PlayerTrack(
     id = nostrPlayerId(this), title = title, artist = artist ?: artistName ?: "Nostr", artworkUrl = artworkUrl,
     audioUrl = audioUrl, durationSec = duration, albumTitle = album, pageUrl = pageUrl,
     source = AudioSource.NostrTrack(address),
