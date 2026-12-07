@@ -24,6 +24,8 @@ import { personMusic } from "../readers/nostr-playlists.js"
 import { WOT_GLOBE } from "../components/wot-glyph.js"
 import "../styles/person.css"
 
+/** The opening read of what is kept for a profile (net/person.js memory plus the people store). */
+const KEPT_READ = 300
 const MESSAGE = "M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-5A8 8 0 1 1 21 12z"
 /** The WoT tab's globe (TabBar), so the button and the tab read as one place (ProfileActions.trustWeb). */
 export const WotButton = ({ pubkey, hint }) => (
@@ -82,7 +84,9 @@ export function PersonScreen({ ctx, pubkey }) {
   }, [pubkey])
 
   const notes = useNoteStream(async show => {
-    const cached = await readPersonNotes(vault, pubkey)
+    // Everything kept for them (this page load's pages and the people store's), not only the newest page: someone who
+    // mostly replies has their own notes further back, and the Notes tab should show those at once.
+    const cached = await readPersonNotes(vault, pubkey, { limit: KEPT_READ })
     show(cached)
     if (!navigator.onLine) { setStatus(cached.length ? "Offline: showing saved notes" : "Offline"); return cached }
     try {
