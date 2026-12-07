@@ -135,11 +135,12 @@ test("Settings › Appearance: the Vertex switch is live; Privacy keeps only Fan
   assert.deepEqual(privacySwitch(fanfares, { vertex: () => true }), { on: false, can: false })
   const W = { privacy: { sections: PRIVACY_SECTIONS, note: "n" } }
   const a = settingsAnswer("privacy", { vertex: true }, W)
-  assert.deepEqual(a.sections.map(s => [s.title, s.on, s.can]), [["Check Fanfares Articles", false, false]])
+  assert.deepEqual(a.sections.map(s => [s.title, s.on, s.can]), [["Check Fanfares Articles", false, false], ["Load Link Previews", false, true]])
   const set = []
   const h = settingsHandlers({ answer: () => a, keyPage: () => false, box: () => false, ctl: { set: (k, v) => set.push([k, v]) } })
   const deliver = h.find(x => x.actions[0] === "set").deliver
   assert.deepEqual(deliver({ key: "vertex", value: true }), { ok: true })
   assert.equal(deliver({ key: "vertex", value: "yes" }).ok, false)
-  assert.deepEqual(set, [["vertex", true]])
+  assert.deepEqual(deliver({ key: "linkPreviews", value: false }), { ok: true })
+  assert.deepEqual(set, [["vertex", true], ["linkPreviews", false]])
 })

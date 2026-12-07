@@ -16,6 +16,7 @@ const HOOKS = mod(`
 const PREVIEW = mod(`
   globalThis.previewCalls = []
   export const cachedPreview = () => undefined
+  export const linkPreviews = () => true
   export const canPreview = url => /^https:/.test(url)
   export const loadPreview = url => { globalThis.previewCalls.push(url); return new Promise(() => {}) }`)
 registerHooks({

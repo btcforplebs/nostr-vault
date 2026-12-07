@@ -3,13 +3,13 @@
 // Most sites refuse a cross-site read (CORS), and then it stays the iPhone's fallback: a link glyph, the domain and an
 // arrow out. Opens in a new tab and never opens the card around it.
 import { useEffect, useRef, useState } from "preact/hooks"
-import { cachedPreview, canPreview, loadPreview } from "./link-preview.js"
+import { cachedPreview, canPreview, linkPreviews, loadPreview } from "./link-preview.js"
 import { clean } from "../net/clean-mode.js"
 
 /** Whether the card asks the page for its preview: a public https page not yet read, and the note's author trusted. */
-export const mayFetchPreview = (url, load) => !!load && cachedPreview(url) === undefined && canPreview(url)
+export const mayFetchPreview = (url, load) => !!load && linkPreviews() && cachedPreview(url) === undefined && canPreview(url)
 /** The preview the card draws: none when `load` is off, even one read earlier for a trusted note's card. */
-export const previewShown = (meta, load) => load ? meta : undefined
+export const previewShown = (meta, load) => load && linkPreviews() ? meta : undefined
 
 const domain = url => { try { return new URL(url).hostname.replace(/^www\./, "") } catch { return url } }
 
@@ -33,7 +33,7 @@ export function LinkCard({ url, load = true }) {
   const stop = e => e.stopPropagation()
   if (meta?.title) {
     return (
-      <a ref={ref} class="link-card link-card-rich" href={url} target="_blank" rel="noopener noreferrer" onClick={stop} title={url}>
+      <a ref={ref} class={meta.video ? "link-card link-card-rich link-card-video" : "link-card link-card-rich"} href={url} target="_blank" rel="noopener noreferrer" onClick={stop} title={url} aria-label={meta.video ? `${meta.siteName ?? "Video"}: ${meta.title}${meta.description ? `, by ${meta.description}` : ""}` : undefined}>
         {meta.image && !badImage && <img class="link-card-image" src={meta.image} alt="" loading="lazy" referrerpolicy="no-referrer" onError={() => setBadImage(true)} />}
         <span class="link-card-text">
           {meta.siteName && <span class="link-card-site">{meta.siteName}</span>}
