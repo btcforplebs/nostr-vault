@@ -48,13 +48,15 @@ function changed() { for (const cb of listeners) cb() }
  * (or all of them, with force), writing what the network returns into Haven. `save: false` keeps what the network
  * returns in memory only (strangers on the Global and Hashtag feeds). Each relay's answer is drawn as it lands and
  * written in one batch, not one event at a time after the slowest relay. Pubkeys another call is fetching right
- * now are waited on, not asked again. `query` is for tests.
+ * now are waited on, not asked again. `query` is for tests. `everyRelay` asks the index and the account's relays at once
+ * instead of the index first: for one profile being opened, where an index relay that hangs held its name for
+ * INDEX_WAIT_MS (profile-load audit 2026-12-07 #4) and the extra copies cost next to nothing.
  */
-export async function fetchProfiles(vault, pubkeys, relays, { force = false, save = true, query = (r, f, o) => pool.querySync(r, f, o) } = {}) {
+export async function fetchProfiles(vault, pubkeys, relays, { force = false, save = true, everyRelay = false, query = (r, f, o) => pool.querySync(r, f, o) } = {}) {
   const all = uniq(pubkeys)
   const waits = uniq(all.filter(pk => inflight.has(pk)).map(pk => inflight.get(pk)))
   const want = all.filter(pk => (force || !cache.has(pk)) && !inflight.has(pk))
-  const work = want.length ? load(vault, want, relays, { force, save, query }) : null
+  const work = want.length ? load(vault, want, relays, { force, save, everyRelay, query }) : null
   if (work) want.forEach(pk => inflight.set(pk, work))
   try {
     await Promise.all([work, ...waits].filter(Boolean).map(p => p.catch(() => {})))
@@ -71,7 +73,7 @@ const WAVE = 3
 // named (LAUNCH-6b). The first-minute rig's index relays answer in under 0.7 s.
 export const INDEX_WAIT_MS = 1500
 
-async function load(vault, want, relays, { force, save, query }) {
+async function load(vault, want, relays, { force, save, everyRelay, query }) {
   // The index relays first, the account's own relays then only for whoever they had no profile for (LAUNCH-6b): each
   // chunk went to all six, and the same ~170 profiles came down three times in the signed-in first minute
   // (RESEARCH/NV_LAUNCH6_WEB_FIRST_MINUTE_2026_12_05.md). force (a profile opened, Refresh) still asks every relay: it
@@ -96,7 +98,7 @@ async function load(vault, want, relays, { force, save, query }) {
   const ask = async chunk => {
     const missing = force ? chunk : chunk.filter(pk => !cache.has(pk))
     if (!missing.length) return
-    if (force) return from(uniq([...own, ...index]), missing)
+    if (force || everyRelay) return from(uniq([...own, ...index]), missing)
     // An index relay that hangs (up to maxWait) doesn't hold the rest back: the own relays are asked at INDEX_WAIT_MS
     // at the latest, for whoever is still unnamed then.
     const first = from(index, missing)

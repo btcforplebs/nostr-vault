@@ -67,7 +67,8 @@ export function PersonScreen({ ctx, pubkey }) {
     setShop(null)
     setSongs(null)
     setPlaylists(null)
-    fetchProfiles(vault, [pubkey], uniq([...hints, ...PROFILE_RELAYS])).catch(() => {})
+    // Every relay at once for this one name: the index relays first held it 1.5 s whenever one hung (audit #4).
+    fetchProfiles(vault, [pubkey], uniq([...hints, ...PROFILE_RELAYS]), { everyRelay: true }).catch(() => {})
     listsP.then(l => {
       if (!live) return
       setLists(l)
