@@ -88,7 +88,7 @@ extension ProfileFeedLoader {
         guard !isLoadingOlderNotes, hasMoreNotes else { return }
         flushPendingNotes()
         guard let oldest = profileNotes.last else { return }
-        guard !profileClients.isEmpty else { return }
+        guard !profileLinks.isEmpty else { return }
         isLoadingOlderNotes = true
 
         olderPageToken &+= 1
@@ -96,7 +96,7 @@ extension ProfileFeedLoader {
         let subId = "older-\(UUID().uuidString.prefix(6))"
         olderPageSubId = subId
         olderPageAnswers = 0
-        olderPageExpected = profileClients.count
+        olderPageExpected = profileLinks.count
         olderPageCountBefore = profileNotes.count
         olderPageVisibleBefore = currentSectionNotes.count
         olderPageSection = selectedSection
@@ -109,14 +109,8 @@ extension ProfileFeedLoader {
         ]
         // One subscription id for the whole page, so every relay's answer counts
         // toward the same page and the CLOSE below releases all of them.
-        let req: [Any] = ["REQ", subId, filter]
-        guard let data = try? JSONSerialization.data(withJSONObject: req),
-              let str = String(data: data, encoding: .utf8) else {
-            isLoadingOlderNotes = false
-            return
-        }
-        for client in profileClients {
-            client.send(text: str)
+        for link in profileLinks {
+            link.request(subId: subId, filters: [filter], keepOpen: false)
         }
 
         // Fallback only. Normally the page finishes when every relay has answered.
@@ -170,11 +164,8 @@ extension ProfileFeedLoader {
     /// Every page leaked one on every relay, and relays that cap concurrent REQs
     /// start refusing — which this screen then read as "no more notes".
     private func closeProfileSubscription(_ subId: String) {
-        let msg: [Any] = ["CLOSE", subId]
-        guard let data = try? JSONSerialization.data(withJSONObject: msg),
-              let str = String(data: data, encoding: .utf8) else { return }
-        for client in profileClients {
-            client.send(text: str)
+        for link in profileLinks {
+            link.close(subId: subId)
         }
     }
 
@@ -182,7 +173,7 @@ extension ProfileFeedLoader {
         guard !isLoadingOlderTaggedNotes, hasMoreTaggedNotes else { return }
         flushPendingNotes()
         guard let oldest = taggedNotes.last else { return }
-        guard !profileClients.isEmpty else { return }
+        guard !profileLinks.isEmpty else { return }
         isLoadingOlderTaggedNotes = true
 
         olderTaggedToken &+= 1
@@ -190,7 +181,7 @@ extension ProfileFeedLoader {
         let subId = "older-tagged-\(UUID().uuidString.prefix(6))"
         olderTaggedSubId = subId
         olderTaggedAnswers = 0
-        olderTaggedExpected = profileClients.count
+        olderTaggedExpected = profileLinks.count
         olderTaggedCountBefore = taggedNotes.count
         olderTaggedVisibleBefore = buckets.tagged.count
 
@@ -200,14 +191,8 @@ extension ProfileFeedLoader {
             "until": Int(oldest.createdAt.timeIntervalSince1970),
             "limit": 50
         ]
-        let req: [Any] = ["REQ", subId, filter]
-        guard let data = try? JSONSerialization.data(withJSONObject: req),
-              let str = String(data: data, encoding: .utf8) else {
-            isLoadingOlderTaggedNotes = false
-            return
-        }
-        for client in profileClients {
-            client.send(text: str)
+        for link in profileLinks {
+            link.request(subId: subId, filters: [filter], keepOpen: false)
         }
 
         DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in
@@ -250,10 +235,10 @@ extension ProfileFeedLoader {
     }
 
     func disconnectClients() {
-        for client in profileClients {
-            client.disconnect()
+        for link in profileLinks {
+            link.disconnect()
         }
-        profileClients.removeAll()
+        profileLinks.removeAll()
         askedRelays.removeAll()
         profileCancellables.removeAll()
     }

@@ -209,44 +209,22 @@ extension ProfileFeedLoader {
     }
 
     /// Opens one relay of the profile's load and sends it the opening REQ.
-    /// Its index in `profileClients` is how its answers are counted.
+    /// Its index in `profileLinks` is how its answers are counted. It rides
+    /// the relay's shared lookup socket (`ProfileRelayLink`).
     private func openProfileRelay(_ url: URL) {
-        let relay = profileClients.count
-        let filters = openingFilters
-        let client = WebSocketClient()
-        // NIP-42 on your own relays: a refused REQ is signed for and sent again,
-        // and its CLOSED is not the relay's answer.
-        client.answerRelayAuth()
-        profileClients.append(client)
+        let relay = profileLinks.count
+        let filters = openingFilters.compactMap { $0 as? [String: Any] }
+        let link = ProfileRelayLink(
+            url: url, pool: .shared, parseQueue: parseQueue,
+            onMessage: { [weak self] message in self?.handleProfileNoteMessage(message, relay: relay) },
+            onUnanswered: { [weak self] subId in
+                // Refused, cooling down or never answered: it will send
+                // nothing, so it has answered too.
+                if subId.hasPrefix("profile-") { self?.openingRelayAnswered(relay, finished: false) }
+            })
+        profileLinks.append(link)
         askedRelays.insert(Self.relayKey(url.absoluteString))
-
-        client.messageSubject
-            .receive(on: parseQueue)
-            .filter { [weak client] text in client?.closedAwaitsSignIn(frame: text) != true }
-            .compactMap(ProfileRelayMessage.init)
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] message in
-                self?.handleProfileNoteMessage(message, relay: relay)
-            }
-            .store(in: &profileCancellables)
-
-        client.$connectionState
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self, weak client] state in
-                // A relay that can't be reached has answered too: it
-                // will send nothing.
-                if state == .error { self?.openingRelayAnswered(relay, finished: false) }
-                if state == .connected {
-                    let req: [Any] = ["REQ", "profile-\(UUID().uuidString.prefix(6))"] + filters
-                    if let data = try? JSONSerialization.data(withJSONObject: req),
-                       let str = String(data: data, encoding: .utf8) {
-                        client?.send(text: str)
-                    }
-                }
-            }
-            .store(in: &profileCancellables)
-
-        client.connect(url: url)
+        link.request(subId: "profile-\(UUID().uuidString.prefix(6))", filters: filters, keepOpen: true)
 
         // A relay that connects and never answers counts as answered.
         let token = notesLoadToken
@@ -261,8 +239,8 @@ extension ProfileFeedLoader {
     /// relays standing in when they list none.
     private func joinOpeningLoad(_ str: String) {
         guard !askedRelays.contains(Self.relayKey(str)), let url = URL(string: str) else { return }
-        openingPending.insert(profileClients.count)
-        openingWriteRelays.insert(profileClients.count)
+        openingPending.insert(profileLinks.count)
+        openingWriteRelays.insert(profileLinks.count)
         openProfileRelay(url)
     }
 
@@ -521,45 +499,6 @@ extension ProfileFeedLoader {
                 // The opening subscription is deliberately left open — it is also
                 // how new posts reach the profile while it is on screen.
                 openingRelayAnswered(relay, finished: !refused)
-            }
-        }
-    }
-}
-
-/// A relay message the profile acts on, parsed off the main thread.
-enum ProfileRelayMessage {
-    case event(NostrEvent)
-    /// EOSE or CLOSED. CLOSED counts the same as EOSE: the relay is saying it
-    /// will send nothing more under this subscription. A refusal (sub cap,
-    /// rate limit) reads identically to an exhausted history from here, and
-    /// ignoring it left the page hanging on a relay that was never going to
-    /// answer.
-    /// `refused` is true for CLOSED.
-    case done(subId: String, refused: Bool)
-
-    /// One decode straight from the text. Going through JSONSerialization,
-    /// back to data and then JSONDecoder read every event three times.
-    init?(_ message: String) {
-        guard let frame = try? JSONDecoder().decode(Frame.self, from: Data(message.utf8)),
-              let parsed = frame.message else { return nil }
-        self = parsed
-    }
-
-    /// `["EVENT", subId, event]`, `["EOSE", subId]` or `["CLOSED", subId, reason]`.
-    private struct Frame: Decodable {
-        let message: ProfileRelayMessage?
-
-        init(from decoder: Decoder) throws {
-            var items = try decoder.unkeyedContainer()
-            switch try items.decode(String.self) {
-            case "EVENT":
-                _ = try items.decode(String.self)
-                message = .event(try items.decode(NostrEvent.self))
-            case let kind where kind == "EOSE" || kind == "CLOSED":
-                message = .done(subId: items.isAtEnd ? "" : (try? items.decode(String.self)) ?? "",
-                                refused: kind == "CLOSED")
-            default:
-                message = nil
             }
         }
     }

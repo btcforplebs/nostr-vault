@@ -109,7 +109,7 @@ final class ProfileFeedLoader: ObservableObject {
     var openingPending = Set<Int>()
     /// Which of the opening load's relays are this person's own (their
     /// write relays, or the fallback relays standing in), as indices into
-    /// `profileClients`, and how many of them have sent EOSE.
+    /// `profileLinks`, and how many of them have sent EOSE.
     var openingWriteRelays = Set<Int>()
     var openingWriteFinished = 0
     /// Posts drawn from the last visit (`ProfileNotesSnapshot`), and what
@@ -128,7 +128,7 @@ final class ProfileFeedLoader: ObservableObject {
     /// Notes received but not yet on screen. They go in together a moment
     /// later, in one sort and one redraw, instead of one of each per event.
     let pending = PendingProfileNotes()
-    var profileClients: [WebSocketClient] = []
+    var profileLinks: [ProfileRelayLink] = []
     /// The opening load's filters, so relays found later get the same REQ.
     var openingFilters: [Any] = []
     /// Relays the opening load has asked, as `relayKey`s.
@@ -290,7 +290,7 @@ final class ProfileFeedLoader: ObservableObject {
     /// More may be older AND there is a note to page back from. A profile
     /// with nothing at all has no anchor, so it has nothing to look back for.
     func canPageOlder(for section: ProfileSection) -> Bool {
-        guard hasMore(for: section), !profileClients.isEmpty else { return false }
+        guard hasMore(for: section), !profileLinks.isEmpty else { return false }
         return section == .tagged ? !taggedNotes.isEmpty : !profileNotes.isEmpty
     }
 
