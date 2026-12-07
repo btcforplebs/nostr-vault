@@ -2,12 +2,15 @@
 // NostrMusicViewModel): kind 36787 (the music-track kind Wavlake, gruuv, sunami, nostria and Amethyst write) and
 // zapstr-style 31337 with an audio link. Kind 1808 is left out: it is mostly voice notes now, not songs.
 // Your follows' songs are read from each author's own relays (Logen 2026-12-01): a listed author only on relays in
-// their NIP-65 list, one with no list on your read relays. No per-author cap; blocks and mutes apply; the pool checks
+// their NIP-65 list, one with no list on your read relays. Every author is also asked on our own relays (the
+// recommended pair and the account's write relays, where this app publishes): an author whose list is stale (Logen's
+// BTCforPlebs song, 2026-12-07: its 10002 named only localhost + nos.lol, the song sat on primal + btcforplebs) was
+// never asked where the song lives. Your own songs are in it too (RESEARCH/NV_MUSIC_TAB_CHECK_2026_12_07.md). No per-author cap; blocks and mutes apply; the pool checks
 // every signature (pool.js verifyRelayEvent).
 import { outboxKey, outboxPlan } from "../net/feed-outbox-plan.js"
 import { followOutboxes } from "../net/relay-suggestions.js"
 import { isMutedNote } from "../net/blocks.js"
-import { pool, uniq } from "../net/pool.js"
+import { pool, RECOMMENDED_RELAYS, uniq } from "../net/pool.js"
 
 export const SONG_KINDS = [36787, 31337]
 const AUDIO_EXT = new Set(["mp3", "m4a", "aac", "ogg", "oga", "opus", "flac", "wav", "mp4"])
@@ -110,10 +113,11 @@ export function visibleSongs(songs, blocked) {
   }, blocked))
 }
 
-/** Which relays to ask for whose songs: a listed author only on relays in their list (your read relays it names,
- *  else outboxPlan's picks), an author with no usable list on your read relays. `lists`: Map pubkey -> write relays.
+/** Which relays to ask for whose songs: a listed author on relays in their list (your read relays it names, else
+ *  outboxPlan's picks), an author with no usable list on your read relays, and every author on `ownRelays` (ours:
+ *  where this app writes, so a stale list can't hide a song). `lists`: Map pubkey -> write relays.
  *  -> Map url -> [pubkey] (sorted) */
-export function musicRelayPlan(authors, lists, readRelays) {
+export function musicRelayPlan(authors, lists, readRelays, ownRelays = []) {
   const reads = uniq(readRelays).filter(r => outboxKey(r))
   const out = new Map()
   const put = (url, pk) => { if (!out.has(url)) out.set(url, new Set()); out.get(url).add(pk) }
@@ -123,6 +127,15 @@ export function musicRelayPlan(authors, lists, readRelays) {
     for (const r of reads) if (listed.has(outboxKey(r))) put(r, pk)
   }
   for (const [url, pks] of outboxPlan(authors, lists, reads)) pks.forEach(pk => put(url, pk))
+  // One URL per relay: an own relay the plan already has (maybe spelled with a trailing slash) is not asked twice.
+  const have = new Map([...out.keys()].map(u => [outboxKey(u), u]))
+  for (const r of uniq(ownRelays)) {
+    const k = outboxKey(r)
+    if (!k) continue
+    const url = have.get(k) ?? r
+    have.set(k, url)
+    for (const pk of new Set(authors)) put(url, pk)
+  }
   return new Map([...out].map(([u, s]) => [u, [...s].sort()]))
 }
 
@@ -151,13 +164,16 @@ export async function pagedSongs(url, filter, query) {
   return [...seen.values()]
 }
 
-/** Your follows' songs. `query`/`fetchLists` are for tests. -> songs, newest first (unfiltered: blocks and mutes are
- *  applied when drawing, so a new block doesn't refetch) */
-export async function followsSongs({ vault, follows, readRelays, query = (r, f, o) => pool.querySync(r, f, o), fetchLists = followOutboxes }) {
-  const authors = uniq(follows)
+/** Our own relays for the Music tab: the recommended pair (primal, btcforplebs) and the account's write relays. */
+export const ownMusicRelays = writeRelays => uniq([...RECOMMENDED_RELAYS, ...(writeRelays ?? [])]).filter(r => outboxKey(r))
+
+/** Your follows' songs, and your own (`me`). `ownRelays`: ownMusicRelays. `query`/`fetchLists` are for tests.
+ *  -> songs, newest first (unfiltered: blocks and mutes are applied when drawing, so a new block doesn't refetch) */
+export async function followsSongs({ vault, follows, me = null, readRelays, ownRelays = [], query = (r, f, o) => pool.querySync(r, f, o), fetchLists = followOutboxes }) {
+  const authors = uniq([...(follows ?? []), ...(me ? [String(me).toLowerCase()] : [])])
   if (!authors.length) return []
   const lists = await Promise.resolve(fetchLists({ vault, follows: authors, relays: readRelays })).catch(() => new Map())
-  const plan = musicRelayPlan(authors, lists ?? new Map(), readRelays)
+  const plan = musicRelayPlan(authors, lists ?? new Map(), readRelays, ownRelays)
   const ask = async (url, pks) => {
     const asks = []
     for (let i = 0; i < pks.length; i += CHUNK) asks.push(pagedSongs(url, { kinds: SONG_KINDS, authors: pks.slice(i, i + CHUNK) }, query))

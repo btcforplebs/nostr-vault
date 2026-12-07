@@ -14,6 +14,7 @@ import { keepDeletedCopy } from "./recently-deleted.js"
 import { sendDelaySeconds, startCountdown } from "./send-delay.js"
 import { defaultReaction } from "./reaction-pref.js"
 import { reactionEmojiTags, rememberEmoji } from "./custom-emoji.js"
+import { announcePublished } from "./published-events.js"
 
 const HEX64 = /^[0-9a-f]{64}$/
 const now = () => Math.floor(Date.now() / 1000)
@@ -119,6 +120,7 @@ export async function publishAction(ctx, unsigned, { deleted = [] } = {}) {
   if (first < 0) throw new Error(`No relay took it (0 of ${network.length})`)
   // Kept in Haven only once it went out: this copy is what shows it as sent after a reload.
   await ctx.vault.outbox.event(event).catch(() => {})
+  announcePublished(event)
   // Then a copy to the inboxes of the people it tags (NIP-65), in the background: it never holds the heart.
   const inbox = sendToInboxes(event, { vault: ctx.vault, relays: ctx.account.relays.read ?? [], sentTo: urls, deleted })
   return { event, relay: urls[first], settled, inbox }
