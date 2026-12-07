@@ -231,18 +231,21 @@ class LookupSocketPool(
     /**
      * A live subscription on [url] until the caller is cancelled: the REQ is
      * sent again on a new socket whenever the old one drops or can't be had,
-     * after [retryMs]. Ends early only when the relay CLOSEs it.
+     * after [retryMs]. Ends early only when the relay CLOSEs it. [onDrop]
+     * hears each time the socket was refused, dropped or couldn't be had.
      */
     suspend fun stream(
         url: String,
         subId: String,
         filters: List<String>,
         retryMs: Long = STREAM_RETRY_MS,
+        onDrop: (() -> Unit)? = null,
         onMessage: suspend (String) -> Unit,
     ) {
         while (true) {
             val outcome = query(url, subId, filters, Long.MAX_VALUE, endAtEose = false, onMessage = onMessage)
             if (outcome == Outcome.CLOSED) return
+            if (outcome == Outcome.FAILED || outcome == Outcome.SKIPPED) onDrop?.invoke()
             delay(retryMs)
         }
     }

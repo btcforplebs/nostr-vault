@@ -585,6 +585,7 @@ class ProfileViewModel @Inject constructor(
             if (subId.startsWith("profile-")) settleFirstLoad(pk, load) { it.onEose(relayUrl) }
             olderPage?.onEose(subId)
         }
+        s.onRelayFailed = { relayUrl -> settleFirstLoad(pk, load) { it.onFailed(relayUrl) } }
         stream = s
         _streamOpen.value = true
         s.start()
@@ -600,8 +601,9 @@ class ProfileViewModel @Inject constructor(
 
     /** Applies [step] to [load] and ends the first load if that finished it. */
     private fun settleFirstLoad(pk: String, load: ProfileFirstLoad, step: (ProfileFirstLoad) -> Unit) {
-        val done = synchronized(load) { step(load); load.isDone() }
+        val (done, graceMs) = synchronized(load) { step(load); load.isDone() to load.graceTimerMs() }
         if (done) finishFirstLoad(pk, load)
+        else if (graceMs != null) viewModelScope.launch { delay(graceMs); settleFirstLoad(pk, load) {} }
     }
 
     /**
