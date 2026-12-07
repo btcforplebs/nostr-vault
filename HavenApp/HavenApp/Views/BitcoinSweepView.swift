@@ -21,6 +21,10 @@ struct BitcoinSweepView: View {
         let feeRate: Int
         let amount: Int
         let fee: Int
+        /// The balance and output count the user saw; the sweep stops if
+        /// the address no longer holds exactly these.
+        let balanceSats: Int
+        let utxoCount: Int
     }
 
     enum FeeTier: CaseIterable, Identifiable {
@@ -348,7 +352,8 @@ struct BitcoinSweepView: View {
     private func requestSweep() {
         guard canSweep, let address = validAddress else { return }
         pending = PendingSweep(address: address, feeRate: currentFeeRate,
-                               amount: sendAmount, fee: estimatedFee)
+                               amount: sendAmount, fee: estimatedFee,
+                               balanceSats: balanceSats, utxoCount: utxoCount)
     }
 
     private func executeSweep(_ sweep: PendingSweep) {
@@ -370,10 +375,12 @@ struct BitcoinSweepView: View {
         }
 
         let rate = Int32(sweep.feeRate)
+        let total = Int64(sweep.balanceSats)
+        let count = Int32(clamping: sweep.utxoCount)
 
         sweepState = .sweeping
         Task.detached {
-            guard let cStr = withCStrings([nsecHex, dest], { p in SweepToAddressC(p[0], p[1], rate) }) else {
+            guard let cStr = withCStrings([nsecHex, dest], { p in SweepSnapshotToAddressC(p[0], p[1], rate, total, count) }) else {
                 await MainActor.run { sweepState = .failure("Sweep failed (no response).") }
                 return
             }

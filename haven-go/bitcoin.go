@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 
 	btcec "github.com/btcsuite/btcd/btcec/v2"
 	"github.com/btcsuite/btcd/btcec/v2/schnorr"
@@ -20,8 +21,16 @@ import (
 	secp "github.com/decred/dcrd/dcrec/secp256k1/v4"
 )
 
-const mempoolBase = "https://mempool.space"
-const mempoolFallback = "https://mempool.space"
+// Vars so tests can point them at a local server.
+var mempoolBase = "https://mempool.space"
+var mempoolFallback = "https://mempool.space"
+
+// mempoolClient bounds every call to mempool.space: a server that never
+// answers must not hang the sweep (or the app thread waiting on it).
+var mempoolClient = &http.Client{Timeout: 30 * time.Second}
+
+// maxUTXOBody caps a UTXO list reply. A real address list is far smaller.
+const maxUTXOBody = 1 << 20
 
 // deriveP2TRAddress derives a Bitcoin Taproot (P2TR) address from a 32-byte
 // hex-encoded x-only public key using BIP-341 key-path-only spending.
@@ -134,7 +143,7 @@ func fetchUTXOs(address string) ([]utxo, error) {
 }
 
 func fetchUTXOsFrom(base, address string) ([]utxo, error) {
-	resp, err := http.Get(base + "/api/address/" + address + "/utxo")
+	resp, err := mempoolClient.Get(base + "/api/address/" + address + "/utxo")
 	if err != nil {
 		return nil, fmt.Errorf("fetch UTXOs: %w", err)
 	}
@@ -144,7 +153,7 @@ func fetchUTXOsFrom(base, address string) ([]utxo, error) {
 		return nil, fmt.Errorf("fetch UTXOs: HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
 	}
 	var utxos []utxo
-	if err := json.NewDecoder(resp.Body).Decode(&utxos); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxUTXOBody)).Decode(&utxos); err != nil {
 		return nil, fmt.Errorf("decode UTXOs: %w", err)
 	}
 	return utxos, nil
@@ -159,7 +168,7 @@ type FeeEstimates struct {
 }
 
 func fetchFeeEstimates() (FeeEstimates, error) {
-	resp, err := http.Get(mempoolBase + "/api/v1/fees/recommended")
+	resp, err := mempoolClient.Get(mempoolBase + "/api/v1/fees/recommended")
 	if err != nil {
 		return FeeEstimates{}, fmt.Errorf("fetch fees: %w", err)
 	}
@@ -169,7 +178,7 @@ func fetchFeeEstimates() (FeeEstimates, error) {
 		return FeeEstimates{}, fmt.Errorf("fetch fees: HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
 	}
 	var fees FeeEstimates
-	if err := json.NewDecoder(resp.Body).Decode(&fees); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&fees); err != nil {
 		return FeeEstimates{}, fmt.Errorf("decode fees: %w", err)
 	}
 	return fees, nil
@@ -219,9 +228,24 @@ type SweepResult struct {
 	Fee    int64  `json:"fee"`
 }
 
+// sweepSnapshot is what the user saw and confirmed: the address's balance and
+// how many unspent outputs made it up.
+type sweepSnapshot struct {
+	TotalSats int64
+	UTXOCount int
+}
+
 // buildAndBroadcastSweep sweeps all UTXOs from the Nostr-derived taproot address
 // to destAddr, paying feeRateSatsPerVB sat/vB. Returns the txid on success.
 func buildAndBroadcastSweep(nsecHex, destAddr string, feeRateSatsPerVB int64) (*SweepResult, error) {
+	return buildAndBroadcastSweepSnapshot(nsecHex, destAddr, feeRateSatsPerVB, nil)
+}
+
+// buildAndBroadcastSweepSnapshot is buildAndBroadcastSweep that, when expect
+// is set, signs only if the outputs fetched now are the ones the user
+// confirmed (same total, same count). An output that arrived or left since
+// would change the amount and fee the user agreed to.
+func buildAndBroadcastSweepSnapshot(nsecHex, destAddr string, feeRateSatsPerVB int64, expect *sweepSnapshot) (*SweepResult, error) {
 	nsecBytes, err := hex.DecodeString(nsecHex)
 	if err != nil || len(nsecBytes) != 32 {
 		return nil, fmt.Errorf("invalid nsec")
@@ -235,6 +259,20 @@ func buildAndBroadcastSweep(nsecHex, destAddr string, feeRateSatsPerVB int64) (*
 		return nil, fmt.Errorf("derive source address: %w", err)
 	}
 
+	if feeRateSatsPerVB < 1 || feeRateSatsPerVB > maxSweepFeeRate {
+		return nil, fmt.Errorf("fee rate %d sat/vB is out of range", feeRateSatsPerVB)
+	}
+
+	// Parse destination address. DecodeAddress takes any network's bech32
+	// prefix, so check it is a mainnet address before spending to it.
+	destAddress, err := btcutil.DecodeAddress(destAddr, &chaincfg.MainNetParams)
+	if err != nil {
+		return nil, fmt.Errorf("invalid destination address: %w", err)
+	}
+	if !destAddress.IsForNet(&chaincfg.MainNetParams) {
+		return nil, fmt.Errorf("invalid destination address: not a mainnet address")
+	}
+
 	// Fetch all UTXOs (confirmed + unconfirmed)
 	utxos, err := fetchUTXOs(sourceAddr)
 	if err != nil {
@@ -244,21 +282,19 @@ func buildAndBroadcastSweep(nsecHex, destAddr string, feeRateSatsPerVB int64) (*
 		return nil, fmt.Errorf("no UTXOs found at %s", sourceAddr)
 	}
 
-	var total int64
-	for _, u := range utxos {
-		total += u.Value
+	total, err := sumUTXOs(utxos)
+	if err != nil {
+		return nil, err
+	}
+	if expect != nil && (total != expect.TotalSats || len(utxos) != expect.UTXOCount) {
+		return nil, fmt.Errorf("the balance changed since you checked it (now %d sats in %d outputs, was %d in %d); nothing was sent, open the sweep again",
+			total, len(utxos), expect.TotalSats, expect.UTXOCount)
 	}
 
 	fee := estimateSweepVsize(len(utxos)) * feeRateSatsPerVB
 	sendAmount := total - fee
 	if sendAmount < 546 {
 		return nil, fmt.Errorf("insufficient funds: %d sats, fee %d sats", total, fee)
-	}
-
-	// Parse destination address
-	destAddress, err := btcutil.DecodeAddress(destAddr, &chaincfg.MainNetParams)
-	if err != nil {
-		return nil, fmt.Errorf("invalid destination address: %w", err)
 	}
 	destScript, err := txscript.PayToAddrScript(destAddress)
 	if err != nil {
@@ -318,7 +354,7 @@ func buildAndBroadcastSweep(nsecHex, destAddr string, feeRateSatsPerVB int64) (*
 	}
 	rawHex := hex.EncodeToString(buf.Bytes())
 
-	txid, err := broadcastTx(rawHex)
+	txid, err := broadcastTx(rawHex, tx.TxHash().String())
 	if err != nil {
 		return nil, err
 	}
@@ -326,26 +362,68 @@ func buildAndBroadcastSweep(nsecHex, destAddr string, feeRateSatsPerVB int64) (*
 	return &SweepResult{Txid: txid, Amount: sendAmount, Fee: fee}, nil
 }
 
-func broadcastTx(rawHex string) (string, error) {
-	txid, err := broadcastTxTo(mempoolBase+"/api/tx/push", rawHex)
+// broadcastTx sends rawHex and returns its txid. wantTxid is the id of the
+// transaction we signed; a 200 whose body is not that id is not proof the
+// network took it.
+func broadcastTx(rawHex, wantTxid string) (string, error) {
+	txid, err := broadcastTxTo(mempoolBase+"/api/tx/push", rawHex, wantTxid)
 	if err != nil {
 		// Fall back to mempool.space if the primary rejects.
-		return broadcastTxTo(mempoolFallback+"/api/tx", rawHex)
+		txid, err = broadcastTxTo(mempoolFallback+"/api/tx", rawHex, wantTxid)
+		if err != nil {
+			return "", fmt.Errorf("%w (transaction %s may or may not have been sent; look it up before trying again)", err, wantTxid)
+		}
 	}
 	return txid, nil
 }
 
-func broadcastTxTo(url, rawHex string) (string, error) {
-	resp, err := http.Post(url, "text/plain", strings.NewReader(rawHex))
+func broadcastTxTo(url, rawHex, wantTxid string) (string, error) {
+	resp, err := mempoolClient.Post(url, "text/plain", strings.NewReader(rawHex))
 	if err != nil {
 		return "", fmt.Errorf("broadcast: %w", err)
 	}
 	defer resp.Body.Close()
-	body, _ := io.ReadAll(resp.Body)
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<10))
 	if resp.StatusCode != 200 {
 		return "", fmt.Errorf("broadcast rejected: %s", strings.TrimSpace(string(body)))
 	}
-	return strings.TrimSpace(string(body)), nil
+	txid := strings.ToLower(strings.TrimSpace(string(body)))
+	if !isTxid(txid) {
+		return "", fmt.Errorf("broadcast: reply is not a txid")
+	}
+	if txid != strings.ToLower(wantTxid) {
+		return "", fmt.Errorf("broadcast: reply names another transaction")
+	}
+	return txid, nil
+}
+
+// isTxid reports whether s is 64 lowercase hex characters.
+func isTxid(s string) bool {
+	if len(s) != 64 {
+		return false
+	}
+	_, err := hex.DecodeString(s)
+	return err == nil
+}
+
+// maxSweepFeeRate is far past any real fee rate; it keeps vsize × rate from
+// overflowing.
+const maxSweepFeeRate = 100_000
+
+// sumUTXOs totals the outputs, refusing a value that is not positive or a
+// sum that overflows: either means the reply is not a real UTXO list.
+func sumUTXOs(utxos []utxo) (int64, error) {
+	var total int64
+	for _, u := range utxos {
+		if u.Value <= 0 || u.Value > btcutil.MaxSatoshi {
+			return 0, fmt.Errorf("UTXO list has an invalid value: %d", u.Value)
+		}
+		if total > btcutil.MaxSatoshi-u.Value {
+			return 0, fmt.Errorf("UTXO list totals more than can exist")
+		}
+		total += u.Value
+	}
+	return total, nil
 }
 
 // --- bech32m encoding (BIP-350) ---
