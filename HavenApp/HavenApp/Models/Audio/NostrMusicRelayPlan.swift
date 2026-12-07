@@ -9,10 +9,16 @@ import Foundation
 /// - An author with no list yet, or whose listed relays are all down right
 ///   now, is asked on the user's read relays, the only relays we can reach
 ///   for them (the feed's outbox plan does the same).
+/// - Every author is also asked on `ownRelays`, the relays this app writes
+///   to: a song posted from here lands there even when the author's 10002 is
+///   stale and names other relays (Logen's BTCforPlebs song, 2026-12-07).
 enum NostrMusicRelayPlan {
+    /// At most this many of the user's write relays are asked for everyone.
+    static let maxOwnRelays = 3
+
     /// relay URL → authors to ask it for (sorted).
     static func plan(authors: [String], writeRelays: [String: [String]], readRelays: [String],
-                     unreachableRelays: Set<String> = []) -> [String: [String]] {
+                     unreachableRelays: Set<String> = [], ownRelays: [String] = []) -> [String: [String]] {
         let down = Set(unreachableRelays.compactMap(FeedOutboxPlan.normalizedKey))
         let reads = readRelays.filter { raw in
             FeedOutboxPlan.normalizedKey(raw).map { !down.contains($0) } ?? false
@@ -32,7 +38,24 @@ enum NostrMusicRelayPlan {
         let extras = FeedOutboxPlan.plan(follows: authors, writeRelays: writeRelays, feedRelays: reads,
                                          unreachableRelays: Array(unreachableRelays))
         for (relay, picked) in extras { result[relay, default: []].formUnion(picked) }
+        for relay in ownAsked(ownRelays, down: down) {
+            let key = FeedOutboxPlan.normalizedKey(relay)
+            let same = result.keys.first { FeedOutboxPlan.normalizedKey($0) == key } ?? relay
+            result[same, default: []].formUnion(authors)
+        }
         return result.filter { !$0.value.isEmpty }.mapValues { $0.sorted() }
+    }
+
+    /// The public relays among `ownRelays` that are up, once each, at most
+    /// `maxOwnRelays`. `FeedOutboxPlan.normalizedKey` drops this device's
+    /// own relay and LAN/onion ones.
+    static func ownAsked(_ ownRelays: [String], down: Set<String>) -> [String] {
+        var seen = Set<String>()
+        return ownRelays.filter { raw in
+            guard let key = FeedOutboxPlan.normalizedKey(raw), !down.contains(key) else { return false }
+            return seen.insert(key).inserted
+        }
+        .prefix(maxOwnRelays).map { $0 }
     }
 
     /// The relay asked, only as a fallback, for follows whose own relays

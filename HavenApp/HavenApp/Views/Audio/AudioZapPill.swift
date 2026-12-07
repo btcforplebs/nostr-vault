@@ -6,7 +6,9 @@ import UIKit
 /// Zaps an artist, a podcaster or a commenter the default amount;
 /// long-press picks one. Pays the person, and names the song (`a`) or the
 /// podcast item (NIP-73 `i`/`k`) it is for (Audio plan B8, `AudioZapItem`).
-/// Hidden while the person's profile has no lightning address.
+/// Hidden while the person's profile has no lightning address, or, with
+/// `saysWhenNoAddress`, a quiet "can't take zaps" note once the profile has
+/// loaded without one (an unloaded profile still shows nothing).
 struct AudioZapPill: View {
     let pubkey: String
     /// The name read out by VoiceOver.
@@ -17,6 +19,8 @@ struct AudioZapPill: View {
     var linkedByFeed = false
     /// Just the bolt and the amount, for a comment row.
     var compact = false
+    /// Show `AudioNoZapsNote` instead of nothing when the profile has no address.
+    var saysWhenNoAddress = false
     @EnvironmentObject private var nostrService: NostrService
     @EnvironmentObject private var configService: ConfigService
     @State private var picker: ZapSheetContext?
@@ -72,6 +76,8 @@ struct AudioZapPill: View {
                 #endif
             }
             .transition(.opacity.combined(with: .scale(scale: 0.9)))
+        } else if saysWhenNoAddress, nostrService.profiles[pubkey] != nil {
+            AudioNoZapsNote(artist: artist, compact: compact, inset: inset)
         }
     }
 

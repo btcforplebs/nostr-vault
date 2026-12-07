@@ -82,6 +82,12 @@ private struct NostrTrackRow: View {
                     .font(.appSystem(size: 12).monospacedDigit())
                     .foregroundColor(.secondary)
             }
+            // Zap the artist (the song's signer) right from the list; the zap names the song (`a`).
+            AudioZapPill(pubkey: track.pubkey, artist: artist, inset: 8,
+                         item: AudioZapItem(target: .track(address: track.address)),
+                         compact: true, saysWhenNoAddress: true)
+                .environmentObject(NostrService.shared)
+                .environmentObject(ConfigService.shared)
         }
         .padding(.vertical, 4)
     }

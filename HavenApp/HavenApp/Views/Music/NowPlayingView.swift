@@ -309,7 +309,8 @@ struct NowPlayingView: View {
                     AudioZapPill(pubkey: artistHex, artist: song.artist, inset: inset)
                 }
             } else if let zap = Self.nostrSongZap(track) {
-                AudioZapPill(pubkey: zap.author, artist: track.artist, inset: inset, item: zap.item)
+                AudioZapPill(pubkey: zap.author, artist: track.artist, inset: inset, item: zap.item,
+                             saysWhenNoAddress: true)
             } else if let podcast = track.podcast {
                 AudioEpisodeZapPill(podcast: podcast, inset: inset)
             } else if let host = track.hostPubkey {

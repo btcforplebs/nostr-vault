@@ -63,6 +63,7 @@ final class OwnAudioLibrary: ObservableObject {
         guard lock.hex.lowercased() == owner else { throw PodcastPublisher.PublishError.show(.accountChanged) }
         try await ModePostPublisher.publish(kind: 5, content: "", tags: request, nostrService: .shared, lockedTo: lock)
         removed.formUnion(songs.map(\.address))
+        NostrMusicSource.shared.hide(addresses: songs.map(\.address))
     }
 
     /// Signs and sends song templates as the owner, in order. Stops at the
@@ -76,10 +77,12 @@ final class OwnAudioLibrary: ObservableObject {
                                                                 nostrService: .shared, lockedTo: lock))
             } catch {
                 ingest(sent)
+                NostrMusicSource.shared.insertPublished(sent)
                 return (sent, true)
             }
         }
         ingest(sent)
+        NostrMusicSource.shared.insertPublished(sent)
         return (sent, false)
     }
 }
