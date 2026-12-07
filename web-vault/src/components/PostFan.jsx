@@ -3,7 +3,8 @@
 // to that kind. A tap still opens Compose as a note, as before. The Apple (Tal) and Android (Tao) apps fan the same.
 // The kinds are New Post's own (compose/ComposeKinds.jsx COMPOSE_TYPES), in the apps' fan order (FAN_ORDER, Logen 12-04):
 // Note sits straight above the button, where a slide up from the thumb lands, then Poll, Article and Recipe round to
-// the left, Highlight level with the button. The composer's own switcher keeps its order.
+// the left, Highlight then Song (Logen 2026-12-06, Apple PostFanKind.song) last. Song isn't a composer kind: it opens the
+// song publish form (#/song, screens/song/SongPublishScreen.jsx). The composer's own switcher keeps its order.
 // The gesture and its timing are the dock's (AccountSwitch.jsx holdHandlers, as the tab menus in DockTabMenu.jsx);
 // only the hit test differs: on a fan the direction of the slide picks, not the row under the finger.
 import { createPortal } from "preact/compat"
@@ -14,7 +15,7 @@ import { COMPOSE_TYPES, composeHref } from "../screens/compose/compose-types.js"
 import "../styles/post-fan.css"
 
 /** From the button's centre to each kind's centre, in px. */
-export const FAN_RADIUS = 170
+export const FAN_RADIUS = 184 // six bubbles 15° apart, 57 px between centres
 /** Closer to the button than this, nothing is marked: the finger hasn't picked a way yet. */
 export const FAN_DEAD_PX = 44
 /** Past the circle by this much, or this many degrees beyond either end, the finger has left the fan. */
@@ -28,14 +29,20 @@ const ICON = {
   recipe: FEED_ICON.recipes,
   poll: FEED_ICON.polls,
   highlight: "M9 11l-6 6v3h9l3-3M22 12l-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4", // highlighter
+  song: "M9 18V5l12-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM21 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z", // music note
 }
 
+/** Fan kinds that open their own page, not Compose: [id, title, href]. */
+export const FAN_EXTRAS = [["song", "Song", "#/song"]]
+
 /** The fan's order, nearest the thumb first, as the Apple and Android fans. A kind not named here goes last. */
-export const FAN_ORDER = ["note", "poll", "article", "recipe", "highlight"]
+export const FAN_ORDER = ["note", "poll", "article", "recipe", "highlight", "song"]
 const fanRank = id => { const i = FAN_ORDER.indexOf(id); return i < 0 ? FAN_ORDER.length : i }
 
-/** The fan's kinds, nearest the thumb first: [{ id, title, href, icon }]. */
-export const fanKinds = (types = COMPOSE_TYPES) => [...types].sort(([a], [b]) => fanRank(a) - fanRank(b)).map(([id, title]) => ({ id, title, href: composeHref(id), icon: ICON[id] ?? PENCIL }))
+/** The fan's kinds, nearest the thumb first: [{ id, title, href, icon }]. `extras` (FAN_EXTRAS with the composer's own
+ *  kinds) carry their own address. */
+export const fanKinds = (types = COMPOSE_TYPES, extras = types === COMPOSE_TYPES ? FAN_EXTRAS : []) =>
+  [...types, ...extras].sort(([a], [b]) => fanRank(a) - fanRank(b)).map(([id, title, href]) => ({ id, title, href: href ?? composeHref(id), icon: ICON[id] ?? PENCIL }))
 
 /** Where each of `n` kinds sits from the button's centre: [{ x, y }] (screen px, y down), the first straight up, the
  *  last straight left, evenly between. */

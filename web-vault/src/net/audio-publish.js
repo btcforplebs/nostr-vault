@@ -234,7 +234,7 @@ export function ownerListEvents(shows) {
 export const addingShow = (show, current) => lowerUniq([...(current ?? []), show])
 
 /** A song (36787) under the owner's own npub, with the tags our Music tab reads (nostr-music.js parseSong).
- *  song: { d, title, artist?, album?, image?, audio, genres?, notes?, splits?, splitRelay? }. `splits` ([{ pubkey,
+ *  song: { d, title, artist?, album?, image?, audio, trackNumber?, genres?, notes?, splits?, splitRelay? }. `splits` ([{ pubkey,
  *  relay, weight }], readers/zap-splits.js splitsFromDraft) become NIP-57 zap tags: who a zap on the song pays. */
 export function songEvent(s) {
   const [url, ...fallbacks] = s.audio.urls
@@ -247,6 +247,7 @@ export function songEvent(s) {
   if (im) tags.push(im)
   for (const f of fallbacks) tags.push(["fallback", f])
   if (s.audio.duration > 0) tags.push(["duration", String(s.audio.duration)])
+  if (Number.isInteger(s.trackNumber) && s.trackNumber > 0) tags.push(["track_number", String(s.trackNumber)])
   for (const g of s.genres ?? []) if (g) tags.push(["t", g.toLowerCase()])
   tags.push(...zapSplitTags(s.splits, s.splitRelay ?? "wss://relay.primal.net"))
   tags.push(["alt", `Song: ${s.title}${s.artist ? ` by ${s.artist}` : ""}`])
