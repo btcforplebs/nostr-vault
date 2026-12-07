@@ -215,7 +215,7 @@ extension ProfileFeedLoader {
         let relay = profileLinks.count
         let filters = openingFilters.compactMap { $0 as? [String: Any] }
         let link = ProfileRelayLink(
-            url: url, parseQueue: parseQueue,
+            url: url, pool: .shared, parseQueue: parseQueue,
             onMessage: { [weak self] message in self?.handleProfileNoteMessage(message, relay: relay) },
             onUnanswered: { [weak self] subId in
                 // Refused, cooling down or never answered: it will send

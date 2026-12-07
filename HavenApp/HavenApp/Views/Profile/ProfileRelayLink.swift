@@ -30,7 +30,7 @@ final class ProfileRelayLink {
 
     /// `onUnanswered(subId)`: the subscription ended with no EOSE or CLOSED
     /// from the relay (refused socket, cooling down, timed out).
-    init(url: URL, pool: LookupSocketPool = .shared, parseQueue: DispatchQueue,
+    init(url: URL, pool: LookupSocketPool, parseQueue: DispatchQueue,
          onMessage: @escaping (ProfileRelayMessage) -> Void,
          onUnanswered: @escaping (String) -> Void) {
         self.url = url
