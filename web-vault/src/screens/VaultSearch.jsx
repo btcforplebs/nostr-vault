@@ -9,7 +9,7 @@ import { DEFAULT_RELAYS, uniq } from "../net/pool.js"
 import { ARTICLE_KIND, SECTIONS, searchVault, terms } from "../net/vault-search.js"
 import { loadMine } from "../net/vault-mine.js"
 import { loadBookmarks, entries as bookmarkEntries } from "../net/bookmarks.js"
-import { fetchEntries } from "../net/bookmark-notes.js"
+import { fetchEntries, fetchPrivateEntries } from "../net/bookmark-notes.js"
 import { Spinner } from "../components/Loading.jsx"
 import { SearchBar } from "../components/SearchBar.jsx"
 
@@ -50,11 +50,14 @@ export function useVaultSearch(ctx) {
   return { text, setText, now, found, busy }
 }
 
-/** Your bookmark list's notes, public and private, as Vault › Bookmarks reads them. */
+/** Your bookmark list's notes, public and private, as Vault › Bookmarks reads them (the private ones only from the
+ *  vault and the account's own relays). */
 async function bookmarkedNotes(ctx) {
   const s = await loadBookmarks(ctx)
-  const list = [...new Set([...bookmarkEntries(s.event?.tags ?? []), ...s.privateSet])]
-  return fetchEntries(ctx, list, uniq([...ctx.account.relays.read, ...DEFAULT_RELAYS]))
+  const pub = [...new Set(bookmarkEntries(s.event?.tags ?? []))]
+  const priv = [...s.privateSet].filter(e => !pub.includes(e))
+  const [a, b] = await Promise.all([fetchEntries(ctx, pub, uniq([...ctx.account.relays.read, ...DEFAULT_RELAYS])), fetchPrivateEntries(ctx, priv)])
+  return [...a, ...b]
 }
 
 export function VaultSearch({ ctx, onClose }) {

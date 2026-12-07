@@ -25,6 +25,10 @@ export async function enterVoiceRoom(ctx, ref, { loadLivekit = () => import("liv
   return h.state.phase === "failed" ? h.state.reason : null
 }
 
+/** Whether opening the room joins it: only from the Join button, by an account that can sign, when this page isn't in
+ *  it already. Pure, for tests. */
+export const shouldAutoJoin = ({ autoJoin, canSign, inRoom, toBrowser }) => !!autoJoin && !!canSign && !inRoom && !toBrowser
+
 /** What the room shows: null when this page isn't in `ref`'s room; else its lines. Pure, for tests. */
 export function roomView(room, ref) {
   if (!room || groupKey(room.ref) !== groupKey(ref) || room.phase === "left") return null
@@ -39,7 +43,9 @@ export function roomView(room, ref) {
   }
 }
 
-export function GroupVoiceRoom({ ctx, groupRef: ref, name, onClose }) {
+/** `autoJoin`: opened from the Join button, so it joins at once; opened any other way (the presence strip) it opens
+ *  idle, with its own Join. `canSign`: an account that can't sign gets no Join. */
+export function GroupVoiceRoom({ ctx, groupRef: ref, name, onClose, autoJoin = false, canSign = true }) {
   const room = useVoiceRoom()
   const [status, setStatus] = useState("")
   const [joining, setJoining] = useState(false)
@@ -53,7 +59,7 @@ export function GroupVoiceRoom({ ctx, groupRef: ref, name, onClose }) {
     if (why) setStatus(why)
   }
   // Opened from Join: join at once, unless this page is already in this room.
-  useEffect(() => { if (!view && !toBrowser) join() }, [groupKey(ref)])
+  useEffect(() => { if (shouldAutoJoin({ autoJoin, canSign, inRoom: !!view, toBrowser })) join() }, [groupKey(ref)])
 
   const leave = async () => { await currentRoom()?.leave(); onClose?.() }
   const toggleMute = () => currentRoom()?.setMuted(!room?.muted)
@@ -68,6 +74,7 @@ export function GroupVoiceRoom({ ctx, groupRef: ref, name, onClose }) {
       {!toBrowser && <>
       <p class="muted small">Audio goes through {groupHost(ref)}'s voice server, which can hear it.</p>
       {(joining || view?.connecting) && <p class="status-line" role="status">Joining…</p>}
+      {!view && !joining && !status && <div class="group-voice-controls"><button type="button" class="primary" disabled={!canSign} onClick={join}>Join</button></div>}
       {(status || view?.failed) && <p class="status-line error" role="alert">{status || view.failed} <button type="button" class="link" onClick={join}>Try again</button></p>}
       {view && !view.connecting && !view.failed && <>
         {view.listenOnly && <p class="status-line" role="status">Listen only: {groupHost(ref)} lets you listen here, not talk. Join the group to talk.</p>}

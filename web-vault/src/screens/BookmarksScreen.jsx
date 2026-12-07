@@ -5,7 +5,7 @@ import { useEffect, useState } from "preact/hooks"
 import { NoteCard } from "../components/NoteCard.jsx"
 import { SkeletonList } from "../components/Loading.jsx"
 import { loadBookmarks, bookmarksState, onBookmarks, entries } from "../net/bookmarks.js"
-import { fetchEntries } from "../net/bookmark-notes.js"
+import { fetchEntries, fetchPrivateEntries } from "../net/bookmark-notes.js"
 import { DEFAULT_RELAYS, uniq } from "../net/pool.js"
 import { VaultPagesMenu } from "./VaultPagesMenu.jsx"
 
@@ -22,7 +22,7 @@ export function BookmarksScreen({ ctx }) {
     if (!loaded) return
     let live = true
     const relays = uniq([...ctx.account.relays.read, ...DEFAULT_RELAYS])
-    Promise.all([fetchEntries(ctx, pub, relays), fetchEntries(ctx, priv, relays)]).then(([a, b]) => { if (live) setNotes({ public: a, private: b }) })
+    Promise.all([fetchEntries(ctx, pub, relays), fetchPrivateEntries(ctx, priv)]).then(([a, b]) => { if (live) setNotes({ public: a, private: b }) })
     return () => { live = false }
   }, [loaded, key])
   return (
