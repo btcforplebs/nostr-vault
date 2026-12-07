@@ -185,7 +185,10 @@ fun NowPlayingSheet(actions: MusicActions, onDismiss: () -> Unit) {
                     com.nostrvault.data.audio.AudioCommentTarget.track(src.address)?.let { target ->
                         val author = target.author.orEmpty()
                         LaunchedEffect(author) { zapModel.loadProfile(author) }
-                        if (takesZaps(profiles[author])) com.nostrvault.ui.screens.audio.AudioZapPill(
+                        val splits = com.nostrvault.service.audio.SongZapSplits.forAddress(src.address)
+                        if (splits.isNotEmpty()) com.nostrvault.ui.screens.audio.SongZapSplitPill(
+                            splits, t.artist, zapModel, com.nostrvault.data.audio.AudioZapItem(target), compact = false,
+                        ) else if (takesZaps(profiles[author])) com.nostrvault.ui.screens.audio.AudioZapPill(
                             hex = author, name = t.artist, zapModel = zapModel,
                             item = com.nostrvault.data.audio.AudioZapItem(target),
                         ) else if (profiles[author] != null) {

@@ -54,6 +54,7 @@ fun NewSongPage(onClose: () -> Unit) {
     var genre by remember { mutableStateOf("") }
     var notes by remember { mutableStateOf("") }
     var cover by remember { mutableStateOf("") }
+    var splitRows by remember { mutableStateOf(listOf<com.nostrvault.data.audio.ZapSplits.DraftRow>()) }
     var file by remember { mutableStateOf<File?>(null) }
     var audio by remember { mutableStateOf<PublishedAudio?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -109,13 +110,16 @@ fun NewSongPage(onClose: () -> Unit) {
             Field(genre, "Genre (optional)") { genre = it }
             Field(notes, "Lyrics or notes (optional)", single = false) { notes = it }
             PublishCoverPicker(cover, { cover = it }, model)
-            val problem = ShowPublishFlow.episodeProblem(title, file != null, audio != null, what = "song")
+            ZapSplitEditor(splitRows, model.owner) { splitRows = it }
+            val (splits, splitProblem) = com.nostrvault.data.audio.ZapSplits.fromDraft(splitRows, com.nostrvault.relay.HavenBridge::decodeNpub)
+            val problem = ShowPublishFlow.episodeProblem(title, file != null, audio != null, what = "song") ?: splitProblem
             Button(enabled = problem == null && !busy, onClick = {
                 val a = audio ?: return@Button
                 val song = MusicTrackBuilder.Song(
                     d = MusicTrackBuilder.newD(), title = title.trim(), artist = artist.trim().ifEmpty { null },
                     album = album.trim().ifEmpty { null }, image = cover.ifEmpty { null }, audio = a,
                     genres = genre.trim().takeIf { it.isNotEmpty() }?.let { listOf(it) }.orEmpty(), notes = notes,
+                    zapSplits = splits,
                 )
                 busy = true
                 scope.launch {

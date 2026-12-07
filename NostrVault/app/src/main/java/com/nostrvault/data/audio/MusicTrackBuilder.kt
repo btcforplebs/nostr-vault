@@ -23,6 +23,8 @@ object MusicTrackBuilder {
         val genres: List<String> = emptyList(),
         /** Lyrics or notes. */
         val notes: String = "",
+        /** Who zaps pay (NIP-57 `zap` tags); empty pays the poster. */
+        val zapSplits: List<ZapSplit> = emptyList(),
     )
 
     fun newD(): String = UUID.randomUUID().toString().lowercase()
@@ -37,6 +39,7 @@ object MusicTrackBuilder {
         s.audio.fallbacks.forEach { tags += listOf("fallback", it) }
         s.audio.duration?.let { tags += listOf("duration", it.toString()) }
         s.genres.filter { it.isNotEmpty() }.forEach { tags += listOf("t", it.lowercase()) }
+        tags += ZapSplits.tags(s.zapSplits, com.nostrvault.relay.RelayConfiguration.FALLBACK_RELAYS.first())
         val by = s.artist?.takeIf { it.isNotEmpty() }?.let { " by $it" }.orEmpty()
         tags += listOf("alt", "Song: ${s.title}$by")
         return AudioEventTemplate(KIND, s.notes, tags)

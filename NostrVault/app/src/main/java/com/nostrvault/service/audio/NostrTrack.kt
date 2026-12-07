@@ -38,6 +38,8 @@ data class NostrTrack(
      * version of its address wins over an older live copy on another relay, then dropped by [latest].
      */
     val deleted: Boolean = false,
+    /** Who a zap pays instead of the author (NIP-57 `zap` tags); empty pays [pubkey]. */
+    val zapSplits: List<com.nostrvault.data.audio.ZapSplit> = emptyList(),
 ) {
     /** `kind:pubkey:d`, the address comments and zaps point at. */
     val address: String get() = "$kind:$pubkey:$d"
@@ -83,6 +85,7 @@ data class NostrTrack(
                     .filter { it.isNotEmpty() }.distinct(),
                 trackNumber = position(first("track_number")), discNumber = position(first("disc_number")),
                 deleted = tags.any { it.firstOrNull() == "deleted" },
+                zapSplits = com.nostrvault.data.audio.ZapSplits.parse(tags),
             )
         }
 

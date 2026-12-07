@@ -36,6 +36,10 @@ import com.nostrvault.ui.theme.SecondaryText
 @Composable
 fun NostrTrackZapButton(track: NostrTrack, artist: String) {
     val zapModel: MusicZapViewModel = androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel()
+    if (track.zapSplits.isNotEmpty()) {
+        SongZapSplitPill(track.zapSplits, artist, zapModel, AudioCommentTarget.track(track.address)?.let(::AudioZapItem), compact = true)
+        return
+    }
     val profiles by zapModel.profiles.collectAsState()
     LaunchedEffect(track.pubkey) { zapModel.loadProfile(track.pubkey) }
     val profile = profiles[track.pubkey] ?: return
