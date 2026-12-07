@@ -111,24 +111,49 @@ export async function readPersonNotes(vault, pubkey, { limit = PERSON_PAGE, unti
 
 /** One page of their notes and reposts (at or before `until`, if set) from their write relays and, unless `defaults`
  *  is false, the default relays, kept in memory. -> how many the network had */
-export async function syncPersonNotes(vault, pubkey, writeRelays, { until, limit = PERSON_PAGE, defaults = true, maxWait = 8000, query = (r, f, o) => pool.querySync(r, f, o) } = {}) {
-  const evs = await query(uniq([...writeRelays, ...(defaults ? DEFAULT_RELAYS : [])]), { kinds: NOTE_KINDS, authors: [pubkey], limit, ...(until ? { until } : {}) }, { maxWait })
-  const theirs = evs.filter(e => e.pubkey === pubkey && NOTE_KINDS.includes(e.kind))
+export async function syncPersonNotes(vault, pubkey, writeRelays, { until, limit = PERSON_PAGE, defaults = true, maxWait = 8000, onNotes, query = streamQuery } = {}) {
+  const mine = e => e?.pubkey === pubkey && NOTE_KINDS.includes(e.kind)
+  // Each note is kept as it lands, and `onNotes()` told, so the list can draw before the slowest relay has answered.
+  const onevent = onNotes && (ev => { if (mine(ev)) { remember(pubkey, [ev]); onNotes() } })
+  const evs = await query(uniq([...writeRelays, ...(defaults ? DEFAULT_RELAYS : [])]), { kinds: NOTE_KINDS, authors: [pubkey], limit, ...(until ? { until } : {}) }, { maxWait, onevent })
+  const theirs = evs.filter(mine)
   remember(pubkey, theirs)
   return theirs.length
+}
+
+/** querySync that also hands each event to `onevent` as it lands (nostr-tools' querySync keeps its own). */
+export const streamQuery = (relays, filter, { onevent, ...params } = {}) => onevent
+  ? new Promise(resolve => {
+    const evs = []
+    pool.subscribeEose(relays, filter, { ...params, onevent(ev) { evs.push(ev); onevent(ev) }, onclose() { resolve(evs) } })
+  })
+  : pool.querySync(relays, filter, params)
+
+/** Calls `fn` at most once every `ms`, the first at once and the last never dropped. -> the throttled function */
+export function throttled(fn, ms) {
+  let at = 0, timer = null
+  return () => {
+    if (timer) return
+    const wait = Math.max(0, at + ms - Date.now())
+    timer = setTimeout(() => { timer = null; at = Date.now(); fn() }, wait)
+  }
 }
 
 /** A profile's opening notes: Haven's first, then the default relays at once (shown as they come), then their own
  *  write relays once their relay list has answered. The load counts as done only when all of those have replied, and
  *  if it still found nothing it asks everything once more with a longer wait (one 8 s try lost a stranger's notes to
  *  a busy relay). Their list may name no write relays (no 10002): then the defaults (primal, snort and the rest) are
- *  their whole set. nos.lol is not added: the pool refuses it (DEAD_RELAY_HOSTS).
+ *  their whole set. nos.lol is not added: the pool refuses it (DEAD_RELAY_HOSTS). Notes are shown as each relay's
+ *  land (at most every DRAW_MS), not once all of them have answered (profile-load audit 2026-12-07 #2).
  *  -> their notes, newest first */
-export async function openPersonNotes(vault, pubkey, listsP, { show = () => {}, limit = PERSON_PAGE, sync = syncPersonNotes, read = readPersonNotes } = {}) {
-  const early = sync(vault, pubkey, []).catch(() => 0).then(async () => show(await read(vault, pubkey, { limit })))
+/** How often the opening list is read again from what has landed while relays answer. */
+export const PERSON_DRAW_MS = 150
+export async function openPersonNotes(vault, pubkey, listsP, { show = () => {}, limit = PERSON_PAGE, sync = syncPersonNotes, read = readPersonNotes, drawMs = PERSON_DRAW_MS } = {}) {
+  const onNotes = throttled(async () => show(await read(vault, pubkey, { limit })), drawMs)
+  const early = sync(vault, pubkey, [], { onNotes }).catch(() => 0).then(async () => show(await read(vault, pubkey, { limit })))
   const l = await listsP
   const theirs = l.relays.write.filter(u => !DEFAULT_RELAYS.includes(u))
-  await Promise.all([early, theirs.length && sync(vault, pubkey, theirs, { defaults: false }).catch(() => 0)])
+  await Promise.all([early, theirs.length && sync(vault, pubkey, theirs, { defaults: false, onNotes }).catch(() => 0)])
   let got = await read(vault, pubkey, { limit })
   if (!got.length) {
     await sync(vault, pubkey, l.relays.write, { maxWait: 12000 }).catch(() => 0)
