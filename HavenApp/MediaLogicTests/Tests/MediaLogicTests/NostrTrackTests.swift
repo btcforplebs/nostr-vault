@@ -121,6 +121,39 @@ final class NostrTrackTests: XCTestCase {
         XCTAssertEqual(plan, ["wss://relay.primal.net": ["a", "c"]])
     }
 
+    // A song posted from this app lands on our write relays, even when the
+    // author's 10002 names others (BTCforPlebs, 2026-12-07: list = localhost +
+    // nos.lol, song on primal + relay.btcforplebs).
+    func testEveryAuthorIsAlsoAskedOnOurOwnRelays() {
+        let plan = NostrMusicRelayPlan.plan(
+            authors: ["a", "b"],
+            writeRelays: ["a": ["ws://localhost:3355", "wss://relay.example.org"],
+                          "b": ["wss://relay.example.org", "wss://relay.primal.net"]],
+            readRelays: ["wss://relay.primal.net/"],
+            ownRelays: ["ws://localhost:3355", "wss://relay.primal.net", "wss://relay.btcforplebs.com"])
+        XCTAssertEqual(plan["wss://relay.btcforplebs.com"], ["a", "b"])
+        XCTAssertEqual(plan["wss://relay.primal.net/"], ["a", "b"], "same relay under the read list's spelling")
+        XCTAssertNil(plan["wss://relay.primal.net"])
+        XCTAssertNil(plan["ws://localhost:3355"], "this device's relay is not a public relay")
+        XCTAssertEqual(plan["wss://relay.example.org"], ["a"], "b is already reached on primal")
+    }
+
+    func testOwnRelaysSkipDownAndAreCapped() {
+        let own = NostrMusicRelayPlan.ownAsked(
+            ["wss://down.example.com", "wss://one.example.com", "wss://one.example.com/", "wss://two.example.com",
+             "wss://three.example.com", "wss://four.example.com"],
+            down: ["wss://down.example.com"])
+        XCTAssertEqual(own, ["wss://one.example.com", "wss://two.example.com", "wss://three.example.com"])
+    }
+
+    func testNoOwnRelaysKeepsThePlan() {
+        let before = NostrMusicRelayPlan.plan(authors: ["a"], writeRelays: ["a": ["wss://relay.example.org"]],
+                                              readRelays: ["wss://relay.primal.net"])
+        let after = NostrMusicRelayPlan.plan(authors: ["a"], writeRelays: ["a": ["wss://relay.example.org"]],
+                                             readRelays: ["wss://relay.primal.net"], ownRelays: [])
+        XCTAssertEqual(before, after)
+    }
+
     // gruuv fit (RESEARCH NV_GRUUV_FIT_2026_12_05): soft deletes and album track order.
     func testSoftDeletedSongIsGoneEvenWithAnOlderLiveCopy() throws {
         let live = try XCTUnwrap(parse(blossom, created: 100, id: "a"))

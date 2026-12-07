@@ -7,6 +7,9 @@ import Foundation
 /// Follows with no songs on their own relays are asked once more on
 /// `NostrMusicRelayPlan.fallbackRelay`, for them only. Songs Wavlake's own catalog already
 /// shows are dropped by track id, so a song shows once.
+/// Everyone is also asked on our own write relays, and the active account's
+/// own songs are read too; a song published here shows at once
+/// (`insertPublished`), before any relay answers.
 @MainActor
 final class NostrMusicSource: ObservableObject {
     static let shared = NostrMusicSource()
@@ -24,12 +27,18 @@ final class NostrMusicSource: ObservableObject {
     private var loadedKey: String?
     private var loadedAt = Date.distantPast
     private var received: [NostrTrack] = []
+    /// Songs published or edited here this session, kept through reloads
+    /// until a relay returns them (newest per address wins in `latest`).
+    private var published: [NostrTrack] = []
+    /// Addresses removed here this session.
+    private var removed: Set<String> = []
     private var generation = 0
 
     /// Loads (or reuses) the songs for the active account's follows.
     func load(force: Bool = false) async {
         let feed = FeedService.shared
         let nostr = NostrService.shared
+        let own = nostr.activeHexPubkey.lowercased()
         let follows = feed.followedPubkeys
         let key = nostr.activeHexPubkey + ":" + String(follows.count) + ":" + (follows.first ?? "")
         if !force, key == loadedKey, Date().timeIntervalSince(loadedAt) < Self.freshFor { return }
@@ -39,12 +48,14 @@ final class NostrMusicSource: ObservableObject {
         generation += 1
         let thisLoad = generation
         let gate = feed.feedGate
-        let authors = follows.filter { WebGate.judge(WebGate.Subject(signer: $0), in: gate) == .inside }
+        var authors = follows.filter { WebGate.judge(WebGate.Subject(signer: $0), in: gate) == .inside }
+        if !own.isEmpty, !authors.contains(where: { $0.lowercased() == own }) { authors.append(own) }
         guard !authors.isEmpty else { tracks = []; return }
         feed.requestRelayLists(for: Set(authors))
         let plan = NostrMusicRelayPlan.plan(
             authors: authors, writeRelays: nostr.outboxRelays,
-            readRelays: ConfigService.shared.config.readRelays, unreachableRelays: feed.downRelayKeys)
+            readRelays: ConfigService.shared.config.readRelays, unreachableRelays: feed.downRelayKeys,
+            ownRelays: ConfigService.shared.config.writeRelays)
         isLoading = true
         var events = await Self.fetch(plan: plan)
         let missing = NostrMusicRelayPlan.fallbackAuthors(authors, found: Set(events.map(\.pubkey)))
@@ -66,11 +77,34 @@ final class NostrMusicSource: ObservableObject {
     /// after a block or once Wavlake's listings load.
     func refresh() {
         let gate = FeedService.shared.feedGate
-        let shown = received.filter { track in
-            WebGate.judge(.note(id: track.eventId, author: track.pubkey, content: track.title,
-                                tags: []), in: gate) == .inside
+        let own = NostrService.shared.activeHexPubkey.lowercased()
+        // Songs published here are signed by the account active then: shown only while it is.
+        let shown = (received + published.filter { $0.pubkey == own }).filter { track in
+            guard !removed.contains(track.address) else { return false }
+            return track.pubkey == own || WebGate.judge(.note(id: track.eventId, author: track.pubkey, content: track.title,
+                                                              tags: []), in: gate) == .inside
         }
         tracks = NostrTrack.removingWavlake(NostrTrack.latest(shown), ids: MusicFeedState.shared.loadedTrackIds)
+    }
+
+    /// Songs just signed here (new or edited): shown now, kept through the
+    /// next reloads, so the Music tab doesn't wait for a relay or the 10 min reuse.
+    func insertPublished(_ events: [NostrEvent]) {
+        let songs = events.compactMap { event in
+            NostrTrack.parse(kind: event.kind, eventId: event.id, pubkey: event.pubkey,
+                             createdAt: Int(event.created_at), tags: event.tags, content: event.content)
+        }
+        guard !songs.isEmpty else { return }
+        published += songs
+        removed.subtract(songs.map(\.address))
+        refresh()
+    }
+
+    /// Songs removed here: hidden now, whatever a relay still returns.
+    func hide(addresses: [String]) {
+        guard !addresses.isEmpty else { return }
+        removed.formUnion(addresses)
+        refresh()
     }
 
     private static func fetch(plan: [String: [String]]) async -> [NostrEvent] {
