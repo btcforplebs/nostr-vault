@@ -3,6 +3,8 @@
 // says when a read may end early (relay-read.js): `first(event)` for the post itself, `maxWait` for the rest.
 import { verifiedCopy } from "../src/net/thread.js"
 import { mentionedPubkeys, profileOf } from "./page.js"
+import { isLoopbackHost } from "../src/net/group-ref.js"
+import { dialable } from "./relay-gate.js"
 
 /** Where to look, after the link's own relay hints. */
 // The web app's read set (src/net/pool.js DEFAULT_RELAYS): the apps' five without nostr-pub.wellorder.net, which
@@ -16,20 +18,34 @@ const REPLY_LIMIT = 300
 export const REPLY_WAIT_MS = 1500, PROFILE_WAIT_MS = 1200
 
 /** A link's relay hint, if it is one the server may dial: wss:// to a public host name. The server reaches out to
- *  these, so an IP literal, localhost or a single-label name (anything on the server's own network) is refused. */
+ *  these, so an IP literal, localhost or a single-label name (anything on the server's own network) is refused.
+ *  URL has already turned a Unicode name into its IDNA (xn--) form; a trailing dot is dropped before the checks, so
+ *  `localhost.` and `nas.local.` are what they look like. A public name that resolves to a private address is
+ *  refused later, by hintRelays (relay-gate.js). */
 export function safeRelay(url) {
   let u
   try { u = new URL(String(url).trim()) } catch { return null }
   if (u.protocol !== "wss:" || u.username || u.password) return null
-  const host = u.hostname.toLowerCase()
-  if (!host.includes(".") || host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || host.endsWith(".internal")) return null
-  if (/^[\d.]+$/.test(host) || host.startsWith("[")) return null
+  const host = u.hostname.toLowerCase().replace(/\.+$/, "")
+  if (!host || isLoopbackHost(host) || host.startsWith("[")) return null
+  if (!host.includes(".") || host.endsWith(".local") || host.endsWith(".internal") || host.endsWith(".lan") || host.endsWith(".home.arpa")) return null
+  if (/^[\d.]+$/.test(host)) return null
+  u.hostname = host
   return u.href.replace(/\/$/, "")
 }
+
+const KNOWN_RELAYS = () => [...READ_RELAYS, ...PROFILE_RELAYS]
 
 export function relaysFor(target) {
   const hints = (target.relays ?? []).map(safeRelay).filter(Boolean).slice(0, MAX_HINTS)
   return [...new Set([...hints, ...READ_RELAYS])]
+}
+
+/** A link's hints the server may dial: through safeRelay, then only those whose name resolves to public addresses
+ *  (relay-gate.js). `lookup` is node:dns's, injectable for tests. */
+export async function hintRelays(target, lookup) {
+  const hints = [...new Set((target.relays ?? []).map(safeRelay).filter(Boolean))].slice(0, MAX_HINTS)
+  return dialable(hints, { known: KNOWN_RELAYS(), lookup })
 }
 
 const verified = evs => {
@@ -40,8 +56,8 @@ const verified = evs => {
 
 /** -> { post, events (replies), profiles: Map<pubkey, { name, picture, nip05 }> }, post null when no relay had it.
  *  Reads run side by side where they can (the post with its replies), since a chat app's unfurler waits seconds. */
-export async function loadThread(target, query) {
-  const relays = relaysFor(target)
+export async function loadThread(target, query, { lookup } = {}) {
+  const relays = [...new Set([...await hintRelays(target, lookup), ...READ_RELAYS])]
   const address = target.id ? null : `${target.kind}:${target.author}:${target.identifier}`
   const replyFilters = address
     ? [{ kinds: [1, 1111], "#a": [address], limit: REPLY_LIMIT }, { kinds: [1111], "#A": [address], limit: REPLY_LIMIT }]
@@ -84,8 +100,8 @@ export async function loadThread(target, query) {
 
 /** The profile page's read (profile-page.js): `pubkey`'s newest signature-checked kind 0 from the profile relays, the
  *  read relays and the link's own hints. -> the event, or null when no relay had one. */
-export async function loadProfile(target, query) {
-  const hints = (target.relays ?? []).map(safeRelay).filter(Boolean).slice(0, MAX_HINTS)
+export async function loadProfile(target, query, { lookup } = {}) {
+  const hints = await hintRelays(target, lookup)
   const relays = [...new Set([...hints, ...PROFILE_RELAYS, ...READ_RELAYS])]
   const found = verified(await query(relays, { kinds: [0], authors: [target.pubkey], limit: 5 }, { maxWait: REPLY_WAIT_MS }))
     .filter(ev => ev.kind === 0 && ev.pubkey === target.pubkey)

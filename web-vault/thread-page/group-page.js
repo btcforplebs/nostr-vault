@@ -15,6 +15,8 @@ import { canonicalId, groupInfo, parseGroupRef } from "../src/net/group-ref.js"
 import { groupAppLink, groupPageHash, groupShareUrl } from "../src/net/group-link.js"
 import { SITE, esc, httpsUrl, page } from "./page.js"
 import { safeRelay } from "./fetch.js"
+import { DEFAULT_GROUP_RELAY } from "../src/net/group-admin.js"
+import { dialable } from "./relay-gate.js"
 
 const HEX64 = /^[0-9a-f]{64}$/
 const ABOUT_LIMIT = 600
@@ -37,16 +39,36 @@ export function parseGroupTarget(raw, code = "") {
 
 /** How long the page waits on a relay's NIP-11 for its key. */
 export const NIP11_WAIT_MS = 2000
+/** The most of a NIP-11 answer the page reads; a relay's info document is a few hundred bytes. */
+export const NIP11_MAX_BYTES = 64 * 1024
+/** Relays whose NIP-11 the server asks for a `host'id` link's key. Any other relay's key is left for the app to find
+ *  (the page still opens the group): an unauthenticated link shouldn't make the server fetch from any host it names. */
+export const KNOWN_GROUP_RELAYS = new Set([DEFAULT_GROUP_RELAY])
 const hexKey = v => { const k = String(v ?? "").toLowerCase(); return HEX64.test(k) ? k : "" }
 
+/** A JSON body of at most `max` bytes, or null (too big, not JSON, or not labelled JSON). */
+async function cappedJson(res, max = NIP11_MAX_BYTES) {
+  const type = String(res.headers?.get?.("content-type") ?? "").toLowerCase()
+  if (!/^application\/(nostr\+)?json\b/.test(type)) return null
+  if (Number(res.headers.get("content-length") || 0) > max) return null
+  const chunks = []
+  let size = 0
+  for await (const chunk of res.body ?? []) {
+    size += chunk.byteLength
+    if (size > max) { try { await res.body.cancel() } catch {} return null }
+    chunks.push(chunk)
+  }
+  try { return JSON.parse(Buffer.concat(chunks).toString("utf8")) } catch { return null }
+}
+
 /** The relay's own key from its NIP-11 (`self`, the key it signs with, before `pubkey`, its operator's), or "".
- *  `fetchFn` is injectable for tests. */
+ *  Only a known group relay is asked. `fetchFn` is injectable for tests. */
 export async function relayKey(relay, fetchFn = fetch, waitMs = NIP11_WAIT_MS) {
-  if (!relay) return ""
+  if (!relay || !KNOWN_GROUP_RELAYS.has(relay)) return ""
   try {
     const res = await fetchFn(relay.replace(/^wss:/i, "https:"), { headers: { Accept: "application/nostr+json" }, redirect: "error", signal: AbortSignal.timeout(waitMs) })
     if (!res.ok) return ""
-    const info = await res.json()
+    const info = await cappedJson(res)
     return hexKey(info?.self) || hexKey(info?.pubkey)
   } catch { return "" }
 }
@@ -71,9 +93,11 @@ export function groupFields(ev, target) {
   }
 }
 
-/** -> the newest believable 39000, or null. `query(relays, filter, opts)` is the service's page read. */
-export async function loadGroup(target, query) {
+/** -> the newest believable 39000, or null. `query(relays, filter, opts)` is the service's page read. A relay the
+ *  link names is dialled only when its name resolves to public addresses (relay-gate.js; `lookup` for tests). */
+export async function loadGroup(target, query, { lookup } = {}) {
   if (!target.relay || !target.relayPk) return null
+  if (!(await dialable([target.relay], { known: [...KNOWN_GROUP_RELAYS], lookup })).length) return null
   const evs = await query([target.relay], { kinds: [39000], authors: [target.relayPk], "#d": [target.ref.id], limit: 3 }, { maxWait: 2500 })
   return evs.filter(ev => groupFields(ev, target)).sort((a, b) => b.created_at - a.created_at)[0] ?? null
 }

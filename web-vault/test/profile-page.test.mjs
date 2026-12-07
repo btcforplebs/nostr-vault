@@ -71,7 +71,8 @@ test("loadProfile: the newest signed kind 0 of that key, from the link's hints a
   const other = kind0(mallory, { name: "mallory" }, 400)
   const asked = []
   const query = async (relays, filter) => { asked.push({ relays, filter }); return [old, forged, other, fresh] }
-  const ev = await loadProfile({ pubkey: A, relays: ["wss://hint.example.com", "ws://10.0.0.1"] }, query)
+  const lookup = async () => [{ address: "93.184.216.34", family: 4 }] // fake DNS: the hint's name is public
+  const ev = await loadProfile({ pubkey: A, relays: ["wss://hint.example.com", "ws://10.0.0.1"] }, query, { lookup })
   assert.equal(JSON.parse(ev.content).name, "new")
   assert.deepEqual(asked[0].filter, { kinds: [0], authors: [A], limit: 5 })
   assert.equal(asked[0].relays[0], "wss://hint.example.com")

@@ -39,8 +39,9 @@ const pool = () => (shared ??= newPool())
 export const pageQuery = (p = pool()) => (relays, filter, opts = {}) =>
   relayRead((url, f, h) => p.subscribeMany([url], f, { ...h, maxWait: opts.maxWait ?? WAIT_MS }), relays, filter, { maxWait: WAIT_MS, ...opts })
 
-const cache = new Map() // code -> { at, ttl, status, html }
-const inflight = new Map() // code -> Promise
+/** Pages being built at once, at most; past it a new address gets a 503 (each build dials several relays, so
+ *  without a cap every unique link is a fan-out anyone can ask for). */
+export const MAX_INFLIGHT = Number(process.env.THREAD_MAX_INFLIGHT || 32)
 
 async function build(code) {
   const target = parseTarget(code)
@@ -59,42 +60,71 @@ async function buildProfile(code) {
   return { status: 200, html: renderProfile({ target, profile }), ttl: profile ? FOUND_TTL : MISSING_TTL }
 }
 
-/** A group page (/g/, group-page.js). `code`: "<path>?<invite code>". A group whose relay didn't answer still gets a
- *  working page (its buttons open the group), kept for the shorter time. */
-async function buildGroup(code) {
-  const i = code.indexOf("?"), path = i < 0 ? code : code.slice(0, i)
-  const parsed = parseGroupTarget(path, i < 0 ? "" : code.slice(i + 1))
-  if (!parsed) return { status: 404, html: renderGroupMissing({ code: path }), ttl: FOUND_TTL }
-  const target = await withRelayKey(parsed)
-  const metadata = await loadGroup(target, pageQuery())
-  return { status: 200, html: renderGroup({ target, metadata }), ttl: metadata ? FOUND_TTL : MISSING_TTL }
+/** A group's read (/g/, group-page.js), for the group `target` names: its relay's key and its 39000. The invite code
+ *  isn't part of it (the page is drawn per request with it), so the same group under any code or spelling is one read.
+ *  A group whose relay didn't answer still gets a working page (its buttons open the group), kept for the shorter time. */
+async function buildGroup(target) {
+  const withKey = await withRelayKey(target)
+  const metadata = await loadGroup(withKey, pageQuery())
+  return { status: 200, target: withKey, metadata, ttl: metadata ? FOUND_TTL : MISSING_TTL }
 }
 
-/** `key`: "thread:<code>", "p:<code>" or "g:<code>", so a post, a profile and a group never share a cache entry. */
-async function pageFor(key) {
-  const hit = cache.get(key)
-  if (hit && Date.now() - hit.at < hit.ttl) return hit
-  if (!inflight.has(key)) {
-    const [route, code] = [key.slice(0, key.indexOf(":")), key.slice(key.indexOf(":") + 1)]
-    inflight.set(key, (route === "p" ? buildProfile(code) : route === "g" ? buildGroup(code) : build(code)).then(r => {
-      cache.delete(key)
-      cache.set(key, { ...r, at: Date.now() })
-      if (cache.size > MAX_CACHED) cache.delete(cache.keys().next().value)
-      return cache.get(key)
-    }).finally(() => inflight.delete(key)))
+/** The page cache. `builders`: { thread, p, g } (code or group target) -> { status, ttl, html | target+metadata }.
+ *  `pageFor(key, arg)`: the cached page for `key` ("thread:<code>", "p:<code>" or "g:<group>"), or a build of it;
+ *  null when MAX_INFLIGHT builds are already running and this key isn't one of them. */
+export function createPages(builders, { maxInflight = MAX_INFLIGHT, maxCached = MAX_CACHED } = {}) {
+  const cache = new Map() // key -> { at, ttl, status, ... }
+  const inflight = new Map() // key -> Promise
+  return function pageFor(key, arg) {
+    const hit = cache.get(key)
+    if (hit && Date.now() - hit.at < hit.ttl) return Promise.resolve(hit)
+    if (!inflight.has(key)) {
+      if (inflight.size >= maxInflight) return null
+      const route = key.slice(0, key.indexOf(":"))
+      inflight.set(key, Promise.resolve().then(() => builders[route](arg)).then(r => {
+        cache.delete(key)
+        cache.set(key, { ...r, at: Date.now() })
+        if (cache.size > maxCached) cache.delete(cache.keys().next().value)
+        return cache.get(key)
+      }).finally(() => inflight.delete(key)))
+    }
+    return inflight.get(key)
   }
-  return inflight.get(key)
+}
+
+const pageFor = createPages({ thread: build, p: buildProfile, g: buildGroup })
+
+/** The request's page key and its build argument, or null for a path that isn't a page. A /g/ path that isn't a group
+ *  is `{ missingGroup }`: the not-a-group page, drawn without a read. */
+export function routeOf(pathname, searchParams) {
+  // /g/ also takes `host'id`, percent-encoded or not, and an invite ?code= (group-page.js).
+  const g = /^\/g\/([A-Za-z0-9:%'._-]{1,2000})\/?$/.exec(pathname)
+  if (g) {
+    const target = parseGroupTarget(g[1], (searchParams.get("code") ?? "").slice(0, 64))
+    if (!target) return { missingGroup: g[1] }
+    const { code, ...group } = target
+    return { key: `g:${group.ref.relay}'${group.ref.id}'${group.relayPk}`, arg: group, code }
+  }
+  const m = /^\/(thread|p)\/([A-Za-z0-9:]{1,2000})\/?$/.exec(pathname)
+  if (!m) return null
+  const code = m[2].replace(/^nostr:/i, "")
+  return { key: `${m[1]}:${code}`, arg: code }
 }
 
 const server = http.createServer(async (req, res) => {
   const { pathname, searchParams } = new URL(req.url, "http://x")
-  // /g/ also takes `host'id`, percent-encoded or not, and an invite ?code= (group-page.js).
-  const g = /^\/g\/([A-Za-z0-9:%'._-]{1,2000})\/?$/.exec(pathname)
-  const m = g ? ["", "g", `${g[1]}?${(searchParams.get("code") ?? "").slice(0, 64)}`] : /^\/(thread|p)\/([A-Za-z0-9:]{1,2000})\/?$/.exec(pathname)
   if (req.method !== "GET" && req.method !== "HEAD") { res.writeHead(405, { Allow: "GET, HEAD" }); return res.end() }
-  if (!m) { res.writeHead(404, { "Content-Type": "text/plain" }); return res.end("not found") }
+  const route = routeOf(pathname, searchParams)
+  if (!route) { res.writeHead(404, { "Content-Type": "text/plain" }); return res.end("not found") }
   try {
-    const page = await pageFor(`${m[1]}:${m[2].replace(/^nostr:/i, "")}`)
+    let page
+    if (route.missingGroup) page = { status: 404, html: renderGroupMissing({ code: route.missingGroup }) }
+    else {
+      const pending = pageFor(route.key, route.arg)
+      if (!pending) { res.writeHead(503, { "Content-Type": "text/plain", "Retry-After": "5" }); return res.end("busy, try again") }
+      page = await pending
+      if (!page.html) page = { status: page.status, html: renderGroup({ target: { ...page.target, code: route.code }, metadata: page.metadata }) }
+    }
     res.writeHead(page.status, {
       "Content-Type": "text/html; charset=utf-8",
       "Cache-Control": page.status === 200 ? "public, max-age=300" : "public, max-age=60",

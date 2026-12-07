@@ -1,0 +1,52 @@
+// Which relays the page server may dial. A link's relay hint is chosen by whoever made the link, and the server dials
+// it from inside its own network, so a name has to pass twice: safeRelay (fetch.js) refuses what the name itself shows
+// (IP literals, localhost however it is spelled, local suffixes), and `dialable` here refuses a public-looking name
+// whose DNS answer is this machine or a private network. The service's own relays (READ_RELAYS, PROFILE_RELAYS, the
+// default group relay) are known and skip the lookup.
+import { BlockList, isIP } from "node:net"
+import { lookup as dnsLookup } from "node:dns/promises"
+
+const blocked = new BlockList()
+for (const [net, bits] of [
+  ["0.0.0.0", 8], ["10.0.0.0", 8], ["100.64.0.0", 10], ["127.0.0.0", 8], ["169.254.0.0", 16], ["172.16.0.0", 12],
+  ["192.0.0.0", 24], ["192.168.0.0", 16], ["198.18.0.0", 15], ["224.0.0.0", 4], ["240.0.0.0", 4],
+]) blocked.addSubnet(net, bits, "ipv4")
+for (const [net, bits] of [["::", 128], ["::1", 128], ["fc00::", 7], ["fe80::", 10], ["ff00::", 8], ["64:ff9b::", 96], ["2001:db8::", 32]]) {
+  blocked.addSubnet(net, bits, "ipv6")
+}
+
+/** An address the server must never dial: loopback, private (RFC 1918, ULA), link-local, CGNAT, multicast, reserved.
+ *  A v4-mapped v6 address (`::ffff:10.0.0.1`) is judged as the v4 address it carries. */
+export function isPrivateAddress(addr) {
+  let a = String(addr ?? "").toLowerCase().replace(/^\[|\]$/g, "")
+  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(a)
+  if (mapped) a = mapped[1]
+  else if (/^::ffff:[0-9a-f]{1,4}:[0-9a-f]{1,4}$/.test(a)) {
+    const [hi, lo] = a.slice(7).split(":").map(h => parseInt(h, 16))
+    a = [hi >> 8, hi & 255, lo >> 8, lo & 255].join(".")
+  }
+  const family = isIP(a)
+  if (!family) return true
+  return blocked.check(a, family === 4 ? "ipv4" : "ipv6")
+}
+
+/** True when every address `host` resolves to is public. A name that doesn't resolve is refused too.
+ *  `lookup(host, { all: true })` -> [{ address, family }] is node:dns's, injectable for tests. */
+export async function resolvesPublic(host, lookup = dnsLookup) {
+  try {
+    const addrs = await lookup(host, { all: true, verbatim: true })
+    return Array.isArray(addrs) && addrs.length > 0 && addrs.every(a => !isPrivateAddress(a?.address))
+  } catch { return false }
+}
+
+/** The relays of `urls` (already through safeRelay) the server may dial: known ones as they are, the rest only when
+ *  their name resolves to public addresses. Order kept. */
+export async function dialable(urls, { known = [], lookup = dnsLookup } = {}) {
+  const knownHosts = new Set(known.map(u => { try { return new URL(u).host } catch { return "" } }))
+  const ok = await Promise.all(urls.map(async u => {
+    let p
+    try { p = new URL(u) } catch { return false }
+    return knownHosts.has(p.host) || resolvesPublic(p.hostname.replace(/^\[|\]$/g, ""), lookup)
+  }))
+  return urls.filter((_, i) => ok[i])
+}
