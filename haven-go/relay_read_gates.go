@@ -47,10 +47,11 @@ func mustBeAuthedReader(ctx context.Context) (bool, string) {
 
 // feedLANReadGate: /feed holds the follows' notes (and so the follow
 // list). This machine's app reads it freely, as before; anyone else signs in
-// as a vault account first. Behind the box's front door the door decides who
-// reaches /feed, so the engine leaves it as it was.
+// as a vault account first. The box's front door passes websocket upgrades
+// straight through, so behind it the same rule holds: proxyAware has put the
+// real client in RemoteAddr, and only havend's own calls look like loopback.
 func feedLANReadGate(ctx context.Context, _ nostr.Filter) (bool, string) {
-	if behindProxy || directLoopbackConn(ctx) {
+	if directLoopbackConn(ctx) {
 		return false, ""
 	}
 	return mustBeAuthedReader(ctx)

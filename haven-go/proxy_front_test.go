@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/barrydeen/haven/internal/box"
+	"github.com/fiatjaf/eventstore/slicestore"
 	"github.com/fiatjaf/khatru"
 	"github.com/fiatjaf/khatru/policies"
 	"github.com/nbd-wtf/go-nostr"
@@ -70,5 +71,53 @@ func TestBoxFrontDoorRateLimitsTheRealClient(t *testing.T) {
 	peer = "127.0.0.1:52000"
 	if got := dial(15); got != 15 {
 		t.Fatalf("loopback through havend: %d/15", got)
+	}
+}
+
+// On the box the front door hands every websocket upgrade to the engine with
+// no route or auth check of its own, so /feed must still ask a LAN client to
+// sign in. havend's own calls (loopback, no X-Forwarded-For) read as before.
+func TestBoxFrontDoorFeedNeedsSignIn(t *testing.T) {
+	skipWithoutSockets(t)
+	prev := behindProxy
+	behindProxy = true
+	t.Cleanup(func() { behindProxy = prev })
+
+	owner := nostr.GeneratePrivateKey()
+	ownerPK, _ := nostr.GetPublicKey(owner)
+	withAccounts(t, ownerPK)
+
+	rl := khatru.NewRelay()
+	wireFeedReadPolicy(rl)
+	db := &slicestore.SliceStore{}
+	if err := db.Init(); err != nil {
+		t.Fatal(err)
+	}
+	rl.StoreEvent = append(rl.StoreEvent, db.SaveEvent)
+	rl.QueryEvents = append(rl.QueryEvents, db.QueryEvents)
+	engine := httptest.NewServer(proxyAware(rl.ServeHTTP))
+	t.Cleanup(engine.Close)
+	engineURL := nostr.NormalizeURL("ws" + strings.TrimPrefix(engine.URL, "http"))
+
+	front := box.EngineProxy(engine.Listener.Addr().(*net.TCPAddr).Port)
+	door := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.RemoteAddr = "192.168.1.50:51000"
+		front.ServeHTTP(w, r)
+	}))
+	t.Cleanup(door.Close)
+	doorURL := nostr.NormalizeURL("ws" + strings.TrimPrefix(door.URL, "http"))
+
+	gateSeed(t, engineURL, gateEvent(nostr.GeneratePrivateKey(), 1, nil))
+
+	if got, reason := readResult(t, engineURL, nostr.Filter{Kinds: []int{1}}, ""); reason != "" || len(got) != 1 {
+		t.Fatalf("havend's own read: %d events, closed %q", len(got), reason)
+	}
+	// AUTH is checked against the relay URL the client dialled.
+	rl.ServiceURL = doorURL
+	if got, reason := readResult(t, doorURL, nostr.Filter{Kinds: []int{1}}, ""); len(got) != 0 || !strings.HasPrefix(reason, "auth-required:") {
+		t.Fatalf("LAN read through the box door without sign-in: %d events, closed %q; want refused", len(got), reason)
+	}
+	if got, reason := readResult(t, doorURL, nostr.Filter{Kinds: []int{1}}, owner); reason != "" || len(got) != 1 {
+		t.Fatalf("LAN read through the box door signed in as the owner: %d events, closed %q", len(got), reason)
 	}
 }
