@@ -12,6 +12,7 @@ import com.nostrvault.data.model.NoteStats
 import com.nostrvault.service.FeedFilterEngine
 import com.nostrvault.service.FeedService
 import com.nostrvault.service.NostrService
+import com.nostrvault.service.fetchOpenedProfile
 import com.nostrvault.service.ZapSendService
 import com.nostrvault.service.fetchRelayList
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -487,7 +488,8 @@ class ProfileViewModel @Inject constructor(
             countFollowersInWeb(pk)
             fetchFollowCounts(pk)
 
-            // Fetch metadata if missing.
+            // Fetch metadata if missing: the indexes now, the pool as a retry.
+            nostrService.fetchOpenedProfile(pk)
             if (nostrService.profiles.value[pk] == null) {
                 nostrService.fetchMissingProfiles(listOf(pk))
             }
