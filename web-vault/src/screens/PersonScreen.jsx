@@ -20,6 +20,7 @@ import { fetchPersonArticles, fetchPersonLists, fetchTagged, keepPersonNotes, op
 import { watchProfile } from "../net/profile-live.js"
 import { DEFAULT_RELAYS, PROFILE_RELAYS, uniq } from "../net/pool.js"
 import { fetchShop } from "../net/profile-tabs.js"
+import { notesGate, theirReadRelays, theirWriteRelays } from "../net/person-extras.js"
 import { personMusic } from "../readers/nostr-playlists.js"
 import { WOT_GLOBE } from "../components/wot-glyph.js"
 import "../styles/person.css"
@@ -59,8 +60,12 @@ export function PersonScreen({ ctx, pubkey }) {
   const name = p?.display_name || p?.name || npubEncode(pubkey).slice(0, 12) + "…"
   const hints = uniq([...account.relays.read, ...DEFAULT_RELAYS])
   // Their relay list and follow list, asked for once; the notes, Tagged and Articles all wait on it.
-  const listsP = useMemo(() => (navigator.onLine ? fetchPersonLists(pubkey, hints) : Promise.reject(new Error("offline")))
+  // The defaults and the index relays (fetchPersonLists adds them), not your own read relays: inboxes rate-limited it.
+  const listsP = useMemo(() => (navigator.onLine ? fetchPersonLists(pubkey, []) : Promise.reject(new Error("offline")))
     .catch(() => ({ relays: { read: DEFAULT_RELAYS, write: DEFAULT_RELAYS }, contacts: undefined })), [pubkey])
+  // The tabs that aren't showing ask once the notes are drawn (or EXTRAS_WAIT_MS), so on a slow line their ~30 asks
+  // don't stand in front of the notes' own (net/person-extras.js). The component is keyed by pubkey.
+  const [afterNotes] = useState(() => notesGate())
 
   useEffect(() => {
     let live = true
@@ -74,12 +79,17 @@ export function PersonScreen({ ctx, pubkey }) {
       setLists(l)
       // Lists kept from before, or a kind 3 slower than the 10002: the newer copy replaces them once it is in.
       l.fresh?.then(f => live && setLists(f))
-      // As the iPhone's ProfileExtrasLoader: fetched at once, so the Articles tab shows only if they have any.
-      if (navigator.onLine) fetchPersonArticles(pubkey, l.relays.write).catch(() => []).then(a => live && setArticles(a))
+    })
+    // As the iPhone's ProfileExtrasLoader, so the Articles, Shop and Music tabs show only if there are some; after the
+    // first notes are drawn.
+    Promise.all([listsP, afterNotes.p]).then(([l]) => {
+      if (!live || !navigator.onLine) return
+      fetchPersonArticles(pubkey, l.relays.write).catch(() => []).then(a => live && setArticles(a))
       // Their listings (SellerListingsLoader): the Shop tab shows only if they sell something.
-      if (navigator.onLine) fetchShop(pubkey, l.relays.write).catch(() => []).then(s => live && setShop(s))
-      // Songs they posted on Nostr (Audio plan B3): their write relays and yours. A Music tab only if there are some.
-      if (navigator.onLine) personMusic(pubkey, [...l.relays.write, ...account.relays.read]).then(m => { if (live) { setSongs(m.songs); setPlaylists(m.lists) } })
+      fetchShop(pubkey, l.relays.write).catch(() => []).then(s => live && setShop(s))
+      // Songs they posted on Nostr (Audio plan B3): their write relays and the defaults, not your own read relays
+      // (inboxes, which rate-limited these asks: "no one should be making so many requests").
+      personMusic(pubkey, theirWriteRelays(l)).then(m => { if (live) { setSongs(m.songs); setPlaylists(m.lists) } })
     })
     return () => { live = false }
   }, [pubkey])
@@ -104,15 +114,18 @@ export function PersonScreen({ ctx, pubkey }) {
     }
     return more
   }, [pubkey])
-  const tagRelays = async () => uniq([...(await listsP).relays.read, ...hints])
-  const tagged = useNoteStream(async () => (navigator.onLine ? fetchTagged(pubkey, await tagRelays(), { newerOnly: true }) : []),
+  useEffect(() => { if (notes.items.length || !notes.opening) afterNotes.go() }, [notes.items.length, notes.opening])
+  // Their read relays (NIP-65 sends mentions there) and the defaults; not your own read relays.
+  const tagRelays = async () => theirReadRelays(await listsP)
+  const tagged = useNoteStream(async () => (navigator.onLine ? (await afterNotes.p, fetchTagged(pubkey, await tagRelays(), { newerOnly: true })) : []),
     async until => (navigator.onLine ? fetchTagged(pubkey, await tagRelays(), { until }) : []), [pubkey])
 
   // Their new notes while you are on their profile, from their write relays and the defaults (net/profile-live.js):
   // kept with what this page fetched, not in Haven (person.js), and put on top of the list.
   useEffect(() => {
     let close = null, live = true
-    listsP.then(l => {
+    // Opened once the first notes are drawn, as the hidden tabs are.
+    Promise.all([listsP, afterNotes.p]).then(([l]) => {
       if (!live) return
       close = watchProfile({
         pubkey, relays: uniq([...l.relays.write, ...DEFAULT_RELAYS]),
