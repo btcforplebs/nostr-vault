@@ -7,6 +7,7 @@ import { pool, relayLists, DEFAULT_RELAYS, PROFILE_RELAYS, uniq } from "./pool.j
 import { normalizeURL } from "nostr-tools/utils"
 import { newestList } from "./follows.js"
 import { nprofileEncode } from "nostr-tools/nip19"
+import { peopleStore } from "./people-store.js"
 
 export const PERSON_PAGE = 50
 /** The kinds the note tabs are filled from: notes and reposts (ProfileFeedLoader asks for 1, 6, 30023 and polls;
@@ -15,7 +16,22 @@ export const NOTE_KINDS = [1, 6]
 // Notes fetched per profile, for the profiles opened most recently; the oldest profile is dropped past this.
 const KEEP_PROFILES = 10
 const fetched = new Map() // pubkey -> Map(id -> event)
-function remember(pubkey, evs) {
+// Where other people's notes and lists are kept across page loads (net/people-store.js); tests swap it.
+let people = () => peopleStore()
+export const setPeopleStore = s => { people = s ? () => s : () => peopleStore() }
+/** How long after a profile's notes last changed they are written to the people store (one write per burst). */
+export const KEEP_WRITE_MS = 1000
+const writes = new Map() // pubkey -> timer
+function keepLater(pubkey) {
+  clearTimeout(writes.get(pubkey))
+  writes.set(pubkey, setTimeout(() => {
+    writes.delete(pubkey)
+    const have = fetched.get(pubkey)
+    if (have?.size) people().put(pubkey, { notes: [...have.values()] })
+  }, KEEP_WRITE_MS))
+}
+function remember(pubkey, evs, { write = true } = {}) {
+  if (write && evs.length) keepLater(pubkey)
   const have = fetched.get(pubkey) ?? new Map()
   fetched.delete(pubkey)
   fetched.set(pubkey, have)
@@ -32,9 +48,13 @@ function keepLists(pubkey, l) {
   keptLists.delete(pubkey)
   keptLists.set(pubkey, l)
   while (keptLists.size > KEEP_PROFILES * 5) keptLists.delete(keptLists.keys().next().value)
+  // Kept across page loads too (net/people-store.js), without the `fresh` promise.
+  people().put(pubkey, { lists: { relays: l.relays, contacts: l.contacts, found: l.found } })
 }
-/** For tests: forget the kept lists. */
-export const forgetLists = () => keptLists.clear()
+/** For tests: forget the kept lists and notes, and which profiles were read back from the people store. */
+export const forgetLists = () => { keptLists.clear(); hydrated.clear(); fetched.clear(); for (const t of writes.values()) clearTimeout(t); writes.clear() }
+// The profiles whose kept notes have been read back from the people store this page load (once each).
+const hydrated = new Set()
 
 /**
  * A one-shot ask that answers as soon as `enough(events)` has held for `grace` ms, instead of waiting for every relay
@@ -81,7 +101,8 @@ export async function fetchPersonLists(pubkey, hintRelays, { query, kept = true 
     if (l.found) keepLists(pubkey, l)
     return { l, mine }
   }
-  const held = kept ? keptLists.get(pubkey) : undefined
+  // In memory this page load, else kept from an earlier one (net/people-store.js).
+  const held = kept ? keptLists.get(pubkey) ?? await keptBefore(pubkey) : undefined
   if (held) {
     // Asked again behind the kept lists; whoever listens hears the newer ones.
     const fresh = load().then(({ l }) => (l.found ? l : held)).catch(() => held)
@@ -100,8 +121,22 @@ export async function fetchPersonLists(pubkey, hintRelays, { query, kept = true 
   return { ...l, fresh }
 }
 
-/** Their notes and reposts from Haven /feed and from what this page fetched, newest first, once each. */
+/** Lists kept by an earlier page load that found a 10002, held in memory from then on. -> lists or undefined */
+async function keptBefore(pubkey) {
+  const lists = (await people().get(pubkey).catch(() => null))?.lists
+  if (!lists?.found) return undefined
+  keptLists.set(pubkey, lists)
+  return lists
+}
+
+/** Their notes and reposts from Haven /feed and from what this page fetched, newest first, once each. The first read
+ *  of a profile in a page load also brings back the notes kept by an earlier one (net/people-store.js). */
 export async function readPersonNotes(vault, pubkey, { limit = PERSON_PAGE, until } = {}) {
+  if (!hydrated.has(pubkey)) {
+    hydrated.add(pubkey)
+    const notes = (await people().get(pubkey).catch(() => null))?.notes
+    if (notes?.length) remember(pubkey, notes.filter(e => e?.pubkey === pubkey && NOTE_KINDS.includes(e.kind)), { write: false })
+  }
   const saved = await vault.feed.query({ kinds: NOTE_KINDS, authors: [pubkey], limit, ...(until ? { until } : {}) })
   const byId = new Map()
   for (const ev of [...saved, ...(fetched.get(pubkey)?.values() ?? [])])
