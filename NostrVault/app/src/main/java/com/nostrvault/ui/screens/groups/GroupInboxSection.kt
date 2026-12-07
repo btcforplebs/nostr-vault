@@ -186,20 +186,22 @@ private fun GroupRow(
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        GroupsViewModel.displayName(entry, state),
-                        color = PrimaryText,
-                        fontSize = 15.sp,
-                        fontWeight = if (hasUnread) FontWeight.Bold else FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                    if (isMuted) {
-                        Spacer(Modifier.width(4.dp))
-                        Icon(NostrVaultIcons.NotificationsMuted, contentDescription = "Muted", tint = TertiaryText, modifier = Modifier.size(14.dp))
+                    // Name and bell-slash share the room left of the time; the bell sits right after the name.
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                        Text(
+                            GroupsViewModel.displayName(entry, state),
+                            color = PrimaryText,
+                            fontSize = 15.sp,
+                            fontWeight = if (hasUnread) FontWeight.Bold else FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        if (isMuted) {
+                            Spacer(Modifier.width(4.dp))
+                            Icon(NostrVaultIcons.NotificationsMuted, contentDescription = "Muted", tint = TertiaryText, modifier = Modifier.size(14.dp))
+                        }
                     }
-                    Spacer(Modifier.weight(1f))
                     if (last != null) {
                         Spacer(Modifier.width(6.dp))
                         Text(RelativeTime.abbreviated(last.createdAt, System.currentTimeMillis() / 1000), color = SecondaryText, fontSize = 12.sp)
