@@ -20,7 +20,7 @@ extension ProfileFeedLoader {
 
     /// The page came on screen: header, notes and counts.
     func start() {
-        nostrService.fetchMissingProfiles(for: [pubkey])
+        nostrService.fetchMissingProfiles(for: [pubkey], immediate: true)
         fetchAuthorNotes()
         fetchFollowerCount()
     }
@@ -47,7 +47,7 @@ extension ProfileFeedLoader {
     /// spinner reads as having done something.
     func refresh(shop: SellerListingsLoader, extras: ProfileExtrasLoader) async {
         let started = Date()
-        nostrService.fetchMissingProfiles(for: [pubkey], force: true)
+        nostrService.fetchMissingProfiles(for: [pubkey], force: true, immediate: true)
         shop.load(pubkey: pubkey, force: true)
         extras.load(pubkey: pubkey, relays: extrasRelays, force: true)
 
