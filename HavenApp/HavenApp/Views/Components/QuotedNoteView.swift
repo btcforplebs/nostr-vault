@@ -32,6 +32,9 @@ struct QuotedNoteView: View {
         } else if let stream = LiveStream(note: note) {
             // A quoted live stream is something to watch, not text to read.
             LiveStreamEmbedView(stream: stream)
+        } else if let song = NostrSongQuoteCard.track(of: note) {
+            // A quoted song is something to play, not its lyrics as text.
+            NostrSongQuoteCard(track: song)
         } else if opensThread {
             NoteNavigationLink(note: note) { card }
                 .buttonStyle(.plain)

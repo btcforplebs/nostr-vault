@@ -7,6 +7,8 @@ struct NostrTrackList: View {
     let tracks: [NostrTrack]
     @ObservedObject private var player = MusicPlayerService.shared
     @ObservedObject private var nostr = NostrService.shared
+    /// "Post about this" opens compose here.
+    @State private var sheet: MusicSheet?
 
     var body: some View {
         LazyVStack(spacing: 4) {
@@ -26,8 +28,18 @@ struct NostrTrackList: View {
                                         startAt: offset)
                         }
                     }
+                    // Long-press (right-click on the Mac): share the song.
+                    .contextMenu {
+                        NostrSongShareItems(address: track.address, title: track.title, artist: artistName(track)) {
+                            sheet = .share($0)
+                        }
+                    }
             }
         }
+        .modifier(MusicSheetHost(sheet: $sheet))
+        .environmentObject(NostrService.shared)
+        .environmentObject(ConfigService.shared)
+        .environmentObject(RelayProcessManager.shared)
         .onAppear {
             let missing = Set(tracks.map(\.pubkey)).filter { nostr.profiles[$0] == nil }
             if !missing.isEmpty { nostr.fetchMissingProfiles(for: Array(missing)) }

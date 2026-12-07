@@ -48,6 +48,7 @@ extension ComposeView {
             tags.append(tag)
         }
         tags.append(contentsOf: LiveStreamShare.quoteTags(in: text, relayHint: configService.config.publicRelayHint))
+        tags.append(contentsOf: SongShare.quoteTags(in: text, relayHint: configService.config.publicRelayHint))
         tags.append(contentsOf: customEmojiTags(for: text))
         tags.append(contentsOf: NoteTagging.hashtagTags(in: text))
         tags.append(contentsOf: NoteTagging.imetaTags(for: mediaDescriptors(in: text)))
