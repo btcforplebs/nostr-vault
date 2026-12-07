@@ -387,6 +387,12 @@ extension VaultView {
 struct RelayFocusRequest {
     let type: String
     let eventId: String
+    /// The post a like, repost or zap is about, from the copy the
+    /// notification carried: finds its folded Vault line before the event
+    /// itself is in the store.
+    var targetId: String? = nil
+    /// Who the event is from, from that copy: picks Outside your web.
+    var author: String? = nil
 }
 
 /// Parks a notification's target until the Relay tab can scroll to it. The tab
@@ -397,17 +403,17 @@ struct RelayFocusRequest {
 enum RelayFocus {
     static var pending: RelayFocusRequest?
 
-    static func request(type: String, eventId: String) {
-        pending = RelayFocusRequest(type: type, eventId: eventId)
+    static func request(type: String, eventId: String, targetId: String? = nil, author: String? = nil) {
+        pending = RelayFocusRequest(type: type, eventId: eventId, targetId: targetId, author: author)
         NotificationCenter.default.post(name: .havenFocusRelayEvent, object: nil)
     }
 }
 
 extension VaultView {
 
-    /// Switches to the filter that holds the notification's event, scrolls to
-    /// it and outlines it. Falls back to opening the post when it never shows
-    /// up in the list (older than the loaded page), so a tap always lands on it.
+    /// Lands a tapped notification in the Vault tab. A reply, mention, quote,
+    /// like, repost or zap lands on its line in Vault › Vault first
+    /// (`focusVaultLine`); without one, and for the rest, `landOnRelayList`.
     func consumeRelayFocus(proxy: ScrollViewProxy) {
         guard let request = RelayFocus.pending else { return }
         RelayFocus.pending = nil
@@ -415,6 +421,18 @@ extension VaultView {
         navigationPath = NavigationPath()
         showingNoteId = nil
         closeVaultSearch()
+        // The Mac without the one-Vault fold has no Vault list.
+        if vaultTabHostsMedia && VaultActivityFocus.opensVaultLine(type: request.type) {
+            focusVaultLine(request, proxy: proxy)
+        } else {
+            landOnRelayList(request, proxy: proxy)
+        }
+    }
+
+    /// Switches to the filter that holds the notification's event, scrolls to
+    /// it and outlines it. Falls back to opening the post when it never shows
+    /// up in the list (older than the loaded page), so a tap always lands on it.
+    func landOnRelayList(_ request: RelayFocusRequest, proxy: ScrollViewProxy) {
         // A follower alert lands on the Followers list; there is no event to find.
         if request.type == "followers" {
             viewMode = .followers
@@ -490,7 +508,7 @@ extension VaultView {
     /// The notification's own event first, then what it points at — a
     /// reaction, zap receipt or repost is listed under the note it targets.
     /// NIP-25 puts the target in the last `e` tag, hence reversed.
-    private func focusCandidates(for request: RelayFocusRequest) -> [String] {
+    func focusCandidates(for request: RelayFocusRequest) -> [String] {
         var ids = [request.eventId]
         if let event = nostrService.events.first(where: { $0.id == request.eventId }) {
             ids += event.tags

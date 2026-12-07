@@ -85,6 +85,11 @@ struct VaultActivity: Identifiable, Equatable {
         return (zappers, lastZapAt)
     }
 
+    /// A folded line's id: its kind and the post it is about.
+    static func foldId(_ kind: Kind, target: String) -> String {
+        "\(kind)-\(target)"
+    }
+
     static let reactionKind = 7
     static let zapKind = 9735
     static let repostKinds: Set<Int> = [6, 16]
@@ -143,7 +148,7 @@ struct VaultActivity: Identifiable, Equatable {
 
         func fold(_ kind: Kind, target: String, actor: String, at: Int64, emoji: String? = nil, sats: Int64 = 0,
                   custom: CustomEmoji? = nil) {
-            let key = "\(kind)-\(target)"
+            let key = foldId(kind, target: target)
             var f = folds[key] ?? (kind, target, [], 0, [], 0, [:])
             f.actors.append(actor)
             f.at = max(f.at, at)

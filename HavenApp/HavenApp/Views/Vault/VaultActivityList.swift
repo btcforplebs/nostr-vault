@@ -108,12 +108,16 @@ extension VaultView {
     private func activityLink(_ line: VaultActivity, accounts: [String] = []) -> some View {
         let account = accounts.first
         let isUnread = accounts.isEmpty
-            ? line.createdAt > activityUnreadSince
-            : accounts.contains { line.createdAt > accountUnreadSince($0) }
+            ? VaultActivityFocus.isUnread(createdAt: line.createdAt, since: activityUnreadSince,
+                                          lineId: line.id, seen: activitySeenLineIds)
+            : accounts.contains {
+                VaultActivityFocus.isUnread(createdAt: line.createdAt, since: accountUnreadSince($0),
+                                            lineId: line.id, seen: activitySeenLineIds)
+            }
         let row = VaultActivityRow(line: line, isUnread: isUnread, accounts: accounts) { url, all in
             showingMediaUrl = IdentifiableURL(url: url, allURLs: all)
         }
-            .relayFocusOutline(line.openId != nil && focusedEventId == line.openId)
+            .relayFocusOutline(focusedEventId == line.id)
         let isOtherAccount = account.map { $0 != followersOwnerHex.lowercased() } ?? false
         if accounts.count > 1 {
             VaultAccountPickButton(accounts: accounts, name: accountName,
@@ -201,6 +205,50 @@ extension VaultView {
             loadMore()
         case .wait:
             break
+        }
+    }
+
+    /// A tapped notification's landing on the Vault list: its line, scrolled
+    /// to, outlined and marked seen, the others left new; a tap on the line
+    /// opens the post. With no line after `VaultActivityFocus.lineWaitTries`
+    /// looks, the tap lands on Notes / Likes / Zaps as before.
+    func focusVaultLine(_ request: RelayFocusRequest, proxy: ScrollViewProxy) {
+        let author = nostrService.events.first(where: { $0.id == request.eventId })?.pubkey ?? request.author
+        let outside = author.map {
+            ContentFilter.isOutside(author: $0, owner: nostrService.activeHexPubkey,
+                                    whitelist: configService.whitelistedHexPubkeys,
+                                    trusted: FeedService.shared.relayTabTrustedPubkeys())
+        } ?? false
+        viewMode = .activity
+        // Mentions leaves likes and zaps out; Outside your web holds the rest.
+        activityFilter = outside ? .outside : .all
+        let targets = Array(focusCandidates(for: request).dropFirst()) + [request.targetId].compactMap { $0 }
+
+        focusTask?.cancel()
+        let wait = VaultFocusWait(page: viewMode, account: followersOwnerHex)
+        // Moved on (another page, account or note): the wait ends (V-A6).
+        let holds = { wait.holds(page: viewMode, account: followersOwnerHex,
+                                 openedSomething: !navigationPath.isEmpty || showingNoteId != nil) }
+        focusTask = Task { @MainActor in
+            for _ in 0..<VaultActivityFocus.lineWaitTries {
+                if Task.isCancelled || !holds() { return }
+                let lines = showsOtherAccounts ? accountLines.map(\.line) : displayActivity
+                if let id = VaultActivityFocus.lineId(in: lines, type: request.type, eventId: request.eventId,
+                                                      targetIds: targets) {
+                    try? await Task.sleep(for: .milliseconds(150))
+                    withAnimation(Motion.toggle) { proxy.scrollTo(id, anchor: .center) }
+                    focusedEventId = id
+                    activitySeenLineIds.insert(id)
+                    try? await Task.sleep(for: .seconds(3))
+                    if focusedEventId == id {
+                        withAnimation(.easeOut(duration: 0.6)) { focusedEventId = nil }
+                    }
+                    return
+                }
+                try? await Task.sleep(for: .milliseconds(250))
+            }
+            if Task.isCancelled || !holds() { return }
+            landOnRelayList(request, proxy: proxy)
         }
     }
 

@@ -70,6 +70,8 @@ struct VaultView: View {
     @State var vaultFetchSettled = false
     /// Lines newer than this (unix seconds) are new since your last visit.
     @State var activityUnreadSince: Int64 = .max
+    /// Lines a notification tap landed on since: seen, while the rest stay new.
+    @State var activitySeenLineIds: Set<String> = []
     /// The account chip picked over the Vault list (VaultAccountChips). Nil
     /// is the active account's own list, as with one account.
     @State var accountChip: VaultAccountChip?

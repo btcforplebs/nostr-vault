@@ -601,31 +601,23 @@ final class LocalNotificationService {
             if let hex = Bech32.decode(npub)?.hexString { AccountSwitchFlash.shared.show(hex: hex) }
             #endif
         }
-        #if os(iOS)
-        // A post opens straight away in the Feed tab's thread view, from the
-        // copy the notification carries. The Relay tab route below is left for
-        // what has no post to open: a zap on your profile, or an alert raised
-        // before notifications carried their post and naming a like by id only.
-        if let open = NotificationOpen.destination(type: type, id: id, carried: carried) {
-            NotificationOpen.pending = open
-            NotificationCenter.default.post(name: .havenOpenFeed, object: nil)
-            NotificationCenter.default.post(name: .havenOpenNotificationNote, object: nil)
-            return
-        }
-        #endif
-        // Every relay-event notification lands on that event in the Relay tab.
-        // Mentions and replies used to open the thread sheet over the Feed tab
-        // instead, and the others only picked a filter without finding the post.
+        // Every relay-event notification lands on its line in Vault › Vault,
+        // outlined and marked seen, with the post one tap away (Logen
+        // 2026-12-07; it used to open the post in the Feed tab, leaving the
+        // line unseen). The carried copy finds a like's line before the
+        // event is in the store. No line: Notes, Likes or Zaps, as before.
+        let target = VaultActivityFocus.targetId(type: type, carried: carried)
+        let author = VaultActivityFocus.author(carried: carried)
         switch type {
         case "mention", "reply", "quote", "repost":
             NotificationCenter.default.post(name: .havenOpenRelayNotes, object: nil)
-            RelayFocus.request(type: type, eventId: id)
+            RelayFocus.request(type: type, eventId: id, targetId: target, author: author)
         case "reaction":
             NotificationCenter.default.post(name: .havenOpenRelayLikes, object: nil)
-            RelayFocus.request(type: type, eventId: id)
+            RelayFocus.request(type: type, eventId: id, targetId: target, author: author)
         case "zap":
             NotificationCenter.default.post(name: .havenOpenRelayZaps, object: nil)
-            RelayFocus.request(type: type, eventId: id)
+            RelayFocus.request(type: type, eventId: id, targetId: target, author: author)
         case "follow":
             // The id is the follower's pubkey (announceFollow): their profile
             // opens over whatever tab is showing, and the Relay tab, if built,
@@ -699,9 +691,10 @@ final class LocalNotificationService {
     }
 }
 
-/// The post a tapped notification opens, parked for the Feed tab. A tap on a
-/// cold start lands before the Feed tab exists, so it waits here and the Feed
-/// tab takes it when it appears.
+/// A post parked for the Feed tab to open (On This Day). A request on a cold
+/// start lands before the Feed tab exists, so it waits here and the Feed tab
+/// takes it when it appears. Notification taps land in Vault › Vault instead
+/// (`VaultActivityFocus`).
 enum NotificationOpen {
     /// The post itself, from the copy the notification carried.
     case note(FeedNote)
@@ -709,34 +702,9 @@ enum NotificationOpen {
     case id(String)
 
     @MainActor static var pending: NotificationOpen?
-
-    /// Where a tap on a `type` notification goes. Nil when there is no post:
-    /// a zap on a profile, or a like whose event the notification lacks.
-    @MainActor
-    static func destination(type: String, id: String, carried: [AnyHashable: Any]) -> NotificationOpen? {
-        guard ["mention", "reply", "repost", "reaction", "zap"].contains(type) else { return nil }
-        let event = (carried[NotificationNote.eventKey] as? String).flatMap(NotificationNote.decode)
-        guard NotificationNote.opensTarget(type: type) else {
-            return event.map { .note(FeedNote($0)) } ?? .id(id)
-        }
-        if let target = (carried[NotificationNote.targetKey] as? String).flatMap(NotificationNote.decode) {
-            return .note(FeedNote(target))
-        }
-        guard let event, let targetId = NotificationNote.targetId(type: type, tags: event.tags) else { return nil }
-        if let cached = FeedService.shared.findNote(id: targetId) { return .note(cached) }
-        return .id(targetId)
-    }
 }
 
 /// Pushed by the Feed tab for a notification that names its post by id only.
 struct NotificationNoteRoute: Hashable {
     let id: String
-}
-
-extension FeedNote {
-    init(_ event: NotificationNote.Event) {
-        self.init(id: event.id, pubkey: event.pubkey, content: event.content,
-                  createdAt: Date(timeIntervalSince1970: TimeInterval(event.createdAt)),
-                  tags: event.tags, kind: event.kind)
-    }
 }
