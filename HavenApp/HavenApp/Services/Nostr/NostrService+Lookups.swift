@@ -169,6 +169,8 @@ extension NostrService {
                 for (index, url) in targets.enumerated() {
                     let client = WebSocketClient()
                     client.isTemporary = true
+                    // NIP-42 on your own relays: a refused REQ is signed for and sent again.
+                    client.answerRelayAuth()
                     clients.append(client)
                     let subId = "recent-\(UUID().uuidString.prefix(6))"
                     client.messageSubject
@@ -186,6 +188,7 @@ extension NostrService {
                                 found[event.id] = event
                                 lock.unlock()
                             } else if type == "EOSE" || type == "CLOSED" {
+                                if client.closedAwaitsSignIn(type, json[safe: 1] as? String) { return }
                                 lock.lock()
                                 finished.insert(index)
                                 let all = finished.count >= targets.count
@@ -332,6 +335,8 @@ extension NostrService {
                 for (index, url) in targets.enumerated() {
                     let client = WebSocketClient()
                     client.isTemporary = true
+                    // NIP-42 on your own relays: a refused REQ is signed for and sent again.
+                    client.answerRelayAuth()
                     clients.append(client)
                     let subId = "myrx-\(UUID().uuidString.prefix(6))"
                     client.messageSubject
@@ -351,6 +356,7 @@ extension NostrService {
                                 ids.insert(id)
                                 lock.unlock()
                             } else if type == "EOSE" || type == "CLOSED" {
+                                if client.closedAwaitsSignIn(type, json[safe: 1] as? String) { return }
                                 lock.lock()
                                 finished.insert(index)
                                 let all = finished.count >= targets.count

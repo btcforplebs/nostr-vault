@@ -259,8 +259,8 @@ extension NostrService {
                     let success = json[2] as? Bool ?? false
                     let relayMsg = json.count >= 4 ? (json[3] as? String ?? "") : ""
                     // Refused until we sign in, and signing is under way: wait
-                    // for the answer to the resend (the 10 s cap still holds).
-                    if !success, let eventId, client.awaitsAuthRetry(eventId) { return }
+                    // for the answer to the resend (the timeout below holds too).
+                    if !success, let eventId, client.takeAuthRefusal(eventId) { return }
                     hasReported = true
                     onRelayResult?(urlStr, success, relayMsg)
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
@@ -274,9 +274,10 @@ extension NostrService {
                 .sink { state in
                     if state == .connected {
                         client.send(text: str)
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 10) {
-                            guard !hasReported else { return }
+                        // 10 s, held while a slow (bunker) sign-in is pending.
+                        client.schedulePublishTimeout(eventId: eventId, isDone: { hasReported }) {
                             hasReported = true
+                            if let eventId { client.forgetAuthRetry(eventId) }
                             onRelayResult?(urlStr, false, "timeout")
                             client.disconnect()
                         }

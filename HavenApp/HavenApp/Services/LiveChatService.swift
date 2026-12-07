@@ -85,6 +85,8 @@ final class LiveChatService: ObservableObject {
         for url in relayURLs {
             let client = WebSocketClient()
             client.isTemporary = true
+            // NIP-42 on your own relays: a refused REQ is signed for and sent again.
+            client.answerRelayAuth()
             clients.append(client)
 
             // Rows are parsed and verified on `verifyQueue`, then land on the
@@ -211,6 +213,8 @@ final class LiveChatService: ObservableObject {
         for url in urls {
             let client = WebSocketClient()
             client.isTemporary = true
+            // NIP-42 on your own relays: a refused REQ is signed for and sent again.
+            client.answerRelayAuth()
             client.$connectionState
                 .receive(on: DispatchQueue.main)
                 .sink { state in

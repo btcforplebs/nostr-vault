@@ -55,6 +55,8 @@ extension FeedService {
         for (i, url) in allURLs.enumerated() {
             let client = WebSocketClient()
             client.isTemporary = true
+            // NIP-42 on your own relays: a refused REQ is signed for and sent again.
+            client.answerRelayAuth()
             tempClients.append(client)
 
             client.messageSubject

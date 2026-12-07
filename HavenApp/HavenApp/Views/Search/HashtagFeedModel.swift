@@ -168,6 +168,8 @@ final class HashtagFeedModel: ObservableObject {
         for relay in relays {
             let client = WebSocketClient()
             client.isTemporary = true
+            // NIP-42 on your own relays: a refused REQ is signed for and sent again.
+            client.answerRelayAuth()
             clients.append(client)
             var sent = false
             client.$connectionState
@@ -281,6 +283,8 @@ final class HashtagFeedModel: ObservableObject {
         for relay in relays {
             let client = WebSocketClient()
             client.isTemporary = true
+            // NIP-42 on your own relays: a refused REQ is signed for and sent again.
+            client.answerRelayAuth()
             pageClients.append(client)
             pending.insert(ObjectIdentifier(client))
             var sent = false
@@ -468,6 +472,8 @@ final class HashtagFeedModel: ObservableObject {
         for (index, relay) in relays.enumerated() {
             let client = WebSocketClient()
             client.isTemporary = true
+            // NIP-42 on your own relays: a refused REQ is signed for and sent again.
+            client.answerRelayAuth()
             lookupClients.append(client)
             mine.append(client)
             var sent = false
@@ -489,6 +495,7 @@ final class HashtagFeedModel: ObservableObject {
                        NostrEventVerifier.isValid(ev) {
                         onEvent(ev)
                     } else if type == "EOSE" || type == "CLOSED" {
+                        if client.closedAwaitsSignIn(type, subId) { return }
                         // Per relay, so two frames from one can't end it early.
                         answered.insert(index)
                         if answered.count >= relays.count { finishOnce(true) }

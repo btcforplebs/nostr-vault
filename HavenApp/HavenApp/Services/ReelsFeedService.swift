@@ -182,6 +182,8 @@ final class ReelsFeedService: ObservableObject {
         for (relayIndex, url) in relayURLs.enumerated() {
             let client = WebSocketClient()
             client.isTemporary = true
+            // NIP-42 on your own relays: a refused REQ is signed for and sent again.
+            client.answerRelayAuth()
             clients.append(client)
 
             client.messageSubject

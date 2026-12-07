@@ -211,11 +211,15 @@ extension ProfileFeedLoader {
         let relay = profileClients.count
         let filters = openingFilters
         let client = WebSocketClient()
+        // NIP-42 on your own relays: a refused REQ is signed for and sent again,
+        // and its CLOSED is not the relay's answer.
+        client.answerRelayAuth()
         profileClients.append(client)
         askedRelays.insert(Self.relayKey(url.absoluteString))
 
         client.messageSubject
             .receive(on: parseQueue)
+            .filter { [weak client] text in client?.closedAwaitsSignIn(frame: text) != true }
             .compactMap(ProfileRelayMessage.init)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] message in

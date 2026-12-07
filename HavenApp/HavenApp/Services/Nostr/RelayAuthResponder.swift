@@ -277,6 +277,20 @@ final class RelayAuthLink: @unchecked Sendable {
         return state.awaitsRetry(id, auto: auto)
     }
 
+    /// The caller reads a refusal of `id` (`RelayAuthState.takeRefusal`).
+    func takeRefusal(_ id: String) -> Bool {
+        let url = currentURL
+        let auto = { [responder] in responder.signsAutomatically(url) }
+        lock.lock(); defer { lock.unlock() }
+        return state.takeRefusal(id, auto: auto)
+    }
+
+    /// `RelayAuthState.holdsPublish`.
+    func holdsPublish(_ id: String) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        return state.holdsPublish(id)
+    }
+
     var mayShowSignInNow: Bool {
         lock.lock(); defer { lock.unlock() }
         return state.maySignManually
@@ -395,6 +409,15 @@ struct RelayAuthState {
     private var frames: [String: String] = [:]
     private var order: [String] = []
     private var waiting: [String] = []
+    /// EVENT ids sent again after the AUTH's OK whose own OK hasn't come:
+    /// a post's timeout keeps waiting for it (`awaitsRetry`).
+    private var resent: Set<String> = []
+    /// Every REQ sub id and EVENT id sent again after a sign-in.
+    private var resentAny: Set<String> = []
+    /// Ids refused with "auth-required:" whose CLOSED / OK false the caller
+    /// hasn't read yet (`takeRefusal`). The caller reads frames later than this
+    /// state does, so the AUTH's OK may already be in when it gets there.
+    private var unread: Set<String> = []
 
     init() {}
 
@@ -425,6 +448,8 @@ struct RelayAuthState {
             frames[subId] = nil
             order.removeAll { $0 == subId }
             waiting.removeAll { $0 == subId }
+            resentAny.remove(subId)
+            unread.remove(subId)
         }
     }
 
@@ -447,9 +472,13 @@ struct RelayAuthState {
                 }
                 phase = .accepted
                 let again = waiting.compactMap { frames[$0] }
+                resent = Set(waiting.filter { frames[$0]?.hasPrefix("[\"EVENT\"") == true })
+                resentAny.formUnion(waiting.filter { frames[$0] != nil })
                 waiting = []
                 return .resend(again)
             }
+            // The resent post's answer: its caller reads it next.
+            if let id = str(1) { resent.remove(id) }
             if accepted == false { return refused(str(1), reason: str(3), auto: auto) }
             return .none
         default:
@@ -461,6 +490,9 @@ struct RelayAuthState {
     /// when a later sign-in is accepted (groups: a send, join or leave that
     /// already showed as failed).
     mutating func forget(_ id: String) {
+        resent.remove(id)
+        resentAny.remove(id)
+        unread.remove(id)
         frames[id] = nil
         order.removeAll { $0 == id }
         waiting.removeAll { $0 == id }
@@ -488,7 +520,32 @@ struct RelayAuthState {
         return .sign(challenge: challenge)
     }
 
+    /// The caller reads the relay's refusal of `id` (a CLOSED, or an OK
+    /// false). True: not the answer, the resend's answer is coming. Each
+    /// "auth-required" refusal is taken once, so a refusal of the resend
+    /// itself still ends the read.
+    mutating func takeRefusal(_ id: String, auto: () -> Bool) -> Bool {
+        let wasUnread = unread.remove(id) != nil
+        if awaitsRetry(id, auto: auto) { return true }
+        // Signed in and sent again before the caller got here.
+        return wasUnread && resentAny.contains(id)
+    }
+
+    /// A post's timeout holds past its 10 s: a sign-in is under way for
+    /// `id`, or `id` was sent again and its OK hasn't come. Not while the
+    /// challenge is still missing: a relay that never sends AUTH fails at 10 s.
+    func holdsPublish(_ id: String) -> Bool {
+        if resent.contains(id) { return true }
+        guard waiting.contains(id) else { return false }
+        switch phase {
+        case .signing, .sent: return true
+        default: return false
+        }
+    }
+
     func awaitsRetry(_ id: String, auto: () -> Bool) -> Bool {
+        // Signed in and sent again: its OK is on its way.
+        if resent.contains(id) { return true }
         guard waiting.contains(id) else { return false }
         switch phase {
         case .signing, .sent: return true
@@ -508,6 +565,7 @@ struct RelayAuthState {
             return .none
         case .idle, .signing, .sent:
             if !waiting.contains(id) { waiting.append(id) }
+            unread.insert(id)
             return startIfAllowed(auto)
         }
     }
@@ -526,6 +584,8 @@ struct RelayAuthState {
         while order.count > Self.keep {
             let oldest = order.removeFirst()
             frames[oldest] = nil
+            resentAny.remove(oldest)
+            unread.remove(oldest)
         }
     }
 
