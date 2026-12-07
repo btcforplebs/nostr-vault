@@ -41,6 +41,9 @@ function account(evs) {
   }
 }
 
+/** The account from a relay answer's events, before Haven holds them (screens/EarlyPerson.jsx). */
+export const accountFrom = evs => account(evs)
+
 const norm = url => { try { return normalizeURL(url) } catch { return url } }
 
 /** A relay that has the account's profile (kind 0) or follow list (kind 3) has the account. */

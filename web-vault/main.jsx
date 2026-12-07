@@ -49,6 +49,7 @@ import { tabOf } from "./src/components/tabs.js"
 import { startChromeFold } from "./src/components/chrome-fold.js"
 import { AuthPrompt } from "./src/components/AuthPrompt.jsx"
 import { Splash } from "./src/components/Loading.jsx"
+import { EarlyPerson, opensOnPerson } from "./src/screens/EarlyPerson.jsx"
 import { UpdateBar } from "./src/components/UpdateBar.jsx"
 import { FloatingPlayer } from "./src/readers/FloatingPlayer.jsx"
 import { watchUpdates } from "./src/sw-update.js"
@@ -140,6 +141,8 @@ function App() {
   // NIP-42 on the user's own relays signs with whichever account and signer are current (relay-auth.js, W-O9).
   useEffect(() => { setRelayAuth({ session, signer }) }, [session, signer])
   const [vault, setVault] = useState(null)
+  // The account asked of the relays while haven.wasm downloads: a profile link draws from it until Haven is up.
+  const [earlyAsk, setEarlyAsk] = useState(null)
   const [account, setAccount] = useState(null)
   // NIP-29 groups connect on sign-in, next to the DMs, not when a screen opens (groups rebuild W1, net/groups.js).
   useEffect(() => { startGroups({ session, signer, account, vault }) }, [session, signer, account, vault])
@@ -197,6 +200,7 @@ function App() {
     pool.setNeverConnect(readKept(session.pubkey))
     // The account's relays are asked while haven.wasm downloads (seconds on a first visit), not after Haven is up.
     const early = navigator.onLine ? fetchAccount(session.pubkey, uniq([...DEFAULT_RELAYS, ...PROFILE_RELAYS])) : null
+    setEarlyAsk(early)
     // An account this browser hasn't prepared gets the steps screen from the start, not the splash, so starting the
     // relay is its first step. A later sign-in keeps the splash and opens as soon as Haven is up.
     const step = (id, s) => setPrep(p => p && { ...p, [id]: { ...p[id], ...s } })
@@ -323,6 +327,7 @@ function App() {
     : <p class="error">Your relay didn't start: {error}</p>}<button onClick={() => location.reload()}>Try again</button></main>
   if (askOther) return <SetupBringOver pubkey={askOther.pubkey} vault={askOther.vault} liveOwners={askOther.liveOwners} onDone={askOther.done} />
   if (prep) return <VaultReady steps={prep} note={prepNote} onOpen={() => openNow.current ? openNow.current() : setPrep(null)} />
+  if ((!vault || !account) && !BOX && opensOnPerson(route, arg, session.pubkey)) return <EarlyPerson session={session} early={earlyAsk} pubkey={arg} />
   if (!vault || !account) return <Splash>Starting your relay…</Splash>
 
   // A Vault job (import-jobs.js) a reload or a closed tab cut is picked up once the account is in, from its cursor.
