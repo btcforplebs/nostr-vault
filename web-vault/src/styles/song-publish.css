@@ -1,0 +1,39 @@
+/* The web Song form (screens/song/SongPublishScreen.jsx, SongSplitEditor.jsx). */
+.song-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.song-field { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0; }
+.song-field > span, .song-splits legend { font: 600 13px/1.2 var(--font); color: var(--text-2); }
+.song-field input, .song-field textarea, .song-splits input { width: 100%; box-sizing: border-box; padding: 10px 12px; border: 1px solid var(--hair);
+  border-radius: 10px; background: var(--bg); color: var(--text); font: var(--t-sub); }
+.song-field textarea { resize: vertical; margin: 0; }
+.song-field input:focus, .song-field textarea:focus, .song-splits input:focus { outline: none; border-color: var(--strong); }
+.song-row { display: flex; align-items: flex-end; gap: 8px; }
+.song-row .grow { flex: 1; min-width: 0; }
+.song-field.track { width: 6.5em; flex: none; }
+/* A file picker that looks like the app's capsule buttons (app.css). */
+.song-file { position: relative; overflow: hidden; display: inline-flex; align-items: center; justify-self: start; max-width: 100%; min-height: 44px; padding: 0 18px;
+  box-sizing: border-box; border: 1px solid var(--hair); border-radius: 999px; background: var(--s2); color: var(--text); font: var(--t-sub); font-weight: 600;
+  text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.song-file.small { min-height: 34px; padding: 0 14px; font: var(--t-foot); font-weight: 600; }
+.song-file:has(input:disabled) { opacity: .6; cursor: default; }
+.song-file input[type="file"] { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.song-servers { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.song-server { display: flex; justify-content: space-between; gap: 8px; font: var(--t-foot); }
+.song-server.done span:last-child { color: var(--accent-light); }
+.song-server.failed span:last-child { color: var(--danger); }
+.song-art-row { display: flex; align-items: center; gap: 10px; }
+.song-art { width: 64px; height: 64px; border-radius: 8px; object-fit: cover; flex: none; background: var(--s2); }
+.song-splits { min-width: 0; margin: 0; padding: 12px; border: 1px solid var(--hair); border-radius: 12px; display: grid; gap: 8px; }
+.song-splits legend { padding: 0 4px; }
+.song-splits p { margin: 0; }
+.song-split-rows { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.song-split-row { display: flex; align-items: center; gap: 8px; }
+.song-split-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.song-split-pct { flex: none; font-variant-numeric: tabular-nums; }
+.song-splits input.song-split-weight { width: 4.5em; flex: none; padding: 6px 8px; }
+.song-err { color: var(--danger); margin: 0; }
+.song-publish-btn { justify-self: stretch; }
+.song-done .song-row { margin-top: 10px; }
+.song-split-row > :first-child { flex: none; }
+button.small.song-split-remove { flex: none; width: 34px; padding: 0; }
+.song-splits .song-row input.grow { width: auto; }
+.song-splits .song-row button { flex: none; }

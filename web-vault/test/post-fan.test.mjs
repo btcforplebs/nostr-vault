@@ -27,19 +27,19 @@ const near = (a, b) => Math.abs(a - b) < 0.11
 
 test("the fan offers New Post's own kinds in the apps' order, Note first (nearest the thumb)", () => {
   const kinds = fanKinds()
-  assert.deepEqual(kinds.map(k => k.title), ["Note", "Poll", "Article", "Recipe", "Highlight"], "as the Apple and Android fans")
-  assert.deepEqual(kinds.map(k => k.id).sort(), COMPOSE_TYPES.map(([id]) => id).sort(), "the same kinds the composer switches between")
-  assert.deepEqual(kinds.map(k => k.href), ["#/compose", "#/compose?type=poll", "#/compose?type=article", "#/compose?type=recipe", "#/compose?type=highlight"])
-  for (const k of kinds) assert.equal(composeType(k.href), k.id, `${k.href} opens Compose as ${k.id}`)
+  assert.deepEqual(kinds.map(k => k.title), ["Note", "Poll", "Article", "Recipe", "Highlight", "Song"], "as the Apple and Android fans")
+  assert.deepEqual(kinds.filter(k => k.id !== "song").map(k => k.id).sort(), COMPOSE_TYPES.map(([id]) => id).sort(), "the same kinds the composer switches between, then Song")
+  assert.deepEqual(kinds.map(k => k.href), ["#/compose", "#/compose?type=poll", "#/compose?type=article", "#/compose?type=recipe", "#/compose?type=highlight", "#/song"])
+  for (const k of kinds.filter(k => k.id !== "song")) assert.equal(composeType(k.href), k.id, `${k.href} opens Compose as ${k.id}`)
   assert.ok(kinds.every(k => typeof k.icon === "string" && k.icon.length), "every kind has an icon")
   assert.equal(new Set(kinds.map(k => k.icon)).size, kinds.length, "and no two share one")
   assert.deepEqual(fanKinds([["highlight", "Highlight"], ["zap", "Zap"], ["note", "Note"]]).map(k => k.id), ["note", "highlight", "zap"], "a kind the fan doesn't name goes last")
 })
 
 test("a quarter circle: the first straight up, the last straight left, evenly apart, all on the radius", () => {
-  const s = fanSpots(5)
+  const s = fanSpots(fanKinds().length)
   assert.ok(near(s[0].x, 0) && near(s[0].y, -FAN_RADIUS), JSON.stringify(s[0]))
-  assert.ok(near(s[4].x, -FAN_RADIUS) && near(s[4].y, 0), JSON.stringify(s[4]))
+  assert.ok(near(s.at(-1).x, -FAN_RADIUS) && near(s.at(-1).y, 0), JSON.stringify(s.at(-1)))
   for (const p of s) assert.ok(Math.abs(Math.hypot(p.x, p.y) - FAN_RADIUS) < 0.2)
   const gaps = s.slice(1).map((p, i) => Math.hypot(p.x - s[i].x, p.y - s[i].y))
   assert.ok(gaps.every(g => Math.abs(g - gaps[0]) < 0.3), `even: ${gaps}`)
@@ -49,7 +49,7 @@ test("a quarter circle: the first straight up, the last straight left, evenly ap
 })
 
 test("the slide's direction picks: up is Note, left is Highlight, between is between", () => {
-  assert.deepEqual([0, 1, 2, 3, 4].map(i => fanKinds()[i].id), ["note", "poll", "article", "recipe", "highlight"])
+  assert.deepEqual([0, 1, 2, 3, 4, 5].map(i => fanKinds()[i].id), ["note", "poll", "article", "recipe", "highlight", "song"])
   const at = deg => fanIndexAt(-Math.sin(deg * Math.PI / 180) * 100, -Math.cos(deg * Math.PI / 180) * 100, 5)
   assert.deepEqual([0, 22.5, 45, 67.5, 90].map(at), [0, 1, 2, 3, 4])
   assert.equal(at(10), 0); assert.equal(at(12), 1); assert.equal(at(80), 4)
@@ -108,7 +108,7 @@ test("swipe up from Post and let go: Note's composer, marked on the way", () => 
   h.onPointerUp(ev({ clientY: 560 }))
   assert.equal(items[0].clicks, 1)
   assert.ok(!items[0].marked(), "mark cleared")
-  assert.deepEqual(items.slice(1).map(i => i.clicks), [0, 0, 0, 0])
+  assert.deepEqual(items.slice(1).map(i => i.clicks), [0, 0, 0, 0, 0])
 })
 
 test("hold, slide round to Recipe, let go: Recipe", () => {
@@ -116,10 +116,10 @@ test("hold, slide round to Recipe, let go: Recipe", () => {
   h.onPointerDown(ev())
   assert.deepEqual(timers.run(), [HOLD_MS])
   assert.equal(state.open, 1)
-  h.onPointerMove(ev({ clientX: 300 - 139, clientY: 700 - 57 })) // 67.5 degrees round
+  h.onPointerMove(ev({ clientX: 300 - 121, clientY: 700 - 88 })) // 54 degrees round (fourth of six)
   assert.ok(items[3].marked() && !items[0].marked())
   clock.t = 900
-  h.onPointerUp(ev({ clientX: 300 - 139, clientY: 700 - 57 }))
+  h.onPointerUp(ev({ clientX: 300 - 121, clientY: 700 - 88 }))
   assert.equal(items[3].id, "recipe")
   assert.equal(items[3].clicks, 1)
 })
