@@ -110,6 +110,9 @@ extension NWCService {
                         if type == "EVENT",
                            array.count >= 3,
                            let eventDict = array[2] as? [String: Any],
+                           // Only our wallet's signed reply to this request counts.
+                           NWCReply.isReply(eventDict, walletPubkey: connData.pubkey, requestId: signedEvent.id,
+                                            sigValid: { NostrEventVerifier.isValid($0) }),
                            let eventData = try? JSONSerialization.data(withJSONObject: eventDict),
                            let responseEvent = try? JSONDecoder().decode(NostrEvent.self, from: eventData) {
 

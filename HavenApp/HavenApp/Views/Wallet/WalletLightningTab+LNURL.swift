@@ -246,9 +246,9 @@ extension WalletLightningTab {
                 }
                 do {
                     _ = try await ZapPayer.pay(bolt11: invoice, using: .nwc)
-                } catch NWCService.NWCError.notConnected {
-                    // The request may have reached the wallet and be paying
-                    // right now. Retrying would fetch a NEW invoice from the
+                } catch where ZapPayer.mayStillSettle(error) {
+                    // The request reached the wallet and may be paying right
+                    // now. Retrying would fetch a NEW invoice from the
                     // service and pay twice, so clear the form instead of
                     // leaving Send one tap away.
                     sendError = "Your wallet didn't confirm in time. The payment may still go through, so check History before sending again."

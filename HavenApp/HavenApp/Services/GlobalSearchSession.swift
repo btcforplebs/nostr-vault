@@ -424,6 +424,9 @@ final class GlobalSearchSession {
     }
 
     private func ingest(event ev: [String: Any], sub: Subscription) {
+        // Search relays are third parties: an event whose id or sig doesn't
+        // check out never reaches results or the profile cache.
+        guard SearchEventGate.accepts(ev, verify: { NostrEventVerifier.isValid($0) }) else { return }
         guard let id = ev["id"] as? String,
               let pubkey = ev["pubkey"] as? String,
               let kind = (ev["kind"] as? NSNumber)?.intValue,
