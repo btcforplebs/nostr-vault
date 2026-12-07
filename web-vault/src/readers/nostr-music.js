@@ -11,6 +11,7 @@ import { outboxKey, outboxPlan } from "../net/feed-outbox-plan.js"
 import { followOutboxes } from "../net/relay-suggestions.js"
 import { isMutedNote } from "../net/blocks.js"
 import { pool, RECOMMENDED_RELAYS, uniq } from "../net/pool.js"
+import { parseZapSplits } from "./zap-splits.js"
 
 export const SONG_KINDS = [36787, 31337]
 const AUDIO_EXT = new Set(["mp3", "m4a", "aac", "ogg", "oga", "opus", "flac", "wav", "mp4"])
@@ -39,7 +40,8 @@ export function position(raw) {
 
 /** A song, or null for anything that isn't a playable one (no `d`, no title, no http(s) audio link, a reused 31337).
  *  -> { id: event id, kind, pubkey, d, address, createdAt, title, artist, album, audioUrl, fallbacks, art, duration,
- *       wavlakeId, isPreview, pageUrl, hashtags, trackNumber, discNumber, deleted }
+ *       wavlakeId, isPreview, pageUrl, hashtags, trackNumber, discNumber, deleted, splits }
+ *  `splits`: who a zap pays instead of the author (NIP-57 zap tags, zap-splits.js), [] for the author alone.
  *  A soft-deleted song (gruuv re-publishes it with a bare ["deleted"] tag) parses with deleted: true, so the newest
  *  version of its address wins over an older live copy on another relay and is then dropped (latestSongs). */
 export function parseSong(ev) {
@@ -72,6 +74,7 @@ export function parseSong(ev) {
     pageUrl: preview && at >= 0 ? webUrl(alt.slice(at).split(/\s+/)[0]) : null,
     hashtags: tags.filter(t => t?.[0] === "t" && t[1]).map(t => String(t[1]).trim().toLowerCase().replace(/^#/, "")),
     trackNumber: position(first("track_number")), discNumber: position(first("disc_number")), deleted,
+    splits: parseZapSplits(tags),
   }
 }
 
@@ -197,6 +200,6 @@ export async function personSongs(pubkey, relays, { query = (r, f, o) => pool.qu
 /** A song as a player item (player.js, MusicScreen Tracks). */
 export const songItem = (s, name = "") => ({
   id: `nostr:${s.address}`, title: s.title, artist: s.artist ?? name ?? "Nostr", art: s.art, mediaUrl: s.audioUrl,
-  duration: s.duration, albumTitle: s.album, pageUrl: s.pageUrl, author: s.pubkey,
+  duration: s.duration, albumTitle: s.album, pageUrl: s.pageUrl, author: s.pubkey, splits: s.splits ?? [],
   source: { kind: "nostrTrack", id: s.address },
 })
