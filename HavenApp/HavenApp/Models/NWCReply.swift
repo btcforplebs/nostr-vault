@@ -41,7 +41,8 @@ enum NWCReply {
         /// Not our wallet's reply, or one we can't read: keep waiting.
         case ignore
         case paid(preimage: String)
-        case walletError(String)
+        /// The wallet answered with a NIP-47 error. `code` is nil when it sent none.
+        case walletError(code: String?, message: String)
         /// A reply that doesn't prove payment. The wallet may still pay.
         case unproven
     }
@@ -70,9 +71,26 @@ enum NWCReply {
             return preimageProvesPayment(preimage, invoice: invoice) ? .paid(preimage: preimage) : .unproven
         }
         if let err = obj["error"] as? [String: Any] {
-            return .walletError(err["message"] as? String ?? err["code"] as? String ?? "Wallet error")
+            let code = (err["code"] as? String)?.trimmingCharacters(in: .whitespaces).uppercased()
+            let message = err["message"] as? String ?? code ?? "Wallet error"
+            return .walletError(code: (code?.isEmpty ?? true) ? nil : code, message: message)
         }
         return .unproven
+    }
+
+    /// NIP-47 error codes that mean the wallet did not and will not pay this
+    /// request. Only these make a retry safe. INTERNAL, OTHER, NOT_FOUND, a
+    /// missing code or one we don't know may hide a payment that's still
+    /// going through, so they count as "may still pay".
+    static let refusedCodes: Set<String> = [
+        "PAYMENT_FAILED", "INSUFFICIENT_BALANCE", "QUOTA_EXCEEDED", "RATE_LIMITED",
+        "RESTRICTED", "UNAUTHORIZED", "NOT_IMPLEMENTED", "UNSUPPORTED_ENCRYPTION",
+    ]
+
+    /// True when a pay_invoice error with this code proves nothing was paid.
+    static func paymentRefused(code: String?) -> Bool {
+        guard let code else { return false }
+        return refusedCodes.contains(code.uppercased())
     }
 
     private static func hexBytes(_ hex: String) -> [UInt8]? {

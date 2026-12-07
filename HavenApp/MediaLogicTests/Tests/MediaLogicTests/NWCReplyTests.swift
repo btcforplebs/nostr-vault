@@ -94,7 +94,9 @@ final class NWCReplyTests: XCTestCase {
     }
 
     func testWalletErrorAndEmptyResult() {
-        XCTAssertEqual(answer(event(), payload: #"{"error":{"code":"INSUFFICIENT_BALANCE","message":"no funds"}}"#), .walletError("no funds"))
+        XCTAssertEqual(answer(event(), payload: #"{"error":{"code":"INSUFFICIENT_BALANCE","message":"no funds"}}"#),
+                       .walletError(code: "INSUFFICIENT_BALANCE", message: "no funds"))
+        XCTAssertEqual(answer(event(), payload: #"{"error":{"message":"hmm"}}"#), .walletError(code: nil, message: "hmm"))
         XCTAssertEqual(answer(event(), payload: #"{"result":{}}"#), .unproven)
     }
 
@@ -102,5 +104,25 @@ final class NWCReplyTests: XCTestCase {
         let ev: [String: Any] = ["id": "a", "pubkey": wallet, "kind": 0, "content": "{}"]
         XCTAssertFalse(SearchEventGate.accepts(ev, verify: { _ in false }))
         XCTAssertTrue(SearchEventGate.accepts(ev, verify: { _ in true }))
+    }
+
+    /// Only a code that proves nothing was paid may put Send back. Timeouts,
+    /// internal errors, unknown or missing codes may hide a payment still
+    /// going through, and a retry would pay a second invoice.
+    func testOnlyKnownFailedCodesAllowARetry() {
+        for code in ["PAYMENT_FAILED", "INSUFFICIENT_BALANCE", "QUOTA_EXCEEDED", "RATE_LIMITED",
+                     "RESTRICTED", "UNAUTHORIZED", "NOT_IMPLEMENTED", "UNSUPPORTED_ENCRYPTION", "payment_failed"] {
+            XCTAssertTrue(NWCReply.paymentRefused(code: code), code)
+        }
+        for code in ["INTERNAL", "OTHER", "NOT_FOUND", "TIMEOUT", "PAYMENT_PENDING", "", "SOMETHING_NEW"] {
+            XCTAssertFalse(NWCReply.paymentRefused(code: code), code)
+        }
+        XCTAssertFalse(NWCReply.paymentRefused(code: nil))
+    }
+
+    func testErrorCodeIsCarriedThrough() {
+        let reply = answer(event(), payload: #"{"error":{"code":"internal","message":"timed out"}}"#)
+        XCTAssertEqual(reply, .walletError(code: "INTERNAL", message: "timed out"))
+        if case .walletError(let code, _) = reply { XCTAssertFalse(NWCReply.paymentRefused(code: code)) }
     }
 }

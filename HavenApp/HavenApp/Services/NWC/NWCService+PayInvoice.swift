@@ -130,12 +130,12 @@ extension NWCService {
                                 wsClient.disconnect()
                                 _ = cancellable // extend lifetime
                                 continuation.resume(returning: preimage)
-                            case .walletError(let message):
+                            case .walletError(let code, let message):
                                 isCompleted = true
                                 wsClient.disconnect()
                                 _ = cancellable
-                                RelayProcessManager.shared.addLog("NWC: Relay returned error: \(message)", level: "ERROR")
-                                continuation.resume(throwing: NSError(domain: "NWC", code: 1, userInfo: [NSLocalizedDescriptionKey: message]))
+                                RelayProcessManager.shared.addLog("NWC: Wallet returned \(code ?? "no code"): \(message)", level: "ERROR")
+                                continuation.resume(throwing: NWCError.walletError(code: code, message: message))
                             case .unproven:
                                 isCompleted = true
                                 wsClient.disconnect()
