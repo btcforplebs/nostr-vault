@@ -24,17 +24,80 @@ function remember(pubkey, evs) {
 }
 const newest = evs => evs.reduce((a, e) => (!a || e.created_at > a.created_at ? e : a), undefined)
 
-/** Their kind 10002 and kind 3 from the user's read relays and the index relays. When no 10002 comes back (a busy
+/** How long a 10002 that has come back waits for a newer copy from another relay before the lists are used. */
+export const LIST_GRACE_MS = 250
+// pubkey -> { relays, contacts, found }: the newest lists heard for the profiles opened most recently.
+const keptLists = new Map()
+function keepLists(pubkey, l) {
+  keptLists.delete(pubkey)
+  keptLists.set(pubkey, l)
+  while (keptLists.size > KEEP_PROFILES * 5) keptLists.delete(keptLists.keys().next().value)
+}
+/** For tests: forget the kept lists. */
+export const forgetLists = () => keptLists.clear()
+
+/**
+ * A one-shot ask that answers as soon as `enough(events)` has held for `grace` ms, instead of waiting for every relay
+ * to answer or time out (one relay that never sends EOSE held a profile's notes for the full 6 s, profile-load audit
+ * 2026-12-07 #1). It still ends at EOSE from all of them or `maxWait`. The rest of the answers keep coming in after it
+ * resolved: `early()` is called when it answers ahead of the end, and `rest(events)` gets them all once the ask really
+ * ends. -> the events heard by then
+ */
+export function askUntil(relays, filter, { maxWait, grace = LIST_GRACE_MS, enough, rest, early, subscribe = (r, f, p) => pool.subscribeEose(r, f, p) } = {}) {
+  return new Promise(resolve => {
+    const events = []
+    let answered = false, timer = null
+    const answer = () => { if (!answered) { answered = true; resolve(events.slice()) } }
+    subscribe(relays, filter, {
+      maxWait,
+      onevent(ev) { events.push(ev); if (!answered && !timer && enough(events)) timer = setTimeout(() => { early?.(); answer() }, grace) },
+      onclose() { clearTimeout(timer); if (answered) rest?.(events); else answer() },
+    })
+  })
+}
+
+/** Their kind 10002 and kind 3 from the user's read relays and the index relays. The first 10002 back (plus
+ *  LIST_GRACE_MS for a newer one) is enough: the slowest relay isn't waited on. When no 10002 comes back (a busy
  *  relay, a socket slot not free in time), asked once more before falling back to the defaults: their notes live on
  *  their write relays, and a stranger's often aren't on the defaults at all (2 of 10, Tara's probe 2026-10-31).
- *  -> { relays: {read, write}, contacts, found } (found: a 10002 came back) */
-export async function fetchPersonLists(pubkey, hintRelays, { query = (r, f, o) => pool.querySync(r, f, o) } = {}) {
+ *  Lists heard before are used at once and asked again behind them (`fresh`). A kind 3 that comes back after the
+ *  answer arrives through `fresh` too.
+ *  -> { relays: {read, write}, contacts, found, fresh? } (found: a 10002 came back; fresh: a promise of newer lists) */
+export async function fetchPersonLists(pubkey, hintRelays, { query, kept = true } = {}) {
   const relays = uniq([...hintRelays, ...DEFAULT_RELAYS, ...PROFILE_RELAYS])
   const filter = { kinds: [3, 10002], authors: [pubkey] }
-  let mine = (await query(relays, filter, { maxWait: 6000 })).filter(e => e.pubkey === pubkey)
-  if (!mine.some(e => e.kind === 10002)) mine = [...mine, ...(await query(relays, filter, { maxWait: 8000 }).catch(() => [])).filter(e => e.pubkey === pubkey)]
-  const list = newest(mine.filter(e => e.kind === 10002))
-  return { relays: relayLists(list), contacts: newestList(mine, pubkey), found: !!list }
+  const theirs = evs => evs.filter(e => e.pubkey === pubkey)
+  const has10002 = evs => evs.some(e => e.pubkey === pubkey && e.kind === 10002)
+  const build = mine => { const list = newest(mine.filter(e => e.kind === 10002)); return { relays: relayLists(list), contacts: newestList(mine, pubkey), found: !!list } }
+  let restOf, early = false
+  const late = new Promise(r => { restOf = r }) // every answer, once an ask that answered early has really ended
+  const ask = (maxWait) => query
+    ? query(relays, filter, { maxWait })
+    : askUntil(relays, filter, { maxWait, enough: has10002, rest: restOf, early: () => { early = true } })
+  const load = async () => {
+    let mine = theirs(await ask(6000))
+    if (!has10002(mine)) mine = [...mine, ...theirs(await ask(8000).catch(() => []))]
+    const l = build(mine)
+    if (l.found) keepLists(pubkey, l)
+    return { l, mine }
+  }
+  const held = kept ? keptLists.get(pubkey) : undefined
+  if (held) {
+    // Asked again behind the kept lists; whoever listens hears the newer ones.
+    const fresh = load().then(({ l }) => (l.found ? l : held)).catch(() => held)
+    return { ...held, fresh }
+  }
+  const { l, mine } = await load()
+  if (l.contacts !== undefined || !early) return l
+  // The kind 3 hadn't come back when the 10002 had: it arrives through `fresh` once the ask ends.
+  const fresh = late.then(all => {
+    const contacts = newestList(theirs([...mine, ...all]), pubkey)
+    if (contacts === undefined) return l
+    const next = { ...l, contacts }
+    keepLists(pubkey, next)
+    return next
+  })
+  return { ...l, fresh }
 }
 
 /** Their notes and reposts from Haven /feed and from what this page fetched, newest first, once each. */

@@ -69,6 +69,8 @@ export function PersonScreen({ ctx, pubkey }) {
     listsP.then(l => {
       if (!live) return
       setLists(l)
+      // Lists kept from before, or a kind 3 slower than the 10002: the newer copy replaces them once it is in.
+      l.fresh?.then(f => live && setLists(f))
       // As the iPhone's ProfileExtrasLoader: fetched at once, so the Articles tab shows only if they have any.
       if (navigator.onLine) fetchPersonArticles(pubkey, l.relays.write).catch(() => []).then(a => live && setArticles(a))
       // Their listings (SellerListingsLoader): the Shop tab shows only if they sell something.
