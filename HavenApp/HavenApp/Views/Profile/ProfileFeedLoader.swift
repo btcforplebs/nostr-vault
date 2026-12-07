@@ -112,6 +112,13 @@ final class ProfileFeedLoader: ObservableObject {
     /// `profileClients`, and how many of them have sent EOSE.
     var openingWriteRelays = Set<Int>()
     var openingWriteFinished = 0
+    /// Posts drawn from the last visit (`ProfileNotesSnapshot`), and what
+    /// the relays of the opening load sent: their ids, the oldest, and how
+    /// many each relay sent (one at its `limit` may have more).
+    var snapshotNotes: [FeedNote] = []
+    var openingFetchedIds = Set<String>()
+    var openingOldestFetched: Date?
+    var openingNotesPerRelay: [Int: Int] = [:]
     /// The opening load came back empty once and was tried again. Cleared
     /// when the page goes away or is refreshed.
     var retriedEmptyLoad = false
@@ -209,6 +216,13 @@ final class ProfileFeedLoader: ObservableObject {
     /// The Tagged tab fetches no numbers (other people's posts), so its
     /// open fold needs no hash of its own.
     func idsHash(for section: ProfileSection) -> Int { idsHashes[section] ?? 0 }
+
+    /// Takes posts off the page and lets a later page bring them back.
+    func takeBackNotes(_ ids: Set<String>) {
+        profileNotes.removeAll { ids.contains($0.id) }
+        seenNoteIds.subtract(ids)
+        rebucket()
+    }
 
     func scheduleFlush() {
         guard !pending.scheduled else { return }

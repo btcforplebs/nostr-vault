@@ -29,6 +29,7 @@ extension ProfileFeedLoader {
     /// without this a return before the first EOSE skips the notes load
     /// entirely.
     func stop() {
+        ProfileNotesSnapshot.Store.shared.save(profileNotes, for: pubkey)
         disconnectClients()
         if isLoadingNotes { isLoadingNotes = false }
         openingPending.removeAll()
@@ -154,6 +155,17 @@ extension ProfileFeedLoader {
                 pending.notes.append(note)
             }
         }
+        // The last visit's newest posts, so a profile seen before opens
+        // filled; what the relays send merges in around them. Only on a
+        // first load: a refresh keeps what is on screen, older pages
+        // included, and dropping kept posts there could leave a hole.
+        snapshotNotes = profileNotes.isEmpty ? ProfileNotesSnapshot.Store.shared.notes(for: pubkey) : []
+        for note in snapshotNotes where seenNoteIds.insert(note.id).inserted {
+            pending.notes.append(note)
+        }
+        openingFetchedIds.removeAll()
+        openingOldestFetched = nil
+        openingNotesPerRelay.removeAll()
         flushPendingNotes()
 
         let relayURLs = profileRelayURLs
@@ -161,7 +173,7 @@ extension ProfileFeedLoader {
         let notesFilter: [String: Any] = [
             "kinds": [1, 6, 30023, NIP88Poll.kind],
             "authors": [pubkey],
-            "limit": 50
+            "limit": Self.openingNotesLimit
         ]
         let profileFilter: [String: Any] = ["kinds": [0], "authors": [pubkey], "limit": 1]
         let contactFilter: [String: Any] = ["kinds": [3], "authors": [pubkey], "limit": 1]
@@ -346,7 +358,10 @@ extension ProfileFeedLoader {
     /// the page says there are none.
     private func finishOpeningLoad() {
         flushPendingNotes()
-        if ProfilePostsLoadPlan.shouldRetry(postsFound: profileNotes.count, alreadyRetried: retriedEmptyLoad,
+        // Posts kept from the last visit that no relay sent again are not
+        // proof the relays answered: an empty load still gets its retry.
+        let keptOnly = Set(snapshotNotes.map(\.id)).subtracting(openingFetchedIds).count
+        if ProfilePostsLoadPlan.shouldRetry(postsFound: profileNotes.count - keptOnly, alreadyRetried: retriedEmptyLoad,
                                             everyRelayFinished: !openingIncomplete) {
             retriedEmptyLoad = true
             disconnectClients()
@@ -355,7 +370,22 @@ extension ProfileFeedLoader {
             return
         }
         isLoadingNotes = false
+        settleSnapshot()
     }
+
+    /// The relays have answered: take back kept posts that would hide a gap
+    /// from paging, and keep the newest posts for the next visit.
+    private func settleSnapshot() {
+        let drop = ProfileNotesSnapshot.idsToDrop(
+            snapshot: snapshotNotes, oldestFetched: openingOldestFetched, fetchedIds: openingFetchedIds,
+            relayHitLimit: openingNotesPerRelay.values.contains { $0 >= Self.openingNotesLimit })
+        snapshotNotes = []
+        if !drop.isEmpty { takeBackNotes(drop) }
+        ProfileNotesSnapshot.Store.shared.save(profileNotes, for: pubkey)
+    }
+
+    /// The opening load's `limit` for this person's posts.
+    static let openingNotesLimit = 50
 
     func handleProfileNoteMessage(_ message: ProfileRelayMessage, relay: Int) {
         switch message {
@@ -439,6 +469,13 @@ extension ProfileFeedLoader {
 
             // For notes (kind 1, 6, 30023), only show from the target user
             guard event.pubkey == pubkey else { return }
+
+            if isLoadingNotes {
+                openingFetchedIds.insert(event.id)
+                openingNotesPerRelay[relay, default: 0] += 1
+                let at = Date(timeIntervalSince1970: TimeInterval(event.created_at))
+                if openingOldestFetched.map({ at < $0 }) ?? true { openingOldestFetched = at }
+            }
 
             guard !seenNoteIds.contains(event.id) else { return }
             seenNoteIds.insert(event.id)
