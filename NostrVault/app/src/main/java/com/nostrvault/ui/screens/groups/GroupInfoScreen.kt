@@ -128,6 +128,8 @@ fun GroupInfoScreen(
             removeFailure?.let { Text("Not removed: $it", color = ErrorRed, fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp, top = 6.dp)) }
             GroupShareRow(ref, name, viewModel.groups.relayKey(ref.relayUrl))
             if (isAdmin && GroupAdminFrames.isFullAdmin(state?.admins, viewModel.groups.account)) GroupAdminSection(ref, name, info, viewModel, onEdit = onEdit, onDeleted = onLeft)
+            Heading("Notifications")
+            Card { GroupNotificationsRow(ref, viewModel) }
             Spacer(Modifier.size(20.dp))
             Card {
                 if (leaving) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
@@ -221,5 +223,38 @@ private fun People(
         }
         loaded -> Text(if (list == null) hidden else "None", color = SecondaryText)
         else -> CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+    }
+}
+
+/** Group info's Notifications row: the setting in force, and a tap for the choices (GroupMuteMenu). */
+@Composable
+private fun GroupNotificationsRow(ref: GroupRef, viewModel: GroupsViewModel) {
+    val settings by viewModel.muteSettings.collectAsState()
+    // Re-read when a timed mute lapses, so the label goes back to On.
+    val muted by viewModel.muted.collectAsState()
+    var open by remember { mutableStateOf(false) }
+    val now = System.currentTimeMillis() / 1000
+    val label = remember(settings, muted, now / 60) { com.nostrvault.service.groups.GroupMuteRule.label(settings[ref], now) }
+    androidx.compose.foundation.layout.Box {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth().clickable { open = true }.padding(vertical = 4.dp),
+        ) {
+            Icon(
+                if (ref in muted) NostrVaultIcons.NotificationsMuted else NostrVaultIcons.Notifications,
+                contentDescription = null,
+                tint = SecondaryText,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(Modifier.width(10.dp))
+            Text("Notifications", color = PrimaryText, fontSize = 16.sp, modifier = Modifier.weight(1f))
+            Text(label, color = SecondaryText, fontSize = 15.sp)
+        }
+        GroupMuteMenu(
+            expanded = open,
+            current = settings[ref],
+            onPick = { viewModel.mute.set(ref, it) },
+            onDismiss = { open = false },
+        )
     }
 }

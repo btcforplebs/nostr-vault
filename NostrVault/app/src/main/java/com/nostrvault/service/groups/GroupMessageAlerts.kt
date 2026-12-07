@@ -2,11 +2,13 @@ package com.nostrvault.service.groups
 
 import com.nostrvault.data.local.ConfigStore
 import com.nostrvault.data.model.BlockedPeople
+import com.nostrvault.data.model.muteRulesFor
 import com.nostrvault.data.model.groups.GroupMessage
 import com.nostrvault.data.model.groups.GroupRef
 import com.nostrvault.service.InAppBanner
 import com.nostrvault.service.LocalNotificationService
 import com.nostrvault.service.NostrService
+import com.nostrvault.ui.components.NostrMentions
 import com.nostrvault.ui.screens.groups.GroupsViewModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -24,7 +26,9 @@ import javax.inject.Singleton
  * Group messages never pass through this device's relay (GroupService opens
  * its own sockets), so they can't ride its NOTIFY markers the way DMs do:
  * this listens to [GroupService.arrivals] instead. Nothing for the chat on
- * screen, your own messages, someone you blocked, or what was already read.
+ * screen, your own messages, someone you blocked, a muted word, what was
+ * already read, or a group muted here (GroupMute; Mentions only lets a
+ * message that names you through).
  * Apple twin: GroupMessageAlerts (Tal).
  */
 @Singleton
@@ -34,6 +38,7 @@ class GroupMessageAlerts @Inject constructor(
     private val notifications: LocalNotificationService,
     private val configStore: ConfigStore,
     private val nostrService: NostrService,
+    private val mute: GroupMute,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -46,6 +51,10 @@ class GroupMessageAlerts @Inject constructor(
         val npub = nostrService.hexToNpub(groups.account) ?: return
         val blocked = configStore.config.value.blockedFor(npub).mapNotNull { nostrService.npubToHex(it) }.toSet()
         if (BlockedPeople.isBlocked(message.senderPubkey, blocked)) return
+        // Muted words drop a group alert as they do a DM's (Apple parity).
+        if (configStore.config.value.muteRulesFor(npub).hidesText(message.content)) return
+        val mentionsMe = mentions(groups.account, NostrMentions.mentionedPubkeys(message.content))
+        if (!mute.allowsAlert(ref, mentionsMe)) return
         val sender = nostrService.profiles.value[message.senderPubkey]
         val name = GroupsViewModel.displayName(ref, groups.entries.value, groups.states.value)
         notifications.announceGroup(
@@ -72,6 +81,10 @@ class GroupMessageAlerts @Inject constructor(
          */
         fun shouldAlert(ref: GroupRef, message: GroupMessage, open: GroupRef?, mark: Long?): Boolean =
             !message.isFromMe && open != ref && mark != null && message.createdAt > mark
+
+        /** Whether [mentioned] (a message's nostr:npub / nprofile pubkeys) names [account]. */
+        fun mentions(account: String, mentioned: List<String>): Boolean =
+            account.isNotEmpty() && mentioned.any { it.equals(account, ignoreCase = true) }
 
         /** The pill: who wrote, and what, on one line. */
         fun pillText(sender: String, content: String): String =

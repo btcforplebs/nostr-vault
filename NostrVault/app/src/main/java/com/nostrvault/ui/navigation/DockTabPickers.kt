@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 interface DockTabPickersEntryPoint {
     fun groupService(): GroupService
     fun groupUnread(): com.nostrvault.service.groups.GroupUnread
+    fun groupMute(): com.nostrvault.service.groups.GroupMute
     fun trustMapOuterWatch(): TrustMapOuterWatch
     fun feedService(): FeedService
 }
@@ -137,14 +138,20 @@ fun MessagesDockPickerOverlay(
     }
     val groups = remember(entry) { entry.groupService() }
     val readState = remember(entry) { entry.groupUnread() }
+    val mute = remember(entry) { entry.groupMute() }
     val prefs = remember(context) { MessagesTabPrefs(context) }
+    val mutedIds = remember { mutableSetOf<String>() }
     val rows = rowsWhileOpen(MessagesDockPicker.menu) {
         val entries = groups.entries.value
         val states = groups.states.value
         val unread = readState.unread.value
+        // A muted group never shows the red dot here, only a bell-slash.
+        val muted = mute.muted.value
+        mutedIds.clear()
+        muted.forEach { mutedIds += MessagesDockMenu.GROUP_PREFIX + it.canonicalId }
         MessagesDockMenu.items(
             directUnread = directUnread,
-            groups = entries.map { MessagesDockMenu.GroupRow(it.ref, GroupsViewModel.displayName(it, states[it.ref]), it.ref in unread) },
+            groups = entries.map { MessagesDockMenu.GroupRow(it.ref, GroupsViewModel.displayName(it, states[it.ref]), it.ref in unread && it.ref !in muted) },
             showingDirect = onMessagesTab && prefs.tab == MessagesTab.DIRECT,
         )
     }
@@ -152,7 +159,13 @@ fun MessagesDockPickerOverlay(
     DockTabMenuOverlay(
         menu = MessagesDockPicker.menu,
         rows = rows,
-        icon = { id -> if (id == MessagesDockMenu.DIRECT_ID) NostrVaultIcons.Messages else NostrVaultIcons.Groups },
+        icon = { id ->
+            when {
+                id == MessagesDockMenu.DIRECT_ID -> NostrVaultIcons.Messages
+                id in mutedIds -> NostrVaultIcons.NotificationsMuted
+                else -> NostrVaultIcons.Groups
+            }
+        },
         closeLabel = "Close Messages lists",
         onPick = onPick,
         modifier = modifier,

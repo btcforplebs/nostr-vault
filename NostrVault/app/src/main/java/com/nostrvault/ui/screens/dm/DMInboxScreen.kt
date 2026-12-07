@@ -263,6 +263,8 @@ private fun DMInboxList(
     // Read marks live app-wide (GroupUnread): a group read from a notification is read here too,
     // and the chat on screen reads what arrives while it is open.
     val unreadGroups by groups.unread.collectAsState()
+    val mutedGroups by groups.muted.collectAsState()
+    val muteSettings by groups.muteSettings.collectAsState()
     val openGroup: (com.nostrvault.data.model.groups.GroupRef) -> Unit = { ref ->
         groups.markRead(ref)
         onGroupClick(ref)
@@ -321,7 +323,7 @@ private fun DMInboxList(
                     MessagesTabPicker(
                         selected = tab,
                         directUnread = MessagesTabUnread.direct(inbox),
-                        groupsUnread = unreadGroups.isNotEmpty(),
+                        groupsUnread = com.nostrvault.service.groups.GroupUnread.anyAlerting(unreadGroups, mutedGroups),
                         onSelect = ::pick,
                     )
                 },
@@ -365,6 +367,9 @@ private fun DMInboxList(
                                 onFetchProfiles = groups::fetchProfiles,
                                 onGroupClick = openGroup,
                                 unread = unreadGroups,
+                                muted = mutedGroups,
+                                muteSettings = muteSettings,
+                                onSetMute = groups.mute::set,
                             )
                         }
                     }

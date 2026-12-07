@@ -38,12 +38,14 @@ class GroupUnread internal constructor(
     private val loadMarks: (account: String, refs: List<GroupRef>) -> Map<GroupRef, Long>,
     private val saveMarks: (account: String, marks: Map<GroupRef, Long>) -> Unit,
     main: CoroutineDispatcher,
+    /** Groups muted right now (GroupMute): unread in their rows, out of [any]. */
+    private val muted: StateFlow<Set<GroupRef>> = MutableStateFlow(emptySet()),
 ) {
-    @Inject constructor(@ApplicationContext context: Context, groups: GroupService) :
-        this(groups, MessagesTabPrefs(context), Dispatchers.Main.immediate)
+    @Inject constructor(@ApplicationContext context: Context, groups: GroupService, mute: GroupMute) :
+        this(groups, MessagesTabPrefs(context), Dispatchers.Main.immediate, mute.muted)
 
-    private constructor(groups: GroupService, prefs: MessagesTabPrefs, main: CoroutineDispatcher) :
-        this(groups, prefs::marks, prefs::setMarks, main)
+    private constructor(groups: GroupService, prefs: MessagesTabPrefs, main: CoroutineDispatcher, muted: StateFlow<Set<GroupRef>>) :
+        this(groups, prefs::marks, prefs::setMarks, main, muted)
 
     private val scope = CoroutineScope(SupervisorJob() + main)
     private var account: String? = null
@@ -57,7 +59,10 @@ class GroupUnread internal constructor(
     val unread: StateFlow<Set<GroupRef>> = _unread.asStateFlow()
 
     private val _any = MutableStateFlow(false)
-    /** Any group unread: the Messages tab's dot, with DM unread. Changes only when the answer does. */
+    /**
+     * Any group unread that isn't muted: the Messages tab's dot, with DM unread.
+     * Changes only when the answer does.
+     */
     val any: StateFlow<Boolean> = _any.asStateFlow()
 
     private val _open = MutableStateFlow<GroupRef?>(null)
@@ -69,6 +74,7 @@ class GroupUnread internal constructor(
             combine(groups.entries, groups.states, _open) { entries, states, open -> Triple(entries, states, open) }
                 .collect { (entries, states, open) -> refresh(entries, states, open) }
         }
+        scope.launch { muted.collect { publish(groups.entries.value, groups.states.value) } }
     }
 
     /** [ref]'s chat is on screen. */
@@ -109,10 +115,14 @@ class GroupUnread internal constructor(
     private fun publish(entries: List<GroupList10009.Entry>, states: Map<GroupRef, GroupService.GroupState>) {
         val next = MessagesTabUnread.unreadGroups(entries, states, _marks.value)
         if (next != _unread.value) _unread.value = next
-        if (next.isNotEmpty() != _any.value) _any.value = next.isNotEmpty()
+        val any = anyAlerting(next, muted.value)
+        if (any != _any.value) _any.value = any
     }
 
     companion object {
+        /** The Messages dot's group half: an unread group that isn't muted. */
+        fun anyAlerting(unread: Set<GroupRef>, muted: Set<GroupRef>): Boolean = unread.any { it !in muted }
+
         /**
          * The marks one pass sets: a first mark for each loaded group without
          * one, and the open chat moved up to its newest message. Pure, unit tested.
