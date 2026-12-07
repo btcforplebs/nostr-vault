@@ -101,5 +101,7 @@ fun NostrTrackRow(track: NostrTrack, list: List<NostrTrack>, index: Int, profile
         track.duration?.let { secs ->
             Text("%d:%02d".format(secs / 60, secs % 60), color = SecondaryText, fontSize = 12.sp)
         }
+        Spacer(Modifier.width(6.dp))
+        NostrTrackZapButton(track, artist)
     }
 }
