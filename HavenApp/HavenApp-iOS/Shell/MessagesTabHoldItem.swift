@@ -37,7 +37,7 @@ struct MessagesTabHoldItem<Label: View>: View {
         return groups.entries.map { entry in
             .init(ref: entry.ref,
                   name: GroupService.displayName(entry, state: groups.states[entry.ref]),
-                  unread: seen.isUnread(entry.ref, account: groups.account, groups: groups))
+                  unread: seen.isLoudUnread(entry.ref, account: groups.account, groups: groups))
         }
     }
 

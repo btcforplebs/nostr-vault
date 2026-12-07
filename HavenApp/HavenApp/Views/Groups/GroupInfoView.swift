@@ -44,6 +44,8 @@ struct GroupInfoView: View {
                 }
             }
 
+            GroupNotificationsRow(ref: ref, account: groups.account)
+
             GroupShareSection(ref: ref)
 
             GroupVoiceRoomSwitch(ref: ref)

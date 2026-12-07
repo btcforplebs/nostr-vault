@@ -14,6 +14,7 @@ struct GroupInboxSection: View {
     /// Opens Create a group (GroupCreateSheet); nil hides the row.
     var onCreate: (() -> Void)? = nil
     @ObservedObject private var seen = GroupSeenStore.shared
+    @ObservedObject private var mutes = GroupMuteStore.shared
 
     static func tag(_ ref: GroupRef) -> String { "group:" + ref.canonicalId }
     /// The Join row's id, for scrolling the tab to its top.
@@ -47,13 +48,19 @@ struct GroupInboxSection: View {
             }
             ForEach(groups.entries, id: \.ref) { entry in
                 let unread = seen.isUnread(entry.ref, account: groups.account, groups: groups)
+                let muting = mutes.current(entry.ref, account: groups.account)
                 Group {
                     if selectable {
-                        GroupRow(entry: entry, groups: groups, unread: unread).tag(Self.tag(entry.ref))
+                        GroupRow(entry: entry, groups: groups, unread: unread, muting: muting).tag(Self.tag(entry.ref))
                     } else {
                         NavigationLink(destination: GroupChatView(ref: entry.ref)) {
-                            GroupRow(entry: entry, groups: groups, unread: unread)
+                            GroupRow(entry: entry, groups: groups, unread: unread, muting: muting)
                         }
+                    }
+                }
+                .contextMenu {
+                    Section("Notifications") {
+                        GroupMuteMenuItems(ref: entry.ref, account: groups.account)
                     }
                 }
                 .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
@@ -98,7 +105,12 @@ struct GroupRow: View {
     @ObservedObject var groups: GroupService
     /// Someone wrote since you last opened it (`GroupSeenStore`).
     var unread = false
+    /// This group's notification setting (`GroupMuteStore`): a quiet group's
+    /// dot is grey and its name carries a bell-slash (or @ for Mentions only).
+    var muting: GroupMuteRule.Setting = .on
     @EnvironmentObject var nostrService: NostrService
+
+    private var quiet: Bool { GroupMuteRule.isQuiet(muting, now: GroupMuteStore.now) }
 
     private var state: GroupService.GroupState? { groups.states[entry.ref] }
     private var last: GroupMessage? { state?.timeline.messages.last }
@@ -109,7 +121,7 @@ struct GroupRow: View {
                 .overlay(alignment: .topTrailing) {
                     if unread {
                         Circle()
-                            .fill(Color.havenPurple)
+                            .fill(quiet ? Color.secondary : Color.havenPurple)
                             .frame(width: 14, height: 14)
                             .overlay(Circle().stroke(Color.platformSecondaryGroupedBackground, lineWidth: 2))
                             .offset(x: 2, y: -1)
@@ -121,6 +133,12 @@ struct GroupRow: View {
                         .font(.appSystem(size: 15, weight: unread ? .bold : .semibold))
                         .foregroundColor(.primary)
                         .lineLimit(1)
+                    if let symbol = GroupMuteRule.symbol(muting, now: GroupMuteStore.now) {
+                        Image(systemName: symbol)
+                            .font(.appSystem(size: 12, weight: .semibold))
+                            .foregroundColor(.secondary)
+                            .accessibilityLabel(GroupMuteStore.summary(muting))
+                    }
                     Spacer(minLength: 0)
                     if let last {
                         Text(last.timestamp.formatted(.relative(presentation: .numeric)))
