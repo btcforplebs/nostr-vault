@@ -980,12 +980,6 @@ class ProfileViewModel @Inject constructor(
 
     fun quotedNoteFor(identifier: String): FeedNote? = feedService.quotedNoteFor(identifier)
 
-    fun fetchMissingQuotedNotes(identifiers: List<String>) =
-        feedService.fetchMissingQuotedNotes(identifiers)
-
-    fun fetchMissingQuotedProfiles(identifiers: List<String>) =
-        feedService.fetchMissingQuotedProfiles(identifiers)
-
     override fun onCleared() {
         super.onCleared()
         openMark.clear()
