@@ -70,7 +70,7 @@ test("the /g/ CSP: no script, connects to nothing; nginx proxies /g/ to the thre
 test("host'id: the key comes from the relay's NIP-11 (self before pubkey), so the page believes its 39000", async () => {
   const OPERATOR = getPublicKey(stranger)
   const asked = []
-  const nip11 = info => async (url, opts) => { asked.push([url, opts.headers.Accept]); return { ok: true, json: async () => info } }
+  const nip11 = info => async (url, opts) => { asked.push([url, opts.headers.Accept]); return new Response(JSON.stringify(info), { headers: { "content-type": "application/nostr+json" } }) }
   const plain = parseGroupTarget("gang.nostrvault.app%27pals")
   const t = await withRelayKey(plain, nip11({ self: RELAY.toUpperCase(), pubkey: OPERATOR }))
   assert.deepEqual(asked[0], ["https://gang.nostrvault.app", "application/nostr+json"])

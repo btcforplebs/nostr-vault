@@ -6,12 +6,16 @@
 // - every relay has sent its EOSE;
 // - more than half have, plus `graceMs` for the rest to catch up;
 // - `maxWait`.
+// A relay that has sent the filter's `limit` (at most MAX_PER_RELAY) has answered: anything more from it is dropped.
 // `subscribe(url, filter, { onevent, oneose, onclose })` -> { close() } is the pool's, injectable for tests.
 
 export const GRACE_MS = 250
+/** The most events one relay may hand a read when the filter sets no limit (or a bigger one). */
+export const MAX_PER_RELAY = 500
 
 export function relayRead(subscribe, relays, filter, { maxWait = 3500, first = null, graceMs = GRACE_MS } = {}) {
   const urls = [...new Set(relays)]
+  const cap = Math.min(Number.isInteger(filter?.limit) && filter.limit > 0 ? filter.limit : MAX_PER_RELAY, MAX_PER_RELAY)
   return new Promise(resolve => {
     const events = [], subs = []
     let done = false, answered = 0, grace = null
@@ -31,11 +35,17 @@ export function relayRead(subscribe, relays, filter, { maxWait = 3500, first = n
     }
     if (!urls.length) return finish()
     for (const url of urls) {
-      let ended = false
+      let ended = false, got = 0
       const end = () => { if (!ended) { ended = true; answer() } }
       try {
         subs.push(subscribe(url, filter, {
-          onevent: ev => { if (done) return; events.push(ev); if (first?.(ev)) finish() },
+          onevent: ev => {
+            if (done || got >= cap) return
+            got++
+            events.push(ev)
+            if (first?.(ev)) return finish()
+            if (got >= cap) end()
+          },
           oneose: end,
           onclose: end, // a relay that refuses or drops counts as answered with nothing
         }))
