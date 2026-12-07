@@ -11,6 +11,7 @@ import { ArtistZap } from "./ArtistZap.jsx"
 import { AudioComments } from "./AudioComments.jsx"
 import { AudioZap } from "./AudioZap.jsx"
 import { SongShareMenu } from "./SongShareMenu.jsx"
+import { SongZapSplit } from "./SongZapSplit.jsx"
 import { playerTarget } from "./audio-comments.js"
 import { DOWN, Glyph, QUEUE, REPEAT, REPEAT_LABEL, SHUFFLE } from "./PlayerIcons.jsx"
 import { current, cycleRepeat, cycleSpeed, hasNext, next, previous, seek, skip, stop, toggle, toggleShuffle } from "./player.js"
@@ -90,7 +91,9 @@ export function NowPlaying({ state: s, onClose, onOpen, onOpenLive }) {
             : <><button type="button" class={`small ${queue ? "on" : ""}`} onClick={() => setQueue(!queue)} aria-pressed={queue}><Glyph d={QUEUE} size={16} /> Up Next</button>
                 <ArtistZap track={t} />
                 {/* A Nostr song: pay its author and name the song's address (Audio plan B8). */}
-                {t.source?.kind === "nostrTrack" && playerTarget(t) && <AudioZap pubkey={playerTarget(t).author} target={playerTarget(t)} explain name={t.artist} />}
+                {t.source?.kind === "nostrTrack" && playerTarget(t) && (t.splits?.length
+                  ? <SongZapSplit splits={t.splits} address={t.source.id} artist={t.artist} />
+                  : <AudioZap pubkey={playerTarget(t).author} target={playerTarget(t)} explain name={t.artist} />)}
                 {t.source?.kind === "nostrTrack" && <SongShareMenu address={t.source.id} title={t.title} artist={t.artist} onPost={onClose} up label />}
                 {playerTarget(t) && <button type="button" class={`small ${comments ? "on" : ""}`} onClick={() => setComments(!comments)} aria-pressed={comments}>Comments</button>}</>}
         </div>

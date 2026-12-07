@@ -19,6 +19,7 @@ import { authHeader, precheck, refusal, serverUrl, sha256Hex, uploadAuthTemplate
 import { KIND } from "../readers/podcasts/podcast-discovery-index.js"
 import { OWNER_LIST_KINDS } from "../readers/podcasts/podcast-host-claims.js"
 import { podcastKind, podcastValue, showId, episodeId } from "../readers/podcasts/podcast-id.js"
+import { zapSplitTags } from "../readers/zap-splits.js"
 
 /** What the web says where a show with its own key would publish (Tron S5). */
 export const SHOW_KEY_ELSEWHERE = "This show has its own key, which stays on your phone. Publish its episodes from the phone or a box."
@@ -233,7 +234,8 @@ export function ownerListEvents(shows) {
 export const addingShow = (show, current) => lowerUniq([...(current ?? []), show])
 
 /** A song (36787) under the owner's own npub, with the tags our Music tab reads (nostr-music.js parseSong).
- *  song: { d, title, artist?, album?, image?, audio, genres?, notes? } */
+ *  song: { d, title, artist?, album?, image?, audio, genres?, notes?, splits?, splitRelay? }. `splits` ([{ pubkey,
+ *  relay, weight }], readers/zap-splits.js splitsFromDraft) become NIP-57 zap tags: who a zap on the song pays. */
 export function songEvent(s) {
   const [url, ...fallbacks] = s.audio.urls
   const tags = [["d", s.d], ["title", s.title]]
@@ -246,6 +248,7 @@ export function songEvent(s) {
   for (const f of fallbacks) tags.push(["fallback", f])
   if (s.audio.duration > 0) tags.push(["duration", String(s.audio.duration)])
   for (const g of s.genres ?? []) if (g) tags.push(["t", g.toLowerCase()])
+  tags.push(...zapSplitTags(s.splits, s.splitRelay ?? "wss://relay.primal.net"))
   tags.push(["alt", `Song: ${s.title}${s.artist ? ` by ${s.artist}` : ""}`])
   return { kind: SONG_KIND, content: s.notes ?? "", tags }
 }
