@@ -89,7 +89,7 @@ export function NowPlaying({ state: s, onClose, onOpen, onOpenLive }) {
             : <><button type="button" class={`small ${queue ? "on" : ""}`} onClick={() => setQueue(!queue)} aria-pressed={queue}><Glyph d={QUEUE} size={16} /> Up Next</button>
                 <ArtistZap track={t} />
                 {/* A Nostr song: pay its author and name the song's address (Audio plan B8). */}
-                {t.source?.kind === "nostrTrack" && playerTarget(t) && <AudioZap pubkey={playerTarget(t).author} target={playerTarget(t)} />}
+                {t.source?.kind === "nostrTrack" && playerTarget(t) && <AudioZap pubkey={playerTarget(t).author} target={playerTarget(t)} explain name={t.artist} />}
                 {playerTarget(t) && <button type="button" class={`small ${comments ? "on" : ""}`} onClick={() => setComments(!comments)} aria-pressed={comments}>Comments</button>}</>}
         </div>
         {queue && song && <UpNext state={s} />}

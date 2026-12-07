@@ -233,14 +233,15 @@ export function Row({ items }) {
 }
 
 /** Songs; pressing one plays the list from there (or pauses the one playing). */
-export function Tracks({ tracks, numbered = false }) {
+/** `extra(track)`: something beside a row's play button (a Nostr song's Zap, NostrMusicSection). */
+export function Tracks({ tracks, numbered = false, extra = null }) {
   const [s, setS] = useState(playerState)
   useEffect(() => onPlayer(setS), [])
   const now = current(s)
   return <ol class="music-tracks">{tracks.map((t, i) => {
     const on = now?.id === t.id
     return (
-      <li key={t.id} class={on ? "on" : ""}>
+      <li key={t.id} class={`${on ? "on" : ""}${extra ? " has-extra" : ""}`}>
         <button type="button" class="music-track" onClick={() => playList(tracks, i)} aria-label={`${on && s.playing ? "Pause" : "Play"} ${t.title} by ${t.artist}`}>
           {numbered ? <span class="music-num">{on && s.playing ? "▮▮" : i + 1}</span>
             : <span class="music-cover">{t.art ? <img src={t.art} alt="" loading="lazy" referrerpolicy="no-referrer" /> : <div class="music-art small" />}
@@ -249,6 +250,7 @@ export function Tracks({ tracks, numbered = false }) {
           {t.sats > 0 && <span class="music-sats small">⚡ {formatSats(t.sats)}</span>}
           <span class="muted small">{wl.clock(t.duration)}</span>
         </button>
+        {extra?.(t)}
       </li>
     )
   })}</ol>

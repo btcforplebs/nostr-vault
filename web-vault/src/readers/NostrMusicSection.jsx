@@ -1,35 +1,52 @@
 // "From your follows" at the top of the Music tab (Audio plan B3; iPhone NostrMusicSection, Android
 // NostrMusicSection.kt): songs the people you follow posted on Nostr, newest first, eight then Show all. Hidden while
 // there are none. Read once per account and follow set for ten minutes (nostr-music.js followsSongs). Under it, their
-// playlists (kind 34139, nostr-playlists.js): pressing one opens its songs in the playlist's own order.
+// playlists (kind 34139, nostr-playlists.js): pressing one opens its songs in the playlist's own order. Your own songs
+// are in it, and one you publish goes in at once (net/published-events.js) and the next visit reads again. Each row
+// has a Zap, or says the artist can't take zaps (SongRowZap.jsx).
 import { useEffect, useState } from "preact/hooks"
 import { Tracks } from "./MusicScreen.jsx"
-import { followsSongs, songItem, visibleSongs, withoutWavlake } from "./nostr-music.js"
+import { followsSongs, ownMusicRelays, songItem, visibleSongs, withoutWavlake } from "./nostr-music.js"
+import { heldFollows, insertPublished } from "./follows-songs-hold.js"
 import { followsPlaylists, playlistSongs } from "./nostr-playlists.js"
+import { SongRowZap } from "./SongRowZap.jsx"
 import { DEFAULT_RELAYS } from "../net/pool.js"
+import { onPublished } from "../net/published-events.js"
+import { fetchProfiles } from "../net/profiles.js"
 
 const SHORT = 8
-const FRESH_MS = 10 * 60_000
-let held = null // { key, at, songs: Promise, lists: Promise }
 
 export function NostrMusicSection({ ctx, blocked, wavlakeIds }) {
   const follows = ctx.account?.follows ?? []
+  const me = ctx.session?.pubkey ?? null
   const read = ctx.account?.relays?.read?.length ? ctx.account.relays.read : DEFAULT_RELAYS
-  const key = `${ctx.session?.pubkey}|${follows.length}|${follows[0] ?? ""}`
+  const key = `${me}|${follows.length}|${follows[0] ?? ""}`
   const [songs, setSongs] = useState([])
   const [lists, setLists] = useState([])
   const [all, setAll] = useState(false)
   useEffect(() => {
-    if (!follows.length) { setSongs([]); setLists([]); return }
+    if (!follows.length && !me) { setSongs([]); setLists([]); return }
     let live = true
-    if (held?.key !== key || Date.now() - held.at > FRESH_MS) {
-      const args = { vault: ctx.vault, follows, readRelays: read }
-      held = { key, at: Date.now(), songs: followsSongs(args).catch(() => []), lists: followsPlaylists(args).catch(() => []) }
-    }
+    const args = { vault: ctx.vault, follows, readRelays: read }
+    const held = heldFollows(key, () => ({
+      lists: followsPlaylists(args).catch(() => []),
+      songs: followsSongs({ ...args, me, ownRelays: ownMusicRelays(ctx.account?.relays?.write) }).catch(() => []),
+    }))
     held.songs.then(s => live && setSongs(s))
     held.lists.then(l => live && setLists(l))
-    return () => { live = false }
+    const off = onPublished(ev => { insertPublished(ev, key)?.songs.then(s => live && setSongs(s)) })
+    return () => { live = false; off() }
   }, [key])
+  // The artists' profiles in one ask, so each row knows whether its artist takes zaps.
+  const [checked, setChecked] = useState(false)
+  useEffect(() => {
+    const pks = [...new Set(songs.map(s => s.pubkey))]
+    if (!pks.length) return
+    let live = true
+    setChecked(false)
+    fetchProfiles(ctx.vault, pks, read, { save: false }).catch(() => {}).then(() => live && setChecked(true))
+    return () => { live = false }
+  }, [songs])
   const shown = withoutWavlake(visibleSongs(songs, blocked), wavlakeIds)
   const items = shown.map(s => songItem(s))
   const playlists = lists.filter(l => !blocked?.has(l.pubkey))
@@ -40,7 +57,7 @@ export function NostrMusicSection({ ctx, blocked, wavlakeIds }) {
         <h3 class="music-head music-head-row">From your follows
           {items.length > SHORT && <button type="button" class="link small" onClick={() => setAll(!all)}>{all ? "Show less" : `Show all ${items.length}`}</button>}
         </h3>
-        <Tracks tracks={all ? items : items.slice(0, SHORT)} />
+        <Tracks tracks={all ? items : items.slice(0, SHORT)} extra={t => <SongRowZap track={t} checked={checked} />} />
       </section>}
       {playlists.length > 0 && <FollowsPlaylists lists={playlists} songs={songs} relays={read} blocked={blocked} />}
     </>
@@ -77,4 +94,4 @@ function FollowsPlaylists({ lists, songs, relays, blocked }) {
 }
 
 /** For tests: forget the held load. */
-export const forgetFollowsSongs = () => { held = null }
+export { forgetFollowsSongs } from "./follows-songs-hold.js"
