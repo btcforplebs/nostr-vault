@@ -71,6 +71,19 @@ enum ProfilePostsLoadPlan {
         return relays + writeRelaysToAsk(writeRelays ?? [], asked: asked)
     }
 
+    /// "Loading…" can end before every relay has answered: there are posts,
+    /// the relay-list lookup is over, and one of this person's own relays
+    /// has sent everything it has (EOSE). With none of theirs asked, every
+    /// read relay must have answered. The rest keep sending into the open
+    /// subscription; only the spinner stops waiting for them. Measured
+    /// 12-07: a dead or slow relay held it for the full answer timeout (8 s)
+    /// while the posts were on screen within half a second.
+    static func canEndEarly(postsFound: Int, lookupPending: Bool, readPending: Int,
+                            writeAsked: Int, writeFinished: Int) -> Bool {
+        guard postsFound > 0, !lookupPending else { return false }
+        return writeAsked == 0 ? readPending == 0 : writeFinished > 0
+    }
+
     /// One spelling per relay, so "wss://x/" and "wss://X" count once.
     static func relayKey(_ url: String) -> String {
         url.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "/ "))

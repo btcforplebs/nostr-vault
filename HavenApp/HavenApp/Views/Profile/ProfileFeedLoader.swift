@@ -107,6 +107,11 @@ final class ProfileFeedLoader: ObservableObject {
     /// first: the phone's own relay always answers first, and for someone
     /// else it usually has nothing.
     var openingPending = Set<Int>()
+    /// Which of the opening load's relays are this person's own (their
+    /// write relays, or the fallback relays standing in), as indices into
+    /// `profileClients`, and how many of them have sent EOSE.
+    var openingWriteRelays = Set<Int>()
+    var openingWriteFinished = 0
     /// The opening load came back empty once and was tried again. Cleared
     /// when the page goes away or is refreshed.
     var retriedEmptyLoad = false
