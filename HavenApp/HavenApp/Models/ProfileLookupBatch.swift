@@ -16,6 +16,23 @@ enum ProfileLookupBatch {
         return stride(from: 0, to: pubkeys.count, by: size).map { Array(pubkeys[$0..<min($0 + size, pubkeys.count)]) }
     }
 
+    enum FlushTiming: Equatable {
+        /// Send the queued lookups now.
+        case now
+        /// Let the batch timer send them with whatever else queues up.
+        case nextTick
+        /// The UI is hidden: hold them until it comes back.
+        case whenForeground
+    }
+
+    /// When queued profile lookups go out. A profile on screen (`immediate`)
+    /// goes now; background lookups (feed authors, mentions) share the
+    /// batch tick so they ride one REQ. Nothing goes out while hidden.
+    static func flushTiming(immediate: Bool, paused: Bool) -> FlushTiming {
+        if paused { return .whenForeground }
+        return immediate ? .now : .nextTick
+    }
+
     enum SocketState { case disconnected, connecting, connected, error }
 
     /// Tells a socket closing from a socket not yet opened. A new

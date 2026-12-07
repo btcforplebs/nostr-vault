@@ -44,4 +44,32 @@ final class ProfileLookupBatchTests: XCTestCase {
         let bridge = try String(contentsOf: services.appendingPathComponent("WebSocketClient+LookupConnection.swift"), encoding: .utf8)
         XCTAssertTrue(bridge.contains("watch.isClosed(state.lookupState)"))
     }
+
+    // MARK: - When lookups go out (profile load fix 5)
+
+    func testAnOpenProfileLooksUpAtOnce() {
+        XCTAssertEqual(ProfileLookupBatch.flushTiming(immediate: true, paused: false), .now)
+    }
+
+    func testBackgroundLookupsShareTheTick() {
+        XCTAssertEqual(ProfileLookupBatch.flushTiming(immediate: false, paused: false), .nextTick)
+    }
+
+    func testNothingGoesOutWhileHidden() {
+        XCTAssertEqual(ProfileLookupBatch.flushTiming(immediate: true, paused: true), .whenForeground)
+        XCTAssertEqual(ProfileLookupBatch.flushTiming(immediate: false, paused: true), .whenForeground)
+    }
+
+    /// The header of a profile opened for the first time waited for the 2 s
+    /// batch tick: opening and refreshing a profile must ask at once.
+    func testProfileOpenAsksImmediately() throws {
+        let app = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("HavenApp")
+        let loading = try String(contentsOf: app.appendingPathComponent("Views/Profile/ProfileFeedLoader+Loading.swift"), encoding: .utf8)
+        XCTAssertTrue(loading.contains("fetchMissingProfiles(for: [pubkey], immediate: true)"))
+        XCTAssertTrue(loading.contains("fetchMissingProfiles(for: [pubkey], force: true, immediate: true)"))
+        let profiles = try String(contentsOf: app.appendingPathComponent("Services/Nostr/NostrService+Profiles.swift"), encoding: .utf8)
+        XCTAssertTrue(profiles.contains("case .now:\n            flushMetadataRequests()"))
+    }
 }

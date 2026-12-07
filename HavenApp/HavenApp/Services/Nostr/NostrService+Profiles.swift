@@ -145,7 +145,11 @@ extension NostrService {
         }
     }
 
-    func fetchMissingProfiles(for pubkeys: [String], force: Bool = false) {
+    /// `immediate`: someone is looking at this profile now (it just opened),
+    /// so the lookup goes out at once instead of on the next batch tick, up
+    /// to `profileFlushInterval` (2 s) later. The header of a profile opened
+    /// for the first time waited for that tick (12-07 measure).
+    func fetchMissingProfiles(for pubkeys: [String], force: Bool = false, immediate: Bool = false) {
         let missing = pubkeys.filter { (force || profiles[$0] == nil) && !profilesInFlight.contains($0) }
         guard !missing.isEmpty else { return }
 
@@ -154,8 +158,13 @@ extension NostrService {
             profileFetchQueue.insert(pubkey)
         }
 
-        if profileFlushCancellable == nil && !profileFetchPaused {
-            setupMetadataFlusher()
+        switch ProfileLookupBatch.flushTiming(immediate: immediate, paused: profileFetchPaused) {
+        case .now:
+            flushMetadataRequests()
+        case .nextTick:
+            if profileFlushCancellable == nil { setupMetadataFlusher() }
+        case .whenForeground:
+            break
         }
     }
 
