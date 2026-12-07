@@ -327,6 +327,8 @@ class ProfileViewModel @Inject constructor(
 
     /** A stream is open to page on (see [canPageOlder]). */
     private val _streamOpen = MutableStateFlow(false)
+    /** Marks this profile open, so its header skips the emit debounce (fix 7). */
+    private val openMark = nostrService.openProfiles.Mark()
     // Declared before init: loadProfile() can reach startStream() before its
     // first suspension, while the constructor is still running.
 
@@ -462,6 +464,7 @@ class ProfileViewModel @Inject constructor(
     private fun loadProfile() {
         val pk = _pubkey.value
         if (pk.isEmpty()) return
+        openMark.set(pk)
 
         viewModelScope.launch {
             _isLoading.value = true
@@ -985,6 +988,7 @@ class ProfileViewModel @Inject constructor(
 
     override fun onCleared() {
         super.onCleared()
+        openMark.clear()
         stream?.close()
         stream = null
     }

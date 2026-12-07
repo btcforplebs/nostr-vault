@@ -275,6 +275,8 @@ class NostrService @Inject constructor(
     internal val pendingProfiles = HashMap<String, FeedProfile>()
     internal val pendingProfileNotify = HashSet<String>()
     internal var profileEmitJob: Job? = null
+    /** Profiles on screen; their kind 0 is shown without the emit debounce. */
+    val openProfiles = OpenProfiles()
     internal val profileEmitLock = ReentrantLock()
 
     // ── Profile update coalescing ─────────────────────────────────────
