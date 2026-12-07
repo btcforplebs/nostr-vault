@@ -8,6 +8,8 @@ struct LinkPreviewMetadata: Codable, Equatable {
     let description: String?
     let imageURL: URL?
     let siteName: String?
+    /// The channel, for a YouTube video.
+    var author: String? = nil
 }
 
 // MARK: - LinkPreviewService
@@ -101,6 +103,8 @@ class LinkPreviewService {
 
     /// Fetches OpenGraph metadata for a URL. Returns cached data when available.
     func fetchMetadata(for url: URL) async -> LinkPreviewMetadata? {
+        // Off in Privacy: no request of any kind. Private hosts: never.
+        guard LinkPreviewSettings.isEnabled, PrivateHostGuard.allows(url) else { return nil }
         let key = url.absoluteString as NSString
 
         // 1. Memory cache
@@ -131,12 +135,13 @@ class LinkPreviewService {
                     return
                 }
 
-                let metadata = await self.fetchOGMetadata(for: url)
+                let (metadata, keep) = await self.fetch(url)
 
-                // Cache the result
+                // Cache the result. A YouTube card built without its title
+                // stays in memory only, so the next launch asks again.
                 self.memoryCache.setObject(Box(metadata), forKey: key)
                 if let metadata = metadata {
-                    self.saveToDisk(metadata, for: url)
+                    if keep { self.saveToDisk(metadata, for: url) }
                 } else {
                     self.markURLFailed(url.absoluteString)
                 }
@@ -152,7 +157,41 @@ class LinkPreviewService {
         }
     }
 
-    // MARK: - OG Fetching
+    // MARK: - Fetching
+
+    /// The preview, and whether it is complete enough to keep on disk.
+    private func fetch(_ url: URL) async -> (LinkPreviewMetadata?, Bool) {
+        if let videoId = YouTubeLink.videoId(from: url) {
+            return await fetchYouTube(url, videoId: videoId)
+        }
+        guard let host = url.host, PrivateHostGuard.resolvesPublic(host) else { return (nil, false) }
+        let metadata = await fetchOGMetadata(for: url)
+        return (metadata, true)
+    }
+
+    /// The thumbnail comes from the video ID with no lookup; the title and
+    /// channel from YouTube's oEmbed JSON, sent with no cookies or referrer.
+    /// If that fails the card keeps the thumbnail, titled "YouTube".
+    private func fetchYouTube(_ url: URL, videoId: String) async -> (LinkPreviewMetadata?, Bool) {
+        var request = URLRequest(url: YouTubeLink.oEmbedURL(videoId: videoId))
+        request.timeoutInterval = 10
+        request.httpShouldHandleCookies = false
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        var parsed: (title: String, author: String?)?
+        if let (data, response) = try? await MediaSessionService.shared.session.data(for: request, delegate: RedirectGuard.shared),
+           let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) {
+            parsed = YouTubeLink.parseOEmbed(data)
+        }
+        let metadata = LinkPreviewMetadata(
+            url: url,
+            title: parsed?.title ?? "YouTube",
+            description: nil,
+            imageURL: YouTubeLink.thumbnailURL(videoId: videoId),
+            siteName: "YouTube",
+            author: parsed?.author
+        )
+        return (metadata, parsed != nil)
+    }
 
     private func fetchOGMetadata(for url: URL) async -> LinkPreviewMetadata? {
         var request = URLRequest(url: url)
@@ -162,7 +201,7 @@ class LinkPreviewService {
         request.setValue("text/html", forHTTPHeaderField: "Accept")
 
         do {
-            let (data, response) = try await MediaSessionService.shared.session.data(for: request)
+            let (data, response) = try await MediaSessionService.shared.session.data(for: request, delegate: RedirectGuard.shared)
 
             // Only parse HTML responses
             guard let httpResponse = response as? HTTPURLResponse,
@@ -181,7 +220,15 @@ class LinkPreviewService {
                 return nil
             }
 
-            return parseOGTags(from: html, sourceURL: url)
+            guard let parsed = parseOGTags(from: html, sourceURL: url) else { return nil }
+            // The page picks the image URL, so it gets the same host check
+            // before the card loads it.
+            guard let image = parsed.imageURL else { return parsed }
+            if PrivateHostGuard.allows(image), let host = image.host, PrivateHostGuard.resolvesPublic(host) {
+                return parsed
+            }
+            return LinkPreviewMetadata(url: parsed.url, title: parsed.title, description: parsed.description,
+                                       imageURL: nil, siteName: parsed.siteName)
         } catch {
             return nil
         }
@@ -279,5 +326,23 @@ class LinkPreviewService {
         let path = cacheFilePath(for: url)
         guard let data = try? JSONEncoder().encode(metadata) else { return }
         try? data.write(to: path, options: .atomic)
+    }
+}
+
+/// Refuses a redirect to a host a preview may not contact, so a public page
+/// cannot bounce the request onto the LAN or the app's own relay.
+private final class RedirectGuard: NSObject, URLSessionTaskDelegate {
+    static let shared = RedirectGuard()
+
+    func urlSession(_ session: URLSession, task: URLSessionTask,
+                    willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest,
+                    completionHandler: @escaping (URLRequest?) -> Void) {
+        guard let url = request.url, PrivateHostGuard.allows(url),
+              let host = url.host, PrivateHostGuard.resolvesPublic(host) else {
+            completionHandler(nil)
+            return
+        }
+        completionHandler(request)
     }
 }

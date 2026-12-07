@@ -7,15 +7,17 @@ import SwiftUI
 struct PrivacySettingsView: View {
     @EnvironmentObject var configService: ConfigService
     @AppStorage(InAppBrowser.openLinksKey) private var openLinksInApp = true
+    @AppStorage(LinkPreviewSettings.enabledKey) private var loadLinkPreviews = true
 
     var body: some View {
         Form {
             Section {
                 Toggle("Open Links in Nostr Vault", isOn: $openLinksInApp)
+                Toggle("Load Link Previews", isOn: $loadLinkPreviews)
             } header: {
                 Text("Links")
             } footer: {
-                Text("On, web links open in Nostr Vault's own browser, which keeps nothing after you close it. Off, they open in your default browser. .fips sites always open in Nostr Vault, over the mesh, so their address never goes to the internet.")
+                Text("On, web links open in Nostr Vault's own browser, which keeps nothing after you close it. Off, they open in your default browser. .fips sites always open in Nostr Vault, over the mesh, so their address never goes to the internet.\n\nPreviews are fetched by this device from the linked site. That site sees your IP address. Off, links show only their domain and nothing is fetched.")
             }
 
             Section {
