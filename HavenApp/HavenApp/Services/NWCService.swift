@@ -12,10 +12,19 @@ struct NWCService {
         case noPreimage
         /// `pay_invoice` reached the wallet's relay but no reply came in `ZapWait.reply`.
         case sentNoReply
+        /// pay_invoice answered with a NIP-47 error. Only a code in `NWCReply.refusedCodes`
+        /// proves nothing was paid; any other (or none) may still settle.
+        case walletError(code: String?, message: String)
 
         /// The request is out and the wallet may still pay: wait for the receipt, don't call it
         /// failed. A reply without a preimage counts too (some wallets and Cashu mints send none).
-        var mayStillSettle: Bool { self == .sentNoReply || self == .noPreimage }
+        var mayStillSettle: Bool {
+            switch self {
+            case .sentNoReply, .noPreimage: return true
+            case .walletError(let code, _): return !NWCReply.paymentRefused(code: code)
+            default: return false
+            }
+        }
 
         var errorDescription: String? {
             switch self {
@@ -26,6 +35,10 @@ struct NWCService {
             case .responseDecodeError: return "Wallet returned an unexpected response format"
             case .noPreimage: return "The wallet didn't confirm the payment"
             case .sentNoReply: return "Sent to your wallet. It hasn't answered yet, so it may still pay."
+            case .walletError(let code, let message):
+                return NWCReply.paymentRefused(code: code)
+                    ? message
+                    : "Your wallet said: \(message). It may still pay, so check History before sending again."
             }
         }
     }
