@@ -73,6 +73,10 @@ fun PrivacySettingsScreen(
 
             Spacer(Modifier.height(20.dp))
 
+            LinkPreviewsSection()
+
+            Spacer(Modifier.height(20.dp))
+
             PodcastShareSettingsSection()
 
             Spacer(Modifier.height(32.dp))
@@ -95,5 +99,18 @@ private fun OpenLinksSection() {
     Caption(
         "On, web links open in Nostr Vault's own browser, which keeps nothing after you close it. Off, they open in " +
             "your default browser. .fips sites always open in Nostr Vault, over the mesh, so their address never goes to the internet.",
+    )
+}
+
+/** Link previews: whether link cards fetch anything (iOS PrivacySettingsView / web settings, same switch). */
+@Composable
+private fun LinkPreviewsSection() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val on = com.nostrvault.util.LinkPreviewPrefs.loads(context)
+    SectionLabel("Link Previews")
+    ToggleRow("Load Link Previews", on, { com.nostrvault.util.LinkPreviewPrefs.setLoads(context, it) })
+    Caption(
+        "Previews are fetched by this device from the linked site. That site sees your IP address. " +
+            "Off, a link shows only its domain and nothing is fetched.",
     )
 }
