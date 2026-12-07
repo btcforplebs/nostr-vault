@@ -337,6 +337,11 @@ class ProfileViewModel @Inject constructor(
             shop.load(_pubkey.value)
             loadExtras(_pubkey.value)
         }
+        // Quoted notes, their authors and mentioned people for the list (fix 6).
+        viewModelScope.launch {
+            ProfileQuoteAsks.collect(filteredNotes, feedService.quotedNotes, { nostrService.profiles.value },
+                askNotes = { feedService.fetchMissingQuotedNotes(it) }, askPeople = { nostrService.fetchMissingProfiles(it) })
+        }
         // Follow / Unfollow reads the real list, as iOS does: a tap queued
         // until the list loads, or a publish rolled back, shows as it is.
         viewModelScope.launch {
@@ -984,12 +989,3 @@ class ProfileViewModel @Inject constructor(
         stream = null
     }
 }
-
-/** A repost on this profile: a kind 6, resolved to its original or still bare. */
-internal val FeedNote.isProfileRepost: Boolean get() = kind == 6 || repostedBy != null
-
-/**
- * This person's own pictures and video, from posts and replies alike. A
- * repost's media is someone else's, so it stays out.
- */
-internal val FeedNote.isProfileMedia: Boolean get() = mediaURLs.isNotEmpty() && !isProfileRepost
