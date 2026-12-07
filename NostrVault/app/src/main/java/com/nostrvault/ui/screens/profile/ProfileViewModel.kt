@@ -15,6 +15,7 @@ import com.nostrvault.service.NostrService
 import com.nostrvault.service.fetchOpenedProfile
 import com.nostrvault.service.ZapSendService
 import com.nostrvault.service.lookupRelayList
+import com.nostrvault.service.firstDistinctRelays
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Dispatchers
@@ -171,7 +172,7 @@ class ProfileViewModel @Inject constructor(
         outboxWatch?.cancel()
         outboxWatch = viewModelScope.launch {
             withTimeoutOrNull(OUTBOX_WAIT_MS) {
-                nostrService.outboxRelays.map { it[pubkey].orEmpty().take(3) }.distinctUntilChanged()
+                nostrService.outboxRelays.map { it[pubkey].orEmpty().firstDistinctRelays() }.distinctUntilChanged()
                     .collect { extras.addRelays(pubkey, it) }
             }
         }
@@ -646,14 +647,14 @@ class ProfileViewModel @Inject constructor(
      * the outbox if it turns up late.
      */
     private fun askOutboxWhenKnown(pk: String, s: NostrService.ProfileStream, load: ProfileFirstLoad) {
-        val listed = { nostrService.outboxRelays.mapNotNull { it[pk]?.take(3)?.takeIf(List<String>::isNotEmpty) } }
+        val listed = { nostrService.outboxRelays.mapNotNull { it[pk]?.firstDistinctRelays()?.takeIf(List<String>::isNotEmpty) } }
         viewModelScope.launch {
-            val cached = nostrService.outboxRelays.value[pk].orEmpty().take(3)
+            val cached = nostrService.outboxRelays.value[pk].orEmpty().firstDistinctRelays()
             val outbox = cached.ifEmpty {
                 // The fallback relays beside the lookup, not 6 s after it; a retry skips a list known missing.
                 s.addRelays(ProfileFirstLoad.FALLBACK_RELAYS)
                 if (listMissingFor == pk) emptyList()
-                else awaitProfileOutbox(listed(), { nostrService.lookupRelayList(pk) }, { nostrService.outboxRelays.value[pk].orEmpty().take(3) })
+                else awaitProfileOutbox(listed(), { nostrService.lookupRelayList(pk) }, { nostrService.outboxRelays.value[pk].orEmpty().firstDistinctRelays() })
             }
             if (outbox.isEmpty()) listMissingFor = pk
             if (stream !== s) return@launch

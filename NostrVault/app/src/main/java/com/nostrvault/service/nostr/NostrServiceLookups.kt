@@ -183,8 +183,8 @@ internal const val RELAY_LIST_BATCH_MS = 50L
             // NIP-65 outbox model: we're fetching events FROM this user, so query
             // their write/outbox relays (where they actually publish), not their
             // read/inbox relays (where others send things TO them).
-            _outboxRelays.value[pubkey]?.let { addAll(it.take(3)) }
-        }.distinct().take(6)
+            _outboxRelays.value[pubkey]?.let { addAll(it.firstDistinctRelays()) }
+        }.firstDistinctRelays(6)
     }
 
     /**
