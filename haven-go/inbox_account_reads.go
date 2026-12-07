@@ -104,8 +104,11 @@ func scopeInboxQuery(query func(context.Context, nostr.Filter) (chan *nostr.Even
 
 // wireInboxReads gives the inbox relay its reads: queries (plain and NIP-50
 // search) and counts with blocked people hidden (search.go), each read
-// narrowed to its accounts, and brought-over accounts hidden.
+// narrowed to its accounts, unscoped reads gated (relay_read_gates.go), and
+// brought-over accounts hidden.
 func wireInboxReads(rl *khatru.Relay, db DBBackend) {
+	rl.RejectFilter = append(rl.RejectFilter, inboxUnscopedReadGate)
+	rl.RejectCountFilter = append(rl.RejectCountFilter, inboxUnscopedReadGate)
 	enableSearch(rl, db)
 	for i, q := range rl.QueryEvents {
 		rl.QueryEvents[i] = scopeInboxQuery(q)

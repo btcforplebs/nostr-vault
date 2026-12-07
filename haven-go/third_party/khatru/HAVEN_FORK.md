@@ -31,3 +31,12 @@ Changes from upstream are listed below. Keep every other file byte-identical to 
 - `handlers.go`: a REQ refused part-way (one of its filters rejected) also removes the listeners its
   earlier filters opened. Upstream kept them: the client got CLOSED and sends no CLOSE, so they held
   places under `ReqCaps` until it reconnected (Tron, #1963).
+- `nip86.go`: a management request with no `Authorization: Nostr …` header is refused before its body
+  is read, and the body is read through `http.MaxBytesReader` (64 KiB). A missing `u` tag is refused
+  instead of panicking on `uTag[1]`.
+- `websocket.go`, `handlers.go`: every write gets a `WriteWait` deadline, and a failed write closes the
+  connection. Upstream never used `WriteWait`, so a client that stopped reading blocked writes to it
+  forever, and through `notifyListeners` the publisher's `OK`. Only the pong that answers the relay's
+  own ping extends the read deadline; unasked pongs no longer keep a connection alive.
+- `helpers.go`: `GetIPFromRequest` believes `X-Forwarded-For` only from a loopback peer (a proxy on
+  this machine). From anyone else it is client-written and picked the rate-limit bucket.

@@ -8,7 +8,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
-	"text/template"
+	"html/template"
 	"time"
 
 	"github.com/fiatjaf/khatru"
@@ -817,9 +817,8 @@ func initRelays(ctx context.Context) error {
 		)),
 	)
 
-	// Natively the bind address is the read policy. Builds without one add
-	// theirs here (the browser build: wasm_entry.go).
-	feedRelay.RejectFilter = append(feedRelay.RejectFilter, feedReadPolicy...)
+	// LAN peers sign in; builds add theirs (browser: wasm_entry.go).
+	wireFeedReadPolicy(feedRelay) // REQ and COUNT (relay_read_gates.go)
 
 	feedRelay.StoreEvent = append(feedRelay.StoreEvent, feedDB.SaveEvent)
 	// Queries (plain and NIP-50 search) and counts; see search.go.
