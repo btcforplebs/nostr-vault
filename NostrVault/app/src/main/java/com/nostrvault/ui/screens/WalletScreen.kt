@@ -25,7 +25,7 @@ import com.nostrvault.service.LNURLPayResponse
 import com.nostrvault.service.LNURLService
 import com.nostrvault.service.LNURLWithdrawResponse
 import com.nostrvault.service.NWCService
-import com.nostrvault.service.NWCTimeoutException
+import com.nostrvault.service.NWCException
 import com.nostrvault.service.NWCWalletException
 import com.nostrvault.service.NostrService
 import com.nostrvault.service.NwcBackupService
@@ -274,13 +274,14 @@ class WalletViewModel @Inject constructor(
                 }
                 try {
                     nwcService.payInvoice(invoice)
-                } catch (e: NWCTimeoutException) {
+                } catch (e: NWCException) {
+                    if (!NWCService.mayStillSettle(e)) throw e
                     // The request reached the relay and the wallet may be paying
                     // right now. Retrying would fetch a NEW invoice from the
                     // service and pay twice, so clear the form instead of
                     // leaving Send one tap away.
                     unconfirmed = true
-                    _error.value = "Your wallet didn't confirm in time. The payment may still go " +
+                    _error.value = "Your wallet didn't confirm the payment. It may still go " +
                         "through, so check History before sending again."
                     onSent()
                     return@launch
