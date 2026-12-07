@@ -560,6 +560,8 @@ class NostrService @Inject constructor(
          * answers reports one too, so the page always learns every relay is done.
          */
         var onEose: ((String, String) -> Unit)? = null
+        /** A first-page relay's socket was refused or dropped (relay URL); it is retried. */
+        var onRelayFailed: ((String) -> Unit)? = null
 
         /** Relay keys this stream has asked, so [addRelays] opens only new ones. */
         private val asked = java.util.Collections.synchronizedSet(mutableSetOf<String>())
@@ -577,7 +579,7 @@ class NostrService @Inject constructor(
                 relays.add(relayUrl)
                 // Sent again on a new socket whenever the old one drops.
                 jobs.add(scope.launch {
-                    lookupPool.stream(relayUrl, initialSubId, initialFilters(relayUrl)) { msg -> handleMessage(msg, relayUrl) }
+                    lookupPool.stream(relayUrl, initialSubId, initialFilters(relayUrl), onDrop = { onRelayFailed?.invoke(relayUrl) }) { msg -> handleMessage(msg, relayUrl) }
                 })
             }
         }
