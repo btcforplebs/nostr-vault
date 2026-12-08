@@ -111,18 +111,21 @@ struct GroupVoiceRoomView: View {
     private func person(_ pubkey: String) -> some View {
         let me = pubkey == groups.account
         let talking = session.speaking.contains(pubkey)
+        let micOff = session.isMicOff(pubkey, me: groups.account)
         let name = me ? "You" : groups.memberName(pubkey, profiles: nostrService.profiles)
         return VStack(spacing: 6) {
             AvatarView(url: nostrService.profiles[pubkey]?.pictureURL, pubkey: pubkey, size: 64)
                 .clipShape(Circle())
                 .overlay(Circle().stroke(Color.green, lineWidth: talking ? 3 : 0).padding(-3))
                 .overlay(alignment: .bottomTrailing) {
-                    if me && session.muted {
+                    // Everyone's microphone, like Android's tiles: ours red
+                    // (it's the switch below), others quieter.
+                    if micOff {
                         Image(systemName: "mic.slash.fill")
                             .font(.appSystem(size: 11, weight: .bold))
-                            .foregroundColor(.white)
                             .padding(5)
-                            .background(Circle().fill(Color.red))
+                            .foregroundColor(me ? .white : .secondary)
+                            .background(Circle().fill(me ? Color.red : Color.platformSecondaryGroupedBackground))
                     }
                 }
                 .animation(.easeOut(duration: 0.15), value: talking)
@@ -131,7 +134,7 @@ struct GroupVoiceRoomView: View {
                 .lineLimit(1)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(name + (talking ? ", talking" : "") + (me && session.muted ? ", muted" : ""))
+        .accessibilityLabel(name + (talking ? ", talking" : "") + (micOff ? ", muted" : ""))
     }
 
     private var controls: some View {
