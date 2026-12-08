@@ -117,10 +117,7 @@ struct FeedMediaView: View {
             landscapeMaxHeight: maxHeight,
             portraitMaxHeight: portraitMaxHeight
         )
-        .frame(maxWidth: fitsThumbnail ? nil : .infinity)
-        .mediaFrame(isThumbnail: isThumbnail)
-        .onTapGestureIfSome(openViewer)
-        .mediaZoomSource(url, namespace: onTap == nil ? nil : zoomNamespace)
+        .pictureFrame(self)
     }
 
     private var videoView: some View {
@@ -197,10 +194,28 @@ struct FeedMediaView: View {
             landscapeMaxHeight: maxHeight,
             portraitMaxHeight: portraitMaxHeight
         )
-        .frame(maxWidth: fitsThumbnail ? nil : .infinity)
-        .mediaFrame(isThumbnail: isThumbnail)
-        .onTapGestureIfSome(openViewer)
-        .mediaZoomSource(url, namespace: onTap == nil ? nil : zoomNamespace)
+        .pictureFrame(self)
+    }
+
+    /// Frames a photo or GIF and gives it its tap. In a post the tap and the
+    /// zoom source sit on the picture itself, not on the full-width box: the
+    /// empty space beside a tall photo is the post, and a tap there opens the
+    /// thread like the text does (Logen 12-08). Thumbnails keep their tile.
+    @ViewBuilder
+    fileprivate func framePicture<V: View>(_ picture: V) -> some View {
+        if isThumbnail {
+            picture
+                .frame(maxWidth: fitsThumbnail ? nil : .infinity)
+                .mediaFrame(isThumbnail: true)
+                .onTapGestureIfSome(openViewer)
+                .mediaZoomSource(url, namespace: onTap == nil ? nil : zoomNamespace)
+        } else {
+            picture
+                .mediaFrame(isThumbnail: false)
+                .onTapGestureIfSome(openViewer)
+                .mediaZoomSource(url, namespace: onTap == nil ? nil : zoomNamespace)
+                .frame(maxWidth: .infinity)
+        }
     }
 
     /// The tap, telling the viewer which note the photo is from.
@@ -862,6 +877,10 @@ struct FeedAudioCard: View {
 }
 
 private extension View {
+    func pictureFrame(_ media: FeedMediaView) -> some View {
+        media.framePicture(self)
+    }
+
     /// Full-size media in a post runs square to its edges, with no rounded
     /// frame, border or grey box (Logen: screen room). Grid and one-line
     /// thumbnails keep their rounded tile.
