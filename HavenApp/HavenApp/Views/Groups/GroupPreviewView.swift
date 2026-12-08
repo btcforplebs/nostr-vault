@@ -136,7 +136,10 @@ struct GroupPreviewView: View {
         }
         if let members = state?.members {
             Label(members.count == 1 ? "1 member" : "\(members.count) members", systemImage: "person.2")
-        } else if state?.metadataLoaded == true {
+        }
+        if !isMember {
+            GroupMemberWebWarning(members: state?.members?.map(\.pubkey), loaded: state?.metadataLoaded == true)
+        } else if state?.members == nil, state?.metadataLoaded == true {
             Label("Members hidden by the relay", systemImage: "person.2").foregroundColor(.secondary)
         }
         if !follows.isEmpty { followsRow }
