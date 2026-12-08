@@ -549,8 +549,8 @@ extension FeedView {
         #endif
     }
 
-    /// The post button writes what the feed shows: a diVine in diVines, an
-    /// article in Articles, a recipe in Recipes, a listing in Marketplace,
+    /// The post button writes what the feed shows: an article in
+    /// Articles, a recipe in Recipes, a listing in Marketplace,
     /// a note everywhere else.
     private func openComposer() {
         if let composer = ModeComposer(feedMode: feedService.feedMode) {

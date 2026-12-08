@@ -13,7 +13,7 @@ final class FeedTopBarTests: XCTestCase {
     /// bar's 16 pt margin plus room for the glass.
     private let edgeSlack: CGFloat = 28
 
-    /// Every feed type but diVines (Reels has no filter pill to place).
+    /// Every feed type.
     /// TOPBAR_FEEDS (comma separated) checks a few instead.
     private let feeds = ProcessInfo.processInfo.environment["TOPBAR_FEEDS"]?.split(separator: ",").map(String.init) ?? ["Following", "Discover", "Global", "Hashtags", "Popular", "Catch Up", "Underrated",
                          "Media", "Articles", "Recipes", "Marketplace", "Live", "Polls", "Music"]

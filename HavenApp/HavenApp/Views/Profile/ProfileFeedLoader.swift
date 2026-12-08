@@ -271,7 +271,7 @@ final class ProfileFeedLoader: ObservableObject {
         case .reposts: return buckets.reposts
         case .tagged:
             return showsOutsideTagged && ConfigService.shared.config.showsOutsideUnderPosts ? taggedOpen : buckets.tagged
-        case .shop, .articles, .divines, .music: return []
+        case .shop, .articles, .music: return []
         }
     }
 

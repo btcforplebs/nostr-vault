@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// A profile's tabs. The five every profile has come first; the ones that only
-/// show once this person's articles, diVines, music or listings arrive go after
+/// show once this person's articles, music or listings arrive go after
 /// them, so a late tab never pushes an earlier one along.
 enum ProfileSection: String, CaseIterable, Identifiable {
     case notes = "Notes"
@@ -10,7 +10,6 @@ enum ProfileSection: String, CaseIterable, Identifiable {
     case reposts = "Reposts"
     case tagged = "Tagged"
     case articles = "Articles"
-    case divines = "diVines"
     case music = "Music"
     case shop = "Shop"
     var id: String { rawValue }
@@ -25,7 +24,6 @@ enum ProfileSection: String, CaseIterable, Identifiable {
         case .replies: return "arrowshape.turn.up.left"
         case .reposts: return "arrow.2.squarepath"
         case .articles: return FeedMode.articles.symbolName
-        case .divines: return FeedMode.reels.symbolName
         case .music: return FeedMode.music.symbolName
         case .tagged: return "at"
         case .shop: return FeedMode.marketplace.symbolName
