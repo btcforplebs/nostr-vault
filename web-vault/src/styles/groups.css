@@ -45,6 +45,7 @@
 .group-preview { margin-top: 12px; }
 .group-preview > button { min-height: 44px; font-weight: 600; }
 .group-preview-members { margin: 0; color: var(--text-2); }
+.group-preview-web-warning { margin: 0; color: var(--warn, #e67326); }
 .group-preview-follows { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--text-2); }
 .group-preview-faces { display: inline-flex; }
 .group-preview-faces > * + * { margin-left: -8px; }
