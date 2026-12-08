@@ -303,7 +303,8 @@ extension FeedView {
                     holdThreadLine(id, at: y, proxy: proxy)
                     glideToLandingLine(id, proxy: proxy) { [threadLineTops] in threadLineTops.justOpened == id }
                 }
-            }
+            },
+            isOLED: input.isOLED
         ))
         .equatable()
     }

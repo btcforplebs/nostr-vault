@@ -1,6 +1,16 @@
 import SwiftUI
 
 extension FeedView {
+    /// A Languages pick, from the toolbar button, the overflow menu or the
+    /// Mac header. A pick that changes nothing saves nothing: every config
+    /// write redraws the feed.
+    func setGlobalLanguages(_ codes: [String]) {
+        guard let codes = FeedLanguage.changedPick(codes, current: configService.config.globalFeedLanguages) else { return }
+        configService.config.globalFeedLanguages = codes
+        configService.save()
+        feedService.recomputeFilteredNotes()
+    }
+
     @ViewBuilder
     var feedTrailingToolbarMenu: some View {
         Menu {
@@ -149,9 +159,7 @@ extension FeedView {
                     trustScopeMenuItems
                     Menu {
                         LanguageFilterMenuItems(selected: configService.config.globalFeedLanguages) { codes in
-                            configService.config.globalFeedLanguages = codes
-                            configService.save()
-                            feedService.recomputeFilteredNotes()
+                            setGlobalLanguages(codes)
                         }
                     } label: {
                         Label("Languages", systemImage: "character.bubble")

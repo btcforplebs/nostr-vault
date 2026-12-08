@@ -82,8 +82,9 @@ struct IconFilterButton: View {
 }
 
 /// The Global feed's language picker. Pick any number of languages; none
-/// picked shows every language. On iOS the menu stays open between picks
-/// so several can be chosen in one go.
+/// picked shows every language. The menu closes after each pick: kept open,
+/// a tap meant to close it landed on its first row ("All languages", right
+/// under the button) and counted as a pick.
 struct LanguageFilterMenu: View {
     let selected: [String]
     let color: Color
@@ -100,9 +101,6 @@ struct LanguageFilterMenu: View {
                 .contentShape(Rectangle())
         }
         .menuIndicator(.hidden)
-        #if os(iOS)
-        .menuActionDismissBehavior(.disabled)
-        #endif
         #if os(macOS)
         // .borderlessButton flattens the label's modifiers on macOS.
         .menuStyle(.button)

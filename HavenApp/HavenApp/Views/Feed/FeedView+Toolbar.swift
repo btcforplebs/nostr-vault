@@ -243,9 +243,7 @@ extension FeedView {
                     // shield is everyone (behind a warning).
                     trustScopeButton
                     LanguageFilterMenu(selected: configService.config.globalFeedLanguages, color: .havenPurple) { codes in
-                        configService.config.globalFeedLanguages = codes
-                        configService.save()
-                        feedService.recomputeFilteredNotes()
+                        setGlobalLanguages(codes)
                     }
                 }
                 IconFilterButton(icon: configService.config.autoLoadNewPosts ? "bolt.circle.fill" : "bolt.circle", tooltip: "Auto-load", isSelected: configService.config.autoLoadNewPosts, color: .havenPurple) {

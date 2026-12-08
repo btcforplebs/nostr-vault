@@ -244,9 +244,7 @@ extension FeedView {
                     trustScopeButton
 
                     LanguageFilterMenu(selected: configService.config.globalFeedLanguages, color: .havenPurple) { codes in
-                        configService.config.globalFeedLanguages = codes
-                        configService.save()
-                        feedService.recomputeFilteredNotes()
+                        setGlobalLanguages(codes)
                     }
                 }
 
