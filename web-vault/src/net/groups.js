@@ -26,6 +26,7 @@ import { loadGroupStore, saveGroupStore, tagNames, writeGroupList } from "./grou
 import { listEntriesWithPrivate } from "./groups-list-private.js"
 import { voiceParticipants, voiceSupport } from "./groups-voice.js"
 import { ADMIN_KINDS, deletedIds, moderationFilter } from "./group-admin.js"
+import { groupReplyTags } from "./group-reply.js"
 
 /** How long a send or leave (10 s) and a join (20 s: the relay answers, then writes its 9000) wait. Tests shorten them. */
 export const groupTimings = { send: 10_000, join: 20_000, connect: 5_000, backoffMax: 60_000, nip11: 3_000 }
@@ -563,17 +564,20 @@ function run(url, event, deadline, { answered, expire, settled }) {
 }
 
 /** Signs and sends a chat message. -> null when it went out (its bubble is in `outgoing`), else why nothing was sent. */
-/** `mentions`: the people the text names with nostr:nprofile (the @ picker, ChatMentions.jsx), one p tag each. */
-export async function sendGroupMessage(text, ref, { mentions = [], imeta = [] } = {}) {
+/** `mentions`: the people the text names with nostr:nprofile (the @ picker, ChatMentions.jsx), one p tag each.
+ *  `replyTo`: the message ({ id, from }) this one answers (group-reply.js: a q, and a p for its author). */
+export async function sendGroupMessage(text, ref, { mentions = [], imeta = [], replyTo = null } = {}) {
   const body = String(text ?? "").trim()
   if (!body) return null
   const no = groupSendRefusal(ref)
   if (no) return no
   // `imeta`: a photo's NIP-92 tags (group-photo.js); nothing else rides along.
   const extra = imeta.filter(t => Array.isArray(t) && t[0] === "imeta" && t.length > 1 && t.every(x => typeof x === "string"))
-  const ev = await sign(GROUP_KINDS.chat, body, [...chatTags(ref), ...mentionTags(mentions), ...extra])
+  const reply = groupReplyTags(replyTo, ref.relay, S.me)
+  const named = new Set(reply.filter(t => t[0] === "p").map(t => t[1]))
+  const ev = await sign(GROUP_KINDS.chat, body, [...chatTags(ref), ...reply, ...mentionTags(mentions).filter(t => !named.has(t[1])), ...extra])
   if (!ev) return NOT_SIGNED
-  S.outgoing.set(ev.id, { id: ev.id, ref, text: body, at: ev.created_at, event: ev, state: "sending", reason: "", attempt: 0 })
+  S.outgoing.set(ev.id, { id: ev.id, ref, text: body, tags: ev.tags, at: ev.created_at, event: ev, state: "sending", reason: "", attempt: 0 })
   emit()
   transmit(ev.id)
   return null

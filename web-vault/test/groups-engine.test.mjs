@@ -395,3 +395,18 @@ check("group photo text: words then the link; the row's preview drops the link, 
   assert.equal(groupPreviewText("see https://b.example/page"), "see https://b.example/page", "a link that isn't a photo stays")
   assert.equal(groupPreviewText("https://b.example/x.jpg is cool"), "https://b.example/x.jpg is cool", "only a link at the end")
 })
+
+check("a reply carries the NIP-C7 q (id, group relay, author) and one p for its author, as Apple's GroupReply", async () => {
+  R.group(URL1, "open1")
+  signIn()
+  await joinGroup(ref("open1"))
+  const other = getPublicKey(B), parent = { id: "cd".repeat(32), from: other }
+  assert.equal(await sendGroupMessage("yes", ref("open1"), { mentions: [other], replyTo: parent }), null)
+  assert.equal(getGroups().outgoing[0].tags.find(t => t[0] === "q")?.[1], parent.id, "the bubble shows its quote while sending")
+  assert.ok(await until(() => getGroups().outgoing.length === 0))
+  const sent = R.stateOf(URL1).events.filter(e => e.kind === 9 && e.pubkey === me).at(-1)
+  assert.deepEqual(sent.tags, [["h", "open1"], ["q", parent.id, URL1, other], ["p", other]], "the @ of the same person adds no second p")
+  await sendGroupMessage("to me", ref("open1"), { replyTo: { id: "ef".repeat(32), from: me } })
+  assert.ok(await until(() => getGroups().outgoing.length === 0))
+  assert.deepEqual(R.stateOf(URL1).events.filter(e => e.kind === 9 && e.pubkey === me).at(-1).tags, [["h", "open1"], ["q", "ef".repeat(32), URL1, me]], "no p to yourself")
+})
