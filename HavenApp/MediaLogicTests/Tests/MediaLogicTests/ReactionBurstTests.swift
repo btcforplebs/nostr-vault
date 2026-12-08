@@ -137,15 +137,17 @@ final class ReactionBurstTests: XCTestCase {
 
     func testStreamRowAcceptRules() {
         let address = "30311:\(b):show", now: Int64 = 10_000
-        func row(_ content: String = "🔥", at: Int64 = 9_995, kind: Int = 7, addr: String? = nil,
+        let e1 = String(repeating: "1", count: 64)
+        func row(_ content: String = "🔥", at: Int64 = 9_995, kind: Int = 7, addr: String? = nil, pk: String? = nil,
                  me: String? = nil, hidden: Set<String> = [], valid: Bool = true,
                  verified: UnsafeMutablePointer<Int>? = nil) -> ReactionBurst.Reaction? {
-            ReactionWire.streamRow(id: "e1", pubkey: a, kind: kind, createdAt: at, content: content,
+            let pk = pk ?? a
+            return ReactionWire.streamRow(id: e1, pubkey: pk, kind: kind, createdAt: at, content: content,
                                    tags: [["a", addr ?? address, "wss://r"], ["k", "30311"]], address: address,
                                    now: now, me: me, hidden: { hidden.contains($0) },
                                    verify: { verified?.pointee += 1; return valid })
         }
-        XCTAssertEqual(row(), ReactionBurst.Reaction(id: "e1", from: a, emoji: "🔥", at: 9_995, mine: false))
+        XCTAssertEqual(row(), ReactionBurst.Reaction(id: e1, from: a, emoji: "🔥", at: 9_995, mine: false))
         XCTAssertEqual(row(me: a)?.mine, true)
         XCTAssertNil(row(valid: false), "not signed by who it says")
         XCTAssertNil(row(addr: "30311:\(b):other"), "another stream")
@@ -154,6 +156,11 @@ final class ReactionBurstTests: XCTestCase {
         XCTAssertNil(row(at: now + 61), "from the future")
         XCTAssertNil(row(hidden: [a]), "blocked or muted")
         XCTAssertNil(row(kind: 1311), "a chat line")
+        // Only lower-case hex keys: a second spelling would get past a block
+        // (the verifier takes capitals) and the per-sender cap.
+        XCTAssertNil(row(pk: a.uppercased(), hidden: [a]), "blocked, spelled in capitals")
+        XCTAssertNil(row(pk: a.uppercased()), "any upper-case key")
+        XCTAssertNil(row(pk: "npub1xyz"), "not a hex key")
         var checks = 0
         XCTAssertNil(row(at: now - 11, verified: &checks), "older than 10 s")
         XCTAssertEqual(checks, 0, "dropped before the signature check")

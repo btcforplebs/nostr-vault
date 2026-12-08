@@ -65,12 +65,19 @@ enum ReactionWire {
     static func streamRow(id: String, pubkey: String, kind: Int, createdAt: Int64, content: String,
                           tags: [[String]], address: String, now: Int64, me: String?,
                           hidden: (String) -> Bool, verify: () -> Bool) -> ReactionBurst.Reaction? {
-        guard kind == streamKind, !id.isEmpty,
+        // Exactly 64 lower-case hex, like nostr-tools on web: the verifier
+        // takes upper-case hex, and a second spelling of a key would walk
+        // around `hidden` (lower-case sets) and the per-sender cap (Tron, #3312).
+        guard kind == streamKind, isHex64(id), isHex64(pubkey),
               tags.contains(where: { $0.count >= 2 && $0[0] == "a" && $0[1] == address }),
               abs(now - createdAt) <= streamSlack else { return nil }
-        let mine = me.map { !$0.isEmpty && $0 == pubkey } ?? false
+        let mine = me.map { !$0.isEmpty && $0.lowercased() == pubkey } ?? false
         if !mine && Double(now - createdAt) > ReactionBurst.backlog { return nil }
         guard let emoji = ReactionBurst.oneEmoji(content), !hidden(pubkey), verify() else { return nil }
         return ReactionBurst.Reaction(id: id, from: pubkey, emoji: emoji, at: TimeInterval(createdAt), mine: mine)
+    }
+
+    private static func isHex64(_ s: String) -> Bool {
+        s.utf8.count == 64 && s.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
     }
 }
