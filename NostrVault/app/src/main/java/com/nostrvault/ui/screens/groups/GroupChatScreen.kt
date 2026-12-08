@@ -60,6 +60,7 @@ import com.nostrvault.data.model.groups.GroupRef
 import com.nostrvault.data.model.groups.GroupReply
 import com.nostrvault.ui.components.SwipeToReply
 import com.nostrvault.data.model.groups.GroupSend
+import com.nostrvault.data.model.groups.GroupWebFold
 import com.nostrvault.service.groups.GroupSending
 import com.nostrvault.ui.components.AvatarImage
 import com.nostrvault.ui.components.MessageMentionText
@@ -101,6 +102,7 @@ fun GroupChatScreen(
     onBack: () -> Unit,
     onProfileClick: (String) -> Unit = {},
     viewModel: GroupsViewModel = hiltViewModel(),
+    webFold: GroupWebFoldViewModel = hiltViewModel(),
 ) {
     val entries by viewModel.entries.collectAsState()
     val states by viewModel.states.collectAsState()
@@ -126,11 +128,20 @@ fun GroupChatScreen(
     // The message the next one replies to (GroupReply): long-press Reply or a swipe left sets it.
     var replyingTo by remember { mutableStateOf<GroupMessage?>(null) }
     val listState = rememberLazyListState()
+    // Messages from outside your web fold behind Reveal (GroupWebFold), one at a time, while the chat is open.
+    val trusted by webFold.trusted.collectAsState()
+    val blocked by webFold.blocked.collectAsState()
+    val own by webFold.own.collectAsState()
+    var revealed by rememberSaveable(ref) { mutableStateOf(setOf<String>()) }
+    fun foldOf(m: GroupMessage) = GroupWebFold.fold(m, trusted, blocked, own, revealed)
     val byId = remember(state?.messages) { state?.messages.orEmpty().associateBy { it.id } }
     // The strip on a reply: its parent's author and first line, or "Earlier message" when not loaded.
+    // A parent that is still folded is quoted as hidden, never its words.
     fun quote(parentId: String?): Pair<String, String>? = parentId?.let { id ->
-        byId[id]?.let { p -> (if (p.isFromMe) "You" else viewModel.memberName(p.senderPubkey, profiles)) to GroupReply.preview(p.content) }
-            ?: ("Earlier message" to "Not loaded")
+        byId[id]?.let { p ->
+            val line = if (foldOf(p) == GroupWebFold.Fold.SHOWN) GroupReply.preview(p.content) else GroupWebFold.QUOTE_LINE
+            (if (p.isFromMe) "You" else viewModel.memberName(p.senderPubkey, profiles)) to line
+        } ?: ("Earlier message" to "Not loaded")
     }
     fun scrollTo(parentId: String?) {
         val i = items.indexOfFirst { it.id == parentId }
@@ -231,6 +242,7 @@ fun GroupChatScreen(
                 me = viewModel.groups.account,
                 profiles = profiles,
                 onNeedProfiles = { viewModel.fetchProfiles(it) },
+                noPicture = { key -> state?.messages.orEmpty().none { it.senderPubkey == key && foldOf(it) == GroupWebFold.Fold.SHOWN } },
             )
             LazyColumn(
                 state = listState,
@@ -255,7 +267,20 @@ fun GroupChatScreen(
                 }
                 items(items, key = { it.id }) { item ->
                     when (item) {
-                        is GroupChatItem.Message -> {
+                        is GroupChatItem.Message -> if (foldOf(item.message) != GroupWebFold.Fold.SHOWN) {
+                            val m = item.message
+                            val held = foldOf(m)
+                            val parts = remember(m.content, m.media) { GroupChatMedia.parts(m.content, m.media) }
+                            // Only the sender's name is fetched: nothing the message names or shows loads until Reveal.
+                            LaunchedEffect(m.id) { viewModel.fetchProfiles(listOf(m.senderPubkey)) }
+                            GroupFoldedRow(
+                                fold = held,
+                                senderName = viewModel.memberName(m.senderPubkey, profiles),
+                                label = GroupWebFold.label(held, parts.text.isNotEmpty(), parts.images.size, parts.videos.size),
+                                createdAt = m.createdAt,
+                                onReveal = { revealed = revealed + m.id },
+                            )
+                        } else {
                             val m = item.message
                             // The sender and anyone the message names, so mentions show as names (item 2).
                             LaunchedEffect(m.id) { viewModel.fetchProfiles(GroupChatMedia.profilesFor(m)) }

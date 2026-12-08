@@ -43,6 +43,8 @@ fun GroupActivityRow(
     profiles: Map<String, FeedProfile>,
     onNeedProfiles: (List<String>) -> Unit,
     modifier: Modifier = Modifier,
+    /** People whose messages are folded (GroupWebFold): their name shows, never their picture. */
+    noPicture: (String) -> Boolean = { false },
 ) {
     val now by produceState(System.currentTimeMillis() / 1000) {
         while (true) {
@@ -62,7 +64,8 @@ fun GroupActivityRow(
     ) {
         Box(Modifier.size(7.dp).background(SuccessGreen, CircleShape))
         Spacer(Modifier.width(6.dp))
-        OverlappingAvatars(pubkeys = active.take(5), profiles = profiles, size = 18.dp)
+        val faces = active.take(5).mapNotNull { k -> profiles[k]?.let { p -> k to if (noPicture(k)) p.copy(pictureURL = null) else p } }.toMap()
+        OverlappingAvatars(pubkeys = active.take(5), profiles = faces, size = 18.dp)
         Spacer(Modifier.width(6.dp))
         Text(line, color = SecondaryText, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }

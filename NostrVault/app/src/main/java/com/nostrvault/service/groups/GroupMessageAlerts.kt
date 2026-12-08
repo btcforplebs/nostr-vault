@@ -5,10 +5,15 @@ import com.nostrvault.data.model.BlockedPeople
 import com.nostrvault.data.model.muteRulesFor
 import com.nostrvault.data.model.groups.GroupMessage
 import com.nostrvault.data.model.groups.GroupRef
+import com.nostrvault.data.model.groups.GroupWebFold
+import com.nostrvault.service.FeedService
 import com.nostrvault.service.InAppBanner
 import com.nostrvault.service.LocalNotificationService
 import com.nostrvault.service.NostrService
+import com.nostrvault.service.ownAccountHexes
+import com.nostrvault.service.threadTrustSet
 import com.nostrvault.ui.components.NostrMentions
+import com.nostrvault.ui.screens.groups.GroupChatMedia
 import com.nostrvault.ui.screens.groups.GroupsViewModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -28,7 +33,8 @@ import javax.inject.Singleton
  * this listens to [GroupService.arrivals] instead. Nothing for the chat on
  * screen, your own messages, someone you blocked, a muted word, what was
  * already read, or a group muted here (GroupMute; Mentions only lets a
- * message that names you through).
+ * message that names you through). A message from outside your web
+ * (GroupWebFold) rings with its fold label and no picture, never its words.
  * Apple twin: GroupMessageAlerts (Tal).
  */
 @Singleton
@@ -39,6 +45,7 @@ class GroupMessageAlerts @Inject constructor(
     private val configStore: ConfigStore,
     private val nostrService: NostrService,
     private val mute: GroupMute,
+    private val feedService: FeedService,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -57,15 +64,25 @@ class GroupMessageAlerts @Inject constructor(
         if (!mute.allowsAlert(ref, mentionsMe)) return
         val sender = nostrService.profiles.value[message.senderPubkey]
         val name = GroupsViewModel.displayName(ref, groups.entries.value, groups.states.value)
+        // Someone outside your web folds here as in the chat (GroupWebFold, Tron #3280):
+        // the label instead of their words, and no picture of theirs is loaded.
+        val fold = GroupWebFold.fold(
+            message,
+            trusted = feedService.threadTrustSet(),
+            blocked = blocked.mapTo(HashSet()) { it.lowercase() },
+            own = feedService.ownAccountHexes().mapTo(HashSet()) { it.lowercase() },
+            revealed = emptySet(),
+        )
+        val who = sender?.bestName ?: (message.senderPubkey.take(8) + "…")
         notifications.announceGroup(
             InAppBanner(
                 id = message.id,
                 title = name,
-                text = pillText(sender?.bestName ?: (message.senderPubkey.take(8) + "…"), message.content),
+                text = if (fold == GroupWebFold.Fold.SHOWN) pillText(who, message.content) else foldedPillText(who, message),
                 type = TYPE,
                 author = encode(ref),
                 npub = npub,
-                pictureUrl = sender?.pictureURL,
+                pictureUrl = if (fold == GroupWebFold.Fold.SHOWN) sender?.pictureURL else null,
             ),
         )
     }
@@ -89,6 +106,12 @@ class GroupMessageAlerts @Inject constructor(
         /** The pill: who wrote, and what, on one line. */
         fun pillText(sender: String, content: String): String =
             "$sender: " + (LocalNotificationService.dmPreview(content) ?: "sent a message")
+
+        /** The pill for a folded message: who wrote, and the fold label ("Photo from outside your web"), never the words. */
+        fun foldedPillText(sender: String, message: GroupMessage): String {
+            val parts = GroupChatMedia.parts(message.content, message.media)
+            return "$sender: " + GroupWebFold.label(GroupWebFold.Fold.OUTSIDE, parts.text.isNotEmpty(), parts.images.size, parts.videos.size)
+        }
 
         /** The phone notification's text: the message only with "Show message text" on, as for a DM. */
         fun trayText(text: String, showsText: Boolean): String =

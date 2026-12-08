@@ -34,6 +34,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nostrvault.data.model.FeedProfile
 import com.nostrvault.data.model.groups.GroupList10009
+import com.nostrvault.data.model.groups.GroupMessage
+import com.nostrvault.data.model.groups.GroupWebFold
 import com.nostrvault.data.model.groups.GroupRef
 import com.nostrvault.data.remote.WebSocketClient
 import com.nostrvault.service.groups.GroupMuteSetting
@@ -68,6 +70,8 @@ internal fun LazyListScope.groupInboxSection(
     muteSettings: Map<GroupRef, GroupMuteSetting> = emptyMap(),
     /** A pick from a row's long-press menu. */
     onSetMute: (GroupRef, GroupMuteSetting) -> Unit = { _, _ -> },
+    /** How each last message folds (GroupWebFold, nothing revealed): a folded one shows its label, never its words. */
+    foldOf: (GroupMessage) -> GroupWebFold.Fold = { GroupWebFold.Fold.OUTSIDE },
 ) {
     items(items = entries, key = { "group:" + it.ref.canonicalId + "|" + it.ref.relayUrl }) { entry ->
         GroupRow(
@@ -81,6 +85,7 @@ internal fun LazyListScope.groupInboxSection(
             isMuted = entry.ref in muted,
             muteSetting = muteSettings[entry.ref],
             onSetMute = { onSetMute(entry.ref, it) },
+            foldOf = foldOf,
             onClick = { onGroupClick(entry.ref) },
         )
     }
@@ -153,6 +158,7 @@ private fun GroupRow(
     isMuted: Boolean,
     muteSetting: GroupMuteSetting?,
     onSetMute: (GroupMuteSetting) -> Unit,
+    foldOf: (GroupMessage) -> GroupWebFold.Fold,
     onClick: () -> Unit,
 ) {
     // A muted group's dot is grey: something new, but it won't call for you.
@@ -215,7 +221,7 @@ private fun GroupRow(
                         Text(problem, color = SecondaryText, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                     last != null -> Text(
-                        "${memberName(last.senderPubkey, profiles)}: ${last.content}",
+                        "${memberName(last.senderPubkey, profiles)}: ${lastLine(last, foldOf(last))}",
                         color = SecondaryText, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
                     )
                     state?.loaded == true -> Text("No messages yet", color = SecondaryText, fontSize = 13.sp)
@@ -227,6 +233,13 @@ private fun GroupRow(
         }
         GroupMuteMenu(expanded = menu, current = muteSetting, onPick = onSetMute, onDismiss = { menu = false })
     }
+}
+
+/** The inbox row's last line: the words, or the fold label for someone outside your web (Tron #3280). */
+private fun lastLine(m: GroupMessage, fold: GroupWebFold.Fold): String {
+    if (fold == GroupWebFold.Fold.SHOWN) return m.content
+    val parts = GroupChatMedia.parts(m.content, m.media)
+    return GroupWebFold.outsideLine(fold, m.content, parts.text.isNotEmpty(), parts.images.size, parts.videos.size)
 }
 
 /** A group's picture (39000 `picture`, https only), or a neutral people mark. */
