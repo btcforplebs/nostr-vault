@@ -110,6 +110,20 @@ object FipsBridge {
         return result.toIntOrNull()?.let { FipsRelayPush(error = it) } ?: FipsRelayPush(json = result)
     }
 
+    /**
+     * Dial [npub] at [addr], a nearby phone's `ip:port` on a link the OS joined
+     * with no internet: Wi-Fi Direct (192.168.49.x), a hotspot or one shared
+     * Wi-Fi. Private or link-local IPv4 only; anything else is [ERR_CONFIG].
+     * The engine does not redial: call again when the link drops, or every
+     * minute while the peer is still found. Blocks up to 10 s: off the main thread.
+     */
+    fun connectLocal(npub: String, addr: String): Int =
+        if (!isAvailable) ERR_UNAVAILABLE else nativeConnectLocal(npub, addr)
+
+    /** The port the engine's UDP socket is bound to (for a nearby advert), or a negative code. Blocks up to 2 s. */
+    fun udpPort(): Int =
+        if (!isAvailable) ERR_UNAVAILABLE else nativeUdpPort()
+
     fun stop() {
         if (isAvailable) nativeStop()
     }
@@ -139,6 +153,8 @@ object FipsBridge {
     // The result JSON, or the negative code as text.
     private external fun nativeRelayPush(relayNpub: String, eventsJson: String, timeoutMs: Int): String?
     private external fun nativeStop()
+    private external fun nativeConnectLocal(npub: String, addr: String): Int
+    private external fun nativeUdpPort(): Int
 }
 
 /** [FipsBridge.relayPush]: the library's result [json] on success, else a negative [error]. */

@@ -124,6 +124,15 @@ pub extern "C" fn NvFipsConnect(npub: *const c_char, addr: *const c_char) -> i32
     guarded(ERR_START, move || nearby::connect(&npub, &addr))
 }
 
+/// Dial `npub` at `addr`, a nearby phone's private or link-local IPv4 address
+/// (hotspot, shared Wi-Fi); see [`nearby::connect_local`]. 0, or a negative code.
+#[unsafe(no_mangle)]
+pub extern "C" fn NvFipsConnectLocal(npub: *const c_char, addr: *const c_char) -> i32 {
+    let Some(npub) = arg(npub) else { return ERR_BAD_NPUB };
+    let Some(addr) = arg(addr) else { return ERR_CONFIG };
+    guarded(ERR_START, move || nearby::connect_local(&npub, &addr))
+}
+
 /// The engine's bound UDP port, or a negative code; see [`nearby::udp_port`].
 #[unsafe(no_mangle)]
 pub extern "C" fn NvFipsUdpPort() -> i32 {
