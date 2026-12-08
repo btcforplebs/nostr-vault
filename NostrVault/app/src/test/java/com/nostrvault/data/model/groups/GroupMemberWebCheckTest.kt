@@ -35,6 +35,12 @@ class GroupMemberWebCheckTest {
         assertEquals("1 person you blocked or muted is here", GroupMemberWebCheck.line(c))
     }
 
+    @Test fun blockedBeatsOwn() {
+        // A blocked person in the own set (e.g. a whitelisted npub) still counts as blocked.
+        val c = GroupMemberWebCheck.counts(listOf(blocked), trusted, blockedSet, own + blocked)
+        assertEquals(GroupMemberWebCheck.Counts(outside = 0, blocked = 1), c)
+    }
+
     @Test fun allInsideHasNoWarning() {
         val c = GroupMemberWebCheck.counts(listOf(me, friend), trusted, blockedSet, own)!!
         assertTrue(c.isClear)

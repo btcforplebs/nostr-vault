@@ -11,7 +11,8 @@ package com.nostrvault.data.model.groups
  *   no blocked people), the same reach `web` the chat's Reveal fold uses: a
  *   member the chat would fold as "outside your web" counts as outside here,
  *   one it would fold as "someone blocked or muted" counts as blocked.
- * - Your own accounts are never counted.
+ * - Blocked wins over everything, your own accounts included; otherwise your
+ *   own accounts are never counted.
  * - Fails closed like every surface: a web not loaded yet trusts nobody but you.
  * - No member list (the relay hides it) is null, never "nobody outside".
  * Apple twin: Models/Groups/GroupMemberWebCheck.swift; web: components/GroupPreview.jsx.
@@ -23,18 +24,19 @@ object GroupMemberWebCheck {
 
     fun counts(members: List<String>?, trusted: Set<String>, blocked: Set<String>, own: Set<String>): Counts? {
         if (members == null) return null
+        // trusted and blocked are already lowercase hex (FeedService): no copy of
+        // the whole web here. own is small, so it is normalised.
         val ownLower = own.mapTo(HashSet()) { it.lowercase() }
-        val blockedLower = blocked.mapTo(HashSet()) { it.lowercase() }
-        val trustedLower = trusted.mapTo(HashSet()) { it.lowercase() }
         var outside = 0
         var blockedCount = 0
         val seen = HashSet<String>()
         for (raw in members) {
             val key = raw.lowercase()
-            if (key.isEmpty() || !seen.add(key) || key in ownLower) continue
+            if (key.isEmpty() || !seen.add(key)) continue
             when {
-                key in blockedLower -> blockedCount++
-                key in trustedLower -> Unit
+                key in blocked -> blockedCount++
+                key in ownLower -> Unit
+                key in trusted -> Unit
                 else -> outside++
             }
         }

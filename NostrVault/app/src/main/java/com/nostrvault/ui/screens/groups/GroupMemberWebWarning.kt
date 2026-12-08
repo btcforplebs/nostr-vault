@@ -10,6 +10,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -39,7 +40,9 @@ fun GroupMemberWebWarning(members: List<String>?, viewModel: GroupsViewModel) {
         }
         return
     }
-    val counts = GroupMemberWebCheck.counts(members, trusted, blocked, viewModel.ownAccounts()) ?: return
+    val counts = remember(members, trusted, blocked) {
+        GroupMemberWebCheck.counts(members, trusted, blocked, viewModel.ownAccounts())
+    } ?: return
     val line = GroupMemberWebCheck.line(counts) ?: return
     Row(
         verticalAlignment = Alignment.CenterVertically,

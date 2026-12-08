@@ -10,6 +10,7 @@ import com.nostrvault.data.remote.WebSocketClient
 import com.nostrvault.service.NostrService
 import com.nostrvault.service.groups.GroupService
 import dagger.hilt.android.lifecycle.HiltViewModel
+import com.nostrvault.service.ownAccountHexes
 import com.nostrvault.service.threadTrustGateSet
 import com.nostrvault.service.threadTrustSet
 import kotlinx.coroutines.flow.SharingStarted
@@ -59,8 +60,13 @@ class GroupsViewModel @Inject constructor(
         .map { feedService.blockedHexForActiveAccount() }
         .stateIn(viewModelScope, SharingStarted.Eagerly, feedService.blockedHexForActiveAccount())
 
-    /** This device's accounts, never counted by the warning. */
-    fun ownAccounts(): Set<String> = feedService.deviceAccountHexes()
+    /**
+     * This device's accounts and the open one, never counted by the warning.
+     * Not `deviceAccountHexes()`: that adds `whitelistedNpubs`, which holds other
+     * people (relay-follow accounts, old starter-pack npubs), and skipping them
+     * would hide a blocked person on that list (Tron, #3268).
+     */
+    fun ownAccounts(): Set<String> = feedService.ownAccountHexes()
 
     val canSign: Boolean get() = groups.sending.canSign
     val allowLoopback: Boolean get() = groups.allowLoopback
