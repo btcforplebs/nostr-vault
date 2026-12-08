@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.nostrvault.data.model.FeedProfile
 import com.nostrvault.data.model.groups.GroupRef
+import com.nostrvault.data.model.groups.GroupVoiceSpeakerPick
 import com.nostrvault.service.groups.GroupVoiceService
 import com.nostrvault.ui.components.AvatarImage
 import com.nostrvault.ui.theme.ErrorRed
@@ -79,6 +80,7 @@ fun GroupVoiceRoomScreen(
     onBack: () -> Unit,
     onProfileClick: (String) -> Unit = {},
     viewModel: GroupVoiceViewModel = hiltViewModel(),
+    webFold: GroupWebFoldViewModel = hiltViewModel(),
 ) {
     val voiceState by viewModel.state.collectAsState()
     val groupStates by viewModel.groupStates.collectAsState()
@@ -91,6 +93,12 @@ fun GroupVoiceRoomScreen(
         if (granted) viewModel.setMuted(false)
     }
     val people = inRoom?.people.orEmpty()
+    // Someone outside your web (or blocked) gets the group picture, so their picture host never learns you're here.
+    val trusted by webFold.trusted.collectAsState()
+    val blocked by webFold.blocked.collectAsState()
+    val own by webFold.own.collectAsState()
+    val groupPicture = groupStates[ref]?.info?.pictureUrl
+    fun showsFace(p: GroupVoiceService.Person) = p.isMe || (p.pubkey != null && GroupVoiceSpeakerPick.showsFace(p.pubkey, trusted, blocked, own))
     LaunchedEffect(people.mapNotNull { it.pubkey }) { viewModel.fetchProfiles(people.mapNotNull { it.pubkey }) }
 
     Scaffold(
@@ -133,7 +141,7 @@ fun GroupVoiceRoomScreen(
                         modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
-                        items(people, key = { it.identity }) { p -> PersonTile(p, viewModel.name(p, profiles), profiles, onProfileClick) }
+                        items(people, key = { it.identity }) { p -> PersonTile(p, viewModel.name(p, profiles), profiles, showsFace(p), groupPicture, onProfileClick) }
                     }
                     Text(
                         "The relay's voice server can hear the audio.",
@@ -217,6 +225,8 @@ private fun PersonTile(
     person: GroupVoiceService.Person,
     name: String,
     profiles: Map<String, FeedProfile>,
+    showsFace: Boolean,
+    groupPicture: String?,
     onProfileClick: (String) -> Unit,
 ) {
     // A tap opens the person's profile over the room; Back comes back here
@@ -235,7 +245,9 @@ private fun PersonTile(
         Box(contentAlignment = Alignment.BottomEnd) {
             val ring = if (person.speaking) BorderStroke(3.dp, SuccessGreen) else BorderStroke(3.dp, androidx.compose.ui.graphics.Color.Transparent)
             Box(Modifier.border(ring, CircleShape).padding(4.dp)) {
-                if (person.pubkey != null) {
+                if (!showsFace) {
+                    GroupPicture(groupPicture, 64.dp)
+                } else if (person.pubkey != null) {
                     AvatarImage(url = profiles[person.pubkey]?.pictureURL, pubkey = person.pubkey, size = 64.dp, displayName = name)
                 } else {
                     Box(Modifier.size(64.dp).background(SecondaryGroupedBg, CircleShape))
