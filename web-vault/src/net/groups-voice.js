@@ -280,18 +280,25 @@ export function onVoiceRoom(cb) { roomListeners.add(cb); return () => roomListen
 /** The room this page is in now: its state, or null. */
 export const voiceRoomState = () => (current ? current.state : null)
 const tell = () => { for (const cb of [...roomListeners]) try { cb(voiceRoomState()) } catch {} }
-/** Leaves the room when it is `ref`'s (the group's chat closing: nothing would be left on screen to leave it with). */
+/** Leaves the room when it is `ref`'s (leaving the group itself: its room goes with it). Closing the group's chat no
+ *  longer leaves: the room stays live behind the app-wide mini bar (components/GroupVoiceMiniBar.jsx, Apple #3288). */
 export async function leaveVoiceRoomOf(ref) {
   if (current && current.state.ref && groupKey(current.state.ref) === groupKey(ref)) await current.leave()
 }
+/** Leaves the room unless it was joined as `account`: another account signed in (or none) must not stay in a room
+ *  the last one joined, since the room is joined as the person. */
+export async function leaveVoiceRoomUnlessAccount(account) {
+  if (current && current.state.account !== account) await current.leave()
+}
 
-export async function joinVoiceRoom({ livekit, creds, ref, onChange = () => {} }) {
+/** `name`: the group's name, for the mini bar once the chat is closed. `account`: who joined (the signed-in pubkey). */
+export async function joinVoiceRoom({ livekit, creds, ref, name = "", account = "", onChange = () => {} }) {
   if (current) await current.leave()
   const { Room, RoomEvent, Track } = livekit
   // Muting stops the microphone track (the browser's mic light goes off), not just its sending.
   const room = new Room({ adaptiveStream: false, dynacast: false, audioCaptureDefaults: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, publishDefaults: { stopMicTrackOnMute: true } })
   const audioEls = new Map() // track sid -> <audio>
-  const state = { phase: "connecting", reason: "", muted: true, canPublish: !!creds.canPublish, speakers: [], here: [], ref }
+  const state = { phase: "connecting", reason: "", muted: true, canPublish: !!creds.canPublish, speakers: [], here: [], ref, name: String(name ?? ""), account: account ?? "" }
   const me = pubkeyFromIdentity(creds.identity)
   const emit = () => { try { onChange({ ...state }) } catch {} tell() }
   const people = () => {

@@ -125,14 +125,15 @@ test("voice: a pass answer over 64 KB is refused without reading it all", async 
   assert.deepEqual(await requestToken({ ref: ref("talk"), signer, account: pk2 }), { ok: false, error: { kind: TOKEN_ERRORS.badResponse } })
 })
 
-test("voice: closing a group's chat leaves its room (and only its room)", async () => {
+test("voice: leaving a group leaves its room (and only its room); closing its chat doesn't (#3288 minimise)", async () => {
   const h = await joinVoiceRoom({ livekit: fakeLivekit().mod, creds, ref: ref("talk") })
   await leaveVoiceRoomOf(ref("other"))
   assert.equal(currentRoom(), h, "another group's chat closing leaves it alone")
   await leaveVoiceRoomOf(ref("talk"))
   assert.equal(currentRoom(), null); assert.equal(h.state.phase, "left")
   const src = readFileSync(new URL("../src/screens/GroupChatScreen.jsx", import.meta.url), "utf8")
-  assert.match(src, /useEffect\(\(\) => \(\) => \{ leaveVoiceRoomOf\(ref\) \}, \[key\]\)/)
+  assert.doesNotMatch(src, /useEffect\(\(\) => \(\) => \{ leaveVoiceRoomOf\(ref\) \}/, "the chat closing keeps the room live")
+  assert.match(src, /onLeft=\{\(\) => \{ leaveVoiceRoomOf\(ref\); backToMessages\(\) \}\}/, "leaving the group leaves its room")
 })
 
 test("voice: the presence strip opens the room idle; only Join (by an account that can sign) joins", () => {

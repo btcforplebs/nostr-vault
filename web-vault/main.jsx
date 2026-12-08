@@ -53,6 +53,7 @@ import { Splash } from "./src/components/Loading.jsx"
 import { EarlyPerson, opensOnPerson } from "./src/screens/EarlyPerson.jsx"
 import { UpdateBar } from "./src/components/UpdateBar.jsx"
 import { FloatingPlayer } from "./src/readers/FloatingPlayer.jsx"
+import { GroupVoiceMiniBar } from "./src/components/GroupVoiceMiniBar.jsx"
 import { watchUpdates } from "./src/sw-update.js"
 import { VaultReady } from "./src/components/VaultReady.jsx"
 import { hasLocalData, markPrepared, prepareVault, wasPrepared } from "./src/net/vault-ready.js"
@@ -362,6 +363,7 @@ function App() {
       {!desk && (route === "feed" || route === "profile" && !other) && !signer?.readOnly && <PostButton />}
       {!desk && <TabBar ctx={ctx} route={tabOf(route, other)} pubkey={session.pubkey} />}
       <FloatingPlayer />
+      <GroupVoiceMiniBar account={session.pubkey} />
       {/* On a box the dashboard is the box's (One Vault W1), which the Dashboard napplet doesn't show. */}
       {isDashboardOpen() && <VaultDashboard ctx={ctx} napplet={desk && DESK_NAPPLETS && !BOX} />}
       <AuthPrompt />
