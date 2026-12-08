@@ -70,10 +70,11 @@ extension NIP46Service {
     /// while it is outstanding so switching to the signer to approve doesn't
     /// kill it.
     ///
-    /// No "approve in your signer" banner: it could not tell a prompt from an
-    /// auto-approve on a slow relay, so it went up for nearly every action and
-    /// stayed until the slowest one answered. The signer prompts on its own,
-    /// and a rejection or timeout surfaces as an error.
+    /// No "approve in your signer" banner the moment a request goes out: it
+    /// could not tell a prompt from an auto-approve on a slow relay, so it went
+    /// up for nearly every action. Only a user action still unanswered after
+    /// 3 s shows "Waiting for your signer…" (`waitingForSigner`); a quick
+    /// auto-approve never does. A rejection or timeout surfaces as an error.
     ///
     /// - Parameter userAction: true for something the person did (a post, a
     ///   reaction); false for background work (decrypting the DM backlog,
@@ -122,6 +123,24 @@ extension NIP46Service {
                 bgTask = .invalid
             }
             #endif
+        }
+        // Only things the person did: background requests (relay AUTH, DM
+        // decrypts) waiting on the signer are not theirs to wait for.
+        var hintTask: Task<Void, Never>?
+        if userAction {
+            userRequestsWaiting += 1
+            hintTask = Task { [weak self] in
+                try? await Task.sleep(nanoseconds: Self.signerWaitHintDelay)
+                guard !Task.isCancelled else { return }
+                self?.waitingForSigner = true
+            }
+        }
+        defer {
+            if userAction {
+                hintTask?.cancel()
+                userRequestsWaiting -= 1
+                if userRequestsWaiting == 0 { waitingForSigner = false }
+            }
         }
         let answer = try await body()
         lastSignerAnswer = Date()

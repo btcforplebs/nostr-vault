@@ -24,6 +24,11 @@ class NIP46Service: ObservableObject {
 
     @Published var connectionState: ConnectionState = .disconnected
     @Published var authChallengeURL: String?
+    /// A post, reaction or other tap has waited on the signer for more than
+    /// `signerWaitHintDelay`: the pill lane says so (SignerWaitPill).
+    @Published var waitingForSigner = false
+    static let signerWaitHintDelay: UInt64 = 3_000_000_000
+    var userRequestsWaiting = 0
 
     var outstandingRequests = 0
 

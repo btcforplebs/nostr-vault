@@ -10,6 +10,7 @@ struct PillLaneStack: View {
             ErrorNotificationBanner()
             PostActionNotificationBanner()
             ZapNotificationBanner()
+            SignerWaitPill()
             FollowNotificationBanner()
             MediaUploadNotificationBanner()
             RelayActivityBanner()
@@ -17,5 +18,27 @@ struct PillLaneStack: View {
             FilterNoteBanner()
         }
         .padding(.top, PillStyle.gap)
+    }
+}
+
+/// A bunker sign the person asked for (a reaction, a post) has gone unanswered
+/// for 3 s: say we are waiting on their signer, so a slow approval reads as
+/// waiting, not broken. Level 2 while pending (docs/pills.md); takes no taps.
+struct SignerWaitPill: View {
+    @ObservedObject private var signer = NIP46Service.shared
+
+    var body: some View {
+        if signer.waitingForSigner {
+            PillSlot("signerWait", level: .result) {
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.mini).tint(Color.onAccent)
+                    Text("Waiting for your signer…")
+                        .lineLimit(1)
+                }
+                .pillCapsule(.accent)
+                .allowsHitTesting(false)
+                .accessibilityElement(children: .combine)
+            }
+        }
     }
 }

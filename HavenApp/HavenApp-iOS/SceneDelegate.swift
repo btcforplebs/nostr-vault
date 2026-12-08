@@ -419,6 +419,8 @@ struct AppBannerStack: View {
             ErrorNotificationBanner().bannerHitRegion("error")
             PostActionNotificationBanner().bannerHitRegion("postAction")
             ZapNotificationBanner().bannerHitRegion("zap")
+            // Takes no taps, so no hit region.
+            SignerWaitPill()
             FollowNotificationBanner().bannerHitRegion("follow")
             MediaUploadNotificationBanner().bannerHitRegion("upload")
             RelayActivityBanner().bannerHitRegion("relayActivity")
