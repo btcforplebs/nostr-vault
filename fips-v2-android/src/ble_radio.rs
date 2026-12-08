@@ -75,9 +75,15 @@ mod android {
 
         fn connect(&self, connect_id: i64, addr: &BleAddr, psm: u16) {
             let Ok(mut env) = self.vm.attach_current_thread_as_daemon() else { return };
-            let Ok(mac) = env.new_string(mac_of(addr)) else { return };
-            let args = [JValue::Long(connect_id), JValue::Object(&mac), JValue::Int(i32::from(psm))];
-            if env.call_method(self.obj.as_obj(), "connect", "(JLjava/lang/String;I)V", &args).is_err() {
+            // This thread stays attached and never pops a native frame, so the
+            // String's local ref would leak on every dial without its own frame.
+            let res = env.with_local_frame(4, |env| -> jni::errors::Result<()> {
+                let mac = env.new_string(mac_of(addr))?;
+                let args = [JValue::Long(connect_id), JValue::Object(&mac), JValue::Int(i32::from(psm))];
+                env.call_method(self.obj.as_obj(), "connect", "(JLjava/lang/String;I)V", &args)?;
+                Ok(())
+            });
+            if res.is_err() {
                 let _ = env.exception_clear();
             }
         }

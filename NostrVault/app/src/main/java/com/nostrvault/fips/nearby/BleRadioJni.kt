@@ -138,7 +138,11 @@ class BleRadioJni(context: Context) {
 
     @Keep
     fun closeChannel(ch: Long) {
-        sockets.remove(ch)?.let { runCatching { it.close() } }
+        // The engine closed it: the pump's end() will find no socket and stay quiet,
+        // so tell the bridge here or its channel entry and queued packets stay behind.
+        val sock = sockets.remove(ch) ?: return
+        runCatching { sock.close() }
+        BleBridge.channelClosed(ch)
     }
 
     // --- Inside ----------------------------------------------------------------------------------------------
