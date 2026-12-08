@@ -14,14 +14,14 @@ import { checkSigned } from "../net/sync.js"
 import { VOICE_HANDOFF_NOTE, voiceHandoffUrl, voiceNeedsBrowser } from "../net/voice-handoff.js"
 
 /** Asks for the pass and joins. -> null, or why not (a sentence). Exported for the headless check. */
-export async function enterVoiceRoom(ctx, ref, { loadLivekit = () => import("livekit-client") } = {}) {
+export async function enterVoiceRoom(ctx, ref, { loadLivekit = () => import("livekit-client"), name = "" } = {}) {
   const account = ctx?.session?.pubkey
   const signer = ctx?.session?.method === "readonly" ? { readOnly: true } : ctx?.signer
   const r = await requestToken({ ref, signer, account, checkSigned, allowLoopback: groupRefOptions().allowLoopback })
   if (!r.ok) return tokenErrorText(r.error, groupHost(ref))
   let livekit
   try { livekit = await loadLivekit() } catch { return "The voice room didn't load. Check the connection and try again." }
-  const h = await joinVoiceRoom({ livekit, creds: r.creds, ref })
+  const h = await joinVoiceRoom({ livekit, creds: r.creds, ref, name, account })
   return h.state.phase === "failed" ? h.state.reason : null
 }
 
@@ -54,7 +54,7 @@ export function GroupVoiceRoom({ ctx, groupRef: ref, name, onClose, autoJoin = f
 
   const join = async () => {
     setJoining(true); setStatus("")
-    const why = await enterVoiceRoom(ctx, ref)
+    const why = await enterVoiceRoom(ctx, ref, { name })
     setJoining(false)
     if (why) setStatus(why)
   }

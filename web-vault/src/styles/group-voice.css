@@ -25,3 +25,16 @@ button.group-presence-part:hover { background: var(--s1); }
 .group-voice-controls { display: flex; gap: 8px; }
 /* Join in the header stands out from the glass header buttons (Apple: borderedProminent); Open stays plain. */
 .screen-head .group-head-actions button.group-voice-join.primary { background: var(--accent-grad); border-color: transparent; color: var(--on-accent); }
+/* The room's mini bar once its chat is closed (Apple #3288): fixed above the tab bar in the 640 px column, above the
+   app-wide player bar when both are up; at the bottom on the desktop layout (no tab bar). */
+.group-voice-mini { position: fixed; z-index: 9; display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 6px 8px 6px 12px;
+  left: max(16px, calc(50% - 320px + 16px)); right: max(16px, calc(50% - 320px + 16px));
+  bottom: calc(var(--tabbar-h) + var(--tabbar-gap) + 6px + env(safe-area-inset-bottom));
+  border-radius: var(--radius); background: var(--s1); border: 1px solid var(--accent-line); box-shadow: 0 6px 18px rgb(0 0 0 / .45); }
+body:has(a.post-button) .group-voice-mini { right: calc(max(20px, calc(50% - 320px + 20px)) + 112px); }
+body:not(:has(.tabbar)) .group-voice-mini { bottom: calc(16px + env(safe-area-inset-bottom)); }
+body:has(.music-player.floating) .group-voice-mini { transform: translateY(-58px); }
+.group-voice-mini-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; }
+.group-voice-mini-dot { width: 9px; height: 9px; border-radius: 50%; background: #34c759; flex: none; }
+.group-voice-mini-text { display: grid; min-width: 0; }
+.group-voice-mini-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
