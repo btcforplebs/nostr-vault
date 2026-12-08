@@ -9,6 +9,8 @@ protocol NearbyEngine: AnyObject {
     func udpPort() -> UInt16?
     /// NvFipsConnect: 0, or a negative code. Blocks up to 10 s.
     func connect(npub: String, address: String) -> Int32
+    /// NvFipsConnectLocal: a private IPv4 on a hotspot/LAN. 0, or a negative code.
+    func connectLocal(npub: String, address: String) -> Int32
 }
 
 struct NearbyEngineStatus: Decodable, Equatable {
@@ -35,5 +37,9 @@ final class LiveNearbyEngine: NearbyEngine {
 
     func connect(npub: String, address: String) -> Int32 {
         NvFipsConnect(npub, address)
+    }
+
+    func connectLocal(npub: String, address: String) -> Int32 {
+        NvFipsConnectLocal(npub, address)
     }
 }

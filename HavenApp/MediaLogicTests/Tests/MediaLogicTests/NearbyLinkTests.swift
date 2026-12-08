@@ -14,11 +14,22 @@ final class NearbyAdvertTests: XCTestCase {
 
     func testPeerNpubRefusesOwnMissingAndMalformed() {
         XCTAssertEqual(NearbyAdvert.peerNpub(txt: ["npub": b, "v": "1"], ownNpub: a), b)
-        XCTAssertNil(NearbyAdvert.peerNpub(txt: ["npub": a], ownNpub: a), "own advert")
+        XCTAssertNil(NearbyAdvert.peerNpub(txt: ["npub": a, "v": "1"], ownNpub: a), "own advert")
         XCTAssertNil(NearbyAdvert.peerNpub(txt: ["v": "1"], ownNpub: a))
-        XCTAssertNil(NearbyAdvert.peerNpub(txt: ["npub": "npub1short"], ownNpub: a))
+        XCTAssertNil(NearbyAdvert.peerNpub(txt: ["npub": "npub1short", "v": "1"], ownNpub: a))
         XCTAssertNil(NearbyAdvert.peerNpub(txt: ["npub": "nsec1" + String(repeating: "q", count: 58)], ownNpub: a))
         XCTAssertNil(NearbyAdvert.peerNpub(txt: ["npub": "npub1" + String(repeating: "b", count: 58)], ownNpub: a), "b is not bech32")
+    }
+
+    /// Myco and upstream FIPS LAN discovery share `_fips._udp` (TXT
+    /// `scope=fips-overlay-v1`); on the Moto NV linked to Myco on the same
+    /// phone before Android filtered them. Only `v=1` with no `scope` counts.
+    func testMycoAndUpstreamAdvertsAreSkipped() {
+        XCTAssertNil(NearbyAdvert.peerNpub(txt: ["npub": b, "scope": "fips-overlay-v1"], ownNpub: a))
+        XCTAssertNil(NearbyAdvert.peerNpub(txt: ["npub": b, "v": "1", "scope": "fips-overlay-v1"], ownNpub: a))
+        XCTAssertNil(NearbyAdvert.peerNpub(txt: ["npub": b], ownNpub: a), "no v")
+        XCTAssertNil(NearbyAdvert.peerNpub(txt: ["npub": b, "v": "2"], ownNpub: a), "another version")
+        XCTAssertEqual(NearbyAdvert.peerNpub(txt: ["npub": b, "v": "1"], ownNpub: a), b)
     }
 
     func testExactlyOneSideDials() {

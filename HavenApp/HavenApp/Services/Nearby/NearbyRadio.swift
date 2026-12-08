@@ -38,6 +38,9 @@ struct NearbySighting: Equatable {
     }
     let npub: String
     let routes: [Route]
+    /// Seen only on a hotspot/LAN interface (NearbyLAN); empty when `routes`
+    /// has any AWDL route, which always wins.
+    var lanRoutes: [Route] = []
 }
 
 /// The radio half of NearbyLink: one Bonjour advert, one browser, one
@@ -121,18 +124,27 @@ final class NearbyRadio {
     }
 
     /// One sighting per npub, keeping every AWDL endpoint that claims it
-    /// (NearbyAdvert.isPeerToPeer), in a stable order.
+    /// (NearbyAdvert.isPeerToPeer), in a stable order. A device seen only on
+    /// a hotspot/LAN interface gets LAN routes instead (NearbyLAN); loopback
+    /// and anything else is ignored.
     static func sightings(_ results: Set<NWBrowser.Result>, ownNpub: String) -> [NearbySighting] {
-        var out: [String: [NearbySighting.Route]] = [:]
+        var awdl: [String: [NearbySighting.Route]] = [:]
+        var lan: [String: [NearbySighting.Route]] = [:]
         for r in results {
-            guard NearbyAdvert.isPeerToPeer(interfaceNames: r.interfaces.map(\.name)),
+            // A service on this machine (another FIPS app here) shows on lo0.
+            guard !r.interfaces.contains(where: { $0.type == .loopback || $0.name.hasPrefix("lo") }),
                   case let .bonjour(record) = r.metadata,
                   let npub = NearbyAdvert.peerNpub(txt: record.dictionary, ownNpub: ownNpub) else { continue }
-            let awdl = r.interfaces.first { NearbyAdvert.isPeerToPeer(interfaceNames: [$0.name]) }
-            out[npub, default: []].append(.init(endpoint: r.endpoint, interface: awdl))
+            if let i = r.interfaces.first(where: { NearbyAdvert.isPeerToPeer(interfaceNames: [$0.name]) }) {
+                awdl[npub, default: []].append(.init(endpoint: r.endpoint, interface: i))
+            } else if let i = r.interfaces.first(where: { NearbyLAN.isLAN(interfaceName: $0.name) }) {
+                lan[npub, default: []].append(.init(endpoint: r.endpoint, interface: i))
+            }
         }
-        return out.map { npub, routes in
-            NearbySighting(npub: npub, routes: routes.sorted { "\($0.endpoint)" < "\($1.endpoint)" })
+        let order: ([NearbySighting.Route]) -> [NearbySighting.Route] = { $0.sorted { "\($0.endpoint)" < "\($1.endpoint)" } }
+        return Set(awdl.keys).union(lan.keys).map { npub in
+            let a = order(awdl[npub] ?? [])
+            return NearbySighting(npub: npub, routes: a, lanRoutes: a.isEmpty ? order(lan[npub] ?? []) : [])
         }.sorted { $0.npub < $1.npub }
     }
 }
