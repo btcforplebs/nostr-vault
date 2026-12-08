@@ -33,7 +33,6 @@ fun ModeComposeScreen(
     val busy by viewModel.busy.collectAsState()
     val status by viewModel.status.collectAsState()
     val error by viewModel.error.collectAsState()
-    val clip by viewModel.clip.collectAsState()
     val cover by viewModel.cover.collectAsState()
 
     var title by rememberSaveable { mutableStateOf("") }
@@ -60,14 +59,13 @@ fun ModeComposeScreen(
         return
     }
     val canPost = when (kind) {
-        ModeComposerKind.DIVINE -> clip != null
         ModeComposerKind.ARTICLE -> title.isNotBlank() && body.isNotBlank()
         ModeComposerKind.RECIPE -> title.isNotBlank() &&
             LongFormDraft.lines(ingredients).isNotEmpty() && LongFormDraft.lines(directions).isNotEmpty()
         ModeComposerKind.LISTING, ModeComposerKind.POLL -> false
     }
 
-    // Saved drafts, for articles and recipes (a diVine has none).
+    // Saved drafts, for articles and recipes.
     val drafts = viewModel.drafts
     var showingDrafts by remember { mutableStateOf(false) }
     var confirmingCancel by remember { mutableStateOf(false) }
@@ -124,7 +122,6 @@ fun ModeComposeScreen(
 
     fun submit() {
         when (kind) {
-            ModeComposerKind.DIVINE -> viewModel.postDivine(title, body, onDone)
             ModeComposerKind.ARTICLE -> viewModel.publishLongForm(
                 LongFormDraft(title = title, summary = summary, body = body), onDone)
             ModeComposerKind.RECIPE -> viewModel.publishLongForm(
@@ -143,7 +140,6 @@ fun ModeComposeScreen(
                     // Read out, not drawn, so Cancel and Publish have room (Logen c2bba1de).
                     com.nostrvault.ui.components.HiddenTitle(
                         when (kind) {
-                            ModeComposerKind.DIVINE -> "New diVine"
                             ModeComposerKind.ARTICLE -> "New article"
                             ModeComposerKind.RECIPE -> "New recipe"
                             ModeComposerKind.LISTING -> "Sell something"
@@ -168,7 +164,7 @@ fun ModeComposeScreen(
                             CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = PrimaryText)
                         } else {
                             Text(
-                                if (kind == ModeComposerKind.DIVINE) "Post" else "Publish",
+                                "Publish",
                                 fontWeight = FontWeight.SemiBold,
                                 color = PrimaryText,
                             )
@@ -192,29 +188,21 @@ fun ModeComposeScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            if (kind == ModeComposerKind.DIVINE) {
-                DivineVideoArea(clip = clip, busy = busy, onPicked = viewModel::loadClip)
-                if (clip != null) {
-                    Field(title, { title = it }, "Title (optional)")
-                    Field(body, { body = it }, "Caption (optional) — #tags work", minLines = 2)
-                }
+            drafts?.let { ComposerDraftsRow(it) { showingDrafts = true } }
+            CoverPicker(cover = cover, onPicked = viewModel::setCover)
+            Field(title, { title = it }, "Title")
+            Field(summary, { summary = it },
+                if (kind == ModeComposerKind.RECIPE) "Short description" else "Summary (optional)")
+            if (kind == ModeComposerKind.RECIPE) {
+                Field(prepTime, { prepTime = it }, "Prep time, e.g. 15 min")
+                Field(cookTime, { cookTime = it }, "Cook time, e.g. 30 min")
+                Field(servings, { servings = it }, "Servings")
+                Field(ingredients, { ingredients = it }, "Ingredients, one per line", minLines = 5)
+                Field(directions, { directions = it }, "Directions, one step per line", minLines = 6)
+                Field(body, { body = it }, "Chef's notes (optional)", minLines = 3)
+                Field(categories, { categories = it }, "Categories, comma separated")
             } else {
-                drafts?.let { ComposerDraftsRow(it) { showingDrafts = true } }
-                CoverPicker(cover = cover, onPicked = viewModel::setCover)
-                Field(title, { title = it }, "Title")
-                Field(summary, { summary = it },
-                    if (kind == ModeComposerKind.RECIPE) "Short description" else "Summary (optional)")
-                if (kind == ModeComposerKind.RECIPE) {
-                    Field(prepTime, { prepTime = it }, "Prep time, e.g. 15 min")
-                    Field(cookTime, { cookTime = it }, "Cook time, e.g. 30 min")
-                    Field(servings, { servings = it }, "Servings")
-                    Field(ingredients, { ingredients = it }, "Ingredients, one per line", minLines = 5)
-                    Field(directions, { directions = it }, "Directions, one step per line", minLines = 6)
-                    Field(body, { body = it }, "Chef's notes (optional)", minLines = 3)
-                    Field(categories, { categories = it }, "Categories, comma separated")
-                } else {
-                    Field(body, { body = it }, "Article. Markdown works: # headings, **bold**, - lists", minLines = 12)
-                }
+                Field(body, { body = it }, "Article. Markdown works: # headings, **bold**, - lists", minLines = 12)
             }
             status?.let {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

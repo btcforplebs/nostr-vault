@@ -7,7 +7,7 @@ import org.junit.Test
 
 class ProfileLateTabsTest {
     private val nothing = Loaded(
-        extrasLoading = false, hasArticles = false, hasReels = false, hasTracks = false,
+        extrasLoading = false, hasArticles = false, hasTracks = false,
         shopLoading = false, hasListings = false,
     )
 
@@ -29,8 +29,8 @@ class ProfileLateTabsTest {
     }
 
     @Test fun aTabWithNothingLeftGoesOnceLoaded() {
-        val done = nothing.copy(hasReels = true)
-        assertEquals(setOf(DIVINES), ProfileLateTabs.reveal(setOf(ARTICLES, DIVINES, SHOP), done))
+        val done = nothing.copy(hasTracks = true)
+        assertEquals(setOf(MUSIC), ProfileLateTabs.reveal(setOf(ARTICLES, MUSIC, SHOP), done))
     }
 
     @Test fun shopFollowsItsOwnLoader() {

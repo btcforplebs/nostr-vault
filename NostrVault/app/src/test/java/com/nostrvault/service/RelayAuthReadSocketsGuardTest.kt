@@ -22,7 +22,6 @@ class RelayAuthReadSocketsGuardTest {
     private val signsIn = listOf(
         "ui/screens/hashtag/HashtagNotesViewModel.kt" to 3,
         "ui/screens/feed/HashtagsFeed.kt" to 1,
-        "service/ReelsFeedService.kt" to 1,
         "service/FeedServiceExtendedNetwork.kt" to 1,
         "service/nostr/NostrServiceEventQueries.kt" to 1,
         "service/nostr/NostrServiceProfiles.kt" to 1,

@@ -60,9 +60,8 @@ import kotlin.math.sin
  * the button (where a swipe up lands, nearest the thumb), the last straight
  * to its left. [composer] null is the plain note composer. Only types
  * Android can compose today (Logen 2026-12-04, Tod thread f2e3d285).
- * diVine is left out of the fan and Sell sits before Recipe, matching
- * Apple (Logen 2026-12-04, Tod thread 41cbdb51); the diVine composer still
- * opens from its own mode. Song and Episode (Logen 2026-12-06, Apple #3172)
+ * Sell sits before Recipe, matching Apple (Logen 2026-12-04, Tod thread
+ * 41cbdb51). Song and Episode (Logen 2026-12-06, Apple #3172)
  * sit last and open audio publishing, not a composer ([isAudio]).
  */
 enum class PostFanType(val label: String, val composer: ModeComposerKind?) {
@@ -89,7 +88,7 @@ enum class PostFanType(val label: String, val composer: ModeComposerKind?) {
         }
 
     companion object {
-        /** The type a plain tap writes: [composer]'s, or a note (also for diVine, which has no fan row). */
+        /** The type a plain tap writes: [composer]'s, or a note. */
         fun of(composer: ModeComposerKind?): PostFanType = entries.firstOrNull { it.composer == composer } ?: NOTE
     }
 }

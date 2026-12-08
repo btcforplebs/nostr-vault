@@ -44,7 +44,6 @@ internal class ProfileTabReveal(private val scope: CoroutineScope) {
     fun bind(
         selected: MutableStateFlow<ProfileSection>,
         articles: StateFlow<List<*>>,
-        reels: StateFlow<List<*>>,
         tracks: StateFlow<List<*>>,
         shopLoading: StateFlow<Boolean>,
         listings: StateFlow<List<*>>,
@@ -54,14 +53,13 @@ internal class ProfileTabReveal(private val scope: CoroutineScope) {
             ProfileLateTabs.Loaded(
                 extrasLoading = extrasLoading.value,
                 hasArticles = articles.value.isNotEmpty(),
-                hasReels = reels.value.isNotEmpty(),
                 hasTracks = tracks.value.isNotEmpty(),
                 shopLoading = shopLoading.value,
                 hasListings = listings.value.isNotEmpty(),
             )
         }
         scope.launch {
-            merge(extrasLoading, articles, reels, tracks, shopLoading, listings, opensAsTab).collect { update() }
+            merge(extrasLoading, articles, tracks, shopLoading, listings, opensAsTab).collect { update() }
         }
     }
 
