@@ -242,7 +242,10 @@ fun GroupChatScreen(
                 me = viewModel.groups.account,
                 profiles = profiles,
                 onNeedProfiles = { viewModel.fetchProfiles(it) },
-                noPicture = { key -> state?.messages.orEmpty().none { it.senderPubkey == key && foldOf(it) == GroupWebFold.Fold.SHOWN } },
+                groupPicture = state?.info?.pictureUrl,
+                trusted = trusted,
+                blocked = blocked,
+                own = own,
             )
             LazyColumn(
                 state = listState,

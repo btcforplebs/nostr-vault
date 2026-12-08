@@ -22,7 +22,6 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.nostrvault.data.model.groups.GroupRef
 import com.nostrvault.service.groups.GroupVoiceService
-import com.nostrvault.ui.components.OverlappingAvatars
 import com.nostrvault.ui.theme.ErrorRed
 import com.nostrvault.ui.theme.LocalNostrVaultColors
 import com.nostrvault.ui.theme.NostrVaultIcons
@@ -32,16 +31,22 @@ import com.nostrvault.ui.theme.SecondaryText
  * "In voice" under a group chat's top bar: faces and a count when the relay's 39004 (or the room
  * we are in) lists people, or why joining failed. Nothing when the room is empty or unknown; the
  * Join button lives in the top bar (GroupVoiceHeaderButton). Tapping it opens the room once in.
+ * Faces of people outside your web show the group's picture ([GroupPresenceFaceRow]).
  */
 @Composable
 fun GroupVoiceStatusRow(
     ref: GroupRef,
     onOpenRoom: () -> Unit,
     viewModel: GroupVoiceViewModel = hiltViewModel(),
+    webFold: GroupWebFoldViewModel = hiltViewModel(),
 ) {
     val voiceState by viewModel.state.collectAsState()
     val groupStates by viewModel.groupStates.collectAsState()
     val profiles by viewModel.profiles.collectAsState()
+    // Faces outside your web show the group's picture (GroupPresenceFaces).
+    val trusted by webFold.trusted.collectAsState()
+    val blocked by webFold.blocked.collectAsState()
+    val own by webFold.own.collectAsState()
     val here = voiceState.ref == ref
     val inRoom = voiceState as? GroupVoiceService.State.InRoom
     val live = if (here && inRoom != null) inRoom.people.mapNotNull { it.pubkey } else groupStates[ref]?.live.orEmpty()
@@ -63,7 +68,7 @@ fun GroupVoiceStatusRow(
             Text(failed.reason, color = ErrorRed, fontSize = 12.sp, maxLines = 2, modifier = Modifier.weight(1f))
             TextButton(onClick = { viewModel.dismissFailure() }) { Text("OK", color = SecondaryText, fontSize = 12.sp) }
         } else if (count != null) {
-            OverlappingAvatars(pubkeys = live.take(5), profiles = profiles, size = 18.dp)
+            GroupPresenceFaceRow(live, profiles, groupStates[ref]?.info?.pictureUrl, trusted, blocked, own)
             Spacer(Modifier.width(6.dp))
             Text("In voice · ${live.size}", color = SecondaryText, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
