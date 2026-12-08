@@ -124,7 +124,6 @@ func TestSweepBroadcastNeedsOurTxid(t *testing.T) {
 
 func TestSweepRefusesBadUTXOLists(t *testing.T) {
 	cases := map[string]string{
-		"zero value":     utxoJSON(0, 50_000),
 		"negative value": utxoJSON(-5, 50_000),
 		"overflowing":    utxoJSON(math.MaxInt64/2+1, math.MaxInt64/2+1),
 		"oversized body": "[" + strings.Repeat(" ", 2<<20) + utxoJSON(50_000)[1:],
@@ -162,5 +161,33 @@ func TestSweepSpendsOnlyTheConfirmedSnapshot(t *testing.T) {
 	}
 	if want := int64(70_000) - estimateSweepVsize(2)*2; res.Amount != want {
 		t.Fatalf("amount %d, want %d", res.Amount, want)
+	}
+}
+
+// A 0-sat output at the address must not block the sweep: it counts toward
+// the confirmed snapshot (the apps count it) but is left unspent.
+func TestSweepSkipsZeroValueOutput(t *testing.T) {
+	var sent wire.MsgTx
+	f := &fakeMempool{utxoJSON: utxoJSON(0, 50_000), pushBody: func(rawHex string) string {
+		raw, _ := hex.DecodeString(rawHex)
+		_ = sent.Deserialize(bytes.NewReader(raw))
+		return sent.TxHash().String()
+	}}
+	f.serve(t)
+	res, err := buildAndBroadcastSweepSnapshot(nostr.GeneratePrivateKey(), mainnetDest(t), 2, &sweepSnapshot{TotalSats: 50_000, UTXOCount: 2})
+	if err != nil {
+		t.Fatalf("0-sat output blocked the sweep: %v", err)
+	}
+	if len(sent.TxIn) != 1 {
+		t.Fatalf("spent %d inputs, want 1 (the 0-sat output stays)", len(sent.TxIn))
+	}
+	if want := int64(50_000) - estimateSweepVsize(1)*2; res.Amount != want {
+		t.Fatalf("amount %d, want %d", res.Amount, want)
+	}
+
+	f2 := &fakeMempool{utxoJSON: utxoJSON(0)}
+	f2.serve(t)
+	if _, err := buildAndBroadcastSweep(nostr.GeneratePrivateKey(), mainnetDest(t), 2); err == nil || f2.pushes.Load() != 0 {
+		t.Fatalf("swept an address holding only a 0-sat output (err %v)", err)
 	}
 }

@@ -294,6 +294,19 @@ object HavenBridge {
         feeRateSatsPerVB: Int,
     ): String?
 
+    /**
+     * [sweepToAddress] for a sweep the user confirmed at [totalSats] in
+     * [utxoCount] outputs: signs only if the address still holds exactly that,
+     * else returns {"error":"the balance changed since you checked it…"}.
+     */
+    external fun sweepSnapshotToAddress(
+        nsecHex: String,
+        destAddr: String,
+        feeRateSatsPerVB: Int,
+        totalSats: Long,
+        utxoCount: Int,
+    ): String?
+
     // -----------------------------------------------------------------------
     // NIP-46 Remote Signer
     // -----------------------------------------------------------------------

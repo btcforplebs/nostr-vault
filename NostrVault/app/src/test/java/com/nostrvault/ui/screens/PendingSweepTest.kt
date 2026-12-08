@@ -10,7 +10,7 @@ class PendingSweepTest {
 
     @Test fun confirmShowsTheTrimmedAddressAmountAndFee() {
         val sweep = PendingSweep.from(" $taproot\n", balanceSats = 100_000, utxoCount = 1, feeRate = 10)
-        assertEquals(PendingSweep(taproot, feeRate = 10, amount = 100_000 - 1_110, fee = 1_110), sweep)
+        assertEquals(PendingSweep(taproot, feeRate = 10, amount = 100_000 - 1_110, fee = 1_110, balanceSats = 100_000, utxoCount = 1), sweep)
     }
 
     @Test fun noConfirmForABadAddress() {
@@ -39,7 +39,7 @@ class PendingSweepTest {
     /** The sweep spends every output, so ten of them cost ten inputs' fee. */
     @Test fun feeAndAmountCountEveryUtxo() {
         val sweep = PendingSweep.from(taproot, balanceSats = 100_000, utxoCount = 10, feeRate = 10)
-        assertEquals(PendingSweep(taproot, feeRate = 10, amount = 100_000 - 6_290, fee = 6_290), sweep)
+        assertEquals(PendingSweep(taproot, feeRate = 10, amount = 100_000 - 6_290, fee = 6_290, balanceSats = 100_000, utxoCount = 10), sweep)
         // Enough for one input's fee, dust after ten inputs'.
         assertNull(PendingSweep.from(taproot, balanceSats = 6_290 + 546, utxoCount = 10, feeRate = 10))
     }
@@ -47,5 +47,14 @@ class PendingSweepTest {
     /** No count yet is treated as one input, never zero. */
     @Test fun zeroUtxosCountsAsOne() {
         assertEquals(111L, PendingSweep.estimatedVsize(0))
+    }
+
+    /** The confirm carries the balance it was shown, so the sweep can refuse a changed one. */
+    @Test fun confirmCarriesTheSnapshotItShowed() {
+        val sweep = PendingSweep.from(taproot, balanceSats = 70_000, utxoCount = 2, feeRate = 3)!!
+        assertEquals(70_000L, sweep.balanceSats)
+        assertEquals(2, sweep.utxoCount)
+        // No balance or no outputs read yet: nothing to confirm.
+        assertNull(PendingSweep.from(taproot, balanceSats = 70_000, utxoCount = 0, feeRate = 3))
     }
 }

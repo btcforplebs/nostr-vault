@@ -290,6 +290,13 @@ func buildAndBroadcastSweepSnapshot(nsecHex, destAddr string, feeRateSatsPerVB i
 		return nil, fmt.Errorf("the balance changed since you checked it (now %d sats in %d outputs, was %d in %d); nothing was sent, open the sweep again",
 			total, len(utxos), expect.TotalSats, expect.UTXOCount)
 	}
+	// The snapshot counts every output, as the apps' funded − spent count
+	// does. A 0-sat output adds nothing, so leave it where it is rather than
+	// pay to spend it; the fee is the chosen rate on what is actually spent.
+	utxos = spendableUTXOs(utxos)
+	if len(utxos) == 0 {
+		return nil, fmt.Errorf("no UTXOs with a value found at %s", sourceAddr)
+	}
 
 	fee := estimateSweepVsize(len(utxos)) * feeRateSatsPerVB
 	sendAmount := total - fee
@@ -410,12 +417,14 @@ func isTxid(s string) bool {
 // overflowing.
 const maxSweepFeeRate = 100_000
 
-// sumUTXOs totals the outputs, refusing a value that is not positive or a
-// sum that overflows: either means the reply is not a real UTXO list.
+// sumUTXOs totals the outputs, refusing a negative or impossible value or a
+// sum that overflows: any of those means the reply is not a real UTXO list.
+// A 0-sat output is odd but can exist (an unusual pool can mine one), so it
+// counts as an output worth nothing.
 func sumUTXOs(utxos []utxo) (int64, error) {
 	var total int64
 	for _, u := range utxos {
-		if u.Value <= 0 || u.Value > btcutil.MaxSatoshi {
+		if u.Value < 0 || u.Value > btcutil.MaxSatoshi {
 			return 0, fmt.Errorf("UTXO list has an invalid value: %d", u.Value)
 		}
 		if total > btcutil.MaxSatoshi-u.Value {
@@ -424,6 +433,17 @@ func sumUTXOs(utxos []utxo) (int64, error) {
 		total += u.Value
 	}
 	return total, nil
+}
+
+// spendableUTXOs drops 0-sat outputs, which cost fee to spend and add nothing.
+func spendableUTXOs(utxos []utxo) []utxo {
+	out := make([]utxo, 0, len(utxos))
+	for _, u := range utxos {
+		if u.Value > 0 {
+			out = append(out, u)
+		}
+	}
+	return out
 }
 
 // --- bech32m encoding (BIP-350) ---

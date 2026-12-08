@@ -89,6 +89,7 @@ extern char* DecryptNIP49C(const char* ncryptsec, const char* password);
 extern char* DeriveTaprootAddressC(const char* hexPubKey);
 extern char* FetchFeeEstimatesC(void);
 extern char* SweepToAddressC(const char* nsecHex, const char* destAddr, int feeRate);
+extern char* SweepSnapshotToAddressC(const char* nsecHex, const char* destAddr, int feeRate, long long totalSats, int utxoCount);
 extern char* NIP46ConnectC(const char* clientSK, const char* bunkerURL);
 extern char* NIP46ConnectBackgroundC(const char* clientSK, const char* bunkerURL);
 extern void NIP46DisconnectC(void);
@@ -437,6 +438,18 @@ Java_com_nostrvault_relay_HavenBridge_sweepToAddress(JNIEnv *env, jobject thiz,
     const char *cNsec = GET_CSTR(env, nsecHex);
     const char *cAddr = GET_CSTR(env, destAddr);
     char *result = SweepToAddressC((char*)cNsec, (char*)cAddr, feeRate);
+    REL_CSTR(env, nsecHex, cNsec);
+    REL_CSTR(env, destAddr, cAddr);
+    return goStringToJstring(env, result);
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_nostrvault_relay_HavenBridge_sweepSnapshotToAddress(JNIEnv *env, jobject thiz,
+        jstring nsecHex, jstring destAddr, jint feeRate, jlong totalSats, jint utxoCount) {
+    const char *cNsec = GET_CSTR(env, nsecHex);
+    const char *cAddr = GET_CSTR(env, destAddr);
+    char *result = SweepSnapshotToAddressC((char*)cNsec, (char*)cAddr, feeRate,
+                                           (long long)totalSats, utxoCount);
     REL_CSTR(env, nsecHex, cNsec);
     REL_CSTR(env, destAddr, cAddr);
     return goStringToJstring(env, result);
