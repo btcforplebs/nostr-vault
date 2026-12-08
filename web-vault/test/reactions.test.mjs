@@ -16,7 +16,7 @@ let n = 0
 const r = (from, emoji, at = 0, extra = {}) => ({ id: `id${n++}`, from, emoji, at, ...extra })
 
 test("the contract's numbers, written once for all three apps", () => {
-  assert.deepEqual({ ...REACTIONS }, { senderMax: 5, senderWindowMs: 2000, groupMs: 3000, maxBubbles: 4, backlogMs: 10000, sendGapMs: 300, faces: 3 })
+  assert.deepEqual({ ...REACTIONS }, { senderMax: 5, senderWindowMs: 2000, groupMs: 3000, maxBubbles: 4, backlogMs: 10000, sendGapMs: 300, faces: 3, burstMax: 20, memoryMax: 2000 })
   assert.equal(REACTION_TOPIC, "nv.reaction")
 })
 
@@ -148,7 +148,7 @@ test("stream: the kind 7 carries a/p/k on the 30311, the emoji as content, no pr
   assert.equal(t.kind, 7); assert.equal(t.content, "🔥"); assert.equal(t.created_at, 1000)
   assert.deepEqual(t.tags.map(x => x.slice(0, 2)), [["a", stream.address], ["p", host], ["k", "30311"]])
   assert.ok(!t.tags.some(x => x[0] === "nonce"))
-  assert.deepEqual(reactionFilter(stream, 940), { kinds: [7], "#a": [stream.address], since: 940 })
+  assert.deepEqual(reactionFilter(stream, 940), { kinds: [7], "#a": [stream.address], since: 940, limit: 50 })
 })
 
 test("stream: a reaction is accepted only signed, for this stream, one emoji, within 60 s, and not from a hidden person", () => {
@@ -163,6 +163,9 @@ test("stream: a reaction is accepted only signed, for this stream, one emoji, wi
   assert.equal(reactionRow(sign(reactionTemplate(stream, "🔥", now - REACTION_SLACK_S - 1)), stream.address, { now }), null, "too old")
   assert.equal(reactionRow(sign(reactionTemplate(stream, "🔥", now + REACTION_SLACK_S + 1)), stream.address, { now }), null, "from the future")
   assert.equal(reactionRow(ok, stream.address, { now, hidden: new Set([fan]) }), null, "blocked or muted")
+  const stale = sign(reactionTemplate(stream, "🔥", now - 11))
+  assert.equal(reactionRow({ ...stale, sig: "00".repeat(64) }, stream.address, { now }), null, "older than 10 s: dropped before the signature check")
+  assert.equal(reactionRow(stale, stream.address, { now, me: fan }).mine, true, "your own still comes back")
   assert.equal(reactionRow(sign({ ...reactionTemplate(stream, "🔥", now), kind: 1311 }), stream.address, { now }), null, "a chat line")
 })
 
@@ -173,7 +176,7 @@ test("stream: its own subscription from a minute ago, let go while hidden, reope
   const doc = { get visibilityState() { return vis }, addEventListener: (_, f) => { listener = f }, removeEventListener: () => { listener = null } }
   const seen = []
   const close = openReactionFeed({ pool, relays: ["wss://chat.example"], stream, onEvent: ev => seen.push(ev), doc, now: () => 5000 })
-  assert.deepEqual(subs[0].filter, { kinds: [7], "#a": [stream.address], since: 4940 })
+  assert.deepEqual(subs[0].filter, { kinds: [7], "#a": [stream.address], since: 4940, limit: 50 })
   subs[0].h.onevent({ id: "x" }); assert.equal(seen.length, 1)
   vis = "hidden"; listener(); assert.equal(subs[0].closed, true)
   vis = "visible"; listener(); assert.equal(subs[1].filter.since, 5000, "backlog never floats, so from now")
@@ -192,4 +195,18 @@ test("wiring: the room has the bar (not for listen-only) and the overlay; the st
   assert.match(chat, /aria-label="React to this stream"/)
   const live = readFileSync(new URL("../src/readers/live.js", import.meta.url), "utf8")
   assert.match(live, /chatFilter = \(s, since\) => \(\{ kinds: \[CHAT_KIND, 9735\]/, "the chat's REQ stays as it was")
+})
+
+test("a fresh-key flood stays bounded: memory, and at most 20 a second from everyone; yours always go", () => {
+  const b = newBurst()
+  let shown = 0
+  for (let i = 0; i < 5000; i++) {
+    const now = i * 10 // 100 a second
+    if (addReaction(b, { id: `f${i}`, from: `k${i}`, emoji: "🔥", at: now }, now)) shown++
+    if (i % 3 === 0) addReaction(b, { id: `old${i}`, from: `o${i}`, emoji: "🔥", at: now - 20000 }, now) // backlog path
+  }
+  assert.ok(b.seen.size <= REACTIONS.memoryMax + 1, `seen ${b.seen.size}`)
+  assert.ok(b.senders.size <= REACTIONS.memoryMax + 1, `senders ${b.senders.size}`)
+  assert.ok(shown <= 50 * REACTIONS.burstMax + REACTIONS.burstMax, `shown ${shown}`)
+  assert.equal(addReaction(b, { id: "me1", from: "me", emoji: "🔥", at: 49990, mine: true }, 49990), true, "your own tap is never capped")
 })

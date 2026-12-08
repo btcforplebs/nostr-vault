@@ -19,6 +19,8 @@ export const REACTIONS = Object.freeze({
   backlogMs: 10000, // anything older than 10 s when it arrives never floats (the first REQ answer, a rejoin)
   sendGapMs: 300, // at most one tap per 300 ms goes out
   faces: 3, // a bubble shows its first 3 senders
+  burstMax: 20, // at most 20 accepted per second across everyone (fresh keys walk around senderMax); yours always go
+  memoryMax: 2000, // seen ids and tracked senders each stay under this; past it the oldest half goes
 })
 
 export const QUICK_REACTIONS = Object.freeze(["🔥", "😂", "👏", "❤️", "😮", "🎉"]) // 🎉 fills in when your default is one of them
@@ -34,7 +36,16 @@ export function oneEmoji(s) {
 }
 
 /** A fresh burst: one per room or stream on screen. */
-export const newBurst = () => ({ seen: new Set(), senders: new Map(), bubbles: [] })
+export const newBurst = () => ({ seen: new Set(), senders: new Map(), recent: [], bubbles: [] })
+
+/** Keeps memory bounded however many ids or fresh keys arrive: called on every path that remembers something. */
+function trim(b, now) {
+  if (b.seen.size > REACTIONS.memoryMax) b.seen = new Set([...b.seen].slice(-REACTIONS.memoryMax / 2))
+  if (b.senders.size > REACTIONS.memoryMax) {
+    for (const [k, ts] of b.senders) if (!ts.length || now - ts[ts.length - 1] >= REACTIONS.senderWindowMs) b.senders.delete(k)
+    if (b.senders.size > REACTIONS.memoryMax) b.senders = new Map([...b.senders].slice(-REACTIONS.memoryMax / 2))
+  }
+}
 
 /** The bubbles still on screen at `now` (each lasts groupMs after its last arrival), oldest first. Pure. */
 export const liveBubbles = (b, now) => b.bubbles.filter(x => now - x.lastAt < REACTIONS.groupMs)
@@ -47,16 +58,21 @@ export function nextFade(b, now) {
 
 /**
  * Takes one reaction into the burst (mutates `b`). -> true when the screen changes. Drops: a repeat id (the same kind 7
- * from every relay, or your own echo), a bad emoji, a sender over 5 in 2 s, anything older than 10 s.
+ * from every relay, or your own echo), a bad emoji, a sender over 5 in 2 s, more than 20 in 1 s from everyone
+ * (not yours), anything older than 10 s.
  */
 export function addReaction(b, r, now) {
   if (!r?.id || !r.from || b.seen.has(r.id)) return false
   const emoji = oneEmoji(r.emoji)
   if (!emoji) return false
+  trim(b, now)
   if (!r.mine && now - (r.at ?? now) > REACTIONS.backlogMs) { b.seen.add(r.id); return false }
   const recent = (b.senders.get(r.from) ?? []).filter(t => now - t < REACTIONS.senderWindowMs)
   if (recent.length >= REACTIONS.senderMax) { b.senders.set(r.from, recent); return false }
+  b.recent = (b.recent ?? []).filter(t => now - t < 1000)
+  if (!r.mine && b.recent.length >= REACTIONS.burstMax) return false
   b.seen.add(r.id)
+  b.recent.push(now)
   recent.push(now); b.senders.set(r.from, recent)
   b.bubbles = liveBubbles(b, now)
   const have = b.bubbles.find(x => x.emoji === emoji)
@@ -71,7 +87,6 @@ export function addReaction(b, r, now) {
     b.bubbles = b.bubbles.filter(x => x !== out)
   }
   b.bubbles.push({ key: r.id, emoji, count: 1, faces: [r.from], startAt: now, lastAt: now, mine: !!r.mine })
-  if (b.seen.size > 2000) b.seen = new Set([...b.seen].slice(-1000))
   return true
 }
 
