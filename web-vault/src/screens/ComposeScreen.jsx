@@ -8,6 +8,9 @@
 // Write / Preview switch on a phone, where the keyboard owns the bottom half).
 import { useCallback, useEffect, useRef, useState } from "preact/hooks"
 import { publishNote, republish, sameUnsent } from "../net/sync.js"
+import { publishOnly, republishOnly } from "../net/publish-only.js"
+import { composeRelays } from "../net/relays-feed.js"
+import { RelaysOnlyLine } from "./compose/RelaysOnlyLine.jsx"
 import { NOTE_SENT_EVENT, composeTarget, findNote, quoteOf, replyTags } from "../net/actions.js"
 import { MAX_PHOTOS, imetaTag, mediaServers, uploadPhoto } from "../net/upload.js"
 import { compressImage } from "../net/image-compress.js"
@@ -188,6 +191,8 @@ function NoteCompose({ ctx, fixed = null, inline = false }) {
   useEffect(() => () => countdown.current?.cancel(), [])
   // Read on every render: going from a reply to the Post button keeps this screen mounted and only changes the hash.
   const target = fixed ?? composeTarget()
+  // A new note from the Relays feed goes to its relays only (net/publish-only.js); replies and quotes go the usual way.
+  const onlyTo = !fixed && !inline && !target ? composeRelays() : null
   const [note, setNote] = useState(null) // { id, event } once looked up; event null when not found
 
   useEffect(() => {
@@ -408,7 +413,8 @@ function NoteCompose({ ctx, fixed = null, inline = false }) {
       // The same note again after no relay took it: that signed note is sent again, not a second one (it's already in
       // this browser's vault).
       const again = sameUnsent(unsent.current, { content, tags }) ? unsent.current : null
-      const sent = again ? await republish(again, ctx.account.relays.write)
+      const sent = onlyTo ? await (again ? republishOnly(again, onlyTo) : publishOnly(ctx.vault, ctx.signer, ctx.session.pubkey, 1, content, onlyTo, tags))
+        : again ? await republish(again, ctx.account.relays.write)
         : await publishNote(ctx.vault, ctx.signer, ctx.session.pubkey, content, ctx.account.relays.write, tags)
       unsent.current = reachedRelay(sent) ? null : sent.event
       setResult(sent)
@@ -440,6 +446,7 @@ function NoteCompose({ ctx, fixed = null, inline = false }) {
         {postButton("compose-post")}
       </header>}
       {!target && !inline && <ComposeKinds type="note" />}
+      {onlyTo && <RelaysOnlyLine relays={onlyTo} />}
       {waiting && !inline && <p class="status-line">Finding the note…</p>}
       {target && note?.id === target.id && !parent && <p class="error status-line">That note couldn't be found, so there's nothing to {target.mode} to.</p>}
       {parent && !inline && <ComposeTarget mode={target.mode} note={parent} />}

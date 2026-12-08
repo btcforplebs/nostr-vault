@@ -15,6 +15,7 @@ import { useEffect, useRef, useState } from "preact/hooks"
 import { holdHandlers } from "./AccountSwitch.jsx"
 import { FEED_ICON } from "./FeedPickerMenu.jsx"
 import { COMPOSE_TYPES, composeHref } from "../screens/compose/compose-types.js"
+import { RELAYS_COMPOSE_TYPES, composeHrefFor, composeRelaysNow } from "../net/relays-feed.js"
 import "../styles/post-fan.css"
 
 /** From the button's centre to each kind's centre, in px. */
@@ -112,9 +113,13 @@ export const PostFanGlyph = () => (
   </span>
 )
 
+/** fanKinds, with Note and Poll opened for the Relays feed's relays while it is shown (net/relays-feed.js). */
+export const fanKindsFor = (relays, kinds = fanKinds()) =>
+  (relays?.length ? kinds.map(k => (RELAYS_COMPOSE_TYPES.includes(k.id) ? { ...k, href: composeHrefFor(k.id, relays) } : k)) : kinds)
+
 function PostFanMenu({ at, closing, onClose }) {
   const ref = useRef()
-  const kinds = fanKinds()
+  const kinds = fanKindsFor(composeRelaysNow())
   const spots = fanSpots(kinds.length)
   useEffect(() => {
     if (closing) return

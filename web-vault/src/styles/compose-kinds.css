@@ -51,3 +51,8 @@
 .kind-select { min-height: 36px; max-width: 60%; padding: 0 10px; border: 0; border-radius: 8px; background: var(--s3); color: var(--text);
   font: 500 15px var(--font); color-scheme: dark; }
 .poll-closing-hint { color: var(--accent-light); }
+/* A post from the Relays feed (compose/RelaysOnlyLine.jsx): where it goes, under the kinds. */
+.compose-relays-only { margin: -4px var(--gutter) 12px; color: var(--text-2); font: var(--t-foot); }
+.compose-relays-only summary { min-height: 32px; display: flex; align-items: center; gap: 6px; cursor: pointer; color: var(--accent-text); font-weight: 600; }
+.compose-relays-only ul { margin: 4px 0; padding-left: 18px; }
+.compose-relays-only p { margin: 4px 0 0; color: var(--text-3); }
