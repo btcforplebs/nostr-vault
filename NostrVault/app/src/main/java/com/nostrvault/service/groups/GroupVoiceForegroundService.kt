@@ -22,7 +22,11 @@ import com.nostrvault.R
  * The foreground service of a group voice room (group audio G4): while in a
  * room, keeps the microphone (type `microphone`) going with the app in the
  * background, or only the audio (type `mediaPlayback`) when listening without
- * the microphone permission. An ongoing notification has Leave. Started by
+ * the microphone permission. An ongoing notification has Leave, and Mute while
+ * the microphone is on. There is no Unmute there: turning the microphone on
+ * from the background can't hold it (Android only lets a visible app start a
+ * microphone service), so unmuting is the app's job: the mini player row or
+ * the folded bar's microphone (GroupVoiceInRoomBar, CollapsedVoiceRoomButton). Started by
  * [GroupVoiceService] once connected, stopped by every leave.
  */
 class GroupVoiceForegroundService : Service() {
@@ -31,11 +35,12 @@ class GroupVoiceForegroundService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val title = intent?.getStringExtra(EXTRA_TITLE) ?: "Voice room"
         val wantsMic = intent?.getBooleanExtra(EXTRA_MIC, false) == true
+        val canMute = intent?.getBooleanExtra(EXTRA_CAN_MUTE, false) == true
         // A microphone service without the permission throws on Android 14+.
         val type = if (wantsMic && hasMic(this)) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
         else ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
         try {
-            ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(title), type)
+            ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(title, canMute), type)
         } catch (e: Exception) {
             Log.w(TAG, "voice room service could not start: ${e.message}")
             ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
@@ -44,7 +49,7 @@ class GroupVoiceForegroundService : Service() {
         return START_NOT_STICKY
     }
 
-    private fun notification(title: String): Notification {
+    private fun notification(title: String, canMute: Boolean): Notification {
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
@@ -53,15 +58,21 @@ class GroupVoiceForegroundService : Service() {
             this, 1, Intent(this, GroupVoiceLeaveReceiver::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        return NotificationCompat.Builder(this, CHANNEL_ID)
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title)
-            .setContentText("You're in the voice room")
+            .setContentText(if (canMute) "Your microphone is on" else "You're in the voice room")
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setOngoing(true)
             .setContentIntent(open)
-            .addAction(0, "Leave", leave)
-            .build()
+        if (canMute) {
+            val mute = PendingIntent.getBroadcast(
+                this, 2, Intent(this, GroupVoiceLeaveReceiver::class.java).setAction(GroupVoiceLeaveReceiver.ACTION_MUTE),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+            builder.addAction(0, "Mute", mute)
+        }
+        return builder.addAction(0, "Leave", leave).build()
     }
 
     companion object {
@@ -70,14 +81,16 @@ class GroupVoiceForegroundService : Service() {
         private const val NOTIFICATION_ID = 7_302
         private const val EXTRA_TITLE = "title"
         private const val EXTRA_MIC = "mic"
+        private const val EXTRA_CAN_MUTE = "canMute"
 
         fun hasMic(context: Context) =
             ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
+        /** [microphone]: the microphone is on, so the service holds it and the notification has Mute. */
         fun start(context: Context, title: String, microphone: Boolean) {
             ensureChannel(context)
             val i = Intent(context, GroupVoiceForegroundService::class.java)
-                .putExtra(EXTRA_TITLE, title).putExtra(EXTRA_MIC, microphone)
+                .putExtra(EXTRA_TITLE, title).putExtra(EXTRA_MIC, microphone).putExtra(EXTRA_CAN_MUTE, microphone)
             runCatching { ContextCompat.startForegroundService(context, i) }
                 .onFailure { Log.w(TAG, "voice room service start refused: ${it.message}") }
         }

@@ -8,7 +8,7 @@ import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
 
-/** Leave on the voice room notification. Not exported: only our own PendingIntent reaches it. */
+/** Leave (and Mute) on the voice room notification. Not exported: only our own PendingIntents reach it. */
 class GroupVoiceLeaveReceiver : BroadcastReceiver() {
     @EntryPoint
     @InstallIn(SingletonComponent::class)
@@ -17,6 +17,11 @@ class GroupVoiceLeaveReceiver : BroadcastReceiver() {
     }
 
     override fun onReceive(context: Context, intent: Intent) {
-        EntryPointAccessors.fromApplication(context.applicationContext, Deps::class.java).groupVoice().leave()
+        val voice = EntryPointAccessors.fromApplication(context.applicationContext, Deps::class.java).groupVoice()
+        if (intent.action == ACTION_MUTE) voice.setMuted(true) else voice.leave()
+    }
+
+    companion object {
+        const val ACTION_MUTE = "com.nostrvault.groupvoice.MUTE"
     }
 }
