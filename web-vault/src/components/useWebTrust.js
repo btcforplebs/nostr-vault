@@ -7,8 +7,9 @@ import { judge, VERDICTS } from "../net/web-gate.js"
 // fails closed to you and your follows, so a stranger never shows and then goes. `also`: keys this view always shows
 // (the note's author, the stream's host). A blocked person is never inside.
 export function useWebTrust(ctx) {
-  const { blocked } = useBlocks(ctx)
+  const { blocked, loaded: blocksLoaded = false } = useBlocks(ctx)
   const gate = useGateWeb(ctx, blocked)
   const verdict = (pk, also = []) => judge({ signer: pk ?? "", related: [], muted: [], refs: [] }, gate, { always: also })
-  return { gate, verdict, inside: (pk, also = []) => verdict(pk, also) === VERDICTS.inside }
+  // `blocksLoaded`: the block list's first load is done, so "blocked" is final (screens that count, not just fold).
+  return { gate, blocksLoaded, verdict, inside: (pk, also = []) => verdict(pk, also) === VERDICTS.inside }
 }

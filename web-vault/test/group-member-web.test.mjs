@@ -18,7 +18,7 @@ registerHooks({
     return { format: "module", source: code, shortCircuit: true }
   },
 })
-const { memberWebCounts, memberWebLine } = await import("../src/components/GroupMemberWebWarning.jsx")
+const { memberWebCounts, memberWebLine, memberWebView, CHECKING_LINE, HIDDEN_LINE } = await import("../src/components/GroupMemberWebWarning.jsx")
 
 const key = c => c.repeat(64)
 const [me, friend, stranger, hop3, blocked, muted] = ["a", "b", "c", "d", "e", "f"].map(key)
@@ -50,4 +50,34 @@ test("everyone inside: no warning", () => {
 test("a hidden member list is null, never clear", () => {
   assert.equal(memberWebCounts(null, verdict), null)
   assert.equal(memberWebCounts(undefined, verdict), null)
+})
+
+// Tron #3262: before the follows' lists are in, the gate is fail-closed (web = follows, loose = []), so a hop-2 member
+// judges "outside" and would be counted. The view must say "Checking…" until gate.ready and the blocks are loaded.
+const hop2 = key("9")
+const notReady = Object.assign(gateWeb({ own: [me], web: [friend], loose: [], blocked: blocks }), { ready: false })
+const notReadyVerdict = pk => judge({ signer: pk, related: [], muted: [], refs: [] }, notReady)
+const base = { signedIn: true, members: [me, friend, hop2], membersLoaded: true, ready: true, blocksLoaded: true }
+
+test("a not-ready gate shows checking, not a count", () => {
+  assert.equal(notReadyVerdict(hop2), "outside") // the gate itself is fail-closed: this is what would be miscounted
+  assert.deepEqual(memberWebView({ ...base, ready: false, verdict: notReadyVerdict }), { show: "checking", line: CHECKING_LINE })
+})
+
+test("blocks not loaded yet shows checking", () => {
+  assert.deepEqual(memberWebView({ ...base, members: [blocked], blocksLoaded: false, verdict }), { show: "checking", line: CHECKING_LINE })
+})
+
+test("ready and loaded counts", () => {
+  assert.deepEqual(memberWebView({ ...base, members: [me, stranger, blocked], verdict }),
+    { show: "counts", line: "1 member is outside your web · 1 person you blocked or muted is here" })
+})
+
+test("signed out shows nothing", () => {
+  assert.deepEqual(memberWebView({ ...base, signedIn: false, verdict: () => "outside" }), { show: "nothing", line: "" })
+})
+
+test("member list still on its way is checking; hidden only after the relay answered", () => {
+  assert.equal(memberWebView({ ...base, members: null, membersLoaded: false, verdict }).show, "checking")
+  assert.deepEqual(memberWebView({ ...base, members: null, membersLoaded: true, verdict }), { show: "hidden", line: HIDDEN_LINE })
 })
