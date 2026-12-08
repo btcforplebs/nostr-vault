@@ -26,7 +26,6 @@ import androidx.compose.ui.unit.sp
 import com.nostrvault.data.model.FeedProfile
 import com.nostrvault.data.model.groups.GroupActivity
 import com.nostrvault.data.model.groups.GroupMessage
-import com.nostrvault.ui.components.OverlappingAvatars
 import com.nostrvault.ui.theme.SecondaryText
 import com.nostrvault.ui.theme.SuccessGreen
 import kotlinx.coroutines.delay
@@ -35,6 +34,7 @@ import kotlinx.coroutines.delay
  * "Active recently" in a group's chat (presence option 1): faces and names of who posted in the
  * last 10 minutes, worked out from the messages on screen. Checked again every 30 seconds so
  * people drop off as their last message ages. Shows nothing when nobody has posted lately.
+ * Faces of people outside your web show the group's picture ([GroupPresenceFaceRow]).
  */
 @Composable
 fun GroupActivityRow(
@@ -43,8 +43,12 @@ fun GroupActivityRow(
     profiles: Map<String, FeedProfile>,
     onNeedProfiles: (List<String>) -> Unit,
     modifier: Modifier = Modifier,
-    /** People whose messages are folded (GroupWebFold): their name shows, never their picture. */
-    noPicture: (String) -> Boolean = { false },
+    /** The group's picture, shown in place of a face outside your web (GroupPresenceFaces). */
+    groupPicture: String? = null,
+    /** Your web, blocked people and your accounts (GroupWebFoldViewModel). Empty [trusted] = not loaded: no faces. */
+    trusted: Set<String> = emptySet(),
+    blocked: Set<String> = emptySet(),
+    own: Set<String> = emptySet(),
 ) {
     val now by produceState(System.currentTimeMillis() / 1000) {
         while (true) {
@@ -64,8 +68,7 @@ fun GroupActivityRow(
     ) {
         Box(Modifier.size(7.dp).background(SuccessGreen, CircleShape))
         Spacer(Modifier.width(6.dp))
-        val faces = active.take(5).mapNotNull { k -> profiles[k]?.let { p -> k to if (noPicture(k)) p.copy(pictureURL = null) else p } }.toMap()
-        OverlappingAvatars(pubkeys = active.take(5), profiles = faces, size = 18.dp)
+        GroupPresenceFaceRow(active, profiles, groupPicture, trusted, blocked, own)
         Spacer(Modifier.width(6.dp))
         Text(line, color = SecondaryText, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
