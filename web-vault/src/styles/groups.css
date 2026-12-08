@@ -55,3 +55,17 @@
 .group-join textarea { min-height: 56px; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--hair); background: var(--s1); color: var(--text); font: var(--t-body); resize: vertical; }
 .group-join textarea:focus { outline: none; border-color: var(--accent-line); }
 .group-share { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+/* A message from outside your web, folded behind Reveal (GroupFoldedRow.jsx; Apple GroupFoldedRow.swift). */
+.group-folded-face { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 50%;
+  background: color-mix(in srgb, var(--text-2) 15%, transparent); color: var(--text-2); font-size: 12px; font-weight: 700; flex: none; }
+.group-folded-body { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; max-width: 75%; min-width: 0; }
+.group-folded-body .group-sender { color: var(--text-2); padding: 0 6px; margin: 0; font-size: 12px; }
+.group-folded-body .group-sender * { font-size: inherit; }
+.group-folded-pill { display: flex; align-items: center; gap: 12px; width: 100%; padding: 11px 14px; border: 0; border-radius: 14px;
+  background: color-mix(in srgb, var(--text-2) 12%, transparent); color: var(--text-2); font: inherit; font-size: 13px;
+  font-weight: 600; text-align: left; cursor: pointer; }
+.group-folded-label { flex: 1; min-width: 0; }
+.group-folded-reveal { color: var(--accent-text); font-weight: 700; flex: none; }
+.group-folded-pill:hover .group-folded-reveal { text-decoration: underline; }
+.group-folded .dm-meta { padding: 0 6px; }
