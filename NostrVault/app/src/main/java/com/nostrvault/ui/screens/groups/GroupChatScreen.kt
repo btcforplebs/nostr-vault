@@ -70,7 +70,7 @@ import com.nostrvault.ui.components.ChatMentionTokens
 import com.nostrvault.ui.components.hideKeyboardOnDragDown
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
-import com.nostrvault.ui.components.MessageReactionChips
+import com.nostrvault.ui.components.MessageReactionChipsWithReactors
 import com.nostrvault.ui.components.MessageReactMenu
 import com.nostrvault.ui.components.reactionDisplayEmoji
 import com.nostrvault.data.model.MessageReactions
@@ -294,6 +294,7 @@ fun GroupChatScreen(
                                 profile = profiles[m.senderPubkey], createdAt = m.createdAt, state = null,
                                 profiles = profiles, onProfileClick = onProfileClick,
                                 chips = chips[m.id].orEmpty(),
+                                me = viewModel.groups.account, onNeedProfiles = { viewModel.fetchProfiles(it) },
                                 onReact = if (viewModel.canSign) { { content, tag ->
                                     // Same emoji as yours takes it back (kind 5); anything else reacts (kind 7).
                                     val mine = MessageReactions.mine(reactions, m.id, viewModel.groups.account, content, ::reactionDisplayEmoji)
@@ -444,6 +445,9 @@ private fun GroupBubble(
     profiles: Map<String, FeedProfile> = emptyMap(),
     onProfileClick: (String) -> Unit = {},
     chips: List<ReactionChip> = emptyList(),
+    /** You, so the who-reacted sheet lists you as "You"; and its name loader. */
+    me: String = "",
+    onNeedProfiles: (List<String>) -> Unit = {},
     /** Reacts with (content, NIP-30 tag), or takes yours back; null for a message not sent yet. */
     onReact: ((String, List<String>?) -> Unit)? = null,
     /** A group admin's "Delete for everyone" (9005); null for everyone else. */
@@ -496,11 +500,12 @@ private fun GroupBubble(
                 onReply = onReply,
                 extra = { if (onDelete != null) GroupDeleteMenuItem { menuOpen = false; onDelete() } },
             )
-            // Reactions sit over the bubble's lower corner; a tap sends the same, or takes yours back.
-            MessageReactionChips(
-                chips,
-                Modifier.offset(y = (-6).dp).padding(horizontal = 8.dp),
-                onTap = onReact?.let { react -> { chip -> react(chip.content, MessageReactions.emojiTag(chip)) } },
+            // Reactions sit over the bubble's lower corner; a tap shows who reacted, a long press
+            // sends the same, or takes yours back.
+            MessageReactionChipsWithReactors(
+                chips, me, profiles, onNeedProfiles, onProfileClick,
+                onToggle = onReact?.let { react -> { chip -> react(chip.content, MessageReactions.emojiTag(chip)) } },
+                modifier = Modifier.offset(y = (-6).dp).padding(horizontal = 8.dp),
             )
             BubbleStatus(state, createdAt, onRetry, onRemove)
         }

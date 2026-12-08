@@ -53,7 +53,7 @@ import com.nostrvault.ui.components.MediaSourceKey
 import com.nostrvault.ui.components.MediaZoomSources
 import com.nostrvault.ui.components.MessageMentionText
 import com.nostrvault.ui.components.ChatMentionStrip
-import com.nostrvault.ui.components.MessageReactionChips
+import com.nostrvault.ui.components.MessageReactionChipsWithReactors
 import com.nostrvault.ui.components.MessageReactMenu
 import com.nostrvault.ui.components.SwipeToReply
 import com.nostrvault.ui.screens.groups.GroupReplyQuote
@@ -94,6 +94,9 @@ internal fun MessageBubble(
     onQuote: () -> Unit = {},
     /** Reply to it: the long-press Reply and a swipe left (SwipeToReply); null when it can't be replied to. */
     onReply: (() -> Unit)? = null,
+    /** You, so the who-reacted sheet lists you as "You"; and its name loader. */
+    me: String = "",
+    onNeedProfiles: (List<String>) -> Unit = {},
 ) {
     val colors = LocalNostrVaultColors.current
     val oled = LocalOledMode.current
@@ -241,11 +244,12 @@ internal fun MessageBubble(
                     onPick = { content, tag -> onReact?.invoke(content, tag) },
                     onReply = onReply,
                 )
-                // Reactions sit over the bubble's lower corner, iMessage style; a tap sends the same, or takes yours back.
-                MessageReactionChips(
-                    chips,
-                    Modifier.offset(y = (-6).dp).padding(horizontal = 8.dp),
-                    onTap = onReact?.let { react -> { chip -> react(chip.content, MessageReactions.emojiTag(chip)) } },
+                // Reactions sit over the bubble's lower corner, iMessage style; a tap shows who reacted,
+                // a long press sends the same, or takes yours back.
+                MessageReactionChipsWithReactors(
+                    chips, me, profiles, onNeedProfiles, onProfileClick,
+                    onToggle = onReact?.let { react -> { chip -> react(chip.content, MessageReactions.emojiTag(chip)) } },
+                    modifier = Modifier.offset(y = (-6).dp).padding(horizontal = 8.dp),
                 )
                 Spacer(Modifier.height(3.dp))
                 val sendState = message.sendState

@@ -2,7 +2,8 @@ package com.nostrvault.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
@@ -26,14 +27,17 @@ import com.nostrvault.ui.theme.WindowBackground
 
 /**
  * The reactions on a chat bubble (DM or group), as small chips that sit over the bubble's lower
- * corner: one per emoji with its count past one. Yours is outlined in the accent; tapping a chip
- * calls [onTap] with its content (step 4 uses it to take yours back or add the same).
+ * corner: one per emoji with its count past one. Yours is outlined in the accent. Tapping a chip
+ * calls [onTap] (in chats: who reacted, MessageReactorsSheet); a long press calls [onLongPress]
+ * (in chats: send the same, or take yours back).
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun MessageReactionChips(
     chips: List<ReactionChip>,
     modifier: Modifier = Modifier,
     onTap: ((ReactionChip) -> Unit)? = null,
+    onLongPress: ((ReactionChip) -> Unit)? = null,
 ) {
     if (chips.isEmpty()) return
     val colors = LocalNostrVaultColors.current
@@ -50,7 +54,15 @@ fun MessageReactionChips(
                     .clip(shape)
                     .background(SecondaryGroupedBg, shape)
                     .border(1.dp, if (chip.mine) colors.primary else WindowBackground, shape)
-                    .then(if (onTap != null) Modifier.clickable { onTap(chip) } else Modifier)
+                    .then(
+                        if (onTap != null || onLongPress != null) {
+                            Modifier.combinedClickable(
+                                onClickLabel = if (onTap != null) "Show who reacted" else null,
+                                onLongClick = onLongPress?.let { { it(chip) } },
+                                onClick = { onTap?.invoke(chip) },
+                            )
+                        } else Modifier
+                    )
                     .semantics { contentDescription = "${chip.content} ${chip.count}" + if (chip.mine) ", yours" else "" }
                     .padding(horizontal = 6.dp, vertical = 2.dp),
             ) {

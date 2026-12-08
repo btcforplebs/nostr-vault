@@ -19,8 +19,18 @@ data class MessageReaction(
     val createdAt: Long,
 )
 
-/** One chip on a bubble: an emoji, how many people sent it, and whether you are one of them. */
-data class ReactionChip(val content: String, val emojiUrl: String?, val count: Int, val mine: Boolean)
+/**
+ * One chip on a bubble: an emoji, how many people sent it, and whether you are one of them.
+ * [reactors] are those people (lowercase hex), first sent first, for the who-reacted sheet
+ * (MessageReactorsSheet).
+ */
+data class ReactionChip(
+    val content: String,
+    val emojiUrl: String?,
+    val count: Int,
+    val mine: Boolean,
+    val reactors: List<String> = emptyList(),
+)
 
 object MessageReactions {
     const val KIND = 7
@@ -84,7 +94,8 @@ object MessageReactions {
             .sortedBy { it.createdAt }
             .groupBy { if (it.emojiUrl != null) it.content else display(it.content) }
             .map { (content, rs) ->
-                ReactionChip(content, rs.firstNotNullOfOrNull { it.emojiUrl }, rs.map { it.pubkey }.distinct().size, rs.any { it.pubkey == mine })
+                val who = rs.map { it.pubkey.lowercase() }.distinct()
+                ReactionChip(content, rs.firstNotNullOfOrNull { it.emojiUrl }, who.size, rs.any { it.pubkey == mine }, who)
             }
             .sortedByDescending { it.count }
     }
@@ -100,6 +111,15 @@ object MessageReactions {
             r.target == target && r.pubkey == who &&
                 (if (r.emojiUrl != null || key.startsWith(":")) r.content == key else display(r.content) == display(key))
         }
+    }
+
+    /**
+     * The who-reacted sheet's rows for [chips]: one section per chip, you first, then first
+     * sent first. Your row is the one whose pubkey is [me].
+     */
+    fun reactorRows(chips: List<ReactionChip>, me: String): List<Pair<ReactionChip, List<String>>> {
+        val mine = me.lowercase()
+        return chips.map { chip -> chip to chip.reactors.sortedBy { if (it == mine) 0 else 1 } }
     }
 
     /** The NIP-30 tag to send the same custom emoji as [chip] again; null for a Unicode one. */
