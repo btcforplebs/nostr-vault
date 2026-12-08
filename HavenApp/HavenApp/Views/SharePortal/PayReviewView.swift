@@ -16,6 +16,10 @@ struct PayReviewView: View {
     @State private var asZap = false
     @State private var confirming = false
     @State private var paying = false
+    /// Set when the wallet got the request but no proof came back: a receipt
+    /// may still come, so Pay stays locked for this card (a second tap could
+    /// pay a second invoice).
+    @State private var mayStillPay = false
     @State private var done: String?
     @State private var error: String?
 
@@ -149,7 +153,7 @@ struct PayReviewView: View {
     }
 
     private var canPay: Bool {
-        guard let target, hasWallet, !paying, DMShareAccountRow.isReady(npub) else { return false }
+        guard let target, hasWallet, !paying, !mayStillPay, DMShareAccountRow.isReady(npub) else { return false }
         switch target.kind {
         case .invoice:
             guard attempt != .paid, let d = Bolt11.details(target.token), case .sats = d.amount else { return false }
@@ -171,7 +175,9 @@ struct PayReviewView: View {
             }
             .disabled(!canPay)
         } footer: {
-            if attempt != nil, target?.kind != .invoice {
+            if mayStillPay {
+                Text("Pay stays off while your wallet may still be paying. Check History before trying again.")
+            } else if attempt != nil, target?.kind != .invoice {
                 Text(PayShareHandler.PayError.alreadyTried.localizedDescription)
             } else {
                 Text("Lightning payments can't be reversed.")
@@ -222,7 +228,11 @@ struct PayReviewView: View {
                     done = "Sent \((msat / 1000).formatted()) sats."
                 }
             } catch NWCService.NWCError.notConnected {
+                mayStillPay = true
                 error = "Your wallet didn't confirm in time. The payment may still go through, so check History before paying again."
+            } catch where ZapPayer.mayStillSettle(error) {
+                mayStillPay = true
+                self.error = error.localizedDescription
             } catch {
                 self.error = error.localizedDescription
             }
