@@ -8,6 +8,10 @@ struct ComposeContext: Identifiable {
     var draftId: String? = nil
     /// Edit on a pending post: its hosted photos (PendingPostEdit).
     var media: [PendingPostEdit.Media] = []
+    /// Started from the Relays feed: the relays it was reading when Post was
+    /// tapped. The post goes to exactly these (StrictRelayPost); nil is the
+    /// normal fan-out.
+    var targetRelays: [String]? = nil
 }
 
 /// A composer for a feed that shows something other than notes.

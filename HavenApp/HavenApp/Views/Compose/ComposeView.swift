@@ -139,6 +139,9 @@ struct ComposeView: View {
     var restoredDraftId: String? = nil
     /// Edit on a pending post: its hosted photos, reattached on appear.
     var restoredMedia: [PendingPostEdit.Media] = []
+    /// Started from the Relays feed: the post goes to exactly these relays
+    /// and nowhere else (StrictRelayPost). nil is the normal fan-out.
+    var targetRelays: [String]? = nil
     /// The account this note is for (npub), when it isn't simply whichever is
     /// active: a reply from a note opened as another account. nil = active.
     var postAs: String? = nil
@@ -238,6 +241,10 @@ struct ComposeView: View {
             if !attachments.isEmpty {
                 attachmentGrid
                 UploadServersLink()
+            }
+
+            if let targetRelays {
+                PostingOnlyToLine(relays: targetRelays)
             }
 
             footer

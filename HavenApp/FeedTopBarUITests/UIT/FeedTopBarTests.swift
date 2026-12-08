@@ -16,7 +16,7 @@ final class FeedTopBarTests: XCTestCase {
     /// Every feed type.
     /// TOPBAR_FEEDS (comma separated) checks a few instead.
     private let feeds = ProcessInfo.processInfo.environment["TOPBAR_FEEDS"]?.split(separator: ",").map(String.init) ?? ["Following", "Discover", "Global", "Hashtags", "Popular", "Catch Up", "Underrated",
-                         "Media", "Articles", "Recipes", "Marketplace", "Live", "Polls", "Music"]
+                         "Media", "Relays", "Articles", "Recipes", "Marketplace", "Live", "Polls", "Music"]
 
     func testPillsSitOnTheEdgesOnEveryFeed() {
         let app = XCUIApplication(bundleIdentifier: "com.havenapp.relay")

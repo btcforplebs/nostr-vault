@@ -209,6 +209,10 @@ extension FeedView {
                 // Follows and network always show here; the shield picks
                 // network or everyone, as on the hashtag sheet.
                 trustScopeButton
+            } else if feedService.feedMode == .relays {
+                // Which relays, and the Web of Trust shield (Logen Q2).
+                RelaysFeedChip()
+                trustScopeButton
             } else if feedService.feedMode == .music {
                 AudioToolbarButtons()
             } else if feedService.feedMode == .live {

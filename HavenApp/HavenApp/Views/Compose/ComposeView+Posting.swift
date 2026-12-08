@@ -269,7 +269,8 @@ extension ComposeView {
                     return
                 }
 
-                // Add to local feed immediately for preview
+                // Add to local feed immediately for preview. A Relays-feed
+                // post shows there once a picked relay takes it (StrictRelayPost).
                 let feedNote = FeedNote(
                     id: event.id,
                     pubkey: event.pubkey,
@@ -278,7 +279,7 @@ extension ComposeView {
                     tags: event.tags,
                     kind: event.kind
                 )
-                FeedService.shared.addNote(feedNote)
+                if self.targetRelays == nil { FeedService.shared.addNote(feedNote) }
 
                 // Hand to PendingPostManager — it will broadcast after countdown and then
                 // delete the backing draft. We keep the draft alive until broadcast so a
@@ -289,7 +290,8 @@ extension ComposeView {
                     replyTo: self.effectiveReplyTo,
                     quoteTo: self.effectiveQuoteTo,
                     nostrService: self.nostrService,
-                    draftId: self.draftId
+                    draftId: self.draftId,
+                    targetRelays: self.targetRelays
                 )
 
                 // Mark content as "saved" so performDismiss won't re-save the draft

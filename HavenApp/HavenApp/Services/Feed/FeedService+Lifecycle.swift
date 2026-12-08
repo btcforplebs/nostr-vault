@@ -194,7 +194,7 @@ extension FeedService {
     func refresh() {
         guard !isLoadingContacts, !isPaused else { return }
         // Music has no relay feed to reload; Hashtags reloads its own.
-        if feedMode == .music || feedMode == .hashtags { return }
+        if feedMode == .music || feedMode == .hashtags || feedMode == .relays { return }
 
         // Ask the embedded relay to catch up its inbox/outbox from external
         // relays too, so a feed pull-to-refresh also freshens the Relay tab,
@@ -337,6 +337,8 @@ extension FeedService {
             // and the note pipeline stays idle underneath it.
         } else if mode == .hashtags {
             // HashtagsFeedSection queries relays for its tags itself.
+        } else if mode == .relays {
+            // RelaysFeedModel reads only the picked relays itself.
         } else if mode == .live {
             // Same reasoning as Recipes: LiveFeedService owns this one.
             LiveFeedService.shared.loadIfNeeded()

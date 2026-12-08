@@ -99,6 +99,12 @@ extension FeedView {
                 }
             } else if feedService.feedMode == .hashtags {
                 trustScopeMenuItems
+            } else if feedService.feedMode == .relays {
+                Button { RelaysFeedStore.shared.showingPicker = true } label: {
+                    Label("Choose relays", systemImage: FeedMode.relays.symbolName)
+                }
+                Divider()
+                trustScopeMenuItems
             } else if feedService.feedMode == .music {
                 AudioToolbarMenuItems()
             } else if feedService.feedMode == .live {
