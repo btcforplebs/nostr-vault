@@ -22,6 +22,7 @@ struct MacFipsMeshSettingsView: View {
             meshSection
             thisDeviceSection
             myDevicesSection
+            NearbySection(devices: configService.config.meshDevices)
             syncSection
             shareSection
             advancedSection

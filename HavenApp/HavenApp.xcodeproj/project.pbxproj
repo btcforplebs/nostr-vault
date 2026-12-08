@@ -165,6 +165,7 @@
 		0BD570F6D40A73E8ADCC7524 /* MeshPairingSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = F7567E9537DDD4C41851540B /* MeshPairingSession.swift */; };
 		0BDACF2A52FF38A77AFC41F0 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = AECE3C16F322D12D0CC02FC1 /* SceneDelegate.swift */; };
 		0C023E1B704C90CFD26B305B /* LocalTLSPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = C40FE00243820A6D15633BB8 /* LocalTLSPolicy.swift */; };
+		0C024CF1D07ABFC5E4C3D06E /* NearbySection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2244807129A6C9B0067C6A99 /* NearbySection.swift */; };
 		0C2772B358769B81DD76CE20 /* CappedBody.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27457DD9AED225FC02FF6444 /* CappedBody.swift */; };
 		0C3BF9591CCDEA505F4C47E3 /* ListWipeWatcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30B10189BB85A90260B86AE9 /* ListWipeWatcher.swift */; };
 		0C5FC75078F701AA6E0C8A8D /* ProfileRefreshPlan.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D9F1F07AA851FF576668FCB /* ProfileRefreshPlan.swift */; };
@@ -2387,6 +2388,7 @@
 		B9B29FF4E02333236BA730B3 /* UploadQuality+Config.swift in Sources */ = {isa = PBXBuildFile; fileRef = 25EA028D8446941C2AF440B2 /* UploadQuality+Config.swift */; };
 		B9DD9D1725CAE34690678C52 /* StatusShareHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = B29B131C5EF9EE3AE8BEE33B /* StatusShareHandler.swift */; };
 		B9E30C6E1E443D8C7B90B5D5 /* PodcastFollowsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 23E9103F9DAE3A50BE7E1BC9 /* PodcastFollowsSection.swift */; };
+		B9E57D4E92741907749447A9 /* NearbySection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2244807129A6C9B0067C6A99 /* NearbySection.swift */; };
 		BA044BE21BC71A3EFC45D3C7 /* AvatarFetchFailure.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5DB6B148D5ECDEFEA102655C /* AvatarFetchFailure.swift */; };
 		BA11C71362F0FB9D248BB2FC /* WalletSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B4C145BD660E4F7A185A677 /* WalletSettingsView.swift */; };
 		BA28A725680810BA41A69746 /* NIP17Service.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DD61BE8DFF662A086B42872 /* NIP17Service.swift */; };
@@ -3565,6 +3567,7 @@
 		218F2E04A7663E1CDFEF2543 /* NearbyRelay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NearbyRelay.swift; sourceTree = "<group>"; };
 		21BE19C66DC5AB6B724C9BA8 /* AccountOwned.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountOwned.swift; sourceTree = "<group>"; };
 		220CCFE2E1EB4539CE6C22C4 /* LiveChatAttachMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveChatAttachMenu.swift; sourceTree = "<group>"; };
+		2244807129A6C9B0067C6A99 /* NearbySection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NearbySection.swift; sourceTree = "<group>"; };
 		2273735721EB06B1A2815C4E /* NVShareClassifier.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NVShareClassifier.swift; sourceTree = "<group>"; };
 		228D5674B15DBE6F2993173B /* DMSendRelays.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DMSendRelays.swift; sourceTree = "<group>"; };
 		22900149BE690CB8BA39CE5A /* NewToVaultQuestion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NewToVaultQuestion.swift; sourceTree = "<group>"; };
@@ -5054,6 +5057,14 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		023739FCED980DBA9FC15481 /* Nearby */ = {
+			isa = PBXGroup;
+			children = (
+				2244807129A6C9B0067C6A99 /* NearbySection.swift */,
+			);
+			path = Nearby;
+			sourceTree = "<group>";
+		};
 		072FFD2CCF735203BE475917 /* Input */ = {
 			isa = PBXGroup;
 			children = (
@@ -5888,6 +5899,7 @@
 				4CAC4F54E3221D53F705CAAC /* MeshSyncStatusRow.swift */,
 				F59B6AA6ADC67C28F22AD908 /* MessageRequestsHopsSection.swift */,
 				1D0EC3D31E47F334543D163D /* MutedWordsSettingsView.swift */,
+				023739FCED980DBA9FC15481 /* Nearby */,
 				8E1B10802006394596E9E2C4 /* PodcastSharingSettingsSection.swift */,
 				CA8E2D9D8C1560A47F02210B /* PostStyleSettingsSection.swift */,
 				9B276A92BC9E7E7EEBF20724 /* PrivacySettingsView.swift */,
@@ -8708,6 +8720,7 @@
 				785A09EFFCEFEB2D30347BD2 /* NearbyLink.swift in Sources */,
 				ACB174CD797CFC256597E73D /* NearbyRadio.swift in Sources */,
 				899EE7A37D33FEE85C378D4C /* NearbyRelay.swift in Sources */,
+				B9E57D4E92741907749447A9 /* NearbySection.swift in Sources */,
 				CE12AE67E50B1FDB1B643D65 /* NetworkSyncService.swift in Sources */,
 				590715EB1D21B171CEA7210D /* NewKeyPair.swift in Sources */,
 				3A09511D6FBF57B51898CE91 /* NewPostsFold.swift in Sources */,
@@ -10346,6 +10359,7 @@
 				113616F6F2DB68C240429F1C /* NearbyLink.swift in Sources */,
 				D3EAE599F045E3932D9B995A /* NearbyRadio.swift in Sources */,
 				C73163D7FB638686123233B2 /* NearbyRelay.swift in Sources */,
+				0C024CF1D07ABFC5E4C3D06E /* NearbySection.swift in Sources */,
 				D70D5D2A4C419AE701099A57 /* NetworkSyncService.swift in Sources */,
 				73DCA65532864D955C6460B7 /* NewKeyPair.swift in Sources */,
 				12144F9EE4AE61920792462D /* NewPostsFold.swift in Sources */,
