@@ -37,9 +37,12 @@ class BleRadioJni(context: Context) {
     @Volatile private var server: BluetoothServerSocket? = null
     @Volatile private var closed = false
     private val sockets = ConcurrentHashMap<Long, BluetoothSocket>()
-    /** Devices from scan results, so a dial uses the address type the advert had (random addresses). */
-    private val seen = ConcurrentHashMap<String, BluetoothDevice>()
-    private val lastReported = ConcurrentHashMap<String, Long>()
+    /**
+     * Devices from scan results, so a dial uses the address type the advert had (random addresses). Least recently
+     * seen goes first: phones change their BLE address about every 15 minutes, and adverts are unauthenticated.
+     */
+    private val seen = BleRules.Lru<String, BluetoothDevice>(BleRules.MAX_SEEN)
+    private val lastReported = BleRules.Lru<String, Long>(BleRules.MAX_REPORTED)
     private var advertising: AdvertiseCallback? = null
     private var scanning: ScanCallback? = null
 
@@ -153,7 +156,7 @@ class BleRadioJni(context: Context) {
         val now = System.currentTimeMillis()
         if (!BleRules.shouldReport(lastReported[mac], now)) return
         lastReported[mac] = now
-        if (seen.size < BleRules.MAX_SEEN || seen.containsKey(mac)) seen[mac] = r.device
+        seen[mac] = r.device
         val psm = BleRules.decodePsm(r.scanRecord?.getServiceData(PSM_DATA_UUID))
         BleBridge.scan(mac, psm, r.rssi)
     }
@@ -202,6 +205,7 @@ class BleRadioJni(context: Context) {
         sockets.values.forEach { runCatching { it.close() } }
         sockets.clear()
         seen.clear()
+        lastReported.clear()
     }
 
     private fun mtu(v: Int): Int = if (v <= 0) 2048 else v
@@ -223,6 +227,21 @@ object BleRules {
     const val REPORT_EVERY_MS = 3_000L
     /** Devices remembered for dialing; adverts are unauthenticated, so the map is capped. */
     const val MAX_SEEN = 64
+    /** Report times kept; an evicted device is only reported again a little early. */
+    const val MAX_REPORTED = 256
+
+    /** A thread-safe map that drops its least recently used entry past [cap]. */
+    class Lru<K, V>(private val cap: Int) {
+        private val map = object : LinkedHashMap<K, V>(16, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<K, V>?): Boolean = size > cap
+        }
+
+        @Synchronized operator fun get(key: K): V? = map[key]
+        @Synchronized operator fun set(key: K, value: V) { map[key] = value }
+        @Synchronized fun clear() = map.clear()
+        val size: Int @Synchronized get() = map.size
+        @Synchronized fun containsKey(key: K): Boolean = map.containsKey(key)
+    }
 
     fun shouldReport(last: Long?, now: Long): Boolean = last == null || now - last >= REPORT_EVERY_MS
 

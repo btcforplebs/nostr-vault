@@ -116,6 +116,7 @@ class FipsMeshManager @Inject constructor(
     fun pushDeviceSet() = MeshDeviceSetSync.push(configStore.config.value, _status.value.npub)
 
     init {
+        watchBluetooth()
         // The relay's paired set first: a removed device's mesh key and copy tokens stop working at once, whatever
         // the mesh engine does next. Again once the engine knows this device's npub.
         // On IO throughout (it reads the mesh key): no hop back to the caller's dispatcher.
@@ -311,6 +312,37 @@ class FipsMeshManager @Inject constructor(
         configStore.updateAsync { it.copy(fipsPeers = cleaned) }
         if (_status.value.running) restartKeepingAllowance(onlyIf = ::startsDifferently)
         refresh()
+    }
+
+    /**
+     * The engine's BLE transport follows Bluetooth: turned on or off in quick settings, or its permission granted
+     * later in system Settings (no broadcast for that, so checked again whenever the app comes to the front).
+     * Each is one [applyNearby], which restarts nothing unless the BLE want changed. The nearby BleLane puts the
+     * radio in or out on its own tick.
+     */
+    private fun watchBluetooth() {
+        val recheck = { if (_status.value.running) appScope.launch { applyNearby() } }
+        val receiver = object : android.content.BroadcastReceiver() {
+            override fun onReceive(context: android.content.Context, intent: android.content.Intent) {
+                when (intent.getIntExtra(android.bluetooth.BluetoothAdapter.EXTRA_STATE, -1)) {
+                    android.bluetooth.BluetoothAdapter.STATE_ON, android.bluetooth.BluetoothAdapter.STATE_OFF -> recheck()
+                }
+            }
+        }
+        runCatching {
+            androidx.core.content.ContextCompat.registerReceiver(
+                appContext, receiver,
+                android.content.IntentFilter(android.bluetooth.BluetoothAdapter.ACTION_STATE_CHANGED),
+                androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED,
+            )
+        }.onFailure { android.util.Log.w("FipsMesh", "Bluetooth watch: ${it.message}") }
+        runCatching {
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                androidx.lifecycle.ProcessLifecycleOwner.get().lifecycle.addObserver(object : androidx.lifecycle.DefaultLifecycleObserver {
+                    override fun onStart(owner: androidx.lifecycle.LifecycleOwner) { recheck() }
+                })
+            }
+        }
     }
 
     /** Find phones nearby (or its Bluetooth permission) changed: restart only if the engine's BLE transport must change. */
