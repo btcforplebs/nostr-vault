@@ -6,7 +6,7 @@ import assert from "node:assert/strict"
 import http from "node:http"
 import tls from "node:tls"
 import { WebSocketServer } from "ws"
-import { checkedAddresses, clearPins, dialable, pinAddresses, PIN_TTL_MS } from "../thread-page/relay-gate.js"
+import { checkedAddresses, clearPins, dialable, isPrivateAddress, pinAddresses, PIN_TTL_MS } from "../thread-page/relay-gate.js"
 import { guardedLookup, pinnedWebSocket } from "../thread-page/pinned-socket.js"
 
 beforeEach(() => clearPins())
@@ -149,4 +149,24 @@ test("socket: a relay can't hand the server a message bigger than MAX_PAYLOAD", 
   const ws = new Sock(`ws://big.rebind.test:${server.address().port}`)
   const got = await new Promise(res => { ws.onmessage = () => res("message"); ws.onclose = e => res(`close ${e.code}`) })
   assert.match(got, /^close/, "dropped as too big (ws closes the socket), never delivered")
+})
+
+// Tron's low on #3326: IPv6 spellings of an IPv4 address (or retired ranges) the block list let through.
+test("isPrivateAddress: ::/96 IPv4-compatible is refused (::7f00:1 is 127.0.0.1)", () => {
+  for (const a of ["::7f00:1", "::127.0.0.1", "::a00:1", "::808:808"]) assert.equal(isPrivateAddress(a), true, a)
+})
+test("isPrivateAddress: ::ffff:0:0:0/96 SIIT-translated is refused", () => {
+  for (const a of ["::ffff:0:7f00:1", "::ffff:0:a00:1", "::ffff:0:808:808"]) assert.equal(isPrivateAddress(a), true, a)
+})
+test("isPrivateAddress: 2002::/16 6to4 is refused", () => {
+  for (const a of ["2002:7f00:1::", "2002:c0a8:101::1", "2002:808:808::1"]) assert.equal(isPrivateAddress(a), true, a)
+})
+test("isPrivateAddress: fec0::/10 site-local is refused", () => {
+  for (const a of ["fec0::1", "feff:ffff::1"]) assert.equal(isPrivateAddress(a), true, a)
+})
+test("isPrivateAddress: 64:ff9b:1::/48 local-use NAT64 is refused", () => {
+  for (const a of ["64:ff9b:1::7f00:1", "64:ff9b:1:ffff::1"]) assert.equal(isPrivateAddress(a), true, a)
+})
+test("isPrivateAddress: public IPv6 next to those ranges still passes", () => {
+  for (const a of ["2606:4700::1111", "2001:4860:4860::8888", "2003::1", "64:ff9b:2::1", "::1:0:0:1"]) assert.equal(isPrivateAddress(a), false, a)
 })
