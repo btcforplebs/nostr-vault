@@ -116,3 +116,33 @@
 .msg-tapback button { width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: none; font-size: 24px; line-height: 1; }
 .msg-tapback button.on { background: rgb(var(--accent-rgb) / .25); }
 .msg-tapback .tapback-more { color: var(--text-2); font: 300 26px var(--font); }
+/* Swipe left to reply (swipe-reply.js): up/down still scrolls natively, the bubble springs back, the arrow waits on
+   its right and fills once armed. The thread clips sideways so a bubble's arrow never adds a horizontal scroll. */
+.dm-thread { overflow-x: clip; }
+.dm-bubble.can-swipe { touch-action: pan-y; transition: transform .22s cubic-bezier(.2, .9, .3, 1.2); }
+.dm-bubble.can-swipe.swiping { transition: none; }
+.swipe-reply-arrow { position: absolute; top: 50%; left: calc(100% + 14px); width: 32px; height: 32px; margin-top: -16px; display: grid; place-items: center;
+  border-radius: 50%; background: var(--s2); color: var(--text-2); pointer-events: none; transition: background .12s, color .12s, transform .12s; }
+.swipe-reply-arrow.armed { background: var(--accent); color: var(--on-accent); transform: scale(1.12); }
+.msg-tapback .tapback-reply { display: grid; place-items: center; color: var(--text); }
+/* A reply's quote (DmReply.jsx): the parent's sender and first line, tapped to show it. */
+.dm-quote { display: grid; gap: 1px; width: 100%; min-height: 0; margin: 0 0 6px; padding: 5px 9px; border: 0; border-left: 3px solid var(--accent-line, var(--accent));
+  border-radius: 8px; background: rgb(0 0 0 / .18); color: inherit; font: 13px/1.3 var(--font); text-align: left; cursor: pointer; }
+.dm-bubble.mine .dm-quote { border-left-color: rgb(255 255 255 / .75); background: rgb(0 0 0 / .16); }
+.dm-quote.missing { cursor: default; opacity: .75; font-style: italic; }
+.dm-quote-who { font-weight: 600; }
+.dm-quote-who .author-name, .dm-reply-who .author-name { font: inherit; }
+.dm-quote-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.dm-quote:focus-visible, .dm-reply-cancel:focus-visible { outline: 2px solid var(--accent-line, var(--accent)); outline-offset: 2px; }
+.dm-bubble.reply-flash { animation: dm-reply-flash 1.2s ease-out; }
+@keyframes dm-reply-flash { 0%, 30% { box-shadow: 0 0 0 3px var(--accent-line, var(--accent)); } 100% { box-shadow: 0 0 0 3px transparent; } }
+/* The "Replying to" bar over the box. */
+.dm-reply-bar { display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 12px; border-radius: 14px; background: var(--s2); border-left: 3px solid var(--accent-line, var(--accent)); }
+.dm-reply-icon { flex: none; display: grid; color: var(--text-2); }
+.dm-reply-what { flex: 1; min-width: 0; display: grid; font: 13px/1.3 var(--font); }
+.dm-reply-who { font-weight: 600; color: var(--text-2); }
+.dm-reply-cancel { flex: none; width: 32px; height: 32px; min-height: 0; padding: 0; border: 0; border-radius: 50%; background: var(--s3, #3a3a3c); color: var(--text); font: 300 20px/1 var(--font); }
+@media (prefers-reduced-motion: reduce) {
+  .dm-bubble.can-swipe, .swipe-reply-arrow { transition: none; }
+  .dm-bubble.reply-flash { animation: none; outline: 3px solid var(--accent-line, var(--accent)); }
+}

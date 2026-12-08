@@ -5,17 +5,20 @@ import { useEffect, useRef, useState } from "preact/hooks"
 import { EmojiPicker, TAPBACK } from "./ReactionButton.jsx"
 import { pickAction } from "../net/msg-reactions.js"
 import { ReactionChips } from "./ReactionChips.jsx"
+import { AXIS_LOCK, SWIPE_AT, useSwipeReply } from "./swipe-reply.js"
 
 const HOLD_MS = 350
 
 /** Press-and-hold / right-click on a bubble. -> { open, close, bind (props for the bubble) } */
 export function useBubbleHold(enabled) {
   const [open, setOpen] = useState(false)
-  const timer = useRef(null), held = useRef(false)
+  const timer = useRef(null), held = useRef(false), start = useRef(null)
   const clear = () => clearTimeout(timer.current)
   useEffect(() => clear, [])
   const bind = !enabled ? {} : {
-    onPointerDown: e => { if (e.button !== 0) return; held.current = false; clear(); timer.current = setTimeout(() => { held.current = true; setOpen(true) }, HOLD_MS) },
+    onPointerDown: e => { if (e.button !== 0) return; held.current = false; start.current = [e.clientX, e.clientY]; clear(); timer.current = setTimeout(() => { held.current = true; setOpen(true) }, HOLD_MS) },
+    // A finger that moves (a scroll, a swipe to reply) isn't holding.
+    onPointerMove: e => { const s = start.current; if (s && Math.hypot(e.clientX - s[0], e.clientY - s[1]) > AXIS_LOCK) { start.current = null; clear() } },
     onPointerUp: clear, onPointerLeave: clear, onPointerCancel: clear,
     onContextMenu: e => { e.preventDefault(); clear(); setOpen(true) },
     // The tap that ends a hold opens nothing inside the bubble (a link, a name).
@@ -26,7 +29,7 @@ export function useBubbleHold(enabled) {
 
 /** The bar over a held bubble. `chips`: its chips (msg-reactions.js, `mineIds` yours). `onPick(action)`: pickAction's
  *  result, with `custom` ({ code, url }) for a custom emoji. */
-export function BubbleReactBar({ ctx, chips, mine = false, onPick, onClose }) {
+export function BubbleReactBar({ ctx, chips, mine = false, onPick, onReply = null, onClose }) {
   const [picker, setPicker] = useState(false)
   const ref = useRef(null)
   useEffect(() => {
@@ -40,23 +43,42 @@ export function BubbleReactBar({ ctx, chips, mine = false, onPick, onClose }) {
   const pick = (emoji, custom = null) => { setPicker(false); onClose(); onPick({ ...pickAction(chips, emoji), ...(custom ? { custom } : {}) }) }
   if (picker) return <EmojiPicker ctx={ctx} current={[...yours][0]} onPick={pick} onClose={() => { setPicker(false); onClose() }} />
   return (
-    <div ref={ref} class={`msg-tapback${mine ? " mine" : ""}`} role="menu" aria-label="React to this message" onClick={e => e.stopPropagation()}>
-      {TAPBACK.map(e => <button key={e} type="button" role="menuitem" class={yours.has(e) ? "on" : ""} aria-label={yours.has(e) ? `${e}, your reaction. Take it back` : e} onClick={() => pick(e)}>{e}</button>)}
-      <button type="button" role="menuitem" class="tapback-more" aria-label="More reactions" onClick={() => setPicker(true)}>+</button>
+    <div ref={ref} class={`msg-tapback${mine ? " mine" : ""}`} role="menu" aria-label={onPick ? "React to this message" : "Message actions"} onClick={e => e.stopPropagation()}>
+      {onReply && <button type="button" role="menuitem" class="tapback-reply" aria-label="Reply" title="Reply" onClick={() => { onClose(); onReply() }}><ReplyArrow /></button>}
+      {onPick && TAPBACK.map(e => <button key={e} type="button" role="menuitem" class={yours.has(e) ? "on" : ""} aria-label={yours.has(e) ? `${e}, your reaction. Take it back` : e} onClick={() => pick(e)}>{e}</button>)}
+      {onPick && <button type="button" role="menuitem" class="tapback-more" aria-label="More reactions" onClick={() => setPicker(true)}>+</button>}
     </div>
   )
 }
 
+/** The reply arrow (SF Symbol arrowshape.turn.up.left), for the hold bar and behind a swiped bubble. */
+export const ReplyArrow = () => (
+  <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M9 14 4 9l5-5" /><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
+  </svg>
+)
+
+// Both gestures on one bubble: each handler of the hold runs, then the swipe's.
+const both = (a, b) => {
+  const out = { ...a }
+  for (const [k, f] of Object.entries(b)) out[k] = a[k] ? e => { a[k](e); f(e) } : f
+  return out
+}
+
 /** A message bubble you can react to: the bubble (`class`), its chips on the corner, and the bar while held. `react`
- *  null: this one can't take a reaction (still sending, failed, or this sign-in can't sign). `load(pubkeys)`: may a
- *  chip's custom emoji picture load. */
-export function ReactBubble({ ctx, class: cls, dataId, chips, mine = false, react = null, load, children }) {
-  const hold = useBubbleHold(!!react)
+ *  null: this one can't take a reaction (still sending, failed, or this sign-in can't sign). `onReply`: swipe it left
+ *  (swipe-reply.js), or pick Reply in the hold bar, to reply to it; null where replies aren't offered. `load(pubkeys)`:
+ *  may a chip's custom emoji picture load. */
+export function ReactBubble({ ctx, class: cls, dataId, chips, mine = false, react = null, onReply = null, load, children }) {
+  const hold = useBubbleHold(!!react || !!onReply)
+  const swipe = useSwipeReply(onReply)
+  const style = swipe.offset ? { transform: `translateX(${-swipe.offset}px)` } : undefined
   return (
-    <div class={`${cls}${chips?.length ? " has-reactions" : ""}`} data-id={dataId} {...hold.bind}>
+    <div ref={swipe.ref} class={`${cls}${chips?.length ? " has-reactions" : ""}${onReply ? " can-swipe" : ""}${swipe.active ? " swiping" : ""}`} style={style} data-id={dataId} {...both(hold.bind, swipe.bind)}>
       {children}
       <ReactionChips chips={chips} mine={mine} load={load} />
-      {hold.open && react && <BubbleReactBar ctx={ctx} chips={chips} mine={mine} onPick={react} onClose={hold.close} />}
+      {swipe.offset > 0 && <span class={`swipe-reply-arrow${swipe.armed ? " armed" : ""}`} style={{ opacity: Math.min(1, swipe.offset / SWIPE_AT) }} aria-hidden="true"><ReplyArrow /></span>}
+      {hold.open && (react || onReply) && <BubbleReactBar ctx={ctx} chips={chips} mine={mine} onPick={react} onReply={onReply} onClose={hold.close} />}
     </div>
   )
 }
