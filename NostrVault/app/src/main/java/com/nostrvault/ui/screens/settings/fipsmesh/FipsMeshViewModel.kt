@@ -152,4 +152,9 @@ class FipsMeshViewModel @Inject constructor(
     private companion object {
         const val SEEN_WRITE_EVERY_S = 60L
     }
+
+    /** Find phones nearby flipped: the engine restarts if its Bluetooth transport must come or go. */
+    fun applyNearby() {
+        viewModelScope.launch { mesh.applyNearby() }
+    }
 }

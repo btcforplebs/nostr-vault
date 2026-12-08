@@ -396,8 +396,8 @@ transports:
     bind_addr: "0.0.0.0:{port}"
     advertise_on_nostr: true
     public: false
-{peers}"#,
-        lan = opts.lan,
+{ble}{peers}"#,
+        lan = opts.lan, ble = nearby::ble_radio::yaml(),
         lan_ips = lan_ips,
         port = opts.udp_port,
         native_api = native_api,

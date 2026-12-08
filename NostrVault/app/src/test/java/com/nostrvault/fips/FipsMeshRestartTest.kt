@@ -59,7 +59,7 @@ class FipsMeshRestartTest {
     @After fun tearDown() = unmockkAll()
 
     private suspend fun running(): FipsMeshManager =
-        FipsMeshManager(CredentialStore, configStore, CoroutineScope(UnconfinedTestDispatcher()), mockk(relaxed = true))
+        FipsMeshManager(CredentialStore, configStore, CoroutineScope(UnconfinedTestDispatcher()), mockk(relaxed = true), mockk(relaxed = true))
             .also { assertTrue(it.start(persist = false)) }
 
     /** Restarts that have happened once the watch (on IO) has had time to act too. */

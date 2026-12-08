@@ -41,7 +41,7 @@ class OtherVaultCopyTest {
 
     @After fun tearDown() = unmockkAll()
 
-    private fun manager() = FipsMeshManager(CredentialStore, configStore, CoroutineScope(UnconfinedTestDispatcher()), link)
+    private fun manager() = FipsMeshManager(CredentialStore, configStore, CoroutineScope(UnconfinedTestDispatcher()), link, mockk(relaxed = true))
 
     @Test fun `the new phone dials six times over a minute, every ten seconds`() {
         val tries = generateSequence(0L) { it + OtherVaultCopy.DIAL_RETRY_S }.takeWhile { OtherVaultCopy.dialsAgain(0, it) }.count() + 1

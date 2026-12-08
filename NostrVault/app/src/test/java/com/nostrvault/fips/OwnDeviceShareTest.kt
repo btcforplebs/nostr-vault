@@ -52,7 +52,7 @@ class OwnDeviceShareTest {
 
     @After fun tearDown() = unmockkAll()
 
-    private fun manager() = FipsMeshManager(CredentialStore, configStore, CoroutineScope(UnconfinedTestDispatcher()), mockk(relaxed = true))
+    private fun manager() = FipsMeshManager(CredentialStore, configStore, CoroutineScope(UnconfinedTestDispatcher()), mockk(relaxed = true), mockk(relaxed = true))
 
     @Test fun `the rule follows iPhone`() {
         assertTrue(MeshEnginePlan.sharesWithLinkedPhones(withPhone))

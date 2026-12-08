@@ -60,7 +60,8 @@ internal object MeshEnginePlan {
     fun restartNeeded(started: FipsStartOptions?, startedHasLinkedPhone: Boolean, config: HavenConfig, ownNpub: String?): Boolean {
         if (started == null) return true
         val now = options(config, ownNpub, maxServeBytes = 0)
-        return now != started.copy(maxServeBytes = 0) || hasLinkedPhone(config) != startedHasLinkedPhone
+        // BLE is the Nearby switch's, not the config's: FipsMeshManager.applyNearby restarts for it.
+        return now != started.copy(maxServeBytes = 0, ble = false) || hasLinkedPhone(config) != startedHasLinkedPhone
     }
 
     /**
