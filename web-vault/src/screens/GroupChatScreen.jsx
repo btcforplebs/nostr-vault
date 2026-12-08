@@ -30,6 +30,9 @@ import { ReactBubble } from "../components/BubbleReact.jsx"
 import { groupReactionsFor } from "../net/msg-reactions.js"
 import { useChatMentions } from "../components/ChatMentions.jsx"
 import { useBlocks } from "../components/useBlocks.js"
+import { useDmTrust } from "../components/useDmTrust.js"
+import { FOLDS, splitGroupRows } from "../net/group-web-fold.js"
+import { GroupFoldedRow } from "../components/GroupFoldedRow.jsx"
 import { DEFAULT_RELAYS, PROFILE_RELAYS, uniq } from "../net/pool.js"
 
 /** At most this many members' names are loaded for a chat (a big group's 39002 can list thousands). */
@@ -81,8 +84,14 @@ export function GroupChatScreen({ ctx, groupKey: key }) {
   const [busy, setBusy] = useState("") // "" | "reading" | "uploading"
   const field = useRef(null)
   const { blocked } = useBlocks(ctx)
+  // Messages from outside your web fold behind Reveal (net/group-web-fold.js), judged on the trust set Messages uses
+  // (Follow Distance). What you reveal stays open while this chat is; another chat, or coming back, folds it again.
+  const trusted = useDmTrust(ctx)
+  const [revealed, setRevealed] = useState(() => new Set())
+  useEffect(() => setRevealed(new Set()), [key])
   const st = ref && g.groups.get(groupKey(ref))
   const rows = ref ? chatRows(st, g.outgoing, ref) : []
+  const folds = splitGroupRows(rows, { me: ctx.session.pubkey, follows: ctx.account?.follows ?? [], trusted, blocked, revealed })
   useEffect(() => { end.current?.scrollIntoView?.({ block: "end" }) }, [rows.length])
   // Read up to the newest message while the chat is open: the Messages tabs' dot (MessagesTabs.jsx).
   const newest = st?.messages?.at(-1)?.at
@@ -163,13 +172,17 @@ export function GroupChatScreen({ ctx, groupKey: key }) {
         <div class="dm-thread">
           {!rows.length && <p class="empty">{st?.loaded ? "No messages yet" : `Loading ${groupHost(ref)}…`}</p>}
           {rows.map(m => {
+            const fold = folds.get(m.id)
+            if (fold !== FOLDS.shown) return <GroupFoldedRow key={m.id} m={m} fold={fold} onReveal={() => setRevealed(r => new Set(r).add(m.id))} />
+            // Revealed: text and media open together (Reveal was the tap); the picture of their face still waits.
+            const open = m.mine || follows.has(m.from) || revealed.has(m.id)
             const bubble = (
               <ReactBubble key={m.mine ? m.id : undefined} class={`dm-bubble${m.mine ? " mine" : ""}${m.state === "sending" ? " pending" : ""}${m.state === "failed" ? " failed" : ""}`}
                 ctx={ctx} chips={chipsOf(m.id)} mine={m.mine} load={from => from.every(pk => pk === ctx.session.pubkey || follows.has(pk))}
                 react={!m.state && m.from && inGroup && g.canSign ? a => reactTo(m, a) : null}>
                 {!m.mine && <span class="group-sender small"><AuthorName pubkey={m.from} /></span>}
                 {/* depth={1} and dm: no quote cards that query other relays, and a stranger's images wait for a tap. */}
-                <NoteText content={m.text} depth={1} dm images={m.mine || follows.has(m.from)} />
+                <NoteText content={m.text} depth={1} dm images={open} />
                 {m.state === "failed"
                   ? <span class="dm-meta dm-failed" role="alert">Not sent: {m.reason} · <button type="button" class="link" onClick={() => retryGroupMessage(m.id)}>Try again</button> · <button type="button" class="link" onClick={() => discardGroupMessage(m.id)}>Remove</button></span>
                   : <span class="dm-meta">{m.state === "sending" ? "Sending…" : ago(m.at)}{admin && !m.state && <> · <DeleteMessageButton groupRef={ref} id={m.id} /></>}</span>}
