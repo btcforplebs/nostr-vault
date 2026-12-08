@@ -28,6 +28,10 @@ int32_t NvFipsRelayPush(const char *relay_npub, const char *events_json,
 // loopback socket the app relays to the radio. Anything else is -1. Not
 // redialled by the engine: call again when the link drops. Blocks up to 10 s.
 int32_t NvFipsConnect(const char *npub, const char *addr);
+// Hotspot / shared Wi-Fi: dial npub at a private or link-local IPv4 addr
+// (10/8, 172.16/12, 192.168/16, 169.254/16). Anything else is -1. Same rules
+// as NvFipsConnect.
+int32_t NvFipsConnectLocal(const char *npub, const char *addr);
 // The port the engine's UDP transport is bound to (where the app forwards
 // datagrams from the radio), or a negative code. Blocks up to 2 s.
 int32_t NvFipsUdpPort(void);
