@@ -24,6 +24,13 @@ import kotlinx.serialization.json.longOrNull
 data class RelayFocusRequest(
     val type: String,
     val eventId: String,
+    /**
+     * The post a like, repost or zap is about, from the copy the notification
+     * carried: finds its folded Vault line before the event itself is stored.
+     */
+    val targetId: String? = null,
+    /** Who the event is from, from that copy. */
+    val author: String? = null,
 )
 
 /**
@@ -109,6 +116,20 @@ object NotificationTarget {
  * tab pick it up as it composes. Same role as iOS's `RelayFocus.pending`.
  */
 object RelayFocus {
+    private val _pending = MutableStateFlow<RelayFocusRequest?>(null)
+    val pending: StateFlow<RelayFocusRequest?> = _pending
+
+    fun request(request: RelayFocusRequest) { _pending.value = request }
+
+    fun consume(): RelayFocusRequest? = _pending.value?.also { _pending.value = null }
+}
+
+/**
+ * Parks a notification tap for the Vault tab's "Vault" list, which lands it on
+ * its line ([com.nostrvault.data.model.VaultActivityFocus]); with no line it
+ * hands the request on to [RelayFocus]. iOS `focusVaultLine` (#3215).
+ */
+object VaultLineFocus {
     private val _pending = MutableStateFlow<RelayFocusRequest?>(null)
     val pending: StateFlow<RelayFocusRequest?> = _pending
 

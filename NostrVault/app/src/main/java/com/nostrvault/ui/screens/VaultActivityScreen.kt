@@ -103,6 +103,7 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.longOrNull
 import javax.inject.Inject
 import com.nostrvault.ui.screens.dashboard.IconFilterButton
+import com.nostrvault.ui.screens.dashboard.relayFocusOutline
 import com.nostrvault.ui.components.RevealNewestEffect
 import com.nostrvault.ui.components.ScrollTopOnChange
 
@@ -203,6 +204,25 @@ internal fun VaultActivityScreen(
         )
     }
     val listState = rememberLazyListState()
+    // A tapped notification's line (#3215): outlined a moment, and seen while the rest stay new.
+    var focusedLineId by remember { mutableStateOf<String?>(null) }
+    var seenLineIds by remember { mutableStateOf(emptySet<String>()) }
+    VaultLineFocusEffect(
+        listState = listState,
+        lines = { all },
+        outsideLines = { outsideAll },
+        shownIds = { rows.map { it.line.id } },
+        showList = { toOutside ->
+            // Mentions leaves likes and zaps out; quietly, without the filter note.
+            if (filter != VaultActivityFilter.ALL || outside != toOutside) {
+                activity.filterChanged()
+                filter = VaultActivityFilter.ALL
+                outside = toOutside
+            }
+        },
+        onFocus = { focusedLineId = it },
+        onSeen = { seenLineIds = seenLineIds + it },
+    )
 
     val atEnd by remember {
         derivedStateOf {
@@ -378,7 +398,9 @@ internal fun VaultActivityScreen(
                         val sinceOf = { hex: String -> if (hex != activeHex) otherUnreadSince[hex] ?: Long.MAX_VALUE else unreadSince }
                         VaultActivityRow(
                             line = line,
-                            isUnread = row.accounts.any { line.createdAt > sinceOf(it) },
+                            isUnread = row.accounts.any {
+                                com.nostrvault.data.model.VaultActivityFocus.isUnread(line.createdAt, sinceOf(it), line.id, seenLineIds)
+                            },
                             profiles = profiles,
                             accounts = if (others) row.accounts else emptyList(),
                             onClick = {
@@ -386,7 +408,9 @@ internal fun VaultActivityScreen(
                                 if (row.accounts.size > 1) pickFor = row
                                 else openRow(row, row.account)
                             },
-                            modifier = Modifier.padding(horizontal = 16.dp),
+                            modifier = Modifier
+                                .padding(horizontal = 16.dp)
+                                .relayFocusOutline(focusedLineId == line.id),
                         )
                     }
                 }

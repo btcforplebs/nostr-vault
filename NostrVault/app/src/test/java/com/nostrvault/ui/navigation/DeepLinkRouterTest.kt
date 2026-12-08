@@ -134,56 +134,55 @@ class DeepLinkRouterTest {
     private fun eventJson(id: String, kind: Int, tags: String = "[]", content: String = "gm") =
         """{"id":"$id","pubkey":"$hexAuthor","created_at":1800000000,"kind":$kind,"tags":$tags,"content":"$content","sig":"00"}"""
 
-    @Test fun `a mention notification opens its post from the copy it carries`() {
+    @Test fun `a mention notification lands on its Vault line, its copy cached`() {
         val target = DeepLinkRouter.fromNotification(
             "mention", hexNote, hexAuthor, "npub1abc", event = eventJson(hexNote, 1, content = "hello"),
         )
-        assertEquals(Screen.NoteDetail.createRoute(hexNote), target?.route)
+        // Logen 2026-12-07 (iOS #3215): the Vault tab, on the line, not the post over the Feed.
+        assertEquals(Screen.Dashboard.route, target?.route)
+        assertEquals(RelayFocusRequest("mention", hexNote, author = hexAuthor), target?.relayFocus)
         assertEquals("hello", target?.seedNote?.content)
-        assertNull(target?.relayFocus)
         assertEquals("npub1abc", target?.accountNpub)
-        // iOS switches to the Feed tab, then pushes the thread.
-        assertEquals(Screen.Feed.route, target?.overTab)
+        assertNull(target?.overTab)
     }
 
-    @Test fun `a mention without a carried copy still opens its post, by id`() {
+    @Test fun `a mention without a carried copy still lands on its line, by id`() {
         for (type in listOf("mention", "reply", "quote")) {
             val target = DeepLinkRouter.fromNotification(type, hexNote, hexAuthor, null)
-            assertEquals(type, Screen.NoteDetail.createRoute(hexNote), target?.route)
+            assertEquals(type, Screen.Dashboard.route, target?.route)
+            assertEquals(type, RelayFocusRequest(type, hexNote), target?.relayFocus)
             assertNull(type, target?.seedNote)
-            assertNull(type, target?.relayFocus)
         }
     }
 
-    @Test fun `a like or zap opens the post it is about, not itself`() {
+    @Test fun `a like or zap carries the post it is about, for its folded line`() {
         val like = eventJson(hexNote, 7, tags = """[["e","$hexPost"],["p","$hexAuthor"]]""", content = "+")
         val post = eventJson(hexPost, 1, content = "my post")
         for (type in listOf("reaction", "zap", "repost")) {
             val carried = DeepLinkRouter.fromNotification(type, hexNote, hexAuthor, null, event = like, target = post)
-            assertEquals(type, Screen.NoteDetail.createRoute(hexPost), carried?.route)
+            assertEquals(type, Screen.Dashboard.route, carried?.route)
+            assertEquals(type, RelayFocusRequest(type, hexNote, targetId = hexPost, author = hexAuthor), carried?.relayFocus)
             assertEquals(type, "my post", carried?.seedNote?.content)
-            // The post was not in the notification: open it by the like's e tag.
+            // The post was not in the notification: its id from the like's e tag.
             val byId = DeepLinkRouter.fromNotification(type, hexNote, hexAuthor, null, event = like)
-            assertEquals(type, Screen.NoteDetail.createRoute(hexPost), byId?.route)
+            assertEquals(type, RelayFocusRequest(type, hexNote, targetId = hexPost, author = hexAuthor), byId?.relayFocus)
             assertNull(type, byId?.seedNote)
-            assertEquals(type, Screen.Feed.route, carried?.overTab)
-            assertEquals(type, Screen.Feed.route, byId?.overTab)
         }
     }
 
-    @Test fun `with no post to open, a like or zap falls back to the Relay tab`() {
+    @Test fun `with no post named, a like or zap still lands in the Vault tab`() {
         // A zap on a profile has no e tag; an alert with no copy only names the like.
         val profileZap = eventJson(hexNote, 9735, tags = """[["p","$hexAuthor"]]""")
         val zap = DeepLinkRouter.fromNotification("zap", hexNote, hexAuthor, null, event = profileZap)
         assertEquals(Screen.Dashboard.route, zap?.route)
-        assertEquals(RelayFocusRequest("zap", hexNote), zap?.relayFocus)
+        assertEquals(RelayFocusRequest("zap", hexNote, author = hexAuthor), zap?.relayFocus)
         val like = DeepLinkRouter.fromNotification("reaction", hexNote, hexAuthor, null)
         assertEquals(RelayFocusRequest("reaction", hexNote), like?.relayFocus)
     }
 
     @Test fun `a carried copy that is not a whole event is ignored`() {
         val target = DeepLinkRouter.fromNotification("mention", hexNote, hexAuthor, null, event = """{"id":"$hexNote"}""")
-        assertEquals(Screen.NoteDetail.createRoute(hexNote), target?.route)
+        assertEquals(RelayFocusRequest("mention", hexNote), target?.relayFocus)
         assertNull(target?.seedNote)
         assertNull(NotificationNote.decode("not json"))
         assertNull(NotificationNote.decode(eventJson("abc", 1)))

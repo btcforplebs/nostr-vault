@@ -245,11 +245,10 @@ object DeepLinkRouter {
             com.nostrvault.service.groups.GroupMessageAlerts.TYPE ->
                 com.nostrvault.service.groups.GroupMessageAlerts.decode(author)
                     ?.let { DeepLinkTarget(Screen.GroupChat.createRoute(it), account, overTab = Screen.DMInbox.route) }
-            // A post-related notification opens the post at once, from the
-            // copy it carried, as on iOS. Without a copy a mention or reply
-            // still opens by id. The Relay tab route is left for what has no
-            // post to open: a zap on a profile, or a like whose event the
-            // notification lacks — its own id names the like, not the post.
+            // A post-related notification lands on its line in Vault › Vault,
+            // outlined and marked seen, with the post one tap away (Logen
+            // 2026-12-07, iOS #3215; it used to open the post over the Feed
+            // tab, leaving the line unseen). No line: Notes, Likes or Zaps.
             in NotificationTarget.RELAY_TYPES -> eventId?.takeIf { isHex64(it) }
                 ?.let { postTarget(type, it, account, event, target) }
             // A new follower opens their profile; the author is the follower.
@@ -282,20 +281,14 @@ object DeepLinkRouter {
         target: String?,
     ): DeepLinkTarget {
         val carried = NotificationNote.decode(event)
-        val about = type == "reaction" || type == "repost" || type == "zap"
-        if (!about) {
-            return DeepLinkTarget(Screen.NoteDetail.createRoute(carried?.id ?: eventId), account, seedNote = carried, overTab = Screen.Feed.route)
-        }
-        NotificationNote.decode(target)?.let {
-            return DeepLinkTarget(Screen.NoteDetail.createRoute(it.id), account, seedNote = it, overTab = Screen.Feed.route)
-        }
-        carried?.let { NotificationTarget.targetNoteId(type, it.id, it.tags) }?.let {
-            return DeepLinkTarget(Screen.NoteDetail.createRoute(it), account, overTab = Screen.Feed.route)
-        }
+        val post = NotificationNote.decode(target)
+        val targetId = com.nostrvault.data.model.VaultActivityFocus.targetId(type, post?.id, carried?.tags)
         return DeepLinkTarget(
             route = Screen.Dashboard.route,
             accountNpub = account,
-            relayFocus = RelayFocusRequest(type = type, eventId = eventId),
+            relayFocus = RelayFocusRequest(type = type, eventId = eventId, targetId = targetId, author = carried?.pubkey),
+            // Cached so the post a tap on the line opens shows at once.
+            seedNote = post ?: carried?.takeIf { targetId == null },
         )
     }
 
