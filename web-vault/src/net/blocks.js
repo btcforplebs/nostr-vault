@@ -134,7 +134,7 @@ async function apply(pubkey, ev, opener) {
   if (superseded(ev)) return // never go back to an older list
   const hasPrivate = typeof ev.content === "string" && !!ev.content.trim()
   // The private entries in force now (this account's), kept while the new private part is opened and if it won't open.
-  const keep = hasPrivate && opener?.decrypt && state.pubkey === pubkey ? { pubkeys: [...state.privateBlocked], tags: state.privateTags ?? [] } : null
+  const keep = hasPrivate && state.pubkey === pubkey ? { pubkeys: [...state.privateBlocked], tags: state.privateTags ?? [] } : null
   if (hasPrivate && opener?.decrypt) show(pubkey, ev, { ...(keep ?? { pubkeys: [], tags: [] }), note: "" }, true)
   let priv = await privateBlocks(ev, opener)
   if (state.pubkey !== pubkey) return // signed out or switched while decrypting

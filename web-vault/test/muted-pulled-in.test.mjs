@@ -241,7 +241,17 @@ test("a late decrypt of a list that lost the same-second tie doesn't replace the
   open("[]")
   await slow
   assert.equal(getBlocks().eventId, x.id, "the winner stays")
-  assert.deepEqual(getBlocks().blocked.words, ["x"])
+  assert.deepEqual(getBlocks().blocked.words, blocks.muteEntries(x.tags).words)
+})
+
+test("a newer list whose private part this signer can't open at all still keeps the private entries in force", async () => {
+  resetBlocks()
+  const vault = fakeVault([listOf([["word", "old"]], "c1", 100)])
+  const s = { pubkey: ME, method: "local" }
+  await loadBlocks({ vault, session: s }, [], { opener: { decrypt: async () => JSON.stringify([["word", "secret"]]) } })
+  await recheckBlocks({ vault, session: s }, ["wss://relay.example"], { opener: { reason: "your Nostr extension isn't there" }, query: async () => [listOf([["word", "new"]], "c2", 200)], now: () => Date.now() + RECHECK_MS })
+  assert.deepEqual([...getBlocks().blocked.words].sort(), ["new", "secret"])
+  assert.equal(getBlocks().privateKept, true)
 })
 
 test("signing out stops the tab-return check", async () => {
