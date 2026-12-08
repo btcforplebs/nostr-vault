@@ -39,7 +39,9 @@ export function roomView(room, ref) {
     listenOnly: !room.canPublish,
     muted: room.muted,
     note: room.reason,
-    people: room.here.map(pk => ({ pubkey: pk, speaking: speaking.has(pk) })),
+    // A tap on a face opens that person's profile (#/profile/, as on a note). Leaving the group chat keeps the room
+    // live: the app-wide mini bar takes over with Mute and Back to room (net/voice-minimise.js).
+    people: room.here.map(pk => ({ pubkey: pk, speaking: speaking.has(pk), href: `#/profile/${pk}` })),
   }
 }
 
@@ -82,7 +84,7 @@ export function GroupVoiceRoom({ ctx, groupRef: ref, name, onClose, autoJoin = f
         <ul class="group-voice-people">
           {view.people.map(p => (
             <li key={p.pubkey} class={p.speaking ? "speaking" : ""}>
-              <Avatar pubkey={p.pubkey} size={40} liveTap={false} /><AuthorName pubkey={p.pubkey} />
+              <a class="author-link" href={p.href}><Avatar pubkey={p.pubkey} size={40} liveTap={false} /><AuthorName pubkey={p.pubkey} /></a>
               {p.speaking && <span class="small group-voice-speaking">speaking</span>}
             </li>
           ))}

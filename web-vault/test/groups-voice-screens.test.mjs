@@ -72,7 +72,7 @@ test("the room: listen-only has no Unmute; speakers are marked; another group's 
   const room = { ref, phase: "live", here: [p("a"), p("b")], speakers: [p("b")], canPublish: false, muted: true, reason: "" }
   const v = roomView(room, ref)
   assert.equal(v.listenOnly, true); assert.equal(v.muted, true)
-  assert.deepEqual(v.people, [{ pubkey: p("a"), speaking: false }, { pubkey: p("b"), speaking: true }])
+  assert.deepEqual(v.people, [{ pubkey: p("a"), speaking: false, href: `#/profile/${p("a")}` }, { pubkey: p("b"), speaking: true, href: `#/profile/${p("b")}` }])
   assert.equal(roomView(room, other), null)
   assert.equal(roomView({ ...room, phase: "left" }, ref), null)
   assert.equal(roomView({ ...room, phase: "failed", reason: "Couldn't connect to the voice room." }, ref).failed, "Couldn't connect to the voice room.")
@@ -97,4 +97,11 @@ test("joining: the account signs, livekit-client loads only after a pass, a read
   assert.equal(loads, 1)
   assert.equal(currentRoom().state.canPublish, false); assert.equal(currentRoom().state.muted, true)
   await currentRoom().leave()
+})
+
+test("the room: a tap on a person opens their profile; the face never opens a live stream mid-call", () => {
+  const v = roomView({ ref, phase: "live", here: [p("a")], speakers: [], canPublish: true, muted: false, reason: "" }, ref)
+  assert.equal(v.people[0].href, `#/profile/${p("a")}`, "the same link a note's author uses")
+  const src = readFileSync(new URL("../src/screens/GroupVoiceRoom.jsx", import.meta.url), "utf8")
+  assert.match(src, /<a class="author-link" href=\{p\.href\}><Avatar pubkey=\{p\.pubkey\} size=\{40\} liveTap=\{false\} \/><AuthorName pubkey=\{p\.pubkey\} \/><\/a>/)
 })
