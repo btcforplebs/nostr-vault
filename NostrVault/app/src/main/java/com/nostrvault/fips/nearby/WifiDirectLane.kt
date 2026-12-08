@@ -87,8 +87,11 @@ class WifiDirectLane(private val context: Context) : NearbyLane {
         val txt = NearbyAdvert.txt(ownNpub) + ("port" to enginePort.toString())
         m.addLocalService(ch, WifiP2pDnsSdServiceInfo.newInstance(NearbyAdvert.randomServiceName(), NearbyAdvert.SERVICE_TYPE, txt), logged("advert"))
         m.addServiceRequest(ch, WifiP2pDnsSdServiceRequest.newInstance(NearbyAdvert.SERVICE_TYPE), logged("request"))
-        discover()
-        refreshGroup()
+        // Everything that reads or writes found/group/info runs on the lane's thread from here on.
+        h.post {
+            discover()
+            refreshGroup()
+        }
     }
 
     /** Service discovery stops by itself after about two minutes: ask again every 30 s. */
@@ -106,8 +109,10 @@ class WifiDirectLane(private val context: Context) : NearbyLane {
         val m = manager ?: return
         val ch = channel ?: return
         m.requestConnectionInfo(ch) { i ->
+            if (manager == null) return@requestConnectionInfo
             info = i
             m.requestGroupInfo(ch) { g ->
+                if (manager == null) return@requestGroupInfo
                 group = g
                 if (g == null) weFormed = false
                 publish()
@@ -150,29 +155,34 @@ class WifiDirectLane(private val context: Context) : NearbyLane {
 
     @SuppressLint("MissingPermission")
     override fun stop() {
-        val m = manager
-        val ch = channel
+        val h = handler ?: return
+        val t = thread
         receiver?.let { runCatching { context.unregisterReceiver(it) } }
         receiver = null
-        if (m != null && ch != null) {
-            m.clearLocalServices(ch, null)
-            m.clearServiceRequests(ch, null)
-            m.stopPeerDiscovery(ch, null)
-            if (weFormed || group?.isGroupOwner == true) m.removeGroup(ch, null)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) ch.close()
+        h.removeCallbacksAndMessages(null)
+        // On the lane's thread, like every other touch of its state; quitSafely runs it before the thread ends.
+        h.post {
+            val m = manager
+            val ch = channel
+            if (m != null && ch != null) {
+                m.clearLocalServices(ch, null)
+                m.clearServiceRequests(ch, null)
+                m.stopPeerDiscovery(ch, null)
+                if (weFormed || group?.isGroupOwner == true) m.removeGroup(ch, null)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) ch.close()
+            }
+            manager = null
+            channel = null
+            found.clear()
+            group = null
+            info = null
+            asking = null
+            weFormed = false
+            report(emptyList())
         }
-        handler?.removeCallbacksAndMessages(null)
-        thread?.quitSafely()
+        t?.quitSafely()
         thread = null
         handler = null
-        manager = null
-        channel = null
-        found.clear()
-        group = null
-        info = null
-        asking = null
-        weFormed = false
-        report(emptyList())
     }
 
     private fun logged(what: String) = object : WifiP2pManager.ActionListener {
