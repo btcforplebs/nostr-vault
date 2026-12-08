@@ -129,6 +129,7 @@ import com.nostrvault.service.DMService.Companion.TAG
                     isFromMe = isFromMe,
                     isNIP04 = false,
                     rumorId = com.nostrvault.util.NostrEventId.of(rumorObj),
+                    replyTo = DMReply.parentId(rumorObj["kind"]?.jsonPrimitive?.intOrNull, rumorTags),
                 )
 
                 recordOpened(counterparty, message)

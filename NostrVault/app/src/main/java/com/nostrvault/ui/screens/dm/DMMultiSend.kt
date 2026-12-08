@@ -32,11 +32,15 @@ internal object DMMultiSend {
         onProgress: (String?) -> Unit = {},
         onSent: (DMPickedItem<Uri>) -> Unit = {},
         onFailed: (DMPickedItem<Uri>, String) -> Unit = { _, _ -> },
+        /** The rumor id being replied to (DMReply): the first message that goes out carries it. */
+        replyTo: String? = null,
     ): Int {
+        var reply = replyTo
         var last: Long? = null
         if (text.isNotEmpty()) {
             if (!stillOk()) return items.size
-            dmService.sendMessage(recipient, text, false)
+            dmService.sendMessage(recipient, text, false, replyTo = reply)
+            reply = null
             onWordsSent()
             last = now()
         }
@@ -50,7 +54,8 @@ internal object DMMultiSend {
                 if (!stillOk()) return items.size - index
                 val stamp = DMMultiAttach.nextStamp(now(), last)
                 last = stamp
-                dmService.sendMessage(recipient, "", false, DMFileSend(file, stamp))
+                dmService.sendMessage(recipient, "", false, DMFileSend(file, stamp), replyTo = reply)
+                reply = null
                 onSent(item)
             } catch (e: CancellationException) {
                 throw e

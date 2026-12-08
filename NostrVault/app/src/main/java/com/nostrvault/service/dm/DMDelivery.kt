@@ -147,7 +147,7 @@ fun DMService.retrySend(counterparty: String, id: String) {
         try {
             // As it was sent: a NIP-04 message stays NIP-04. The old bubble goes only once the new
             // one is built; if it can't be (no key, signer refused), the words stay, Not sent.
-            sendDM(words, counterparty, useNIP04 = unsent.isNIP04)
+            sendDM(words, counterparty, useNIP04 = unsent.isNIP04, replyTo = unsent.replyTo)
             withContext(Dispatchers.Main.immediate) {
                 if (loadedCacheKey == key) removeMessageFromConversation(counterparty, id)
             }

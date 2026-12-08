@@ -444,6 +444,8 @@ class DMService @Inject constructor(
         useNIP04: Boolean = false,
         /** A locked photo: NIP-17 only (kind 15). */
         file: DMFileSend? = null,
+        /** Replies to the message with this rumor id (DMReply): NIP-17 only. */
+        replyTo: String? = null,
     ) {
         // Nothing goes to someone blocked: the inbox would only hide the chat after (B3).
         if (isBlocked(recipientHexPubkey)) throw DMBlockedRecipientException()
@@ -453,11 +455,11 @@ class DMService @Inject constructor(
             if (com.nostrvault.data.model.DMRoom.isRoom(recipientHexPubkey)) {
                 // A room: one rumor to everyone in it (DMRoomSending). NIP-04 has no rooms.
                 if (useNIP04 && file == null) throw Exception("A group chat can't use NIP-04.")
-                sendRoomDM(content, recipientHexPubkey, file)
+                sendRoomDM(content, recipientHexPubkey, file, replyTo)
             } else if (useNIP04 && file == null) {
                 sendNIP04DM(content, recipientHexPubkey)
             } else {
-                sendNIP17DM(content, recipientHexPubkey, file)
+                sendNIP17DM(content, recipientHexPubkey, file, replyTo)
             }
         }.await()
     }
@@ -493,8 +495,8 @@ class DMService @Inject constructor(
     fun markConversationRead(pubkey: String) = markRead(pubkey)
 
     /** Alias for sendDM, used by DMThreadViewModel. */
-    suspend fun sendMessage(recipientPubkey: String, content: String, useNIP04: Boolean = false, file: DMFileSend? = null) {
-        sendDM(content, recipientPubkey, useNIP04, file)
+    suspend fun sendMessage(recipientPubkey: String, content: String, useNIP04: Boolean = false, file: DMFileSend? = null, replyTo: String? = null) {
+        sendDM(content, recipientPubkey, useNIP04, file, replyTo)
     }
 
     fun markAllAsRead() {

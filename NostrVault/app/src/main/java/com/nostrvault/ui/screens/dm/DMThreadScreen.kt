@@ -138,6 +138,8 @@ class DMThreadViewModel @Inject constructor(
      * check A5).
      */
     private var openedFor: String = configStore.activeAccountHexPubkey.value
+    /** The message the next one replies to (DMReply): long-press Reply or a swipe left sets it. */
+    val replyingTo = MutableStateFlow<DMMessage?>(null)
     private val _closedBySwitch = MutableStateFlow(false)
     val closedBySwitch = _closedBySwitch.asStateFlow()
 
@@ -151,6 +153,7 @@ class DMThreadViewModel @Inject constructor(
         messageField.clearText()
         mentionTokens.clear()
         tray.discardAll()
+        replyingTo.value = null
         _closedBySwitch.value = true
     }
 
@@ -288,6 +291,9 @@ class DMThreadViewModel @Inject constructor(
         val tokens = mentionTokens.toMap()
         mentionTokens.clear()
         val content = ChatMentionTokens.resolve(text, tokens) { com.nostrvault.relay.HavenBridge.encodeNprofile(it) }.content
+        // NIP-04 has no reply tag: the reply stays on the bar for a NIP-17 send.
+        val parent = replyingTo.value.takeIf { !_useNIP04.value }
+        if (parent != null) replyingTo.value = null
 
         // Not this chat's scope: leaving while a photo or video prepares must not lose it (B5).
         dmService.launchDetached {
@@ -307,6 +313,7 @@ class DMThreadViewModel @Inject constructor(
                         onProgress = { _sendStage.value = it },
                         onSent = { tray.sent(it.id); DMPastedImage.discard(it.media) },
                         onFailed = { item, reason -> tray.markFailed(item.id, reason) },
+                        replyTo = parent?.rumorId,
                     )
                 } else {
                     sendLegacy(content, items.firstOrNull(), account)
@@ -328,6 +335,7 @@ class DMThreadViewModel @Inject constructor(
                 }
                 // Hand the message back unless something new was typed meanwhile (not words already sent).
                 if (messageField.text.isEmpty() && !wordsSent) {
+                    if (replyingTo.value == null) replyingTo.value = parent
                     messageField.setTextAndPlaceCursorAtEnd(text)
                     withContext(Dispatchers.Main) { mentionTokens.putAll(tokens) }
                 }
@@ -389,7 +397,10 @@ fun DMThreadScreen(
     val sendStage by viewModel.sendStage.collectAsState()
     val sendError by viewModel.sendError.collectAsState()
     val dmUnavailable by viewModel.dmUnavailable.collectAsState()
+    val replyingTo by viewModel.replyingTo.collectAsState()
+    val byRumorId = remember(messages) { messages.filter { it.rumorId != null }.associateBy { it.rumorId!! } }
     val listState = rememberLazyListState()
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     val colors = LocalNostrVaultColors.current
 
     // Up to 10 at once, in the order picked (DMMultiAttach); NIP-04 takes one.
@@ -500,6 +511,14 @@ fun DMThreadScreen(
                         me = viewModel.myPubkey,
                         onPick = viewModel::insertMention,
                     )
+                    replyingTo?.let { p ->
+                        com.nostrvault.ui.screens.groups.GroupReplyBar(
+                            name = DMReplyQuote.barName(p, viewModel.myPubkey, profiles),
+                            line = com.nostrvault.data.model.groups.GroupReply.preview(p.content),
+                            onCancel = { viewModel.replyingTo.value = null },
+                            modifier = Modifier.background(SecondaryGroupedBg).padding(horizontal = 12.dp),
+                        )
+                    }
                     MessageInputBar(
                         field = viewModel.messageField,
                         isSending = isSending,
@@ -569,6 +588,12 @@ fun DMThreadScreen(
                             onReact = if (message.rumorId != null && message.sendState == null) {
                                 { content, tag -> viewModel.react(message, content, tag) }
                             } else null,
+                            quote = DMReplyQuote.quote(message, byRumorId, viewModel.myPubkey, profiles),
+                            onQuote = {
+                                val i = messages.indexOfFirst { it.rumorId == message.replyTo }
+                                if (i >= 0) scope.launch { listState.animateScrollToItem(i) }
+                            },
+                            onReply = if (DMReplyQuote.canReply(message)) { { viewModel.replyingTo.value = message } } else null,
                         )
                     }
                 }

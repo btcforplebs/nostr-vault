@@ -11,12 +11,12 @@ import com.nostrvault.service.DMService.Companion.TAG
      * @param file a locked photo ([DMFile]): sent as a kind 15 file message whose content is its
      *   link, and shown here as its link with what opens it. [content] is unused then.
      */
-    internal suspend fun DMService.sendNIP17DM(content: String, recipientHexPubkey: String, file: DMFileSend? = null) {
+    internal suspend fun DMService.sendNIP17DM(content: String, recipientHexPubkey: String, file: DMFileSend? = null, replyTo: String? = null) {
         val generation = switchGeneration
         val cacheKey = loadedCacheKey
         // One exact time, so your copy and theirs are the same rumor, with the id a reaction names.
         val at = maxOf(System.currentTimeMillis() / 1000, file?.notBefore ?: 0)
-        val rumor = (file?.let { DMRumor.file(it.message, it.notBefore) } ?: DMRumor()).copy(at = at)
+        val rumor = (file?.let { DMRumor.file(it.message, it.notBefore) } ?: DMRumor()).copy(at = at, replyTo = replyTo)
         val shown = file?.message?.shown ?: content
         @Suppress("NAME_SHADOWING") val content = file?.message?.content ?: content
 
@@ -33,6 +33,7 @@ import com.nostrvault.service.DMService.Companion.TAG
             // A locked photo's link carries its key: never resent as words.
             resendText = if (file == null) content else null,
             rumorId = rumor.id(nostrService.activeHexPubkey, recipientHexPubkey, content),
+            replyTo = rumor.replyTo,
         )
         withContext(Dispatchers.Main.immediate) {
             addMessageToConversation(recipientHexPubkey, optimisticMessage)

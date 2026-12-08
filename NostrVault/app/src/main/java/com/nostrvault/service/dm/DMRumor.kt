@@ -16,13 +16,16 @@ data class DMRumor(
     val to: List<String> = emptyList(),
     /** The rumor's exact time when set: each member's copy of a room message is the same rumor. */
     val at: Long = 0,
+    /** The rumor id of the message this one replies to (DMReply); null for none. */
+    val replyTo: String? = null,
 ) {
     fun build(senderPubkey: String, recipientPubkey: String, content: String): String =
         EventPublisher.buildUnsignedEvent(
             pubkey = senderPubkey,
             kind = kind,
             content = content,
-            tags = to.ifEmpty { listOf(recipientPubkey) }.map { listOf("p", it) } + fileTags,
+            tags = to.ifEmpty { listOf(recipientPubkey) }.map { listOf("p", it) } + fileTags +
+                listOfNotNull(replyTo?.let { DMReply.tag(it) }),
             notBefore = notBefore,
             at = at,
         )
