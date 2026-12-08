@@ -170,53 +170,62 @@ private fun SingleMediaPreview(
             failed -> maxWidth * 9f / 16f
             else -> 200.dp
         }
-        // Square to its edges, with no rounded frame, and grey only while
-        // the photo loads (iOS #286, Logen: screen room).
+        // A tall photo under its cap is narrower than the card. The tap sits
+        // on the picture only: the space beside it is the post, and a tap
+        // there opens the thread like the text does (Logen 12-08).
+        val displayWidth = if (ratio != null && !failed) minOf(maxWidth, displayHeight * ratio) else maxWidth
         Box(
             contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(displayHeight)
-                .mediaZoomSource(sourceKey)
-                .clipToBounds()
-                .then(if (loaded) Modifier else Modifier.background(TertiaryGroupedBg))
-                .clickable { onMediaClick(url) },
+            modifier = Modifier.fillMaxWidth().height(displayHeight),
         ) {
-            BlurHashPreview(
-                url = url,
-                tags = tags,
-                ratio = ratio,
-                loaded = loaded,
-            )
-            Image(
-                painter = painter,
-                contentDescription = null,
-                contentScale = ContentScale.Fit,
-                modifier = Modifier.fillMaxSize(),
-            )
-            if (!loaded) {
-                MeshMediaStatusOverlay(url = feedImageModel(tags, url), video = isVideo, modifier = Modifier.matchParentSize())
-            }
-            // A broken photo the mesh isn't answering for (its overlay says so itself).
-            if (failed && MeshMediaStatus.phaseFor(meshPhases, feedImageModel(tags, url)) == null) {
-                MediaFailedPlaceholder(url = url)
-            }
-            if (isVideo && autoplay && !failed) {
-                InlineFeedVideo(
-                    key = sourceKey, url = url, modifier = Modifier.matchParentSize(),
-                    onPiP = { onMediaClick(url) },
+            // Square to its edges, with no rounded frame, and grey only while
+            // the photo loads (iOS #286, Logen: screen room).
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .width(displayWidth)
+                    .height(displayHeight)
+                    .mediaZoomSource(sourceKey)
+                    .clipToBounds()
+                    .then(if (loaded) Modifier else Modifier.background(TertiaryGroupedBg))
+                    .clickable { onMediaClick(url) },
+            ) {
+                BlurHashPreview(
+                    url = url,
+                    tags = tags,
+                    ratio = ratio,
+                    loaded = loaded,
                 )
-            } else if (isVideo && !failed) {
-                Icon(
-                    imageVector = NostrVaultIcons.PlayCircle,
-                    contentDescription = "Video",
-                    tint = Color.White.copy(alpha = 0.85f),
-                    modifier = Modifier.size(32.dp),
+                Image(
+                    painter = painter,
+                    contentDescription = null,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize(),
                 )
-                com.nostrvault.ui.components.VideoPiPChip(
-                    onOpenViewer = { onMediaClick(url) },
-                    modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp),
-                )
+                if (!loaded) {
+                    MeshMediaStatusOverlay(url = feedImageModel(tags, url), video = isVideo, modifier = Modifier.matchParentSize())
+                }
+                // A broken photo the mesh isn't answering for (its overlay says so itself).
+                if (failed && MeshMediaStatus.phaseFor(meshPhases, feedImageModel(tags, url)) == null) {
+                    MediaFailedPlaceholder(url = url)
+                }
+                if (isVideo && autoplay && !failed) {
+                    InlineFeedVideo(
+                        key = sourceKey, url = url, modifier = Modifier.matchParentSize(),
+                        onPiP = { onMediaClick(url) },
+                    )
+                } else if (isVideo && !failed) {
+                    Icon(
+                        imageVector = NostrVaultIcons.PlayCircle,
+                        contentDescription = "Video",
+                        tint = Color.White.copy(alpha = 0.85f),
+                        modifier = Modifier.size(32.dp),
+                    )
+                    com.nostrvault.ui.components.VideoPiPChip(
+                        onOpenViewer = { onMediaClick(url) },
+                        modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp),
+                    )
+                }
             }
         }
     }
