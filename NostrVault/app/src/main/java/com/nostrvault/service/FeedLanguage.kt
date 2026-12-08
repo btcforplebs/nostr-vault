@@ -40,6 +40,15 @@ data class FeedLanguage(val code: String) {
             return (preferred + OFFERED).distinct().map(::FeedLanguage)
         }
 
+        /**
+         * The list to save for a pick, or null when it picks the same
+         * languages as [current] (order and repeats don't count).
+         */
+        fun changedPick(current: List<String>, picked: List<String>): List<String>? {
+            val next = picked.distinct()
+            return if (next.toSet() == current.toSet()) null else next
+        }
+
         /** "All languages", or the picked languages' names. */
         fun summary(selected: List<String>, locale: Locale = Locale.getDefault()): String =
             if (selected.isEmpty()) "All languages"

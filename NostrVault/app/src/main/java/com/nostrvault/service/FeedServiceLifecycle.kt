@@ -277,9 +277,14 @@ import com.nostrvault.service.FeedService.Companion.OUTBOX_RELAY_LIST_SETTLE_MS
         refresh()
     }
 
-    /** Narrow Global to these ISO 639-1 codes; empty shows every language. */
+    /**
+     * Narrow Global to these ISO 639-1 codes; empty shows every language.
+     * A pick that changes nothing (re-tapping the checked "All languages")
+     * saves and re-filters nothing, so the feed doesn't redraw.
+     */
     internal fun FeedService.setGlobalFeedLanguagesImpl(codes: List<String>) {
-        configStore.update { it.copy(globalFeedLanguages = codes.distinct()) }
+        val next = FeedLanguage.changedPick(configStore.config.value.globalFeedLanguages, codes) ?: return
+        configStore.update { it.copy(globalFeedLanguages = next) }
         recomputeFilteredNotes()
     }
 
