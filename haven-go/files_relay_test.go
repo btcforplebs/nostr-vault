@@ -165,8 +165,8 @@ func TestFilesReadGate(t *testing.T) {
 	if got := str(anon.next("CLOSED", "EOSE")[0]); got != "CLOSED" {
 		t.Errorf("no AUTH: a live-only REQ was not refused")
 	}
-	if n := anon.count(f); n != 0 {
-		t.Errorf("no AUTH: COUNT = %d, want 0", n)
+	if n, closed := anon.count(f); n != 0 || !strings.HasPrefix(closed, "auth-required") {
+		t.Errorf("no AUTH: COUNT = %d, closed %q; want refused", n, closed)
 	}
 
 	for name, sk := range map[string]string{"a whitelisted account that is not the owner": v.account.sk, "a stranger": nostr.GeneratePrivateKey()} {
@@ -174,8 +174,8 @@ func TestFilesReadGate(t *testing.T) {
 		if evs, closed := ws.req("x", f); len(evs) != 0 || !strings.HasPrefix(closed, "restricted") {
 			t.Errorf("%s: %d events, closed %q", name, len(evs), closed)
 		}
-		if n := ws.count(f); n != 0 {
-			t.Errorf("%s: COUNT = %d, want 0", name, n)
+		if n, closed := ws.count(f); n != 0 || !strings.HasPrefix(closed, "restricted") {
+			t.Errorf("%s: COUNT = %d, closed %q; want refused", name, n, closed)
 		}
 	}
 	for name, sk := range map[string]string{"the owner": v.h.ownerSK, "a paired device": v.devB.sk, "the vault's mesh key": v.self.sk} {
@@ -183,23 +183,26 @@ func TestFilesReadGate(t *testing.T) {
 		if evs, closed := ws.req("ok", f); closed != "" || len(evs) != 1 {
 			t.Errorf("%s: %d events, closed %q", name, len(evs), closed)
 		}
-		if n := ws.count(f); n != 1 {
-			t.Errorf("%s: COUNT = %d, want 1", name, n)
+		if n, closed := ws.count(f); n != 1 || closed != "" {
+			t.Errorf("%s: COUNT = %d, closed %q; want 1", name, n, closed)
 		}
 	}
 }
 
-// count sends a COUNT and returns the answer (khatru answers a refused one
-// with a NOTICE and 0).
-func (m *meshWS) count(f nostr.Filter) int {
+// count sends a COUNT and returns the answer, or the CLOSED reason when the
+// relay refused it (a refused COUNT gets CLOSED, never a count).
+func (m *meshWS) count(f nostr.Filter) (int, string) {
 	m.t.Helper()
 	m.send([]any{"COUNT", "c", f})
-	msg := m.next("COUNT")
+	msg := m.next("COUNT", "CLOSED")
+	if str(msg[0]) == "CLOSED" {
+		return 0, str(msg[2])
+	}
 	var body struct {
 		Count int `json:"count"`
 	}
 	_ = json.Unmarshal(msg[2], &body)
-	return body.Count
+	return body.Count, ""
 }
 
 func TestFilesDeleteAcrossDevices(t *testing.T) {
