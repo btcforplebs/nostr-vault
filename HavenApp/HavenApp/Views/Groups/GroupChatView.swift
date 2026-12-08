@@ -36,6 +36,8 @@ struct GroupChatView: View {
     @State private var width: CGFloat = 360
     /// The message an admin asked to delete for everyone (confirmed first).
     @State private var deleting: GroupMessage?
+    /// Messages folded by `GroupWebFold` that were opened with Reveal, for as long as the chat is open.
+    @State private var revealed: Set<String> = []
     @Environment(\.dismiss) private var dismiss
 
     /// Still one of the active account's groups (left, or another account now: the chat closes).
@@ -147,12 +149,19 @@ struct GroupChatView: View {
         return state?.timeline.messages.first { $0.id == id }
     }
 
-    /// What the reply strip on `m` shows: its parent's author and first line.
-    private func quote(for m: GroupMessage) -> (name: String, line: String)? {
+    /// What the reply strip on `m` shows: its parent's author and first line
+    /// (or that it is hidden, while the parent is folded).
+    private func quote(for m: GroupMessage, gate: WebGate.Web) -> (name: String, line: String)? {
         guard m.replyTo != nil else { return nil }
         guard let p = parent(of: m) else { return ("Earlier message", "Not loaded") }
-        return (p.isFromMe ? "You" : groups.memberName(p.senderPubkey, profiles: nostrService.profiles),
-                GroupReply.preview(p.content))
+        let name = p.isFromMe ? "You" : groups.memberName(p.senderPubkey, profiles: nostrService.profiles)
+        return (name, fold(p, gate: gate) == .shown ? GroupReply.preview(p.content) : GroupWebFold.quoteLine)
+    }
+
+    /// Whether `m` shows, or waits behind Reveal (GroupWebFold).
+    private func fold(_ m: GroupMessage, gate: WebGate.Web) -> GroupWebFold.Fold {
+        GroupWebFold.fold(id: m.id, sender: m.senderPubkey, fromMe: m.isFromMe, content: m.content,
+                          replyTo: m.replyTo, in: gate, me: groups.account, revealed: revealed)
     }
 
     private func openMedia(_ url: URL, _ all: [URL]) { showingMedia = IdentifiableURL(url: url, allURLs: all) }
@@ -184,8 +193,10 @@ struct GroupChatView: View {
                             .foregroundColor(.secondary)
                             .padding(.top, 40)
                     }
+                    // Read at draw time, so a follow or a block applies at once.
+                    let gate = FeedService.shared.feedGate
                     ForEach(items) { item in
-                        bubble(item, proxy: proxy).id(item.id)
+                        bubble(item, gate: gate, proxy: proxy).id(item.id)
                     }
                     Color.clear.frame(height: 1).id("bottom")
                 }
@@ -202,8 +213,18 @@ struct GroupChatView: View {
     }
 
     @ViewBuilder
-    private func bubble(_ item: GroupChatItem, proxy: ScrollViewProxy) -> some View {
+    private func bubble(_ item: GroupChatItem, gate: WebGate.Web, proxy: ScrollViewProxy) -> some View {
         switch item {
+        case .message(let m) where fold(m, gate: gate) != .shown:
+            let held = fold(m, gate: gate)
+            let parts = DMAttachment.split(m.content, withVideos: true, types: m.mediaTypes)
+            // Only the name is fetched: its media are not probed until Reveal.
+            GroupFoldedRow(fold: held, senderName: groups.memberName(m.senderPubkey, profiles: nostrService.profiles),
+                           label: GroupWebFold.label(held, hasText: !parts.text.isEmpty,
+                                                     photos: parts.images.count, videos: parts.videos.count),
+                           time: m.timestamp, containerWidth: width,
+                           onReveal: { withAnimation(.easeInOut(duration: 0.2)) { _ = revealed.insert(m.id) } })
+                .onAppear { nostrService.fetchMissingProfiles(for: [m.senderPubkey]) }
         case .message(let m):
             GroupBubble(text: m.content, fromMe: m.isFromMe, sender: m.isFromMe ? nil : m.senderPubkey,
                         senderName: groups.memberName(m.senderPubkey, profiles: nostrService.profiles),
@@ -218,7 +239,7 @@ struct GroupChatView: View {
                         onDelete: groups.isAdmin(ref) && groups.canSign ? { deleting = m } : nil,
                         mediaTypes: mediaTypes(m), mediaAspects: m.mediaAspects, onOpenMedia: openMedia, mediaZoom: mediaZoom,
                         onReply: groups.canSign ? { replyingTo = m } : nil,
-                        quote: quote(for: m),
+                        quote: quote(for: m, gate: gate),
                         onQuote: parent(of: m).map { p in { withAnimation(Motion.scrollJump) { proxy.scrollTo(p.id, anchor: .center) } } })
                 // The sender and everyone the words @mention: a group is not sealed, so names may be fetched.
                 .onAppear {
