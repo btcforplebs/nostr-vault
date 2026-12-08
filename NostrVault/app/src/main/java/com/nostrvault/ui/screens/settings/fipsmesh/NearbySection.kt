@@ -38,7 +38,11 @@ internal fun NearbySection(meshRunning: Boolean) {
     MeshSection("Nearby", footer = NEARBY_FOOTER) {
         MeshSwitchRow(
             "Find phones nearby", "With no internet, over Wi-Fi Direct or a hotspot", on,
-            below = if (on) ({ StatusDot(nearbyLine(meshRunning, snap), snap.state == NearbyLinkService.State.LOOKING, Modifier.padding(top = 2.dp)) }) else null,
+            below = {
+                // Logen's line (picked over rotating tags): the advert says this device is here to anyone in range.
+                Text(NEARBY_WARNING, color = SecondaryText, fontSize = 13.sp, lineHeight = 18.sp)
+                if (on) StatusDot(nearbyLine(meshRunning, snap), snap.state == NearbyLinkService.State.LOOKING, Modifier.padding(top = 2.dp))
+            },
         ) { want ->
             if (!want) {
                 NearbyPrefs.setEnabled(context, false)
@@ -69,6 +73,8 @@ internal fun nearbyLine(meshRunning: Boolean, snap: NearbyLinkService.Snapshot):
     snap.peers.isEmpty() -> "Looking for nearby phones"
     else -> snap.peers.count { it.linked }.let { n -> "$n of ${snap.peers.size} nearby ${if (snap.peers.size == 1) "phone" else "phones"} linked" }
 }
+
+internal const val NEARBY_WARNING = "Nearby devices can see this device is here."
 
 internal const val NEARBY_FOOTER = "Lets your phones reach each other with no internet: over Wi-Fi Direct, or when one " +
     "phone joins another's hotspot. Only your mesh address is shared, never your account or your location. Anyone " +

@@ -67,6 +67,13 @@ class WifiDirectLane(private val context: Context) : NearbyLane {
         r.thread.quitSafely()
     }
 
+    /** From the engine each tick ([linkedNow]): read on the lane thread. */
+    @Volatile private var linked: Set<String> = emptySet()
+
+    override fun linkedNow(npubs: Set<String>) {
+        linked = npubs
+    }
+
     private inner class Run(
         val manager: WifiP2pManager,
         val thread: HandlerThread,
@@ -89,6 +96,7 @@ class WifiDirectLane(private val context: Context) : NearbyLane {
         private var group: WifiP2pGroup? = null
         private var info: WifiP2pInfo? = null
         private var asking: String? = null
+        private var askingNpub: String? = null
         private var askedAt = 0L
         /** networkName of the group our own connect() formed; the only group stop() removes. */
         private var ourGroup: String? = null
@@ -166,15 +174,19 @@ class WifiDirectLane(private val context: Context) : NearbyLane {
             if (asked != null) {
                 if (now - askedAt < ASK_EVERY_MS) return
                 rested[asked] = now + REST_MS
+                // Rest the npub too: a fake advert that rotates its device address must not win every ask (Tron low a).
+                askingNpub?.let { rested[WifiDirectRules.npubKey(it)] = now + REST_MS }
                 asking = null
+                askingNpub = null
                 channel?.let { manager.cancelConnect(it, logged("cancel")) }
             }
-            val target = WifiDirectRules.target(found.values, ownNpub, rested, now) ?: return
+            val target = WifiDirectRules.target(found.values, ownNpub, rested, now, linked) ?: return
             val config = WifiP2pConfig().apply {
                 deviceAddress = target.device
                 groupOwnerIntent = 0 // we want to be the client: the smaller npub owns the group
             }
             asking = target.device
+            askingNpub = target.npub
             askedAt = now
             manager.connect(channel, config, logged("connect"))
         }
@@ -267,9 +279,18 @@ object WifiDirectRules {
     fun prune(found: MutableMap<String, Found>, now: Long): Boolean =
         found.values.removeAll { now - it.lastSeen > FOUND_TTL_MS }
 
-    /** Who we ask next: a peer we should ask (larger npub asks) that is not resting, smallest npub first. */
-    fun target(found: Collection<Found>, own: String, restedUntil: Map<String, Long>, now: Long): Found? =
-        found.filter { weAsk(own, it.npub) && (restedUntil[it.device] ?: 0L) <= now }.minByOrNull { it.npub }
+    /**
+     * Who we ask next: a peer we should ask (larger npub asks), not already linked by the engine, whose device and
+     * npub are not resting, smallest npub first.
+     */
+    fun target(found: Collection<Found>, own: String, restedUntil: Map<String, Long>, now: Long, linked: Set<String> = emptySet()): Found? =
+        found.filter {
+            weAsk(own, it.npub) && it.npub !in linked &&
+                (restedUntil[it.device] ?: 0L) <= now && (restedUntil[npubKey(it.npub)] ?: 0L) <= now
+        }.minByOrNull { it.npub }
+
+    /** The rest-map key for an npub (device keys are MAC addresses, so they never clash). */
+    fun npubKey(npub: String): String = "npub:$npub"
 
     /** One sighting per npub, preferring one that carries an address (a second device with the same npub can't hide it). */
     fun onePerNpub(list: List<NearbySighting>): List<NearbySighting> =

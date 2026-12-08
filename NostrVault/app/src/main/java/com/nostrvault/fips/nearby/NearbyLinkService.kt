@@ -127,6 +127,7 @@ class NearbyLinkService : Service() {
         }
         val seen = sightings.values.flatten()
         val linked = status.peers.toSet()
+        lanes.forEach { it.linkedNow(linked) }
         for (d in dialer.due(npub, seen, linked, System.currentTimeMillis())) dial(d)
         val peers = seen.groupBy { it.npub }.map { (p, list) -> Peer(p, list.minOf { it.lane }, p in linked) }.sortedBy { it.npub }
         _snapshot.value = Snapshot(State.LOOKING, peers, lanes.map { it.kind })
