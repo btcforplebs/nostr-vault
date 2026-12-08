@@ -1,13 +1,12 @@
 package com.nostrvault.ui.screens.feed
 
 import android.view.View
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.EaseIn
+import androidx.compose.animation.core.EaseInOut
+import androidx.compose.animation.core.EaseOutCubic
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -28,13 +27,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
-import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
@@ -48,6 +46,7 @@ import androidx.compose.ui.unit.sp
 import com.nostrvault.ui.navigation.DockHold
 import com.nostrvault.ui.screens.ModeComposerKind
 import com.nostrvault.ui.theme.LocalNostrVaultColors
+import com.nostrvault.ui.theme.Motion
 import com.nostrvault.ui.theme.NostrVaultIcons
 import kotlin.math.PI
 import kotlin.math.atan2
@@ -107,12 +106,34 @@ object PostFan {
     val RADIUS: Dp = 208.dp
     val ITEM: Dp = 46.dp
     val LABEL_IN: Dp = 40.dp
-    /** Closer than this to the button's centre picks nothing (still on the capsule). */
-    val PICK_MIN: Dp = 64.dp
-    /** Further than this past the ring picks nothing. */
-    val PICK_OUT: Dp = 64.dp
-    /** A finger this far past either end of the arc still picks the end item. */
-    const val END_SLACK_DEG = 22.0
+    /**
+     * Past this far from where the finger went down, the slide's direction
+     * picks (Logen 2026-12-08, Apple PostFanLayout.deadZone): the finger
+     * need not reach a circle, so a quick flick picks. Inside it nothing.
+     */
+    val DEAD_ZONE: Dp = 28.dp
+    /** Degrees a slide may lean right of straight up and still pick the first item. */
+    const val UP_OVERSHOOT_DEG = 30.0
+    /** Degrees below level-left a slide may dip and still pick the last item; lower is sliding back down. */
+    const val BELOW_LEVEL_DEG = 12.0
+
+    // Motion, matching Apple's PostFanLayout.
+    /** The shade's fade in and out, ms, ease in-out. */
+    const val DIM_FADE_MS = 220
+    /** Gap between one item blooming out and the next, ms. */
+    const val OPEN_STAGGER_MS = 30
+    /** Gap between one item folding back and the next, ms. */
+    const val CLOSE_STAGGER_MS = 20
+    /** How small an item starts (and folds back to), of its full size. */
+    const val BLOOM_FROM = 0.3f
+    /** How far the lit item lifts. */
+    val HOVER_LIFT: Dp = 6.dp
+
+    /** When item [index] starts blooming out, ms after open: the first first. */
+    fun openDelayMs(index: Int): Int = index * OPEN_STAGGER_MS
+
+    /** When item [index] of [count] starts folding back, ms after close: the reverse. */
+    fun closeDelayMs(index: Int, count: Int): Int = maxOf(0, count - 1 - index) * CLOSE_STAGGER_MS
 
     const val FIRST_DEG = 90.0
     const val LAST_DEG = 180.0
@@ -128,19 +149,20 @@ object PostFan {
     }
 
     /**
-     * The item index under a finger at ([dx], [dy]) from the button's
-     * centre, all in px, or null: too near the button, too far past the
-     * ring, or outside the arc. Each item owns the slice of angle around it.
+     * The item a slide of ([dx], [dy]) px from where the finger went down
+     * points at, or null: inside the dead zone ([deadPx]), or pointing away
+     * from the fan or back down. Each item owns the slice of angle around it.
      */
-    fun pick(dx: Float, dy: Float, count: Int, minPx: Float, maxPx: Float): Int? {
+    fun pick(dx: Float, dy: Float, count: Int, deadPx: Float): Int? {
         if (count <= 0) return null
-        val d = hypot(dx, dy)
-        if (d < minPx || d > maxPx) return null
+        if (hypot(dx, dy) < deadPx) return null
         val a = angleOf(dx, dy)
-        if (a < FIRST_DEG - END_SLACK_DEG || a > LAST_DEG + END_SLACK_DEG) return null
+        // Straight up and a little right reads as just under 90, not 360-ish.
+        val up = if (a > 270.0) a - 360.0 else a
+        if (up < FIRST_DEG - UP_OVERSHOOT_DEG || up > LAST_DEG + BELOW_LEVEL_DEG) return null
         if (count == 1) return 0
         val step = (LAST_DEG - FIRST_DEG) / (count - 1)
-        return ((a - FIRST_DEG) / step).roundToInt().coerceIn(0, count - 1)
+        return ((up - FIRST_DEG) / step).roundToInt().coerceIn(0, count - 1)
     }
 
     /** Item [index]'s centre as an offset from the button's centre, in the units of [radius]. */
@@ -182,9 +204,11 @@ class PostFanState {
  * The post button's gesture, on the dock hold engine's numbers
  * ([DockHold]): a tap is [onTap]; holding [DockHold.HOLD_MS] or sliding
  * [DockHold.OPEN_SLIDE] (a swipe up) opens the fan, the highlight follows the
- * finger by angle, and letting go on a type picks it. Letting go anywhere
- * else cancels, except a slow tap (DockHold.graceTap) which is still a tap.
- * Positions are this node's own: the fan is centred on it.
+ * slide's direction from where the finger went down, past a short dead zone
+ * ([PostFan.DEAD_ZONE]), and letting go with a type lit picks it, so a quick
+ * flick picks. Letting go in the dead zone or after sliding back down
+ * cancels, except a slow tap (DockHold.graceTap) which is still a tap. A
+ * cancelled gesture (the pointer taken away) shuts the fan too.
  */
 internal fun Modifier.postFanGesture(
     state: PostFanState,
@@ -194,13 +218,11 @@ internal fun Modifier.postFanGesture(
     onPick: (PostFanType) -> Unit,
 ): Modifier = pointerInput(state, types) {
     val openPx = DockHold.OPEN_SLIDE.toPx()
-    val minPx = PostFan.PICK_MIN.toPx()
-    val maxPx = (PostFan.RADIUS + PostFan.PICK_OUT).toPx()
+    val deadPx = PostFan.DEAD_ZONE.toPx()
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false)
-        val centre = Offset(size.width / 2f, size.height / 2f)
         fun typeAt(p: Offset): PostFanType? =
-            PostFan.pick(p.x - centre.x, p.y - centre.y, types.size, minPx, maxPx)?.let { types[it] }
+            PostFan.pick(p.x - down.position.x, p.y - down.position.y, types.size, deadPx)?.let { types[it] }
 
         state.isPressed = true
         var early: DockHold.Early? = null
@@ -225,17 +247,24 @@ internal fun Modifier.postFanGesture(
         var slid = early == DockHold.Early.OPEN
         var visited = state.hover(typeAt(at)) || state.hovered != null
         var upAt = down.uptimeMillis
-        while (true) {
-            val ev = awaitPointerEvent()
-            val change = ev.changes.firstOrNull { it.id == down.id } ?: break
-            change.consume()
-            at = change.position
-            upAt = change.uptimeMillis
-            if ((at - down.position).getDistance() >= openPx) slid = true
-            if (!change.pressed) break
-            if (state.hover(typeAt(at))) DockHold.perform(view, DockHold.Haptic.ROW)
-            if (state.hovered != null) visited = true
+        var lifted = false
+        try {
+            while (true) {
+                val ev = awaitPointerEvent()
+                val change = ev.changes.firstOrNull { it.id == down.id } ?: break
+                change.consume()
+                at = change.position
+                upAt = change.uptimeMillis
+                if ((at - down.position).getDistance() >= openPx) slid = true
+                if (!change.pressed) { lifted = true; break }
+                if (state.hover(typeAt(at))) DockHold.perform(view, DockHold.Haptic.ROW)
+                if (state.hovered != null) visited = true
+            }
+        } finally {
+            // Cancelled (the node left, the gesture was taken): never stay open.
+            if (!lifted) state.close()
         }
+        if (!lifted) return@awaitEachGesture
         val picked = typeAt(at)
         state.close()
         val onButton = at.x in 0f..size.width.toFloat() && at.y in 0f..size.height.toFloat()
@@ -264,39 +293,56 @@ internal fun PostFanArc(state: PostFanState, types: List<PostFanType>, current: 
             layout(0, 0) { p.place(-px / 2, -px / 2) }
         },
     ) {
-        AnimatedVisibility(
-            visible = state.isOpen,
-            enter = fadeIn(tween(120)) +
-                scaleIn(DockHold.swiftSpring(0.22f, 0.84f), initialScale = 0.4f, transformOrigin = TransformOrigin.Center),
-            exit = fadeOut(tween(120)) + scaleOut(tween(120), targetScale = 0.4f, transformOrigin = TransformOrigin.Center),
-        ) {
-            Box(Modifier.fillMaxSize()) {
-                // A soft dark quarter behind the ring keeps it readable over any feed.
-                Canvas(Modifier.fillMaxSize()) {
-                    val r = (PostFan.RADIUS + PostFan.ITEM).toPx()
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            0f to Color.Black.copy(alpha = 0.55f),
-                            0.75f to Color.Black.copy(alpha = 0.4f),
-                            1f to Color.Transparent,
-                            center = center,
-                            radius = r,
-                        ),
-                        radius = r,
+        // Always composed and driven by isOpen (Logen 2026-12-08): the shade
+        // fades in as the items bloom out of the button one after another,
+        // and out as they fold back in reverse. Nothing enters or leaves, so
+        // a fast flick only ever settles fully open or fully shut.
+        val open = state.isOpen
+        val reduced = Motion.isReduced
+        val shade by animateFloatAsState(
+            if (open) 1f else 0f,
+            animationSpec = tween(PostFan.DIM_FADE_MS, easing = EaseInOut),
+            label = "postFanShade",
+        )
+        Box(Modifier.fillMaxSize()) {
+            // A soft dark quarter behind the ring keeps it readable over any feed.
+            Canvas(Modifier.fillMaxSize()) {
+                if (shade <= 0f) return@Canvas
+                val r = (PostFan.RADIUS + PostFan.ITEM).toPx()
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        0f to Color.Black.copy(alpha = 0.55f),
+                        0.75f to Color.Black.copy(alpha = 0.4f),
+                        1f to Color.Transparent,
                         center = center,
-                    )
-                }
-                types.forEachIndexed { i, type ->
-                    PostFanItem(
-                        type = type,
-                        centre = PostFan.position(i, types.size, PostFan.RADIUS.value),
-                        labelCentre = PostFan.position(i, types.size, (PostFan.RADIUS - PostFan.LABEL_IN).value),
-                        hovered = state.hovered == type,
-                        current = type == current,
-                        accent = colors.primary,
-                        accentLight = colors.primaryLight,
-                    )
-                }
+                        radius = r,
+                    ),
+                    radius = r,
+                    center = center,
+                    alpha = shade,
+                )
+            }
+            types.forEachIndexed { i, type ->
+                val bloom by animateFloatAsState(
+                    if (open) 1f else 0f,
+                    animationSpec = when {
+                        reduced -> tween(PostFan.DIM_FADE_MS, easing = EaseInOut)
+                        open -> tween(260, delayMillis = PostFan.openDelayMs(i), easing = EaseOutCubic)
+                        else -> tween(160, delayMillis = PostFan.closeDelayMs(i, types.size), easing = EaseIn)
+                    },
+                    label = "postFanBloom",
+                )
+                PostFanItem(
+                    type = type,
+                    centre = PostFan.position(i, types.size, PostFan.RADIUS.value),
+                    labelCentre = PostFan.position(i, types.size, (PostFan.RADIUS - PostFan.LABEL_IN).value),
+                    bloom = { bloom },
+                    reduced = reduced,
+                    hovered = open && state.hovered == type,
+                    current = type == current,
+                    accent = colors.primary,
+                    accentLight = colors.primaryLight,
+                )
             }
         }
     }
@@ -307,22 +353,40 @@ private fun BoxScope.PostFanItem(
     type: PostFanType,
     centre: Offset,
     labelCentre: Offset,
+    /** 0 folded into the button .. 1 out on the ring; read in the layer, not here. */
+    bloom: () -> Float,
+    reduced: Boolean,
     hovered: Boolean,
     current: Boolean,
     accent: Color,
     accentLight: Color,
 ) {
     val scale by animateFloatAsState(
-        if (hovered) 1.18f else 1f,
-        animationSpec = DockHold.swiftSpring(0.16f, 0.7f),
+        if (hovered) 1.12f else 1f,
+        animationSpec = DockHold.swiftSpring(0.18f, 0.75f),
         label = "postFanItemScale",
     )
+    val lift by animateDpAsState(
+        if (hovered) PostFan.HOVER_LIFT else 0.dp,
+        animationSpec = DockHold.swiftSpring(0.18f, 0.75f),
+        label = "postFanItemLift",
+    )
+    // Folded, an item sits small and clear, pulled in toward the button.
+    fun reach(b: Float) = if (reduced) 1f else PostFan.BLOOM_FROM + (1f - PostFan.BLOOM_FROM) * b
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .align(Alignment.Center)
-            .offset((centre.x).dp, (centre.y).dp)
-            .scale(scale)
+            .offset {
+                val r = reach(bloom())
+                IntOffset((centre.x * r).dp.roundToPx(), (centre.y * r).dp.roundToPx() - lift.roundToPx())
+            }
+            .graphicsLayer {
+                val b = bloom()
+                val s = reach(b) * scale
+                scaleX = s; scaleY = s
+                alpha = b.coerceIn(0f, 1f)
+            }
             .size(PostFan.ITEM)
             .shadow(8.dp, CircleShape, ambientColor = Color.Black.copy(alpha = 0.4f), spotColor = Color.Black.copy(alpha = 0.4f))
             .background(
@@ -345,6 +409,10 @@ private fun BoxScope.PostFanItem(
         maxLines = 1,
         modifier = Modifier
             .align(Alignment.Center)
-            .offset { IntOffset(labelCentre.x.dp.roundToPx(), labelCentre.y.dp.roundToPx()) },
+            .offset {
+                val r = reach(bloom())
+                IntOffset((labelCentre.x * r).dp.roundToPx(), (labelCentre.y * r).dp.roundToPx() - lift.roundToPx())
+            }
+            .graphicsLayer { alpha = bloom().coerceIn(0f, 1f) },
     )
 }
