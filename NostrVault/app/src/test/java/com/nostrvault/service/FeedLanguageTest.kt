@@ -172,4 +172,19 @@ class FeedLanguageTest {
         assertEquals(emptyList<String>(), media(requiresTrust = true))
         assertEquals(listOf("p1"), media(requiresTrust = false))
     }
+
+    @Test
+    fun `a pick that changes nothing is ignored`() {
+        // Re-tapping the checked "All languages" row.
+        assertNull(FeedLanguage.changedPick(emptyList(), emptyList()))
+        // Same languages, another order or a repeat.
+        assertNull(FeedLanguage.changedPick(listOf("en", "de"), listOf("de", "en", "en")))
+    }
+
+    @Test
+    fun `a pick that changes the languages is saved without repeats`() {
+        assertEquals(listOf("en"), FeedLanguage.changedPick(emptyList(), listOf("en", "en")))
+        assertEquals(emptyList<String>(), FeedLanguage.changedPick(listOf("en"), emptyList()))
+        assertEquals(listOf("en", "de"), FeedLanguage.changedPick(listOf("en"), listOf("en", "de")))
+    }
 }

@@ -414,8 +414,9 @@ private fun PollStatusFilterButton(
 
 /**
  * Global's language picker. Pick any number of languages; none picked shows
- * every language. The menu stays open between picks so several can be
- * chosen in one go, as on iOS. The device's own languages come first.
+ * every language. The menu closes after each pick, so a tap meant to close it
+ * that lands on the first row doesn't leave it open; open it again to add
+ * another language. The device's own languages come first.
  */
 @Composable
 private fun LanguageFilterButton(selected: List<String>, onChange: (List<String>) -> Unit) {
@@ -453,7 +454,10 @@ private fun LanguageFilterButton(selected: List<String>, onChange: (List<String>
                         modifier = Modifier.size(18.dp),
                     )
                 },
-                onClick = { onChange(emptyList()) },
+                onClick = {
+                    expanded = false
+                    onChange(emptyList())
+                },
             )
             HorizontalDivider()
             languages.forEach { language ->
@@ -468,6 +472,7 @@ private fun LanguageFilterButton(selected: List<String>, onChange: (List<String>
                         }
                     },
                     onClick = {
+                        expanded = false
                         onChange(if (isOn) selected - language.code else selected + language.code)
                     },
                 )
