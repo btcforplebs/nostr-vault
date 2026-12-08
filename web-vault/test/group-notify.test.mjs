@@ -116,3 +116,24 @@ test("wired: the tab bar, folded bar and sidebar count groups; the DM hold-menu 
   assert.match(hook, /readTypes\(\)\.dms/, "the same switch as DMs")
   assert.match(hook, /showNotice\(n\)/)
 })
+
+test("a folded sender's notice says the fold label, never their words, with Show message text on (#3280 twin)", async () => {
+  const { groupFold } = await import("../src/net/group-web-fold.js")
+  const g = state({ pi: [msg("4", bob, 150, "buy my coin https://x.example/a.jpg")], quiet: [msg("5", alice, 151, "lunch?")] })
+  const foldOf = m => groupFold(m, { me, follows: [alice], trusted: new Set([alice]), blocked: new Set() })
+  const out = groupNotices(g, me, { mark: 100, nameOf, now: 200, showText: true, foldOf })
+  const body = Object.fromEntries(out.notices.map(n => [n.tag, n.body]))
+  assert.equal(body["nv:group:4"], "Someone: Photo and message from outside your web")
+  assert.equal(body["nv:group:5"], "Alice: lunch?")
+  assert.ok(!out.notices.some(n => /coin|x\.example/.test(n.body)))
+})
+
+test("the Groups inbox row shows a folded last message's label, not its words", async () => {
+  const { rowLine } = await import("../src/components/GroupsSection.jsx")
+  const { groupFold } = await import("../src/net/group-web-fold.js")
+  const g = { ...state({ pi: [msg("6", bob, 150, "secret words")] }), relay: () => ({ state: "up" }) }
+  const foldOf = m => groupFold(m, { me, follows: [alice], trusted: new Set([alice]), blocked: new Set() })
+  assert.equal(rowLine(g, { ref: pi }, foldOf).text, "Message from outside your web")
+  const shown = { ...state({ pi: [msg("7", alice, 150, "hello there")] }), relay: () => ({ state: "up" }) }
+  assert.match(rowLine(shown, { ref: pi }, foldOf).text, /hello there/)
+})

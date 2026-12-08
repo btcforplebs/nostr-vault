@@ -82,3 +82,10 @@ export function foldLabel(fold, { hasText, photos = 0, videos = 0 }) {
   return fold === FOLDS.blocked ? `${what} from someone blocked or muted` : `${what} from outside your web`
 }
 
+/** A message's one line outside its chat (the Groups inbox row, a browser notice): null when `fold` is shown (use its
+ *  words), else the same label the folded row shows, so nothing folded leaks past Reveal. Android and Apple twin:
+ *  GroupWebFold.outsideLine (#3280, #3285). */
+export function outsideLine(fold, m) {
+  if (!fold || fold === FOLDS.shown) return null
+  return foldLabel(fold, foldContents(m?.text ?? "", m?.tags ?? []))
+}

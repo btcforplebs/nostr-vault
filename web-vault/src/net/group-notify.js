@@ -6,6 +6,7 @@
 import { dmPreview, DM_AT_ONCE } from "./dm-notify.js"
 import { groupKey } from "./group-ref.js"
 import { groupPreviewText } from "./group-photo.js"
+import { outsideLine } from "./group-web-fold.js"
 
 const MARK = "nv-notify-group-mark"
 
@@ -31,9 +32,11 @@ const hrefOf = ref => `#/group/${encodeURIComponent(groupKey(ref))}`
  * Which group messages to raise. `g` is getGroups() for `me`. A message counts when someone else sent it after `mark`,
  * after what was already seen in that group (`seen`, MessagesTabs.jsx groupSeen), not from `blocked`, and not in the
  * group on screen (`onScreen`, a group key). Newest first, DM_AT_ONCE at most, else one summary. Every message moves
- * the mark, shown or not; one dated ahead of `now` can't hold it there. -> { notices: [{ title, body, tag, href }], mark }
+ * the mark, shown or not; one dated ahead of `now` can't hold it there. `foldOf` (message -> group-web-fold.js FOLDS
+ * value): with Show message text on, a message from outside your web says its fold label, never its words.
+ * -> { notices: [{ title, body, tag, href }], mark }
  */
-export function groupNotices(g, me, { mark, seen = {}, blocked = new Set(), onScreen = null, nameOf = () => "", now = Math.floor(Date.now() / 1000), showText = false } = {}) {
+export function groupNotices(g, me, { mark, seen = {}, blocked = new Set(), onScreen = null, nameOf = () => "", now = Math.floor(Date.now() / 1000), showText = false, foldOf = null } = {}) {
   if (!me || g?.me !== me) return { notices: [], mark }
   const incoming = []
   for (const e of g.entries ?? []) {
@@ -59,7 +62,8 @@ export function groupNotices(g, me, { mark, seen = {}, blocked = new Set(), onSc
   // The group's name is the title; the body is who wrote, and with Show message text on, what they wrote (a photo's
   // link never goes in: groupPreviewText makes it "Photo").
   const notice = ({ m, e }) => {
-    const text = showText ? dmPreview(groupPreviewText(m.text)) : ""
+    const folded = showText && foldOf ? outsideLine(foldOf(m), m) : null
+    const text = folded ?? (showText ? dmPreview(groupPreviewText(m.text)) : "")
     return { title: groupName(g, e), body: text ? `${who(m.from)}: ${text}` : `New message from ${who(m.from)}` }
   }
   return { notices: fresh.map(x => ({ ...notice(x), tag: `nv:group:${x.m.id}`, href: hrefOf(x.e.ref) })), mark: next }

@@ -8,6 +8,8 @@ import { showDmText } from "../net/dm-notify.js"
 import { readGroupMark, writeGroupMark, groupNotices, groupOnScreen, groupSenders } from "../net/group-notify.js"
 import { showNotice } from "../net/notify-show.js"
 import { groupSeen } from "../net/group-seen.js"
+import { groupFold } from "../net/group-web-fold.js"
+import { useDmTrust } from "./useDmTrust.js"
 
 const nameOf = pk => getProfile(pk)?.name ?? ""
 // The same switches as a DM's (useDmNotify): browser notifications on, allowed, and Direct Messages on.
@@ -24,6 +26,9 @@ export function useGroupNotify(ctx) {
   useEffect(() => { const f = () => setOn(wanted()); const a = onNotifyPref(f), b = onTypes(f); return () => { a(); b() } }, [])
   const live = useRef(ctx)
   live.current = ctx
+  // The trust set the chat folds on (GroupChatScreen), read at each check so a follow applies at once.
+  const trust = useRef(null)
+  trust.current = useDmTrust(ctx)
   useEffect(() => {
     if (!me || !on) return
     let mark = readGroupMark(me), busy = false, again = false
@@ -35,8 +40,11 @@ export function useGroupNotify(ctx) {
           again = false
           const g = getGroups()
           if (g.me !== me) continue
-          const blocked = getBlocks().pubkey === me ? getBlocks().blocked : new Set()
-          const opts = { seen: groupSeen(me), blocked, onScreen: groupOnScreen() }
+          const blocksLoaded = getBlocks().pubkey === me
+          const blocked = blocksLoaded ? getBlocks().blocked : new Set()
+          // A message from outside your web says its fold label, as the chat folds it (nothing revealed here).
+          const foldOf = m => groupFold(m, { me, follows: live.current.account?.follows ?? [], trusted: trust.current, blocked, blocksLoaded })
+          const opts = { seen: groupSeen(me), blocked, onScreen: groupOnScreen(), foldOf }
           // Names for the text: only when something will be raised.
           const first = groupNotices(g, me, { ...opts, mark })
           const senders = first.notices.length ? groupSenders(g, me, mark) : []
