@@ -65,7 +65,7 @@ abstract class HashtagNotesViewModel(
     private val zapSendService: ZapSendService,
     private val notificationManager: com.nostrvault.ui.notification.NotificationManager,
     private val pendingPostManager: com.nostrvault.service.PendingPostManager,
-) : ViewModel() {
+) : ViewModel(), NoteRowActions {
 
     companion object {
         private const val TAG = "HashtagFeed"
@@ -673,23 +673,23 @@ abstract class HashtagNotesViewModel(
     }
 
     /** Your own notes have no trust path, so they get no Web of Trust button. */
-    fun isOwnNote(pubkey: String): Boolean = pubkey == nostrService.activeHexPubkey
+    override fun isOwnNote(pubkey: String): Boolean = pubkey == nostrService.activeHexPubkey
 
     /** The avatar quick menu: Follow/Unfollow and Block (iOS FeedView avatar toolbar). */
-    val avatarMenu = com.nostrvault.ui.components.avatarMenuActions(feedService, ::isOwnNote)
+    override val avatarMenu = com.nostrvault.ui.components.avatarMenuActions(feedService, ::isOwnNote)
 
-    fun likeNote(noteId: String) {
+    override fun likeNote(noteId: String) {
         viewModelScope.launch { feedService.likeNote(noteId) }
     }
 
     /** After the send-delay countdown, so the banner can undo it. */
-    fun repostNote(noteId: String) = pendingPostManager.startRepost(noteId, feedService)
+    override fun repostNote(noteId: String) = pendingPostManager.startRepost(noteId, feedService)
 
     /** The Wallet default, same figure the feed and profile use (never under 1 sat). */
-    val defaultZapSats: Int get() = com.nostrvault.ui.components.quickZapSats(configStore.config.value.defaultZapAmount)
+    override val defaultZapSats: Int get() = com.nostrvault.ui.components.quickZapSats(configStore.config.value.defaultZapAmount)
 
     /** Tap on the bolt zaps [defaultZapSats]; the held bolt's sheet passes its amount and comment. */
-    fun zapNote(noteId: String, notePubkey: String, amount: Int = defaultZapSats, comment: String = "") {
+    override fun zapNote(noteId: String, notePubkey: String, amount: Int, comment: String) {
         val sats = amount.coerceAtLeast(1)
         viewModelScope.launch {
             // The zap pill reports the result (docs/pills.md).
@@ -699,7 +699,7 @@ abstract class HashtagNotesViewModel(
         }
     }
 
-    fun quotedNoteFor(identifier: String): FeedNote? = feedService.quotedNoteFor(identifier)
+    override fun quotedNoteFor(identifier: String): FeedNote? = feedService.quotedNoteFor(identifier)
 
     fun fetchMissingQuotedNotes(identifiers: List<String>) =
         feedService.fetchMissingQuotedNotes(identifiers)

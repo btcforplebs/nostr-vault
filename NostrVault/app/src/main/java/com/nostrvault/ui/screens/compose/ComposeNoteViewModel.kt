@@ -75,6 +75,8 @@ class ComposeNoteViewModel @Inject constructor(
     private val resumeDraftId: String? = savedStateHandle["draftId"]
     /** Text to start with, e.g. a song shared from the music player. */
     private val initialText: String? = savedStateHandle["text"]
+    /** Started from the Relays feed: the post goes only to these relays (ComposeRelaysTarget). */
+    val targetRelays: List<String>? = ComposeRelaysTarget.parse(savedStateHandle["relays"])
 
     /** Stable draft ID for this compose session. */
     internal val draftId: String = resumeDraftId ?: java.util.UUID.randomUUID().toString()
@@ -775,6 +777,13 @@ class ComposeNoteViewModel @Inject constructor(
                 // reply/quote/mention tags are kept; hashtags and imeta are
                 // rebuilt from the final URLs by QueuedMediaPost.assembled(),
                 // exactly as below.
+                // The media queue posts the ordinary way later; a Relays-feed
+                // post must never go anywhere but its relays, so it waits here.
+                if (targetRelays != null && queuedMedia.any { it.url == null }) {
+                    reportSendError(ComposeRelaysTarget.NEEDS_HOSTED_MEDIA)
+                    finishSend()
+                    return@launchSend
+                }
                 if (queuedMedia.any { it.url == null }) {
                     // Mentions read from the same text a direct post reads them
                     // from, minus the media lines (URLs carry no nostr: refs).
@@ -833,18 +842,18 @@ class ComposeNoteViewModel @Inject constructor(
                     // hands the note to PendingPostManager, so no switch can slip
                     // in between the check and the hand-off.
                     nostrService.requireStillPostingAs(lock, eventPubkey = event.pubkey)
+                    val postedNote = FeedNote.fromEvent(
+                        id = event.id,
+                        pubkey = event.pubkey,
+                        content = finalContent,
+                        tags = tags,
+                        createdAt = event.createdAt,
+                        kind = eventKind,
+                    )
                     // Optimistic insert: inject the note immediately so the thread
                     // view shows it before relay confirmation (mirrors iOS behavior).
-                    feedService.emitOptimisticNote(
-                        FeedNote.fromEvent(
-                            id = event.id,
-                            pubkey = event.pubkey,
-                            content = finalContent,
-                            tags = tags,
-                            createdAt = event.createdAt,
-                            kind = eventKind,
-                        )
-                    )
+                    // Not a Relays-feed post: it shows only once a picked relay took it.
+                    if (targetRelays == null) feedService.emitOptimisticNote(postedNote)
                     val replyNote = replyToNoteId?.let { feedService.findNote(it) }
                     val quoteNote = quoteTarget()
                     // The draft lives until the post goes out, so Cancel on
@@ -860,8 +869,18 @@ class ComposeNoteViewModel @Inject constructor(
                         draftId = draftId,
                         replyToId = replyToNoteId,
                         quoteToId = quoteToNoteId,
+                        targetRelays = targetRelays,
                         onWithdrawn = { draftService.restoreWithdrawnDraft(keptDraft, sentVersion) },
                     ) { evt, onOutcome ->
+                        val relays = targetRelays
+                        if (relays != null) {
+                            ComposeRelaysTarget.send(
+                                nostrService, evt, relays, postedNote, onOutcome,
+                                onSent = { draftService.deleteSentDraft(keptDraft.id, sentVersion) },
+                                onFailed = { notificationManager.showError(it) },
+                            )
+                            return@startPost
+                        }
                         nostrService.postEvent(evt, onBroadcastOutcome = onOutcome)
                         // Out the door: its draft (an autosave, or one kept by
                         // an earlier Cancel) has no further use, unless it was

@@ -35,6 +35,15 @@ enum class FeedMode(val displayName: String) {
     MEDIA("Media"),
 
     /**
+     * Relays: posts from only the relays the reader picked on this device
+     * (up to 10, from their kind 10002 list or pasted). Like [HASHTAGS], not a
+     * view of the note list: RelaysFeedViewModel opens its own sockets to the
+     * picked relays and the note subscription idles. Takes diVines' old
+     * place, after Media. iOS `FeedMode.relays`, web `"relays"`.
+     */
+    RELAYS("Relays"),
+
+    /**
      * Long-form articles (kind 30023). The events were already arriving — the
      * feed subscription has asked for kind 30023 all along and the dashboard
      * counts them — so this mode is a lens on what the relay already holds,

@@ -1,6 +1,7 @@
 package com.nostrvault.ui.screens.feed
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -44,6 +45,8 @@ internal fun FeedPostButton(
     modeComposer: com.nostrvault.ui.screens.ModeComposerKind?,
     meterLift: Dp,
     onPost: () -> Unit,
+    /** False: a plain button, no fan (the Relays feed posts only a note). */
+    fanEnabled: Boolean = true,
     /** Hold or swipe up and let go on a type in the fan (PostFan.kt). */
     onPickType: (PostFanType) -> Unit = { onPost() },
 ) {
@@ -55,7 +58,7 @@ internal fun FeedPostButton(
         // iOS-style gradient "Post" capsule (FeedView compose FAB)
         val colors = LocalNostrVaultColors.current
         val fan = remember { PostFanState() }
-        val types = remember { PostFanType.entries.toList() }
+        val types = remember(fanEnabled) { if (fanEnabled) PostFanType.entries.toList() else emptyList() }
         val current = PostFanType.of(modeComposer)
         val view = LocalView.current
         val latestPost by rememberUpdatedState(onPost)
@@ -73,7 +76,10 @@ internal fun FeedPostButton(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .floatingRowButton()
-                .postFanGesture(fan, types, view, onTap = { latestPost() }, onPick = { latestPick(it) })
+                .then(
+                    if (fanEnabled) Modifier.postFanGesture(fan, types, view, onTap = { latestPost() }, onPick = { latestPick(it) })
+                    else Modifier.clickable { latestPost() },
+                )
                 .semantics(mergeDescendants = true) {
                     role = Role.Button
                     onClick(label = "Post") { latestPost(); true }
@@ -81,7 +87,7 @@ internal fun FeedPostButton(
                 },
         ) {
             // Under the button, so its shade never dims the button itself.
-            PostFanArc(fan, types, current)
+            if (fanEnabled) PostFanArc(fan, types, current)
             Surface(
                 shape = RoundedCornerShape(50),
                 color = Color.Transparent,

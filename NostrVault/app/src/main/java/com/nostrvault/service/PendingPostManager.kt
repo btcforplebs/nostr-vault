@@ -89,6 +89,8 @@ class PendingPostManager @Inject constructor(
         val draftId: String? = null,
         val replyToId: String? = null,
         val quoteToId: String? = null,
+        /** A Relays-feed post's picked relays, so Edit reopens it still bound to them. */
+        val targetRelays: List<String>? = null,
     )
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -163,6 +165,7 @@ class PendingPostManager @Inject constructor(
     private var pendingDraftId: String? = null
     private var pendingReplyToId: String? = null
     private var pendingQuoteToId: String? = null
+    private var pendingTargetRelays: List<String>? = null
     /** The signed post in the countdown; null once it is sent or dropped. */
     private var pendingEventId: String? = null
     /** Keeps the post's text as a draft when it is taken back. */
@@ -184,6 +187,7 @@ class PendingPostManager @Inject constructor(
         draftId: String? = null,
         replyToId: String? = replyTo?.id,
         quoteToId: String? = quoteTo?.id,
+        targetRelays: List<String>? = null,
         onWithdrawn: () -> Unit = {},
         onPublish: (NostrEvent, onOutcome: (BroadcastTally.Outcome?) -> Unit) -> Unit,
     ) {
@@ -199,6 +203,7 @@ class PendingPostManager @Inject constructor(
         pendingDraftId = draftId
         pendingReplyToId = replyToId
         pendingQuoteToId = quoteToId
+        pendingTargetRelays = targetRelays
         pendingEventId = event.id
         pendingOnWithdrawn = onWithdrawn
         startCountdown(type) {
@@ -310,6 +315,7 @@ class PendingPostManager @Inject constructor(
         pendingDraftId = null
         pendingReplyToId = null
         pendingQuoteToId = null
+        pendingTargetRelays = null
     }
 
     fun requestEdit() {
@@ -322,6 +328,7 @@ class PendingPostManager @Inject constructor(
             draftId = pendingDraftId,
             replyToId = pendingReplyToId,
             quoteToId = pendingQuoteToId,
+            targetRelays = pendingTargetRelays,
         )
         cancel()
         _editRequest.tryEmit(request)

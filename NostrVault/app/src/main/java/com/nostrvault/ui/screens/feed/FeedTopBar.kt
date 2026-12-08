@@ -70,6 +70,8 @@ internal fun FeedTopBar(
     onLoadNewPosts: () -> Unit,
     /** The count is posts already in above the reader (FeedStayPut), not ones waiting. */
     newPostsAbove: Boolean = false,
+    /** The Relays feed's chip (RelaysChip), shown in its filter slot. */
+    relaysChip: (@Composable () -> Unit)? = null,
 ) {
     val colors = LocalNostrVaultColors.current
     var feedModeExpanded by remember { mutableStateOf(false) }
@@ -196,6 +198,11 @@ internal fun FeedTopBar(
                 FeedMode.MUSIC -> com.nostrvault.ui.screens.audio.AudioToolbarButtons()
                 // The hashtag sheet's rule: follows, then your Web of Trust or everyone.
                 FeedMode.HASHTAGS -> TrustScopeButton(everyone = globalShowsEveryone, onClick = onToggleTrustScope)
+                // The picked relays, then Global's trust shield (Logen Q2).
+                FeedMode.RELAYS -> {
+                    relaysChip?.invoke()
+                    TrustScopeButton(everyone = globalShowsEveryone, onClick = onToggleTrustScope)
+                }
                 // One rule for every feed with the choice: Following, Global
                 // (your Web of Trust, no warning), and the shield for Everyone.
                 FeedMode.ARTICLES, FeedMode.RECIPES, FeedMode.LIVE, FeedMode.MARKETPLACE -> {

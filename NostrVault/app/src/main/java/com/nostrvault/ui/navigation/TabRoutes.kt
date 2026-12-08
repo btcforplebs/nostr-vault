@@ -58,6 +58,9 @@ internal fun NavGraphBuilder.tabRoutes(
             onQuote = { noteId ->
                 navController.navigate(Screen.ComposeNote.createRoute(quoteToNoteId = noteId))
             },
+            onComposeRelays = { relays ->
+                navController.navigate(Screen.ComposeNote.createRoute(relays = relays))
+            },
             onOpenDashboard = { navController.navigate(Screen.FeedDashboard.route) },
         )
         }

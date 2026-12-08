@@ -246,4 +246,5 @@ internal fun composeRouteFor(request: PendingPostManager.EditRequest): String =
         quoteToNoteId = request.quoteToId,
         draftId = request.draftId,
         text = request.content.takeIf { request.draftId == null },
+        relays = request.targetRelays,
     )

@@ -295,7 +295,7 @@ internal fun HashtagNote(
     profiles: Map<String, FeedProfile>,
     likedIds: Set<String>,
     repostedIds: Set<String>,
-    viewModel: HashtagNotesViewModel,
+    viewModel: NoteRowActions,
     onNoteClick: (String) -> Unit,
     onArticleClick: (String) -> Unit,
     onProfileClick: (String) -> Unit,

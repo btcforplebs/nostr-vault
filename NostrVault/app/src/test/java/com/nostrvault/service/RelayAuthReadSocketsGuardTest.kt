@@ -22,6 +22,8 @@ class RelayAuthReadSocketsGuardTest {
     private val signsIn = listOf(
         "ui/screens/hashtag/HashtagNotesViewModel.kt" to 3,
         "ui/screens/feed/HashtagsFeed.kt" to 1,
+        // The Relays feed reads only the picked relays, which may be paid ones.
+        "ui/screens/feed/relays/RelaysFeedViewModel.kt" to 1,
         "service/FeedServiceExtendedNetwork.kt" to 1,
         "service/nostr/NostrServiceEventQueries.kt" to 1,
         "service/nostr/NostrServiceProfiles.kt" to 1,

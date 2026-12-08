@@ -175,6 +175,7 @@ internal fun NavGraphBuilder.detailRoutes(
             navArgument("quoteTo") { type = NavType.StringType; nullable = true; defaultValue = null },
             navArgument("draftId") { type = NavType.StringType; nullable = true; defaultValue = null },
             navArgument("text") { type = NavType.StringType; nullable = true; defaultValue = null },
+            navArgument("relays") { type = NavType.StringType; nullable = true; defaultValue = null },
         ),
     ) { entry ->
         ComposeNoteScreen(

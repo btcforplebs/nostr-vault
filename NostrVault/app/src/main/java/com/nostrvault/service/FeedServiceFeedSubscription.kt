@@ -93,6 +93,7 @@ import com.nostrvault.service.FeedService.Companion.STAGGER_RELAY_MS
                     FeedMode.MARKETPLACE -> "marketplace"
                     FeedMode.MUSIC -> "music"
                     FeedMode.HASHTAGS -> "hashtags"
+                    FeedMode.RELAYS -> "relays"
                 }
                 sendPrimaryFeedSubscription(relayUrl, "feed-$label")
                 continue
@@ -172,6 +173,7 @@ import com.nostrvault.service.FeedService.Companion.STAGGER_RELAY_MS
             FeedMode.MARKETPLACE -> "marketplace"
             FeedMode.MUSIC -> "music"
             FeedMode.HASHTAGS -> "hashtags"
+            FeedMode.RELAYS -> "relays"
         }
         return "feed-$label"
     }
@@ -275,6 +277,7 @@ import com.nostrvault.service.FeedService.Companion.STAGGER_RELAY_MS
             FeedMode.MARKETPLACE -> "marketplace"
             FeedMode.MUSIC -> return
             FeedMode.HASHTAGS -> return
+            FeedMode.RELAYS -> return
         }
         // A changed follow set changes which follows' own relays are needed.
         reconcileOutboxRelays(resend = false)
@@ -326,10 +329,10 @@ import com.nostrvault.service.FeedService.Companion.STAGGER_RELAY_MS
                 // No author restriction
             }
             FeedMode.ARTICLES, FeedMode.POLLS -> appendLongFormAuthors(sb, relayUrl)
-            // Their own services (Marketplace, Live, Hashtags' #t REQ) or
-            // Wavlake (Music): no timeline REQ.
+            // Their own services (Marketplace, Live, Hashtags' #t REQ, the
+            // Relays feed's picked relays) or Wavlake (Music): no timeline REQ.
             FeedMode.MARKETPLACE, FeedMode.LIVE, FeedMode.MUSIC,
-            FeedMode.HASHTAGS -> return false
+            FeedMode.HASHTAGS, FeedMode.RELAYS -> return false
             FeedMode.RECIPES -> {
                 // Ask the relays for the topic rather than pulling every
                 // long-form event and throwing most of it away. Only the
@@ -526,7 +529,7 @@ import com.nostrvault.service.FeedService.Companion.STAGGER_RELAY_MS
 
 /** Feeds whose content comes from their own service, never the timeline REQ. */
 internal val OWN_SERVICE_MODES = setOf(
-    FeedMode.LIVE, FeedMode.MARKETPLACE, FeedMode.MUSIC, FeedMode.HASHTAGS,
+    FeedMode.LIVE, FeedMode.MARKETPLACE, FeedMode.MUSIC, FeedMode.HASHTAGS, FeedMode.RELAYS,
 )
 
 /**
