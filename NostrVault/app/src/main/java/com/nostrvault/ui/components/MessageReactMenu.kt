@@ -49,6 +49,8 @@ fun MessageReactMenu(
     copyText: String?,
     canReact: Boolean,
     onPick: (content: String, emojiTag: List<String>?) -> Unit,
+    /** Reply to this message (the same path as swiping it left, SwipeToReply); null hides Reply. */
+    onReply: (() -> Unit)? = null,
     /** More rows under Copy (a group admin's "Delete for everyone"). */
     extra: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {},
 ) {
@@ -88,7 +90,14 @@ fun MessageReactMenu(
                     Icon(NostrVaultIcons.Create, contentDescription = null, tint = SecondaryText, modifier = Modifier.size(20.dp))
                 }
             }
-            if (copyText != null) HorizontalDivider()
+            if (copyText != null || onReply != null) HorizontalDivider()
+        }
+        if (onReply != null) {
+            DropdownMenuItem(
+                text = { Text("Reply", color = PrimaryText) },
+                leadingIcon = { Icon(NostrVaultIcons.Reply, contentDescription = null, tint = PrimaryText, modifier = Modifier.size(18.dp)) },
+                onClick = { onDismiss(); onReply() },
+            )
         }
         if (copyText != null) {
             DropdownMenuItem(

@@ -116,6 +116,8 @@ class GroupService internal constructor(
         val createdAt: Long,
         val frame: String,
         val state: GroupSend.State,
+        /** The tags it went out with past the group's own (a reply's `q`), so the bubble it settles into keeps them. */
+        val extraTags: List<List<String>> = emptyList(),
     )
 
     internal enum class SubRole { CONTENT, METADATA, JOIN_WATCH, REQUEST_WATCH }

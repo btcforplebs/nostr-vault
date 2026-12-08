@@ -57,6 +57,8 @@ import com.nostrvault.data.model.FeedProfile
 import com.nostrvault.data.model.groups.GroupAdminFrames
 import com.nostrvault.data.model.groups.GroupMessage
 import com.nostrvault.data.model.groups.GroupRef
+import com.nostrvault.data.model.groups.GroupReply
+import com.nostrvault.ui.components.SwipeToReply
 import com.nostrvault.data.model.groups.GroupSend
 import com.nostrvault.service.groups.GroupSending
 import com.nostrvault.ui.components.AvatarImage
@@ -121,7 +123,20 @@ fun GroupChatScreen(
     // Admin tools only for someone in the relay-signed 39001 (GroupAdmin).
     val isAdmin = viewModel.canSign && GroupAdminFrames.isAdmin(state?.admins, viewModel.groups.account)
     var deleting by remember { mutableStateOf<GroupMessage?>(null) }
+    // The message the next one replies to (GroupReply): long-press Reply or a swipe left sets it.
+    var replyingTo by remember { mutableStateOf<GroupMessage?>(null) }
     val listState = rememberLazyListState()
+    val byId = remember(state?.messages) { state?.messages.orEmpty().associateBy { it.id } }
+    // The strip on a reply: its parent's author and first line, or "Earlier message" when not loaded.
+    fun quote(parentId: String?): Pair<String, String>? = parentId?.let { id ->
+        byId[id]?.let { p -> (if (p.isFromMe) "You" else viewModel.memberName(p.senderPubkey, profiles)) to GroupReply.preview(p.content) }
+            ?: ("Earlier message" to "Not loaded")
+    }
+    fun scrollTo(parentId: String?) {
+        val i = items.indexOfFirst { it.id == parentId }
+        // +1 for the "top" spacer item.
+        if (i >= 0) scope.launch { listState.animateScrollToItem(i + 1) }
+    }
 
     LaunchedEffect(Unit) { viewModel.start() }
     GroupChatReading(ref, viewModel.readState)
@@ -143,6 +158,9 @@ fun GroupChatScreen(
         val picked = photo
         if ((text.isBlank() && picked == null) || sending || !viewModel.canSign) return
         val tokens = mentionTokens.toMap()
+        val parent = replyingTo
+        val replyTags = parent?.let { GroupReply.tags(it.id, it.senderPubkey, ref.relayUrl, viewModel.groups.account) }.orEmpty()
+        replyingTo = null
         // The group's relay goes in each nprofile as its hint, as on web.
         val resolved = ChatMentionTokens.resolve(text, tokens) { com.nostrvault.relay.HavenBridge.encodeNprofile(it, listOf(ref.relayUrl)) }
         draft = TextFieldValue("")
@@ -156,7 +174,8 @@ fun GroupChatScreen(
             val why = if (picked != null && uploaded == null) "Couldn't upload the photo."
                 // A mention in a group also tags its person (MessageMentionQuery.groupPTags); a photo adds its imeta.
                 else viewModel.groups.sending.send(
-                    GroupPhotoUpload.content(resolved.content, uploaded), ref, MessageMentionQuery.groupPTags(resolved.content), listOfNotNull(uploaded?.imeta()),
+                    GroupPhotoUpload.content(resolved.content, uploaded), ref, MessageMentionQuery.groupPTags(resolved.content),
+                    listOfNotNull(uploaded?.imeta()) + replyTags,
                 )
             if (why != null) {
                 sendError = why
@@ -165,6 +184,7 @@ fun GroupChatScreen(
                     mentionTokens.putAll(tokens)
                 }
                 if (photo == null) photo = picked
+                if (replyingTo == null) replyingTo = parent
             }
             sending = false
         }
@@ -256,6 +276,9 @@ fun GroupChatScreen(
                                     }
                                 } } else null,
                                 onDelete = if (isAdmin) { { deleting = m } } else null,
+                                quote = quote(m.replyTo),
+                                onQuote = { scrollTo(m.replyTo) },
+                                onReply = if (viewModel.canSign) { { replyingTo = m } } else null,
                             )
                         }
                         is GroupChatItem.Outgoing -> {
@@ -266,6 +289,8 @@ fun GroupChatScreen(
                                 profiles = profiles, onProfileClick = onProfileClick,
                                 onRetry = { viewModel.groups.sending.retry(o.id) },
                                 onRemove = { viewModel.groups.sending.discard(o.id) },
+                                quote = quote(GroupReply.parentId(o.extraTags)),
+                                onQuote = { scrollTo(GroupReply.parentId(o.extraTags)) },
                             )
                         }
                     }
@@ -287,6 +312,14 @@ fun GroupChatScreen(
                 },
                 modifier = Modifier.background(WindowBackground),
             )
+            replyingTo?.let { p ->
+                if (viewModel.canSign) GroupReplyBar(
+                    name = if (p.isFromMe) "yourself" else viewModel.memberName(p.senderPubkey, profiles),
+                    line = GroupReply.preview(p.content),
+                    onCancel = { replyingTo = null },
+                    modifier = Modifier.background(WindowBackground).padding(horizontal = 14.dp),
+                )
+            }
             GroupComposer(
                 draft = draft,
                 onDraft = { draft = it },
@@ -387,9 +420,15 @@ private fun GroupBubble(
     onReact: ((String, List<String>?) -> Unit)? = null,
     /** A group admin's "Delete for everyone" (9005); null for everyone else. */
     onDelete: (() -> Unit)? = null,
+    /** The parent's author and first line when this is a reply (GroupReply), and a tap on it. */
+    quote: Pair<String, String>? = null,
+    onQuote: () -> Unit = {},
+    /** Reply to it: the long-press Reply and a swipe left; null for one not sent yet or a read-only account. */
+    onReply: (() -> Unit)? = null,
 ) {
     val colors = LocalNostrVaultColors.current
     var menuOpen by remember { mutableStateOf(false) }
+    SwipeToReply(onReply = onReply) {
     val shape = if (fromMe) RoundedCornerShape(18.dp, 18.dp, 6.dp, 18.dp) else RoundedCornerShape(18.dp, 18.dp, 18.dp, 6.dp)
     Row(
         verticalAlignment = Alignment.Bottom,
@@ -406,6 +445,7 @@ private fun GroupBubble(
             }
             // A photo's or video's link draws as it (step 6, item 1: imeta counts too); the words stay below.
             val parts = remember(text, media) { GroupChatMedia.parts(text, media) }
+            if (quote != null) GroupReplyQuote(quote.first, quote.second, fromMe, onTap = onQuote, modifier = Modifier.padding(bottom = 4.dp))
             GroupBubblePhotos(parts.images, Modifier.padding(bottom = 4.dp), videos = parts.videos, media = media)
             val bg = if (fromMe) Modifier.background(Brush.linearGradient(listOf(colors.primary, colors.primary.copy(alpha = 0.85f))), shape)
                 else Modifier.background(SecondaryGroupedBg, shape)
@@ -425,6 +465,7 @@ private fun GroupBubble(
                 copyText = parts.text.takeIf { it.isNotEmpty() },
                 canReact = onReact != null,
                 onPick = { content, tag -> onReact?.invoke(content, tag) },
+                onReply = onReply,
                 extra = { if (onDelete != null) GroupDeleteMenuItem { menuOpen = false; onDelete() } },
             )
             // Reactions sit over the bubble's lower corner; a tap sends the same, or takes yours back.
@@ -435,6 +476,7 @@ private fun GroupBubble(
             )
             BubbleStatus(state, createdAt, onRetry, onRemove)
         }
+    }
     }
 }
 

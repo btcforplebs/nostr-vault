@@ -10,7 +10,6 @@
 import { useState } from "preact/hooks"
 import { Avatar } from "./Avatar.jsx"
 import { GroupFace } from "./GroupsSection.jsx"
-import { GroupMemberWebWarning } from "./GroupMemberWebWarning.jsx"
 import { cancelRequest, forgetRequest, joinGroup, READ_ONLY } from "../net/groups.js"
 import { canonicalId, groupKey } from "../net/group-ref.js"
 
@@ -82,8 +81,7 @@ export function GroupPreview({ ctx, groupRef: ref, st, g, code: given = "", join
       {facts.about && <p class="group-about">{facts.about}</p>}
       {facts.loading && <p class="status-line muted small">Loading the group's details…</p>}
       {!facts.loading && facts.kind === "unknown" && <p class="status-line muted small">The relay doesn't show this group's details to people outside it.</p>}
-      {!facts.loading && facts.members != null && <p class="small group-preview-members">{facts.members === 1 ? "1 member" : `${facts.members} members`}</p>}
-      {!facts.loading && <GroupMemberWebWarning ctx={ctx} members={st?.members ? st.members.map(m => m.pubkey) : null} membersLoaded={!!st?.metadataLoaded} />}
+      {!facts.loading && <p class="small group-preview-members">{facts.members == null ? "Members hidden by the relay" : facts.members === 1 ? "1 member" : `${facts.members} members`}</p>}
       {facts.followCount > 0 && (
         <p class="group-preview-follows small">
           <span class="group-preview-faces" aria-hidden="true">{facts.follows.map(pk => <Avatar key={pk} pubkey={pk} size={24} load />)}</span>
