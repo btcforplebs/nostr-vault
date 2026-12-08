@@ -11,6 +11,8 @@ struct GroupVoiceRoomView: View {
     @ObservedObject private var voice = GroupVoiceService.shared
     @EnvironmentObject var nostrService: NostrService
     @Environment(\.dismiss) private var dismiss
+    /// The member whose profile is open over the room (the room keeps going).
+    @State private var showingProfile: IdentifiableString?
 
     private var session: GroupVoiceSession { voice.session }
     private var inThisRoom: Bool { session.ref == ref }
@@ -56,6 +58,14 @@ struct GroupVoiceRoomView: View {
         .onChange(of: people) { _, list in nostrService.fetchMissingProfiles(for: list) }
         // Left from elsewhere (the "in a room" bar, an account switch): nothing to show.
         .onChange(of: session.phase) { _, phase in if phase == .idle { dismiss() } }
+        .sheet(item: $showingProfile) { p in
+            ProfileView(pubkey: p.id, onDismiss: { showingProfile = nil })
+                .environmentObject(nostrService)
+                .environmentObject(ConfigService.shared)
+                #if os(macOS)
+                .frame(minWidth: 420, minHeight: 520)
+                #endif
+        }
     }
 
     private var header: some View {
@@ -113,7 +123,19 @@ struct GroupVoiceRoomView: View {
         let talking = session.speaking.contains(pubkey)
         let micOff = session.isMicOff(pubkey, me: groups.account)
         let name = me ? "You" : groups.memberName(pubkey, profiles: nostrService.profiles)
-        return VStack(spacing: 6) {
+        let target = session.profileTarget(pubkey, me: groups.account)
+        return Button {
+            if let target { showingProfile = IdentifiableString(id: target) }
+        } label: { tile(pubkey, me: me, name: name, talking: talking, micOff: micOff) }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(name + (talking ? ", talking" : "") + (micOff ? ", muted" : ""))
+        .accessibilityHint("Opens the profile")
+        .accessibilityIdentifier("voiceRoomPerson")
+    }
+
+    private func tile(_ pubkey: String, me: Bool, name: String, talking: Bool, micOff: Bool) -> some View {
+        VStack(spacing: 6) {
             AvatarView(url: nostrService.profiles[pubkey]?.pictureURL, pubkey: pubkey, size: 64)
                 .clipShape(Circle())
                 .overlay(Circle().stroke(Color.green, lineWidth: talking ? 3 : 0).padding(-3))
@@ -133,8 +155,7 @@ struct GroupVoiceRoomView: View {
                 .font(.appSystem(size: 12, weight: me ? .semibold : .regular))
                 .lineLimit(1)
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(name + (talking ? ", talking" : "") + (micOff ? ", muted" : ""))
+        .contentShape(Rectangle())
     }
 
     private var controls: some View {

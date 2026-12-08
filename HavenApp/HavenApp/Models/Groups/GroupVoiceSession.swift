@@ -122,6 +122,17 @@ struct GroupVoiceSession: Equatable {
         pubkey.lowercased() == me.lowercased() ? muted : !micOn.contains(pubkey.lowercased())
     }
 
+    /// The profile a tap on `pubkey`'s tile opens, over the room (the call
+    /// keeps going): the lowercase pubkey while live and that person is in
+    /// the room, us included (our own profile shows how others see us).
+    /// nil for anyone not in the room, so a stale tile opens nothing.
+    /// Android: GroupVoiceRoomScreen onProfileClick; web: GroupVoiceRoom.jsx.
+    func profileTarget(_ pubkey: String, me: String) -> String? {
+        guard phase == .live else { return nil }
+        let pk = pubkey.lowercased()
+        return pk == me.lowercased() || others.contains(pk) ? pk : nil
+    }
+
     /// The account last passed to `roster`, so muting drops it from `speaking`.
     private var speakingSelf: String?
 
