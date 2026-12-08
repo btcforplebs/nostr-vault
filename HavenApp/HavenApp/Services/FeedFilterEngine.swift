@@ -72,13 +72,14 @@ enum FeedFilterEngine {
         popularNoteScores: [String: Double],
         globalLanguages: Set<String> = [],
         languageOf: (FeedNote) -> String? = { _ in nil },
-        authorOf: (String) -> String? = { _ in nil }
+        authorOf: (String) -> String? = { _ in nil },
+        noteOf: (String) -> FeedNote? = { _ in nil }
     ) -> [FeedNote] {
         // A follow list runs to a thousand keys; checked per note as an
         // Array it was most of a rebuild's cost.
         let followedPubkeys = Set(followedPubkeys)
         func verdict(_ note: FeedNote) -> WebGate.Verdict {
-            WebGate.judge(.feed(note, authorOf: authorOf), in: gate, reach: reach)
+            WebGate.judge(.feed(note, authorOf: authorOf, noteOf: noteOf), in: gate, reach: reach)
         }
 
         // Articles: long-form only, one event per
@@ -191,13 +192,14 @@ enum FeedFilterEngine {
         notes: [FeedNote],
         gate: WebGate.Web,
         reach: WebGate.Reach = .web,
-        authorOf: (String) -> String? = { _ in nil }
+        authorOf: (String) -> String? = { _ in nil },
+        noteOf: (String) -> FeedNote? = { _ in nil }
     ) -> [FeedNote] {
         notes.filter { note in
             // Following and Global media alike: the notes tagging you from
             // anyone sit in the same list, so the gate judges every one.
             guard !note.mediaURLs.isEmpty else { return false }
-            return WebGate.judge(.feed(note, authorOf: authorOf), in: gate, reach: reach) == .inside
+            return WebGate.judge(.feed(note, authorOf: authorOf, noteOf: noteOf), in: gate, reach: reach) == .inside
         }.sorted {
             if $0.createdAt != $1.createdAt { return $0.createdAt > $1.createdAt }
             return $0.id > $1.id

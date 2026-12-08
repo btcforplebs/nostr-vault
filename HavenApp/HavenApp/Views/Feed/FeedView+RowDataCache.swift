@@ -31,6 +31,7 @@ extension FeedView {
         threadRebuildWork?.cancel()
         let work = DispatchWorkItem { [self] in
             let blocked = ConfigService.shared.activeAccountBlockedHexPubkeys
+            let mutes = MuteListStore.shared.active
             // The local DVM feeds and Global hold only top-level posts, so their replies
             // are fetched separately for this view, and the feed's own order
             // is kept: a reply landing later doesn't reshuffle the posts.
@@ -48,7 +49,7 @@ extension FeedView {
             if immediate {
                 rowStore.appliedThreadGeneration = generation
                 applyThreads(Self.groupThreads(notes: notes, keepFeedOrder: fetchesReplies, blocked: blocked,
-                                               parents: parents, index: index),
+                                               mutes: mutes, parents: parents, index: index),
                              fetchesReplies: fetchesReplies)
                 return
             }
@@ -56,7 +57,7 @@ extension FeedView {
             // a feed streamed in (Tom's sweep 11-01 #5).
             FeedThreadRegroup.offMain({
                 Self.groupThreads(notes: notes, keepFeedOrder: fetchesReplies, blocked: blocked,
-                                  parents: parents, index: index)
+                                  mutes: mutes, parents: parents, index: index)
             }, isCurrent: {
                 FeedThreadRegroup.shouldApply(generation: generation, current: rowStore.threadGeneration,
                                               floor: rowStore.threadFloor,
@@ -93,9 +94,11 @@ extension FeedView {
     /// The feed grouped into conversations. Pure, so it can run off the main
     /// thread: `parents` and `index` stand in for `FeedService.findNote`.
     nonisolated static func groupThreads(notes: [FeedNote], keepFeedOrder: Bool, blocked: Set<String>,
+                                         mutes: MuteList = .empty,
                                          parents: [String: FeedNote],
                                          index: [String: FeedNote]) -> [FeedThread<FeedNote>] {
-        FeedThreadGrouping.groupFeed(notes: notes, keepFeedOrder: keepFeedOrder, blocked: blocked) {
+        FeedThreadGrouping.groupFeed(notes: notes, keepFeedOrder: keepFeedOrder, blocked: blocked,
+                                     hides: { mutes.hides($0) }) {
             parents[$0] ?? index[$0]
         }
     }
@@ -189,6 +192,7 @@ extension FeedView {
         cacheRebuildWork?.cancel()
         let work = DispatchWorkItem { [self] in
             rowStore.draftNotes = [:]
+            let mutes = MuteListStore.shared.active
             rowDataCache = FeedRowDataFill.reconcile(
                 notes: feedService.filteredNotes,
                 id: \.id,
@@ -201,7 +205,9 @@ extension FeedView {
                         && note.parentEventId.flatMap { feedService.findNote(id: $0) } != nil
                     let originalArrived = note.kind == 6 && note.content.isEmpty && known.resolvedOriginal == nil
                         && note.repostedEventId.flatMap { feedService.findNote(id: $0) } != nil
-                    return parentArrived || originalArrived
+                    // The mute list changed under a drawn parent preview.
+                    let parentMuteChanged = known.parentNote.map { mutes.hides($0) != known.parentMuted } ?? false
+                    return parentArrived || originalArrived || parentMuteChanged
                 },
                 resolve: { FeedNoteRowData.resolve(for: $0, feedService: feedService, nostrService: nostrService) }
             )
