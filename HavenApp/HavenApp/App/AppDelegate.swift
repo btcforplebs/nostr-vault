@@ -97,6 +97,8 @@ class AppDelegate: NSObject, ObservableObject {
                 // The Mac's mesh engine, if its switch is on: My Devices reach
                 // the relay port through it, and the relay starts just after.
                 MacFipsMeshService.shared.sync()
+                // Nearby (AWDL), if its switch is on: follows the mesh engine.
+                NearbyLink.shared.startIfWanted()
                 // Only the relay start depends on the switch. The steps below
                 // it used to sit behind these guards too, so with auto-start
                 // off (or the relay already running) the signer never

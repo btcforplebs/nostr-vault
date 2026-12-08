@@ -32,6 +32,12 @@
 	</array>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_fips._udp</string>
+	</array>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Nostr Vault connects to your own devices on this network, like your iPhone or iPad, to copy and share your vault. With Nearby on, it also finds your phones and other Macs right next to you, even with no internet.</string>
 	<key>NostrBuildGIFAPIKey</key>
 	<string>$(NOSTR_BUILD_GIF_KEY)</string>
 </dict>

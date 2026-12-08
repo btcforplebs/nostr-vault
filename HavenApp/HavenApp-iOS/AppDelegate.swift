@@ -154,6 +154,8 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
             MeshCopyV2Service.shared.startWatching()
             // Kiosk mode comes back on when the app does, if it was on.
             FipsMeshService.shared.resumeWhenActive()
+            // Nearby (AWDL), if its switch is on: follows the mesh engine.
+            NearbyLink.shared.startIfWanted()
         }
 
         // The notification prompt never shows here, before any UI: an
