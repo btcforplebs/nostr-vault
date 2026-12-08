@@ -28,7 +28,6 @@ import androidx.compose.material.icons.filled.Whatshot
 import androidx.compose.material.icons.filled.Diamond
 import androidx.compose.material.icons.outlined.Whatshot as OutlinedWhatshot
 import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AlternateEmail
@@ -243,7 +242,6 @@ object NostrVaultIcons {
     val Polls: ImageVector = Icons.Filled.Poll             // chart.bar.xaxis
     val Marketplace: ImageVector = Icons.Filled.ShoppingBag // bag
     val Live: ImageVector = Icons.Filled.Videocam          // video.fill
-    val Reels: ImageVector = Icons.Filled.VideoLibrary     // play.rectangle.on.rectangle
     val More: ImageVector = Icons.Filled.MoreVert          // ellipsis
     val Edit: ImageVector = Icons.Filled.Edit              // pencil
     val Delete: ImageVector = Icons.Filled.Delete          // trash

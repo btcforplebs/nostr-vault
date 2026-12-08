@@ -25,8 +25,8 @@ class ProfileTabSlotsTest {
     }
 
     @Test fun lateKindsJoinTheMoreListInOrder() {
-        val visible = ProfileLateTabs.visible(setOf(MUSIC, ARTICLES, DIVINES), shopAlwaysVisible = false)
-        assertEquals(listOf(REPOSTS, TAGGED, ARTICLES, DIVINES, MUSIC), ProfileTabSlots.of(visible).more)
+        val visible = ProfileLateTabs.visible(setOf(MUSIC, ARTICLES), shopAlwaysVisible = false)
+        assertEquals(listOf(REPOSTS, TAGGED, ARTICLES, MUSIC), ProfileTabSlots.of(visible).more)
     }
 
     @Test fun fourKindsAreFourTabsWithNoMore() {

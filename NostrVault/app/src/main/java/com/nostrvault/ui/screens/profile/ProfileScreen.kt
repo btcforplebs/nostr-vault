@@ -135,10 +135,8 @@ fun ProfileScreen(
     val shopListings by viewModel.shopListings.collectAsState()
     val shopLoading by viewModel.shopLoading.collectAsState()
     val articles by viewModel.articles.collectAsState()
-    val reels by viewModel.reels.collectAsState()
     val tracks by viewModel.tracks.collectAsState()
     val nostrTracks by viewModel.nostrTracks.collectAsState()
-    var reelIndex by remember { mutableStateOf<Int?>(null) }
     // This screen already shows [pubkey]; tapping its own name must not open it again.
     val openOtherProfile: (String) -> Unit = remember(pubkey, onProfileClick) {
         { tapped -> if (tapped != pubkey) onProfileClick(tapped) }
@@ -413,7 +411,6 @@ fun ProfileScreen(
                     extraCounts = mapOf(
                         ProfileSection.SHOP to shopListings.size,
                         ProfileSection.ARTICLES to articles.size,
-                        ProfileSection.DIVINES to reels.size,
                         ProfileSection.MUSIC to tracks.size + nostrTracks.size,
                     ),
                     // Shop only shows when this person sells something, or on
@@ -433,22 +430,6 @@ fun ProfileScreen(
                     ProfileArticleRow(article, onClick = { onArticleClick(viewModel.prepareOpen(article)) })
                 }
                 item(key = "articles-bottom") { Spacer(Modifier.height(10.dp)) }
-            } else if (selectedSection == ProfileSection.DIVINES) {
-                // 9:16 posters, as many 110+ wide as fit; a tap plays them in a viewer.
-                val cols = ProfileGrid.divineColumns(gridWidthDp)
-                items(reels.withIndex().chunked(cols), key = { row -> "divine-" + row.first().value.id }) { row ->
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 2.dp),
-                    ) {
-                        row.forEach { (index, reel) ->
-                            DiVineTile(reel, onClick = { reelIndex = index }, modifier = Modifier.weight(1f))
-                        }
-                        repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
-                    }
-                }
             } else if (selectedSection == ProfileSection.MUSIC) {
                 itemsIndexed(tracks, key = { _, t -> "track-" + t.id }) { index, track ->
                     Box(Modifier.padding(horizontal = 16.dp)) {
@@ -755,11 +736,6 @@ fun ProfileScreen(
         )
     }
 
-    reelIndex?.let { start ->
-        if (reels.isNotEmpty()) {
-            DiVineViewer(reels, start.coerceIn(0, reels.lastIndex), onDismiss = { reelIndex = null })
-        }
-    }
 }
 
 @Composable

@@ -2,16 +2,15 @@ package com.nostrvault.ui.screens.profile
 
 /**
  * Column counts for the profile's grids, as iOS lays them out: Media from
- * `AdaptiveLayout.columns(ideal: 180, spacing: 6, 3...6)`, and diVines and
- * Shop from `GridItem(.adaptive(minimum:))`, so a tablet gets more tiles
- * rather than wider ones and a phone keeps the counts it has always had.
+ * `AdaptiveLayout.columns(ideal: 180, spacing: 6, 3...6)`, and Shop from
+ * `GridItem(.adaptive(minimum:))`, so a tablet gets more tiles rather than
+ * wider ones and a phone keeps the counts it has always had.
  */
 internal object ProfileGrid {
     const val MEDIA_SPACING_DP = 6f
 
     /** The phone counts, kept on any device narrower than a tablet. */
     const val PHONE_MEDIA = 3
-    const val PHONE_DIVINES = 3
     const val PHONE_SHOP = 2
 
     /**
@@ -37,10 +36,6 @@ internal object ProfileGrid {
     fun mediaColumns(widthDp: Float): Int =
         if (widthDp <= 0f) PHONE_MEDIA
         else columnCount(widthDp - 16f, ideal = 180f, spacing = MEDIA_SPACING_DP, minimum = PHONE_MEDIA, maximum = 6)
-
-    /** diVines: 16 dp padding each side, columns at least 110 wide, 4 apart. */
-    fun divineColumns(widthDp: Float): Int =
-        if (widthDp <= 0f) PHONE_DIVINES else adaptiveCount(widthDp - 32f, minimum = 110f, spacing = 4f)
 
     /** Shop: 16 dp padding each side, cards at least 150 wide, 12 apart. */
     fun shopColumns(widthDp: Float): Int =

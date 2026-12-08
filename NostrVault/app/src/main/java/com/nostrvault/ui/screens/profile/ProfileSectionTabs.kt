@@ -26,7 +26,7 @@ internal fun ProfileSectionTabs(
     counts: ProfileCounts,
     /** Whether older pages may still raise a tab's count; it reads "48+" until they can't. */
     hasMore: (ProfileSection) -> Boolean,
-    /** Counts for the tabs that are not notes: Shop, Articles, diVines, Music. */
+    /** Counts for the tabs that are not notes: Shop, Articles, Music. */
     extraCounts: Map<ProfileSection, Int>,
     shown: (ProfileSection) -> Boolean,
     onSelect: (ProfileSection) -> Unit,
@@ -177,7 +177,6 @@ internal val ProfileSection.icon: androidx.compose.ui.graphics.vector.ImageVecto
         ProfileSection.REPLIES -> NostrVaultIcons.Reply
         ProfileSection.REPOSTS -> NostrVaultIcons.Repost
         ProfileSection.ARTICLES -> NostrVaultIcons.Articles
-        ProfileSection.DIVINES -> NostrVaultIcons.Reels
         ProfileSection.MUSIC -> NostrVaultIcons.Music
         ProfileSection.TAGGED -> NostrVaultIcons.At
         ProfileSection.SHOP -> NostrVaultIcons.Marketplace
