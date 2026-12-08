@@ -95,13 +95,20 @@ struct MediaPagerView<Item: Hashable, ItemContent: View>: View {
     @ViewBuilder
     private var pagerBody: some View {
         #if os(iOS)
-        TabView(selection: indexBinding) {
-            ForEach(Array(items.enumerated()), id: \.offset) { offset, item in
-                content(item).tag(offset as Int?)
+        Group {
+            if enableKeyboardNavigation {
+                // The full-screen viewers page across notes, one per screen.
+                TabView(selection: indexBinding) {
+                    ForEach(Array(items.enumerated()), id: \.offset) { offset, item in
+                        content(item).tag(offset as Int?)
+                    }
+                }
+                // System dots off: the position reads from the thin bar below instead.
+                .tabViewStyle(.page(indexDisplayMode: .never))
+            } else {
+                inlinePager
             }
         }
-        // System dots off: the position reads from the thin bar below instead.
-        .tabViewStyle(.page(indexDisplayMode: .never))
         .overlay(alignment: .bottom) {
             if showsPositionBar && items.count > 1 {
                 PagePositionBar(count: items.count, index: index ?? 0)
@@ -114,6 +121,29 @@ struct MediaPagerView<Item: Hashable, ItemContent: View>: View {
         MacMediaPager(items: items, index: indexBinding, enableKeyboardNavigation: enableKeyboardNavigation, showsPositionBar: showsPositionBar, content: content)
         #endif
     }
+
+    #if os(iOS)
+    /// An inline carousel inside a scrolling feed row. A page-style TabView
+    /// there could stop between two photos when a swipe turned vertical and
+    /// the feed took it (Logen 12-08). A paging horizontal scroll view always
+    /// settles on a whole page, and lets a vertical drag go to the feed.
+    private var inlinePager: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            LazyHStack(spacing: 0) {
+                ForEach(Array(items.enumerated()), id: \.offset) { offset, item in
+                    content(item)
+                        .containerRelativeFrame([.horizontal, .vertical])
+                        .id(offset)
+                }
+            }
+            .scrollTargetLayout()
+        }
+        .scrollTargetBehavior(.paging)
+        .scrollPosition(id: indexBinding)
+        .scrollBounceBehavior(.basedOnSize, axes: .vertical)
+        .scrollDisabled(items.count <= 1)
+    }
+    #endif
 
     /// Turns to the photo swiped to in the full-screen viewer, behind it and
     /// without animation, so closing the viewer zooms into a photo that is
