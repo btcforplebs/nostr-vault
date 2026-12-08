@@ -348,6 +348,9 @@ private struct FeedPhotoView: View {
         // stretch the box to the whole square again.
         .frame(maxHeight: fillsFrame ? .infinity : fits ? nil : heightCap)
         .clipped()
+        // The box is the picture's own size, not the row's width, so a tap
+        // beside a tall photo falls through to the post (see framePicture).
+        .fitUnderCap(ratio: isThumbnail || fillsFrame ? nil : displayAspectRatio, cap: heightCap)
         .onAppear {
             MediaCacheService.shared.setDownloadPriority(.normal, for: url)
             loadImage()
@@ -497,6 +500,7 @@ private struct FeedGIFView: View {
         .aspectRatio(isThumbnail ? (fits ? (displayAspectRatio ?? 1) : 1) : displayAspectRatio,
                      contentMode: isThumbnail && !fits ? .fill : .fit)
         .frame(maxHeight: fits ? nil : heightCap)
+        .fitUnderCap(ratio: isThumbnail ? nil : displayAspectRatio, cap: heightCap)
     }
 
     private var displayAspectRatio: CGFloat? {
@@ -617,6 +621,44 @@ extension View {
             self.highPriorityGesture(TapGesture().onEnded { action() })
         } else {
             self
+        }
+    }
+}
+
+// MARK: - Capped fit
+
+private extension View {
+    /// Sizes a picture to `ratio`, as wide as offered but no taller than
+    /// `cap`. `.frame(maxHeight:)` alone keeps the offered width, so a tall
+    /// photo drew narrow inside a full-width box that took every tap beside
+    /// it (measured on a sim, Logen 12-08).
+    @ViewBuilder
+    func fitUnderCap(ratio: CGFloat?, cap: CGFloat) -> some View {
+        if let ratio, ratio > 0, cap.isFinite {
+            CappedFitLayout(ratio: ratio, cap: cap) { self }
+        } else {
+            self
+        }
+    }
+}
+
+private struct CappedFitLayout: Layout {
+    let ratio: CGFloat
+    let cap: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        // A height offered below the cap caps it too, as the frame did.
+        let limit = min(cap, proposal.height.map { $0.isFinite ? $0 : cap } ?? cap)
+        var width = proposal.width ?? limit * ratio
+        if !width.isFinite { width = limit * ratio }
+        var height = width / ratio
+        if height > limit { height = limit; width = limit * ratio }
+        return CGSize(width: width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for view in subviews {
+            view.place(at: CGPoint(x: bounds.midX, y: bounds.midY), anchor: .center, proposal: ProposedViewSize(bounds.size))
         }
     }
 }
