@@ -76,4 +76,6 @@ test("wiring: the chat opens the room when asked and no longer leaves it on clos
   assert.match(bar, /currentRoom\(\)\?\.leave\(\)/)
   const room = readFileSync(new URL("../src/screens/GroupVoiceRoom.jsx", import.meta.url), "utf8")
   assert.match(room, /joinVoiceRoom\(\{ livekit, creds: r\.creds, ref, name, account \}\)/)
+  assert.match(room, /onClick=\{onClose\}>Minimize<\/button>/, "the header says Minimize, like Apple")
+  assert.doesNotMatch(room, /Back to chat/)
 })

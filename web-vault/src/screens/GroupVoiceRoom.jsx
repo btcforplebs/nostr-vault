@@ -68,7 +68,7 @@ export function GroupVoiceRoom({ ctx, groupRef: ref, name, onClose, autoJoin = f
     <section class="group-voice-room" aria-label={`Voice room of ${name}`}>
       <header class="group-voice-head">
         <h3>Voice room</h3>
-        <button type="button" class="small" onClick={onClose}>Back to chat</button>
+        <button type="button" class="small" onClick={onClose}>Minimize</button>
       </header>
       {toBrowser && <p class="status-line" role="status">{VOICE_HANDOFF_NOTE} <a href={voiceHandoffUrl(ref)} target="_blank" rel="noopener">Open it again</a></p>}
       {!toBrowser && <>
