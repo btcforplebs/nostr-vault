@@ -137,4 +137,40 @@ final class GroupVoiceSessionTests: XCTestCase {
         s.roster(identities: [alice + "xx"], speakingIdentities: [], me: me)
         XCTAssertEqual(s.others, [])
     }
+
+    // MARK: - Folded bar (room minimised, mic from the collapsed tab bar)
+
+    func testFoldedBarHasNoVoiceButtonOutsideARoom() {
+        var s = GroupVoiceSession()
+        XCTAssertNil(s.collapsedTap)
+        let n = s.beginJoin(a)
+        s.failed(attempt: n, "Gone")
+        XCTAssertNil(s.collapsedTap)
+    }
+
+    func testFoldedBarMutesAndUnmutesAMember() {
+        var s = GroupVoiceSession()
+        let n = s.beginJoin(a)
+        XCTAssertEqual(s.collapsedTap, .openRoom, "still joining: no mic yet")
+        s.connected(attempt: n, canPublish: true, micAllowed: true)
+        XCTAssertEqual(s.collapsedTap, .toggleMute)
+        XCTAssertEqual(s.micSymbol, "mic.fill")
+        XCTAssertEqual(s.collapsedLabel, "Mute")
+        XCTAssertTrue(s.setMuted(true))
+        XCTAssertEqual(s.micSymbol, "mic.slash.fill")
+        XCTAssertEqual(s.collapsedLabel, "Unmute")
+        XCTAssertTrue(s.setMuted(false))
+        XCTAssertEqual(s.collapsedLabel, "Mute")
+        s.left()
+        XCTAssertNil(s.collapsedTap)
+    }
+
+    func testFoldedBarOpensTheRoomForListenOnly() {
+        var s = GroupVoiceSession()
+        let n = s.beginJoin(a)
+        s.connected(attempt: n, canPublish: false, micAllowed: true)
+        XCTAssertEqual(s.collapsedTap, .openRoom)
+        XCTAssertEqual(s.micSymbol, "headphones")
+        XCTAssertEqual(s.collapsedLabel, "Open the voice room")
+    }
 }

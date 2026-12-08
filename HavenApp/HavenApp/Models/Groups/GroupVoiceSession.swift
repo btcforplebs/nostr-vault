@@ -136,3 +136,35 @@ extension GroupVoiceSession {
         return people.isEmpty ? nil : "\(people.count) in the room"
     }
 }
+
+extension GroupVoiceSession {
+    /// What a tap on the folded tab bar's voice button does (the room kept
+    /// live in the background while you use the app).
+    enum CollapsedTap: Equatable {
+        /// Switch the microphone: a member, in the room.
+        case toggleMute
+        /// Open the room: still joining, or a listen-only pass (no microphone).
+        case openRoom
+    }
+
+    /// nil: not in a room, so the folded bar shows no voice button.
+    var collapsedTap: CollapsedTap? {
+        guard isActive else { return nil }
+        return canToggleMute ? .toggleMute : .openRoom
+    }
+
+    /// The microphone symbol for this state; a listen-only pass shows headphones.
+    var micSymbol: String {
+        if phase == .live && !canPublish { return "headphones" }
+        return muted ? "mic.slash.fill" : "mic.fill"
+    }
+
+    /// The spoken name of the folded bar's voice button.
+    var collapsedLabel: String {
+        switch collapsedTap {
+        case .toggleMute: return muted ? "Unmute" : "Mute"
+        case .openRoom: return "Open the voice room"
+        case nil: return ""
+        }
+    }
+}

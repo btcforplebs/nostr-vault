@@ -293,6 +293,10 @@ struct BottomTabBar: View {
     @ViewBuilder
     private var collapsedContent: some View {
         HStack(spacing: 16) {
+            // In a group voice room: the microphone, so the room stays live
+            // in the background and mutes from the folded bar.
+            CollapsedVoiceRoomButton().environmentObject(nostrService)
+
             // Music or a minimized live stream: play/pause, left of the avatar.
             CollapsedNowPlayingButton()
 
