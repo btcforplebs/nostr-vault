@@ -1,6 +1,7 @@
 package com.nostrvault.ui.screens.groups
 
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import com.nostrvault.data.model.FeedProfile
 import com.nostrvault.data.model.groups.GroupList10009
 import com.nostrvault.data.model.groups.GroupMessage
@@ -9,7 +10,13 @@ import com.nostrvault.data.remote.WebSocketClient
 import com.nostrvault.service.NostrService
 import com.nostrvault.service.groups.GroupService
 import dagger.hilt.android.lifecycle.HiltViewModel
+import com.nostrvault.service.ownAccountHexes
+import com.nostrvault.service.threadTrustGateSet
+import com.nostrvault.service.threadTrustSet
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import javax.inject.Inject
 
 /**
@@ -24,7 +31,7 @@ class GroupsViewModel @Inject constructor(
     /** Where a group photo goes up (GroupPhotoUpload). */
     val blossomService: com.nostrvault.service.BlossomService,
     /** Your follows, for "people you follow are here" on a group preview. */
-    feedService: com.nostrvault.service.FeedService,
+    private val feedService: com.nostrvault.service.FeedService,
     /** Each group's read mark and unread state, app-wide. */
     val readState: com.nostrvault.service.groups.GroupUnread,
     /** Each group's notification setting on this device (GroupMute). */
@@ -40,6 +47,26 @@ class GroupsViewModel @Inject constructor(
     val muted: StateFlow<Set<GroupRef>> = mute.muted
     val muteSettings: StateFlow<Map<GroupRef, com.nostrvault.service.groups.GroupMuteSetting>> = mute.settings
     val requests: StateFlow<List<com.nostrvault.service.groups.GroupRequests.Request>> = groups.requests.list
+
+    /**
+     * Who the join screen's member warning (GroupMemberWebCheck) trusts: the
+     * open account's web as a thread judges it, blocked people taken out.
+     */
+    val memberTrust: StateFlow<Set<String>> = feedService.threadTrustGateSet
+        .stateIn(viewModelScope, SharingStarted.Eagerly, feedService.threadTrustSet())
+
+    /** The open account's blocked people, hex, for the same warning. */
+    val blocked: StateFlow<Set<String>> = feedService.configStore.config
+        .map { feedService.blockedHexForActiveAccount() }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, feedService.blockedHexForActiveAccount())
+
+    /**
+     * This device's accounts and the open one, never counted by the warning.
+     * Not `deviceAccountHexes()`: that adds `whitelistedNpubs`, which holds other
+     * people (relay-follow accounts, old starter-pack npubs), and skipping them
+     * would hide a blocked person on that list (Tron, #3268).
+     */
+    fun ownAccounts(): Set<String> = feedService.ownAccountHexes()
 
     val canSign: Boolean get() = groups.sending.canSign
     val allowLoopback: Boolean get() = groups.allowLoopback
