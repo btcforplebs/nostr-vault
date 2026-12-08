@@ -81,7 +81,7 @@ internal fun DMPhotoButton(
 }
 
 /** The first photo on the clipboard, or null when it holds none. */
-private fun clipboardPhoto(context: Context): Uri? {
+internal fun clipboardPhoto(context: Context): Uri? {
     val clip = context.getSystemService(ClipboardManager::class.java)?.primaryClip ?: return null
     val uris = (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri }
     return DMPastedImage.firstPhoto(uris) { context.contentResolver.getType(it) }

@@ -44,13 +44,22 @@ internal fun DMAttachmentRow(
     items: List<DMPickedItem<Uri>>,
     isSending: Boolean,
     onRemove: (Long) -> Unit,
+) = DMAttachmentRow(items, isSending, onRemove) { uri, modifier -> DMAttachmentThumbnail(uri = uri, modifier = modifier) }
+
+/** The same row for a tray of anything (the group chat's holds Vault items too): [thumbnail] draws one tile. */
+@Composable
+internal fun <T> DMAttachmentRow(
+    items: List<DMPickedItem<T>>,
+    isSending: Boolean,
+    onRemove: (Long) -> Unit,
+    thumbnail: @Composable (T, Modifier) -> Unit,
 ) {
     Column(Modifier.padding(top = 8.dp)) {
         Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
         ) {
-            items.forEach { item -> Tile(item, isSending, onRemove) }
+            items.forEach { item -> Tile(item, isSending, onRemove, thumbnail) }
         }
         val failed = items.filter { it.failure != null }
         failed.firstOrNull()?.failure?.let { reason ->
@@ -65,12 +74,12 @@ internal fun DMAttachmentRow(
 }
 
 @Composable
-private fun Tile(item: DMPickedItem<Uri>, isSending: Boolean, onRemove: (Long) -> Unit) {
+private fun <T> Tile(item: DMPickedItem<T>, isSending: Boolean, onRemove: (Long) -> Unit, thumbnail: @Composable (T, Modifier) -> Unit) {
     val shape = RoundedCornerShape(10.dp)
     Box(Modifier.semantics { item.failure?.let { contentDescription = "Didn't send: $it" } }) {
-        DMAttachmentThumbnail(
-            uri = item.media,
-            modifier = Modifier
+        thumbnail(
+            item.media,
+            Modifier
                 .size(64.dp)
                 .clip(shape)
                 .then(if (item.failure != null) Modifier.border(2.dp, ErrorRed, shape) else Modifier),

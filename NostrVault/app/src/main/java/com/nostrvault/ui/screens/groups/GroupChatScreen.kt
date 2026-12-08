@@ -20,9 +20,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.combinedClickable
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -63,6 +60,10 @@ import com.nostrvault.data.model.groups.GroupSend
 import com.nostrvault.data.model.groups.GroupWebFold
 import com.nostrvault.service.groups.GroupSending
 import com.nostrvault.ui.components.AvatarImage
+import com.nostrvault.ui.components.ChatAttachMenu
+import com.nostrvault.ui.screens.dm.DMAttachmentTray
+import com.nostrvault.ui.screens.dm.DMMultiAttach
+import com.nostrvault.ui.screens.dm.DMPastedImage
 import com.nostrvault.ui.components.MessageMentionText
 import com.nostrvault.ui.components.ChatMentionStrip
 import com.nostrvault.ui.components.MessageMentionQuery
@@ -159,15 +160,20 @@ fun GroupChatScreen(
     val memberKeys = state?.members.orEmpty().map { it.pubkey }
     LaunchedEffect(memberKeys) { if (memberKeys.isNotEmpty()) viewModel.fetchProfiles(memberKeys) }
 
-    // One photo per message (step 6): picked, then uploaded when Send is tapped.
-    var photo by remember { mutableStateOf<android.net.Uri?>(null) }
+    // Up to 10 photos, videos and Vault items per message (GroupMediaSender), uploaded when Send is tapped.
+    val tray = remember { DMAttachmentTray<GroupMediaSender.Item>(GroupMediaSender::discard) }
+    val attachments by tray.items.collectAsState()
+    var uploadLine by remember { mutableStateOf<String?>(null) }
     val context = androidx.compose.ui.platform.LocalContext.current
-    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> if (uri != null) photo = uri }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { tray.discardAll() } }
+    fun attach(media: List<GroupMediaSender.Item>) {
+        if (tray.add(media, nip04 = false) < media.size) sendError = "A message holds at most ${DMMultiAttach.MAX_ITEMS} photos or videos."
+    }
 
     fun send() {
         val text = draft.text
-        val picked = photo
-        if ((text.isBlank() && picked == null) || sending || !viewModel.canSign) return
+        val picked = attachments
+        if ((text.isBlank() && picked.isEmpty()) || sending || !viewModel.canSign) return
         val tokens = mentionTokens.toMap()
         val parent = replyingTo
         val replyTags = parent?.let { GroupReply.tags(it.id, it.senderPubkey, ref.relayUrl, viewModel.groups.account) }.orEmpty()
@@ -176,25 +182,29 @@ fun GroupChatScreen(
         val resolved = ChatMentionTokens.resolve(text, tokens) { com.nostrvault.relay.HavenBridge.encodeNprofile(it, listOf(ref.relayUrl)) }
         draft = TextFieldValue("")
         mentionTokens.clear()
-        photo = null
+        tray.clearFailures()
         sendError = null
         sending = true
         scope.launch {
-            // A failure before anything went out gives the words (and photo) back; after that the bubble carries it.
-            val uploaded = picked?.let { GroupPhotoUpload.upload(context, it, viewModel.blossomService) }
-            val why = if (picked != null && uploaded == null) "Couldn't upload the photo."
-                // A mention in a group also tags its person (MessageMentionQuery.groupPTags); a photo adds its imeta.
-                else viewModel.groups.sending.send(
-                    GroupPhotoUpload.content(resolved.content, uploaded), ref, MessageMentionQuery.groupPTags(resolved.content),
-                    listOfNotNull(uploaded?.imeta()) + replyTags,
-                )
-            if (why != null) {
-                sendError = why
+            // Every item goes up first; one kind 9 then carries them all. A failure before anything
+            // went out gives the words back and keeps the tray; after that the bubble carries it.
+            val outcome = GroupMediaSender.send(
+                picked, resolved.content,
+                upload = { GroupMediaSender.upload(context, it, viewModel.blossomService) },
+                onProgress = { uploadLine = it },
+            ) { content, imetas ->
+                // A mention in a group also tags its person (MessageMentionQuery.groupPTags); each item adds its imeta.
+                viewModel.groups.sending.send(content, ref, MessageMentionQuery.groupPTags(resolved.content), imetas + replyTags)
+            }
+            if (outcome.sent) {
+                picked.forEach { tray.remove(it.id) }
+            } else {
+                outcome.failed.forEach { (id, why) -> tray.markFailed(id, why) }
+                sendError = outcome.sendError
                 if (draft.text.isEmpty()) {
                     draft = TextFieldValue(text, TextRange(text.length))
                     mentionTokens.putAll(tokens)
                 }
-                if (photo == null) photo = picked
                 if (replyingTo == null) replyingTo = parent
             }
             sending = false
@@ -353,13 +363,27 @@ fun GroupChatScreen(
                 draft = draft,
                 onDraft = { draft = it },
                 canSign = viewModel.canSign,
-                canSend = viewModel.canSign && !sending && (draft.text.isNotBlank() || photo != null),
-                photo = photo,
-                uploading = sending,
-                onPickPhoto = { photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                onRemovePhoto = { photo = null },
+                canSend = viewModel.canSign && !sending && (draft.text.isNotBlank() || attachments.isNotEmpty()),
                 error = sendError,
                 onSend = ::send,
+                status = uploadLine,
+                tray = { if (attachments.isNotEmpty()) GroupComposerTray(attachments, sending, tray::remove) },
+                attach = {
+                    ChatAttachMenu(
+                        room = tray.room(nip04 = false),
+                        enabled = !sending,
+                        onPicked = { uris -> attach(uris.map { GroupMediaSender.Item.Picked(it) }) },
+                        onVault = { items -> attach(items.map { GroupMediaSender.Item.Hosted(it) }) },
+                        loadVaultItems = viewModel::loadVaultMedia,
+                        onPaste = { uri ->
+                            scope.launch {
+                                DMPastedImage.copy(context, uri)?.let { attach(listOf(GroupMediaSender.Item.Picked(it))) }
+                                    ?: run { sendError = "Couldn't read that photo." }
+                            }
+                        },
+                        onNoClipboardPhoto = { sendError = "There's no photo on the clipboard." },
+                    )
+                },
             )
         }
     }
@@ -384,10 +408,12 @@ private fun GroupComposer(
     canSend: Boolean,
     error: String?,
     onSend: () -> Unit,
-    photo: android.net.Uri? = null,
-    uploading: Boolean = false,
-    onPickPhoto: () -> Unit = {},
-    onRemovePhoto: () -> Unit = {},
+    /** "Uploading 2 of 5…" while a message's photos go up. */
+    status: String? = null,
+    /** The picked photos and videos, over the box (GroupComposerTray). */
+    tray: @Composable () -> Unit = {},
+    /** The + button (ChatAttachMenu). */
+    attach: @Composable () -> Unit = {},
 ) {
     val accent = LocalNostrVaultColors.current.primary
     Column(Modifier.fillMaxWidth().background(WindowBackground).navigationBarsPadding().padding(horizontal = 14.dp, vertical = 8.dp)) {
@@ -396,11 +422,10 @@ private fun GroupComposer(
             Text(GroupSending.READ_ONLY, color = SecondaryText, fontSize = 13.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
             return@Column
         }
-        if (photo != null) GroupComposerPhoto(photo, onRemovePhoto)
+        tray()
+        if (status != null) Text(status, color = SecondaryText, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
         Row(verticalAlignment = Alignment.Bottom) {
-            IconButton(onClick = onPickPhoto, enabled = !uploading, modifier = Modifier.size(44.dp)) {
-                Icon(NostrVaultIcons.Media, "Add a photo", tint = accent)
-            }
+            attach()
             TextField(
                 value = draft,
                 onValueChange = onDraft,
