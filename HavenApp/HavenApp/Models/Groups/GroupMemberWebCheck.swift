@@ -83,9 +83,11 @@ enum GroupMemberWebCheck {
     }
 
     /// The follows' web is final enough to count against: the follow list is
-    /// known, and with follows the relay's saved graph has arrived (empty
-    /// saved means the gate is still fail-closed to the follows alone).
-    static func webReady(followsKnown: Bool, follows: Int, savedGraph: Int) -> Bool {
-        followsKnown && (follows == 0 || savedGraph > 0)
+    /// known, with follows the relay's saved graph has arrived (empty saved
+    /// means the gate is still fail-closed to the follows alone), and at depth 3
+    /// the open account's links file is in (`TrustedWebMemo.linksReady`; without
+    /// it every hop-2 member is `loose`, counted outside — Tron #3269 low 1).
+    static func webReady(followsKnown: Bool, follows: Int, savedGraph: Int, linksReady: Bool = true) -> Bool {
+        followsKnown && (follows == 0 || (savedGraph > 0 && linksReady))
     }
 }
