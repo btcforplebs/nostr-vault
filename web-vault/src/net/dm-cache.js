@@ -31,24 +31,27 @@ export const WRITE_AFTER = 1500
 
 export const cacheKey = me => `${KEY}:${me}`
 const bytes = s => new TextEncoder().encode(JSON.stringify(s)).length // as it travels in a JSON string
-// [id, from, peer, content, at, legacy, rid?, reaction?]: the rumor id (what a reaction names) and a kind 7's
-// { target, emoji, url } or a kind 5's { ids } (msg-reactions.js) ride at the end, so rows kept before them still read.
+// [id, from, peer, content, at, legacy, rid?, extra?]: the rumor id (what a reaction names) and a kind 7's
+// { target, emoji, url }, a kind 5's { ids } (msg-reactions.js) or a reply's { re: parent rid } (dm-reply.js) ride at
+// the end, so rows kept before them still read.
 const row = m => {
   const r = [m.id, m.from, m.peer, m.content, m.at, m.legacy ? 1 : 0]
   if (HEX64.test(m.rid ?? "")) r.push(m.rid)
   if (r.length === 7 && m.reaction) r.push({ t: m.reaction.target, e: m.reaction.emoji, ...(m.reaction.url ? { u: m.reaction.url } : {}) })
   else if (r.length === 7 && m.deletion) r.push({ d: m.deletion.ids })
+  else if (r.length === 7 && HEX64.test(m.replyTo ?? "")) r.push({ re: m.replyTo })
   return r
 }
 const reactionOf = x => x && HEX64.test(x.t ?? "") && typeof x.e === "string" ? { target: x.t, emoji: x.e, ...(/^https:\/\//i.test(x.u ?? "") ? { url: x.u } : {}) } : null
+const replyOf = x => HEX64.test(x?.re ?? "") ? x.re : null
 const deletionOf = x => Array.isArray(x?.d) && x.d.length && x.d.every(id => HEX64.test(id ?? "")) ? { ids: x.d } : null
 const fromRow = r => {
   if (!(Array.isArray(r) && HEX64.test(r[0] ?? "") && HEX64.test(r[1] ?? "") && isPeerId(r[2]) && typeof r[3] === "string" && Number.isFinite(r[4]))) return null
   const m = { id: r[0], from: r[1], peer: r[2], content: r[3], at: dmTime(r[4]), legacy: r[5] === 1 }
   if (HEX64.test(r[6] ?? "")) m.rid = r[6]
   if (r[7] !== undefined) {
-    const reaction = reactionOf(r[7]), deletion = !reaction && deletionOf(r[7])
-    if (reaction) m.reaction = reaction; else if (deletion) m.deletion = deletion; else return null
+    const reaction = reactionOf(r[7]), deletion = !reaction && deletionOf(r[7]), replyTo = !reaction && !deletion && replyOf(r[7])
+    if (reaction) m.reaction = reaction; else if (deletion) m.deletion = deletion; else if (replyTo) m.replyTo = replyTo; else return null
   }
   return m
 }

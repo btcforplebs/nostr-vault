@@ -27,6 +27,8 @@ import { ReactBubble } from "../components/BubbleReact.jsx"
 import { removeDmReaction, sendDmReaction } from "../net/dm-react.js"
 import { useChatMentions } from "../components/ChatMentions.jsx"
 import { dmReactionsFor } from "../net/msg-reactions.js"
+import { DmReplyBar, DmReplyQuote } from "../components/DmReply.jsx"
+import { parentIn } from "../net/dm-reply.js"
 
 /** Return sends, as on the Mac app and every desktop chat; Shift or Option + Return is a new line. On a touch screen
  *  Return is a new line and Send is the button, as on the iPhone. Never mid-composition (an IME's Return picks a word). */
@@ -55,6 +57,7 @@ export function ConversationScreen({ ctx, peer }) {
   const [photo, setPhoto] = useState(null) // { file, preview } ready to upload with the next send
   const [preparing, setPreparing] = useState(false) // a photo being redrawn: Send waits for it
   const [dragging, setDragging] = useState(false)
+  const [replying, setReplying] = useState(null) // the message the next send replies to (net/dm-reply.js)
   const end = useRef(null)
   const thread = useRef(null)
   const picker = useRef(null)
@@ -77,6 +80,9 @@ export function ConversationScreen({ ctx, peer }) {
     .catch(err => setStatus(sendFailure(err)))
   // Reactions in this conversation (kind 7 rumors, dms.js `reactions`), as chips on the message each names.
   const chipsOf = dmReactionsFor(getMessages().reactions, peer, { me, blocked })
+  // Swipe a bubble left, or Reply in its hold bar: the next message answers it (an e tag, dms.js) until sent or ×.
+  const startReply = m => { setReplying(m); field.current?.focus() }
+  useEffect(() => setReplying(null), [peer])
 
   useEffect(() => { const { text: t, hash } = dmPrefill(); if (t) history.replaceState(history.state, "", hash) }, [])
   useEffect(() => { fetchProfiles(ctx.vault, members, uniq([...ctx.account.relays.read, ...DEFAULT_RELAYS, ...PROFILE_RELAYS])).catch(() => {}) }, [peer])
@@ -116,14 +122,16 @@ export function ConversationScreen({ ctx, peer }) {
     // As on the iPhone: the box clears and the bubble shows at once ("Sending…"); the next message can be typed and
     // sent straight away. A send that fails stays in the thread as "Not sent" with Try again (net/dms.js).
     const sending = photo
-    setText(""); setStatus(""); mentions.clear(); if (sending) setPhoto(null)
+    const replyTo = replying?.rid ?? null
+    setText(""); setStatus(""); mentions.clear(); setReplying(null); if (sending) setPhoto(null)
     field.current?.focus()
     try {
       await sendMessage(ctx, peer, t, sending ? {
+        replyTo,
         preview: `${t ? `${t}\n` : ""}(${sending.video ? "video" : "photo"})`,
         // Encrypted before it goes up (dm-file.js): the server gets ciphertext, the key goes inside the sealed kind 15.
         prepare: async () => encryptedPhoto(sending.file, { upload: async f => uploadPhoto(f, { ctx, servers: lockedFileServers(await mediaServers(ctx)), raw: true }) }),
-      } : {})
+      } : { replyTo })
     } catch (err) { setStatus(sendFailure(err)) } finally { if (sending) URL.revokeObjectURL(sending.preview) }
   }
 
@@ -147,11 +155,13 @@ export function ConversationScreen({ ctx, peer }) {
           const bubble = (
           <ReactBubble key={m.from === me ? m.id : undefined} dataId={m.from === me ? m.id : undefined} class={`dm-bubble${m.from === me ? " mine" : ""}${m.pending ? " pending" : ""}${m.failed ? " failed" : ""}`}
             ctx={ctx} chips={chipsOf(m.rid)} mine={m.from === me} load={from => from.every(pk => pk === me || followsPk(pk))}
-            react={m.rid && !m.pending && !m.failed && canReact ? a => reactTo(m, a) : null}>
+            react={m.rid && !m.pending && !m.failed && canReact ? a => reactTo(m, a) : null}
+            onReply={m.rid && !m.pending && !m.failed && canReact ? () => startReply(m) : null}>
             {/* depth={1} stops DM text building quote cards, which would query relays the sender names and write
                 into /feed; dm keeps video links as links and names only people already in memory (no profile fetch), and a stranger’s
                 images wait for a tap. */}
             {room && m.from !== me && <span class="dm-sender"><AuthorName pubkey={m.from} /></span>}
+            {m.replyTo && <DmReplyQuote parent={parentIn(rows, m.replyTo)} me={me} />}
             <NoteText content={m.content} depth={1} dm images={m.from === me || followsPk(m.from)} />
             {m.failed
               ? <span class="dm-meta dm-failed" role="alert">Not sent<MissedNames missed={m.missed} /> · <button type="button" class="link" onClick={() => m.resend().catch(err => setStatus(sendFailure(err)))}>Try again</button> · <button type="button" class="link" onClick={() => dropFailed(m.id)}>Remove</button></span>
@@ -178,13 +188,14 @@ export function ConversationScreen({ ctx, peer }) {
               <button type="button" class="dm-attachment-remove" onClick={clearPhoto} aria-label={photo.video ? "Remove video" : "Remove photo"}>×</button>
             </div>
           )}
+          {replying && <DmReplyBar parent={replying} me={me} onCancel={() => { setReplying(null); field.current?.focus() }} />}
           {mentions.strip}
           <div class="dm-compose-row">
             <button type="button" class="small dm-photo-button" onClick={() => picker.current?.click()} disabled={preparing} aria-label="Attach photo or video">{preparing ? "Photo…" : "Photo"}</button>
             <input ref={picker} type="file" accept="image/*,video/*" hidden onChange={e => { attach(e.currentTarget.files); e.currentTarget.value = "" }} />
             <textarea ref={field} rows={1} value={text} onInput={e => { setText(e.currentTarget.value); mentions.track(e.currentTarget) }} placeholder="Message…" aria-label="Message"
               aria-autocomplete="list" aria-expanded={mentions.open} aria-controls={mentions.open ? "chat-mentions" : undefined} onClick={e => mentions.track(e.currentTarget)}
-              onKeyDown={e => { if (mentions.keyDown(e)) return; if (sendsOnEnter(e, coarse())) { e.preventDefault(); e.currentTarget.form?.requestSubmit() } }}
+              onKeyDown={e => { if (mentions.keyDown(e)) return; if (e.key === "Escape" && replying) { e.preventDefault(); return setReplying(null) } if (sendsOnEnter(e, coarse())) { e.preventDefault(); e.currentTarget.form?.requestSubmit() } }}
               onPaste={e => {
                 const files = [...(e.clipboardData?.files ?? [])]
                 if (!files.some(isAttachable)) return

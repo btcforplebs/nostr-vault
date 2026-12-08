@@ -21,6 +21,7 @@ import { AUTH_WAIT, LIVE_RETRY, authedSubscribe, forgetDeclinedAuth, onReadSigne
 import { chunkBytesFor, dmCache } from "./dm-cache.js"
 import { settleWatch } from "./settle-early.js"
 import { fileContentOf, isFileLink, isVideoLink } from "./dm-file.js"
+import { replyOf, replyTags } from "./dm-reply.js"
 import { assertNoSecretKey, containsSecretKey, secretKeyError } from "./secret-key-leak.js"
 import { dmHiddenPeers } from "./dm-muted.js"
 import { clean } from "./clean-mode.js"
@@ -109,7 +110,9 @@ export async function unwrap(wrap, crypto, me) {
     // A kind 15 file message (dm-file.js) is kept as its link with what opens it; one that names no https file isn't a message.
     const content = rumor.kind === 15 ? fileContentOf(rumor) : rumor.content
     if (content === null) return null
-    return { id: wrap.id, rid, from: rumor.pubkey, peer, content, at: dmTime(rumor.created_at), legacy: false }
+    // A reply names its parent's rumor id (dm-reply.js); the screen quotes it.
+    const replyTo = replyOf(rumor)
+    return { id: wrap.id, rid, from: rumor.pubkey, peer, content, at: dmTime(rumor.created_at), legacy: false, ...(replyTo ? { replyTo } : {}) }
   } catch (e) { return passOn(e) }
 }
 
@@ -596,7 +599,7 @@ const firstOk = promises => new Promise((ok, no) => {
   for (const p of promises) p.then(ok, () => { if (--left === 0) no(new Error("none took it")) })
 })
 
-export async function sendMessage(ctx, peer, text, { crypto, query, chat, publish = (urls, ev, opts) => pool.publish(urls, ev, opts), drop = dropRelay, wait, prepare, preview, file = null, room = null } = {}) {
+export async function sendMessage(ctx, peer, text, { crypto, query, chat, publish = (urls, ev, opts) => pool.publish(urls, ev, opts), drop = dropRelay, wait, prepare, preview, file = null, room = null, replyTo = null } = {}) {
   const me = ctx.session.pubkey
   const c = crypto ?? cryptoFor(ctx.session, { signer: ctx.signer })
   if (c.reason) throw sendError(`Can't send: ${c.reason}`)
@@ -609,13 +612,15 @@ export async function sendMessage(ctx, peer, text, { crypto, query, chat, publis
   if (room && (!members || !room.only?.length || !room.only.every(pk => members.includes(pk)))) throw sendError(SEND_FAILED.other)
   const pid = `pending:${++pendingSeq}`
   const at = room?.rumor.created_at ?? now()
-  let shown = { id: pid, from: me, peer, content: preview ?? text, at, legacy: false, pending: true }
+  // `replyTo`: the parent's rumor id (dm-reply.js), an e tag on the rumor and a quote on the bubble.
+  const re = replyTags(replyTo).length ? { replyTo } : {}
+  let shown = { id: pid, from: me, peer, content: preview ?? text, at, legacy: false, pending: true, ...re }
   putMessage(me, pid, shown)
   // `again`: a photo that never uploaded is uploaded again on Try again; once it has, the message with its link is resent.
   // A room bubble keeps who it missed (`missed`, the screen names them) and resends to them alone.
   const fail = (err, content, again = {}) => {
     const failed = sendFailure(err)
-    putMessage(me, pid, { ...shown, content: again.preview ?? content, pending: false, failed, ...(again.room ? { missed: again.room.only } : {}), resend: () => { dropFailed(pid); return sendMessage(ctx, peer, again.file ? "" : content, { crypto, query, chat, publish, drop, wait, ...again }) } })
+    putMessage(me, pid, { ...shown, content: again.preview ?? content, pending: false, failed, ...(again.room ? { missed: again.room.only } : {}), resend: () => { dropFailed(pid); return sendMessage(ctx, peer, again.file ? "" : content, { crypto, query, chat, publish, drop, wait, ...(again.file ? {} : re), ...again }) } })
     throw Object.assign(sendError(failed), { failedId: pid })
   }
   let content = text
@@ -633,12 +638,13 @@ export async function sendMessage(ctx, peer, text, { crypto, query, chat, publis
     // photo one second after so it sorts below them. A failure past here keeps the upload: Try again resends `file`.
     const words = content.trim()
     if (words) {
-      try { await sendMessage(ctx, peer, words, { crypto: c, query, chat, publish, drop, wait }) } catch (e) { return fail(e, "", { file, preview: fileOnly }) }
-      putMessage(me, pid, (shown = { ...shown, content: fileOnly }))
+      // Its words carry the reply; the photo after them doesn't.
+      try { await sendMessage(ctx, peer, words, { crypto: c, query, chat, publish, drop, wait, ...re }) } catch (e) { return fail(e, "", { file, preview: fileOnly }) }
+      { const { replyTo: _, ...rest } = shown; putMessage(me, pid, (shown = { ...rest, content: fileOnly })) }
     }
-    rumor = rumorFor(me, members ?? peer, file.content, words ? Math.max(at, now()) + 1 : at, { kind: 15, tags: file.tags })
+    rumor = rumorFor(me, members ?? peer, file.content, words ? Math.max(at, now()) + 1 : at, { kind: 15, tags: [...file.tags, ...(words ? [] : replyTags(replyTo))] })
     content = file.shown
-  } else rumor = rumorFor(me, members ?? peer, content, at)
+  } else rumor = rumorFor(me, members ?? peer, content, at, { tags: replyTags(replyTo) })
   // A room's Try again keeps its rumor whatever failed: a signer refusal included, it resends to the same people.
   const again = room ? { room } : file ? { file, preview: fileOnly } : members ? { room: { rumor, only: members } } : {}
   const env = { signer: ctx.signer, crypto: c, me }
@@ -705,7 +711,8 @@ export async function sendMessage(ctx, peer, text, { crypto, query, chat, publis
   // id, never matched by text); the rest (other relays, the self-copy, Haven) finishes behind it.
   opened.add(toMe.id); for (const id of theirWrapIds) opened.add(id)
   if (state.pubkey === me) {
-    const sent = { id: toMe.id, rid: rumor.id, from: me, peer, content, at: dmTime(rumor.created_at), legacy: false }
+    const replied = replyOf(rumor)
+    const sent = { id: toMe.id, rid: rumor.id, from: me, peer, content, at: dmTime(rumor.created_at), legacy: false, ...(replied ? { replyTo: replied } : {}) }
     state.messages.delete(pid); state.messages.set(toMe.id, sent); kept?.add(sent); state = { ...state }; changed()
   }
   const mineSend = self ? null : send(mineUrls, toMe, "me")
