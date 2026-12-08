@@ -153,7 +153,10 @@ final class GroupVoiceService: ObservableObject {
         if room.localParticipant.isSpeaking, let mine = room.localParticipant.identity?.stringValue {
             talking.append(mine)
         }
-        session.roster(identities: identities, speakingIdentities: talking, me: account)
+        // Android's test: a microphone track published and not muted.
+        let micOn = room.remoteParticipants.values.filter { $0.isMicrophoneEnabled() }
+            .compactMap { $0.identity?.stringValue }
+        session.roster(identities: identities, speakingIdentities: talking, micOnIdentities: micOn, me: account)
     }
 
     /// Subscribes every audio track not yet subscribed; video stays off.
@@ -217,6 +220,9 @@ final class GroupVoiceService: ObservableObject {
         func room(_ room: Room, participantDidDisconnect participant: RemoteParticipant) { changed() }
         func room(_ room: Room, didUpdateSpeakingParticipants participants: [Participant]) { changed() }
         func room(_ room: Room, participant: RemoteParticipant, didPublishTrack publication: RemoteTrackPublication) { changed() }
+        // Someone else's microphone going off or on moves their muted mark.
+        func room(_ room: Room, participant: RemoteParticipant, didUnpublishTrack publication: RemoteTrackPublication) { changed() }
+        func room(_ room: Room, participant: Participant, trackPublication: TrackPublication, didUpdateIsMuted isMuted: Bool) { changed() }
 
         func room(_ room: Room, didDisconnectWithError error: LiveKitError?) {
             Task { @MainActor [weak service, attempt] in service?.roomEnded(attempt: attempt, error: error) }

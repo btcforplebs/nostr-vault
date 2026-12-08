@@ -29,6 +29,11 @@ struct GroupVoiceSession: Equatable {
     private(set) var others: [String] = []
     /// Who is talking right now (us included), by pubkey.
     private(set) var speaking: Set<String> = []
+    /// Who else in the room has the microphone on (a published, unmuted
+    /// microphone track). Everyone else in `others` shows a muted mark,
+    /// listen-only passes included. Android reads the same signal
+    /// (GroupVoiceService.people: micOn).
+    private(set) var micOn: Set<String> = []
     /// Counts joins, so the answer to an old join can't change a newer one.
     private(set) var attempt = 0
 
@@ -94,10 +99,11 @@ struct GroupVoiceSession: Equatable {
         return true
     }
 
-    /// Who is in the room and who is talking, from LiveKit identities
-    /// (`<pubkey><suffix>`). `me` is left out of `others`; identities that
-    /// don't start with 64 hex are dropped. Ignored unless live.
-    mutating func roster(identities: [String], speakingIdentities: [String], me: String) {
+    /// Who is in the room, who is talking and whose microphone is on, from
+    /// LiveKit identities (`<pubkey><suffix>`). `me` is left out of `others`
+    /// and `micOn` (our own microphone is `muted`); identities that don't
+    /// start with 64 hex are dropped. Ignored unless live.
+    mutating func roster(identities: [String], speakingIdentities: [String], micOnIdentities: [String], me: String) {
         guard phase == .live else { return }
         let self64 = me.lowercased()
         var seen = Set<String>()
@@ -106,7 +112,14 @@ struct GroupVoiceSession: Equatable {
         }
         speaking = Set(speakingIdentities.compactMap(GroupVoice.pubkey(fromIdentity:)))
         if muted { speaking.remove(self64) }
+        micOn = Set(micOnIdentities.compactMap(GroupVoice.pubkey(fromIdentity:))).subtracting([self64])
         speakingSelf = self64
+    }
+
+    /// Whether `pubkey`'s tile shows the muted mark: our own microphone is
+    /// off, or someone else has no unmuted microphone track.
+    func isMicOff(_ pubkey: String, me: String) -> Bool {
+        pubkey.lowercased() == me.lowercased() ? muted : !micOn.contains(pubkey.lowercased())
     }
 
     /// The account last passed to `roster`, so muting drops it from `speaking`.

@@ -116,7 +116,7 @@ final class GroupVoiceSessionTests: XCTestCase {
         let n = s.beginJoin(a)
         s.connected(attempt: n, canPublish: true, micAllowed: true)
         s.roster(identities: [alice + ":x1", me + ":q2", alice + ":z9", "not-a-key", bob.uppercased() + "ab"],
-                 speakingIdentities: [bob + "ab", me + ":q2"], me: me)
+                 speakingIdentities: [bob + "ab", me + ":q2"], micOnIdentities: [], me: me)
         XCTAssertEqual(s.others, [alice, bob])
         XCTAssertEqual(s.speaking, [bob, me])
     }
@@ -125,7 +125,7 @@ final class GroupVoiceSessionTests: XCTestCase {
         var s = GroupVoiceSession()
         let n = s.beginJoin(a)
         s.connected(attempt: n, canPublish: true, micAllowed: true)
-        s.roster(identities: [], speakingIdentities: [me + "xx"], me: me)
+        s.roster(identities: [], speakingIdentities: [me + "xx"], micOnIdentities: [], me: me)
         XCTAssertTrue(s.speaking.contains(me))
         s.setMuted(true)
         XCTAssertFalse(s.speaking.contains(me))
@@ -134,8 +134,55 @@ final class GroupVoiceSessionTests: XCTestCase {
     func testRosterIgnoredUnlessLive() {
         var s = GroupVoiceSession()
         _ = s.beginJoin(a)
-        s.roster(identities: [alice + "xx"], speakingIdentities: [], me: me)
+        s.roster(identities: [alice + "xx"], speakingIdentities: [], micOnIdentities: [alice + "xx"], me: me)
         XCTAssertEqual(s.others, [])
+        XCTAssertEqual(s.micOn, [])
+    }
+
+    // MARK: - Muted marks (everyone's tile, Android's micOn signal)
+
+    func testOthersWithoutAnUnmutedMicShowMuted() {
+        var s = GroupVoiceSession()
+        let n = s.beginJoin(a)
+        s.connected(attempt: n, canPublish: true, micAllowed: true)
+        // alice talks, bob has no microphone track (or a muted one).
+        s.roster(identities: [alice + ":x1", bob + ":y2"], speakingIdentities: [],
+                 micOnIdentities: [alice.uppercased() + ":x1"], me: me)
+        XCTAssertEqual(s.micOn, [alice])
+        XCTAssertFalse(s.isMicOff(alice, me: me))
+        XCTAssertTrue(s.isMicOff(bob, me: me))
+        // bob unmutes, alice mutes: the next roster moves both marks.
+        s.roster(identities: [alice + ":x1", bob + ":y2"], speakingIdentities: [],
+                 micOnIdentities: [bob + ":y2"], me: me)
+        XCTAssertTrue(s.isMicOff(alice, me: me))
+        XCTAssertFalse(s.isMicOff(bob, me: me))
+    }
+
+    func testOwnMarkFollowsOwnSwitchNotTheRoster() {
+        var s = GroupVoiceSession()
+        let n = s.beginJoin(a)
+        s.connected(attempt: n, canPublish: true, micAllowed: true)
+        s.roster(identities: [], speakingIdentities: [], micOnIdentities: [me + "xx"], me: me)
+        XCTAssertFalse(s.micOn.contains(me))
+        XCTAssertFalse(s.isMicOff(me, me: me))
+        s.setMuted(true)
+        XCTAssertTrue(s.isMicOff(me.uppercased(), me: me))
+    }
+
+    func testListenOnlySelfAlwaysShowsMuted() {
+        var s = GroupVoiceSession()
+        let n = s.beginJoin(a)
+        s.connected(attempt: n, canPublish: false, micAllowed: true)
+        XCTAssertTrue(s.isMicOff(me, me: me))
+    }
+
+    func testLeavingClearsMicMarks() {
+        var s = GroupVoiceSession()
+        let n = s.beginJoin(a)
+        s.connected(attempt: n, canPublish: true, micAllowed: true)
+        s.roster(identities: [alice + "x"], speakingIdentities: [], micOnIdentities: [alice + "x"], me: me)
+        s.left()
+        XCTAssertEqual(s.micOn, [])
     }
 
     // MARK: - Folded bar (room minimised, mic from the collapsed tab bar)
