@@ -7,7 +7,8 @@ import { useEffect, useState } from "preact/hooks"
 import { Avatar } from "../components/Avatar.jsx"
 import { AuthorName } from "../components/NoteCard.jsx"
 import { useVoiceRoom } from "../components/GroupVoiceBar.jsx"
-import { currentRoom, joinVoiceRoom, requestToken, tokenErrorText } from "../net/groups-voice.js"
+import { currentRoom, joinVoiceRoom, onRoomReaction, requestToken, tokenErrorText } from "../net/groups-voice.js"
+import { ReactionBar, ReactionOverlay, useReactionBurst } from "../components/ReactionOverlay.jsx"
 import { groupHost, groupKey } from "../net/group-ref.js"
 import { groupRefOptions } from "../net/groups.js"
 import { checkSigned } from "../net/sync.js"
@@ -74,6 +75,12 @@ export function GroupVoiceRoom({ ctx, groupRef: ref, name, onClose, autoJoin = f
   // Opened from Join: join at once, unless this page is already in this room.
   useEffect(() => { if (shouldAutoJoin({ autoJoin, canSign, inRoom: !!view, toBrowser })) join() }, [groupKey(ref)])
 
+  // Reactions (voice room plan §5): LiveKit data to the people in the room now, nothing stored.
+  const reactions = useReactionBurst(groupKey(ref))
+  useEffect(() => onRoomReaction(r => { const at = currentRoom()?.state.ref; if (at && groupKey(at) === groupKey(ref)) reactions.add(r) }), [groupKey(ref)])
+  const react = e => { if (reactions.allow()) currentRoom()?.react(e) }
+  const faces = new Set((view?.people ?? []).filter(p => p.face).map(p => p.pubkey))
+
   const leave = async () => { await currentRoom()?.leave(); onClose?.() }
   const toggleMute = () => currentRoom()?.setMuted(!room?.muted)
 
@@ -92,6 +99,7 @@ export function GroupVoiceRoom({ ctx, groupRef: ref, name, onClose, autoJoin = f
       {view && !view.connecting && !view.failed && <>
         {view.listenOnly && <p class="status-line" role="status">Listen only: {groupHost(ref)} lets you listen here, not talk. Join the group to talk.</p>}
         {view.note && <p class="status-line muted small" role="status">{view.note}</p>}
+        <div class="reaction-stage">
         <ul class="group-voice-people">
           {view.people.map(p => (
             <li key={p.pubkey} class={p.speaking ? "speaking" : ""}>
@@ -100,6 +108,9 @@ export function GroupVoiceRoom({ ctx, groupRef: ref, name, onClose, autoJoin = f
             </li>
           ))}
         </ul>
+        <ReactionOverlay bubbles={reactions.bubbles} faceOk={pk => faces.has(pk)} />
+        </div>
+        {!view.listenOnly && <ReactionBar onPick={react} label="React in the voice room" />}
         <div class="group-voice-controls">
           {!view.listenOnly && <button type="button" class={view.muted ? "primary" : ""} aria-pressed={view.muted} onClick={toggleMute}>{view.muted ? "Unmute" : "Mute"}</button>}
           <button type="button" class="danger" onClick={leave}>Leave</button>
