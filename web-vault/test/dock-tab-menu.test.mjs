@@ -185,3 +185,56 @@ test("the hold notes the pointer's x before its own handler runs (the menu opens
   h.onPointerDown({ clientX: 40 }); h.onPointerMove({ clientX: 55 }); h.onContextMenu({ clientX: 70 }); h.onPointerUp({ clientX: 99 })
   assert.deepEqual(seen, [["down", 40], ["move", 55], ["ctx", 70], ["up", 70]])
 })
+
+// ── Room (17 groups ran off the top, Logen 2026-12-06; Apple #3194) ──
+const { ALL_GROUPS_ID, fittingGroups, menuRows, MENU_CHROME, MENU_ROW } = await import("../src/components/DockTabMenu.jsx")
+const many = (n, unread = []) => Array.from({ length: n }, (_, i) => ({ ref: { relay: "wss://g.example", id: `g${i}` }, name: `G${i}`, unread: unread.includes(i) }))
+
+test("every group shows when they fit", () => {
+  assert.deepEqual(dockRows("messages", { groups: many(5), maxRows: 6 }).map(r => r.title), ["DM", "G0", "G1", "G2", "G3", "G4"])
+})
+
+test("too many groups end with All groups and never pass the cap", () => {
+  const rows = dockRows("messages", { groups: many(17), maxRows: 8 })
+  assert.equal(rows.length, 8)
+  assert.equal(rows[0].id, "direct")
+  assert.equal(rows.at(-1).id, ALL_GROUPS_ID)
+  assert.deepEqual(rows.slice(1, -1).map(r => r.title), ["G0", "G1", "G2", "G3", "G4", "G5"])
+  assert.equal(rows.at(-1).unread, false)
+  assert.equal(rows.at(-1).tab, "groups", "opens the Groups list")
+  assert.equal(rows.at(-1).href, "#/messages")
+})
+
+test("unread groups are kept first in list order", () => {
+  assert.deepEqual(dockRows("messages", { groups: many(17, [3, 15, 16]), maxRows: 5 }).map(r => r.title), ["DM", "G3", "G15", "G16", "All groups"])
+  assert.deepEqual(fittingGroups(many(3), 3).map(g => g.name), ["G0", "G1", "G2"])
+})
+
+test("All groups carries the dot of a group left out", () => {
+  const rows = dockRows("messages", { groups: many(17, [1, 2, 9]), maxRows: 4 })
+  assert.deepEqual(rows.map(r => r.title), ["DM", "G1", "G2", "All groups"])
+  assert.equal(rows.at(-1).unread, true)
+})
+
+test("All groups switches Messages to Groups and clears its search", () => {
+  const fired = []
+  const was = globalThis.dispatchEvent
+  globalThis.dispatchEvent = e => { fired.push(e.type); return true }
+  const store = {}
+  globalThis.localStorage ??= { getItem: k => store[k] ?? null, setItem: (k, v) => { store[k] = v } }
+  try {
+    const row = dockRows("messages", { groups: many(4), maxRows: 3 }).at(-1)
+    const loc = { hash: "#/group/x" }
+    goTo(row, loc)
+    assert.equal(loc.hash, "#/messages")
+  } finally { globalThis.dispatchEvent = was }
+  assert.ok(fired.includes(MESSAGES_RESET))
+})
+
+test("menu rows that fit the room", () => {
+  // iPhone-size viewport: tab top ~780 px, 8 px gap, 47 px safe top -> 725 px.
+  assert.equal(menuRows(725), 15)
+  assert.equal(menuRows(MENU_ROW * 3 + MENU_CHROME), 3)
+  assert.equal(menuRows(0), 3)
+  assert.equal(menuRows(Infinity), Infinity)
+})

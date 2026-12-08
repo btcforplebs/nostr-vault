@@ -57,19 +57,27 @@ const VAULT_ICON_OF = { bookmarks: "bookmarks", emoji: "emoji", notifications: "
  * A tab's rows, closest to the finger first: [{ id, title, href, icon | wot, current, unread, dividerBelow, tab }].
  * Pure, for the tests: everything it shows is passed in.
  *   feed: { feeds: [{ id, label }], feedNow }
- *   messages: { showing: "direct" | "groups" | null (not on Messages), directUnread, groups: [{ ref, name, unread }] }
+ *   messages: { showing: "direct" | "groups" | null (not on Messages), directUnread, groups: [{ ref, name, unread }], maxRows }
  *   wot: { layers: [[id, title]] (the ones to offer, unlocked only), layerNow }
  *   vault: { vaultNow, vaultNews }
  */
 export function dockRows(tab, s = {}) {
   if (tab === "feed")
     return (s.feeds ?? []).map(f => ({ id: f.id, title: f.label, icon: FEED_ICON[f.id] ?? LIST_ICON, href: `#/feed?feed=${encodeURIComponent(f.id)}`, current: f.id === s.feedNow }))
-  if (tab === "messages")
-    return [
+  if (tab === "messages") {
+    const groups = s.groups ?? []
+    const shown = fittingGroups(groups, (s.maxRows ?? Infinity) - 1)
+    const rows = [
       // DM is marked current only on Messages: a group opens over the Groups list, which has no row here.
       { id: "direct", title: "DM", icon: TAB_ICON.direct, href: "#/messages", tab: "direct", unread: !!s.directUnread, current: s.showing === "direct" },
-      ...(s.groups ?? []).map(g => ({ id: `group:${groupKey(g.ref)}`, title: g.name, icon: TAB_ICON.groups, href: groupHash(g.ref), unread: !!g.unread })),
+      ...shown.map(g => ({ id: `group:${groupKey(g.ref)}`, title: g.name, icon: TAB_ICON.groups, href: groupHash(g.ref), unread: !!g.unread })),
     ]
+    // More groups than fit (about 17 ran off the top): the top row opens the Groups list and carries the dot of any
+    // group left out (Apple #3194).
+    if (shown.length < groups.length)
+      rows.push({ id: ALL_GROUPS_ID, title: "All groups", icon: MORE_ICON, href: "#/messages", tab: "groups", unread: groups.some(g => g.unread && !shown.includes(g)) })
+    return rows
+  }
   if (tab === "wot")
     return [
       ...(s.layers ?? []).map(([id, title]) => ({ id: `layer:${id}`, title, wot: id, href: `#/wot?layer=${id}`, current: id === s.layerNow })),
@@ -79,6 +87,48 @@ export function dockRows(tab, s = {}) {
     return VAULT_PAGES.map(p => ({ id: p.id, title: p.title, icon: VAULT_ICONS[VAULT_ICON_OF[p.id] ?? p.id], href: p.href, current: p.id === s.vaultNow,
       unread: p.id === "activity" && !!s.vaultNews }))
   return []
+}
+
+/** The Messages row that opens the Groups list, when not every group fits. */
+export const ALL_GROUPS_ID = "groups"
+const MORE_ICON = "M5 12h.01M12 12h.01M19 12h.01"
+
+/**
+ * The groups that fit in `room` rows, in list order: all of them when they fit, otherwise one row goes to All groups
+ * and the rest are filled unread first. Apple twin MessagesDockMenu.fitting (#3194).
+ */
+export function fittingGroups(groups, room) {
+  if (groups.length <= room) return groups
+  const take = Math.max(0, room - 1)
+  const kept = new Set([...groups.filter(g => g.unread), ...groups.filter(g => !g.unread)].slice(0, take))
+  return groups.filter(g => kept.has(g))
+}
+
+/**
+ * How many menu rows fit in `room` px (from the menu's bottom edge up to the safe area's top): rows are 44 px, inside
+ * 6 px of padding and a 1 px border, 12 px clear of the top. Never fewer than 3 (DM, one group, All groups).
+ * Apple twin DockMenuRoom (#3194).
+ */
+export const MENU_ROW = 44
+export const MENU_CHROME = 6 * 2 + 1 * 2 + 12
+export function menuRows(room) {
+  return Math.max(3, Math.floor((room - MENU_CHROME) / MENU_ROW))
+}
+
+/** The room above a tab's menu: its bottom sits 8 px over the tab (.account-switch.above); the top is the safe area's. */
+function roomAbove(tab, doc = globalThis.document) {
+  const r = doc?.querySelector?.(`.tabbar [data-dock-tab="${tab}"]`)?.getBoundingClientRect?.()
+  if (!r) return Infinity
+  return r.top - 8 - safeTop(doc)
+}
+
+function safeTop(doc) {
+  const probe = doc.createElement("div")
+  probe.style.cssText = "position:fixed;visibility:hidden;padding-top:env(safe-area-inset-top)"
+  doc.body.appendChild(probe)
+  const px = parseFloat(globalThis.getComputedStyle?.(probe)?.paddingTop) || 0
+  probe.remove()
+  return px
 }
 
 /** The web's layers plus each hop a desktop Vault's rank has unlocked here (greyed hops are left out, as on the phone). */
@@ -148,7 +198,7 @@ function rowsNow(tab, ctx, route, directUnread, g) {
   if (tab === "messages") {
     const unread = unreadGroups(g)
     const groups = (g.entries ?? []).map(e => ({ ref: e.ref, name: g.groups?.get(groupKey(e.ref))?.info?.name ?? e.name ?? e.ref.id, unread: unread.has(groupKey(e.ref)) }))
-    return dockRows("messages", { showing: route === "messages" ? savedMessagesTab() : null, directUnread, groups })
+    return dockRows("messages", { showing: route === "messages" ? savedMessagesTab() : null, directUnread, groups, maxRows: menuRows(roomAbove("messages")) })
   }
   if (tab === "wot") return dockRows("wot", { layers: offeredLayers(makeOuter(rankCopyFor(me), false)), layerNow: wotLayerToOpen(route) })
   return dockRows("vault", { vaultNow: vaultNow(globalThis.location?.hash, keptVault(me)?.mode), vaultNews: getVaultUnread() > 0 })
