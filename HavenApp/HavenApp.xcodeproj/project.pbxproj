@@ -357,6 +357,7 @@
 		1C7046F9202C42B174B9AFC8 /* GuideTopicOrder.swift in Sources */ = {isa = PBXBuildFile; fileRef = A848AE917C39E505D1C3FFE6 /* GuideTopicOrder.swift */; };
 		1C825DA9B33BBA981AE9C5AA /* NIP04Service.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7167339BB13F4557E0E0BB77 /* NIP04Service.swift */; };
 		1C9FC5E34CEDE83C6AA3D483 /* RelayProcessManager+StartupMarks.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1E86774B03C002CF9C52500 /* RelayProcessManager+StartupMarks.swift */; };
+		1CA4F100CFD729068437061D /* NearbyLAN.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE9A731FC3B2EF700453F855 /* NearbyLAN.swift */; };
 		1CAABB067774B20D1316D978 /* DesktopVaultStatusStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B349E981F228D21FF8CE4D6 /* DesktopVaultStatusStore.swift */; };
 		1CB56456E208FBA7B17E2EC1 /* MessageMentions.swift in Sources */ = {isa = PBXBuildFile; fileRef = F50ADDEAD15A0369917F0248 /* MessageMentions.swift */; };
 		1CB925192845B8F8219CD4B4 /* MediaPostShareTags.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB41FAD5B11E1C7F4245F7E1 /* MediaPostShareTags.swift */; };
@@ -1302,6 +1303,7 @@
 		64353876FABFAB7F823B12FA /* ZapFlightView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D073E928415EAF56E0DB8924 /* ZapFlightView.swift */; };
 		6452C8C80CA1B0D9DFDE3818 /* ShowKeyRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = F115D421BA4BFFE49D654F12 /* ShowKeyRules.swift */; };
 		646EE92F0154912BB6D70A75 /* MediaCacheService+DiskCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = 933A5866D724C6642AC6533B /* MediaCacheService+DiskCache.swift */; };
+		649EE4A6FF55BA41322B8473 /* NearbyLANDialer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 111D9851E9297F8B634B2B8B /* NearbyLANDialer.swift */; };
 		64A6BBBAE3FDF0DD455E8DB8 /* ProfileWriteBatch.swift in Sources */ = {isa = PBXBuildFile; fileRef = C511A09C35088E157D6599AB /* ProfileWriteBatch.swift */; };
 		64C711DC2F00F4CEEB963B0E /* BlockedSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F278E9BCFC93BB667E56D3D /* BlockedSettingsView.swift */; };
 		64C88B71D715C015AA189978 /* NotificationAsk.swift in Sources */ = {isa = PBXBuildFile; fileRef = 15F574998943FBDB5B63F2FC /* NotificationAsk.swift */; };
@@ -1407,6 +1409,7 @@
 		6CE706DBE88D9D005AFE3062 /* DesktopVaultListEdit.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E6B74A7CFD8178099C93381 /* DesktopVaultListEdit.swift */; };
 		6CF9BD996704CA3AA18BE2BB /* RelayConfiguration.swift in Sources */ = {isa = PBXBuildFile; fileRef = 674B477FC2EDC213BEA34279 /* RelayConfiguration.swift */; };
 		6D0E6DD6F2EAF23297E5849E /* PiPRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9990F939B002B9E85B8A3BB8 /* PiPRules.swift */; };
+		6D276B1503FC8D562FB2A028 /* NearbyLANDialer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 111D9851E9297F8B634B2B8B /* NearbyLANDialer.swift */; };
 		6D2F0B79AC80A38BA957E86E /* ChatMediaTypeProbe.swift in Sources */ = {isa = PBXBuildFile; fileRef = E457FED5E0FF13BEECFA3BA8 /* ChatMediaTypeProbe.swift */; };
 		6D2FAC8C636AA4ED6AC0DFD7 /* ProfileFeedLoader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6681C0D9B8CB71534CDED28F /* ProfileFeedLoader.swift */; };
 		6D5CC91C86D3133E46E6DB22 /* ChatAttachMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35753E0A613FB0A810D23530 /* ChatAttachMenu.swift */; };
@@ -3006,6 +3009,7 @@
 		EACB35BD70AF4F4573E7FC88 /* MediaCacheService+DiskCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = 933A5866D724C6642AC6533B /* MediaCacheService+DiskCache.swift */; };
 		EAF2064708915C9061099DA9 /* AudioZapPill.swift in Sources */ = {isa = PBXBuildFile; fileRef = 43FFB476C2061075F76562FA /* AudioZapPill.swift */; };
 		EAF8A5223FDDAE0074294C3C /* DMPhotoQuality.swift in Sources */ = {isa = PBXBuildFile; fileRef = E905DA3B12A262533B3AB511 /* DMPhotoQuality.swift */; };
+		EB0C39AE3B7D40128BA30E95 /* NearbyLAN.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE9A731FC3B2EF700453F855 /* NearbyLAN.swift */; };
 		EB0E5A0CD38344F30DED2813 /* FeedThreadRegroup.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A8D9566E90F7CFE4A5C01FA /* FeedThreadRegroup.swift */; };
 		EB354F44D6F2F56F9C31CB22 /* MacThreadPane.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A2210BE1F8D45E0F51A6F0E /* MacThreadPane.swift */; };
 		EB757B8BCE5DE46338963484 /* QuotedNoteView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0470608431CE649B6E55F7D /* QuotedNoteView.swift */; };
@@ -3463,6 +3467,7 @@
 		10C78CB6980894E9D6055973 /* RelayDraftSections.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayDraftSections.swift; sourceTree = "<group>"; };
 		10D60C3FAFA696898E224677 /* HavenConfig+CashuVault.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "HavenConfig+CashuVault.swift"; sourceTree = "<group>"; };
 		10FA15B2301FCB6B78E1E8DA /* MediaImportAfterMovingIn.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaImportAfterMovingIn.swift; sourceTree = "<group>"; };
+		111D9851E9297F8B634B2B8B /* NearbyLANDialer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NearbyLANDialer.swift; sourceTree = "<group>"; };
 		11398DAEEC4AAD4813BE39EE /* MutedWordsEdit.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MutedWordsEdit.swift; sourceTree = "<group>"; };
 		115B057D5AE75AA77A29F3B2 /* AccountBunkerConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountBunkerConfig.swift; sourceTree = "<group>"; };
 		118DA8971CC8566F3783F1EE /* NowPlayingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowPlayingView.swift; sourceTree = "<group>"; };
@@ -4918,6 +4923,7 @@
 		EE40C4040B7017248832CFDC /* FeedView+RootContent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "FeedView+RootContent.swift"; sourceTree = "<group>"; };
 		EE6164DC044E0ED9CC69EFBF /* WotRefresh.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WotRefresh.swift; sourceTree = "<group>"; };
 		EE6CCCA3A8EE7F9926656C80 /* AccentSettingsSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccentSettingsSection.swift; sourceTree = "<group>"; };
+		EE9A731FC3B2EF700453F855 /* NearbyLAN.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NearbyLAN.swift; sourceTree = "<group>"; };
 		EECB364622917D869ACFD49E /* PodcastPlayback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PodcastPlayback.swift; sourceTree = "<group>"; };
 		EF46EC38139B1B7E27E8114C /* FeedMenuEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedMenuEditor.swift; sourceTree = "<group>"; };
 		EF5467C5412FB74901660F13 /* RelayProcessManager+MimeDetection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "RelayProcessManager+MimeDetection.swift"; sourceTree = "<group>"; };
@@ -5807,6 +5813,8 @@
 			children = (
 				A06520D0A95EF985832CA538 /* NearbyAdvert.swift */,
 				409620FADB4F2CCD6F8A81FF /* NearbyEngine.swift */,
+				EE9A731FC3B2EF700453F855 /* NearbyLAN.swift */,
+				111D9851E9297F8B634B2B8B /* NearbyLANDialer.swift */,
 				6BFDFEE94CE6917C6903E953 /* NearbyLink.swift */,
 				7A16B2D8666DA29E268AA190 /* NearbyRadio.swift */,
 				218F2E04A7663E1CDFEF2543 /* NearbyRelay.swift */,
@@ -8705,6 +8713,8 @@
 				D17798B2BB014CC904A3D33F /* NWCService.swift in Sources */,
 				B26640D754A0004EFFBC7468 /* NearbyAdvert.swift in Sources */,
 				CCBB049B9AAB0080158E2D2E /* NearbyEngine.swift in Sources */,
+				EB0C39AE3B7D40128BA30E95 /* NearbyLAN.swift in Sources */,
+				649EE4A6FF55BA41322B8473 /* NearbyLANDialer.swift in Sources */,
 				785A09EFFCEFEB2D30347BD2 /* NearbyLink.swift in Sources */,
 				ACB174CD797CFC256597E73D /* NearbyRadio.swift in Sources */,
 				899EE7A37D33FEE85C378D4C /* NearbyRelay.swift in Sources */,
@@ -10343,6 +10353,8 @@
 				6B7C1697E43C11DAD27D850A /* NWCService.swift in Sources */,
 				54C81789298861E223E1E23E /* NearbyAdvert.swift in Sources */,
 				D44BB9F65A026434D4DE3002 /* NearbyEngine.swift in Sources */,
+				1CA4F100CFD729068437061D /* NearbyLAN.swift in Sources */,
+				6D276B1503FC8D562FB2A028 /* NearbyLANDialer.swift in Sources */,
 				113616F6F2DB68C240429F1C /* NearbyLink.swift in Sources */,
 				D3EAE599F045E3932D9B995A /* NearbyRadio.swift in Sources */,
 				C73163D7FB638686123233B2 /* NearbyRelay.swift in Sources */,

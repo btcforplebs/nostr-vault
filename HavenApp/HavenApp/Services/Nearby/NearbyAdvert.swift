@@ -42,8 +42,12 @@ enum NearbyAdvert {
 
     /// The peer's mesh npub from its TXT, or nil when the record is not a
     /// FIPS one we can use (no npub, a malformed one, or our own).
+    /// Only Nostr Vault adverts count: `v` must be ours, and a `scope` key
+    /// marks Myco / upstream FIPS LAN discovery (`scope=fips-overlay-v1`),
+    /// which share `_fips._udp` and are skipped (Android does the same).
     static func peerNpub(txt: [String: String], ownNpub: String) -> String? {
-        guard let npub = txt["npub"]?.trimmingCharacters(in: .whitespaces),
+        guard txt["v"] == version, txt["scope"] == nil,
+              let npub = txt["npub"]?.trimmingCharacters(in: .whitespaces),
               isNpub(npub), npub != ownNpub else { return nil }
         return npub
     }

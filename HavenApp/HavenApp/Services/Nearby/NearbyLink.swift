@@ -97,6 +97,7 @@ final class NearbyCore {
     private let engine: NearbyEngine
     private let q = DispatchQueue(label: "nearby.core")
     private var radio: NearbyRadio?
+    private lazy var lan = NearbyLANDialer(engine: engine, queue: q)
     private var ownNpub: String?
     private var enginePort: UInt16?
     private var engineUptime: UInt64?
@@ -145,11 +146,12 @@ final class NearbyCore {
         for peer in linked where outFlows[peer] != nil { outFlows[peer]?.everLinked = true }
         dropStale(linked: linked, now: now)
         backoffUntil = backoffUntil.filter { $0.value > now }
-        for s in sightings.values.sorted(by: { $0.npub < $1.npub }) where outFlows[s.npub] == nil
+        for s in sightings.values.sorted(by: { $0.npub < $1.npub }) where !s.routes.isEmpty && outFlows[s.npub] == nil
             && backoffUntil[s.npub] == nil
             && NearbyAdvert.shouldDial(own: npub, peer: s.npub) && outFlows.count < NearbyAdvert.maxOutbound {
             openFlow(to: s)
         }
+        lan.step(sightings: Array(sightings.values), own: npub, linked: linked, now: now)
         for (peer, flow) in outFlows where flow.ready && !flow.dialing {
             let since = flow.lastDial.map { now.timeIntervalSince($0) } ?? .infinity
             // Unlinked: try again soon; linked: refresh the address each minute.
@@ -172,6 +174,7 @@ final class NearbyCore {
     private func teardown() {
         radio?.stop()
         radio = nil
+        lan.reset()
         ownNpub = nil
         enginePort = nil
         engineUptime = nil
@@ -257,23 +260,32 @@ final class NearbyCore {
         }
     }
 
-    /// The sender's address: AWDL is IPv6 link-local, so IPv4 and any other
-    /// named interface are refused before a byte reaches the engine
-    /// (NearbyAdvert.inboundAddressMayBeAWDL). Nil when refused, else the
-    /// host, for the per-host cap.
-    static func awdlHost(_ endpoint: NWEndpoint) -> String? {
-        guard case let .hostPort(host, _) = endpoint, case let .ipv6(a) = host else { return nil }
-        let ok = NearbyAdvert.inboundAddressMayBeAWDL(isIPv6: true, isLinkLocal: a.isLinkLocal, interfaceName: a.interface?.name)
-        return ok ? "\(a)" : nil
+    /// The sender's address: AWDL (IPv6 link-local, NearbyAdvert.
+    /// inboundAddressMayBeAWDL) or a hotspot/LAN neighbour (NearbyLAN.
+    /// inboundMayBeLAN); anything else is refused before a byte reaches the
+    /// engine. Nil when refused, else the host, for the per-host cap.
+    static func nearbyHost(_ endpoint: NWEndpoint) -> String? {
+        guard case let .hostPort(host, _) = endpoint else { return nil }
+        switch host {
+        case let .ipv6(a):
+            let awdl = NearbyAdvert.inboundAddressMayBeAWDL(isIPv6: true, isLinkLocal: a.isLinkLocal, interfaceName: a.interface?.name)
+            let lan = NearbyLAN.inboundMayBeLAN(v4: nil, isLinkLocalV6: a.isLinkLocal, interfaceName: a.interface?.name)
+            return awdl || lan ? "\(a)" : nil
+        case let .ipv4(a):
+            return NearbyLAN.inboundMayBeLAN(v4: [UInt8](a.rawValue), isLinkLocalV6: false, interfaceName: a.interface?.name) ? "\(a)" : nil
+        default:
+            return nil
+        }
     }
 
     /// A flow the other side opened: relay it to the engine, which sees an
-    /// inbound handshake and learns who it is from Noise. AWDL only, its own
+    /// inbound handshake and learns who it is from Noise. AWDL or a hotspot/
+    /// LAN neighbour (NearbyLAN), its own
     /// cap (never blocks our outbound), two per sender address, and dropped
     /// if the engine has not answered within NearbyAdvert.unansweredTimeout.
     private func accept(_ c: NWConnection) {
         guard let port = enginePort, inFlows.count < NearbyAdvert.maxInbound,
-              let host = Self.awdlHost(c.endpoint),
+              let host = Self.nearbyHost(c.endpoint),
               inFlows.values.filter({ $0.host == host }).count < NearbyAdvert.maxInboundPerHost
         else { c.cancel(); return }
         let pipe = NearbyConnectionPipe(c)
@@ -285,8 +297,8 @@ final class NearbyCore {
             switch st {
             case .ready:
                 let names = c.currentPath?.availableInterfaces.map(\.name) ?? []
-                if !NearbyAdvert.pathIsAWDLOnly(interfaceNames: names) {
-                    NSLog("[Nearby] refused a flow not on AWDL only: %@", names.joined(separator: ","))
+                if !NearbyAdvert.pathIsAWDLOnly(interfaceNames: names) && !NearbyLAN.pathIsLANOnly(interfaceNames: names) {
+                    NSLog("[Nearby] refused a flow not on AWDL or a LAN only: %@", names.joined(separator: ","))
                     self.inFlows[key] = nil
                     relay.close()
                 }
