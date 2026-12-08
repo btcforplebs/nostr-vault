@@ -4,7 +4,8 @@ import { useEffect, useState } from "preact/hooks"
 import { npubEncode } from "nostr-tools/nip19"
 import { Mention, NoteText } from "./NoteText.jsx"
 import { useBlocked, useQuote } from "./QuotedNote.jsx"
-import { repostState } from "../net/blocks.js"
+import { hiddenWhy, repostState } from "../net/blocks.js"
+import { repostHiddenText } from "./HiddenPost.jsx"
 import { useProfile } from "./useProfile.js"
 import { ago } from "./time.js"
 import { ZapButton } from "./ZapButton.jsx"
@@ -136,10 +137,10 @@ const outsideRepost = (event, footer) => (
  *  any kind a timeline draws). */
 const NOTE_ONLY = new Set([1])
 function FetchedRepost({ q, memoryOnly, kinds = NOTE_ONLY, trusted }) {
-  const ev = useQuote(q, memoryOnly), state = repostState(ev, kinds, useBlocked()), outside = useOutside()
+  const blocked = useBlocked(), ev = useQuote(q, memoryOnly), state = repostState(ev, kinds, blocked), outside = useOutside()
   if (state === "loading") return <div class="note-text muted">Loading the reposted note…</div>
   if (state === "missing") return <div class="note-text muted">The reposted note couldn't be found</div>
-  if (state === "blocked") return <div class="note-text muted">Repost of someone you blocked</div>
+  if (state === "blocked") return <div class="note-text muted">{repostHiddenText(hiddenWhy(ev, blocked))}</div>
   if (outside?.(ev.pubkey)) return <div class="note-text muted">{OUTSIDE_TEXT.repost}</div>
   rememberNote(ev)
   return <><NoteBody event={ev} memoryOnly={memoryOnly} trusted={trusted} /><NoteActions note={ev} /></>

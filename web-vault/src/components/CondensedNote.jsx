@@ -7,7 +7,8 @@ import { AvatarMenu } from "./AuthorQuickMenu.jsx"
 import { AuthorName, Undeleted } from "./NoteCard.jsx"
 import { Mention } from "./NoteText.jsx"
 import { useBlocked, useQuote } from "./QuotedNote.jsx"
-import { repostState } from "../net/blocks.js"
+import { hiddenWhy, repostState } from "../net/blocks.js"
+import { repostHiddenText } from "./HiddenPost.jsx"
 import { Badges } from "./Badges.jsx"
 import { ago } from "./time.js"
 import { mediaType, mediaUrls, tileNote } from "../net/media.js"
@@ -85,9 +86,9 @@ function Line(props) {
 const NOTE_ONLY = new Set([1])
 const PLACEHOLDER = { loading: "Loading the reposted note…", missing: "The reposted note is unavailable", blocked: "Repost of someone you blocked" }
 function BareRepost(props) {
-  const ev = useQuote({ type: "note", id: props.id, relays: [] }, true), state = repostState(ev, NOTE_ONLY, useBlocked())
+  const blocked = useBlocked(), ev = useQuote({ type: "note", id: props.id, relays: [] }, true), state = repostState(ev, NOTE_ONLY, blocked)
   if (state === "note") return <Row {...props} note={ev} />
-  return <Row {...props} note={props.event} placeholder={PLACEHOLDER[state]} />
+  return <Row {...props} note={props.event} placeholder={state === "blocked" ? repostHiddenText(hiddenWhy(ev, blocked)) : PLACEHOLDER[state]} />
 }
 
 function Row({ event, note, placeholder, depth = 0, lines, onOpen }) {

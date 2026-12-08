@@ -12,7 +12,7 @@ import { verifyEvent } from "nostr-tools/pure"
 import { pool, publishRelays, relayLists, BROADCAST_RELAYS, DEFAULT_RELAYS, PROFILE_RELAYS, uniq } from "./pool.js"
 import { askRelay, editKnown, MAX_SKEW } from "./follows.js"
 import { checkSigned } from "./sync.js"
-import { isBlockedSubject, isMutedNote as gateMuted, gateWeb, noteSubject } from "./web-gate.js"
+import { hasMutedWord, isBlockedSubject, isMutedNote as gateMuted, gateWeb, noteSubject } from "./web-gate.js"
 import { findExtension } from "../signer/nip07.js"
 import { groupNotifications, classify } from "./notifications.js"
 
@@ -109,25 +109,39 @@ export async function refreshBlockList(vault, pubkey, relays, { query = (r, f, o
 }
 
 // What the screens read. One list per signed-in account; a new account starts empty.
-const empty = pubkey => ({ pubkey, blocked: muteSet(), publicBlocked: new Set(), privateBlocked: new Set(), publicWords: [], privateWords: [], privateNote: "", eventId: null, publicEntries: 0 })
+const empty = pubkey => ({ pubkey, blocked: muteSet(), publicBlocked: new Set(), privateBlocked: new Set(), privateTags: [], publicWords: [], privateWords: [], privateNote: "", privatePending: false, eventId: null, publicEntries: 0 })
 let state = empty(null)
 let loading = null
 let asked = new Set() // relays already asked for this account's list
+let checkedAt = 0 // when the relays were last asked for this account's list (recheckBlocks)
+let last = null // the last loadBlocks call's { ctx, relays, opts }, for the check when the tab comes back
 const listeners = new Set()
 
 export const getBlocks = () => state
 /** Forget the loaded list, so the next loadBlocks reads it again (tests; a new account resets on its own). */
-export function resetBlocks() { state = empty(null); loading = null; asked = new Set(); for (const cb of listeners) cb() }
+export function resetBlocks() { state = empty(null); loading = null; asked = new Set(); checkedAt = 0; last = null; for (const cb of listeners) cb() }
 export function onBlocks(cb) { listeners.add(cb); return () => listeners.delete(cb) }
 
 // The same list is read again only when its private part couldn't be opened last time (a bunker that hadn't
-// connected yet, an extension that was locked): this try may open it.
+// connected yet, an extension that was locked): this try may open it. The public part applies at once, before the
+// private part is opened (a bunker can take up to 90 s to answer): until it opens, the private entries already in
+// force stay, so nothing muted privately shows in between (muted-words check 12-07 §3E).
 async function apply(pubkey, ev, opener) {
   if (!ev || (ev.id === state.eventId && !state.privateNote)) return
   if (state.eventId && ev.id !== state.eventId && ev.created_at < (state.created_at ?? 0)) return // never go back to an older list
+  const hasPrivate = typeof ev.content === "string" && !!ev.content.trim()
+  if (hasPrivate && opener?.decrypt && ev.id !== state.eventId) {
+    const keep = state.pubkey === pubkey ? { pubkeys: [...state.privateBlocked], tags: state.privateTags ?? [], note: "" } : { pubkeys: [], tags: [], note: "" }
+    show(pubkey, ev, keep, true)
+  }
   const priv = await privateBlocks(ev, opener)
   if (state.pubkey !== pubkey) return // signed out or switched while decrypting
-  state = { pubkey, blocked: muteSet([...pTags(ev.tags), ...priv.pubkeys], [...(ev.tags ?? []), ...priv.tags]), publicBlocked: new Set(pTags(ev.tags)), privateBlocked: new Set(priv.pubkeys), publicWords: muteEntries(ev.tags).words, privateWords: muteEntries(priv.tags).words, privateNote: priv.note, eventId: ev.id, created_at: ev.created_at, publicEntries: entryCount(ev.tags) }
+  if (state.eventId && ev.id !== state.eventId && ev.created_at < (state.created_at ?? 0)) return // a newer list landed meanwhile
+  show(pubkey, ev, priv, false)
+}
+
+function show(pubkey, ev, priv, pending) {
+  state = { pubkey, blocked: muteSet([...pTags(ev.tags), ...priv.pubkeys], [...(ev.tags ?? []), ...priv.tags]), publicBlocked: new Set(pTags(ev.tags)), privateBlocked: new Set(priv.pubkeys), privateTags: priv.tags, publicWords: muteEntries(ev.tags).words, privateWords: muteEntries(priv.tags).words, privateNote: priv.note, privatePending: pending, eventId: ev.id, created_at: ev.created_at, publicEntries: entryCount(ev.tags) }
   for (const cb of listeners) cb()
 }
 
@@ -141,8 +155,11 @@ export function loadBlocks({ vault, session, signer }, relays, { opener, query, 
   const pubkey = session.pubkey
   const fresh = uniq(relays).filter(r => !asked.has(r))
   if (state.pubkey === pubkey && loading && !fresh.length) return loading
-  if (state.pubkey !== pubkey) { state = empty(pubkey); asked = new Set(); loading = null; for (const cb of listeners) cb() }
+  if (state.pubkey !== pubkey) { state = empty(pubkey); asked = new Set(); checkedAt = 0; loading = null; for (const cb of listeners) cb() }
   for (const r of fresh) asked.add(r)
+  last = { ctx: { vault, session, signer }, relays, opts: { opener, query, log } }
+  watchReturn()
+  if (fresh.length) checkedAt = Date.now()
   const before = loading ?? Promise.resolve() // one load at a time per account, so lists land in order
   loading = before.then(async () => {
     const open = opener ?? (await decrypterFor(session, { signer }))
@@ -151,6 +168,39 @@ export function loadBlocks({ vault, session, signer }, relays, { opener, query, 
     await apply(pubkey, await refreshBlockList(vault, pubkey, fresh, { query, log }), open)
   }).catch(e => log?.("blocks-load-failed", { message: String(e?.message ?? e) }))
   return loading
+}
+
+/** How often coming back to the tab asks the relays for the list again, at most. */
+export const RECHECK_MS = 3 * 60_000
+
+/**
+ * Ask every relay for the account's list again, when the tab comes back into view: a word muted on another device
+ * otherwise only arrived on the next page load (muted-words check 12-07 §3D). At most once per RECHECK_MS, offline
+ * never, and only for the account already loaded. In line with loadBlocks, so lists land in order. `now` is for
+ * tests. -> the load's promise, or null when nothing was asked.
+ */
+export function recheckBlocks({ vault, session, signer }, relays, { opener, query, log, now = Date.now } = {}) {
+  const pubkey = session?.pubkey
+  if (!pubkey || state.pubkey !== pubkey || globalThis.navigator?.onLine === false) return null
+  if (now() - checkedAt < RECHECK_MS) return null
+  checkedAt = now()
+  const before = loading ?? Promise.resolve()
+  loading = before.then(async () => {
+    const open = opener ?? (await decrypterFor(session, { signer }))
+    await apply(pubkey, await refreshBlockList(vault, pubkey, uniq(relays), { query, log }), open)
+  }).catch(e => log?.("blocks-recheck-failed", { message: String(e?.message ?? e) }))
+  return loading
+}
+
+// One listener per page: the tab coming back (visibilitychange to visible) rechecks the last loaded account's list.
+let watching = false
+function watchReturn() {
+  const doc = globalThis.document
+  if (watching || !doc?.addEventListener) return
+  watching = true
+  doc.addEventListener("visibilitychange", () => {
+    if (doc.visibilityState === "visible" && last) recheckBlocks(last.ctx, last.relays, last.opts)
+  })
 }
 
 /** Show a block list this page just signed (Recover a List's merge), as setBlock does after its own. */
@@ -173,6 +223,21 @@ function blockWeb(blocked) {
   if (!blockWebs.has(blocked)) blockWebs.set(blocked, gateWeb({ blocked }))
   return blockWebs.get(blocked)
 }
+
+/** Why a note pulled in around another (a thread's root, a reply's parent, a quote) is hidden, or null: "blocked" for
+ *  a blocked person's note (or a repost of one), "word", "hashtag" or "thread" for one the mute list hides. The feed's
+ *  own filter never sees these notes, since they are fetched for the card, not listed (muted-words check 12-07 §3A). */
+export function hiddenWhy(ev, blocked) {
+  if (!ev || !blocksAny(blocked) || !isBlockedNote(ev, blocked)) return null
+  if (blocked.size && isBlockedNote(ev, peopleOnly(blocked))) return "blocked" // never offered back with Show
+  const { muted, refs } = noteSubject(ev)
+  if (muted.some(n => hasMutedWord(n.content, blocked.words))) return "word"
+  if (muted.some(n => gateMuted(n, { hashtags: blocked.hashtags }))) return "hashtag"
+  if (muted.some(n => gateMuted(n, { threads: blocked.threads })) || refs.some(id => blocked.threads?.has(String(id ?? "").toLowerCase()))) return "thread"
+  return "blocked"
+}
+const peoples = new WeakMap()
+const peopleOnly = blocked => { if (!peoples.has(blocked)) peoples.set(blocked, new Set(blocked)); return peoples.get(blocked) }
 
 /** What a repost card shows for the note it fetched by id: "loading", "missing" (not found, or not a kind `kinds`
  *  allows), "blocked" (a blocked person's note, whoever the repost claimed it was), or "note". */

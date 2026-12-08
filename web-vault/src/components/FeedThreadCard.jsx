@@ -3,7 +3,8 @@
 // goes to the thread, as the iPhone's first and second taps do. One note is open across the whole feed (`openId`).
 // Past COLLAPSED_REPLIES the fold shows only the newest replies, since a new reply is what lifted the thread; it opens
 // in place. "Open thread" under a conversation goes straight to it. A root still being fetched says so above the
-// replies; a root no relay has gets no line at all, so the replies read as posts.
+// replies; a root no relay has gets no line at all, so the replies read as posts. `rootHidden` (blocks.js hiddenWhy):
+// a blocked person's root gets no line either, as on the iPhone; a muted one is a "Post hidden" line with Show.
 import { memoCard } from "./memo-card.js"
 import { useState } from "preact/hooks"
 import { CondensedNote } from "./CondensedNote.jsx"
@@ -11,21 +12,25 @@ import { NoteCard } from "./NoteCard.jsx"
 import { COLLAPSED_REPLIES, latestReplies, repliesOf } from "../net/feed-layout.js"
 import { repostInner } from "../net/thread.js"
 import { lineLimit } from "../net/line-limits.js"
+import { HiddenPost, useHidden } from "./HiddenPost.jsx"
 
 // `lines`: the root's lines (Settings › Feed Text, Threaded View, 5 by default); a reply shows one fewer.
-export function FeedThreadCard({ thread, lines = lineLimit("threaded"), openId, setOpenId, rootUnavailable = false, memoryOnly = false }) {
+export function FeedThreadCard({ thread, lines = lineLimit("threaded"), openId, setOpenId, rootUnavailable = false, rootHidden = null, memoryOnly = false }) {
   const [unfolded, setUnfolded] = useState(false)
+  const [rootWhy, show] = useHidden(rootHidden)
+  const root = rootWhy ? null : thread.root
   const all = repliesOf(thread)
   const shown = unfolded ? all : latestReplies(thread, COLLAPSED_REPLIES)
   const hidden = all.length - shown.length
-  const anchor = thread.root ?? all[0]?.note
+  const anchor = (rootHidden === "blocked" ? null : thread.root) ?? all[0]?.note
   const line = (note, depth) => openId && openId === shownId(note)
     ? <OpenNote key={note.id} note={note} depth={depth} memoryOnly={memoryOnly} />
     : <CondensedNote key={note.id} event={note} depth={depth} lines={depth ? Math.max(1, lines - 1) : lines}
         onOpen={setOpenId && (n => setOpenId(n.id))} />
   return (
     <article class="note thread-card" data-thread-root={thread.rootId}>
-      {thread.root ? line(thread.root, 0)
+      {root ? line(root, 0)
+        : rootWhy ? rootWhy !== "blocked" && <HiddenPost why={rootWhy} onShow={show} />
         : !rootUnavailable && <div class="thread-missing muted"><BubblesIcon />Loading the start of this thread…</div>}
       {hidden > 0 && <FoldButton icon="M7 4v8a4 4 0 0 0 4 4h8M15 12l4 4-4 4" onClick={() => setUnfolded(true)}>
         Show {hidden} earlier {hidden === 1 ? "reply" : "replies"}</FoldButton>}
