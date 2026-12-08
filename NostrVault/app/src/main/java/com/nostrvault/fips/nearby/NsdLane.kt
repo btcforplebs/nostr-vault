@@ -31,7 +31,6 @@ class NsdLane(private val context: Context) : NearbyLane {
     private var lock: WifiManager.MulticastLock? = null
     private var ownNpub = ""
     private var report: (List<NearbySighting>) -> Unit = {}
-    private val executor = Executors.newSingleThreadExecutor { Thread(it, "nearby-nsd") }
 
     /** By service name: what each resolved service says. */
     private val seen = ConcurrentHashMap<String, NearbySighting>()
@@ -163,12 +162,18 @@ class NsdLane(private val context: Context) : NearbyLane {
         seen.clear()
         lock?.takeIf { it.isHeld }?.release()
         lock = null
-        executor.shutdown()
         report(emptyList())
     }
 
     private companion object {
         const val TAG = "NearbyNsd"
+
+        /**
+         * One callback thread for every run, never shut down: NsdManager still delivers to it after stop()
+         * (onServiceInfoCallbackUnregistered), and a shut-down executor rejects that on NsdManager's thread, which
+         * crashed the app when the switch went off (Moto, 2026-12-08).
+         */
+        val executor: java.util.concurrent.ExecutorService = Executors.newSingleThreadExecutor { Thread(it, "nearby-nsd").apply { isDaemon = true } }
     }
 }
 
