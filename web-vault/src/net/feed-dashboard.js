@@ -12,12 +12,12 @@ import { RECIPE_TOPICS } from "../readers/longform.js"
 export const WINDOW_S = 24 * 60 * 60
 /** Relays reject very large author lists. */
 export const AUTHORS_PER_FILTER = 500
-export const POLL_KIND = 1068, ARTICLE_KIND = 30023, DIVINE_KIND = 34236
+export const POLL_KIND = 1068, ARTICLE_KIND = 30023
 const RELAY_CAP = 6
 const HEX64 = /^[0-9a-f]{64}$/
 
-/** The tiles' feeds, in the iPhone's order, with its names (FeedMode.displayName: Reels shows as diVines). */
-export const TILE_NAMES = { polls: "Polls", marketplace: "Marketplace", articles: "Articles", reels: "diVines", recipes: "Recipes", music: "Audio" }
+/** The tiles' feeds, in the iPhone's order, with its names (FeedMode.displayName). */
+export const TILE_NAMES = { polls: "Polls", marketplace: "Marketplace", articles: "Articles", recipes: "Recipes", music: "Audio" }
 
 /** FeedDashboardView.compact: 999, 1.2k, 12k, 1.2M. */
 export function compact(n) {
@@ -39,7 +39,7 @@ const TRACK = /^https?:\/\/(www\.)?wavlake\.com\/track\/[0-9a-z-]+/i
 export const hasWavlakeTrack = content => String(content).includes("wavlake.com") && String(content).split(/\s+/).some(w => TRACK.test(w))
 
 /**
- * FeedDashboardSnapshot.build. `events`: everything the load brought (notes, reactions, polls, articles, diVines,
+ * FeedDashboardSnapshot.build. `events`: everything the load brought (notes, reactions, polls, articles,
  * listings, live streams); `zapReceipts`: kind 9735s p-tagged to `owner`; `newFollowers`: how many followed since.
  * -> { posts, activePeople, satsReceived, newFollowers, live, mostActive, popular, trending, tiles }
  */
@@ -47,7 +47,7 @@ export function buildDashboard({ events = [], zapReceipts = [], follows, owner, 
   const followSet = follows instanceof Set ? follows : new Set(follows)
   const s = { posts: 0, activePeople: 0, satsReceived: 0, newFollowers, live: [], mostActive: [], popular: [], trending: [], tiles: [] }
   const seen = new Set(), postsBy = new Map(), tagPeople = new Map(), likedBy = new Map(), notesById = new Map()
-  const polls = [], articles = [], recipes = [], diVines = [], listings = [], music = [], liveByAddress = new Map()
+  const polls = [], articles = [], recipes = [], listings = [], music = [], liveByAddress = new Map()
   const add = (map, key, pk) => { let set = map.get(key); if (!set) map.set(key, set = new Set()); set.add(pk) }
 
   for (const ev of events) {
@@ -90,8 +90,7 @@ export function buildDashboard({ events = [], zapReceipts = [], follows, owner, 
     else if (kind === ARTICLE_KIND) {
       const topics = tags.filter(t => t.length >= 2 && t[0] === "t").map(t => String(t[1]).toLowerCase())
       ;(topics.some(t => RECIPE_TOPICS.includes(t)) ? recipes : articles).push(ev)
-    } else if (kind === DIVINE_KIND) diVines.push(ev)
-    else if (MARKET_KINDS.includes(kind)) { const l = parseListing(ev); if (l) listings.push(l) }
+    } else if (MARKET_KINDS.includes(kind)) { const l = parseListing(ev); if (l) listings.push(l) }
   }
 
   const byCountThenId = (a, b) => b.count - a.count || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
@@ -119,7 +118,6 @@ export function buildDashboard({ events = [], zapReceipts = [], follows, owner, 
     tile("polls", polls, ev => oneLine(ev.content)),
     uniqueListings.length ? { feed: "marketplace", count: uniqueListings.length, preview: uniqueListings[0].title || null } : null,
     tile("articles", articles, title),
-    tile("reels", diVines, title),
     tile("recipes", recipes, title),
     tile("music", music, () => null),
   ].filter(Boolean)
@@ -152,7 +150,7 @@ export function dashboardFilters({ follows, owner, since }) {
   const parts = chunks(follows)
   const by = (kinds, limit) => parts.map(authors => ({ kinds, authors, since, limit }))
   return {
-    notes: follows.length ? [...by([1, 6], 1500), ...by([7], 1500), ...by([POLL_KIND, ARTICLE_KIND, DIVINE_KIND], 200)] : [],
+    notes: follows.length ? [...by([1, 6], 1500), ...by([7], 1500), ...by([POLL_KIND, ARTICLE_KIND], 200)] : [],
     listings: follows.length ? by(MARKET_KINDS, 100) : [],
     live: follows.length ? [...by([LIVE_KIND], 100), ...parts.map(p => ({ kinds: [LIVE_KIND], "#p": p, since, limit: 100 }))] : [],
     zaps: owner ? [{ kinds: [9735], "#p": [owner], since, limit: 500 }] : [],

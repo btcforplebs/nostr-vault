@@ -26,6 +26,9 @@ export const feedPinToWeb = id => (id === "hashtags" ? "hashtag" : id)
 export const NOT_ON_WEB = new Set([])
 export const webHasFeedPin = p => p?.type !== "feed" || !NOT_ON_WEB.has(p.id)
 export const webFeedToPin = id => (id === "hashtag" ? "hashtags" : id)
+/** Feeds no device has any more: their pins drop out of the layout when it is read, so the next save removes them for
+ *  every device. diVines (FeedMode.reels) went 2026-12-08, replaced by the Relays feed. */
+export const RETIRED_FEEDS = new Set(["reels"])
 /** Most favourites (pins other than sections) the rail keeps. */
 export const MAX_FAVOURITES = 30
 
@@ -99,6 +102,7 @@ export function normalizePins(saved, sections = SECTION_IDS) {
       if (!clean) continue
       p = { ...raw, [field]: clean }
     }
+    if (p.type === "feed" && RETIRED_FEEDS.has(p.id)) continue
     const k = pinKey(p)
     if (seen.has(k)) continue
     if (isFavourite(p)) { if (favs >= MAX_FAVOURITES) continue; favs++ }
