@@ -15,6 +15,7 @@ mod stack;
 
 mod node;
 mod lan_addrs;
+pub mod nearby;
 pub mod own_devices;
 pub mod relay_link;
 pub mod strangers;
@@ -610,10 +611,9 @@ pub fn ingress(npub: &str) -> Result<String, i32> {
         // app falls back to the URL instead of keeping a dead mesh one (Tron, #1030 F5).
         IngressRoute::ViaMesh => {
             // Checked on every ask: the parent can drop at any time (§5 of the
-            // 2026-11-08 reach test lost it 31 s in).
-            let tree = control_request(&control, "show_tree", serde_json::json!({}));
-            if !has_tree_parent(tree.as_ref().ok().and_then(|d| d.as_ref())) {
-                tracing::info!("mesh ingress {npub}: no tree parent yet");
+            // 2026-11-08 reach test). A direct peer (a nearby link) needs none.
+            let tree = || control_request(&control, "show_tree", serde_json::json!({}));
+            if !nearby::is_direct_peer(&control, npub) && !has_tree_parent(tree().as_ref().ok().and_then(|d| d.as_ref())) {
                 return Err(ERR_NO_TREE);
             }
             if let Err(e) = seed_identity(&control, npub) {

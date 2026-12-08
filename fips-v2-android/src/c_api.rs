@@ -115,6 +115,21 @@ pub extern "C" fn NvFipsRelayPush(
     }
 }
 
+/// Dial `npub` at `addr`, a `127.0.0.1:<port>` the app relays to a nearby
+/// radio (AWDL); see [`nearby::connect`]. 0, or a negative code.
+#[unsafe(no_mangle)]
+pub extern "C" fn NvFipsConnect(npub: *const c_char, addr: *const c_char) -> i32 {
+    let Some(npub) = arg(npub) else { return ERR_BAD_NPUB };
+    let Some(addr) = arg(addr) else { return ERR_CONFIG };
+    guarded(ERR_START, move || nearby::connect(&npub, &addr))
+}
+
+/// The engine's bound UDP port, or a negative code; see [`nearby::udp_port`].
+#[unsafe(no_mangle)]
+pub extern "C" fn NvFipsUdpPort() -> i32 {
+    guarded(ERR_START, || nearby::udp_port().map_or_else(|code| code, i32::from))
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn NvFipsStop() {
     guarded((), stop);
