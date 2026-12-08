@@ -28,6 +28,27 @@ pub(crate) fn yaml() -> &'static str {
     if WANTED.load(Ordering::SeqCst) { BLE_YAML } else { "" }
 }
 
+/// Channel and dial ids start at 1 again for each engine's bridge, while the
+/// app's sockets outlive an engine. So every id the app sees carries the
+/// bridge's generation in its top half: a socket left from an old engine can
+/// never read, write or close the new engine's channel with the same number.
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub(crate) fn tag(generation: u32, id: i64) -> i64 {
+    if id <= 0 || id > i64::from(u32::MAX) { 0 } else { (i64::from(generation) << 32) | id }
+}
+
+/// The generation and the bridge's own id from an id the app holds.
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub(crate) fn untag(tagged: i64) -> (u32, i64) {
+    (u32::try_from(tagged >> 32).unwrap_or(0), tagged & i64::from(u32::MAX))
+}
+
+/// The next generation: 1..=i32::MAX, so a tagged id stays positive.
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub(crate) fn next_gen(generation: u32) -> u32 {
+    if generation >= i32::MAX as u32 { 1 } else { generation + 1 }
+}
+
 const BLE_YAML: &str = "  ble:\n    adapter: \"ble0\"\n    auto_connect: true\n    max_connections: 7\n";
 
 #[cfg(target_os = "android")]
@@ -109,6 +130,49 @@ mod android {
         }
     }
 
+    /// The radio as one bridge sees it: ids going out to the app carry that
+    /// bridge's generation ([`super::tag`]).
+    struct GenRadio {
+        generation: u32,
+        radio: Arc<JniRadio>,
+    }
+
+    impl BleRadio for GenRadio {
+        fn listen(&self) -> u16 {
+            self.radio.listen()
+        }
+
+        fn connect(&self, connect_id: i64, addr: &BleAddr, psm: u16) {
+            match super::tag(self.generation, connect_id) {
+                0 => tracing::warn!("ble radio: dial id out of range"),
+                id => self.radio.connect(id, addr, psm),
+            }
+        }
+
+        fn start_advertising(&self, psm: u16) {
+            self.radio.start_advertising(psm);
+        }
+
+        fn stop_advertising(&self) {
+            self.radio.stop_advertising();
+        }
+
+        fn start_scanning(&self) {
+            self.radio.start_scanning();
+        }
+
+        fn stop_scanning(&self) {
+            self.radio.stop_scanning();
+        }
+
+        fn close_channel(&self, ch_id: i64) {
+            let id = super::tag(self.generation, ch_id);
+            if id != 0 {
+                self.radio.close_channel(id);
+            }
+        }
+    }
+
     fn mac_of(addr: &BleAddr) -> String {
         let d = addr.device;
         format!("{:02X}:{:02X}:{:02X}:{:02X}:{:02X}:{:02X}", d[0], d[1], d[2], d[3], d[4], d[5])
@@ -122,9 +186,11 @@ mod android {
         slot: Option<Arc<BleRadioSlot>>,
         radio: Option<Arc<JniRadio>>,
         bridge: Option<Arc<BleRadioBridge>>,
+        /// The current bridge's generation; bumped for every new bridge.
+        generation: u32,
     }
 
-    static STATE: Mutex<State> = Mutex::new(State { slot: None, radio: None, bridge: None });
+    static STATE: Mutex<State> = Mutex::new(State { slot: None, radio: None, bridge: None, generation: 0 });
 
     fn state() -> std::sync::MutexGuard<'static, State> {
         STATE.lock().unwrap_or_else(|e| e.into_inner())
@@ -134,7 +200,8 @@ mod android {
     fn reinstall(st: &mut State) {
         match (&st.slot, &st.radio) {
             (Some(slot), Some(radio)) => {
-                let bridge = BleRadioBridge::new(radio.clone());
+                st.generation = super::next_gen(st.generation);
+                let bridge = BleRadioBridge::new(Arc::new(GenRadio { generation: st.generation, radio: radio.clone() }));
                 slot.install(bridge.clone());
                 st.bridge = Some(bridge);
             }
@@ -154,8 +221,21 @@ mod android {
         reinstall(&mut st);
     }
 
-    fn bridge() -> Option<Arc<BleRadioBridge>> {
-        state().bridge.clone()
+    /// The current bridge and its generation.
+    fn bridge() -> Option<(u32, Arc<BleRadioBridge>)> {
+        let st = state();
+        st.bridge.clone().map(|b| (st.generation, b))
+    }
+
+    /// The bridge an app-held id belongs to, with the bridge's own id; none
+    /// when it is from an older engine.
+    fn bridge_for(tagged: i64) -> Option<(Arc<BleRadioBridge>, i64)> {
+        let (generation, id) = super::untag(tagged);
+        let st = state();
+        match &st.bridge {
+            Some(b) if generation == st.generation && id > 0 => Some((b.clone(), id)),
+            _ => None,
+        }
     }
 
     #[unsafe(no_mangle)]
@@ -192,26 +272,42 @@ mod android {
     pub extern "system" fn Java_com_nostrvault_fips_nearby_BleBridge_nativeInbound(
         mut env: JNIEnv, _c: JClass, mac_s: JString, send_mtu: jint, recv_mtu: jint,
     ) -> jlong {
-        let (Some(b), Some(a)) = (bridge(), mac(&mut env, &mac_s)) else { return 0 };
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| b.deliver_inbound(a, mtu(send_mtu), mtu(recv_mtu)))).unwrap_or(0)
+        let (Some((generation, b)), Some(a)) = (bridge(), mac(&mut env, &mac_s)) else { return 0 };
+        let ch = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| b.deliver_inbound(a, mtu(send_mtu), mtu(recv_mtu)))).unwrap_or(0);
+        tagged_or_close(&b, generation, ch)
     }
 
     #[unsafe(no_mangle)]
     pub extern "system" fn Java_com_nostrvault_fips_nearby_BleBridge_nativeConnectResult(
         mut env: JNIEnv, _c: JClass, connect_id: jlong, ok: jboolean, mac_s: JString, send_mtu: jint, recv_mtu: jint,
     ) -> jlong {
-        let (Some(b), Some(a)) = (bridge(), mac(&mut env, &mac_s)) else { return 0 };
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            b.deliver_connect_result(connect_id, ok != JNI_FALSE, a, mtu(send_mtu), mtu(recv_mtu))
+        // A dial from an older engine finds no bridge: 0, and the app closes the socket.
+        let (Some((b, id)), Some(a)) = (bridge_for(connect_id), mac(&mut env, &mac_s)) else { return 0 };
+        let (generation, _) = super::untag(connect_id);
+        let ch = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            b.deliver_connect_result(id, ok != JNI_FALSE, a, mtu(send_mtu), mtu(recv_mtu))
         }))
-        .unwrap_or(0)
+        .unwrap_or(0);
+        tagged_or_close(&b, generation, ch)
+    }
+
+    /// The app's id for a new channel, or 0 (and the channel dropped) if the
+    /// bridge's id can't carry a generation.
+    fn tagged_or_close(b: &BleRadioBridge, generation: u32, ch: i64) -> jlong {
+        match super::tag(generation, ch) {
+            0 if ch != 0 => {
+                b.channel_closed(ch);
+                0
+            }
+            id => id,
+        }
     }
 
     #[unsafe(no_mangle)]
     pub extern "system" fn Java_com_nostrvault_fips_nearby_BleBridge_nativeScan(
         mut env: JNIEnv, _c: JClass, mac_s: JString, psm: jint, rssi: jint,
     ) {
-        let (Some(b), Some(a)) = (bridge(), mac(&mut env, &mac_s)) else { return };
+        let (Some((_, b)), Some(a)) = (bridge(), mac(&mut env, &mac_s)) else { return };
         let psm = u16::try_from(psm).unwrap_or(0);
         let rssi = if rssi == i32::MIN { None } else { i16::try_from(rssi).ok() };
         let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| b.deliver_scan(a, psm, rssi)));
@@ -223,7 +319,7 @@ mod android {
     pub extern "system" fn Java_com_nostrvault_fips_nearby_BleBridge_nativeRecv(
         env: JNIEnv, _c: JClass, ch_id: jlong, data: JByteArray, len: jint,
     ) -> jboolean {
-        let Some(b) = bridge() else { return JNI_FALSE };
+        let Some((b, ch_id)) = bridge_for(ch_id) else { return JNI_FALSE };
         let Ok(mut bytes) = env.convert_byte_array(&data) else { return JNI_FALSE };
         bytes.truncate(usize::try_from(len).unwrap_or(0));
         let ok = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| b.deliver_recv_blocking(ch_id, &bytes))).unwrap_or(false);
@@ -236,7 +332,7 @@ mod android {
     pub extern "system" fn Java_com_nostrvault_fips_nearby_BleBridge_nativeNextSend(
         env: JNIEnv, _c: JClass, ch_id: jlong, timeout_ms: jint,
     ) -> jbyteArray {
-        let Some(b) = bridge() else { return std::ptr::null_mut() };
+        let Some((b, ch_id)) = bridge_for(ch_id) else { return std::ptr::null_mut() };
         let wait = Duration::from_millis(u64::try_from(timeout_ms.max(0)).unwrap_or(0));
         match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| b.next_send(ch_id, wait))).ok().flatten() {
             Some(bytes) => env.byte_array_from_slice(&bytes).map(|a| a.into_raw()).unwrap_or(std::ptr::null_mut()),
@@ -246,16 +342,16 @@ mod android {
 
     #[unsafe(no_mangle)]
     pub extern "system" fn Java_com_nostrvault_fips_nearby_BleBridge_nativeChannelOpen(_env: JNIEnv, _c: JClass, ch_id: jlong) -> jboolean {
-        match bridge() {
-            Some(b) if b.channel_open(ch_id) => JNI_TRUE,
+        match bridge_for(ch_id) {
+            Some((b, id)) if b.channel_open(id) => JNI_TRUE,
             _ => JNI_FALSE,
         }
     }
 
     #[unsafe(no_mangle)]
     pub extern "system" fn Java_com_nostrvault_fips_nearby_BleBridge_nativeChannelClosed(_env: JNIEnv, _c: JClass, ch_id: jlong) {
-        if let Some(b) = bridge() {
-            b.channel_closed(ch_id);
+        if let Some((b, id)) = bridge_for(ch_id) {
+            b.channel_closed(id);
         }
     }
 }
@@ -263,6 +359,20 @@ mod android {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ids_carry_their_engine_generation() {
+        assert_eq!(untag(tag(1, 1)), (1, 1));
+        assert_eq!(untag(tag(7, 42)), (7, 42));
+        assert_ne!(tag(1, 5), tag(2, 5), "same bridge id, other engine: other app id");
+        assert!(tag(i32::MAX as u32, i64::from(u32::MAX)) > 0, "stays positive at the top generation");
+        assert_eq!(tag(3, 0), 0, "0 stays the refused answer");
+        assert_eq!(tag(3, -1), 0);
+        assert_eq!(tag(3, i64::from(u32::MAX) + 1), 0, "too big to tag is refused, not wrapped");
+        assert_eq!(untag(0).0, 0, "generation 0 is never a live bridge");
+        assert_eq!(next_gen(0), 1);
+        assert_eq!(next_gen(i32::MAX as u32), 1);
+    }
 
     #[test]
     fn ble_is_in_the_config_only_when_wanted() {

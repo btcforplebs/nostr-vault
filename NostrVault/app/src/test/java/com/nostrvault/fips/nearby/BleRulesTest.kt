@@ -31,4 +31,23 @@ class BleRulesTest {
         val json = FipsBridge.encodeOptions(FipsStartOptions(ble = true))
         assertFalse(json, json.contains("ble"))
     }
+
+    @Test fun lruDropsTheLeastRecentlyUsed() {
+        val lru = BleRules.Lru<String, Int>(2)
+        lru["a"] = 1
+        lru["b"] = 2
+        assertEquals(1, lru["a"]) // a is now the most recent
+        lru["c"] = 3
+        assertEquals(2, lru.size)
+        assertEquals(null, lru["b"])
+        assertEquals(1, lru["a"])
+        assertEquals(3, lru["c"])
+    }
+
+    @Test fun lruTakesNewDevicesWhenFull() {
+        val lru = BleRules.Lru<String, Int>(BleRules.MAX_SEEN)
+        repeat(BleRules.MAX_SEEN * 3) { lru["mac$it"] = it }
+        assertEquals(BleRules.MAX_SEEN, lru.size)
+        assertTrue("a rotated address still gets remembered", lru.containsKey("mac${BleRules.MAX_SEEN * 3 - 1}"))
+    }
 }
