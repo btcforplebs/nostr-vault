@@ -18,7 +18,7 @@ registerHooks({
     return { format: "module", source: code, shortCircuit: true }
   },
 })
-const { fanKinds, fanSpots, fanIndexAt, fanItemAt, FAN_RADIUS, FAN_DEAD_PX, FAN_REACH_PX } = await import("../src/components/PostFan.jsx")
+const { fanKinds, fanSpots, fanIndexAt, fanItemAt, FAN_RADIUS, FAN_DEAD_PX, FAN_CLOSE_MS } = await import("../src/components/PostFan.jsx")
 const { holdHandlers, HOLD_MS, TAP_GRACE_MS } = await import("../src/components/AccountSwitch.jsx")
 const { COMPOSE_TYPES, composeType } = await import("../src/screens/compose/ComposeKinds.jsx")
 
@@ -59,11 +59,12 @@ test("the slide's direction picks: up is Note, left is Highlight, between is bet
   assert.equal(at(160), -1, "down: nothing")
 })
 
-test("nothing is marked right by the button or far past the circle", () => {
+test("nothing is marked right by the button; past it the direction picks from any distance (Logen 2026-12-08)", () => {
   assert.equal(fanIndexAt(0, -(FAN_DEAD_PX - 1), 5), -1, "still on the button")
   assert.equal(fanIndexAt(0, -(FAN_DEAD_PX + 1), 5), 0)
-  assert.equal(fanIndexAt(0, -(FAN_RADIUS + FAN_REACH_PX - 1), 5), 0)
-  assert.equal(fanIndexAt(0, -(FAN_RADIUS + FAN_REACH_PX + 1), 5), -1)
+  assert.equal(fanIndexAt(0, -(FAN_RADIUS * 4), 5), 0, "a flick far past the circle still picks")
+  assert.equal(fanIndexAt(-FAN_RADIUS * 4, 0, 5), 4)
+  assert.equal(fanIndexAt(0, 120, 5), -1, "sliding back down")
   assert.equal(fanIndexAt(0, -100, 0), -1, "no kinds")
 })
 
@@ -166,4 +167,20 @@ test("the Post button wears the gesture: a menu button that doesn't drag, its fa
   assert.match(fan, /role="menu" aria-label="New post"/)
   assert.match(css, /a\.post-button \{[^}]*touch-action: none/, "a slide up doesn't scroll the page")
   assert.match(css, /prefers-reduced-motion/)
+})
+
+test("open and close are gentle: scrim fades both ways, kinds bloom out staggered and fold back in reverse", () => {
+  const fan = src("components/PostFan.jsx"), css = readFileSync(new URL("../src/styles/post-fan.css", import.meta.url), "utf8")
+  assert.match(css, /\.post-fan-scrim \{[^}]*animation: post-fan-fade \.22s ease-in-out/)
+  assert.match(css, /\.post-fan-scrim\.closing \{[^}]*opacity: 0;[^}]*animation: post-fan-unfade \.22s/)
+  assert.match(css, /animation-delay: calc\(var\(--i\) \* 30ms\)/, "out one after another, Note first")
+  assert.match(css, /animation-delay: calc\(\(var\(--n\) - 1 - var\(--i\)\) \* 20ms\)/, "back in reverse")
+  assert.match(css, /held-over \.post-fan-bubble \{[^}]*translate: 0 -6px/, "the marked kind lifts")
+  assert.match(css, /fan-open \.post-fan-glyph-open \{ opacity: 1; rotate: 45deg; \}/, "+ turns to x")
+  assert.doesNotMatch(css.replace(/\/\*[\s\S]*?\*\//g, ""), /transform:\s*(?!\s|none)/, "translate/scale/rotate only, never transform (app.css button:active)")
+  // The fold fits in the time the fan stays drawn after it closes: 160 ms + 5 × 20 ms of stagger, and the 220 ms scrim.
+  assert.ok(FAN_CLOSE_MS >= 160 + 5 * 20 && FAN_CLOSE_MS >= 220 && FAN_CLOSE_MS <= 320)
+  assert.match(fan, /closing=\{!at\}/)
+  // A cancelled pointer (scroll, system gesture) shuts the fan, so it can't stay up with the page dimmed.
+  assert.match(fan, /onPointerCancel: e => \{ h\.onPointerCancel\(e\); setAt\(null\) \}/)
 })
