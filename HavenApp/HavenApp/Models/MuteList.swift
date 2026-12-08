@@ -83,6 +83,31 @@ struct MuteList: Equatable, Codable {
         return false
     }
 
+    /// What applies while a new list's private part is still being opened
+    /// (a remote signer can take up to its 90 s timeout): the new public part
+    /// at once, plus everything the previous list hid privately, so a public
+    /// word added on another device hides posts now and no private entry
+    /// lapses in between. A brief over-hide at most; the opened list replaces it.
+    static func publicFirst(publicTags: [[String]], previous: MuteList) -> MuteList {
+        var list = MuteList(publicTags: publicTags)
+        for word in previous.privateWords where !list.words.contains(word) { list.words.append(word) }
+        list.privateWords = previous.privateWords.subtracting(list.publicWords)
+        list.hashtags.formUnion(previous.hashtags)
+        list.threads.formUnion(previous.threads)
+        list.privatePubkeys = previous.privatePubkeys
+        list.privateNote = previous.privateNote
+        return list
+    }
+
+    /// Whether the own list is asked for again when the app comes back to the
+    /// foreground: at most once per `interval`, so flicking between apps
+    /// doesn't ask the relays every time. A word added on another device
+    /// reached this one only at the next launch before.
+    static func foregroundRefreshIsDue(lastAsked: Date?, now: Date, interval: TimeInterval = 300) -> Bool {
+        guard let lastAsked else { return true }
+        return now.timeIntervalSince(lastAsked) >= interval
+    }
+
     // MARK: - Reading a kind 10000
 
     static func isNip04(_ ciphertext: String) -> Bool { ciphertext.contains("?iv=") }

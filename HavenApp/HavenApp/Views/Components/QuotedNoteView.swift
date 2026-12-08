@@ -16,19 +16,29 @@ struct QuotedNoteView: View {
     @AppStorage(PostStyle.storageKey) private var postStyleSetting = PostStyle.carded.rawValue
     @EnvironmentObject var nostrService: NostrService
     @State private var blocked = ConfigService.shared.activeAccountBlockedHexPubkeys
+    /// The quoted post is judged by the mute list too (a muted word, hashtag
+    /// or thread): a follow quoting it showed it in full.
+    @State private var mutes = MuteListStore.shared.active
 
     var body: some View {
         content
-            .onAppear { blocked = ConfigService.shared.activeAccountBlockedHexPubkeys }
+            .onAppear { reloadHides() }
             .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("BlockedAccountsUpdated"))) { _ in
-                blocked = ConfigService.shared.activeAccountBlockedHexPubkeys
+                reloadHides()
             }
+    }
+
+    private func reloadHides() {
+        blocked = ConfigService.shared.activeAccountBlockedHexPubkeys
+        mutes = MuteListStore.shared.active
     }
 
     @ViewBuilder
     private var content: some View {
         if !BlockedPeople.showsQuote(author: note.pubkey, kind: note.kind, tags: note.tags, blocked: blocked) {
-            blockedPlaceholder
+            placeholder("Quote from someone you blocked")
+        } else if mutes.hides(note) {
+            placeholder("Quote hidden by your mute list")
         } else if let stream = LiveStream(note: note) {
             // A quoted live stream is something to watch, not text to read.
             LiveStreamEmbedView(stream: stream)
@@ -54,8 +64,8 @@ struct QuotedNoteView: View {
         }
     }
 
-    private var blockedPlaceholder: some View {
-        Text("Quote from someone you blocked")
+    private func placeholder(_ text: String) -> some View {
+        Text(text)
             .font(.appSystem(size: 12, weight: .regular))
             .foregroundColor(.secondary)
             .frame(maxWidth: .infinity, alignment: .leading)

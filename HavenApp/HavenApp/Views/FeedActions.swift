@@ -418,6 +418,9 @@ struct FeedNoteRowData: Equatable {
     var quotedNotes: [String: FeedNote] = [:]
     /// An empty-content repost whose original no relay returned.
     var repostUnavailable = false
+    /// The parent the row would preview is hidden by the mute list: the row
+    /// shows a one-line stand-in (`MutedParentLine`) instead of its text.
+    var parentMuted = false
 
     func with(engagement: PostEngagement?) -> FeedNoteRowData {
         var copy = self
@@ -482,7 +485,8 @@ struct FeedNoteRowData: Equatable {
             quotedNotes: Dictionary(bodySource.quotedEventIds.compactMap { id in
                 feedService.findNote(id: id).map { (id, $0) }
             }, uniquingKeysWith: { first, _ in first }),
-            repostUnavailable: isEmptyRepost && feedService.unavailableNoteIds.contains(note.repostedEventId ?? "")
+            repostUnavailable: isEmptyRepost && feedService.unavailableNoteIds.contains(note.repostedEventId ?? ""),
+            parentMuted: parentNote.map { MuteListStore.shared.active.hides($0) } ?? false
         )
     }
 

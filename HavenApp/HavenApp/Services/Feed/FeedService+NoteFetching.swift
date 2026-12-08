@@ -463,9 +463,11 @@ extension FeedService {
         fetchingNoteTimestamps.removeValue(forKey: id)
         parentNotesCache[id] = note
         noteReferencedNoteArrived(id)
-        // A reply or bare repost of a blocked author is only recognisable once
-        // the post it points at has loaded, so refilter when that post is theirs.
-        if ConfigService.shared.activeAccountBlockedHexPubkeys.contains(pubkey) {
+        // A reply or bare repost of a blocked author, or a bare repost of a
+        // muted post, is only recognisable once the post it points at has
+        // loaded, so refilter when that post is theirs or muted.
+        if ConfigService.shared.activeAccountBlockedHexPubkeys.contains(pubkey)
+            || MuteListStore.shared.active.hides(note) {
             recomputeFilteredNotes()
         }
         if parentNotesCache.count > parentNotesCacheTrimAt {

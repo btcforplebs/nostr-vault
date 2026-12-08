@@ -51,7 +51,9 @@ extension FeedNoteRow {
     private var fullLayoutContent: some View {
         // Threading View: Parent Note Preview (shows above the current note)
         if showParent, let pId = note.parentEventId {
-            if let parent = rowData.parentNote {
+            if let parent = rowData.parentNote, rowData.parentMuted {
+                MutedParentLine(parent: parent)
+            } else if let parent = rowData.parentNote {
                 NoteNavigationLink(note: parent) {
                     HStack(alignment: .top, spacing: 12) {
                         VStack(spacing: 0) {

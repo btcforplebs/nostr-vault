@@ -94,7 +94,8 @@ extension FeedService {
             popularNoteScores: popularNoteScores,
             globalLanguages: Set(config.globalFeedLanguages),
             languageOf: { [unowned self] note in self.language(of: note) },
-            authorOf: { [unowned self] id in self.findNote(id: id)?.pubkey }
+            authorOf: { [unowned self] id in self.findNote(id: id)?.pubkey },
+            noteOf: { [unowned self] id in self.findNote(id: id) }
         )
     }
 
@@ -104,7 +105,8 @@ extension FeedService {
             notes: list,
             gate: gate,
             reach: reach(for: .media, globalLike: mediaFeedMode == .global),
-            authorOf: { [unowned self] id in self.findNote(id: id)?.pubkey }
+            authorOf: { [unowned self] id in self.findNote(id: id)?.pubkey },
+            noteOf: { [unowned self] id in self.findNote(id: id) }
         )
     }
 

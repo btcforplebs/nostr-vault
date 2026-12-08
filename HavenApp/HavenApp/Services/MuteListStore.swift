@@ -1,5 +1,10 @@
 import Foundation
 import Combine
+#if os(iOS)
+import UIKit
+#else
+import AppKit
+#endif
 
 /// The signed-in accounts' mute lists beyond their public `p` tags
 /// (`MuteList`): private people, and muted words, hashtags and threads.
@@ -8,8 +13,9 @@ import Combine
 /// still encrypted, so the list holds across launches and offline. It is
 /// opened for the active account only, since that is the key (local or
 /// remote signer) this device can decrypt with. It is fetched from the
-/// account's relays when the app starts and on every account switch, and
-/// replaced when a newer one arrives on any subscription.
+/// account's relays when the app starts, on every account switch and on a
+/// return to the app (at most every five minutes), and replaced when a newer
+/// one arrives on any subscription.
 final class MuteListStore {
     static let shared = MuteListStore()
 
@@ -26,6 +32,8 @@ final class MuteListStore {
     private var asked: Set<String> = []
     /// The id of the list last opened per account.
     private var openedID: [String: String] = [:]
+    /// When the active account's list was last asked for (start, switch or return).
+    private var lastAsked: Date?
 
     /// Posted on the main thread when an account's list may have settled (`isSettled`).
     static let settled = Notification.Name("MuteListSettled")
@@ -111,14 +119,33 @@ final class MuteListStore {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.refresh() }
             .store(in: &cancellables)
+        NotificationCenter.default.publisher(for: Self.appReturn)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.refreshOnReturn() }
+            .store(in: &cancellables)
         refresh()
+    }
+
+    #if os(iOS)
+    private static let appReturn = UIApplication.willEnterForegroundNotification
+    #else
+    private static let appReturn = NSApplication.didBecomeActiveNotification
+    #endif
+
+    /// Back in the foreground: the list may have changed on another device.
+    @MainActor
+    private func refreshOnReturn() {
+        lock.lock()
+        let due = MuteList.foregroundRefreshIsDue(lastAsked: lastAsked, now: Date())
+        lock.unlock()
+        if due { refresh() }
     }
 
     /// The active account's stored list opened, then the network's newest.
     @MainActor
     func refresh() {
         let hex = Self.currentActiveHex
-        lock.lock(); activeHex = hex; lock.unlock()
+        lock.lock(); activeHex = hex; lastAsked = Date(); lock.unlock()
         guard !hex.isEmpty else { return }
         Task {
             await open(hex: hex)
@@ -178,8 +205,13 @@ final class MuteListStore {
     private func open(hex: String) async {
         lock.lock()
         let event = events[hex]
+        // Already opened in full: a foreground refresh must not ask the
+        // signer (a bunker prompt or a 90 s wait) to decrypt it again.
+        let alreadyOpen = event != nil && openedID[hex] == event!.id
+            && lists[hex]?.privateNote.isEmpty == true
         lock.unlock()
-        guard let event else { return }
+        guard let event, !alreadyOpen else { return }
+        await applyPublicFirst(event, hex: hex)
         let opened = await MuteList.read(
             tags: event.tags, content: event.content,
             decrypt44: { try await Self.decryptToSelf($0, me: hex, nip04: false) },
@@ -194,6 +226,24 @@ final class MuteListStore {
         #if DEBUG
         print("MuteListStore: \(hex.prefix(8)) private people \(opened.privatePubkeys.count), words \(opened.words.count), hashtags \(opened.hashtags.count), threads \(opened.threads.count) \(opened.privateNote)")
         #endif
+        guard changed else { return }
+        await MainActor.run {
+            NotificationCenter.default.post(name: NSNotification.Name("BlockedAccountsUpdated"), object: nil)
+        }
+    }
+
+    /// A list with a private part not opened yet: its public part (plus what
+    /// the previous list hid privately) applies now, rather than after the
+    /// decrypt, which waits on a remote signer. Not marked opened, so
+    /// `isSettled` still waits for the whole list.
+    private func applyPublicFirst(_ event: NostrEvent, hex: String) async {
+        guard !event.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        lock.lock()
+        guard events[hex]?.id == event.id, openedID[hex] != event.id else { lock.unlock(); return }
+        let interim = MuteList.publicFirst(publicTags: event.tags, previous: lists[hex] ?? .empty)
+        let changed = lists[hex] != interim
+        if changed { lists[hex] = interim }
+        lock.unlock()
         guard changed else { return }
         await MainActor.run {
             NotificationCenter.default.post(name: NSNotification.Name("BlockedAccountsUpdated"), object: nil)
