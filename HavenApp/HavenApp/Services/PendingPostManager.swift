@@ -80,6 +80,8 @@ class PendingPostManager: ObservableObject {
         let draftId: String?
         /// The post's hosted photos, reattached so they are not bare links.
         var media: [PendingPostEdit.Media] = []
+        /// A Relays-feed post keeps going only to its relays after an edit.
+        var targetRelays: [String]? = nil
     }
 
     @Published var isShowing = false
@@ -97,6 +99,7 @@ class PendingPostManager: ObservableObject {
     private var pendingReplyTo: FeedNote?
     private var pendingQuoteTo: FeedNote?
     private var pendingDraftId: String?
+    private var pendingTargetRelays: [String]?
     private var countdown: Task<Void, Never>?
     /// What the countdown in flight runs when it ends, and the account it was
     /// queued under, so a new action can send it at once (`clearPrevious`).
@@ -119,7 +122,10 @@ class PendingPostManager: ObservableObject {
     /// `draftId`, when provided, is the saved draft backing this post. It is deleted only
     /// once the post actually broadcasts (after the countdown) — not at hand-off — so a crash
     /// or cancel during the pending window leaves the user's text recoverable.
-    func startPost(event: NostrEvent, content: String, replyTo: FeedNote?, quoteTo: FeedNote?, nostrService: NostrService, draftId: String? = nil) {
+    /// `targetRelays` (a post from the Relays feed): sent to exactly those
+    /// relays, never `postEvent` (`PostRoute`, `StrictRelayPost`).
+    func startPost(event: NostrEvent, content: String, replyTo: FeedNote?, quoteTo: FeedNote?, nostrService: NostrService,
+                   draftId: String? = nil, targetRelays: [String]? = nil) {
         clearPrevious()
         let type: ActionType = replyTo != nil ? .reply : quoteTo != nil ? .quote : .newPost
         pendingEvent = event
@@ -127,6 +133,7 @@ class PendingPostManager: ObservableObject {
         pendingReplyTo = replyTo
         pendingQuoteTo = quoteTo
         pendingDraftId = draftId
+        pendingTargetRelays = targetRelays
         bannerNoteId = event.id
         actionType = type
         let duration = showBanner()
@@ -139,12 +146,17 @@ class PendingPostManager: ObservableObject {
                 self.pendingEvent = nil
             }
             let confirmationId = self.beginConfirmation(type)
-            nostrService.postEvent(event) { outcome in
-                self.finishConfirmation(confirmationId, outcome: outcome)
-            }
-            // The note is now broadcasting — safe to drop its draft.
-            if let draftId {
-                await DraftService.shared.deleteDraft(id: draftId)
+            switch PostRoute.decide(targetRelays: targetRelays) {
+            case .only(let relays):
+                self.sendOnly(event, to: relays, confirmationId: confirmationId, draftId: draftId, nostrService: nostrService)
+            case .normal:
+                nostrService.postEvent(event) { outcome in
+                    self.finishConfirmation(confirmationId, outcome: outcome)
+                }
+                // The note is now broadcasting — safe to drop its draft.
+                if let draftId {
+                    await DraftService.shared.deleteDraft(id: draftId)
+                }
             }
         }
     }
@@ -288,7 +300,27 @@ class PendingPostManager: ObservableObject {
         bannerNoteId = nil
         let draftId = pendingDraftId
         pendingDraftId = nil
-        editRequest = EditRequest(content: content, replyTo: replyTo, quoteTo: quoteTo, draftId: draftId, media: media)
+        editRequest = EditRequest(content: content, replyTo: replyTo, quoteTo: quoteTo, draftId: draftId, media: media,
+                                  targetRelays: pendingTargetRelays)
+    }
+
+    /// A Relays-feed post: only the picked relays. The draft goes once one
+    /// of them takes it, and the post joins the Relays feed from the event
+    /// that relay accepted; none taking it keeps the draft and says why.
+    private func sendOnly(_ event: NostrEvent, to relays: [String], confirmationId: UUID, draftId: String?,
+                          nostrService: NostrService) {
+        StrictRelayPost.send(event, to: relays, nostrService: nostrService) { result in
+            self.finishConfirmation(confirmationId, outcome: result.accepted ? .accepted : .refused)
+            if result.accepted {
+                RelaysFeedModel.shared.insertPosted(FeedNote(
+                    id: event.id, pubkey: event.pubkey, content: event.content,
+                    createdAt: Date(timeIntervalSince1970: TimeInterval(event.created_at)),
+                    tags: event.tags, kind: event.kind))
+                if let draftId { Task { await DraftService.shared.deleteDraft(id: draftId) } }
+            } else {
+                ErrorNotificationManager.shared.show(result.failureMessage)
+            }
+        }
     }
 
     private func beginConfirmation(_ type: ActionType) -> UUID {

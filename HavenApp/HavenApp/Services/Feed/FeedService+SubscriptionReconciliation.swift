@@ -14,7 +14,7 @@ extension FeedService {
         case .media: return mediaFeedMode == .following
         case .articles: return articlesFeedMode == .following
         case .polls: return pollsFeedMode == .following
-        case .global, .popular, .catchUp, .underrated, .recipes, .marketplace, .live, .music, .hashtags: return false
+        case .global, .popular, .catchUp, .underrated, .recipes, .marketplace, .live, .music, .hashtags, .relays: return false
         }
     }
 
@@ -47,7 +47,7 @@ extension FeedService {
         case .polls: return pollsFeedMode == .following ? followSetFeedAuthors : []
         case .media: return mediaFeedMode == .following ? followSetFeedAuthors : []
         case .discovery: return extendedNetworkPubkeys
-        case .global, .popular, .catchUp, .underrated, .recipes, .marketplace, .live, .music, .hashtags: return []
+        case .global, .popular, .catchUp, .underrated, .recipes, .marketplace, .live, .music, .hashtags, .relays: return []
         }
     }
 
@@ -76,7 +76,7 @@ extension FeedService {
         // no relay feed. Reconciling here opened an author-less kind-1 REQ
         // underneath them, so the hidden note pipeline filled with strangers'
         // posts and a "New Posts" pill appeared over the grid.
-        guard ![.recipes, .marketplace, .live, .music, .hashtags].contains(feedMode) else { return }
+        guard ![.recipes, .marketplace, .live, .music, .hashtags, .relays].contains(feedMode) else { return }
 
         // Author-filtered mode with no follows yet → no valid primary sub. Don't
         // send a dead authors:[] REQ; instead self-heal by (re)fetching contacts

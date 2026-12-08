@@ -169,6 +169,8 @@ extension FeedView {
                             marketplaceGridView
                         } else if feedService.feedMode == .hashtags {
                             hashtagsFeedView
+                        } else if feedService.feedMode == .relays {
+                            relaysFeedView
                         } else if feedService.feedMode == .music {
                             AudioBrowserView()
                         } else if feedService.feedMode == .live {
@@ -551,10 +553,18 @@ extension FeedView {
 
     /// The post button writes what the feed shows: an article in
     /// Articles, a recipe in Recipes, a listing in Marketplace,
-    /// a note everywhere else.
+    /// a note everywhere else. In the Relays feed the note goes only to the
+    /// relays the feed reads (nothing picked yet: the picker opens instead).
     private func openComposer() {
         if let composer = ModeComposer(feedMode: feedService.feedMode) {
             modeComposer = composer
+        } else if feedService.feedMode == .relays {
+            let relays = RelaysFeedStore.shared.selection.selected
+            if relays.isEmpty {
+                RelaysFeedStore.shared.showingPicker = true
+            } else {
+                composeContext = ComposeContext(replyTo: nil, quoteTo: nil, targetRelays: relays)
+            }
         } else {
             composeContext = ComposeContext(replyTo: nil, quoteTo: nil)
         }

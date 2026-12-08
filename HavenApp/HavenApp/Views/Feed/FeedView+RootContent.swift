@@ -116,7 +116,7 @@ extension FeedView {
             }
         }
         .sheet(item: $composeContext) { ctx in
-            ComposeView(onDismiss: { composeContext = nil }, replyTo: ctx.replyTo, quoteTo: ctx.quoteTo, initialContent: ctx.initialContent, restoredDraftId: ctx.draftId, restoredMedia: ctx.media)
+            ComposeView(onDismiss: { composeContext = nil }, replyTo: ctx.replyTo, quoteTo: ctx.quoteTo, initialContent: ctx.initialContent, restoredDraftId: ctx.draftId, restoredMedia: ctx.media, targetRelays: ctx.targetRelays)
                 .environmentObject(nostrService)
                 .environmentObject(configService)
         }
@@ -274,7 +274,7 @@ extension FeedView {
     /// pill, once (PendingPostManager.editRequest).
     func consumeEditRequest() {
         guard let req = pendingManager.editRequest else { return }
-        composeContext = ComposeContext(replyTo: req.replyTo, quoteTo: req.quoteTo, initialContent: req.content, draftId: req.draftId, media: req.media)
+        composeContext = ComposeContext(replyTo: req.replyTo, quoteTo: req.quoteTo, initialContent: req.content, draftId: req.draftId, media: req.media, targetRelays: req.targetRelays)
         pendingManager.editRequest = nil
     }
     #endif

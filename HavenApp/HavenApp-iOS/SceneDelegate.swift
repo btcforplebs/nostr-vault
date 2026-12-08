@@ -109,7 +109,8 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             quoteTo: request.quoteTo,
             initialContent: request.content,
             restoredDraftId: request.draftId,
-            restoredMedia: request.media
+            restoredMedia: request.media,
+            targetRelays: request.targetRelays
         )
         .hashtagLinks()
         .environmentObject(ConfigService.shared)
