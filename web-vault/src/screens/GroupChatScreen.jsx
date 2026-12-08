@@ -184,7 +184,7 @@ export function GroupChatScreen({ ctx, groupKey: key }) {
       </header>
       {line.trouble && <div class="status-line error" role="alert">{line.text}</div>}
       {!inGroup ? <GroupPreview ctx={ctx} groupRef={ref} st={st} g={g} code={inviteCodeOf(location.hash)} /> : <>
-      {!info && !voice && <GroupPresenceStrip st={st} groupRef={ref} active={active} onOpen={peekVoice} load={pk => follows.has(pk)} nameOf={nameOf} />}
+      {!info && !voice && <GroupPresenceStrip st={st} groupRef={ref} active={active} onOpen={peekVoice} trust={{ me: ctx.session.pubkey, follows: ctx.account?.follows ?? [], trusted, blocked, blocksLoaded }} name={name} nameOf={nameOf} />}
       {voice && !info ? <GroupVoiceRoom ctx={ctx} groupRef={ref} name={name} autoJoin={voiceJoin} canSign={g.canSign} onClose={() => setVoice(false)} /> : info ? <GroupInfo ctx={ctx} groupRef={ref} st={st} inGroup={inGroup} canSign={g.canSign} onLeft={() => { leaveVoiceRoomOf(ref); backToMessages() }} /> : <>
         <div class="dm-thread">
           {!rows.length && <p class="empty">{st?.loaded ? "No messages yet" : `Loading ${groupHost(ref)}…`}</p>}
