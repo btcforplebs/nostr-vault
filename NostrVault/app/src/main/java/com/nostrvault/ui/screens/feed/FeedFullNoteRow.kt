@@ -46,12 +46,24 @@ internal fun FeedFullNoteRow(
     showReplyContext: Boolean = true,
     /** No card of its own, for a line opened inside a thread card (see [NoteCard]). */
     suppressCardStyling: Boolean = false,
+    /**
+     * Opened from a line inside a thread card. A muted bare repost then keeps
+     * its hidden line with Show instead of vanishing under the tap.
+     */
+    insideCard: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     // A bare repost is drawn as the note it points at, once that arrives.
     val (shownNote, repostPlaceholder) = rememberBareRepostDisplay(note, viewModel)
-    // A bare repost of a post your mute list hides: no row at all.
-    if (repostPlaceholder == RepostPlaceholder.MUTED) return
+    // A bare repost of a post your mute list hides: no row in a list, the
+    // hidden line in a card (the line was there before the tap).
+    if (repostPlaceholder == RepostPlaceholder.MUTED) {
+        if (insideCard) {
+            val originalId = note.repostedEventId ?: note.id
+            com.nostrvault.ui.components.MutedPostLine(onShow = { onNoteClick(originalId) }, modifier = modifier)
+        }
+        return
+    }
     // The row remembers per note id; the original landing has to start it over.
     key(shownNote.pubkey, shownNote.content) {
         FeedFullNoteRowContent(

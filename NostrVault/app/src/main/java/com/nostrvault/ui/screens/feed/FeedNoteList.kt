@@ -164,6 +164,7 @@ internal fun FeedNoteList(
                             showReplyContext = false,
                             // The thread card draws the one outline.
                             suppressCardStyling = true,
+                            insideCard = true,
                         )
                     },
                 )

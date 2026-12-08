@@ -24,6 +24,10 @@ import com.nostrvault.service.NostrService.Companion.TAG
                 .filter { it.isNotEmpty() }
                 .distinctUntilChanged()
                 .collectLatest { hex ->
+                    // Stamped before the lookup: the lifecycle observer below
+                    // replays ON_START at once on a cold launch, and an empty
+                    // stamp would let that return run a second lookup now.
+                    muteListAskedAt[hex] = System.currentTimeMillis()
                     try {
                         syncMuteList(hex)
                     } catch (e: CancellationException) {
@@ -32,7 +36,6 @@ import com.nostrvault.service.NostrService.Companion.TAG
                         Log.w(TAG, "Mute list sync failed: ${e.message}")
                     }
                     settledMuteLists.update { it + hex }
-                    muteListAskedAt[hex] = System.currentTimeMillis()
                 }
         }
         // A word muted on another device reached this one only at the next
@@ -44,7 +47,7 @@ import com.nostrvault.service.NostrService.Companion.TAG
                 if (hex.isEmpty() || !MuteListRefresh.due(muteListAskedAt[hex], System.currentTimeMillis())) return@collect
                 muteListAskedAt[hex] = System.currentTimeMillis()
                 try {
-                    syncMuteList(hex)
+                    syncMuteList(hex, skipIfOpened = true)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -65,6 +68,13 @@ import com.nostrvault.service.NostrService.Companion.TAG
     /** Returns to the app; the first start is the launch sync above, so the gate skips it. */
     private val muteListReturns = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST)
 
+    /**
+     * Each account's (hex) last applied mute list id whose private part was
+     * opened (or had none). A return that finds the same list skips it, so a
+     * bunker that asks for approval is not asked again for nothing.
+     */
+    private val openedMuteListIds = java.util.concurrent.ConcurrentHashMap<String, String>()
+
     /** When each account's (hex) mute list was last asked for. */
     private val muteListAskedAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
@@ -78,10 +88,12 @@ import com.nostrvault.service.NostrService.Companion.TAG
     }
 
     /** The newest kind 10000 for [hex] from its own relays, the read relays and the profile relays. */
-    internal suspend fun NostrService.syncMuteList(hex: String) {
+    internal suspend fun NostrService.syncMuteList(hex: String, skipIfOpened: Boolean = false) {
         val config = configStore.config.value
         val ask = (relayLists.value[hex].orEmpty() + config.readRelays + PROFILE_RELAYS).distinct()
         val event = lookupNewestReplaceable(10000, hex, ask).event ?: return
+        // Launch and switch always apply; a return skips a list already opened.
+        if (skipIfOpened && openedMuteListIds[hex] == event.id) return
         applyMuteList(hex, event.id, event.tags, event.content, event.createdAt)
     }
 
@@ -104,20 +116,25 @@ import com.nostrvault.service.NostrService.Companion.TAG
         // on a signer for a long time, and muted words in the public tags
         // should not wait with it (§3 E). The private entries already known
         // are kept until it opens.
+        // Both writes check, inside the config update, that no newer list has
+        // been recorded since: a newer list's write must not be undone by
+        // this one landing after it.
+        val stillNewest = { replaceableNewest.mayReplace(key, createdAt, id) }
         if (content.isNotBlank()) {
-            storeMuteEntries(npub, MuteList.publicEntries(tags))
+            storeMuteEntries(npub, MuteList.publicEntries(tags), stillNewest)
         }
         val entries = MuteList.entries(tags, content) { ciphertext, nip04 -> decryptOwnList(hex, ciphertext, nip04) }
-        // A newer list landed while this one was being opened.
-        if (!replaceableNewest.mayReplace(key, createdAt, id)) return
-        storeMuteEntries(npub, entries)
+        if (!stillNewest()) return
+        storeMuteEntries(npub, entries, stillNewest)
+        if (content.isBlank() || entries.private != null) openedMuteListIds[hex] = id
     }
 
     /** [entries] into [npub]'s config; a null private part keeps the private entries already known. */
-    private fun NostrService.storeMuteEntries(npub: String, entries: MuteList.Entries) {
+    private fun NostrService.storeMuteEntries(npub: String, entries: MuteList.Entries, stillNewest: () -> Boolean) {
         val public = entries.public.mapNotNull { hexToNpub(it) }
         val private = entries.private?.mapNotNull { hexToNpub(it) }
         configStore.update { config ->
+            if (!stillNewest()) return@update config
             val isOwner = npub == config.ownerNpub
             config.copy(
                 blockedNpubs = if (isOwner) public else config.blockedNpubs,
