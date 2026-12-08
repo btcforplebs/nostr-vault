@@ -60,8 +60,25 @@ class MessageReactionsTest {
             r("r1", alice, "+", 1), r("r2", bob, "❤️", 2), r("r3", bob, "🔥", 3), r("r4", alice, "👍", 4, target = other),
         )
         val chips = MessageReactions.chips(list, msg, me = alice, display = heart)
-        assertEquals(listOf(ReactionChip("❤️", null, 2, true), ReactionChip("🔥", null, 1, false)), chips)
+        assertEquals(listOf(ReactionChip("❤️", null, 2, true, listOf(alice, bob)), ReactionChip("🔥", null, 1, false, listOf(bob))), chips)
         assertEquals(setOf(msg, other), MessageReactions.chipsByTarget(list, alice, heart).keys)
+    }
+
+    @Test
+    fun `who reacted lists each person once per emoji, you first, then first sent first`() {
+        val carol = "c3".repeat(32)
+        val list = listOf(
+            r("r1", bob, "🔥", 1), r("r2", carol, "🔥", 2), r("r3", alice, "🔥", 3), r("r4", bob, "🔥", 4),
+            r("r5", carol, "👍", 5), r("r6", alice.uppercase(), "👍", 6),
+        )
+        val chips = MessageReactions.chips(list, msg, me = alice)
+        assertEquals(listOf(bob, carol, alice), chips.first { it.content == "🔥" }.reactors)
+        val rows = MessageReactions.reactorRows(chips, me = alice.uppercase())
+        assertEquals(listOf("🔥", "👍"), rows.map { it.first.content })
+        assertEquals(listOf(alice, bob, carol), rows[0].second)
+        assertEquals(listOf(alice, carol), rows[1].second)
+        // Someone else's view: no "You" row moves up.
+        assertEquals(listOf(bob, carol, alice), MessageReactions.reactorRows(chips, me = "d4".repeat(32))[0].second)
     }
 }
 

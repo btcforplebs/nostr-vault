@@ -122,6 +122,9 @@ class DMThreadViewModel @Inject constructor(
         }
     }
 
+    /** Loads names and pictures not yet known (the who-reacted sheet). */
+    fun fetchProfiles(pubkeys: List<String>) = nostrService.fetchMissingProfiles(pubkeys)
+
     /** Full profile map, for resolving nostr: mentions inside message bodies. */
     val profiles: StateFlow<Map<String, FeedProfile>> = nostrService.profiles
 
@@ -594,6 +597,8 @@ fun DMThreadScreen(
                                 if (i >= 0) scope.launch { listState.animateScrollToItem(i) }
                             },
                             onReply = if (DMReplyQuote.canReply(message)) { { viewModel.replyingTo.value = message } } else null,
+                            me = viewModel.myPubkey,
+                            onNeedProfiles = { viewModel.fetchProfiles(it) },
                         )
                     }
                 }
