@@ -147,6 +147,26 @@ def keycodes_of(*keyvals):
     return codes
 
 
+ZOOM_FILE = os.path.join(GLib.get_user_config_dir(), "nostr-vault-desktop", "zoom")  # the window's zoom, e.g. 1.2
+
+
+def read_zoom():
+    try:
+        with open(ZOOM_FILE, encoding="utf-8") as f:
+            return min(3.0, max(0.5, float(f.read().strip())))
+    except (OSError, ValueError):
+        return 1.0
+
+
+def write_zoom(level):
+    try:
+        os.makedirs(os.path.dirname(ZOOM_FILE), exist_ok=True)
+        with open(ZOOM_FILE, "w", encoding="utf-8") as f:
+            f.write(f"{level}\n")
+    except OSError as e:
+        log(f"could not save the zoom level: {e}")
+
+
 def read_env(path=ENV_FILE):
     """vault.env as a dict (KEY=value lines; it holds an npub and paths, no secrets)."""
     out = {}
@@ -281,6 +301,9 @@ class App(Gtk.Application):
             ("devices", ["<Primary>3"], lambda *_: self.show("devices")),
             ("settings", ["<Primary>comma"], lambda *_: self.show("settings")),
             ("reload", ["<Primary>r", "F5"], lambda *_: self.reload()),
+            ("zoom-in", ["<Primary>equal", "<Primary>plus", "<Primary>KP_Add"], lambda *_: self.zoom(1)),
+            ("zoom-out", ["<Primary>minus", "<Primary>KP_Subtract"], lambda *_: self.zoom(-1)),
+            ("zoom-reset", ["<Primary>0", "<Primary>KP_0"], lambda *_: self.zoom(0)),
             ("close", ["<Primary>w"], lambda *_: self.close_window()),
             ("quit", ["<Primary>q"], lambda *_: self.quit()),
         ):
@@ -486,6 +509,9 @@ class App(Gtk.Application):
         if hasattr(s, "set_enable_webrtc"):
             s.set_enable_webrtc(True)
         view.set_background_color(Gdk.RGBA(0, 0, 0, 1))
+        view.set_zoom_level(read_zoom())
+        view.add_events(Gdk.EventMask.SCROLL_MASK | Gdk.EventMask.SMOOTH_SCROLL_MASK)
+        view.connect("scroll-event", self.on_zoom_scroll)
         view.connect("decide-policy", self.on_policy)
         view.connect("permission-request", self.on_permission)
         view.connect("create", self.on_create)
@@ -632,6 +658,24 @@ class App(Gtk.Application):
             self.reopen()
         elif self.view is not None:
             self.view.reload()
+
+    def zoom(self, step):
+        """Ctrl+= / Ctrl+- / Ctrl+0 and Ctrl+scroll: 50% to 300% in 10% steps, kept for the next start."""
+        if self.view is not None:
+            level = 1.0 if step == 0 else min(3.0, max(0.5, round(self.view.get_zoom_level() + step / 10, 1)))
+            self.view.set_zoom_level(level)
+            write_zoom(level)
+
+    def on_zoom_scroll(self, _view, event):
+        if not event.state & Gdk.ModifierType.CONTROL_MASK:
+            return False
+        ok, _dx, dy = event.get_scroll_deltas()  # touchpads: smooth deltas, one step per whole notch's worth
+        self.zoom_acc = (getattr(self, "zoom_acc", 0.0) + dy) if ok else \
+            {Gdk.ScrollDirection.UP: -1.0, Gdk.ScrollDirection.DOWN: 1.0}.get(event.direction, 0.0)
+        while abs(self.zoom_acc) >= 1:
+            self.zoom(-1 if self.zoom_acc > 0 else 1)
+            self.zoom_acc -= 1 if self.zoom_acc > 0 else -1
+        return True
 
     def origin(self):
         return f"http://127.0.0.1:{vault_port(self.env)}"
