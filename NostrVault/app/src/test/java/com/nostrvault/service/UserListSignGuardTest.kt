@@ -102,7 +102,8 @@ class UserListSignGuardTest {
                 // Restore or merge of list versions the vault kept (ListVersionSave): only on a tap,
                 // after a fresh editBase, the undo copy in the vault, and the person seeing the change.
                 "com/nostrvault/service/ListBackupService.kt" to setOf("kind"),
-                "com/nostrvault/service/LiveChatService.kt" to setOf("CHAT_KIND"),
+                // Live reactions (§5b): LiveReactions.KIND is the constant 7, a reaction, never a list.
+                "com/nostrvault/service/LiveChatService.kt" to setOf("CHAT_KIND", "LiveReactions.KIND"),
                 "com/nostrvault/service/MediaPostQueue.kt" to setOf("kind"),
                 "com/nostrvault/service/NIP17Service.kt" to setOf("sealEventJson"),
                 "com/nostrvault/service/NostrService.kt" to setOf("kind"),

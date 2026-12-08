@@ -8,6 +8,13 @@ import androidx.core.content.ContextCompat
 import com.nostrvault.BuildConfig
 import com.nostrvault.data.local.ConfigStore
 import com.nostrvault.data.model.groups.GroupRef
+import com.nostrvault.data.model.ReactionBurst
+import com.nostrvault.data.model.groups.RoomReactions
+import io.livekit.android.room.track.DataPublishReliability
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import com.nostrvault.data.model.groups.GroupVoice
 import com.nostrvault.service.NostrService
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -83,6 +90,9 @@ class GroupVoiceService @Inject constructor(
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val _reactions = MutableSharedFlow<ReactionBurst.Arrival>(extraBufferCapacity = 64, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    /** Emoji reactions from the others in the room ([RoomReactions]); the room screen bursts them. */
+    val reactions: SharedFlow<ReactionBurst.Arrival> = _reactions.asSharedFlow()
     private val _state = MutableStateFlow<State>(State.Idle)
     val state: StateFlow<State> = _state.asStateFlow()
 
@@ -219,11 +229,34 @@ class GroupVoiceService @Inject constructor(
                 subscribeAudio(r)
                 _state.value = s.copy(people = people(r), speakingOrder = speakingOrder(r))
             }
+            is RoomEvent.DataReceived -> {
+                // The sender is the packet's relay-signed LiveKit identity, never the payload.
+                val pk = event.participant?.identity?.value?.let(GroupVoice::pubkeyFromIdentity) ?: return
+                val emoji = RoomReactions.decode(event.data, event.topic) ?: return
+                _reactions.tryEmit(ReactionBurst.Arrival(java.util.UUID.randomUUID().toString(), pk, emoji, System.currentTimeMillis()))
+            }
             is RoomEvent.TrackUnpublished, is RoomEvent.TrackSubscribed,
             is RoomEvent.TrackUnsubscribed,
             -> _state.value = s.copy(people = people(r), speakingOrder = speakingOrder(r))
             else -> Unit
         }
+    }
+
+    /**
+     * Sends [emoji] to everyone in the room now, as a LiveKit data message
+     * (nothing stored). Only a member who may talk can send; a listen-only
+     * pass can't publish data either. -> false when it didn't go.
+     */
+    fun react(emoji: String): Boolean {
+        val s = _state.value as? State.InRoom ?: return false
+        val r = room ?: return false
+        if (!s.canPublish) return false
+        val bytes = RoomReactions.encode(emoji) ?: return false
+        scope.launch {
+            runCatching { r.localParticipant.publishData(bytes, DataPublishReliability.RELIABLE, RoomReactions.TOPIC) }
+                .onFailure { log("reaction send failed: ${it.message}") }
+        }
+        return true
     }
 
     /** Subscribes to every remote microphone track not subscribed yet; video and data are never pulled. */

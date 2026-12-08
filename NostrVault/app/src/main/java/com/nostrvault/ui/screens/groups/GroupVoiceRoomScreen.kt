@@ -99,6 +99,7 @@ fun GroupVoiceRoomScreen(
     val own by webFold.own.collectAsState()
     val groupPicture = groupStates[ref]?.info?.pictureUrl
     fun showsFace(p: GroupVoiceService.Person) = p.isMe || (p.pubkey != null && GroupVoiceSpeakerPick.showsFace(p.pubkey, trusted, blocked, own))
+    val reactions = rememberRoomReactions(ref, viewModel, webFold)
     LaunchedEffect(people.mapNotNull { it.pubkey }) { viewModel.fetchProfiles(people.mapNotNull { it.pubkey }) }
 
     Scaffold(
@@ -136,13 +137,17 @@ fun GroupVoiceRoomScreen(
                     if (inRoom.reconnecting) Notice("Reconnecting…", SecondaryText)
                     if (!inRoom.canPublish) Notice("Listening only: the relay lets members talk.", SecondaryText)
                     if (inRoom.noMicPermission) Notice("Allow the microphone to talk.", ErrorRed)
-                    LazyVerticalGrid(
-                        columns = GridCells.Adaptive(96.dp),
-                        modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp),
-                    ) {
-                        items(people, key = { it.identity }) { p -> PersonTile(p, viewModel.name(p, profiles), profiles, showsFace(p), groupPicture, onProfileClick) }
+                    Box(Modifier.weight(1f).fillMaxWidth()) {
+                        LazyVerticalGrid(
+                            columns = GridCells.Adaptive(96.dp),
+                            modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(16.dp),
+                        ) {
+                            items(people, key = { it.identity }) { p -> PersonTile(p, viewModel.name(p, profiles), profiles, showsFace(p), groupPicture, onProfileClick) }
+                        }
+                        RoomReactionOverlay(reactions, profiles, webFold, Modifier.align(Alignment.BottomEnd))
                     }
+                    RoomReactionBar(inRoom, reactions, viewModel)
                     Text(
                         "The relay's voice server can hear the audio.",
                         color = SecondaryText, fontSize = 11.sp, textAlign = TextAlign.Center,

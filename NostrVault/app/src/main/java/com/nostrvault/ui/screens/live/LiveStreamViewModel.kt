@@ -120,6 +120,17 @@ class LiveStreamViewModel @Inject constructor(
 
     val messages: StateFlow<List<LiveChatService.ChatEntry>> = liveChatService.messages
 
+    /** The stream's emoji reactions as they arrive (kind 7, LiveReactions); the screen bursts them. */
+    val reactions = liveChatService.reactions
+
+    /** Sends [emoji] as a kind 7 on the stream; [onSigned] gets its id at once, to show it before the relays echo it. */
+    fun react(stream: LiveStream, emoji: String, onSigned: (String) -> Unit) {
+        viewModelScope.launch {
+            val id = liveChatService.react(stream, emoji)
+            if (id != null) onSigned(id) else _status.value = "Could not send the reaction"
+        }
+    }
+
     /** Media for the chat's Blossom picker, the same list the composer shows. */
     suspend fun loadBlossomMedia(): List<BlossomMediaItem> = blossomPickerMedia.load()
     val profiles: StateFlow<Map<String, FeedProfile>> = nostrService.profiles

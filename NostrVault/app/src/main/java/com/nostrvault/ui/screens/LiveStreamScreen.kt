@@ -349,6 +349,8 @@ fun LiveStreamScreen(
             return@Scaffold
         }
 
+        val reactions = com.nostrvault.ui.screens.live.rememberLiveReactions(stream, viewModel)
+        var reactionBar by rememberSaveable(stream.address) { mutableStateOf(false) }
         Column(modifier = Modifier.padding(padding)) {
             Box {
                 AndroidView(
@@ -389,6 +391,7 @@ fun LiveStreamScreen(
                         )
                     }
                 }
+                com.nostrvault.ui.screens.live.LiveReactionOverlay(stream, reactions, viewModel, Modifier.matchParentSize().padding(top = 48.dp))
                 LivePlayerBadge(Modifier.align(Alignment.TopStart).padding(start = 58.dp, top = 18.dp))
                 Row(modifier = Modifier.align(Alignment.TopEnd)) {
                 // Picture-in-picture: the stream floats over other screens and apps.
@@ -551,6 +554,7 @@ fun LiveStreamScreen(
                     },
             )
 
+            if (reactionBar) com.nostrvault.ui.screens.live.LiveReactionBar(stream, reactions, viewModel)
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
@@ -579,6 +583,7 @@ fun LiveStreamScreen(
                     onError = { viewModel.showStatus(it) },
                     loadVaultItems = viewModel::loadBlossomMedia,
                 )
+                com.nostrvault.ui.screens.live.LiveReactionButton(reactionBar) { reactionBar = !reactionBar }
                 OutlinedTextField(
                     value = chatInput,
                     onValueChange = { chatInput = it },
