@@ -35,6 +35,7 @@ const { HiddenPost, hiddenText, repostHiddenText } = await import("../src/compon
 const { FeedThreadCard } = await import("../src/components/FeedThreadCard.jsx")
 const { FeedRows } = await import("../src/components/FeedRows.jsx")
 const { ParentPreview } = await import("../src/components/ParentPreview.jsx")
+const { NoteCard } = await import("../src/components/NoteCard.jsx")
 const { QuotedNote } = await import("../src/components/QuotedNote.jsx")
 const { CondensedNote } = await import("../src/components/CondensedNote.jsx")
 const { fetchQuote } = await import("../src/net/quotes.js")
@@ -103,15 +104,21 @@ test("thread card: a muted root is a 'Post hidden' line with Show, and its repli
   assert.deepEqual(lines, [reply.id], "the root's text isn't drawn; the reply is")
 })
 
-test("thread card: a blocked person's root gets no line at all, and Open thread goes to the reply", () => {
-  const reply = replyTo(fromBad)
-  const [thread] = buildThreads([fromBad, reply])
+test("thread card: a blocked person's root gets no line, its direct replies go with it, and Open thread goes to what's left", () => {
+  const direct = replyTo(fromBad)
+  const deeper = note(fk, "an answer to the follow", [["e", fromBad.id, "", "root"], ["e", direct.id, "", "reply"]], 1200)
+  const [thread] = buildThreads([fromBad, direct, deeper])
   const card = FeedThreadCard({ thread, rootHidden: "blocked", openId: null, setOpenId: () => {} })
   assert.equal(find(card, HiddenPost).length, 0)
   assert.equal(find(card, where(n => n.props?.class?.includes?.("thread-missing"))).length, 0, "no 'Loading the start…' either")
-  assert.deepEqual(find(card, CondensedNote).map(n => n.props.event.id), [reply.id])
+  assert.deepEqual(find(card, CondensedNote).map(n => n.props.event.id), [deeper.id], "a reply to the blocked root is hidden as the feed hides one")
   const [link] = find(card, where(n => n.props?.class === "thread-open-link"))
-  assert.equal(link.props.href, `#/thread/${reply.id}`)
+  assert.equal(link.props.href, `#/thread/${deeper.id}`)
+  // Only direct replies: nothing is left, so no card at all.
+  const [only] = buildThreads([fromBad, direct])
+  assert.equal(FeedThreadCard({ thread: only, rootHidden: "blocked", openId: null, setOpenId: () => {} }), null)
+  // A muted root keeps its direct replies (they are a follow's own words).
+  assert.equal(find(FeedThreadCard({ thread: only, rootHidden: "word", openId: null, setOpenId: () => {} }), CondensedNote).length, 1)
 })
 
 test("thread card: a root nothing hides draws as before", () => {
@@ -163,6 +170,15 @@ test("a reply's parent preview and a quote card hide a muted note, worded for th
   assert.equal(qb?.props.why, "blocked")
 })
 
+test("a reply whose fetched parent is a blocked person's isn't drawn at all; a muted parent's reply still is", async () => {
+  await useList([["word", "scruples"], ["p", BAD]])
+  for (const ev of [muted, fromBad]) await fetchQuote({ type: "note", id: ev.id, relays: [] }, { save: false, query: async () => [ev] })
+  const gate = event => { const el = NoteCard({ event, showParent: true }); return el.type.name === "ParentNotBlocked" ? el.type(el.props) : el }
+  assert.equal(gate(replyTo(fromBad)), null, "no 'Post from someone you blocked' line naming who it answers")
+  assert.notEqual(gate(replyTo(muted)), null)
+  assert.notEqual(NoteCard({ event: replyTo(fromBad) }), null, "not asked to show the parent: unchanged")
+})
+
 test("public words apply before the private part opens; the private part's entries join when it does", async () => {
   resetBlocks()
   let open
@@ -194,6 +210,48 @@ test("a newer list keeps the private entries in force until its own private part
   open(JSON.stringify([["word", "secret2"]]))
   await done
   assert.deepEqual([...getBlocks().blocked.words].sort(), ["new", "secret2"])
+})
+
+test("a private part that won't open keeps the private entries already in force, and says so", async () => {
+  resetBlocks()
+  const vault = fakeVault([listOf([["word", "old"]], "c1", 100)])
+  const s = { pubkey: ME, method: "local" }
+  await loadBlocks({ vault, session: s }, [], { opener: { decrypt: async () => JSON.stringify([["word", "secret"]]) } })
+  const newer = listOf([["word", "new"]], "c2", 200)
+  await recheckBlocks({ vault, session: s }, ["wss://relay.example"], { opener: { decrypt: async () => { throw new Error("the bunker didn't answer") } }, query: async () => [newer], now: () => Date.now() + RECHECK_MS })
+  const b = getBlocks()
+  assert.equal(b.eventId, newer.id)
+  assert.deepEqual([...b.blocked.words].sort(), ["new", "secret"], "secret doesn't show again after a timeout")
+  assert.equal(b.privateNote, "the bunker didn't answer")
+  assert.equal(b.privateKept, true)
+  assert.match(blocks.privateStatus(b), /couldn't be opened \(the bunker didn't answer\)/)
+})
+
+test("a late decrypt of a list that lost the same-second tie doesn't replace the winner", async () => {
+  resetBlocks()
+  const s = { pubkey: ME, method: "local" }
+  const [x, y] = [listOf([["word", "x"]], "cx", 300), listOf([["word", "y"]], "cy", 300)].sort((p, q) => (p.id < q.id ? -1 : 1))
+  // y (the higher id) is opened slowly; x (the tie's winner, newestBlockList) lands meanwhile.
+  let open
+  const slow = loadBlocks({ vault: fakeVault([y]), session: s }, [], { opener: { decrypt: () => new Promise(r => { open = r }) } })
+  for (let i = 0; i < 20 && !open; i++) await new Promise(r => setImmediate(r))
+  assert.equal(blocks.privateStatus(getBlocks()), "Opening the private part of your newest list. These are the entries from before it.")
+  await blocks.showBlockList({ session: s, signer: { crypto: { decrypt: async () => "[]", decrypt04: async () => "[]" } } }, x)
+  assert.equal(getBlocks().eventId, x.id)
+  open("[]")
+  await slow
+  assert.equal(getBlocks().eventId, x.id, "the winner stays")
+  assert.deepEqual(getBlocks().blocked.words, ["x"])
+})
+
+test("signing out stops the tab-return check", async () => {
+  resetBlocks()
+  const vault = fakeVault([listOf([["word", "one"]], "", 100)])
+  const s = { pubkey: ME, method: "readonly" }
+  await loadBlocks({ vault, session: s }, [], { opener: { reason: "test" } })
+  blocks.stopBlocks()
+  assert.equal(recheckBlocks({ vault, session: s }, ["wss://relay.example"], { opener: { reason: "test" }, query: async () => [], now: () => Date.now() + 10 * RECHECK_MS }), null)
+  assert.match(readFileSync(new URL("../main.jsx", import.meta.url), "utf8"), /logging = false\n\s+stopBlocks\(\)/, "signOut stops it before the wipe")
 })
 
 test("coming back to the tab asks for the list again, at most once per RECHECK_MS, never offline or for another account", async () => {

@@ -19,6 +19,7 @@ import { resetEverything } from "./src/net/reset-all.js"
 import { putProfile } from "./src/net/profiles.js"
 import { forgetAnswers } from "./src/net/search.js"
 import { setActionContext } from "./src/net/actions.js"
+import { stopBlocks } from "./src/net/blocks.js"
 import { setRelayAuth } from "./src/net/relay-auth.js"
 import { startGroups } from "./src/net/groups.js"
 import { setQuoteSource } from "./src/net/quotes.js"
@@ -296,6 +297,7 @@ function App() {
     const all = opts?.all === true
     setLeaving({ busy: true, all })
     logging = false
+    stopBlocks() // coming back to the tab mustn't read into the vault being wiped or ask the revoked bunker to decrypt
     let revoked = null
     try {
       // A bunker is asked to drop this browser's grant; null means there was no grant to drop (extension).

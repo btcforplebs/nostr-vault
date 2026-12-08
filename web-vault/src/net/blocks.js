@@ -109,7 +109,7 @@ export async function refreshBlockList(vault, pubkey, relays, { query = (r, f, o
 }
 
 // What the screens read. One list per signed-in account; a new account starts empty.
-const empty = pubkey => ({ pubkey, blocked: muteSet(), publicBlocked: new Set(), privateBlocked: new Set(), privateTags: [], publicWords: [], privateWords: [], privateNote: "", privatePending: false, eventId: null, publicEntries: 0 })
+const empty = pubkey => ({ pubkey, blocked: muteSet(), publicBlocked: new Set(), privateBlocked: new Set(), privateTags: [], publicWords: [], privateWords: [], privateNote: "", privateKept: false, privatePending: false, eventId: null, publicEntries: 0 })
 let state = empty(null)
 let loading = null
 let asked = new Set() // relays already asked for this account's list
@@ -121,6 +121,9 @@ export const getBlocks = () => state
 /** Forget the loaded list, so the next loadBlocks reads it again (tests; a new account resets on its own). */
 export function resetBlocks() { state = empty(null); loading = null; asked = new Set(); checkedAt = 0; last = null; for (const cb of listeners) cb() }
 export function onBlocks(cb) { listeners.add(cb); return () => listeners.delete(cb) }
+/** Stop asking for the list when the tab comes back (sign-out: the vault is being wiped and the bunker revoked). The
+ *  list on screen stays until the page reloads. */
+export function stopBlocks() { last = null; checkedAt = Infinity }
 
 // The same list is read again only when its private part couldn't be opened last time (a bunker that hadn't
 // connected yet, an extension that was locked): this try may open it. The public part applies at once, before the
@@ -128,21 +131,36 @@ export function onBlocks(cb) { listeners.add(cb); return () => listeners.delete(
 // force stay, so nothing muted privately shows in between (muted-words check 12-07 §3E).
 async function apply(pubkey, ev, opener) {
   if (!ev || (ev.id === state.eventId && !state.privateNote)) return
-  if (state.eventId && ev.id !== state.eventId && ev.created_at < (state.created_at ?? 0)) return // never go back to an older list
+  if (superseded(ev)) return // never go back to an older list
   const hasPrivate = typeof ev.content === "string" && !!ev.content.trim()
-  if (hasPrivate && opener?.decrypt && ev.id !== state.eventId) {
-    const keep = state.pubkey === pubkey ? { pubkeys: [...state.privateBlocked], tags: state.privateTags ?? [], note: "" } : { pubkeys: [], tags: [], note: "" }
-    show(pubkey, ev, keep, true)
-  }
-  const priv = await privateBlocks(ev, opener)
+  // The private entries in force now (this account's), kept while the new private part is opened and if it won't open.
+  const keep = hasPrivate && opener?.decrypt && state.pubkey === pubkey ? { pubkeys: [...state.privateBlocked], tags: state.privateTags ?? [] } : null
+  if (hasPrivate && opener?.decrypt) show(pubkey, ev, { ...(keep ?? { pubkeys: [], tags: [] }), note: "" }, true)
+  let priv = await privateBlocks(ev, opener)
   if (state.pubkey !== pubkey) return // signed out or switched while decrypting
-  if (state.eventId && ev.id !== state.eventId && ev.created_at < (state.created_at ?? 0)) return // a newer list landed meanwhile
+  if (superseded(ev)) return // a newer list landed meanwhile
+  // It didn't open (a bunker that timed out): the private entries already in force stay, with the note saying why, so
+  // nothing muted privately shows again. A private part with nothing kept stays empty, as before.
+  if (priv.note && keep && (keep.pubkeys.length || keep.tags.length)) priv = { ...keep, note: priv.note, kept: true }
   show(pubkey, ev, priv, false)
 }
 
+// True when `ev` isn't the list in force and loses to it: older, or the same second with the higher id
+// (newestBlockList's tie rule), so two lists signed in one second land the same way whichever order they arrive in.
+const superseded = ev => !!state.eventId && ev.id !== state.eventId &&
+  (ev.created_at < (state.created_at ?? 0) || (ev.created_at === state.created_at && ev.id > state.eventId))
+
 function show(pubkey, ev, priv, pending) {
-  state = { pubkey, blocked: muteSet([...pTags(ev.tags), ...priv.pubkeys], [...(ev.tags ?? []), ...priv.tags]), publicBlocked: new Set(pTags(ev.tags)), privateBlocked: new Set(priv.pubkeys), privateTags: priv.tags, publicWords: muteEntries(ev.tags).words, privateWords: muteEntries(priv.tags).words, privateNote: priv.note, privatePending: pending, eventId: ev.id, created_at: ev.created_at, publicEntries: entryCount(ev.tags) }
+  state = { pubkey, blocked: muteSet([...pTags(ev.tags), ...priv.pubkeys], [...(ev.tags ?? []), ...priv.tags]), publicBlocked: new Set(pTags(ev.tags)), privateBlocked: new Set(priv.pubkeys), privateTags: priv.tags, publicWords: muteEntries(ev.tags).words, privateWords: muteEntries(priv.tags).words, privateNote: priv.note, privateKept: !!priv.kept, privatePending: pending, eventId: ev.id, created_at: ev.created_at, publicEntries: entryCount(ev.tags) }
   for (const cb of listeners) cb()
+}
+
+/** A line for the Private sections (Blocked, Muted Words) while the entries shown aren't the newest list's own: its
+ *  private part is still being opened, or didn't open and the earlier entries stayed. "" otherwise. */
+export function privateStatus({ privatePending, privateKept, privateNote } = {}) {
+  if (privatePending) return "Opening the private part of your newest list. These are the entries from before it."
+  if (privateKept) return `The private part of your newest list couldn't be opened (${privateNote}). These are the entries from before it.`
+  return ""
 }
 
 /**

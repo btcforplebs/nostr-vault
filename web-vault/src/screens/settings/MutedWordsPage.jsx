@@ -4,6 +4,7 @@
 // (setMutedWord throws), the same as a private block. Clean mode's switch (CleanModeSwitch) is at the foot.
 import { useState } from "preact/hooks"
 import { useBlocks } from "../../components/useBlocks.js"
+import { privateStatus } from "../../net/blocks.js"
 import { CleanModeSwitch } from "../../components/CleanModeSwitch.jsx"
 import { MUTED_WORD_MAX, mutedWordKey, mutedWordProblem, mutedWordSections, setMutedWord } from "../../net/muted-words.js"
 
@@ -56,13 +57,13 @@ export function MutedWordsPage({ ctx }) {
         empty="No public muted words." note="Anyone can see these in your mute list." />
       <WordSection title="Private" words={privateWords} busy={busy} onRemove={remove}
         empty={blocks.privateNote ? `Private words aren't shown: ${blocks.privateNote}.` : "No private muted words."}
-        note="Only you can see these. They are encrypted in your mute list." />
+        note="Only you can see these. They are encrypted in your mute list." status={privateWords.length ? privateStatus(blocks) : ""} />
       <CleanModeSwitch />
     </>
   )
 }
 
-function WordSection({ title, words, busy, onRemove, empty, note }) {
+function WordSection({ title, words, busy, onRemove, empty, note, status = "" }) {
   return (
     <section class="settings-group">
       <div class="section-label">{title}</div>
@@ -78,6 +79,7 @@ function WordSection({ title, words, busy, onRemove, empty, note }) {
           ))}
         </ul>
       ) : <p class="empty blocked-empty">{empty}</p>}
+      {status && <p class="settings-note muted small" role="status">{status}</p>}
       <p class="settings-note muted small">{note}</p>
     </section>
   )

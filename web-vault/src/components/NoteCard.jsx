@@ -18,7 +18,7 @@ import { rememberNote } from "../desktop/noteIndex.js"
 import { replyToPubkey, repostInner, repostedId, threadRefs } from "../net/thread.js"
 import { parentHintRelays, parentRefs } from "../net/parent-hints.js"
 import { Badges } from "./Badges.jsx"
-import { ParentPreview } from "./ParentPreview.jsx"
+import { ParentPreview, parentQuote } from "./ParentPreview.jsx"
 import { KindBody, hasKindBody } from "./FeedKinds.jsx"
 import { SnoBody } from "./SnoObject.jsx"
 import { SNO_KIND } from "../readers/sno.js"
@@ -45,7 +45,17 @@ export function AuthorName({ pubkey }) {
  *  (the feeds), everything loads as before. */
 export function NoteCard({ event, memoryOnly = false, showParent = false, footer = null, trusted }) {
   const outside = useOutside()
-  return <Undeleted ids={gateIds(event)}>{card(event, memoryOnly, showParent, footer, trusted, outside)}</Undeleted>
+  const body = <Undeleted ids={gateIds(event)}>{card(event, memoryOnly, showParent, footer, trusted, outside)}</Undeleted>
+  const parent = showParent ? threadRefs(event).parent : null
+  return parent ? <ParentNotBlocked event={event} parent={parent} memoryOnly={memoryOnly}>{body}</ParentNotBlocked> : body
+}
+
+/** Its children, unless the parent drawn above a reply (ParentPreview, the same fetch) is a blocked person's: then the
+ *  reply goes too, as the feed's filter drops a reply to a blocked person once it knows the parent's author
+ *  (blocks.js visibleNotes). The parent is fetched for the card, so only this sees who wrote it. */
+function ParentNotBlocked({ event, parent, memoryOnly, children }) {
+  const ev = useQuote(parentQuote(parent, parentHintRelays(event, parent), parentRefs([event], [parent]).authors[0]), memoryOnly)
+  return hiddenWhy(ev, useBlocked()) === "blocked" ? null : children
 }
 
 /** Its children, until this account deletes one of `ids` (a post, or the note a repost carries): then nothing, at

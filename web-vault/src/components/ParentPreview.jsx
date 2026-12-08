@@ -19,8 +19,11 @@ import { fetchQuote, forgetQuote, quoteSource } from "../net/quotes.js"
 
 export const PARENT_TIMEOUT_MS = 12_000
 
+/** The quote request for a reply's parent; author: their write relays on a miss (quotes.js). */
+export const parentQuote = (id, relays = [], author) => ({ type: "note", id, relays, ...(author ? { author } : {}) })
+
 export function ParentPreview({ id, relays = [], author, memoryOnly = false, trusted }) {
-  const q = { type: "note", id, relays, ...(author ? { author } : {}) } // author: their write relays on a miss (quotes.js)
+  const q = parentQuote(id, relays, author)
   const ev = useQuote(q, memoryOnly)
   const [late, setLate] = useState(false)
   const [tries, setTries] = useState(0)

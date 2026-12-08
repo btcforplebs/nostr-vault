@@ -10,19 +10,23 @@ import { useState } from "preact/hooks"
 import { CondensedNote } from "./CondensedNote.jsx"
 import { NoteCard } from "./NoteCard.jsx"
 import { COLLAPSED_REPLIES, latestReplies, repliesOf } from "../net/feed-layout.js"
-import { repostInner } from "../net/thread.js"
+import { repostInner, threadRefs } from "../net/thread.js"
 import { lineLimit } from "../net/line-limits.js"
 import { HiddenPost, useHidden } from "./HiddenPost.jsx"
 
 // `lines`: the root's lines (Settings › Feed Text, Threaded View, 5 by default); a reply shows one fewer.
-export function FeedThreadCard({ thread, lines = lineLimit("threaded"), openId, setOpenId, rootUnavailable = false, rootHidden = null, memoryOnly = false }) {
+export function FeedThreadCard({ thread: whole, lines = lineLimit("threaded"), openId, setOpenId, rootUnavailable = false, rootHidden = null, memoryOnly = false }) {
   const [unfolded, setUnfolded] = useState(false)
+  // A blocked person's root takes its direct replies with it, as the feed's own filter does once it knows who wrote
+  // the parent (blocks.js visibleNotes); a root fetched for the card is known only here.
+  const thread = rootHidden === "blocked" ? { ...whole, entries: whole.entries.filter(e => threadRefs(e.note).parent !== whole.rootId) } : whole
   const [rootWhy, show] = useHidden(rootHidden)
   const root = rootWhy ? null : thread.root
   const all = repliesOf(thread)
   const shown = unfolded ? all : latestReplies(thread, COLLAPSED_REPLIES)
   const hidden = all.length - shown.length
   const anchor = (rootHidden === "blocked" ? null : thread.root) ?? all[0]?.note
+  if (rootHidden === "blocked" && !all.length) return null
   const line = (note, depth) => openId && openId === shownId(note)
     ? <OpenNote key={note.id} note={note} depth={depth} memoryOnly={memoryOnly} />
     : <CondensedNote key={note.id} event={note} depth={depth} lines={depth ? Math.max(1, lines - 1) : lines}
