@@ -136,3 +136,17 @@ test("socket: close() mid-handshake (nostr-tools' connect timeout) doesn't throw
   await new Promise(r => setTimeout(r, 50))
   assert.equal(uncaught, null)
 })
+
+test("socket: a relay can't hand the server a message bigger than MAX_PAYLOAD", async t => {
+  const { MAX_PAYLOAD } = await import("../thread-page/pinned-socket.js")
+  const server = http.createServer()
+  const wss = new WebSocketServer({ server })
+  wss.on("connection", ws => ws.send("x".repeat(MAX_PAYLOAD + 1)))
+  await new Promise(r => server.listen(0, "127.0.0.1", r))
+  t.after(() => { wss.close(); server.closeAllConnections(); server.close() })
+  pinAddresses("big.rebind.test", [{ address: "127.0.0.1", family: 4 }])
+  const Sock = pinnedWebSocket({ lookup: rebinding(["93.184.216.34"]).lookup })
+  const ws = new Sock(`ws://big.rebind.test:${server.address().port}`)
+  const got = await new Promise(res => { ws.onmessage = () => res("message"); ws.onclose = e => res(`close ${e.code}`) })
+  assert.match(got, /^close/, "dropped as too big (ws closes the socket), never delivered")
+})

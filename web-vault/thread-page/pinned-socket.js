@@ -7,6 +7,9 @@ import { lookup as dnsLookup } from "node:dns/promises"
 import WebSocket from "ws"
 import { checkedAddresses, isPrivateAddress } from "./relay-gate.js"
 
+/** The biggest message a relay may send the page server (ws allows 100 MiB). A page read is events of a few KB. */
+export const MAX_PAYLOAD = 1 << 20
+
 /** A net.connect `lookup` that only ever hands back checked addresses. Answers both shapes net asks for: with
  *  `{ all: true }` (Happy Eyeballs, Node's default) a list, else one address. A refused name is an error. */
 export function guardedLookup({ known = [], lookup = dnsLookup } = {}) {
@@ -33,7 +36,7 @@ export function pinnedWebSocket({ known = [], lookup = dnsLookup, Base = WebSock
     constructor(url, protocols) {
       const host = new URL(String(url)).hostname.replace(/^\[|\]$/g, "")
       if (isIP(host) && isPrivateAddress(host)) throw new Error(`refused: ${host} is a private address`)
-      super(url, protocols, { lookup: guarded, followRedirects: false, maxRedirects: 0 })
+      super(url, protocols, { lookup: guarded, followRedirects: false, maxRedirects: 0, maxPayload: MAX_PAYLOAD })
       // ws throws an "error" no one listens for (and the process dies) when close() lands mid-handshake, which
       // nostr-tools does to a relay that is slow to connect. Its own onerror still hears every error.
       this.on("error", () => {})
