@@ -10,15 +10,19 @@ final class TrustedWebMemo: @unchecked Sendable {
     private var last: (saved: Set<String>, follows: [String], scope: AccountWebScope?, generation: Int, web: Set<String>)?
     /// The relay's links file and depth, from the same read as the graph.
     private var links: TrustLinksIndex?
+    /// The account whose links file `links` was read for (Tron #3269 low 2): after
+    /// a switch the old account's links stand until the new parse lands.
+    private var linksOwner: String?
     private var depth: Int?
     /// Bumped on every `load`, so a new links file rebuilds the web without
     /// comparing tens of thousands of entries on every read.
     private var generation = 0
 
     /// The links and depth that came with the graph just read (`readWotCache`).
-    func load(links: TrustLinksIndex?, depth: Int?) {
+    func load(links: TrustLinksIndex?, depth: Int?, owner: String? = nil) {
         lock.lock(); defer { lock.unlock() }
         self.links = links
+        self.linksOwner = links == nil ? nil : owner
         self.depth = depth
         generation += 1
     }
@@ -37,10 +41,27 @@ final class TrustedWebMemo: @unchecked Sendable {
         return links != nil
     }
 
-    func load(links: TrustLinksIndex?) {
+    func load(links: TrustLinksIndex?, owner: String? = nil) {
         lock.lock(); defer { lock.unlock() }
         self.links = links
+        self.linksOwner = links == nil ? nil : owner
         generation += 1
+    }
+
+    /// The same links file was found again for `owner` (no new parse): the
+    /// links already loaded are that account's too.
+    func adoptLinks(owner: String) {
+        lock.lock(); defer { lock.unlock() }
+        if links != nil { linksOwner = owner }
+    }
+
+    /// The web counts final for `owner`: below depth 3 no links are used;
+    /// at depth 3 `WebGate.layers` without links puts the whole saved web in
+    /// `loose`, so the links must be in, and read for this account (Tron #3269 low 1).
+    func linksReady(for owner: String) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        guard depth == 3 else { return true }
+        return links != nil && linksOwner == owner
     }
 
     /// The web for `follows`. With a `scope`, the open account's own web

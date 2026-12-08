@@ -27,7 +27,8 @@ struct GroupMemberWebWarning: View {
         let me = groups.account
         let ready = GroupMemberWebCheck.webReady(followsKnown: feed.accountWebScope.followsKnown,
                                                  follows: feed.followedPubkeys.count,
-                                                 savedGraph: feed.wotPubkeys.count)
+                                                 savedGraph: feed.wotPubkeys.count,
+                                                 linksReady: feed.trustedWebMemo.linksReady(for: me))
         switch GroupMemberWebCheck.show(signedIn: !me.isEmpty, members: members, membersLoaded: loaded,
                                         ready: ready, blocksLoaded: mutesSettled, in: feed.feedGate, me: me) {
         case .nothing:

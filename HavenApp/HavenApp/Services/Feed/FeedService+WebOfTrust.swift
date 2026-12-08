@@ -33,7 +33,7 @@ extension FeedService {
             // An older off-main parse still in flight must not land over these.
             wotLinksReads += 1
             wotLinksStamp = linksModified
-            applyWotCache(read, path: cacheURL.path, withLinks: true)
+            applyWotCache(read, path: cacheURL.path, withLinks: true, owner: ConfigService.shared.activeAccountHexPubkey)
             return
         }
         applyWotCache(read, path: cacheURL.path)
@@ -64,7 +64,7 @@ extension FeedService {
         wotCacheStamp = (cacheURL.path, modified)
         // A newer links parse already landed: keep its links.
         if readNumber == wotLinksReads { wotLinksStamp = linksModified }
-        applyWotCache(read, path: cacheURL.path, withLinks: readNumber == wotLinksReads)
+        applyWotCache(read, path: cacheURL.path, withLinks: readNumber == wotLinksReads, owner: owner)
     }
 
     /// The links file for the graph just read, parsed off the main thread
@@ -73,11 +73,15 @@ extension FeedService {
     private func loadWotLinksInBackground(cacheURL: URL, depth: Int?) {
         let linksURL = WotFiles.linksURL(beside: cacheURL)
         let modified = (depth ?? 0) >= 3 ? WotFiles.modified(linksURL) : nil
+        let owner = ConfigService.shared.activeAccountHexPubkey
         // Depth 2 counts no links; the same file again needs no new parse.
         if (depth ?? 0) < 3 || (modified != nil && modified == wotLinksStamp) {
             if (depth ?? 0) < 3, wotLinksStamp != nil {
                 wotLinksStamp = nil
                 trustedWebMemo.load(links: nil)
+            } else if (depth ?? 0) >= 3 {
+                // The same file read again (the pooled cache after a switch): its links serve this account too.
+                trustedWebMemo.adoptLinks(owner: owner)
             }
             return
         }
@@ -89,14 +93,14 @@ extension FeedService {
             }.value
             guard let self, readNumber == self.wotLinksReads else { return }
             self.wotLinksStamp = modified
-            self.trustedWebMemo.load(links: links)
+            self.trustedWebMemo.load(links: links, owner: owner)
             // Feeds and the Vault list redraw on the graph; tell them it changed.
             self.wotPubkeys = self.wotPubkeys
             if self.isGlobalLikeMode { self.recomputeFilteredNotes() }
         }
     }
 
-    private func applyWotCache(_ read: FeedFilterEngine.WotCache?, path: String, withLinks: Bool = false) {
+    private func applyWotCache(_ read: FeedFilterEngine.WotCache?, path: String, withLinks: Bool = false, owner: String? = nil) {
         // nil = could not read the cache; keep whatever graph we already have.
         // Empty = read fine, but the graph names nobody but the owner (a new
         // account with no follows). That is no trust data, and the Global feed
@@ -114,7 +118,7 @@ extension FeedService {
         wotVouches = read.vouches
         // The links before the graph too: $wotPubkeys subscribers read the web.
         if withLinks {
-            trustedWebMemo.load(links: read.links, depth: read.depth)
+            trustedWebMemo.load(links: read.links, depth: read.depth, owner: owner)
         } else {
             trustedWebMemo.load(depth: read.depth)
         }

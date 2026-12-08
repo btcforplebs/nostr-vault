@@ -94,4 +94,32 @@ final class GroupMemberWebCheckTests: XCTestCase {
         XCTAssertTrue(GroupMemberWebCheck.webReady(followsKnown: true, follows: 5, savedGraph: 40))
         XCTAssertTrue(GroupMemberWebCheck.webReady(followsKnown: true, follows: 0, savedGraph: 0))
     }
+
+    // Tron #3269 low 1: at depth 3 with no links file, WebGate puts every hop-2 key in `loose`, which counts as
+    // outside. "Ready" must wait for the links, and for links read for the open account (low 2).
+    func testReadyWaitsForTheOpenAccountsLinks() {
+        let me = String(repeating: "a", count: 64), other = String(repeating: "b", count: 64)
+        let links = TrustLinksIndex(follows: ["f1"], links: ["x": [0]])
+        let memo = TrustedWebMemo()
+        memo.load(depth: 3)
+        XCTAssertFalse(memo.linksReady(for: me), "depth 3, no links yet")
+        XCTAssertFalse(GroupMemberWebCheck.webReady(followsKnown: true, follows: 5, savedGraph: 40,
+                                                    linksReady: memo.linksReady(for: me)))
+        memo.load(links: links, owner: other)
+        XCTAssertFalse(memo.linksReady(for: me), "another account's links")
+        memo.adoptLinks(owner: me)
+        XCTAssertTrue(memo.linksReady(for: me), "the same file found again for this account")
+        memo.load(links: links, depth: 3, owner: me)
+        XCTAssertTrue(memo.linksReady(for: me))
+        XCTAssertTrue(GroupMemberWebCheck.webReady(followsKnown: true, follows: 5, savedGraph: 40,
+                                                   linksReady: memo.linksReady(for: me)))
+        memo.load(links: nil, depth: 3)
+        XCTAssertFalse(memo.linksReady(for: me), "links file unreadable: stays checking")
+        memo.adoptLinks(owner: me)
+        XCTAssertFalse(memo.linksReady(for: me), "nothing to adopt")
+        memo.load(links: nil, depth: 2)
+        XCTAssertTrue(memo.linksReady(for: me), "depth 2 uses no links")
+        // No follows: nothing to wait for.
+        XCTAssertTrue(GroupMemberWebCheck.webReady(followsKnown: true, follows: 0, savedGraph: 0, linksReady: false))
+    }
 }
