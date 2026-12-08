@@ -180,7 +180,9 @@ fun GroupPreviewScreen(
                         color = SecondaryText, fontSize = 13.sp, modifier = Modifier.padding(top = 12.dp),
                     )
                 }
-                if (!facts.loading) Text(GroupPreviewFacts.membersLine(facts.members), color = SecondaryText, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp))
+                if (!facts.loading && facts.members != null) Text(GroupPreviewFacts.membersLine(facts.members), color = SecondaryText, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp))
+                // Who is in it, against your web; or that the relay hides the list.
+                if (!facts.loading) GroupMemberWebWarning(state?.members?.map { it.pubkey }, viewModel)
                 if (facts.followCount > 0) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 10.dp)) {
                     facts.follows.forEach { pk ->
                         val p = profiles[pk]
