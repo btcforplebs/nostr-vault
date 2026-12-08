@@ -13,6 +13,8 @@ struct GroupVoiceRoomView: View {
     @Environment(\.dismiss) private var dismiss
     /// The member whose profile is open over the room (the room keeps going).
     @State private var showingProfile: IdentifiableString?
+    /// Emoji reactions floating over the grid (plan §5); nothing is kept.
+    @StateObject private var reactions = ReactionBurstModel()
 
     private var session: GroupVoiceSession { voice.session }
     private var inThisRoom: Bool { session.ref == ref }
@@ -102,9 +104,25 @@ struct GroupVoiceRoomView: View {
             }
             .padding(.top, 40)
         case .live:
-            LazyVGrid(columns: columns, spacing: 18) {
-                ForEach(people, id: \.self) { person($0) }
+            VStack(spacing: 18) {
+                LazyVGrid(columns: columns, spacing: 18) {
+                    ForEach(people, id: \.self) { person($0) }
+                }
+                .frame(minHeight: 160, alignment: .top)
+                .overlay(alignment: .bottomTrailing) {
+                    ReactionOverlay(model: reactions, faceOk: { pk in
+                        GroupVoiceSpeakerPick.showsFace(pk, in: FeedService.shared.feedGate, me: groups.account)
+                    })
+                }
+                // Members only: a listen-only pass can't send data.
+                if session.canToggleMute {
+                    ReactionBar { emoji in
+                        guard reactions.allow() else { return }
+                        Task { await voice.react(emoji) }
+                    }
+                }
             }
+            .onReceive(voice.reactions) { reactions.add($0) }
         case .idle:
             Button {
                 Task { await voice.join(ref) }

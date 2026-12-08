@@ -24,6 +24,9 @@ final class GroupVoiceService: ObservableObject {
     static let shared = GroupVoiceService()
 
     @Published private(set) var session = GroupVoiceSession()
+    /// Emoji reactions in the room now (plan §5): each one someone sends, and
+    /// your own as you send it. Nothing is kept; the room screen floats them.
+    let reactions = PassthroughSubject<ReactionBurst.Reaction, Never>()
 
     private var room: Room?
     private var account = ""
@@ -122,6 +125,38 @@ final class GroupVoiceService: ObservableObject {
 
     func toggleMute() {
         Task { await setMuted(!session.muted) }
+    }
+
+    // MARK: - Reactions
+
+    /// Sends `emoji` to the people in the room now (a LiveKit data message on
+    /// `nv.reaction`, nothing stored) and shows it here at once. A listen-only
+    /// pass sends nothing (pyramid sets canPublishData false). -> sent
+    @discardableResult
+    func react(_ emoji: String) async -> Bool {
+        guard let room, session.canToggleMute, !account.isEmpty,
+              let data = ReactionWire.encodeRoom(emoji) else { return false }
+        reactions.send(.init(id: UUID().uuidString, from: account.lowercased(), emoji: emoji,
+                             at: Date().timeIntervalSince1970, mine: true))
+        do {
+            try await room.localParticipant.publish(data: data,
+                                                    options: DataPublishOptions(topic: ReactionWire.roomTopic, reliable: true))
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    /// A packet from someone in the room. The sender is its LiveKit identity
+    /// (relay-signed token), mapped to a pubkey as the faces are; server
+    /// packets (no participant), non-key identities and our own are dropped.
+    fileprivate func received(attempt: Int, identity: String?, data: Data, topic: String) {
+        guard attempt == session.attempt, session.phase == .live,
+              let emoji = ReactionWire.decodeRoom(data, topic: topic),
+              let from = identity.flatMap(GroupVoice.pubkey(fromIdentity:)),
+              from != account.lowercased() else { return }
+        reactions.send(.init(id: UUID().uuidString, from: from, emoji: emoji,
+                             at: Date().timeIntervalSince1970, mine: false))
     }
 
     /// Whether `ref`'s relay hosts voice rooms (for the create/edit switch).
@@ -226,6 +261,14 @@ final class GroupVoiceService: ObservableObject {
         // Someone else's microphone going off or on moves their muted mark.
         func room(_ room: Room, participant: RemoteParticipant, didUnpublishTrack publication: RemoteTrackPublication) { changed() }
         func room(_ room: Room, participant: Participant, trackPublication: TrackPublication, didUpdateIsMuted isMuted: Bool) { changed() }
+
+        func room(_ room: Room, participant: RemoteParticipant?, didReceiveData data: Data, forTopic topic: String,
+                  encryptionType: EncryptionType) {
+            let identity = participant?.identity?.stringValue
+            Task { @MainActor [weak service, attempt] in
+                service?.received(attempt: attempt, identity: identity, data: data, topic: topic)
+            }
+        }
 
         func room(_ room: Room, didDisconnectWithError error: LiveKitError?) {
             Task { @MainActor [weak service, attempt] in service?.roomEnded(attempt: attempt, error: error) }

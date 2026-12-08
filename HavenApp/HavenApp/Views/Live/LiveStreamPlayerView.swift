@@ -12,6 +12,9 @@ struct LiveStreamPlayerView: View {
     @EnvironmentObject var configService: ConfigService
     @Environment(\.dismiss) var dismiss
     @StateObject var chat = LiveChatService()
+    /// Emoji reactions floating over the video (plan §5b), never in the chat.
+    @StateObject private var reactions = ReactionBurstModel()
+    @State private var showsReactionBar = false
 
     @State private var showingReportDialog = false
     @State private var showingBlockConfirm = false
@@ -61,6 +64,9 @@ struct LiveStreamPlayerView: View {
                     .aspectRatio(16.0 / 9.0, contentMode: .fit)
                     .overlay(alignment: .topLeading) { if !isFullScreen { videoControlsLeading } }
                     .overlay(alignment: .topTrailing) { if !isFullScreen { videoControlsTrailing } }
+                    .overlay(alignment: .bottomTrailing) {
+                        ReactionOverlay(model: reactions, faceOk: reactionFaceOk)
+                    }
                     // A 16:9 video sized to the width of a phone in landscape
                     // is taller than the screen, and a VStack that cannot fit
                     // its children pushes the last one — the composer — off the
@@ -88,6 +94,10 @@ struct LiveStreamPlayerView: View {
             if !isFullScreen {
                 VStack(spacing: 0) {
                     Divider()
+                    if showsReactionBar {
+                        ReactionBar(onPick: sendReaction(_:))
+                            .padding(.top, 8)
+                    }
                     composer
                 }
                 .background(.regularMaterial)
@@ -107,6 +117,7 @@ struct LiveStreamPlayerView: View {
             nostrService.fetchMissingProfiles(for: [stream.hostPubkey])
             chat.connect(to: stream)
         }
+        .onReceive(chat.reactions) { reactions.add($0) }
         #if os(iOS)
         // Nobody sees the chat in the background (perf review #5).
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
@@ -314,6 +325,17 @@ struct LiveStreamPlayerView: View {
                 .background(Color.controlBackgroundColor)
                 .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
 
+            if configService.activeAccountCanSign {
+                Button { showsReactionBar.toggle() } label: {
+                    Image(systemName: showsReactionBar ? "face.smiling.inverse" : "face.smiling")
+                        .font(.appSystem(size: 18, weight: .semibold))
+                        .foregroundColor(.accentText)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(showsReactionBar ? "Hide reactions" : "React")
+                .accessibilityIdentifier("liveReactToggle")
+            }
+
             if PostButtons.showsZap(postButtons) {
                 Button {
                     zapSheet = ZapSheetContext(defaultAmount: configService.config.quickZapSats)
@@ -343,6 +365,21 @@ struct LiveStreamPlayerView: View {
     }
 
     // MARK: - Actions
+
+    /// One reaction on the stream: a kind 7 the way a chat line goes (one
+    /// tap per 300 ms goes out).
+    private func sendReaction(_ emoji: String) {
+        guard reactions.allow() else { return }
+        Task { _ = await chat.sendReaction(emoji, stream: stream) }
+    }
+
+    /// A face in a reaction bubble loads only for the host, the stream's
+    /// publisher, you, or someone inside your web: the chat's gate.
+    private func reactionFaceOk(_ pubkey: String) -> Bool {
+        let always: Set<String> = [stream.hostPubkey, stream.authorPubkey, ConfigService.shared.activeAccountHexPubkey]
+        return WebGate.judge(WebGate.Subject(signer: pubkey), in: FeedService.shared.feedGate, reach: .web,
+                             always: always) == .inside
+    }
 
     private func sendMessage() {
         let text = draft
