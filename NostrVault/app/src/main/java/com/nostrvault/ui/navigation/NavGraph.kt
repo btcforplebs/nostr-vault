@@ -346,6 +346,11 @@ fun NostrVaultNavHost(
             )
         }
 
+        // The voice room kept going in the background opens again over the tab.
+        val openVoiceRoom: (com.nostrvault.data.model.groups.GroupRef) -> Unit = remember(navController) {
+            { ref -> navController.navigate(Screen.GroupVoiceRoom.createRoute(ref)) { launchSingleTop = true } }
+        }
+
         // Floating bottom nav pill overlay
         if (showBottomBar) {
             // The bar reads the fold progress in layout and draw only, so a drag
@@ -449,7 +454,11 @@ fun NostrVaultNavHost(
                     condensedActionTint = condensedActionTint,
                     onCondensedAction = onCondensedAction,
                     onExpand = { ScrollChrome.expand(scope) },
-                    nowPlaying = { com.nostrvault.ui.screens.music.CollapsedNowPlayingButton(musicActions) },
+                    nowPlaying = {
+                        // In a group voice room: its microphone, left of the now-playing disc.
+                        com.nostrvault.ui.screens.groups.CollapsedVoiceRoomButton(onOpenRoom = openVoiceRoom)
+                        com.nostrvault.ui.screens.music.CollapsedNowPlayingButton(musicActions)
+                    },
                     onPickVaultMode = { mode -> openVaultMode(mode) },
                     onPickMessages = { id -> pickFromMessagesMenu(id) },
                     onPickWot = { id -> pickFromWotMenu(id) },
@@ -490,6 +499,20 @@ fun NostrVaultNavHost(
                 )
                 .chromeFold(),
         ) { com.nostrvault.ui.screens.music.MiniPlayerBar(actions = musicActions) }
+
+        // In a group voice room: the "in a room" bar in the same row, above
+        // the mini player when music is loaded too. Folds with it; the folded
+        // bar carries the microphone disc instead (CollapsedVoiceRoomButton).
+        if (showsMiniPlayer(currentRoute) && !isInPiP) FoldBlocked(
+            whenFolded = true,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(
+                    bottom = FloatingButtonRow.rowBottom,
+                    end = (FloatingButtonRow.reservedWidth - 12.dp).coerceAtLeast(0.dp),
+                )
+                .chromeFold(),
+        ) { com.nostrvault.ui.screens.groups.GroupVoiceInRoomBar(onOpenRoom = openVoiceRoom) }
 
         // The live player, over everything above (tab bar and mini player
         // included) rather than on a nav route: it needs the LiveStream object

@@ -29,6 +29,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -37,6 +38,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -61,7 +64,8 @@ import com.nostrvault.ui.theme.WindowBackground
  * A group's voice room (group audio G4): who is in it (a green ring while
  * they speak, a slashed mic while muted), Mute / Unmute and Leave. A
  * listen-only pass (a public group you aren't a member of) says so and has
- * no Unmute. Apple twin: Views/Groups/GroupVoiceRoomView.swift (G3).
+ * no Unmute. Minimize (or Back) leaves the room going: GroupVoiceInRoomBar
+ * and the folded bar's CollapsedVoiceRoomButton mute and reopen it. Apple twin: Views/Groups/GroupVoiceRoomView.swift (G3).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -94,6 +98,18 @@ fun GroupVoiceRoomScreen(
                 },
                 navigationIcon = {
                     IconButton(onClick = onBack) { Icon(NostrVaultIcons.Back, "Back", tint = accent) }
+                },
+                actions = {
+                    // In the room, closing minimises it: the room keeps going
+                    // and the "in a room" bar (or the folded bar's microphone)
+                    // mutes and brings it back. Back does the same.
+                    if (inRoom != null || (here && voiceState is GroupVoiceService.State.Joining)) {
+                        TextButton(onClick = onBack, modifier = Modifier.semantics { contentDescription = "Minimize: keep the room going and close this" }) {
+                            Icon(NostrVaultIcons.ChevronDown, null, tint = accent, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.size(4.dp))
+                            Text("Minimize", color = accent, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = WindowBackground, titleContentColor = PrimaryText),
             )
