@@ -24,6 +24,13 @@ int32_t NvFipsIngress(const char *npub, char **url_out);
 // thread. On 0, *result_out is the result JSON ({"ok":…,"acks":…}).
 int32_t NvFipsRelayPush(const char *relay_npub, const char *events_json,
                         uint32_t timeout_ms, char **result_out);
+// Nearby links (AWDL): dial npub at addr, which must be 127.0.0.1:<port>, a
+// loopback socket the app relays to the radio. Anything else is -1. Not
+// redialled by the engine: call again when the link drops. Blocks up to 10 s.
+int32_t NvFipsConnect(const char *npub, const char *addr);
+// The port the engine's UDP transport is bound to (where the app forwards
+// datagrams from the radio), or a negative code. Blocks up to 2 s.
+int32_t NvFipsUdpPort(void);
 void NvFipsStop(void);
 void NvFipsFreeString(char *s);
 
