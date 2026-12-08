@@ -1,0 +1,58 @@
+import Foundation
+
+/// What a nearby device (AWDL, or a shared Wi-Fi) says about itself, and the
+/// rules for who opens the link. Pure: no radio here (NearbyRadio carries it).
+///
+/// The advert is the standard FIPS one: Bonjour `_fips._udp`, TXT `npub` (the
+/// MESH key, never the account key) and `v`. Nothing else: no device name,
+/// IP or port. The service name is random per run.
+enum NearbyAdvert {
+    static let serviceType = "_fips._udp"
+    static let domain = "local."
+    static let version = "1"
+
+    /// At most this many nearby links at once.
+    static let maxPeers = 8
+    /// A flow with no datagram either way for this long is dropped.
+    static let idleTimeout: TimeInterval = 30
+    /// The engine does not redial a nearby peer itself (manual policy), so
+    /// the dialing side hands it the address again this often while the peer
+    /// is still in the browse results.
+    static let redialEvery: TimeInterval = 60
+
+    /// The only TXT keys sent.
+    static func txt(meshNpub: String) -> [String: String] {
+        ["npub": meshNpub, "v": version]
+    }
+
+    /// The peer's mesh npub from its TXT, or nil when the record is not a
+    /// FIPS one we can use (no npub, a malformed one, or our own).
+    static func peerNpub(txt: [String: String], ownNpub: String) -> String? {
+        guard let npub = txt["npub"]?.trimmingCharacters(in: .whitespaces),
+              isNpub(npub), npub != ownNpub else { return nil }
+        return npub
+    }
+
+    /// Seen over Apple peer-to-peer Wi-Fi (`awdl0`). Nearby is AWDL only for
+    /// now: a FIPS node advertising on this Mac's loopback or the home
+    /// network (upstream LAN discovery does) is not a nearby device.
+    static func isPeerToPeer(interfaceNames: [String]) -> Bool {
+        interfaceNames.contains { $0.hasPrefix("awdl") }
+    }
+
+    /// Shape check only (bech32 `npub1` + 58 chars); the engine checks the key.
+    static func isNpub(_ s: String) -> Bool {
+        guard s.count == 63, s.hasPrefix("npub1") else { return false }
+        let charset = Set("qpzry9x8gf2tvdw0s3jn54khce6mua7l")
+        return s.dropFirst(5).allSatisfy { charset.contains($0) }
+    }
+
+    /// Only the side with the smaller npub opens the flow and hands the engine
+    /// the address, so two devices never build two flows to each other.
+    static func shouldDial(own: String, peer: String) -> Bool { own < peer }
+
+    /// A random service name per run: `nv-` and 8 hex digits.
+    static func randomServiceName() -> String {
+        "nv-" + String(format: "%08x", UInt32.random(in: 0...UInt32.max))
+    }
+}

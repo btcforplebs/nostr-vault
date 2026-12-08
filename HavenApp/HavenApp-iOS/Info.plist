@@ -62,7 +62,11 @@
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Nostr Vault uses the microphone for group voice rooms, and records sound with the videos you film.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Nostr Vault connects to your own devices on this network, like your Mac or iPad, to copy and share your vault, and to the relay on this device that stores your notes and media.</string>
+	<string>Nostr Vault connects to your own devices on this network, like your Mac or iPad, to copy and share your vault, and to the relay on this device that stores your notes and media. With Nearby on, it also finds phones and Macs right next to you, even with no internet.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_fips._udp</string>
+	</array>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Nostr Vault needs access to save media from your relay to your photo library.</string>
 	<key>CADisableMinimumFrameDuration</key>

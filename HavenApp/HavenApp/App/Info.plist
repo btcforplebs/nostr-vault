@@ -32,6 +32,12 @@
 	</array>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_fips._udp</string>
+	</array>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>With Nearby on, Nostr Vault finds your phones and other Macs right next to you, even with no internet.</string>
 	<key>NostrBuildGIFAPIKey</key>
 	<string>$(NOSTR_BUILD_GIF_KEY)</string>
 </dict>
