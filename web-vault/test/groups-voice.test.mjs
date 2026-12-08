@@ -182,7 +182,7 @@ test("requestToken: an unreachable relay is a network failure, a 403 keeps the r
 /** livekit-client's shape, in memory: what the controller calls and the events it listens to. */
 function fakeLivekit({ failConnect = false, micError = null } = {}) {
   const made = []
-  const RoomEvent = { TrackSubscribed: "ts", TrackUnsubscribed: "tu", ParticipantConnected: "pc", ParticipantDisconnected: "pd", ActiveSpeakersChanged: "as", Disconnected: "d" }
+  const RoomEvent = { TrackSubscribed: "ts", TrackUnsubscribed: "tu", ParticipantConnected: "pc", ParticipantDisconnected: "pd", ActiveSpeakersChanged: "as", Disconnected: "d", TrackPublished: "tp", TrackUnpublished: "tup", TrackMuted: "tm", TrackUnmuted: "tun" }
   class Room {
     constructor(opts) { this.opts = opts; this.handlers = {}; this.remoteParticipants = new Map(); this.mic = []; this.disconnected = 0; made.push(this)
       this.localParticipant = { setMicrophoneEnabled: async on => { if (micError) throw micError; this.mic.push(on) }, setCameraEnabled: () => { throw new Error("no camera ever") } } }
@@ -243,5 +243,22 @@ test("audio only: a subscribed video track is never attached", async () => {
   let attached = 0
   lk.made[0].fire("ts", { kind: "video", attach: () => { attached++ } }, { trackSid: "v" })
   assert.equal(attached, 0)
+  await h.leave()
+})
+
+test("others' microphones: micOn follows LiveKit's isMicrophoneEnabled on mute, unmute, unpublish (Apple #3293)", async () => {
+  const lk = fakeLivekit(), states = []
+  const h = await joinVoiceRoom({ livekit: lk.mod, creds: creds(), ref, onChange: s => states.push(s) })
+  const room = lk.made[0]
+  assert.deepEqual(h.state.micOn, [])
+  const s = { identity: stranger + ":zz", isMicrophoneEnabled: true }
+  room.remoteParticipants.set("x", s); room.fire("pc")
+  assert.deepEqual(h.state.micOn, [stranger])
+  s.isMicrophoneEnabled = false; room.fire("tm", {}, s)
+  assert.deepEqual(h.state.micOn, []); assert.deepEqual(states.at(-1).micOn, [], "the screen hears it")
+  s.isMicrophoneEnabled = true; room.fire("tun", {}, s); assert.deepEqual(h.state.micOn, [stranger])
+  s.isMicrophoneEnabled = false; room.fire("tup", {}, s); assert.deepEqual(h.state.micOn, [])
+  room.remoteParticipants.set("me", { identity: me + ":other-tab", isMicrophoneEnabled: true }); room.fire("pc")
+  assert.deepEqual(h.state.micOn, [], "ours is `muted`, never micOn")
   await h.leave()
 })

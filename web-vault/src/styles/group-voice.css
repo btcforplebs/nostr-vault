@@ -21,8 +21,13 @@ button.group-presence-part:hover { background: var(--s1); }
 .group-voice-people { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .group-voice-people li { display: flex; align-items: center; gap: 10px; border-radius: 999px; }
 .group-voice-people .author-link { display: flex; align-items: center; gap: 10px; min-width: 0; color: inherit; }
-.group-voice-people li.speaking .author-link > :first-child { box-shadow: 0 0 0 3px var(--accent-line); border-radius: 50%; }
+.group-voice-people li.speaking .group-voice-tile { box-shadow: 0 0 0 3px var(--accent-line); border-radius: 50%; }
 .group-voice-speaking { color: var(--accent-text); }
+/* The muted mark on each tile (Apple #3293): ours red, everyone else's quieter. */
+.group-voice-tile { position: relative; display: inline-flex; flex: none; border-radius: 50%; }
+.group-voice-mic-off { position: absolute; right: -3px; bottom: -3px; width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center;
+  color: var(--text-2); background: var(--s2); border: 2px solid var(--s1); }
+.group-voice-mic-off.mine { color: #fff; background: #ff3b30; }
 .group-voice-controls { display: flex; gap: 8px; }
 /* Join in the header stands out from the glass header buttons (Apple: borderedProminent); Open stays plain. */
 .screen-head .group-head-actions button.group-voice-join.primary { background: var(--accent-grad); border-color: transparent; color: var(--on-accent); }

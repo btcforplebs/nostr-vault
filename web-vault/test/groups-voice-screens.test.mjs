@@ -72,7 +72,7 @@ test("the room: listen-only has no Unmute; speakers are marked; another group's 
   const room = { ref, phase: "live", here: [p("a"), p("b")], speakers: [p("b")], canPublish: false, muted: true, reason: "" }
   const v = roomView(room, ref)
   assert.equal(v.listenOnly, true); assert.equal(v.muted, true)
-  assert.deepEqual(v.people, [{ pubkey: p("a"), speaking: false, href: `#/profile/${p("a")}`, face: false }, { pubkey: p("b"), speaking: true, href: `#/profile/${p("b")}`, face: false }],
+  assert.deepEqual(v.people, [{ pubkey: p("a"), speaking: false, micOff: false, mine: false, href: `#/profile/${p("a")}`, face: false }, { pubkey: p("b"), speaking: true, micOff: false, mine: false, href: `#/profile/${p("b")}`, face: false }],
     "no trust given: nobody's own picture")
   assert.equal(roomView(room, other), null)
   assert.equal(roomView({ ...room, phase: "left" }, ref), null)
@@ -104,7 +104,7 @@ test("the room: a tap on a person opens their profile; the face never opens a li
   const v = roomView({ ref, phase: "live", here: [p("a")], speakers: [], canPublish: true, muted: false, reason: "" }, ref)
   assert.equal(v.people[0].href, `#/profile/${p("a")}`, "the same link a note's author uses")
   const src = readFileSync(new URL("../src/screens/GroupVoiceRoom.jsx", import.meta.url), "utf8")
-  assert.match(src, /<a class="author-link" href=\{p\.href\}>\{p\.face \? <Avatar pubkey=\{p\.pubkey\} size=\{40\} liveTap=\{false\} \/> : <GroupDisc name=\{name\} picture=\{groupPicture\} size=\{40\} \/>\}<AuthorName pubkey=\{p\.pubkey\} \/><\/a>/)
+  assert.match(src, /<a class="author-link" href=\{p\.href\}><span class="group-voice-tile">\{p\.face \? <Avatar pubkey=\{p\.pubkey\} size=\{40\} liveTap=\{false\} \/> : <GroupDisc name=\{name\} picture=\{groupPicture\} size=\{40\} \/>\}\{p\.micOff && <MicOff mine=\{p\.mine\} \/>\}<\/span><AuthorName pubkey=\{p\.pubkey\} \/><\/a>/)
 })
 
 test("the room grid: a person outside your web gets the group's picture, not theirs (voice room plan §6)", () => {
@@ -113,4 +113,16 @@ test("the room grid: a person outside your web gets the group's picture, not the
   assert.deepEqual(v.people.map(x => x.face), [true, false, true], "your web, a stranger, you")
   const src = readFileSync(new URL("../src/screens/GroupVoiceRoom.jsx", import.meta.url), "utf8")
   assert.match(src, /\{p\.face \? <Avatar pubkey=\{p\.pubkey\} size=\{40\} liveTap=\{false\} \/> : <GroupDisc name=\{name\} picture=\{groupPicture\} size=\{40\} \/>\}/)
+})
+
+test("the room grid: everyone whose microphone is off wears the muted mark, ours red (Apple #3293)", () => {
+  const room = { ref, phase: "live", here: [p("c"), p("a"), p("b")], speakers: [], micOn: [p("a")], canPublish: true, muted: true, reason: "", account: p("c") }
+  const v = roomView(room, ref)
+  assert.deepEqual(v.people.map(x => [x.micOff, x.mine]), [[true, true], [false, false], [true, false]], "you muted, a talking-ready, b's mic off")
+  assert.deepEqual(roomView({ ...room, muted: false }, ref).people.map(x => x.micOff), [false, false, true], "unmuting clears only your mark")
+  assert.deepEqual(roomView({ ...room, micOn: undefined, muted: false }, ref).people.map(x => x.micOff), [false, false, false], "no mic state: nobody else is marked")
+  const src = readFileSync(new URL("../src/screens/GroupVoiceRoom.jsx", import.meta.url), "utf8")
+  assert.match(src, /role="img" aria-label="muted"/, "screen readers hear it")
+  const css = readFileSync(new URL("../src/styles/group-voice.css", import.meta.url), "utf8")
+  assert.match(css, /\.group-voice-mic-off\.mine \{ color: #fff; background: #ff3b30; \}/)
 })
