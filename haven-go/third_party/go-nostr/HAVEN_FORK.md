@@ -38,3 +38,11 @@ Changes from upstream are listed below. Keep every other file byte-identical to 
   SYN_SENT socket for ~127 s (Android emulator, relays dropped: ~146 at once, 2026-11-28).
 - `pool.go`: `WithDialSucceeded` reports each dial `EnsureRelay` completed, so the host's
   dial gate can clear its hold on that relay.
+- `nip46/client.go`: `RPC` opens its own reply subscription on each relay (kind 24133, `#p` = us,
+  `since` = now−10 s), waits for its EOSE (at most 3 s), then publishes; it closes when `RPC`
+  returns. The long listener from `NewBunker` stays as a backup. Before, the first request after a
+  dropped socket was answered while the listener sat in the pool's reconnect backoff, and kind
+  24133 isn't stored, so the answer was lost and the request waited out its timeout. Replies are
+  handled once per event id, the per-request waiter is buffered and never closed (a second answer
+  is dropped, not blocked on), and the listener gets a copy of the relay list (`subMany`
+  normalizes URLs in place, which raced `RPC` under `-race`). Test: `nip46/client_cut_test.go`.

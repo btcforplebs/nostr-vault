@@ -5,8 +5,10 @@ import (
 	"fmt"
 	"math/rand"
 	"net/url"
+	"slices"
 	"strconv"
 	"sync/atomic"
+	"time"
 
 	"github.com/mailru/easyjson"
 	"github.com/nbd-wtf/go-nostr"
@@ -18,6 +20,9 @@ import (
 type BunkerClient struct {
 	serial          atomic.Uint64
 	clientSecretKey string
+	clientPublicKey string
+	sharedSecret    []byte // nip04
+	seenReplies     *xsync.MapOf[string, struct{}]
 	pool            *nostr.SimplePool
 	target          string
 	relays          []string
@@ -102,6 +107,9 @@ func NewBunker(
 	bunker := &BunkerClient{
 		pool:            pool,
 		clientSecretKey: clientSecretKey,
+		clientPublicKey: clientPublicKey,
+		sharedSecret:    sharedSecret,
+		seenReplies:     xsync.NewMapOf[string, struct{}](),
 		target:          targetPublicKey,
 		relays:          relays,
 		conversationKey: conversationKey,
@@ -113,7 +121,9 @@ func NewBunker(
 
 	go func() {
 		now := nostr.Now()
-		events := pool.SubscribeMany(ctx, relays, nostr.Filter{
+		// a copy: SubscribeMany normalizes the URLs in place, which raced
+		// RPC reading bunker.relays (go test -race)
+		events := pool.SubscribeMany(ctx, slices.Clone(relays), nostr.Filter{
 			Tags:      nostr.TagMap{"p": []string{clientPublicKey}},
 			Kinds:     []int{nostr.KindNostrConnect},
 			Since:     &now,
@@ -134,6 +144,18 @@ func (bunker *BunkerClient) handleReply(ie *nostr.Event, sharedSecret []byte, co
 	defer func() { _ = recover() }()
 	if ie.Kind != nostr.KindNostrConnect {
 		return
+	}
+	// The same reply can come in on the long listener and on a request's own
+	// subscription (and from more than one relay). Handle it once, so an
+	// auth_url doesn't open twice.
+	if bunker.seenReplies != nil && ie.ID != "" {
+		if _, dup := bunker.seenReplies.LoadOrStore(ie.ID, struct{}{}); dup {
+			return
+		}
+		if bunker.seenReplies.Size() > maxSeenReplies {
+			bunker.seenReplies.Clear()
+			bunker.seenReplies.Store(ie.ID, struct{}{})
+		}
 	}
 
 	var resp Response
@@ -160,7 +182,12 @@ func (bunker *BunkerClient) handleReply(ie *nostr.Event, sharedSecret []byte, co
 	}
 
 	if dispatcher, ok := bunker.listeners.Load(resp.ID); ok {
-		dispatcher <- resp
+		// buffered (1) and never closed: a second answer, or one that lands
+		// after RPC returned, is dropped instead of blocking the listener.
+		select {
+		case dispatcher <- resp:
+		default:
+		}
 	}
 }
 
@@ -262,24 +289,33 @@ func (bunker *BunkerClient) RPC(ctx context.Context, method string, params []str
 		return "", fmt.Errorf("failed to sign request event: %w", err)
 	}
 
-	respWaiter := make(chan Response)
+	respWaiter := make(chan Response, 1)
 	bunker.listeners.Store(id, respWaiter)
-	defer func() {
-		bunker.listeners.Delete(id)
-		close(respWaiter)
-	}()
-	hasWorked := make(chan struct{})
+	defer bunker.listeners.Delete(id)
+	hasWorked := make(chan struct{}, 1)
+
+	// Each request listens for its own answer before it is sent. The long
+	// listener from NewBunker comes back only seconds after its socket dies
+	// (pool backoff), with since=now and limit 0, and kind 24133 is
+	// ephemeral: an answer the signer sends in that gap is never seen again.
+	// So the first request after a dropped socket used to wait out its whole
+	// timeout. Here we open a short subscription on the fresh socket, wait for
+	// its EOSE (at most replySubWait), then publish. It closes when RPC returns.
+	reqCtx, cancelReq := context.WithCancel(ctx)
+	defer cancelReq()
 
 	for _, url := range bunker.relays {
 		go func(url string) {
 			relay, err := bunker.pool.EnsureRelay(url)
-			if err == nil {
-				select {
-				case hasWorked <- struct{}{}:
-				default:
-				}
-				relay.Publish(ctx, evt)
+			if err != nil {
+				return
 			}
+			select {
+			case hasWorked <- struct{}{}:
+			default:
+			}
+			relay = bunker.listenForReplies(reqCtx, url, relay)
+			relay.Publish(ctx, evt)
 		}(url)
 	}
 
@@ -299,4 +335,60 @@ func (bunker *BunkerClient) RPC(ctx context.Context, method string, params []str
 		}
 		return resp.Result, nil
 	}
+}
+
+// replySubWait bounds how long a request waits for its reply subscription's
+// EOSE before it is published anyway (the long listener is still there).
+var replySubWait = 3 * time.Second
+
+const maxSeenReplies = 512
+
+// listenForReplies opens a kind-24133 subscription for answers to us on relay,
+// routes what it gets to handleReply until ctx ends, and returns once the relay
+// sent EOSE (or CLOSED, or replySubWait passed). If the socket turned out to be
+// dead it dials once more and returns the relay to publish on.
+func (bunker *BunkerClient) listenForReplies(ctx context.Context, url string, relay *nostr.Relay) *nostr.Relay {
+	since := nostr.Now() - 10
+	filters := nostr.Filters{{
+		Tags:  nostr.TagMap{"p": []string{bunker.clientPublicKey}},
+		Kinds: []int{nostr.KindNostrConnect},
+		Since: &since,
+	}}
+
+	sub, err := relay.Subscribe(ctx, filters, nostr.WithLabel("bunker46reply"))
+	if err != nil {
+		// a socket that died but wasn't noticed yet: let the pool drop it and dial again
+		relay.Close()
+		if fresh, err2 := bunker.pool.EnsureRelay(url); err2 == nil {
+			relay = fresh
+			sub, err = relay.Subscribe(ctx, filters, nostr.WithLabel("bunker46reply"))
+		}
+		if err != nil {
+			return relay
+		}
+	}
+
+	go func() {
+		for {
+			select {
+			case <-sub.Context.Done():
+				return
+			case ie, ok := <-sub.Events:
+				if !ok {
+					return
+				}
+				bunker.handleReply(ie, bunker.sharedSecret, bunker.conversationKey)
+			}
+		}
+	}()
+
+	timer := time.NewTimer(replySubWait)
+	defer timer.Stop()
+	select {
+	case <-sub.EndOfStoredEvents:
+	case <-sub.ClosedReason:
+	case <-sub.Context.Done():
+	case <-timer.C:
+	}
+	return relay
 }
