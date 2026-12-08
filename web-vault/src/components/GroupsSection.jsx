@@ -10,6 +10,9 @@ import { ago } from "./time.js"
 import { GroupJoinSheet } from "./GroupJoinSheet.jsx"
 import { GroupCreateSheet } from "./GroupCreateSheet.jsx"
 import { useUnreadGroups } from "./MessagesTabs.jsx"
+import { groupFold, outsideLine } from "../net/group-web-fold.js"
+import { useDmTrust } from "./useDmTrust.js"
+import { useBlocks } from "./useBlocks.js"
 
 /** What net/groups.js knows now, redrawn on every change. */
 export function useGroups() {
@@ -29,12 +32,16 @@ export function GroupFace({ name, picture, size = 44 }) {
     : <span class="group-face group-face-letter" style={{ width: `${size}px`, height: `${size}px` }} aria-hidden="true">{(name || "#").slice(0, 1).toUpperCase()}</span>
 }
 
-/** A row's second line: why the group can't be shown, else the last message, else where it is in loading. */
-export function rowLine(g, e) {
+/** A row's second line: why the group can't be shown, else the last message, else where it is in loading. `foldOf`
+ *  (message -> FOLDS value, nothing revealed): a last message from outside your web shows its fold label, never its
+ *  words, as the chat folds it (net/group-web-fold.js). */
+export function rowLine(g, e, foldOf = null) {
   const st = g.groups.get(groupKey(e.ref)), relay = g.relay(e.ref.relay)
   if (st?.problem) return { text: st.problem, trouble: true }
   if (relay.state === "down") return { text: relay.reason, trouble: true }
   const last = st?.messages.at(-1)
+  const folded = foldOf ? outsideLine(foldOf(last), last) : null
+  if (folded) return { text: folded, at: last.at }
   if (last) return { text: `${last.mine ? "You: " : ""}${lastPreview(groupPreviewText(last.text))}`, at: last.at }
   return { text: st?.loaded ? "No messages yet" : "Loading…" }
 }
@@ -45,6 +52,10 @@ export function GroupsSection({ ctx }) {
   const unread = useUnreadGroups(g)
   const [joining, setJoining] = useState(false)
   const [creating, setCreating] = useState(false)
+  // The last line folds as the chat does (GroupChatScreen): the trust set Messages uses, the block list, nothing revealed.
+  const trusted = useDmTrust(ctx)
+  const { blocked, loaded } = useBlocks(ctx)
+  const foldOf = m => groupFold(m, { me: ctx.session.pubkey, follows: ctx.account?.follows ?? [], trusted, blocked, blocksLoaded: loaded === true })
   if (!g.me || g.me !== ctx.session.pubkey) return null
   return (
     <section class="groups-section" aria-label="Groups">
@@ -55,7 +66,7 @@ export function GroupsSection({ ctx }) {
         <p class="status-line muted small">{g.listLoaded ? "You're not in any groups yet." : "Looking for your groups…"}{g.canSign && g.listLoaded ? " Join one with its link." : ""}</p>
       )}
       {g.entries.map(e => {
-        const st = g.groups.get(groupKey(e.ref)), name = st?.info?.name ?? e.name ?? e.ref.id, line = rowLine(g, e)
+        const st = g.groups.get(groupKey(e.ref)), name = st?.info?.name ?? e.name ?? e.ref.id, line = rowLine(g, e, foldOf)
         return (
           <a key={groupKey(e.ref)} class={unread.has(groupKey(e.ref)) ? "dm-row group-row unread" : "dm-row group-row"} href={groupHash(e.ref)}>
             <span class="dm-avatar"><GroupFace name={name} picture={st?.info?.picture} />{unread.has(groupKey(e.ref)) && <span class="dm-dot" aria-hidden="true" />}</span>
