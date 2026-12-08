@@ -205,8 +205,12 @@ final class MuteListStore {
     private func open(hex: String) async {
         lock.lock()
         let event = events[hex]
+        // Already opened in full: a foreground refresh must not ask the
+        // signer (a bunker prompt or a 90 s wait) to decrypt it again.
+        let alreadyOpen = event != nil && openedID[hex] == event!.id
+            && lists[hex]?.privateNote.isEmpty == true
         lock.unlock()
-        guard let event else { return }
+        guard let event, !alreadyOpen else { return }
         await applyPublicFirst(event, hex: hex)
         let opened = await MuteList.read(
             tags: event.tags, content: event.content,
