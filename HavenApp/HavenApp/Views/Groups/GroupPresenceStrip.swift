@@ -5,7 +5,8 @@ import SwiftUI
 /// tap to open it) and "Active recently" (posted in the last 10 minutes,
 /// GroupActivity). Hidden when both are empty. A failed voice join shows
 /// its reason here until dismissed. Join itself is in the header
-/// (GroupVoiceJoinButton). Names only from the profile cache.
+/// (GroupVoiceJoinButton). Names only from the profile cache. Faces of
+/// people outside your web show the group's picture instead.
 /// Android twin: ui/screens/groups/GroupVoiceBar.kt.
 struct GroupPresenceStrip: View {
     let ref: GroupRef
@@ -80,6 +81,18 @@ struct GroupPresenceStrip: View {
         .onChange(of: inVoice) { _, list in nostrService.fetchMissingProfiles(for: list) }
     }
 
+    /// Someone outside your web (or blocked) gets the group's picture, never
+    /// their own: its host would learn your IP as soon as this header shows.
+    /// The same rule as the voice room grid and the folded voice circle.
+    @ViewBuilder
+    private func face(_ pubkey: String) -> some View {
+        if GroupVoiceSpeakerPick.showsFace(pubkey, in: FeedService.shared.feedGate, me: groups.account) {
+            AvatarView(url: nostrService.profiles[pubkey]?.pictureURL, pubkey: pubkey, size: 22)
+        } else {
+            GroupPicture(url: groups.states[ref]?.info?.pictureURL, size: 22)
+        }
+    }
+
     private func group(title: String, icon: String, tint: Color, people: [String]) -> some View {
         HStack(spacing: 6) {
             Image(systemName: icon)
@@ -91,7 +104,7 @@ struct GroupPresenceStrip: View {
                 .foregroundColor(.secondary)
             HStack(spacing: -6) {
                 ForEach(people.prefix(Self.maxFaces), id: \.self) { pubkey in
-                    AvatarView(url: nostrService.profiles[pubkey]?.pictureURL, pubkey: pubkey, size: 22)
+                    face(pubkey)
                         .clipShape(Circle())
                         .overlay(Circle().stroke(Color.platformWindowBackground, lineWidth: 1.5))
                 }
