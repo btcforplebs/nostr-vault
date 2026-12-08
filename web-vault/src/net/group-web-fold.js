@@ -3,10 +3,12 @@
 // Messages uses (components/useDmTrust.js), so Settings › Who Can Reach You › Follow Distance sets how many hops out a
 // group chat trusts too. Read-only; nothing here signs or fetches.
 //
+// - blocked: checked first, so blocking someone folds a message you had revealed.
 // - shown: your own message, a message you revealed, and anyone inside that set (web-trust.js insideWeb: fails closed
 //   to your follows while the web loads; a key whose secret is published is never inside).
-// - blocked: a blocked person, or a muted word or thread (web-gate.js isMutedNote). It folds with its own label rather
-//   than vanishing, so the conversation still reads in order.
+//   A blocked person, or a muted word, hashtag or thread (web-gate.js isMutedNote) folds with its own label rather
+//   than vanishing, so the conversation still reads in order. Until the block list has loaded (useBlocks().loaded),
+//   every message that isn't yours or revealed folds: a follow you blocked must not show while the list is on its way.
 // - outside: everyone else. Group members and admins get no exception: membership is not trust.
 // A folded message shows none of its words, photos or videos and no avatar picture, until Reveal. Reveal opens that one
 // message, for as long as the chat is open.
@@ -17,13 +19,16 @@ import { mediaType } from "./media.js"
 export const FOLDS = Object.freeze({ shown: "shown", outside: "outside", blocked: "blocked" })
 
 /**
- * One chat row's fold. `m`: a chat row ({ id, from, text, mine }, GroupChatScreen chatRows). `trusted`: the trust set
- * (useDmTrust), null while it loads. `blocked`: the muteSet (useBlocks), carrying words/hashtags/threads.
+ * One chat row's fold. `m`: a chat row ({ id, from, text, tags, mine }, GroupChatScreen chatRows). `trusted`: the trust
+ * set (useDmTrust), null while it loads. `blocked`: the muteSet (useBlocks), carrying words/hashtags/threads.
+ * `blocksLoaded`: false while that list is still loading (then only your own and revealed messages show).
  * `revealed`: ids opened with Reveal. -> FOLDS value
  */
-export function groupFold(m, { me = null, follows = [], trusted = null, blocked = null, revealed = new Set() } = {}) {
-  if (!m || m.mine || (me && m.from === me) || revealed.has(m.id)) return FOLDS.shown
-  if (blocked?.has?.(m.from) || isMutedNote({ id: m.id, content: m.text ?? "", tags: [] }, blocked ?? {})) return FOLDS.blocked
+export function groupFold(m, { me = null, follows = [], trusted = null, blocked = null, blocksLoaded = true, revealed = new Set() } = {}) {
+  if (!m || m.mine || (me && m.from === me)) return FOLDS.shown
+  if (blocked?.has?.(m.from) || isMutedNote({ id: m.id, content: m.text ?? "", tags: m.tags ?? [] }, blocked ?? {})) return FOLDS.blocked
+  if (revealed.has(m.id)) return FOLDS.shown
+  if (!blocksLoaded) return FOLDS.outside
   return insideWeb(m.from, trusted, { me, follows }) ? FOLDS.shown : FOLDS.outside
 }
 
@@ -32,16 +37,36 @@ export function splitGroupRows(rows, opts) {
   return new Map((rows ?? []).map(m => [m.id, groupFold(m, opts)]))
 }
 
-/** What a folded message holds, from its text alone (link extensions; nothing is fetched or probed). */
-export function foldContents(text = "") {
+/** A NIP-92 imeta tag's media kind, from its `m` (mime) and else its url's extension: "image" | "video" | "". */
+function imetaType(parts) {
+  const field = k => parts.find(p => typeof p === "string" && p.startsWith(k + " "))?.slice(k.length + 1).trim() ?? ""
+  const mime = field("m").toLowerCase()
+  return mime.startsWith("image/") ? "image" : mime.startsWith("video/") ? "video" : mediaType(field("url"))
+}
+
+/** What a folded message holds, from its text and tags alone: link extensions, and NIP-92 imeta (a Blossom link has no
+ *  extension; its imeta `m` says what it is, as Apple reads it). Nothing is fetched or probed. */
+export function foldContents(text = "", tags = []) {
+  const meta = new Map()
+  for (const t of tags ?? []) if (Array.isArray(t) && t[0] === "imeta") {
+    const url = t.find(p => typeof p === "string" && p.startsWith("url "))?.slice(4).trim()
+    if (url) meta.set(url, imetaType(t.slice(1)))
+  }
   const words = String(text).split(/(\s+)/)
   let photos = 0, videos = 0, rest = ""
-  for (const w of words) {
-    const type = /^https?:\/\//i.test(w) ? mediaType(w) : null
+  const counted = new Set()
+  const count = (url, type) => {
+    if (counted.has(url)) return
+    counted.add(url)
     if (type === "image") photos++
     else if (type === "video") videos++
+  }
+  for (const w of words) {
+    const type = /^https?:\/\//i.test(w) ? (meta.get(w) || mediaType(w)) : null
+    if (type) count(w, type)
     else rest += w
   }
+  for (const [url, type] of meta) if (type) count(url, type) // imeta media the text doesn't link
   return { hasText: rest.trim().length > 0, photos, videos }
 }
 

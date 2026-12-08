@@ -83,7 +83,8 @@ export function GroupChatScreen({ ctx, groupKey: key }) {
   const [photo, setPhoto] = useState(null)
   const [busy, setBusy] = useState("") // "" | "reading" | "uploading"
   const field = useRef(null)
-  const { blocked } = useBlocks(ctx)
+  const { blocked, loaded } = useBlocks(ctx)
+  const blocksLoaded = loaded === true // useBlocks gives no `loaded` before the account's list exists: that is not loaded
   // Messages from outside your web fold behind Reveal (net/group-web-fold.js), judged on the trust set Messages uses
   // (Follow Distance). What you reveal stays open while this chat is; another chat, or coming back, folds it again.
   const trusted = useDmTrust(ctx)
@@ -91,7 +92,7 @@ export function GroupChatScreen({ ctx, groupKey: key }) {
   useEffect(() => setRevealed(new Set()), [key])
   const st = ref && g.groups.get(groupKey(ref))
   const rows = ref ? chatRows(st, g.outgoing, ref) : []
-  const folds = splitGroupRows(rows, { me: ctx.session.pubkey, follows: ctx.account?.follows ?? [], trusted, blocked, revealed })
+  const folds = splitGroupRows(rows, { me: ctx.session.pubkey, follows: ctx.account?.follows ?? [], trusted, blocked, blocksLoaded, revealed })
   useEffect(() => { end.current?.scrollIntoView?.({ block: "end" }) }, [rows.length])
   // Read up to the newest message while the chat is open: the Messages tabs' dot (MessagesTabs.jsx).
   const newest = st?.messages?.at(-1)?.at

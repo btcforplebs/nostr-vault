@@ -46,3 +46,33 @@ test("labels match Apple word for word", () => {
   assert.equal(foldLabel(FOLDS.blocked, foldContents("https://x.io/a.mp4 https://x.io/b.mov")), "2 videos from someone blocked or muted")
   assert.equal(foldLabel(FOLDS.outside, foldContents("")), "Message from outside your web")
 })
+
+test("until the block list loads, only your own and revealed messages show (Tron #3263 item 2)", () => {
+  const opts = { me: ME, follows: [F], trusted: new Set([F]), blocked: muteSet(), blocksLoaded: false }
+  assert.equal(groupFold(msg(F), opts), FOLDS.outside)
+  assert.equal(groupFold(msg(ME), opts), FOLDS.shown)
+  const m = msg(F)
+  assert.equal(groupFold(m, { ...opts, revealed: new Set([m.id]) }), FOLDS.shown)
+})
+
+test("muted hashtags and threads fold from the row's tags (item 3)", () => {
+  const blocked = muteSet([], [["t", "nsfw"], ["e", "c".repeat(64)]])
+  const opts = { me: ME, follows: [F], trusted: new Set([F]), blocked }
+  assert.equal(groupFold(msg(F, "look #nsfw", { tags: [["t", "nsfw"]] }), opts), FOLDS.blocked)
+  assert.equal(groupFold(msg(F, "a reply", { tags: [["e", "c".repeat(64)]] }), opts), FOLDS.blocked)
+  assert.equal(groupFold(msg(F, "plain", { tags: [] }), opts), FOLDS.shown)
+})
+
+test("blocking folds a revealed message again (item 4)", () => {
+  const m = msg(S)
+  assert.equal(groupFold(m, { me: ME, trusted: new Set(), blocked: muteSet([S]), revealed: new Set([m.id]) }), FOLDS.blocked)
+})
+
+test("imeta names Blossom photos and videos with no extension (item 5)", () => {
+  const u = "https://blossom.example/" + "d".repeat(64), v = "https://blossom.example/" + "9".repeat(64)
+  const tags = [["imeta", `url ${u}`, "m image/jpeg"], ["imeta", `url ${v}`, "m video/mp4"]]
+  assert.equal(foldLabel(FOLDS.outside, foldContents(u, tags.slice(0, 1))), "Photo from outside your web")
+  assert.equal(foldLabel(FOLDS.outside, foldContents(`${u} ${v}`, tags)), "Photo and video from outside your web")
+  assert.equal(foldLabel(FOLDS.outside, foldContents("hi", tags.slice(1))), "Video and message from outside your web")
+  assert.equal(foldLabel(FOLDS.outside, foldContents(u)), "Message from outside your web") // no imeta: the link is text
+})
