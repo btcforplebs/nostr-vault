@@ -42,36 +42,40 @@ extension DMService {
     }
 
     /// `stamp` sets the NIP-17 message's time, so a run of photos sent after it sorts below it (DMMultiAttach).
-    func sendDM(content: String, to recipientHexPubkey: String, useNIP04: Bool = false, at stamp: Int64? = nil) async throws {
+    /// `replyTo` is the rumor id of the message it answers (DMReply); NIP-04 has no replies.
+    func sendDM(content: String, to recipientHexPubkey: String, useNIP04: Bool = false, at stamp: Int64? = nil,
+                replyTo: String? = nil) async throws {
         // Checked on the plaintext, before either encryption (SecretKeyLeak).
         guard !SecretKeyLeak.containsSecretKey(content) else { throw SecretKeyLeak.Blocked() }
         // A group chat goes to everyone in it (DMService+RoomSending).
         if DMRoom.isRoom(recipientHexPubkey) {
             guard !useNIP04 else { throw Self.roomError("A group chat can only use NIP-17.") }
-            try await sendRoomDM(content: content, room: recipientHexPubkey, rumorTimestamp: stamp)
+            try await sendRoomDM(content: content, room: recipientHexPubkey, rumorTimestamp: stamp, replyTo: replyTo)
             return
         }
         if useNIP04 {
             try await sendNIP04DM(content: content, to: recipientHexPubkey)
         } else {
-            try await sendNIP17DM(content: content, to: recipientHexPubkey, rumorTimestamp: stamp)
+            try await sendNIP17DM(content: content, to: recipientHexPubkey, rumorTimestamp: stamp, replyTo: replyTo)
         }
     }
 
     /// A locked photo (DMFile) as a NIP-17 kind 15 file message: `url` names the ciphertext, the key and nonce go
     /// in the sealed rumor's tags, and this device keeps it as its `#nv-dm=` link. `stamp` (from
     /// DMMultiAttach.nextStamp) puts it a second after the words or file before it, so a run sorts in order.
-    func sendDMFile(url: URL, encrypted: DMFile.Encrypted, mime: String, to recipientHexPubkey: String, at stamp: Int64? = nil) async throws {
+    func sendDMFile(url: URL, encrypted: DMFile.Encrypted, mime: String, to recipientHexPubkey: String, at stamp: Int64? = nil,
+                    replyTo: String? = nil) async throws {
         let shown = DMFile.link(DMFile.Sealed(url: url, key: encrypted.key, nonce: encrypted.nonce, x: encrypted.x,
                                               ox: encrypted.ox, mime: mime))
         if DMRoom.isRoom(recipientHexPubkey) {
             try await sendRoomDM(content: url.absoluteString, room: recipientHexPubkey, rumorKind: 15,
-                                 fileTags: DMFile.tags(encrypted, mime: mime), shown: shown, rumorTimestamp: stamp)
+                                 fileTags: DMFile.tags(encrypted, mime: mime), shown: shown, rumorTimestamp: stamp,
+                                 replyTo: replyTo)
             return
         }
         try await sendNIP17DM(content: url.absoluteString, to: recipientHexPubkey, rumorKind: 15,
                               fileTags: DMFile.tags(encrypted, mime: mime), shown: shown,
-                              rumorTimestamp: stamp)
+                              rumorTimestamp: stamp, replyTo: replyTo)
     }
 
     /// Send a NIP-17 encrypted DM (default, recommended)
@@ -83,7 +87,8 @@ extension DMService {
     /// sending again added a second copy. Now any of those throws, the
     /// caller puts the text back, and nothing is left in the thread.
     private func sendNIP17DM(content: String, to recipientHexPubkey: String, rumorKind: Int = 14,
-                             fileTags: [[String]] = [], shown: String? = nil, rumorTimestamp: Int64? = nil) async throws {
+                             fileTags: [[String]] = [], shown: String? = nil, rumorTimestamp: Int64? = nil,
+                             replyTo: String? = nil) async throws {
         let ownHexPubkey = loadedAccountPubkey
         guard !ownHexPubkey.isEmpty else {
             throw NSError(domain: "DMService", code: -1, userInfo: [NSLocalizedDescriptionKey: "No active account loaded"])
@@ -94,6 +99,7 @@ extension DMService {
         let isNIP46 = ConfigService.shared.config.activeSigningMode() == "nip46"
         let senderPrivkey: String? = isNIP46 ? nil : try await activePrivateKey()
         let rumorPTags = [["p", recipientHexPubkey]]
+        let extraTags = fileTags + DMReply.tags(parent: replyTo)
         async let recipientWrap = NIP17Service.createGiftWrapAsync(
             content: content,
             rumorPTags: rumorPTags,
@@ -101,7 +107,7 @@ extension DMService {
             senderHexPrivkey: senderPrivkey,
             senderHexPubkey: ownHexPubkey,
             rumorKind: rumorKind,
-            fileTags: fileTags,
+            fileTags: extraTags,
             rumorTimestamp: rumorTimestamp
         )
         async let selfWrap = NIP17Service.createGiftWrapAsync(
@@ -111,7 +117,7 @@ extension DMService {
             senderHexPrivkey: senderPrivkey,
             senderHexPubkey: ownHexPubkey,
             rumorKind: rumorKind,
-            fileTags: fileTags,
+            fileTags: extraTags,
             rumorTimestamp: rumorTimestamp
         )
         let (giftWrap, selfGiftWrap) = try await (recipientWrap, selfWrap)
@@ -129,13 +135,14 @@ extension DMService {
             content: shown ?? content,
             timestamp: Date(),
             isFromMe: true,
-            sendState: .sending
+            sendState: .sending,
+            replyTo: replyTo
         )
         addSentMessage(message, to: recipientHexPubkey)
-        // Try again signs it afresh: the same text, kind and file tags.
+        // Try again signs it afresh: the same text, kind, file tags and parent.
         resends[message.id] = { [weak self] in
             try await self?.sendNIP17DM(content: content, to: recipientHexPubkey, rumorKind: rumorKind,
-                                        fileTags: fileTags, shown: shown)
+                                        fileTags: fileTags, shown: shown, replyTo: replyTo)
         }
 
         // Its relay notification must not announce your own message.

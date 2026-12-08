@@ -24,5 +24,9 @@ extension MessageBubbleView: Equatable {
             && lhs.me == rhs.me
             && lhs.myReactions == rhs.myReactions
             && lhs.message.rumorId == rhs.message.rumorId
+            && lhs.message.replyTo == rhs.message.replyTo
+            && lhs.quote == rhs.quote
+            && (lhs.onReply == nil) == (rhs.onReply == nil)
+            && (lhs.onQuote == nil) == (rhs.onQuote == nil)
     }
 }

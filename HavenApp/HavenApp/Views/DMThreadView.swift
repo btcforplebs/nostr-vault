@@ -28,6 +28,8 @@ struct DMThreadView: View {
     /// scroll frame, and that must not re-render the whole list.
     @State private var followTracker = FollowTracker()
     @State private var useNIP04: Bool = false
+    /// The message the next one answers (DMReply): long-press Reply or a swipe left.
+    @State private var replyingTo: DMMessage?
     /// The account this chat was opened as. A switch closes the chat and
     /// drops the draft, and Send refuses (A5, 2026-11-18).
     @State private var openedAsAccount: String?
@@ -85,6 +87,16 @@ struct DMThreadView: View {
         return all.filter { $0.isFromMe || !BlockedPeople.isBlocked($0.senderPubkey, in: blocked) }
     }
 
+    /// Reply needs the parent's rumor id (not NIP-04, not a send still on its way).
+    private func mayReply(to message: DMMessage) -> Bool {
+        !useNIP04 && !message.isNIP04 && message.rumorId != nil && message.sendState == nil
+    }
+
+    /// Who wrote a received message, for a reply's quote and bar.
+    private func senderName(_ message: DMMessage) -> String {
+        nostrService.profiles[message.senderPubkey]?.shownName ?? String(message.senderPubkey.prefix(8)) + "…"
+    }
+
     private var counterpartyProfile: FeedProfile? {
         nostrService.profiles[counterpartyPubkey]
     }
@@ -139,7 +151,12 @@ struct DMThreadView: View {
                                         me: dmService.loadedAccountPubkey,
                                         myReactions: dmService.myReactions(on: message, in: counterpartyPubkey),
                                         onReact: { pick in react(pick, to: message) },
-                                        onUnreact: { reaction in unreact(reaction) }
+                                        onUnreact: { reaction in unreact(reaction) },
+                                        onReply: mayReply(to: message) ? { replyingTo = message } : nil,
+                                        quote: DMReplyQuoteText.quote(for: message, in: messages, name: senderName),
+                                        onQuote: DMReplyQuoteText.parent(of: message, in: messages).map { p in
+                                            { withAnimation(Motion.scrollJump) { proxy.scrollTo(p.id, anchor: .center) } }
+                                        }
                                     )
                                     .equatable()
                                     .id(message.id)
@@ -237,6 +254,13 @@ struct DMThreadView: View {
                         .padding(.horizontal, 20)
                         .padding(.bottom, 6)
                         .accessibilityElement(children: .combine)
+                    }
+
+                    if let replyingTo, !useNIP04 {
+                        GroupReplyBar(name: replyingTo.isFromMe ? "yourself" : senderName(replyingTo),
+                                      line: DMReply.preview(replyingTo.content)) { self.replyingTo = nil }
+                            .padding(.horizontal, 20)
+                            .padding(.bottom, 6)
                     }
 
                     if !tray.isEmpty {
@@ -524,7 +548,10 @@ struct DMThreadView: View {
         isSending = true
         // Each @Name picked from the strip goes out as nostr:nprofile1… (a DM adds no p tag).
         let messageToSend = mentions.resolve(trimmed, relay: nil).content
+        // NIP-04 has no replies: the bar is hidden there and nothing is tagged.
+        let parent = useNIP04 ? nil : replyingTo
         messageInput = ""
+        replyingTo = nil
         tray.clearFailures()
         #if os(iOS)
         // Tapping send while the keyboard holds an uncommitted word (an inline
@@ -545,7 +572,7 @@ struct DMThreadView: View {
             if useNIP04 {
                 await sendLegacy(messageToSend, item: items.first, sender: sender)
             } else {
-                await sendLocked(messageToSend, items: items, sender: sender)
+                await sendLocked(messageToSend, items: items, sender: sender, replyTo: parent)
             }
         }
     }
@@ -555,7 +582,7 @@ struct DMThreadView: View {
     /// fails stays on the tray in red and the rest still go; Retry sends the
     /// ones left. Words that fail stop the run before any photo goes.
     @MainActor
-    private func sendLocked(_ words: String, items: [DMPickedMedia], sender: DMMediaSender) async {
+    private func sendLocked(_ words: String, items: [DMPickedMedia], sender: DMMediaSender, replyTo parent: DMMessage?) async {
         var last: Int64?
         func stamp() -> Int64 {
             let next = DMMultiAttach.nextStamp(now: Int64(Date().timeIntervalSince1970), after: last)
@@ -564,8 +591,10 @@ struct DMThreadView: View {
         }
         if !words.isEmpty {
             do {
-                try await dmService.sendDM(content: words, to: counterpartyPubkey, at: stamp())
+                try await dmService.sendDM(content: words, to: counterpartyPubkey, at: stamp(), replyTo: parent?.rumorId)
             } catch {
+                // The reply comes back with the words.
+                if presence.isOnScreen, replyingTo == nil { replyingTo = parent }
                 finishSend(words: words, failed: items.count, error: error)
                 return
             }
@@ -575,7 +604,10 @@ struct DMThreadView: View {
             let count = DMMultiAttach.progress(index: index, of: items.count)
             sendStage = count
             do {
-                try await sender.sendLocked(item, at: stamp()) { stage in
+                // With no words, the first photo or video carries the reply.
+                var itemSender = sender
+                if words.isEmpty, index == 0 { itemSender.replyTo = parent?.rumorId }
+                try await itemSender.sendLocked(item, at: stamp()) { stage in
                     let line = [count, stage].compactMap { $0 }.joined(separator: " ")
                     sendStage = line.isEmpty ? nil : line
                 }

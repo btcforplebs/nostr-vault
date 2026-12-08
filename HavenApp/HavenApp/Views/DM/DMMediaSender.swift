@@ -10,6 +10,8 @@ struct DMMediaSender {
     let configService: ConfigService
     let nostrService: NostrService
     let to: String
+    /// The message this one answers (DMReply), for the first item of a reply with no words.
+    var replyTo: String? = nil
 
     /// One item as a kind 15 stamped `stamp`. `stage` names what it is doing
     /// (compressing, sending a video), for the line above the message box.
@@ -32,7 +34,7 @@ struct DMMediaSender {
             // From your vault and already on a public server: its link goes as a message of its own.
             stage(nil)
             let url = try await hosted.publicURL(configService: configService, nostrService: nostrService)
-            try await dmService.sendDM(content: url.absoluteString, to: to, at: stamp)
+            try await dmService.sendDM(content: url.absoluteString, to: to, at: stamp, replyTo: replyTo)
             return
         }
         if case .video(let video) = item.source {
@@ -58,7 +60,7 @@ struct DMMediaSender {
         let url = try await DMFileTransfer.upload(enc, configService: configService, nostrService: nostrService)
         DMFileTransfer.keep(plain, for: DMFile.Sealed(url: url, key: enc.key, nonce: enc.nonce, x: enc.x,
                                                       ox: enc.ox, mime: mime))
-        try await dmService.sendDMFile(url: url, encrypted: enc, mime: mime, to: to, at: stamp)
+        try await dmService.sendDMFile(url: url, encrypted: enc, mime: mime, to: to, at: stamp, replyTo: replyTo)
     }
 
     /// NIP-04: the item goes up through the same upload as a post's media and

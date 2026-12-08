@@ -31,6 +31,11 @@ struct MessageBubbleView: View {
     var myReactions: [MessageReaction] = []
     var onReact: ((ReactionPick) -> Void)? = nil
     var onUnreact: ((MessageReaction) -> Void)? = nil
+    /// Reply to it (long-press Reply, swipe left; DMReply); nil: no reply.
+    var onReply: (() -> Void)? = nil
+    /// The message it answers, at its top; a tap scrolls there when it is loaded.
+    var quote: DMReplyQuoteText? = nil
+    var onQuote: (() -> Void)? = nil
 
     /// The text with its links marked; on a sent (purple) bubble they are
     /// underlined white rather than tinted, so they still read as links.
@@ -85,6 +90,11 @@ struct MessageBubbleView: View {
                 }
                 VStack(alignment: .leading, spacing: 0) {
                     let split = parts
+                    if let quote {
+                        GroupReplyQuote(name: quote.name, line: quote.line, fromMe: message.isFromMe, onTap: onQuote)
+                            .padding(.horizontal, 6)
+                            .padding(.top, 6)
+                    }
                     // Locked photos and videos (DMFile) open from their decrypted copy; the swipe list holds only plain links.
                     let openable = (split.images + split.videos).filter { DMFile.parseLink($0.absoluteString) == nil }
                     ForEach(split.images, id: \.absoluteString) { url in
@@ -180,7 +190,7 @@ struct MessageBubbleView: View {
                 )
                 .messageReactionMenu(enabled: onReact != nil && message.rumorId != nil && message.sendState == nil,
                                      copyText: parts.text, mine: myReactions,
-                                     onPick: { onReact?($0) }, onRemove: { onUnreact?($0) })
+                                     onPick: { onReact?($0) }, onRemove: { onUnreact?($0) }, onReply: onReply)
                 .messageReactionChips(reactions, me: me, fromMe: message.isFromMe)
 
                 DMSendStatusLine(message: message, canRetry: canRetry, onRetry: onRetry, onRemove: onRemove)
@@ -192,5 +202,7 @@ struct MessageBubbleView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: message.isFromMe ? .trailing : .leading)
+        // Swipe left for the same Reply the long press offers.
+        .swipeToReply(message.sendState == nil ? onReply : nil)
     }
 }
