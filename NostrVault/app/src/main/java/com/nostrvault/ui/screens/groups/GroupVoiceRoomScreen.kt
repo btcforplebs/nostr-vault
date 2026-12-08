@@ -6,6 +6,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -38,7 +39,10 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -65,13 +69,15 @@ import com.nostrvault.ui.theme.WindowBackground
  * they speak, a slashed mic while muted), Mute / Unmute and Leave. A
  * listen-only pass (a public group you aren't a member of) says so and has
  * no Unmute. Minimize (or Back) leaves the room going: GroupVoiceInRoomBar
- * and the folded bar's CollapsedVoiceRoomButton mute and reopen it. Apple twin: Views/Groups/GroupVoiceRoomView.swift (G3).
+ * and the folded bar's CollapsedVoiceRoomButton mute and reopen it. A tap on
+ * a person opens their profile over the room; Back returns here. Apple twin: Views/Groups/GroupVoiceRoomView.swift (G3).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GroupVoiceRoomScreen(
     ref: GroupRef,
     onBack: () -> Unit,
+    onProfileClick: (String) -> Unit = {},
     viewModel: GroupVoiceViewModel = hiltViewModel(),
 ) {
     val voiceState by viewModel.state.collectAsState()
@@ -127,7 +133,7 @@ fun GroupVoiceRoomScreen(
                         modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
-                        items(people, key = { it.identity }) { p -> PersonTile(p, viewModel.name(p, profiles), profiles) }
+                        items(people, key = { it.identity }) { p -> PersonTile(p, viewModel.name(p, profiles), profiles, onProfileClick) }
                     }
                     Text(
                         "The relay's voice server can hear the audio.",
@@ -207,8 +213,25 @@ private fun Centered(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun PersonTile(person: GroupVoiceService.Person, name: String, profiles: Map<String, FeedProfile>) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+private fun PersonTile(
+    person: GroupVoiceService.Person,
+    name: String,
+    profiles: Map<String, FeedProfile>,
+    onProfileClick: (String) -> Unit,
+) {
+    // A tap opens the person's profile over the room; Back comes back here
+    // and the room never stops (leave is only the Leave button).
+    val target = GroupVoiceBar.profileTarget(person)
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(enabled = target != null, onClickLabel = "Open profile") { target?.let(onProfileClick) }
+            .clearAndSetSemantics {
+                contentDescription = GroupVoiceBar.tileLabel(person, name)
+                if (target != null) role = Role.Button
+            },
+    ) {
         Box(contentAlignment = Alignment.BottomEnd) {
             val ring = if (person.speaking) BorderStroke(3.dp, SuccessGreen) else BorderStroke(3.dp, androidx.compose.ui.graphics.Color.Transparent)
             Box(Modifier.border(ring, CircleShape).padding(4.dp)) {

@@ -64,4 +64,19 @@ object GroupVoiceBar {
     /** Someone in the room is talking: the disc's ring brightens. */
     fun anyoneSpeaking(state: GroupVoiceService.State): Boolean =
         (state as? GroupVoiceService.State.InRoom)?.people?.any { it.speaking } == true
+
+    /**
+     * Who a tap on a room tile opens: that person's profile, pushed over the
+     * room (Back returns to it; the room keeps going). null for a LiveKit
+     * identity that isn't a Nostr key, so that tile does nothing. Your own
+     * tile opens your profile too. Apple twin: GroupVoiceRoomView person(_:).
+     */
+    fun profileTarget(person: GroupVoiceService.Person): String? = person.pubkey?.takeIf { it.isNotBlank() }
+
+    /** The tile's spoken name, e.g. "Alice, talking, muted"; TalkBack adds "Open profile" from the click label. */
+    fun tileLabel(person: GroupVoiceService.Person, name: String): String = buildList {
+        add(name)
+        if (person.speaking) add("talking")
+        if (!person.micOn) add("muted")
+    }.joinToString(", ")
 }

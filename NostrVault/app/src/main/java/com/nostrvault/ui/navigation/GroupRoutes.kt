@@ -39,7 +39,12 @@ internal fun NavGraphBuilder.groupRoutes(navController: NavHostController) {
 
     composable(route = Screen.GroupVoiceRoom.route, arguments = refArgs) { entry ->
         val ref = groupRef(entry.arguments?.getString("relay"), entry.arguments?.getString("id")) ?: return@composable
-        GroupVoiceRoomScreen(ref = ref, onBack = { navController.popBackStack() })
+        GroupVoiceRoomScreen(
+            ref = ref,
+            onBack = { navController.popBackStack() },
+            // Pushed over the room, so Back returns to it; the room keeps going.
+            onProfileClick = { pk -> navController.navigate(Screen.Profile.createRoute(pk)) },
+        )
     }
 
     composable(route = Screen.GroupInfo.route, arguments = refArgs) { entry ->
