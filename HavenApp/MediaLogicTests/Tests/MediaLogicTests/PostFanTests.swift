@@ -77,4 +77,60 @@ final class PostFanTests: XCTestCase {
         XCTAssertTrue(PostFanLayout.opensLeft(buttonMidX: 340, screenMidX: 200))
         XCTAssertFalse(PostFanLayout.opensLeft(buttonMidX: 60, screenMidX: 200))
     }
+
+    // MARK: Picking by direction (Logen 2026-12-08)
+
+    /// A slide of `length` points at `degrees` (0 = right, 90 = up).
+    private func slide(_ degrees: CGFloat, _ length: CGFloat = 60) -> CGVector {
+        let a = degrees * .pi / 180
+        return CGVector(dx: length * cos(a), dy: -length * sin(a))
+    }
+
+    func testEachKindsOwnAngleLightsIt() {
+        for left in [true, false] {
+            for i in 0..<count {
+                let a = PostFanLayout.angle(index: i, count: count, opensLeft: left)
+                XCTAssertEqual(PostFanLayout.index(toward: slide(a), count: count, opensLeft: left), i)
+                // A flick past it, far beyond the circles, still picks it.
+                XCTAssertEqual(PostFanLayout.index(toward: slide(a, 600), count: count, opensLeft: left), i)
+            }
+        }
+    }
+
+    func testDeadZoneLightsNothing() {
+        XCTAssertNil(PostFanLayout.index(toward: slide(90, PostFanLayout.deadZone - 1), count: count, opensLeft: true))
+        XCTAssertNil(PostFanLayout.index(toward: .zero, count: count, opensLeft: false))
+        XCTAssertEqual(PostFanLayout.index(toward: slide(90, PostFanLayout.deadZone), count: count, opensLeft: true), 0)
+    }
+
+    func testSlidingDownOrAwayCancels() {
+        for left in [true, false] {
+            XCTAssertNil(PostFanLayout.index(toward: slide(-90), count: count, opensLeft: left), "straight down")
+        }
+        // Down and toward the fan's far end, past the little dip allowed.
+        XCTAssertNil(PostFanLayout.index(toward: slide(180 + PostFanLayout.belowLevel + 5), count: count, opensLeft: true))
+        XCTAssertNil(PostFanLayout.index(toward: slide(-PostFanLayout.belowLevel - 5), count: count, opensLeft: false))
+        // Away from the fan, toward the screen's near edge.
+        XCTAssertNil(PostFanLayout.index(toward: slide(0), count: count, opensLeft: true))
+        XCTAssertNil(PostFanLayout.index(toward: slide(180), count: count, opensLeft: false))
+    }
+
+    func testSlightLeansStillPickTheEndKinds() {
+        // Up and a bit away from the fan: Note. Level with a small dip: the last kind.
+        XCTAssertEqual(PostFanLayout.index(toward: slide(75), count: count, opensLeft: true), 0)
+        XCTAssertEqual(PostFanLayout.index(toward: slide(105), count: count, opensLeft: false), 0)
+        XCTAssertEqual(PostFanLayout.index(toward: slide(186), count: count, opensLeft: true), count - 1)
+        XCTAssertEqual(PostFanLayout.index(toward: slide(-6), count: count, opensLeft: false), count - 1)
+    }
+
+    func testBloomStaggersOutFirstFirstAndFoldsBackInReverse() {
+        XCTAssertEqual(PostFanLayout.openDelay(index: 0), 0)
+        XCTAssertLessThan(PostFanLayout.openDelay(index: 0), PostFanLayout.openDelay(index: 1))
+        XCTAssertEqual(PostFanLayout.closeDelay(index: count - 1, count: count), 0)
+        XCTAssertGreaterThan(PostFanLayout.closeDelay(index: 0, count: count), PostFanLayout.closeDelay(index: 1, count: count))
+        // The whole thing stays quick: the last kind starts within a quarter second.
+        XCTAssertLessThanOrEqual(PostFanLayout.openDelay(index: count - 1), 0.25)
+        XCTAssertLessThanOrEqual(PostFanLayout.closeDelay(index: 0, count: count), 0.25)
+        XCTAssert((0.2...0.25).contains(PostFanLayout.dimFade))
+    }
 }

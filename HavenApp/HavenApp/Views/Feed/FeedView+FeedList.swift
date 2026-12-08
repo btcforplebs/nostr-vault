@@ -507,9 +507,10 @@ extension FeedView {
                     accessibilityLabel: ModeComposer(feedMode: feedService.feedMode)?.accessibilityLabel ?? "Compose new post",
                     onTap: { openComposer() },
                     onPick: openComposer(kind:)
-                ) {
+                ) { fanOpen in
                     HStack(spacing: 6) {
-                        Image(systemName: ModeComposer(feedMode: feedService.feedMode)?.symbolName ?? "square.and.pencil")
+                        PostFanGlyph(symbol: ModeComposer(feedMode: feedService.feedMode)?.symbolName ?? "square.and.pencil",
+                                     open: fanOpen)
                             .font(.appSystem(size: 15, weight: .bold))
                         Text(ModeComposer(feedMode: feedService.feedMode)?.buttonTitle ?? String(localized: "feed.action.post"))
                             .font(.appSystem(size: 14, weight: .bold, design: .rounded))
