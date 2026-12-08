@@ -15,11 +15,18 @@ protocol NearbyPipe: AnyObject {
 /// each nearby peer gets a loopback socket `127.0.0.1:<port>`: the engine is
 /// told the peer lives there (NvFipsConnect), what it sends there goes out on
 /// the radio, and what the radio brings is sent from it to the engine's own
-/// port. Noise inside the datagrams still names the peer. Only loopback is
-/// ever bound or sent to.
+/// port. Only loopback is ever bound or sent to.
+///
+/// Noise is the real check on what crosses: the engine's port filter below
+/// only drops stray datagrams. It cannot prove the sender is the engine (the
+/// engine's socket sets SO_REUSEPORT, so another local socket could bind the
+/// same port), and it does not need to: anything relayed still has to pass
+/// the peer's Noise session.
 final class NearbyRelay {
     let port: UInt16
-    private(set) var lastActivity = Date()
+    let created = Date()
+    /// When the engine last sent on this flow (creation until then).
+    private(set) var lastFromEngine = Date()
     private(set) var toEngine = 0
     private(set) var toRadio = 0
 
@@ -63,10 +70,17 @@ final class NearbyRelay {
 
     deinit { close() }
 
-    /// Seconds since a datagram last went either way.
+    /// Seconds since the engine last sent on this flow. Radio traffic does
+    /// not count, so a sender in range cannot keep a dead flow alive.
     func idle(now: Date = Date()) -> TimeInterval {
         lock.lock(); defer { lock.unlock() }
-        return now.timeIntervalSince(lastActivity)
+        return now.timeIntervalSince(lastFromEngine)
+    }
+
+    /// Whether the engine has answered on this flow at all.
+    var answered: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return toRadio > 0
     }
 
     func close() {
@@ -85,10 +99,9 @@ final class NearbyRelay {
         return closed
     }
 
-    private func touch(engine: Bool) {
+    private func touch(toEngine engine: Bool) {
         lock.lock()
-        lastActivity = Date()
-        if engine { toEngine += 1 } else { toRadio += 1 }
+        if engine { toEngine += 1 } else { toRadio += 1; lastFromEngine = Date() }
         lock.unlock()
     }
 
@@ -103,11 +116,11 @@ final class NearbyRelay {
                 }
             }
         }
-        if sent == d.count { touch(engine: true) }
+        if sent == d.count { touch(toEngine: true) }
     }
 
-    /// Engine → radio. Only the engine's own port is relayed: any other
-    /// local program that finds this port is ignored.
+    /// Engine → radio. Only datagrams from the engine's port are relayed;
+    /// this drops strays, it is not a security check (see the type comment).
     private func fromEngine() {
         var buf = [UInt8](repeating: 0, count: 65_536)
         while true {
@@ -122,7 +135,7 @@ final class NearbyRelay {
             guard UInt16(bigEndian: from.sin_port) == enginePort,
                   from.sin_addr.s_addr == UInt32(INADDR_LOOPBACK).bigEndian, !isClosed else { continue }
             pipe.send(Data(buf[0..<n]))
-            touch(engine: false)
+            touch(toEngine: false)
         }
     }
 

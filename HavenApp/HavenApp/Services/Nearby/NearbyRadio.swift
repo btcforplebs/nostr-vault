@@ -28,10 +28,16 @@ final class NearbyConnectionPipe: NearbyPipe {
     func close() { connection.cancel() }
 }
 
-/// A device seen in the browse results.
+/// A device seen in the browse results: every endpoint advertising this npub
+/// over AWDL (an impostor can copy a real device's npub; the real one is
+/// still among them), each with the AWDL interface it was seen on.
 struct NearbySighting: Equatable {
+    struct Route: Equatable {
+        let endpoint: NWEndpoint
+        let interface: NWInterface?
+    }
     let npub: String
-    let endpoint: NWEndpoint
+    let routes: [Route]
 }
 
 /// The radio half of NearbyLink: one Bonjour advert, one browser, one
@@ -46,16 +52,28 @@ final class NearbyRadio {
     private let ownNpub: String
     private var listener: NWListener?
     private var browser: NWBrowser?
+    private var stopped = false
+    /// The listener or browser failed (iOS fails the listener when the app is
+    /// suspended). NearbyLink rebuilds the radio on its next tick.
+    private(set) var dead = false
 
     init(ownNpub: String, queue: DispatchQueue) {
         self.ownNpub = ownNpub
         self.queue = queue
     }
 
-    static func parameters() -> NWParameters {
+    static func parameters(interface: NWInterface? = nil) -> NWParameters {
         let p = NWParameters.udp
         p.includePeerToPeer = true
+        // Outbound flows are pinned to the AWDL interface the peer was seen
+        // on, so a peer on the same Wi-Fi is never dialed over en0.
+        if let interface { p.requiredInterface = interface }
         return p
+    }
+
+    private func report(_ what: String, _ st: String, failed: Bool) {
+        onState?("\(what) \(st)")
+        if failed && !stopped { dead = true }
     }
 
     func start() {
@@ -66,16 +84,26 @@ final class NearbyRadio {
             l.service = NWListener.Service(
                 name: NearbyAdvert.randomServiceName(), type: NearbyAdvert.serviceType,
                 domain: NearbyAdvert.domain, txtRecord: txt)
-            l.stateUpdateHandler = { [weak self] st in self?.onState?("listener \(st)") }
+            l.stateUpdateHandler = { [weak self] st in
+                switch st {
+                case .failed, .cancelled: self?.report("listener", "\(st)", failed: true)
+                default: self?.report("listener", "\(st)", failed: false)
+                }
+            }
             l.newConnectionHandler = { [weak self] c in self?.onInbound?(c) }
             l.start(queue: queue)
             listener = l
         } catch {
-            onState?("listener failed: \(error)")
+            report("listener", "failed: \(error)", failed: true)
         }
         let b = NWBrowser(for: .bonjourWithTXTRecord(type: NearbyAdvert.serviceType, domain: NearbyAdvert.domain),
                           using: Self.parameters())
-        b.stateUpdateHandler = { [weak self] st in self?.onState?("browser \(st)") }
+        b.stateUpdateHandler = { [weak self] st in
+            switch st {
+            case .failed, .cancelled: self?.report("browser", "\(st)", failed: true)
+            default: self?.report("browser", "\(st)", failed: false)
+            }
+        }
         b.browseResultsChangedHandler = { [weak self] results, _ in
             guard let self else { return }
             self.onSightings?(Self.sightings(results, ownNpub: self.ownNpub))
@@ -85,22 +113,26 @@ final class NearbyRadio {
     }
 
     func stop() {
+        stopped = true
         listener?.cancel()
         browser?.cancel()
         listener = nil
         browser = nil
     }
 
-    /// One sighting per npub (a device can show up on several interfaces),
-    /// AWDL only (NearbyAdvert.isPeerToPeer).
+    /// One sighting per npub, keeping every AWDL endpoint that claims it
+    /// (NearbyAdvert.isPeerToPeer), in a stable order.
     static func sightings(_ results: Set<NWBrowser.Result>, ownNpub: String) -> [NearbySighting] {
-        var out: [String: NearbySighting] = [:]
+        var out: [String: [NearbySighting.Route]] = [:]
         for r in results {
             guard NearbyAdvert.isPeerToPeer(interfaceNames: r.interfaces.map(\.name)),
                   case let .bonjour(record) = r.metadata,
                   let npub = NearbyAdvert.peerNpub(txt: record.dictionary, ownNpub: ownNpub) else { continue }
-            if out[npub] == nil { out[npub] = NearbySighting(npub: npub, endpoint: r.endpoint) }
+            let awdl = r.interfaces.first { NearbyAdvert.isPeerToPeer(interfaceNames: [$0.name]) }
+            out[npub, default: []].append(.init(endpoint: r.endpoint, interface: awdl))
         }
-        return out.values.sorted { $0.npub < $1.npub }
+        return out.map { npub, routes in
+            NearbySighting(npub: npub, routes: routes.sorted { "\($0.endpoint)" < "\($1.endpoint)" })
+        }.sorted { $0.npub < $1.npub }
     }
 }

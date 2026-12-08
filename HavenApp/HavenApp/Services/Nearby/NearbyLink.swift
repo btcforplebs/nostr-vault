@@ -83,8 +83,15 @@ final class NearbyCore {
     private struct OutFlow {
         let relay: NearbyRelay
         var ready = false
+        var readyAt: Date?
         var dialing = false
         var lastDial: Date?
+        var everLinked = false
+    }
+
+    private struct InFlow {
+        let relay: NearbyRelay
+        let host: String
     }
 
     private let engine: NearbyEngine
@@ -92,17 +99,20 @@ final class NearbyCore {
     private var radio: NearbyRadio?
     private var ownNpub: String?
     private var enginePort: UInt16?
+    private var engineUptime: UInt64?
     private var sightings: [String: NearbySighting] = [:]
     private var outFlows: [String: OutFlow] = [:]
-    private var inFlows: [ObjectIdentifier: NearbyRelay] = [:]
+    private var inFlows: [ObjectIdentifier: InFlow] = [:]
+    /// Which advertised route to try next per npub, and npubs that did not
+    /// link waiting out NearbyAdvert.failedBackoff.
+    private var nextRoute: [String: Int] = [:]
+    private var backoffUntil: [String: Date] = [:]
 
     init(engine: NearbyEngine) { self.engine = engine }
 
     func tick(enabled: Bool) {
         q.async { self.step(enabled: enabled) }
     }
-
-    private var flowCount: Int { outFlows.count + inFlows.count }
 
     private func step(enabled: Bool) {
         guard enabled else {
@@ -116,22 +126,32 @@ final class NearbyCore {
             publish?(.waitingForMesh, [])
             return
         }
-        if radio == nil || ownNpub != npub {
+        // A smaller uptime means the engine restarted, maybe on another port:
+        // rebuild, so no flow keeps sending to the old one.
+        let restarted = st.uptime_s.map { up in engineUptime.map { up < $0 } ?? false } ?? false
+        engineUptime = st.uptime_s
+        if radio == nil || radio?.dead == true || ownNpub != npub || restarted {
+            if radio?.dead == true { NSLog("[Nearby] radio failed, rebuilding") }
             teardown()
             guard let port = engine.udpPort() else {
                 publish?(.waitingForMesh, [])
                 return
             }
+            engineUptime = st.uptime_s
             startRadio(npub: npub, enginePort: port)
         }
         let linked = Set(st.peers ?? [])
-        dropIdle()
-        for s in sightings.values where outFlows[s.npub] == nil
-            && NearbyAdvert.shouldDial(own: npub, peer: s.npub) && flowCount < NearbyAdvert.maxPeers {
+        let now = Date()
+        for peer in linked where outFlows[peer] != nil { outFlows[peer]?.everLinked = true }
+        dropStale(linked: linked, now: now)
+        backoffUntil = backoffUntil.filter { $0.value > now }
+        for s in sightings.values.sorted(by: { $0.npub < $1.npub }) where outFlows[s.npub] == nil
+            && backoffUntil[s.npub] == nil
+            && NearbyAdvert.shouldDial(own: npub, peer: s.npub) && outFlows.count < NearbyAdvert.maxOutbound {
             openFlow(to: s)
         }
         for (peer, flow) in outFlows where flow.ready && !flow.dialing {
-            let since = flow.lastDial.map { Date().timeIntervalSince($0) } ?? .infinity
+            let since = flow.lastDial.map { now.timeIntervalSince($0) } ?? .infinity
             // Unlinked: try again soon; linked: refresh the address each minute.
             if since >= (linked.contains(peer) ? NearbyAdvert.redialEvery : 10) { dial(peer) }
         }
@@ -154,11 +174,14 @@ final class NearbyCore {
         radio = nil
         ownNpub = nil
         enginePort = nil
+        engineUptime = nil
         sightings = [:]
         outFlows.values.forEach { $0.relay.close() }
         outFlows = [:]
-        inFlows.values.forEach { $0.close() }
+        inFlows.values.forEach { $0.relay.close() }
         inFlows = [:]
+        nextRoute = [:]
+        backoffUntil = [:]
     }
 
     private func sighted(_ list: [NearbySighting]) {
@@ -169,20 +192,35 @@ final class NearbyCore {
         }
     }
 
-    private func dropIdle() {
-        for (peer, flow) in outFlows where flow.relay.idle() > NearbyAdvert.idleTimeout && !flow.dialing {
+    private func dropStale(linked: Set<String>, now: Date) {
+        for (peer, flow) in outFlows where !flow.dialing {
+            let idle = flow.relay.idle(now: now) > NearbyAdvert.idleTimeout
+            // Never linked in time: a fake advert, or the wrong one of several
+            // claiming this npub. Back off and try its next route later.
+            let noLink = !flow.everLinked && !linked.contains(peer)
+                && flow.readyAt.map { now.timeIntervalSince($0) > NearbyAdvert.linkTimeout } == true
+            guard idle || noLink else { continue }
             flow.relay.close()
             outFlows[peer] = nil
+            if noLink {
+                nextRoute[peer, default: 0] += 1
+                backoffUntil[peer] = now.addingTimeInterval(NearbyAdvert.failedBackoff)
+            }
         }
-        for (key, relay) in inFlows where relay.idle() > NearbyAdvert.idleTimeout {
-            relay.close()
-            inFlows[key] = nil
+        for (key, flow) in inFlows {
+            let age = now.timeIntervalSince(flow.relay.created)
+            if (!flow.relay.answered && age > NearbyAdvert.unansweredTimeout)
+                || flow.relay.idle(now: now) > NearbyAdvert.idleTimeout {
+                flow.relay.close()
+                inFlows[key] = nil
+            }
         }
     }
 
     private func openFlow(to s: NearbySighting) {
-        guard let port = enginePort else { return }
-        let c = NWConnection(to: s.endpoint, using: NearbyRadio.parameters())
+        guard let port = enginePort, !s.routes.isEmpty else { return }
+        let route = s.routes[(nextRoute[s.npub] ?? 0) % s.routes.count]
+        let c = NWConnection(to: route.endpoint, using: NearbyRadio.parameters(interface: route.interface))
         let pipe = NearbyConnectionPipe(c)
         guard let relay = NearbyRelay(pipe: pipe, enginePort: port, queue: q) else { c.cancel(); return }
         outFlows[s.npub] = OutFlow(relay: relay)
@@ -193,6 +231,7 @@ final class NearbyCore {
             case .ready:
                 guard self.outFlows[peer]?.relay === relay else { return }
                 self.outFlows[peer]?.ready = true
+                self.outFlows[peer]?.readyAt = Date()
                 self.dial(peer)
             case .failed, .cancelled:
                 if self.outFlows[peer]?.relay === relay { self.outFlows[peer] = nil }
@@ -218,34 +257,36 @@ final class NearbyCore {
         }
     }
 
-    /// The sender's address names its interface: anything but AWDL is
-    /// refused before a byte reaches the engine. An address with no interface
-    /// is checked again on ready.
-    static func mayBeAWDL(_ endpoint: NWEndpoint) -> Bool {
-        guard case let .hostPort(host, _) = endpoint else { return false }
-        switch host {
-        case let .ipv6(a): return a.interface.map { NearbyAdvert.isPeerToPeer(interfaceNames: [$0.name]) } ?? true
-        case let .ipv4(a): return a.interface.map { NearbyAdvert.isPeerToPeer(interfaceNames: [$0.name]) } ?? true
-        default: return false
-        }
+    /// The sender's address: AWDL is IPv6 link-local, so IPv4 and any other
+    /// named interface are refused before a byte reaches the engine
+    /// (NearbyAdvert.inboundAddressMayBeAWDL). Nil when refused, else the
+    /// host, for the per-host cap.
+    static func awdlHost(_ endpoint: NWEndpoint) -> String? {
+        guard case let .hostPort(host, _) = endpoint, case let .ipv6(a) = host else { return nil }
+        let ok = NearbyAdvert.inboundAddressMayBeAWDL(isIPv6: true, isLinkLocal: a.isLinkLocal, interfaceName: a.interface?.name)
+        return ok ? "\(a)" : nil
     }
 
     /// A flow the other side opened: relay it to the engine, which sees an
-    /// inbound handshake and learns who it is from Noise. AWDL only.
+    /// inbound handshake and learns who it is from Noise. AWDL only, its own
+    /// cap (never blocks our outbound), two per sender address, and dropped
+    /// if the engine has not answered within NearbyAdvert.unansweredTimeout.
     private func accept(_ c: NWConnection) {
-        guard let port = enginePort, flowCount < NearbyAdvert.maxPeers,
-              Self.mayBeAWDL(c.endpoint) else { c.cancel(); return }
+        guard let port = enginePort, inFlows.count < NearbyAdvert.maxInbound,
+              let host = Self.awdlHost(c.endpoint),
+              inFlows.values.filter({ $0.host == host }).count < NearbyAdvert.maxInboundPerHost
+        else { c.cancel(); return }
         let pipe = NearbyConnectionPipe(c)
         guard let relay = NearbyRelay(pipe: pipe, enginePort: port, queue: q) else { c.cancel(); return }
         let key = ObjectIdentifier(relay)
-        inFlows[key] = relay
+        inFlows[key] = InFlow(relay: relay, host: host)
         c.stateUpdateHandler = { [weak self, weak relay] st in
             guard let self, let relay else { return }
             switch st {
             case .ready:
                 let names = c.currentPath?.availableInterfaces.map(\.name) ?? []
-                if !NearbyAdvert.isPeerToPeer(interfaceNames: names) {
-                    NSLog("[Nearby] refused a flow not on AWDL")
+                if !NearbyAdvert.pathIsAWDLOnly(interfaceNames: names) {
+                    NSLog("[Nearby] refused a flow not on AWDL only: %@", names.joined(separator: ","))
                     self.inFlows[key] = nil
                     relay.close()
                 }

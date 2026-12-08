@@ -15,8 +15,10 @@ struct NearbyEngineStatus: Decodable, Equatable {
     var running: Bool
     var npub: String?
     var peers: [String]?
+    /// Seconds since the engine started; a drop means it restarted.
+    var uptime_s: UInt64?
 
-    static let stopped = NearbyEngineStatus(running: false, npub: nil, peers: nil)
+    static let stopped = NearbyEngineStatus(running: false, npub: nil, peers: nil, uptime_s: nil)
 }
 
 final class LiveNearbyEngine: NearbyEngine {

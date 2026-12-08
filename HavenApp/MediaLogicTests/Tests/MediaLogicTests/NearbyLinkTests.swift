@@ -32,6 +32,28 @@ final class NearbyAdvertTests: XCTestCase {
         XCTAssertFalse(NearbyAdvert.isPeerToPeer(interfaceNames: []))
     }
 
+    func testInboundAddressRule() {
+        XCTAssertFalse(NearbyAdvert.inboundAddressMayBeAWDL(isIPv6: false, isLinkLocal: false, interfaceName: nil), "AWDL is never IPv4")
+        XCTAssertFalse(NearbyAdvert.inboundAddressMayBeAWDL(isIPv6: false, isLinkLocal: false, interfaceName: "awdl0"))
+        XCTAssertTrue(NearbyAdvert.inboundAddressMayBeAWDL(isIPv6: true, isLinkLocal: true, interfaceName: "awdl0"))
+        XCTAssertFalse(NearbyAdvert.inboundAddressMayBeAWDL(isIPv6: true, isLinkLocal: true, interfaceName: "en0"))
+        XCTAssertTrue(NearbyAdvert.inboundAddressMayBeAWDL(isIPv6: true, isLinkLocal: true, interfaceName: nil), "rechecked on ready")
+        XCTAssertFalse(NearbyAdvert.inboundAddressMayBeAWDL(isIPv6: true, isLinkLocal: false, interfaceName: nil))
+    }
+
+    func testReadyPathMustBeAWDLOnly() {
+        XCTAssertTrue(NearbyAdvert.pathIsAWDLOnly(interfaceNames: ["awdl0"]))
+        XCTAssertFalse(NearbyAdvert.pathIsAWDLOnly(interfaceNames: ["en0", "awdl0"]), "any-of is not enough")
+        XCTAssertFalse(NearbyAdvert.pathIsAWDLOnly(interfaceNames: []))
+    }
+
+    func testInboundAndOutboundHaveTheirOwnCaps() {
+        XCTAssertGreaterThan(NearbyAdvert.maxInbound, 0)
+        XCTAssertGreaterThan(NearbyAdvert.maxOutbound, 0)
+        XCTAssertLessThan(NearbyAdvert.maxInboundPerHost, NearbyAdvert.maxInbound)
+        XCTAssertLessThan(NearbyAdvert.unansweredTimeout, NearbyAdvert.idleTimeout)
+    }
+
     func testServiceNameIsRandomAndNamesNoDevice() {
         let n = NearbyAdvert.randomServiceName()
         XCTAssertTrue(n.range(of: "^nv-[0-9a-f]{8}$", options: .regularExpression) != nil, n)
@@ -117,6 +139,26 @@ final class NearbyRelayTests: XCTestCase {
         defer { withExtendedLifetime(relayB) {} }
         stranger.send("not the engine", to: relayA.port)
         XCTAssertNil(engineB.receive(), "another local program's datagram went out on the radio")
+    }
+
+    /// Finding #1: junk from the radio must not keep a flow alive, and a flow
+    /// the engine never answers reads as unanswered.
+    func testOnlyEngineTrafficCountsAsActivity() throws {
+        let engine = FakeEngine()
+        let (pipe, far) = FakePipe.pair()
+        let relay = try XCTUnwrap(NearbyRelay(pipe: pipe, enginePort: engine.port))
+        defer { withExtendedLifetime(far) {} }
+        usleep(300_000)
+        far.send(Data("junk".utf8))
+        XCTAssertNotNil(engine.receive(), "radio datagram reached the engine")
+        XCTAssertFalse(relay.answered)
+        XCTAssertGreaterThanOrEqual(relay.idle(), 0.3, "radio junk reset the idle clock")
+
+        engine.send("reply", to: relay.port)
+        let deadline = Date().addingTimeInterval(2)
+        while !relay.answered && Date() < deadline { usleep(10_000) }
+        XCTAssertTrue(relay.answered)
+        XCTAssertLessThan(relay.idle(), 2)
     }
 
     func testCloseStopsRelayingAndClosesTheRadio() throws {
