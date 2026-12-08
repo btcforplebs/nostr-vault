@@ -220,4 +220,30 @@ final class GroupVoiceSessionTests: XCTestCase {
         XCTAssertEqual(s.micSymbol, "headphones")
         XCTAssertEqual(s.collapsedLabel, "Open the voice room")
     }
+
+    // MARK: - Tapping a member (RESEARCH/NV_VOICE_ROOM_WHO_BEFORE_JOIN_2026_12_08.md §4)
+
+    func testTappingSomeoneInTheRoomOpensTheirProfile() {
+        var s = GroupVoiceSession()
+        let n = s.beginJoin(a)
+        s.connected(attempt: n, canPublish: true, micAllowed: true)
+        s.roster(identities: [alice.uppercased() + ":x1", bob + ":x2"], speakingIdentities: [], micOnIdentities: [], me: me)
+        XCTAssertEqual(s.profileTarget(alice.uppercased(), me: me), alice)
+        XCTAssertEqual(s.profileTarget(bob, me: me), bob)
+        // Our own tile opens our own profile (how others see us).
+        XCTAssertEqual(s.profileTarget(me, me: me), me)
+    }
+
+    func testTappingSomeoneWhoLeftOrOutsideARoomOpensNothing() {
+        var s = GroupVoiceSession()
+        XCTAssertNil(s.profileTarget(alice, me: me), "idle")
+        let n = s.beginJoin(a)
+        XCTAssertNil(s.profileTarget(me, me: me), "still joining")
+        s.connected(attempt: n, canPublish: true, micAllowed: true)
+        s.roster(identities: [alice + ":x1"], speakingIdentities: [], micOnIdentities: [], me: me)
+        s.roster(identities: [], speakingIdentities: [], micOnIdentities: [], me: me)
+        XCTAssertNil(s.profileTarget(alice, me: me), "left the room")
+        s.left()
+        XCTAssertNil(s.profileTarget(me, me: me), "we left")
+    }
 }
