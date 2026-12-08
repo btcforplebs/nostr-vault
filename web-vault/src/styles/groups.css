@@ -68,3 +68,20 @@
 .group-folded-reveal { color: var(--accent-text); font-weight: 700; flex: none; }
 .group-folded-pill:hover .group-folded-reveal { text-decoration: underline; }
 .group-folded .dm-meta { padding: 0 6px; }
+
+/* Per-group mute (GroupMuteMenu.jsx). The row's bell sits over the card's right end; a muted group's dot goes grey. */
+.group-row-wrap { position: relative; }
+.group-row-wrap > .group-row { padding-right: 48px; }
+.group-row-wrap > .group-mute-row { position: absolute; right: calc(var(--gutter) + 8px); bottom: 10px; }
+.group-mute-btn { display: grid; place-items: center; width: 32px; height: 32px; min-height: 0; padding: 0; border: 0; border-radius: 50%;
+  background: none; color: var(--text-3, var(--text-2)); cursor: pointer; opacity: .55; }
+.group-mute-btn.set, .group-mute-btn:hover, .group-mute-btn[aria-expanded="true"] { opacity: 1; color: var(--text-2); }
+.group-mute-btn:hover { background: var(--s2); }
+.group-mute-row .group-mute-list { left: auto; right: 0; }
+.group-muted .dm-dot { background: var(--text-2); }
+.group-muted-icon { flex: none; display: inline-grid; place-items: center; color: var(--text-2); }
+.group-mute-info .group-mute-list { right: 0; }
+.group-mute-line { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 0 12px; border-radius: 10px;
+  background: var(--s2); border: 1px solid var(--hair); color: var(--text); font: var(--t-sub); text-align: left; cursor: pointer; }
+.group-mute-title { flex: 1; font-weight: 600; }
+.group-mute-note { margin: 4px 12px; }

@@ -35,13 +35,18 @@ export function useMessagesTab() {
 
 export { onGroupSeen, markGroupSeen, unreadGroups } from "../net/group-seen.js"
 import { onGroupSeen, unreadGroups } from "../net/group-seen.js"
+import { groupMutes, loudGroups, onGroupMute } from "../net/group-mute.js"
 
-/** unreadGroups, redrawn when a chat is looked at. */
+/** unreadGroups, redrawn when a chat is looked at or a group's mute changes. Every unread group, muted ones too: the
+ *  Groups list's own rows (a muted one's dot goes grey there). */
 export function useUnreadGroups(g) {
   const [, tick] = useState(0)
-  useEffect(() => onGroupSeen(() => tick(n => n + 1)), [])
+  useEffect(() => { const f = () => tick(n => n + 1); const a = onGroupSeen(f), b = onGroupMute(f); return () => { a(); b() } }, [])
   return unreadGroups(g)
 }
+
+/** The unread groups that light the Groups tab's dot: useUnreadGroups without the ones muted here (group-mute.js). */
+export const useLoudUnreadGroups = g => loudGroups(useUnreadGroups(g), groupMutes(g?.me))
 
 // Direct's speech bubble and Groups' people (the Feed picker's replies and following icons).
 export const TAB_ICON = {

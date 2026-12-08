@@ -7,7 +7,7 @@
 // takes its place.
 import { useEffect, useRef, useState } from "preact/hooks"
 import { GroupsSection, useGroups } from "../components/GroupsSection.jsx"
-import { MessagesTabs, useMessagesTab, useUnreadGroups } from "../components/MessagesTabs.jsx"
+import { MessagesTabs, useMessagesTab, useLoudUnreadGroups } from "../components/MessagesTabs.jsx"
 import { decode } from "nostr-tools/nip19"
 import { PeerFace, PeerName } from "../components/DmPeer.jsx"
 import { membersOf } from "../net/dm-room.js"
@@ -201,7 +201,7 @@ export function MessagesScreen({ ctx }) {
   const { counts, total } = useUnread(ctx, messages, blocked, trusted)
   // Direct | Groups (Logen 12-03), remembered. Requests is part of Direct, so it shows no tabs.
   const [tab, pickTab] = useMessagesTab()
-  const unreadGroups = useUnreadGroups(useGroups())
+  const unreadGroups = useLoudUnreadGroups(useGroups()) // muted groups leave the tab dot (group-mute.js)
   const groupsTab = !showRequests && tab === "groups"
 
   useEffect(() => {

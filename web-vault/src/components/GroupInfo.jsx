@@ -1,6 +1,6 @@
 // A group's info (groups rebuild W2; Apple Views/Groups/GroupInfoView.swift): name, about, picture and flags from its
 // 39000, admins (39001) and members (39002), read-only in v1, and Leave. A relay that hides the member list says so
-// instead of showing 0. A leave the relay refused keeps the row, says why, and offers to remove it here only.
+// instead of showing 0. Notifications (per-group mute, GroupMuteMenu.jsx) sits above Leave. A leave the relay refused keeps the row, says why, and offers to remove it here only.
 import { useState } from "preact/hooks"
 import { Avatar } from "./Avatar.jsx"
 import { AuthorName } from "./NoteCard.jsx"
@@ -10,6 +10,8 @@ import { GroupFace } from "./GroupsSection.jsx"
 import { GroupAdminTools, RemoveMemberButton } from "./GroupAdminTools.jsx"
 import { isGroupAdmin } from "../net/group-admin.js"
 import { GroupShareButton } from "./GroupShareButton.jsx"
+import { GroupMuteMenu } from "./GroupMuteMenu.jsx"
+import { groupKey } from "../net/group-ref.js"
 
 /** Members as the info shows them: admins first (with their roles), then everyone else. null: hidden by the relay. */
 export function memberRows(st) {
@@ -59,6 +61,7 @@ export function GroupInfo({ ctx, groupRef: ref, st, inGroup, canSign, onLeft }) 
           ))}
         </ul>}
       {inGroup && <GroupShareButton name={name} groupRef={ref} relayKey={getGroups().relayKey(ref.relay)} />}
+      {inGroup && <GroupMuteMenu me={ctx.session.pubkey} groupKey={groupKey(ref)} name={name} variant="info" />}
       {admin && <GroupAdminTools ctx={ctx} groupRef={ref} st={st} onDeleted={onLeft} />}
       {inGroup && canSign && (asking
         ? <div class="mod-row">
