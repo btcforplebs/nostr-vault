@@ -2,6 +2,7 @@
 // live, and an app-wide mini bar (components/GroupVoiceMiniBar.jsx) carries its mic, Back to room and Leave. The pure
 // parts are here, for tests. Apple: Views/Components/CollapsedVoiceRoomButton.swift + GroupVoiceSession.collapsed*.
 import { groupHost, groupKey } from "./group-ref.js"
+import { insideWeb } from "./web-trust.js"
 
 /** What the mini bar shows: null for no bar (no room, it ended, or its own chat is the screen); else
  *  { key, name, connecting, mic } where mic is "mute" (talking), "unmute" (muted) or null (listen-only or joining). */
@@ -22,3 +23,46 @@ let openAsked = null
 export function askRoomOpen(key) { openAsked = key }
 /** GroupChatScreen on mount: whether Back to room brought you (and forget the ask either way, so it can't go stale). */
 export function takeRoomOpen(key) { const yes = !!key && openAsked === key; openAsked = null; return yes }
+
+// ---- Who the mini circle shows (voice room plan §6, Logen go c6cc3969) ----
+// The face of whoever is talking, the group's picture when nobody is, with no flicker on quick swaps. Web goes first;
+// Apple (GroupVoiceSpeakerPick.swift) and Android (GroupVoiceSpeakerPick.kt) copy these rules and these numbers.
+/** dwellMs: a new face stays at least this long. handoverMs: the shown person must be quiet this long before someone
+ *  else who is talking takes over (LiveKit's flag drops on breaths). holdMs: nobody talking keeps the last face this
+ *  long, then the group picture. fadeMs: the crossfade between pictures (group-voice.css). */
+export const SPEAKER = Object.freeze({ dwellMs: 1500, handoverMs: 600, holdMs: 2000, fadeMs: 200 })
+
+/**
+ * Who the mini circle shows. Pure. `speakers`: pubkeys talking, loudest first (LiveKit's ActiveSpeakersChanged order).
+ * `here`: who is in the room. `me`: never shown (your own face there reads like a mirror; you talking alone gives the
+ * group picture). `last`: the previous result, or null. -> { shown: pubkey | null (the group picture), since,
+ * quietSince, wakeIn: ms until this answer can change with nothing new arriving, or null }.
+ * Rules: sticky (the shown person stays while they talk, even if someone louder starts); a 1.5 s minimum dwell; a
+ * 0.6 s quiet hand-over; a 2 s hold before the group picture; someone who left the room is dropped at once.
+ */
+export function speakerPick({ speakers = [], here = [], me = null, now = Date.now(), last = null } = {}) {
+  const inRoom = new Set(here)
+  const talking = speakers.filter(pk => pk && pk !== me && inRoom.has(pk))
+  const fresh = pk => pk ? { shown: pk, since: now, quietSince: null, wakeIn: null } : { shown: null, since: now, quietSince: null, wakeIn: null }
+  const cur = last?.shown
+  if (!cur || !inRoom.has(cur) || cur === me) return fresh(talking[0] ?? null)
+  if (talking.includes(cur)) return { shown: cur, since: last.since, quietSince: null, wakeIn: null }
+  const quietSince = last.quietSince ?? now
+  const wait = talking.length ? SPEAKER.handoverMs : SPEAKER.holdMs
+  const at = Math.max(quietSince + wait, last.since + SPEAKER.dwellMs)
+  if (now >= at) return fresh(talking[0] ?? null)
+  return { shown: cur, since: last.since, quietSince, wakeIn: at - now }
+}
+
+/**
+ * Whether a person's own picture may be drawn in the room (the mini circle and the room grid). The group chat fold's
+ * rule (net/group-web-fold.js): you, or someone inside your web (web-trust.js insideWeb, the useDmTrust set) who isn't
+ * blocked, once the block list has loaded. Anyone else gets the group's picture, so a stranger's picture host never
+ * learns your IP because they spoke. Pure.
+ */
+export function voiceFaceShown(pk, { me = null, follows = [], trusted = null, blocked = null, blocksLoaded = true } = {}) {
+  if (!pk) return false
+  if (pk === me) return true
+  if (!blocksLoaded || blocked?.has?.(pk)) return false
+  return insideWeb(pk, trusted, { me, follows })
+}
