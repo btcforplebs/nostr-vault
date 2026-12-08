@@ -41,6 +41,11 @@ export const shouldAutoJoin = ({ autoJoin, canSign, inRoom, toBrowser }) => !!au
 export function roomView(room, ref, trust = null) {
   if (!room || groupKey(room.ref) !== groupKey(ref) || room.phase === "left") return null
   const speaking = new Set(room.speakers)
+  // Whose microphone is off (Apple #3293, Android's tiles): ours from `muted`, everyone else's from LiveKit (micOn).
+  // A state without micOn (older shape) marks nobody else.
+  const self = room.account || trust?.me || ""
+  const micOn = Array.isArray(room.micOn) ? new Set(room.micOn) : null
+  const micOff = pk => pk === self ? !!room.muted : !!micOn && !micOn.has(pk)
   return {
     connecting: room.phase === "connecting",
     failed: room.phase === "failed" ? room.reason : "",
@@ -49,9 +54,19 @@ export function roomView(room, ref, trust = null) {
     note: room.reason,
     // A tap on a face opens that person's profile (#/profile/, as on a note). Leaving the group chat keeps the room
     // live: the app-wide mini bar takes over with Mute and Back to room (net/voice-minimise.js).
-    people: room.here.map(pk => ({ pubkey: pk, speaking: speaking.has(pk), href: `#/profile/${pk}`, face: !!trust && voiceFaceShown(pk, trust) })),
+    people: room.here.map(pk => ({ pubkey: pk, speaking: speaking.has(pk), micOff: micOff(pk), mine: pk === self, href: `#/profile/${pk}`, face: !!trust && voiceFaceShown(pk, trust) })),
   }
 }
+
+/** The muted mark on a tile (Apple #3293): a slashed mic at the face's bottom right, red for ours (it's the Mute
+ *  switch below), quieter for everyone else. */
+const MicOff = ({ mine }) => (
+  <span class={`group-voice-mic-off${mine ? " mine" : ""}`} role="img" aria-label="muted" title="Muted">
+    <svg viewBox="0 0 16 16" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+      <rect x="5.5" y="2" width="5" height="8" rx="2.5" /><path d="M3.5 8a4.5 4.5 0 0 0 9 0M8 12.5V14M2.5 2.5l11 11" />
+    </svg>
+  </span>
+)
 
 /** `autoJoin`: opened from the Join button, so it joins at once; opened any other way (the presence strip) it opens
  *  idle, with its own Join. `canSign`: an account that can't sign gets no Join. */
@@ -103,7 +118,7 @@ export function GroupVoiceRoom({ ctx, groupRef: ref, name, onClose, autoJoin = f
         <ul class="group-voice-people">
           {view.people.map(p => (
             <li key={p.pubkey} class={p.speaking ? "speaking" : ""}>
-              <a class="author-link" href={p.href}>{p.face ? <Avatar pubkey={p.pubkey} size={40} liveTap={false} /> : <GroupDisc name={name} picture={groupPicture} size={40} />}<AuthorName pubkey={p.pubkey} /></a>
+              <a class="author-link" href={p.href}><span class="group-voice-tile">{p.face ? <Avatar pubkey={p.pubkey} size={40} liveTap={false} /> : <GroupDisc name={name} picture={groupPicture} size={40} />}{p.micOff && <MicOff mine={p.mine} />}</span><AuthorName pubkey={p.pubkey} /></a>
               {p.speaking && <span class="small group-voice-speaking">speaking</span>}
             </li>
           ))}

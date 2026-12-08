@@ -270,7 +270,8 @@ export async function requestToken({ ref, signer, account, checkSigned, allowLoo
 /**
  * One LiveKit room, audio only. `livekit` is the livekit-client module (passed in so tests use a fake and the boot
  * bundle never imports it). `onChange(state)` gets { phase: "connecting" | "live" | "left" | "failed", reason, muted,
- * canPublish, speakers: [pubkey], here: [pubkey] } after every change. -> { leave(), setMuted(on), react(emoji), state }.
+ * canPublish, speakers: [pubkey], here: [pubkey], micOn: [pubkey] } after every change. `micOn`: the others whose
+ * microphone is on (a published, unmuted mic track: LiveKit isMicrophoneEnabled, as Apple #3293 and Android read it). -> { leave(), setMuted(on), react(emoji), state }.
  * A listen-only pass joins muted and setMuted(false) does nothing.
  */
 let current = null
@@ -305,7 +306,7 @@ export async function joinVoiceRoom({ livekit, creds, ref, name = "", account = 
   // Muting stops the microphone track (the browser's mic light goes off), not just its sending.
   const room = new Room({ adaptiveStream: false, dynacast: false, audioCaptureDefaults: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, publishDefaults: { stopMicTrackOnMute: true } })
   const audioEls = new Map() // track sid -> <audio>
-  const state = { phase: "connecting", reason: "", muted: true, canPublish: !!creds.canPublish, speakers: [], here: [], ref, name: String(name ?? ""), account: account ?? "" }
+  const state = { phase: "connecting", reason: "", muted: true, canPublish: !!creds.canPublish, speakers: [], here: [], micOn: [], ref, name: String(name ?? ""), account: account ?? "" }
   const me = pubkeyFromIdentity(creds.identity)
   const emit = () => { try { onChange({ ...state }) } catch {} tell() }
   const people = () => {
@@ -313,7 +314,15 @@ export async function joinVoiceRoom({ livekit, creds, ref, name = "", account = 
     if (me) out.push(me)
     for (const p of room.remoteParticipants?.values?.() ?? []) { const pk = pubkeyFromIdentity(p.identity); if (pk && !out.includes(pk)) out.push(pk) }
     state.here = out
+    mics()
   }
+  // Someone else's microphone going off or on moves the muted mark on their tile (Apple #3293). Ours is `muted`.
+  const mics = () => {
+    const on = []
+    for (const p of room.remoteParticipants?.values?.() ?? []) { const pk = pubkeyFromIdentity(p.identity); if (pk && pk !== me && p.isMicrophoneEnabled && !on.includes(pk)) on.push(pk) }
+    state.micOn = on
+  }
+  const micChanged = () => { mics(); emit() }
   const handle = {
     get state() { return { ...state } },
     room,
@@ -345,7 +354,10 @@ export async function joinVoiceRoom({ livekit, creds, ref, name = "", account = 
   // Audio only: nothing is subscribed by itself; each audio track is asked for, a video one never is.
   const takeAudio = pub => { if (pub?.kind === Track.Kind.Audio && !pub.isSubscribed) { try { pub.setSubscribed(true) } catch {} } }
   room
-    .on(RoomEvent.TrackPublished, pub => takeAudio(pub))
+    .on(RoomEvent.TrackPublished, pub => { takeAudio(pub); micChanged() })
+    .on(RoomEvent.TrackUnpublished, micChanged)
+    .on(RoomEvent.TrackMuted, micChanged)
+    .on(RoomEvent.TrackUnmuted, micChanged)
     .on(RoomEvent.TrackSubscribed, (track, pub) => {
       if (track.kind !== Track.Kind.Audio) return // audio only: a video track someone else sends is never shown
       const el = track.attach()
