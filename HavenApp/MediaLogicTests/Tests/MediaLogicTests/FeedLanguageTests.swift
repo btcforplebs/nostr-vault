@@ -46,4 +46,18 @@ final class FeedLanguageTests: XCTestCase {
         XCTAssertEqual(FeedLanguageDetector.text(of: "plain", kind: 1), "plain")
         XCTAssertEqual(FeedLanguageDetector.text(of: "not json", kind: 6), "")
     }
+
+    /// A pick of what is already set saves nothing (Global reload scope
+    /// 12-08: re-tapping the checked "All languages" redrew every card).
+    func testPickOfTheCurrentSetIsNoChange() {
+        XCTAssertNil(FeedLanguage.changedPick([], current: []))
+        XCTAssertNil(FeedLanguage.changedPick(["en", "de"], current: ["en", "de"]))
+        XCTAssertNil(FeedLanguage.changedPick(["de", "en"], current: ["en", "de"]))
+    }
+
+    func testRealPicksPassThroughAsPicked() {
+        XCTAssertEqual(FeedLanguage.changedPick(["en"], current: []), ["en"])
+        XCTAssertEqual(FeedLanguage.changedPick([], current: ["en"]), [])
+        XCTAssertEqual(FeedLanguage.changedPick(["en", "ja"], current: ["en"]), ["en", "ja"])
+    }
 }

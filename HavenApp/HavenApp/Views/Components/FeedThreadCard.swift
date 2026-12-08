@@ -49,8 +49,12 @@ struct FeedThreadCard: View {
     /// the feed scrolls to hold the tapped line where it was.
     var onOpenedInPlace: ((_ noteId: String, _ y: CGFloat) -> Void)? = nil
 
+    /// The OLED rail colour, passed in rather than read from `ConfigService`:
+    /// observing the config redrew every card on screen at each config save
+    /// (a toolbar tap, a language pick), past `EquatableFeedThreadCard`.
+    var isOLED: Bool = false
+
     @Environment(\.feedActions) private var actions
-    @EnvironmentObject private var configService: ConfigService
 
     /// Three replies is enough to show a conversation is happening without
     /// letting one thread own the screen.
@@ -224,7 +228,7 @@ struct FeedThreadCard: View {
         let note = entry.note
         return HStack(alignment: .top, spacing: 0) {
             if entry.depth > 0 {
-                CondensedNoteLine.rail(isOLED: configService.config.useOLED)
+                CondensedNoteLine.rail(isOLED: isOLED)
             }
 
             FeedNoteRow(

@@ -28,6 +28,14 @@ struct FeedLanguage: Identifiable, Hashable {
             .filter { seen.insert($0).inserted }
             .map(FeedLanguage.init(code:))
     }
+
+    /// The list to save for a pick, or nil when it picks what is already set
+    /// (the checked "All languages" again, or the same languages in another
+    /// order). Saving anyway rewrote the config, which redrew every card on
+    /// screen for nothing.
+    static func changedPick(_ codes: [String], current: [String]) -> [String]? {
+        Set(codes) == Set(current) ? nil : codes
+    }
 }
 
 /// Works out which language a note is written in, on device.
