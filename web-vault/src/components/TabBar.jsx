@@ -7,7 +7,7 @@ import { isFolded, onFoldedChange, unfold } from "./chrome-fold.js"
 import { useAccountSwitch } from "./AccountSwitch.jsx"
 import { DOCK_MENU_TABS, useDockMenus } from "./DockTabMenu.jsx"
 import { WOT_GLOBE } from "./wot-glyph.js"
-import { PENCIL, usePostFan } from "./PostFan.jsx"
+import { PENCIL, PostFanGlyph, usePostFan } from "./PostFan.jsx"
 import "../styles/tabbar.css"
 import "../styles/chrome-fold.css"
 
@@ -112,7 +112,7 @@ export function PostButton() {
   return (
     <>
       <a class={open ? "post-button fan-open" : "post-button"} href="#/compose" {...holdProps}>
-        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={PENCIL} /></svg>
+        <PostFanGlyph />
         Post
       </a>
       {fan}

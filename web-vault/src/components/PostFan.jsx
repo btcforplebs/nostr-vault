@@ -6,7 +6,10 @@
 // the left, Highlight then Song (Logen 2026-12-06, Apple PostFanKind.song) last. Song isn't a composer kind: it opens the
 // song publish form (#/song, screens/song/SongPublishScreen.jsx). The composer's own switcher keeps its order.
 // The gesture and its timing are the dock's (AccountSwitch.jsx holdHandlers, as the tab menus in DockTabMenu.jsx);
-// only the hit test differs: on a fan the direction of the slide picks, not the row under the finger.
+// only the hit test differs: on a fan the direction of the slide picks, not the row under the finger, from any distance
+// past a short dead zone (Logen 2026-12-08), so a quick flick picks; letting go in the dead zone or sliding back down
+// picks nothing. Opening and closing are gentle (Logen 2026-12-08, Apple PostFanOverlay): the scrim fades in as the kinds
+// bloom out of the button one after another, and out as they fold back in reverse; the fan stays drawn through the fold.
 import { createPortal } from "preact/compat"
 import { useEffect, useRef, useState } from "preact/hooks"
 import { holdHandlers } from "./AccountSwitch.jsx"
@@ -18,9 +21,11 @@ import "../styles/post-fan.css"
 export const FAN_RADIUS = 184 // six bubbles 15° apart, 57 px between centres
 /** Closer to the button than this, nothing is marked: the finger hasn't picked a way yet. */
 export const FAN_DEAD_PX = 44
-/** Past the circle by this much, or this many degrees beyond either end, the finger has left the fan. */
-export const FAN_REACH_PX = 80
+/** This many degrees beyond either end, the slide points away from the fan (or back down). */
 export const FAN_END_SLOP_DEG = 12
+/** How long the fold takes before the fan leaves the page, ms: the last kind's fold (160 ms after up to 5 × 20 ms of
+ *  stagger) and the scrim's 220 ms fade both fit. */
+export const FAN_CLOSE_MS = 280
 
 export const PENCIL = "M11 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5M18.5 2.5a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4z"
 const ICON = {
@@ -54,11 +59,10 @@ export function fanSpots(n, r = FAN_RADIUS) {
   })
 }
 
-/** The kind a finger at (dx, dy) from the button's centre points at, or -1: by direction, once it's past the dead zone
- *  and while it's still near the circle. */
-export function fanIndexAt(dx, dy, n, r = FAN_RADIUS) {
-  const d = Math.hypot(dx, dy)
-  if (!n || d < FAN_DEAD_PX || d > r + FAN_REACH_PX) return -1
+/** The kind a finger at (dx, dy) from the button's centre points at, or -1: by direction, once it's past the dead zone,
+ *  however far out (a flick past the circle still picks). */
+export function fanIndexAt(dx, dy, n) {
+  if (!n || Math.hypot(dx, dy) < FAN_DEAD_PX) return -1
   const deg = (Math.atan2(-dx, -dy) * 180) / Math.PI // 0 straight up, 90 straight left
   const step = n > 1 ? 90 / (n - 1) : 90
   if (deg < -step / 2 - FAN_END_SLOP_DEG || deg > 90 + step / 2 + FAN_END_SLOP_DEG) return -1
@@ -72,15 +76,25 @@ export const fanItemAt = (x, y, centre, items) => (centre ? items[fanIndexAt(x -
 /** -> { holdProps, fan }: spread holdProps on the Post button, render `fan` next to it. `open` while the fan is up. */
 export function usePostFan() {
   const [at, setAt] = useState(null) // the button's centre while open
+  const [shown, setShown] = useState(null) // where the fan is drawn: `at`, kept through the fold after it closes
   const btn = useRef(null)
   const handlers = useRef(null)
-  handlers.current ??= holdHandlers(() => setAt(centreOf(btn.current)), {
-    onDismiss: () => setAt(null),
-    findRow: (x, y) => fanItemAt(x, y, centreOf(btn.current), [...(globalThis.document?.querySelectorAll(".post-fan-item") ?? [])]),
-  })
+  if (!handlers.current) {
+    const h = holdHandlers(() => setAt(centreOf(btn.current)), {
+      onDismiss: () => setAt(null),
+      findRow: (x, y) => fanItemAt(x, y, centreOf(btn.current), [...(globalThis.document?.querySelectorAll(".post-fan:not(.closing) .post-fan-item") ?? [])]),
+    })
+    // A pointer the browser takes away (a scroll, a system gesture) shuts the fan: never left up with the page dimmed.
+    handlers.current = { ...h, onPointerCancel: e => { h.onPointerCancel(e); setAt(null) } }
+  }
   useEffect(() => () => handlers.current.onPointerCancel(), [])
+  useEffect(() => {
+    if (at) return setShown(at)
+    const t = setTimeout(() => setShown(null), FAN_CLOSE_MS)
+    return () => clearTimeout(t)
+  }, [at])
   const close = (refocus = false) => { setAt(null); if (refocus) btn.current?.focus() }
-  const list = at && <PostFanMenu at={at} onClose={close} />
+  const list = shown && <PostFanMenu at={at ?? shown} closing={!at} onClose={close} />
   const fan = list && globalThis.document?.body ? createPortal(list, document.body) : list
   return { holdProps: { ...handlers.current, ref: btn, draggable: false, "aria-haspopup": "menu", "aria-expanded": at ? "true" : "false" }, fan, open: !!at }
 }
@@ -90,11 +104,20 @@ const centreOf = el => {
   return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null
 }
 
-function PostFanMenu({ at, onClose }) {
+/** The Post button's glyph: its pencil while shut; a + that turns into a × while the fan is open (post-fan.css). */
+export const PostFanGlyph = () => (
+  <span class="post-fan-glyph" aria-hidden="true">
+    <svg class="post-fan-glyph-shut" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d={PENCIL} /></svg>
+    <svg class="post-fan-glyph-open" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14" /></svg>
+  </span>
+)
+
+function PostFanMenu({ at, closing, onClose }) {
   const ref = useRef()
   const kinds = fanKinds()
   const spots = fanSpots(kinds.length)
   useEffect(() => {
+    if (closing) return
     const items = () => [...(ref.current?.querySelectorAll(".post-fan-item") ?? [])]
     items()[0]?.focus({ preventScroll: true })
     const away = e => { if (!ref.current?.contains(e.target)) onClose() }
@@ -112,12 +135,13 @@ function PostFanMenu({ at, onClose }) {
     const t = setTimeout(() => addEventListener("pointerdown", away), 0)
     addEventListener("keydown", key, true)
     return () => { clearTimeout(t); removeEventListener("pointerdown", away); removeEventListener("keydown", key, true) }
-  }, [])
+  }, [closing])
   const pick = k => { onClose(); location.hash = k.href }
   return (
     <>
-      <div class="post-fan-scrim" aria-hidden="true" />
-      <div class="post-fan" role="menu" aria-label="New post" ref={ref} style={{ left: `${at.x}px`, top: `${at.y}px` }}>
+      <div class={closing ? "post-fan-scrim closing" : "post-fan-scrim"} aria-hidden="true" />
+      <div class={closing ? "post-fan closing" : "post-fan"} role="menu" aria-label="New post" aria-hidden={closing ? "true" : undefined} ref={ref}
+        style={{ left: `${at.x}px`, top: `${at.y}px`, "--n": kinds.length }}>
         {kinds.map((k, i) => (
           <button key={k.id} type="button" role="menuitem" class={`post-fan-item post-fan-${k.id}`} onClick={() => pick(k)}
             style={{ "--x": `${spots[i].x}px`, "--y": `${spots[i].y}px`, "--ux": spots[i].x / FAN_RADIUS, "--uy": spots[i].y / FAN_RADIUS, "--i": i }}>

@@ -1,26 +1,52 @@
 /* The Post button's fan (components/PostFan.jsx): the kinds of post on a quarter circle round the button, each a round
    glass button with its name just outside it on the same ray (--ux, --uy: the way out from the button), so the names
    never sit on a neighbour. The marked one (held-over, under the slide) fills with the Post button's orange.
-   Positions use `translate`, so app.css's press `transform: scale(.96)` on every button doesn't throw them off. */
-.post-fan-scrim { position: fixed; inset: 0; z-index: 58; background: rgb(0 0 0 / .38); animation: post-fan-fade .14s ease-out; }
+   Positions use `translate`, so app.css's press `transform: scale(.96)` on every button doesn't throw them off.
+   Open and close are gentle (Logen 2026-12-08): the scrim fades in and out over .22s; each kind blooms out of the button
+   from small and clear, one 30 ms after another, and folds back into it in reverse (.closing, the fold, 20 ms apart);
+   the marked one lifts a little. Reduce Motion: plain fades. */
+.post-fan-scrim { position: fixed; inset: 0; z-index: 58; background: rgb(0 0 0 / .38); animation: post-fan-fade .22s ease-in-out; }
+.post-fan-scrim.closing { opacity: 0; pointer-events: none; animation: post-fan-unfade .22s ease-in-out; }
 .post-fan { position: fixed; z-index: 60; width: 0; height: 0; }
 .post-fan button.post-fan-item { position: absolute; left: 0; top: 0; width: 60px; min-height: 0; height: 60px; padding: 0; margin: -30px 0 0 -30px;
   display: grid; place-items: center; border: 0; border-radius: 0; background: none; box-shadow: none;
-  color: var(--text); translate: var(--x) var(--y); animation: post-fan-in .2s cubic-bezier(.2, .9, .3, 1.2) backwards; animation-delay: calc(var(--i) * 18ms); }
+  color: var(--text); translate: var(--x) var(--y); animation: post-fan-in .26s cubic-bezier(.2, .8, .3, 1) backwards; animation-delay: calc(var(--i) * 30ms); }
+.post-fan.closing { pointer-events: none; }
+.post-fan.closing button.post-fan-item { opacity: 0; translate: calc(var(--x) * .3) calc(var(--y) * .3); scale: .3;
+  animation: post-fan-out .16s ease-in backwards; animation-delay: calc((var(--n) - 1 - var(--i)) * 20ms); }
 .post-fan button.post-fan-item:active { transform: none; }
 .post-fan-bubble { width: 50px; height: 50px; display: grid; place-items: center; border-radius: 50%;
   background: var(--s2); border: 1px solid var(--strong); color: var(--accent-text); box-shadow: 0 6px 18px rgb(0 0 0 / .45);
-  transition: scale .1s ease-out, background-color .1s ease-out, color .1s ease-out; }
+  transition: scale .18s ease-out, translate .18s ease-out, background-color .1s ease-out, color .1s ease-out; }
 .post-fan-label { position: absolute; left: 50%; top: 50%; padding: 2px 8px;
   translate: calc(-50% + var(--ux) * 50% + var(--ux) * 34px) calc(-50% + var(--uy) * 50% + var(--uy) * 34px); border-radius: 999px; background: rgb(0 0 0 / .55); color: #fff; font: var(--t-foot); font-weight: 600; white-space: nowrap; }
 .post-fan-item:hover .post-fan-bubble, .post-fan-item:focus-visible .post-fan-bubble { background: var(--s3); }
 .post-fan-item:focus-visible { outline: none; }
 .post-fan-item:focus-visible .post-fan-bubble { outline: 2px solid var(--accent); outline-offset: 2px; }
-.post-fan-item.held-over .post-fan-bubble { background: var(--accent-grad); color: var(--on-accent); border-color: transparent; scale: 1.14; }
+.post-fan-item.held-over .post-fan-bubble { background: var(--accent-grad); color: var(--on-accent); border-color: transparent; scale: 1.12; translate: 0 -6px; }
+.post-fan-item .post-fan-label { transition: margin-top .18s ease-out; }
+.post-fan-item.held-over .post-fan-label { margin-top: -6px; }
+/* The Post button's glyph: its pencil, or a + turned into a × while the fan is up. `rotate`, not transform (app.css). */
+.post-fan-glyph { display: inline-grid; width: 17px; height: 17px; }
+.post-fan-glyph > svg { grid-area: 1 / 1; transition: opacity .22s ease-in-out, rotate .24s ease-in-out; }
+.post-fan-glyph-open { opacity: 0; rotate: 0deg; }
+a.post-button.fan-open .post-fan-glyph-shut { opacity: 0; }
+a.post-button.fan-open .post-fan-glyph-open { opacity: 1; rotate: 45deg; }
 /* The button stays on top of the scrim while its fan is up, and a long press opens the fan, not iOS Safari's link
    preview or a text selection, and a slide from it moves over the fan instead of scrolling the page. */
 a.post-button { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; touch-action: none; }
 a.post-button.fan-open { z-index: 61; }
-@keyframes post-fan-in { from { opacity: 0; translate: 0 0; scale: .4; } }
+@keyframes post-fan-in { from { opacity: 0; translate: calc(var(--x) * .3) calc(var(--y) * .3); scale: .3; } }
+@keyframes post-fan-out { from { opacity: 1; translate: var(--x) var(--y); scale: 1; } }
 @keyframes post-fan-fade { from { opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .post-fan button.post-fan-item, .post-fan-scrim { animation: none; } .post-fan-bubble { transition: none; } }
+@keyframes post-fan-unfade { from { opacity: 1; } }
+@keyframes post-fan-fade-in-place { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .post-fan button.post-fan-item { animation: post-fan-fade-in-place .22s ease-in-out backwards; }
+  .post-fan.closing button.post-fan-item { translate: var(--x) var(--y); scale: 1; animation: post-fan-unfade .22s ease-in-out backwards; }
+  .post-fan-bubble, .post-fan-item .post-fan-label { transition: background-color .1s, color .1s; }
+  .post-fan-item.held-over .post-fan-bubble { translate: none; }
+  .post-fan-item.held-over .post-fan-label { margin-top: 0; }
+  .post-fan-glyph > svg { transition: opacity .22s ease-in-out; }
+  .post-fan-glyph-open { rotate: 45deg; }
+}
