@@ -8,7 +8,7 @@ import androidx.core.content.ContextCompat
 
 /** Every nearby radio this build has, and the permissions they need. Each lane PR adds itself to [all]. */
 object NearbyLanes {
-    fun all(@Suppress("UNUSED_PARAMETER") context: Context): List<NearbyLane> = emptyList()
+    fun all(context: Context): List<NearbyLane> = listOf(WifiDirectLane(context.applicationContext))
 
     /**
      * Runtime permissions the switch asks for: finding Wi-Fi peers without location on Android 13+, and location
