@@ -66,14 +66,25 @@ func (rl *Relay) handleRequest(ctx context.Context, id string, eose *sync.WaitGr
 	return nil
 }
 
-func (rl *Relay) handleCountRequest(ctx context.Context, ws *WebSocket, filter nostr.Filter) int64 {
-	// check if we'll reject this filter
+// rejectCount runs the RejectCountFilter hooks and returns the first refusal's
+// reason, or "" when the filter may be counted. The COUNT handler answers a
+// refusal with NOTICE, AUTH (for auth-required:) and CLOSED, never COUNT 0:
+// upstream sent a NOTICE and a count of 0, so a client that had not signed in
+// yet showed 0 instead of signing in (Tron, #3231). (haven fork)
+func (rl *Relay) rejectCount(ctx context.Context, filter nostr.Filter) string {
 	for _, reject := range rl.RejectCountFilter {
 		if rejecting, msg := reject(ctx, filter); rejecting {
-			ws.WriteJSON(nostr.NoticeEnvelope(msg))
-			return 0
+			if msg == "" {
+				msg = "blocked: count refused"
+			}
+			return msg
 		}
 	}
+	return ""
+}
+
+func (rl *Relay) handleCountRequest(ctx context.Context, ws *WebSocket, filter nostr.Filter) int64 {
+	// RejectCountFilter already ran in the COUNT handler (rejectCount). (haven fork)
 
 	// run the functions to count (generally it will be just one)
 	var subtotal int64 = 0
@@ -94,13 +105,7 @@ func (rl *Relay) handleCountRequestWithHLL(
 	filter nostr.Filter,
 	offset int,
 ) (int64, *hyperloglog.HyperLogLog) {
-	// check if we'll reject this filter
-	for _, reject := range rl.RejectCountFilter {
-		if rejecting, msg := reject(ctx, filter); rejecting {
-			ws.WriteJSON(nostr.NoticeEnvelope(msg))
-			return 0, nil
-		}
-	}
+	// RejectCountFilter already ran in the COUNT handler (rejectCount). (haven fork)
 
 	// run the functions to count (generally it will be just one)
 	var subtotal int64 = 0

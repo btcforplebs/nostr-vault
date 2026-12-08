@@ -206,7 +206,7 @@ listenersloop:
 	rl.clientsMutex.Unlock()
 	for _, t := range targets {
 		id := t.id
-		t.ws.WriteJSON(nostr.EventEnvelope{SubscriptionID: &id, Event: *event})
+		t.ws.queueEvent(nostr.EventEnvelope{SubscriptionID: &id, Event: *event})
 	}
 	return len(targets)
 }

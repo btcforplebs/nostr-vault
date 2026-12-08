@@ -47,8 +47,19 @@ data class SweepSuccess(val txid: String, val amount: Long, val fee: Long)
 /**
  * What the confirm step shows and then sends: exactly this address at exactly
  * this rate, even if fee estimates land while it is open. iOS: PendingSweep.
+ * [balanceSats] and [utxoCount] are the balance the user confirmed; the sweep
+ * signs only if the address still holds exactly that (haven-go
+ * SweepSnapshotToAddressC), so an output arriving or leaving after the confirm
+ * cannot change the amount or fee.
  */
-data class PendingSweep(val address: String, val feeRate: Int, val amount: Long, val fee: Long) {
+data class PendingSweep(
+    val address: String,
+    val feeRate: Int,
+    val amount: Long,
+    val fee: Long,
+    val balanceSats: Long,
+    val utxoCount: Int,
+) {
     companion object {
         /** Outputs at or under this are dust and would not relay. */
         const val DUST_LIMIT = 546L
@@ -71,10 +82,11 @@ data class PendingSweep(val address: String, val feeRate: Int, val amount: Long,
          */
         fun from(destination: String, balanceSats: Long?, utxoCount: Int, feeRate: Int): PendingSweep? {
             val address = BitcoinAddress.normalizedMainnet(destination) ?: return null
+            if (balanceSats == null || utxoCount < 1) return null
             val fee = estimatedVsize(utxoCount) * feeRate
-            val amount = ((balanceSats ?: 0L) - fee).coerceAtLeast(0L)
+            val amount = (balanceSats - fee).coerceAtLeast(0L)
             if (amount <= DUST_LIMIT) return null
-            return PendingSweep(address, feeRate, amount, fee)
+            return PendingSweep(address, feeRate, amount, fee, balanceSats, utxoCount)
         }
     }
 }
@@ -167,7 +179,7 @@ class BitcoinSweepViewModel @Inject constructor(
                     return@launch
                 }
                 val json = withContext(Dispatchers.IO) {
-                    HavenBridge.sweepToAddress(nsecHex, destAddr, feeRate)
+                    HavenBridge.sweepSnapshotToAddress(nsecHex, destAddr, feeRate, sweep.balanceSats, sweep.utxoCount)
                 }
                 parseResult(json)
             } catch (e: Exception) {

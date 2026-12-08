@@ -155,9 +155,9 @@ func TestFeedCountObeysReadPolicy(t *testing.T) {
 	wireFeedReadPolicy(rl)
 	url := gateRelay(t, rl, false)
 	gateSeed(t, url, gateEvent(nostr.GeneratePrivateKey(), 1, nil))
-	// A refused COUNT is answered with a NOTICE and a count of 0.
-	if n := countOf(t, url, nostr.Filter{Kinds: []int{1}}); n != 0 {
-		t.Fatalf("COUNT answered %d past the read policy, want 0", n)
+	// A refused COUNT is answered with CLOSED, never a count.
+	if n, closed := countOf(t, url, nostr.Filter{Kinds: []int{1}}); n != 0 || !strings.HasPrefix(closed, "restricted") {
+		t.Fatalf("COUNT past the read policy: %d, closed %q; want refused", n, closed)
 	}
 }
 
@@ -185,8 +185,8 @@ func TestInboxUnscopedReadNeedsSignIn(t *testing.T) {
 	if got, reason := readResult(t, url, nostr.Filter{Kinds: []int{7}}, a); reason != "" || len(got) != 2 {
 		t.Fatalf("unscoped read signed in as A: %d events, closed %q", len(got), reason)
 	}
-	if n := countOf(t, url, nostr.Filter{Kinds: []int{7}}); n != 0 {
-		t.Fatalf("unscoped COUNT answered %d without sign-in, want 0", n)
+	if n, closed := countOf(t, url, nostr.Filter{Kinds: []int{7}}); n != 0 || !strings.HasPrefix(closed, "auth-required:") {
+		t.Fatalf("unscoped COUNT without sign-in: %d, closed %q; want auth-required", n, closed)
 	}
 
 	// One account: nothing to link, read as before.
@@ -194,25 +194,16 @@ func TestInboxUnscopedReadNeedsSignIn(t *testing.T) {
 	if _, reason := readResult(t, url, nostr.Filter{Kinds: []int{7}}, ""); reason != "" {
 		t.Fatalf("one-account vault unscoped read: closed %q", reason)
 	}
-	if n := countOf(t, url, nostr.Filter{Kinds: []int{7}}); n != 2 {
-		t.Fatalf("one-account vault COUNT: %d, want 2", n)
+	if n, closed := countOf(t, url, nostr.Filter{Kinds: []int{7}}); n != 2 || closed != "" {
+		t.Fatalf("one-account vault COUNT: %d, closed %q; want 2", n, closed)
 	}
 }
 
-func countOf(t *testing.T, url string, f nostr.Filter) int64 {
+// countOf sends a COUNT and returns the number, or the CLOSED reason when the
+// relay refused it.
+func countOf(t *testing.T, url string, f nostr.Filter) (int, string) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	c, err := nostr.RelayConnect(ctx, url)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer c.Close()
-	n, _, err := c.Count(ctx, nostr.Filters{f})
-	if err != nil {
-		t.Fatalf("count: %v", err)
-	}
-	return n
+	return dialURL(t, url).count(f)
 }
 
 func TestFallbackPageEscapesFields(t *testing.T) {

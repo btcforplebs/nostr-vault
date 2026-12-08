@@ -200,3 +200,105 @@ func TestUnsolicitedPongsDoNotExtendReads(t *testing.T) {
 		t.Fatal("unexpected message")
 	}
 }
+
+// Several subscribers that never read must not add up to a slow OK: each one
+// used to cost the publisher up to WriteWait (Tron, #3231 note 3).
+func TestManyStalledReadersDoNotDelayOK(t *testing.T) {
+	_, url := newHardeningRelay(t, func(rl *khatru.Relay) {
+		rl.WriteWait = 3 * time.Second
+		rl.MaxMessageSize = 1 << 20
+	})
+	d := websocket.Dialer{
+		ReadBufferSize: 512,
+		NetDial: func(network, addr string) (net.Conn, error) {
+			c, err := net.Dial(network, addr)
+			if tc, ok := c.(*net.TCPConn); ok {
+				_ = tc.SetReadBuffer(4096)
+			}
+			return c, err
+		},
+	}
+	for i := 0; i < 5; i++ {
+		c, _, err := d.Dial(url, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Close()
+		if err := c.WriteJSON([]any{"REQ", "s", map[string]any{"kinds": []int{1}, "limit": 0}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	time.Sleep(100 * time.Millisecond)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	pub, err := nostr.RelayConnect(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pub.Close()
+	sk := nostr.GeneratePrivateKey()
+	big := strings.Repeat("x", 200<<10)
+	for i := 0; i < 40; i++ {
+		ev := nostr.Event{Kind: 1, CreatedAt: nostr.Now(), Content: big, Tags: nostr.Tags{{"i", string(rune('a' + i%26))}}}
+		_ = ev.Sign(sk)
+		start := time.Now()
+		pctx, pcancel := context.WithTimeout(ctx, 30*time.Second)
+		err := pub.Publish(pctx, ev)
+		pcancel()
+		if err != nil {
+			t.Fatalf("publish %d: %v", i, err)
+		}
+		if took := time.Since(start); took > 2*time.Second {
+			t.Fatalf("publish %d took %v: stalled subscribers held the OK", i, took)
+		}
+	}
+}
+
+// A COUNT the read gates refuse gets CLOSED with the reason and an AUTH
+// challenge, not COUNT 0 (Tron, #3231 should-fix 2).
+func TestRefusedCountGetsClosedNotZero(t *testing.T) {
+	_, url := newHardeningRelay(t, func(rl *khatru.Relay) {
+		rl.CountEvents = append(rl.CountEvents, func(context.Context, nostr.Filter) (int64, error) { return 7, nil })
+		rl.RejectCountFilter = append(rl.RejectCountFilter, func(ctx context.Context, f nostr.Filter) (bool, string) {
+			if khatru.GetAuthed(ctx) == "" {
+				return true, "auth-required: sign in to count"
+			}
+			return false, ""
+		})
+	})
+	c, _, err := websocket.DefaultDialer.Dial(url, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	if err := c.WriteJSON([]any{"COUNT", "c1", map[string]any{"kinds": []int{1}}}); err != nil {
+		t.Fatal(err)
+	}
+	_ = c.SetReadDeadline(time.Now().Add(3 * time.Second))
+	var sawAuth, sawClosed bool
+	for !sawClosed {
+		var msg []json.RawMessage
+		if err := c.ReadJSON(&msg); err != nil {
+			t.Fatalf("read: %v (auth %v)", err, sawAuth)
+		}
+		var label string
+		_ = json.Unmarshal(msg[0], &label)
+		switch label {
+		case "AUTH":
+			sawAuth = true
+		case "CLOSED":
+			sawClosed = true
+			var reason string
+			_ = json.Unmarshal(msg[2], &reason)
+			if !strings.HasPrefix(reason, "auth-required:") {
+				t.Fatalf("CLOSED reason %q", reason)
+			}
+		case "COUNT":
+			t.Fatalf("refused COUNT answered with %s", msg[2])
+		}
+	}
+	if !sawAuth {
+		t.Fatal("no AUTH challenge before CLOSED auth-required")
+	}
+}

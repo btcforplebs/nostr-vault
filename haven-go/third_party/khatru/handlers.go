@@ -276,6 +276,18 @@ func (rl *Relay) HandleWebsocket(w http.ResponseWriter, r *http.Request) {
 						srl = rl.getSubRelayFromFilter(env.Filter)
 					}
 
+					// HAVEN PATCH: a refused COUNT gets CLOSED, not COUNT 0. The
+					// NOTICE stays first so clients that fail a count on any NOTICE
+					// (Android StatsService, older builds) still fail at once.
+					if reason := srl.rejectCount(ctx, env.Filter); reason != "" {
+						ws.WriteJSON(nostr.NoticeEnvelope(reason))
+						if strings.HasPrefix(reason, "auth-required:") {
+							RequestAuth(ctx)
+						}
+						ws.WriteJSON(nostr.ClosedEnvelope{SubscriptionID: env.SubscriptionID, Reason: reason})
+						return
+					}
+
 					if offset := nip45.HyperLogLogEventPubkeyOffsetForFilter(env.Filter); offset != -1 {
 						total, hll = srl.handleCountRequestWithHLL(ctx, ws, env.Filter, offset)
 					} else {

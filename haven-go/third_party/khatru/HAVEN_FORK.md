@@ -40,3 +40,12 @@ Changes from upstream are listed below. Keep every other file byte-identical to 
   own ping extends the read deadline; unasked pongs no longer keep a connection alive.
 - `helpers.go`: `GetIPFromRequest` believes `X-Forwarded-For` only from a loopback peer (a proxy on
   this machine). From anyone else it is client-written and picked the rate-limit bucket.
+- `responding.go`, `handlers.go`: a COUNT refused by `RejectCountFilter` is answered with the same
+  NOTICE as before, then (for `auth-required:`) an AUTH challenge, then CLOSED with the hook's
+  reason, never a count. Upstream sent a NOTICE and `COUNT 0`, so a client not signed in yet showed 0 instead of
+  signing in (Tron, #3231).
+- `websocket.go`, `listener.go`: `notifyListeners` hands each live event to the listener's
+  connection queue (`queueEvent`, 1024 events, one writer goroutine per connection) instead of
+  writing it inside the publisher's OK path. A full queue closes the connection. With only the
+  write deadline, each stalled listener still held the publisher's OK up to `WriteWait` (Tron,
+  #3231).

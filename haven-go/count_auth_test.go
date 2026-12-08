@@ -69,8 +69,8 @@ func hasNoticePrefix(notices []string, prefix string) bool {
 }
 
 // TestPrivateCountsNeedAuth: COUNT on /private and /chat is gated exactly like
-// REQ. A stranger gets a NOTICE and 0 (khatru still sends the COUNT reply),
-// the owner gets the real number. The outbox stays open.
+// REQ. A stranger gets CLOSED with the reason (never a count), the owner gets
+// the real number. The outbox stays open.
 func TestPrivateCountsNeedAuth(t *testing.T) {
 	skipWithoutSockets(t)
 	h := startHaven(t)
@@ -89,7 +89,7 @@ func TestPrivateCountsNeedAuth(t *testing.T) {
 	routes := []struct {
 		path      string
 		want      int64
-		strangerN string // NOTICE prefix for an authed stranger
+		strangerN string // CLOSED prefix for an authed stranger
 	}{
 		{"/private", 3, "restricted"},
 		{"/chat", 2, "restricted"},
@@ -97,27 +97,27 @@ func TestPrivateCountsNeedAuth(t *testing.T) {
 
 	for _, rt := range routes {
 		t.Run(rt.path+" without auth", func(t *testing.T) {
-			r, notices := h.connectWithNotices(t, rt.path)
+			ws := dialURL(t, h.base+rt.path)
 			for _, f := range []nostr.Filter{{}, {Kinds: []int{1, nostr.KindSimpleGroupChatMessage}}, {Authors: []string{h.owner}}} {
-				if n := countOn(t, r, f); n != 0 {
-					t.Fatalf("unauthenticated COUNT %v = %d, want 0", f, n)
+				if n, closed := ws.count(f); n != 0 || !strings.HasPrefix(closed, "auth-required") {
+					t.Fatalf("unauthenticated COUNT %v = %d, closed %q; want auth-required", f, n, closed)
 				}
 			}
-			if !hasNoticePrefix(notices(), "auth-required") {
-				t.Fatalf("want an auth-required NOTICE, got %q", notices())
+			if ws.challenge == "" {
+				t.Fatal("refused COUNT sent no AUTH challenge")
 			}
 		})
 
 		t.Run(rt.path+" as a stranger", func(t *testing.T) {
-			r, notices := h.connectWithNotices(t, rt.path)
-			if err := authAs(t, r, strangerSK); err != nil {
-				t.Fatalf("stranger auth: %v", err)
+			ws := dialURL(t, h.base+rt.path)
+			if ws.challenge == "" {
+				ws.next("AUTH")
 			}
-			if n := countOn(t, r, nostr.Filter{}); n != 0 {
-				t.Fatalf("stranger COUNT = %d, want 0", n)
+			if !ws.auth(ws.challenge, strangerSK, h.base+rt.path) {
+				t.Fatal("stranger auth was not taken")
 			}
-			if !hasNoticePrefix(notices(), rt.strangerN) {
-				t.Fatalf("want a %s NOTICE, got %q", rt.strangerN, notices())
+			if n, closed := ws.count(nostr.Filter{}); n != 0 || !strings.HasPrefix(closed, rt.strangerN) {
+				t.Fatalf("stranger COUNT = %d, closed %q; want %s", n, closed, rt.strangerN)
 			}
 		})
 
