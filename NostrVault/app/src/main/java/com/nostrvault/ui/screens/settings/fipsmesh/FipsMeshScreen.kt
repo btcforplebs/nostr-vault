@@ -111,6 +111,7 @@ fun FipsMeshScreen(
             MyDevicesSection(devices, status.running, onOpenDevice, onLinkDevice)
             SyncSection(viewModel)
             ShareSection(viewModel, status)
+            NearbySection(status.running)
             MeshSection(title = null) {
                 MeshValueRow("Advanced", "Finder relays, middle server", chevron = true, onClick = onOpenAdvanced)
             }

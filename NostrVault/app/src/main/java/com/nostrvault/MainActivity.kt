@@ -140,6 +140,7 @@ class MainActivity : FragmentActivity() {
         // and reads false until it has been loaded, which would make this a
         // silent no-op every launch.
         fipsMeshManager.restoreIfEnabled(lifecycleScope)
+        com.nostrvault.fips.nearby.NearbyLinkService.startIfWanted(this)
 
         // Handle media shared into the app via the system share sheet (ACTION_SEND)
         handleShareIntent(intent)

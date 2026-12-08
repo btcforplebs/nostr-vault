@@ -39,6 +39,20 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+
+    <!-- Find phones nearby with no internet (fips/nearby/NearbyLinkService, off by default): Wi-Fi Direct and
+         hotspot/same-Wi-Fi discovery. NEARBY_WIFI_DEVICES is never used for location; older phones can only see
+         Wi-Fi peers with location, so it is asked for there alone. CHANGE_WIFI_MULTICAST_STATE also satisfies the
+         connectedDevice foreground-service rule on Android 14+. -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES"
+        android:usesPermissionFlags="neverForLocation" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"
+        android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-feature android:name="android.hardware.wifi.direct" android:required="false" />
     <uses-feature
         android:name="android.hardware.microphone"
         android:required="false" />
@@ -290,6 +304,12 @@
         <service
             android:name=".service.ImportForegroundService"
             android:foregroundServiceType="dataSync"
+            android:exported="false" />
+
+        <!-- Find phones nearby (no internet): owns the nearby radios while the switch is on and the mesh runs. -->
+        <service
+            android:name=".fips.nearby.NearbyLinkService"
+            android:foregroundServiceType="connectedDevice"
             android:exported="false" />
 
         <!-- 24/7 Relay Foreground Service -->

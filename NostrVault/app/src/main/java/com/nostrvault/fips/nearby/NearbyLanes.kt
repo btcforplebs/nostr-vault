@@ -1,0 +1,32 @@
+package com.nostrvault.fips.nearby
+
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.core.content.ContextCompat
+
+/** Every nearby radio this build has, and the permissions they need. Each lane PR adds itself to [all]. */
+object NearbyLanes {
+    fun all(@Suppress("UNUSED_PARAMETER") context: Context): List<NearbyLane> = emptyList()
+
+    /**
+     * Runtime permissions the switch asks for: finding Wi-Fi peers without location on Android 13+, and location
+     * (the only way to see Wi-Fi peers) on older phones. Notifications so the "Looking" notice shows.
+     */
+    fun permissions(): Array<String> = buildList {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            add(Manifest.permission.NEARBY_WIFI_DEVICES)
+            add(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            add(Manifest.permission.ACCESS_FINE_LOCATION)
+        }
+    }.toTypedArray()
+
+    fun missing(context: Context): List<String> =
+        permissions().filter { ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED }
+
+    /** Wi-Fi peers can be found (POST_NOTIFICATIONS is not needed for that). */
+    fun canFindWifiPeers(context: Context): Boolean =
+        missing(context).none { it != Manifest.permission.POST_NOTIFICATIONS }
+}
