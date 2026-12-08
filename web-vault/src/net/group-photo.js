@@ -18,12 +18,12 @@ export async function imageSize(file) {
  * shows "Sending…" like any message), else why not. Throws the upload's own failure ("No media server took it. …").
  * `upload`, `servers`, `size` are for tests.
  */
-export async function sendGroupPhoto(ctx, ref, text, file, { mentions = [], upload = uploadPhoto, servers, size = imageSize, send = sendGroupMessage } = {}) {
+export async function sendGroupPhoto(ctx, ref, text, file, { mentions = [], replyTo = null, upload = uploadPhoto, servers, size = imageSize, send = sendGroupMessage } = {}) {
   const no = groupSendRefusal(ref)
   if (no) return no
   const up = await upload(file, { ctx, servers: servers ?? await mediaServers(ctx) })
   const dim = await size(file)
-  return send(groupPhotoContent(text, up.url), ref, { mentions, imeta: [imetaTag({ ...up, ...(dim ?? {}) })] })
+  return send(groupPhotoContent(text, up.url), ref, { mentions, replyTo, imeta: [imetaTag({ ...up, ...(dim ?? {}) })] })
 }
 
 const PHOTO_LINK = /(?:^|\n)\s*https?:\/\/\S+\.(?:jpe?g|png|gif|webp|avif|heic)(?:\?\S*)?\s*$/i

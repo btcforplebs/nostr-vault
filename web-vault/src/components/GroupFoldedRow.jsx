@@ -16,7 +16,7 @@ function PlainName({ pubkey }) {
 export function GroupFoldedRow({ m, fold, onReveal }) {
   const label = foldLabel(fold, foldContents(m.text, m.tags))
   return (
-    <div class="dm-line group-folded">
+    <div class="dm-line group-folded" data-id={m.id}>
       <span class="dm-face group-folded-face" aria-hidden="true">{fold === FOLDS.blocked ? "✋" : "?"}</span>
       <div class="group-folded-body">
         <span class="group-sender small"><PlainName pubkey={m.from} /></span>

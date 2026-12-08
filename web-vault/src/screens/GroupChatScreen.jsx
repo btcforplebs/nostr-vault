@@ -33,6 +33,8 @@ import { useBlocks } from "../components/useBlocks.js"
 import { useDmTrust } from "../components/useDmTrust.js"
 import { FOLDS, splitGroupRows } from "../net/group-web-fold.js"
 import { GroupFoldedRow } from "../components/GroupFoldedRow.jsx"
+import { GroupReplyBar, GroupReplyQuote } from "../components/GroupReply.jsx"
+import { groupReplyOf } from "../net/group-reply.js"
 import { DEFAULT_RELAYS, PROFILE_RELAYS, uniq } from "../net/pool.js"
 
 /** At most this many members' names are loaded for a chat (a big group's 39002 can list thousands). */
@@ -57,7 +59,7 @@ export const inviteCodeOf = hash => (parseHash(hash).params.get("code") ?? "").t
 export function chatRows(st, outgoing, ref) {
   const k = groupKey(ref)
   const mine = outgoing.filter(o => groupKey(o.ref) === k)
-    .map(o => ({ id: o.id, from: "", text: o.text, at: o.at, mine: true, state: o.state, reason: o.reason }))
+    .map(o => ({ id: o.id, from: "", text: o.text, tags: o.tags ?? [], at: o.at, mine: true, state: o.state, reason: o.reason }))
   return [...(st?.messages ?? []), ...mine]
 }
 
@@ -83,6 +85,11 @@ export function GroupChatScreen({ ctx, groupKey: key }) {
   const [photo, setPhoto] = useState(null)
   const [busy, setBusy] = useState("") // "" | "reading" | "uploading"
   const field = useRef(null)
+  // The message the next send replies to (net/group-reply.js): swipe a bubble left, or Reply in its hold bar. Until
+  // sent or ×; another chat drops it.
+  const [replying, setReplying] = useState(null)
+  const startReply = m => { setReplying(m); field.current?.focus() }
+  useEffect(() => setReplying(null), [key])
   const { blocked, loaded } = useBlocks(ctx)
   const blocksLoaded = loaded === true // useBlocks gives no `loaded` before the account's list exists: that is not loaded
   // Messages from outside your web fold behind Reveal (net/group-web-fold.js), judged on the trust set Messages uses
@@ -94,7 +101,10 @@ export function GroupChatScreen({ ctx, groupKey: key }) {
   useEffect(() => setRevealed(new Set()), [blocked])
   const st = ref && g.groups.get(groupKey(ref))
   const rows = ref ? chatRows(st, g.outgoing, ref) : []
+  const byId = new Map(rows.map(m => [m.id, m]))
   const folds = splitGroupRows(rows, { me: ctx.session.pubkey, follows: ctx.account?.follows ?? [], trusted, blocked, blocksLoaded, revealed })
+  // A parent folded again (a new block list) is no longer one to answer: its words would sit in the reply bar.
+  const replyTo = replying && folds.get(replying.id) === FOLDS.shown ? replying : null
   useEffect(() => { end.current?.scrollIntoView?.({ block: "end" }) }, [rows.length])
   // Read up to the newest message while the chat is open: the Messages tabs' dot (MessagesTabs.jsx).
   const newest = st?.messages?.at(-1)?.at
@@ -148,14 +158,16 @@ export function GroupChatScreen({ ctx, groupKey: key }) {
       // and imeta. The box keeps both until it's up, so a failed upload can be sent again.
       setBusy("uploading")
       let why
-      try { why = await sendGroupPhoto(ctx, ref, t, photo.file, { mentions: pubkeys }) } catch (err) { why = err?.message || "Couldn't upload the photo." } finally { setBusy("") }
+      try { why = await sendGroupPhoto(ctx, ref, t, photo.file, { mentions: pubkeys, replyTo }) } catch (err) { why = err?.message || "Couldn't upload the photo." } finally { setBusy("") }
       if (why) return setStatus(why)
-      setText(""); clearPhoto(); mentions.clear()
+      setText(""); clearPhoto(); mentions.clear(); setReplying(null)
       return
     }
-    setText("")
-    const why = await sendGroupMessage(t, ref, { mentions: pubkeys })
-    if (why) { setStatus(why); setText(typed) } else mentions.clear()
+    // A refusal gives the words and the reply back.
+    const parent = replyTo
+    setText(""); setReplying(null)
+    const why = await sendGroupMessage(t, ref, { mentions: pubkeys, replyTo: parent })
+    if (why) { setStatus(why); setText(typed); setReplying(r => r ?? parent) } else mentions.clear()
   }
 
   return (
@@ -179,11 +191,15 @@ export function GroupChatScreen({ ctx, groupKey: key }) {
             if (fold !== FOLDS.shown) return <GroupFoldedRow key={m.id} m={m} fold={fold} onReveal={() => setRevealed(r => new Set(r).add(m.id))} />
             // Revealed: text and media open together (Reveal was the tap); the picture of their face still waits.
             const open = m.mine || follows.has(m.from) || revealed.has(m.id)
+            const parentId = groupReplyOf(m.tags)
+            const parent = parentId ? byId.get(parentId) ?? null : null
             const bubble = (
-              <ReactBubble key={m.mine ? m.id : undefined} class={`dm-bubble${m.mine ? " mine" : ""}${m.state === "sending" ? " pending" : ""}${m.state === "failed" ? " failed" : ""}`}
+              <ReactBubble key={m.mine ? m.id : undefined} dataId={m.id} class={`dm-bubble${m.mine ? " mine" : ""}${m.state === "sending" ? " pending" : ""}${m.state === "failed" ? " failed" : ""}`}
                 ctx={ctx} chips={chipsOf(m.id)} mine={m.mine} load={from => from.every(pk => pk === ctx.session.pubkey || follows.has(pk))}
-                react={!m.state && m.from && inGroup && g.canSign ? a => reactTo(m, a) : null}>
+                react={!m.state && m.from && inGroup && g.canSign ? a => reactTo(m, a) : null}
+                onReply={!m.state && m.from && inGroup && g.canSign ? () => startReply(m) : null}>
                 {!m.mine && <span class="group-sender small"><AuthorName pubkey={m.from} /></span>}
+                {parentId && <GroupReplyQuote parent={parent} hidden={!!parent && folds.get(parent.id) !== FOLDS.shown} me={ctx.session.pubkey} />}
                 {/* depth={1} and dm: no quote cards that query other relays, and a stranger's images wait for a tap. */}
                 <NoteText content={m.text} depth={1} dm images={open} />
                 {m.state === "failed"
@@ -206,6 +222,7 @@ export function GroupChatScreen({ ctx, groupKey: key }) {
                 <button type="button" class="dm-attachment-remove" onClick={clearPhoto} disabled={busy === "uploading"} aria-label="Remove photo">×</button>
               </div>
             )}
+            {replyTo && <GroupReplyBar parent={replyTo} me={ctx.session.pubkey} onCancel={() => { setReplying(null); field.current?.focus() }} />}
             {mentions.strip}
             <div class="dm-compose-row">
               <button type="button" class="small dm-photo-button" onClick={() => picker.current?.click()} disabled={!!busy} aria-label="Attach a photo">{busy === "reading" ? "Photo…" : "Photo"}</button>
@@ -217,7 +234,7 @@ export function GroupChatScreen({ ctx, groupKey: key }) {
                 attach(files)
               }} onInput={e => { setText(e.currentTarget.value); mentions.track(e.currentTarget) }} placeholder={`Message ${name}…`} aria-label="Message"
                 aria-autocomplete="list" aria-expanded={mentions.open} aria-controls={mentions.open ? "chat-mentions" : undefined} onClick={e => mentions.track(e.currentTarget)}
-                onKeyDown={e => { if (mentions.keyDown(e)) return; if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); e.currentTarget.form?.requestSubmit() } }} />
+                onKeyDown={e => { if (mentions.keyDown(e)) return; if (e.key === "Escape" && replyTo) { e.preventDefault(); return setReplying(null) } if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); e.currentTarget.form?.requestSubmit() } }} />
               <button type="submit" class="primary small" disabled={!!busy || (!text.trim() && !photo)}>{busy === "uploading" ? "Sending…" : "Send"}</button>
             </div>
           </form>
