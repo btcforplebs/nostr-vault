@@ -388,16 +388,19 @@ internal fun HashtagsFeed(
         val count = followedSet.count { !viewModel.isOwnNote(it) }
         FillYourFeedRows.split(fromFollows, fromOthers, followedSet, unfiltered, FillYourFeedRows.filling(unfiltered, count))
     }
-    val threadSections = remember(isThreaded, shownFollows, shownOthers, unfiltered) {
+    val mutes = com.nostrvault.ui.components.rememberFeedMuteCheck()
+    val threadSections = remember(isThreaded, shownFollows, shownOthers, unfiltered, mutes) {
         if (!isThreaded) null else {
             val followIds = shownFollows.mapTo(HashSet()) { it.id }
             val blocked = viewModel.blockedPubkeys()
             val threads = FeedThreadGrouping.withoutBlocked(
                 // Screened, the order is the ranking (posts people responded to first).
+                // A blocked author's or muted post is never pulled in as context.
                 FeedThreadGrouping.build(shownFollows + shownOthers, keepFeedOrder = unfiltered) { id ->
-                    viewModel.findNote(id)?.takeIf { it.pubkey !in blocked }
+                    viewModel.findNote(id)?.takeIf { it.pubkey !in blocked && !mutes.hides(it) }
                 },
                 blocked,
+                mutes::hides,
             ) { id -> viewModel.findNote(id) }
             FillYourFeedRows.partitionThreads(
                 threads, { thread -> thread.entries.map { it.note.id } },

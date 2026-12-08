@@ -16,6 +16,8 @@ import com.nostrvault.data.model.FeedThread
 import com.nostrvault.data.model.FeedThreadGrouping
 import com.nostrvault.data.model.FeedThreadOrderFreeze
 import com.nostrvault.data.model.FeedThreadReplies
+import com.nostrvault.data.model.mutedFor
+import com.nostrvault.service.feedMuteCheck
 import com.nostrvault.data.model.PopularFilter
 import com.nostrvault.data.model.Reel
 import com.nostrvault.data.model.ReelsScope
@@ -507,9 +509,9 @@ class FeedViewModel @Inject constructor(
         filteredNotes,
         threadedModeEnabled,
         resolvedAncestorIds,
-        // Blocking can hide a thread's root or an ancestor without changing
-        // the visible note list, so regroup on it directly.
-        configStore.config.map { it.blockedForActiveAccount() }.distinctUntilChanged(),
+        // Blocking or muting can hide a thread's root or an ancestor without
+        // changing the visible note list, so regroup on them directly.
+        configStore.config.map { it.blockedForActiveAccount() to it.mutedFor(it.activeOrOwnerNpub()) }.distinctUntilChanged(),
         // A resort() bump re-runs this with the frozen order dropped.
         feedService.feedThreadReplies.combine(threadResorts) { replies, _ -> replies },
     ) { notes, threaded, _, _, fetchedReplies -> buildFeedThreads(notes, threaded, fetchedReplies) }
@@ -538,6 +540,7 @@ class FeedViewModel @Inject constructor(
         // Hashtags groups its own sections (HashtagsFeed).
         if (!threaded || _feedMode.value == FeedMode.HASHTAGS) emptyList<FeedThread>().also { threadOrder.resort() } else {
             val blocked = feedService.blockedHexForActiveAccount()
+            val mutes = feedService.feedMuteCheck()
             // Popular holds only top-level posts, and Global's stream rarely
             // carries the replies to what it shows, so their replies are
             // fetched separately for this view, and the feed's own order is
@@ -545,16 +548,18 @@ class FeedViewModel @Inject constructor(
             val fetchesReplies = FeedThreadReplies.fetchesReplies(feedService.feedMode.value)
             if (fetchesReplies) feedService.loadFeedThreadReplies(notes.map { it.id })
             val pool = if (fetchesReplies) {
-                FeedThreadReplies.attach(notes, fetchedReplies.values, blocked)
+                // Fetched replies skip the feed filter: a muted one goes here.
+                FeedThreadReplies.attach(notes, fetchedReplies.values.filterNot(mutes::hides), blocked)
             } else {
                 notes
             }
             val threads = FeedThreadGrouping.withoutBlocked(
                 FeedThreadGrouping.build(pool, keepFeedOrder = fetchesReplies, memo = threadMemo) { id ->
-                    // A blocked author's post is never pulled in as context.
-                    feedService.findNote(id)?.takeIf { it.pubkey !in blocked }
+                    // A blocked author's or muted post is never pulled in as context.
+                    feedService.findNote(id)?.takeIf { it.pubkey !in blocked && !mutes.hides(it) }
                 },
                 blocked,
+                mutes::hides,
             ) { id -> feedService.findNote(id) }
             // Popular and Global already keep the feed's order.
             if (fetchesReplies) threads else threadOrder.apply(threads)

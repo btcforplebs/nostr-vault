@@ -32,8 +32,49 @@ import com.nostrvault.service.NostrService.Companion.TAG
                         Log.w(TAG, "Mute list sync failed: ${e.message}")
                     }
                     settledMuteLists.update { it + hex }
+                    muteListAskedAt[hex] = System.currentTimeMillis()
                 }
         }
+        // A word muted on another device reached this one only at the next
+        // launch: ask again on each return to the app, at most every few
+        // minutes (RESEARCH muted words check 2026-12-07 §3 D).
+        scope.launch {
+            muteListReturns.collect {
+                val hex = configStore.activeAccountHexPubkey.value
+                if (hex.isEmpty() || !MuteListRefresh.due(muteListAskedAt[hex], System.currentTimeMillis())) return@collect
+                muteListAskedAt[hex] = System.currentTimeMillis()
+                try {
+                    syncMuteList(hex)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "Mute list refresh failed: ${e.message}")
+                }
+            }
+        }
+        // The process lifecycle only takes observers on the main thread.
+        runCatching {
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                androidx.lifecycle.ProcessLifecycleOwner.get().lifecycle.addObserver(object : androidx.lifecycle.DefaultLifecycleObserver {
+                    override fun onStart(owner: androidx.lifecycle.LifecycleOwner) { muteListReturns.tryEmit(Unit) }
+                })
+            }
+        }
+    }
+
+    /** Returns to the app; the first start is the launch sync above, so the gate skips it. */
+    private val muteListReturns = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST)
+
+    /** When each account's (hex) mute list was last asked for. */
+    private val muteListAskedAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    /** How often a return to the app asks for the mute list again. Pure, so the rule is pinned by tests. */
+    internal object MuteListRefresh {
+        const val MIN_INTERVAL_MS = 3 * 60_000L
+
+        /** Due when never asked ([lastAt] null) or asked at least [MIN_INTERVAL_MS] ago. */
+        fun due(lastAt: Long?, now: Long, minIntervalMs: Long = MIN_INTERVAL_MS): Boolean =
+            lastAt == null || now - lastAt >= minIntervalMs
     }
 
     /** The newest kind 10000 for [hex] from its own relays, the read relays and the profile relays. */
@@ -59,9 +100,21 @@ import com.nostrvault.service.NostrService.Companion.TAG
         }
         val npub = hexToNpub(hex) ?: return
 
+        // The public part goes in at once: opening the private part can wait
+        // on a signer for a long time, and muted words in the public tags
+        // should not wait with it (§3 E). The private entries already known
+        // are kept until it opens.
+        if (content.isNotBlank()) {
+            storeMuteEntries(npub, MuteList.publicEntries(tags))
+        }
         val entries = MuteList.entries(tags, content) { ciphertext, nip04 -> decryptOwnList(hex, ciphertext, nip04) }
         // A newer list landed while this one was being opened.
         if (!replaceableNewest.mayReplace(key, createdAt, id)) return
+        storeMuteEntries(npub, entries)
+    }
+
+    /** [entries] into [npub]'s config; a null private part keeps the private entries already known. */
+    private fun NostrService.storeMuteEntries(npub: String, entries: MuteList.Entries) {
         val public = entries.public.mapNotNull { hexToNpub(it) }
         val private = entries.private?.mapNotNull { hexToNpub(it) }
         configStore.update { config ->

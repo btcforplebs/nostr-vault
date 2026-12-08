@@ -50,6 +50,8 @@ internal fun FeedFullNoteRow(
 ) {
     // A bare repost is drawn as the note it points at, once that arrives.
     val (shownNote, repostPlaceholder) = rememberBareRepostDisplay(note, viewModel)
+    // A bare repost of a post your mute list hides: no row at all.
+    if (repostPlaceholder == RepostPlaceholder.MUTED) return
     // The row remembers per note id; the original landing has to start it over.
     key(shownNote.pubkey, shownNote.content) {
         FeedFullNoteRowContent(
@@ -94,6 +96,7 @@ internal fun rememberBareRepostDisplay(note: FeedNote, viewModel: FeedViewModel)
     }
     val unavailable by remember(note.id) { derivedStateOf { refId != null && refId in unavailableState.value } }
     if (refId == null) return note to null
+    val mutes = com.nostrvault.ui.components.rememberFeedMuteCheck()
     val shown = original?.let { note.withRepostedOriginal(it) }
         // Credited the way an embedded repost is, to the author its `p` tag names.
         ?: note.copy(
@@ -104,6 +107,8 @@ internal fun rememberBareRepostDisplay(note: FeedNote, viewModel: FeedViewModel)
     // here that is the reposter; the row is credited to the original's author.
     LaunchedEffect(shown.pubkey) { viewModel.fetchMissingProfiles(listOf(shown.pubkey)) }
     return when {
+        // Judged as the original, as an embedded repost's inner note is.
+        original?.let(mutes::hides) == true -> note to RepostPlaceholder.MUTED
         original != null -> shown to null
         unavailable -> shown to RepostPlaceholder.UNAVAILABLE
         else -> shown to RepostPlaceholder.LOADING

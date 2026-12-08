@@ -19,6 +19,12 @@ enum class RepostPlaceholder(val text: String) {
     LOADING("Loading reposted note…"),
     /** No relay returned the original (deleted, or on none we ask). */
     UNAVAILABLE("The reposted note is unavailable"),
+    /**
+     * The original loaded and your mute list hides it. A feed row with this
+     * draws nothing (a bare repost is judged on empty text, so only the
+     * original can tell); a line inside a thread card says so instead.
+     */
+    MUTED(MUTED_POST_TEXT),
 }
 
 /**

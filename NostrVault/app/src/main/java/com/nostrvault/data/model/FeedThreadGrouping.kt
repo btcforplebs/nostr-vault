@@ -84,21 +84,21 @@ object FeedThreadGrouping {
      *   [keepFeedOrder] is set.
      */
     /**
-     * Drops conversations started by a blocked author (iOS #211). Their root
-     * is withheld from [build], so without this the card would sit on
-     * "Loading the start of this thread..." forever.
+     * Drops conversations started by a blocked author (iOS #211) or by a
+     * post the mute list [hides] (a muted word, hashtag or thread; Logen
+     * 12-07 "scruples"). Their root is withheld from [build], so without this
+     * the card would sit on "Loading the start of this thread..." forever.
+     * iOS FeedThreadGrouping.groupFeed.
      */
     fun withoutBlocked(
         threads: List<FeedThread>,
         blocked: Set<String>,
+        hides: (FeedNote) -> Boolean = { false },
         findNote: (String) -> FeedNote?,
-    ): List<FeedThread> {
-        if (blocked.isEmpty()) return threads
-        return threads.filter { thread ->
-            if (thread.root != null) return@filter true
-            val root = findNote(thread.rootId) ?: return@filter true
-            root.pubkey !in blocked
-        }
+    ): List<FeedThread> = threads.filter { thread ->
+        if (thread.root != null) return@filter true
+        val root = findNote(thread.rootId) ?: return@filter true
+        root.pubkey !in blocked && !hides(root)
     }
 
     fun build(
