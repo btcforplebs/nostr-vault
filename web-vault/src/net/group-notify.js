@@ -7,6 +7,8 @@ import { dmPreview, DM_AT_ONCE } from "./dm-notify.js"
 import { groupKey } from "./group-ref.js"
 import { groupPreviewText } from "./group-photo.js"
 import { outsideLine } from "./group-web-fold.js"
+import { mayAlert } from "./group-mute.js"
+import { hasMutedWord } from "./web-gate.js"
 
 const MARK = "nv-notify-group-mark"
 
@@ -31,12 +33,14 @@ const hrefOf = ref => `#/group/${encodeURIComponent(groupKey(ref))}`
 /**
  * Which group messages to raise. `g` is getGroups() for `me`. A message counts when someone else sent it after `mark`,
  * after what was already seen in that group (`seen`, MessagesTabs.jsx groupSeen), not from `blocked`, and not in the
- * group on screen (`onScreen`, a group key). Newest first, DM_AT_ONCE at most, else one summary. Every message moves
- * the mark, shown or not; one dated ahead of `now` can't hold it there. `foldOf` (message -> group-web-fold.js FOLDS
+ * group on screen (`onScreen`, a group key), not holding one of the muted words (`blocked.words`, the notes' whole-word
+ * rule, as Apple's group alerts do), and not in a group muted here (`mutes`, group-mute.js groupMutes: a muted group
+ * never, a Mentions only group only when it names `me`). Newest first, DM_AT_ONCE at most, else one summary. Every
+ * message moves the mark, shown or not; one dated ahead of `now` can't hold it there. `foldOf` (message -> group-web-fold.js FOLDS
  * value): with Show message text on, a message from outside your web says its fold label, never its words.
  * -> { notices: [{ title, body, tag, href }], mark }
  */
-export function groupNotices(g, me, { mark, seen = {}, blocked = new Set(), onScreen = null, nameOf = () => "", now = Math.floor(Date.now() / 1000), showText = false, foldOf = null } = {}) {
+export function groupNotices(g, me, { mark, seen = {}, blocked = new Set(), mutes = {}, onScreen = null, nameOf = () => "", now = Math.floor(Date.now() / 1000), showText = false, foldOf = null } = {}) {
   if (!me || g?.me !== me) return { notices: [], mark }
   const incoming = []
   for (const e of g.entries ?? []) {
@@ -47,7 +51,8 @@ export function groupNotices(g, me, { mark, seen = {}, blocked = new Set(), onSc
     }
   }
   const next = Math.max(mark, Math.min(now, incoming.reduce((a, x) => Math.max(a, x.m.at), mark)))
-  const fresh = incoming.filter(({ m, key }) => !blocked.has(m.from) && key !== onScreen && !(m.at <= (seen[key] ?? 0))).sort((a, b) => b.m.at - a.m.at)
+  const fresh = incoming.filter(({ m, key }) => !blocked.has(m.from) && key !== onScreen && !(m.at <= (seen[key] ?? 0)) &&
+    !hasMutedWord(m.text, blocked.words) && mayAlert(mutes, key, m, me)).sort((a, b) => b.m.at - a.m.at)
   if (!fresh.length) return { notices: [], mark: next }
   const who = pk => nameOf(pk) || "Someone"
   if (fresh.length > DM_AT_ONCE) {

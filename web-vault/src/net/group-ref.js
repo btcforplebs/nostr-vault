@@ -166,11 +166,14 @@ export function groupMembers(ev, ref) {
   return out
 }
 
-/** A chat message of this group (kind 9 whose `h` is the id), or null. Threads (11/12) are out of v1. */
+/** A chat message of this group (kind 9 whose `h` is the id), or null. Threads (11/12) are out of v1. `ps`: the
+ *  pubkeys its `p` tags name (the mentions; Mentions only, group-mute.js). */
 export function groupMessage(ev, ref, me) {
   if (ev?.kind !== GROUP_KINDS.chat || tagValue(ev, "h") !== ref.id) return null
   // tags ride along: muted hashtags and threads (web-gate.js isMutedNote) and imeta media (group-web-fold.js) read them.
-  return { id: ev.id, from: ev.pubkey, text: ev.content, tags: Array.isArray(ev.tags) ? ev.tags : [], at: ev.created_at, mine: !!me && ev.pubkey === String(me).toLowerCase() }
+  const tags = Array.isArray(ev.tags) ? ev.tags : []
+  const ps = tags.filter(t => Array.isArray(t) && t[0] === "p" && HEX64.test(String(t[1] ?? "").toLowerCase())).map(t => t[1].toLowerCase())
+  return { id: ev.id, from: ev.pubkey, text: ev.content, tags, at: ev.created_at, mine: !!me && ev.pubkey === String(me).toLowerCase(), ps }
 }
 
 /** A reaction in this group (kind 7 whose `h` is the id) -> { id, from, at, target, emoji, url? } (msg-reactions.js),

@@ -26,6 +26,7 @@ import { makeOuter, unlocks } from "../net/trust-map-outer.js"
 import { rankCopyFor } from "../net/rank-copy-store.js"
 import { groupKey } from "../net/group-ref.js"
 import { getVaultUnread } from "../net/notify-watch.js"
+import { groupMutes, loudGroups } from "../net/group-mute.js"
 import { READERS } from "../readers/index.js"
 import "../styles/account-switch.css"
 import "../styles/dock-menu.css"
@@ -146,7 +147,7 @@ function rowsNow(tab, ctx, route, directUnread, g) {
     return dockRows("feed", { feeds, feedNow: loadChoice(globalThis.localStorage, feeds).mode })
   }
   if (tab === "messages") {
-    const unread = unreadGroups(g)
+    const unread = loudGroups(unreadGroups(g), groupMutes(g.me)) // a muted group's row never wears the red dot
     const groups = (g.entries ?? []).map(e => ({ ref: e.ref, name: g.groups?.get(groupKey(e.ref))?.info?.name ?? e.name ?? e.ref.id, unread: unread.has(groupKey(e.ref)) }))
     return dockRows("messages", { showing: route === "messages" ? savedMessagesTab() : null, directUnread, groups })
   }

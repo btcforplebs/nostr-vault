@@ -5,6 +5,7 @@ import { useBlocks } from "./useBlocks.js"
 import { hiddenFromUnread, useDmTrust } from "./useDmTrust.js"
 import { getGroups, onGroups } from "../net/groups.js"
 import { onGroupSeen, unreadGroups } from "../net/group-seen.js"
+import { groupMutes, loudGroups, onGroupMute } from "../net/group-mute.js"
 
 /** Unread messages for the signed-in account, blocked people and Requests left out (DMService.totalUnreadCount), re-counted as
  *  messages land or are read. Counts only what Messages has opened: nothing here asks the signer, so the badge stays
@@ -35,13 +36,14 @@ export function useGroupUnread(ctx) {
   const [, setTick] = useState(0)
   useEffect(() => {
     const bump = () => setTick(t => t + 1)
-    const offG = onGroups(bump), offS = onGroupSeen(bump)
-    return () => { offG(); offS() }
+    const offG = onGroups(bump), offS = onGroupSeen(bump), offM = onGroupMute(bump)
+    return () => { offG(); offS(); offM() }
   }, [])
   return accountGroupUnread(getGroups(), me, blocked)
 }
+/** Groups muted here (group-mute.js) never count; a Mentions only one does. */
 export const accountGroupUnread = (g, me, blocked = new Set(), storage = globalThis.localStorage) =>
-  (me && g?.me === me ? unreadGroups(g, storage, blocked).size : 0)
+  (me && g?.me === me ? loudGroups(unreadGroups(g, storage, blocked), groupMutes(me, { storage })).size : 0)
 
 /** The Messages tab's number (Tal's check, 12-06): unread direct messages (Requests left out) plus each group with
  *  something unread, so a group message lights the Messages dot as a DM does. -> { direct, groups, total } */

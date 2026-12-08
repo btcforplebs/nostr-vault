@@ -17,7 +17,7 @@ import { searchName } from "../screens/MessagesTools.jsx"
 import { dmLinkOf, openPayload } from "./dm-open.js"
 import { isPeerId, membersOf } from "../net/dm-room.js"
 import { GroupsSection, useGroups } from "../components/GroupsSection.jsx"
-import { MessagesTabs, useMessagesTab, useUnreadGroups } from "../components/MessagesTabs.jsx"
+import { MessagesTabs, useMessagesTab, useLoudUnreadGroups } from "../components/MessagesTabs.jsx"
 import { useUnread } from "../screens/MessagesScreen.jsx"
 import { parseHash } from "../desktop/routes.js"
 import { profileShow } from "./profile-show.js"
@@ -36,7 +36,7 @@ export function MessagesPane({ ctx, open = null }) {
   // the napplet stays up behind it, hidden, and a group's chat opens beside as before (DesktopShell).
   const [tab, pickTab] = useMessagesTab()
   const { total } = useUnread(ctx, messages, blocked, trusted)
-  const unreadGroups = useUnreadGroups(useGroups())
+  const unreadGroups = useLoudUnreadGroups(useGroups()) // muted groups leave the tab dot (group-mute.js)
   const ctxRef = useRef(ctx), looked = useRef(new Set())
   const [picker, setPicker] = useState(null) // { resolve } while the napplet's "+" picker is up
   ctxRef.current = ctx

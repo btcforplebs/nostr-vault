@@ -13,6 +13,8 @@ import { useUnreadGroups } from "./MessagesTabs.jsx"
 import { groupFold, outsideLine } from "../net/group-web-fold.js"
 import { useDmTrust } from "./useDmTrust.js"
 import { useBlocks } from "./useBlocks.js"
+import { GroupMuteMenu, useGroupMute, BELL_OFF } from "./GroupMuteMenu.jsx"
+import { Icon } from "./FeedPickerMenu.jsx"
 
 /** What net/groups.js knows now, redrawn on every change. */
 export function useGroups() {
@@ -46,6 +48,32 @@ export function rowLine(g, e, foldOf = null) {
   return { text: st?.loaded ? "No messages yet" : "Loading…" }
 }
 
+/** One group's row. A group muted here (group-mute.js) keeps its dot, in grey, and wears a bell-slash by its name, so
+ *  something new still shows without asking for attention; the bell at its end (or a right-click on it) picks the
+ *  group's Notifications. */
+function GroupRow({ g, e, me, unread, foldOf }) {
+  const key = groupKey(e.ref), st = g.groups.get(key), name = st?.info?.name ?? e.name ?? e.ref.id, line = rowLine(g, e, foldOf)
+  const [menu, setMenu] = useState(false)
+  const muted = useGroupMute(me, key).mode === "muted"
+  return (
+    <div class="group-row-wrap">
+      <a class={`dm-row group-row${unread ? " unread" : ""}${muted ? " group-muted" : ""}`} href={groupHash(e.ref)}
+        onContextMenu={ev => { ev.preventDefault(); setMenu(true) }}>
+        <span class="dm-avatar"><GroupFace name={name} picture={st?.info?.picture} />{unread && <span class="dm-dot" aria-hidden="true" />}</span>
+        <span class="dm-row-text">
+          <span class="dm-row-head">
+            <span class="group-name">{name}</span>{muted && <span class="group-muted-icon" title="Muted"><Icon d={BELL_OFF} size={14} /><span class="sr-only">, muted</span></span>}{unread && <span class="sr-only">, unread</span>}
+            <span class="group-host muted small">{groupHost(e.ref)}</span>
+            {line.at && <time class="note-time dm-time" datetime={new Date(line.at * 1000).toISOString()}>{ago(line.at)}</time>}
+          </span>
+          <span class={`dm-row-last${line.trouble ? " group-trouble" : ""}`}>{line.text}</span>
+        </span>
+      </a>
+      <GroupMuteMenu me={me} groupKey={key} name={name} open={menu} setOpen={setMenu} />
+    </div>
+  )
+}
+
 /** The Groups tab of Messages: "Join a group" at the top, then a row per group with a dot on one with unread. */
 export function GroupsSection({ ctx }) {
   const g = useGroups()
@@ -65,22 +93,7 @@ export function GroupsSection({ ctx }) {
       {!g.entries.length && !g.requests.length && (
         <p class="status-line muted small">{g.listLoaded ? "You're not in any groups yet." : "Looking for your groups…"}{g.canSign && g.listLoaded ? " Join one with its link." : ""}</p>
       )}
-      {g.entries.map(e => {
-        const st = g.groups.get(groupKey(e.ref)), name = st?.info?.name ?? e.name ?? e.ref.id, line = rowLine(g, e, foldOf)
-        return (
-          <a key={groupKey(e.ref)} class={unread.has(groupKey(e.ref)) ? "dm-row group-row unread" : "dm-row group-row"} href={groupHash(e.ref)}>
-            <span class="dm-avatar"><GroupFace name={name} picture={st?.info?.picture} />{unread.has(groupKey(e.ref)) && <span class="dm-dot" aria-hidden="true" />}</span>
-            <span class="dm-row-text">
-              <span class="dm-row-head">
-                <span class="group-name">{name}</span>{unread.has(groupKey(e.ref)) && <span class="sr-only">, unread</span>}
-                <span class="group-host muted small">{groupHost(e.ref)}</span>
-                {line.at && <time class="note-time dm-time" datetime={new Date(line.at * 1000).toISOString()}>{ago(line.at)}</time>}
-              </span>
-              <span class={`dm-row-last${line.trouble ? " group-trouble" : ""}`}>{line.text}</span>
-            </span>
-          </a>
-        )
-      })}
+      {g.entries.map(e => <GroupRow key={groupKey(e.ref)} g={g} e={e} me={g.me} unread={unread.has(groupKey(e.ref))} foldOf={foldOf} />)}
       {/* Requests a closed group's relay took that no admin has approved yet: kept so you know you asked (one-tap
           join, Logen 12-04). Tapping one opens its page, with Cancel request. */}
       {g.requests.filter(r => !g.entries.some(e => groupKey(e.ref) === groupKey(r.ref))).map(r => {
