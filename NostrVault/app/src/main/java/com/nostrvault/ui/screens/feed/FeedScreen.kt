@@ -71,6 +71,8 @@ fun FeedScreen(
     val guideMeterHeight by com.nostrvault.vaultguide.FillYourVaultCoordinator.meterHeight.collectAsState()
     val guideMeterShowing = com.nostrvault.vaultguide.FillYourFeedGuide.showsMeter(guidePhase, guideMeterOn)
     val meterLift = if (guideMeterShowing && !guideCollapsed && guideMeterHeight > 0.dp) guideMeterHeight + 10.dp else 0.dp
+    // The lists' end also clears the voice room bar while it shows (Post stays put: the bar stops short of it).
+    val listLift = meterLift + com.nostrvault.ui.navigation.VoiceBarInset.animatedHeight()
     val openProfile: (String) -> Unit = { pubkey ->
         if (com.nostrvault.vaultguide.FillYourFeedGuide.opensProfileCard(guideMeterShowing)) {
             com.nostrvault.vaultguide.FillYourVaultCoordinator.profileCardPubkey.value = pubkey
@@ -499,7 +501,7 @@ fun FeedScreen(
                     listState = relaysListState,
                     contentPadding = PaddingValues(
                         top = padding.calculateTopPadding(),
-                        bottom = padding.calculateBottomPadding() + meterLift,
+                        bottom = padding.calculateBottomPadding() + listLift,
                     ),
                     onNoteClick = onNoteClick,
                     onArticleClick = onArticleClick,
@@ -513,7 +515,7 @@ fun FeedScreen(
                     listState = hashtagsListState,
                     contentPadding = PaddingValues(
                         top = padding.calculateTopPadding(),
-                        bottom = padding.calculateBottomPadding() + meterLift,
+                        bottom = padding.calculateBottomPadding() + listLift,
                     ),
                     layoutMode = layoutMode,
                     onNoteClick = onNoteClick,
@@ -677,7 +679,7 @@ fun FeedScreen(
                     listState = listState,
                     keepsTapRoom = { keepsRoom },
                     padding = padding,
-                    meterLift = meterLift,
+                    meterLift = listLift,
                     threadLineAnchor = threadLineAnchor,
                     isThreaded = isThreaded,
                     feedThreadsState = feedThreadsState,

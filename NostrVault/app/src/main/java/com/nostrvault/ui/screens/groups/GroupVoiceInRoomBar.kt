@@ -23,6 +23,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -40,6 +41,7 @@ import com.nostrvault.data.model.groups.GroupRef
 import com.nostrvault.service.groups.GroupVoiceService
 import com.nostrvault.service.music.MusicPlayer
 import com.nostrvault.ui.navigation.FloatingButtonRow
+import com.nostrvault.ui.navigation.VoiceBarInset
 import com.nostrvault.ui.theme.ErrorRed
 import com.nostrvault.ui.theme.NostrVaultIcons
 import com.nostrvault.ui.theme.PrimaryText
@@ -66,6 +68,11 @@ fun GroupVoiceInRoomBar(
     val groupStates by viewModel.groupStates.collectAsState()
     val ref = state.ref
     if (ref == null || !GroupVoiceBar.isActive(state)) return
+    // On screen: the return pill and the feed's end move up clear of it, and back down when it goes.
+    DisposableEffect(Unit) {
+        VoiceBarInset.showing = true
+        onDispose { VoiceBarInset.showing = false }
+    }
     val inRoom = state as? GroupVoiceService.State.InRoom
     val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) viewModel.setMuted(false)
@@ -73,7 +80,7 @@ fun GroupVoiceInRoomBar(
     val name = groupStates[ref]?.info?.name?.takeIf { it.isNotEmpty() } ?: "Voice room"
     // Music loaded too: sit above its mini player, as Apple's dock stacks them.
     val track by MusicPlayer.current.collectAsState()
-    val lift = if (track != null) FloatingButtonRow.miniPlayerHeight + StackGap else 0.dp
+    val lift = if (track != null) FloatingButtonRow.miniPlayerHeight + VoiceBarInset.stackGap else 0.dp
 
     Box(
         modifier = modifier
@@ -125,6 +132,3 @@ fun GroupVoiceInRoomBar(
         }
     }
 }
-
-/** The gap between the voice bar and the mini player under it (Apple dock spacing). */
-private val StackGap = 6.dp
