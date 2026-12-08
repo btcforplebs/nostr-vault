@@ -198,8 +198,6 @@ object FeedFilterEngine {
                 FeedMode.MUSIC -> false
                 // HashtagsFeedViewModel supplies these, not the note list.
                 FeedMode.HASHTAGS -> false
-                // Reels are served by ReelsFeedService, not the note list.
-                FeedMode.REELS -> false
             }
         }
 

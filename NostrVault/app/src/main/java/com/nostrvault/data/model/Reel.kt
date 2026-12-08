@@ -176,7 +176,7 @@ enum class ReelStream(val kinds: List<Int>, val limit: Int) {
 
 /**
  * Where the next Reels page starts, per stream. Pure so the paging rule can be
- * tested without a relay. Mirrors the cursor handling in iOS `ReelsFeedService`.
+ * tested without a relay. Mirrors the cursor handling in iOS `Reel`.
  */
 data class ReelCursors(
     /** `until` for the next page. A stream missing here has not paged yet. */

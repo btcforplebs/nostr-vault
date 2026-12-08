@@ -229,10 +229,6 @@ internal fun FeedTabEffects(
     // Handle tab re-selection: scroll to top or refresh if already at top
     LaunchedEffect(Unit) {
         viewModel.scrollToTopRequest.collect {
-            // Reels has no list to scroll, and the untouched list below it
-            // always reads as "at top" — a reselect must not wipe the viewer's
-            // place by refreshing.
-            if (viewModel.feedMode.value == FeedMode.REELS) return@collect
             if (viewModel.feedMode.value == FeedMode.HASHTAGS) {
                 if (hashtagsListState.firstVisibleItemIndex == 0 && hashtagsListState.firstVisibleItemScrollOffset == 0) {
                     hashtagsViewModel.reload()

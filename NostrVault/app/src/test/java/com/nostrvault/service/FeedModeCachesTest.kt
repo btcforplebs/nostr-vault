@@ -67,7 +67,7 @@ class FeedModeCachesTest {
     fun `only the note-list feeds are cached`() {
         assertTrue(FeedModeCaches.usesNotePipeline(FeedMode.POPULAR))
         assertTrue(FeedModeCaches.usesNotePipeline(FeedMode.FOLLOWING))
-        assertFalse(FeedModeCaches.usesNotePipeline(FeedMode.REELS))
+        assertFalse(FeedModeCaches.usesNotePipeline(FeedMode.LIVE))
         assertFalse(FeedModeCaches.usesNotePipeline(FeedMode.MUSIC))
     }
 

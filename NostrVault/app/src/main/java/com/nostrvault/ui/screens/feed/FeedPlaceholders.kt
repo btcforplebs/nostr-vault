@@ -277,7 +277,6 @@ internal fun EmptyFeedPlaceholder(
                     FeedMode.POLLS -> NostrVaultIcons.Polls
                     FeedMode.LIVE -> NostrVaultIcons.Live
                     FeedMode.MARKETPLACE -> NostrVaultIcons.Marketplace
-                    FeedMode.REELS -> NostrVaultIcons.Reels
                     FeedMode.MUSIC -> NostrVaultIcons.Music
                     FeedMode.HASHTAGS -> NostrVaultIcons.TagIcon
                 },
@@ -300,7 +299,6 @@ internal fun EmptyFeedPlaceholder(
                     FeedMode.POLLS -> "No polls yet"
                     FeedMode.LIVE -> "Nothing Live"
                     FeedMode.MARKETPLACE -> "No Listings"
-                    FeedMode.REELS -> "No Videos Yet"
                     FeedMode.MUSIC -> "No Music"
                     FeedMode.HASHTAGS -> "No Hashtags"
                 },
@@ -324,7 +322,6 @@ internal fun EmptyFeedPlaceholder(
                     FeedMode.POLLS -> "Polls from people you follow show up here"
                     FeedMode.LIVE -> "Streams that are running right now show up here"
                     FeedMode.MARKETPLACE -> "Items for sale on Nostr show up here"
-                    FeedMode.REELS -> "Videos from your feed show up here"
                     FeedMode.MUSIC -> "Songs from Wavlake show up here"
                     FeedMode.HASHTAGS -> "Posts in the hashtags you follow show up here"
                 },

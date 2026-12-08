@@ -10,14 +10,12 @@ import com.nostrvault.data.model.FeedProfile
 import com.nostrvault.data.model.FollowerSnapshot
 import com.nostrvault.data.model.LiveStream
 import com.nostrvault.data.model.MarketListing
-import com.nostrvault.data.model.Reel
 import com.nostrvault.data.model.ReelsScope
 import com.nostrvault.relay.HavenBridge
 import com.nostrvault.service.FeedService
 import com.nostrvault.service.LiveFeedService
 import com.nostrvault.service.MarketplaceFeedService
 import com.nostrvault.service.NostrService
-import com.nostrvault.service.ReelsFeedService
 import com.nostrvault.service.StatsService
 import com.nostrvault.util.ZapDetail.Companion.parseTags
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -38,7 +36,7 @@ import javax.inject.Inject
 /**
  * Loads the feed dashboard: your follows' last 24 hours. One query per relay
  * group, all filtered to follows and the last day; every card is derived from
- * that one result. It does not start the Live, Marketplace or diVines
+ * that one result. It does not start the Live or Marketplace
  * services, so opening it never changes what those feeds show. Port of iOS
  * FeedDashboardStore.
  */
@@ -49,7 +47,6 @@ class FeedDashboardViewModel @Inject constructor(
     private val configStore: ConfigStore,
     private val liveFeedService: LiveFeedService,
     private val marketplaceFeedService: MarketplaceFeedService,
-    private val reelsFeedService: ReelsFeedService,
     statsService: StatsService,
 ) : ViewModel() {
 
@@ -90,7 +87,6 @@ class FeedDashboardViewModel @Inject constructor(
             val feedRelays = config.readRelays.distinct().take(6)
             val ownRelays = listOfNotNull(config.nostrURL, config.localInboxURL).plus(config.readRelays).distinct().take(6)
             val marketRelays = MarketplaceFeedService.RELAYS.take(6)
-            val reelRelays = (listOf(Reel.DIVINE_RELAY) + config.readRelays).distinct().take(6)
             val chunks = follows.chunked(AUTHORS_PER_FILTER)
             fun byFollows(kinds: List<Int>, limit: Int, tag: String = "authors") = chunks.map { chunk ->
                 """{"kinds":${kinds.joinToString(",", "[", "]")},"$tag":${chunk.joinToString(",", "[", "]") { "\"$it\"" }},"since":$since,"limit":$limit}"""
@@ -103,9 +99,6 @@ class FeedDashboardViewModel @Inject constructor(
                         byFollows(listOf(FeedDashboardSnapshot.POLL_KIND, FeedDashboardSnapshot.ARTICLE_KIND), 200),
                     feedRelays,
                 )
-            }
-            val reels = async {
-                if (follows.isEmpty()) emptyList() else query(byFollows(listOf(FeedDashboardSnapshot.DIVINE_KIND), 100), reelRelays)
             }
             val listings = async {
                 if (follows.isEmpty()) emptyList() else query(byFollows(MarketListing.KINDS, 100), marketRelays)
@@ -125,7 +118,7 @@ class FeedDashboardViewModel @Inject constructor(
 
             val built = withContext(Dispatchers.Default) {
                 FeedDashboardSnapshot.build(
-                    events = notes.await() + reels.await() + listings.await() + live.await(),
+                    events = notes.await() + listings.await() + live.await(),
                     zapReceipts = zaps.await(),
                     followers = followers.await(),
                     follows = follows.toSet(),
@@ -161,7 +154,6 @@ class FeedDashboardViewModel @Inject constructor(
     fun openOnFollowing(mode: FeedMode) {
         when (mode) {
             FeedMode.MARKETPLACE -> marketplaceFeedService.setScope(ReelsScope.FOLLOWING)
-            FeedMode.REELS -> reelsFeedService.setScope(ReelsScope.FOLLOWING)
             FeedMode.LIVE -> liveFeedService.setScope(ReelsScope.FOLLOWING)
             FeedMode.POLLS -> feedService.setLongFormFeedMode(mode, com.nostrvault.data.model.MediaFeedMode.FOLLOWING)
             else -> Unit

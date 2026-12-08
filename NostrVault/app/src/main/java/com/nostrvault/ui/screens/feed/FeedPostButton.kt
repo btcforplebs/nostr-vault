@@ -51,8 +51,7 @@ internal fun FeedPostButton(
     // FAB — the feed list never re-renders when it shows/hides.
     // The FAB folds with the bars, following the finger.
     val folded by rememberChromeFolded()
-    // Reels has its own reply button, and the rail sits where the FAB would.
-    if (feedMode != FeedMode.REELS) Box(Modifier.chromeFab().blockedWhen(folded).padding(bottom = meterLift)) {
+    Box(Modifier.chromeFab().blockedWhen(folded).padding(bottom = meterLift)) {
         // iOS-style gradient "Post" capsule (FeedView compose FAB)
         val colors = LocalNostrVaultColors.current
         val fan = remember { PostFanState() }
