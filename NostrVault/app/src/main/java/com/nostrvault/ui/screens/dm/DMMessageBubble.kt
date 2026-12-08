@@ -55,6 +55,8 @@ import com.nostrvault.ui.components.MessageMentionText
 import com.nostrvault.ui.components.ChatMentionStrip
 import com.nostrvault.ui.components.MessageReactionChips
 import com.nostrvault.ui.components.MessageReactMenu
+import com.nostrvault.ui.components.SwipeToReply
+import com.nostrvault.ui.screens.groups.GroupReplyQuote
 import com.nostrvault.data.model.MessageReactions
 import androidx.compose.foundation.combinedClickable
 import com.nostrvault.ui.components.reactionDisplayEmoji
@@ -87,6 +89,11 @@ internal fun MessageBubble(
     chips: List<com.nostrvault.data.model.ReactionChip> = emptyList(),
     /** Reacts with (content, NIP-30 tag), or takes yours back; null when this message can't be reacted to. */
     onReact: ((String, List<String>?) -> Unit)? = null,
+    /** The parent's author and first line when this is a reply (DMReply), and a tap on it. */
+    quote: Pair<String, String>? = null,
+    onQuote: () -> Unit = {},
+    /** Reply to it: the long-press Reply and a swipe left (SwipeToReply); null when it can't be replied to. */
+    onReply: (() -> Unit)? = null,
 ) {
     val colors = LocalNostrVaultColors.current
     val oled = LocalOledMode.current
@@ -108,6 +115,7 @@ internal fun MessageBubble(
     val showText = parts.text.isNotEmpty() || (parts.images.isEmpty() && parts.videos.isEmpty())
     val media = remember(parts) { parts.images + parts.videos }
 
+    SwipeToReply(onReply = onReply) {
     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
         val maxBubbleWidth = maxWidth * 0.75f
         val photoSize = minOf(240.dp, maxWidth * 0.6f)
@@ -142,6 +150,10 @@ internal fun MessageBubble(
                         modifier = Modifier.padding(start = 6.dp, bottom = 2.dp),
                     )
                 }
+                if (quote != null) GroupReplyQuote(
+                    quote.first, quote.second, isFromMe, onTap = onQuote,
+                    modifier = Modifier.widthIn(max = maxBubbleWidth).padding(bottom = 4.dp),
+                )
                 Column(
                     modifier = Modifier
                         .widthIn(max = maxBubbleWidth)
@@ -227,6 +239,7 @@ internal fun MessageBubble(
                     copyText = parts.text.takeIf { it.isNotEmpty() },
                     canReact = onReact != null,
                     onPick = { content, tag -> onReact?.invoke(content, tag) },
+                    onReply = onReply,
                 )
                 // Reactions sit over the bubble's lower corner, iMessage style; a tap sends the same, or takes yours back.
                 MessageReactionChips(
@@ -249,4 +262,5 @@ internal fun MessageBubble(
             }
         }
     }
+}
 }

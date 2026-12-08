@@ -27,14 +27,14 @@ import java.util.UUID
  */
 
 /** Seals [content] to everyone in room [roomId] and sends it (see above). */
-internal suspend fun DMService.sendRoomDM(content: String, roomId: String, file: DMFileSend? = null) {
+internal suspend fun DMService.sendRoomDM(content: String, roomId: String, file: DMFileSend? = null, replyTo: String? = null) {
     val generation = switchGeneration
     val cacheKey = loadedCacheKey
     val ownHex = nostrService.activeHexPubkey
     val members = DMRoom.sendMembers(roomId, ownHex)
         ?: throw Exception("This group chat can't be sent to (at most ${DMRoom.MAX_OTHERS} people).")
     val at = maxOf(System.currentTimeMillis() / 1000, file?.notBefore ?: 0)
-    val rumor = (file?.let { DMRumor.file(it.message, it.notBefore) } ?: DMRumor()).copy(to = members, at = at)
+    val rumor = (file?.let { DMRumor.file(it.message, it.notBefore) } ?: DMRumor()).copy(to = members, at = at, replyTo = replyTo)
     val shown = file?.message?.shown ?: content
     @Suppress("NAME_SHADOWING") val content = file?.message?.content ?: content
 
@@ -49,6 +49,7 @@ internal suspend fun DMService.sendRoomDM(content: String, roomId: String, file:
             isNIP04 = false,
             sendState = DMSendState.SENDING,
             rumorId = rumor.id(ownHex, members[0], content),
+            replyTo = rumor.replyTo,
             // No resendText: after a restart nobody knows whom it missed (see above).
         ))
     }

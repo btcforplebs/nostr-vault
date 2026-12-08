@@ -29,6 +29,8 @@ data class DMMessage(
      * Null for NIP-04 and for messages saved before reactions.
      */
     val rumorId: String? = null,
+    /** The rumor id of the message this one replies to (DMReply); null for none. */
+    val replyTo: String? = null,
 )
 
 /** Where your own message is (Messages check A2; web `net/dms.js` pending/failed). */
