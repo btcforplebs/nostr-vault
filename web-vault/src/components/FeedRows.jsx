@@ -2,7 +2,8 @@
 // In a thread card a click opens a line in place into the full note, one at a time across the feed, and a
 // click on the open note goes to its thread (the iPhone's expandedNoteId). For threads, a root the feed doesn't carry
 // is fetched (Haven, then the read relays) into memory only; the card says "Loading the start of this thread…" until
-// it lands, and drops the line if no relay has it.
+// it lands, and drops the line if no relay has it. A root someone blocked wrote gets no line; a muted one is a
+// "Post hidden" line with Show (FeedThreadCard rootHidden).
 import { Fragment } from "preact"
 import { useEffect, useMemo, useState } from "preact/hooks"
 import { Ranked } from "./PopularRankLine.jsx"
@@ -16,6 +17,8 @@ import { fetchFromParentRelays } from "../net/parent-hints.js"
 import { fetchProfiles } from "../net/profiles.js"
 import { threadRefs } from "../net/thread.js"
 import { isNoteComment } from "../net/feed-kinds.js"
+import { hiddenWhy } from "../net/blocks.js"
+import { useBlocked } from "./QuotedNote.jsx"
 
 /** `rankOf(id)` -> { rank, score } or null: Popular's rank line above a card (PopularRankLine.jsx). */
 export function FeedRows({ notes, layout, keepFeedOrder = false, memoryOnly = false, fetchRoots, rankOf = null }) {
@@ -30,6 +33,8 @@ export function FeedRows({ notes, layout, keepFeedOrder = false, memoryOnly = fa
 function Threads({ notes, keepFeedOrder, fetchRoots, memoryOnly, openId, setOpenId, rankOf }) {
   // id -> the root event, or null once a fetch came back without it.
   const [fetched, setFetched] = useState(() => new Map())
+  // A root is pulled in for its replies, so the feed's filter never saw it: it gets the mute and block check here.
+  const blocked = useBlocked()
   const threads = useMemo(() => buildThreads(notes.filter(n => n.kind === 1 || n.kind === 6 || isNoteComment(n) || hasKindBody(n)), { keepFeedOrder, resolve: id => fetched.get(id) ?? null }), [notes, fetched, keepFeedOrder])
   const missing = threads.filter(t => !t.root && !fetched.has(t.rootId)).map(t => t.rootId)
   const key = missing.join()
@@ -49,7 +54,7 @@ function Threads({ notes, keepFeedOrder, fetchRoots, memoryOnly, openId, setOpen
   // Memo cards (FeedThreadCardMemo): a live note or a wider draw window redraws only the cards it changed, and opening
   // a line redraws the card it is in and the one it left, not every card (Feed perf review 11-27, #2 and #7).
   return threads.map(t => <Fragment key={t.rootId}><Ranked id={t.rootId} rankOf={rankOf}><FeedThreadCardMemo thread={t} openId={openIn(t, openId)} setOpenId={setOpenId} memoryOnly={memoryOnly}
-    rootUnavailable={!t.root && fetched.has(t.rootId)} /></Ranked></Fragment>)
+    rootUnavailable={!t.root && fetched.has(t.rootId)} rootHidden={t.root ? hiddenWhy(t.root, blocked) : null} /></Ranked></Fragment>)
 }
 
 // Roots asked for this page load, id -> { ev (null when nobody had it), at }: coming back to the Feed draws them from

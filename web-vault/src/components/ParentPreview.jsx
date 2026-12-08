@@ -6,7 +6,9 @@ import { useEffect, useState } from "preact/hooks"
 import { AvatarMenu } from "./AuthorQuickMenu.jsx"
 import { AuthorName } from "./NoteCard.jsx"
 import { Badges } from "./Badges.jsx"
-import { useQuote } from "./QuotedNote.jsx"
+import { useBlocked, useQuote } from "./QuotedNote.jsx"
+import { HiddenPost, useHidden } from "./HiddenPost.jsx"
+import { hiddenWhy } from "../net/blocks.js"
 import { ago } from "./time.js"
 import { plainText } from "./CondensedNote.jsx"
 import { mediaType, mediaUrls } from "../net/media.js"
@@ -17,8 +19,11 @@ import { fetchQuote, forgetQuote, quoteSource } from "../net/quotes.js"
 
 export const PARENT_TIMEOUT_MS = 12_000
 
+/** The quote request for a reply's parent; author: their write relays on a miss (quotes.js). */
+export const parentQuote = (id, relays = [], author) => ({ type: "note", id, relays, ...(author ? { author } : {}) })
+
 export function ParentPreview({ id, relays = [], author, memoryOnly = false, trusted }) {
-  const q = { type: "note", id, relays, ...(author ? { author } : {}) } // author: their write relays on a miss (quotes.js)
+  const q = parentQuote(id, relays, author)
   const ev = useQuote(q, memoryOnly)
   const [late, setLate] = useState(false)
   const [tries, setTries] = useState(0)
@@ -34,6 +39,10 @@ export function ParentPreview({ id, relays = [], author, memoryOnly = false, tru
     if (src) fetchQuote(q, { ...src, save: !memoryOnly }).catch(() => {})
     setTries(tries + 1)
   }
+  // The parent is fetched for the card, so the feed's filter never saw it: a muted one is a line with Show, a blocked
+  // person's a line without (muted-words check 12-07 §3A).
+  const [why, show] = useHidden(hiddenWhy(ev, useBlocked()))
+  if (why) return <HiddenPost why={why} onShow={show} class="parent-hidden" />
   // A comment's parent may be a comment too (NIP-22 threads under a note).
   if (ev?.kind === 1 || ev?.kind === 1111) return <ParentCard ev={ev} trusted={trusted} />
 

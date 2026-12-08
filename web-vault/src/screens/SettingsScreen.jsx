@@ -17,6 +17,7 @@ import { YourKeyPage } from "./YourKeyPage.jsx"
 import { UnblockDialog } from "../components/Moderation.jsx"
 import { useProfile } from "../components/useProfile.js"
 import { fetchProfiles } from "../net/profiles.js"
+import { privateStatus } from "../net/blocks.js"
 import { importOwn, importLine, IMPORT_START_DATE } from "../net/sync.js"
 import { ownPostRelays } from "../net/own-relays.js"
 import { DEFAULT_RELAYS, uniq } from "../net/pool.js"
@@ -202,6 +203,7 @@ function Blocked({ ctx }) {
         <div class="section-label">Private</div>
         {privateBlocks.length ? privateBlocks.map(pk => <BlockedRow key={pk} ctx={ctx} pubkey={pk} />)
           : <p class="empty blocked-empty">{privateNote ? `Private blocks aren't shown: ${privateNote}.` : "No private blocks."}</p>}
+        {privateBlocks.length > 0 && privateStatus(blocks) && <p class="settings-note muted small" role="status">{privateStatus(blocks)}</p>}
         <p class="settings-note muted small">Only you can see these. They are encrypted in your block list.</p>
       </section>
     </>

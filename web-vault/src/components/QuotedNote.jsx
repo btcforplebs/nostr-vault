@@ -11,7 +11,8 @@ import { SongQuoteCard } from "../readers/SongQuoteCard.jsx"
 import { SONG_KINDS, parseSong } from "../readers/nostr-music.js"
 import { ago } from "./time.js"
 import { wantProfile } from "../net/profile-batch.js"
-import { getBlocks, isBlockedNote, onBlocks } from "../net/blocks.js"
+import { getBlocks, hiddenWhy, onBlocks } from "../net/blocks.js"
+import { HiddenPost, useHidden } from "./HiddenPost.jsx"
 import { fetchQuote, getQuote, hasQuote, onQuotes, quoteHash, quoteKey, quoteSource } from "../net/quotes.js"
 import { OUTSIDE_TEXT, useOutside } from "./outside-web.js"
 import { rememberNoteRef } from "../net/note-lookup.js"
@@ -57,6 +58,8 @@ export function QuotedNote({ q, short, depth = 0, memoryOnly = false, trusted })
   const ev = useQuote(q, memoryOnly, skip)
   // Someone you blocked says nothing inside another's note either (QuotedNoteView's blocked placeholder).
   const blocked = useBlocked()
+  // Muted words, hashtags and threads hide a quote too, worded for what hid it, with Show for a muted one.
+  const [why, show] = useHidden(ev ? hiddenWhy(ev, blocked) : null)
   // A quote no relay answers for gives up after 12 s, as the iPhone's does, instead of loading forever.
   const [late, setLate] = useState(false)
   useEffect(() => { const t = setTimeout(() => setLate(true), 12_000); return () => clearTimeout(t) }, [quoteKey(q)])
@@ -71,7 +74,7 @@ export function QuotedNote({ q, short, depth = 0, memoryOnly = false, trusted })
     </div>
   )
   if (ev === null) return <div class="quote quote-missing"><span class="quote-ref">{short}</span> Note not found</div>
-  if (blocked && isBlockedNote(ev, blocked)) return <div class="quote quote-missing">Quote from someone you blocked</div>
+  if (why) return <HiddenPost why={why} onShow={show} quote class="quote quote-missing" />
   if (outside?.(ev.pubkey)) return <div class="quote quote-missing">{OUTSIDE_TEXT.quote}</div>
 
   // A live stream is its Live tile, ENDED once it is off air (LiveStreamEmbedView). A stranger's, in the Vault lists,

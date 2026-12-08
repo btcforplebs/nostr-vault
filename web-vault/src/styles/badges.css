@@ -21,3 +21,9 @@
 .parent-preview.loading { cursor: default; opacity: .8; }
 .parent-failed { display: flex; align-items: center; gap: 10px; padding: 6px 0; margin-bottom: 6px; color: var(--text-2); font-size: 13px; }
 .parent-failed button { margin-left: auto; background: none; border: 0; padding: 0; color: var(--accent-text); font: 600 13px var(--font); }
+/* A muted or blocked note another card pulls in (HiddenPost.jsx): a quiet line, Show on the right for a muted one. */
+.hidden-post { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 6px 8px; color: var(--text-2); font: 500 12px var(--mono); cursor: default; }
+.hidden-post svg { flex: none; color: rgb(var(--accent-rgb) / .7); }
+.hidden-post button { margin-left: auto; min-height: 28px; padding: 4px 10px; border: 0; border-radius: 8px; background: var(--accent-pale); color: var(--accent-text); font: 700 12px var(--font-round); }
+.hidden-post button:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+.quote.hidden-post { margin: 6px 0; }

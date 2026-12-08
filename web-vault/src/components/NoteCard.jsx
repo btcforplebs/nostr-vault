@@ -4,7 +4,8 @@ import { useEffect, useState } from "preact/hooks"
 import { npubEncode } from "nostr-tools/nip19"
 import { Mention, NoteText } from "./NoteText.jsx"
 import { useBlocked, useQuote } from "./QuotedNote.jsx"
-import { repostState } from "../net/blocks.js"
+import { hiddenWhy, repostState } from "../net/blocks.js"
+import { repostHiddenText } from "./HiddenPost.jsx"
 import { useProfile } from "./useProfile.js"
 import { ago } from "./time.js"
 import { ZapButton } from "./ZapButton.jsx"
@@ -17,7 +18,7 @@ import { rememberNote } from "../desktop/noteIndex.js"
 import { replyToPubkey, repostInner, repostedId, threadRefs } from "../net/thread.js"
 import { parentHintRelays, parentRefs } from "../net/parent-hints.js"
 import { Badges } from "./Badges.jsx"
-import { ParentPreview } from "./ParentPreview.jsx"
+import { ParentPreview, parentQuote } from "./ParentPreview.jsx"
 import { KindBody, hasKindBody } from "./FeedKinds.jsx"
 import { SnoBody } from "./SnoObject.jsx"
 import { SNO_KIND } from "../readers/sno.js"
@@ -44,7 +45,17 @@ export function AuthorName({ pubkey }) {
  *  (the feeds), everything loads as before. */
 export function NoteCard({ event, memoryOnly = false, showParent = false, footer = null, trusted }) {
   const outside = useOutside()
-  return <Undeleted ids={gateIds(event)}>{card(event, memoryOnly, showParent, footer, trusted, outside)}</Undeleted>
+  const body = <Undeleted ids={gateIds(event)}>{card(event, memoryOnly, showParent, footer, trusted, outside)}</Undeleted>
+  const parent = showParent ? threadRefs(event).parent : null
+  return parent ? <ParentNotBlocked event={event} parent={parent} memoryOnly={memoryOnly}>{body}</ParentNotBlocked> : body
+}
+
+/** Its children, unless the parent drawn above a reply (ParentPreview, the same fetch) is a blocked person's: then the
+ *  reply goes too, as the feed's filter drops a reply to a blocked person once it knows the parent's author
+ *  (blocks.js visibleNotes). The parent is fetched for the card, so only this sees who wrote it. */
+function ParentNotBlocked({ event, parent, memoryOnly, children }) {
+  const ev = useQuote(parentQuote(parent, parentHintRelays(event, parent), parentRefs([event], [parent]).authors[0]), memoryOnly)
+  return hiddenWhy(ev, useBlocked()) === "blocked" ? null : children
 }
 
 /** Its children, until this account deletes one of `ids` (a post, or the note a repost carries): then nothing, at
@@ -136,10 +147,10 @@ const outsideRepost = (event, footer) => (
  *  any kind a timeline draws). */
 const NOTE_ONLY = new Set([1])
 function FetchedRepost({ q, memoryOnly, kinds = NOTE_ONLY, trusted }) {
-  const ev = useQuote(q, memoryOnly), state = repostState(ev, kinds, useBlocked()), outside = useOutside()
+  const blocked = useBlocked(), ev = useQuote(q, memoryOnly), state = repostState(ev, kinds, blocked), outside = useOutside()
   if (state === "loading") return <div class="note-text muted">Loading the reposted note…</div>
   if (state === "missing") return <div class="note-text muted">The reposted note couldn't be found</div>
-  if (state === "blocked") return <div class="note-text muted">Repost of someone you blocked</div>
+  if (state === "blocked") return <div class="note-text muted">{repostHiddenText(hiddenWhy(ev, blocked))}</div>
   if (outside?.(ev.pubkey)) return <div class="note-text muted">{OUTSIDE_TEXT.repost}</div>
   rememberNote(ev)
   return <><NoteBody event={ev} memoryOnly={memoryOnly} trusted={trusted} /><NoteActions note={ev} /></>
