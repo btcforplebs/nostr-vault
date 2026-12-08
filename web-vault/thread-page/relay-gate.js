@@ -30,23 +30,64 @@ export function isPrivateAddress(addr) {
   return blocked.check(a, family === 4 ? "ipv4" : "ipv6")
 }
 
-/** True when every address `host` resolves to is public. A name that doesn't resolve is refused too.
+/** The addresses `host` resolves to, when every one is public; null otherwise (a name that doesn't resolve too).
  *  `lookup(host, { all: true })` -> [{ address, family }] is node:dns's, injectable for tests. */
-export async function resolvesPublic(host, lookup = dnsLookup) {
+export async function publicAddresses(host, lookup = dnsLookup) {
   try {
     const addrs = await lookup(host, { all: true, verbatim: true })
-    return Array.isArray(addrs) && addrs.length > 0 && addrs.every(a => !isPrivateAddress(a?.address))
-  } catch { return false }
+    if (!Array.isArray(addrs) || !addrs.length || addrs.some(a => isPrivateAddress(a?.address))) return null
+    return addrs.map(a => ({ address: String(a.address), family: a.family === 6 || isIP(String(a.address)) === 6 ? 6 : 4 }))
+  } catch { return null }
+}
+
+/** True when every address `host` resolves to is public. A name that doesn't resolve is refused too. */
+export async function resolvesPublic(host, lookup = dnsLookup) {
+  return (await publicAddresses(host, lookup)) !== null
+}
+
+// The rebind gap: a name checked here and then dialled by name is looked up a second time when the socket connects,
+// and a DNS server that answers public first and private second (TTL 0) slips past the check. So the addresses a check
+// passed are pinned, and the page's sockets (pinned-socket.js) connect to a pinned address, never to a fresh answer.
+/** How long a checked answer is used before the name is looked up (and checked) again. */
+export const PIN_TTL_MS = 60_000
+const MAX_PINS = 2000
+const pins = new Map() // host -> { addrs, at }
+
+export function pinAddresses(host, addrs, now = Date.now()) {
+  if (pins.size >= MAX_PINS) pins.delete(pins.keys().next().value)
+  pins.delete(host)
+  pins.set(host, { addrs, at: now })
+}
+export const clearPins = () => pins.clear()
+
+/** The addresses a socket to `host` may connect to: the pinned ones while they are fresh, else a new lookup that has
+ *  to pass the same check (and is pinned). A known relay (the service's own) is looked up as it is. -> [] when refused. */
+export async function checkedAddresses(host, { known = [], lookup = dnsLookup, now = Date.now() } = {}) {
+  host = String(host ?? "").toLowerCase().replace(/^\[|\]$/g, "")
+  if (isIP(host)) return isPrivateAddress(host) ? [] : [{ address: host, family: isIP(host) }]
+  const pin = pins.get(host)
+  if (pin && now - pin.at < PIN_TTL_MS) return pin.addrs
+  if (known.includes(host)) {
+    try { return (await lookup(host, { all: true, verbatim: true })).map(a => ({ address: String(a.address), family: a.family === 6 ? 6 : 4 })) } catch { return [] }
+  }
+  const addrs = await publicAddresses(host, lookup)
+  if (!addrs) return []
+  pinAddresses(host, addrs, now)
+  return addrs
 }
 
 /** The relays of `urls` (already through safeRelay) the server may dial: known ones as they are, the rest only when
- *  their name resolves to public addresses. Order kept. */
+ *  their name resolves to public addresses, which are pinned for the socket that follows. Order kept. */
 export async function dialable(urls, { known = [], lookup = dnsLookup } = {}) {
   const knownHosts = new Set(known.map(u => { try { return new URL(u).host } catch { return "" } }))
   const ok = await Promise.all(urls.map(async u => {
     let p
     try { p = new URL(u) } catch { return false }
-    return knownHosts.has(p.host) || resolvesPublic(p.hostname.replace(/^\[|\]$/g, ""), lookup)
+    if (knownHosts.has(p.host)) return true
+    const host = p.hostname.toLowerCase().replace(/^\[|\]$/g, "")
+    const addrs = await publicAddresses(host, lookup)
+    if (addrs) pinAddresses(host, addrs)
+    return !!addrs
   }))
   return urls.filter((_, i) => ok[i])
 }
