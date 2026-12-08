@@ -33,4 +33,7 @@ interface NearbyLane {
     fun start(ownNpub: String, enginePort: Int, onSightings: (List<NearbySighting>) -> Unit)
 
     fun stop()
+
+    /** The npubs the engine has a direct link to now, each tick: a lane need not ask for those again. */
+    fun linkedNow(npubs: Set<String>) {}
 }

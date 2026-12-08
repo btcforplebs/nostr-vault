@@ -56,6 +56,18 @@ class WifiDirectRulesTest {
         assertNull(WifiDirectRules.target(list, c, emptyMap(), 0L))
     }
 
+    @Test fun aRotatingDeviceAddressCannotDodgeTheNpubRest() {
+        val list = listOf(f(c, "fake2", 0L), f(a, "real", 0L))
+        val rested = mapOf(WifiDirectRules.npubKey(c) to 5_000L)
+        assertEquals("real", WifiDirectRules.target(list, big, rested, 1_000L)?.device)
+    }
+
+    @Test fun aPeerTheEngineLinkedIsNotAskedAgain() {
+        val list = listOf(f(c, "x", 0L), f(a, "y", 0L))
+        assertEquals("y", WifiDirectRules.target(list, big, emptyMap(), 0L, linked = setOf(c))?.device)
+        assertNull(WifiDirectRules.target(list, big, emptyMap(), 0L, linked = setOf(a, c)))
+    }
+
     @Test fun addressedSightingWinsTheNpub() {
         val k = NearbyLaneKind.WIFI_DIRECT
         val out = WifiDirectRules.onePerNpub(listOf(NearbySighting(k, a, null), NearbySighting(k, a, "192.168.49.1:4242", mustDial = true)))
