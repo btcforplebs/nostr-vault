@@ -46,10 +46,24 @@ internal fun FeedFullNoteRow(
     showReplyContext: Boolean = true,
     /** No card of its own, for a line opened inside a thread card (see [NoteCard]). */
     suppressCardStyling: Boolean = false,
+    /**
+     * Opened from a line inside a thread card. A muted bare repost then keeps
+     * its hidden line with Show instead of vanishing under the tap.
+     */
+    insideCard: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     // A bare repost is drawn as the note it points at, once that arrives.
     val (shownNote, repostPlaceholder) = rememberBareRepostDisplay(note, viewModel)
+    // A bare repost of a post your mute list hides: no row in a list, the
+    // hidden line in a card (the line was there before the tap).
+    if (repostPlaceholder == RepostPlaceholder.MUTED) {
+        if (insideCard) {
+            val originalId = note.repostedEventId ?: note.id
+            com.nostrvault.ui.components.MutedPostLine(onShow = { onNoteClick(originalId) }, modifier = modifier)
+        }
+        return
+    }
     // The row remembers per note id; the original landing has to start it over.
     key(shownNote.pubkey, shownNote.content) {
         FeedFullNoteRowContent(
@@ -94,6 +108,7 @@ internal fun rememberBareRepostDisplay(note: FeedNote, viewModel: FeedViewModel)
     }
     val unavailable by remember(note.id) { derivedStateOf { refId != null && refId in unavailableState.value } }
     if (refId == null) return note to null
+    val mutes = com.nostrvault.ui.components.rememberFeedMuteCheck()
     val shown = original?.let { note.withRepostedOriginal(it) }
         // Credited the way an embedded repost is, to the author its `p` tag names.
         ?: note.copy(
@@ -104,6 +119,8 @@ internal fun rememberBareRepostDisplay(note: FeedNote, viewModel: FeedViewModel)
     // here that is the reposter; the row is credited to the original's author.
     LaunchedEffect(shown.pubkey) { viewModel.fetchMissingProfiles(listOf(shown.pubkey)) }
     return when {
+        // Judged as the original, as an embedded repost's inner note is.
+        original?.let(mutes::hides) == true -> note to RepostPlaceholder.MUTED
         original != null -> shown to null
         unavailable -> shown to RepostPlaceholder.UNAVAILABLE
         else -> shown to RepostPlaceholder.LOADING

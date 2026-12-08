@@ -24,6 +24,7 @@ import com.nostrvault.data.model.FeedThread
 import com.nostrvault.ui.components.AvatarMenuActions
 import com.nostrvault.ui.components.CondensedQuoteActions
 import com.nostrvault.ui.components.FeedThreadCard
+import com.nostrvault.ui.components.RepostPlaceholder
 import com.nostrvault.ui.components.ScrollChrome
 import com.nostrvault.ui.components.TapAnchor
 import com.nostrvault.ui.components.ThreadLineAnchor
@@ -111,6 +112,12 @@ internal fun FeedNoteList(
             // A card with replies under it is a different shape from a lone post,
             // so a recycled slot is only reused for its own shape.
             items(feedThreads, key = { it.rootId }, contentType = { if (it.entries.size > 1) "thread" else "single" }) { thread ->
+                // A lone bare repost of a post your mute list hides: no card
+                // (it was judged on empty text; only the original can tell).
+                val loneRepost = thread.root?.takeIf { thread.entries.size == 1 && it.isBareRepost }
+                if (loneRepost != null &&
+                    rememberBareRepostDisplay(loneRepost, viewModel).second == RepostPlaceholder.MUTED
+                ) return@items
                 FeedThreadCard(
                     thread = thread,
                     profileFor = { pubkey -> allProfiles[pubkey] },
@@ -157,6 +164,7 @@ internal fun FeedNoteList(
                             showReplyContext = false,
                             // The thread card draws the one outline.
                             suppressCardStyling = true,
+                            insideCard = true,
                         )
                     },
                 )

@@ -92,4 +92,16 @@ class MuteListTest {
         assertFalse(secret in after.blockedForActiveAccount())
         assertEquals(listOf(alice), after.publicBlockedFor(owner))
     }
+
+    @Test
+    fun `public part alone carries its words and leaves the private part unknown`() {
+        val alice = "a".repeat(64)
+        val entries = MuteList.publicEntries(listOf(listOf("p", alice), listOf("word", "Scruples"), listOf("t", "#spam")))
+        assertEquals(listOf(alice), entries.public)
+        assertEquals(listOf("scruples"), entries.publicMuted.words)
+        assertEquals(listOf("spam"), entries.publicMuted.hashtags)
+        // Unknown, so the private entries already known are kept until it opens.
+        assertNull(entries.private)
+        assertNull(entries.privateMuted)
+    }
 }

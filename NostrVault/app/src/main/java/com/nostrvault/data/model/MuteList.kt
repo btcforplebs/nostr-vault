@@ -47,6 +47,12 @@ object MuteList {
         }
     }.getOrNull()
 
+    /**
+     * The public tags alone, the private part left unknown (null): what is
+     * applied at once while the private part waits on a signer.
+     */
+    fun publicEntries(tags: List<List<String>>): Entries = Entries(people(tags), null, MutedThings.from(tags), null)
+
     /** [decrypt] opens the content: (ciphertext, isNip04) -> plaintext, or null. */
     suspend fun entries(
         tags: List<List<String>>,

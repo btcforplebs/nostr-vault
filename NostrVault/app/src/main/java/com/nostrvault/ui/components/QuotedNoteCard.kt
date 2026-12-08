@@ -71,6 +71,11 @@ fun QuotedNoteCard(
         BlockedQuotePlaceholder(modifier)
         return
     }
+    // A quoted post your mute list hides: one line, Show opens it.
+    if (rememberFeedMuteCheck().hides(note)) {
+        MutedPostLine(onShow = { onClick(note.id) }, modifier = modifier)
+        return
+    }
     // A shared listing's content is usually NIP-15 JSON, which the note body
     // below would print. Same as the iPhone (#237): a listing card instead.
     val listing = if (note.kind in MarketListing.KINDS) {
