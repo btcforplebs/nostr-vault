@@ -38,7 +38,19 @@ struct GroupVoiceRoomView: View {
         .navigationBarTitleDisplayMode(.inline)
         #endif
         .toolbar {
-            ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+            ToolbarItem(placement: .confirmationAction) {
+                // In the room, closing minimises it: the room keeps going and
+                // the "in a room" capsule (or the folded bar's microphone)
+                // mutes and brings it back.
+                if session.isIn(ref) {
+                    Button { dismiss() } label: { Label("Minimize", systemImage: "chevron.down") }
+                        .labelStyle(.titleAndIcon)
+                        .accessibilityIdentifier("voiceRoomMinimize")
+                        .help("Keep the room going and close this")
+                } else {
+                    Button("Done") { dismiss() }
+                }
+            }
         }
         .onAppear { nostrService.fetchMissingProfiles(for: people) }
         .onChange(of: people) { _, list in nostrService.fetchMissingProfiles(for: list) }
