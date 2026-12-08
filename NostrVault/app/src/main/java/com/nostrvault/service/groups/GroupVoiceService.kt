@@ -76,6 +76,8 @@ class GroupVoiceService @Inject constructor(
             val reconnecting: Boolean = false,
             /** Can talk, but the microphone permission was refused. */
             val noMicPermission: Boolean = false,
+            /** Who is talking, loudest first (LiveKit's activeSpeakers), as pubkeys: the voice circle's face. */
+            val speakingOrder: List<String> = emptyList(),
         ) : State()
         data class Failed(override val ref: GroupRef, val reason: String) : State()
     }
@@ -165,7 +167,7 @@ class GroupVoiceService @Inject constructor(
             }.getOrDefault(false)
             if (mine != attempt) return@launch
             val now = _state.value as? State.InRoom ?: return@launch
-            _state.value = now.copy(muted = if (ok) muted else now.muted, noMicPermission = false, people = people(r))
+            _state.value = now.copy(muted = if (ok) muted else now.muted, noMicPermission = false, people = people(r), speakingOrder = speakingOrder(r))
             // The service holds the microphone only while it is on: muted or listening it is mediaPlayback.
             if (ok) GroupVoiceForegroundService.start(context, title(now.ref), GroupVoice.foregroundUsesMicrophone(now.canPublish, muted, true))
         }
@@ -210,16 +212,16 @@ class GroupVoiceService @Inject constructor(
                 else State.Failed(ref, "The voice room ended the connection.")
             }
             is RoomEvent.Reconnecting -> _state.value = s.copy(reconnecting = true)
-            is RoomEvent.Reconnected -> _state.value = s.copy(reconnecting = false, people = people(r))
+            is RoomEvent.Reconnected -> _state.value = s.copy(reconnecting = false, people = people(r), speakingOrder = speakingOrder(r))
             is RoomEvent.ParticipantConnected, is RoomEvent.ParticipantDisconnected,
             is RoomEvent.ActiveSpeakersChanged, is RoomEvent.TrackMuted, is RoomEvent.TrackUnmuted,
             is RoomEvent.TrackPublished -> {
                 subscribeAudio(r)
-                _state.value = s.copy(people = people(r))
+                _state.value = s.copy(people = people(r), speakingOrder = speakingOrder(r))
             }
             is RoomEvent.TrackUnpublished, is RoomEvent.TrackSubscribed,
             is RoomEvent.TrackUnsubscribed,
-            -> _state.value = s.copy(people = people(r))
+            -> _state.value = s.copy(people = people(r), speakingOrder = speakingOrder(r))
             else -> Unit
         }
     }
@@ -242,6 +244,9 @@ class GroupVoiceService @Inject constructor(
         r.localParticipant.unpublishTrack(track, true)
         return true
     }
+
+    private fun speakingOrder(r: Room): List<String> =
+        r.activeSpeakers.mapNotNull { p -> p.identity?.value?.let(GroupVoice::pubkeyFromIdentity) }
 
     private fun people(r: Room): List<Person> {
         val me = r.localParticipant

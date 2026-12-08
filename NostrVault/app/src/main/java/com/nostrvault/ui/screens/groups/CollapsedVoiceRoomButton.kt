@@ -1,6 +1,12 @@
 package com.nostrvault.ui.screens.groups
 
 import android.Manifest
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.offset
+import com.nostrvault.data.model.groups.GroupVoiceSpeakerPick
+import com.nostrvault.ui.components.AvatarImage
+import com.nostrvault.ui.theme.SecondaryText
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -47,7 +53,10 @@ import com.nostrvault.ui.theme.SuccessGreen
  * left of the now-playing disc. Tap mutes and unmutes, so the room keeps
  * going in the background while you scroll; hold for Open room and Leave. A
  * listen-only pass (or a join still connecting) opens the room instead.
- * Nothing at all when not in a room, so the folded bar is unchanged.
+ * Nothing at all when not in a room, so the folded bar is unchanged. The
+ * circle shows whoever is talking ([GroupVoiceSpeakerPick]: never you, never
+ * someone outside your web), else the group picture; the microphone is a
+ * badge and the ring turns red while muted.
  * Apple twin: Views/Groups/CollapsedVoiceRoomButton.swift (#3288).
  */
 @OptIn(ExperimentalFoundationApi::class)
@@ -55,9 +64,11 @@ import com.nostrvault.ui.theme.SuccessGreen
 fun CollapsedVoiceRoomButton(
     onOpenRoom: (GroupRef) -> Unit,
     viewModel: GroupVoiceViewModel = hiltViewModel(),
+    webFold: GroupWebFoldViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsState()
     val groupStates by viewModel.groupStates.collectAsState()
+    val profiles by viewModel.profiles.collectAsState()
     val ref = state.ref ?: return
     val tap = GroupVoiceBar.collapsedTap(state) ?: return
     val haptic = LocalHapticFeedback.current
@@ -65,21 +76,23 @@ fun CollapsedVoiceRoomButton(
     val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) viewModel.setMuted(false)
     }
-    val muted = (state as? GroupVoiceService.State.InRoom)?.muted == true
+    val inRoom = state as? GroupVoiceService.State.InRoom
+    val muted = inRoom?.muted == true
     val label = GroupVoiceBar.collapsedLabel(state)
     val groupName = groupStates[ref]?.info?.name?.takeIf { it.isNotEmpty() } ?: "Voice room"
+    val groupPicture = groupStates[ref]?.info?.pictureUrl
     val speaking = GroupVoiceBar.anyoneSpeaking(state)
+    val face = rememberSpeakerFace(inRoom, viewModel, webFold)
+    val faceName = face?.let { viewModel.name(GroupVoiceService.Person(it, it, isMe = false, speaking = true, micOn = true), profiles) }
+    val redRing = muted && tap == GroupVoiceBar.Tap.ToggleMute
 
     Box {
         Box(
-            contentAlignment = Alignment.Center,
             modifier = Modifier
-                // Someone is talking: a ring, like the room's avatars.
-                .border(2.dp, SuccessGreen.copy(alpha = if (speaking) 0.9f else 0.35f), CircleShape)
+                // Muted: a red ring. Someone talking: a bright green one, like the room's avatars.
+                .border(2.dp, if (redRing) ErrorRed else SuccessGreen.copy(alpha = if (speaking) 0.9f else 0.35f), CircleShape)
                 .padding(3.dp)
                 .size(30.dp)
-                .clip(CircleShape)
-                .background(if (muted && tap == GroupVoiceBar.Tap.ToggleMute) ErrorRed else SuccessGreen)
                 .combinedClickable(
                     onClickLabel = label,
                     onLongClickLabel = "Voice room options",
@@ -100,22 +113,41 @@ fun CollapsedVoiceRoomButton(
                 )
                 .semantics {
                     contentDescription = label
-                    stateDescription = groupName
+                    stateDescription = if (faceName != null) "$groupName, $faceName talking" else groupName
                     customActions = listOf(
                         CustomAccessibilityAction("Open the voice room") { onOpenRoom(ref); true },
                         CustomAccessibilityAction("Leave the voice room") { viewModel.leave(); true },
                     )
                 },
         ) {
+            // Whoever is talking (GroupVoiceSpeakerPick), else the group picture; a 0.2 s crossfade between them.
+            Crossfade(targetState = face, animationSpec = tween(GroupVoiceSpeakerPick.FADE_MS), label = "voice face") { pk ->
+                if (pk == null) GroupPicture(groupPicture, 30.dp)
+                else AvatarImage(url = profiles[pk]?.pictureURL, pubkey = pk, size = 30.dp, displayName = faceName)
+            }
             if (state is GroupVoiceService.State.Joining) {
-                CircularProgressIndicator(Modifier.size(12.dp), color = Color.White, strokeWidth = 1.5.dp)
+                Box(Modifier.matchParentSize().clip(CircleShape).background(Color.Black.copy(alpha = 0.35f)), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(Modifier.size(12.dp), color = Color.White, strokeWidth = 1.5.dp)
+                }
             } else {
-                val icon = when (GroupVoiceBar.mic(state)) {
+                // The microphone moves to a badge: green on, red muted, headphones listening.
+                val mic = GroupVoiceBar.mic(state)
+                val icon = when (mic) {
                     GroupVoiceBar.Mic.On -> NostrVaultIcons.Mic
                     GroupVoiceBar.Mic.Off -> NostrVaultIcons.MicOff
                     GroupVoiceBar.Mic.Listening -> NostrVaultIcons.Headphones
                 }
-                Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                val badge = when (mic) {
+                    GroupVoiceBar.Mic.On -> SuccessGreen
+                    GroupVoiceBar.Mic.Off -> ErrorRed
+                    GroupVoiceBar.Mic.Listening -> SecondaryText
+                }
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.align(Alignment.BottomEnd).offset(4.dp, 4.dp).size(14.dp).clip(CircleShape).background(badge),
+                ) {
+                    Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(9.dp))
+                }
             }
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
