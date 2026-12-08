@@ -1,0 +1,82 @@
+// Emoji reactions in voice rooms and on livestreams (voice room plan §5c, Logen go c6cc3969): one pure helper that
+// turns arrivals from either transport into a few bubbles. Web goes first; Apple (Models/ReactionBurst.swift) and
+// Android (data/model/ReactionBurst.kt) copy these rules and numbers.
+//
+// The contract, written once for all three apps:
+// - Room (private): a LiveKit data message, reliable, topic "nv.reaction", payload JSON {"e":"<emoji>"}, at most 64
+//   bytes. Nothing is stored. The sender is the packet's LiveKit identity (<pubkey>:<rand>, signed by the relay).
+// - Stream (public): kind 7, content = the emoji, tags ["a", <30311 address>, <relay>], ["p", <host>], ["k", "30311"].
+//   Read with its own filter {kinds:[7], "#a":[address], since: now-60}, never mixed into the chat's REQ.
+// - The numbers: REACTIONS below.
+//
+// Input, from either transport: { id, from: pubkey, emoji, at: ms, mine }. Rooms use a random id; streams the event id.
+
+export const REACTIONS = Object.freeze({
+  senderMax: 5, // at most 5 from one person…
+  senderWindowMs: 2000, // …in any 2 s; the rest are dropped silently
+  groupMs: 3000, // the same emoji inside 3 s folds into one bubble; each arrival restarts its 3 s fade
+  maxBubbles: 4, // a fifth distinct emoji replaces the bubble with the smallest count (the oldest of those)
+  backlogMs: 10000, // anything older than 10 s when it arrives never floats (the first REQ answer, a rejoin)
+  sendGapMs: 300, // at most one tap per 300 ms goes out
+  faces: 3, // a bubble shows its first 3 senders
+})
+
+export const QUICK_REACTIONS = Object.freeze(["🔥", "😂", "👏", "❤️", "😮", "🎉"]) // 🎉 fills in when your default is one of them
+/** The quick bar: your default reaction first (Settings › Reactions), then the rest, 6 in all, no repeats. */
+export const quickBar = (preferred = "❤️") => [preferred, ...QUICK_REACTIONS.filter(e => e !== preferred)].slice(0, 6)
+
+const PICTO = /\p{Extended_Pictographic}|\p{Regional_Indicator}/u
+/** One emoji grapheme, else "". Never anything else: a reaction is drawn as an emoji, never as text or HTML. */
+export function oneEmoji(s) {
+  if (typeof s !== "string" || s.length > 32) return ""
+  const g = [...new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(s.trim())]
+  return g.length === 1 && PICTO.test(g[0].segment) ? g[0].segment : ""
+}
+
+/** A fresh burst: one per room or stream on screen. */
+export const newBurst = () => ({ seen: new Set(), senders: new Map(), bubbles: [] })
+
+/** The bubbles still on screen at `now` (each lasts groupMs after its last arrival), oldest first. Pure. */
+export const liveBubbles = (b, now) => b.bubbles.filter(x => now - x.lastAt < REACTIONS.groupMs)
+
+/** When the next bubble fades, in ms from `now`, or null when none is up (no timer runs then). */
+export function nextFade(b, now) {
+  const up = liveBubbles(b, now)
+  return up.length ? Math.max(0, Math.min(...up.map(x => x.lastAt + REACTIONS.groupMs - now))) : null
+}
+
+/**
+ * Takes one reaction into the burst (mutates `b`). -> true when the screen changes. Drops: a repeat id (the same kind 7
+ * from every relay, or your own echo), a bad emoji, a sender over 5 in 2 s, anything older than 10 s.
+ */
+export function addReaction(b, r, now) {
+  if (!r?.id || !r.from || b.seen.has(r.id)) return false
+  const emoji = oneEmoji(r.emoji)
+  if (!emoji) return false
+  if (!r.mine && now - (r.at ?? now) > REACTIONS.backlogMs) { b.seen.add(r.id); return false }
+  const recent = (b.senders.get(r.from) ?? []).filter(t => now - t < REACTIONS.senderWindowMs)
+  if (recent.length >= REACTIONS.senderMax) { b.senders.set(r.from, recent); return false }
+  b.seen.add(r.id)
+  recent.push(now); b.senders.set(r.from, recent)
+  b.bubbles = liveBubbles(b, now)
+  const have = b.bubbles.find(x => x.emoji === emoji)
+  if (have) {
+    have.count++; have.lastAt = now
+    if (!have.faces.includes(r.from) && have.faces.length < REACTIONS.faces) have.faces.push(r.from)
+    have.mine ||= !!r.mine
+    return true
+  }
+  if (b.bubbles.length >= REACTIONS.maxBubbles) {
+    const out = b.bubbles.reduce((a, x) => (x.count < a.count || (x.count === a.count && x.startAt < a.startAt) ? x : a))
+    b.bubbles = b.bubbles.filter(x => x !== out)
+  }
+  b.bubbles.push({ key: r.id, emoji, count: 1, faces: [r.from], startAt: now, lastAt: now, mine: !!r.mine })
+  if (b.seen.size > 2000) b.seen = new Set([...b.seen].slice(-1000))
+  return true
+}
+
+/** The local send throttle: -> a function that says whether a tap at `now` may go out (one per 300 ms). */
+export function sendGate() {
+  let last = -Infinity
+  return now => (now - last >= REACTIONS.sendGapMs ? ((last = now), true) : false)
+}

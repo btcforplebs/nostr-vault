@@ -28,6 +28,7 @@ import { chatRelays } from "./live.js"
 import { openChatFeed } from "./live-chat-feed.js"
 import { chatRows, chatTemplate, rowOffers, splitMedia } from "./live-chat.js"
 import { Spinner } from "../components/Loading.jsx"
+import { ReactionBar } from "../components/ReactionOverlay.jsx"
 
 if (import.meta.env) import("./live.css")
 
@@ -77,7 +78,7 @@ export function useLiveChat(ctx, s) {
 }
 
 /** The chat column: rows, newest at the bottom, then the composer. `chat` is useLiveChat's. */
-export function LiveChat({ ctx, stream: s, chat, overlay = false }) {
+export function LiveChat({ ctx, stream: s, chat, reactions = null, overlay = false }) {
   const box = useRef(null)
   const { rows } = chat
   useEffect(() => { const el = box.current; if (el) el.scrollTop = el.scrollHeight }, [rows?.length])
@@ -89,7 +90,7 @@ export function LiveChat({ ctx, stream: s, chat, overlay = false }) {
           : !rows.length ? <p class="muted small">No messages yet. Say hello.</p>
           : rows.map(r => <ChatRow key={r.id} ctx={ctx} row={r} onMuted={chat.mute} />)}
       </div>
-      <Composer ctx={ctx} stream={s} onSent={chat.sent} />
+      <Composer ctx={ctx} stream={s} onSent={chat.sent} reactions={reactions} />
     </section>
   )
 }
@@ -154,8 +155,10 @@ function MuteDialog({ ctx, pubkey, onDone }) {
   )
 }
 
-/** Say something, attach a photo, GIF or video, zap the host. */
-function Composer({ ctx, stream: s, onSent }) {
+/** Say something, attach a photo, GIF or video, react (😊 opens the quick bar; the bubbles float over the video, never
+ *  in the chat), zap the host. */
+function Composer({ ctx, stream: s, onSent, reactions }) {
+  const [reacting, setReacting] = useState(false)
   const [draft, setDraft] = useState("")
   const [busy, setBusy] = useState("") // "send" | "upload" | "zap"
   const [note, setNote] = useState("")
@@ -202,6 +205,12 @@ function Composer({ ctx, stream: s, onSent }) {
       </button>
       <input class="live-input" type="text" placeholder="Say something…" value={draft} maxLength={2000}
         onInput={e => setDraft(e.currentTarget.value)} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send() } }} />
+      {reactions?.canSend && (
+        <span class="live-zap">
+          <button type="button" class="live-zap-btn" aria-label="React to this stream" aria-expanded={reacting} onClick={() => setReacting(r => !r)}>😊</button>
+          {reacting && <span class="live-menu up live-react-menu"><ReactionBar onPick={e => reactions.send(e).catch(err => setNote(String(err?.message ?? err)))} label="React to this stream" /></span>}
+        </span>
+      )}
       {wallet.status === "ready" && (
         <span class="live-zap">
           <button type="button" class="live-zap-btn" aria-label="Zap this stream" aria-haspopup="menu" aria-expanded={zapping} disabled={!!busy} onClick={() => setZapping(z => !z)}>⚡</button>

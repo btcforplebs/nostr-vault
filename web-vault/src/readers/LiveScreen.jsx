@@ -16,6 +16,8 @@ import { PlayerBar } from "./PlayerBar.jsx"
 import { makeWayForLive, playLive } from "./player.js"
 import { LIVE_SCOPES, fetchStreams, loadScope, saveScope, startScope, streamLink } from "./live.js"
 import { LiveChat, chatTime, useLiveChat } from "./LiveChat.jsx"
+import { useLiveReactions } from "./useLiveReactions.js"
+import { ReactionOverlay } from "../components/ReactionOverlay.jsx"
 import { FollowHost, LiveMoreMenu } from "./LiveActions.jsx"
 import { VideoExtras } from "../components/VideoExtras.jsx"
 
@@ -118,6 +120,7 @@ export function LivePlayer({ ctx, stream: s, onBack }) {
   const [full, setFull] = useState(false)
   const [chatOver, setChatOver] = useState(true)
   const chat = useLiveChat(ctx, s)
+  const reactions = useLiveReactions(ctx, s)
   // The window takes the sound over: a minimized stream stops and a song pauses, so nothing plays twice.
   useEffect(() => { makeWayForLive() }, [s.address])
   useEffect(() => {
@@ -138,9 +141,10 @@ export function LivePlayer({ ctx, stream: s, onBack }) {
       </div>
       <div class={`live-stage${full ? " full" : ""}${full && chatOver ? " with-chat" : ""}`} ref={stage}>
         <LiveVideo stream={s} link={link} />
+        <ReactionOverlay bubbles={reactions.bubbles} faceOk={reactions.faceOk} />
         {canFull && <button type="button" class="live-full-btn" aria-label={full ? "Exit full screen" : "Full screen"} onClick={toggleFull}>{full ? "⤡" : "⤢"}</button>}
         {full && <button type="button" class="live-chat-btn" aria-pressed={chatOver} onClick={() => setChatOver(c => !c)}>{chatOver ? "Hide chat" : "Chat"}</button>}
-        {full && chatOver && <LiveChat ctx={ctx} stream={s} chat={chat} overlay />}
+        {full && chatOver && <LiveChat ctx={ctx} stream={s} chat={chat} reactions={reactions} overlay />}
       </div>
       <h1 class="reader-title">{s.title || "Untitled stream"}</h1>
       <div class="reader-byline muted small">
@@ -149,7 +153,7 @@ export function LivePlayer({ ctx, stream: s, onBack }) {
         {s.viewers != null && <><span>·</span><span>{s.viewers} watching</span></>}
       </div>
       {s.summary && <p class="reader-summary">{s.summary}</p>}
-      {!full && <LiveChat ctx={ctx} stream={s} chat={chat} />}
+      {!full && <LiveChat ctx={ctx} stream={s} chat={chat} reactions={reactions} />}
     </div>
   )
 }

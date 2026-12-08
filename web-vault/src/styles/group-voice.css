@@ -50,3 +50,20 @@ body:has(.music-player.floating) .group-voice-mini { transform: translateY(-58px
 .group-voice-mini-badge.listen { background: var(--s2); color: var(--text); }
 .group-voice-mini-text { display: grid; min-width: 0; }
 .group-voice-mini-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Reactions (voice room plan §5c), the same in a voice room and on a livestream: bubbles rise up the right edge of the
+   room grid or the video and fade after 3 s (reaction-burst.js groupMs); never in the chat column. Reduce motion:
+   they fade in place. The quick bar sits under the room grid, or opens from 😊 in a stream's composer. */
+.reaction-stage { position: relative; }
+.reaction-overlay { position: absolute; right: 8px; bottom: 8px; z-index: 5; display: flex; flex-direction: column-reverse; align-items: flex-end; gap: 6px; pointer-events: none; }
+.reaction-bubble { display: inline-flex; align-items: center; gap: 4px; padding: 4px 8px; border-radius: 999px; background: rgb(0 0 0 / .55); color: #fff; font-size: 20px; line-height: 1;
+  animation: reaction-rise 3s ease-out forwards; }
+.reaction-bubble.mine { box-shadow: 0 0 0 1px var(--accent-line); }
+.reaction-count { font-size: 13px; font-weight: 600; }
+.reaction-faces { display: inline-flex; }
+.reaction-faces .avatar { margin-left: -4px; box-shadow: 0 0 0 1px rgb(0 0 0 / .55); }
+@keyframes reaction-rise { 0% { opacity: 0; transform: translateY(12px); } 10% { opacity: 1; transform: none; } 75% { opacity: 1; } 100% { opacity: 0; transform: translateY(-24px); } }
+@media (prefers-reduced-motion: reduce) { .reaction-bubble { animation-name: reaction-fade; } }
+@keyframes reaction-fade { 0% { opacity: 0; } 10% { opacity: 1; } 75% { opacity: 1; } 100% { opacity: 0; } }
+.reaction-bar { display: flex; gap: 4px; flex-wrap: wrap; }
+.reaction-pick { min-width: 40px; min-height: 40px; padding: 4px; border-radius: 999px; font-size: 20px; line-height: 1; }
+.live-react-menu { min-width: 0; }
