@@ -3,6 +3,9 @@
 // goes out the way a note does. What isn't posted yet is kept as a draft.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks"
 import { publishKind } from "../../net/sync.js"
+import { publishOnly } from "../../net/publish-only.js"
+import { composeRelays } from "../../net/relays-feed.js"
+import { RelaysOnlyLine } from "./RelaysOnlyLine.jsx"
 import { uniq } from "../../net/pool.js"
 import { Dialog } from "../../components/Moderation.jsx"
 import { PostResult } from "./PostResult.jsx"
@@ -62,10 +65,13 @@ export function PollCompose({ ctx }) {
     if (!canPost) return
     setErr(""); setResult(null); setBusy(true)
     try {
+      // From the Relays feed: the poll goes to, and asks for votes on, its relays only (net/publish-only.js).
+      const onlyTo = composeRelays()
       const write = ctx.account.relays.write
-      const relays = pollRelaysFor(write)
+      const relays = onlyTo ?? pollRelaysFor(write)
       const { content, tags } = buildPoll(d, relays)
-      const sent = await publishKind(ctx.vault, ctx.signer, ctx.session.pubkey, POLL_KIND, content, uniq([...write, ...relays]), tags)
+      const sent = onlyTo ? await publishOnly(ctx.vault, ctx.signer, ctx.session.pubkey, POLL_KIND, content, onlyTo, tags)
+        : await publishKind(ctx.vault, ctx.signer, ctx.session.pubkey, POLL_KIND, content, uniq([...write, ...relays]), tags)
       setResult(sent)
       // Sent: the form and its draft are cleared (drafts.js forgetIfSent). No relay took it: the poll stays, to try again.
       if (await forgetIfSent(sent, { stopSaving: () => setLoaded(false), clear: () => setD(emptyPoll()), saving, drafts: drafts.current, key: DRAFT_KEY })) setLoaded(true)
@@ -90,6 +96,7 @@ export function PollCompose({ ctx }) {
         <button type="submit" form="poll-form" class="compose-post" disabled={!canPost} aria-busy={busy || undefined}>{label}</button>
       </header>
       <ComposeKinds type="poll" />
+      {composeRelays() && <RelaysOnlyLine relays={composeRelays()} />}
       <form id="poll-form" class="kind-form" onSubmit={post}>
         <textarea class="kind-field poll-question" rows={2} placeholder="Ask a question" aria-label="Question" value={d.question} readOnly={busy}
           onInput={e => set({ question: e.currentTarget.value })}

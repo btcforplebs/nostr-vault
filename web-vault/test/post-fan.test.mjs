@@ -161,7 +161,8 @@ test("a still hold let go on the button leaves the fan up, and its click doesn't
 
 test("the Post button wears the gesture: a menu button that doesn't drag, its fan on <body>", () => {
   const bar = src("components/TabBar.jsx"), fan = src("components/PostFan.jsx"), css = readFileSync(new URL("../src/styles/post-fan.css", import.meta.url), "utf8")
-  assert.match(bar, /<a class=\{open \? "post-button fan-open" : "post-button"\} href="#\/compose" \{\.\.\.holdProps\}>/)
+  assert.match(bar, /<a class=\{open \? "post-button fan-open" : "post-button"\} href=\{href\} \{\.\.\.holdProps\}>/)
+  assert.match(bar, /const href = composeHrefFor\("note", useComposeRelays\(\)\)/)
   assert.match(fan, /draggable: false, "aria-haspopup": "menu"/)
   assert.match(fan, /createPortal\(list, document\.body\)/)
   assert.match(fan, /role="menu" aria-label="New post"/)

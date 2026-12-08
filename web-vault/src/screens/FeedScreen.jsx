@@ -10,6 +10,8 @@ import { AT_TOP_PX, holdBehindPill, holdSpot, readingSpot, rebasePins } from "..
 import { MAX_NOTES, DRAW_NOTES, GROW_PX, capNotes, capOlder, readLimit, drawNotes, nextDraw, freshNotes, insertNotes, mergeReload } from "../net/feed-window.js"
 import { FeedModeMenu, FeedToolbar } from "../components/FeedPickerMenu.jsx"
 import { EditFeeds } from "../components/EditFeeds.jsx"
+import { RelaysBar } from "../components/RelaysBar.jsx"
+import { setComposeRelays, withRelays } from "../net/relays-feed.js"
 import { FeedDashboard } from "../components/FeedDashboard.jsx"
 import { readFeed, syncFeed, FEED_KINDS } from "../net/sync.js"
 import { followingRelays, planFor, sharedFollowingPlan } from "../net/feed-outbox-plan.js"
@@ -79,8 +81,8 @@ export function FeedScreen({ ctx }) {
   const failedAgain = () => setFailed(f => ({ n: (f?.n ?? 0) + 1 }))
   const { blocked, privateNote } = useBlocks(ctx)
   const gate = useGateWeb(ctx, blocked)
-  const [choice, setChoice] = useState(pickedChoice)
-  const [strange, setStrange] = useState(() => heldNotes(pickedChoice()))
+  const [choice, setChoice] = useState(() => withRelays(pickedChoice(), me))
+  const [strange, setStrange] = useState(() => heldNotes(withRelays(pickedChoice(), me)))
   // Expanded / Threaded, one per feed (FeedView+Layout). Re-read when the feed changes.
   const [layouts, setLayouts] = useState({})
   const layout = layouts[choice.mode] ?? loadLayout(choice.mode)
@@ -129,7 +131,7 @@ export function FeedScreen({ ctx }) {
   const hashtagScreened = c => c.mode === "hashtag" && everyoneLocked(follows, me)
   // Global, Media on Global, Popular and Discover are all read through your web of trust, so they wait for your follows;
   // Catch Up is your follows' posts, so it waits for them too.
-  const global = globalLike(choice), discover = choice.mode === "discovery", needsWeb = ranked || catchup || global || discover
+  const global = globalLike(choice), discover = choice.mode === "discovery", needsWeb = ranked || catchup || global || discover || choice.mode === "relays"
   // Discover's network (net/discover.js), worked out once per follow list and kept for Older: { key, people }.
   const network = useRef(null)
   const discoverPeople = async () => {
@@ -149,7 +151,7 @@ export function FeedScreen({ ctx }) {
   // trimmed the top (the ceiling), a reload's page is newer than the list's own top, and without the watermark the
   // whole page would go back in above the reader and push them down by every page they had scrolled past (mergeReload).
   const seenTop = useRef(0)
-  const pick = c => { c = withScope(c); seq.current++; seenTop.current = 0; saveChoice(c); setChoice(c); setStrange(heldNotes(c)); setStrangePending([]); setStatus(""); setOlderState("") }
+  const pick = c => { c = withRelays(withScope(c), me); seq.current++; seenTop.current = 0; saveChoice(c); setChoice(c); setStrange(heldNotes(c)); setStrangePending([]); setStatus(""); setOlderState("") }
   // Media's Following / Global buttons (FeedView+Toolbar.swift).
   const pickScope = scope => { if (scope !== choice.scope) { saveMediaScope(scope); pick({ ...choice, scope }) } }
   const sayer = () => statusGate(seq, setStatus)
@@ -387,6 +389,11 @@ export function FeedScreen({ ctx }) {
     })().catch(() => {})
     return () => { live = false; close() }
   }, [feedKey(choice), strange !== null, follows.length])
+  // While the Relays feed is shown, the Post buttons open Compose for its relays only (net/relays-feed.js).
+  useEffect(() => {
+    setComposeRelays(choice.mode === "relays" ? choice.relays : null)
+    return () => setComposeRelays(null)
+  }, [feedKey(choice)])
   // Popular and Underrated are one ranked page, not a stream: each is ranked again every POPULAR_RECHECK_MS while it is
   // on screen, and when notes have joined the ranking the new ranking goes in on its own (putIn above).
   useEffect(() => {
@@ -428,8 +435,9 @@ export function FeedScreen({ ctx }) {
   const loadStrange = async (c, until) => {
     const n = ++seq.current
     if (c.mode === "hashtag" && !c.tag) return setStatus("")
+    if (c.mode === "relays" && !c.relays?.length) return setStatus("")
     if (c.mode === "list" && !c.authors) return setStatus("Reading the list…")
-    if ((c.mode === "popular" || c.mode === "underrated" || c.mode === "catchup" || globalLike(c) || c.mode === "discovery") && !follows.length) return setStatus("")
+    if ((c.mode === "popular" || c.mode === "underrated" || c.mode === "catchup" || globalLike(c) || c.mode === "discovery" || c.mode === "relays") && !follows.length) return setStatus("")
     if (!navigator.onLine) return setStatus(`Offline: ${FEEDS.find(f => f.id === c.mode)?.label ?? c.label ?? "this feed"} needs the network`)
     setStatus(until ? "Fetching older notes…" : c.mode === "popular" ? "Ranking the last day's likes, reposts and zaps…"
       : c.mode === "discovery" && !network.current ? "Finding the people your follows follow…"
@@ -590,6 +598,7 @@ export function FeedScreen({ ctx }) {
       {dashboard && <FeedDashboard ctx={ctx} blocked={blocked} onPick={pick} onClose={() => setDashboard(false)} />}
       {editing && <EditFeeds feeds={FEEDS} menu={menu} onChange={changeMenu} onClose={() => setEditing(false)} />}
       {choice.mode === "hashtag" && <HashtagBox choice={choice} onPick={pick} />}
+      {choice.mode === "relays" && <RelaysBar ctx={ctx} choice={choice} onPick={pick} />}
       <PullIndicator pull={pull} busy={syncing && pull > 0} />
       {Reader ? <Reader ctx={ctx} /> : <>
       {/* Always there, so the list doesn't move when "Syncing…" comes and goes. */}
@@ -606,6 +615,8 @@ export function FeedScreen({ ctx }) {
           : media ? <Media tiles={tiles} blockedAll={!shown.length} onOlder={older} olderState={olderState} />
           : <Notes shown={drawn} outside={outside} foldKey={feedKey(choice)} onOlder={older} olderState={olderState} layout={layout} fetchRoots={rootFetcher(vault, relays)} />
         : choice.mode === "hashtag" && !choice.tag ? <p class="empty">Type a hashtag to see notes tagged with it.</p>
+          : choice.mode === "relays" && !choice.relays?.length ? <p class="empty">Pick relays to read: tap Choose relays above.</p>
+          : choice.mode === "relays" && !follows.length ? <p class="empty">{account.loaded ? "The Relays feed shows people in your web of trust. Follow people to build it." : "Loading your follows…"}</p>
           : popular && !follows.length ? <p class="empty">{account.loaded ? "Popular counts what the people you follow, and the people they follow, liked. Follow someone first." : "Loading your follows…"}</p>
           : underrated && !follows.length ? <p class="empty">{account.loaded ? "Underrated shows people your follows follow and you don't. Follow someone first." : "Loading your follows…"}</p>
           : catchup && !follows.length ? <p class="empty">{account.loaded ? "Catch Up shows the latest post of each person you follow. Follow someone first." : "Loading your follows…"}</p>
@@ -620,8 +631,8 @@ export function FeedScreen({ ctx }) {
           : !strange.length && choice.mode === "list" && choice.authors && !choice.authors.length ? <p class="empty">This list has no one in it, or it didn't come back from your relays.</p>
           : !strange.length ? <p class="empty">{popular ? "Nothing popular in the last day yet: a note needs likes, reposts or zaps from three people your follows follow."
             : catchup ? "All caught up: nobody you follow has posted in the last two weeks."
-            : underrated ? UNDERRATED_EMPTY[underratedWhy.current] ?? UNDERRATED_EMPTY.nothing_qualified : global && !choice.everyone ? "No notes from your web of trust on these relays yet." : "No notes found."}</p>
-          : <Notes shown={drawn} outside={outside} foldKey={feedKey(choice)} memoryOnly layout={layout} keepFeedOrder rankOf={rankOf} fetchRoots={rootFetcher(vault, account.relays.read, { save: false })}
+            : underrated ? UNDERRATED_EMPTY[underratedWhy.current] ?? UNDERRATED_EMPTY.nothing_qualified : (global && !choice.everyone) || choice.mode === "relays" ? "No notes from your web of trust on these relays yet." : "No notes found."}</p>
+          : <Notes shown={drawn} outside={outside} foldKey={feedKey(choice)} memoryOnly layout={layout} keepFeedOrder rankOf={rankOf} fetchRoots={rootFetcher(vault, feedRelays(choice, account.relays.read), { save: false })}
               olderState={olderState} onOlder={ranked || catchup ? null : () => runOlder(() => loadStrange(choice, strange.at(-1)?.created_at - 1))} />}
       </>}
     </main>

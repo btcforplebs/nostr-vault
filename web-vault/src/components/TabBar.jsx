@@ -8,6 +8,8 @@ import { useAccountSwitch } from "./AccountSwitch.jsx"
 import { DOCK_MENU_TABS, useDockMenus } from "./DockTabMenu.jsx"
 import { WOT_GLOBE } from "./wot-glyph.js"
 import { PENCIL, PostFanGlyph, usePostFan } from "./PostFan.jsx"
+import { useComposeRelays } from "./use-compose-relays.js"
+import { composeHrefFor } from "../net/relays-feed.js"
 import "../styles/tabbar.css"
 import "../styles/chrome-fold.css"
 
@@ -76,13 +78,14 @@ export function TabBar({ ctx, route, pubkey }) {
  *  again, and one round button, Compose, or on the Vault tab the Vault Dashboard. */
 function FoldedBar({ route, pubkey, unread, news, canPost, inert, holdProps }) {
   const vault = route === "vault"
+  const compose = composeHrefFor("note", useComposeRelays()) // the Relays feed's relays while it is shown
   return (
     <div class="tabs-fold" inert={inert || undefined}>
       <button type="button" class="fold-avatar tab-avatar-hold" aria-label={unread ? `Show the tab bar, ${unread} unread` : "Show the tab bar"} onClick={unfold} {...holdProps}>
         <Avatar pubkey={pubkey} size={36} />
         {news && <span class="tab-dot" aria-hidden="true" />}
       </button>
-      {(vault || canPost) && <a class={vault ? "fold-action vault" : "fold-action"} href={vault ? dashboardHref() : "#/compose"} aria-label={vault ? "Vault Dashboard" : "Compose new post"}
+      {(vault || canPost) && <a class={vault ? "fold-action vault" : "fold-action"} href={vault ? dashboardHref() : compose} aria-label={vault ? "Vault Dashboard" : "Compose new post"}
         onClick={vault ? e => { e.preventDefault(); openDashboard() } : undefined}>
         {vault ? ICONS.vault : <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={PENCIL} /></svg>}
       </a>}
@@ -109,9 +112,10 @@ function retapFeed(e) {
  *  bar at the right. A tap opens #/compose; a hold or a slide up fans out the kinds of post (PostFan.jsx). */
 export function PostButton() {
   const { holdProps, fan, open } = usePostFan()
+  const href = composeHrefFor("note", useComposeRelays()) // on the Relays feed: a post to its relays only
   return (
     <>
-      <a class={open ? "post-button fan-open" : "post-button"} href="#/compose" {...holdProps}>
+      <a class={open ? "post-button fan-open" : "post-button"} href={href} {...holdProps}>
         <PostFanGlyph />
         Post
       </a>

@@ -9,7 +9,7 @@ import { filterGlobal, trustShows, everyoneOn, everyoneShows } from "./global-tr
 import { trustedFilters } from "../readers/trust.js"
 
 // The iPhone's FeedMode order (Services/FeedServiceTypes.swift FeedMode). Readers (src/readers) take their place in it.
-export const FEED_ORDER = ["following", "discovery", "global", "hashtag", "popular", "catchup", "underrated", "media", "articles", "recipes",
+export const FEED_ORDER = ["following", "discovery", "global", "hashtag", "popular", "catchup", "underrated", "media", "relays", "articles", "recipes",
   "marketplace", "live", "polls", "music"]
 export const FEEDS = [
   { id: "following", label: "Following" },
@@ -20,6 +20,8 @@ export const FEEDS = [
   { id: "catchup", label: "Catch Up" },
   { id: "underrated", label: "Underrated" },
   { id: "media", label: "Media" },
+  // The Relays feed (net/relays-feed.js): notes from only the relays picked on this browser, `relays` on the choice.
+  { id: "relays", label: "Relays" },
 ]
 /** The picker's feeds: these, plus each reader's { id, label }, in the iPhone's order. */
 export function feedList(readers = []) {
@@ -101,8 +103,9 @@ export const readsHaven = choice => choice.mode === "following" || (choice.mode 
 /** Global, and Media on Global: read from everyone, kept to the web of trust (global-trust.js). */
 export const globalLike = choice => choice.mode === "global" || (choice.mode === "media" && choice.scope === "global")
 /** The stranger feeds read through your web of trust: Global, and Hashtag and Relay like it (only notes by people in
- *  your web, global-trust.js trustShows; Logen 2026-11-04, reposts on the reposter since 2026-11-11). They take `trust` and show nothing without it. */
-export const trustScoped = choice => (globalLike(choice) && !choice.everyone) || choice.mode === "hashtag" || choice.mode === "relay"
+ *  your web, global-trust.js trustShows; Logen 2026-11-04, reposts on the reposter since 2026-11-11). They take `trust` and show nothing without it. The Relays feed
+ *  too (Logen 2026-12-08 15:48Z, thread 6c1f5710: "2. yes", filter it by your web of trust). */
+export const trustScoped = choice => (globalLike(choice) && !choice.everyone) || choice.mode === "hashtag" || choice.mode === "relay" || choice.mode === "relays"
 const KEY = "nv-feed"
 /** The diVines feed's Following / Global choice, left behind when that feed went (2026-12-08, now the Relays feed). */
 export const RETIRED_KEYS = ["nv-reels-scope"]
@@ -167,15 +170,17 @@ export function linkChoice(hash = "", feedIds = FEEDS.map(f => f.id)) {
   return null
 }
 
-/** The relays a stranger feed is read from: a relay feed's own relay, else the user's read relays. */
-export const feedRelays = (choice, relays) => (choice.mode === "relay" && choice.relay ? [choice.relay] : relays)
+/** The relays a stranger feed is read from: the Relays feed's picked set and nothing else (none picked: none), a relay
+ *  feed's own relay, else the user's read relays. */
+export const feedRelays = (choice, relays) => (choice.mode === "relays" ? choice.relays ?? []
+  : choice.mode === "relay" && choice.relay ? [choice.relay] : relays)
 
 /** The relay filter for a stranger feed, or null when there is nothing to ask for (Hashtag with no tag). */
 export function feedFilter({ mode, tag, scope }, { limit = 100, until } = {}) {
   const page = { limit, ...(until ? { until } : {}) }
   if (mode === "global" || (mode === "media" && scope === "global")) return { kinds: FEED_KINDS, ...page }
   if (mode === "hashtag") return tag ? { kinds: [1], "#t": [tag], ...page } : null
-  if (mode === "relay") return { kinds: FEED_KINDS, ...page }
+  if (mode === "relay" || mode === "relays") return { kinds: FEED_KINDS, ...page }
   return null
 }
 
@@ -234,6 +239,7 @@ export function liveFilters(choice, { trust = null, network = null } = {}) {
   if (globalLike(choice)) return choice.everyone ? [{ kinds: FEED_KINDS }] : trust?.size ? trustedFilters({ kinds: FEED_KINDS }, trust) : []
   if (choice.mode === "hashtag") return choice.tag && trust?.size ? trustedFilters({ kinds: [1], "#t": [choice.tag] }, trust) : []
   if (choice.mode === "relay") return choice.relay && trust?.size ? trustedFilters({ kinds: FEED_KINDS }, trust) : []
+  if (choice.mode === "relays") return choice.relays?.length && trust?.size ? trustedFilters({ kinds: FEED_KINDS }, trust) : []
   if (choice.mode === "list") return listFilters(choice)
   if (choice.mode === "discovery") {
     const out = []
@@ -250,6 +256,7 @@ export function liveKeeps(choice, ev, { trust = null, network = null } = {}) {
   if (choice.mode === "hashtag") return ev.kind === 1 && (ev.tags ?? []).some(t => t[0] === "t" && String(t[1]).toLowerCase() === choice.tag) && trustShows(ev, trust)
   if (choice.mode === "discovery") return FEED_KINDS.includes(ev.kind) && !!network?.includes(ev.pubkey)
   if (choice.mode === "relay") return FEED_KINDS.includes(ev.kind) && trustShows(ev, trust)
+  if (choice.mode === "relays") return FEED_KINDS.includes(ev.kind) && trustShows(ev, trust)
   if (choice.mode === "list") return FEED_KINDS.includes(ev.kind) && !!choice.authors?.includes(ev.pubkey)
   return false
 }
@@ -279,7 +286,7 @@ export function noteAuthors(notes) {
 
 // Stranger feeds already loaded this session, by feed, so switching back shows them at once. Memory only.
 const held = new Map()
-export const feedKey = ({ mode, tag, scope, relay, list, authors, everyone }) => (mode === "hashtag" ? `hashtag:${tag}` : mode === "media" && scope === "global" ? `media:global${everyone ? ":everyone" : ""}`
+export const feedKey = ({ mode, tag, scope, relay, relays, list, authors, everyone }) => mode === "relays" ? `relays:${[...(relays ?? [])].sort().join(",")}` : (mode === "hashtag" ? `hashtag:${tag}` : mode === "media" && scope === "global" ? `media:global${everyone ? ":everyone" : ""}`
   : mode === "global" && everyone ? "global:everyone"
   : mode === "relay" ? `relay:${relay}` : mode === "list" ? `list:${list}:${authors ? authors.length : "?"}` : mode)
 export const heldNotes = choice => held.get(feedKey(choice)) ?? null
