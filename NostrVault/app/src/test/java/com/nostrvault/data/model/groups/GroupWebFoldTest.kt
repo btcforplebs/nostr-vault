@@ -61,4 +61,10 @@ class GroupWebFoldTest {
         assertEquals("2 videos from someone blocked or muted", GroupWebFold.label(Fold.BLOCKED, false, 0, 2))
         assertEquals("Photo and message from someone blocked or muted", GroupWebFold.label(Fold.BLOCKED, true, 1, 0))
     }
+
+    @Test fun outsideLineNeverCarriesFoldedWords() {
+        assertEquals("secret words", GroupWebFold.outsideLine(Fold.SHOWN, "secret words", true, 0, 0))
+        assertEquals("Message from outside your web", GroupWebFold.outsideLine(Fold.OUTSIDE, "secret words", true, 0, 0))
+        assertEquals("Photo from someone blocked or muted", GroupWebFold.outsideLine(Fold.BLOCKED, "https://x/a.jpg", false, 1, 0))
+    }
 }

@@ -57,4 +57,11 @@ class GroupMessageAlertsTest {
         assertEquals("Study", InAppBanners.filedTitle(GroupMessageAlerts.TYPE, "Study"))
         assertEquals("New message", InAppBanners.filedText(GroupMessageAlerts.TYPE, "Ann: hello"))
     }
+
+    @Test fun foldedPillNamesTheSenderButNotTheWords() {
+        val m = GroupMessage("f1", "d".repeat(64), "secret words https://x.example/a.jpg", 5, 9, false)
+        val pill = GroupMessageAlerts.foldedPillText("Stranger", m)
+        assertEquals("Stranger: Photo and message from outside your web", pill)
+        assertFalse(pill.contains("secret"))
+    }
 }

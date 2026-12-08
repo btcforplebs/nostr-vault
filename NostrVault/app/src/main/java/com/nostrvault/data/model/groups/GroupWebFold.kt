@@ -54,4 +54,11 @@ object GroupWebFold {
         return if (fold == Fold.BLOCKED) "$what from someone blocked or muted" else "$what from outside your web"
     }
 
+    /**
+     * A message's one line outside its chat (the Groups inbox row, the pill,
+     * the phone notification): its words when [fold] is SHOWN, otherwise the
+     * same label the folded row shows, so nothing folded leaks past Reveal.
+     */
+    fun outsideLine(fold: Fold, content: String, hasText: Boolean, photos: Int, videos: Int): String =
+        if (fold == Fold.SHOWN) content else label(fold, hasText, photos, videos)
 }

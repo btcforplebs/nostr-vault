@@ -249,6 +249,11 @@ private fun DMInboxList(
     val dmUnavailable by viewModel.dmUnavailable.collectAsState()
     val colors = LocalNostrVaultColors.current
     val groups: com.nostrvault.ui.screens.groups.GroupsViewModel = hiltViewModel()
+    // The Groups rows fold a last message from outside your web as the chat does (GroupWebFold, Tron #3280).
+    val webFold: com.nostrvault.ui.screens.groups.GroupWebFoldViewModel = hiltViewModel()
+    val foldTrusted by webFold.trusted.collectAsState()
+    val foldBlocked by webFold.blocked.collectAsState()
+    val foldOwn by webFold.own.collectAsState()
     val groupEntries by groups.entries.collectAsState()
     val groupStates by groups.states.collectAsState()
     val groupRelays by groups.relayStates.collectAsState()
@@ -370,6 +375,7 @@ private fun DMInboxList(
                                 muted = mutedGroups,
                                 muteSettings = muteSettings,
                                 onSetMute = groups.mute::set,
+                                foldOf = { m -> com.nostrvault.data.model.groups.GroupWebFold.fold(m, foldTrusted, foldBlocked, foldOwn, emptySet()) },
                             )
                         }
                     }
