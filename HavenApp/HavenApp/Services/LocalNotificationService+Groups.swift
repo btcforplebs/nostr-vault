@@ -35,11 +35,23 @@ extension LocalNotificationService {
         if arrival == .ping { playSound(); return }
 
         Task { @MainActor in
-            await Self.awaitAuthor(message.senderPubkey)
+            // Someone outside your web folds here as in the chat (GroupWebFold):
+            // the fold label instead of their words, and their picture is not loaded.
+            let fold = GroupWebFold.fold(id: message.id, sender: message.senderPubkey, fromMe: message.isFromMe,
+                                         content: message.content, replyTo: message.replyTo,
+                                         in: FeedService.shared.feedGate, me: account, revealed: [])
+            await Self.awaitAuthor(message.senderPubkey, avatar: fold == .shown)
             guard GroupService.shared.account == account else { return }
             let title = CleanMode.shown(GroupAlertRule.title(groupName: groups.displayName(ref)))
             let sender = (NostrService.shared.profiles[message.senderPubkey]?.bestName).map(CleanMode.shown)
-            let text = NostrContentFormatter.resolveMentionsPlainText(message.content)
+            let text: String
+            if fold == .shown {
+                text = NostrContentFormatter.resolveMentionsPlainText(message.content)
+            } else {
+                let parts = DMAttachment.split(message.content, withVideos: true, types: message.mediaTypes)
+                text = GroupWebFold.outsideLine(fold, content: message.content, hasText: !parts.text.isEmpty,
+                                                photos: parts.images.count, videos: parts.videos.count)
+            }
             let body = CleanMode.shown(GroupAlertRule.body(senderName: sender, text: text,
                                                            showsText: config.showDMTextInNotifications))
             let carried: [String: String] = [GroupAlertRule.relayKey: ref.relayURL,

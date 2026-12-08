@@ -162,7 +162,7 @@ struct GroupRow: View {
             Label(problem, systemImage: "exclamationmark.triangle.fill")
                 .foregroundColor(.orange)
         } else if let last {
-            Text("\(groups.memberName(last.senderPubkey, profiles: nostrService.profiles)): \(Self.preview(last.content, profiles: nostrService.profiles))")
+            Text("\(groups.memberName(last.senderPubkey, profiles: nostrService.profiles)): \(lastLine(last))")
                 .foregroundColor(.secondary)
                 .onAppear { nostrService.fetchMissingProfiles(for: [last.senderPubkey]) }
         } else if state?.loaded == true {
@@ -170,6 +170,19 @@ struct GroupRow: View {
         } else {
             Text("Loading…").foregroundColor(.secondary)
         }
+    }
+
+    /// The last line: its words, or the fold label for someone outside your
+    /// web, as the chat folds it (GroupWebFold, nothing revealed). The gate is
+    /// read at draw time, so a follow or a block applies at once.
+    private func lastLine(_ m: GroupMessage) -> String {
+        let fold = GroupWebFold.fold(id: m.id, sender: m.senderPubkey, fromMe: m.isFromMe, content: m.content,
+                                     replyTo: m.replyTo, in: FeedService.shared.feedGate, me: groups.account,
+                                     revealed: [])
+        guard fold != .shown else { return Self.preview(m.content, profiles: nostrService.profiles) }
+        let parts = DMAttachment.split(m.content, withVideos: true, types: m.mediaTypes)
+        return GroupWebFold.outsideLine(fold, content: m.content, hasText: !parts.text.isEmpty,
+                                        photos: parts.images.count, videos: parts.videos.count)
     }
 }
 
