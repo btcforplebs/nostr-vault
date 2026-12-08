@@ -13,10 +13,9 @@ import kotlin.math.sqrt
 class PostFanTest {
     private val types = PostFanType.entries
     private val n = types.size
-    private val min = 64f
-    private val max = 208f + 64f
+    private val dead = 28f
 
-    /** A finger [r] px from the button's centre at [deg] (90 = up, 180 = left). */
+    /** A slide of [r] px from where the finger went down, at [deg] (90 = up, 180 = left). */
     private fun at(deg: Double, r: Float): Pair<Float, Float> {
         val rad = deg * PI / 180
         return (r * cos(rad)).toFloat() to (-r * sin(rad)).toFloat()
@@ -24,7 +23,7 @@ class PostFanTest {
 
     private fun pickAt(deg: Double, r: Float = 208f): PostFanType? {
         val (dx, dy) = at(deg, r)
-        return PostFan.pick(dx, dy, n, min, max)?.let { types[it] }
+        return PostFan.pick(dx, dy, n, dead)?.let { types[it] }
     }
 
     @Test fun noteIsFirstAndSitsStraightUp() {
@@ -34,7 +33,7 @@ class PostFanTest {
     }
 
     @Test fun aSwipeStraightUpLandsOnNote() {
-        assertEquals(PostFanType.NOTE, PostFan.pick(0f, -120f, n, min, max)?.let { types[it] })
+        assertEquals(PostFanType.NOTE, PostFan.pick(0f, -120f, n, dead)?.let { types[it] })
     }
 
     @Test fun lastTypeSitsStraightLeft() {
@@ -55,13 +54,27 @@ class PostFanTest {
         }
     }
 
-    @Test fun onTheButtonPicksNothing() {
-        assertNull(PostFan.pick(0f, 0f, n, min, max))
-        assertNull(PostFan.pick(-40f, -20f, n, min, max))
+    @Test fun insideTheDeadZonePicksNothing() {
+        assertNull(PostFan.pick(0f, 0f, n, dead))
+        assertNull(pickAt(90.0, dead - 1f))
+        assertEquals(PostFanType.NOTE, pickAt(90.0, dead))
     }
 
-    @Test fun farPastTheRingPicksNothing() {
-        assertNull(pickAt(120.0, max + 1f))
+    @Test fun aShortFlickOrOneFarPastTheRingStillPicks() {
+        // Picking from a distance (Logen 2026-12-08): direction, not reach.
+        for (i in 0 until n) {
+            assertEquals(types[i], pickAt(PostFan.angleDeg(i, n), 40f))
+            assertEquals(types[i], pickAt(PostFan.angleDeg(i, n), 900f))
+        }
+    }
+
+    @Test fun bloomStaggersOutFirstFirstAndFoldsBackInReverse() {
+        assertEquals(0, PostFan.openDelayMs(0))
+        assertTrue(PostFan.openDelayMs(1) > PostFan.openDelayMs(0))
+        assertEquals(0, PostFan.closeDelayMs(n - 1, n))
+        assertTrue(PostFan.closeDelayMs(0, n) > PostFan.closeDelayMs(1, n))
+        assertTrue(PostFan.openDelayMs(n - 1) <= 250 && PostFan.closeDelayMs(0, n) <= 250)
+        assertTrue(PostFan.DIM_FADE_MS in 200..250)
     }
 
     @Test fun downOrRightPicksNothing() {
@@ -73,7 +86,10 @@ class PostFanTest {
 
     @Test fun aLittlePastEitherEndStillPicksTheEnd() {
         assertEquals(PostFanType.NOTE, pickAt(75.0))
-        assertEquals(types.last(), pickAt(195.0))
+        assertEquals(PostFanType.NOTE, pickAt(65.0))
+        assertEquals(types.last(), pickAt(190.0))
+        // Further down is sliding back down: nothing.
+        assertNull(pickAt(200.0))
     }
 
     @Test fun angleOfWrapsBelowTheLeftEdge() {

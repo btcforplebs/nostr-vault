@@ -16,7 +16,9 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.animation.core.EaseInOut
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -60,6 +62,14 @@ internal fun FeedPostButton(
         val latestPost by rememberUpdatedState(onPost)
         val latestPick by rememberUpdatedState(onPickType)
         val scale by animateFloatAsState(if (fan.isPressed) 0.94f else 1f, label = "postFanPress")
+        // The glyph turns from + to x while the fan is open, and back
+        // (Logen 2026-12-08); Reduce Motion crossfades without the turn.
+        val turn by animateFloatAsState(
+            if (fan.isOpen) 1f else 0f,
+            animationSpec = if (Motion.isReduced) tween(PostFan.DIM_FADE_MS, easing = EaseInOut)
+            else tween(240, easing = EaseInOut),
+            label = "postFanGlyph",
+        )
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
@@ -98,6 +108,7 @@ internal fun FeedPostButton(
                         .height(48.dp)
                         .padding(horizontal = 18.dp),
                 ) {
+                    Box(Modifier.size(18.dp), contentAlignment = Alignment.Center) {
                     Icon(
                         when (modeComposer) {
                             com.nostrvault.ui.screens.ModeComposerKind.ARTICLE -> NostrVaultIcons.Articles
@@ -107,8 +118,18 @@ internal fun FeedPostButton(
                         },
                         contentDescription = null,
                         tint = OnAccent,
-                        modifier = Modifier.size(18.dp),
+                        modifier = Modifier.size(18.dp).graphicsLayer { alpha = 1f - turn },
                     )
+                    Icon(
+                        NostrVaultIcons.Create,
+                        contentDescription = null,
+                        tint = OnAccent,
+                        modifier = Modifier.size(20.dp).graphicsLayer {
+                            alpha = turn
+                            rotationZ = if (Motion.isReduced) 45f else 45f * turn
+                        },
+                    )
+                    }
                     Text(
                         text = modeComposer?.buttonTitle ?: "Post",
                         color = OnAccent,
