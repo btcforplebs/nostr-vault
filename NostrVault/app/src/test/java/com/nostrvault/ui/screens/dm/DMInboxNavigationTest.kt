@@ -48,4 +48,12 @@ class DMInboxNavigationTest {
         assertEquals("", landing.query)
         assertFalse(landing.inRequests)
     }
+
+    @Test fun `All groups opens the Groups list with no group on top`() {
+        val landing = DMInboxDockLanding.of(com.nostrvault.ui.navigation.MessagesDockMenu.Pick.AllGroups)
+        assertEquals(MessagesTab.GROUPS, landing.tab)
+        assertEquals(null, landing.group)
+        assertFalse(landing.searching)
+        assertFalse(landing.inRequests)
+    }
 }

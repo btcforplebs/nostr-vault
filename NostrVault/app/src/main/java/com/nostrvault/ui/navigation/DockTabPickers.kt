@@ -1,6 +1,9 @@
 package com.nostrvault.ui.navigation
 
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -141,6 +144,8 @@ fun MessagesDockPickerOverlay(
     val mute = remember(entry) { entry.groupMute() }
     val prefs = remember(context) { MessagesTabPrefs(context) }
     val mutedIds = remember { mutableSetOf<String>() }
+    val density = LocalDensity.current
+    val statusTopPx = WindowInsets.statusBars.getTop(density)
     val rows = rowsWhileOpen(MessagesDockPicker.menu) {
         val entries = groups.entries.value
         val states = groups.states.value
@@ -153,6 +158,8 @@ fun MessagesDockPickerOverlay(
             directUnread = directUnread,
             groups = entries.map { MessagesDockMenu.GroupRow(it.ref, GroupsViewModel.displayName(it, states[it.ref]), it.ref in unread && it.ref !in muted) },
             showingDirect = onMessagesTab && prefs.tab == MessagesTab.DIRECT,
+            // The menu grows up from the tab: the rows that fit below the status bar (#3194's twin).
+            maxRows = DockMenuRoom.rows((MessagesDockPicker.menu.anchor.top - statusTopPx) / density.density),
         )
     }
     androidx.compose.runtime.SideEffect { MessagesDockPicker.titles = rows.associate { it.id to it.title } }
@@ -162,6 +169,7 @@ fun MessagesDockPickerOverlay(
         icon = { id ->
             when {
                 id == MessagesDockMenu.DIRECT_ID -> NostrVaultIcons.Messages
+                id == MessagesDockMenu.ALL_GROUPS_ID -> NostrVaultIcons.More
                 id in mutedIds -> NostrVaultIcons.NotificationsMuted
                 else -> NostrVaultIcons.Groups
             }
