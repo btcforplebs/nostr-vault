@@ -51,4 +51,12 @@ enum GroupWebFold {
 
     /// The reply strip's line for a parent that is still folded.
     static let quoteLine = "Hidden: from outside your web"
+
+    /// A message's one line outside its chat (the Groups inbox row, the
+    /// pill, the system alert): its words when `fold` is shown, otherwise the
+    /// same label the folded row shows, so nothing folded leaks past Reveal.
+    /// Android twin: `GroupWebFold.outsideLine`.
+    static func outsideLine(_ fold: Fold, content: String, hasText: Bool, photos: Int, videos: Int) -> String {
+        fold == .shown ? content : label(fold, hasText: hasText, photos: photos, videos: videos)
+    }
 }

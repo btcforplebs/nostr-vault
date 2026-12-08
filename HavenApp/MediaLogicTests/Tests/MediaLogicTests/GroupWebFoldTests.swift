@@ -57,4 +57,13 @@ final class GroupWebFoldTests: XCTestCase {
         XCTAssertEqual(GroupWebFold.label(.blocked, hasText: false, photos: 0, videos: 0),
                        "Message from someone blocked or muted")
     }
+
+    func testOutsideLineNeverCarriesFoldedWords() {
+        XCTAssertEqual(GroupWebFold.outsideLine(.shown, content: "see you there", hasText: true, photos: 0, videos: 0),
+                       "see you there")
+        XCTAssertEqual(GroupWebFold.outsideLine(.outside, content: "buy my coin", hasText: true, photos: 1, videos: 0),
+                       "Photo and message from outside your web")
+        XCTAssertEqual(GroupWebFold.outsideLine(.blocked, content: "hi", hasText: true, photos: 0, videos: 0),
+                       "Message from someone blocked or muted")
+    }
 }
