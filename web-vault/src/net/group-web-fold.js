@@ -3,7 +3,6 @@
 // Messages uses (components/useDmTrust.js), so Settings › Who Can Reach You › Follow Distance sets how many hops out a
 // group chat trusts too. Read-only; nothing here signs or fetches.
 //
-// - blocked: checked first, so blocking someone folds a message you had revealed.
 // - shown: your own message, a message you revealed, and anyone inside that set (web-trust.js insideWeb: fails closed
 //   to your follows while the web loads; a key whose secret is published is never inside).
 //   A blocked person, or a muted word, hashtag or thread (web-gate.js isMutedNote) folds with its own label rather
@@ -25,9 +24,10 @@ export const FOLDS = Object.freeze({ shown: "shown", outside: "outside", blocked
  * `revealed`: ids opened with Reveal. -> FOLDS value
  */
 export function groupFold(m, { me = null, follows = [], trusted = null, blocked = null, blocksLoaded = true, revealed = new Set() } = {}) {
-  if (!m || m.mine || (me && m.from === me)) return FOLDS.shown
+  // Apple order (GroupWebFold.swift): yours or revealed first, so Reveal opens a blocked or muted row too. Blocking
+  // someone still folds what you had revealed: the chat clears `revealed` when the block list changes.
+  if (!m || m.mine || (me && m.from === me) || revealed.has(m.id)) return FOLDS.shown
   if (blocked?.has?.(m.from) || isMutedNote({ id: m.id, content: m.text ?? "", tags: m.tags ?? [] }, blocked ?? {})) return FOLDS.blocked
-  if (revealed.has(m.id)) return FOLDS.shown
   if (!blocksLoaded) return FOLDS.outside
   return insideWeb(m.from, trusted, { me, follows }) ? FOLDS.shown : FOLDS.outside
 }

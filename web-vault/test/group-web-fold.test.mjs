@@ -63,9 +63,13 @@ test("muted hashtags and threads fold from the row's tags (item 3)", () => {
   assert.equal(groupFold(msg(F, "plain", { tags: [] }), opts), FOLDS.shown)
 })
 
-test("blocking folds a revealed message again (item 4)", () => {
-  const m = msg(S)
-  assert.equal(groupFold(m, { me: ME, trusted: new Set(), blocked: muteSet([S]), revealed: new Set([m.id]) }), FOLDS.blocked)
+test("Reveal opens blocked and muted rows too (Apple order; the chat clears revealed when blocks change)", () => {
+  const m = msg(S), w = msg(W, "a spoiler")
+  const opts = { me: ME, trusted: new Set([W]), blocked: muteSet([S], [["word", "spoiler"]]) }
+  assert.equal(groupFold(m, opts), FOLDS.blocked)
+  assert.equal(groupFold(w, opts), FOLDS.blocked)
+  assert.equal(groupFold(m, { ...opts, revealed: new Set([m.id]) }), FOLDS.shown)
+  assert.equal(groupFold(w, { ...opts, revealed: new Set([w.id]) }), FOLDS.shown)
 })
 
 test("imeta names Blossom photos and videos with no extension (item 5)", () => {

@@ -90,6 +90,8 @@ export function GroupChatScreen({ ctx, groupKey: key }) {
   const trusted = useDmTrust(ctx)
   const [revealed, setRevealed] = useState(() => new Set())
   useEffect(() => setRevealed(new Set()), [key])
+  // A new block list (blocks.js replaces the Set whenever it changes) folds again what you had revealed.
+  useEffect(() => setRevealed(new Set()), [blocked])
   const st = ref && g.groups.get(groupKey(ref))
   const rows = ref ? chatRows(st, g.outgoing, ref) : []
   const folds = splitGroupRows(rows, { me: ctx.session.pubkey, follows: ctx.account?.follows ?? [], trusted, blocked, blocksLoaded, revealed })
