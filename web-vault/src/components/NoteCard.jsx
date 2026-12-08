@@ -90,7 +90,7 @@ function card(event, memoryOnly, showParent, footer, trusted, outside) {
 // Tapping a card opens its thread; a tap on a link, a button or a playing video stays with it. A ⌘/Ctrl-click or a
 // middle-click opens the thread in a new browser tab, as a link would.
 const openThread = id => e => {
-  if (e.target.closest("a, button, video, audio, .media-box")) return
+  if (e.target.closest("a, button, video, audio, .media-box :not(.media-one)")) return
   if (e.type === "auxclick" && e.button !== 1) return
   if (e.metaKey || e.ctrlKey || e.button === 1) { open(`#/thread/${id}`, "_blank", "noopener"); return }
   location.hash = `#/thread/${id}`

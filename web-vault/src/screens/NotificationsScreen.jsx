@@ -87,7 +87,7 @@ export function openId(row) {
 // Tapping a row opens what it's about; a tap on a link, a button or a playing video stays with it. A ⌘/Ctrl-click or
 // a middle-click opens it in a new browser tab, as a link would (NoteCard's openThread).
 const follow = href => e => {
-  if (e.target.closest("a, button, video, audio, .media-box")) return
+  if (e.target.closest("a, button, video, audio, .media-box :not(.media-one)")) return
   if (e.type === "auxclick" && e.button !== 1) return
   if (e.metaKey || e.ctrlKey || e.button === 1) { open(href, "_blank", "noopener"); return }
   location.hash = href

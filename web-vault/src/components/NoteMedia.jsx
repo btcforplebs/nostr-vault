@@ -1,6 +1,7 @@
 // A note's images and videos under its text, as iOS FeedNoteRow+Media.swift: one item full width, at most 400 tall;
 // several a swipeable carousel 400 tall with a page indicator, every page filling it. A tap on an image opens them
-// all full screen (MediaLightbox, iOS FeedMediaViewer). Cards don't open their thread on a tap in `.media-box`.
+// all full screen (MediaLightbox, iOS FeedMediaViewer). Cards don't open their thread on a tap in `.media-box`, except
+// on the empty space beside a lone photo (`.media-one`), which is the post's.
 import { useRef, useState } from "preact/hooks"
 import { MediaLightbox } from "./MediaLightbox.jsx"
 import { Chevron, InlineVideo } from "./MediaParts.jsx"
