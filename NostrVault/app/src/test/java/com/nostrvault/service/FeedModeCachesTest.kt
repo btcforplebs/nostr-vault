@@ -68,6 +68,7 @@ class FeedModeCachesTest {
         assertTrue(FeedModeCaches.usesNotePipeline(FeedMode.POPULAR))
         assertTrue(FeedModeCaches.usesNotePipeline(FeedMode.FOLLOWING))
         assertFalse(FeedModeCaches.usesNotePipeline(FeedMode.LIVE))
+        assertFalse(FeedModeCaches.usesNotePipeline(FeedMode.RELAYS))
         assertFalse(FeedModeCaches.usesNotePipeline(FeedMode.MUSIC))
     }
 

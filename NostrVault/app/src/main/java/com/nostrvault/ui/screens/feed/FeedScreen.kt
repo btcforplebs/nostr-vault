@@ -53,10 +53,13 @@ fun FeedScreen(
     onComposeText: (String) -> Unit = {},
     onReply: ((String) -> Unit)? = null,
     onQuote: ((String) -> Unit)? = null,
+    /** Opens the note composer bound to the Relays feed's picked relays (plan §2e). */
+    onComposeRelays: (List<String>) -> Unit = { onCompose() },
     /** Opens the feed dashboard (feed menu > Dashboard). */
     onOpenDashboard: () -> Unit = {},
     viewModel: FeedViewModel = hiltViewModel(),
     hashtagsViewModel: HashtagsFeedViewModel = hiltViewModel(),
+    relaysViewModel: com.nostrvault.ui.screens.feed.relays.RelaysFeedViewModel = hiltViewModel(),
 ) {
     val feedMode by viewModel.feedMode.collectAsState()
     // Fill your feed: while its meter is up, a tapped person opens the small
@@ -98,7 +101,12 @@ fun FeedScreen(
         FeedMode.POLLS -> com.nostrvault.ui.screens.ModeComposerKind.POLL
         else -> null
     }
-    val postAction: () -> Unit = { modeComposer?.let(onComposeMode) ?: onCompose() }
+    // In Relays, a post goes only to the relays picked when Post was tapped.
+    val postAction: () -> Unit = {
+        if (feedMode == FeedMode.RELAYS) onComposeRelays(relaysViewModel.selected.value)
+        else modeComposer?.let(onComposeMode) ?: onCompose()
+    }
+    val relaysListState = rememberLazyListState()
     /** Song or Episode picked from the Post fan, while it opens (PostFanAudio.kt). */
     var audioPick by remember { mutableStateOf<PostFanType?>(null) }
     val canSign = com.nostrvault.ui.components.rememberCanSign()
@@ -360,7 +368,7 @@ fun FeedScreen(
 
     // Posts are waiting and either auto-load is off or the user has scrolled
     // away from the top. Never with the pill switched off in Appearance.
-    // Live, Marketplace, Music and Hashtags are not views of the note list; the
+    // Live, Marketplace, Music, Hashtags and Relays are not views of the note list; the
     // note subscription keeps filling `pending` underneath them, so a pill
     // there would offer posts that cannot show (same fix as iPhone #237).
     val scopeGlobal = when (feedMode) {
@@ -384,7 +392,7 @@ fun FeedScreen(
         isLoadingFeed = isLoadingFeed,
         hasNotes = hasAnyNotes,
     )
-    val noteListMode = feedMode !in setOf(FeedMode.LIVE, FeedMode.MARKETPLACE, FeedMode.MUSIC, FeedMode.HASHTAGS)
+    val noteListMode = feedMode !in setOf(FeedMode.LIVE, FeedMode.MARKETPLACE, FeedMode.MUSIC, FeedMode.HASHTAGS, FeedMode.RELAYS)
     // With Auto-load on, waiting posts go in by themselves wherever the reader
     // is; below the top the pill offers them while a tapped post holds them back.
     val showNewPosts = FeedStayPut.showsNewPostsPill(showNewPostsPill, autoLoad, pendingCount, isAtTop, openRowShown) && noteListMode
@@ -442,6 +450,7 @@ fun FeedScreen(
                 newPostsCount = if (showNewPosts) pendingCount else if (showAbove) newAbove else 0,
                 onLoadNewPosts = if (showNewPosts) loadNewPosts else goUpToNew,
                 newPostsAbove = !showNewPosts && showAbove,
+                relaysChip = { com.nostrvault.ui.screens.feed.relays.RelaysChip(relaysViewModel) },
             )
         },
         floatingActionButton = {
@@ -451,6 +460,8 @@ fun FeedScreen(
                 modeComposer = modeComposer,
                 meterLift = meterLift,
                 onPost = postAction,
+                // Relays: only a note, bound to its relays; no other post types.
+                fanEnabled = feedMode != FeedMode.RELAYS,
                 onPickType = { type ->
                     if (type.isAudio) audioPick = type else type.composer?.let(onComposeMode) ?: onCompose()
                 },
@@ -462,7 +473,13 @@ fun FeedScreen(
         PullToRefreshBox(
             // Hashtags shows its own spinner; the note list's refresh is not its.
             isRefreshing = isRefreshing && feedMode != FeedMode.HASHTAGS,
-            onRefresh = { if (feedMode == FeedMode.HASHTAGS) hashtagsViewModel.reload() else viewModel.refresh() },
+            onRefresh = {
+                when (feedMode) {
+                    FeedMode.HASHTAGS -> hashtagsViewModel.reload()
+                    FeedMode.RELAYS -> relaysViewModel.reload()
+                    else -> viewModel.refresh()
+                }
+            },
             modifier = Modifier.fillMaxSize(),
         ) {
             if (feedMode == FeedMode.MUSIC) {
@@ -475,6 +492,20 @@ fun FeedScreen(
                         blockedPubkeys = viewModel.blockedPubkeys,
                     ),
                     contentPadding = padding,
+                )
+            } else if (feedMode == FeedMode.RELAYS) {
+                com.nostrvault.ui.screens.feed.relays.RelaysFeed(
+                    viewModel = relaysViewModel,
+                    listState = relaysListState,
+                    contentPadding = PaddingValues(
+                        top = padding.calculateTopPadding(),
+                        bottom = padding.calculateBottomPadding() + meterLift,
+                    ),
+                    onNoteClick = onNoteClick,
+                    onArticleClick = onArticleClick,
+                    onProfileClick = openProfile,
+                    onReply = onReply ?: { _ -> onCompose() },
+                    onQuote = onQuote ?: {},
                 )
             } else if (feedMode == FeedMode.HASHTAGS) {
                 HashtagsFeed(

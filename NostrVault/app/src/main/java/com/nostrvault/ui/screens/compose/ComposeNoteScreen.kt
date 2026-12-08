@@ -318,6 +318,7 @@ fun ComposeNoteScreen(
                     modifier = Modifier.padding(bottom = 16.dp),
                 )
             }
+            viewModel.targetRelays?.let { ComposeRelaysLine(it, Modifier.padding(bottom = 8.dp)) }
 
             if (previewing) {
                 ComposeNotePreview(viewModel, Modifier.fillMaxWidth().weight(1f))

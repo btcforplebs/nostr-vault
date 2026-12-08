@@ -279,6 +279,7 @@ internal fun EmptyFeedPlaceholder(
                     FeedMode.MARKETPLACE -> NostrVaultIcons.Marketplace
                     FeedMode.MUSIC -> NostrVaultIcons.Music
                     FeedMode.HASHTAGS -> NostrVaultIcons.TagIcon
+                    FeedMode.RELAYS -> NostrVaultIcons.Relay
                 },
                 contentDescription = null,
                 tint = colors.primaryLight,
@@ -301,6 +302,7 @@ internal fun EmptyFeedPlaceholder(
                     FeedMode.MARKETPLACE -> "No Listings"
                     FeedMode.MUSIC -> "No Music"
                     FeedMode.HASHTAGS -> "No Hashtags"
+                    FeedMode.RELAYS -> "No posts from these relays yet"
                 },
                 color = PrimaryText,
                 fontSize = 22.sp,
@@ -324,6 +326,7 @@ internal fun EmptyFeedPlaceholder(
                     FeedMode.MARKETPLACE -> "Items for sale on Nostr show up here"
                     FeedMode.MUSIC -> "Songs from Wavlake show up here"
                     FeedMode.HASHTAGS -> "Posts in the hashtags you follow show up here"
+                    FeedMode.RELAYS -> "Posts from the relays you picked show up here"
                 },
                 color = SecondaryText,
                 fontSize = 13.sp,

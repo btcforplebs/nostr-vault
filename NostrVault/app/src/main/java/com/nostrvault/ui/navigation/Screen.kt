@@ -82,19 +82,22 @@ sealed class Screen(val route: String) {
         fun createRoute(ref: com.nostrvault.data.model.groups.GroupRef) =
             "group_edit?relay=${groupArg(ref.relayUrl)}&id=${groupArg(ref.groupId)}"
     }
-    data object ComposeNote : Screen("compose?replyTo={replyTo}&quoteTo={quoteTo}&draftId={draftId}&text={text}") {
+    data object ComposeNote : Screen("compose?replyTo={replyTo}&quoteTo={quoteTo}&draftId={draftId}&text={text}&relays={relays}") {
         fun createRoute(
             replyToNoteId: String? = null,
             quoteToNoteId: String? = null,
             draftId: String? = null,
             /** Prefilled text (Share a song to Nostr). */
             text: String? = null,
+            /** The Relays feed's picked relays: the post goes only to these (plan §2e). */
+            relays: List<String>? = null,
         ): String {
             val params = mutableListOf<String>()
             replyToNoteId?.let { params.add("replyTo=$it") }
             quoteToNoteId?.let { params.add("quoteTo=$it") }
             draftId?.let { params.add("draftId=$it") }
             text?.let { params.add("text=${android.net.Uri.encode(it)}") }
+            relays?.takeIf { it.isNotEmpty() }?.let { params.add("relays=${android.net.Uri.encode(it.joinToString(","))}") }
             return if (params.isNotEmpty()) "compose?${params.joinToString("&")}" else "compose"
         }
     }

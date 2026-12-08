@@ -198,6 +198,9 @@ object FeedFilterEngine {
                 FeedMode.MUSIC -> false
                 // HashtagsFeedViewModel supplies these, not the note list.
                 FeedMode.HASHTAGS -> false
+                // RelaysFeedViewModel reads the picked relays itself; the
+                // note list never counts toward it.
+                FeedMode.RELAYS -> false
             }
         }
 

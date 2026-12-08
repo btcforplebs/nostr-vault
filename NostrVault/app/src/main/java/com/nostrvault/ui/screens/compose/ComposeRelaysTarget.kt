@@ -1,0 +1,77 @@
+package com.nostrvault.ui.screens
+
+import com.nostrvault.data.local.RelaysFeedRelays
+import com.nostrvault.data.model.FeedNote
+import com.nostrvault.service.BroadcastTally
+import com.nostrvault.service.NostrEvent
+import com.nostrvault.service.NostrService
+import com.nostrvault.service.RelayAnswer
+import com.nostrvault.service.publishOnlyTo
+import com.nostrvault.ui.screens.feed.relays.RelaysFeedPosted
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+
+/**
+ * A post started from the Relays feed (plan §2e). The feed's post button
+ * passes the relays picked at the moment it was tapped, so changing the
+ * picker mid-draft never redirects a post. Sent with [publishOnlyTo]: only
+ * those relays, no local relay, vault, Blastr or inbox copy (Logen Q3).
+ */
+object ComposeRelaysTarget {
+    /** Outlives the composer: the send runs after the countdown, often after it closed. */
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+
+    /** What a post with media only on this phone gets instead of the media queue. */
+    const val NEEDS_HOSTED_MEDIA =
+        "A Relays feed post can only go out once its media is on an outside media server. Try again when one is reachable."
+
+    /** The route's `relays` argument as relay addresses, or null for an ordinary post. */
+    fun parse(arg: String?): List<String>? =
+        arg?.split(',')?.mapNotNull(RelaysFeedRelays::normalize)?.distinct()?.take(RelaysFeedRelays.MAX)
+            ?.takeIf { it.isNotEmpty() }
+
+    /** The composer's line: "Posting only to relay.a, relay.b". */
+    fun line(relays: List<String>): String = "Posting only to " + relays.joinToString(", ", transform = RelaysFeedRelays::host)
+
+    /**
+     * The message when no picked relay took it: each relay with its reason.
+     * Null when at least one did.
+     */
+    fun failure(answers: List<RelayAnswer>): String? {
+        if (answers.any { it.accepted }) return null
+        val reasons = answers.joinToString("; ") { "${RelaysFeedRelays.host(it.url)}: ${it.message.ifBlank { "no reason given" }}" }
+        return "None of the picked relays took it. " + reasons
+    }
+
+    /**
+     * Sends [event] to [relays] only. On at least one OK: [onSent] (the draft
+     * goes), the post joins the Relays feed and [onOutcome] says Posted. On
+     * none: the draft stays, [onFailed] gets each relay's reason, and the pill
+     * says not confirmed.
+     */
+    fun send(
+        nostrService: NostrService,
+        event: NostrEvent,
+        relays: List<String>,
+        note: FeedNote,
+        onOutcome: (BroadcastTally.Outcome?) -> Unit,
+        onSent: () -> Unit,
+        onFailed: (String) -> Unit,
+    ) {
+        scope.launch {
+            val answers = runCatching { nostrService.publishOnlyTo(event, relays) }
+                .getOrElse { e -> relays.map { RelayAnswer(it, false, e.message ?: "send failed") } }
+            val failed = failure(answers)
+            if (failed == null) {
+                onSent()
+                RelaysFeedPosted.accepted(note, answers.filter { it.accepted }.map { it.url })
+                onOutcome(BroadcastTally.Outcome.ACCEPTED)
+            } else {
+                onFailed(failed)
+                onOutcome(BroadcastTally.Outcome.REFUSED)
+            }
+        }
+    }
+}
