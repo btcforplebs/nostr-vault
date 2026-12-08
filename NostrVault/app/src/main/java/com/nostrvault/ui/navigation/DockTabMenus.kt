@@ -26,26 +26,62 @@ data class DockMenuItem(
 object MessagesDockMenu {
     const val DIRECT_ID = "direct"
     const val GROUP_PREFIX = "group:"
+    /** The row that opens the Groups list, when not every group fits. */
+    const val ALL_GROUPS_ID = "groups"
 
     data class GroupRow(val ref: GroupRef, val name: String, val unread: Boolean)
 
     sealed class Pick {
         data object Direct : Pick()
         data class Group(val ref: GroupRef) : Pick()
+        /** The Groups list (the menu had no room for every group). */
+        data object AllGroups : Pick()
     }
 
     /**
      * [showingDirect]: Messages is the tab you are on and its Direct list
      * shows. Only DM can be marked current (a group opens over the Groups
      * list, which has no row here).
+     *
+     * [maxRows] is how many rows fit on screen ([DockMenuRoom]). With more
+     * groups than fit (about 17 ran off the top), the unread groups are kept
+     * first, then the rest in list order, and the top row is All groups,
+     * which opens the Groups list and carries the dot of any group left out.
+     * Apple twin: MessagesDockMenu.items(maxRows:) (#3194).
      */
-    fun items(directUnread: Boolean, groups: List<GroupRow>, showingDirect: Boolean): List<DockMenuItem> =
-        listOf(DockMenuItem(DIRECT_ID, "DM", unread = directUnread, current = showingDirect)) +
-            groups.map { DockMenuItem(GROUP_PREFIX + it.ref.canonicalId, it.name, unread = it.unread) }
+    fun items(
+        directUnread: Boolean,
+        groups: List<GroupRow>,
+        showingDirect: Boolean,
+        maxRows: Int = Int.MAX_VALUE,
+    ): List<DockMenuItem> {
+        val shown = fitting(groups, room = maxRows - 1)
+        val rows = mutableListOf(DockMenuItem(DIRECT_ID, "DM", unread = directUnread, current = showingDirect))
+        shown.mapTo(rows) { DockMenuItem(GROUP_PREFIX + it.ref.canonicalId, it.name, unread = it.unread) }
+        if (shown.size < groups.size) {
+            val kept = shown.map { it.ref }.toSet()
+            rows += DockMenuItem(ALL_GROUPS_ID, "All groups", unread = groups.any { it.ref !in kept && it.unread })
+        }
+        return rows
+    }
+
+    /**
+     * The groups that fit in [room] rows, in list order: all of them when
+     * they fit, otherwise one row goes to All groups and the rest are filled
+     * unread first.
+     */
+    fun fitting(groups: List<GroupRow>, room: Int): List<GroupRow> {
+        if (groups.size <= room) return groups
+        val take = maxOf(0, room - 1)
+        val order = groups.indices.filter { groups[it].unread } + groups.indices.filter { !groups[it].unread }
+        val kept = order.take(take).toSet()
+        return groups.filterIndexed { i, _ -> i in kept }
+    }
 
     /** The row's id back to what it opens; null for a group that has left the list since the menu opened. */
     fun pick(id: String, groups: List<GroupRef>): Pick? {
         if (id == DIRECT_ID) return Pick.Direct
+        if (id == ALL_GROUPS_ID) return Pick.AllGroups
         if (!id.startsWith(GROUP_PREFIX)) return null
         val canonical = id.removePrefix(GROUP_PREFIX)
         return groups.firstOrNull { it.canonicalId == canonical }?.let { Pick.Group(it) }
@@ -104,4 +140,18 @@ object DockMenuPlacement {
         if (hi < lo) return (width - menuWidth) / 2
         return (fingerX - menuWidth / 2).coerceIn(lo, hi)
     }
+}
+
+/**
+ * How many hold-menu rows fit in the room above the tab: rows are 42 dp with
+ * 2 dp between them, inside 6 dp of padding, 10 dp clear of the tab and 12 dp
+ * clear of the status bar. Never fewer than 3 (DM, one group, All groups).
+ * Apple twin: DockMenuRoom in HavenApp/HavenApp/Models/DockTabMenus.swift (#3194).
+ */
+object DockMenuRoom {
+    const val ROW_HEIGHT_DP = 44f
+    const val CHROME_DP = 6f * 2 + 10f + 12f
+
+    /** [roomDp]: from the tab's top edge up to the bottom of the status bar. */
+    fun rows(roomDp: Float): Int = maxOf(3, ((roomDp - CHROME_DP + 2f) / ROW_HEIGHT_DP).toInt())
 }

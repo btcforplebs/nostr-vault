@@ -55,6 +55,47 @@ class DockTabMenusTest {
         assertNull(MessagesDockMenu.pick("layer:EVERYONE", listOf(a)))
     }
 
+    // ── Room (17 groups ran off the top, Logen 2026-12-06; Apple #3194) ──
+
+    private fun many(n: Int, unread: Set<Int> = emptySet()) =
+        (0 until n).map { MessagesDockMenu.GroupRow(GroupRef("wss://g.example", "g$it"), "G$it", it in unread) }
+
+    @Test fun `every group shows when they fit`() {
+        val rows = MessagesDockMenu.items(false, many(5), false, maxRows = 6)
+        assertEquals(listOf("DM", "G0", "G1", "G2", "G3", "G4"), rows.map { it.title })
+    }
+
+    @Test fun `too many groups end with All groups and never pass the cap`() {
+        val rows = MessagesDockMenu.items(false, many(17), false, maxRows = 8)
+        assertEquals(8, rows.size)
+        assertEquals(MessagesDockMenu.DIRECT_ID, rows.first().id)
+        assertEquals(MessagesDockMenu.ALL_GROUPS_ID, rows.last().id)
+        assertEquals(listOf("G0", "G1", "G2", "G3", "G4", "G5"), rows.drop(1).dropLast(1).map { it.title })
+        assertFalse(rows.last().unread)
+    }
+
+    @Test fun `unread groups are kept first in list order`() {
+        val rows = MessagesDockMenu.items(false, many(17, setOf(3, 15, 16)), false, maxRows = 5)
+        assertEquals(listOf("DM", "G3", "G15", "G16", "All groups"), rows.map { it.title })
+    }
+
+    @Test fun `All groups carries the dot of a group left out`() {
+        val rows = MessagesDockMenu.items(false, many(17, setOf(1, 2, 9)), false, maxRows = 4)
+        assertEquals(listOf("DM", "G1", "G2", "All groups"), rows.map { it.title })
+        assertTrue(rows.last().unread)
+    }
+
+    @Test fun `All groups picks the Groups list`() {
+        assertEquals(MessagesDockMenu.Pick.AllGroups, MessagesDockMenu.pick(MessagesDockMenu.ALL_GROUPS_ID, emptyList()))
+    }
+
+    @Test fun `room rows`() {
+        // Pixel-ish phone: tab top ~800 dp below a 24 dp status bar -> 776 dp of room.
+        assertEquals(16, DockMenuRoom.rows(776f))
+        assertEquals(3, DockMenuRoom.rows(44f * 3 + DockMenuRoom.CHROME_DP - 2f))
+        assertEquals(3, DockMenuRoom.rows(0f))
+    }
+
     // ── WoT ──
 
     @Test fun `levels follow the globe's menu, locked hops left out`() {

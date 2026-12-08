@@ -60,6 +60,7 @@ internal data class DMInboxDockLanding(
         fun of(pick: MessagesDockMenu.Pick): DMInboxDockLanding = when (pick) {
             MessagesDockMenu.Pick.Direct -> DMInboxDockLanding(MessagesTab.DIRECT, group = null)
             is MessagesDockMenu.Pick.Group -> DMInboxDockLanding(MessagesTab.GROUPS, group = pick.ref)
+            MessagesDockMenu.Pick.AllGroups -> DMInboxDockLanding(MessagesTab.GROUPS, group = null)
         }
     }
 }
