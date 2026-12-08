@@ -3,6 +3,7 @@ package nip46
 import (
 	"context"
 	stdjson "encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -29,6 +30,39 @@ type cutRelay struct {
 	answered  int
 	srv       *httptest.Server
 	connCount int
+
+	replyDelay  time.Duration     // wait before the signer's answer goes out
+	beforeReply func(nostr.Event) // sees the real answer first (hostile relay)
+	maxOpenSubs int               // most REQs open at once, across sockets
+}
+
+func (r *cutRelay) openSubsLocked() int {
+	n := 0
+	for _, subs := range r.conns {
+		n += len(subs)
+	}
+	return n
+}
+
+// inject sends evt to every open subscription it matches, as a relay would.
+func (r *cutRelay) inject(evt nostr.Event) {
+	r.mu.Lock()
+	type target struct {
+		c  *websocket.Conn
+		id string
+	}
+	var to []target
+	for c, subs := range r.conns {
+		for id, fs := range subs {
+			if fs.Match(&evt) {
+				to = append(to, target{c, id})
+			}
+		}
+	}
+	r.mu.Unlock()
+	for _, x := range to {
+		r.write(x.c, []any{"EVENT", x.id, evt})
+	}
 }
 
 func newCutRelay(t *testing.T) *cutRelay {
@@ -82,6 +116,9 @@ func (r *cutRelay) serve(w http.ResponseWriter, req *http.Request) {
 			}
 			r.mu.Lock()
 			r.conns[c][id] = fs
+			if n := r.openSubsLocked(); n > r.maxOpenSubs {
+				r.maxOpenSubs = n
+			}
 			r.mu.Unlock()
 			r.write(c, []any{"EOSE", id})
 		case "CLOSE":
@@ -96,7 +133,7 @@ func (r *cutRelay) serve(w http.ResponseWriter, req *http.Request) {
 				continue
 			}
 			r.write(c, []any{"OK", evt.ID, true, ""})
-			r.answer(evt)
+			go r.answer(evt)
 		}
 	}
 }
@@ -126,6 +163,12 @@ func (r *cutRelay) answer(evt nostr.Event) {
 	content, _ := nip44.Encrypt(string(resp), ck)
 	reply := nostr.Event{Kind: nostr.KindNostrConnect, CreatedAt: nostr.Now(), Content: content, Tags: nostr.Tags{{"p", evt.PubKey}}}
 	reply.Sign(r.signerSK)
+	if r.beforeReply != nil {
+		r.beforeReply(reply)
+	}
+	if r.replyDelay > 0 {
+		time.Sleep(r.replyDelay)
+	}
 
 	r.mu.Lock()
 	r.requests++
@@ -230,5 +273,90 @@ func TestDuplicateReplyIsDroppedOnce(t *testing.T) {
 	}
 	if got := (<-ch).Result; got != "a" {
 		t.Fatalf("got %q, want first answer", got)
+	}
+}
+
+// A relay in the bunker list sees the real answer's id (it can read the other
+// relays) and sends its own event under that id first. The signature check
+// doesn't look at the id field, so before the id check that fake was recorded
+// as seen and the real answer from the honest relay was dropped as a copy.
+func TestHostileRelayFakeIDDoesNotSwallowRealReply(t *testing.T) {
+	honest := newCutRelay(t)
+	hostile := newCutRelay(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	clientSK := nostr.GeneratePrivateKey()
+	clientPK, _ := nostr.GetPublicKey(clientSK)
+	evilSK := nostr.GeneratePrivateKey()
+	honest.replyDelay = 150 * time.Millisecond
+	honest.beforeReply = func(real nostr.Event) {
+		fake := nostr.Event{Kind: nostr.KindNostrConnect, CreatedAt: nostr.Now(), Content: "x", Tags: nostr.Tags{{"p", clientPK}}}
+		fake.Sign(evilSK) // a valid signature over its own content...
+		fake.ID = real.ID // ...under the real answer's id
+		hostile.inject(fake)
+	}
+
+	// hostile first, so the pool's long listener (which dedups on the
+	// claimed id) also takes the fake: only the per-request path is left
+	bunker := NewBunker(ctx, clientSK, honest.signerPK, []string{hostile.url(), honest.url()}, nostr.NewSimplePool(ctx), func(string) {})
+	time.Sleep(200 * time.Millisecond)
+
+	for i := 0; i < 3; i++ {
+		cctx, ccancel := context.WithTimeout(ctx, 2500*time.Millisecond)
+		res, err := bunker.RPC(cctx, "ping", nil)
+		ccancel()
+		if err != nil || res != "pong" {
+			t.Fatalf("call %d: got %q, %v: the fake id swallowed the real answer", i, res, err)
+		}
+	}
+}
+
+// Many bunker calls at once (a burst of DM decrypts) share one reply
+// subscription per relay instead of opening one REQ each.
+func TestConcurrentCallsShareOneReplySub(t *testing.T) {
+	relay := newCutRelay(t)
+	relay.replyDelay = 200 * time.Millisecond // keep the calls in flight together
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	bunker := NewBunker(ctx, nostr.GeneratePrivateKey(), relay.signerPK, []string{relay.url()}, nostr.NewSimplePool(ctx), func(string) {})
+	time.Sleep(200 * time.Millisecond)
+
+	const n = 25
+	var wg sync.WaitGroup
+	errs := make(chan error, n)
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			cctx, ccancel := context.WithTimeout(ctx, 3*time.Second)
+			defer ccancel()
+			if res, err := bunker.RPC(cctx, "ping", nil); err != nil || res != "pong" {
+				errs <- fmt.Errorf("got %q, %v", res, err)
+			}
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Fatal(err)
+	}
+
+	relay.mu.Lock()
+	most := relay.maxOpenSubs
+	relay.mu.Unlock()
+	// the long listener + one shared reply sub
+	if most > 2 {
+		t.Fatalf("%d calls opened %d subs at once on one relay, want at most 2", n, most)
+	}
+
+	// the last call out closes the shared sub
+	deadline := time.Now().Add(2 * time.Second)
+	for bunker.replySubs.open() != 0 {
+		if time.Now().After(deadline) {
+			t.Fatalf("%d reply subs still open after every call returned", bunker.replySubs.open())
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 }

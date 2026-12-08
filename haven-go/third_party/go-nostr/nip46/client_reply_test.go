@@ -28,5 +28,10 @@ func TestHandleReplyDropsMalformedEvent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b.handleReply(&nostr.Event{Kind: nostr.KindNostrConnect, Content: content}, secret, [32]byte{})
+	// signed, so it gets past the id/signature check to the dispatch
+	evt := &nostr.Event{Kind: nostr.KindNostrConnect, Content: content, CreatedAt: nostr.Now()}
+	if err := evt.Sign(nostr.GeneratePrivateKey()); err != nil {
+		t.Fatal(err)
+	}
+	b.handleReply(evt, secret, [32]byte{})
 }

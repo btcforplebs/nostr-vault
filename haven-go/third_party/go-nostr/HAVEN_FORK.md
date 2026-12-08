@@ -46,3 +46,11 @@ Changes from upstream are listed below. Keep every other file byte-identical to 
   handled once per event id, the per-request waiter is buffered and never closed (a second answer
   is dropped, not blocked on), and the listener gets a copy of the relay list (`subMany`
   normalizes URLs in place, which raced `RPC` under `-race`). Test: `nip46/client_cut_test.go`.
+- `nip46/client.go` + `nip46/reply_subs.go` (follow-up, Tron's two lows on #3260): `handleReply`
+  checks the event id (`CheckID`) and signature before the dedup, so a relay can't send its own
+  event under a real answer's id and get the real one dropped as a copy. The per-request reply
+  subscription is now one per relay, shared by every `RPC` in flight and closed by the last one
+  out, so a burst of bunker calls opens one REQ, not one each. Tests:
+  `TestHostileRelayFakeIDDoesNotSwallowRealReply`, `TestConcurrentCallsShareOneReplySub`. The pool's
+  `subMany` still dedups the long listener on the claimed id (`pool.go`); the request's own sub
+  doesn't go through it.
