@@ -149,7 +149,10 @@ final class GroupVoiceService: ObservableObject {
     private func refreshRoster() {
         guard let room else { return }
         let identities = room.remoteParticipants.values.compactMap { $0.identity?.stringValue }
-        var talking = room.remoteParticipants.values.filter(\.isSpeaking).compactMap { $0.identity?.stringValue }
+        // Loudest first: LiveKit keeps activeSpeakers sorted by level. Anyone
+        // still flagged as speaking but not in it goes after.
+        var talking = room.activeSpeakers.filter(\.isSpeaking).compactMap { $0.identity?.stringValue }
+        talking += room.remoteParticipants.values.filter(\.isSpeaking).compactMap { $0.identity?.stringValue }
         if room.localParticipant.isSpeaking, let mine = room.localParticipant.identity?.stringValue {
             talking.append(mine)
         }

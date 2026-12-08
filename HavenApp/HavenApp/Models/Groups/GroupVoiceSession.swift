@@ -29,6 +29,9 @@ struct GroupVoiceSession: Equatable {
     private(set) var others: [String] = []
     /// Who is talking right now (us included), by pubkey.
     private(set) var speaking: Set<String> = []
+    /// The same people as `speaking`, loudest first (LiveKit's active
+    /// speakers order), for the folded circle's face (GroupVoiceSpeakerPick).
+    private(set) var speakingOrder: [String] = []
     /// Who else in the room has the microphone on (a published, unmuted
     /// microphone track). Everyone else in `others` shows a muted mark,
     /// listen-only passes included. Android reads the same signal
@@ -95,12 +98,15 @@ struct GroupVoiceSession: Equatable {
         guard canToggleMute || value else { return false }
         guard phase == .live else { return false }
         muted = value
-        if value, let me = speakingSelf { speaking.remove(me) }
+        if value, let me = speakingSelf {
+            speaking.remove(me)
+            speakingOrder.removeAll { $0 == me }
+        }
         return true
     }
 
-    /// Who is in the room, who is talking and whose microphone is on, from
-    /// LiveKit identities (`<pubkey><suffix>`). `me` is left out of `others`
+    /// Who is in the room, who is talking (`speakingIdentities` loudest
+    /// first) and whose microphone is on, from LiveKit identities (`<pubkey><suffix>`). `me` is left out of `others`
     /// and `micOn` (our own microphone is `muted`); identities that don't
     /// start with 64 hex are dropped. Ignored unless live.
     mutating func roster(identities: [String], speakingIdentities: [String], micOnIdentities: [String], me: String) {
@@ -110,8 +116,11 @@ struct GroupVoiceSession: Equatable {
         others = identities.compactMap(GroupVoice.pubkey(fromIdentity:)).filter {
             $0 != self64 && seen.insert($0).inserted
         }
-        speaking = Set(speakingIdentities.compactMap(GroupVoice.pubkey(fromIdentity:)))
-        if muted { speaking.remove(self64) }
+        var heard = Set<String>()
+        speakingOrder = speakingIdentities.compactMap(GroupVoice.pubkey(fromIdentity:)).filter {
+            !(muted && $0 == self64) && heard.insert($0).inserted
+        }
+        speaking = heard
         micOn = Set(micOnIdentities.compactMap(GroupVoice.pubkey(fromIdentity:))).subtracting([self64])
         speakingSelf = self64
     }
