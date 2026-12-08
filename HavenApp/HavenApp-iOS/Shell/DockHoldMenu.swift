@@ -76,6 +76,20 @@ final class DockHoldMenu: ObservableObject {
     /// menu. The Post fan's items sit close side by side: none.
     var sideSlop: CGFloat = DockHoldMenu.rowSideSlop
 
+    /// Set for a menu picked by the slide's direction instead of the
+    /// finger's spot (the Post fan, Logen 2026-12-08): given the slide from
+    /// where the finger went down, the row it points at, or nil.
+    var directionalPick: ((CGVector) -> String?)?
+
+    /// The row a finger at `point`, which went down at `start`, picks: by
+    /// direction when the menu picks that way, otherwise the row under it.
+    func entry(at point: CGPoint, from start: CGPoint) -> String? {
+        if let directionalPick {
+            return directionalPick(CGVector(dx: point.x - start.x, dy: point.y - start.y))
+        }
+        return entry(at: point)
+    }
+
     /// The row under `point`; where two frames overlap, the one whose middle
     /// is nearer (the fan's tight arc), so the pick never rides on
     /// dictionary order.
@@ -148,6 +162,8 @@ struct DockHoldButton<Label: View>: View {
     /// menu's publishes (anchor, entries, centered, beside, isOpen) on every
     /// hold. A button only draws "open here", mirrored below.
     var menu: DockHoldMenu = .shared
+    /// The buzz when the menu opens (the Post fan's is a gentler tick).
+    var openHapticStyle: UIImpactFeedbackGenerator.FeedbackStyle = .medium
     @ViewBuilder let label: () -> Label
 
     @State private var frame: CGRect = .zero
@@ -165,6 +181,10 @@ struct DockHoldButton<Label: View>: View {
     /// `menu.isOpen` on the button this hold opened it from; false on the
     /// others, so they never redraw for a hold (DockHoldFollow).
     @State private var menuOpen = false
+    /// True while the drag runs. SwiftUI resets it when the system cancels
+    /// the drag (no `onEnded`), so a cancelled hold still shuts the menu
+    /// instead of leaving it open and the screen dimmed.
+    @GestureState private var dragLive = false
 
     var body: some View {
         label()
@@ -179,9 +199,19 @@ struct DockHoldButton<Label: View>: View {
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame = $0 }
             .gesture(
                 DragGesture(minimumDistance: 0, coordinateSpace: .global)
+                    .updating($dragLive) { _, live, _ in live = true }
                     .onChanged(changed)
                     .onEnded(ended)
             )
+            .onChange(of: dragLive) { _, live in
+                // On a normal end `ended` clears `pressing`; SwiftUI does not
+                // promise which of the two lands first, so look a beat later.
+                guard !live else { return }
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 60_000_000)
+                    if !dragLive, pressing { cancelled() }
+                }
+            }
     }
 
     private func changed(_ value: DragGesture.Value) {
@@ -193,7 +223,7 @@ struct DockHoldButton<Label: View>: View {
             downAt = Date()
             // Warm the Taptic Engine now, so the open buzz lands on the frame
             // the menu appears instead of a beat later.
-            let open = UIImpactFeedbackGenerator(style: .medium)
+            let open = UIImpactFeedbackGenerator(style: openHapticStyle)
             open.prepare()
             openHaptic = open
             let tick = UISelectionFeedbackGenerator()
@@ -215,7 +245,7 @@ struct DockHoldButton<Label: View>: View {
             openMenu()
         }
         guard openedHere, menu.isOpen else { return }
-        let id = menu.entry(at: value.location)
+        let id = menu.entry(at: value.location, from: value.startLocation)
         if id != menu.hovered {
             menu.hovered = id
             if id != nil {
@@ -247,6 +277,18 @@ struct DockHoldButton<Label: View>: View {
         return DockMenuRoom.rows(room: Double(room))
     }
 
+    /// The system took the drag away (a sheet, a call, a scroll view): shut
+    /// the menu with nothing picked.
+    private func cancelled() {
+        holdTask?.cancel()
+        holdTask = nil
+        if openedHere, menu.isOpen { menu.close() }
+        pressing = false
+        openedHere = false
+        openHaptic = nil
+        tickHaptic = nil
+    }
+
     private func ended(_ value: DragGesture.Value) {
         holdTask?.cancel()
         holdTask = nil
@@ -258,7 +300,7 @@ struct DockHoldButton<Label: View>: View {
         }
         if openedHere {
             guard menu.isOpen else { return }
-            if let id = menu.entry(at: value.location) {
+            if let id = menu.entry(at: value.location, from: value.startLocation) {
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
                 menu.pick(id)
             } else {

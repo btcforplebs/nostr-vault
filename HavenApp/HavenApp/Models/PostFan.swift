@@ -104,6 +104,56 @@ enum PostFanLayout {
                       radius: radius + itemSide / 2 + labelGap + reach)
     }
 
+    /// Past this far from where the finger went down, in points, the
+    /// slide's direction picks (Logen 2026-12-08): the finger need not
+    /// reach a circle, so a quick flick picks. Inside it nothing is lit.
+    static let deadZone: CGFloat = 28
+    /// Degrees a slide may lean past the fan's straight-up end and still
+    /// pick its first kind.
+    static let upOvershoot: CGFloat = 30
+    /// Degrees below level a slide may dip at the fan's far end and still
+    /// pick its last kind. Any lower is sliding back down: nothing.
+    static let belowLevel: CGFloat = 12
+
+    /// The kind a slide of `slide` (screen coordinates, from where the
+    /// finger went down) points at: the one whose angle is nearest the
+    /// slide's. Nil inside the dead zone or pointing down, away from the fan.
+    static func index(toward slide: CGVector, count: Int, opensLeft: Bool) -> Int? {
+        guard count > 0, hypot(slide.dx, slide.dy) >= deadZone else { return nil }
+        var a = atan2(-slide.dy, slide.dx) * 180 / .pi
+        if opensLeft, a < -90 { a += 360 }
+        let low = opensLeft ? 90 - upOvershoot : -belowLevel
+        let high = opensLeft ? 180 + belowLevel : 90 + upOvershoot
+        guard a >= low, a <= high else { return nil }
+        guard count > 1 else { return 0 }
+        let step = 90 / CGFloat(count - 1)
+        let sweep = opensLeft ? a - 90 : 90 - a
+        return min(count - 1, max(0, Int((sweep / step).rounded())))
+    }
+
+    // MARK: Motion (shared with Android and web)
+
+    /// The dim's fade in and out, seconds, ease in-out.
+    static let dimFade: Double = 0.22
+    /// Gap between one kind blooming out and the next, seconds.
+    static let openStagger: Double = 0.03
+    /// Gap between one kind folding back and the next, seconds.
+    static let closeStagger: Double = 0.02
+    /// How small a kind starts (and folds back to), of its full size.
+    static let bloomFrom: CGFloat = 0.3
+    /// How far the lit kind lifts, in points (up the screen).
+    static let hoverLift: CGFloat = 6
+
+    /// When the `index`th kind starts blooming out, seconds after open:
+    /// first (Note) first.
+    static func openDelay(index: Int) -> Double { Double(index) * openStagger }
+
+    /// When the `index`th of `count` kinds starts folding back, seconds
+    /// after close: the reverse of opening, last kind first.
+    static func closeDelay(index: Int, count: Int) -> Double {
+        Double(max(0, count - 1 - index)) * closeStagger
+    }
+
     /// The fan opens toward the wider side of the screen, so it never runs
     /// off the edge: left from a button on the right half.
     static func opensLeft(buttonMidX: CGFloat, screenMidX: CGFloat) -> Bool {

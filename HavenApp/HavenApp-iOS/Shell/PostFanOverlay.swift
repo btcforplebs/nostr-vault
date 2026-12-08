@@ -6,7 +6,13 @@ import SwiftUI
 /// the Post button, its name just outside it, Note straight above the
 /// button. Drawn over the space it is mounted on (the feed), in global
 /// coordinates, from the menu's anchor (the button's frame). The finger
-/// stays in the button's own drag; the items only report their frames.
+/// stays in the button's own drag; the fan picks by the slide's direction.
+///
+/// Always mounted, driven by `isOpen` with its own animations
+/// (Logen 2026-12-08): the dim fades in as the kinds bloom out of the
+/// button one after another, and fades out as they fold back in reverse.
+/// Nothing is inserted or removed, so a fast flick can only ever land on
+/// fully open or fully shut, never stuck dimmed or half open.
 struct PostFanOverlay: View {
     @ObservedObject private var menu = PostFanMenu.shared
 
@@ -16,24 +22,20 @@ struct PostFanOverlay: View {
             let center = CGPoint(x: menu.anchor.midX - space.minX, y: menu.anchor.midY - space.minY)
             let left = PostFanLayout.opensLeft(buttonMidX: menu.anchor.midX, screenMidX: space.midX)
             ZStack(alignment: .topLeading) {
-                if menu.isOpen {
-                    Color.shade.opacity(0.32)
-                        .ignoresSafeArea()
-                        .contentShape(Rectangle())
-                        .onTapGesture { menu.close() }
-                        .transition(.opacity)
+                Color.shade.opacity(menu.isOpen ? 0.32 : 0)
+                    .ignoresSafeArea()
+                    .contentShape(Rectangle())
+                    .onTapGesture { menu.close() }
+                    .animation(.easeInOut(duration: PostFanLayout.dimFade), value: menu.isOpen)
 
-                    PostFanItems(entries: menu.entries, center: center, opensLeft: left)
-                        .transition(.scale(scale: 0.2, anchor: UnitPoint(
-                            x: geo.size.width > 0 ? center.x / geo.size.width : 1,
-                            y: geo.size.height > 0 ? center.y / geo.size.height : 1))
-                            .combined(with: .opacity))
-                }
+                PostFanItems(entries: menu.entries, center: center, size: geo.size, opensLeft: left, open: menu.isOpen)
             }
             .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { PostFanMenu.space = $0 }
         }
         .ignoresSafeArea()
         .allowsHitTesting(menu.isOpen)
+        .accessibilityHidden(!menu.isOpen)
     }
 }
 
@@ -42,31 +44,64 @@ struct PostFanOverlay: View {
 private struct PostFanItems: View {
     let entries: [DockHoldEntry]
     let center: CGPoint
+    /// The overlay's size: each kind grows out of, and folds back into,
+    /// the button's middle as a point of it.
+    let size: CGSize
     let opensLeft: Bool
+    let open: Bool
     @ObservedObject private var hover = DockHoldHover.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ZStack(alignment: .topLeading) {
             ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
                 let at = PostFanLayout.offset(index: index, count: entries.count, opensLeft: opensLeft)
                 let labelAt = PostFanLayout.labelOffset(index: index, count: entries.count, opensLeft: opensLeft)
-                PostFanItem(entry: entry, hovered: hover.id == entry.id)
-                    .position(x: center.x + at.dx, y: center.y + at.dy)
-                Text(entry.title)
-                    .font(.appSystem(size: 12, weight: hover.id == entry.id ? .bold : .semibold))
-                    .foregroundStyle(Color.white)
-                    .shadow(color: Color.shade.opacity(0.6), radius: 3)
-                    .lineLimit(1)
-                    .fixedSize()
-                    .position(x: center.x + labelAt.dx, y: center.y + labelAt.dy)
-                    .allowsHitTesting(false)
+                let lit = open && hover.id == entry.id
+                Group {
+                    PostFanItem(entry: entry, hovered: lit)
+                        .position(x: center.x + at.dx, y: center.y + at.dy)
+                    Text(entry.title)
+                        .font(.appSystem(size: 12, weight: lit ? .bold : .semibold))
+                        .foregroundStyle(Color.white)
+                        .shadow(color: Color.shade.opacity(0.6), radius: 3)
+                        .lineLimit(1)
+                        .fixedSize()
+                        .offset(y: lit ? -PostFanLayout.hoverLift : 0)
+                        .animation(.spring(response: 0.18, dampingFraction: 0.75), value: lit)
+                        .position(x: center.x + labelAt.dx, y: center.y + labelAt.dy)
+                        .allowsHitTesting(false)
+                }
+                // Out of the button, small and see-through, then back into it:
+                // scaled about the button's middle, so shrinking also pulls
+                // the kind in toward the button.
+                .scaleEffect(open || reduceMotion ? 1 : PostFanLayout.bloomFrom, anchor: buttonPoint)
+                .opacity(open ? 1 : 0)
+                .animation(motion(index: index), value: open)
             }
         }
     }
+
+    private var buttonPoint: UnitPoint {
+        UnitPoint(x: size.width > 0 ? center.x / size.width : 1,
+                  y: size.height > 0 ? center.y / size.height : 1)
+    }
+
+    /// One kind's open or fold: staggered springs, Note first out and last
+    /// in; Reduce Motion a plain, unstaggered fade.
+    private func motion(index: Int) -> Animation {
+        if reduceMotion { return .easeInOut(duration: PostFanLayout.dimFade) }
+        if open {
+            return .spring(response: 0.3, dampingFraction: 0.78)
+                .delay(PostFanLayout.openDelay(index: index))
+        }
+        return .easeIn(duration: 0.16)
+            .delay(PostFanLayout.closeDelay(index: index, count: entries.count))
+    }
 }
 
-/// One type's circle. Reports a hit frame a little wider than the circle,
-/// which is as wide as the gap to its neighbours allows.
+/// One type's circle. Lit: filled, a touch larger and lifted. It still
+/// reports its frame, for a tap on it while the fan is open.
 private struct PostFanItem: View, Equatable {
     let entry: DockHoldEntry
     let hovered: Bool
@@ -86,9 +121,10 @@ private struct PostFanItem: View, Equatable {
                     }
                 }
                 .applyGlassRect(cornerRadius: PostFanLayout.itemSide / 2)
-                .shadow(color: Color.shade.opacity(0.3), radius: 10, y: 4)
+                .shadow(color: Color.shade.opacity(hovered ? 0.4 : 0.3), radius: hovered ? 14 : 10, y: hovered ? 8 : 4)
                 .scaleEffect(hovered ? 1.1 : 1)
-                .animation(.spring(response: 0.16, dampingFraction: 0.7), value: hovered)
+                .offset(y: hovered ? -PostFanLayout.hoverLift : 0)
+                .animation(.spring(response: 0.18, dampingFraction: 0.75), value: hovered)
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
