@@ -28,7 +28,7 @@ struct GroupBubble: View {
     /// Opens a photo or video in the media viewer; the second argument is all of the message's.
     var onOpenMedia: ((URL, [URL]) -> Void)? = nil
     var mediaZoom: Namespace.ID? = nil
-    /// Reply to it (long-press menu); nil hides Reply.
+    /// Reply to it (long-press menu, swipe left); nil hides Reply.
     var onReply: (() -> Void)? = nil
     /// The message it replies to (author, first line), shown at its top; tap scrolls there.
     var quote: (name: String, line: String)? = nil
@@ -68,6 +68,8 @@ struct GroupBubble: View {
             .frame(maxWidth: containerWidth * 0.75, alignment: fromMe ? .trailing : .leading)
             if !fromMe { Spacer(minLength: 40) }
         }
+        // Swipe left for the same Reply the long press offers; not while it is still sending.
+        .swipeToReply(state == nil ? onReply : nil)
     }
 
     /// The photos and videos (a link on its own line, GroupPhoto; or named by imeta) above the words' bubble.
