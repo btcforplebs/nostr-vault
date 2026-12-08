@@ -43,6 +43,7 @@ internal fun PayReviewContent(
     val done by viewModel.done.collectAsState()
     val lnurl by viewModel.lnurl.collectAsState()
     val tick by viewModel.attemptTick.collectAsState()
+    val mayStillPay by viewModel.mayStillPay.collectAsState()
     val attempt = remember(intent.id, tick) { viewModel.attempt(intent) }
     var amountText by remember(intent.id) { mutableStateOf("") }
     var comment by remember(intent.id) { mutableStateOf("") }
@@ -132,7 +133,9 @@ internal fun PayReviewContent(
             Button(onClick = onDismiss) { Text("Done") }
             return@Column
         }
-        val canPay = viewModel.hasWallet && !busy && !needsSwitch && when (target.kind) {
+        if (mayStillPay) Text("Pay stays off while your wallet may still be paying. Check History before trying again.",
+            color = SecondaryText)
+        val canPay = viewModel.hasWallet && !busy && !mayStillPay && !needsSwitch && when (target.kind) {
             PayShareTarget.Kind.INVOICE -> invoice != null && invoice.amount is Bolt11Amount.Sats &&
                 !invoice.isExpired(now) && attempt != PayShareAttempts.State.PAID
             else -> !lnurlBlocked && check is LNURLAmountRange.Check.Ok

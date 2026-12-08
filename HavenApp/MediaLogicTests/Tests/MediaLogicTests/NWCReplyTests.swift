@@ -125,4 +125,17 @@ final class NWCReplyTests: XCTestCase {
         XCTAssertEqual(reply, .walletError(code: "INTERNAL", message: "timed out"))
         if case .walletError(let code, _) = reply { XCTAssertFalse(NWCReply.paymentRefused(code: code)) }
     }
+
+    /// The "!" in NWCError.mayStillSettle: a wallet error may still settle
+    /// unless its code proves a refusal. Dropping the negation (or treating a
+    /// missing code as refused) would put Send back on a payment in flight.
+    func testWalletErrorMayStillSettleIsTheNegationOfRefused() {
+        for code in ["INTERNAL", "OTHER", "NOT_FOUND", "SOMETHING_NEW", ""] {
+            XCTAssertTrue(NWCReply.walletErrorMayStillSettle(code: code), code)
+        }
+        XCTAssertTrue(NWCReply.walletErrorMayStillSettle(code: nil))
+        for code in ["PAYMENT_FAILED", "INSUFFICIENT_BALANCE", "unauthorized"] {
+            XCTAssertFalse(NWCReply.walletErrorMayStillSettle(code: code), code)
+        }
+    }
 }

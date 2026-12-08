@@ -93,6 +93,13 @@ enum NWCReply {
         return refusedCodes.contains(code.uppercased())
     }
 
+    /// True when a pay_invoice error with this code may still settle: the
+    /// opposite of `paymentRefused`, so a missing or unknown code counts as
+    /// "may still pay" and never puts Send back.
+    static func walletErrorMayStillSettle(code: String?) -> Bool {
+        !paymentRefused(code: code)
+    }
+
     private static func hexBytes(_ hex: String) -> [UInt8]? {
         let chars = Array(hex.utf8)
         guard chars.count % 2 == 0 else { return nil }

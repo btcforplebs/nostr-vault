@@ -8,6 +8,7 @@ import com.nostrvault.data.model.PostingAccount
 import com.nostrvault.service.LNURLPayResponse
 import com.nostrvault.service.LNURLResolved
 import com.nostrvault.service.LNURLService
+import com.nostrvault.service.NWCNoPreimageException
 import com.nostrvault.service.NWCNotSentException
 import com.nostrvault.service.NWCService
 import com.nostrvault.service.NWCTimeoutException
@@ -62,6 +63,13 @@ class PayReviewViewModel @Inject constructor(
     val error: StateFlow<String?> = _error.asStateFlow()
     private val _done = MutableStateFlow<String?>(null)
     val done: StateFlow<String?> = _done.asStateFlow()
+    /**
+     * True once the wallet got the request but no proof came back: a receipt
+     * may still come, so the card keeps Pay off (a second tap could pay a
+     * second invoice). Twin: PayReviewView.mayStillPay.
+     */
+    private val _mayStillPay = MutableStateFlow(false)
+    val mayStillPay: StateFlow<Boolean> = _mayStillPay.asStateFlow()
     /** Bumped after a pay attempt, so the card re-reads [attempt]. */
     private val _attemptTick = MutableStateFlow(0)
     val attemptTick: StateFlow<Int> = _attemptTick.asStateFlow()
@@ -154,7 +162,7 @@ class PayReviewViewModel @Inject constructor(
 
     /** Runs [block]; a returned string is shown as the error. */
     private fun run(intent: ShareIntent, block: suspend () -> String?) {
-        if (_busy.value) return
+        if (_busy.value || _mayStillPay.value) return
         _busy.value = true
         _error.value = null
         viewModelScope.launch {
@@ -163,6 +171,7 @@ class PayReviewViewModel @Inject constructor(
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: NWCTimeoutException) {
+                _mayStillPay.value = true
                 _error.value = "Your wallet didn't confirm in time. The payment may still go through, so check History before paying again."
             } catch (e: NWCNotSentException) {
                 // The request never reached the wallet: nothing can be paying.
@@ -170,7 +179,11 @@ class PayReviewViewModel @Inject constructor(
                 _error.value = e.message ?: "Nothing was sent."
             } catch (e: NWCWalletException) {
                 if (e.refusedBeforePaying) attempts.forget(intent.id)
+                if (mayStillSettle(e)) _mayStillPay.value = true
                 _error.value = e.message ?: "Your wallet refused the payment."
+            } catch (e: NWCNoPreimageException) {
+                _mayStillPay.value = true
+                _error.value = "Your wallet didn't confirm the payment. It may still go through, so check History before paying again."
             } catch (e: PostingAccount.AccountChangedException) {
                 _error.value = ACCOUNT_CHANGED
             } catch (e: Exception) {
@@ -220,6 +233,16 @@ class PayReviewViewModel @Inject constructor(
     }
 
     companion object {
+        /**
+         * A pay_invoice failure after the wallet got the request may still
+         * settle unless the wallet's code proves it refused before paying.
+         */
+        fun mayStillSettle(e: Throwable): Boolean = when (e) {
+            is NWCTimeoutException, is NWCNoPreimageException -> true
+            is NWCWalletException -> !e.refusedBeforePaying
+            else -> false
+        }
+
         const val NO_AMOUNT = "This invoice names no amount. Nostr Vault won't pay it from a share."
         const val EXPIRED = "This invoice has expired, so nothing was sent."
         const val ACCOUNT_CHANGED = "The account changed, so nothing was sent."

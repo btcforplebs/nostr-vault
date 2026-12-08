@@ -21,7 +21,7 @@ struct NWCService {
         var mayStillSettle: Bool {
             switch self {
             case .sentNoReply, .noPreimage: return true
-            case .walletError(let code, _): return !NWCReply.paymentRefused(code: code)
+            case .walletError(let code, _): return NWCReply.walletErrorMayStillSettle(code: code)
             default: return false
             }
         }
