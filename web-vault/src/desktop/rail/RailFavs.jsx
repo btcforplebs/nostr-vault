@@ -13,7 +13,7 @@ export const KIND_NAME = { person: "Person", hashtag: "Hashtag", list: "List", r
 
 /** A feed pin's name, as the Feed's picker says it (iPhone FeedMode.displayName). */
 export const FEED_NAME = { discovery: "Discover", global: "Global", hashtags: "Hashtags", popular: "Popular", media: "Media",
-  reels: "diVines", articles: "Articles", recipes: "Recipes", marketplace: "Marketplace", live: "Live", polls: "Polls", music: "Audio" }
+  articles: "Articles", recipes: "Recipes", marketplace: "Marketplace", live: "Live", polls: "Polls", music: "Audio" }
 
 /** A pin's name in full, for its tooltip and the edit list. The live name wins over the one saved when it was pinned. */
 export function pinTitle(p, profile) {
