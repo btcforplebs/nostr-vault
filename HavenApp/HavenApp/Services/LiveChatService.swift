@@ -11,6 +11,9 @@ import Combine
 final class LiveChatService: ObservableObject {
     @Published private(set) var messages: [LiveChatMessage] = []
     @Published private(set) var isSending = false
+    /// The stream's emoji reactions (plan §5b), each once it passed the accept
+    /// rules, and your own as you send it. The player floats them; nothing is kept.
+    let reactions = PassthroughSubject<ReactionBurst.Reaction, Never>()
 
     /// The newest 300. A busy stream will outrun any list we keep, and the
     /// interesting end is the bottom.
@@ -41,7 +44,8 @@ final class LiveChatService: ObservableObject {
         address = stream.address
         collected.removeAll()
         messages = []
-        openSockets(for: stream, since: nil)
+        openSockets(for: stream, since: nil,
+                    reactionsSince: Int64(Date().timeIntervalSince1970) - ReactionWire.streamSlack)
     }
 
     /// The stream whose sockets `pauseInBackground` closed.
@@ -62,14 +66,20 @@ final class LiveChatService: ObservableObject {
         guard let stream = pausedStream, address == stream.address else { return }
         pausedStream = nil
         let newest = collected.values.map(\.createdAt).max()
-        openSockets(for: stream, since: newest.map { $0 - 60 })
+        openSockets(for: stream, since: newest.map { $0 - 60 }, reactionsSince: Int64(Date().timeIntervalSince1970))
     }
 
-    private func openSockets(for stream: LiveStream, since: Int64?) {
+    /// `reactionsSince`: a minute back on open; from now on a resume, since
+    /// old reactions never float.
+    private func openSockets(for stream: LiveStream, since: Int64?, reactionsSince: Int64) {
         let relayURLs = Self.relayURLs(for: stream)
         guard !relayURLs.isEmpty else { return }
 
         let subId = "livechat-\(UUID().uuidString.prefix(8))"
+        // Reactions ride the same sockets on a REQ of their own (plan §5b).
+        let reactionReq = LiveReactionFeed.request(subId: "livereact-\(UUID().uuidString.prefix(8))",
+                                                   address: stream.address, since: reactionsSince)
+        let me = ConfigService.shared.activeAccountHexPubkey
         var filter: [String: Any] = [
             "kinds": [1311, 9735],
             "#a": [stream.address],
@@ -102,6 +112,18 @@ final class LiveChatService: ObservableObject {
                 }
                 .store(in: &cancellables)
 
+            let blocked = gate.blocked
+            client.messageSubject
+                .receive(on: Self.verifyQueue)
+                .compactMap { LiveReactionFeed.row(message: $0, address: address, me: me, blocked: blocked,
+                                                   now: Int64(Date().timeIntervalSince1970)) }
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] r in
+                    guard let self, self.address == address, !self.hidden.contains(r.from) else { return }
+                    self.reactions.send(r)
+                }
+                .store(in: &cancellables)
+
             client.connect(url: url)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
                 let req = ["REQ", subId, filter] as [Any]
@@ -109,6 +131,7 @@ final class LiveChatService: ObservableObject {
                    let text = String(data: data, encoding: .utf8) {
                     client.send(text: text)
                 }
+                if let reactionReq { client.send(text: reactionReq) }
             }
         }
     }
@@ -158,19 +181,7 @@ final class LiveChatService: ObservableObject {
         ]
         guard let data = try? JSONSerialization.data(withJSONObject: ["EVENT", eventDict] as [Any]),
               let payload = String(data: data, encoding: .utf8) else { return false }
-
-        // Reuse the sockets this chat is already subscribed on — the relays that
-        // carry the stream are exactly the ones the message belongs on.
-        var reached = false
-        for client in clients where client.connectionState == .connected {
-            client.send(text: payload)
-            reached = true
-        }
-        if !reached { sendOnce(payload, to: Self.relayURLs(for: stream)) }
-        // The feed relays are no longer read (P9-5); the line still goes there.
-        sendOnce(payload, to: Self.sendOnlyRelayURLs(for: stream))
-
-        _ = FeedService.shared.sendToLocalRelay(payload)
+        deliver(payload, stream: stream)
 
         // Show it immediately. The relay echo carries the same id, so the
         // dictionary collapses the two rather than double-printing.
@@ -181,6 +192,42 @@ final class LiveChatService: ObservableObject {
             publish()
         }
         return true
+    }
+
+    /// Sends `emoji` as a kind 7 on the stream (plan §5b), the way a chat
+    /// line goes: plain signed, no proof of work (a 2 s mine per tap kills a
+    /// quick reaction). It shows at once; the relays' echo is the same id.
+    func sendReaction(_ emoji: String, stream: LiveStream) async -> Bool {
+        guard let e = ReactionBurst.oneEmoji(emoji) else { return false }
+        let tags = ReactionWire.streamTags(address: stream.address, relay: LiveChat.streamRelay,
+                                           host: stream.hostPubkey) + [["client", "Nostr Vault"]]
+        guard let signed = await NostrService.shared.signEventAsync(kind: 7, content: e, tags: tags) // ReactionWire.streamKind
+        else { return false }
+        let eventDict: [String: Any] = [
+            "id": signed.id, "pubkey": signed.pubkey, "created_at": signed.created_at, "kind": signed.kind,
+            "tags": signed.tags, "content": signed.content, "sig": signed.sig
+        ]
+        guard let data = try? JSONSerialization.data(withJSONObject: ["EVENT", eventDict] as [Any]),
+              let payload = String(data: data, encoding: .utf8) else { return false }
+        reactions.send(.init(id: signed.id, from: signed.pubkey, emoji: e,
+                             at: Date().timeIntervalSince1970, mine: true))
+        deliver(payload, stream: stream)
+        return true
+    }
+
+    /// Sends an `["EVENT", …]` the way the stream's lines go: the sockets this
+    /// chat already reads (the relays that carry the stream), the send-only
+    /// feed relays, and a copy on the vault's own relay.
+    private func deliver(_ payload: String, stream: LiveStream) {
+        var reached = false
+        for client in clients where client.connectionState == .connected {
+            client.send(text: payload)
+            reached = true
+        }
+        if !reached { sendOnce(payload, to: Self.relayURLs(for: stream)) }
+        // The feed relays are no longer read (P9-5); the line still goes there.
+        sendOnce(payload, to: Self.sendOnlyRelayURLs(for: stream))
+        _ = FeedService.shared.sendToLocalRelay(payload)
     }
 
     /// Takes someone's rows out after they are muted from the chat, and
