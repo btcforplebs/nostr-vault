@@ -3,6 +3,7 @@ package com.nostrvault.service
 import android.util.Log
 import com.nostrvault.data.local.ConfigStore
 import com.nostrvault.data.model.LiveStream
+import com.nostrvault.data.model.ReactionBurst
 import com.nostrvault.data.remote.WebSocketClient
 import com.nostrvault.relay.HavenBridge
 import com.nostrvault.util.Bolt11
@@ -13,7 +14,11 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
@@ -134,6 +139,10 @@ class LiveChatService @Inject constructor(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val json = Json { ignoreUnknownKeys = true }
 
+    /** The joined stream's emoji reactions as they arrive ([LiveReactions]); the screen bursts them. */
+    private val _reactions = MutableSharedFlow<ReactionBurst.Arrival>(extraBufferCapacity = 128, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    val reactions: SharedFlow<ReactionBurst.Arrival> = _reactions.asSharedFlow()
+
     private val _messages = MutableStateFlow<List<ChatEntry>>(emptyList())
     val messages: StateFlow<List<ChatEntry>> = _messages.asStateFlow()
 
@@ -196,6 +205,9 @@ class LiveChatService @Inject constructor(
         val since = rejoinSince(kept)
 
         val subId = "chat-${System.currentTimeMillis().toString(36)}"
+        val reactSub = "react-${System.currentTimeMillis().toString(36)}"
+        val reactSeen = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+        val me = nostrService.activeHexPubkey.ifEmpty { null }
         val seen = kept.associateByTo(mutableMapOf()) { it.id }
         val seenLock = Mutex()
         // Read without the lock, so a line every relay sends again skips its signature check (the
@@ -214,6 +226,17 @@ class LiveChatService @Inject constructor(
                 clients.add(client)
                 launch {
                     client.messages.collect { raw ->
+                        // The reaction REQ's answers never become chat lines.
+                        if (raw.contains("\"$reactSub\"")) {
+                            LiveReactions.parse(
+                                raw, reactSub, stream.address, System.currentTimeMillis() / 1000, me,
+                                seen = { it in reactSeen },
+                            ) { HavenBridge.verifyEvent(it) }?.let { r ->
+                                if (reactSeen.size > ReactionBurst.MEMORY_MAX) reactSeen.clear()
+                                if (reactSeen.add(r.id)) _reactions.tryEmit(r)
+                            }
+                            return@collect
+                        }
                         val entry = parseChatEntry(raw, subId, json, seen = { it in seenIds }) { HavenBridge.verifyEvent(it) }
                             ?: return@collect
                         val startBatch = seenLock.withLock {
@@ -238,6 +261,7 @@ class LiveChatService @Inject constructor(
                     client.connectionState.collect { state ->
                         if (state == WebSocketClient.ConnectionState.CONNECTED) {
                             client.send(chatReq(subId, stream.address, since))
+                            client.send(LiveReactions.req(reactSub, stream.address, System.currentTimeMillis() / 1000 - LiveReactions.SLACK_S))
                         }
                     }
                 }
@@ -290,6 +314,32 @@ class LiveChatService @Inject constructor(
             null
         } ?: return false
 
+        return publish(stream, signed)
+    }
+
+    /**
+     * An emoji reaction on the stream (kind 7, [LiveReactions.tags]), sent the
+     * way a chat line goes. -> its event id, so the screen shows it at once
+     * and drops the relays' echo; null when it couldn't be signed.
+     */
+    suspend fun react(stream: LiveStream, emoji: String): String? {
+        val e = ReactionBurst.oneEmoji(emoji).ifEmpty { return null }
+        val signed = try {
+            nostrService.signEventAsync(
+                kind = LiveReactions.KIND,
+                content = e,
+                tags = LiveReactions.tags(stream, stream.chatRelays.firstOrNull() ?: STREAMING_RELAYS.first()),
+            )
+        } catch (ex: Exception) {
+            Log.w(TAG, "reaction signing failed: ${ex.message}")
+            null
+        } ?: return null
+        scope.launch { publish(stream, signed) }
+        return signed.id
+    }
+
+    /** The open read sockets, then this vault's feed relays ([sendOnly]). -> true when one took it. */
+    private suspend fun publish(stream: LiveStream, signed: NostrEvent): Boolean {
         val wire = """["EVENT",${eventJson(signed)}]"""
         var accepted = false
         for (client in clients) {

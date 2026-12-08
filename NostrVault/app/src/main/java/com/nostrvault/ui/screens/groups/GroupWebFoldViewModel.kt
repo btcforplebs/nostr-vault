@@ -19,6 +19,8 @@ import javax.inject.Inject
  * ([com.nostrvault.data.model.groups.GroupWebFold]): the same sets the Live
  * chat fold reads (`LiveStreamViewModel.trusted` / `blocked`), re-read when
  * your web, follows or blocks change, so a follow or block applies at once.
+ * Only while something on screen reads them: the folded bar's voice circle
+ * makes this view model app-wide, so idle it stops listening.
  */
 @HiltViewModel
 class GroupWebFoldViewModel @Inject constructor(
@@ -28,15 +30,15 @@ class GroupWebFoldViewModel @Inject constructor(
 
     /** Your web without the people you blocked. Empty = not loaded yet: fails closed. */
     val trusted: StateFlow<Set<String>> = feedService.threadTrustGateSet
-        .stateIn(viewModelScope, SharingStarted.Eagerly, feedService.threadTrustSet())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), feedService.threadTrustSet())
 
     /** The open account's blocked people, folded with their own label. */
     val blocked: StateFlow<Set<String>> = configStore.config
         .map { feedService.blockedHexForActiveAccount().mapTo(HashSet()) { it.lowercase() } }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, feedService.blockedHexForActiveAccount().mapTo(HashSet()) { it.lowercase() })
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), feedService.blockedHexForActiveAccount().mapTo(HashSet()) { it.lowercase() })
 
     /** Every account on this device: their messages always show. */
     val own: StateFlow<Set<String>> = configStore.config
         .map { feedService.ownAccountHexes().mapTo(HashSet()) { it.lowercase() } }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, feedService.ownAccountHexes().mapTo(HashSet()) { it.lowercase() })
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), feedService.ownAccountHexes().mapTo(HashSet()) { it.lowercase() })
 }
