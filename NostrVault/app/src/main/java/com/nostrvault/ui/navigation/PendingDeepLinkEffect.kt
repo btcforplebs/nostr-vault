@@ -51,8 +51,13 @@ internal fun PendingDeepLinkEffect(
         // no list (a widget's Relay) keeps the list the tab had, "Vault" or
         // another.
         if (target.route == Screen.Dashboard.route) {
-            if (target.vaultMedia || target.relayFocus != null) VaultSection.show(media = target.vaultMedia)
-            else VaultSection.leaveMedia()
+            val line = target.relayFocus?.takeIf { com.nostrvault.data.model.VaultActivityFocus.opensVaultLine(it.type) }
+            when {
+                // A post notification: the "Vault" list, on its line (#3215).
+                line != null -> VaultSection.showActivity()
+                target.vaultMedia || target.relayFocus != null -> VaultSection.show(media = target.vaultMedia)
+                else -> VaultSection.leaveMedia()
+            }
         }
         // A notification's post goes in the note cache first, so the note
         // screen finds it there and shows it at once instead of fetching.
@@ -90,11 +95,14 @@ internal fun PendingDeepLinkEffect(
             navController.navigate(target.route) { launchSingleTop = true }
             return@LaunchedEffect
         }
-        // A notification about a post: park the target for the Vault tab's relay half, then
+        // A notification about a post: park the target for the Vault tab, then
         // switch to that tab as the bottom bar does — the same instance, so its
         // loaded events are reused — and drop anything stacked on it (an open
         // thread), so the list the tab scrolls is the one on screen.
-        RelayFocus.request(focus)
+        // Its line in Vault › Vault first; that list hands it on to the
+        // relay half when it has no line for it.
+        if (com.nostrvault.data.model.VaultActivityFocus.opensVaultLine(focus.type)) VaultLineFocus.request(focus)
+        else RelayFocus.request(focus)
         navController.navigate(Screen.Dashboard.route) {
             popUpTo(Screen.Feed.route) { saveState = true }
             launchSingleTop = true

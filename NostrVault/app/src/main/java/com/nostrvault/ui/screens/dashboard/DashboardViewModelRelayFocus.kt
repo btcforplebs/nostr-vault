@@ -97,8 +97,9 @@ import com.nostrvault.ui.screens.dashboard.DashboardViewModel.Companion.LOAD_MOR
      * since opening a reaction or zap receipt as a note shows nothing.
      */
     suspend fun DashboardViewModel.focusFallbackNoteId(request: RelayFocusRequest): String? =
-        // A mention or reply is a note itself, so its id opens even untagged.
-        NotificationTarget.targetNoteId(
+        // A mention or reply is a note itself, so its id opens even untagged;
+        // a like's post may have come with the notification (#3215).
+        request.targetId ?: NotificationTarget.targetNoteId(
             request.type, request.eventId, focusEvent(request.eventId)?.tags.orEmpty(),
         )
 

@@ -89,6 +89,9 @@ data class VaultActivity(
          */
         const val MAX_FUTURE_SKEW = 600L
 
+        /** A folded line's id: its kind and the post it is about. iOS `foldId`. */
+        fun foldId(kind: Kind, target: String): String = "${kind.name.lowercase()}-$target"
+
         fun nowSeconds(): Long = System.currentTimeMillis() / 1000
 
         /** Whether an event dated [createdAt] is too far ahead of [now] to keep. */
@@ -150,7 +153,7 @@ data class VaultActivity(
                 kind: Kind, target: String, actor: String, at: Long, emoji: String? = null, sats: Long = 0,
                 custom: com.nostrvault.service.CustomEmoji? = null,
             ) {
-                val f = folds.getOrPut("${kind.name.lowercase()}-$target") { Fold(kind, target) }
+                val f = folds.getOrPut(foldId(kind, target)) { Fold(kind, target) }
                 f.actors += actor
                 f.at = maxOf(f.at, at)
                 if (emoji != null) f.emojis += emoji
