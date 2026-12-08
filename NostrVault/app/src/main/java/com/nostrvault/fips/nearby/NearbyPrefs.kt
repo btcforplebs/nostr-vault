@@ -24,5 +24,8 @@ object NearbyPrefs {
         _enabled.value = on
     }
 
+    /** The engine should carry its BLE transport: the switch is on and Bluetooth can be used ([NearbyLanes.canUseBluetooth]). */
+    fun wantsBluetooth(context: Context): Boolean = isEnabled(context) && NearbyLanes.canUseBluetooth(context)
+
     private fun prefs(context: Context) = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 }

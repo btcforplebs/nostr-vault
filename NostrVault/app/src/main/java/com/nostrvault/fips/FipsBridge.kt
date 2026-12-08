@@ -47,7 +47,10 @@ object FipsBridge {
      * idempotent — starting a running node returns 0 without changing it.
      */
     fun start(nsec: String, options: FipsStartOptions = FipsStartOptions()): Int =
-        if (!isAvailable) ERR_UNAVAILABLE else nativeStart(nsec, json.encodeToString(options))
+        if (!isAvailable) ERR_UNAVAILABLE else {
+            com.nostrvault.fips.nearby.BleBridge.setWanted(options.ble)
+            nativeStart(nsec, json.encodeToString(options))
+        }
 
     /** A fresh network identity to persist. Null if the library is absent. */
     fun generateNsec(): String? =
@@ -199,6 +202,11 @@ data class FipsStartOptions(
      * public seeds with no dial, so it never gets this device's address.
      */
     @SerialName("read_anyone") val readAnyone: Boolean = false,
+    /**
+     * Carry a Bluetooth LE transport (Find phones nearby, with Bluetooth allowed). Not sent to the library as JSON:
+     * [FipsBridge.start] hands it over separately (BleBridge.setWanted).
+     */
+    @kotlinx.serialization.Transient val ble: Boolean = false,
 )
 
 /**

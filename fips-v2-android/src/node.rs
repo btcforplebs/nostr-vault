@@ -106,6 +106,9 @@ pub(crate) fn spawn(identity: Identity, config: Config, name: &str) -> Result<Sp
                     }
                 };
                 let tun = node.enable_app_owned_tun();
+                // The app's Bluetooth radio, if any, goes into this engine's slot (nearby BLE lane).
+                #[cfg(target_os = "android")]
+                crate::nearby::ble_radio::arm(node.enable_app_owned_ble_radio());
                 let control = NodeControl {
                     inner: node.enable_embedded_control(),
                     rt: tokio::runtime::Handle::current(),

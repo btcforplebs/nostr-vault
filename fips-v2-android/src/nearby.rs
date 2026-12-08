@@ -12,6 +12,9 @@
 //! local link, never a public one. Nothing here adds an address to the Nostr
 //! advert.
 
+#[path = "ble_radio.rs"]
+pub mod ble_radio;
+
 use std::net::SocketAddr;
 use std::time::{Duration, Instant};
 

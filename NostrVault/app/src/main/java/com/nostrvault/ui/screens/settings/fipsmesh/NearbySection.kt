@@ -22,7 +22,7 @@ import com.nostrvault.ui.theme.SecondaryText
  * turned on, and lists the phones it sees with how they were found. Apple twin: the Nearby UI on top of NearbyLink.
  */
 @Composable
-internal fun NearbySection(meshRunning: Boolean) {
+internal fun NearbySection(meshRunning: Boolean, onChanged: () -> Unit = {}) {
     val context = LocalContext.current
     val enabled by remember { NearbyPrefs.enabled(context) }.collectAsState()
     val snap by NearbyLinkService.snapshot.collectAsState()
@@ -32,12 +32,13 @@ internal fun NearbySection(meshRunning: Boolean) {
         if (NearbyLanes.canFindWifiPeers(context)) {
             NearbyPrefs.setEnabled(context, true)
             NearbyLinkService.startIfWanted(context)
+            onChanged()
         }
     }
 
     MeshSection("Nearby", footer = NEARBY_FOOTER) {
         MeshSwitchRow(
-            "Find phones nearby", "With no internet, over Wi-Fi Direct or a hotspot", on,
+            "Find phones nearby", "With no internet, over Wi-Fi Direct, a hotspot or Bluetooth", on,
             below = {
                 // Logen's line (picked over rotating tags): the advert says this device is here to anyone in range.
                 Text(NEARBY_WARNING, color = SecondaryText, fontSize = 13.sp, lineHeight = 18.sp)
@@ -47,9 +48,11 @@ internal fun NearbySection(meshRunning: Boolean) {
             if (!want) {
                 NearbyPrefs.setEnabled(context, false)
                 NearbyLinkService.stop(context)
-            } else if (NearbyLanes.canFindWifiPeers(context)) {
+                onChanged()
+            } else if (NearbyLanes.missing(context).isEmpty()) {
                 NearbyPrefs.setEnabled(context, true)
                 NearbyLinkService.startIfWanted(context)
+                onChanged()
             } else {
                 ask.launch(NearbyLanes.permissions())
             }
@@ -76,6 +79,6 @@ internal fun nearbyLine(meshRunning: Boolean, snap: NearbyLinkService.Snapshot):
 
 internal const val NEARBY_WARNING = "Nearby devices can see this device is here."
 
-internal const val NEARBY_FOOTER = "Lets your phones reach each other with no internet: over Wi-Fi Direct, or when one " +
-    "phone joins another's hotspot. Only your mesh address is shared, never your account or your location. Anyone " +
+internal const val NEARBY_FOOTER = "Lets your phones reach each other with no internet: over Wi-Fi Direct, Bluetooth, or " +
+    "when one phone joins another's hotspot. Only your mesh address is shared, never your account or your location. Anyone " +
     "nearby who is not in My Devices gets the same limits as on the mesh."

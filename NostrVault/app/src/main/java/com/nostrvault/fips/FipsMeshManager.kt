@@ -36,6 +36,7 @@ class FipsMeshManager @Inject constructor(
     private val configStore: ConfigStore,
     @ApplicationScope private val appScope: CoroutineScope,
     private val otherVaultLink: OtherVaultLink,
+    @dagger.hilt.android.qualifiers.ApplicationContext private val appContext: android.content.Context,
 ) {
 
     private val _status = MutableStateFlow(FipsStatus.stopped)
@@ -251,6 +252,7 @@ class FipsMeshManager @Inject constructor(
         // Today's budget was used up before this start: strangers wait for tomorrow from the first poll on.
         _pausedUntil.value = if (config.fipsShareRelay && b.spent) KioskDailyBudget.nextDay(now) else null
         val options = MeshEnginePlan.options(config, _status.value.npub, b.sessionLimit)
+            .copy(ble = com.nostrvault.fips.nearby.NearbyPrefs.wantsBluetooth(appContext))
         engineOwnDevices = options.ownDevices
         engineOptions = options
         return options
@@ -308,6 +310,13 @@ class FipsMeshManager @Inject constructor(
         val cleaned = npubs.map { it.trim() }.filter { it.startsWith("npub1") }.distinct()
         configStore.updateAsync { it.copy(fipsPeers = cleaned) }
         if (_status.value.running) restartKeepingAllowance(onlyIf = ::startsDifferently)
+        refresh()
+    }
+
+    /** Find phones nearby (or its Bluetooth permission) changed: restart only if the engine's BLE transport must change. */
+    suspend fun applyNearby() = withContext(Dispatchers.IO) {
+        val want = com.nostrvault.fips.nearby.NearbyPrefs.wantsBluetooth(appContext)
+        restartKeepingAllowance(onlyIf = { engineOptions?.ble != want })
         refresh()
     }
 
