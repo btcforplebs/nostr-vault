@@ -11,6 +11,11 @@ import { currentRoom, joinVoiceRoom, requestToken, tokenErrorText } from "../net
 import { groupHost, groupKey } from "../net/group-ref.js"
 import { groupRefOptions } from "../net/groups.js"
 import { checkSigned } from "../net/sync.js"
+import { voiceFaceShown } from "../net/voice-minimise.js"
+import { GroupDisc } from "../components/GroupVoiceMiniBar.jsx"
+import { useDmTrust } from "../components/useDmTrust.js"
+import { useBlocks } from "../components/useBlocks.js"
+import { getGroups } from "../net/groups.js"
 import { VOICE_HANDOFF_NOTE, voiceHandoffUrl, voiceNeedsBrowser } from "../net/voice-handoff.js"
 
 /** Asks for the pass and joins. -> null, or why not (a sentence). Exported for the headless check. */
@@ -29,8 +34,10 @@ export async function enterVoiceRoom(ctx, ref, { loadLivekit = () => import("liv
  *  it already. Pure, for tests. */
 export const shouldAutoJoin = ({ autoJoin, canSign, inRoom, toBrowser }) => !!autoJoin && !!canSign && !inRoom && !toBrowser
 
-/** What the room shows: null when this page isn't in `ref`'s room; else its lines. Pure, for tests. */
-export function roomView(room, ref) {
+/** What the room shows: null when this page isn't in `ref`'s room; else its lines. `trust`: voiceFaceShown's inputs;
+ *  a person's own picture is drawn only when it says so (`face`), else the group's picture (voice room plan §6). With
+ *  no `trust`, nobody's picture is drawn. Pure, for tests. */
+export function roomView(room, ref, trust = null) {
   if (!room || groupKey(room.ref) !== groupKey(ref) || room.phase === "left") return null
   const speaking = new Set(room.speakers)
   return {
@@ -41,7 +48,7 @@ export function roomView(room, ref) {
     note: room.reason,
     // A tap on a face opens that person's profile (#/profile/, as on a note). Leaving the group chat keeps the room
     // live: the app-wide mini bar takes over with Mute and Back to room (net/voice-minimise.js).
-    people: room.here.map(pk => ({ pubkey: pk, speaking: speaking.has(pk), href: `#/profile/${pk}` })),
+    people: room.here.map(pk => ({ pubkey: pk, speaking: speaking.has(pk), href: `#/profile/${pk}`, face: !!trust && voiceFaceShown(pk, trust) })),
   }
 }
 
@@ -51,7 +58,11 @@ export function GroupVoiceRoom({ ctx, groupRef: ref, name, onClose, autoJoin = f
   const room = useVoiceRoom()
   const [status, setStatus] = useState("")
   const [joining, setJoining] = useState(false)
-  const view = roomView(room, ref)
+  const trusted = useDmTrust(ctx ?? {})
+  const { blocked, loaded } = useBlocks(ctx ?? {})
+  const me = ctx?.session?.pubkey ?? null
+  const view = roomView(room, ref, { me, follows: ctx?.account?.follows ?? [], trusted, blocked, blocksLoaded: loaded === true })
+  const groupPicture = getGroups().groups.get(groupKey(ref))?.info?.picture ?? ""
   const toBrowser = voiceNeedsBrowser()
 
   const join = async () => {
@@ -84,7 +95,7 @@ export function GroupVoiceRoom({ ctx, groupRef: ref, name, onClose, autoJoin = f
         <ul class="group-voice-people">
           {view.people.map(p => (
             <li key={p.pubkey} class={p.speaking ? "speaking" : ""}>
-              <a class="author-link" href={p.href}><Avatar pubkey={p.pubkey} size={40} liveTap={false} /><AuthorName pubkey={p.pubkey} /></a>
+              <a class="author-link" href={p.href}>{p.face ? <Avatar pubkey={p.pubkey} size={40} liveTap={false} /> : <GroupDisc name={name} picture={groupPicture} size={40} />}<AuthorName pubkey={p.pubkey} /></a>
               {p.speaking && <span class="small group-voice-speaking">speaking</span>}
             </li>
           ))}

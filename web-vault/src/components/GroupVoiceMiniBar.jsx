@@ -3,10 +3,16 @@
 // (Mute / Unmute; nothing for a listen-only pass), Back to room (opens the chat with the room showing) and Leave.
 // Mounted once, app-wide (main.jsx). The room is joined as the person, so it leaves when another account signs in or
 // the app signs out (this bar unmounts with the signed-in app). Pure parts: net/voice-minimise.js.
-import { useEffect, useState } from "preact/hooks"
+// Its circle (voice room plan §6) shows whoever is talking (speakerPick), else the group's picture; a speaker outside
+// your web gets the group's picture too (voiceFaceShown). The mic state is a badge on the circle.
+import { useEffect, useRef, useState } from "preact/hooks"
 import { currentRoom, leaveVoiceRoomUnlessAccount, onVoiceRoom, voiceRoomState } from "../net/groups-voice.js"
-import { askRoomOpen, miniBarLine, roomChatHash } from "../net/voice-minimise.js"
+import { askRoomOpen, miniBarLine, roomChatHash, speakerPick, voiceFaceShown } from "../net/voice-minimise.js"
 import { groupOnScreen } from "../net/group-notify.js"
+import { getProfile, onProfiles } from "../net/profiles.js"
+import { getGroups, onGroups } from "../net/groups.js"
+import { useDmTrust } from "./useDmTrust.js"
+import { useBlocks } from "./useBlocks.js"
 
 // GroupVoiceBar.jsx has the same hook; this bar is in the boot bundle, so it doesn't pull that file (and Avatar) in.
 function useVoiceRoom() {
@@ -25,21 +31,86 @@ function useOnScreenGroup() {
   return key
 }
 
-export function GroupVoiceMiniBar({ account }) {
+/** Re-render when profiles or groups change (a picture or a name arrived). */
+function useTick(subscribe) {
+  const [, set] = useState(0)
+  useEffect(() => subscribe(() => set(t => t + 1)), [])
+}
+
+/** The group's own picture, or its first letter (GroupsSection.jsx GroupFace's look; that file pulls in both sheets,
+ *  so it isn't imported into the boot bundle). Also the room grid's face for someone outside your web. */
+export function GroupDisc({ name = "", picture = "", size = 28 }) {
+  const [broken, setBroken] = useState("")
+  const style = { width: size, height: size }
+  if (picture && broken !== picture) return <img class="group-voice-disc" style={style} src={picture} alt="" onError={() => setBroken(picture)} />
+  return <span class="group-voice-disc group-voice-disc-letter" style={{ ...style, fontSize: Math.round(size * 0.45) }}>{(name.trim()[0] ?? "#").toUpperCase()}</span>
+}
+
+/** Keeps the old picture until the new one has loaded, then fades the new one in (SPEAKER.fadeMs, group-voice.css). */
+function FadeFace({ src, fallback }) {
+  const [shown, setShown] = useState(src)
+  useEffect(() => {
+    if (!src) { setShown(null); return }
+    if (src === shown) return
+    let live = true
+    const img = new Image()
+    img.onload = () => { if (live) setShown(src) }
+    img.onerror = () => { if (live) setShown(null) }
+    img.src = src
+    return () => { live = false }
+  }, [src])
+  return shown ? <img key={shown} class="group-voice-disc group-voice-fade" src={shown} alt="" /> : fallback
+}
+
+const MicBadge = ({ mic, connecting }) => connecting ? null : (
+  <span class={`group-voice-mini-badge ${mic === "unmute" ? "off" : mic ? "on" : "listen"}`} aria-hidden="true">
+    <svg viewBox="0 0 16 16" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+      {mic ? <><rect x="5.5" y="2" width="5" height="8" rx="2.5" /><path d="M3.5 8a4.5 4.5 0 0 0 9 0M8 12.5V14" /></>
+        : <path d="M2.5 11V9a5.5 5.5 0 0 1 11 0v2M2.5 10.5h2v3h-2zM11.5 10.5h2v3h-2z" />}
+      {mic === "unmute" && <path d="M2.5 2.5l11 11" />}
+    </svg>
+  </span>
+)
+
+export function GroupVoiceMiniBar({ ctx, account }) {
   const room = useVoiceRoom()
   const onScreen = useOnScreenGroup()
+  useTick(onProfiles); useTick(onGroups)
+  const trusted = useDmTrust(ctx ?? {})
+  const { blocked, loaded } = useBlocks(ctx ?? {})
   // Another account, or signing out (unmount): the room the last one joined is left.
   useEffect(() => { leaveVoiceRoomUnlessAccount(account); return () => { leaveVoiceRoomUnlessAccount(null) } }, [account])
+  const pickRef = useRef(null)
+  const [, wake] = useState(0)
   const line = miniBarLine(room, onScreen)
+  const pick = line ? speakerPick({ speakers: room.speakers, here: room.here, me: account, now: Date.now(), last: pickRef.current }) : null
+  pickRef.current = pick
+  // A hold or a dwell is running: look again when it ends. No timer while nothing is changing.
+  useEffect(() => {
+    if (!pick?.wakeIn) return
+    const t = setTimeout(() => wake(n => n + 1), pick.wakeIn + 20)
+    return () => clearTimeout(t)
+  }, [pick?.shown, pick?.wakeIn != null && Math.round(pick.since + (pick.wakeIn ?? 0))])
+  const trust = { me: account, follows: ctx?.account?.follows ?? [], trusted, blocked, blocksLoaded: loaded === true }
+  // Warm the pictures of the people in the room this page may show, so a swap draws at once.
+  const warm = line ? (room.here ?? []).filter(pk => pk !== account && voiceFaceShown(pk, trust)).map(pk => getProfile(pk)?.picture).filter(Boolean) : []
+  useEffect(() => { for (const src of warm) { const i = new Image(); i.src = src } }, [warm.join(" ")])
   if (!line) return null
+  const info = getGroups().groups.get(line.key)?.info
+  const face = pick.shown && voiceFaceShown(pick.shown, trust) ? getProfile(pick.shown) : null
+  const talker = face ? (face.display_name || face.name || "") : ""
+  const disc = <GroupDisc name={line.name} picture={info?.picture ?? ""} size={28} />
   const back = () => { askRoomOpen(line.key); location.hash = roomChatHash(room.ref) }
   return (
     <div class="group-voice-mini" role="region" aria-label={`Voice room of ${line.name}`}>
-      <button type="button" class="group-voice-mini-open" onClick={back} aria-label={`Back to the voice room of ${line.name}`}>
-        <span class="group-voice-mini-dot" aria-hidden="true" />
+      <button type="button" class="group-voice-mini-open" onClick={back} aria-label={`Back to the voice room of ${line.name}${talker ? `, ${talker} talking` : ""}`}>
+        <span class={`group-voice-mini-face${line.mic === "unmute" ? " muted" : ""}${line.connecting ? " joining" : ""}`} aria-hidden="true">
+          {line.connecting ? disc : <FadeFace src={face?.picture || ""} fallback={disc} />}
+          <MicBadge mic={line.mic} connecting={line.connecting} />
+        </span>
         <span class="group-voice-mini-text">
           <span class="group-voice-mini-name">{line.name}</span>
-          <span class="muted small">{line.connecting ? "Joining…" : line.mic ? "Voice room" : "Listening"}</span>
+          <span class="muted small">{line.connecting ? "Joining…" : talker ? `${talker} talking` : line.mic ? "Voice room" : "Listening"}</span>
         </span>
       </button>
       {line.mic && <button type="button" class={line.mic === "unmute" ? "small primary" : "small"} aria-pressed={line.mic === "unmute"}

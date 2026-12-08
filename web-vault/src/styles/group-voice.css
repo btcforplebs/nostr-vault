@@ -36,6 +36,17 @@ body:has(a.post-button) .group-voice-mini { right: calc(max(20px, calc(50% - 320
 body:not(:has(.tabbar)) .group-voice-mini { bottom: calc(16px + env(safe-area-inset-bottom)); }
 body:has(.music-player.floating) .group-voice-mini { transform: translateY(-58px); }
 .group-voice-mini-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; }
-.group-voice-mini-dot { width: 9px; height: 9px; border-radius: 50%; background: #34c759; flex: none; }
+/* The circle (voice room plan §6): whoever is talking, else the group's picture; the mic is a badge at the bottom right,
+   the ring turns red while muted. The new face fades in over the old one (voice-minimise.js SPEAKER.fadeMs). */
+.group-voice-mini-face { position: relative; flex: none; width: 28px; height: 28px; border-radius: 50%; box-shadow: 0 0 0 2px #34c759; }
+.group-voice-mini-face.muted { box-shadow: 0 0 0 2px #ff3b30; }
+.group-voice-mini-face.joining { box-shadow: 0 0 0 2px var(--accent-line); }
+.group-voice-mini-face > .group-voice-disc { position: absolute; inset: 0; }
+.group-voice-disc { display: inline-flex; align-items: center; justify-content: center; flex: none; border-radius: 50%; object-fit: cover; background: var(--s2); color: var(--text); font-weight: 600; }
+.group-voice-fade { animation: group-voice-fade .2s ease-out; }
+@keyframes group-voice-fade { from { opacity: 0; } }
+.group-voice-mini-badge { position: absolute; right: -4px; bottom: -4px; width: 14px; height: 14px; border-radius: 50%; display: grid; place-items: center; color: #fff; background: #34c759; border: 1px solid var(--s1); }
+.group-voice-mini-badge.off { background: #ff3b30; }
+.group-voice-mini-badge.listen { background: var(--s2); color: var(--text); }
 .group-voice-mini-text { display: grid; min-width: 0; }
 .group-voice-mini-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

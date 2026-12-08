@@ -363,7 +363,7 @@ function App() {
       {!desk && (route === "feed" || route === "profile" && !other) && !signer?.readOnly && <PostButton />}
       {!desk && <TabBar ctx={ctx} route={tabOf(route, other)} pubkey={session.pubkey} />}
       <FloatingPlayer />
-      <GroupVoiceMiniBar account={session.pubkey} />
+      <GroupVoiceMiniBar ctx={ctx} account={session.pubkey} />
       {/* On a box the dashboard is the box's (One Vault W1), which the Dashboard napplet doesn't show. */}
       {isDashboardOpen() && <VaultDashboard ctx={ctx} napplet={desk && DESK_NAPPLETS && !BOX} />}
       <AuthPrompt />
