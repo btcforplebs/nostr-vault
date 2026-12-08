@@ -7,10 +7,11 @@
 import http from "node:http"
 import { SimplePool } from "nostr-tools/pool"
 import { parseTarget, renderMissing, renderPost, replyList } from "./page.js"
-import { loadProfile, loadThread, safeRelay } from "./fetch.js"
+import { loadProfile, loadThread, safeRelay, READ_RELAYS, PROFILE_RELAYS } from "./fetch.js"
 import { parseProfileTarget, renderProfile, renderProfileMissing } from "./profile-page.js"
 import { relayRead } from "./relay-read.js"
-import { loadGroup, parseGroupTarget, renderGroup, renderGroupMissing, withRelayKey } from "./group-page.js"
+import { loadGroup, parseGroupTarget, renderGroup, renderGroupMissing, withRelayKey, KNOWN_GROUP_RELAYS } from "./group-page.js"
+import { pinnedWebSocket } from "./pinned-socket.js"
 
 const PORT = Number(process.env.PORT || 8790)
 const WAIT_MS = Number(process.env.THREAD_WAIT_MS || 3500) // per relay read; chat unfurlers give up after ~5-10 s
@@ -30,7 +31,10 @@ export function closeOnce(Base) {
   }
 }
 
-export const newPool = (Base = globalThis.WebSocket) => new SimplePool({ websocketImplementation: closeOnce(Base) })
+/** The service's own relays by host name: dialled as their name resolves. Any other host is dialled only at an address
+ *  relay-gate.js checked (pinned-socket.js). */
+export const KNOWN_HOSTS = [...new Set([...READ_RELAYS, ...PROFILE_RELAYS, ...KNOWN_GROUP_RELAYS].map(u => new URL(u).hostname))]
+export const newPool = (Base = pinnedWebSocket({ known: KNOWN_HOSTS })) => new SimplePool({ websocketImplementation: closeOnce(Base) })
 
 // One pool for the service, so a page doesn't pay a TLS handshake per relay; SimplePool reconnects a dropped relay.
 let shared = null
