@@ -136,7 +136,7 @@ struct GroupVoiceRoomView: View {
 
     private func tile(_ pubkey: String, me: Bool, name: String, talking: Bool, micOff: Bool) -> some View {
         VStack(spacing: 6) {
-            AvatarView(url: nostrService.profiles[pubkey]?.pictureURL, pubkey: pubkey, size: 64)
+            face(pubkey)
                 .clipShape(Circle())
                 .overlay(Circle().stroke(Color.green, lineWidth: talking ? 3 : 0).padding(-3))
                 .overlay(alignment: .bottomTrailing) {
@@ -156,6 +156,18 @@ struct GroupVoiceRoomView: View {
                 .lineLimit(1)
         }
         .contentShape(Rectangle())
+    }
+
+    /// Someone outside your web (or blocked) gets the group's picture, never
+    /// their own: its host would learn your IP the moment you open the room.
+    /// The same rule as the folded circle (GroupVoiceSpeakerPick.showsFace).
+    @ViewBuilder
+    private func face(_ pubkey: String) -> some View {
+        if GroupVoiceSpeakerPick.showsFace(pubkey, in: FeedService.shared.feedGate, me: groups.account) {
+            AvatarView(url: nostrService.profiles[pubkey]?.pictureURL, pubkey: pubkey, size: 64)
+        } else {
+            GroupPicture(url: groups.states[ref]?.info?.pictureURL, size: 64)
+        }
     }
 
     private var controls: some View {

@@ -246,4 +246,19 @@ final class GroupVoiceSessionTests: XCTestCase {
         s.left()
         XCTAssertNil(s.profileTarget(me, me: me), "we left")
     }
+
+    func testSpeakingOrderKeepsLoudestFirstAndDropsUsWhenMuted() {
+        var s = GroupVoiceSession()
+        let n = s.beginJoin(a)
+        s.connected(attempt: n, canPublish: true, micAllowed: true)
+        s.roster(identities: [alice + ":1", bob + ":2"],
+                 speakingIdentities: [bob + ":2", me + ":0", alice + ":1", bob + ":2"], micOnIdentities: [], me: me)
+        XCTAssertEqual(s.speakingOrder, [bob, me, alice], "loudest first, each once")
+        XCTAssertEqual(s.speaking, [bob, me, alice])
+        s.setMuted(true)
+        XCTAssertEqual(s.speakingOrder, [bob, alice])
+        s.roster(identities: [alice + ":1", bob + ":2"],
+                 speakingIdentities: [me + ":0", alice + ":1"], micOnIdentities: [], me: me)
+        XCTAssertEqual(s.speakingOrder, [alice], "muted: never us")
+    }
 }
