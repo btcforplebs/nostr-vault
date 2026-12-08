@@ -33,7 +33,8 @@ extension DMService {
     /// members a first send missed). The rumor names the whole room either
     /// way, so each reply files under the same conversation for everyone.
     func sendRoomDM(content: String, room: String, rumorKind: Int = 14, fileTags: [[String]] = [],
-                    shown: String? = nil, rumorTimestamp: Int64? = nil, only: [String]? = nil) async throws {
+                    shown: String? = nil, rumorTimestamp: Int64? = nil, only: [String]? = nil,
+                    replyTo: String? = nil) async throws {
         let ownHexPubkey = loadedAccountPubkey
         guard !ownHexPubkey.isEmpty else { throw Self.roomError("No active account loaded") }
         let members = DMRoom.members(room)
@@ -57,7 +58,7 @@ extension DMService {
             try await NIP17Service.createGiftWrapAsync(
                 content: content, rumorPTags: rumorPTags, giftWrapRecipient: recipient,
                 senderHexPrivkey: senderPrivkey, senderHexPubkey: ownHexPubkey,
-                rumorKind: rumorKind, fileTags: fileTags, rumorTimestamp: stamp)
+                rumorKind: rumorKind, fileTags: fileTags + DMReply.tags(parent: replyTo), rumorTimestamp: stamp)
         }
         var wraps: [String: NostrEvent] = [:]
         for recipient in recipients { wraps[recipient] = try await wrap(to: recipient) }
@@ -68,13 +69,13 @@ extension DMService {
 
         // ── Step 2: show it, as sending ──
         let message = DMMessage(id: UUID().uuidString, senderPubkey: ownHexPubkey, content: shown ?? content,
-                                timestamp: Date(), isFromMe: true, sendState: .sending)
+                                timestamp: Date(), isFromMe: true, sendState: .sending, replyTo: replyTo)
         addSentMessage(message, to: room)
         let resend: ([String]) async throws -> Void = { [weak self] missed in
             // The same rumor time, so the retry is the same rumor the
             // others already hold (one id for the message everywhere).
             try await self?.sendRoomDM(content: content, room: room, rumorKind: rumorKind, fileTags: fileTags,
-                                       shown: shown, rumorTimestamp: stamp, only: missed)
+                                       shown: shown, rumorTimestamp: stamp, only: missed, replyTo: replyTo)
         }
         resends[message.id] = { try await resend(recipients) }
         sentSelfWrapIds.record(wrap: selfWrap.id, bubble: message.id)

@@ -27,9 +27,11 @@ struct DMMessage: Identifiable, Codable {
     /// `id` is the gift wrap's, different for every member. Nil for messages
     /// stored before reactions, NIP-04 ones and a send not echoed back yet.
     var rumorId: String? = nil
+    /// The rumor id of the message this one replies to (NIP-17 `e` tag, DMReply).
+    var replyTo: String? = nil
 
     enum CodingKeys: String, CodingKey {
-        case id, senderPubkey, content, timestamp, isFromMe, isNIP04, sendState, sendFailure, rumorId
+        case id, senderPubkey, content, timestamp, isFromMe, isNIP04, sendState, sendFailure, rumorId, replyTo
     }
 
     /// Said under a message that was still sending when the app last closed:
@@ -37,7 +39,7 @@ struct DMMessage: Identifiable, Codable {
     static let interruptedSend = "Not sent: the app closed before a relay took it."
 
     init(id: String, senderPubkey: String, content: String, timestamp: Date, isFromMe: Bool, isNIP04: Bool = false,
-         sendState: DMSendState? = nil, sendFailure: String? = nil, rumorId: String? = nil) {
+         sendState: DMSendState? = nil, sendFailure: String? = nil, rumorId: String? = nil, replyTo: String? = nil) {
         self.id = id
         self.senderPubkey = senderPubkey
         self.content = content
@@ -47,6 +49,7 @@ struct DMMessage: Identifiable, Codable {
         self.sendState = sendState
         self.sendFailure = sendFailure
         self.rumorId = rumorId
+        self.replyTo = replyTo
     }
 
     var isSending: Bool { sendState == .sending }
@@ -63,6 +66,7 @@ struct DMMessage: Identifiable, Codable {
         sendState = try container.decodeIfPresent(DMSendState.self, forKey: .sendState)
         sendFailure = try container.decodeIfPresent(String.self, forKey: .sendFailure)
         rumorId = try container.decodeIfPresent(String.self, forKey: .rumorId)
+        replyTo = try container.decodeIfPresent(String.self, forKey: .replyTo)
         // Read back from disk, a send still under way belongs to a run that
         // ended: no relay answer will come for it any more.
         if sendState == .sending {
