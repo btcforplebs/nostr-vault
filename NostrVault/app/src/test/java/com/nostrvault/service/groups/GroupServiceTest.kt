@@ -107,6 +107,18 @@ class GroupServiceTest {
         assertEquals(listOf("hello"), g.states.value.getValue(ref).messages.map { it.content })
     }
 
+    @Test fun sentReplyKeepsItsParentInTheChat() = runTest(scheduler) {
+        startWithGroup()
+        val parent = "f".repeat(64)
+        val tags = com.nostrvault.data.model.groups.GroupReply.tags(parent, "c".repeat(64), relayUrl, me)
+        async { g.sending.send("yes", ref, extraTags = tags) }
+        runCurrent()
+        assertEquals(parent, com.nostrvault.data.model.groups.GroupReply.parentId(g.outgoing.value.getValue(id(1)).extraTags))
+        relay().relay("""["OK","${id(1)}",true,""]""")
+        runCurrent()
+        assertEquals(listOf(parent), g.states.value.getValue(ref).messages.map { it.replyTo })
+    }
+
     @Test fun authRequiredWithNobodyResendingFailsAndIsWithdrawn() = runTest(scheduler) {
         startWithGroup()
         async { g.sending.send("hello", ref) }

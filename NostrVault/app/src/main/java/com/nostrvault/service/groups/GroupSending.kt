@@ -71,7 +71,7 @@ class GroupSending internal constructor(private val g: GroupService) {
         if (gen != g.generation) return@withContext GroupService.ACCOUNT_CHANGED
         val id = signed.event.id
         g._outgoing.value = g._outgoing.value +
-            (id to GroupService.Outgoing(id, ref, body, signed.event.createdAt, signed.frame, GroupSend.State.Sending))
+            (id to GroupService.Outgoing(id, ref, body, signed.event.createdAt, signed.frame, GroupSend.State.Sending, extraTags))
         transmit(id)
         null
     }
@@ -113,7 +113,7 @@ class GroupSending internal constructor(private val g: GroupService) {
         val item = g._outgoing.value[id] ?: return
         when (state) {
             GroupSend.State.Sent -> {
-                val event = GroupWireEvent.of(id, g.account, item.createdAt, GroupKinds.CHAT, GroupFrames.chatTags(item.ref), item.text)
+                val event = GroupWireEvent.of(id, g.account, item.createdAt, GroupKinds.CHAT, GroupFrames.chatTags(item.ref) + item.extraTags, item.text)
                 // In the chat now, whether or not the relay echoes it back.
                 GroupMessage.from(event, item.ref, g.account)?.let { g.insert(item.ref, it) }
                 g._outgoing.value = g._outgoing.value - id

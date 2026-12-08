@@ -83,6 +83,8 @@ data class GroupMessage(
     val isFromMe: Boolean,
     /** Its NIP-92 `imeta` photos and videos, so a link with no file extension still shows as one (chat UX item 1). */
     val media: List<GroupImeta> = emptyList(),
+    /** The id of the message this one replies to (GroupReply: a `q`, or an `e` marked reply); null for none. */
+    val replyTo: String? = null,
 ) {
     companion object {
         /**
@@ -99,6 +101,7 @@ data class GroupMessage(
                 kind = event.kind,
                 isFromMe = me.isNotEmpty() && event.pubkey == me.lowercase(),
                 media = GroupImeta.list(event.tags),
+                replyTo = GroupReply.parentId(event.tags),
             )
         }
     }
