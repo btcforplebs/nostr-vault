@@ -106,6 +106,16 @@ final class SpaceLayoutTests: XCTestCase {
         XCTAssertEqual(layout.removingPin("feed:music", at: 3).pins.filter { !$0.isSection }.count, 0)
     }
 
+    /// The diVines feed is gone on every platform: its pin drops on load and
+    /// is not written back.
+    func testRetiredReelsPinDropsAndIsNotSaved() {
+        let layout = parse(#"{"v":1,"pins":[{"type":"feed","id":"reels"},{"type":"feed","id":"music"}]}"#)!
+        XCTAssertFalse(layout.pins.contains { $0.kind == .feed("reels") })
+        XCTAssertTrue(layout.pins.contains { $0.kind == .feed("music") })
+        XCTAssertFalse(String(decoding: layout.encoded(), as: UTF8.self).contains("reels"))
+        XCTAssertNil(SpaceLayout.Pin.favourite(.feed("Reels")))
+    }
+
     func testFavouritesCapAtThirty() {
         let pins = (0..<35).map { #"{"type":"hashtag","t":"t\#($0)"}"# }.joined(separator: ",")
         let layout = parse(#"{"v":1,"pins":[\#(pins)]}"#)!

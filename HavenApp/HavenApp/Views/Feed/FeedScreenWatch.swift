@@ -38,7 +38,6 @@ final class FeedScreenWatch: ObservableObject {
             RecipeFeedService.shared.objectWillChange,
             MarketplaceFeedService.shared.objectWillChange,
             LiveFeedService.shared.objectWillChange,
-            ReelsFeedService.shared.objectWillChange,
             TutorialCenter.shared.objectWillChange,
             FillYourVaultCoordinator.shared.objectWillChange,
         ]

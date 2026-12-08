@@ -40,27 +40,7 @@ extension FeedView {
 
             Spacer()
 
-            if feedService.feedMode == .reels {
-                Button(action: { reelsService.setScope(.following) }) {
-                    Image(systemName: reelsService.scope == .following ? "person.2.fill" : "person.2")
-                        .font(.appSystem(size: 15, weight: .semibold))
-                        .foregroundColor(reelsService.scope == .following ? Color.accentText : .secondary)
-                }
-                .buttonStyle(.plain)
-                .help("Videos from people you follow")
-
-                Button(action: { reelsService.setScope(.global) }) {
-                    Image(systemName: "globe")
-                        .font(.appSystem(size: 15, weight: .semibold))
-                        .foregroundColor(reelsService.scope == .global ? Color.accentText : .secondary)
-                }
-                .buttonStyle(.plain)
-                .help("Global videos: your Web of Trust, or everyone with the shield off")
-
-                if reelsService.scope == .global {
-                    trustScopeButton
-                }
-            } else if feedService.feedMode == .media {
+            if feedService.feedMode == .media {
                 Button(action: {
                     feedService.mediaFeedMode = .following
                     feedService.refresh()

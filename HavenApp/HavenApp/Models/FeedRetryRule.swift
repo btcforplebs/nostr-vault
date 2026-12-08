@@ -16,7 +16,7 @@ enum FeedRetryRule {
     }
 
     /// Feeds this rule covers. Others keep their own empty states (DVM
-    /// feeds, Hashtags, Media, Reels, Music).
+    /// feeds, Hashtags, Media, Music).
     static func covers(_ mode: FeedMode) -> Bool {
         mode == .following || mode == .discovery
     }

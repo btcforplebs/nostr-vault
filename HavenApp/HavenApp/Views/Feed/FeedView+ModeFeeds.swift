@@ -232,27 +232,6 @@ extension FeedView {
         .padding(.vertical, 60)
     }
 
-    /// Reels: full-screen vertical video pager, one video per swipe.
-    var reelsFeedView: some View {
-        ReelsFeedView(
-            feedService: feedService,
-            onProfile: { showingProfileKey = IdentifiableString(id: $0) },
-            onReply: { composeContext = ComposeContext(replyTo: feedService.replyTarget(for: $0), quoteTo: nil) },
-            onOpenNote: { openNoteDetail($0) },
-            onLike: { feedActionsValue.likeNote($0) },
-            onShowGlobal: { reelsService.setScope(.global) },
-            onPost: configService.activeAccountCanSign ? { modeComposer = .divine } : nil,
-            isCovered: composeContext != nil || modeComposer != nil || showingProfileKey != nil || showingNoteId != nil
-                || showingMediaUrl != nil || showingDashboard
-        )
-        // feedList is not on screen in diVines, so the collapsed tab bar's
-        // compose button is answered here.
-        .onReceive(NotificationCenter.default.publisher(for: .composeFromTabBar)) { note in
-            guard (note.object as? Int) == 0, configService.activeAccountCanSign else { return }
-            modeComposer = .divine
-        }
-    }
-
     /// Live streams: NIP-53 events that are running *and* carry a URL Apple's
     /// player can open. Never cached — a stream is only interesting while it is
     /// live, and a saved one is a gravestone.

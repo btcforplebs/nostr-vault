@@ -5,7 +5,7 @@ import Combine
 ///
 /// One load asks each kind's usual relays once, all filtered to your follows
 /// and the last day, and derives every card from that one result. It does not
-/// start the Live, Marketplace or diVines services, so opening the dashboard
+/// start the Live or Marketplace services, so opening the dashboard
 /// never changes what those feeds show. Results are kept in memory and reused
 /// for a few minutes, like the mode feeds.
 @MainActor
@@ -71,8 +71,7 @@ final class FeedDashboardStore: ObservableObject {
         Task {
             async let notes = follows.isEmpty ? [] : ZapHistoryService.query(
                 filters: byFollows([1, 6], limit: 1500) + byFollows([7], limit: 1500)
-                    + byFollows([FeedDashboardSnapshot.pollKind, FeedDashboardSnapshot.articleKind,
-                                 FeedDashboardSnapshot.diVineKind], limit: 200),
+                    + byFollows([FeedDashboardSnapshot.pollKind, FeedDashboardSnapshot.articleKind], limit: 200),
                 relays: feedRelays, timeout: 8)
             async let listings = follows.isEmpty ? [] : ZapHistoryService.query(
                 filters: byFollows(MarketListing.kinds, limit: 100), relays: marketRelays, timeout: 8)
@@ -131,7 +130,6 @@ final class FeedDashboardStore: ObservableObject {
         case .polls where feed.feedMode == .polls: PollsFeed.setScope(.following)
         case .polls: feed.pollsFeedMode = .following
         case .marketplace: MarketplaceFeedService.shared.setScope(.following)
-        case .reels: ReelsFeedService.shared.setScope(.following)
         case .recipes: RecipeFeedService.shared.setScope(.following)
         case .live: LiveFeedService.shared.setScope(.following)
         default: break
@@ -153,7 +151,6 @@ final class FeedDashboardStore: ObservableObject {
 struct FeedDashboardSnapshot: Equatable {
     static let pollKind = 1068
     static let articleKind = 30023
-    static let diVineKind = 34236
     static let liveKind = 30311
 
     struct Ranked: Equatable, Identifiable {
@@ -220,7 +217,7 @@ struct FeedDashboardSnapshot: Equatable {
         var likedBy: [String: Set<String>] = [:]
         var notesById: [String: FeedNote] = [:]
         var polls: [FeedNote] = [], articles: [FeedNote] = [], recipes: [FeedNote] = []
-        var diVines: [FeedNote] = [], listings: [MarketListing] = [], music: [FeedNote] = []
+        var listings: [MarketListing] = [], music: [FeedNote] = []
         var liveByAddress: [String: LiveStream] = [:]
 
         for event in events {
@@ -272,8 +269,6 @@ struct FeedDashboardSnapshot: Equatable {
                 let note = feedNote(id, pubkey, content, createdAt, tags, kind)
                 let topics = Set(tags.filter { $0.count >= 2 && $0[0] == "t" }.map { $0[1].lowercased() })
                 if !topics.isDisjoint(with: RecipeFeedService.recipeTopics) { recipes.append(note) } else { articles.append(note) }
-            case diVineKind:
-                diVines.append(feedNote(id, pubkey, content, createdAt, tags, kind))
             case let k where MarketListing.kinds.contains(k):
                 if let listing = MarketListing(id: id, pubkey: pubkey, kind: kind, content: content,
                                                createdAt: Date(timeIntervalSince1970: TimeInterval(createdAt)), tags: tags) {
@@ -314,7 +309,6 @@ struct FeedDashboardSnapshot: Equatable {
             tile(.polls, polls) { oneLine($0.content) },
             listings.first.map { Tile(mode: .marketplace, count: listings.count, preview: $0.title) },
             tile(.articles, articles, title),
-            tile(.reels, diVines, title),
             tile(.recipes, recipes, title),
             tile(.music, music) { _ in nil },
         ].compactMap { $0 }

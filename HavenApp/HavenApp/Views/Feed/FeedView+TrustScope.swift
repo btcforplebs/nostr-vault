@@ -3,7 +3,7 @@ import SwiftUI
 extension FeedView {
     // MARK: - Web of Trust / Everyone
 
-    /// Who every Global view shows (Global, and Media, Articles, diVines,
+    /// Who every Global view shows (Global, and Media, Articles,
     /// Recipes, Live and Marketplace on Global): the shield is your Web of
     /// Trust, the crossed-out shield is everyone. Not a globe: Global's own
     /// button already is one, so Everyone read as a second Global. One
@@ -93,7 +93,6 @@ extension FeedView {
         // The shield is one app-wide setting; feeds with their own service
         // refetch under it, the note feeds re-filter and reload.
         switch feedService.feedMode {
-        case .reels: reelsService.refresh()
         case .recipes: recipeService.refresh()
         case .live: liveService.refresh()
         case .marketplace: marketplaceService.refresh()

@@ -488,7 +488,6 @@ enum FeedMode: String, CaseIterable {
     case catchUp = "Catch Up"
     case underrated = "Underrated"
     case media = "Media"
-    case reels = "Reels"
     case articles = "Articles"
     case recipes = "Recipes"
     case marketplace = "Marketplace"
@@ -509,7 +508,6 @@ extension FeedMode {
     var displayName: String {
         switch self {
         case .discovery: return "Discover"
-        case .reels: return "diVines"
         // Raw value stays "Music" so saved feed choices still load.
         case .music: return "Audio"
         default: return rawValue
@@ -528,7 +526,6 @@ extension FeedMode {
         case .catchUp: return "clock.arrow.circlepath"
         case .underrated: return "binoculars"
         case .media: return "photo.on.rectangle"
-        case .reels: return "play.rectangle"
         case .articles: return "doc.richtext"
         case .recipes: return "fork.knife"
         case .marketplace: return "bag"

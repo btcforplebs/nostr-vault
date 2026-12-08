@@ -9,7 +9,7 @@ import Foundation
 ///
 /// Only the types the app has a composer for today. Photos and videos ride
 /// a Note, and there is no composer for going live, so neither is here.
-/// diVine keeps its composer (the Reels feed's Post opens it) but is not
+/// diVine (its composer went with the diVines feed) is not
 /// on the fan. Song and Episode (Logen 2026-12-06) open the Audio sheet
 /// on that type, not a composer, and sit last.
 /// The numbers and the order live here so Android and web can match them.

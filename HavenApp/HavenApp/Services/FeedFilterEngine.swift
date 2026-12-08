@@ -155,7 +155,7 @@ enum FeedFilterEngine {
                 // vanish the moment the set changes.
                 if author != ownPubkey && !followedPubkeys.contains(author) { return false }
             default:
-                // Every other list (Media, Reels, Music, Recipes, Live,
+                // Every other list (Media, Music, Recipes, Live,
                 // Marketplace, Hashtags) draws from the same notes, which
                 // include notes tagging you from anyone: only the web's.
                 if v != .inside { return false }

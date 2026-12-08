@@ -30,18 +30,7 @@ extension FeedView {
                 Divider()
             }
 
-            if feedService.feedMode == .reels {
-                Button { reelsService.setScope(.following) } label: {
-                    Label("Following", systemImage: reelsService.scope == .following ? "checkmark" : "person.2")
-                }
-                Button { reelsService.setScope(.global) } label: {
-                    Label("Global", systemImage: reelsService.scope == .following ? "globe" : "checkmark")
-                }
-                if reelsService.scope == .global {
-                    Divider()
-                    trustScopeMenuItems
-                }
-            } else if feedService.feedMode == .media {
+            if feedService.feedMode == .media {
                 Button {
                     feedService.mediaFeedMode = .following
                     feedService.refresh()
