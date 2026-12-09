@@ -86,12 +86,10 @@ final class GroupVoiceService: ObservableObject {
 
         Self.quietAppPlayers()
         await subscribeAudio(in: room)
-        let micAllowed = pass.canPublish ? await Self.microphoneAllowed() : false
         guard attempt == session.attempt else { return }
-        session.connected(attempt: attempt, canPublish: pass.canPublish, micAllowed: micAllowed)
-        if !session.muted {
-            do { try await room.localParticipant.setMicrophone(enabled: true) } catch { session.setMuted(true) }
-        }
+        // Joins muted: the microphone (and its permission prompt) waits for
+        // the first Unmute (setMuted).
+        session.connected(attempt: attempt, canPublish: pass.canPublish)
         refreshRoster()
     }
 

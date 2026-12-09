@@ -15,6 +15,8 @@ struct GroupVoiceRoomView: View {
     @State private var showingProfile: IdentifiableString?
     /// Emoji reactions floating over the grid (plan §5); nothing is kept.
     @StateObject private var reactions = ReactionBurstModel()
+    /// "Alice is talking" under the header (Logen 1ec19747), or nil.
+    @State private var talkingLine: String?
 
     private var session: GroupVoiceSession { voice.session }
     private var inThisRoom: Bool { session.ref == ref }
@@ -75,6 +77,19 @@ struct GroupVoiceRoomView: View {
             Label("Voice room", systemImage: "waveform")
                 .font(.appSystem(size: 13, weight: .semibold))
                 .foregroundColor(.accentText)
+            if session.phase == .live && inThisRoom {
+                // The same faces and line as the "in a room" bar.
+                HStack(spacing: 8) {
+                    VoiceTalkingFaces(ref: ref, size: 28, line: $talkingLine)
+                    Text(talkingLine ?? (session.muted && session.canToggleMute
+                                         ? "You joined muted. Tap the microphone to talk." : "Nobody is talking"))
+                        .font(.appSystem(size: 13, weight: talkingLine == nil ? .regular : .semibold))
+                        .foregroundColor(talkingLine == nil ? .secondary : .green)
+                        .lineLimit(2)
+                        .accessibilityIdentifier("voiceRoomTalking")
+                }
+                .frame(minHeight: 28)
+            }
             if session.isListenOnly && inThisRoom {
                 Text("You're listening. Only members can talk.")
                     .font(.appSystem(size: 13))

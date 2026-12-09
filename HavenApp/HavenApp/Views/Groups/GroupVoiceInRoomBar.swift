@@ -11,25 +11,24 @@ struct GroupVoiceInRoomBar: View {
     @ObservedObject private var groups = GroupService.shared
     @EnvironmentObject var nostrService: NostrService
     @State private var showingRoom = false
+    /// "Alice is talking" from the faces (VoiceTalkingFaces), or nil.
+    @State private var talkingLine: String?
 
     var body: some View {
         if let ref = voice.session.ref, voice.session.isActive {
             HStack(spacing: 8) {
-                Image(systemName: "waveform")
-                    .font(.appSystem(size: 16, weight: .bold))
-                    .foregroundColor(.white)
-                    .symbolEffect(.variableColor.iterative, isActive: !voice.session.speaking.isEmpty)
-                    .frame(width: 40, height: 40)
-                    .background(Circle().fill(Color.green))
-                    .accessibilityHidden(true)
+                // Who is talking, faces first (Logen 1ec19747); the green
+                // waveform when nobody is.
+                VoiceTalkingFaces(ref: ref, line: $talkingLine)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(groups.displayName(ref))
                         .font(.appSystem(size: 14, weight: .semibold))
                         .lineLimit(1)
-                    Text(status)
-                        .font(.appSystem(size: 12))
-                        .foregroundColor(.secondary)
+                    Text(talkingLine ?? status)
+                        .font(.appSystem(size: 12, weight: talkingLine == nil ? .regular : .medium))
+                        .foregroundColor(talkingLine == nil ? .secondary : .green)
                         .lineLimit(1)
+                        .accessibilityIdentifier("voiceBarStatus")
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityElement(children: .combine)

@@ -61,14 +61,16 @@ struct GroupVoiceSession: Equatable {
     /// The room before joining `ref` has to be left first (one room at a time).
     func needsLeave(for ref: GroupRef) -> Bool { isActive && self.ref != ref }
 
-    /// Connected with a pass. A listen-only pass joins muted; a member joins
-    /// with the microphone on, unless the microphone is refused (`micAllowed`).
-    /// Ignored for an old attempt.
-    mutating func connected(attempt: Int, canPublish: Bool, micAllowed: Bool) {
+    /// Connected with a pass. Everyone joins muted (Logen 1ec19747): walking
+    /// into a room never puts your voice in it before you choose to talk. A
+    /// member unmutes with the switch, which is when the microphone is first
+    /// asked for; a listen-only pass stays muted. Ignored for an old attempt.
+    /// Web: GroupVoiceRoom.jsx; Android: GroupVoiceSession.kt.
+    mutating func connected(attempt: Int, canPublish: Bool) {
         guard attempt == self.attempt, phase == .joining else { return }
         phase = .live
         self.canPublish = canPublish
-        muted = !(canPublish && micAllowed)
+        muted = true
     }
 
     /// The join or the room ended badly. Ignored for an old attempt.
