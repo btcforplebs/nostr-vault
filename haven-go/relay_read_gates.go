@@ -3,6 +3,9 @@ package main
 import (
 	"context"
 	"net"
+	"net/http"
+	"net/url"
+	"strings"
 
 	"github.com/fiatjaf/khatru"
 	"github.com/nbd-wtf/go-nostr"
@@ -29,7 +32,33 @@ func directLoopbackConn(ctx context.Context) bool {
 		return false
 	}
 	ip := net.ParseIP(host)
-	return ip != nil && ip.IsLoopback()
+	if ip == nil || !ip.IsLoopback() {
+		return false
+	}
+	return !forwardedRequest(ws.Request)
+}
+
+// forwardedRequest reports whether a loopback request came through a front
+// door other than havend (havend's clients were already swapped in by
+// proxyAware): a standalone haven behind its own nginx or Caddy, a Cloudflare
+// tunnel, or a Tor .onion sees every outside client as 127.0.0.1. Such a door
+// names a hop off this machine (relayFromThisMachine, viaProxy), keeps the
+// public Host (a .onion, a domain: loopbackHost), or passes on a browser's
+// non-loopback Origin. The app's own client dials ws://127.0.0.1 or
+// ws://localhost and sends none of these. Same tests as the blob gate
+// (relayOwnApp), except a loopback Origin is allowed: the desktop web build
+// reads /feed from its own engine.
+func forwardedRequest(r *http.Request) bool {
+	if !relayFromThisMachine(r) || viaProxy(r) || !loopbackHost(r.Host) {
+		return true
+	}
+	if o := strings.TrimSpace(r.Header.Get("Origin")); o != "" && o != "null" {
+		u, err := url.Parse(o)
+		if err != nil || !loopbackHost(u.Host) {
+			return true
+		}
+	}
+	return false
 }
 
 // mustBeAuthedReader refuses a read unless the connection has signed in

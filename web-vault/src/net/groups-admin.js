@@ -56,7 +56,8 @@ export async function createGroup(relay, details, { id = newGroupId() } = {}) {
     const made = await act(ref, ADMIN_KINDS.createGroup, createTags(ref), { strict: true })
     if (made) return { state: "failed", reason: made }
     if (gen !== K.gen()) return { state: "failed", reason: ACCOUNT_CHANGED }
-    K.added(ref, String(details.name ?? "").trim())
+    // Closed or private as asked: into the 10009's encrypted part at once, not the public tags until its 39000 lands.
+    K.added(ref, String(details.name ?? "").trim(), !!(details.closed || details.private))
     const edited = await act(ref, ADMIN_KINDS.editMetadata, editTags(ref, details, null))
     if (gen !== K.gen()) return { state: "failed", reason: ACCOUNT_CHANGED }
     // Asked again now that the relay has the group and lists us.

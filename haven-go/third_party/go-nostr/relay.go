@@ -373,6 +373,9 @@ func (r *Relay) Auth(ctx context.Context, sign func(event *Event) error) error {
 	return r.publish(ctx, authEvent.ID, &AuthEnvelope{Event: authEvent})
 }
 
+// errConnClosedBeforeOK: the connection dropped before the relay's OK.
+var errConnClosedBeforeOK = errors.New("connection closed before the relay's OK")
+
 func (r *Relay) publish(ctx context.Context, id string, env Envelope) error {
 	var err error
 	var cancel context.CancelFunc
@@ -388,12 +391,14 @@ func (r *Relay) publish(ctx context.Context, id string, env Envelope) error {
 	}
 
 	// listen for an OK callback
-	gotOk := false
+	// HAVEN PATCH: gotOk is atomic (the callback runs on the reader
+	// goroutine), and err is written before it is set.
+	var gotOk atomic.Bool
 	r.okCallbacks.Store(id, func(ok bool, reason string) {
-		gotOk = true
 		if !ok {
 			err = fmt.Errorf("msg: %s", reason)
 		}
+		gotOk.Store(true)
 		cancel()
 	})
 	defer r.okCallbacks.Delete(id)
@@ -408,13 +413,18 @@ func (r *Relay) publish(ctx context.Context, id string, env Envelope) error {
 		select {
 		case <-ctx.Done():
 			// this will be called when we get an OK or when the context has been canceled
-			if gotOk {
+			if gotOk.Load() {
 				return err
 			}
 			return ctx.Err()
 		case <-r.connectionContext.Done():
 			// this is caused when we lose connectivity
-			return err
+			// HAVEN PATCH: with no OK, nothing was accepted (an AUTH must not
+			// count as signed in, an EVENT as published).
+			if gotOk.Load() {
+				return err
+			}
+			return errConnClosedBeforeOK
 		}
 	}
 }
