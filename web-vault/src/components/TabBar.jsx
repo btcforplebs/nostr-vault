@@ -10,6 +10,7 @@ import { WOT_GLOBE } from "./wot-glyph.js"
 import { PENCIL, PostFanGlyph, usePostFan } from "./PostFan.jsx"
 import { useComposeRelays } from "./use-compose-relays.js"
 import { composeHrefFor } from "../net/relays-feed.js"
+import { VoiceFoldedMic } from "./VoiceFoldedMic.jsx"
 import "../styles/tabbar.css"
 import "../styles/chrome-fold.css"
 
@@ -67,7 +68,7 @@ export function TabBar({ ctx, route, pubkey }) {
           </a>
         ))}
       </div>
-      <FoldedBar route={route} pubkey={pubkey} unread={unread} news={news} canPost={!ctx.signer?.readOnly} inert={!folded} holdProps={holdProps} />
+      <FoldedBar ctx={ctx} route={route} pubkey={pubkey} unread={unread} news={news} canPost={!ctx.signer?.readOnly} inert={!folded} holdProps={holdProps} />
       {menu}
       {dock.menu}
     </nav>
@@ -75,12 +76,14 @@ export function TabBar({ ctx, route, pubkey }) {
 }
 
 /** Scrolled down, the bar folds to this (chrome-fold.js, BottomTabBar collapsedContent): the avatar, which opens the bar
- *  again, and one round button, Compose, or on the Vault tab the Vault Dashboard. */
-function FoldedBar({ route, pubkey, unread, news, canPost, inert, holdProps }) {
+ *  again, and one round button, Compose, or on the Vault tab the Vault Dashboard. In a voice room, its circle comes
+ *  first (VoiceFoldedMic.jsx, Apple CollapsedVoiceRoomButton): tap to mute, hold for Open room and Leave. */
+function FoldedBar({ ctx, route, pubkey, unread, news, canPost, inert, holdProps }) {
   const vault = route === "vault"
   const compose = composeHrefFor("note", useComposeRelays()) // the Relays feed's relays while it is shown
   return (
     <div class="tabs-fold" inert={inert || undefined}>
+      <VoiceFoldedMic ctx={ctx} />
       <button type="button" class="fold-avatar tab-avatar-hold" aria-label={unread ? `Show the tab bar, ${unread} unread` : "Show the tab bar"} onClick={unfold} {...holdProps}>
         <Avatar pubkey={pubkey} size={36} />
         {news && <span class="tab-dot" aria-hidden="true" />}

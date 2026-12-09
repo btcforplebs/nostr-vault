@@ -12,7 +12,28 @@ export function miniBarLine(room, onScreenKey = null) {
   if (onScreenKey && onScreenKey === key) return null
   const connecting = room.phase === "connecting"
   const mic = connecting || !room.canPublish ? null : room.muted ? "unmute" : "mute"
-  return { key, name: room.name || groupHost(room.ref), connecting, mic }
+  return { key, name: room.name || groupHost(room.ref), connecting, mic, count: Math.max(1, new Set(room.here ?? []).size) }
+}
+
+/** The mini bar's second line when nobody is talking (Apple GroupVoiceInRoomBar.status): "Joining voice room…",
+ *  "Listening" for a listen-only pass, else "Muted · N in the room" / "Mic on · N in the room" (you count). */
+export function miniBarStatus(line) {
+  if (!line) return ""
+  if (line.connecting) return "Joining voice room…"
+  if (!line.mic) return "Listening"
+  return `${line.mic === "unmute" ? "Muted" : "Mic on"} · ${line.count ?? 1} in the room`
+}
+
+/** The folded tab bar's voice circle (Apple CollapsedVoiceRoomButton + GroupVoiceSession.collapsedTap): null when not
+ *  in a room; a tap mutes and unmutes ("mute"), or opens the room for a listen-only pass or a join still connecting
+ *  ("open"). Unlike the mini bar it shows on the room's own chat too. `label` is its spoken name. */
+export function foldedVoice(room) {
+  if (!room?.ref || (room.phase !== "live" && room.phase !== "connecting")) return null
+  const canMute = room.phase === "live" && !!room.canPublish
+  const tap = canMute ? "mute" : "open"
+  return { key: groupKey(room.ref), name: room.name || groupHost(room.ref), tap, connecting: room.phase === "connecting",
+    muted: canMute && !!room.muted, listen: room.phase === "live" && !room.canPublish,
+    label: tap === "mute" ? (room.muted ? "Unmute" : "Mute") : "Open the voice room" }
 }
 
 /** The group's chat address on a phone; the desktop layout moves it beside Messages (desktop/routes.js deskRedirect). */

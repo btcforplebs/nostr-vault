@@ -82,3 +82,20 @@ body:has(.music-player.floating) .group-voice-mini { transform: translateY(-58px
 .voice-talker-letter { display: inline-flex; align-items: center; justify-content: center; background: var(--accent-line, #444); color: #fff; font-size: calc(var(--face, 24px) * 0.45); font-weight: 700; }
 .group-voice-mini-open > .voice-talkers { margin-left: -6px; }
 .group-voice-mini-text > .group-voice-talking { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* The bar's mic and Leave as icons (Apple GroupVoiceInRoomBar): the mic red while muted, Leave a red circle. */
+.group-voice-mini-icon { flex: none; display: grid; place-items: center; width: 40px; height: 40px; min-height: 0; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--text); }
+.group-voice-mini-icon.mic.off { color: #ff3b30; }
+.group-voice-mini-icon.leave { width: 34px; height: 34px; margin: 3px; background: #ff3b30; color: #fff; }
+/* Scrolled down, the folded tab bar's voice circle stands in for the bar (VoiceFoldedMic.jsx, Apple CollapsedVoiceRoomButton). */
+html[data-fold] body:has(.fold-voice) .group-voice-mini { opacity: var(--fold-out); }
+html[data-fold="folded"] body:has(.fold-voice) .group-voice-mini { pointer-events: none; visibility: hidden; }
+.tabbar:has(.fold-voice) { --tabbar-fold-w: 100px; }
+.tabbar:has(.fold-voice):has(.fold-action) { --tabbar-fold-w: 152px; }
+.fold-voice { position: relative; flex: none; width: 36px; height: 36px; min-height: 0; padding: 0; border: 0; border-radius: 50%; background: none; box-shadow: 0 0 0 2px #34c759; }
+.fold-voice.muted { box-shadow: 0 0 0 2px #ff3b30; }
+.fold-voice.joining, .fold-voice.listen { box-shadow: 0 0 0 2px var(--accent-line); }
+.fold-voice > .group-voice-disc, .fold-voice > img { position: absolute; inset: 0; width: 36px; height: 36px; border-radius: 50%; }
+.fold-voice-badge { position: absolute; right: -3px; bottom: -3px; width: 15px; height: 15px; border-radius: 50%; display: grid; place-items: center; color: #fff; background: #34c759; border: 1.5px solid var(--s1); }
+.fold-voice.muted .fold-voice-badge { background: #ff3b30; }
+.fold-voice.listen .fold-voice-badge, .fold-voice.joining .fold-voice-badge { background: var(--s2); color: var(--text); }
+.fold-voice-menu [role=menuitem].danger { color: var(--danger); }

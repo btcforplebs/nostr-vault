@@ -6,7 +6,7 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { groupRef } from "../src/net/group-ref.js"
 import { currentRoom, joinVoiceRoom, leaveVoiceRoomUnlessAccount } from "../src/net/groups-voice.js"
-import { askRoomOpen, miniBarLine, roomChatHash, takeRoomOpen, speakerPick, voiceFaceShown, SPEAKER } from "../src/net/voice-minimise.js"
+import { askRoomOpen, foldedVoice, miniBarLine, miniBarStatus, roomChatHash, takeRoomOpen, speakerPick, voiceFaceShown, SPEAKER } from "../src/net/voice-minimise.js"
 import { groupKey } from "../src/net/group-ref.js"
 
 const ref = groupRef("wss://pyramid.example", "talk").ref
@@ -29,12 +29,12 @@ const creds = (canPublish = true) => ({ serverUrl: "wss://lk.example", token: "t
 test("the mini bar: none without a live room or on that room's own chat; the mic follows mute; listen-only has none", () => {
   assert.equal(miniBarLine(null), null)
   const live = { phase: "live", ref, name: "Runners", canPublish: true, muted: false }
-  assert.deepEqual(miniBarLine(live, null), { key, name: "Runners", connecting: false, mic: "mute" })
+  assert.deepEqual(miniBarLine(live, null), { key, name: "Runners", connecting: false, mic: "mute", count: 1 })
   assert.equal(miniBarLine(live, key), null, "its own chat is the screen: the chat has the room's controls")
   assert.equal(miniBarLine(live, "wss://pyramid.example'other").mic, "mute", "another group's chat still shows it")
   assert.equal(miniBarLine({ ...live, muted: true }).mic, "unmute")
   assert.equal(miniBarLine({ ...live, canPublish: false }).mic, null, "listen-only: no mic button")
-  assert.deepEqual(miniBarLine({ ...live, phase: "connecting" }), { key, name: "Runners", connecting: true, mic: null })
+  assert.deepEqual(miniBarLine({ ...live, phase: "connecting" }), { key, name: "Runners", connecting: true, mic: null, count: 1 })
   assert.equal(miniBarLine({ ...live, phase: "left" }), null)
   assert.equal(miniBarLine({ ...live, phase: "failed" }), null)
   assert.equal(miniBarLine({ ...live, name: "" }).name, "pyramid.example", "no name: the relay's host")
@@ -207,3 +207,41 @@ import { talkersPick, talkerFaces, talkingLine, MAX_TALKER_FACES } from "../src/
     assert.match(bar, /lineFor\(talkers, true\)/, "the narrow bar uses the short line")
   })
 }
+
+test("mini bar second line, as Apple GroupVoiceInRoomBar.status: mic state and headcount (you count)", () => {
+  const live = { phase: "live", ref, name: "Runners", canPublish: true, muted: false, here: ["a", "b", "c", "a"] }
+  assert.equal(miniBarLine(live).count, 3, "unique people")
+  assert.equal(miniBarStatus(miniBarLine(live)), "Mic on · 3 in the room")
+  assert.equal(miniBarStatus(miniBarLine({ ...live, muted: true })), "Muted · 3 in the room")
+  assert.equal(miniBarStatus(miniBarLine({ ...live, here: [] })), "Mic on · 1 in the room", "the room list not in yet: you")
+  assert.equal(miniBarStatus(miniBarLine({ ...live, canPublish: false })), "Listening")
+  assert.equal(miniBarStatus(miniBarLine({ ...live, phase: "connecting" })), "Joining voice room…")
+  assert.equal(miniBarStatus(null), "")
+})
+
+test("folded tab bar voice circle, as Apple collapsedTap/collapsedLabel: tap mutes, else opens; none outside a room", () => {
+  const live = { phase: "live", ref, name: "Runners", canPublish: true, muted: false }
+  assert.equal(foldedVoice(null), null)
+  assert.equal(foldedVoice({ ...live, phase: "left" }), null)
+  assert.equal(foldedVoice({ ...live, phase: "failed" }), null)
+  assert.deepEqual(foldedVoice(live), { key, name: "Runners", tap: "mute", connecting: false, muted: false, listen: false, label: "Mute" })
+  assert.equal(foldedVoice({ ...live, muted: true }).label, "Unmute")
+  assert.equal(foldedVoice({ ...live, muted: true }).muted, true)
+  const listen = foldedVoice({ ...live, canPublish: false, muted: true })
+  assert.equal(listen.tap, "open"); assert.equal(listen.label, "Open the voice room"); assert.equal(listen.listen, true); assert.equal(listen.muted, false)
+  const joining = foldedVoice({ ...live, phase: "connecting" })
+  assert.equal(joining.tap, "open"); assert.equal(joining.connecting, true)
+})
+
+test("wiring: icon buttons on the mini bar, and the folded bar carries the voice circle with Open room then Leave", () => {
+  const bar = readFileSync(new URL("../src/components/GroupVoiceMiniBar.jsx", import.meta.url), "utf8")
+  assert.match(bar, /aria-label=\{line\.mic === "mute" \? "Mute" : "Unmute"\}/)
+  assert.match(bar, /aria-label="Leave the voice room".*<PhoneDownIcon \/>/)
+  assert.match(bar, /aria-label=\{`Open the voice room, /)
+  const tabs = readFileSync(new URL("../src/components/TabBar.jsx", import.meta.url), "utf8")
+  assert.match(tabs, /<div class="tabs-fold"[^>]*>\n\s*<VoiceFoldedMic ctx=\{ctx\} \/>/)
+  const mic = readFileSync(new URL("../src/components/VoiceFoldedMic.jsx", import.meta.url), "utf8")
+  assert.ok(mic.indexOf(">Open room<") > 0 && mic.indexOf(">Open room<") < mic.indexOf(">Leave<"), "Open room, then Leave")
+  assert.match(mic, /holdHandlers\(/, "hold or right-click opens the menu")
+  assert.match(mic, /currentRoom\(\)\?\.setMuted\(!room\.muted\)/)
+})

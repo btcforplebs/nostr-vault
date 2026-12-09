@@ -1,13 +1,14 @@
 // The voice room's mini bar (web twin of Apple #3288's folded-bar room button): while this page is in a group's voice
 // room and that group's chat isn't the screen, a slim bar floats above the tab bar with the group's name, the mic
-// (Mute / Unmute; nothing for a listen-only pass), Back to room (opens the chat with the room showing) and Leave.
+// (Mute / Unmute icon; nothing for a listen-only pass), Open the voice room (the chat with the room showing) and Leave
+// (phone-down icon), as Apple GroupVoiceInRoomBar. Scrolled down, the folded tab bar carries VoiceFoldedMic.jsx instead.
 // Mounted once, app-wide (main.jsx). The room is joined as the person, so it leaves when another account signs in or
 // the app signs out (this bar unmounts with the signed-in app). Pure parts: net/voice-minimise.js.
 // Its circle (voice room plan §6) shows whoever is talking (speakerPick), else the group's picture; a speaker outside
 // your web gets the group's picture too (voiceFaceShown). The mic state is a badge on the circle.
 import { useEffect, useState } from "preact/hooks"
 import { currentRoom, leaveVoiceRoomUnlessAccount, onVoiceRoom, voiceRoomState } from "../net/groups-voice.js"
-import { askRoomOpen, miniBarLine, roomChatHash, voiceFaceShown } from "../net/voice-minimise.js"
+import { askRoomOpen, miniBarLine, miniBarStatus, roomChatHash, voiceFaceShown } from "../net/voice-minimise.js"
 import { lineFor, TalkingFaces, useTalkers } from "./VoiceTalkers.jsx"
 import { groupOnScreen } from "../net/group-notify.js"
 import { getProfile, onProfiles } from "../net/profiles.js"
@@ -63,6 +64,19 @@ function FadeFace({ src, fallback }) {
   return shown ? <img key={shown} class="group-voice-disc group-voice-fade" src={shown} alt="" /> : fallback
 }
 
+/** The bar's icons (Apple: mic.fill / mic.slash.fill, phone.down.fill). */
+export const MIC_PATH = "M9 2.5h6v10a3 3 0 0 1-6 0zM5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3.5"
+export const MIC_SLASH_PATH = "M3.5 3.5l17 17"
+export const PHONE_DOWN_PATH = "M2.6 13.7c5.2-4.6 13.6-4.6 18.8 0 .5.5.6 1.3.1 1.8l-1.8 1.8c-.4.4-1.1.5-1.6.1l-2.1-1.6c-.4-.3-.6-.8-.5-1.3l.3-1.6c-2.4-.8-5.2-.8-7.6 0l.3 1.6c.1.5-.1 1-.5 1.3l-2.1 1.6c-.5.4-1.2.3-1.6-.1l-1.8-1.8c-.5-.5-.4-1.3.1-1.8z"
+export const MicIcon = ({ off, size = 18 }) => (
+  <svg viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d={MIC_PATH} />{off && <path d={MIC_SLASH_PATH} />}
+  </svg>
+)
+export const PhoneDownIcon = ({ size = 16 }) => (
+  <svg viewBox="0 0 24 24" width={size} height={size} fill="currentColor" aria-hidden="true"><path d={PHONE_DOWN_PATH} /></svg>
+)
+
 const MicBadge = ({ mic, connecting }) => connecting ? null : (
   <span class={`group-voice-mini-badge ${mic === "unmute" ? "off" : mic ? "on" : "listen"}`} aria-hidden="true">
     <svg viewBox="0 0 16 16" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
@@ -99,7 +113,7 @@ export function GroupVoiceMiniBar({ ctx, account }) {
   const back = () => { askRoomOpen(line.key); location.hash = roomChatHash(room.ref) }
   return (
     <div class="group-voice-mini" role="region" aria-label={`Voice room of ${line.name}`}>
-      <button type="button" class="group-voice-mini-open" onClick={back} aria-label={`Back to the voice room of ${line.name}${talking ? `, ${talking}` : ""}`}>
+      <button type="button" class="group-voice-mini-open" onClick={back} aria-label={`Open the voice room, ${line.name}, ${talking ?? miniBarStatus(line)}`} title="Open the voice room">
         <span class={`group-voice-mini-face${line.mic === "unmute" ? " muted" : ""}${line.connecting ? " joining" : ""}`} aria-hidden="true">
           {line.connecting ? disc : <FadeFace src={face?.picture || ""} fallback={disc} />}
           <MicBadge mic={line.mic} connecting={line.connecting} />
@@ -107,12 +121,13 @@ export function GroupVoiceMiniBar({ ctx, account }) {
         {pick.shown && <TalkingFaces talkers={rest} shows={pk => voiceFaceShown(pk, trust)} size={22} />}
         <span class="group-voice-mini-text">
           <span class="group-voice-mini-name">{line.name}</span>
-          <span class={talking ? "small group-voice-talking" : "muted small"}>{line.connecting ? "Joining voice room…" : talking ?? (line.mic === "unmute" ? "Muted" : line.mic ? "Voice room" : "Listening")}</span>
+          <span class={talking ? "small group-voice-talking" : "muted small"}>{talking ?? miniBarStatus(line)}</span>
         </span>
       </button>
-      {line.mic && <button type="button" class={line.mic === "unmute" ? "small primary" : "small"} aria-pressed={line.mic === "unmute"}
-        onClick={() => currentRoom()?.setMuted(line.mic === "mute")}>{line.mic === "mute" ? "Mute" : "Unmute"}</button>}
-      <button type="button" class="small danger" aria-label="Leave the voice room" onClick={() => currentRoom()?.leave()}>Leave</button>
+      {line.mic && <button type="button" class={`group-voice-mini-icon mic${line.mic === "unmute" ? " off" : ""}`} aria-pressed={line.mic === "unmute"}
+        aria-label={line.mic === "mute" ? "Mute" : "Unmute"} title={line.mic === "mute" ? "Mute" : "Unmute"}
+        onClick={() => currentRoom()?.setMuted(line.mic === "mute")}><MicIcon off={line.mic === "unmute"} /></button>}
+      <button type="button" class="group-voice-mini-icon leave" aria-label="Leave the voice room" title="Leave the voice room" onClick={() => currentRoom()?.leave()}><PhoneDownIcon /></button>
     </div>
   )
 }
