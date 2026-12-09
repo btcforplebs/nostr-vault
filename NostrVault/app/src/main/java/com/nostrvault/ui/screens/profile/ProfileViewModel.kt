@@ -148,6 +148,7 @@ class ProfileViewModel @Inject constructor(
     val articles = extras.articles
     val tracks = extras.tracks
     val nostrTracks = extras.nostrTracks
+    val playlists = extras.playlists
     /** Wavlake and Nostr songs together, for whether the Music tab shows. */
     private val allSongs: kotlinx.coroutines.flow.StateFlow<List<Any>> =
         kotlinx.coroutines.flow.combine(tracks, nostrTracks) { a, b -> a + b }

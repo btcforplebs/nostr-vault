@@ -43,6 +43,10 @@ class ProfileExtrasLoader(
     val nostrTracks: StateFlow<List<com.nostrvault.service.audio.NostrTrack>> = _nostrTracks.asStateFlow()
     private var receivedSongs: List<com.nostrvault.service.audio.NostrTrack> = emptyList()
 
+    /** Their playlists/albums (kind 34139), newest version of each, for the Music tab's shelf (ProfileAlbums). */
+    private val _playlists = MutableStateFlow<List<com.nostrvault.service.audio.NostrPlaylist>>(emptyList())
+    val playlists: StateFlow<List<com.nostrvault.service.audio.NostrPlaylist>> = _playlists.asStateFlow()
+
     @Volatile private var loadedPubkey: String? = null
     private val jobs = mutableListOf<Job>()
 
@@ -59,7 +63,7 @@ class ProfileExtrasLoader(
         // A refresh of the same person keeps their tabs until new answers land.
         if (loadedPubkey != pubkey) {
             _articles.value = emptyList(); _tracks.value = emptyList()
-            _nostrTracks.value = emptyList(); receivedSongs = emptyList()
+            _nostrTracks.value = emptyList(); receivedSongs = emptyList(); _playlists.value = emptyList()
         }
         loadedPubkey = pubkey
         val token = ++loadToken
@@ -102,6 +106,9 @@ class ProfileExtrasLoader(
         receivedSongs = notes.mapNotNull { n ->
             com.nostrvault.service.audio.NostrTrack.parse(n.kind, n.id, n.pubkey, n.createdAt.time / 1000, n.tags)
         }
+        _playlists.value = com.nostrvault.service.audio.NostrPlaylist.latest(notes.mapNotNull { n ->
+            com.nostrvault.service.audio.NostrPlaylist.parse(n.kind, n.id, n.pubkey, n.createdAt.time / 1000, n.tags, n.content)
+        })
         publishSongs()
     }
 
@@ -154,6 +161,8 @@ object ProfileExtras {
         """{"kinds":[$ARTICLE_KIND],"authors":["$pubkey"],"limit":100}""",
         // Songs they posted on Nostr (Audio plan B3).
         """{"kinds":[${com.nostrvault.service.audio.NostrTrack.KINDS.joinToString(",")}],"authors":["$pubkey"],"limit":200}""",
+        // Their albums/playlists (kind 34139), for the Music tab's shelf (Logen 2026-12-06, NV_PROFILE_MUSIC §4 B).
+        """{"kinds":[${com.nostrvault.service.audio.NostrPlaylist.KIND}],"authors":["$pubkey"],"limit":50}""",
     )
 
     /** The relays of [relays] not in [asked], trimmed, once each: an outbox known late reads only these. */

@@ -137,6 +137,7 @@ fun ProfileScreen(
     val articles by viewModel.articles.collectAsState()
     val tracks by viewModel.tracks.collectAsState()
     val nostrTracks by viewModel.nostrTracks.collectAsState()
+    val playlists by viewModel.playlists.collectAsState()
     // This screen already shows [pubkey]; tapping its own name must not open it again.
     val openOtherProfile: (String) -> Unit = remember(pubkey, onProfileClick) {
         { tapped -> if (tapped != pubkey) onProfileClick(tapped) }
@@ -445,6 +446,8 @@ fun ProfileScreen(
                         )
                     }
                 }
+                // Their albums or playlists (kind 34139), above their Nostr songs.
+                profileMusicShelf(ProfileAlbums.shelf(playlists, nostrTracks, viewModel.pubkey), musicActions.onShare)
                 // Songs they posted on Nostr (Audio plan B3).
                 if (nostrTracks.isNotEmpty() && tracks.isNotEmpty()) item(key = "nostr-songs-title") {
                     Box(Modifier.padding(horizontal = 16.dp)) { com.nostrvault.ui.screens.music.MusicSectionTitle("On Nostr") }

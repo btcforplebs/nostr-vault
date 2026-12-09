@@ -15,10 +15,19 @@ internal object ProfileTabSlots {
         val more: List<ProfileSection>,
     )
 
-    fun of(visible: List<ProfileSection>): Slots =
+    /**
+     * Someone with songs gets Music in the row's last icon slot, in front of Replies (Logen 2026-12-06, RESEARCH
+     * NV_PROFILE_MUSIC §4 A): Notes / Media / Music, then more. Without a Music tab the row is as before.
+     * Web: profile-tabs.js splitTabRow. iOS: ProfileSection.barKinds.
+     */
+    fun of(visible: List<ProfileSection>): Slots {
         // Four kinds fit as four tabs; a more tab would only hide the fourth.
-        if (visible.size <= PINNED + 1) Slots(visible, emptyList())
-        else Slots(visible.take(PINNED), visible.drop(PINNED))
+        if (visible.size <= PINNED + 1) return Slots(visible, emptyList())
+        if (ProfileSection.MUSIC !in visible) return Slots(visible.take(PINNED), visible.drop(PINNED))
+        val rest = visible - ProfileSection.MUSIC
+        val tabs = rest.take(PINNED - 1) + ProfileSection.MUSIC
+        return Slots(tabs, rest.drop(PINNED - 1))
+    }
 
     /** The kind the more tab stands for: the open kind when it is in the list, else none. */
     fun moreSelection(slots: Slots, selected: ProfileSection): ProfileSection? =
