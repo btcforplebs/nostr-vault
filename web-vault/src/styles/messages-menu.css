@@ -1,0 +1,14 @@
+/* Messages' top-left menu (components/MessagesTabs.jsx, Apple #3012): DM, each group, All groups, with the dock hold
+   menu's red dot (dock-menu.css); a muted group's bell-slash in grey. The list itself is feeds.css feed-mode-list. */
+.messages-menu { max-width: min(320px, calc(100vw - 2 * var(--gutter))); }
+.messages-menu .messages-menu-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.messages-menu-dot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--danger); }
+.messages-menu-muted { display: inline-flex; flex: none; color: var(--text-3); }
+.messages-menu-line { height: 1px; margin: 4px 8px; background: var(--hair); }
+/* The pill's dot is red too, as on the iPhone. */
+.messages-tabs .messages-tab-dot { background: var(--danger); }
+
+/* Search behind a magnifier at the top right (screens/MessagesSearchToggle.jsx): the field shows once tapped, with Cancel. */
+.dm-search-row { display: flex; align-items: center; gap: 8px; margin: 0 var(--gutter) 12px; }
+.dm-search-row .dm-search { flex: 1; margin: 0; }
+.dm-search-row .dm-search-cancel { flex: none; padding: 0 4px; border: 0; background: none; color: var(--accent-text); font: var(--t-sub); min-height: 40px; }

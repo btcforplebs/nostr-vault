@@ -23,7 +23,8 @@ import { conversations, extraRelays, ownDmRelays, needResync, RELAY_CACHE_MS, lo
 import { SkeletonList } from "../components/Loading.jsx"
 import { hiddenFromUnread, useDmTrust } from "../components/useDmTrust.js"
 import { searchChats } from "../net/dm-search.js"
-import { RequestsButton, MessagesSearch, searchName } from "./MessagesTools.jsx"
+import { RequestsButton, searchName } from "./MessagesTools.jsx"
+import { MessagesSearchBar, MessagesSearchButton } from "./MessagesSearchToggle.jsx"
 import { splitConversations } from "../net/dm-trust.js"
 
 // The people strip under "New message" is the composer's @mention picker; its styles come with it.
@@ -190,9 +191,10 @@ export function MessagesScreen({ ctx }) {
   const { inbox, requests } = splitConversations(conversations(messages, blocked), messages, me, trusted)
   const showRequests = isRequestsHash()
   const [query, setQuery] = useState("")
-  useEffect(() => setQuery(""), [showRequests]) // a search is for the list it was typed over
+  const [searching, setSearching] = useState(false) // the field behind the magnifier is out (Apple #3012)
+  useEffect(() => { setQuery(""); setSearching(false) }, [showRequests]) // a search is for the list it was typed over
   // A pick from the Messages tab's hold menu (DockTabMenu.jsx goTo) asks for the list whole.
-  useEffect(() => { const clear = () => setQuery(""); addEventListener("nv:messages-reset", clear); return () => removeEventListener("nv:messages-reset", clear) }, [])
+  useEffect(() => { const clear = () => { setQuery(""); setSearching(false) }; addEventListener("nv:messages-reset", clear); return () => removeEventListener("nv:messages-reset", clear) }, [])
   const all = showRequests ? requests : inbox
   const list = searchChats(all, messages, query, searchName)
   const inboxPeers = new Set(inbox.map(c => c.peer))
@@ -203,6 +205,7 @@ export function MessagesScreen({ ctx }) {
   const [tab, pickTab] = useMessagesTab()
   const unreadGroups = useLoudUnreadGroups(useGroups()) // muted groups leave the tab dot (group-mute.js)
   const groupsTab = !showRequests && tab === "groups"
+  const searchLabel = showRequests ? "Search requests" : "Search messages"
 
   useEffect(() => {
     const relays = uniq([...ctx.account.relays.read, ...DEFAULT_RELAYS, ...PROFILE_RELAYS])
@@ -225,6 +228,7 @@ export function MessagesScreen({ ctx }) {
         {showRequests ? <h2>Requests</h2> : <MessagesTabs tab={tab} onPick={pickTab} unread={{ direct: total > 0, groups: unreadGroups.size > 0 }} />}
         <span class="dm-head-actions">
           {!showRequests && !groupsTab && total > 0 && <button type="button" class="small" onClick={() => markRead(me, [...messages.values()].filter(m => inboxPeers.has(m.peer)))}>Mark all read</button>}
+          {!groupsTab && all.length > 0 && <MessagesSearchButton open={searching} onOpen={() => setSearching(true)} label={searchLabel} />}
           {!showRequests && !groupsTab && <RequestsButton />}
         </span>
       </header>
@@ -248,7 +252,7 @@ export function MessagesScreen({ ctx }) {
         </div>
       )}
       {err && <div class="status-line error">{err}</div>}
-      {all.length > 0 && <MessagesSearch value={query} onInput={setQuery} label={showRequests ? "Search requests" : "Search messages"} />}
+      {searching && all.length > 0 && <MessagesSearchBar value={query} onInput={setQuery} label={searchLabel} onClose={() => setSearching(false)} />}
       {showRequests && <p class="status-line muted small">From people outside your Web of Trust. Replying moves a conversation to Messages.</p>}
       {!loaded && !all.length ? <>
           {ctx.session.method === "nip46" && <p class="status-line">Your signer may ask you to approve.</p>}
