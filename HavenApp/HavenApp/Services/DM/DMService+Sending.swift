@@ -63,18 +63,20 @@ extension DMService {
     /// A locked photo (DMFile) as a NIP-17 kind 15 file message: `url` names the ciphertext, the key and nonce go
     /// in the sealed rumor's tags, and this device keeps it as its `#nv-dm=` link. `stamp` (from
     /// DMMultiAttach.nextStamp) puts it a second after the words or file before it, so a run sorts in order.
-    func sendDMFile(url: URL, encrypted: DMFile.Encrypted, mime: String, to recipientHexPubkey: String, at stamp: Int64? = nil,
+    /// `dim` ("WxH", MediaDim) goes in the rumor's dim tag so other clients size it before loading.
+    func sendDMFile(url: URL, encrypted: DMFile.Encrypted, mime: String, dim: String? = nil,
+                    to recipientHexPubkey: String, at stamp: Int64? = nil,
                     replyTo: String? = nil) async throws {
         let shown = DMFile.link(DMFile.Sealed(url: url, key: encrypted.key, nonce: encrypted.nonce, x: encrypted.x,
                                               ox: encrypted.ox, mime: mime))
         if DMRoom.isRoom(recipientHexPubkey) {
             try await sendRoomDM(content: url.absoluteString, room: recipientHexPubkey, rumorKind: 15,
-                                 fileTags: DMFile.tags(encrypted, mime: mime), shown: shown, rumorTimestamp: stamp,
+                                 fileTags: DMFile.tags(encrypted, mime: mime, dim: dim), shown: shown, rumorTimestamp: stamp,
                                  replyTo: replyTo)
             return
         }
         try await sendNIP17DM(content: url.absoluteString, to: recipientHexPubkey, rumorKind: 15,
-                              fileTags: DMFile.tags(encrypted, mime: mime), shown: shown,
+                              fileTags: DMFile.tags(encrypted, mime: mime, dim: dim), shown: shown,
                               rumorTimestamp: stamp, replyTo: replyTo)
     }
 
