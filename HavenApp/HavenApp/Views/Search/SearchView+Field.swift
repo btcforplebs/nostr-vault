@@ -16,9 +16,13 @@ extension SearchView {
             globalSnapshot = nil
             globalFinished = true
             nostrService.cancelGlobalSearch()
+            instantTask?.cancel()
+            instantAnswer = nil
             refreshDiscovery(force: true)
             return
         }
+        // What this device already holds shows now; the stream follows the pause.
+        runInstantSearch(query)
         searchDebounceTask = Task {
             try? await Task.sleep(nanoseconds: 300_000_000)
             guard !Task.isCancelled else { return }

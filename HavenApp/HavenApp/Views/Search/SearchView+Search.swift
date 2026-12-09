@@ -82,6 +82,9 @@ extension SearchView {
         globalSnapshot = nil
         globalFinished = true
         nostrService.cancelGlobalSearch()
+        instantTask?.cancel()
+        instantAnswer = nil
+        liveQuery = ""
     }
 
     func performSearch(query: String) {
@@ -142,20 +145,25 @@ extension SearchView {
 
         // Global search: this device's store, the Mac relay and the NIP-50
         // search relays at once, streamed as each answers.
-        isSearching = true
+        // The instant pass's matches stay on screen; the spinner is only for
+        // a query nothing in memory matched.
+        isSearching = searchResults.isEmpty || instantAnswer?.query != trimmed
         globalFinished = false
         let requestedQuery = trimmed
+        liveQuery = trimmed
         globalSearchLifetime.session = nostrService.startGlobalSearch(query: trimmed,
                                        deviceRelay: feedService.localRelayURL,
                                        follows: feedService.followedPubkeys) { snapshot in
             // Ignore stale updates (user changed query).
             guard self.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines) == requestedQuery else { return }
+            // Instant matches from memory stay in while the sources answer.
+            let merged = self.mergedWithInstant(snapshot, query: requestedQuery)
             // Sources report status every 150 ms; re-rank only when the
             // results themselves changed.
-            let unchanged = self.globalSnapshot.map { Self.sameResults($0, snapshot) } ?? false
-            self.globalSnapshot = snapshot
+            let unchanged = self.globalSnapshot.map { Self.sameResults($0, merged) } ?? false
+            self.globalSnapshot = merged
             if !unchanged {
-                self.searchResults = self.filteredResults(from: snapshot, query: trimmedQuery)
+                self.searchResults = self.filteredResults(from: merged, query: trimmedQuery)
             }
             self.openOutsideForTheOnlyExactMatch(query: requestedQuery)
             self.globalSources = snapshot.sources
