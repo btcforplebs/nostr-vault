@@ -71,7 +71,6 @@ import androidx.media3.common.VideoSize
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import coil.compose.AsyncImage
-import com.nostrvault.data.model.ClassicVine
 import com.nostrvault.data.model.FeedNote
 import com.nostrvault.data.model.FeedProfile
 import com.nostrvault.data.model.Reel
@@ -593,26 +592,18 @@ private fun ReelDetails(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false),
             )
-            Text(
-                // A Vine's date is its 2013-17 original: the year says it best.
-                text = "· " + (reel.classic?.year?.toString() ?: formatTimestamp(reel.createdAt)),
+            // A classic vine's year goes on its own byline below (ReelsClassicDetails), as on Apple.
+            if (reel.classic == null) Text(
+                text = "· " + formatTimestamp(reel.createdAt),
                 color = Color.White.copy(alpha = 0.75f),
                 fontSize = 13.sp,
                 maxLines = 1,
             )
         }
 
-        reel.classic?.loops?.let { loops ->
-            Text(
-                text = ClassicVine.loopsLabel(loops),
-                color = Color.White.copy(alpha = 0.85f),
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-            )
-        }
-
-        reel.title?.let { title ->
+        val classic = reel.classic
+        if (classic != null) ReelsClassicDetails(classic, reel.title)
+        else reel.title?.let { title ->
             Text(
                 text = title,
                 color = Color.White,

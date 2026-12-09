@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -91,21 +92,32 @@ internal fun ReelsClassicSearchBar(
                 modifier = Modifier.fillMaxWidth().focusRequester(focus),
             )
         }
-        IconButton(
+        // As Apple's ReelsClassicSearchBar: an X that only clears (shown with text), then "Close".
+        if (text.isNotEmpty()) IconButton(
             onClick = {
                 text = ""
                 onSearch("")
-                ReelsClassicSearchUi.open = false
-                focusManager.clearFocus()
+                focus.requestFocus()
             },
             modifier = Modifier.size(44.dp),
         ) {
             Icon(
                 imageVector = NostrVaultIcons.Dismiss,
                 contentDescription = "Clear search",
-                tint = Color.White.copy(alpha = 0.85f),
+                tint = Color.White.copy(alpha = 0.7f),
                 modifier = Modifier.size(18.dp),
             )
+        }
+        androidx.compose.material3.TextButton(
+            onClick = {
+                text = ""
+                onSearch("")
+                ReelsClassicSearchUi.open = false
+                focusManager.clearFocus()
+            },
+            modifier = Modifier.heightIn(min = 44.dp),
+        ) {
+            Text("Close", color = Color.White, fontSize = 14.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
         }
     }
 }
