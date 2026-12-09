@@ -9,6 +9,7 @@
 // ciphertext, checks its hash, and decrypts.
 
 import { readCapped } from "./blossom-uri.js"
+import { dimText, mediaSize } from "./media-dim.js"
 
 const HEX64 = /^[0-9a-f]{64}$/
 const NONCE = /^(?:[0-9a-f]{24}|[0-9a-f]{32})$/ // 12 bytes (ours, and GCM's usual) or 16 (some other NIP-17 apps)
@@ -145,9 +146,11 @@ export async function openFileLink(link, { fetchBytes = fetchCapped, onProgress,
 
 /** Encrypt a prepared photo (dm-photo.js preparePhoto) and upload the ciphertext. `upload(file)` -> { url, sha256 }
  *  must upload the bytes as they are (upload.js uploadPhoto with raw). -> the kind 15 message for sendMessage. */
-export async function encryptedPhoto(file, { upload }) {
+export async function encryptedPhoto(file, { upload, size = mediaSize }) {
+  // Its size as it shows (a video's after its rotation, Apple #3380), read from the plain file before it's sealed.
+  const dim = dimText(await size(file).catch(() => null))
   const enc = await encryptFile(new Uint8Array(await file.arrayBuffer()))
   const up = await upload(new File([enc.cipher], "dm-file", { type: "application/octet-stream" }))
   if (!up?.url || up.sha256 !== enc.x) throw new Error(`The ${/^video\//.test(file.type) ? "video" : "photo"} didn't upload, so nothing was sent.`)
-  return fileMessage(up.url, enc, { mime: file.type || "application/octet-stream" })
+  return fileMessage(up.url, enc, { mime: file.type || "application/octet-stream", dim })
 }

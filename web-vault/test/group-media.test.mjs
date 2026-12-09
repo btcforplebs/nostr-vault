@@ -43,7 +43,7 @@ const harness = (fail = new Set()) => {
 test("several photos and videos: each goes up, then ONE kind 9 with every link and an imeta each, in order", async () => {
   const h = harness()
   const photo = { name: "a", type: "image/jpeg", ext: ".jpg", w: 640, h: 480 }
-  const video = { name: "b", type: "video/mp4" } // the server's link has no extension
+  const video = { name: "b", type: "video/mp4", w: 1080, h: 1920 } // the server's link has no extension; a portrait clip, turned
   const hosted = { url: "https://blossom.example/" + H("c") + ".png", sha256: H("c"), mime: "image/png", size: 9, width: 10, height: 20 }
   const replyTo = { id: H("d"), from: H("e") }
   assert.equal(await sendGroupMedia({}, ref, " look ", [{ file: photo }, { file: video }, { hosted }], { ...h.opts, mentions: [H("f")], replyTo }), null)
@@ -53,7 +53,7 @@ test("several photos and videos: each goes up, then ONE kind 9 with every link a
   assert.equal(h.sent[0].text, `look\n${links.join("\n")}`)
   assert.deepEqual(h.sent[0].imeta, [
     ["imeta", `url ${links[0]}`, "m image/jpeg", `x ${H("1")}`, "dim 640x480", "size 100"],
-    ["imeta", `url ${links[1]}`, "m video/mp4", `x ${H("2")}`, "size 200"],
+    ["imeta", `url ${links[1]}`, "m video/mp4", `x ${H("2")}`, "dim 1080x1920", "size 200"],
     ["imeta", `url ${links[2]}`, "m image/png", `x ${H("c")}`, "dim 10x20", "size 9"],
   ])
   assert.deepEqual(h.sent[0].mentions, [H("f")])
