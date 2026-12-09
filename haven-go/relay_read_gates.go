@@ -48,8 +48,14 @@ func directLoopbackConn(ctx context.Context) bool {
 // ws://localhost and sends none of these. Same tests as the blob gate
 // (relayOwnApp), except a loopback Origin is allowed: the desktop web build
 // reads /feed from its own engine.
+//
+// Behind havend (behindProxy) viaProxy is skipped: havend's EngineProxy adds
+// X-Forwarded-Host and X-Forwarded-Proto to every request, the box's own
+// window included, and overwrites whatever the client sent. proxyAware has
+// already put the real client in RemoteAddr, and the Host and Origin tests
+// below still refuse a LAN browser or a rebinding page.
 func forwardedRequest(r *http.Request) bool {
-	if !relayFromThisMachine(r) || viaProxy(r) || !loopbackHost(r.Host) {
+	if !relayFromThisMachine(r) || (!behindProxy && viaProxy(r)) || !loopbackHost(r.Host) {
 		return true
 	}
 	if o := strings.TrimSpace(r.Header.Get("Origin")); o != "" && o != "null" {

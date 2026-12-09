@@ -40,7 +40,14 @@ func (o WithAutoAuth) ApplyRelayOption(r *Relay) {
 var autoAuthTimeout = 10 * time.Second
 
 type autoAuthState struct {
-	mu    sync.Mutex
+	mu  sync.Mutex
+	cur *autoAuthRound // the latest sign-in, nil before the first
+}
+
+// autoAuthRound is one sign-in. Its err belongs to it alone, so a caller
+// waiting on an old round still gets that round's result after a key change
+// has started a new one.
+type autoAuthRound struct {
 	done  chan struct{}
 	err   error  // written before done closes
 	epoch uint64 // autoAuthEpoch when this sign-in started
@@ -65,30 +72,24 @@ func (r *Relay) signInOnce(ctx context.Context) error {
 	st := &r.autoAuthState
 	epoch := autoAuthEpoch.Load()
 	st.mu.Lock()
-	if st.done != nil && !st.staleFailure(epoch) {
-		done := st.done
+	if rd := st.cur; rd != nil && !rd.staleFailure(epoch) {
 		st.mu.Unlock()
 		select {
-		case <-done:
-			st.mu.Lock()
-			err := st.err
-			st.mu.Unlock()
-			return err
+		case <-rd.done:
+			return rd.err // written before done closed
 		case <-ctx.Done():
 			return ctx.Err()
 		}
 	}
-	done := make(chan struct{})
-	st.done, st.err, st.epoch = done, nil, epoch
+	rd := &autoAuthRound{done: make(chan struct{}), epoch: epoch}
+	st.cur = rd
 	st.mu.Unlock()
 
 	actx, cancel := context.WithTimeout(r.connectionContext, autoAuthTimeout)
 	err := r.Auth(actx, func(ev *Event) error { return r.autoAuth.Sign(actx, r.URL, ev) })
 	cancel()
-	st.mu.Lock()
-	st.err = err
-	close(done)
-	st.mu.Unlock()
+	rd.err = err
+	close(rd.done)
 	if r.autoAuth.Done != nil {
 		r.autoAuth.Done(r.URL, err)
 	}
@@ -96,14 +97,14 @@ func (r *Relay) signInOnce(ctx context.Context) error {
 }
 
 // staleFailure: the sign-in ended in failure before the signing key last
-// changed. Called with mu held.
-func (st *autoAuthState) staleFailure(epoch uint64) bool {
-	if st.epoch == epoch {
+// changed.
+func (rd *autoAuthRound) staleFailure(epoch uint64) bool {
+	if rd.epoch == epoch {
 		return false
 	}
 	select {
-	case <-st.done:
-		return st.err != nil
+	case <-rd.done:
+		return rd.err != nil
 	default:
 		return false // still running: wait for it
 	}
