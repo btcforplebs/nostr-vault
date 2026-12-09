@@ -706,7 +706,7 @@ fn seed_identity(
 /// else (an error, no data, an older fork without the command) is no parent:
 /// the read is refused rather than sent into no route.
 fn has_tree_parent(data: Option<&serde_json::Value>) -> bool {
-    data.map_or(false, |d| d["is_root"] == false && d["depth"].as_u64().map_or(false, |n| n > 0))
+    data.is_some_and(|d| d["is_root"] == false && d["depth"].as_u64().is_some_and(|n| n > 0))
 }
 
 /// How long one peer read waits for the node. A busy node reads as no peers
@@ -1328,7 +1328,7 @@ mod tests {
     fn ingress_dials_own_devices_only() {
         let mac = Identity::generate().npub();
         let follow = Identity::generate().npub();
-        let own = own_devices::OwnDevices::parse(&[mac.clone()]).unwrap().unwrap();
+        let own = own_devices::OwnDevices::parse(std::slice::from_ref(&mac)).unwrap().unwrap();
         assert_eq!(ingress_route(None, false, &follow), IngressRoute::Dial, "an open node dials, as before");
         assert_eq!(ingress_route(Some(&own), true, &mac), IngressRoute::Dial);
         assert_eq!(ingress_route(Some(&own), true, &follow), IngressRoute::ViaMesh);
