@@ -160,7 +160,7 @@ extension FeedView {
                         }
 
                         if showsByPerson {
-                            byPersonFeedView
+                            byPersonFeedView(proxy)
                         } else if feedService.feedMode == .media {
                             mediaGridView
                         } else if feedService.feedMode == .articles {
@@ -352,6 +352,10 @@ extension FeedView {
                     }
                 }
                 .scrollDirectionTracking(feedService: feedService, isAtTop: $isAtTop)
+                // By person picked or left: the new list starts at the top,
+                // not at the old one's offset (no mode switch runs for it).
+                .onChange(of: byPersonOn) { _, _ in scrollByPerson(proxy, to: .top) }
+                .onAppear { ByPersonStore.start() }
                 .onChange(of: feedService.isLoadingFeed) { _, isLoading in
                     if !isLoading && feedService.shouldScrollToTopOnLoad {
                         // Always cleared, so a leftover never fires later; the

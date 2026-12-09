@@ -136,6 +136,8 @@ final class FeedDashboardStore: ObservableObject {
         case .live: LiveFeedService.shared.setScope(.following)
         default: break
         }
+        // Following from a tile means the timeline, not By person.
+        ByPersonStore.leave()
         if feed.feedMode != mode { feed.switchMode(mode) }
     }
 

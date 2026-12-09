@@ -213,9 +213,11 @@ extension MenuBarView {
                                     ForEach(FeedMode.menuModes, id: \.self) { mode in
                                         Button(action: {
                                             selectedTab = .feed
+                                            // Any pick here, Following included, leaves By person.
+                                            ByPersonStore.leave()
                                             feedService.switchMode(mode)
                                         }) {
-                                            if feedService.feedMode == mode {
+                                            if feedService.feedMode == mode && !(mode == .following && ByPersonStore.isOn) {
                                                 Label(mode.rawValue, systemImage: "checkmark")
                                             } else {
                                                 Text(mode.rawValue)

@@ -8,22 +8,30 @@ struct ByPersonView<Row: View>: View {
     /// Draws one post the way the main feed does (navigation, actions).
     let row: (FeedNote) -> Row
     let onProfile: (String) -> Void
+    /// False while something covers the view (a note pushed on top).
+    let onScreen: Bool
+    /// Scrolls the enclosing feed ScrollView.
+    let scrollTo: (ByPersonScroll) -> Void
 
     @ObservedObject private var store = ByPersonStore.shared
     @ObservedObject private var feedService = FeedService.shared
     @ObservedObject private var nostrService = NostrService.shared
     @ObservedObject private var configService = ConfigService.shared
 
-    init(onProfile: @escaping (String) -> Void, @ViewBuilder row: @escaping (FeedNote) -> Row) {
+    init(onScreen: Bool, onProfile: @escaping (String) -> Void,
+         scrollTo: @escaping (ByPersonScroll) -> Void,
+         @ViewBuilder row: @escaping (FeedNote) -> Row) {
+        self.onScreen = onScreen
         self.onProfile = onProfile
+        self.scrollTo = scrollTo
         self.row = row
     }
 
     private var notes: [FeedNote] { feedService.filteredNotes }
 
     private var rows: [ByPersonRow] {
-        ByPersonFeed.rows(notes: notes, follows: Set(feedService.followedPubkeys),
-                          me: configService.activeAccountHexPubkey, lastSeen: store.seen)
+        store.rowsMemo.rows(notes: notes, follows: feedService.followedPubkeys,
+                            me: configService.activeAccountHexPubkey, lastSeen: store.seen)
     }
 
     var body: some View {
@@ -33,12 +41,24 @@ struct ByPersonView<Row: View>: View {
                                   profile: nostrService.profiles[pubkey], row: row,
                                   onBack: { store.openPubkey = nil },
                                   onProfile: { onProfile(pubkey) },
-                                  onNotesChanged: { store.markSeen(pubkey, notes: notes) })
+                                  onNotesChanged: { markSeenIfShown(pubkey) })
             } else {
                 list
             }
         }
         .padding(.vertical, 8)
+        .onChange(of: store.openPubkey) { old, new in
+            scrollTo(ByPersonScroll.target(from: old, to: new))
+        }
+        // Back from a note pushed on top: what arrived meanwhile is now in view.
+        .onChange(of: onScreen) { _, shown in
+            if shown, let pubkey = store.openPubkey { markSeenIfShown(pubkey) }
+        }
+    }
+
+    private func markSeenIfShown(_ pubkey: String) {
+        guard ByPersonSeenGate.marksSeen(personOpen: store.openPubkey == pubkey, onScreen: onScreen) else { return }
+        store.markSeen(pubkey, notes: notes)
     }
 
     @ViewBuilder private var list: some View {
@@ -69,6 +89,7 @@ struct ByPersonView<Row: View>: View {
                         ByPersonRowView(row: item, profile: nostrService.profiles[item.pubkey])
                     }
                     .buttonStyle(.plain)
+                    .id(ByPersonScroll.anchorId(for: item.pubkey))
                     .onAppear { nostrService.fetchMissingProfiles(for: [item.pubkey]) }
                     Divider().padding(.leading, 76)
                 }
