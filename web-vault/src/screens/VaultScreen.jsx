@@ -288,7 +288,11 @@ export function useVault(ctx, root) {
 export function VaultScreen({ ctx, desk = false }) {
   const root = useRef()
   const { me, mode, filter, filters, f, fresh, pick, choose, searching, setSearching, status, loaded, items, followers, notes, trusted, unreadSince, refreshes, ready, shown, onMore, paging, older, reveal } = useVault(ctx, root)
-  const focus = useLineFocus(root, { mode, items, loaded, shown, pick, reveal, setSearching })
+  const focus = useLineFocus({ mode, items, loaded, shown, pick, reveal, setSearching, show: id => {
+    const el = [...(root.current?.querySelectorAll("[data-row-id]") ?? [])].find(e => e.dataset.rowId === id)
+    el?.scrollIntoView({ block: "center" })
+    return !!el
+  } })
   return (
     <main class="screen vault" ref={root}>
       <header class="screen-head vault-head">

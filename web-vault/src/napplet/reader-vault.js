@@ -3,7 +3,8 @@
 // mode's "new" dot, older pages from Haven, kept between visits) and hands the Reader the mode on screen: your notes,
 // articles and highlights as the signed events it draws as cards, the other lines as plain strings. A click hands back
 // a row's id; the shell opens what it kept. Media stays the Media napplet's page (the shell routes there).
-//   napplet:vault/state {}                -> { data } (vaultAnswer)
+//   napplet:vault/state {}                -> { data } (vaultAnswer); `lit`: the line a notification click landed on,
+//                                            for the Reader to scroll to and outline (screens/useVaultLineFocus.js)
 //   napplet:vault/mode { mode } / vault/filter { id } / vault/more {} / vault/open { id } / vault/dashboard {}
 //   napplet:vault/find { text, now? }     -> the Vault's search (step 8b, VaultSearch.jsx useVaultSearch: this browser's
 //                                            relay only); its results come in vault/state as `search`, opened by id
@@ -82,7 +83,7 @@ export function vaultAnswer(v, h) {
     out = rows.map(r => {
       const href = h.hrefOf(r); if (href) routes.set(r.id, href)
       const words = ["reply", "mention", "quote", "article", "highlight"].includes(r.kind)
-      return { id: r.id, who: h.whoOf(r.actors, pk => nameOf(h.profileOf(pk))), verb: h.verbOf(r), at: r.created_at, unread: r.created_at > v.unreadSince,
+      return { id: r.id, who: h.whoOf(r.actors, pk => nameOf(h.profileOf(pk))), verb: h.verbOf(r), at: r.created_at, unread: r.created_at > v.unreadSince && !v.landed?.has(r.id),
         faces: r.actors.slice(0, 6).map(face), text: words ? String(r.preview ?? "").slice(0, 2000) : "", about: !words && r.preview ? cut(String(r.preview)) : "",
         thumbs: v.trusted(r.imagesBy) ? (r.images ?? []).map(https).filter(Boolean).slice(0, 4) : [], open: !!href }
     })
@@ -105,6 +106,7 @@ export function vaultAnswer(v, h) {
     routes,
     data: {
       mode: v.mode, filter: v.filter, kind, rows: out, total: v.items.length,
+      lit: v.mode === "activity" && typeof v.lit === "string" && rows.some(r => r.id === v.lit) ? v.lit : "",
       modes: MODES.map(m => ({ id: m.id, title: m.title, fresh: v.fresh.has(m.id) })),
       filters: filters.map(x => ({ id: x.id, title: x.title, on: x.id === v.filter })), clearable: CLEARABLE.has(v.mode) && !!v.filter, allTitle: ALL_TITLE[v.mode] ?? "All",
       status: String(v.status ?? ""), loaded: !!v.loaded, ready: !!v.ready, busy: !!v.paging,

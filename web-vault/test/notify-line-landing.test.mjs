@@ -4,7 +4,9 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { showNotice, listenNoticeClicks, lineLanding, lineFocus, LINE_WAIT_MS } from "../src/net/notify-show.js"
-import { lineNotice, noticesFor } from "../src/net/notify-watch.js"
+import { lineNotice, noticesFor, lineHref } from "../src/net/notify-watch.js"
+import { vaultAnswer } from "../src/napplet/reader-vault.js"
+import { withParam, deskRedirect } from "../src/desktop/routes.js"
 import { activityRows } from "../src/net/vault-lists.js"
 import { setDeskLayout } from "../src/napplet/flag.js"
 
@@ -86,20 +88,42 @@ test("the shown notification carries the line, through the worker and from the p
   globalThis.location = loc
 })
 
-test("the desktop layout (the Reader draws its Vault list) keeps the old landing", async () => {
-  const loc = globalThis.location
-  globalThis.location = { hash: "#/feed" }
+test("the desktop layout lands on the line too: the notice carries it, and the Reader is told which line", async () => {
   setDeskLayout(true, true)
   try {
     const { sw, shown } = fakeWorker()
     await showNotice(n, { sw, N: function () {} })
-    assert.deepEqual(shown[0].data, { href: n.href })
-    // One shown while the window was narrow, clicked after it was widened.
-    const stop = listenNoticeClicks(sw)
-    sw.emit({ type: "nv-open", href: LAND })
-    assert.equal(globalThis.location.hash, n.href)
-    stop()
-  } finally { setDeskLayout(false); globalThis.location = loc }
+    assert.deepEqual(shown[0].data, { href: LAND })
+  } finally { setDeskLayout(false) }
+  const rows = activityRows([reply, like, like2, repost], ME, { mine })
+  const h = { profileOf: () => null, verbOf: () => "did", whoOf: () => "Ann", hrefOf: lineHref, formatSats: String, now: 999 }
+  const v = { mode: "activity", filter: "", items: rows, shown: 2, trusted: () => false, unreadSince: 0, fresh: new Set(), notes: new Map(), me: ME }
+  const idle = vaultAnswer(v, h).data
+  assert.equal(idle.lit, ""); assert.ok(idle.rows.every(r => r.unread))
+  const hit = rows[1].id
+  const d = vaultAnswer({ ...v, lit: hit, landed: new Set([hit]) }, h).data
+  assert.equal(d.lit, hit)
+  assert.deepEqual(d.rows.map(r => r.unread), [true, false], "only the landed line loses its dot")
+  // Not among the rows drawn, or another page: nothing for the Reader to look for.
+  assert.equal(vaultAnswer({ ...v, lit: rows[2].id }, h).data.lit, "")
+  assert.equal(vaultAnswer({ ...v, mode: "likes", items: [], lit: hit }, h).data.lit, "")
+})
+
+test("the Reader's Vault source runs the same landing, and the Reader scrolls to the line and outlines it", () => {
+  const read = f => readFileSync(new URL(`../${f}`, import.meta.url), "utf8")
+  const src = read("src/napplet/ReaderVaultSource.jsx")
+  assert.match(src, /const focus = useLineFocus\(\{ \.\.\.v, /)
+  assert.match(src, /pipe\.put\(\{ \.\.\.v, lit: focus\.lit, landed: focus\.landed, /)
+  assert.match(src, /\}, \[focus\.lit, /, "a landing is a change the Reader hears of")
+  const html = read("napplets/reader/index.html")
+  assert.match(html, /a\.dataset\.line = r\.id/)
+  assert.match(html, /hit\.classList\.add\("landed"\); if \(d\.lit !== vlit\) hit\.scrollIntoView\(\{ block: "center" \}\)/)
+  assert.match(html, /article\.landed \{ outline: 2px solid var\(--accent\)/)
+  // The list a note opens beside doesn't keep the line: opening one must not land again.
+  assert.match(read("main.jsx"), /lastList = \["sheet", "line", "then"\]\.reduce\(\(h, k\) => withParam\(h, k, null\), location\.hash\)/)
+  assert.equal(["sheet", "line", "then"].reduce((h, k) => withParam(h, k, null), LAND), "#/vault/activity")
+  assert.equal(deskRedirect(`#/thread/${NOTE}`, "#/vault/activity"), `#/vault/activity?note=${NOTE}`)
+  assert.equal(deskRedirect(LAND, "#/feed"), null, "the landing address is the Vault list's own on a wide window")
 })
 
 test("the worker's click message opens the line's address in the page", () => {
@@ -129,7 +153,7 @@ test("sw.js: the line's address reaches an open tab whole, and opens the app the
 
 test("VaultScreen: the landing is read, searched for LINE_WAIT_MS, outlined, and the row alone loses its dot", () => {
   const src = ["VaultScreen.jsx", "useVaultLineFocus.js"].map(f => readFileSync(new URL(`../src/screens/${f}`, import.meta.url), "utf8")).join("\n")
-  assert.match(src, /const focus = useLineFocus\(root, \{/)
+  assert.match(src, /const focus = useLineFocus\(\{ mode, items, loaded, shown, pick, reveal, setSearching, show: id => \{/)
   assert.match(src, /lineFocus\(location\.hash\)/)
   assert.match(src, /setTimeout\(\(\) => \{ setWant\(null\); openHref\(want\.then\) \}, LINE_WAIT_MS\)/)
   assert.match(src, /unread=\{r\.created_at > unreadSince && !focus\.landed\.has\(r\.id\)\} lit=\{r\.id === focus\.lit\}/)

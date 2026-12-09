@@ -111,7 +111,8 @@ function settle(mode) {
   const fix = mode === "phone" ? phoneRedirect(location.hash) : deskRedirect(location.hash, lastList)
   if (fix) history.replaceState(history.state, "", fix)
   // The dashboard sheet (?sheet=dashboard) is over the list, not part of it: a note opened later doesn't reopen it.
-  if (mode !== "phone" && isListHash(location.hash)) lastList = withParam(location.hash, "sheet", null)
+  // Nor is a notification click's line (?line=&then=, net/notify-show.js lineLanding): it is landed on once.
+  if (mode !== "phone" && isListHash(location.hash)) lastList = ["sheet", "line", "then"].reduce((h, k) => withParam(h, k, null), location.hash)
   return routeOf()
 }
 function useDeskMode() {
