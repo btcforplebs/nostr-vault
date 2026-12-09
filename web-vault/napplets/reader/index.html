@@ -26,6 +26,8 @@
   #picker button { text-align: left; border: 0; background: none; border-radius: 10px; }
   #picker button.on { color: var(--accent); background: var(--s2); }
   #picker form { display: flex; gap: 6px; padding: 4px 2px 2px; }
+  .rbar { padding: 8px 14px; border-bottom: 1px solid var(--hair); }
+  .rbar button { min-height: 32px; padding: 0 12px; border-radius: 999px; font-size: 13px; }
   #picker input { flex: 1; min-width: 0; font: inherit; color: var(--text); background: var(--s2); border: 1px solid var(--hair); border-radius: 999px; padding: 0 12px; min-height: 36px; }
   #fresh { position: sticky; top: 60px; z-index: 3; display: block; margin: 8px auto 0; }
   #fresh[hidden], [hidden] { display: none !important; }
@@ -275,7 +277,7 @@ function inlineMarks(text) {
 // What the feed shows: notes, reposts, and articles, highlights and polls (their cards are worked out by the shell).
 const FEED_KINDS = [1, 6, 30023, 9802, 1068], CARD_KINDS = [30023, 9802, 1068]
 // The feeds the title's picker offers (the classic picker's that fit the napplet rule: every read stays inside your web).
-const FEED_MODES = [["following", "Following"], ["global", "Global"], ["media", "Media"], ["articles", "Articles"], ["polls", "Polls"]]
+const FEED_MODES = [["following", "Following"], ["global", "Global"], ["media", "Media"], ["relays", "Relays"], ["articles", "Articles"], ["polls", "Polls"]]
 const TRUSTED_CAP = 500 // the classic Global's first filter names this many of your web (readers/trust.js)
 /** A feed page's filters. Following and Media: you and your follows. Global, Articles, Polls: as the classic Global asks,
  *  once naming your web's people (`web`, from the shell) so strangers can't crowd them out, once open; the shell keeps
@@ -756,6 +758,7 @@ function stopLive() { live?.close?.(); live = null; pending = []; $("fresh").hid
 async function render() {
   $("back").hidden = !stack.length
   $("pick").hidden = view.kind !== "feed"; closePicker()
+  const ron = view.kind === "feed" && mode === "relays"; if (ron !== rshown) { rshown = ron; rask("shown", { on: ron }) }
   $("sbar").hidden = view.kind !== "search"
   if (view.kind === "vault") { vsearching = false; vsec = "all"; if (vinput) vinput.value = ""; vadopt = true } // the shell's search, if kept, comes back
   $("vbar").hidden = true
@@ -786,7 +789,8 @@ async function showTag(tag) {
 async function showFeed() {
   $("title").textContent = FEED_MODES.find(m => m[0] === mode)?.[1] ?? "Following"
   if (!follows.length) follows = await n.identity.getFollows().catch(() => [])
-  if (mode !== "following" && mode !== "media" && web === null) web = await n.intent?.invoke("napplet:web/people", { payload: {} }).then(r => (r?.ok ? r.data?.people ?? [] : [])).catch(() => []) ?? []
+  if (mode === "relays") { rstate = await rask("state"); if (mode !== "relays" || view.kind !== "feed") return; if (rstate && !rstate.relays.length && !rasked) { rasked = true; rask("pick") } }
+  else if (mode !== "following" && mode !== "media" && web === null) web = await n.intent?.invoke("napplet:web/people", { payload: {} }).then(r => (r?.ok ? r.data?.people ?? [] : [])).catch(() => []) ?? []
   const held = feeds.get(mode)
   if (held) { notes = held.notes; done = held.done }
   else { const at = mode; const got = await page(); if (mode !== at || view.kind !== "feed") return; notes = mergeNotes([], got); done = false; keep() }
@@ -798,16 +802,30 @@ async function showFeed() {
   live.on("event", r => { const ev = r.event; if (!ev || !feedKeeps(mode, ev) || notes.some(x => x.id === ev.id) || pending.some(x => x.id === ev.id)) return; if (ev.pubkey === me) { notes = mergeNotes([ev], notes); keep(); drawFeed() } else { pending.push(ev); $("fresh").hidden = false; $("fresh").textContent = `${pending.length} new` } })
 }
 const keep = () => feeds.set(mode, { notes, done })
+// The Relays feed (the phone layout's, #3304): the one feed not read through the outbox. The shell reads exactly the
+// relays picked on this browser, web-of-trust gated, and hands back the signed events (napplet:relays/page); the chip
+// over the list opens the shell's relay picker (relays/pick), and a new set comes as inc nv.relays.changed. While it
+// shows (relays/shown), a new post goes only to those relays.
+const rask = (what, payload = {}) => (n.intent?.invoke(`napplet:relays/${what}`, { payload }) ?? Promise.resolve(null)).then(r => (r?.ok ? (r.data ?? true) : null)).catch(() => null)
+let rstate = null, rwhy = "", rasked = false, rshown = false
+function relaysChip() {
+  const bar = el("div", "rbar"), b = el("button", "", rstate?.label || "Choose relays"); b.type = "button"; b.setAttribute("aria-haspopup", "dialog")
+  b.title = (rstate?.relays ?? []).map(r => r.url).join("\n") || "Choose relays"; b.setAttribute("aria-label", rstate?.label ? `Reading from ${rstate.label}. Change relays` : "Choose relays")
+  b.onclick = () => rask("pick"); bar.append(b); return bar
+}
 async function page(until) {
+  if (mode === "relays") { const got = await rask("page", until ? { until } : {}); rwhy = got?.why ?? ""; return Array.isArray(got?.events) ? got.events.filter(ev => HEX.test(ev?.id ?? "")) : [] }
   const fs = feedFilters(mode, { me, follows, web: web ?? [], until, limit: PAGE })
   return fs.length ? (await q(fs)).filter(ev => feedKeeps(mode, ev)) : []
 }
 function drawFeed() {
-  const list = $("list"); list.replaceChildren(...notes.map(ev => card(ev)))
+  const list = $("list"); list.replaceChildren(...(mode === "relays" ? [relaysChip()] : []), ...notes.map(ev => card(ev)))
   list.setAttribute("aria-busy", "false")
   $("foot").replaceChildren()
   if (!notes.length) {
-    $("foot").textContent = !follows.length ? "Follow people to fill this feed."
+    $("foot").textContent = mode === "relays" ? (!rstate?.relays.length ? "Pick relays to read: use Choose relays above."
+        : rwhy === "no-web" ? "The Relays feed shows people in your web of trust. Follow people to build it." : "No notes from your web of trust on these relays yet.")
+      : !follows.length ? "Follow people to fill this feed."
       : mode === "following" ? "No notes yet." : mode === "media" ? "No pictures or videos from the people you follow yet."
       : !web?.length ? "Your web is still loading. Try again in a moment." : `No ${mode === "articles" ? "articles" : mode === "polls" ? "polls" : "notes"} from your web yet.`
     return
@@ -1340,6 +1358,7 @@ async function start() {
   n.inc?.on?.("nv.note.open", e => markOpen(e?.payload?.id))
   // Your profile saved, or its follower count came in: the header again, the tab as it was.
   n.inc?.on?.("nv.vault.changed", () => { if (view.kind === "vault") showVault(true) })
+  n.inc?.on?.("nv.relays.changed", () => { feeds.delete("relays"); if (view.kind === "feed" && mode === "relays") render() })
   n.inc?.on?.("nv.search.changed", () => { if (view.kind === "search") showSearch(true) })
   n.inc?.on?.("nv.notifications.changed", () => { if (view.kind === "notifications") showNotifs(true) })
   n.inc?.on?.("nv.bookmarks.changed", () => { if (view.kind === "bookmarks") showBookmarks() })
