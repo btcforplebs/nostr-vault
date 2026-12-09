@@ -58,7 +58,11 @@ fun NotificationOverlay(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         PillLevel.entries.forEach { level ->
-            if (level == PillLevel.RESULT) postAction()
+            if (level == PillLevel.RESULT) {
+                postAction()
+                // After the post countdown, as iOS PillLaneStack.
+                SignerWaitPill()
+            }
             // Newest first within a level: the manager's list already is.
             notifications.filter { it.level == level }.forEach { notification ->
                 key(notification.id) {
