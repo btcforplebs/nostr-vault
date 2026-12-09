@@ -2,7 +2,9 @@ package com.nostrvault.ui.screens.groups
 
 import android.content.Context
 import android.net.Uri
+import com.nostrvault.fips.FipsHostGuard
 import com.nostrvault.service.BlossomService
+import com.nostrvault.service.ImageHttp
 import com.nostrvault.service.MediaPrivacy
 import com.nostrvault.service.media.MediaDim
 import com.nostrvault.ui.screens.BlossomMediaItem
@@ -17,7 +19,11 @@ import com.nostrvault.ui.screens.dm.stripGifInPlace
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import com.nostrvault.util.LocalHost
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import java.io.File
+import java.security.MessageDigest
 
 /**
  * Sends a group message with several photos and videos (group chat fixes, plan §4): each picked one
@@ -119,6 +125,72 @@ internal object GroupMediaSender {
         return host == "localhost" || host == "127.0.0.1" || host == "::1" || host == "[::1]"
     }
 
+    /**
+     * A link only you can open: this phone's relay, or a desktop Vault on your own network (a private,
+     * link-local or Tailscale address, `.local`, `.internal`, `.ts.net`) or the FIPS mesh (`.fips`).
+     * The picker prefers a desktop Vault's URL ([com.nostrvault.relay.HavenConfig.activeBlossomMirrors]
+     * puts them first), so without this a LAN link went into the group as it was (Tron G1, 2026-12-09).
+     * An address that can't be read counts as one only you can open: it is re-uploaded, never posted.
+     */
+    fun onlyYouCanOpen(url: String): Boolean {
+        if (isLoopback(url)) return true
+        val host = runCatching { java.net.URI(url).host }.getOrNull() ?: return true
+        return LocalHost.isLocal(host) || FipsHostGuard.isFipsHost(host) ||
+            com.nostrvault.relay.isPrivateNetworkURL(url)
+    }
+
+    /** Where a Vault item's bytes come from when it goes out. */
+    sealed interface Source {
+        /** On a server others can reach: its link, no upload. */
+        data object Link : Source
+        /** Only you can open its link, but the Vault on this phone has it. */
+        data class Copy(val file: File) : Source
+        /** Only on a desktop Vault you can reach from here: read from [url], checked against its hash. */
+        data class Fetch(val url: String) : Source
+    }
+
+    /** Where [item]'s bytes come from, or throws [DEVICE_ONLY] when this phone's copy is gone. */
+    fun source(item: BlossomMediaItem): Source {
+        if (!onlyYouCanOpen(item.displayUrl)) return Source.Link
+        item.localFile?.takeIf { it.exists() }?.let { return Source.Copy(it) }
+        if (isLoopback(item.displayUrl)) throw IllegalStateException(DEVICE_ONLY)
+        return Source.Fetch(item.displayUrl)
+    }
+
+    const val FETCH_FAILED = "Couldn't read that one from your desktop Vault. Check it's on, then try again."
+
+    /**
+     * Reads [url] into [dest] through the app's media client (the mesh for `.fips`, never DNS), and
+     * keeps it only when its SHA-256 is [sha256] (a 64-hex Blossom hash): what goes out is the blob
+     * that was picked. Throws [FETCH_FAILED] otherwise, with [dest] emptied.
+     */
+    fun fetchCopy(url: String, sha256: String, dest: File, client: OkHttpClient = ImageHttp.images) {
+        val ok = runCatching {
+            client.newCall(Request.Builder().url(url).get().build()).execute().use { response ->
+                val body = response.body
+                if (!response.isSuccessful || body == null) return@use false
+                val digest = MessageDigest.getInstance("SHA-256")
+                body.byteStream().use { input ->
+                    dest.outputStream().use { out ->
+                        val buf = ByteArray(64 * 1024)
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            digest.update(buf, 0, n)
+                            out.write(buf, 0, n)
+                        }
+                    }
+                }
+                val got = digest.digest().joinToString("") { "%02x".format(it) }
+                sha256.length == 64 && got.equals(sha256, ignoreCase = true)
+            }
+        }.getOrDefault(false)
+        if (!ok) {
+            dest.delete()
+            throw IllegalStateException(FETCH_FAILED)
+        }
+    }
+
     /** A Vault item on a server others can reach: its link with an extension, no upload. */
     fun hosted(item: BlossomMediaItem): Uploaded =
         Uploaded(blossomShareLink(item), hostedMime(item), item.sha256.takeIf { it.length == 64 }, item.size)
@@ -130,17 +202,22 @@ internal object GroupMediaSender {
     }
 
     /**
-     * Nobody else can reach this device's relay, so a blob only here goes to your media servers first.
+     * Nobody else can reach this device's relay or a desktop Vault on your network, so a blob only there
+     * goes to your media servers first (read from the desktop Vault when this phone has no copy).
      * The Vault keeps originals, so it goes as a copy with the location removed (and a GIF's extra
      * blocks dropped), the same as a picked photo: never the original as it is.
      */
     private suspend fun uploadHosted(context: Context, item: BlossomMediaItem, blossom: BlossomService): Uploaded = withContext(Dispatchers.IO) {
-        if (!isLoopback(item.displayUrl)) return@withContext hosted(item)
-        val file = item.localFile?.takeIf { it.exists() } ?: throw IllegalStateException(DEVICE_ONLY)
+        val source = source(item)
+        if (source is Source.Link) return@withContext hosted(item)
         val mime = hostedMime(item)
         val temp = File.createTempFile("vault_upload_", ".tmp", context.cacheDir)
         try {
-            file.inputStream().use { input -> temp.outputStream().use { input.copyTo(it) } }
+            when (source) {
+                is Source.Copy -> source.file.inputStream().use { input -> temp.outputStream().use { input.copyTo(it) } }
+                is Source.Fetch -> fetchCopy(source.url, item.sha256, temp)
+                Source.Link -> Unit
+            }
             if (!cleanForUpload(temp, mime)) throw IllegalStateException(MediaPrivacy.FAILURE_MESSAGE)
             val sha256 = blossom.computeSHA256(temp)
             val size = temp.length()

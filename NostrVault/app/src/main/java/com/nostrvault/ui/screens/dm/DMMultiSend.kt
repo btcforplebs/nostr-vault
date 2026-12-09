@@ -63,9 +63,10 @@ internal object DMMultiSend {
                         last = stamp
                         dmService.sendMessage(recipient, step.url, false, replyTo = reply)
                     }
-                    is DMVaultSend.Step.Lock, is DMVaultSend.Step.LockFile -> {
+                    is DMVaultSend.Step.Lock, is DMVaultSend.Step.LockFile, is DMVaultSend.Step.FetchLock -> {
                         val file = when (step) {
                             is DMVaultSend.Step.LockFile -> locked(context, Uri.fromFile(step.file), step.video, blossom)
+                            is DMVaultSend.Step.FetchLock -> fetchedLocked(context, step, blossom)
                             else -> (step as DMVaultSend.Step.Lock).uri.let { locked(context, it, DMLockedPhoto.isVideo(context, it), blossom) }
                         }
                         if (!stillOk()) return items.size - index
@@ -91,6 +92,18 @@ internal object DMMultiSend {
 
     private suspend fun locked(context: Context, uri: Uri, video: Boolean, blossom: BlossomService) =
         if (video) DMLockedVideo.prepare(context, uri, blossom) else DMLockedPhoto.prepare(context, uri, blossom)
+
+    /** A desktop Vault item: read from there into a temp copy, locked from it, the copy deleted after. */
+    private suspend fun fetchedLocked(context: Context, step: DMVaultSend.Step.FetchLock, blossom: BlossomService) =
+        withContext(Dispatchers.IO) {
+            val temp = File.createTempFile("dm_vault_fetch_", ".tmp", context.cacheDir)
+            try {
+                GroupMediaSender.fetchCopy(step.url, step.sha256, temp)
+                locked(context, Uri.fromFile(temp), step.video, blossom)
+            } finally {
+                temp.delete()
+            }
+        }
 
     /**
      * NIP-04 has no file message: the photo or video is uploaded as it is (a GIF keeps only its
