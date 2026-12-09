@@ -6,7 +6,7 @@ import AppKit
 #endif
 
 /// Long-press (right-click on the Mac) a chat bubble to react: the quick
-/// bar's emoji (the feed's tapback options), "More Emoji…" for the full
+/// bar's emoji (the feed's tapback options), "More emoji…" for the full
 /// picker (custom emoji and Make Genmoji included, `EmojiPickerView`),
 /// "Remove" for each reaction of yours on it, and Copy for its words, since
 /// the press now opens this menu.
@@ -56,7 +56,7 @@ struct MessageReactionMenu: ViewModifier {
                 .accessibilityLabel("React \(pick.content)")
             }
         }
-        Button { showingPicker = true } label: { Label("More Emoji…", systemImage: "face.smiling") }
+        Button { showingPicker = true } label: { Label("More emoji…", systemImage: "face.smiling") }
         if let onReply {
             Button(action: onReply) { Label("Reply", systemImage: "arrowshape.turn.up.left") }
         }
