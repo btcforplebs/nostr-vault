@@ -613,7 +613,7 @@ pub fn ingress(npub: &str) -> Result<String, i32> {
             // Checked on every ask: the parent can drop at any time (§5 of the
             // 2026-11-08 reach test). A direct peer (a nearby link) needs none.
             let tree = || control_request(&control, "show_tree", serde_json::json!({}));
-            if !nearby::is_direct_peer(&control, npub) && !has_tree_parent(tree().as_ref().ok().and_then(|d| d.as_ref())) {
+            if !nearby::is_direct_peer(&control, &peer.npub()) && !has_tree_parent(tree().as_ref().ok().and_then(|d| d.as_ref())) {
                 return Err(ERR_NO_TREE);
             }
             if let Err(e) = seed_identity(&control, npub) {

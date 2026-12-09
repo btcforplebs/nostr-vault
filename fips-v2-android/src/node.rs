@@ -98,6 +98,9 @@ pub(crate) fn spawn(identity: Identity, config: Config, name: &str) -> Result<Sp
                 }
             };
             rt.block_on(async move {
+                // BLE only when this engine's config carries a ble transport.
+                #[cfg(target_os = "android")]
+                let ble_wanted = !config.transports.ble.is_empty();
                 let mut node = match Node::with_identity(identity, config) {
                     Ok(n) => n,
                     Err(e) => {
@@ -107,8 +110,12 @@ pub(crate) fn spawn(identity: Identity, config: Config, name: &str) -> Result<Sp
                 };
                 let tun = node.enable_app_owned_tun();
                 // The app's Bluetooth radio, if any, goes into this engine's slot (nearby BLE lane).
+                // With BLE off there is no slot, and a slot left from an older engine is dropped:
+                // no bridge would accept an inbound channel that no transport drains.
                 #[cfg(target_os = "android")]
-                crate::nearby::ble_radio::arm(node.enable_app_owned_ble_radio());
+                let ble_slot = ble_wanted.then(|| node.enable_app_owned_ble_radio());
+                #[cfg(target_os = "android")]
+                crate::nearby::ble_radio::arm(ble_slot.clone());
                 let control = NodeControl {
                     inner: node.enable_embedded_control(),
                     rt: tokio::runtime::Handle::current(),
@@ -131,6 +138,11 @@ pub(crate) fn spawn(identity: Identity, config: Config, name: &str) -> Result<Sp
                 }
                 if let Err(e) = node.stop().await {
                     tracing::warn!("fips stop: {e}");
+                }
+                // The stopped engine's bridge goes too, so the app's radio has nothing to feed.
+                #[cfg(target_os = "android")]
+                if let Some(slot) = &ble_slot {
+                    crate::nearby::ble_radio::disarm(slot);
                 }
             });
         })?;
