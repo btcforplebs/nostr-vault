@@ -613,7 +613,7 @@ pub fn ingress(npub: &str) -> Result<String, i32> {
             // Checked on every ask: the parent can drop at any time (§5 of the
             // 2026-11-08 reach test). A direct peer (a nearby link) needs none.
             let tree = || control_request(&control, "show_tree", serde_json::json!({}));
-            if !nearby::is_direct_peer(&control, npub) && !has_tree_parent(tree().as_ref().ok().and_then(|d| d.as_ref())) {
+            if !nearby::is_direct_peer(&control, &peer.npub()) && !has_tree_parent(tree().as_ref().ok().and_then(|d| d.as_ref())) {
                 return Err(ERR_NO_TREE);
             }
             if let Err(e) = seed_identity(&control, npub) {
@@ -706,7 +706,7 @@ fn seed_identity(
 /// else (an error, no data, an older fork without the command) is no parent:
 /// the read is refused rather than sent into no route.
 fn has_tree_parent(data: Option<&serde_json::Value>) -> bool {
-    data.map_or(false, |d| d["is_root"] == false && d["depth"].as_u64().map_or(false, |n| n > 0))
+    data.is_some_and(|d| d["is_root"] == false && d["depth"].as_u64().is_some_and(|n| n > 0))
 }
 
 /// How long one peer read waits for the node. A busy node reads as no peers
@@ -1328,7 +1328,7 @@ mod tests {
     fn ingress_dials_own_devices_only() {
         let mac = Identity::generate().npub();
         let follow = Identity::generate().npub();
-        let own = own_devices::OwnDevices::parse(&[mac.clone()]).unwrap().unwrap();
+        let own = own_devices::OwnDevices::parse(std::slice::from_ref(&mac)).unwrap().unwrap();
         assert_eq!(ingress_route(None, false, &follow), IngressRoute::Dial, "an open node dials, as before");
         assert_eq!(ingress_route(Some(&own), true, &mac), IngressRoute::Dial);
         assert_eq!(ingress_route(Some(&own), true, &follow), IngressRoute::ViaMesh);

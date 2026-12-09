@@ -52,7 +52,7 @@ pub(crate) fn next_gen(generation: u32) -> u32 {
 const BLE_YAML: &str = "  ble:\n    adapter: \"ble0\"\n    auto_connect: true\n    max_connections: 7\n";
 
 #[cfg(target_os = "android")]
-pub(crate) use android::arm;
+pub(crate) use android::{arm, disarm};
 
 #[cfg(target_os = "android")]
 mod android {
@@ -214,11 +214,26 @@ mod android {
     }
 
     /// The node's radio slot, armed before `start` (`node.rs`). A radio the
-    /// app already installed goes into the new engine's slot at once.
-    pub(crate) fn arm(slot: Arc<BleRadioSlot>) {
+    /// app already installed goes into the new engine's slot at once. None
+    /// (BLE off for this engine) drops any older slot and bridge.
+    pub(crate) fn arm(slot: Option<Arc<BleRadioSlot>>) {
         let mut st = state();
-        st.slot = Some(slot);
+        if let Some(old) = st.slot.take() {
+            old.clear();
+        }
+        st.slot = slot;
         reinstall(&mut st);
+    }
+
+    /// Drop `slot`'s bridge once its engine has stopped. A newer engine's slot
+    /// (armed while this one was stopping) is left alone.
+    pub(crate) fn disarm(slot: &Arc<BleRadioSlot>) {
+        let mut st = state();
+        if st.slot.as_ref().is_some_and(|s| Arc::ptr_eq(s, slot)) {
+            slot.clear();
+            st.slot = None;
+            st.bridge = None;
+        }
     }
 
     /// The current bridge and its generation.
@@ -320,8 +335,15 @@ mod android {
         env: JNIEnv, _c: JClass, ch_id: jlong, data: JByteArray, len: jint,
     ) -> jboolean {
         let Some((b, ch_id)) = bridge_for(ch_id) else { return JNI_FALSE };
-        let Ok(mut bytes) = env.convert_byte_array(&data) else { return JNI_FALSE };
-        bytes.truncate(usize::try_from(len).unwrap_or(0));
+        // Only the `len` bytes read, not the app's whole buffer (capped at its size,
+        // so an out-of-range len can't leave a pending Java exception).
+        let Ok(cap) = env.get_array_length(&data) else { return JNI_FALSE };
+        let len = usize::try_from(len.clamp(0, cap)).unwrap_or(0);
+        let mut buf = vec![0i8; len];
+        if env.get_byte_array_region(&data, 0, &mut buf).is_err() {
+            return JNI_FALSE;
+        }
+        let bytes: Vec<u8> = buf.into_iter().map(|b| b as u8).collect();
         let ok = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| b.deliver_recv_blocking(ch_id, &bytes))).unwrap_or(false);
         if ok { JNI_TRUE } else { JNI_FALSE }
     }
