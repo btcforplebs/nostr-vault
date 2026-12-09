@@ -28,7 +28,9 @@ export async function sendDmBatch(steps, { send, lockFile, replyTo = null, clock
   const failed = []
   let last = -1 // the second the previous message was stamped in
   for (const [n, step] of steps.entries()) {
-    if (last >= 0) { const ms = (last + 1) * 1000 - clock(); if (ms > 0) await wait(ms) }
+    // A timer can wake a little before the second it was set for (by the wall clock, which created_at reads), so the
+    // clock is read again and the wait goes on until a new second has really begun: never two in one second.
+    if (last >= 0) for (let ms; (ms = (last + 1) * 1000 - clock()) > 0;) await wait(ms)
     last = Math.floor(clock() / 1000)
     const re = n === 0 ? { replyTo } : {}
     try {
