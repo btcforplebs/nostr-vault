@@ -41,3 +41,8 @@
 .feed-relays-chip:focus-visible { outline: 2px solid var(--accent-light); outline-offset: 2px; }
 .feed-relays-empty { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 40px 24px; text-align: center; color: var(--text-2); }
 .feed-relays-empty button { min-height: 44px; padding: 0 18px; }
+/* The Relays feed's empty states (RelaysEmpty.jsx; Apple RelaysFeedView.emptyState). */
+.relays-empty { display: grid; justify-items: center; gap: 6px; text-align: center; padding: 48px var(--gutter, 16px); }
+.relays-empty > svg { color: var(--muted, currentColor); opacity: .7; }
+.relays-empty p { margin: 0; max-width: 34ch; }
+.relays-empty-actions { display: flex; gap: 12px; margin-top: 8px; }
