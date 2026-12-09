@@ -5,7 +5,7 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { relaysState, relaysPage, relaysIntents, onFeedRoute, composeRelaysFor, RELAYS_PAGE, RELAYS_TOPIC } from "../src/napplet/reader-relays.js"
 import { fetchStrangerFeed } from "../src/net/feeds.js"
-import { composeHrefFor, composeRelays, MAX_RELAYS } from "../src/net/relays-feed.js"
+import { composeHrefFor, composeRelays, saveRelaysFeed, MAX_RELAYS } from "../src/net/relays-feed.js"
 import { READER_DTAG } from "../src/napplet/first-party-list.js"
 
 const hex = c => c.repeat(64)
@@ -73,7 +73,10 @@ test("a new post goes only to the picked relays while the Reader shows the Relay
   assert.equal(composeRelaysFor({ shown: true, hash: "#/messages", selected: [A] }), null, "the Reader is hidden behind another page")
   assert.equal(composeRelaysFor({ shown: true, hash: "#/feed", selected: [] }), null)
   // The address Compose is opened with carries them, and Compose reads them back (net/publish-only.js sends).
-  assert.deepEqual(composeRelays(composeHrefFor("note", composeRelaysFor({ shown: true, hash: "#/feed", selected: [A, B] }))), [A, B])
+  // Compose only sends to the ones this account picked (the same stored set the Reader reads, ReaderPane.jsx).
+  const m = new Map(), store = { getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), removeItem: k => m.delete(k) }
+  saveRelaysFeed(ME, { selected: [A, B] }, store)
+  assert.deepEqual(composeRelays(composeHrefFor("note", composeRelaysFor({ shown: true, hash: "#/feed", selected: [A, B] })), ME, store), [A, B])
   assert.equal(composeHrefFor("note", composeRelaysFor({ shown: false, hash: "#/feed", selected: [A] })), "#/compose")
 })
 

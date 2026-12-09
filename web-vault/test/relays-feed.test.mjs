@@ -4,7 +4,7 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { finalizeEvent, generateSecretKey, getPublicKey } from "nostr-tools/pure"
-import { MAX_RELAYS, relaysFeedUrl, cleanRelays, loadRelaysFeed, saveRelaysFeed, yourRelays, relaysLabel, composeHrefFor, composeRelays,
+import { MAX_RELAYS, relaysFeedUrl, cleanRelays, loadRelaysFeed, saveRelaysFeed, yourRelays, relaysLabel, composeHrefFor, composeRelays, addressRelays,
   setComposeRelays, composeRelaysNow, onComposeRelays, withRelays } from "../src/net/relays-feed.js"
 import { feedRelays, feedFilter, feedKey, trustScoped, liveFilters, liveKeeps, fetchStrangerFeed, FEED_ORDER } from "../src/net/feeds.js"
 import { composeType } from "../src/screens/compose/compose-types.js"
@@ -79,18 +79,55 @@ test("a page asks only the picked relays and keeps only your web's notes; no web
   assert.deepEqual(await fetchStrangerFeed(c, ["wss://mine.com"], { trust: null, query }), [])
 })
 
+test("W1: a crafted #/compose?relays= link can't pick where a note goes: only relays this account picked", () => {
+  const store = memStorage()
+  saveRelaysFeed(ME, { selected: ["wss://a.com", "wss://b.com"] }, store)
+  // Not picked at all: the post goes the usual way (null), never only to the link's relay.
+  assert.equal(composeRelays("#/compose?relays=wss://evil.example", ME, store), null)
+  // Mixed: only the picked ones survive, in the address's order.
+  assert.deepEqual(composeRelays("#/compose?relays=wss://evil.example,wss://b.com", ME, store), ["wss://b.com"])
+  // Another account's picks don't count, and no account means no relays-only send.
+  assert.equal(composeRelays("#/compose?relays=wss://a.com", OTHER, store), null)
+  assert.equal(composeRelays("#/compose?relays=wss://a.com", undefined, store), null)
+  assert.equal(composeRelays("#/compose?relays=wss://a.com", ME, memStorage()), null)
+  // Every sender passes the signed-in account.
+  assert.match(src("screens/ComposeScreen.jsx"), /composeRelays\(undefined, ctx\.session\.pubkey\)/)
+  assert.doesNotMatch(src("screens/compose/PollCompose.jsx"), /composeRelays\(\)/)
+  assert.match(src("screens/compose/PollCompose.jsx"), /const onlyTo = composeRelays\(undefined, ctx\.session\.pubkey\)/)
+})
+
+test("W2: a Relays-feed address must be a public host; this machine and .local only on purpose; no ?query", () => {
+  for (const bad of ["wss://192.168.1.5", "wss://10.0.0.2:7777", "wss://172.20.1.1", "wss://169.254.3.3", "wss://100.100.1.1",
+    "wss://[fd12::1]", "wss://[fe80::1]", "wss://[::ffff:192.168.1.1]", "wss://npub1abc.fips", "wss://abc.onion", "wss://nas.lan",
+    "wss://relay.example.com/?x=1", "wss://relay.example.com/nostr?token=abc", "relay.example.com?x"])
+    assert.equal(relaysFeedUrl(bad), null, bad)
+  assert.equal(relaysFeedUrl("wss://relay.example.com/nostr"), "wss://relay.example.com/nostr")
+  assert.equal(relaysFeedUrl("wss://[2606:4700::1]"), "wss://[2606:4700::1]")
+  // The deliberate exceptions: your own machine's relay and a box on your desk.
+  assert.equal(relaysFeedUrl("ws://127.0.0.1:4869"), "ws://127.0.0.1:4869")
+  assert.equal(relaysFeedUrl("wss://localhost:7788"), "wss://localhost:7788")
+  assert.equal(relaysFeedUrl("ws://[::1]:7788"), "ws://[::1]:7788")
+  assert.equal(relaysFeedUrl("wss://box.local"), "wss://box.local")
+  // A link naming LAN, mesh or Tor relays gets nothing through, picked or not.
+  const store = memStorage(); saveRelaysFeed(ME, { selected: ["wss://192.168.1.5", "wss://x.fips"] }, store)
+  assert.deepEqual(loadRelaysFeed(ME, store).selected, [])
+  assert.equal(composeRelays("#/compose?relays=wss://192.168.1.5,wss://x.fips,wss://x.onion", ME, store), null)
+})
+
 test("Compose's address carries the relays for a note and a poll only; Compose reads them back", () => {
   const r = ["wss://a.com", "wss://b.com"]
   assert.equal(composeHrefFor("note", r), "#/compose?relays=wss://a.com,wss://b.com")
   assert.equal(composeHrefFor("poll", r), "#/compose?type=poll&relays=wss://a.com,wss://b.com")
   assert.equal(composeHrefFor("article", r), "#/compose?type=article")
   assert.equal(composeHrefFor("note", null), "#/compose")
-  assert.deepEqual(composeRelays(composeHrefFor("poll", r)), r)
+  const store = memStorage(); saveRelaysFeed(ME, { selected: r }, store)
+  assert.deepEqual(composeRelays(composeHrefFor("poll", r), ME, store), r)
+  assert.deepEqual(addressRelays(composeHrefFor("poll", r)), r)
   assert.equal(composeType(composeHrefFor("poll", r)), "poll")
   assert.equal(composeType(composeHrefFor("note", r)), "note")
-  assert.equal(composeRelays("#/compose"), null)
-  assert.equal(composeRelays("#/compose?relays=junk,https://x.com"), null)
-  assert.equal(composeRelays("#/feed?relays=wss://a.com"), null)
+  assert.equal(composeRelays("#/compose", ME, store), null)
+  assert.equal(composeRelays("#/compose?relays=junk,https://x.com", ME, store), null)
+  assert.equal(composeRelays("#/feed?relays=wss://a.com", ME, store), null)
   const seen = []
   const off = onComposeRelays(u => seen.push(u))
   setComposeRelays(r); setComposeRelays(r); setComposeRelays(null)

@@ -2,6 +2,8 @@
 // the feed reads only from them, and a post started from that feed goes only to them. The picked set is kept on this
 // browser, per account, and never synced (Logen: per device). Read path: net/feeds.js (mode "relays"); write path:
 // net/publish-only.js and the composers.
+import { isPublicHost, normalizedHost } from "./public-relay.js"
+
 const KEY = "nv-relays-feed"
 /** Most relays the feed reads at once: a page's socket budget is small (pool.js), and ten is plenty to curate. */
 export const MAX_RELAYS = 10
@@ -12,6 +14,9 @@ const loopback = h => { h = h.replace(/^\[|\]$/g, "").toLowerCase(); return h ==
  * A typed or pasted relay address as kept, or null when it isn't one: "relay.example.com" gets wss://, the host is
  * lowercased, a trailing "/" and any #fragment go. wss:// always; plain ws:// only for this machine or a .local host
  * (a browser on https refuses ws:// to anywhere else, pool.js). No user:password in it, and a host with a dot in it.
+ * The host must be public (public-relay.js isPublicHost: no LAN or link-local IP, no ULA, no .fips/.onion/.lan…);
+ * this machine and a .local name are the two deliberate exceptions (your own relay, a box on your desk). No ?query:
+ * a relay address with one isn't the relay the picker showed (release check W2, 2026-12-09).
  */
 export function relaysFeedUrl(typed) {
   let s = String(typed ?? "").trim()
@@ -24,7 +29,10 @@ export function relaysFeedUrl(typed) {
   if (!u.hostname.includes(".") && !u.hostname.startsWith("[") && !loopback(u.hostname)) return null
   if (u.protocol === "ws:" && !loopback(u.hostname) && !u.hostname.toLowerCase().endsWith(".local")) return null
   if (u.protocol !== "wss:" && u.protocol !== "ws:") return null
-  return `${u.protocol}//${u.host.toLowerCase()}${u.pathname}`.replace(/\/+$/, "") + u.search
+  if (u.search) return null
+  const h = normalizedHost(u.hostname)
+  if (!loopback(h) && !h.endsWith(".local") && !isPublicHost(h)) return null
+  return `${u.protocol}//${u.host.toLowerCase()}${u.pathname}`.replace(/\/+$/, "")
 }
 
 /** Clean list: valid addresses, once each, in order, at most `max`. */
@@ -110,13 +118,26 @@ export function composeHrefFor(type = "note", urls = null) {
   return s ? `#/compose?${s}` : "#/compose"
 }
 
-/** The relays in Compose's address ("#/compose?relays=…"), cleaned, or null when it names none: then the post goes the
- *  usual way. */
-export function composeRelays(hash = globalThis.location?.hash ?? "") {
+/** The relays named in Compose's address ("#/compose?relays=…"), cleaned, or null. Only for carrying them through a
+ *  switch of kind (ComposeKinds): never send to these, a link can say anything. Sending uses composeRelays. */
+export function addressRelays(hash = globalThis.location?.hash ?? "") {
   if (!/^#\/?compose\?/.test(hash)) return null
   const q = new URLSearchParams(hash.slice(hash.indexOf("?") + 1))
   const urls = cleanRelays(String(q.get("relays") ?? "").split(","), MAX_RELAYS)
   return urls.length ? urls : null
+}
+
+/** Where a post from the Relays feed goes: the relays in Compose's address that this account has picked on this
+ *  browser (loadRelaysFeed(pubkey).selected), in the address's order. null when the address names none, no account is
+ *  given, or none of them is picked: then the post goes the usual way (vault + the user's relays). A crafted
+ *  "#/compose?relays=wss://evil" link can't send the user's next note only to someone else's relay (release check W1,
+ *  2026-12-09). */
+export function composeRelays(hash = globalThis.location?.hash ?? "", pubkey, storage = globalThis.localStorage) {
+  const urls = addressRelays(hash)
+  if (!urls || !pubkey) return null
+  const picked = new Set(loadRelaysFeed(pubkey, storage).selected)
+  const ok = urls.filter(u => picked.has(u))
+  return ok.length ? ok : null
 }
 
 /** A feed choice with the Relays feed's picked set on it (`relays`), read from this browser for `pubkey`. */
