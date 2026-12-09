@@ -18,6 +18,7 @@ const PRIVATE = [
   "wss://100.100.1.1", "wss://[fd00::1]", "wss://[fe80::1]", "wss://nas.local", "wss://nas.local.", "wss://box.lan",
   "wss://router.home.arpa", "wss://svc.internal", "wss://npub1abc.fips", "wss://npub1abc.fips.", "wss://x.onion",
   "wss://intranet", "wss://user:pw@relay.example.com",
+  "wss://[ff02::1]", "wss://[2002:c0a8:101::1]", "wss://198.18.0.1",
 ]
 
 test("public-relay: loopback, LAN, CGNAT, local and mesh names are refused however they are spelled", () => {

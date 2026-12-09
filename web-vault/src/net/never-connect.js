@@ -21,12 +21,26 @@ const parse = url => {
  *  link-local, CGNAT, .onion, .local, .fips or a one-word name; a trailing dot hides nothing). */
 export const isPublicRelay = url => isPublicRelayUrl(url)
 
+/** Whether a saved entry is enforced. Wider than isPublicRelay, which only gates adding a new entry: an entry saved
+ *  before the stricter policy (a .ts.net, CGNAT, .fips, .lan or .corp host) must stay blocked. Only what the vault
+ *  relay itself can be (plain ws://, one-word host, localhost, .local, .onion, loopback and home-network IPv4) is
+ *  never blocked, as before. */
+function enforced(url, p) {
+  if (isPublicRelay(url)) return true
+  const h = p.host.replace(/^\[|\]$/g, "").replace(/\.+$/, "")
+  if (p.scheme !== "wss:" || !h.includes(".")) return false
+  if (h === "localhost" || h.endsWith(".onion") || h.endsWith(".local")) return false
+  if (["127.", "10.", "192.168.", "0.", "169.254."].some(x => h.startsWith(x))) return false
+  const m = /^172\.(\d+)\./.exec(h)
+  return !(m && +m[1] >= 16 && +m[1] <= 31)
+}
+
 /** A matcher for `urls`: -> url => whether it is blocked. */
 export function blocklist(urls = []) {
   const keys = new Set(), authorities = new Set()
   for (const u of urls) {
     const p = parse(u)
-    if (!p || !isPublicRelay(u)) continue
+    if (!p || !enforced(u, p)) continue
     keys.add(p.key)
     if (!p.path) authorities.add(`${p.scheme}${p.authority}`)
   }
