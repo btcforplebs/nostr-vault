@@ -116,6 +116,8 @@
 .music-track-text { flex: 1; min-width: 0; display: grid; }
 .music-track-title { font: 600 15px/1.3 var(--font); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .music-track-text .small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A paywalled song plays a preview (Apple NostrTrackList "Preview" capsule). */
+.music-preview { display: inline-block; margin-right: 5px; padding: 0 5px; border-radius: 999px; font-size: 10px; font-weight: 700; background: color-mix(in srgb, currentColor 20%, transparent); }
 .music-page { padding-bottom: 8px; }
 .music-page .reader-bar { padding: 8px var(--gutter); }
 .music-hero { display: flex; gap: 16px; align-items: center; padding: 4px var(--gutter) 8px; }
