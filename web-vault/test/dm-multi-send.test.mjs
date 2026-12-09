@@ -40,6 +40,18 @@ test("sendDmBatch: one message each, a second apart, the reply on the first only
   assert.ok(waits.every(ms => ms > 0 && ms <= 1000))
 })
 
+test("sendDmBatch: a timer that wakes early (CI saw it) is waited out again, so no two share a second", async () => {
+  let t = 10_700 // ms
+  const at = [], waits = []
+  const send = async () => { at.push(Math.floor(t / 1000)); t += 5 }
+  // Each wait comes back 1 ms short of the second it was asked for, as a timer can by the wall clock.
+  const wait = async ms => { waits.push(ms); t += Math.max(1, ms - 1) }
+  await sendDmBatch(dmSendPlan("a", [vault, vault]), { send, lockFile: async () => ({}), clock: () => t, wait })
+  assert.deepEqual(at, [10, 11, 12], "each in a second of its own")
+  assert.ok(waits.length > 2, "the short waits were topped up")
+  assert.ok(waits.every(ms => ms > 0))
+})
+
 test("through dms.js sendMessage: words (kind 14), a locked photo (kind 15), a Vault link (kind 14), sorted in order", async () => {
   const A = generateSecretKey(), B = generateSecretKey(), pk = sk => getPublicKey(sk)
   const cryptoOf = sk => ({
