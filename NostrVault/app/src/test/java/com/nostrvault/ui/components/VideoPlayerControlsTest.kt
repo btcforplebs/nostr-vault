@@ -44,4 +44,14 @@ class VideoPlayerControlsTest {
         assertFalse(VideoPlayerControls.showsSpeedAndJumps(isLive = true))
         assertTrue(VideoPlayerControls.showsSpeedAndJumps(isLive = false))
     }
+
+    /** m:ss under an hour, h:mm:ss from an hour up (Logen: 70:00 must read 1:10:00). */
+    @Test fun clockSwitchesToHoursAtOneHour() {
+        assertEquals("0:00", VideoPlayerControls.clock(-5))
+        assertEquals("59:59", VideoPlayerControls.clock(3_599_000))
+        assertEquals("1:00:00", VideoPlayerControls.clock(3_600_000))
+        assertEquals("1:10:00", VideoPlayerControls.clock(4_200_000))
+        assertEquals("1:10:00", formatPlayerTime(4_200_000))
+        assertEquals("+1:10:00 / 1:10:05", VideoSwipeSeekRules.label(5_000, 4_205_000))
+    }
 }

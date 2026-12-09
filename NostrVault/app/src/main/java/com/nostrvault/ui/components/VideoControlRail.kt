@@ -276,8 +276,4 @@ internal fun ThinSeekBar(
     }
 }
 
-internal fun formatPlayerTime(ms: Long): String {
-    if (ms <= 0) return "0:00"
-    val totalSeconds = ms / 1000
-    return "%d:%02d".format(totalSeconds / 60, totalSeconds % 60)
-}
+internal fun formatPlayerTime(ms: Long): String = VideoPlayerControls.clock(ms)
