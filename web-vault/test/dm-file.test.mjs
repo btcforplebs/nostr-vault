@@ -81,6 +81,19 @@ test("encryptedPhoto uploads only the ciphertext, as raw bytes, and returns the 
   await assert.rejects(encryptedPhoto(file, { upload: async () => ({ url: URL_, sha256: "0".repeat(64) }) }), /didn't upload/)
 })
 
+test("encryptedPhoto tags the kind 15 with its size as it shows (a video's after rotation), and leaves dim out when unknown", async () => {
+  const upload = async f => ({ url: URL_, sha256: await sha(new Uint8Array(await f.arrayBuffer())) })
+  const video = new File([PLAIN], "a.mp4", { type: "video/mp4" })
+  const seen = []
+  const m = await encryptedPhoto(video, { upload, size: async f => { seen.push(f); return { width: 1080, height: 1920 } } })
+  assert.equal(seen[0], video, "measured from the plain file, not the ciphertext")
+  assert.deepEqual(m.tags.find(t => t[0] === "dim"), ["dim", "1080x1920"])
+  const none = await encryptedPhoto(video, { upload, size: async () => null })
+  assert.equal(none.tags.find(t => t[0] === "dim"), undefined)
+  const threw = await encryptedPhoto(video, { upload, size: async () => { throw new Error("no decoder") } })
+  assert.equal(threw.tags.find(t => t[0] === "dim"), undefined, "a size that can't be read never stops the send")
+})
+
 test("a kind 15 wrap opens as the photo for the other person, and an old kind 14 link still opens as text", async () => {
   const enc = await encryptFile(PLAIN)
   const m = fileMessage(URL_, enc, { mime: "image/jpeg" })

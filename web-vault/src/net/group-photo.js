@@ -6,6 +6,7 @@
 import { imetaTag, mediaServers, serverUrl, uploadPhoto } from "./upload.js"
 import { groupSendRefusal, sendGroupMessage } from "./groups.js"
 import { mediaType } from "./media.js"
+import { mediaSize } from "./media-dim.js"
 
 /** At most this many photos and videos in one message (Apple ChatAttachMenu: up to 10). */
 export const MAX_GROUP_MEDIA = 10
@@ -30,11 +31,6 @@ export function linkWithExtension(url, mime) {
   } catch { return url }
 }
 
-/** A drawable image's size, or null (the imeta leaves `dim` out then). */
-export async function imageSize(file) {
-  try { const b = await createImageBitmap(file); const out = { width: b.width, height: b.height }; b.close?.(); return out } catch { return null }
-}
-
 /** "Uploading 2 of 3…" while several go up (Apple DMMultiAttach.progress); "Uploading…" for one. */
 export const uploadStage = (index, count) => (count > 1 ? `Uploading ${index + 1} of ${count}…` : "Uploading…")
 
@@ -45,7 +41,7 @@ export const uploadStage = (index, count) => (count > 1 ? `Uploading ${index + 1
  * -> null when the message is on its way (its bubble shows "Sending…"), else why not.
  * `onStage(text | "")` follows the uploads. `upload`, `servers`, `size`, `send`, `refuse` are for tests.
  */
-export async function sendGroupMedia(ctx, ref, text, items, { mentions = [], replyTo = null, onStage = () => {}, upload = uploadPhoto, servers, size = imageSize, send = sendGroupMessage, refuse = groupSendRefusal } = {}) {
+export async function sendGroupMedia(ctx, ref, text, items, { mentions = [], replyTo = null, onStage = () => {}, upload = uploadPhoto, servers, size = mediaSize, send = sendGroupMessage, refuse = groupSendRefusal } = {}) {
   const no = refuse(ref)
   if (no) return no
   const list = (items ?? []).slice(0, MAX_GROUP_MEDIA)
@@ -65,7 +61,8 @@ export async function sendGroupMedia(ctx, ref, text, items, { mentions = [], rep
       }
       where ??= servers ?? await mediaServers(ctx)
       const up = await upload(item.file, { ctx, servers: where })
-      const dim = /^image\//.test(item.file?.type ?? "") ? await size(item.file) : null
+      // A video's too, turned the way it plays (Apple #3380); the prepared file, not the server's copy.
+      const dim = /^(image|video)\//.test(item.file?.type ?? "") ? await size(item.file) : null
       const url = linkWithExtension(up.url, up.mime)
       links.push(url); imeta.push(imetaTag({ ...up, url, ...(dim ?? {}) }))
     } catch (err) {
