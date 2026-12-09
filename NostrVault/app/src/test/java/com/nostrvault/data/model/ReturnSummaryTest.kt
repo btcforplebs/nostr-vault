@@ -11,6 +11,56 @@ class ReturnSummaryTest {
 
     // ── The pill's text ──
 
+    // Only messages point at Messages (Apple #3183, same 6 cases as ReturnSummaryTests).
+
+    @Test fun oneGroupOnlyOpensThatGroup() {
+        val s = ReturnSummary()
+        s.add("group_message", "m1", group = "Study")
+        s.add("group_message", "m2", group = "Study")
+        assertTrue(s.onlyMessages)
+        assertEquals("Study", s.onlyGroup)
+    }
+
+    @Test fun dmsOnlyPointAtMessagesButNoGroup() {
+        val s = ReturnSummary()
+        s.add("dm", "d1")
+        s.add("giftwrap", "d2")
+        assertTrue(s.onlyMessages)
+        assertNull(s.onlyGroup)
+    }
+
+    @Test fun aDmAndAGroupOpenTheInbox() {
+        val s = ReturnSummary()
+        s.add("giftwrap", "d1")
+        s.add("group_message", "m1", group = "Study")
+        assertTrue(s.onlyMessages)
+        assertNull(s.onlyGroup)
+    }
+
+    @Test fun twoGroupsOpenTheInbox() {
+        val s = ReturnSummary()
+        s.add("group_message", "m1", group = "Study")
+        s.add("group_message", "m2", group = "Gang")
+        assertTrue(s.onlyMessages)
+        assertNull(s.onlyGroup)
+    }
+
+    @Test fun anyMixStillPointsAtTheVault() {
+        for (other in listOf("mention", "zap", "reply", "reaction", "follow", "something")) {
+            val s = ReturnSummary()
+            s.add("dm", "d1")
+            s.add("group_message", "m1", group = "Study")
+            s.add(other, "x1")
+            assertFalse(other, s.onlyMessages)
+            assertNull(other, s.onlyGroup)
+        }
+    }
+
+    @Test fun nothingIsNotOnlyMessages() {
+        assertFalse(ReturnSummary().onlyMessages)
+        assertNull(ReturnSummary().onlyGroup)
+    }
+
     @Test fun countsByKindInLogensOrder() {
         val s = ReturnSummary()
         s.add("dm", "d1")

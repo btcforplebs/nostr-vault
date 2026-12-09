@@ -481,7 +481,7 @@ class LocalNotificationService @Inject constructor(
     private fun gatheredForReturn(banner: InAppBanner): Boolean {
         if (!appInForeground) return false
         val createdAt = NotificationNote.decode(banner.carried[NotificationNote.EVENT_EXTRA])?.createdAt?.times(1000)
-        return when (ReturnPillManager.gather(banner.type, banner.id, createdAt, group = banner.title.takeIf { banner.type == GroupMessageAlerts.TYPE })) {
+        return when (ReturnPillManager.gather(banner.type, banner.id, createdAt, group = banner.title.takeIf { banner.type == GroupMessageAlerts.TYPE }, groupTarget = banner.author.takeIf { banner.type == GroupMessageAlerts.TYPE })) {
             ReturnPillManager.Gathered.FIRST -> { playPillSound(banner); true }
             ReturnPillManager.Gathered.ADDED -> true
             ReturnPillManager.Gathered.NO -> false

@@ -71,6 +71,7 @@ import com.nostrvault.ui.theme.Ink
 import com.nostrvault.ui.theme.LocalNostrVaultColors
 import com.nostrvault.ui.theme.LocalOledMode
 import com.nostrvault.ui.theme.Motion
+import com.nostrvault.ui.notification.messagesAnchor
 import com.nostrvault.ui.notification.vaultAnchor
 import com.nostrvault.ui.theme.NostrVaultIcons
 import com.nostrvault.ui.theme.SecondaryGroupedBg
@@ -352,7 +353,11 @@ private fun ExpandedNavRow(
                     },
                     // The return pill's arrow points here.
                     modifier = Modifier.weight(1f).then(
-                        if (item.screen == Screen.Dashboard) Modifier.vaultAnchor() else Modifier,
+                        when (item.screen) {
+                            Screen.Dashboard -> Modifier.vaultAnchor()
+                            Screen.DMInbox -> Modifier.messagesAnchor()
+                            else -> Modifier
+                        },
                     ),
                 )
             }
