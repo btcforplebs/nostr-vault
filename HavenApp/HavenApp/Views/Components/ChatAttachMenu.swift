@@ -3,7 +3,7 @@ import PhotosUI
 
 /// The + button of a DM or group composer (group chat fixes, plan §4): one
 /// button for everything a message can carry. "Photos & videos" opens the
-/// system picker for several at once, in the order picked; "From your vault"
+/// system picker for several at once, in the order picked; "From your Vault"
 /// opens the Blossom grid to mark several already-hosted items; "Paste Photo"
 /// (iOS) takes a photo copied in another app. Everything lands on the tray
 /// above the box (`DMAttachmentRow`) and goes out with Send.
@@ -32,7 +32,7 @@ struct ChatAttachMenu: View {
                 Label("Photos & videos", systemImage: "photo.on.rectangle")
             }
             Button { showingVault = true } label: {
-                Label("From your vault", systemImage: "externaldrive")
+                Label("From your Vault", systemImage: "externaldrive")
             }
             #if os(iOS)
             if let onPaste {
