@@ -1,7 +1,7 @@
 // The tab bar's hold-and-slide menus on Feed, Messages, WoT and Vault (Logen 12-03), as on the iPhone's dock
 // (Models/DockTabMenus.swift, Shell/FeedHoldPicker.swift, Shell/VaultTabHoldItem.swift): press a tab and hold, or slide
 // up from it, and the tab's places open above it; slide onto one and let go to go there. A tap is still the tab.
-//   Feed: the picker's feeds in the reader's order (Edit Feeds), hidden ones left out.
+//   Feed: the starred feeds in the reader's order (More feeds), then a More feeds row that opens every feed.
 //   Messages: DM, then each joined group by name, a red dot on each with something unread.
 //   WoT: the globe menu's layers and each unlocked hop, then Search on top, past a line.
 //   Vault: the Vault pill's pages, Vault first.
@@ -19,6 +19,7 @@ import { ICONS as VAULT_ICONS } from "../screens/vault-ui.jsx"
 import { BOOKMARKS_PAGE, EMOJI_PAGE, NOTIFICATIONS_PAGE } from "../screens/VaultPagesMenu.jsx"
 import { wotLayerToOpen } from "../screens/wot-find.js"
 import { feedList, loadChoice, loadMenu, visibleFeeds } from "../net/feeds.js"
+import { MORE_FEEDS, MORE_FEEDS_HREF } from "../net/feed-stars.js"
 import { MODES, keptVault } from "../net/vault-lists.js"
 import { LAYERS } from "../net/wot-pure.js"
 import { HOP_LAYERS } from "../net/wot-hop-layers.js"
@@ -63,8 +64,13 @@ const VAULT_ICON_OF = { bookmarks: "bookmarks", emoji: "emoji", notifications: "
  *   vault: { vaultNow, vaultNews }
  */
 export function dockRows(tab, s = {}) {
-  if (tab === "feed")
-    return (s.feeds ?? []).map(f => ({ id: f.id, title: f.label, icon: FEED_ICON[f.id] ?? LIST_ICON, href: `#/feed?feed=${encodeURIComponent(f.id)}`, current: f.id === s.feedNow }))
+  if (tab === "feed") {
+    // The starred feeds (six at most, net/feed-stars.js), then More feeds, which opens every feed (it ran off the top).
+    const feeds = s.feeds ?? []
+    const rows = feeds.map(f => ({ id: f.id, title: f.label, icon: FEED_ICON[f.id] ?? LIST_ICON, href: `#/feed?feed=${encodeURIComponent(f.id)}`, current: f.id === s.feedNow }))
+    rows.push({ id: MORE_FEEDS_ID, title: MORE_FEEDS, icon: MORE_ICON, href: MORE_FEEDS_HREF, current: !!s.feedNow && !feeds.some(f => f.id === s.feedNow) })
+    return rows
+  }
   if (tab === "messages") {
     const groups = s.groups ?? []
     const shown = fittingGroups(groups, (s.maxRows ?? Infinity) - 1)
@@ -92,6 +98,8 @@ export function dockRows(tab, s = {}) {
 
 /** The Messages row that opens the Groups list, when not every group fits. */
 export const ALL_GROUPS_ID = "groups"
+/** The Feed row that opens More feeds. */
+export const MORE_FEEDS_ID = "more-feeds"
 const MORE_ICON = "M5 12h.01M12 12h.01M19 12h.01"
 
 /**
@@ -194,7 +202,7 @@ function rowsNow(tab, ctx, route, directUnread, g) {
   const me = ctx.session?.pubkey
   if (tab === "feed") {
     const feeds = visibleFeeds(feedList(READERS), loadMenu())
-    return dockRows("feed", { feeds, feedNow: loadChoice(globalThis.localStorage, feeds).mode })
+    return dockRows("feed", { feeds, feedNow: loadChoice(globalThis.localStorage, feedList(READERS)).mode })
   }
   if (tab === "messages") {
     const unread = loudGroups(unreadGroups(g), groupMutes(g.me)) // a muted group's row never wears the red dot

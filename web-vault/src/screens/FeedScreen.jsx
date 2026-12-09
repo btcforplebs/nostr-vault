@@ -10,6 +10,7 @@ import { AT_TOP_PX, holdBehindPill, holdSpot, readingSpot, rebasePins } from "..
 import { MAX_NOTES, DRAW_NOTES, GROW_PX, capNotes, capOlder, readLimit, drawNotes, nextDraw, freshNotes, insertNotes, mergeReload } from "../net/feed-window.js"
 import { FeedModeMenu, FeedToolbar } from "../components/FeedPickerMenu.jsx"
 import { EditFeeds } from "../components/EditFeeds.jsx"
+import { moreFeedsLink } from "../net/feed-stars.js"
 import { RelaysBar } from "../components/RelaysBar.jsx"
 import { RelaysEmpty } from "../components/RelaysEmpty.jsx"
 import { setComposeRelays, withRelays } from "../net/relays-feed.js"
@@ -25,7 +26,7 @@ import { feedReach, gateFeed } from "../net/feed-gate.js"
 import { useGateWeb } from "../components/useGateWeb.js"
 import { OutsideFold } from "../components/OutsideFold.jsx"
 import { useBlocks } from "../components/useBlocks.js"
-import { feedList, loadMenu, saveMenu, visibleFeeds, PINNED_FEED, loadChoice, linkChoice, feedRelays, LINK_PARAMS, saveChoice, normalizeTag, fetchStrangerFeed, mergePage, statusGate, heldNotes, holdNotes, noteAuthors, feedKey, readsHaven, globalLike, withScope, saveMediaScope, liveFilters, liveKeeps, trustScoped } from "../net/feeds.js"
+import { feedList, loadMenu, saveMenu, visibleFeeds, loadChoice, linkChoice, feedRelays, LINK_PARAMS, saveChoice, normalizeTag, fetchStrangerFeed, mergePage, statusGate, heldNotes, holdNotes, noteAuthors, feedKey, readsHaven, globalLike, withScope, saveMediaScope, liveFilters, liveKeeps, trustScoped } from "../net/feeds.js"
 import { fetchPopular, audienceKeeps, popularRanks } from "../net/popular.js"
 import { fetchCatchUp } from "../net/catchup.js"
 import { fetchUnderrated, EMPTY_TEXT as UNDERRATED_EMPTY } from "../net/underrated.js"
@@ -57,9 +58,9 @@ const MEDIA_PAGE = 300 // most notes have no media, so Media reads more at a tim
 const FEEDS = feedList(READERS)
 const FEED_IDS = FEEDS.map(f => f.id)
 const readerFor = mode => READERS.find(r => r.id === mode)
-// A saved feed that Edit Feeds has since hidden opens Following; a link still opens its feed: a #tag link its tag, a
-// rail favourite its feed, relay or list (net/feeds.js linkChoice).
-const pickedChoice = () => withScope(linkChoice(globalThis.location?.hash, FEED_IDS) ?? loadChoice(globalThis.localStorage, visibleFeeds(FEEDS, loadMenu())))
+// The saved feed opens again, starred or under More feeds; a link opens its feed: a #tag link its tag, a rail favourite
+// its feed, relay or list (net/feeds.js linkChoice).
+const pickedChoice = () => withScope(linkChoice(globalThis.location?.hash, FEED_IDS) ?? loadChoice(globalThis.localStorage, FEEDS))
 // Once the Feed has taken a link's feed, the address drops it: Back and a reload keep the feed the user is on.
 const dropTag = () => history.replaceState(history.state, "", LINK_PARAMS.reduce((h, k) => withParam(h, k, null), location.hash))
 
@@ -156,20 +157,21 @@ export function FeedScreen({ ctx }) {
   // Media's Following / Global buttons (FeedView+Toolbar.swift).
   const pickScope = scope => { if (scope !== choice.scope) { saveMediaScope(scope); pick({ ...choice, scope }) } }
   const sayer = () => statusGate(seq, setStatus)
-  // Edit Feeds: the picker's order and hidden feeds. Hiding the feed you're on takes you back to Following.
+  // More feeds (EditFeeds): the picker's order and its starred feeds. Unstarring the feed you're on leaves you on it.
   const [menu, setMenu] = useState(loadMenu)
   const [editing, setEditing] = useState(false)
   const [dashboard, setDashboard] = useState(false) // the Feed Dashboard sheet (components/FeedDashboard.jsx)
   const changeMenu = m => {
     saveMenu(m, FEEDS)
     setMenu(m)
-    if (choice.mode !== PINNED_FEED && m.hidden.includes(choice.mode)) pick({ mode: PINNED_FEED, tag: choice.tag })
   }
   // A #tag link (NoteText) opens that tag's feed, from any screen, and a rail favourite its feed, relay or list; the
   // Feed may already be up behind it (desktop). A list's people are read first, then its notes.
   useEffect(() => {
     if (!globalThis.location) return
     const take = () => {
+      // The dock's More feeds row (#/feed?feeds=more) opens the full list.
+      if (moreFeedsLink(location.hash)) { setEditing(true); dropTag() }
       const c = linkChoice(location.hash, FEED_IDS)
       if (!c) return
       pick(c); dropTag()
@@ -587,7 +589,7 @@ export function FeedScreen({ ctx }) {
   return (
     <main class="screen" ref={screen}>
       <header class="screen-head feed-head">
-        <FeedModeMenu feeds={visibleFeeds(FEEDS, menu)} choice={choice} onPick={pick} onEdit={() => setEditing(true)} onDashboard={() => setDashboard(true)} />
+        <FeedModeMenu feeds={visibleFeeds(FEEDS, menu)} all={FEEDS} choice={choice} onPick={pick} onEdit={() => setEditing(true)} onDashboard={() => setDashboard(true)} />
         <FeedToolbar layout={!Reader && hasLayouts(choice.mode) ? layout : null} onCycleLayout={cycleLayout}
           filters={filters} onFilters={changeFilters} toggles={toggles}
           scope={media ? choice.scope : null} onScope={pickScope}
@@ -597,7 +599,8 @@ export function FeedScreen({ ctx }) {
       {global && choice.everyone && <EveryoneBanner onBack={flipShield} />}
       {shieldAsk && <EveryoneShieldDialog ask={shieldAsk} follows={follows} me={ctx.session?.pubkey} onProceed={proceedEveryone} onClose={() => setShieldAsk(null)} />}
       {dashboard && <FeedDashboard ctx={ctx} blocked={blocked} onPick={pick} onClose={() => setDashboard(false)} />}
-      {editing && <EditFeeds feeds={FEEDS} menu={menu} onChange={changeMenu} onClose={() => setEditing(false)} />}
+      {editing && <EditFeeds feeds={FEEDS} menu={menu} onChange={changeMenu} onClose={() => setEditing(false)}
+        current={choice.mode} onPick={mode => pick({ mode, tag: choice.tag })} />}
       {choice.mode === "hashtag" && <HashtagBox choice={choice} onPick={pick} />}
       {choice.mode === "relays" && <RelaysBar ctx={ctx} choice={choice} onPick={pick} />}
       <PullIndicator pull={pull} busy={syncing && pull > 0} />
