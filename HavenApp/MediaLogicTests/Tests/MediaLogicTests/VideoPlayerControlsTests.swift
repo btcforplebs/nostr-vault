@@ -67,6 +67,13 @@ final class VideoPlayerControlsTests: XCTestCase {
         XCTAssertEqual(VideoPlayerControls.clock(.nan), "0:00")
     }
 
+    /// The player bar's clock: m:ss under an hour, h:mm:ss from an hour up (Logen: 70:00 must read 1:10:00).
+    func testClockSwitchesToHoursAtOneHour() {
+        XCTAssertEqual(VideoPlayerControls.clock(3599), "59:59")
+        XCTAssertEqual(VideoPlayerControls.clock(3600), "1:00:00")
+        XCTAssertEqual(VideoPlayerControls.clock(4200), "1:10:00")
+    }
+
     /// A live stream shows a LIVE badge where the time and the dead
     /// scrubber were.
     func testLiveHidesTheTimeline() {

@@ -78,10 +78,7 @@ internal object VideoSwipeSeekRules {
         return "$sign${clock(kotlin.math.abs(change))} / ${clock(targetMs)}"
     }
 
-    private fun clock(ms: Long): String {
-        val s = ms.coerceAtLeast(0) / 1000
-        return "%d:%02d".format(s / 60, s % 60)
-    }
+    private fun clock(ms: Long): String = VideoPlayerControls.clock(ms)
 }
 
 /** A swipe-seek in progress, for the pill and the caller (hide a delete bar, keep the rail up). */
