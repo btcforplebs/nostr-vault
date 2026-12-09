@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.runtime.*
+import androidx.compose.material.icons.filled.RecentActors
 import com.nostrvault.data.model.FeedMode
 import com.nostrvault.data.model.FeedProfile
 import com.nostrvault.ui.theme.*
@@ -34,7 +35,7 @@ internal val FeedMode.icon: ImageVector
         FeedMode.UNDERRATED -> NostrVaultIcons.Underrated
         FeedMode.MEDIA -> NostrVaultIcons.Media
         FeedMode.RELAYS -> NostrVaultIcons.Relay
-        FeedMode.BY_PERSON -> NostrVaultIcons.Profile
+        FeedMode.BY_PERSON -> androidx.compose.material.icons.Icons.Filled.RecentActors // Apple person.crop.rectangle.stack
         FeedMode.REELS -> NostrVaultIcons.Reels
         FeedMode.ARTICLES -> NostrVaultIcons.Articles
         FeedMode.RECIPES -> NostrVaultIcons.Recipes
