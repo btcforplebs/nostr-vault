@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.nostrvault.data.model.FeedMenuSettings
 import com.nostrvault.data.model.FeedMode
+import com.nostrvault.ui.navigation.FeedTabPicker
 import com.nostrvault.ui.theme.LocalNostrVaultColors
 import com.nostrvault.ui.theme.NostrVaultIcons
 import com.nostrvault.ui.theme.PrimaryText
@@ -66,30 +67,41 @@ import kotlinx.coroutines.launch
 // still each own 48 without overlapping their neighbours' targets.
 // Hairline separators inset to the text, as iOS.
 private val RowHeight = 48.dp
-private val SeparatorInset = 16.dp + 20.dp + 12.dp + 24.dp + 12.dp
+private val SeparatorInset = 2.dp + 44.dp + 24.dp + 12.dp
 
 /**
- * Show, hide and reorder the feeds in the feed picker (iOS #303,
- * FeedMenuEditor). Following is the home feed, so it is always shown. Each
- * change is saved as it is made; [onSaved] gets the hidden feeds, so the
- * caller can leave a feed that was just hidden.
+ * More feeds: every feed, from the feed pickers' last row (iOS #303,
+ * FeedMenuEditor). Tap a feed to open it; tap its star to list it in the
+ * pickers, at most [FeedMenuSettings.MAX_STARRED]; drag the handle to change
+ * the order. Each change is saved as it is made. Any feed can be unstarred,
+ * the one on screen too: it stays open and this list still reaches it.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FeedMenuEditor(
-    onSaved: (hidden: Set<FeedMode>) -> Unit,
+    onOpen: (FeedMode) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val colors = LocalNostrVaultColors.current
     val order = remember { mutableStateListOf<FeedMode>().apply { addAll(FeedMenuSettings.menuOrder()) } }
-    var hidden by remember { mutableStateOf(FeedMenuSettings.hidden()) }
+    var starred by remember { mutableStateOf(FeedMenuSettings.starred()) }
+    // A seventh star was refused: the note under the list says why.
+    var refused by remember { mutableStateOf(false) }
     var dragging by remember { mutableStateOf<FeedMode?>(null) }
     var dragOffset by remember { mutableFloatStateOf(0f) }
     val rowPx = with(LocalDensity.current) { RowHeight.toPx() }
 
     fun save() {
-        FeedMenuSettings.save(order.toList(), hidden)
-        onSaved(hidden)
+        FeedMenuSettings.save(order.toList(), starred)
+    }
+
+    fun toggleStar(mode: FeedMode) {
+        val next = FeedMenuStars.toggle(starred, mode)
+        refused = next == null
+        if (next != null) {
+            starred = next
+            save()
+        }
     }
 
     fun move(mode: FeedMode, by: Int): Boolean {
@@ -114,7 +126,7 @@ fun FeedMenuEditor(
         Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
             Box(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 8.dp)) {
                 Text(
-                    "Edit Feeds",
+                    FeedTabPicker.MORE_LABEL,
                     color = PrimaryText,
                     fontSize = 17.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -144,8 +156,7 @@ fun FeedMenuEditor(
                 ) {
                     for ((index, mode) in order.withIndex()) key(mode) {
                         val isLast = index == order.lastIndex
-                        val isPinned = mode == FeedMenuSettings.PINNED
-                        val isShown = isPinned || mode !in hidden
+                        val isStarred = mode in starred
                         val isDragged = dragging == mode
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -164,54 +175,58 @@ fun FeedMenuEditor(
                                         drawLine(SeparatorColor, Offset(SeparatorInset.toPx(), y), Offset(size.width, y), 0.5.dp.toPx())
                                     }
                                 }
-                                .clickable(enabled = !isPinned) {
-                                    hidden = if (isShown) hidden + mode else hidden - mode
-                                    save()
+                                // Slide down first, then open: as Done does.
+                                .clickable(onClickLabel = "Open") {
+                                    scope.launch { sheetState.hide() }.invokeOnCompletion { onOpen(mode); onDismiss() }
                                 }
                                 .semantics(mergeDescendants = true) {
                                     contentDescription = mode.displayName
-                                    stateDescription = when {
-                                        isPinned -> "Always shown"
-                                        isShown -> "Shown"
-                                        else -> "Hidden"
-                                    }
+                                    stateDescription = if (isStarred) "Starred" else "Not starred"
                                     customActions = listOf(
+                                        CustomAccessibilityAction(if (isStarred) "Unstar" else "Star") { toggleStar(mode); true },
                                         CustomAccessibilityAction("Move up") { move(mode, -1).also { if (it) save() } },
                                         CustomAccessibilityAction("Move down") { move(mode, 1).also { if (it) save() } },
                                     )
                                 }
-                                .padding(start = 16.dp),
+                                .padding(start = 2.dp),
                         ) {
-                            Icon(
-                                imageVector = if (isShown) NostrVaultIcons.CheckCircle else NostrVaultIcons.CircleOutline,
-                                contentDescription = null,
-                                tint = if (isShown && !isPinned) colors.primary else SecondaryText,
-                                modifier = Modifier.size(20.dp),
-                            )
-                            Spacer(Modifier.width(12.dp))
+                            // The star takes its own tap; the rest of the row opens the feed.
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(RowHeight - 4.dp, RowHeight)
+                                    .clickable(onClickLabel = if (isStarred) "Unstar" else "Star") { toggleStar(mode) },
+                            ) {
+                                Icon(
+                                    imageVector = if (isStarred) NostrVaultIcons.StarFill else NostrVaultIcons.StarOutline,
+                                    contentDescription = null,
+                                    tint = if (isStarred) colors.primary else SecondaryText,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
                             Box(Modifier.width(24.dp), contentAlignment = Alignment.Center) {
                                 Icon(
                                     imageVector = mode.icon,
                                     contentDescription = null,
-                                    tint = if (isShown) colors.primary else SecondaryText,
+                                    tint = if (isStarred) colors.primary else SecondaryText,
                                     modifier = Modifier.size(16.dp),
                                 )
                             }
                             Spacer(Modifier.width(12.dp))
                             Text(
                                 mode.displayName,
-                                color = if (isShown) PrimaryText else SecondaryText,
+                                color = PrimaryText,
                                 fontSize = 17.sp,
                                 modifier = Modifier.weight(1f),
                             )
                             // The handle takes the drag, so a tap anywhere
-                            // else on the row still shows or hides the feed.
+                            // else on the row still opens the feed.
                             Box(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
                                     .size(RowHeight)
                                     // A tap on the handle is not a tap on the
-                                    // row: it would show or hide the feed.
+                                    // row: it would open the feed.
                                     .pointerInput(Unit) { detectTapGestures { } }
                                     .pointerInput(mode) {
                                         detectDragGestures(
@@ -251,13 +266,17 @@ fun FeedMenuEditor(
                 }
 
                 Text(
-                    "Tap a feed to show or hide it. Drag the handle to change the order. Following is always shown.",
-                    color = SecondaryText,
+                    if (refused) {
+                        "You can star up to ${FeedMenuSettings.MAX_STARRED} feeds. Unstar one first."
+                    } else {
+                        "Starred feeds (up to ${FeedMenuSettings.MAX_STARRED}) are in the feed picker. Tap a feed to open it. Drag the handle to change the order."
+                    },
+                    color = if (refused) colors.primary else SecondaryText,
                     fontSize = 13.sp,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                 )
 
-                val isDefault = order.toList() == FeedMode.entries && hidden.isEmpty()
+                val isDefault = order.toList() == FeedMode.entries && starred == FeedMenuSettings.DEFAULT_STARRED.toSet()
                 Box(
                     Modifier
                         .padding(top = 16.dp, bottom = 24.dp)
@@ -267,7 +286,8 @@ fun FeedMenuEditor(
                         .clickable(enabled = !isDefault) {
                             order.clear()
                             order.addAll(FeedMode.entries)
-                            hidden = emptySet()
+                            starred = FeedMenuSettings.DEFAULT_STARRED.toSet()
+                            refused = false
                             save()
                         }
                         .padding(horizontal = 16.dp, vertical = 16.dp),
@@ -280,5 +300,15 @@ fun FeedMenuEditor(
                 }
             }
         }
+    }
+}
+
+/** The star toggle's rule, apart from the sheet so it can be tested. */
+internal object FeedMenuStars {
+    /** [starred] with [mode] flipped, or null when that would star more than the cap. */
+    fun toggle(starred: Set<FeedMode>, mode: FeedMode): Set<FeedMode>? = when {
+        mode in starred -> starred - mode
+        starred.size >= FeedMenuSettings.MAX_STARRED -> null
+        else -> starred + mode
     }
 }

@@ -215,6 +215,7 @@ internal fun FeedTabEffects(
     hashtagsListState: LazyListState,
     hashtagsViewModel: HashtagsFeedViewModel,
     isAtTop: () -> Boolean,
+    onOpenMoreFeeds: () -> Unit,
 ) {
     // Hold-the-Feed-tab picker (iOS #239): it shows this feed's mode and
     // hands its pick here, where the mode lives.
@@ -223,6 +224,14 @@ internal fun FeedTabEffects(
         FeedTabPicker.request.filterNotNull().collect { mode ->
             FeedTabPicker.request.value = null
             if (mode != viewModel.feedMode.value) viewModel.setFeedMode(mode)
+        }
+    }
+    // The hold picker's last row, More feeds: the full list opens here.
+    LaunchedEffect(Unit) {
+        FeedTabPicker.moreRequest.collect { requested ->
+            if (!requested) return@collect
+            FeedTabPicker.moreRequest.value = false
+            onOpenMoreFeeds()
         }
     }
 

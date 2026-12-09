@@ -373,7 +373,7 @@ fun FeedScreen(
         layoutAnchor = null
     }
 
-    FeedTabEffects(feedMode, viewModel, listState, hashtagsListState, hashtagsViewModel, isAtTop = { isAtTop })
+    FeedTabEffects(feedMode, viewModel, listState, hashtagsListState, hashtagsViewModel, isAtTop = { isAtTop }, onOpenMoreFeeds = { showFeedMenuEditor = true })
 
     // Posts are waiting and either auto-load is off or the user has scrolled
     // away from the top. Never with the pill switched off in Appearance.

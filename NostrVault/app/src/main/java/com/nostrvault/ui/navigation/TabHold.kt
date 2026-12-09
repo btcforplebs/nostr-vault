@@ -4,8 +4,6 @@ import android.view.View
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.semantics.CustomAccessibilityAction
-import com.nostrvault.data.model.FeedMenuSettings
-import com.nostrvault.data.model.FeedMode
 import com.nostrvault.data.model.VaultMode
 
 /**
@@ -22,12 +20,16 @@ internal sealed class TabHold {
     /** One accessibility action per menu row; [current] is the tab's latest hold. */
     abstract fun actions(current: () -> TabHold?): List<CustomAccessibilityAction>
 
-    class Feed(val onPick: (FeedMode) -> Unit) : TabHold() {
+    class Feed(val onPick: (FeedPick) -> Unit) : TabHold() {
         override val isOpen get() = FeedTabPicker.menu.isOpen
         override val isPressed get() = FeedTabPicker.menu.isPressed
         override val shownName get() = FeedTabPicker.shownMode?.displayName
-        override fun actions(current: () -> TabHold?) = FeedMenuSettings.menuModes().map { mode ->
-            CustomAccessibilityAction(mode.displayName) { (current() as? Feed)?.onPick?.invoke(mode); true }
+        override fun actions(current: () -> TabHold?) = FeedTabPicker.rows().map { pick ->
+            val name = when (pick) {
+                is FeedPick.Feed -> pick.mode.displayName
+                FeedPick.More -> FeedTabPicker.MORE_LABEL
+            }
+            CustomAccessibilityAction(name) { (current() as? Feed)?.onPick?.invoke(pick); true }
         }
     }
 
@@ -85,8 +87,8 @@ internal fun Modifier.tabHoldGesture(
     onTap: () -> Unit,
     current: () -> TabHold?,
 ): Modifier = when (hold) {
-    is TabHold.Feed -> dockHold(FeedTabPicker.menu, coordinates, view, onTap) { mode ->
-        (current() as? TabHold.Feed)?.onPick?.invoke(mode)
+    is TabHold.Feed -> dockHold(FeedTabPicker.menu, coordinates, view, onTap) { pick ->
+        (current() as? TabHold.Feed)?.onPick?.invoke(pick)
     }
     is TabHold.Vault -> dockHold(VaultTabPicker.menu, coordinates, view, onTap) { pick ->
         (current() as? TabHold.Vault)?.onPick?.invoke(pick)
