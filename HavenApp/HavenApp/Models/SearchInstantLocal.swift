@@ -11,6 +11,9 @@ import Foundation
 enum SearchInstantLocal {
     /// Most notes the instant pass hands over; the streamed answer has the same cap.
     static let maxNotes = 200
+    /// Most profiles the app keeps from the instant pass, after ranking them
+    /// off the main thread.
+    static let maxProfiles = 200
 
     /// The cached profiles and notes that match. Profiles come back in pubkey
     /// order so the list is stable while typing (the ranker re-orders them);

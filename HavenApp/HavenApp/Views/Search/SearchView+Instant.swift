@@ -24,6 +24,8 @@ extension SearchView {
         let own = Set([nostrService.activeHexPubkey, nostrService.ownerHexPubkey].filter { !$0.isEmpty })
         let follows = Set(feedService.followedPubkeys)
         let wot = feedService.webOfTrustForRanking
+        let circle = peopleSearchCircle(own: configService.activeAccountHexPubkey, follows: follows)
+        let blocked = blockFilter.blocked
         instantTask = Task.detached(priority: .userInitiated) {
             let found = SearchInstantLocal.match(
                 matcher: matcher, profiles: profiles, notes: notes,
@@ -34,7 +36,14 @@ extension SearchView {
             var snapshot = GlobalSearchSnapshot()
             snapshot.notes = GlobalSearchRanking.rankNotes(found.notes, own: own, follows: follows, wot: wot,
                                                            pubkey: \.pubkey, createdAt: \.createdAt, id: \.id)
-            snapshot.profiles = found.profiles
+            // Ranked and trimmed here, off the main thread: a short query can
+            // match most of a large cache (about is matched too), and main
+            // ranks this list again on every stream update (Tron #3390).
+            snapshot.profiles = PeopleSearchRank.rank(found.profiles, query: trimmed, circle: circle,
+                                                      blocked: blocked, keepUnmatched: true,
+                                                      limit: SearchInstantLocal.maxProfiles,
+                                                      person: PeopleSearchRank.person)
+            guard !Task.isCancelled else { return }
             let answer = InstantSearchAnswer(query: trimmed, snapshot: snapshot)
             await MainActor.run { applyInstant(answer) }
         }
