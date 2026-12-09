@@ -305,7 +305,10 @@ class ReelsFeedService @Inject constructor(
         }
 
         val filters = if (classicPage) {
-            cursors.filters(null, startBefore = ClassicVine.BEFORE, search = _classicSearch.value)
+            _classicSearch.value.let { search ->
+                val start = if (search.isBlank()) ClassicVine.BROWSE_BEFORE else ClassicVine.BEFORE
+                cursors.filters(null, startBefore = start, search = search)
+            }
         } else {
             cursors.filters(authors)
         }

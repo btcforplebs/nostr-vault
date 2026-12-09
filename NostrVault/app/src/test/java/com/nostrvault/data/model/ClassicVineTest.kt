@@ -80,10 +80,18 @@ class ClassicVineTest {
     }
 
     @Test
-    fun `classic first page starts before 2018 with no authors`() {
+    fun `classic browse starts at 2017-01-18 with no authors`() {
         assertEquals(
-            listOf("""{"kinds":[34236],"limit":100,"until":1514764800}"""),
-            ReelCursors().filters(authors = null, startBefore = ClassicVine.BEFORE),
+            listOf("""{"kinds":[34236],"limit":100,"until":1484697600}"""),
+            ReelCursors().filters(authors = null, startBefore = ClassicVine.BROWSE_BEFORE),
+        )
+    }
+
+    @Test
+    fun `classic search first page still starts before 2018`() {
+        assertEquals(
+            listOf("""{"kinds":[34236],"limit":100,"until":1514764800,"search":"cat"}"""),
+            ReelCursors().filters(authors = null, startBefore = ClassicVine.BEFORE, search = "cat"),
         )
     }
 
