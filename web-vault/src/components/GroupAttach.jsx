@@ -33,7 +33,7 @@ export function useGroupTray(key, onError) {
   const clear = () => setItems(list => { revoke(list); return [] })
   useEffect(() => clear, [key])
   const room = MAX_GROUP_MEDIA - items.length
-  const full = () => onError(`A message can carry ${MAX_GROUP_MEDIA} photos and videos.`)
+  const full = () => onError(`A message holds at most ${MAX_GROUP_MEDIA} photos or videos.`)
   // Photos are redrawn without their metadata (dm-photo.js), one after another so the tray keeps the pick order.
   const addFiles = async files => {
     const { take, dropped } = takeFiles(files, MAX_GROUP_MEDIA - live.current.length)
@@ -82,7 +82,7 @@ export function GroupAttachButton({ disabled, room, picker, onFiles, onVault, on
   const pick = f => () => { setOpen(false); f() }
   return (
     <span class="group-attach" ref={box}>
-      <button type="button" class="small group-attach-plus" aria-label="Add photos and videos" aria-haspopup="menu" aria-expanded={open}
+      <button type="button" class="small group-attach-plus" aria-label="Add photos or videos" aria-haspopup="menu" aria-expanded={open}
         disabled={disabled} onClick={() => setOpen(!open)}>+</button>
       <input ref={picker} type="file" accept="image/*,video/*" multiple hidden onChange={e => { onFiles(e.currentTarget.files); e.currentTarget.value = "" }} />
       {open && (

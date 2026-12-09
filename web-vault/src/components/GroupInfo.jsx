@@ -67,10 +67,10 @@ export function GroupInfo({ ctx, groupRef: ref, st, inGroup, canSign, onLeft }) 
         ? <div class="mod-row">
           <span class="small">Leave {name}?</span>
           <button type="button" disabled={busy} onClick={() => setAsking(false)}>Cancel</button>
-          <button type="button" class="danger-fill" disabled={busy} onClick={leave} aria-busy={busy || undefined}>{busy ? "Leaving…" : "Leave"}</button>
+          <button type="button" class="danger-fill" disabled={busy} onClick={leave} aria-busy={busy || undefined}>{busy ? "Leaving…" : "Leave group"}</button>
         </div>
         : <button type="button" class="danger" onClick={() => setAsking(true)}>Leave group</button>)}
-      {err && <p class="error small" role="alert">Not left: {err} <button type="button" class="link" onClick={() => { forgetGroup(ref); onLeft() }}>Remove it from this list anyway</button></p>}
+      {err && <p class="error small" role="alert">Not left: {err} <button type="button" class="link" onClick={() => { forgetGroup(ref); onLeft() }}>Remove from this list anyway</button></p>}
     </section>
   )
 }

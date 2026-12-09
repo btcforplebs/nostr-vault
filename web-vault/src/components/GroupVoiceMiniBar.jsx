@@ -107,12 +107,12 @@ export function GroupVoiceMiniBar({ ctx, account }) {
         {pick.shown && <TalkingFaces talkers={rest} shows={pk => voiceFaceShown(pk, trust)} size={22} />}
         <span class="group-voice-mini-text">
           <span class="group-voice-mini-name">{line.name}</span>
-          <span class={talking ? "small group-voice-talking" : "muted small"}>{line.connecting ? "Joining…" : talking ?? (line.mic === "unmute" ? "Muted" : line.mic ? "Voice room" : "Listening")}</span>
+          <span class={talking ? "small group-voice-talking" : "muted small"}>{line.connecting ? "Joining voice room…" : talking ?? (line.mic === "unmute" ? "Muted" : line.mic ? "Voice room" : "Listening")}</span>
         </span>
       </button>
       {line.mic && <button type="button" class={line.mic === "unmute" ? "small primary" : "small"} aria-pressed={line.mic === "unmute"}
         onClick={() => currentRoom()?.setMuted(line.mic === "mute")}>{line.mic === "mute" ? "Mute" : "Unmute"}</button>}
-      <button type="button" class="small danger" onClick={() => currentRoom()?.leave()}>Leave</button>
+      <button type="button" class="small danger" aria-label="Leave the voice room" onClick={() => currentRoom()?.leave()}>Leave</button>
     </div>
   )
 }
