@@ -34,8 +34,8 @@ class NsdLane(private val context: Context) : NearbyLane {
 
     /** By service name: what each resolved service says. */
     private val seen = ConcurrentHashMap<String, NearbySighting>()
-    private val callbacks = ConcurrentHashMap<String, Any>()
-    private val resolveQueue = ArrayDeque<NsdServiceInfo>()
+    /** Followed services (a callback each, or Unit while queued to resolve) and the resolve queue, both capped (Tron N2). */
+    private val follows = NsdFollows<NsdServiceInfo>()
     @Volatile private var resolving = false
     @Volatile private var running = false
 
@@ -74,7 +74,7 @@ class NsdLane(private val context: Context) : NearbyLane {
     }
 
     private fun follow(s: NsdServiceInfo) {
-        if (callbacks.containsKey(s.serviceName)) return
+        if (follows.isFollowed(s.serviceName)) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) followLive(s) else enqueueResolve(s)
     }
 
@@ -82,42 +82,40 @@ class NsdLane(private val context: Context) : NearbyLane {
     private fun followLive(s: NsdServiceInfo) {
         val name = s.serviceName
         val cb = object : NsdManager.ServiceInfoCallback {
-            override fun onServiceInfoCallbackRegistrationFailed(code: Int) { callbacks.remove(name) }
+            override fun onServiceInfoCallbackRegistrationFailed(code: Int) { follows.remove(name) }
             override fun onServiceUpdated(info: NsdServiceInfo) { take(name, info, info.hostAddresses) }
             // Unregistered too: forgetting it alone left it registered, and the phone coming back registered another, so
             // every drop leaked one (NsdManager caps them per app) and stop() could not reach the old ones.
             override fun onServiceLost() { forget(name) }
             override fun onServiceInfoCallbackUnregistered() {}
         }
-        callbacks[name] = cb
-        runCatching { nsd?.registerServiceInfoCallback(s, executor, cb) }.onFailure { callbacks.remove(name) }
+        // A LAN flooding adverts would otherwise register one callback each until NsdManager's per-app cap stalls the lane.
+        if (!follows.follow(name, cb)) { Log.w(TAG, "following ${NsdFollows.MAX_FOLLOWED} services already; skipped one"); return }
+        runCatching { nsd?.registerServiceInfoCallback(s, executor, cb) }.onFailure { follows.remove(name) }
     }
 
     @Suppress("DEPRECATION")
     private fun enqueueResolve(s: NsdServiceInfo) {
-        synchronized(resolveQueue) {
-            callbacks[s.serviceName] = Unit
-            resolveQueue.addLast(s)
-        }
+        if (!follows.enqueue(s.serviceName, s)) { Log.w(TAG, "resolve queue full; skipped one"); return }
         resolveNext()
     }
 
     /** Before Android 14 a second resolve while one runs fails, so they go one at a time. */
     @Suppress("DEPRECATION")
     private fun resolveNext() {
-        val next = synchronized(resolveQueue) {
+        val next = synchronized(follows) {
             if (resolving || !running) return
-            resolveQueue.removeFirstOrNull()?.also { resolving = true }
+            follows.nextQueued()?.also { resolving = true }
         } ?: return
         nsd?.resolveService(next, object : NsdManager.ResolveListener {
             override fun onResolveFailed(s: NsdServiceInfo, code: Int) {
-                callbacks.remove(s.serviceName)
+                follows.remove(s.serviceName)
                 resolving = false
                 resolveNext()
             }
             override fun onServiceResolved(s: NsdServiceInfo) {
                 // Lost while it was resolving: don't bring back a phone that is gone (it would be redialled forever).
-                if (callbacks.containsKey(next.serviceName)) take(next.serviceName, s, listOfNotNull(s.host))
+                if (follows.isFollowed(next.serviceName)) take(next.serviceName, s, listOfNotNull(s.host))
                 resolving = false
                 resolveNext()
             }
@@ -135,7 +133,7 @@ class NsdLane(private val context: Context) : NearbyLane {
     }
 
     private fun forget(name: String, unregister: Boolean = true) {
-        val cb = callbacks.remove(name)
+        val cb = follows.remove(name)
         if (unregister && cb is NsdManager.ServiceInfoCallback && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             runCatching { nsd?.unregisterServiceInfoCallback(cb) }
         }
@@ -154,14 +152,13 @@ class NsdLane(private val context: Context) : NearbyLane {
             registration?.let { runCatching { m.unregisterService(it) } }
             discovery?.let { runCatching { m.stopServiceDiscovery(it) } }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                callbacks.values.filterIsInstance<NsdManager.ServiceInfoCallback>().forEach { runCatching { m.unregisterServiceInfoCallback(it) } }
+                follows.tokens().filterIsInstance<NsdManager.ServiceInfoCallback>().forEach { runCatching { m.unregisterServiceInfoCallback(it) } }
             }
         }
         registration = null
         discovery = null
         nsd = null
-        callbacks.clear()
-        synchronized(resolveQueue) { resolveQueue.clear() }
+        follows.clear()
         seen.clear()
         lock?.takeIf { it.isHeld }?.release()
         lock = null
@@ -177,6 +174,58 @@ class NsdLane(private val context: Context) : NearbyLane {
          * crashed the app when the switch went off (Moto, 2026-12-08).
          */
         val executor: java.util.concurrent.ExecutorService = Executors.newSingleThreadExecutor { Thread(it, "nearby-nsd").apply { isDaemon = true } }
+    }
+}
+
+/**
+ * What the NSD lane follows, with caps (Tron N2, 2026-12-09): at most [maxFollowed] services at once (a live
+ * callback each on Android 14+, or a place in the resolve queue before it), and at most [maxQueued] waiting to
+ * resolve. Past either cap a new service is skipped, so a LAN flooding `_fips._udp` adverts can't pile up
+ * callbacks (NsdManager caps them per app, which stalled every later follow) or an endless queue. A skipped
+ * one is followed once a place frees and it is seen again. Pure, tested without radios.
+ */
+internal class NsdFollows<T>(
+    private val maxFollowed: Int = MAX_FOLLOWED,
+    private val maxQueued: Int = MAX_QUEUED,
+) {
+    /** By service name: its callback, or Unit while queued or resolving. */
+    private val followed = HashMap<String, Any>()
+    private val queue = ArrayDeque<T>()
+
+    @Synchronized fun isFollowed(name: String): Boolean = name in followed
+
+    /** Follows [name] with [token]; false when already followed or [maxFollowed] are. */
+    @Synchronized fun follow(name: String, token: Any): Boolean {
+        if (name in followed || followed.size >= maxFollowed) return false
+        followed[name] = token
+        return true
+    }
+
+    /** Queues [item] to resolve under [name]; false when already followed, or either cap is reached. */
+    @Synchronized fun enqueue(name: String, item: T): Boolean {
+        if (queue.size >= maxQueued || !follow(name, Unit)) return false
+        queue.addLast(item)
+        return true
+    }
+
+    /** The next to resolve (it stays followed until [remove]). */
+    @Synchronized fun nextQueued(): T? = queue.removeFirstOrNull()
+
+    @Synchronized fun remove(name: String): Any? = followed.remove(name)
+
+    @Synchronized fun tokens(): List<Any> = followed.values.toList()
+
+    @Synchronized fun clear() {
+        followed.clear()
+        queue.clear()
+    }
+
+    val followedCount: Int @Synchronized get() = followed.size
+    val queuedCount: Int @Synchronized get() = queue.size
+
+    companion object {
+        const val MAX_FOLLOWED = 32
+        const val MAX_QUEUED = 32
     }
 }
 
