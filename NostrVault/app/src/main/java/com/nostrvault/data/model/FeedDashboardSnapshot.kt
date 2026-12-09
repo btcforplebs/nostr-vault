@@ -65,6 +65,7 @@ data class FeedDashboardSnapshot(
         const val WINDOW_SECONDS = 24L * 60 * 60
         const val POLL_KIND = 1068
         const val ARTICLE_KIND = 30023
+        const val DIVINE_KIND = 34236
         const val ZAP_RECEIPT_KIND = 9735
 
         fun build(
@@ -86,6 +87,7 @@ data class FeedDashboardSnapshot(
             val polls = ArrayList<DashboardEvent>()
             val articles = ArrayList<DashboardEvent>()
             val recipes = ArrayList<DashboardEvent>()
+            val diVines = ArrayList<DashboardEvent>()
             val music = ArrayList<DashboardEvent>()
             val listings = ArrayList<Pair<DashboardEvent, MarketListing>>()
             val liveByAddress = HashMap<String, LiveStream>()
@@ -131,6 +133,7 @@ data class FeedDashboardSnapshot(
                     }
                     POLL_KIND -> polls.add(e)
                     ARTICLE_KIND -> if (RecipeTopics.matches(e.tags)) recipes.add(e) else articles.add(e)
+                    DIVINE_KIND -> diVines.add(e)
                     in MarketListing.KINDS -> MarketListing.parse(e.id, e.pubkey, e.kind, e.content, e.createdAt, e.tags)
                         ?.let { listings.add(e to it) }
                 }
@@ -162,6 +165,7 @@ data class FeedDashboardSnapshot(
                 tile(FeedMode.POLLS, FeedMode.POLLS.displayName, polls) { oneLine(it.content) },
                 uniqueListings.firstOrNull()?.let { Tile(FeedMode.MARKETPLACE, FeedMode.MARKETPLACE.displayName, uniqueListings.size, it.second.title) },
                 tile(FeedMode.ARTICLES, FeedMode.ARTICLES.displayName, articles, title),
+                tile(FeedMode.REELS, FeedMode.REELS.displayName, diVines, title),
                 tile(FeedMode.RECIPES, FeedMode.RECIPES.displayName, recipes, title),
                 tile(FeedMode.MUSIC, FeedMode.MUSIC.displayName, music) { null },
             )

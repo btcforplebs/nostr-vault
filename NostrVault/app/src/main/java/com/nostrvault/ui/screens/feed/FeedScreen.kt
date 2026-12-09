@@ -47,7 +47,7 @@ fun FeedScreen(
     /** Opens a DM with a pubkey, its box prefilled (Message seller). */
     onMessageUser: (pubkey: String, draft: String) -> Unit = { _, _ -> },
     onCompose: () -> Unit,
-    /** Opens the article, recipe, listing or poll composer. */
+    /** Opens the diVine, article or recipe composer. */
     onComposeMode: (com.nostrvault.ui.screens.ModeComposerKind) -> Unit = {},
     /** Opens the composer with [text] filled in (Share a song to Nostr). */
     onComposeText: (String) -> Unit = {},
@@ -94,9 +94,10 @@ fun FeedScreen(
     }
     // Hashtags keeps its own list: its rows are not the note list's.
     val hashtagsListState = rememberLazyListState()
-    // The post button writes what the feed shows: an article in Articles,
-    // a recipe in Recipes, a note everywhere else.
+    // The post button writes what the feed shows: a diVine in diVines, an
+    // article in Articles, a recipe in Recipes, a note everywhere else.
     val modeComposer = when (feedMode) {
+        FeedMode.REELS -> com.nostrvault.ui.screens.ModeComposerKind.DIVINE
         FeedMode.ARTICLES -> com.nostrvault.ui.screens.ModeComposerKind.ARTICLE
         FeedMode.RECIPES -> com.nostrvault.ui.screens.ModeComposerKind.RECIPE
         FeedMode.MARKETPLACE -> com.nostrvault.ui.screens.ModeComposerKind.LISTING
@@ -220,8 +221,11 @@ fun FeedScreen(
     val feedAvatarMenu = rememberFeedAvatarMenu(viewModel)
     var openListing by sheets::openListing
     var showFeedMenuEditor by sheets::showFeedMenuEditor
+    // Reels' Global scope is unmoderated video from the whole network; it sits
+    // behind a warning (iOS parity: the same one Media's Global uses there).
     // Global's Everyone scope sits behind the same warning (iOS parity).
     var showGlobalEveryoneWarning by sheets::showGlobalEveryoneWarning
+    val reelsScope by viewModel.reelsScope.collectAsState()
 
     // Trigger load-more when near bottom
     val shouldLoadMore by remember {
@@ -370,7 +374,7 @@ fun FeedScreen(
 
     // Posts are waiting and either auto-load is off or the user has scrolled
     // away from the top. Never with the pill switched off in Appearance.
-    // Live, Marketplace, Music, Hashtags and Relays are not views of the note list; the
+    // Reels, Live, Marketplace, Music, Hashtags and Relays are not views of the note list; the
     // note subscription keeps filling `pending` underneath them, so a pill
     // there would offer posts that cannot show (same fix as iPhone #237).
     val scopeGlobal = when (feedMode) {
@@ -380,6 +384,7 @@ fun FeedScreen(
         FeedMode.POLLS -> pollsScope == com.nostrvault.data.model.MediaFeedMode.GLOBAL
         FeedMode.LIVE -> liveScope == ReelsScope.GLOBAL
         FeedMode.MARKETPLACE -> marketScope == ReelsScope.GLOBAL
+        FeedMode.REELS -> reelsScope == ReelsScope.GLOBAL
         else -> false
     }
     // iOS FeedView.rootContentBase: a feed asked of your follow set has nothing
@@ -394,7 +399,7 @@ fun FeedScreen(
         isLoadingFeed = isLoadingFeed,
         hasNotes = hasAnyNotes,
     )
-    val noteListMode = feedMode !in setOf(FeedMode.LIVE, FeedMode.MARKETPLACE, FeedMode.MUSIC, FeedMode.HASHTAGS, FeedMode.RELAYS)
+    val noteListMode = feedMode !in setOf(FeedMode.REELS, FeedMode.LIVE, FeedMode.MARKETPLACE, FeedMode.MUSIC, FeedMode.HASHTAGS, FeedMode.RELAYS)
     // With Auto-load on, waiting posts go in by themselves wherever the reader
     // is; below the top the pill offers them while a tapped post holds them back.
     val showNewPosts = FeedStayPut.showsNewPostsPill(showNewPostsPill, autoLoad, pendingCount, isAtTop, openRowShown) && noteListMode
@@ -411,7 +416,9 @@ fun FeedScreen(
     }
 
     GlassScaffold(
-        containerColor = WindowBackground,
+        // Reels draw edge to edge in black; a window-coloured band fading out
+        // behind the toolbar would sit over the top of every video.
+        containerColor = if (feedMode == FeedMode.REELS) Color.Black else WindowBackground,
         toolbar = {
             FeedTopBar(
                 feedMode = feedMode,
@@ -484,7 +491,26 @@ fun FeedScreen(
             },
             modifier = Modifier.fillMaxSize(),
         ) {
-            if (feedMode == FeedMode.MUSIC) {
+            if (feedMode == FeedMode.REELS) {
+                ReelsFeed(
+                    viewModel = viewModel,
+                    profiles = allProfiles,
+                    topInset = padding.calculateTopPadding(),
+                    onProfile = onProfileClick,
+                    // Reels are not in the feed's note list; register the note
+                    // so the compose and thread screens can resolve it by id.
+                    onReply = { note ->
+                        viewModel.cacheNote(note)
+                        onReply?.invoke(note.id) ?: onCompose()
+                    },
+                    onOpenNote = { note ->
+                        viewModel.cacheNote(note)
+                        onNoteClick(note.id)
+                    },
+                    onPost = if (canSign) ({ onComposeMode(com.nostrvault.ui.screens.ModeComposerKind.DIVINE) }) else null,
+                    onShowGlobal = { viewModel.setScope(FeedMode.REELS, global = true) },
+                )
+            } else if (feedMode == FeedMode.MUSIC) {
                 com.nostrvault.ui.screens.audio.AudioBrowserScreen(
                     actions = com.nostrvault.ui.screens.music.MusicActions(
                         onShare = onComposeText,
@@ -524,7 +550,7 @@ fun FeedScreen(
                     onReply = onReply ?: { _ -> onCompose() },
                     onQuote = onQuote ?: {},
                     // Not in the feed's note list; register the note so the
-                    // thread and compose screens resolve it by id.
+                    // thread and compose screens resolve it by id, as Reels does.
                     onCacheNote = viewModel::cacheNote,
                 )
             } else if (feedMode == FeedMode.MARKETPLACE) {

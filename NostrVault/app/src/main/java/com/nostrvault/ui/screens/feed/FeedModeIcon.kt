@@ -34,6 +34,7 @@ internal val FeedMode.icon: ImageVector
         FeedMode.UNDERRATED -> NostrVaultIcons.Underrated
         FeedMode.MEDIA -> NostrVaultIcons.Media
         FeedMode.RELAYS -> NostrVaultIcons.Relay
+        FeedMode.REELS -> NostrVaultIcons.Reels
         FeedMode.ARTICLES -> NostrVaultIcons.Articles
         FeedMode.RECIPES -> NostrVaultIcons.Recipes
         FeedMode.POLLS -> NostrVaultIcons.Polls

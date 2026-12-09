@@ -21,8 +21,6 @@ object CacheSweep {
     const val MAX_AGE_MS = 24L * 60 * 60 * 1000
     const val EXPORTS = "exports"
 
-    // "divine_" stays after the diVine composer went: it still sweeps clips
-    // an older version left behind.
     private val PREFIXES = listOf(
         "upload_", "profile_upload_", "clipboard_", "livechat_", "dm_lock_", "dm_upload_", "dm_video_",
         "divine_", "cover_", "listing_", "video_", "compressed_", "backup", "import-", "queued-",

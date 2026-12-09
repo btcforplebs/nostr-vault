@@ -6,6 +6,24 @@ import org.junit.Test
 
 class ModePostsTest {
     @Test
+    fun divineTagsMatchDivineShape() {
+        val tags = DivinePost.tags(
+            videoUrl = "https://b.example/abc", videoSha256 = "abc", videoBytes = 42,
+            posterUrl = "https://b.example/p", width = 1080, height = 1920,
+            durationSeconds = 5.4, title = "Plant #green", caption = "", publishedAt = 100,
+        )
+        assertEquals(listOf("d", "abc"), tags[0])
+        assertEquals(
+            listOf("imeta", "url https://b.example/abc", "m video/mp4", "image https://b.example/p",
+                "dim 1080x1920", "x abc", "size 42"),
+            tags[1],
+        )
+        assertTrue(listOf("title", "Plant #green") in tags)
+        assertTrue(listOf("duration", "5") in tags)
+        assertTrue(listOf("t", "green") in tags)
+    }
+
+    @Test
     fun recipeIsWrittenAsZapCookingDoes() {
         val draft = LongFormDraft(
             title = "Mai Tai", summary = "Fruity", body = "",

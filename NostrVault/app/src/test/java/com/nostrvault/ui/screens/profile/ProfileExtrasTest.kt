@@ -1,6 +1,7 @@
 package com.nostrvault.ui.screens.profile
 
 import com.nostrvault.data.model.FeedNote
+import com.nostrvault.data.model.Reel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -19,6 +20,16 @@ class ProfileExtrasTest {
         assertEquals(listOf("a2", "b1"), ProfileExtras.articles(listOf(old, other, edited, clip)).map { it.id })
     }
 
+    @Test fun reelsNeedAVideoAndOneTilePerFile() {
+        val url = listOf("imeta", "url https://cdn.example/v.mp4", "m video/mp4", "image https://cdn.example/p.jpg")
+        val a = note("v1", 34236, 100, "one", listOf(url))
+        val sameFile = note("v2", 34236, 200, "two", listOf(url))
+        val noVideo = note("v3", 34236, 300, "three")
+        val reels = ProfileExtras.reels(listOf(a, sameFile, noVideo))
+        assertEquals(listOf("v2"), reels.map { it.id })
+        assertEquals("https://cdn.example/p.jpg", reels.single().posterUrl)
+    }
+
     @Test fun aLateOutboxAsksOnlyRelaysNotAskedYet() {
         val asked = setOf("wss://relay.primal.net", "wss://relay.divine.video")
         assertEquals(
@@ -28,13 +39,14 @@ class ProfileExtrasTest {
         assertEquals(emptyList<String>(), ProfileExtras.unasked(asked, listOf("wss://relay.primal.net")))
     }
 
-    @Test fun relaysDropDuplicates() {
+    @Test fun relaysIncludeDivineAndDropDuplicates() {
         val relays = ProfileExtras.relays(
             ownRelay = "ws://127.0.0.1:3355",
             feedRelays = listOf("wss://a", "wss://b", "wss://c", "wss://d"),
             outbox = listOf("wss://a", "wss://e"),
         )
-        assertEquals(listOf("ws://127.0.0.1:3355", "wss://a", "wss://b", "wss://c", "wss://e"), relays)
+        assertEquals(listOf("ws://127.0.0.1:3355", "wss://a", "wss://b", "wss://c", "wss://e", Reel.DIVINE_RELAY), relays)
+        assertEquals(Reel.DIVINE_RELAY, ProfileExtras.relays(null, emptyList(), emptyList()).last())
     }
 }
 

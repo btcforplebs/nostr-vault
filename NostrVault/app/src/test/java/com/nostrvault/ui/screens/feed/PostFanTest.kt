@@ -130,8 +130,14 @@ class PostFanTest {
         assertEquals(listOf(PostFanType.SONG, PostFanType.EPISODE), types.filter { it.isAudio })
     }
 
-    @Test fun everyModeComposerHasAType() {
+    @Test fun diVineIsNotInTheFan() {
+        assertTrue(types.none { it.composer == ModeComposerKind.DIVINE })
+        assertEquals(PostFanType.NOTE, PostFanType.of(ModeComposerKind.DIVINE))
+    }
+
+    @Test fun everyOtherModeComposerHasAType() {
         for (kind in ModeComposerKind.entries) {
+            if (kind == ModeComposerKind.DIVINE) continue
             assertEquals(kind, PostFanType.of(kind).composer)
         }
         assertEquals(PostFanType.NOTE, PostFanType.of(null))

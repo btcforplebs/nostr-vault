@@ -40,6 +40,8 @@ enum class ProfileSection(val displayName: String) {
     TAGGED("Tagged"),
     /** Long-form posts (kind 30023). Shown only when there are some. */
     ARTICLES("Articles"),
+    /** Short videos (kind 34236). Shown only when there are some. */
+    DIVINES("diVines"),
     /** Wavlake songs. Shown only when the artist is found. */
     MUSIC("Music"),
     /** Marketplace listings. Shown only when there are some, or on your own profile. */
@@ -143,9 +145,10 @@ class ProfileViewModel @Inject constructor(
     val visibleSections = tabReveal.visible
     fun setOpensAsTab(value: Boolean) { tabReveal.opensAsTab.value = value }
 
-    /** This person's articles and music, each a tab when they have any. */
+    /** This person's articles, diVines and music, each a tab when they have any. */
     private val extras = ProfileExtrasLoader(tabReveal.extrasScope, nostrService)
     val articles = extras.articles
+    val reels = extras.reels
     val tracks = extras.tracks
     val nostrTracks = extras.nostrTracks
     val playlists = extras.playlists
@@ -286,7 +289,7 @@ class ProfileViewModel @Inject constructor(
             // Listings are not notes; the Shop tab reads [shopListings].
             ProfileSection.SHOP -> emptyList()
             // Not notes either; these tabs read [extras].
-            ProfileSection.ARTICLES, ProfileSection.MUSIC -> emptyList()
+            ProfileSection.ARTICLES, ProfileSection.DIVINES, ProfileSection.MUSIC -> emptyList()
         }
 
     val counts: StateFlow<ProfileCounts> = combine(
@@ -334,7 +337,7 @@ class ProfileViewModel @Inject constructor(
     // first suspension, while the constructor is still running.
 
     init {
-        tabReveal.bind(_selectedSection, articles, allSongs, shop.isLoading, shop.listings)
+        tabReveal.bind(_selectedSection, articles, reels, allSongs, shop.isLoading, shop.listings)
         if (_pubkey.value.isNotEmpty()) {
             loadProfile()
             shop.load(_pubkey.value)

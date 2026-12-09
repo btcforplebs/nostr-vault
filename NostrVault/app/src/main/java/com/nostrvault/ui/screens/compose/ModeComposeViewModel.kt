@@ -3,6 +3,11 @@ package com.nostrvault.ui.screens
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.media.MediaCodec
+import android.media.MediaExtractor
+import android.media.MediaFormat
+import android.media.MediaMetadataRetriever
+import android.media.MediaMuxer
 import android.net.Uri
 import android.util.Log
 import androidx.compose.foundation.layout.*
@@ -12,12 +17,15 @@ import androidx.compose.ui.draw.clip
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.nostrvault.data.model.DivinePost
 import com.nostrvault.data.model.LongFormDraft
 import com.nostrvault.data.model.MediaUploadOutcomeMessage
 import com.nostrvault.data.model.PostingAccount
+import com.nostrvault.data.model.Reel
 import com.nostrvault.service.BlossomService
 import com.nostrvault.service.MediaPrivacy
 import com.nostrvault.service.NostrService
+import com.nostrvault.service.ReelsFeedService
 import com.nostrvault.ui.notification.ErrorStyle
 import com.nostrvault.ui.notification.NotificationManager
 import com.nostrvault.ui.theme.*
@@ -30,10 +38,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.nio.ByteBuffer
 import javax.inject.Inject
 
 /** What the post button writes in feeds that show something other than notes. */
 enum class ModeComposerKind(val route: String, val buttonTitle: String) {
+    DIVINE("divine", "diVine"),
     ARTICLE("article", "Write"),
     RECIPE("recipe", "Recipe"),
     /** A NIP-99 listing for the Marketplace; see MarketplaceSellScreen. */
@@ -46,14 +56,29 @@ enum class ModeComposerKind(val route: String, val buttonTitle: String) {
     }
 }
 
+/** A picked or recorded video, measured and with a poster frame. */
+data class PickedClip(
+    val file: File,
+    val poster: Bitmap,
+    val width: Int,
+    val height: Int,
+    val durationSeconds: Double,
+    val mimeType: String,
+    /** The source ran past the diVine limit and was cut to its opening. */
+    val wasTrimmed: Boolean = false,
+    /** Degrees the source asks players to rotate it, kept when trimming. */
+    val rotation: Int = 0,
+)
+
 /**
- * Publishes long-form articles and recipes (kind 30023). Port of the iOS
- * LongFormComposeView.
+ * Publishes diVines (kind 34236) and long-form articles and recipes (kind
+ * 30023). Port of the iOS DivineComposeView / LongFormComposeView.
  */
 @HiltViewModel
 class ModeComposeViewModel @Inject constructor(
     private val nostrService: NostrService,
     private val blossomService: BlossomService,
+    private val reelsFeedService: ReelsFeedService,
     private val marketplaceFeedService: com.nostrvault.service.MarketplaceFeedService,
     private val notificationManager: NotificationManager,
     private val configStore: com.nostrvault.data.local.ConfigStore,
@@ -63,6 +88,8 @@ class ModeComposeViewModel @Inject constructor(
 ) : ViewModel() {
     val kind = ModeComposerKind.fromRoute(savedStateHandle["kind"])
 
+    private val _clip = MutableStateFlow<PickedClip?>(null)
+    val clip = _clip.asStateFlow()
     private val _cover = MutableStateFlow<Uri?>(null)
     val cover = _cover.asStateFlow()
     private val _busy = MutableStateFlow(false)
@@ -83,7 +110,7 @@ class ModeComposeViewModel @Inject constructor(
         ModeComposerKind.ARTICLE -> ComposerDraft.Kind.ARTICLE
         ModeComposerKind.RECIPE -> ComposerDraft.Kind.RECIPE
         ModeComposerKind.POLL -> ComposerDraft.Kind.POLL
-        ModeComposerKind.LISTING -> null
+        ModeComposerKind.DIVINE, ModeComposerKind.LISTING -> null
     }?.let { ComposerDraftKeeper(it, configStore.activeAccountHexPubkey.value, draftStore, viewModelScope) }
 
     /** The cover as a file, which is what a draft keeps. */
@@ -134,6 +161,139 @@ class ModeComposeViewModel @Inject constructor(
         coverFile?.takeIf { it.name.startsWith(PICKED_COVER_PREFIX) && it.parentFile == context.cacheDir }?.delete()
     }
 
+    fun loadClip(uri: Uri) {
+        viewModelScope.launch {
+            _busy.value = true
+            _error.value = null
+            _status.value = "Getting the video ready…"
+            try {
+                _clip.value?.file?.delete()
+                _clip.value = withContext(Dispatchers.IO) { readClip(uri) }
+            } catch (e: Exception) {
+                Log.e(TAG, "loadClip failed", e)
+                _error.value = "Couldn't read that video."
+            }
+            _status.value = null
+            _busy.value = false
+        }
+    }
+
+    private fun readClip(uri: Uri): PickedClip {
+        val mime = context.contentResolver.getType(uri) ?: "video/mp4"
+        val ext = if (mime.contains("quicktime")) "mov" else "mp4"
+        val file = File.createTempFile("divine_", ".$ext", context.cacheDir)
+        context.contentResolver.openInputStream(uri)!!.use { input ->
+            file.outputStream().use { input.copyTo(it) }
+        }
+        val picked = measure(file, mime)
+        if (picked.durationSeconds * 1_000_000 <= TRIM_LIMIT_US) return picked
+        // A long picked video is cut to its opening rather than uploaded whole.
+        val trimmed = try {
+            trimToLimit(file, picked.rotation)
+        } finally {
+            file.delete()
+        }
+        return measure(trimmed, "video/mp4").copy(wasTrimmed = true)
+    }
+
+    /**
+     * Copies the opening of [source], up to [TRIM_LIMIT_US], into a new MP4
+     * without re-encoding. The cut is at the last video keyframe before the
+     * limit: B-frames just under it can reference a frame past it, and
+     * dropping that frame would flicker on every loop. Audio a muxer can't
+     * take (PCM in a .mov) is left out rather than failing the pick.
+     */
+    private fun trimToLimit(source: File, rotation: Int): File {
+        val out = File.createTempFile("divine_trim_", ".mp4", context.cacheDir)
+        val extractor = MediaExtractor()
+        var muxer: MediaMuxer? = null
+        try {
+            extractor.setDataSource(source.absolutePath)
+            muxer = MediaMuxer(out.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            val tracks = HashMap<Int, Int>()
+            var videoTrack = -1
+            var bufferSize = 1 shl 20
+            for (i in 0 until extractor.trackCount) {
+                val format = extractor.getTrackFormat(i)
+                val trackMime = format.getString(MediaFormat.KEY_MIME) ?: continue
+                val isVideo = trackMime.startsWith("video/")
+                if (!isVideo && !trackMime.startsWith("audio/")) continue
+                val muxerTrack = try {
+                    muxer.addTrack(format)
+                } catch (e: Exception) {
+                    if (isVideo) throw e
+                    Log.w(TAG, "trim: dropping audio $trackMime: ${e.message}")
+                    continue
+                }
+                extractor.selectTrack(i)
+                tracks[i] = muxerTrack
+                if (isVideo) videoTrack = i
+                if (format.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) {
+                    bufferSize = maxOf(bufferSize, format.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE))
+                }
+            }
+            muxer.setOrientationHint(rotation)
+            // Find the last video keyframe at or before the limit. Only the
+            // video track is selected while seeking, so the sync point is its.
+            var cutUs = TRIM_LIMIT_US
+            if (videoTrack >= 0) {
+                val others = tracks.keys.filter { it != videoTrack }
+                others.forEach { extractor.unselectTrack(it) }
+                extractor.seekTo(TRIM_LIMIT_US, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+                val keyUs = extractor.sampleTime
+                // A clip with one long GOP has no keyframe to cut at; keep the limit.
+                if (keyUs > 0) cutUs = keyUs
+                others.forEach { extractor.selectTrack(it) }
+                extractor.seekTo(0, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
+            }
+            muxer.start()
+            val buffer = ByteBuffer.allocate(bufferSize)
+            val info = MediaCodec.BufferInfo()
+            val finished = HashSet<Int>()
+            while (finished.size < tracks.size) {
+                val size = extractor.readSampleData(buffer, 0)
+                if (size < 0) break
+                val track = extractor.sampleTrackIndex
+                val time = extractor.sampleTime
+                // Once a track reaches the cut, later samples in decode order
+                // (open-GOP leading B-frames) belong to the dropped keyframe.
+                if (track in finished || time >= cutUs) {
+                    finished.add(track)
+                } else {
+                    val keyFrame = extractor.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC != 0
+                    info.set(0, size, time, if (keyFrame) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0)
+                    tracks[track]?.let { muxer.writeSampleData(it, buffer, info) }
+                }
+                extractor.advance()
+            }
+            muxer.stop()
+            return out
+        } catch (e: Exception) {
+            out.delete()
+            throw e
+        } finally {
+            muxer?.release()
+            extractor.release()
+        }
+    }
+
+    private fun measure(file: File, mime: String): PickedClip {
+        val retriever = MediaMetadataRetriever()
+        try {
+            retriever.setDataSource(file.absolutePath)
+            val w = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
+            val h = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
+            val rotation = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+            val ms = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0
+            val frame = retriever.getFrameAtTime(100_000, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                ?: throw IllegalStateException("no frame")
+            val (width, height) = if (rotation == 90 || rotation == 270) h to w else w to h
+            return PickedClip(file, frame, width, height, ms / 1000.0, mime, rotation = rotation)
+        } finally {
+            retriever.release()
+        }
+    }
+
     /** Uploads [file] signed by [signAs], the account the post goes out as (Logen 2026-11-01). */
     private suspend fun upload(file: File, mime: String, label: String, signAs: PostingAccount.Lock): Pair<String, String> {
         // Every file here is a temp copy, so the location can come out in place.
@@ -156,6 +316,56 @@ class ModeComposeViewModel @Inject constructor(
                 throw IllegalStateException(MediaUploadOutcomeMessage.NOT_SAVED_ON_DEVICE)
         }
         return url to sha
+    }
+
+    fun postDivine(title: String, caption: String, onDone: () -> Unit) {
+        val clip = _clip.value ?: return
+        // Locked at Post, before the uploads: see PostingAccount.
+        val lock = nostrService.lockPostingAccount()
+        viewModelScope.launch {
+            _busy.value = true
+            _error.value = null
+            try {
+                val (videoUrl, videoSha) = withContext(Dispatchers.IO) { upload(clip.file, clip.mimeType, "video", lock) }
+                val posterFile = withContext(Dispatchers.IO) {
+                    File.createTempFile("divine_poster_", ".jpg", context.cacheDir).also { f ->
+                        f.outputStream().use { clip.poster.compress(Bitmap.CompressFormat.JPEG, 80, it) }
+                    }
+                }
+                val (posterUrl, _) = withContext(Dispatchers.IO) { upload(posterFile, "image/jpeg", "cover", lock) }
+                posterFile.delete()
+                _status.value = "Posting…"
+                val tags = DivinePost.tags(
+                    videoUrl = videoUrl, videoSha256 = videoSha, videoBytes = clip.file.length(),
+                    posterUrl = posterUrl, width = clip.width, height = clip.height,
+                    durationSeconds = clip.durationSeconds, title = title.trim(), caption = caption.trim(),
+                    publishedAt = System.currentTimeMillis() / 1000,
+                )
+                val event = nostrService.signEventAsync(kind = DivinePost.KIND, content = caption.trim(), tags = tags, lockedTo = lock)
+                    ?: throw IllegalStateException("Couldn't sign the post. Check your key or remote signer in Settings.")
+                nostrService.postEvent(event)
+                val (accepted, message) = nostrService.publishAwaitingOk(event, Reel.DIVINE_RELAY)
+                // Without the profile, diVine shows the post with no name and
+                // can't find the account in search.
+                nostrService.sendProfileTo(event.pubkey, Reel.DIVINE_RELAY)
+                if (!accepted) {
+                    notificationManager.showError(
+                        "Posted to your relays, but diVine's relay didn't take it: ${message.ifBlank { "no reason given" }}",
+                        ErrorStyle.WARNING,
+                    )
+                }
+                clip.file.delete()
+                reelsFeedService.refresh()
+                onDone()
+            } catch (e: Exception) {
+                Log.e(TAG, "postDivine failed", e)
+                // The switch may have closed this screen; the banner is seen either way.
+                if (e is PostingAccount.AccountChangedException) notificationManager.showError(PostingAccount.MESSAGE)
+                _error.value = e.message ?: "Couldn't post the diVine."
+            }
+            _status.value = null
+            _busy.value = false
+        }
     }
 
     fun publishLongForm(draft: LongFormDraft, onDone: () -> Unit) {
@@ -330,11 +540,16 @@ class ModeComposeViewModel @Inject constructor(
     }
 
     override fun onCleared() {
+        _clip.value?.file?.delete()
         dropPickedCover()
     }
 
     companion object {
         private const val TAG = "ModeCompose"
         private const val PICKED_COVER_PREFIX = "picked_cover_"
+        /** diVine's camera records six-second loops. */
+        const val RECORD_LIMIT_SECONDS = 6
+        /** Picked videos past this are trimmed; matches iOS's 6.3 s. */
+        const val TRIM_LIMIT_US = 6_300_000L
     }
 }
