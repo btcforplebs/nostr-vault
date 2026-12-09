@@ -39,6 +39,15 @@ class DMVaultSendTest {
         assertEquals(DMVaultSend.Step.LockFile(file, video = false), photo)
     }
 
+    @Test fun `a Vault item on a LAN or mesh desktop Vault is read from there and locked, never linked (Tron G1)`() {
+        val lan = "https://192.168.4.20:4869/${sha('f')}"
+        assertEquals(DMVaultSend.Step.FetchLock(lan, sha('f'), video = false), DMVaultSend.plan(GroupMediaSender.Item.Hosted(vault('f', lan))))
+        val mesh = "https://npub1abc.fips/${sha('g')}"
+        assertEquals(DMVaultSend.Step.FetchLock(mesh, sha('g'), video = true), DMVaultSend.plan(GroupMediaSender.Item.Hosted(vault('g', mesh, "video/mp4"))))
+        val file = File.createTempFile("vault", ".jpg").apply { writeBytes(byteArrayOf(1)); deleteOnExit() }
+        assertEquals(DMVaultSend.Step.LockFile(file, video = false), DMVaultSend.plan(GroupMediaSender.Item.Hosted(vault('h', lan, file = file))))
+    }
+
     @Test fun `a device-only item whose copy is gone fails with a line for the tray`() {
         try {
             DMVaultSend.plan(GroupMediaSender.Item.Hosted(vault('e', "http://127.0.0.1:4869/${sha('e')}", file = File("/nope/gone"))))

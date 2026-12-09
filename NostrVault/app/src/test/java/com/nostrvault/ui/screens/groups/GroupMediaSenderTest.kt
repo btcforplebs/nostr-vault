@@ -108,6 +108,48 @@ class GroupMediaSenderTest {
         assertFalse(GroupMediaSender.isLoopback("https://localhost.example.com/${sha('a')}"))
     }
 
+    @Test fun `a desktop Vault link on your own network or the mesh is never posted as it is (Tron G1)`() {
+        for (url in listOf(
+            "https://192.168.4.20:4869/${sha('a')}", "http://10.0.0.5/${sha('a')}", "https://172.20.1.1/${sha('a')}",
+            "https://169.254.3.3/${sha('a')}", "https://100.101.102.103/${sha('a')}", "https://mac-mini.local/${sha('a')}",
+            "https://mac.tail1234.ts.net/${sha('a')}", "https://npub1abc.fips/${sha('a')}", "https://NPUB1ABC.FIPS./${sha('a')}",
+            "https://[fd12::1]:4869/${sha('a')}", "https://[fe80::1]/${sha('a')}", "http://127.0.0.1:3355/${sha('a')}",
+            "not a url at all",
+        )) assertTrue(url, GroupMediaSender.onlyYouCanOpen(url))
+        for (url in listOf("https://blossom.example/${sha('a')}", "https://10.example.com/${sha('a')}", "https://vault.loge.media/${sha('a')}"))
+            assertFalse(url, GroupMediaSender.onlyYouCanOpen(url))
+    }
+
+    @Test fun `a LAN Vault item uses this phone's copy, else is read from the desktop Vault, never linked`() {
+        val lan = "https://192.168.4.20:4869/${sha('a')}"
+        assertEquals(GroupMediaSender.Source.Fetch(lan), GroupMediaSender.source(vault('a', url = lan)))
+        val file = java.io.File.createTempFile("vault", ".jpg").apply { writeBytes(byteArrayOf(1)); deleteOnExit() }
+        assertEquals(GroupMediaSender.Source.Copy(file), GroupMediaSender.source(vault('a', url = lan).copy(localFile = file)))
+        assertEquals(GroupMediaSender.Source.Link, GroupMediaSender.source(vault('a')))
+        // This phone's relay with no copy here: nothing to read it from.
+        val gone = runCatching { GroupMediaSender.source(vault('a', url = "http://127.0.0.1:3355/${sha('a')}")) }.exceptionOrNull()
+        assertEquals(GroupMediaSender.DEVICE_ONLY, gone?.message)
+    }
+
+    @Test fun `a desktop Vault read is kept only when its bytes match the picked hash`() {
+        val bytes = "photo bytes".toByteArray()
+        val good = java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+        okhttp3.mockwebserver.MockWebServer().use { server ->
+            server.enqueue(okhttp3.mockwebserver.MockResponse().setBody(okio.Buffer().write(bytes)))
+            server.enqueue(okhttp3.mockwebserver.MockResponse().setBody(okio.Buffer().write(bytes)))
+            server.enqueue(okhttp3.mockwebserver.MockResponse().setResponseCode(404))
+            val client = okhttp3.OkHttpClient()
+            val dest = java.io.File.createTempFile("fetch", ".tmp").apply { deleteOnExit() }
+            GroupMediaSender.fetchCopy(server.url("/$good").toString(), good, dest, client)
+            assertTrue(dest.readBytes().contentEquals(bytes))
+            for (sha in listOf(sha('b'), good)) {
+                val err = runCatching { GroupMediaSender.fetchCopy(server.url("/$sha").toString(), sha, dest, client) }.exceptionOrNull()
+                assertEquals(GroupMediaSender.FETCH_FAILED, err?.message)
+                assertFalse("a refused read leaves nothing behind", dest.exists())
+            }
+        }
+    }
+
     @Test fun `Vault marks keep tap order, come off on a second tap and stop at the limit`() {
         val (a, b, c) = listOf(vault('a'), vault('b'), vault('c'))
         var marked = BlossomPickMarks.toggle(emptyList(), b, 2)
