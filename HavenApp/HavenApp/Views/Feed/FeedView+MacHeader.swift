@@ -8,7 +8,7 @@ extension FeedView {
             Menu {
                 ForEach(menuModes, id: \.self) { mode in
                     Button(action: { selectFeed(mode) }) {
-                        let displayName = mode == .discovery ? "Discover" : mode.rawValue
+                        let displayName = mode.displayName
                         if feedService.feedMode == mode && !showsByPerson {
                             Label(displayName, systemImage: "checkmark")
                         } else {
@@ -30,7 +30,7 @@ extension FeedView {
             } label: {
                 HStack(spacing: 4) {
                     let displayName = showsByPerson ? ByPersonChoice.title
-                        : feedService.feedMode == .discovery ? "Discover" : feedService.feedMode.rawValue
+                        : feedService.feedMode.displayName
                     Text(displayName)
                         .font(.appSystem(size: 13, weight: .semibold))
                     Image(systemName: "chevron.down")
@@ -68,7 +68,7 @@ extension FeedView {
                 .help("Global videos: your Web of Trust, or everyone with the shield off")
 
                 Button(action: { reelsService.showClassic() }) {
-                    Image(systemName: "clock.arrow.circlepath")
+                    Image(systemName: "film.stack")
                         .font(.appSystem(size: 15, weight: .semibold))
                         .foregroundColor(reelsService.isClassic ? Color.accentText : .secondary)
                 }

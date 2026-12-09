@@ -38,18 +38,28 @@ struct FeedTabHoldItem: View {
         .accessibilityActions {
             ForEach(FeedMode.menuModes, id: \.self) { mode in
                 Button(mode.displayName) { select(mode) }
+                if mode == .following {
+                    Button(ByPersonChoice.title) { selectByPerson() }
+                }
             }
         }
     }
 
+    /// By person sits right after Following, as in the feed picker, web
+    /// and Android.
     private func entries() -> [DockHoldEntry] {
-        FeedMode.menuModes.map {
-            DockHoldEntry(id: $0.rawValue, title: $0.displayName, symbol: $0.symbolName,
-                          isCurrent: $0 == feedService.feedMode && !($0 == .following && ByPersonStore.isOn))
+        let byPerson = ByPersonStore.isOn && feedService.feedMode == .following
+        return FeedMode.menuModes.flatMap { mode -> [DockHoldEntry] in
+            let entry = DockHoldEntry(id: mode.rawValue, title: mode.displayName, symbol: mode.symbolName,
+                                      isCurrent: mode == feedService.feedMode && !(mode == .following && byPerson))
+            guard mode == .following else { return [entry] }
+            return [entry, DockHoldEntry(id: ByPersonChoice.tag, title: ByPersonChoice.title,
+                                         symbol: ByPersonChoice.symbolName, isCurrent: byPerson)]
         }
     }
 
     private func pick(_ id: String) {
+        if id == ByPersonChoice.tag { selectByPerson(); return }
         guard let mode = FeedMode.menuModes.first(where: { $0.rawValue == id }) else { return }
         select(mode)
     }
@@ -60,6 +70,12 @@ struct FeedTabHoldItem: View {
         // do nothing (bug review 2026-12-09 #2, as in #3371).
         ByPersonStore.leave()
         if mode != feedService.feedMode { feedService.switchMode(mode) }
+        if !selected { onTap() }
+    }
+
+    private func selectByPerson() {
+        ByPersonStore.enter()
+        if feedService.feedMode != .following { feedService.switchMode(.following) }
         if !selected { onTap() }
     }
 }

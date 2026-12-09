@@ -218,9 +218,22 @@ extension MenuBarView {
                                             feedService.switchMode(mode)
                                         }) {
                                             if feedService.feedMode == mode && !(mode == .following && ByPersonStore.isOn) {
-                                                Label(mode.rawValue, systemImage: "checkmark")
+                                                Label(mode.displayName, systemImage: "checkmark")
                                             } else {
-                                                Text(mode.rawValue)
+                                                Text(mode.displayName)
+                                            }
+                                        }
+                                        if mode == .following {
+                                            Button(action: {
+                                                selectedTab = .feed
+                                                ByPersonStore.enter()
+                                                if feedService.feedMode != .following { feedService.switchMode(.following) }
+                                            }) {
+                                                if feedService.feedMode == .following && ByPersonStore.isOn {
+                                                    Label(ByPersonChoice.title, systemImage: "checkmark")
+                                                } else {
+                                                    Text(ByPersonChoice.title)
+                                                }
                                             }
                                         }
                                     }
