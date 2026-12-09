@@ -94,31 +94,33 @@ export async function fetchPersonLists(pubkey, hintRelays, { query, kept = true 
   const ask = (maxWait) => query
     ? query(relays, filter, { maxWait })
     : askUntil(relays, filter, { maxWait, enough: has10002, rest: restOf, early: () => { early = true } })
-  const load = async () => {
+  // `before`: lists already held; their kind 3 stands in until a newer one comes back, never replaced by nothing.
+  const load = async before => {
     let mine = theirs(await ask(6000))
     if (!has10002(mine)) mine = [...mine, ...theirs(await ask(8000).catch(() => []))]
-    const l = build(mine)
+    let l = build(mine)
+    if (l.contacts === undefined && before?.contacts !== undefined) l = { ...l, contacts: before.contacts }
     if (l.found) keepLists(pubkey, l)
     return { l, mine }
   }
-  // In memory this page load, else kept from an earlier one (net/people-store.js).
-  const held = kept ? keptLists.get(pubkey) ?? await keptBefore(pubkey) : undefined
-  if (held) {
-    // Asked again behind the kept lists; whoever listens hears the newer ones.
-    const fresh = load().then(({ l }) => (l.found ? l : held)).catch(() => held)
-    return { ...held, fresh }
-  }
-  const { l, mine } = await load()
-  if (l.contacts !== undefined || !early) return l
-  // The kind 3 hadn't come back when the 10002 had: it arrives through `fresh` once the ask ends.
-  const fresh = late.then(all => {
+  // The kind 3 hadn't come back when the 10002 had: it arrives once the ask ends.
+  const withLate = (l, mine) => late.then(all => {
     const contacts = newestList(theirs([...mine, ...all]), pubkey)
     if (contacts === undefined) return l
     const next = { ...l, contacts }
     keepLists(pubkey, next)
     return next
   })
-  return { ...l, fresh }
+  // In memory this page load, else kept from an earlier one (net/people-store.js).
+  const held = kept ? keptLists.get(pubkey) ?? await keptBefore(pubkey) : undefined
+  if (held) {
+    // Asked again behind the kept lists; whoever listens hears the newer ones.
+    const fresh = load(held).then(({ l, mine }) => (!l.found ? held : early && newestList(mine, pubkey) === undefined ? withLate(l, mine) : l)).catch(() => held)
+    return { ...held, fresh }
+  }
+  const { l, mine } = await load()
+  if (l.contacts !== undefined || !early) return l
+  return { ...l, fresh: withLate(l, mine) }
 }
 
 /** Lists kept by an earlier page load that found a 10002, held in memory from then on. -> lists or undefined */

@@ -104,3 +104,7 @@ export function groupPreviewText(text) {
   if (!photos) return videos === 1 ? "Video" : part(videos, "video")
   return `${part(photos, "photo")}, ${part(videos, "video")}`
 }
+
+/** The message box once a message with media went: empty when it still holds what was sent (`sent`, trimmed), else
+ *  what was typed while the upload ran, kept. */
+export const boxAfterSend = (current, sent) => (String(current ?? "").trim() === sent ? "" : String(current ?? ""))

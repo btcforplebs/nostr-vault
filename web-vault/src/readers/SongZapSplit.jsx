@@ -10,6 +10,7 @@ import { percentLabel, splitShares } from "./zap-splits.js"
 import { useWallet, zapWithFeedback } from "../components/ZapButton.jsx"
 import { actionContext } from "../net/actions.js"
 import { fetchProfiles, getProfile, onProfiles } from "../net/profiles.js"
+import { lightningOf } from "../net/zaps.js"
 import { formatSats } from "../net/notifications.js"
 import { zapDefault } from "../net/wallet.js"
 import { MAX_ZAP_SATS } from "../net/zaps.js"
@@ -35,7 +36,7 @@ function usePayees(splits) {
       .then(() => live && setAsked(true))
     return () => { live = false }
   }, [key])
-  return { asked, has: pk => !!getProfile(pk), takes: pk => !!getProfile(pk)?.lud16 }
+  return { asked, has: pk => !!getProfile(pk), takes: pk => !!lightningOf(getProfile(pk)) }
 }
 
 export function SongZapSplit({ splits, address, artist }) {

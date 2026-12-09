@@ -63,14 +63,31 @@ export const showProblem = form => (form.title.trim() ? null : "Give the show a 
  * 10164 with the account added to the shows already listed, so the host claim verifies (R0). Never the owner's kind 0,
  * 10002 or 10063 (ShowPublishFlow.showTemplates, as me). `guid`: the show's own when editing, else new.
  */
-export function showTemplates(form, owner, { guid = newGuid(), list = null } = {}) {
+export function showTemplates(form, owner, { guid = newGuid(), list = null, previous = null } = {}) {
   const me = String(owner).toLowerCase()
+  const kept = keptFromShow(previous)
+  const first = (v, rest) => uniq([v.trim(), ...rest].filter(Boolean))
   const show = showEvent({
     title: form.title.trim(), description: form.description.trim() || undefined, image: form.image || undefined,
-    websites: form.website.trim() ? [form.website.trim()] : [], owner: me, guid,
-    categories: form.category.trim() ? [form.category.trim()] : [], language: form.language.trim() || undefined,
+    websites: first(form.website, kept.websites), owner: me, guid, cohosts: kept.cohosts,
+    categories: first(form.category.toLowerCase(), kept.categories.map(c => c.toLowerCase())), language: form.language.trim() || undefined,
   })
+  show.tags.splice(show.tags.length - 1, 0, ...kept.other.map(t => [...t]))
   return [show, ...ownerListEvents(addingShow(me, [...listedShows(list)]))]
+}
+
+// The tags showEvent writes; any other tag an edit carries over as it was.
+const SHOW_TAGS = new Set(["title", "image", "description", "website", "p", "i", "k", "t", "language", "alt"])
+/** What the form doesn't edit but an edit must keep (showFormFrom reads only the first website and category):
+ *  cohosts, the websites and categories after the first, and tags from other apps. */
+function keptFromShow(ev) {
+  const tags = (ev?.tags ?? []).filter(t => Array.isArray(t) && typeof t[0] === "string")
+  const values = name => tags.filter(t => t[0] === name && t[1]).map(t => String(t[1]))
+  return {
+    cohosts: tags.filter(t => t[0] === "p" && t[2] === "cohost" && t[1]).map(t => String(t[1])),
+    websites: values("website").slice(1), categories: values("t").slice(1),
+    other: tags.filter(t => !SHOW_TAGS.has(t[0])),
+  }
 }
 
 /** Why the episode's Publish is off, or null. `upload`: { state: "none" | "sending" | "done" | "failed" }. */
@@ -101,7 +118,7 @@ export async function publishShow(ctx, form, found, { publish = publishAction, f
     if (now.slot !== "free") throw new Error(now.slot === "taken" ? AS_ME_TAKEN : asMeBlocked(now.slot))
     list = now.list ?? list
   }
-  const [showTemplate, ...lists] = showTemplates(form, ctx.session.pubkey, { guid: showGuidOf(show) || newGuid(), list })
+  const [showTemplate, ...lists] = showTemplates(form, ctx.session.pubkey, { guid: showGuidOf(show) || newGuid(), list, previous: show })
   const sent = await publish(ctx, showTemplate)
   // The owner's lists after the show: a reader finds the host claim once both are out. A list that no relay took
   // leaves the show "claimed" until the next save, so it is said, not hidden.

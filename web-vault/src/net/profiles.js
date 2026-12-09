@@ -25,7 +25,7 @@ export function putProfile(ev) {
 
 function store(ev) {
   // Safe only because this event came through pool.js (nostr-tools SimplePool passes verifyEvent).
-  // If you ever call this with an event from another source, check `signed` first — `lud16` decides who the Zap button pays.
+  // If you ever call this with an event from another source, check `signed` first — `lud16`/`lud06` decide who the Zap button pays.
   if (ev?.kind !== 0) return false
   // A profile that publishes a secret key: that key's own account is marked public (net/secret-key-leak.js), even
   // when this copy is older than the one kept.
@@ -34,7 +34,7 @@ function store(ev) {
   if (have && have.created_at >= ev.created_at) return false
   let c
   try { c = JSON.parse(ev.content) } catch { return false }
-  cache.set(ev.pubkey, { name: str(c.display_name) || str(c.name), picture: str(c.picture), about: str(c.about), banner: str(c.banner), nip05: str(c.nip05), lud16: str(c.lud16), website: link(c.website), created_at: ev.created_at, ...emojiOf(ev) })
+  cache.set(ev.pubkey, { name: str(c.display_name) || str(c.name), picture: str(c.picture), about: str(c.about), banner: str(c.banner), nip05: str(c.nip05), lud16: str(c.lud16), lud06: str(c.lud06), website: link(c.website), created_at: ev.created_at, ...emojiOf(ev) })
   return true
 }
 

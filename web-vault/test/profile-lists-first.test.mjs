@@ -65,3 +65,25 @@ test("their lists: first 10002 wins; a slow kind 3 arrives through fresh; a reop
     assert.ok((await again.fresh).found)
   } finally { pool.subscribeEose = orig; forgetLists() }
 })
+
+test("W3: a revisit whose fresh ask hears the 10002 first keeps their follow list, then takes the late kind 3", async () => {
+  forgetLists()
+  const orig = pool.subscribeEose
+  const me = getPublicKey(generateSecretKey()), other = getPublicKey(generateSecretKey())
+  try {
+    // First visit: both lists come back.
+    pool.subscribeEose = fakeSub([[10, rl(5, "wss://theirs.example")], [20, k3(6, me)]], 100)
+    await (await fetchPersonLists(pk, [])).fresh
+    // Revisit: the 10002 lands early, the kind 3 (a newer one) only after the answer.
+    pool.subscribeEose = fakeSub([[10, rl(7, "wss://theirs.example")], [700, k3(8, other)]], 1200)
+    const again = await fetchPersonLists(pk, [])
+    assert.ok(followsOf(again.contacts).includes(me), "kept lists at once")
+    const f = await again.fresh
+    assert.ok(f.contacts, "fresh never drops the follow list")
+    assert.ok(followsOf(f.contacts).includes(other), "the late kind 3 arrives through fresh")
+    // And what is kept for the next visit still has it.
+    const third = await fetchPersonLists(pk, [])
+    assert.ok(followsOf(third.contacts).includes(other))
+    await third.fresh
+  } finally { pool.subscribeEose = orig; forgetLists() }
+})

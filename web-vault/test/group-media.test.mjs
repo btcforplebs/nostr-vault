@@ -137,3 +137,12 @@ test("a tap on a bubble's chips names that bubble's message; a tap elsewhere nam
   assert.equal(reactorTarget({ closest: () => null }), "")
   assert.equal(reactorTarget(null), "")
 })
+
+test("U4: words typed while the media went up stay in the box; the sent words are cleared", async () => {
+  const { boxAfterSend } = await import("../src/net/group-photo.js")
+  assert.equal(boxAfterSend("look at this ", "look at this"), "")
+  assert.equal(boxAfterSend("look at this and also", "look at this"), "look at this and also")
+  assert.equal(boxAfterSend("", ""), "")
+  const src = readFileSync(new URL("../src/screens/GroupChatScreen.jsx", import.meta.url), "utf8")
+  assert.match(src, /setText\(cur => \{ const next = boxAfterSend\(cur, typed\)/)
+})
