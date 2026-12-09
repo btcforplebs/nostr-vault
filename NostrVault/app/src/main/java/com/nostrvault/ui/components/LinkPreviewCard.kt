@@ -34,8 +34,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import android.content.Context
+import coil.ImageLoader
+import coil.imageLoader
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.TimeUnit
 
 /**
  * OpenGraph link preview card shown below note content, one per non-media URL.
@@ -118,6 +125,9 @@ fun LinkPreviewCard(
             if (!meta.imageUrl.isNullOrBlank()) {
                 AsyncImage(
                     model = meta.imageUrl,
+                    // og:image is another URL the linked page chose: the guarded
+                    // loader refuses it if it reaches a private address.
+                    imageLoader = previewImageLoader(LocalContext.current),
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
@@ -383,52 +393,90 @@ private fun extractDomain(url: String): String {
  */
 private const val MAX_OG_REDIRECTS = 5
 
+/**
+ * Client for the OG page and its og:image. Every hop must have connected to a
+ * public address (UrlSafety.reachedPublicInterceptor), so a name that passes
+ * the pre-check and then re-resolves to 127.0.0.1 or the LAN (DNS rebinding)
+ * is refused on the socket it actually reached.
+ */
+private val previewHttp: OkHttpClient by lazy {
+    com.nostrvault.service.ImageHttp.root.newBuilder()
+        .connectTimeout(5, TimeUnit.SECONDS)
+        .readTimeout(5, TimeUnit.SECONDS)
+        .addNetworkInterceptor(UrlSafety.reachedPublicInterceptor())
+        .build()
+}
+
+/** The page fetch follows redirects itself so each hop's URL is re-checked too. */
+private val ogPageHttp: OkHttpClient by lazy {
+    previewHttp.newBuilder().followRedirects(false).followSslRedirects(false).build()
+}
+
+private val previewLoaderLock = Any()
+@Volatile private var previewImageLoaderInstance: ImageLoader? = null
+
+/** Coil loader for og:image: the app's caches, the guarded client. */
+private fun previewImageLoader(context: Context): ImageLoader {
+    previewImageLoaderInstance?.let { return it }
+    return synchronized(previewLoaderLock) {
+        previewImageLoaderInstance ?: run {
+            val appLoader = context.applicationContext.imageLoader
+            ImageLoader.Builder(context.applicationContext)
+                .memoryCache(appLoader.memoryCache)
+                .diskCache(appLoader.diskCache)
+                .okHttpClient { previewHttp }
+                .build()
+                .also { previewImageLoaderInstance = it }
+        }
+    }
+}
+
 private suspend fun fetchOgMetadata(url: String): OgMetadata = withContext(Dispatchers.IO) {
     val empty = OgMetadata(null, null, null, null)
     try {
         // SSRF guard: never fetch internal/private hosts (the app runs a local
         // relay/Blossom/bridge on localhost). Follow redirects manually so each
         // hop is re-validated — auto-follow could bounce a public URL to 127.0.0.1.
+        // The client also checks the address each hop actually connected to.
         var current = url
-        var connection: HttpURLConnection? = null
+        var response: Response? = null
         var hops = 0
         while (true) {
             if (!UrlSafety.isSafeRemoteUrl(current)) return@withContext empty
-            val conn = (URL(current).openConnection() as HttpURLConnection).apply {
-                setRequestProperty("User-Agent", "NostrVault/1.0")
-                connectTimeout = 5000
-                readTimeout = 5000
-                instanceFollowRedirects = false
-            }
-            val code = conn.responseCode
-            if (code in 300..399) {
-                val location = conn.getHeaderField("Location")
-                conn.disconnect()
+            val request = Request.Builder().url(current)
+                .header("User-Agent", "NostrVault/1.0")
+                .build()
+            val resp = ogPageHttp.newCall(request).execute()
+            if (resp.code in 300..399) {
+                val location = resp.header("Location")
+                resp.close()
                 if (location == null || ++hops > MAX_OG_REDIRECTS) return@withContext empty
                 // Resolve relative redirects against the current URL.
                 current = try { URL(URL(current), location).toString() } catch (_: Exception) { return@withContext empty }
                 continue
             }
-            connection = conn
+            response = resp
             break
         }
 
-        val activeConn = connection ?: return@withContext empty
-        val html = activeConn.inputStream.bufferedReader().use { reader ->
-            val sb = StringBuilder()
-            val buf = CharArray(4096)
-            var total = 0
-            while (total < 32_768) { // Read max 32KB
-                val n = reader.read(buf)
-                if (n < 0) break
-                sb.append(buf, 0, n)
-                total += n
-                // Stop early if we've passed </head>
-                if (sb.contains("</head>", ignoreCase = true)) break
+        val activeResp = response ?: return@withContext empty
+        val html = activeResp.use { resp ->
+            val body = resp.body ?: return@withContext empty
+            body.charStream().buffered().use { reader ->
+                val sb = StringBuilder()
+                val buf = CharArray(4096)
+                var total = 0
+                while (total < 32_768) { // Read max 32KB
+                    val n = reader.read(buf)
+                    if (n < 0) break
+                    sb.append(buf, 0, n)
+                    total += n
+                    // Stop early if we've passed </head>
+                    if (sb.contains("</head>", ignoreCase = true)) break
+                }
+                sb.toString()
             }
-            sb.toString()
         }
-        activeConn.disconnect()
 
         val title = decodeEntities(
             extractMetaContent(html, "og:title")
