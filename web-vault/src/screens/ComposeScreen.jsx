@@ -34,6 +34,7 @@ import { songQuoteTags } from "../readers/song-share.js"
 import { ComposeKinds, composeType } from "./compose/ComposeKinds.jsx"
 import { ArticleCompose } from "./compose/ArticleCompose.jsx"
 import { RecipeCompose } from "./compose/RecipeCompose.jsx"
+import { DivineCompose } from "./compose/DivineCompose.jsx"
 import { PollCompose } from "./compose/PollCompose.jsx"
 import { EmojiPicker } from "../components/ReactionButton.jsx"
 import { ComposeEmoji, ComposeVaultPicker } from "./lazy-screens.js"
@@ -155,6 +156,7 @@ export function ComposeScreen(props) {
   const type = props.fixed || props.inline ? "note" : composeType()
   if (type === "article") return <ArticleCompose ctx={props.ctx} />
   if (type === "recipe") return <RecipeCompose ctx={props.ctx} />
+  if (type === "divine") return <DivineCompose ctx={props.ctx} />
   if (type === "poll") return <PollCompose ctx={props.ctx} />
   if (type === "highlight") return <HighlightCompose ctx={props.ctx} />
   if (type === "listing") return <ListingCompose ctx={props.ctx} />

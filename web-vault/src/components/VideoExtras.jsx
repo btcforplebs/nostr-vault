@@ -1,5 +1,5 @@
-// Speed, ∓10 s and swipe-to-seek over one <video> (rules in video-controls.js): the lightbox and the Vault viewer,
-// never the feed tile. Drawn as a sibling of the video, inside its positioned box. The browser's own controls
+// Speed, ∓10 s and swipe-to-seek over one <video> (rules in video-controls.js): the lightbox, the Vault viewer and
+// Reels, never the feed tile. Drawn as a sibling of the video, inside its positioned box. The browser's own controls
 // stay underneath where the video has them. `mode`: "swipe" (rule 1: a plain sideways swipe seeks; nothing pages
 // sideways here) or "hold" (rule 2: hold still, then slide; a quick swipe still pages). `active`: the page on screen,
 // the one J / K / L drive. `video`: a ref to the element, already drawn when this mounts. A live stream (or `live`) gets only a LIVE badge.

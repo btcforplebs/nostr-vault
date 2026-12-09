@@ -1,6 +1,6 @@
-// Video speed, jumps and swipe-to-seek for the lightbox, the Vault viewer (VideoExtras.jsx), per
+// Video speed, jumps and swipe-to-seek for the lightbox, the Vault viewer and Reels (VideoExtras.jsx), per
 // RESEARCH/NV_VIDEO_CONTROLS_2026_12_05.md with Logen's calls: jumps of 10 s, the iPhone's speed list
-// (VideoPlayerControls.swift), and two swipe rules. Rule 1 ("swipe"): where nothing pages sideways (a single
+// (VideoPlayerControls.swift), and two swipe rules. Rule 1 ("swipe"): where nothing pages sideways (Reels, a single
 // video) a plain sideways swipe seeks. Rule 2 ("hold"): where a sideways swipe pages (the lightbox, the Vault viewer)
 // a quick swipe still pages; hold still about 0.3 s, then slide, to seek. Live gets none of it, only a LIVE badge.
 // No JSX, so tests import it.

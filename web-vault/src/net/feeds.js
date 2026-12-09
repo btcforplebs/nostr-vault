@@ -9,7 +9,7 @@ import { filterGlobal, trustShows, everyoneOn, everyoneShows } from "./global-tr
 import { trustedFilters } from "../readers/trust.js"
 
 // The iPhone's FeedMode order (Services/FeedServiceTypes.swift FeedMode). Readers (src/readers) take their place in it.
-export const FEED_ORDER = ["following", "discovery", "global", "hashtag", "popular", "catchup", "underrated", "media", "relays", "articles", "recipes",
+export const FEED_ORDER = ["following", "discovery", "global", "hashtag", "popular", "catchup", "underrated", "media", "relays", "reels", "articles", "recipes",
   "marketplace", "live", "polls", "music"]
 export const FEEDS = [
   { id: "following", label: "Following" },
@@ -107,12 +107,6 @@ export const globalLike = choice => choice.mode === "global" || (choice.mode ===
  *  too (Logen 2026-12-08 15:48Z, thread 6c1f5710: "2. yes", filter it by your web of trust). */
 export const trustScoped = choice => (globalLike(choice) && !choice.everyone) || choice.mode === "hashtag" || choice.mode === "relay" || choice.mode === "relays"
 const KEY = "nv-feed"
-/** The diVines feed's Following / Global choice, left behind when that feed went (2026-12-08, now the Relays feed). */
-export const RETIRED_KEYS = ["nv-reels-scope"]
-export function dropRetiredKeys(storage = globalThis.localStorage) {
-  for (const k of RETIRED_KEYS) try { storage?.removeItem(k) } catch {}
-}
-dropRetiredKeys()
 
 /** The last feed picked on this browser: { mode, tag }. Following when nothing (or nothing valid) is saved. */
 export function loadChoice(storage = globalThis.localStorage, feeds = FEEDS) {
