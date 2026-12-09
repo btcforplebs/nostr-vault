@@ -120,15 +120,21 @@ extension DMService {
     }
 
     private func cacheFileURL(forPubkey pubkey: String? = nil) -> URL {
-        guard let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
+        guard let havenDir = Self.havenDir else {
             return URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("Haven")
         }
         // The writer creates the folder; this runs on main for every save.
-        let havenDir = appSupport.appendingPathComponent("Haven", isDirectory: true)
         let key = pubkey ?? loadedAccountPubkey
         let suffix = key.isEmpty ? "owner" : String(key.prefix(16))
         return havenDir.appendingPathComponent("dm_cache_\(suffix).json")
     }
+
+    /// Application Support/Haven, looked up once: asking FileManager on every
+    /// save (each DM opened) cost ~0.1 ms of main thread a call in the
+    /// sandbox, ~0.25 s over a 2,400-message catch-up (Mac perf 2026-12-09).
+    private static let havenDir: URL? = FileManager.default
+        .urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
+        .appendingPathComponent("Haven", isDirectory: true)
 
     private func legacyCacheFileURL() -> URL {
         guard let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
