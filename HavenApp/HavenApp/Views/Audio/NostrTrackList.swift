@@ -3,8 +3,11 @@ import SwiftUI
 /// Songs posted on Nostr (Audio plan B3), in the Music tab and on a profile.
 /// Tap plays from that song on (or pauses the one playing). A paywalled
 /// Wavlake song plays its preview and says so.
+/// `numbers` (an album, `NostrProfileShelf.Album.numbers`): each row shows its
+/// track number where the cover would be, as an album's tracks share one cover.
 struct NostrTrackList: View {
     let tracks: [NostrTrack]
+    var numbers: [Int]? = nil
     @ObservedObject private var player = MusicPlayerService.shared
     @ObservedObject private var nostr = NostrService.shared
     /// "Post about this" opens compose here.
@@ -14,7 +17,8 @@ struct NostrTrackList: View {
         LazyVStack(spacing: 4) {
             ForEach(Array(tracks.enumerated()), id: \.element.id) { offset, track in
                 let playerID = PlayerTrack.nostrID(track)
-                NostrTrackRow(track: track, artist: artistName(track),
+                let number = numbers.flatMap { offset < $0.count ? $0[offset] : nil }
+                NostrTrackRow(track: track, artist: artistName(track), number: number,
                               isCurrent: player.current?.id == playerID, isPlaying: player.isPlaying)
                     .contentShape(Rectangle())
                     .accessibilityElement(children: .combine)
@@ -56,21 +60,40 @@ struct NostrTrackList: View {
 private struct NostrTrackRow: View {
     let track: NostrTrack
     let artist: String
+    var number: Int? = nil
     let isCurrent: Bool
     let isPlaying: Bool
 
     var body: some View {
         HStack(spacing: 12) {
-            MusicArtwork(url: track.artworkURL, size: 48)
-                .clipShape(RoundedRectangle(cornerRadius: 6))
-                .overlay {
+            if let number {
+                // Numbered (an album): the number in a fixed column, the
+                // playing mark in its place on the current song.
+                Group {
                     if isCurrent {
                         Image(systemName: isPlaying ? "speaker.wave.2.fill" : "pause.fill")
-                            .font(.appSystem(size: 16, weight: .bold))
-                            .foregroundColor(.white)
-                            .shadow(radius: 3)
+                            .font(.appSystem(size: 13, weight: .bold))
+                            .foregroundColor(.accentText)
+                    } else {
+                        Text("\(number)")
+                            .font(.appSystem(size: 15, weight: .medium).monospacedDigit())
+                            .foregroundColor(.secondary)
                     }
                 }
+                .frame(width: 28, height: 40)
+                .accessibilityLabel("Track \(number)")
+            } else {
+                MusicArtwork(url: track.artworkURL, size: 48)
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                    .overlay {
+                        if isCurrent {
+                            Image(systemName: isPlaying ? "speaker.wave.2.fill" : "pause.fill")
+                                .font(.appSystem(size: 16, weight: .bold))
+                                .foregroundColor(.white)
+                                .shadow(radius: 3)
+                        }
+                    }
+            }
             VStack(alignment: .leading, spacing: 2) {
                 Text(track.title)
                     .font(.appSystem(size: 15, weight: .semibold))

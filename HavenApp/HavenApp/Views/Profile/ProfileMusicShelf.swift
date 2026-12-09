@@ -39,7 +39,8 @@ struct ProfileMusicShelf: View {
                         Spacer()
                         Button("Close") { open = nil }.font(.appSystem(size: 13))
                     }
-                    NostrTrackList(tracks: album.tracks)
+                    // An album reads as one: numbered rows, no repeated cover.
+                    NostrTrackList(tracks: album.tracks, numbers: album.isAlbum ? album.numbers : nil)
                 }
             }
         }
