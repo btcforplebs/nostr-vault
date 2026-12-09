@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -68,6 +69,8 @@ fun NostrTrackRow(
     profiles: Map<String, FeedProfile>,
     /** Opens compose with this text ("Post about this"); null leaves that item out of the Share menu. */
     onPostAbout: ((String) -> Unit)? = null,
+    /** An album's track number: shown in place of the artwork, as on Apple (NostrTrackRow number) and web. */
+    number: Int? = null,
 ) {
     val current by MusicPlayer.current.collectAsState()
     val playing by MusicPlayer.isPlaying.collectAsState()
@@ -83,11 +86,18 @@ fun NostrTrackRow(
             }
             .padding(vertical = 6.dp)
             .semantics {
-                contentDescription = "${track.title}, $artist"
+                contentDescription = (number?.let { "Track $it, " } ?: "") + "${track.title}, $artist"
                 if (isCurrent) stateDescription = if (playing) "Playing" else "Paused"
             },
     ) {
-        Box(contentAlignment = Alignment.Center) {
+        if (number != null) {
+            Box(contentAlignment = Alignment.Center, modifier = Modifier.width(28.dp).height(40.dp)) {
+                if (isCurrent) Icon(
+                    if (playing) Icons.Filled.GraphicEq else Icons.Filled.Pause, contentDescription = null,
+                    tint = LocalNostrVaultColors.current.primary, modifier = Modifier.size(16.dp),
+                ) else Text("$number", color = SecondaryText, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+            }
+        } else Box(contentAlignment = Alignment.Center) {
             Artwork(track.artworkUrl, 48.dp)
             if (isCurrent) Icon(
                 if (playing) Icons.Filled.GraphicEq else Icons.Filled.Pause, contentDescription = null,

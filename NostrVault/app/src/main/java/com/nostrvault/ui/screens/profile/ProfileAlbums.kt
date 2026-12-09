@@ -10,7 +10,16 @@ import com.nostrvault.service.audio.NostrTrack
  * Web: nostr-playlists.js profileShelf. iOS: NostrProfileShelf.swift.
  */
 object ProfileAlbums {
-    data class Album(val list: NostrPlaylist, val tracks: List<NostrTrack>)
+    /**
+     * [numbers] are each kept song's 1-based place in the list (gaps where a song is missing), as Apple's
+     * NostrProfileShelf.Album; [isAlbum] when every ref is the owner's own, so the rows show numbers.
+     */
+    data class Album(
+        val list: NostrPlaylist,
+        val tracks: List<NostrTrack>,
+        val numbers: List<Int> = tracks.indices.map { it + 1 },
+        val isAlbum: Boolean = false,
+    )
 
     /** [label] is "Albums" when every list holds only their own songs (Sunami posts albums as playlists), else "Playlists". */
     data class Shelf(val label: String, val albums: List<Album>)
@@ -20,9 +29,12 @@ object ProfileAlbums {
         val have = songs.associateBy { it.address }
         fun own(ref: String) = ref.split(":", limit = 3).getOrNull(1) == owner
         val albums = NostrPlaylist.latest(lists).filter { it.pubkey == owner }
-            .map { list -> Album(list, list.refs.filter(::own).mapNotNull { have[it] }) }
+            .map { list ->
+                val kept = list.refs.mapIndexedNotNull { i, ref -> if (own(ref)) have[ref]?.let { (i + 1) to it } else null }
+                Album(list, kept.map { it.second }, kept.map { it.first }, list.refs.all(::own))
+            }
             .filter { it.tracks.isNotEmpty() }
-        val allOwn = albums.all { a -> a.list.refs.all(::own) }
+        val allOwn = albums.all { it.isAlbum }
         return Shelf(if (allOwn) "Albums" else "Playlists", albums)
     }
 
