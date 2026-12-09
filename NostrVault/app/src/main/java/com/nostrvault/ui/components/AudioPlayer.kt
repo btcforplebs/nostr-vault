@@ -174,8 +174,4 @@ fun AudioPlayer(
     }
 }
 
-private fun formatTime(ms: Long): String {
-    if (ms <= 0L) return "0:00"
-    val totalSec = ms / 1000
-    return "%d:%02d".format(totalSec / 60, totalSec % 60)
-}
+private fun formatTime(ms: Long): String = VideoPlayerControls.clock(ms)

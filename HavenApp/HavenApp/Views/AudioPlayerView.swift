@@ -144,12 +144,5 @@ struct AudioPlayerView: View {
         progress = newTime
     }
     
-    private func formatTime(_ seconds: Double) -> String {
-        if seconds.isNaN || seconds.isInfinite {
-            return "0:00"
-        }
-        let mins = Int(seconds) / 60
-        let secs = Int(seconds) % 60
-        return String(format: "%d:%02d", mins, secs)
-    }
+    private func formatTime(_ seconds: Double) -> String { VideoPlayerControls.clock(seconds) }
 }
