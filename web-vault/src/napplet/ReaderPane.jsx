@@ -36,6 +36,8 @@ import { ReaderNotifSource } from "./ReaderNotifSource.jsx"
 import { vaultIntents, vaultAnswer, VAULT_TOPIC } from "./reader-vault.js"
 import { ReaderVaultSource } from "./ReaderVaultSource.jsx"
 import { relaysIntents, composeRelaysFor, RELAYS_TOPIC } from "./reader-relays.js"
+import { byPersonIntents, BY_PERSON_TOPIC } from "./reader-by-person.js"
+import { freshenFeed } from "../net/by-person-sync.js"
 import { RelayPicker } from "../components/RelayPicker.jsx"
 import { loadRelaysFeed, setComposeRelays, composeHrefFor, composeRelaysNow } from "../net/relays-feed.js"
 import { fetchStrangerFeed } from "../net/feeds.js"
@@ -207,6 +209,12 @@ export function ReaderPane({ ctx, open = null, hidden = false, beside = null, op
       trust: () => globalTrust(liveCtx.session.pubkey, [...(liveCtx.account.follows ?? [])]), blocked: () => getBlocks().blocked,
       openPicker: () => setPicking(true), setShown: on => { relaysPipe.shown = on; syncRelays() },
     })
+    // By person (reader-by-person.js): the list from Haven /feed, kept fresh by the Following feed's own sync.
+    const offByPerson = byPersonIntents({
+      bus, blocked: () => getBlocks().blocked, tell: () => bus.emit(wire.me, BY_PERSON_TOPIC, {}),
+      ctx: () => ({ vault: liveCtx.vault, me: liveCtx.session.pubkey, follows: [...(liveCtx.account.follows ?? [])] }),
+      freshen: () => freshenFeed({ vault: liveCtx.vault, me: liveCtx.session.pubkey, account: liveCtx.account }),
+    })
     const offMine = mineIntents({
       bus,
       profile: async () => {
@@ -254,7 +262,7 @@ export function ReaderPane({ ctx, open = null, hidden = false, beside = null, op
         if (openIdRef.current) bus.emit(wire.me, OPEN_TOPIC, { id: openIdRef.current })
       } catch (e) { if (!gone) setNote(`The Reader couldn't open: ${e?.message ?? e}`) }
     })()
-    return () => { removeEventListener(READER_CMD_EVENT, rowCmd); removeEventListener(NOTE_SENT_EVENT, sentNote); gone = true; offStats.forEach(f => f()); offMine(); offBookmarks(); offNotif(); notifPipe.tell = () => {}; offVault(); vaultPipe.tell = () => {}; offRelays(); relaysPipe.tell = () => {}; relaysPipe.shown = false; wire.close(); live.current?.reader?.offs.forEach(f => f()); reader?.close(); compose?.close(); live.current = null }
+    return () => { removeEventListener(READER_CMD_EVENT, rowCmd); removeEventListener(NOTE_SENT_EVENT, sentNote); gone = true; offStats.forEach(f => f()); offMine(); offBookmarks(); offNotif(); notifPipe.tell = () => {}; offVault(); vaultPipe.tell = () => {}; offRelays(); offByPerson(); relaysPipe.tell = () => {}; relaysPipe.shown = false; wire.close(); live.current?.reader?.offs.forEach(f => f()); reader?.close(); compose?.close(); live.current = null }
   }, [ctx.session.pubkey, ctx.vault, ctx.signer, grants])
 
   // The note open beside the list, marked in it (nv.note.open); "" when the side pane closes.

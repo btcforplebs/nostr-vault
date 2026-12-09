@@ -1,0 +1,127 @@
+// The By person feed (net/by-person.js, readers/ByPersonScreen.jsx, napplet/reader-by-person.js): followed people with
+// new notes, newest activity first; last seen per person on this browser; read from Haven /feed only.
+import { test } from "node:test"
+import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
+import { WINDOW, KINDS, READ_LIMIT, counts, loadSeen, markSeen, newSince, personRows, preview, readByPerson, readPerson } from "../src/net/by-person.js"
+import { byPersonRows, byPersonNotes, byPersonIntents, BY_PERSON_TOPIC } from "../src/napplet/reader-by-person.js"
+import { freshenFeed } from "../src/net/by-person-sync.js"
+import { FEED_ORDER } from "../src/net/feeds.js"
+import { READER_DTAG } from "../src/napplet/first-party-list.js"
+
+const hex = c => c.repeat(64)
+const ME = hex("a"), ANN = hex("b"), BOB = hex("c"), STRANGER = hex("d")
+const NOW = 1_800_000_000
+let n = 0
+const note = (pubkey, at, extra = {}) => ({ id: (++n).toString(16).padStart(64, "0"), pubkey, kind: 1, created_at: at, tags: [], content: "hi", sig: "s", ...extra })
+const store = () => { const m = new Map(); return { getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), removeItem: k => m.delete(k) } }
+
+test("the rows: followed people with new notes, counted, newest latest first", () => {
+  const a1 = note(ANN, NOW - 500), a2 = note(ANN, NOW - 100), b1 = note(BOB, NOW - 50)
+  const evs = [a1, a2, b1, a2, note(STRANGER, NOW - 10), note(ME, NOW - 10),
+    note(ANN, NOW - 20, { tags: [["e", hex("f")]] }), // a reply: not counted
+    note(ANN, NOW - 20, { kind: 6 }), // a repost: not counted
+    note(BOB, NOW + 3600), // far in the future
+    note(BOB, NOW - WINDOW - 5)] // older than the window
+  const rows = personRows(evs, [ANN, BOB], {}, NOW)
+  assert.deepEqual(rows.map(r => [r.pubkey, r.count, r.latest.id]), [[BOB, 1, b1.id], [ANN, 2, a2.id]])
+  // A person seen after their notes drops out; seen between counts only the newer ones.
+  assert.deepEqual(personRows(evs, [ANN, BOB], { [BOB]: NOW - 10 }, NOW).map(r => r.pubkey), [ANN])
+  assert.equal(personRows(evs, [ANN, BOB], { [ANN]: NOW - 200 }, NOW).find(r => r.pubkey === ANN).count, 1)
+  assert.equal(newSince({}, ANN, NOW), NOW - WINDOW)
+  // An article counts; a reply marked "mention" is a note.
+  assert.equal(counts({ kind: 30023, tags: [] }), true)
+  assert.equal(counts({ kind: 1, tags: [["e", hex("f"), "", "mention"]] }), true)
+  assert.deepEqual(KINDS, [1, 30023])
+})
+
+test("last seen: per account, per person, on this browser; old entries pruned, junk ignored", () => {
+  const s = store()
+  assert.deepEqual(loadSeen(ME, s), {})
+  markSeen(ME, ANN, NOW - 10, s, NOW)
+  markSeen(ME, BOB, NOW - WINDOW - 100, s, NOW) // already outside the window: pruned
+  markSeen(ME, ANN, NOW - 500, s, NOW) // never goes back
+  markSeen(ME, "junk", NOW, s, NOW); markSeen("", ANN, NOW, s, NOW)
+  assert.deepEqual(loadSeen(ME, s), { [ANN]: NOW - 10 })
+  assert.deepEqual(loadSeen(BOB, s), {}, "another account's are its own")
+  s.setItem("nv-by-person", "{not json"); assert.deepEqual(loadSeen(ME, s), {})
+  s.setItem("nv-by-person", JSON.stringify({ [ME]: { [ANN]: "x", [BOB]: 5 } })); assert.deepEqual(loadSeen(ME, s), { [BOB]: 5 })
+})
+
+test("the preview line: one line, links shortened, articles by title, capped", () => {
+  assert.equal(preview({ kind: 1, content: "gm\n\nfriends https://x.example/a.jpg https://x.example/page nostr:npub1" + "q".repeat(58) }), "gm friends 📷 🔗 …")
+  assert.equal(preview({ kind: 30023, content: "# body", tags: [["title", "My post"]] }), "My post")
+  const long = preview({ kind: 1, content: "w ".repeat(200) })
+  assert.ok(long.length <= 140 && long.endsWith("…"))
+})
+
+test("reads: Haven /feed only, one query for the list, one per person page", async () => {
+  const asked = []
+  const vault = { feed: { query: async f => { asked.push(f); return [note(ANN, NOW - 5), note(ANN, NOW - 1, { tags: [["e", hex("f")]] })] } } }
+  await readByPerson(vault, [ANN, BOB, ANN, "junk"], NOW)
+  assert.deepEqual(asked[0], { kinds: KINDS, authors: [ANN, BOB], since: NOW - WINDOW, limit: READ_LIMIT })
+  const one = await readPerson(vault, ANN, { until: 99 })
+  assert.deepEqual(asked[1], { kinds: KINDS, authors: [ANN], limit: 100, until: 99 })
+  assert.equal(one.length, 1, "replies left out")
+  assert.deepEqual(await readByPerson(vault, [], NOW), [])
+  assert.deepEqual(await readPerson(vault, "junk"), [])
+  assert.equal(asked.length, 2)
+})
+
+test("freshen: the Following sync, only when none ran lately, one at a time", async () => {
+  const account = { follows: [ANN], relays: { read: ["wss://r.example"], write: [] } }
+  let syncs = 0
+  const sync = async () => { syncs++; await new Promise(r => setTimeout(r, 5)) }
+  assert.equal(await freshenFeed({ vault: {}, me: ME, account }, { recently: () => true, sync }), false)
+  assert.equal(await freshenFeed({ vault: {}, me: ME, account }, { recently: () => false, sync, online: () => false }), false)
+  assert.equal(await freshenFeed({ vault: {}, me: ME, account: { follows: [] } }, { recently: () => false, sync }), false)
+  assert.equal(syncs, 0)
+  const opts = { recently: () => false, sync, fill: () => null }
+  const both = await Promise.all([freshenFeed({ vault: {}, me: ME, account }, opts), freshenFeed({ vault: {}, me: ME, account }, opts)])
+  assert.deepEqual(both, [true, true]); assert.equal(syncs, 1)
+  let joined = 0
+  assert.equal(await freshenFeed({ vault: {}, me: ME, account }, { recently: () => false, sync, fill: () => ({ join: async () => { joined++ } }) }), true)
+  assert.equal(joined, 1); assert.equal(syncs, 1, "a first sign-in's fill is joined, not doubled")
+})
+
+test("the Reader's intents: its only; rows skip blocked people; opening a person marks them seen", async () => {
+  const s = store(), regs = new Map(), told = []
+  const bus = { register: r => { regs.set(r.actions[0], r); return () => regs.delete(r.actions[0]) } }
+  const call = (a, p, from = { dTag: READER_DTAG }) => regs.get(a).deliver(p, from)
+  const evs = [note(ANN, NOW - 30), note(BOB, NOW - 20)]
+  const vault = { feed: { query: async f => evs.filter(e => f.authors.includes(e.pubkey)) } }
+  const rows = await byPersonRows({ vault, me: ME, follows: [ANN, BOB], blocked: () => new Set([BOB]), storage: s, now: NOW })
+  assert.deepEqual(rows.map(r => r.pubkey), [ANN])
+  assert.equal((await byPersonNotes({ vault, me: ME, pubkey: ANN, until: 50, storage: s, now: NOW })).length, 1)
+  assert.deepEqual(loadSeen(ME, s), {}, "an Older page doesn't mark seen")
+  await byPersonNotes({ vault, me: ME, pubkey: ANN, storage: s, now: NOW })
+  assert.deepEqual(loadSeen(ME, s), { [ANN]: NOW })
+  assert.deepEqual(await byPersonNotes({ vault, me: ME, pubkey: "x", storage: s, now: NOW }), [])
+  const off = byPersonIntents({ bus, ctx: () => ({ vault, me: BOB, follows: [ANN], now: NOW }), blocked: () => new Set(), freshen: async () => true, tell: () => told.push(1) })
+  for (const a of ["rows", "notes"]) assert.deepEqual(await call(a, {}, { dTag: "nv-media" }), { ok: false, error: "the Reader's only" })
+  assert.equal((await call("rows", {})).data.rows.length, 1)
+  await new Promise(r => setTimeout(r, 0))
+  assert.deepEqual(told, [1], "a sync that ran tells the Reader")
+  off(); assert.equal(regs.size, 0)
+  assert.equal(BY_PERSON_TOPIC, "nv.byperson.changed")
+})
+
+test("the wiring: picker place, phone reader, Reader napplet, shell pane, boot sheet", () => {
+  const read = f => readFileSync(new URL(`../${f}`, import.meta.url), "utf8")
+  assert.equal(FEED_ORDER.indexOf("byperson"), FEED_ORDER.indexOf("following") + 1, "right under Following")
+  assert.match(read("src/readers/index.js"), /\{ id: "byperson", label: "By person", Screen: ByPersonScreen \}/)
+  assert.match(read("src/components/FeedPickerMenu.jsx"), /\n {2}byperson: "/)
+  assert.match(read("src/styles/boot-sheets.js"), /import "\.\/by-person\.css"/)
+  const html = read("napplets/reader/index.html")
+  assert.match(html, /\["following", "Following"\], \["byperson", "By person"\]/)
+  assert.match(html, /if \(mode === "byperson"\) return showByPerson\(\)/)
+  assert.match(html, /n\.inc\?\.on\?\.\("nv\.byperson\.changed"/)
+  const pane = read("src/napplet/ReaderPane.jsx")
+  assert.match(pane, /byPersonIntents\(\{/)
+  assert.match(pane, /offByPerson\(\)/)
+  // No relay of its own: the screen reads /feed and refreshes through the Following feed's sync and watch.
+  const screen = read("src/readers/ByPersonScreen.jsx")
+  assert.doesNotMatch(screen, /querySync|subscribeMany/)
+  assert.match(screen, /watchFollowing\(\{ vault, follows, relays, outboxes/)
+  assert.match(screen, /freshenFeed\(/)
+})

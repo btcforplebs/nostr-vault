@@ -1,0 +1,84 @@
+// The By person feed (Logen 2026-12-09 "add it", user feedback: "sort posts by author, like Jumble, Fevela and
+// Hallway"): the people you follow who have new posts, newest activity first, each with how many notes they posted
+// since you last opened them here and a line of the latest. Tapping one shows only their notes and marks them seen.
+// Read from Haven /feed only, the Following feed's store (net/sync.js): the same reads and relays fill it (Following's
+// sync and live watch), so this feed adds no relay and no fetch of its own. Last seen is kept on this browser, per
+// account, per person, and never synced. The Apple and Android twins use the same rules (the constants below).
+export const WINDOW = 7 * 24 * 3600 // seconds back a note counts as new when you've never opened that person here
+export const KINDS = [1, 30023] // notes and articles; replies and reposts aren't counted (Catch Up's rule)
+export const READ_LIMIT = 2000 // most notes one list reads from /feed
+export const PERSON_PAGE = 100 // one person's notes per page
+export const PREVIEW_CHARS = 140
+const KEY = "nv-by-person"
+const HEX = /^[0-9a-f]{64}$/
+
+/** A reply, as haven-go isReplyNote reads one: any `e` tag not marked "mention" (net/catchup.js isReplyNote). */
+const isReply = ev => (ev.tags ?? []).some(t => t[0] === "e" && t.length >= 2 && !(t.length >= 4 && t[3] === "mention"))
+/** Whether a note counts: a note that isn't a reply, or an article. */
+export const counts = ev => !!ev && KINDS.includes(ev.kind) && !(ev.kind === 1 && isReply(ev))
+
+const readAll = storage => {
+  try { const v = JSON.parse(storage?.getItem(KEY) ?? "null"); return v && typeof v === "object" && !Array.isArray(v) ? v : {} } catch { return {} }
+}
+
+/** This account's last-seen times on this browser: { pubkey: unix seconds }. Junk is dropped. */
+export function loadSeen(me, storage = globalThis.localStorage) {
+  const v = me ? readAll(storage)[me] : null
+  const out = {}
+  if (v && typeof v === "object") for (const [pk, at] of Object.entries(v)) if (HEX.test(pk) && Number.isInteger(at) && at > 0) out[pk] = at
+  return out
+}
+
+/** Marks `pk` seen at `at` (seconds). Entries older than the window say nothing the window doesn't, so they go. */
+export function markSeen(me, pk, at, storage = globalThis.localStorage, now = Math.floor(Date.now() / 1000)) {
+  if (!me || !HEX.test(pk ?? "") || !Number.isInteger(at)) return
+  const all = readAll(storage), mine = loadSeen(me, storage)
+  mine[pk] = Math.max(mine[pk] ?? 0, at)
+  for (const [k, t] of Object.entries(mine)) if (t < now - WINDOW) delete mine[k]
+  all[me] = mine
+  try { storage?.setItem(KEY, JSON.stringify(all)) } catch {}
+}
+
+/** When `pk`'s new notes start: after their last seen, and inside the window. */
+export const newSince = (seen, pk, now) => Math.max(seen[pk] ?? 0, now - WINDOW)
+
+/**
+ * The list: one row per followed person with at least one new note, { pubkey, count, latest }, newest latest first
+ * (ties on pubkey so the order is total). Notes dated more than 10 minutes ahead are skipped, as Catch Up does.
+ */
+export function personRows(events, follows, seen = {}, now = Math.floor(Date.now() / 1000)) {
+  const wanted = new Set(follows), rows = new Map(), ids = new Set()
+  for (const ev of events ?? []) {
+    if (!ev || !wanted.has(ev.pubkey) || !counts(ev) || ids.has(ev.id) || ev.created_at > now + 600) continue
+    if (ev.created_at <= newSince(seen, ev.pubkey, now)) continue
+    ids.add(ev.id)
+    const r = rows.get(ev.pubkey)
+    if (!r) rows.set(ev.pubkey, { pubkey: ev.pubkey, count: 1, latest: ev })
+    else { r.count++; if (ev.created_at > r.latest.created_at) r.latest = ev }
+  }
+  return [...rows.values()].sort((a, b) => b.latest.created_at - a.latest.created_at || (a.pubkey < b.pubkey ? -1 : 1))
+}
+
+/** The latest note's one-line preview: its title for an article, else its text with links and nostr: refs shortened. */
+export function preview(ev) {
+  const title = ev?.kind === 30023 ? (ev.tags ?? []).find(t => t[0] === "title")?.[1] : ""
+  const s = String(title || ev?.content || "")
+    .replace(/nostr:(npub|nprofile|note|nevent|naddr)1[02-9ac-hj-np-z]+/g, "…")
+    .replace(/https?:\/\/\S+/g, m => (/\.(jpe?g|png|gif|webp|avif)(\?\S*)?$/i.test(m) ? "📷" : /\.(mp4|mov|webm|m4v)(\?\S*)?$/i.test(m) ? "🎬" : "🔗"))
+    .replace(/\s+/g, " ").trim()
+  return s.length > PREVIEW_CHARS ? s.slice(0, PREVIEW_CHARS - 1).trimEnd() + "…" : s
+}
+
+/** The follows' counted notes from Haven /feed inside the window: one read. */
+export async function readByPerson(vault, follows, now = Math.floor(Date.now() / 1000)) {
+  const authors = [...new Set(follows ?? [])].filter(pk => HEX.test(pk))
+  if (!authors.length || !vault?.feed) return []
+  return vault.feed.query({ kinds: KINDS, authors, since: now - WINDOW, limit: READ_LIMIT })
+}
+
+/** One person's notes from Haven /feed, newest first (the same kinds; replies left out). */
+export async function readPerson(vault, pk, { until, limit = PERSON_PAGE } = {}) {
+  if (!HEX.test(pk ?? "") || !vault?.feed) return []
+  const evs = await vault.feed.query({ kinds: KINDS, authors: [pk], limit, ...(until ? { until } : {}) })
+  return evs.filter(counts).sort((a, b) => b.created_at - a.created_at)
+}

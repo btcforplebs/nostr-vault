@@ -122,6 +122,8 @@
   .slabel button { min-height: 26px; font-size: 12px; text-transform: none; letter-spacing: 0; }
   .person { display: grid; grid-template-columns: 40px 1fr auto; gap: 10px; align-items: center; width: 100%; padding: 8px 14px; border: 0; border-radius: 0; background: none; text-align: left; min-height: 56px; }
   .person:hover { background: var(--s1); } .person .av { width: 40px; height: 40px; }
+  .bp-count { min-width: 24px; height: 24px; padding: 0 7px; border-radius: 999px; display: grid; place-items: center; background: var(--accent); color: var(--on-accent); font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .person .bp-top { display: flex; gap: 8px; align-items: baseline; min-width: 0; } .person .bp-top b { flex: 0 1 auto; } .person .bp-top .muted { flex: none; font-size: 12px; }
   .person b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .person span.sub { color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
   .srcs { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 14px; }
   .src { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: var(--s2); color: var(--muted); } .src.hit { color: var(--text); } .src.failed { color: var(--danger); }
@@ -277,7 +279,7 @@ function inlineMarks(text) {
 // What the feed shows: notes, reposts, and articles, highlights and polls (their cards are worked out by the shell).
 const FEED_KINDS = [1, 6, 30023, 9802, 1068], CARD_KINDS = [30023, 9802, 1068]
 // The feeds the title's picker offers (the classic picker's that fit the napplet rule: every read stays inside your web).
-const FEED_MODES = [["following", "Following"], ["global", "Global"], ["media", "Media"], ["relays", "Relays"], ["articles", "Articles"], ["polls", "Polls"]]
+const FEED_MODES = [["following", "Following"], ["byperson", "By person"], ["global", "Global"], ["media", "Media"], ["relays", "Relays"], ["articles", "Articles"], ["polls", "Polls"]]
 const TRUSTED_CAP = 500 // the classic Global's first filter names this many of your web (readers/trust.js)
 /** A feed page's filters. Following and Media: you and your follows. Global, Articles, Polls: as the classic Global asks,
  *  once naming your web's people (`web`, from the shell) so strangers can't crowd them out, once open; the shell keeps
@@ -788,6 +790,7 @@ async function showTag(tag) {
 
 async function showFeed() {
   $("title").textContent = FEED_MODES.find(m => m[0] === mode)?.[1] ?? "Following"
+  if (mode === "byperson") return showByPerson()
   if (!follows.length) follows = await n.identity.getFollows().catch(() => [])
   if (mode === "relays") { rstate = await rask("state"); if (mode !== "relays" || view.kind !== "feed") return; if (rstate && !rstate.relays.length && !rasked) { rasked = true; rask("pick") } }
   else if (mode !== "following" && mode !== "media" && web === null) web = await n.intent?.invoke("napplet:web/people", { payload: {} }).then(r => (r?.ok ? r.data?.people ?? [] : [])).catch(() => []) ?? []
@@ -812,6 +815,46 @@ function relaysChip() {
   const bar = el("div", "rbar"), b = el("button", "", rstate?.label || "Choose relays"); b.type = "button"; b.setAttribute("aria-haspopup", "dialog")
   b.title = (rstate?.relays ?? []).map(r => r.url).join("\n") || "Choose relays"; b.setAttribute("aria-label", rstate?.label ? `Reading from ${rstate.label}. Change relays` : "Choose relays")
   b.onclick = () => rask("pick"); bar.append(b); return bar
+}
+// By person (the phone layout's readers/ByPersonScreen.jsx): the shell works the list out from Haven /feed with the
+// same rules and keeps last-seen (napplet:byperson/rows), and hands one person's notes back, marking them seen
+// (napplet:byperson/notes). A sync that changed the list comes as inc nv.byperson.changed.
+const bask = (what, payload = {}) => (n.intent?.invoke(`napplet:byperson/${what}`, { payload }) ?? Promise.resolve(null)).then(r => (r?.ok ? r.data : null)).catch(() => null)
+let bperson = "" // the person open in By person; "" for the list
+async function showByPerson() {
+  const pk = bperson, still = () => mode === "byperson" && bperson === pk && view.kind === "feed"
+  if (pk) {
+    const got = await bask("notes", { pubkey: pk }); if (!still()) return
+    const evs = (got?.events ?? []).filter(ev => HEX.test(ev?.id ?? ""))
+    const bar = el("div", "rbar"), b = el("button", "", "‹ People"); b.type = "button"; b.setAttribute("aria-label", "Back to people")
+    b.onclick = () => { bperson = ""; render() }
+    const who = el("b"); who.dataset.pk = pk; want(pk); paintWho(who); who.style.marginLeft = "10px"
+    bar.append(b, who)
+    $("list").replaceChildren(bar, ...evs.map(ev => card(ev))); $("list").setAttribute("aria-busy", "false")
+    $("foot").textContent = evs.length ? "" : "No notes from them saved yet."
+    return
+  }
+  const got = await bask("rows"); if (!still()) return
+  const rows = (got?.rows ?? []).filter(r => HEX.test(r?.pubkey ?? "") && r.latest)
+  $("list").replaceChildren(...rows.map(r => {
+    const b = el("button", "person"); b.type = "button"
+    const av = el("span", "av"); av.dataset.pk = r.pubkey; want(r.pubkey); paintWho(av)
+    const top = el("span", "bp-top"), name = el("b"); name.dataset.pk = r.pubkey; paintWho(name)
+    top.append(name, el("span", "muted", ago(r.latest.created_at)))
+    const col = el("span"); col.append(top, el("span", "sub", bpPreview(r.latest) || "…"))
+    b.append(av, col, el("span", "bp-count", r.count > 99 ? "99+" : String(r.count)))
+    b.setAttribute("aria-label", `${nameOf(r.pubkey)}: ${r.count} new`)
+    b.onclick = () => { bperson = r.pubkey; render(); scrollTo(0, 0) }
+    return b
+  }))
+  $("list").setAttribute("aria-busy", "false")
+  $("foot").textContent = rows.length ? "" : !follows.length ? "Follow people to fill this feed." : "All caught up: nobody you follow has posted since you last looked."
+}
+/** A note's one line, as the phone layout's net/by-person.js preview draws it. */
+function bpPreview(ev) {
+  const title = ev.kind === 30023 ? (ev.tags ?? []).find(t => t[0] === "title")?.[1] : ""
+  const t = String(title || ev.content || "").replace(/nostr:(npub|nprofile|note|nevent|naddr)1[02-9ac-hj-np-z]+/g, "…").replace(/https?:\/\/\S+/g, m => (IMG.test(m) ? "📷" : VID.test(m) ? "🎬" : "🔗")).replace(/\s+/g, " ").trim()
+  return t.length > 140 ? t.slice(0, 139).trimEnd() + "…" : t
 }
 async function page(until) {
   if (mode === "relays") { const got = await rask("page", until ? { until } : {}); rwhy = got?.why ?? ""; return Array.isArray(got?.events) ? got.events.filter(ev => HEX.test(ev?.id ?? "")) : [] }
@@ -860,7 +903,7 @@ function closePicker() { $("picker").hidden = true; $("pick").setAttribute("aria
 function pickFeed(id) {
   closePicker()
   if (pending.length && mode === "following") pending = []
-  mode = id; stack = []
+  mode = id; stack = []; bperson = ""
   go({ kind: "feed" }, false); scrollTo(0, 0)
 }
 $("pick").onclick = e => { e.stopPropagation(); openPicker() }
@@ -1358,6 +1401,7 @@ async function start() {
   n.inc?.on?.("nv.note.open", e => markOpen(e?.payload?.id))
   // Your profile saved, or its follower count came in: the header again, the tab as it was.
   n.inc?.on?.("nv.vault.changed", () => { if (view.kind === "vault") showVault(true) })
+  n.inc?.on?.("nv.byperson.changed", () => { if (view.kind === "feed" && mode === "byperson" && !bperson) render() })
   n.inc?.on?.("nv.relays.changed", () => { feeds.delete("relays"); if (view.kind === "feed" && mode === "relays") render() })
   n.inc?.on?.("nv.search.changed", () => { if (view.kind === "search") showSearch(true) })
   n.inc?.on?.("nv.notifications.changed", () => { if (view.kind === "notifications") showNotifs(true) })

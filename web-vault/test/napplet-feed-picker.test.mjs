@@ -43,7 +43,7 @@ test("feedKeeps: Global leaves replies out; Media keeps pictures/video (a repost
   assert.equal(R.feedKeeps("media", { id: H("3"), pubkey: H("b"), kind: 6, created_at: 2, content: JSON.stringify(inner), tags: [] }), true)
   assert.equal(R.feedKeeps("articles", { kind: 30023, content: "", tags: [] }), true)
   assert.equal(R.feedKeeps("polls", note("Q?")), false)
-  assert.deepEqual(plain(R.FEED_MODES).map(m => m[0]), ["following", "global", "media", "relays", "articles", "polls"]) // Relays: test/reader-relays-feed.test.mjs
+  assert.deepEqual(plain(R.FEED_MODES).map(m => m[0]), ["following", "byperson", "global", "media", "relays", "articles", "polls"]) // By person: test/by-person.test.mjs; Relays: test/reader-relays-feed.test.mjs
 })
 
 test("web/people: Reader only; pubkeys only, at most 500", async () => {
