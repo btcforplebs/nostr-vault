@@ -551,8 +551,8 @@ extension FeedView {
         #endif
     }
 
-    /// The post button writes what the feed shows: an article in
-    /// Articles, a recipe in Recipes, a listing in Marketplace,
+    /// The post button writes what the feed shows: a diVine in diVines, an
+    /// article in Articles, a recipe in Recipes, a listing in Marketplace,
     /// a note everywhere else. In the Relays feed the note goes only to the
     /// relays the feed reads (nothing picked yet: the picker opens instead).
     private func openComposer() {

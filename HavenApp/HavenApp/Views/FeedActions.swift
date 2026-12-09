@@ -16,12 +16,13 @@ struct ComposeContext: Identifiable {
 
 /// A composer for a feed that shows something other than notes.
 enum ModeComposer: String, Identifiable {
-    case article, recipe, listing, poll
+    case divine, article, recipe, listing, poll
 
     var id: String { rawValue }
 
     init?(feedMode: FeedMode) {
         switch feedMode {
+        case .reels: self = .divine
         case .articles: self = .article
         case .recipes: self = .recipe
         case .marketplace: self = .listing
@@ -32,6 +33,7 @@ enum ModeComposer: String, Identifiable {
 
     var buttonTitle: String {
         switch self {
+        case .divine: return "diVine"
         case .article: return "Write"
         case .recipe: return "Recipe"
         case .listing: return "Sell"
@@ -41,6 +43,7 @@ enum ModeComposer: String, Identifiable {
 
     var symbolName: String {
         switch self {
+        case .divine: return "video.badge.plus"
         case .article: return "doc.richtext"
         case .recipe: return "fork.knife"
         case .listing: return "tag"
@@ -50,6 +53,7 @@ enum ModeComposer: String, Identifiable {
 
     var accessibilityLabel: String {
         switch self {
+        case .divine: return "Post a diVine"
         case .article: return "Write an article"
         case .recipe: return "Post a recipe"
         case .listing: return "Sell something"

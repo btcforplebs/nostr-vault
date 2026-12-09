@@ -4,8 +4,8 @@ import Combine
 extension ProfileFeedLoader {
     // MARK: - Loading
 
-    /// Where this person's articles and songs are likely to be: the relays
-    /// the profile reads and their outbox.
+    /// Where this person's articles and diVines are likely to be: the relays
+    /// the profile reads, their outbox, and diVine's own relay.
     var extrasRelays: [URL] {
         var strings: [String] = []
         if RelayProcessManager.shared.isRunning && !RelayProcessManager.shared.isBooting {
@@ -13,6 +13,7 @@ extension ProfileFeedLoader {
         }
         strings += config.readRelays.prefix(3)
         strings += ProfilePostsLoadPlan.writeRelaysToAsk(nostrService.outboxRelays[pubkey] ?? [], asked: [])
+        strings.append(ReelsFeedService.divineRelay)
         var seen = Set<String>()
         return strings.filter { seen.insert($0).inserted }.compactMap { URL(string: $0) }
     }

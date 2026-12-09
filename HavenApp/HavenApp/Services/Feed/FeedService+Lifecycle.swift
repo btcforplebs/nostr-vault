@@ -342,6 +342,10 @@ extension FeedService {
         } else if mode == .live {
             // Same reasoning as Recipes: LiveFeedService owns this one.
             LiveFeedService.shared.loadIfNeeded()
+        } else if mode == .reels {
+            // ReelsFeedService runs its own queries; the note pipeline would
+            // only stream a timeline nobody sees underneath the videos.
+            ReelsFeedService.shared.loadIfNeeded()
         } else if mode == .recipes {
             // Recipes are served by RecipeFeedService against external relays —
             // the note pipeline has nothing to subscribe to here, and starting
@@ -402,7 +406,9 @@ extension FeedService {
         disconnectFeedClients()
         cancellables.removeAll()
 
-        if feedMode.isLocalDvm {
+        if feedMode == .reels {
+            ReelsFeedService.shared.refresh()
+        } else if feedMode.isLocalDvm {
             loadLocalDvmFeed()
         } else if isGlobalLikeMode {
             loadWotPubkeys()

@@ -14,8 +14,8 @@ import Foundation
 /// - **Original** (the Media tab) keeps every byte.
 /// - When the clip can't be re-encoded, or the result isn't smaller, the source goes up as before.
 ///
-/// Callers still run `MediaPrivacy` on what this returns, so the location never goes up. DM videos keep
-/// their own size through `PreparedClip.export`.
+/// Callers still run `MediaPrivacy` on what this returns, so the location never goes up. DM videos and
+/// diVine keep their own size through `PreparedClip.export`.
 enum VideoCompressor {
     /// Feed and share videos: the short edge at most this (Android `SHORT_EDGE`).
     static let shortEdge = 720

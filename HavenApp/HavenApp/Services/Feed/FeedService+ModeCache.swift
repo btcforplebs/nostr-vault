@@ -145,6 +145,7 @@ extension FeedService {
         case .recipes: disconnect = { if !RecipeFeedService.shared.isLoading { RecipeFeedService.shared.disconnect() } }
         case .marketplace: disconnect = { if !MarketplaceFeedService.shared.isLoading { MarketplaceFeedService.shared.disconnect() } }
         case .live: disconnect = { LiveFeedService.shared.disconnect() }
+        case .reels: disconnect = { ReelsFeedService.shared.disconnect() }
         default: return
         }
         sideFeedDisconnects[mode]?.cancel()

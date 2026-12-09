@@ -2,16 +2,17 @@ import SwiftUI
 import Combine
 import ImageIO
 
-// MARK: - Articles and music by one person
+// MARK: - Articles, diVines and music by one person
 
-/// Loads one person's articles (kind 30023) from the relays the profile
-/// already reads, and their music
+/// Loads one person's articles (kind 30023) and diVines (kind 34236) from the
+/// relays the profile already reads, plus diVine's own relay, and their music
 /// from Wavlake. Wavlake can only be matched to a key through an artist's own
 /// page, so music is found among the artists in recent rankings and the ones
 /// you've played: a musician nobody has played lately has no Music tab yet.
 @MainActor
 final class ProfileExtrasLoader: ObservableObject {
     @Published private(set) var articles: [FeedNote] = []
+    @Published private(set) var reels: [Reel] = []
     @Published private(set) var tracks: [WavlakeTrack] = []
     /// Songs this person posted on Nostr (36787 / 31337, Audio plan B3).
     @Published private(set) var nostrTracks: [NostrTrack] = []
@@ -23,7 +24,7 @@ final class ProfileExtrasLoader: ObservableObject {
     /// Relays already asked for this person, so a later call asks only the
     /// new ones.
     private var askedRelays: Set<String> = []
-    /// Every article and song event received for this person, across passes.
+    /// Every article and video event received for this person, across passes.
     private var received: [FeedNote] = []
 
     /// A call for the person already shown asks only the relays not asked
@@ -40,7 +41,7 @@ final class ProfileExtrasLoader: ObservableObject {
                 guard !toAsk.isEmpty else { return }
             }
         } else {
-            articles = []; tracks = []; nostrTracks = []
+            articles = []; reels = []; tracks = []; nostrTracks = []
             received = []; askedRelays = []
             generation += 1
             inFlight = 0
@@ -72,13 +73,14 @@ final class ProfileExtrasLoader: ObservableObject {
     private func loadEvents(pubkey: String, relays: [URL], replacing: Bool) async {
         let filters: [[String: Any]] = [
             ["kinds": [30023], "authors": [pubkey], "limit": 100],
+            ["kinds": ReelsFeedService.videoKinds, "authors": [pubkey], "limit": 100],
             ["kinds": NostrTrack.kinds, "authors": [pubkey], "limit": 200],
         ]
         let events = await ZapHistoryService.query(filters: filters, relays: relays, timeout: 8)
         guard loadedPubkey == pubkey else { return }
         // No answer at all on a refresh is a failed fetch, not proof the tabs
         // are empty; keep what is shown.
-        if events.isEmpty, !(articles.isEmpty && nostrTracks.isEmpty) { return }
+        if events.isEmpty, !(articles.isEmpty && reels.isEmpty && nostrTracks.isEmpty) { return }
         let notes: [FeedNote] = events.compactMap { event in
             guard let id = event["id"] as? String, (event["pubkey"] as? String) == pubkey,
                   let kind = event["kind"] as? Int, let tags = event["tags"] as? [[String]],
@@ -89,6 +91,11 @@ final class ProfileExtrasLoader: ObservableObject {
         received = replacing ? notes : received + notes
         // Addressable: keep the newest version of each, newest first.
         articles = FeedFilterEngine.dedupeAddressable(received.filter { $0.kind == 30023 })
+        var seenVideos = Set<URL>()
+        reels = FeedFilterEngine.dedupeAddressable(received.filter { ReelsFeedService.videoKinds.contains($0.kind) })
+            .compactMap { Reel(note: $0, createdAt: Int64($0.createdAt.timeIntervalSince1970)) }
+            .filter { seenVideos.insert($0.videoURL).inserted }
+            .sorted(by: Reel.newestFirst)
         let songs = received.compactMap { note in
             NostrTrack.parse(kind: note.kind, eventId: note.id, pubkey: note.pubkey,
                              createdAt: Int(note.createdAt.timeIntervalSince1970), tags: note.tags, content: note.content)

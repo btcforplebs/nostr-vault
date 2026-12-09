@@ -33,7 +33,7 @@ final class ProfileTabSplitTests: XCTestCase {
     }
 
     func testEveryVisibleKindIsReachableOnce() {
-        let visible = ["notes", "media", "replies", "reposts", "tagged", "articles", "music", "shop"]
+        let visible = ["notes", "media", "replies", "reposts", "tagged", "articles", "divines", "music", "shop"]
         let s = ProfileTabSplit.split(visible: visible, pinned: pinned)
         XCTAssertEqual(s.bar.count, ProfileTabSplit.barSlots)
         XCTAssertEqual((s.bar + s.more).sorted(), visible.sorted())

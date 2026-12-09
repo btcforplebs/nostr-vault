@@ -58,9 +58,9 @@
 	<key>NSFaceIDUsageDescription</key>
 	<string>Nostr Vault uses Face ID to confirm it is you before showing your private key.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>Nostr Vault uses the camera to scan QR codes containing Nostr public keys, and to film videos.</string>
+	<string>Nostr Vault uses the camera to scan QR codes containing Nostr public keys, and to record diVines.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Nostr Vault uses the microphone for group voice rooms, and records sound with the videos you film.</string>
+	<string>Nostr Vault uses the microphone for group voice rooms, and records sound with the diVines you film.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Nostr Vault connects to your own devices on this network, like your Mac or iPad, to copy and share your vault, and to the relay on this device that stores your notes and media. With Nearby on, it also finds phones and Macs right next to you, even with no internet.</string>
 	<key>NSBonjourServices</key>

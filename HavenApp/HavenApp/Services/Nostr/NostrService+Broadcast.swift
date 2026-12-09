@@ -220,7 +220,7 @@ extension NostrService {
     /// Broadcasts a raw signed event dict (including sig) to configured Blastr relays.
     /// Use this to re-broadcast an existing event without re-signing it.
     /// If `onRelayResult` is provided, it's called for each relay with (relayURL, success, message).
-    /// `extraRelays` are sent to as well.
+    /// `extraRelays` are sent to as well, e.g. diVine's relay for a diVine.
     func broadcastRawEvent(_ eventDict: [String: Any], extraRelays: [String] = [], onRelayResult: ((String, Bool, String) -> Void)? = nil) {
         var relays = ConfigService.shared.config.writeRelays
         for extra in extraRelays where !relays.contains(extra) {

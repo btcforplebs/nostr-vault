@@ -3,8 +3,8 @@ import Combine
 import SwiftUI
 
 extension FeedService {
-    /// Starts loading the follow list if nothing has yet. The Popular, Live
-    /// and Music feeds never load it on their own, so on a launch into
+    /// Starts loading the follow list if nothing has yet. The Popular, Live,
+    /// Reels and Music feeds never load it on their own, so on a launch into
     /// one of them Follow was refused until you visited Following.
     func ensureContactListLoading() {
         guard !isLoadingContacts, !hasAttemptedContactLoad else { return }

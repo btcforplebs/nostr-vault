@@ -43,7 +43,9 @@ extension FeedView {
                 let showLoadingContacts = isFollowSetFeed && placeholder == .loading
                 let showEmptyState = isFollowSetFeed && placeholder == .empty
 
-                if relayManager.isImporting && feedService.notes.isEmpty {
+                if feedService.feedMode == .reels {
+                    reelsFeedView
+                } else if relayManager.isImporting && feedService.notes.isEmpty {
                     // The relay is busy importing (I use Nostr's "Keep it
                     // running"), so nothing loads until it's back.
                     importingFeedView
@@ -83,7 +85,8 @@ extension FeedView {
         // Posts fade out under the clock and the pills: the soft edge, as
         // in note detail. Not the hard one (#1651: a black bar), and not a
         // band of our own (its last ~13 pt read as a cut line).
-        .softTopScrollEdge(hidden: !FeedTopFade.shows(floatingBar: noteDetailSelection != nil))
+        .softTopScrollEdge(hidden: !FeedTopFade.shows(isReels: feedService.feedMode == .reels,
+                                                       floatingBar: noteDetailSelection != nil))
         .feedTopBar(height: noteDetailSelection != nil ? PadTopBar.height : PadTopBar.phoneHeight) {
             feedLeadingBarItem
         } trailing: {
@@ -123,6 +126,8 @@ extension FeedView {
         .sheet(item: $modeComposer) { composer in
             Group {
                 switch composer {
+                case .divine:
+                    DivineComposeView(onDismiss: { modeComposer = nil })
                 case .article:
                     LongFormComposeView(flavor: .article, onDismiss: { modeComposer = nil })
                 case .recipe:

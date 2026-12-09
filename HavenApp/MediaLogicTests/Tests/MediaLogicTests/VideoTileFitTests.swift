@@ -22,7 +22,7 @@ final class VideoTileFitTests: XCTestCase {
         assertWhole(CGSize(width: 600, height: 338), in: tile)
     }
 
-    /// A landscape video in a tall 9:16 tile.
+    /// The diVines row: a landscape video in a 9:16 tile.
     func testLandscapeVideoInTallTileShowsWholeFrame() {
         assertWhole(CGSize(width: 600, height: 338), in: CGSize(width: 110, height: 110 * 16 / 9))
     }

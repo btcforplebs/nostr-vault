@@ -16,6 +16,7 @@ final class FeedRetryRuleTests: XCTestCase {
         XCTAssertTrue(FeedRetryRule.covers(.discovery))
         XCTAssertFalse(FeedRetryRule.covers(.hashtags))
         XCTAssertFalse(FeedRetryRule.covers(.popular))
+        XCTAssertFalse(FeedRetryRule.covers(.reels))
     }
 
     func testRetriesBackOffThenStop() {

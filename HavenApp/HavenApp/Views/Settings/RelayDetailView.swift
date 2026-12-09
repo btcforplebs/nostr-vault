@@ -92,7 +92,7 @@ struct RelayDetailView: View {
 
     private var usedBy: String {
         var features: [String] = []
-        if current.contains(.read) { features += ["Feed", "Profiles", "Threads", "Zaps", "Polls", "Live", "Relays feed"] }
+        if current.contains(.read) { features += ["Feed", "Profiles", "Threads", "Zaps", "Polls", "Live", "Reels"] }
         if current.contains(.write) { features += ["Your posts", "Reactions"] }
         if current.contains(.dms) { features.append("Messages") }
         if current.contains(.search) { features.append("Search") }
