@@ -29,6 +29,23 @@ final class NostrProfileShelfTests: XCTestCase {
         XCTAssertEqual(shelf.albums[0].tracks.map(\.d), ["three", "one"])
     }
 
+    func testAlbumTracksAreNumberedByTheirPlaceInTheList() {
+        let songs = [song("one"), song("two"), song("three")]
+        let album = list("album", [ref("three"), ref("gone"), ref("one"), ref("two")])
+        let a = NostrProfileShelf.build(lists: [album], songs: songs, pubkey: me).albums[0]
+        XCTAssertTrue(a.isAlbum)
+        XCTAssertEqual(a.tracks.map(\.d), ["three", "one", "two"])
+        XCTAssertEqual(a.numbers, [1, 3, 4], "a song that isn't loaded keeps its number; the rest aren't renumbered")
+    }
+
+    func testAPlaylistIsNotAnAlbum() {
+        let songs = [song("one"), song("theirs", by: other)]
+        let mixed = list("mix", [ref("theirs", by: other), ref("one")])
+        let a = NostrProfileShelf.build(lists: [mixed], songs: songs, pubkey: me).albums[0]
+        XCTAssertFalse(a.isAlbum, "anyone else's song makes it a playlist: drawn unnumbered")
+        XCTAssertEqual(a.numbers, [2])
+    }
+
     func testSomeoneElsesSongMakesItPlaylistsAndIsDropped() {
         let songs = [song("one"), song("theirs", by: other)]
         let mixed = list("mix", [ref("one"), ref("theirs", by: other)])

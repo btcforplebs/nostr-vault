@@ -10,6 +10,13 @@ struct NostrProfileShelf: Equatable {
     struct Album: Identifiable, Equatable {
         let list: NostrPlaylist
         let tracks: [NostrTrack]
+        /// Each track's number: its place among the 34139's track tags
+        /// (1-based), so a song that isn't loaded leaves its number out
+        /// rather than renumbering the rest.
+        let numbers: [Int]
+        /// Every track tag is their own song: an album, drawn numbered.
+        /// A list with anyone else's songs is a playlist and isn't.
+        let isAlbum: Bool
         var id: String { list.address }
     }
 
@@ -23,9 +30,12 @@ struct NostrProfileShelf: Equatable {
         let have = Dictionary(songs.map { ($0.address, $0) }, uniquingKeysWith: { a, _ in a })
         func own(_ ref: String) -> Bool { ref.split(separator: ":", maxSplits: 2).dropFirst().first.map(String.init) == owner }
         let mine = NostrPlaylist.latest(lists).filter { $0.pubkey == owner }
-        let albums = mine.map { list in Album(list: list, tracks: list.refs.filter(own).compactMap { have[$0] }) }
-            .filter { !$0.tracks.isEmpty }
-        let allOwn = albums.allSatisfy { $0.list.refs.allSatisfy(own) }
+        let albums = mine.map { list -> Album in
+            let kept = list.refs.enumerated().compactMap { i, ref in own(ref) ? have[ref].map { (i + 1, $0) } : nil }
+            return Album(list: list, tracks: kept.map(\.1), numbers: kept.map(\.0), isAlbum: list.refs.allSatisfy(own))
+        }
+        .filter { !$0.tracks.isEmpty }
+        let allOwn = albums.allSatisfy(\.isAlbum)
         return NostrProfileShelf(label: allOwn ? "Albums" : "Playlists", albums: albums)
     }
 
