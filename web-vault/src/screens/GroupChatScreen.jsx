@@ -1,10 +1,9 @@
 // One group's chat (groups rebuild W2; Apple Views/Groups/GroupChatView.swift, A3 #2941): its kind 9 messages, oldest
 // first, the field to send one, and its info. Each message of yours shows Sending…, then sits in the chat once the
 // relay took it, or says Not sent with the relay's reason, Try again and Remove (net/groups.js). Nothing is silent.
-import { useEffect, useRef, useState } from "preact/hooks"
+import { useCallback, useEffect, useRef, useState } from "preact/hooks"
 import { Avatar } from "../components/Avatar.jsx"
 import { AuthorName } from "../components/NoteCard.jsx"
-import { NoteText } from "../components/NoteText.jsx"
 import { ago } from "../components/time.js"
 import { GroupFace, rowLine, useGroups } from "../components/GroupsSection.jsx"
 import { GroupInfo } from "../components/GroupInfo.jsx"
@@ -15,8 +14,10 @@ import { isGroupAdmin } from "../net/group-admin.js"
 import { GroupPresenceStrip, GroupVoiceJoin } from "../components/GroupVoiceBar.jsx"
 import { activeRecently } from "../net/group-activity.js"
 import { getProfile } from "../net/profiles.js"
-import { preparePhoto } from "../net/dm-photo.js"
-import { sendGroupPhoto } from "../net/group-photo.js"
+import { sendGroupMedia } from "../net/group-photo.js"
+import { GroupAttachButton, GroupAttachTray, GroupVaultPicker, clipboardPhotos, useGroupTray } from "../components/GroupAttach.jsx"
+import { GroupMessageMedia } from "../components/GroupMessageMedia.jsx"
+import { GroupReactorsSheet, useReactorTaps } from "../components/GroupReactorsSheet.jsx"
 import { GroupVoiceRoom } from "./GroupVoiceRoom.jsx"
 import { leaveVoiceRoomOf } from "../net/groups-voice.js"
 import { takeRoomOpen } from "../net/voice-minimise.js"
@@ -83,9 +84,17 @@ export function GroupChatScreen({ ctx, groupKey: key }) {
   useEffect(() => { const t = setInterval(() => setNow(Math.floor(Date.now() / 1000)), 60_000); return () => clearInterval(t) }, [])
   const end = useRef(null)
   const picker = useRef(null)
-  // A photo ready to go with the next send ({ file, preview }), and whether one is being read or uploaded now.
-  const [photo, setPhoto] = useState(null)
-  const [busy, setBusy] = useState("") // "" | "reading" | "uploading"
+  // Photos and videos ready to go with the next send, in one message (components/GroupAttach.jsx, Apple #3171), and
+  // the uploads' stage ("Uploading 2 of 3…") while they go up.
+  const tray = useGroupTray(key, setStatus)
+  const [uploading, setUploading] = useState("")
+  const [vaultPick, setVaultPick] = useState(false)
+  const busy = uploading || (tray.reading ? "reading" : "")
+  // Who reacted to which message (GroupReactorsSheet.jsx, Apple #3167): a tap on a bubble's chips opens it.
+  const thread = useRef(null)
+  const [reactorsOf, setReactorsOf] = useState("")
+  useReactorTaps(thread, useCallback(id => setReactorsOf(id), []))
+  useEffect(() => setReactorsOf(""), [key])
   const field = useRef(null)
   // The message the next send replies to (net/group-reply.js): swipe a bubble left, or Reply in its hold bar. Until
   // sent or ×; another chat drops it.
@@ -136,33 +145,28 @@ export function GroupChatScreen({ ctx, groupKey: key }) {
   // Hold a bubble to react, or take yours back (groups.js); a refusal says why under the box.
   const reactTo = async (m, a) => { const why = a.remove ? await removeGroupReaction(ref, a.remove) : await reactInGroup(ref, m, a.react, { custom: a.custom }); if (why) setStatus(why) }
 
-  const clearPhoto = () => setPhoto(p => { if (p) URL.revokeObjectURL(p.preview); return null })
-  useEffect(() => clearPhoto, [key])
-  // A photo (picked or pasted), prepared as a DM photo is: redrawn without its metadata (net/dm-photo.js).
-  const attach = async files => {
-    const file = [...(files ?? [])].find(f => /^image\//.test(f?.type ?? ""))
-    if (!file || busy) return
-    setStatus(""); setBusy("reading")
-    try { const ready = await preparePhoto(file); clearPhoto(); setPhoto({ file: ready, preview: URL.createObjectURL(ready) }) }
-    catch (err) { setStatus(err?.message || "Couldn't read that photo.") } finally { setBusy("") }
-  }
+  // Picked, pasted or from the Vault: into the tray, photos redrawn without their metadata (net/dm-photo.js).
+  const attach = files => { if (busy) return; setStatus(""); tray.addFiles(files) }
+  const pastePhoto = async () => { const c = await clipboardPhotos(); if (c.why) setStatus(c.why); else attach(c.files) }
 
   const send = async e => {
     e.preventDefault()
     const typed = text.trim()
     const { content: t, pubkeys } = mentions.resolve(typed)
-    if ((!t && !photo) || busy) return
+    const media = tray.items
+    if ((!t && !media.length) || busy) return
     // The signers refuse it too (assertNoSecretKey); this says why instead of "Not signed."
     if (containsSecretKey(t)) return setStatus(SECRET_KEY_BLOCKED)
     setStatus("")
-    if (photo) {
-      // The photo goes up first (Blossom; a group isn't encrypted, net/group-photo.js), then the message with its link
-      // and imeta. The box keeps both until it's up, so a failed upload can be sent again.
-      setBusy("uploading")
+    if (media.length) {
+      // Every item goes up first (Blossom; a group isn't encrypted, net/group-photo.js), then ONE message with each
+      // link and an imeta per item. The box keeps the words, the tray and the reply until it's sent, so a failed upload
+      // can go again; if any upload fails nothing is sent.
+      setUploading("Uploading…")
       let why
-      try { why = await sendGroupPhoto(ctx, ref, t, photo.file, { mentions: pubkeys, replyTo }) } catch (err) { why = err?.message || "Couldn't upload the photo." } finally { setBusy("") }
+      try { why = await sendGroupMedia(ctx, ref, t, media, { mentions: pubkeys, replyTo, onStage: s => s && setUploading(s) }) } catch (err) { why = err?.message || "Couldn't upload that." } finally { setUploading("") }
       if (why) return setStatus(why)
-      setText(""); clearPhoto(); mentions.clear(); setReplying(null)
+      setText(""); tray.clear(); mentions.clear(); setReplying(null)
       return
     }
     // A refusal gives the words and the reply back.
@@ -186,7 +190,7 @@ export function GroupChatScreen({ ctx, groupKey: key }) {
       {!inGroup ? <GroupPreview ctx={ctx} groupRef={ref} st={st} g={g} code={inviteCodeOf(location.hash)} /> : <>
       {!info && !voice && <GroupPresenceStrip st={st} groupRef={ref} active={active} onOpen={peekVoice} trust={{ me: ctx.session.pubkey, follows: ctx.account?.follows ?? [], trusted, blocked, blocksLoaded }} name={name} nameOf={nameOf} />}
       {voice && !info ? <GroupVoiceRoom ctx={ctx} groupRef={ref} name={name} autoJoin={voiceJoin} canSign={g.canSign} onClose={() => setVoice(false)} /> : info ? <GroupInfo ctx={ctx} groupRef={ref} st={st} inGroup={inGroup} canSign={g.canSign} onLeft={() => { leaveVoiceRoomOf(ref); backToMessages() }} /> : <>
-        <div class="dm-thread">
+        <div class="dm-thread" ref={thread}>
           {!rows.length && <p class="empty">{st?.loaded ? "No messages yet" : `Loading ${groupHost(ref)}…`}</p>}
           {rows.map(m => {
             const fold = folds.get(m.id)
@@ -203,7 +207,7 @@ export function GroupChatScreen({ ctx, groupKey: key }) {
                 {!m.mine && <span class="group-sender small"><AuthorName pubkey={m.from} /></span>}
                 {parentId && <GroupReplyQuote parent={parent} hidden={!!parent && folds.get(parent.id) !== FOLDS.shown} me={ctx.session.pubkey} />}
                 {/* depth={1} and dm: no quote cards that query other relays, and a stranger's images wait for a tap. */}
-                <NoteText content={m.text} depth={1} dm images={open} />
+                <GroupMessageMedia text={m.text} open={open} />
                 {m.state === "failed"
                   ? <span class="dm-meta dm-failed" role="alert">Not sent: {m.reason} · <button type="button" class="link" onClick={() => retryGroupMessage(m.id)}>Try again</button> · <button type="button" class="link" onClick={() => discardGroupMessage(m.id)}>Remove</button></span>
                   : <span class="dm-meta">{m.state === "sending" ? "Sending…" : ago(m.at)}{admin && !m.state && <> · <DeleteMessageButton groupRef={ref} id={m.id} /></>}</span>}
@@ -218,17 +222,11 @@ export function GroupChatScreen({ ctx, groupKey: key }) {
         {inGroup && g.canSign && (
           <form class="dm-compose" onSubmit={send}>
             {status && <div class="status-line error" role="status">{status}</div>}
-            {photo && (
-              <div class="dm-attachment">
-                <img src={photo.preview} alt="Photo to send" />
-                <button type="button" class="dm-attachment-remove" onClick={clearPhoto} disabled={busy === "uploading"} aria-label="Remove photo">×</button>
-              </div>
-            )}
+            <GroupAttachTray items={tray.items} busy={!!uploading} onRemove={tray.remove} />
             {replyTo && <GroupReplyBar parent={replyTo} me={ctx.session.pubkey} onCancel={() => { setReplying(null); field.current?.focus() }} />}
             {mentions.strip}
             <div class="dm-compose-row">
-              <button type="button" class="small dm-photo-button" onClick={() => picker.current?.click()} disabled={!!busy} aria-label="Attach a photo">{busy === "reading" ? "Photo…" : "Photo"}</button>
-              <input ref={picker} type="file" accept="image/*" hidden onChange={e => { attach(e.currentTarget.files); e.currentTarget.value = "" }} />
+              <GroupAttachButton disabled={!!busy} room={tray.room} picker={picker} onFiles={attach} onVault={() => setVaultPick(true)} onPaste={pastePhoto} />
               <textarea ref={field} rows={1} value={text} onPaste={e => {
                 const files = [...(e.clipboardData?.files ?? [])]
                 if (!files.some(f => /^image\//.test(f.type))) return
@@ -237,10 +235,14 @@ export function GroupChatScreen({ ctx, groupKey: key }) {
               }} onInput={e => { setText(e.currentTarget.value); mentions.track(e.currentTarget) }} placeholder={`Message ${name}…`} aria-label="Message"
                 aria-autocomplete="list" aria-expanded={mentions.open} aria-controls={mentions.open ? "chat-mentions" : undefined} onClick={e => mentions.track(e.currentTarget)}
                 onKeyDown={e => { if (mentions.keyDown(e)) return; if (e.key === "Escape" && replyTo) { e.preventDefault(); return setReplying(null) } if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); e.currentTarget.form?.requestSubmit() } }} />
-              <button type="submit" class="primary small" disabled={!!busy || (!text.trim() && !photo)}>{busy === "uploading" ? "Sending…" : "Send"}</button>
+              <button type="submit" class="primary small" disabled={!!busy || (!text.trim() && !tray.items.length)}>{uploading || (busy === "reading" ? "Reading…" : "Send")}</button>
             </div>
           </form>
         )}
+        {vaultPick && <GroupVaultPicker ctx={ctx} room={tray.room} onPick={b => { setVaultPick(false); tray.addHosted(b) }}
+          onDevice={() => { setVaultPick(false); picker.current?.click() }} onClose={() => setVaultPick(false)} />}
+        {reactorsOf && <GroupReactorsSheet ctx={ctx} chips={chipsOf(reactorsOf)} me={ctx.session.pubkey} follows={follows}
+          load={from => from.every(pk => pk === ctx.session.pubkey || follows.has(pk))} onClose={() => setReactorsOf("")} />}
         {inGroup && !g.canSign && <p class="status-line muted small">This account can only read groups.</p>}
       </>}
       </>}
