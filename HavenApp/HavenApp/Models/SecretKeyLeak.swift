@@ -99,9 +99,30 @@ enum SecretKeyLeak {
 
     private static let zeroPubkey = String(repeating: "0", count: 64)
 
+    /// Whether `text` holds "nsec1" in any case. A byte scan: the
+    /// case-insensitive Foundation search it replaces set up locale tables
+    /// on every call, ~0.5 ms per profile read on the main thread (Mac perf
+    /// run 2026-12-09, a launch reading 600 profiles).
+    static func mentionsNsec(_ text: String) -> Bool {
+        var matched = 0
+        for byte in text.utf8 {
+            let folded = byte >= 0x41 && byte <= 0x5A ? byte | 0x20 : byte
+            if folded == nsecPrefix[matched] {
+                matched += 1
+                if matched == nsecPrefix.count { return true }
+            } else {
+                // "nsec1" has no repeated prefix, so a miss restarts at this byte.
+                matched = folded == nsecPrefix[0] ? 1 : 0
+            }
+        }
+        return false
+    }
+
+    private static let nsecPrefix: [UInt8] = Array("nsec1".utf8)
+
     private static func secretKeys(in text: String, stopAtFirst: Bool) -> [Data] {
         // Most text has no "nsec1" at all: skip the regex for it.
-        guard text.range(of: "nsec1", options: .caseInsensitive) != nil, let pattern else { return [] }
+        guard mentionsNsec(text), let pattern else { return [] }
         let ns = text as NSString
         var found: [Data] = []
         for match in pattern.matches(in: text, range: NSRange(location: 0, length: ns.length)) {

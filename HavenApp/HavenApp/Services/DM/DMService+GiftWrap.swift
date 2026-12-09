@@ -31,8 +31,10 @@ extension DMService {
     }
 
     private func drainGiftWraps(generation: UInt64) async {
+        // One key lookup for the whole backlog (GiftWrapDrainKey).
+        let key = GiftWrapDrainKey()
         while generation == switchGeneration, let next = popNewestGiftWrap() {
-            await processGiftWrap(next, generation: generation)
+            await processGiftWrap(next, generation: generation, key: key)
         }
         giftWrapWorkers -= 1
         // Work queued for a new account while this worker was finishing.
@@ -54,7 +56,7 @@ extension DMService {
         return pendingGiftWraps.remove(at: index)
     }
 
-    private func processGiftWrap(_ event: NostrEvent, generation: UInt64) async {
+    private func processGiftWrap(_ event: NostrEvent, generation: UInt64, key: GiftWrapDrainKey) async {
         // A bunker is never asked while the app is not in front (Background
         // App Refresh): wait, unasked, for the next foreground.
         guard mayAskActiveSigner else {
@@ -76,8 +78,7 @@ extension DMService {
             // Verify account hasn't switched since we started processing
             guard self.switchGeneration == generation else { return }
 
-            let isNIP46 = ConfigService.shared.config.activeSigningMode() == "nip46"
-            let recipientPrivkey: String? = isNIP46 ? nil : try await activePrivateKey()
+            let recipientPrivkey = try await key.privateKey { try await self.activePrivateKey() }
 
             let opened = try await NIP17Service.unwrapGiftWrapAsync(event, recipientPrivkey: recipientPrivkey)
             let (senderPubkey, content, timestamp, rumorTags) = (opened.senderPubkey, opened.content, opened.timestamp, opened.rumorTags)

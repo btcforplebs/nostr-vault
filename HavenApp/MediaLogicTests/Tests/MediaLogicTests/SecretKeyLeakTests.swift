@@ -199,4 +199,13 @@ final class SecretKeyLeakTests: XCTestCase {
         XCTAssertEqual(WebGate.judge(.init(signer: exposed), in: blocked), .blocked, "a block still wins")
         XCTAssertEqual(WebGate.judge(.init(signer: me), in: web), .inside)
     }
+
+    func testMentionsNsecMatchesTheOldCaseInsensitiveSearch() {
+        let cases = ["", "nsec", "nsec1", "NSEC1", "NsEc1x", "a nnsec1 b", "nsecnsec1", "nsec 1", "ns ec1",
+                     "über nsec1 ✓", "nostr:nsec1qqq", "npub1abc", "\u{1F600}nsec1", "nSeC2"]
+        for text in cases {
+            XCTAssertEqual(SecretKeyLeak.mentionsNsec(text),
+                           text.range(of: "nsec1", options: .caseInsensitive) != nil, text)
+        }
+    }
 }
