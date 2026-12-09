@@ -137,6 +137,7 @@ fun GroupVoiceRoomScreen(
                     if (inRoom.reconnecting) Notice("Reconnecting…", SecondaryText)
                     if (!inRoom.canPublish) Notice("Listening only: the relay lets members talk.", SecondaryText)
                     if (inRoom.noMicPermission) Notice("Allow the microphone to talk.", ErrorRed)
+                    VoiceRoomTalkingRow(inRoom, viewModel, webFold, profiles, groupPicture)
                     Box(Modifier.weight(1f).fillMaxWidth()) {
                         LazyVerticalGrid(
                             columns = GridCells.Adaptive(96.dp),

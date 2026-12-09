@@ -150,15 +150,12 @@ class GroupVoiceService @Inject constructor(
         }
         if (mine != attempt) return
         subscribeAudio(r)
-        val micAllowed = hasMic()
-        // A full pass talks if the microphone is allowed; a listen-only pass joins muted.
-        val talk = credentials.canPublish && micAllowed
-        if (talk) runCatching { r.localParticipant.setMicrophoneEnabled(true) }.onFailure { log("mic on failed: ${it.message}") }
-        _state.value = State.InRoom(
-            ref = ref, canPublish = credentials.canPublish, muted = !talk, people = people(r),
-            noMicPermission = credentials.canPublish && !micAllowed,
-        )
-        GroupVoiceForegroundService.start(context, title(ref), GroupVoice.foregroundUsesMicrophone(credentials.canPublish, !talk, micAllowed))
+        // Everyone joins muted (Logen 1ec19747): walking into a room never puts
+        // your voice in it before you choose to talk. The microphone, and its
+        // permission prompt, wait for the first Unmute (setMuted).
+        // Apple: GroupVoiceSession.connected (#3343); web: joinVoiceRoom (#3346).
+        _state.value = State.InRoom(ref = ref, canPublish = credentials.canPublish, muted = true, people = people(r))
+        GroupVoiceForegroundService.start(context, title(ref), GroupVoice.foregroundUsesMicrophone(credentials.canPublish, muted = true, micAllowed = hasMic()))
     }
 
     /** Turns the microphone off or on. Does nothing on a listen-only pass. */

@@ -63,6 +63,7 @@ fun GroupVoiceInRoomBar(
     onOpenRoom: (GroupRef) -> Unit,
     modifier: Modifier = Modifier,
     viewModel: GroupVoiceViewModel = hiltViewModel(),
+    webFold: GroupWebFoldViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsState()
     val groupStates by viewModel.groupStates.collectAsState()
@@ -74,6 +75,10 @@ fun GroupVoiceInRoomBar(
         onDispose { VoiceBarInset.showing = false }
     }
     val inRoom = state as? GroupVoiceService.State.InRoom
+    // Who is talking (Logen 1ec19747): up to 3 faces and "Alice is talking", else the waveform and the status.
+    val talking = rememberVoiceTalking(inRoom, viewModel, webFold)
+    val talkingLine = talking.line(short = true)
+    val profiles by viewModel.profiles.collectAsState()
     val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) viewModel.setMuted(false)
     }
@@ -94,17 +99,24 @@ fun GroupVoiceInRoomBar(
             .clickable(onClickLabel = "Open the voice room") { onOpenRoom(ref) },
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxSize().padding(start = 4.dp, end = 2.dp)) {
-            Box(Modifier.size(40.dp).background(SuccessGreen, CircleShape), contentAlignment = Alignment.Center) {
-                if (inRoom == null) {
+            if (inRoom == null) {
+                Box(Modifier.size(40.dp).background(SuccessGreen, CircleShape), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(Modifier.size(16.dp), color = Color.White, strokeWidth = 2.dp)
-                } else {
-                    Icon(NostrVaultIcons.Waveform, null, tint = Color.White, modifier = Modifier.size(20.dp))
                 }
+            } else {
+                VoiceTalkingFaces(talking, profiles, groupStates[ref]?.info?.pictureUrl, size = 40.dp)
             }
             Spacer(Modifier.width(8.dp))
             Column(Modifier.weight(1f)) {
                 Text(name, color = PrimaryText, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(GroupVoiceBar.status(state), color = SecondaryText, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    talkingLine ?: GroupVoiceBar.status(state),
+                    color = if (talkingLine != null) SuccessGreen else SecondaryText,
+                    fontSize = 12.sp,
+                    fontWeight = if (talkingLine != null) FontWeight.Medium else FontWeight.Normal,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
             if (inRoom != null && GroupVoiceBar.canToggleMute(state)) {
                 IconButton(
