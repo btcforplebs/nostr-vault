@@ -201,6 +201,8 @@ object FeedFilterEngine {
                 // RelaysFeedViewModel reads the picked relays itself; the
                 // note list never counts toward it.
                 FeedMode.RELAYS -> false
+                // ByPersonViewModel reads the local feed cache itself.
+                FeedMode.BY_PERSON -> false
                 // Reels are served by ReelsFeedService, not the note list.
                 FeedMode.REELS -> false
             }

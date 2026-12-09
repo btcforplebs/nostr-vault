@@ -155,7 +155,7 @@ import com.nostrvault.service.FeedService.Companion.OUTBOX_RELAY_LIST_SETTLE_MS
             // to subscribeToAllRelays, Live/Marketplace/Music sent a REQ with
             // no author or tag filter, the whole network.
             FeedMode.REELS, FeedMode.LIVE, FeedMode.MARKETPLACE,
-            FeedMode.MUSIC, FeedMode.HASHTAGS, FeedMode.RELAYS -> closePrimaryFeedSubscription(previousSubId)
+            FeedMode.MUSIC, FeedMode.HASHTAGS, FeedMode.RELAYS, FeedMode.BY_PERSON -> closePrimaryFeedSubscription(previousSubId)
             else -> subscribeToAllRelays()
         }
         recomputeFilteredNotes()

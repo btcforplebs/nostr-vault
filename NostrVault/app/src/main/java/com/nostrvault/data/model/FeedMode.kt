@@ -6,6 +6,17 @@ package com.nostrvault.data.model
 
 enum class FeedMode(val displayName: String) {
     FOLLOWING("Following"),
+
+    /**
+     * By person: the people you follow who posted since you last opened them
+     * here, newest activity first, each with a count and a line of their
+     * latest; tap for just their notes. Not a view of the note list:
+     * ByPersonViewModel reads the local feed cache (the relay Following
+     * already reads) and the note subscription idles. Declared right after
+     * Following so a saved picker order gains it there. iOS `FeedMode.byPerson`,
+     * web `"byPerson"`.
+     */
+    BY_PERSON("By person"),
     DISCOVERY("Discover"),
     GLOBAL("Global"),
 

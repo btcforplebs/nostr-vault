@@ -60,6 +60,7 @@ fun FeedScreen(
     viewModel: FeedViewModel = hiltViewModel(),
     hashtagsViewModel: HashtagsFeedViewModel = hiltViewModel(),
     relaysViewModel: com.nostrvault.ui.screens.feed.relays.RelaysFeedViewModel = hiltViewModel(),
+    byPersonViewModel: com.nostrvault.ui.screens.feed.byperson.ByPersonViewModel = hiltViewModel(),
 ) {
     val feedMode by viewModel.feedMode.collectAsState()
     // Fill your feed: while its meter is up, a tapped person opens the small
@@ -400,7 +401,7 @@ fun FeedScreen(
         isLoadingFeed = isLoadingFeed,
         hasNotes = hasAnyNotes,
     )
-    val noteListMode = feedMode !in setOf(FeedMode.REELS, FeedMode.LIVE, FeedMode.MARKETPLACE, FeedMode.MUSIC, FeedMode.HASHTAGS, FeedMode.RELAYS)
+    val noteListMode = feedMode !in setOf(FeedMode.REELS, FeedMode.LIVE, FeedMode.MARKETPLACE, FeedMode.MUSIC, FeedMode.HASHTAGS, FeedMode.RELAYS, FeedMode.BY_PERSON)
     // With Auto-load on, waiting posts go in by themselves wherever the reader
     // is; below the top the pill offers them while a tapped post holds them back.
     val showNewPosts = FeedStayPut.showsNewPostsPill(showNewPostsPill, autoLoad, pendingCount, isAtTop, openRowShown) && noteListMode
@@ -499,6 +500,7 @@ fun FeedScreen(
                 when (feedMode) {
                     FeedMode.HASHTAGS -> hashtagsViewModel.reload()
                     FeedMode.RELAYS -> relaysViewModel.reload()
+                    FeedMode.BY_PERSON -> byPersonViewModel.reload()
                     else -> viewModel.refresh()
                 }
             },
@@ -542,6 +544,16 @@ fun FeedScreen(
                         top = padding.calculateTopPadding(),
                         bottom = padding.calculateBottomPadding() + listLift,
                     ),
+                    onNoteClick = onNoteClick,
+                    onArticleClick = onArticleClick,
+                    onProfileClick = openProfile,
+                    onReply = onReply ?: { _ -> onCompose() },
+                    onQuote = onQuote ?: {},
+                )
+            } else if (feedMode == FeedMode.BY_PERSON) {
+                com.nostrvault.ui.screens.feed.byperson.ByPersonFeed(
+                    viewModel = byPersonViewModel,
+                    contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding() + listLift),
                     onNoteClick = onNoteClick,
                     onArticleClick = onArticleClick,
                     onProfileClick = openProfile,
