@@ -40,7 +40,7 @@ export function GroupReplyBar({ parent, me, onCancel }) {
     <div class="dm-reply-bar" role="status">
       <span class="dm-reply-icon" aria-hidden="true"><ReplyArrow /></span>
       <span class="dm-reply-what">
-        <span class="dm-reply-who">Replying to <Who pubkey={parent.from} me={me} /></span>
+        <span class="dm-reply-who">Replying to {parent.from === me ? <span class="author-name">yourself</span> : <Who pubkey={parent.from} me={me} />}</span>
         <span class="dm-quote-text">{groupReplyLine(parent.text)}</span>
       </span>
       <button type="button" class="dm-reply-cancel" onClick={onCancel} aria-label="Cancel reply">×</button>
