@@ -8,15 +8,19 @@ struct HavenApp: App {
     @UIApplicationDelegateAdaptor(iOSAppDelegate.self) var appDelegate
     #endif
 
-    // Use shared instances directly, but observe them if needed for top-level updates.
-    // However, ObservableObjects in environment usually suffice.
+    // The scene body reads only `configService` (hasCompletedSetup), so only
+    // it is observed here. The rest are handed down, and the views that use
+    // them observe them. Observing them here re-ran this body on every change
+    // they publish, and each run redrew the menu bar icon (NSStatusItem
+    // replicants, auto layout) and rebuilt the menus: ~4 s of main thread in
+    // the first 20 s of a launch catching up on events (Mac perf 2026-12-09).
     @StateObject private var configService = ConfigService.shared
-    @StateObject private var relayManager = RelayProcessManager.shared
-    @StateObject private var nostrService = NostrService.shared
-    @StateObject private var statsService = StatsService.shared
-    @StateObject private var draftService = DraftService.shared
+    private let relayManager = RelayProcessManager.shared
+    private let nostrService = NostrService.shared
+    private let statsService = StatsService.shared
+    private let draftService = DraftService.shared
     /// The built-in wallet's Vault copy: restore on login, publish after changes.
-    @StateObject private var cashuVaultSyncer = CashuVaultSyncer.shared
+    private let cashuVaultSyncer = CashuVaultSyncer.shared
 
     var body: some Scene {
         #if os(macOS)
