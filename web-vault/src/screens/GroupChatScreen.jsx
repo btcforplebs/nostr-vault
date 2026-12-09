@@ -14,7 +14,7 @@ import { isGroupAdmin } from "../net/group-admin.js"
 import { GroupPresenceStrip, GroupVoiceJoin } from "../components/GroupVoiceBar.jsx"
 import { activeRecently } from "../net/group-activity.js"
 import { getProfile } from "../net/profiles.js"
-import { sendGroupMedia } from "../net/group-photo.js"
+import { boxAfterSend, sendGroupMedia } from "../net/group-photo.js"
 import { GroupAttachButton, GroupAttachTray, GroupVaultPicker, clipboardPhotos, useGroupTray } from "../components/GroupAttach.jsx"
 import { GroupMessageMedia } from "../components/GroupMessageMedia.jsx"
 import { GroupReactorsSheet, useReactorTaps } from "../components/GroupReactorsSheet.jsx"
@@ -166,7 +166,11 @@ export function GroupChatScreen({ ctx, groupKey: key }) {
       let why
       try { why = await sendGroupMedia(ctx, ref, t, media, { mentions: pubkeys, replyTo, onStage: s => s && setUploading(s) }) } catch (err) { why = err?.message || "Couldn't upload that." } finally { setUploading("") }
       if (why) return setStatus(why)
-      setText(""); tray.clear(); mentions.clear(); setReplying(null)
+      // Words typed while it went up (a 100 MB video takes a while) stay in the box; only what was sent is cleared.
+      let kept = false // set by the updater, which Preact runs at once (hooks setState reduces eagerly)
+      setText(cur => { const next = boxAfterSend(cur, typed); kept = !!next; return next })
+      tray.clear(); setReplying(null)
+      if (!kept) mentions.clear()
       return
     }
     // A refusal gives the words and the reply back.

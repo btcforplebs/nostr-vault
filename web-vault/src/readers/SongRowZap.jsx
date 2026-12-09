@@ -5,6 +5,7 @@ import { AudioZap, NoZapNote } from "./AudioZap.jsx"
 import { trackTarget } from "./audio-comments.js"
 import { SongZapSplit } from "./SongZapSplit.jsx"
 import { useProfile } from "../components/useProfile.js"
+import { lightningOf } from "../net/zaps.js"
 
 /** `checked`: the artists' profiles were asked for (NostrMusicSection), so a missing lightning address is real. */
 export function SongRowZap({ track, checked }) {
@@ -13,7 +14,7 @@ export function SongRowZap({ track, checked }) {
   if (!pk || track.source?.kind !== "nostrTrack") return null
   // A song naming its payees (NIP-57 zap tags): the split pill, which says who gets what.
   if (track.splits?.length) return <span class="song-row-zap"><SongZapSplit splits={track.splits} address={track.source.id} artist={track.artist} /></span>
-  if (profile?.lud16) return <span class="song-row-zap"><AudioZap pubkey={pk} target={trackTarget(track.source.id)} /></span>
+  if (lightningOf(profile)) return <span class="song-row-zap"><AudioZap pubkey={pk} target={trackTarget(track.source.id)} /></span>
   if (!checked) return null
   return <NoZapNote name={profile?.name || track.artist} />
 }

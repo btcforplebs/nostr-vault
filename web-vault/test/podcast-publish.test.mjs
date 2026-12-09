@@ -72,6 +72,26 @@ test("a new show is checked again before it goes: taken or unknown sends nothing
   await assert.rejects(publishShow(ctx, form, { show: existing, slot: "taken" }, { publish: flaky }), /list of shows didn't/)
 })
 
+test("U2: editing a show keeps its cohosts, its other websites and categories, and other apps' tags", async () => {
+  const sent = [], ctx = { session: { pubkey: me } }
+  const publish = async (_c, t) => { sent.push(t); return { event: { ...t, pubkey: me } } }
+  const co = "c".repeat(64)
+  const base = showTemplates(form, me, { guid: "keep-me" })[0]
+  const tags = base.tags.filter(t => t[0] !== "alt")
+  const existing = finalizeEvent({ ...base, created_at: 1, tags: [...tags, ["p", co, "cohost"], ["website", "https://second.example"],
+    ["t", "music"], ["medium", "podcast"], ["alt", "x"]] }, sk)
+  const edit = { ...showFormFrom(existing), title: "Renamed" }
+  await publishShow(ctx, edit, { show: existing, list: null, slot: "taken" }, { publish })
+  const out = sent[0].tags
+  assert.ok(out.some(t => t[0] === "p" && t[1] === co && t[2] === "cohost"), "cohost kept")
+  assert.ok(out.some(t => t[0] === "website" && t[1] === "https://second.example"), "second website kept")
+  assert.ok(out.some(t => t[0] === "t" && t[1] === "music"), "second category kept")
+  assert.ok(out.some(t => t[0] === "medium" && t[1] === "podcast"), "another app's tag kept")
+  assert.equal(out.filter(t => t[0] === "t").length, new Set(out.filter(t => t[0] === "t").map(t => t[1])).size, "no duplicate category")
+  assert.deepEqual(out.at(-1)[0], "alt")
+  assert.equal(out.filter(t => t[0] === "alt").length, 1)
+})
+
 // ---- A throwaway relay on 127.0.0.1: EVENT, REQ (kinds/authors), EOSE. ----
 function throwawayRelay() {
   const events = []

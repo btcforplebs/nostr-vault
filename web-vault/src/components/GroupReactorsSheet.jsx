@@ -26,14 +26,21 @@ export function useReactorTaps(box, onOpen) {
       c.setAttribute("aria-label", `${c.getAttribute("aria-label") ?? "Reactions"}. Show who reacted`)
     }
   })
+  // Checked after every draw, not keyed on `box.current` (read during render, before a new thread div is attached):
+  // coming back from Info or the voice room mounts a new div, and its listeners go on in that same draw's effect.
+  const bound = useRef(null)
   useEffect(() => {
     const el = box.current
+    if (bound.current?.el === el && bound.current?.onOpen === onOpen) return
+    bound.current?.off()
+    bound.current = null
     if (!el) return
     const click = e => { const id = reactorTarget(e.target); if (id) { e.stopPropagation(); onOpen(id) } }
     const key = e => { if ((e.key === "Enter" || e.key === " ") && reactorTarget(e.target)) { e.preventDefault(); onOpen(reactorTarget(e.target)) } }
     el.addEventListener("click", click); el.addEventListener("keydown", key)
-    return () => { el.removeEventListener("click", click); el.removeEventListener("keydown", key) }
-  }, [box.current, onOpen])
+    bound.current = { el, onOpen, off: () => { el.removeEventListener("click", click); el.removeEventListener("keydown", key) } }
+  })
+  useEffect(() => () => { bound.current?.off(); bound.current = null }, [])
 }
 
 /** `chips`: the message's (msg-reactions.js chipsFor). `load(pubkeys)`: may a custom emoji's picture load. */

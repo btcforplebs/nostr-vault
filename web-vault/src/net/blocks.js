@@ -130,6 +130,8 @@ export function stopBlocks() { last = null; checkedAt = Infinity }
 // private part is opened (a bunker can take up to 90 s to answer): until it opens, the private entries already in
 // force stay, so nothing muted privately shows in between (muted-words check 12-07 §3E).
 async function apply(pubkey, ev, opener) {
+  // Another account's list, read before a switch (or sign-out) and landing after it: never shown.
+  if (state.pubkey !== pubkey) return
   if (!ev || (ev.id === state.eventId && !state.privateNote)) return
   if (superseded(ev)) return // never go back to an older list
   const hasPrivate = typeof ev.content === "string" && !!ev.content.trim()
