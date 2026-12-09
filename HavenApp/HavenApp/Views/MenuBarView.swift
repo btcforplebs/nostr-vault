@@ -16,7 +16,11 @@ struct MenuBarView: View {
     @ObservedObject var nostrService = NostrService.shared
     #endif
     #if os(macOS)
-    @State var selectedTab: Tab = .relay
+    /// Starts on the tab the window was opened for (the Go menu, a status
+    /// panel button, or the tab kept when it last closed), which onAppear
+    /// then consumes. Starting on Relay and switching in onAppear built the
+    /// whole Vault Dashboard first on every open: ~2 s of an open on Feed.
+    @State var selectedTab: Tab = MacWindow.pendingTab ?? .relay
     #else
     @State var selectedTab: Tab = .feed
     #endif
