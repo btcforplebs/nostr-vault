@@ -78,6 +78,18 @@ object MessagesDockMenu {
         return groups.filterIndexed { i, _ -> i in kept }
     }
 
+    /**
+     * The Messages screen's top-left menu (Logen 079b2e26, Apple #3012): the
+     * same rows as the dock's, then "All groups" under a line, which opens the
+     * Groups list and is marked while it shows. A group row is never current.
+     * Every group is listed: the drop-down scrolls, so no row cap.
+     */
+    fun topBarItems(directUnread: Boolean, groups: List<GroupRow>, showingDirect: Boolean, showingGroups: Boolean): List<DockMenuItem> {
+        val rows = items(directUnread, groups, showingDirect)
+        return rows.dropLast(1) + rows.last().copy(dividerBelow = true) +
+            DockMenuItem(ALL_GROUPS_ID, "All groups", current = showingGroups)
+    }
+
     /** The row's id back to what it opens; null for a group that has left the list since the menu opened. */
     fun pick(id: String, groups: List<GroupRef>): Pick? {
         if (id == DIRECT_ID) return Pick.Direct
