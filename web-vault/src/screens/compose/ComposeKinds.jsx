@@ -5,7 +5,7 @@
 if (import.meta.env) import("../../styles/compose-kinds.css")
 
 import { COMPOSE_TYPES } from "./compose-types.js"
-import { composeHrefFor, composeRelays } from "../../net/relays-feed.js"
+import { addressRelays, composeHrefFor } from "../../net/relays-feed.js"
 export { COMPOSE_TYPES, composeHref, composeType } from "./compose-types.js"
 
 /** Replaces the address, so Back still closes Compose instead of stepping through the kinds. A Relays-feed post keeps
@@ -15,7 +15,7 @@ export function ComposeKinds({ type }) {
     <nav class="segmented compose-kinds" aria-label="What to post">
       {COMPOSE_TYPES.map(([t, label]) => (
         <button key={t} type="button" class={t === type ? "on" : ""} aria-current={t === type ? "page" : undefined}
-          onClick={() => { if (t !== type) location.replace(composeHrefFor(t, composeRelays())) }}>{label}</button>
+          onClick={() => { if (t !== type) location.replace(composeHrefFor(t, addressRelays())) }}>{label}</button>
       ))}
     </nav>
   )

@@ -66,7 +66,7 @@ export function PollCompose({ ctx }) {
     setErr(""); setResult(null); setBusy(true)
     try {
       // From the Relays feed: the poll goes to, and asks for votes on, its relays only (net/publish-only.js).
-      const onlyTo = composeRelays()
+      const onlyTo = composeRelays(undefined, ctx.session.pubkey)
       const write = ctx.account.relays.write
       const relays = onlyTo ?? pollRelaysFor(write)
       const { content, tags } = buildPoll(d, relays)
@@ -96,7 +96,7 @@ export function PollCompose({ ctx }) {
         <button type="submit" form="poll-form" class="compose-post" disabled={!canPost} aria-busy={busy || undefined}>{label}</button>
       </header>
       <ComposeKinds type="poll" />
-      {composeRelays() && <RelaysOnlyLine relays={composeRelays()} />}
+      {composeRelays(undefined, ctx.session.pubkey) && <RelaysOnlyLine relays={composeRelays(undefined, ctx.session.pubkey)} />}
       <form id="poll-form" class="kind-form" onSubmit={post}>
         <textarea class="kind-field poll-question" rows={2} placeholder="Ask a question" aria-label="Question" value={d.question} readOnly={busy}
           onInput={e => set({ question: e.currentTarget.value })}

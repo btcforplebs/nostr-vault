@@ -194,7 +194,7 @@ function NoteCompose({ ctx, fixed = null, inline = false }) {
   // Read on every render: going from a reply to the Post button keeps this screen mounted and only changes the hash.
   const target = fixed ?? composeTarget()
   // A new note from the Relays feed goes to its relays only (net/publish-only.js); replies and quotes go the usual way.
-  const onlyTo = !fixed && !inline && !target ? composeRelays() : null
+  const onlyTo = !fixed && !inline && !target ? composeRelays(undefined, ctx.session.pubkey) : null
   const [note, setNote] = useState(null) // { id, event } once looked up; event null when not found
 
   useEffect(() => {
