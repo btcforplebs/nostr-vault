@@ -35,6 +35,12 @@ import androidx.compose.ui.unit.sp
 import com.nostrvault.data.model.FeedNote
 import com.nostrvault.ui.screens.HashtagNote
 import com.nostrvault.ui.screens.HashtagOlderSpinner
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import com.nostrvault.ui.theme.LocalNostrVaultColors
 import com.nostrvault.ui.theme.NostrVaultIcons
 import com.nostrvault.ui.theme.OnAccent
@@ -59,6 +65,8 @@ internal fun RelaysFeed(
     onQuote: (String) -> Unit,
 ) {
     val selected by viewModel.selected.collectAsState()
+    val status by viewModel.status.collectAsState()
+    val showsEveryone by viewModel.showsEveryone.collectAsState()
     val notes by viewModel.notes.collectAsState()
     val isLoading by viewModel.isLoading.collectAsState()
     val loadingOlder by viewModel.loadingOlder.collectAsState()
@@ -109,9 +117,15 @@ internal fun RelaysFeed(
                 }
             }
             notes.isEmpty() -> item(key = "relays-empty") {
+                // Say why, as Apple does (UX pass 2026-12-09): every picked relay failed, or nothing trusted came back.
+                val failed = selected.count { status[it]?.label != null }
                 RelaysEmpty(
                     title = "No posts from these relays yet",
-                    detail = null,
+                    detail = when {
+                        failed > 0 && failed == selected.size -> "None of the picked relays answered. Check them in Choose relays."
+                        showsEveryone -> "Nothing came back from them."
+                        else -> "Nothing from people in your Web of Trust came back from them."
+                    },
                     onChoose = viewModel::openPicker,
                     onRetry = viewModel::reload,
                 )
@@ -129,7 +143,6 @@ internal fun RelaysFeed(
     if (showPicker) {
         val entry by viewModel.entry.collectAsState()
         val listed by viewModel.listed.collectAsState()
-        val status by viewModel.status.collectAsState()
         RelayPickerSheet(entry, listed, status, onDone = viewModel::save, onCancel = viewModel::closePicker)
     }
 }
@@ -146,11 +159,16 @@ internal fun RelaysChip(viewModel: RelaysFeedViewModel) {
     val label = com.nostrvault.data.local.RelaysFeedRelays.chipLabel(selected)
     androidx.compose.material3.TextButton(
         onClick = viewModel::openPicker,
-        modifier = Modifier.heightIn(min = 48.dp),
+        modifier = Modifier.heightIn(min = 48.dp).clearAndSetSemantics {
+            contentDescription = "Relays: $label"
+            role = Role.Button
+            onClick(label = "Choose which relays this feed reads") { viewModel.openPicker(); true }
+        },
     ) {
         Icon(NostrVaultIcons.Relay, contentDescription = null, tint = colors.primary, modifier = Modifier.size(16.dp))
         Spacer(Modifier.size(6.dp))
         Text(label, color = colors.primary, fontSize = 14.sp, maxLines = 1)
+        Icon(androidx.compose.material.icons.Icons.Filled.ArrowDropDown, contentDescription = null, tint = colors.primary, modifier = Modifier.size(18.dp))
     }
 }
 

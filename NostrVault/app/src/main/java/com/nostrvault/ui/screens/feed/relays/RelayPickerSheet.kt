@@ -124,6 +124,10 @@ internal fun RelayPickerSheet(
                     fontSize = 13.sp,
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 )
+                Text(
+                    "Posts from this feed go only to the relays picked here.",
+                    color = SecondaryText, fontSize = 13.sp, modifier = Modifier.padding(top = 2.dp),
+                )
                 SectionTitle("Your relays")
                 if (listed.isEmpty()) {
                     Text("Your relay list is empty. Paste a relay below.", color = SecondaryText, fontSize = 13.sp)
@@ -163,7 +167,7 @@ internal fun RelayPickerSheet(
                 pasteError?.let {
                     Text(
                         it,
-                        color = androidx.compose.ui.graphics.Color(0xFFFF453A),
+                        color = com.nostrvault.ui.theme.ErrorRed,
                         fontSize = 13.sp,
                         modifier = Modifier.padding(top = 4.dp).semantics { liveRegion = LiveRegionMode.Assertive },
                     )
