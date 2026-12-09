@@ -119,7 +119,10 @@ internal fun MessagesTabPicker(
                         else -> NostrVaultIcons.Groups
                     }
                     DockHoldMenuRow(
-                        spec = DockHoldRow(icon, row.title, current = row.current, hasNews = row.unread, dividerBelow = row.dividerBelow),
+                        spec = DockHoldRow(
+                            icon, row.title, current = row.current, hasNews = row.unread, dividerBelow = row.dividerBelow,
+                            newsLabel = "Unread", muted = row.id in mutedIds,
+                        ),
                         hovered = false,
                         onClick = {
                             expanded = false

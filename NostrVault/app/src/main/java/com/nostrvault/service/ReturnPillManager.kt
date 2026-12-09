@@ -45,6 +45,9 @@ object ReturnPillManager {
     /** Only messages came in ([ReturnSummary.onlyMessages]): the pill points at Messages, not the Vault. */
     private val _pointsAtMessages = MutableStateFlow(false)
     val pointsAtMessages: StateFlow<Boolean> = _pointsAtMessages.asStateFlow()
+    /** A tap opens the one group ([open]): TalkBack says "Opens the group." as Apple's ReturnPill does. */
+    private val _opensGroup = MutableStateFlow(false)
+    val opensGroup: StateFlow<Boolean> = _opensGroup.asStateFlow()
     /** Each group's alert author ([com.nostrvault.service.groups.GroupMessageAlerts.decode]), by its name in the pill. */
     private val groupTargets = HashMap<String, String>()
 
@@ -123,6 +126,8 @@ object ReturnPillManager {
         _text.value = summary.text
         _spoken.value = summary.spokenText
         _pointsAtMessages.value = summary.onlyMessages
+        _opensGroup.value = summary.onlyGroup?.let { groupTargets[it] }
+            ?.let { com.nostrvault.service.groups.GroupMessageAlerts.decode(it) } != null
     }
 
     private fun scheduleHide(w: ReturnWindow, now: Long) {
