@@ -185,6 +185,12 @@ test("sendMessage: their wrap to their DM relays, the self-copy to mine and into
   assert.equal(thread(getMessages().messages, pk(B)).length, 1)
 })
 
+test("sendMessage says when their relays didn't answer (Apple DMDelivery.timedOut)", async () => {
+  const publish = () => [new Promise(() => {})]
+  resetMessages(pk(A))
+  await assert.rejects(sendMessage(ctxOf(A), pk(B), "x", { crypto: cryptoOf(A), query: async () => [], chat: fakeChat(), publish, wait: 20 }), /Error: Not delivered: their relays didn't answer\.$/)
+})
+
 test("sendMessage throws when no relay took it, and with no signer that can encrypt", async () => {
   const publish = () => [Promise.reject(new Error("closed"))]
   resetMessages(pk(A))
