@@ -71,7 +71,7 @@ private struct NostrTrackRow: View {
                 // playing mark in its place on the current song.
                 Group {
                     if isCurrent {
-                        Image(systemName: isPlaying ? "speaker.wave.2.fill" : "pause.fill")
+                        Image(systemName: isPlaying ? "waveform" : "play.fill")
                             .font(.appSystem(size: 13, weight: .bold))
                             .foregroundColor(.accentText)
                     } else {
@@ -87,7 +87,7 @@ private struct NostrTrackRow: View {
                     .clipShape(RoundedRectangle(cornerRadius: 6))
                     .overlay {
                         if isCurrent {
-                            Image(systemName: isPlaying ? "speaker.wave.2.fill" : "pause.fill")
+                            Image(systemName: isPlaying ? "waveform" : "play.fill")
                                 .font(.appSystem(size: 16, weight: .bold))
                                 .foregroundColor(.white)
                                 .shadow(radius: 3)

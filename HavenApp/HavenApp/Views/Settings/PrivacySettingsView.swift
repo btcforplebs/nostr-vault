@@ -17,7 +17,7 @@ struct PrivacySettingsView: View {
             } header: {
                 Text("Links")
             } footer: {
-                Text("On, web links open in Nostr Vault's own browser, which keeps nothing after you close it. Off, they open in your default browser. .fips sites always open in Nostr Vault, over the mesh, so their address never goes to the internet.\n\nPreviews are fetched by this device from the linked site. That site sees your IP address. Off, links show only their domain and nothing is fetched.")
+                Text("On, web links open in Nostr Vault's own browser, which keeps nothing after you close it. Off, they open in your default browser. .fips sites always open in Nostr Vault, over the mesh, so their address never goes to the internet.\n\nPreviews are fetched by this device from the linked site. That site sees your IP address. Off, a link shows only its domain and nothing is fetched.")
             }
 
             Section {

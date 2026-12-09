@@ -10,6 +10,7 @@ struct YouTubeLinkCard: View {
     let url: URL
     let videoId: String
     let metadata: LinkPreviewMetadata?
+    var isLoading = false
 
     /// Wide enough for a phone in portrait, and no wider on iPad or Mac,
     /// where a full-column 16:9 frame would push the note off screen.
@@ -22,7 +23,7 @@ struct YouTubeLinkCard: View {
             VStack(alignment: .leading, spacing: 0) {
                 thumbnail
                 VStack(alignment: .leading, spacing: 3) {
-                    if let title = metadata?.title {
+                    if let title = metadata?.title ?? (isLoading ? nil : "YouTube") {
                         Text(CleanMode.shown(title))
                             .font(.appSystem(size: 15, weight: .semibold))
                             .foregroundColor(.primary)
