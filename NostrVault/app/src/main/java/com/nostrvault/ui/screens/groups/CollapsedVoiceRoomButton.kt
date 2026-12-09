@@ -46,6 +46,7 @@ import com.nostrvault.service.groups.GroupVoiceService
 import com.nostrvault.ui.theme.ErrorRed
 import com.nostrvault.ui.theme.NostrVaultIcons
 import com.nostrvault.ui.theme.SuccessGreen
+import com.nostrvault.ui.theme.WindowBackground
 
 /**
  * The folded tab bar's stand-in for the "in a room" bar
@@ -92,7 +93,7 @@ fun CollapsedVoiceRoomButton(
                 // Muted: a red ring. Someone talking: a bright green one, like the room's avatars.
                 .border(2.dp, if (redRing) ErrorRed else SuccessGreen.copy(alpha = if (speaking) 0.9f else 0.35f), CircleShape)
                 .padding(3.dp)
-                .size(30.dp)
+                .size(36.dp) // Apple CollapsedVoiceRoomButton.size (UX pass 2026-12-09)
                 .combinedClickable(
                     onClickLabel = label,
                     onLongClickLabel = "Voice room options",
@@ -122,8 +123,8 @@ fun CollapsedVoiceRoomButton(
         ) {
             // Whoever is talking (GroupVoiceSpeakerPick), else the group picture; a 0.2 s crossfade between them.
             Crossfade(targetState = face, animationSpec = tween(GroupVoiceSpeakerPick.FADE_MS), label = "voice face") { pk ->
-                if (pk == null) GroupPicture(groupPicture, 30.dp)
-                else AvatarImage(url = profiles[pk]?.pictureURL, pubkey = pk, size = 30.dp, displayName = faceName)
+                if (pk == null) GroupPicture(groupPicture, 36.dp)
+                else AvatarImage(url = profiles[pk]?.pictureURL, pubkey = pk, size = 36.dp, displayName = faceName)
             }
             if (state is GroupVoiceService.State.Joining) {
                 Box(Modifier.matchParentSize().clip(CircleShape).background(Color.Black.copy(alpha = 0.35f)), contentAlignment = Alignment.Center) {
@@ -144,7 +145,8 @@ fun CollapsedVoiceRoomButton(
                 }
                 Box(
                     contentAlignment = Alignment.Center,
-                    modifier = Modifier.align(Alignment.BottomEnd).offset(4.dp, 4.dp).size(14.dp).clip(CircleShape).background(badge),
+                    modifier = Modifier.align(Alignment.BottomEnd).offset(3.dp, 3.dp).size(14.dp).clip(CircleShape).background(badge)
+                        .border(1.5.dp, WindowBackground, CircleShape), // outlined against the page, as Apple
                 ) {
                     Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(9.dp))
                 }
