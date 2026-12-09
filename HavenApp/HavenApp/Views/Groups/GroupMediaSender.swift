@@ -25,7 +25,8 @@ struct GroupMediaSender {
         var links: [URL] = []
         var imetas: [[String]] = []
         for (index, item) in items.enumerated() {
-            stage(DMMultiAttach.progress(index: index, of: items.count))
+            // "Uploading", as web and Android say in group chats.
+            stage(items.count > 1 ? "Uploading \(index + 1) of \(items.count)…" : nil)
             do {
                 let (url, imeta) = try await upload(item)
                 links.append(url)

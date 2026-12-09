@@ -19,11 +19,15 @@ struct GroupMuteMenuItems: View {
         }
     }
 
-    /// The timed choices tick only while that kind of mute is on; either
-    /// timed row picked again restarts the clock.
+    /// A timed mute ticks "Mute for 1 hour" while an hour or less is left,
+    /// otherwise "Mute for 8 hours", as on web and Android. Either timed row
+    /// picked again restarts the clock.
     private static func matches(_ choice: GroupMuteRule.Choice, _ setting: GroupMuteRule.Setting) -> Bool {
-        switch (choice, setting) {
+        let now = Int(Date().timeIntervalSince1970)
+        switch (choice, GroupMuteRule.effective(setting, now: now)) {
         case (.on, .on), (.mentionsOnly, .mentionsOnly), (.forever, .forever): return true
+        case (.hour, .until(let end)): return end - now <= 3600
+        case (.eightHours, .until(let end)): return end - now > 3600
         default: return false
         }
     }

@@ -106,6 +106,10 @@ struct GroupChatView: View {
                 .environmentObject(ConfigService.shared)
         }
         .mediaViewer(item: $showingMedia, namespace: mediaZoom)
+        #if os(iOS)
+        // ⌘V on an iPad keyboard attaches a copied photo, as in a DM thread.
+        .modifier(PastesClipboardImage(action: pasteClipboardImage))
+        #endif
         .confirmationDialog("Delete this message for everyone?", isPresented: Binding(
             get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible, presenting: deleting) { m in
             Button("Delete for everyone", role: .destructive) {
@@ -345,6 +349,7 @@ struct GroupChatView: View {
     }
 
     private func pasteClipboardImage() {
+        guard !sending else { return }
         guard let data = PlatformClipboard.getImageData() else {
             sendError = "There's no photo on the clipboard."
             return
