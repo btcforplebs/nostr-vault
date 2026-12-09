@@ -13,6 +13,8 @@ struct VoiceTalkingFaces: View {
     var size: CGFloat = 40
     /// "Alice is talking", or nil when nobody (but maybe you) talks.
     @Binding var line: String?
+    /// The narrow bar: three or more talkers read "Alice and 2 others".
+    var short = false
     @ObservedObject private var voice = GroupVoiceService.shared
     @ObservedObject private var groups = GroupService.shared
     @EnvironmentObject var nostrService: NostrService
@@ -39,7 +41,7 @@ struct VoiceTalkingFaces: View {
         .accessibilityHidden(true)
         .onAppear { repick() }
         .onChange(of: voice.session) { _, _ in repick() }
-        .onChange(of: nostrService.profiles.count) { _, _ in line = talkers.line(name: name) }
+        .onChange(of: nostrService.profiles.count) { _, _ in line = talkers.line(name: name, short: short) }
         .task(id: talkers.deadline) {
             guard let deadline = talkers.deadline else { return }
             let wait = deadline.timeIntervalSinceNow
@@ -80,7 +82,7 @@ struct VoiceTalkingFaces: View {
         let speaking = session.phase == .live ? session.speakingOrder : []
         talkers = talkers.next(speaking: speaking, inRoom: Set(session.others), me: groups.account,
                                showsFace: showsFace, now: Date())
-        let next = talkers.line(name: name)
+        let next = talkers.line(name: name, short: short)
         if next != line { line = next }
     }
 }

@@ -79,6 +79,13 @@ final class GroupVoiceTalkersTests: XCTestCase {
         XCTAssertEqual(t.faces(showsFace: shows).count, 3)
     }
 
+    func testShortLineFitsTheBar() {
+        let two = step(GroupVoiceTalkers(), [alice, bob], at: 0)
+        XCTAssertEqual(two.line(name: name, short: true), "Alice and Bob are talking")
+        let three = step(GroupVoiceTalkers(), [alice, bob, dan], at: 0)
+        XCTAssertEqual(three.line(name: name, short: true), "Alice and 2 others are talking")
+    }
+
     func testStrangerIsNamedButGetsNoFace() {
         let t = step(GroupVoiceTalkers(), [stranger], at: 0)
         XCTAssertNil(t.pick.shown) // the circle keeps the group picture

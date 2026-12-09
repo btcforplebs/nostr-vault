@@ -65,9 +65,11 @@ struct GroupVoiceTalkers: Equatable {
     }
 
     /// The bar's line for these talkers, or nil when nobody (but maybe you) talks.
-    /// `name` turns a pubkey into the name to show.
-    func line(name: (String) -> String) -> String? {
+    /// `name` turns a pubkey into the name to show. `short` (the narrow bar):
+    /// three or more read "Alice and 2 others are talking".
+    func line(name: (String) -> String, short: Bool = false) -> String? {
         let names = talkers.map(name)
+        if short && names.count >= 3 { return "\(names[0]) and \(names.count - 1) others are talking" }
         switch names.count {
         case 0: return nil
         case 1: return "\(names[0]) is talking"

@@ -19,7 +19,7 @@ struct GroupVoiceInRoomBar: View {
             HStack(spacing: 8) {
                 // Who is talking, faces first (Logen 1ec19747); the green
                 // waveform when nobody is.
-                VoiceTalkingFaces(ref: ref, line: $talkingLine)
+                VoiceTalkingFaces(ref: ref, line: $talkingLine, short: true)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(groups.displayName(ref))
                         .font(.appSystem(size: 14, weight: .semibold))
