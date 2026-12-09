@@ -146,13 +146,16 @@ extension FeedView {
             }
 
             if feedService.feedMode == .reels {
-                IconFilterButton(icon: reelsService.scope == .following ? "person.2.fill" : "person.2", tooltip: "Following", isSelected: reelsService.scope == .following, color: .havenPurple) {
+                IconFilterButton(icon: reelsService.scope == .following ? "person.2.fill" : "person.2", tooltip: "Following", isSelected: !reelsService.isClassic && reelsService.scope == .following, color: .havenPurple) {
                     reelsService.setScope(.following)
                 }
-                IconFilterButton(icon: "globe", tooltip: "Global", isSelected: reelsService.scope == .global, color: .havenPurple) {
+                IconFilterButton(icon: "globe", tooltip: "Global", isSelected: !reelsService.isClassic && reelsService.scope == .global, color: .havenPurple) {
                     reelsService.setScope(.global)
                 }
-                if reelsService.scope == .global {
+                IconFilterButton(icon: "clock.arrow.circlepath", tooltip: "Classic vines", isSelected: reelsService.isClassic, color: .havenPurple) {
+                    reelsService.showClassic()
+                }
+                if reelsService.scope == .global && !reelsService.isClassic {
                     trustScopeButton
                 }
             } else if feedService.feedMode == .media {
@@ -378,7 +381,7 @@ extension FeedView {
 
     private var followingScope: Bool? {
         switch feedService.feedMode {
-        case .reels: return reelsService.scope == .following
+        case .reels: return reelsService.isClassic ? nil : reelsService.scope == .following
         case .media: return feedService.mediaFeedMode == .following
         case .recipes: return recipeService.scope == .following
         case .articles: return feedService.articlesFeedMode == .following

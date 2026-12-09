@@ -48,6 +48,13 @@ struct ReelsFeedView: View {
                 } else {
                     pager(insets: chromeInsets(geo.safeAreaInsets))
                 }
+
+                if service.isClassic {
+                    ReelsClassicSearchBar()
+                        .padding(.horizontal, 14)
+                        .padding(.top, geo.safeAreaInsets.top + 58)
+                        .frame(maxHeight: .infinity, alignment: .top)
+                }
             }
             .ignoresSafeArea()
         }
@@ -156,7 +163,7 @@ struct ReelsFeedView: View {
                 .font(.appSystem(size: 13))
                 .foregroundColor(.white.opacity(0.7))
                 .multilineTextAlignment(.center)
-            if let onPost {
+            if let onPost, !service.isClassic {
                 Button(action: onPost) {
                     Label("Post a diVine", systemImage: "plus")
                         .font(.appSystem(size: 15, weight: .bold))
@@ -167,7 +174,12 @@ struct ReelsFeedView: View {
                 .controlSize(.large)
                 .padding(.top, 8)
             }
-            if service.followSetIsEmpty || (service.scope == .following && !service.loadFailed) {
+            if service.isClassic {
+                Button("Try again") { service.refresh() }
+                    .buttonStyle(.borderless)
+                    .foregroundColor(.havenPurpleLight)
+                    .padding(.top, 4)
+            } else if service.followSetIsEmpty || (service.scope == .following && !service.loadFailed) {
                 Button("Show Global videos") { onShowGlobal() }
                     .buttonStyle(.borderless)
                     .foregroundColor(.havenPurpleLight)
@@ -183,12 +195,20 @@ struct ReelsFeedView: View {
     }
 
     private var emptyTitle: String {
+        if service.isClassic, !service.loadFailed {
+            return service.classicQuery == nil ? "No classic vines found" : "No vines match"
+        }
         if service.followSetIsEmpty { return "You aren't following anyone yet" }
         if service.loadFailed { return "Could not reach any relay" }
         return service.scope == .following ? "No videos from your follows" : "No videos found"
     }
 
     private var emptyMessage: String {
+        if service.isClassic {
+            if service.loadFailed { return "Classic vines come from relay.divine.video, so this needs a connection." }
+            if let query = service.classicQuery { return "Nothing in the Vine archive matched \u{201C}\(query)\u{201D}." }
+            return "relay.divine.video sent no archived vines."
+        }
         if service.followSetIsEmpty { return "Switch to Global to see everyone's videos." }
         if service.loadFailed { return "diVines come from relays, so this one needs a connection." }
         return service.scope == .following
@@ -519,21 +539,26 @@ private struct ReelPageView: View {
                     Text(authorName)
                         .font(.appSystem(size: 15, weight: .bold))
                         .lineLimit(1)
-                    Text("· " + CondensedNoteLine.relativeTime(reel.note.createdAt))
-                        .font(.appSystem(size: 13))
-                        .foregroundColor(.white.opacity(0.75))
+                    if reel.classic == nil {
+                        Text("· " + CondensedNoteLine.relativeTime(reel.note.createdAt))
+                            .font(.appSystem(size: 13))
+                            .foregroundColor(.white.opacity(0.75))
+                    }
                 }
             }
             .buttonStyle(.plain)
             .accessibilityLabel("\(authorName)'s profile")
 
-            if let title = reel.title {
+            if let classic = reel.classic {
+                ClassicVineDetails(vine: classic)
+            } else if let title = reel.title {
                 Text(title)
                     .font(.appSystem(size: 14, weight: .semibold))
                     .lineLimit(2)
             }
 
-            if !reel.caption.isEmpty {
+            // An archived vine's text is usually its title again.
+            if !reel.caption.isEmpty, reel.classic?.repeatsTitle(reel.caption) != true {
                 Text(reel.caption)
                     .font(.appSystem(size: 14))
                     .lineLimit(captionExpanded ? 12 : 2)
