@@ -65,6 +65,13 @@ final class ByPersonStore: ObservableObject {
         shared.openPubkey = nil
     }
 
+    /// By person picked outside FeedView (dock hold menu, Mac tab menu):
+    /// start at the list of people. The caller switches to Following.
+    static func enter() {
+        shared.openPubkey = nil
+        if !isOn { isOn = true }
+    }
+
     /// Open a person: their notes show and they count as seen up to their newest note.
     func open(_ pubkey: String, notes: [FeedNote]) {
         markSeen(pubkey, notes: notes)

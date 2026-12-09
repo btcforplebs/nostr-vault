@@ -154,7 +154,7 @@ extension FeedView {
                 IconFilterButton(icon: "globe", tooltip: "Global", isSelected: !reelsService.isClassic && reelsService.scope == .global, color: .havenPurple) {
                     reelsService.setScope(.global)
                 }
-                IconFilterButton(icon: "clock.arrow.circlepath", tooltip: "Classic vines", isSelected: reelsService.isClassic, color: .havenPurple) {
+                IconFilterButton(icon: "film.stack", tooltip: "Classic vines", isSelected: reelsService.isClassic, color: .havenPurple) {
                     reelsService.showClassic()
                 }
                 if reelsService.scope == .global && !reelsService.isClassic {

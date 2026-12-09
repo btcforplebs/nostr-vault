@@ -196,7 +196,7 @@ struct ReelsFeedView: View {
 
     private var emptyTitle: String {
         if service.isClassic, !service.loadFailed {
-            return service.classicQuery == nil ? "No classic vines found" : "No vines match"
+            return service.classicQuery == nil ? "No classic vines found" : "No classic vines match"
         }
         if service.followSetIsEmpty { return "You aren't following anyone yet" }
         if service.loadFailed { return "Could not reach any relay" }

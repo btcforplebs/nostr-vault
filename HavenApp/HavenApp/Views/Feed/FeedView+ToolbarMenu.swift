@@ -38,7 +38,7 @@ extension FeedView {
                     Label("Global", systemImage: !reelsService.isClassic && reelsService.scope == .global ? "checkmark" : "globe")
                 }
                 Button { reelsService.showClassic() } label: {
-                    Label("Classic", systemImage: reelsService.isClassic ? "checkmark" : "clock.arrow.circlepath")
+                    Label("Classic vines", systemImage: reelsService.isClassic ? "checkmark" : "film.stack")
                 }
                 if reelsService.scope == .global && !reelsService.isClassic {
                     Divider()

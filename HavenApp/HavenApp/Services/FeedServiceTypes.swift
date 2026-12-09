@@ -488,8 +488,10 @@ enum FeedMode: String, CaseIterable {
     case catchUp = "Catch Up"
     case underrated = "Underrated"
     case media = "Media"
-    case reels = "Reels"
+    // Relays before diVines, as on web and Android: the default order only;
+    // a saved custom order is kept (FeedMenuOrder).
     case relays = "Relays"
+    case reels = "Reels"
     case articles = "Articles"
     case recipes = "Recipes"
     case marketplace = "Marketplace"
