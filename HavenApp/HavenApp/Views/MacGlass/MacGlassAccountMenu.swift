@@ -134,7 +134,7 @@ struct AccountLook: Equatable {
     let name: String
     let pictureURL: URL?
 
-    static func looks(hexes: [String]) -> AnyPublisher<[String: AccountLook], Never> {
+    @MainActor static func looks(hexes: [String]) -> AnyPublisher<[String: AccountLook], Never> {
         NostrService.shared.$profiles
             .map { profiles in
                 var out: [String: AccountLook] = [:]
