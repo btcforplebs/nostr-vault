@@ -110,10 +110,10 @@ private fun PeopleList(
                 ) {
                     Icon(androidx.compose.material.icons.Icons.Filled.RecentActors, contentDescription = null, tint = SecondaryText, modifier = Modifier.size(28.dp))
                     Spacer(Modifier.height(10.dp))
-                    Text("You're all caught up", color = PrimaryText, fontSize = 17.sp, textAlign = TextAlign.Center)
+                    Text("No posts from people you follow yet", color = PrimaryText, fontSize = 17.sp, textAlign = TextAlign.Center)
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        "People you follow show up here when they post something new.",
+                        "People show here once their posts reach your Following feed.",
                         color = SecondaryText, fontSize = 13.sp, textAlign = TextAlign.Center,
                     )
                 }
