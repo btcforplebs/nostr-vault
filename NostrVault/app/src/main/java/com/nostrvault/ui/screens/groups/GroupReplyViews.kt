@@ -22,7 +22,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -74,7 +77,10 @@ fun GroupReplyQuote(name: String, line: String, fromMe: Boolean, onTap: (() -> U
             .clip(RoundedCornerShape(10.dp))
             .background(if (fromMe) Color.Black.copy(alpha = 0.15f) else PrimaryText.copy(alpha = 0.06f))
             .then(if (onTap != null) Modifier.clickable(onClick = onTap) else Modifier)
-            .semantics { contentDescription = "Reply to $name: $line" }
+            .clearAndSetSemantics {
+                contentDescription = "Reply to $name: $line"
+                if (onTap != null) role = Role.Button
+            }
             .padding(horizontal = 10.dp, vertical = 6.dp),
     ) {
         Box(Modifier.width(2.dp).fillMaxHeight().background(if (fromMe) OnAccent.copy(alpha = 0.8f) else accent))

@@ -11,7 +11,7 @@ import com.nostrvault.service.groups.GroupService
  * threads and multi-person rooms, Groups holds NIP-29 relay groups.
  */
 enum class MessagesTab(val label: String) {
-    DIRECT("Direct"),
+    DIRECT("DM"), // Apple and web say "DM" (UX pass 2026-12-09)
     GROUPS("Groups");
 
     companion object {
