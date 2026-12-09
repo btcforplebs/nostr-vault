@@ -321,6 +321,10 @@ data class DockHoldRow(
     val dividerBelow: Boolean = false,
     /** A count after the name, in a red pill (Messages' unread, "99+"). */
     val badge: String? = null,
+    /** What TalkBack says for [hasNews]; the Messages list says "Unread", as Apple does. */
+    val newsLabel: String = "New activity",
+    /** A muted group: TalkBack says "Muted" (web), since the bell-slash icon has no label. */
+    val muted: Boolean = false,
 )
 
 /**
@@ -496,7 +500,10 @@ internal fun DockHoldMenuRow(
             .background(if (hovered) accent else Color.Transparent)
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp)
-            .semantics(mergeDescendants = true) { if (spec.hasNews) stateDescription = "New activity" },
+            .semantics(mergeDescendants = true) {
+                val state = listOfNotNull("Muted".takeIf { spec.muted }, spec.newsLabel.takeIf { spec.hasNews })
+                if (state.isNotEmpty()) stateDescription = state.joinToString(", ")
+            },
     ) {
         // The icon in a 24 dp frame, the red dot on its top-right corner (iOS).
         Box(Modifier.width(24.dp), contentAlignment = Alignment.Center) {

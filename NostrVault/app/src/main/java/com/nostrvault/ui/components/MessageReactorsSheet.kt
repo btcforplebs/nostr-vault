@@ -2,6 +2,7 @@ package com.nostrvault.ui.components
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -26,6 +27,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -93,14 +96,24 @@ fun MessageReactorsSheet(
         dragHandle = { BottomSheetDefaults.DragHandle(color = SecondaryText) },
     ) {
         Column(Modifier.fillMaxWidth().padding(bottom = 32.dp)) {
-            Text(
-                text = "Reactions",
-                color = PrimaryText,
-                fontWeight = FontWeight.Bold,
-                fontSize = 20.sp,
-                modifier = Modifier.align(Alignment.CenterHorizontally),
-            )
+            // Title with Done, as Apple's sheet; "No reactions now." when the last one went (web).
+            Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+                Text(
+                    text = "Reactions",
+                    color = PrimaryText,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 20.sp,
+                    modifier = Modifier.align(Alignment.Center).semantics { heading() },
+                )
+                androidx.compose.material3.TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.CenterEnd)) {
+                    Text("Done", fontWeight = FontWeight.SemiBold)
+                }
+            }
             Spacer(Modifier.padding(top = 12.dp))
+            if (rows.isEmpty()) Text(
+                "No reactions now.", color = SecondaryText, fontSize = 14.sp,
+                modifier = Modifier.align(Alignment.CenterHorizontally).padding(vertical = 24.dp),
+            )
             LazyColumn(Modifier.heightIn(max = 480.dp)) {
                 for ((chip, people) in rows) {
                     val custom = chip.customEmoji()

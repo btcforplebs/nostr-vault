@@ -103,6 +103,7 @@ fun ReturnPill(modifier: Modifier = Modifier) {
     val spoken by ReturnPillManager.spoken.collectAsState()
     // Only messages: over the Messages tab with the envelope; else over the Vault (Apple #3183).
     val toMessages by ReturnPillManager.pointsAtMessages.collectAsState()
+    val toGroup by ReturnPillManager.opensGroup.collectAsState()
     val vaultFrame by VaultAnchor.frame.collectAsState()
     val messagesFrame by MessagesAnchor.frame.collectAsState()
     val anchor = if (toMessages) messagesFrame else vaultFrame
@@ -143,7 +144,7 @@ fun ReturnPill(modifier: Modifier = Modifier) {
                 enter = slideInVertically { it } + fadeIn(),
                 exit = slideOutVertically { it } + fadeOut(),
             ) {
-                ReturnPillCapsule(text, spoken, arrowAt = anchor?.center?.x, toMessages = toMessages)
+                ReturnPillCapsule(text, spoken, arrowAt = anchor?.center?.x, toMessages = toMessages, toGroup = toGroup)
             }
         },
     ) { measurables, constraints ->
@@ -174,7 +175,7 @@ fun ReturnPill(modifier: Modifier = Modifier) {
  * root coordinates; the shape gets it relative to the pill's left edge.
  */
 @Composable
-private fun ReturnPillCapsule(text: String, spoken: String, arrowAt: Float?, toMessages: Boolean) {
+private fun ReturnPillCapsule(text: String, spoken: String, arrowAt: Float?, toMessages: Boolean, toGroup: Boolean = false) {
     var left by remember { mutableStateOf(0f) }
     val shape = remember(arrowAt, left) { ReturnPillShape(arrowAt?.minus(left)) }
     Row(
@@ -190,7 +191,11 @@ private fun ReturnPillCapsule(text: String, spoken: String, arrowAt: Float?, toM
             .padding(vertical = PillSize.REGULAR.vertical, horizontal = PillSize.REGULAR.horizontal)
             .semantics(mergeDescendants = true) {
                 role = Role.Button
-                contentDescription = "While you were away: $spoken. Opens " + if (toMessages) "Messages." else "the Vault."
+                contentDescription = "While you were away: $spoken. Opens " + when {
+                    toGroup -> "the group."
+                    toMessages -> "Messages."
+                    else -> "the Vault."
+                }
             },
     ) {
         PillIcon(if (toMessages) NostrVaultIcons.Messages else NostrVaultIcons.TabVault)
