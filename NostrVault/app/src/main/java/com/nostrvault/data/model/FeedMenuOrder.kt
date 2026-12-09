@@ -56,9 +56,20 @@ object FeedMenuOrder {
         val set = when {
             starred != null -> starred.toSet()
             stored.isEmpty() && hidden.isEmpty() -> defaultStarred.toSet()
-            else -> return visible(stored, hidden, defaults, pinned).take(max)
+            else -> visible(stored, hidden, defaults, pinned).toSet()
         }
-        return ordered.filter { it in set }.take(max)
+        return capped(ordered, set, pinned, max)
+    }
+
+    /**
+     * [set] in [ordered]'s order, at most [max], [pinned] always among them
+     * (the home feed is always starred and counts toward the cap, as on iOS
+     * and web): a saved list without it gets it back, and the last other
+     * feed makes room for it when the list is full.
+     */
+    fun capped(ordered: List<String>, set: Set<String>, pinned: String, max: Int = MAX_STARRED): List<String> {
+        val others = ordered.filter { it in set && it != pinned }.take(max - 1).toSet()
+        return ordered.filter { it == pinned || it in others }
     }
 
     /** The feed picker's cap: six feeds plus "More feeds" fit on the smallest phone. */
@@ -84,7 +95,7 @@ object FeedMenuSettings {
     private const val HIDDEN_KEY = "hidden"
     private const val STARRED_KEY = "starred"
 
-    /** The home feed: what the old editor never let you hide. */
+    /** The home feed: always starred (one of the six); the old editor never let you hide it either. */
     val PINNED = FeedMode.FOLLOWING
     const val MAX_STARRED = FeedMenuOrder.MAX_STARRED
 
@@ -137,7 +148,8 @@ object FeedMenuSettings {
      * ones in [order]; the editor refuses a seventh before it gets here.
      */
     fun save(order: List<FeedMode>, starred: Set<FeedMode>) {
-        val kept = order.filter { it in starred }.take(MAX_STARRED)
+        val kept = FeedMenuOrder.capped(order.map { it.name }, starred.map { it.name }.toSet(), PINNED.name)
+            .mapNotNull(::modeNamed)
         val isDefault = order == FeedMode.entries && kept == DEFAULT_STARRED
         val next = Stored(
             order = if (order == FeedMode.entries) "" else FeedMenuOrder.encode(order.map { it.name }),

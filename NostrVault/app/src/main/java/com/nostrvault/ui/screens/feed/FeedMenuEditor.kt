@@ -156,7 +156,8 @@ fun FeedMenuEditor(
                 ) {
                     for ((index, mode) in order.withIndex()) key(mode) {
                         val isLast = index == order.lastIndex
-                        val isStarred = mode in starred
+                        val isPinned = mode == FeedMenuSettings.PINNED
+                        val isStarred = isPinned || mode in starred
                         val isDragged = dragging == mode
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -181,9 +182,13 @@ fun FeedMenuEditor(
                                 }
                                 .semantics(mergeDescendants = true) {
                                     contentDescription = mode.displayName
-                                    stateDescription = if (isStarred) "Starred" else "Not starred"
-                                    customActions = listOf(
-                                        CustomAccessibilityAction(if (isStarred) "Unstar" else "Star") { toggleStar(mode); true },
+                                    stateDescription = when {
+                                        isPinned -> "Always starred"
+                                        isStarred -> "Starred"
+                                        else -> "Not starred"
+                                    }
+                                    customActions = listOfNotNull(
+                                        if (isPinned) null else CustomAccessibilityAction(if (isStarred) "Unstar" else "Star") { toggleStar(mode); true },
                                         CustomAccessibilityAction("Move up") { move(mode, -1).also { if (it) save() } },
                                         CustomAccessibilityAction("Move down") { move(mode, 1).also { if (it) save() } },
                                     )
@@ -195,12 +200,18 @@ fun FeedMenuEditor(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
                                     .size(RowHeight - 4.dp, RowHeight)
-                                    .clickable(onClickLabel = if (isStarred) "Unstar" else "Star") { toggleStar(mode) },
+                                    .then(
+                                        // Following's star takes the tap and does nothing, rather
+                                        // than letting it through to the row (which opens the feed).
+                                        if (isPinned) Modifier.pointerInput(Unit) { detectTapGestures { } }
+                                        else Modifier.clickable(onClickLabel = if (isStarred) "Unstar" else "Star") { toggleStar(mode) },
+                                    ),
                             ) {
                                 Icon(
                                     imageVector = if (isStarred) NostrVaultIcons.StarFill else NostrVaultIcons.StarOutline,
                                     contentDescription = null,
-                                    tint = if (isStarred) colors.primary else SecondaryText,
+                                    // Following's star can't be turned off: drawn dim, as the old always-shown tick.
+                                    tint = if (isStarred && !isPinned) colors.primary else SecondaryText,
                                     modifier = Modifier.size(20.dp),
                                 )
                             }
@@ -269,7 +280,7 @@ fun FeedMenuEditor(
                     if (refused) {
                         "You can star up to ${FeedMenuSettings.MAX_STARRED} feeds. Unstar one first."
                     } else {
-                        "Starred feeds (up to ${FeedMenuSettings.MAX_STARRED}) are in the feed picker. Tap a feed to open it. Drag the handle to change the order."
+                        "Starred feeds (up to ${FeedMenuSettings.MAX_STARRED}) are in the feed picker. Following is always starred. Tap a feed to open it. Drag the handle to change the order."
                     },
                     color = if (refused) colors.primary else SecondaryText,
                     fontSize = 13.sp,
@@ -305,8 +316,12 @@ fun FeedMenuEditor(
 
 /** The star toggle's rule, apart from the sheet so it can be tested. */
 internal object FeedMenuStars {
-    /** [starred] with [mode] flipped, or null when that would star more than the cap. */
+    /**
+     * [starred] with [mode] flipped, or null when that would star more than
+     * the cap. The home feed's star stays on.
+     */
     fun toggle(starred: Set<FeedMode>, mode: FeedMode): Set<FeedMode>? = when {
+        mode == FeedMenuSettings.PINNED -> starred + mode
         mode in starred -> starred - mode
         starred.size >= FeedMenuSettings.MAX_STARRED -> null
         else -> starred + mode
