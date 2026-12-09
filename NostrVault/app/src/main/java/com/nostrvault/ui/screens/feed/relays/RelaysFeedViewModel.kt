@@ -194,7 +194,9 @@ class RelaysFeedViewModel @Inject constructor(
 
     private fun start(urls: List<String>, force: Boolean = false) {
         if (!force && urls == reading && clients.isNotEmpty()) return
+        if (!force && resume(urls)) return
         stop()
+        paused = null
         reading = urls
         trust = feedService.globalTrustSet()
         val gen = synchronized(lock) {
@@ -223,7 +225,31 @@ class RelaysFeedViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Back from a thread, a profile or a reply with the same relays: the notes (and so the scroll position) stay, and the
+     * sockets reopen into the same list, where [insert] skips what it already has. Before, every return started over.
+     */
+    private fun resume(urls: List<String>): Boolean {
+        if (urls.isEmpty() || urls != paused || _notes.value.isEmpty()) return false
+        paused = null
+        reading = urls
+        _status.value = urls.associateWith { RelayStatus.CONNECTING }
+        val subId = "relays-${System.currentTimeMillis().toString(36)}"
+        val req = reqFrame(subId, filter(until = null))
+        val gen = generation
+        for (url in urls) open(url, req, subId, gen, older = false, clients, jobs)
+        jobs += viewModelScope.launch {
+            delay(LOADING_TIMEOUT_MS)
+            _status.value = _status.value.mapValues { (_, s) -> if (s == RelayStatus.CONNECTING) RelayStatus.FAILED else s }
+        }
+        return true
+    }
+
+    /** What was showing when the feed last went off screen; null once something else starts. */
+    private var paused: List<String>? = null
+
     private fun stop() {
+        paused = reading.takeIf { it.isNotEmpty() }
         jobs.forEach { it.cancel() }
         jobs.clear()
         clients.forEach { it.disconnect() }

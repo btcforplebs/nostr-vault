@@ -67,11 +67,21 @@ internal class GroupList(private val g: GroupService) {
     fun write() {
         if (!g.sending.canSign) return
         val store = g.store()
-        if (store.joins(g.allowLoopback).isEmpty() && store.leaves(g.allowLoopback).isEmpty() &&
-            !GroupList10009.listsSecretPublicly(g.publishedList?.tags.orEmpty(), secret)
-        ) return
+        if (store.joins(g.allowLoopback).isEmpty() && store.leaves(g.allowLoopback).isEmpty()) {
+            val published = g.publishedList
+            if (!GroupList10009.listsSecretPublicly(published?.tags.orEmpty(), secret)) return
+            // Only the move of a closed or private group to the encrypted half: once per published list and account.
+            // Every metadata EOSE calls this, and each try can be an Amber or bunker prompt (decrypt, encrypt, sign), so a
+            // refusal used to come back on every group open and reconnect.
+            val key = "${g.account}:${published?.id}"
+            if (movedFor == key) return
+            movedFor = key
+        }
         g.scope.launch { writeNow() }
     }
+
+    /** The account and published list the secret-group move was last tried for, this session. */
+    @Volatile private var movedFor: String? = null
 
     internal suspend fun writeNow(): Boolean = mutex.withLock {
         val me = g.account

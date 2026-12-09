@@ -13,6 +13,8 @@ import com.nostrvault.service.FeedFilterEngine
 import com.nostrvault.service.FeedService
 import com.nostrvault.service.NostrService
 import com.nostrvault.service.fetchOpenedProfile
+import com.nostrvault.service.hidesDeleted
+import com.nostrvault.service.withoutDeletedNotes
 import com.nostrvault.service.ZapSendService
 import com.nostrvault.service.lookupRelayList
 import com.nostrvault.service.firstDistinctRelays
@@ -512,7 +514,7 @@ class ProfileViewModel @Inject constructor(
             // loaded (their notes are in seenNoteIds, so they won't come back).
             if (cached.isNotEmpty()) mergeNotes(cached)
             // And their first page from the last visit, kept on disk (fix 2).
-            launch(Dispatchers.IO) { pageCache.load(pk).takeIf { it.isNotEmpty() && _pubkey.value == pk }?.let(::mergeNotes) }
+            launch(Dispatchers.IO) { pageCache.load(nostrService.activeHexPubkey, pk).takeIf { it.isNotEmpty() && _pubkey.value == pk }?.let(::mergeNotes) }
 
             retriedEmpty = false
             listMissingFor = null
@@ -636,7 +638,7 @@ class ProfileViewModel @Inject constructor(
             startStream(pk)
             return
         }
-        pageCache.saveLater(pk, _profileNotes.value)
+        pageCache.saveLater(nostrService.activeHexPubkey, pk, feedService.withoutDeletedNotes(_profileNotes.value))
         _isLoading.value = false
     }
 
@@ -694,7 +696,7 @@ class ProfileViewModel @Inject constructor(
 
     @Synchronized
     private fun mergeNotes(notes: List<FeedNote>) {
-        val fresh = notes.filter { seenNoteIds.add(it.id) }
+        val fresh = notes.filter { !feedService.hidesDeleted(it) && seenNoteIds.add(it.id) }  // a deleted post (disk page too) stays gone
         if (fresh.isEmpty()) return
         _profileNotes.value = (_profileNotes.value + fresh).sortedByDescending { it.createdAt }
     }
@@ -990,7 +992,7 @@ class ProfileViewModel @Inject constructor(
     override fun onCleared() {
         super.onCleared()
         openMark.clear()
-        _pubkey.value.takeIf { it.isNotEmpty() }?.let { pageCache.saveLater(it, _profileNotes.value) }
+        _pubkey.value.takeIf { it.isNotEmpty() }?.let { pageCache.saveLater(nostrService.activeHexPubkey, it, feedService.withoutDeletedNotes(_profileNotes.value)) }
         stream?.close()
         stream = null
     }

@@ -262,6 +262,8 @@ class AccountSettingsViewModel @Inject constructor(
         configStore.removeAccount(npub)
         credentialStore.deleteCredentialHexKey(npub)
         if (hex.isNotEmpty()) credentialStore.deleteNsec(hex)
+        // The profiles it opened, kept on disk for quick reopening, go with it.
+        if (hex.isNotEmpty()) withContext(Dispatchers.IO) { com.nostrvault.data.local.ProfilePageCache.shared.forget(hex) }
         configStore.accountKeysChanged()
         _keysChanged.value++
     }

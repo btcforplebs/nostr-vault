@@ -16,6 +16,10 @@ import java.io.File
  * most-visited profile started from an empty list after every restart
  * (NV_PROFILE_LOAD_ANDROID 2026-12-07, fix 2). Oldest-touched files go
  * first. Call off the main thread.
+ *
+ * Kept per viewing account (a folder each, named by its hex key), so one
+ * account never sees which profiles another opened, and removing an account
+ * deletes its folder ([forget]).
  */
 class ProfilePageCache(
     private val dir: () -> File?,
@@ -25,9 +29,9 @@ class ProfilePageCache(
     private val json = Json { ignoreUnknownKeys = true }
     private val serializer = ListSerializer(FeedNote.serializer())
 
-    /** [pubkey]'s kept notes, newest first; empty when none or unreadable. */
-    fun load(pubkey: String): List<FeedNote> {
-        val file = fileFor(pubkey) ?: return emptyList()
+    /** [pubkey]'s kept notes as [account] last saw them, newest first; empty when none or unreadable. */
+    fun load(account: String, pubkey: String): List<FeedNote> {
+        val file = fileFor(account, pubkey) ?: return emptyList()
         if (!file.exists()) return emptyList()
         return try {
             json.decodeFromString(serializer, file.readText()).also { file.setLastModified(System.currentTimeMillis()) }
@@ -39,8 +43,8 @@ class ProfilePageCache(
 
     /** Keeps [pubkey]'s newest [notesEach] own notes, then drops the oldest-touched profiles past [maxProfiles]. */
     @Synchronized
-    fun save(pubkey: String, notes: List<FeedNote>) {
-        val file = fileFor(pubkey) ?: return
+    fun save(account: String, pubkey: String, notes: List<FeedNote>) {
+        val file = fileFor(account, pubkey) ?: return
         val page = notes.filter { it.pubkey == pubkey || it.repostedBy == pubkey }
             .sortedByDescending { it.createdAt }
             .take(notesEach)
@@ -56,9 +60,17 @@ class ProfilePageCache(
     }
 
     /** [save] on a background thread; safe to call as a screen closes. */
-    fun saveLater(pubkey: String, notes: List<FeedNote>) {
+    fun saveLater(account: String, pubkey: String, notes: List<FeedNote>) {
         if (notes.isEmpty()) return
-        io.launch { save(pubkey, notes) }
+        io.launch { save(account, pubkey, notes) }
+    }
+
+    /** Deletes everything [account] kept (the account was removed), and the shared files from before accounts had their own. */
+    @Synchronized
+    fun forget(account: String) {
+        val root = dir() ?: return
+        if (HEX64.matches(account)) File(root, account).deleteRecursively()
+        root.listFiles { f -> f.isFile && f.name.endsWith(".json") }?.forEach { it.delete() }
     }
 
     private val io = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -69,9 +81,9 @@ class ProfilePageCache(
         files.sortedByDescending { it.lastModified() }.drop(maxProfiles).forEach { it.delete() }
     }
 
-    private fun fileFor(pubkey: String): File? {
-        if (!HEX64.matches(pubkey)) return null
-        return dir()?.let { File(it, "$pubkey.json") }
+    private fun fileFor(account: String, pubkey: String): File? {
+        if (!HEX64.matches(pubkey) || !HEX64.matches(account)) return null
+        return dir()?.let { File(File(it, account), "$pubkey.json") }
     }
 
     companion object {

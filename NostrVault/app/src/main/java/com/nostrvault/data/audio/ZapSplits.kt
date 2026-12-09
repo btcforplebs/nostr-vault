@@ -8,13 +8,16 @@ package com.nostrvault.data.audio
 data class ZapSplit(val pubkey: String, val relay: String?, val weight: Double)
 
 object ZapSplits {
+    /** The largest weight read or written: far above any real split, and many of them still add up to a finite sum. */
+    const val MAX_WEIGHT = 1_000_000_000.0
+
     private val HEX64 = Regex("^[0-9a-f]{64}$")
 
     /** The recipients [tags] name, one per pubkey (weights added), weight above 0 only. Empty: pay the author. */
     fun parse(tags: List<List<String>>): List<ZapSplit> {
         val raw = tags.filter { it.size >= 2 && it[0] == "zap" && HEX64.matches(it[1].trim().lowercase()) }
         if (raw.isEmpty()) return emptyList()
-        val weights = raw.map { tag -> tag.getOrNull(3)?.trim()?.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0 } }
+        val weights = raw.map { tag -> tag.getOrNull(3)?.trim()?.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0 && it <= MAX_WEIGHT } }
         val anyWeight = weights.any { it != null }
         val merged = LinkedHashMap<String, ZapSplit>()
         raw.forEachIndexed { i, tag ->
@@ -37,7 +40,8 @@ object ZapSplits {
      */
     fun shares(splits: List<ZapSplit>, totalSats: Int): List<Share> {
         val sum = splits.sumOf { it.weight }
-        if (splits.isEmpty() || sum <= 0 || totalSats <= 0) return emptyList()
+        // A sum that overflowed to Infinity would make every part 0 sats and pay 1 each.
+        if (splits.isEmpty() || !sum.isFinite() || sum <= 0 || totalSats <= 0) return emptyList()
         val exact = splits.map { totalSats * it.weight / sum }
         val sats = exact.map { kotlin.math.floor(it).toInt() }.toMutableList()
         var left = totalSats - sats.sum()
@@ -69,7 +73,7 @@ object ZapSplits {
                 HEX64.matches(who.lowercase()) -> who.lowercase()
                 else -> null
             } ?: return emptyList<ZapSplit>() to "\"$who\" isn't an npub."
-            val weight = row.weight.trim().toDoubleOrNull()?.takeIf { it.isFinite() && it > 0 }
+            val weight = row.weight.trim().toDoubleOrNull()?.takeIf { it.isFinite() && it > 0 && it <= MAX_WEIGHT }
                 ?: return emptyList<ZapSplit>() to "Each payee needs a weight above 0."
             out[hex] = (out[hex] ?: 0.0) + weight
         }

@@ -59,6 +59,7 @@ import com.nostrvault.ui.components.SwipeToReply
 import com.nostrvault.data.model.groups.GroupSend
 import com.nostrvault.data.model.groups.GroupWebFold
 import com.nostrvault.service.groups.GroupSending
+import com.nostrvault.service.groups.GroupService
 import com.nostrvault.ui.components.AvatarImage
 import com.nostrvault.ui.components.ChatAttachMenu
 import com.nostrvault.ui.screens.dm.DMAttachmentTray
@@ -165,7 +166,11 @@ fun GroupChatScreen(
     val attachments by tray.items.collectAsState()
     var uploadLine by remember { mutableStateOf<String?>(null) }
     val context = androidx.compose.ui.platform.LocalContext.current
-    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { tray.discardAll() } }
+    // A send in progress outlives the screen (Back mid-upload used to cancel it and lose the words); its pasted copies go
+    // when it ends.
+    val gone = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
+    val inFlight = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { gone.set(true); if (!inFlight.get()) tray.discardAll() } }
     fun attach(media: List<GroupMediaSender.Item>) {
         if (tray.add(media, nip04 = false) < media.size) sendError = "A message holds at most ${DMMultiAttach.MAX_ITEMS} photos or videos."
     }
@@ -185,7 +190,10 @@ fun GroupChatScreen(
         tray.clearFailures()
         sendError = null
         sending = true
-        scope.launch {
+        inFlight.set(true)
+        val account = viewModel.groups.account
+        val appContext = context.applicationContext
+        GroupChatSendScope.launch {
             // Every item goes up first; one kind 9 then carries them all. A failure before anything
             // went out gives the words back and keeps the tray; after that the bubble carries it.
             val outcome = GroupMediaSender.send(
@@ -194,7 +202,15 @@ fun GroupChatScreen(
                 onProgress = { uploadLine = it },
             ) { content, imetas ->
                 // A mention in a group also tags its person (MessageMentionQuery.groupPTags); each item adds its imeta.
-                viewModel.groups.sending.send(content, ref, MessageMentionQuery.groupPTags(resolved.content), imetas + replyTags)
+                // Another account by now: never post as it.
+                if (viewModel.groups.account != account) GroupService.ACCOUNT_CHANGED
+                else viewModel.groups.sending.send(content, ref, MessageMentionQuery.groupPTags(resolved.content), imetas + replyTags)
+            }
+            inFlight.set(false)
+            if (gone.get()) {
+                tray.discardAll()
+                if (!outcome.sent) android.widget.Toast.makeText(appContext, "Your message with photos didn't send.", android.widget.Toast.LENGTH_LONG).show()
+                return@launch
             }
             if (outcome.sent) {
                 picked.forEach { tray.remove(it.id) }
@@ -503,3 +519,6 @@ private fun BubbleStatus(state: GroupSend.State?, createdAt: Long, onRetry: (() 
             fontSize = 11.sp, modifier = Modifier.padding(horizontal = 6.dp))
     }
 }
+
+/** Group sends with photos run here, not in the screen's scope, so leaving the chat doesn't cancel an upload half way. */
+private val GroupChatSendScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate)

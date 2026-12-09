@@ -59,4 +59,13 @@ class ZapSplitsTest {
         assertEquals("\"bob\" isn't an npub.", ZapSplits.fromDraft(listOf(ZapSplits.DraftRow("bob", "1")), decode).second)
         assertEquals("Each payee needs a weight above 0.", ZapSplits.fromDraft(listOf(ZapSplits.DraftRow(b, "0")), decode).second)
     }
+
+    @Test fun `a huge weight can't overflow the split into 1 sat each`() {
+        val p1 = "1".repeat(64); val p2 = "2".repeat(64)
+        val splits = ZapSplits.parse(listOf(listOf("zap", p1, "", "1e308"), listOf("zap", p2, "", "1e308"), listOf("zap", "3".repeat(64), "", "1")))
+        // The absurd weights are unreadable, so they count as 0 and only the sane payee is paid.
+        assertEquals(listOf("3".repeat(64)), splits.map { it.pubkey })
+        assertEquals(listOf(1000), ZapSplits.shares(splits, 1000).map { it.sats })
+        assertEquals(emptyList<ZapSplits.Share>(), ZapSplits.shares(listOf(ZapSplit(p1, null, Double.MAX_VALUE), ZapSplit(p2, null, Double.MAX_VALUE)), 1000))
+    }
 }

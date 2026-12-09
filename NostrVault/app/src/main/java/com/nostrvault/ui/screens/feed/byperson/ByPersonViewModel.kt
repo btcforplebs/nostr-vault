@@ -16,6 +16,7 @@ import com.nostrvault.ui.components.ZapFlight
 import com.nostrvault.ui.notification.NotificationManager
 import com.nostrvault.ui.screens.NoteRowActions
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -23,6 +24,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
@@ -81,6 +83,7 @@ class ByPersonViewModel @Inject constructor(
     val repostedEventIds = feedService.repostedEventIds
 
     private val active = MutableStateFlow(false)
+    private var shownFor: String? = null
     private var loadJob: Job? = null
 
     init {
@@ -94,7 +97,8 @@ class ByPersonViewModel @Inject constructor(
                 val follows = feedService.followedPubkeys.value.toHashSet()
                 val since = (System.currentTimeMillis() / 1000 - ByPersonRules.WINDOW_SEC) * 1000
                 // The raw feed list: a muted word or a blocked author is dropped here, as on the cache read.
-                val add = notes.filter { it.pubkey in follows && it.createdAt.time >= since && shows(it) }
+                // Off Main: the mute check reads every note's text on each feed emission (Tron, #3369 L2).
+                val add = withContext(Dispatchers.Default) { notes.filter { it.pubkey in follows && it.createdAt.time >= since && shows(it) } }
                 if (add.isEmpty()) return@collect
                 _fromFeed.value = ByPersonRules.keepNewest(_fromFeed.value + add.associateBy { it.id })
             }
@@ -102,8 +106,11 @@ class ByPersonViewModel @Inject constructor(
         viewModelScope.launch {
             combine(active, configStore.activeAccountHexPubkey, feedService.followedPubkeys) { on, hex, follows ->
                 Triple(on, hex, follows.size)
-            }.distinctUntilChanged().collect { (on, _, _) ->
-                if (on) reload() else _person.value = null
+            }.distinctUntilChanged().collect { (on, hex, _) ->
+                // Off screen keeps the open person: Back from one of their notes comes back to them, not the list.
+                // Another account starts on the list.
+                if (hex != shownFor) { _person.value = null; shownFor = hex }
+                if (on) reload()
             }
         }
     }

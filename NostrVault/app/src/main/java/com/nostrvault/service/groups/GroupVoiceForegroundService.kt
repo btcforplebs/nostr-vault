@@ -41,13 +41,25 @@ class GroupVoiceForegroundService : Service() {
         else ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
         try {
             ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(title, canMute), type)
+            running = Running(title, canMute, type)
         } catch (e: Exception) {
-            Log.w(TAG, "voice room service could not start: ${e.message}")
-            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
-            stopSelf()
+            // Android 14+ refuses a microphone type asked from the background. A room already in the foreground keeps the
+            // type it had (and its Leave), instead of losing the notification while the room stays connected.
+            val before = running
+            val kept = before != null && runCatching {
+                ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(before.title, before.canMute), before.type)
+            }.isSuccess
+            Log.w(TAG, "voice room service type change refused (kept=$kept): ${e.message}")
+            if (!kept) {
+                ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+                stopSelf()
+            }
         }
         return START_NOT_STICKY
     }
+
+    private data class Running(val title: String, val canMute: Boolean, val type: Int)
+    private var running: Running? = null
 
     private fun notification(title: String, canMute: Boolean): Notification {
         val open = PendingIntent.getActivity(
