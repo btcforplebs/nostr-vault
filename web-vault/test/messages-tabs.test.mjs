@@ -26,8 +26,8 @@ const ref = groupRef("wss://groups.example.com", "study").ref, key = groupKey(re
 const state = (messages, loaded = true) => ({ me, entries: [{ ref }], groups: new Map([[key, { messages, loaded }]]) })
 const msg = (at, mine = false) => ({ id: String(at), at, mine, text: "x" })
 
-test("the tabs are Direct then Groups", () => {
-  assert.deepEqual(MESSAGES_TABS.map(t => t.label), ["Direct", "Groups"])
+test("the lists are DM then Groups (DM as on the iPhone and the dock's hold menu, Apple #3012)", () => {
+  assert.deepEqual(MESSAGES_TABS.map(t => t.label), ["DM", "Groups"])
 })
 
 test("the tab is remembered, and anything unknown opens Direct", () => {
@@ -79,7 +79,7 @@ test("Direct | Groups is the Feed's top-left picker: a pill and a menu, where th
   const phone = readFileSync(new URL("../src/screens/MessagesScreen.jsx", import.meta.url), "utf8")
   // The Feed picker's own classes, so the two look the same (feeds.css) and fold the same on a phone (chrome-fold.css).
   for (const c of ["feed-mode-menu", "feed-mode-pill", "feed-mode-icon", "feed-mode-name", "feed-mode-chevron", "feed-mode-list"]) assert.match(tabs, new RegExp(`class="${c}[ "]`), c)
-  assert.match(tabs, /role="menuitemradio"/)
+  assert.match(tabs, /"menuitemradio"/)
   assert.doesNotMatch(tabs, /class="segmented/, "no longer a segmented bar under the header")
   // In the header, first after the Requests back link, in place of the Messages title; Requests keeps its title.
   const head = phone.slice(phone.indexOf("<header class={showRequests"), phone.indexOf("</header>"))

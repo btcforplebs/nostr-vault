@@ -26,4 +26,5 @@ import "./feeds.css"
 import "./compose.css"
 import "./everyone-banner.css"
 import "./outside-fold.css"
+import "./messages-menu.css"
 import "./post-style.css" // last: Uncarded flattens the cards every sheet above draws
