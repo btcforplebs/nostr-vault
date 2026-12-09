@@ -30,9 +30,12 @@ enum ProfileSection: String, CaseIterable, Identifiable {
         }
     }
 
-    /// The kinds that keep a slot on the tab bar; the rest sit behind its
-    /// "more" button (`ProfileTabSplit`).
-    static let barKinds: [ProfileSection] = [.notes, .media, .replies]
+    /// The kinds that keep a slot on the tab bar, in the order they take them;
+    /// the rest sit behind its "more" button (`ProfileTabSplit`). Someone with
+    /// songs gets Music in the third slot, in front of Replies (Logen
+    /// 2026-12-06, RESEARCH NV_PROFILE_MUSIC §4 A): Notes / Media / Music,
+    /// then More. Without a Music tab its slot goes to Replies, as before.
+    static let barKinds: [ProfileSection] = [.notes, .media, .music, .replies]
 
     /// The tabs filled from the profile's own note stream.
     var isNoteTab: Bool {

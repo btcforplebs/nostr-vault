@@ -193,13 +193,16 @@ extension ProfileContent {
         .padding(16)
     }
 
-    /// Wavlake songs, then the songs they posted on Nostr (Audio plan B3).
+    /// Wavlake songs, then the songs they posted on Nostr (Audio plan B3),
+    /// with their Albums/Playlists shelf (kind 34139) above those.
     private var musicSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             if !extras.tracks.isEmpty {
                 MusicTrackList(tracks: extras.tracks, sheet: $musicSheet)
             }
             if !extras.nostrTracks.isEmpty {
+                // Their albums or playlists (kind 34139), above the songs.
+                ProfileMusicShelf(pubkey: pubkey, relays: loader.extrasRelays, songs: extras.nostrTracks)
                 if !extras.tracks.isEmpty {
                     MusicSectionHeader(title: "On Nostr") { EmptyView() }
                 }
