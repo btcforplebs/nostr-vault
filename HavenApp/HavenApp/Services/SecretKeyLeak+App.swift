@@ -21,7 +21,7 @@ extension SecretKeyLeak {
         var found: [String] = []
         for profile in profiles {
             let text = profileText(profile)
-            guard text.range(of: "nsec1", options: .caseInsensitive) != nil else { continue }
+            guard mentionsNsec(text) else { continue }
             found.append(contentsOf: derivedPubkeys(in: text))
         }
         PublicKeyRegistry.shared.mark(found)
