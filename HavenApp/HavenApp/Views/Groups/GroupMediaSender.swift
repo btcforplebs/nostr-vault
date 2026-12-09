@@ -1,5 +1,4 @@
 import Foundation
-import ImageIO
 
 /// Sends a group message with photos and videos (group chat fixes, plan §4):
 /// each item is uploaded in the clear through the post upload
@@ -51,27 +50,20 @@ struct GroupMediaSender {
         case .video(let video):
             let clip = try await video.compressed()
             defer { try? FileManager.default.removeItem(at: clip) }
+            let size = await MediaDim.ofVideo(at: clip)
             let blob = try await ModePostPublisher.upload(fileURL: clip, mimeType: "video/mp4",
                                                           configService: config, nostrService: nostr)
             let url = GroupPhoto.link(blob.url, mime: "video/mp4")
             return (url, GroupPhoto.imeta(url: url, mime: "video/mp4", sha256: blob.sha256, byteCount: blob.byteCount,
-                                          width: nil, height: nil))
+                                          width: size?.width, height: size?.height))
         case .pickedPhoto, .photoData:
             let photo = try await item.preparedPhoto()
             let blob = try await ModePostPublisher.upload(data: photo.data, mimeType: photo.mimeType,
                                                           configService: config, nostrService: nostr)
-            let size = Self.pixelSize(photo.data)
+            let size = MediaDim.ofImage(photo.data)
             let url = GroupPhoto.link(blob.url, mime: photo.mimeType)
             return (url, GroupPhoto.imeta(url: url, mime: photo.mimeType, sha256: blob.sha256, byteCount: blob.byteCount,
                                           width: size?.width, height: size?.height))
         }
-    }
-
-    private static func pixelSize(_ data: Data) -> (width: Int, height: Int)? {
-        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
-              let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
-              let w = props[kCGImagePropertyPixelWidth] as? Int, let h = props[kCGImagePropertyPixelHeight] as? Int
-        else { return nil }
-        return (w, h)
     }
 }

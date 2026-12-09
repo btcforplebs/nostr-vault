@@ -27,7 +27,9 @@ struct DMMediaSender {
                 throw DMFileTransfer.TransferError.tooLarge
             }
             let enc = try await Task.detached(priority: .userInitiated) { try DMFile.encrypt(plain) }.value
-            try await upload(plain, enc, mime: hosted.mime, at: stamp)
+            let dim = hosted.isVideo ? nil : MediaDim.ofImage(plain)
+            try await upload(plain, enc, mime: hosted.mime, dim: MediaDim.string(dim),
+                             at: stamp)
             return
         }
         if let hosted = item.hosted {
@@ -45,22 +47,28 @@ struct DMMediaSender {
             let size = (try? FileManager.default.attributesOfItem(atPath: clip.path))?[.size] as? Int ?? 0
             guard DMFile.videoFits(byteCount: size) else { throw DMFileTransfer.TransferError.videoTooLarge(size) }
             let plain = try Data(contentsOf: clip)
+            let dim = await MediaDim.ofVideo(at: clip)
             stage("Sending video (\(DMFileTransfer.megabytes(plain.count)))…")
             let enc = try await Task.detached(priority: .userInitiated) { try DMFile.encrypt(plain) }.value
-            try await upload(plain, enc, mime: "video/mp4", at: stamp)
+            try await upload(plain, enc, mime: "video/mp4", dim: MediaDim.string(dim),
+                             at: stamp)
             return
         }
         stage(nil)
         let photo = try await item.preparedPhoto()
         let enc = try DMFile.encrypt(photo.data)
-        try await upload(photo.data, enc, mime: photo.mimeType, at: stamp)
+        let dim = MediaDim.ofImage(photo.data)
+        try await upload(photo.data, enc, mime: photo.mimeType,
+                         dim: MediaDim.string(dim), at: stamp)
     }
 
-    private func upload(_ plain: Data, _ enc: DMFile.Encrypted, mime: String, at stamp: Int64) async throws {
+    /// `dim`: the photo's or video's "WxH" (MediaDim) for the kind 15's dim tag, nil when unknown.
+    private func upload(_ plain: Data, _ enc: DMFile.Encrypted, mime: String, dim: String?, at stamp: Int64) async throws {
         let url = try await DMFileTransfer.upload(enc, configService: configService, nostrService: nostrService)
         DMFileTransfer.keep(plain, for: DMFile.Sealed(url: url, key: enc.key, nonce: enc.nonce, x: enc.x,
                                                       ox: enc.ox, mime: mime))
-        try await dmService.sendDMFile(url: url, encrypted: enc, mime: mime, to: to, at: stamp, replyTo: replyTo)
+        try await dmService.sendDMFile(url: url, encrypted: enc, mime: mime, dim: dim, to: to, at: stamp,
+                                       replyTo: replyTo)
     }
 
     /// NIP-04: the item goes up through the same upload as a post's media and
