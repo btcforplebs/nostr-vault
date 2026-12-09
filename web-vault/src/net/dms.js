@@ -27,6 +27,7 @@ import { dmHiddenPeers } from "./dm-muted.js"
 import { clean } from "./clean-mode.js"
 import { convHidden, deliverToRoom, isPeerId, isRoom, membersOf, roomNotDelivered, roomOf, sealRoom, sendMembers } from "./dm-room.js"
 import { isPublicRelayUrl } from "./public-relay.js"
+import { notDeliveredText, RELAY_TIMEOUT } from "./dm-delivery.js"
 
 const HEX64 = /^[0-9a-f]{64}$/
 const now = () => Math.floor(Date.now() / 1000)
@@ -708,8 +709,7 @@ export async function sendMessage(ctx, peer, text, { crypto, query, chat, publis
     const toThemSend = send(self ? uniq([...dmSendRelays(mine, { keepLocal: true }), ...extraRelays()]) : dmSendRelays(theirs), toThem, "them")
     const delivered = await toThemSend.first.then(() => true, () => false)
     if (!delivered) {
-      const n = (await toThemSend.all).length
-      return fail(sendError(`Not delivered: none of their ${n} relay${n === 1 ? "" : "s"} took it.`), content, again)
+      return fail(sendError(notDeliveredText(await toThemSend.all)), content, again)
     }
     toThemAll = toThemSend.all
     theirWrapIds = [toThem.id]
@@ -730,7 +730,7 @@ export async function sendMessage(ctx, peer, text, { crypto, query, chat, publis
   return { relays }
 }
 
-const timeout = ms => new Promise((_, reject) => setTimeout(() => reject(new Error("relay didn't answer")), ms))
+const timeout = ms => new Promise((_, reject) => setTimeout(() => reject(new Error(RELAY_TIMEOUT)), ms))
 
 /** "#/dm/<hex>" -> hex, else null. */
 export const peerOf = (hash = location.hash) => { const id = /^#\/?dm\/([^?/]+)$/.exec(hash)?.[1] ?? null; return isPeerId(id) ? id : null }
