@@ -101,8 +101,16 @@ extension FeedView {
             // every row again: that blocked the main thread for the whole
             // feed on each tab switch back and each thread closed. A fresh
             // view (empty cache) still builds everything before its first frame.
+            #if os(macOS)
+            // Back on the Mac's Feed with rows from the last visit
+            // (FeedScreenWatch.macWindow): those draw now, and what changed
+            // while the page was gone (no observers ran) is resolved just after.
+            if rowDataCache.isEmpty { rebuildRowDataCache(immediate: true) } else { rebuildRowDataCache() }
+            if feedThreads.isEmpty { rebuildThreadsIfNeeded(immediate: true) } else { rebuildThreadsIfNeeded() }
+            #else
             if rowDataCache.isEmpty { rebuildRowDataCache(immediate: true) }
             if feedThreads.isEmpty { rebuildThreadsIfNeeded(immediate: true) }
+            #endif
             // Resume if previously paused (e.g. view disappeared while in menu bar).
             if feedService.isPaused {
                 feedService.resumeFeed()

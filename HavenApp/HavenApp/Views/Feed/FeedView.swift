@@ -5,7 +5,16 @@ import SwiftUI
 struct FeedView: View {
     /// Everything below is read, not observed: `screen` forwards their
     /// changes only while the Feed is on screen (Feed perf review 11-27 #4).
+    #if os(macOS)
+    /// The Mac window drops FeedView on every page switch (no TabView keeps
+    /// it), and a fresh watch meant a fresh row store: every return to Feed
+    /// resolved every row and regrouped every thread before its first frame.
+    /// One watch for the window keeps the rows; onAppear refreshes them after
+    /// the page is up.
+    @ObservedObject var screen = FeedScreenWatch.macWindow
+    #else
     @StateObject var screen = FeedScreenWatch()
+    #endif
     var feedService: FeedService { .shared }
     var relayManager: RelayProcessManager { .shared }
     var configService: ConfigService { .shared }
