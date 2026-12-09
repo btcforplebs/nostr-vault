@@ -257,7 +257,9 @@ class BlossomService @Inject constructor(
         onProgress: ((Float) -> Unit)? = null,
         allowLocalFallback: Boolean = false,
         toHomeVault: Boolean = true,
-    ): String? = uploadAndMirror(UploadSource.FileSource(fileURL), sha256, contentType, allowLocalFallback, toHomeVault)
+        /** False: outside servers only, nothing saved on this phone's relay (see [upload]). */
+        saveLocally: Boolean = true,
+    ): String? = uploadAndMirror(UploadSource.FileSource(fileURL), sha256, contentType, allowLocalFallback, toHomeVault, saveLocally)
 
     private suspend fun uploadAndMirror(
         source: UploadSource,
@@ -265,8 +267,9 @@ class BlossomService @Inject constructor(
         contentType: String,
         allowLocalFallback: Boolean,
         toHomeVault: Boolean,
+        saveLocally: Boolean = true,
     ): String? {
-        val attempt = upload(source, sha256, contentType, skipOutsideServers = false, toHomeVault = toHomeVault)
+        val attempt = upload(source, sha256, contentType, skipOutsideServers = false, toHomeVault = toHomeVault, saveLocally = saveLocally)
         if (toHomeVault) homeVault.drainSoon()
         return when (val outcome = attempt.outcome) {
             is PostUploadOutcome.Hosted -> outcome.url
