@@ -4,6 +4,10 @@ struct CachedAsyncImage<Content: View, Placeholder: View>: View {
     let url: URL
     let content: (Image) -> Content
     let placeholder: () -> Placeholder
+    /// Replaces the plain download when set (caches are still read first).
+    /// Link previews pass PeerCheckedImageFetch so a page-chosen image gets
+    /// the connected-peer check.
+    let loader: (@Sendable (URL) async -> Data?)?
 
     @State private var cachedImage: PlatformImage? = nil
     @State private var isLoading = false
@@ -12,8 +16,10 @@ struct CachedAsyncImage<Content: View, Placeholder: View>: View {
     init(
         url: URL,
         @ViewBuilder content: @escaping (Image) -> Content,
-        @ViewBuilder placeholder: @escaping () -> Placeholder
+        @ViewBuilder placeholder: @escaping () -> Placeholder,
+        loader: (@Sendable (URL) async -> Data?)? = nil
     ) {
+        self.loader = loader
         self.url = url
         self.content = content
         self.placeholder = placeholder
@@ -45,7 +51,7 @@ struct CachedAsyncImage<Content: View, Placeholder: View>: View {
         // 2. Check disk cache + download on background queue (off main thread)
         isLoading = true
 
-        let operation = BlockOperation { [url] in
+        let operation = BlockOperation { [url, loader] in
             // Try disk cache first (now off main thread)
             if let data = MediaCacheService.shared.loadFromCache(url: url),
                let image = PlatformImage(data: data) {
@@ -60,6 +66,22 @@ struct CachedAsyncImage<Content: View, Placeholder: View>: View {
             // A `.fips` link is reachable only over the mesh.
             if MediaCacheService.isMeshOnly(url) {
                 DispatchQueue.main.async { self.isLoading = false }
+                return
+            }
+
+            if let loader {
+                Task.detached(priority: .utility) {
+                    let data = await loader(url)
+                    let image = data.flatMap(PlatformImage.init(data:))
+                    if let data, let image {
+                        MediaCacheService.shared.saveToCache(url: url, data: data)
+                        MediaCacheService.shared.cacheImage(image, for: url)
+                    }
+                    DispatchQueue.main.async {
+                        if let image { self.cachedImage = image }
+                        self.isLoading = false
+                    }
+                }
                 return
             }
 

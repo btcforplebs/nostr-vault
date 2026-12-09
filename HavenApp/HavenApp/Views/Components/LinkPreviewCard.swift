@@ -129,6 +129,9 @@ struct LinkPreviewCard: View {
                 .aspectRatio(contentMode: .fill)
         } placeholder: {
             Color.platformTertiaryGroupedBackground
+        } loader: { url in
+            // Same checked-address rule as the page: no image from a private peer.
+            await PeerCheckedImageFetch.data(from: url, session: MediaSessionService.shared.session)
         }
         .frame(width: 72, height: 72)
         .clipShape(RoundedRectangle(cornerRadius: 6))
