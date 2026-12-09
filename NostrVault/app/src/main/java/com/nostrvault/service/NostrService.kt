@@ -384,6 +384,8 @@ class NostrService @Inject constructor(
 
     suspend fun publishAwaitingOk(event: NostrEvent, relayUrl: String, timeoutMs: Long = 15_000): Pair<Boolean, String> = publishAwaitingOkImpl(event, relayUrl, timeoutMs)
 
+    fun sendProfileTo(pubkey: String, relayUrl: String) { sendProfileToImpl(pubkey, relayUrl) }
+
     fun publishFireAndForget(event: NostrEvent, relays: List<String>) { publishFireAndForgetImpl(event, relays) }
 
     /** Blocks or unblocks on the published mute list; returns what to tell the person when it wasn't published. */

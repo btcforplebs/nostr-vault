@@ -101,7 +101,7 @@ sealed class Screen(val route: String) {
             return if (params.isNotEmpty()) "compose?${params.joinToString("&")}" else "compose"
         }
     }
-    /** Article, recipe, listing or poll composer; [kind] is a ModeComposerKind route. */
+    /** diVine, article or recipe composer; [kind] is a ModeComposerKind route. */
     data object ModeCompose : Screen("compose_mode/{kind}?draft={draft}") {
         /** [draft]: a saved draft to open (the share portal's article clip / recipe). */
         fun createRoute(kind: String, draft: String? = null) =

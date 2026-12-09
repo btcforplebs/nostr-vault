@@ -19,9 +19,11 @@ import com.nostrvault.data.model.FeedThreadReplies
 import com.nostrvault.data.model.mutedFor
 import com.nostrvault.service.feedMuteCheck
 import com.nostrvault.data.model.PopularFilter
+import com.nostrvault.data.model.Reel
 import com.nostrvault.data.model.ReelsScope
 import com.nostrvault.service.LiveFeedService
 import com.nostrvault.service.MarketplaceFeedService
+import com.nostrvault.service.ReelsFeedService
 import com.nostrvault.service.FeedService
 import com.nostrvault.service.dvmHasMore
 import com.nostrvault.service.NostrService
@@ -61,6 +63,7 @@ class FeedViewModel @Inject constructor(
     private val zapSendService: ZapSendService,
     private val liveFeedService: LiveFeedService,
     private val marketplaceFeedService: MarketplaceFeedService,
+    private val reelsFeedService: ReelsFeedService,
     private val interestListService: com.nostrvault.service.InterestListService,
     relayImportService: com.nostrvault.service.RelayImportService,
     logStore: com.nostrvault.relay.LogStore,
@@ -175,6 +178,18 @@ class FeedViewModel @Inject constructor(
 
     fun liveStream(address: String) = liveFeedService.streams.value.firstOrNull { it.address == address }
 
+    // ── Reels ────────────────────────────────────────────────────
+    //
+    // Like Live, Reels has its own service and its own relay queries; the note
+    // subscription idles while it is showing (see FeedService.switchMode).
+
+    val reels: StateFlow<List<Reel>> = reelsFeedService.reels
+    val reelsLoading: StateFlow<Boolean> = reelsFeedService.isLoading
+    val reelsLoadingMore: StateFlow<Boolean> = reelsFeedService.isLoadingMore
+    val reelsLoadFailed: StateFlow<Boolean> = reelsFeedService.loadFailed
+    val reelsFollowSetIsEmpty: StateFlow<Boolean> = reelsFeedService.followSetIsEmpty
+    val reelsScope: StateFlow<ReelsScope> = reelsFeedService.reelsScope
+    val reelsMuted: StateFlow<Boolean> = reelsFeedService.isMuted
     val isLoadingContacts: StateFlow<Boolean> = feedService.isLoadingContacts
     /** A contact load has finished for this account: what "you follow nobody" needs behind it. */
     val hasAttemptedContactLoad: StateFlow<Boolean> = feedService.hasAttemptedContactLoad
@@ -190,11 +205,17 @@ class FeedViewModel @Inject constructor(
             .mapValues { (id, rank) -> PopularRank(rank, scores.getValue(id)) }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
 
+    fun loadReelsIfNeeded() = reelsFeedService.loadIfNeeded()
+    fun refreshReels() = reelsFeedService.refresh()
+    fun loadMoreReels() = reelsFeedService.loadMore()
+    fun didShowReel(id: String) = reelsFeedService.didShow(id)
+    fun pruneBlockedReels() = reelsFeedService.pruneBlocked()
+    fun setReelsScope(scope: ReelsScope) = reelsFeedService.setScope(scope)
+    fun setReelsMuted(muted: Boolean) = reelsFeedService.setMuted(muted)
     fun fetchMissingProfiles(pubkeys: List<String>) = nostrService.fetchMissingProfiles(pubkeys)
 
     /**
-     * Notes from feeds with their own service (Live, Hashtags) are not in the
-     * feed's note list, so the compose and thread screens
+     * Reels are not in the feed's note list, so the compose and thread screens
      * (which resolve their target through FeedService.findNote) would not find
      * one. Registering it first is what NoteDetail and Profile already do.
      */
@@ -357,7 +378,7 @@ class FeedViewModel @Inject constructor(
     fun feedSupportsThreading(mode: FeedMode): Boolean = when (mode) {
         FeedMode.FOLLOWING, FeedMode.DISCOVERY, FeedMode.GLOBAL, FeedMode.POPULAR,
         FeedMode.CATCH_UP, FeedMode.UNDERRATED, FeedMode.HASHTAGS -> true
-        FeedMode.MEDIA, FeedMode.ARTICLES, FeedMode.RECIPES, FeedMode.POLLS, FeedMode.LIVE, FeedMode.MARKETPLACE, FeedMode.MUSIC, FeedMode.RELAYS -> false
+        FeedMode.MEDIA, FeedMode.ARTICLES, FeedMode.RECIPES, FeedMode.POLLS, FeedMode.LIVE, FeedMode.MARKETPLACE, FeedMode.REELS, FeedMode.MUSIC, FeedMode.RELAYS -> false
     }
 
     /**
@@ -613,6 +634,7 @@ class FeedViewModel @Inject constructor(
         viewModelScope.launch {
             configStore.config.map { it.globalShowsEveryone }.distinctUntilChanged().drop(1).collect {
                 when (_feedMode.value) {
+                    FeedMode.REELS -> reelsFeedService.refresh()
                     FeedMode.LIVE -> liveFeedService.refresh()
                     FeedMode.MARKETPLACE -> marketplaceFeedService.refresh()
                     else -> Unit
@@ -639,6 +661,7 @@ class FeedViewModel @Inject constructor(
         when (mode) {
             FeedMode.MEDIA -> feedService.setMediaFeedMode(media)
             FeedMode.ARTICLES, FeedMode.RECIPES, FeedMode.POLLS -> feedService.setLongFormFeedMode(mode, media)
+            FeedMode.REELS -> reelsFeedService.setScope(reels)
             FeedMode.LIVE -> liveFeedService.setScope(reels)
             FeedMode.MARKETPLACE -> marketplaceFeedService.setScope(reels)
             else -> Unit
@@ -681,6 +704,17 @@ class FeedViewModel @Inject constructor(
         val previous = _feedMode.value
         _feedMode.value = mode
         resortThreads()
+        if (previous == FeedMode.REELS && mode != FeedMode.REELS) {
+            // A page still in flight has no one left to show it to.
+            reelsFeedService.disconnect()
+        }
+        if (mode == FeedMode.REELS) {
+            // No list scrolls in Reels, so nothing would ever un-condense a
+            // bottom bar condensed by the last feed; the page chrome is laid
+            // out against the full bar.
+            com.nostrvault.ui.components.ScrollChrome.reset()
+            reelsFeedService.loadIfNeeded()
+        }
         // Live and Marketplace load from their own services. Music (Wavlake)
         // and Hashtags (HashtagsFeedViewModel's #t REQ) need nothing here;
         // the service idles the note timeline for all of them.
@@ -697,6 +731,7 @@ class FeedViewModel @Inject constructor(
         // Feeds with their own service refresh it; the note timeline has no
         // REQ for them, so its refresh would hold the spinner to the timeout.
         when (_feedMode.value) {
+            FeedMode.REELS -> { reelsFeedService.refresh(); return }
             FeedMode.LIVE -> { liveFeedService.refresh(); return }
             FeedMode.MARKETPLACE -> { marketplaceFeedService.refresh(); return }
             FeedMode.MUSIC, FeedMode.HASHTAGS, FeedMode.RELAYS -> return

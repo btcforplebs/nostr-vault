@@ -125,7 +125,7 @@ class UserListSignGuardTest {
                 "com/nostrvault/ui/screens/articles/ArticleReaderViewModel.kt" to setOf("ArticleEngagement.HIGHLIGHT_KIND"),
                 "com/nostrvault/ui/screens/compose/ComposeNoteViewModel.kt" to setOf("eventKind"),
                 "com/nostrvault/ui/screens/compose/ModeComposeViewModel.kt" to setOf(
-                    "LongFormDraft.KIND",
+                    "DivinePost.KIND", "LongFormDraft.KIND",
                     "com.nostrvault.data.model.ListingDraft.KIND", "com.nostrvault.data.model.NIP88Poll.KIND",
                 ),
             ),

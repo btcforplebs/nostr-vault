@@ -150,11 +150,11 @@ import com.nostrvault.service.FeedService.Companion.OUTBOX_RELAY_LIST_SETTLE_MS
                 if (longFormScope() == MediaFeedMode.GLOBAL) loadWotPubkeys()
                 subscribeToAllRelays()
             }
-            // These feeds run their own queries (Live, Marketplace,
+            // These feeds run their own queries (Reels, Live, Marketplace,
             // Hashtags, Relays) or read Wavlake (Music). The timeline REQ idles; left
             // to subscribeToAllRelays, Live/Marketplace/Music sent a REQ with
             // no author or tag filter, the whole network.
-            FeedMode.LIVE, FeedMode.MARKETPLACE,
+            FeedMode.REELS, FeedMode.LIVE, FeedMode.MARKETPLACE,
             FeedMode.MUSIC, FeedMode.HASHTAGS, FeedMode.RELAYS -> closePrimaryFeedSubscription(previousSubId)
             else -> subscribeToAllRelays()
         }

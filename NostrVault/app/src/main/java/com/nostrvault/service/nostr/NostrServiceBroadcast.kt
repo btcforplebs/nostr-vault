@@ -196,7 +196,7 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
     }
 
     /**
-     * Also send [event] to [relayUrl] and
+     * Also send [event] to [relayUrl], e.g. diVine's relay for a diVine, and
      * wait for its OK. Returns whether it accepted and its message; a relay
      * that never answers within [timeoutMs] counts as not accepted.
      */
@@ -209,6 +209,19 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
         // closes right after it; see fireAndForgetPublish).
         return withContext(Dispatchers.IO) {
             lookupPool.publish(relayUrl, event.id, eventJson, timeoutMs)
+        }
+    }
+
+    /**
+     * Sends [pubkey]'s newest profile (kind 0), exactly as already signed, to
+     * [relayUrl] in the background. diVine's search and author pages only know
+     * profiles that reach its own relay, which otherwise happens only for
+     * people who have used the diVine app. Nothing is signed, so no signer prompt.
+     */
+    internal fun NostrService.sendProfileToImpl(pubkey: String, relayUrl: String) {
+        scope.launch {
+            val profile = fetchNewestReplaceable(kind = 0, pubkey = pubkey, alsoAsk = emptyList()) ?: return@launch
+            publishFireAndForget(profile, listOf(relayUrl))
         }
     }
 

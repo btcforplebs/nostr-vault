@@ -205,7 +205,7 @@ internal fun FeedTopBar(
                 }
                 // One rule for every feed with the choice: Following, Global
                 // (your Web of Trust, no warning), and the shield for Everyone.
-                FeedMode.ARTICLES, FeedMode.RECIPES, FeedMode.LIVE, FeedMode.MARKETPLACE -> {
+                FeedMode.ARTICLES, FeedMode.RECIPES, FeedMode.LIVE, FeedMode.MARKETPLACE, FeedMode.REELS -> {
                     ScopeButtons(scopeGlobal, onScopeFollowing, onScopeGlobal)
                     if (scopeGlobal) TrustScopeButton(everyone = globalShowsEveryone, onClick = onToggleTrustScope)
                 }

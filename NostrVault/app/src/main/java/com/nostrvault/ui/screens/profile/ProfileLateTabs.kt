@@ -1,8 +1,8 @@
 package com.nostrvault.ui.screens.profile
 
 /**
- * The profile tabs that only show when there is something in them: Articles
- * and Music (from [ProfileExtrasLoader]) and Shop. Port of iOS
+ * The profile tabs that only show when there is something in them: Articles,
+ * diVines and Music (from [ProfileExtrasLoader]) and Shop. Port of iOS
  * `ProfileContent.revealLateSections` / `visibleSections`
  * (ProfileContent+Sections.swift).
  *
@@ -12,12 +12,13 @@ package com.nostrvault.ui.screens.profile
  */
 internal object ProfileLateTabs {
     /** The tabs [ProfileExtrasLoader] fills. */
-    val EXTRAS: Set<ProfileSection> = setOf(ProfileSection.ARTICLES, ProfileSection.MUSIC)
+    val EXTRAS: Set<ProfileSection> = setOf(ProfileSection.ARTICLES, ProfileSection.DIVINES, ProfileSection.MUSIC)
 
     /** What the loaders hold right now. */
     data class Loaded(
         val extrasLoading: Boolean,
         val hasArticles: Boolean,
+        val hasReels: Boolean,
         val hasTracks: Boolean,
         val shopLoading: Boolean,
         val hasListings: Boolean,
@@ -29,6 +30,7 @@ internal object ProfileLateTabs {
         if (!loaded.extrasLoading) {
             next.removeAll(EXTRAS)
             if (loaded.hasArticles) next += ProfileSection.ARTICLES
+            if (loaded.hasReels) next += ProfileSection.DIVINES
             if (loaded.hasTracks) next += ProfileSection.MUSIC
         }
         if (!loaded.shopLoading) {

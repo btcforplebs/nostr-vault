@@ -2,6 +2,53 @@ package com.nostrvault.data.model
 
 import java.util.UUID
 
+/**
+ * The events the diVine, article and recipe composers publish. Port of
+ * DivineComposeView.tags and LongFormDraft in the iOS app; kept apart from the
+ * screens so their shape can be tested.
+ */
+object DivinePost {
+    const val KIND = 34236
+
+    /** Tags in the order and shape diVine's own events use. */
+    fun tags(
+        videoUrl: String,
+        videoSha256: String,
+        videoBytes: Long,
+        posterUrl: String,
+        width: Int,
+        height: Int,
+        durationSeconds: Double,
+        title: String,
+        caption: String,
+        publishedAt: Long,
+    ): List<List<String>> {
+        val tags = mutableListOf<List<String>>(listOf("d", videoSha256))
+        tags.add(
+            listOf(
+                "imeta",
+                "url $videoUrl",
+                "m video/mp4",
+                "image $posterUrl",
+                "dim ${width}x$height",
+                "x $videoSha256",
+                "size $videoBytes",
+            )
+        )
+        if (title.isNotEmpty()) tags.add(listOf("title", title))
+        tags.add(listOf("published_at", publishedAt.toString()))
+        tags.add(listOf("duration", maxOf(1, Math.round(durationSeconds).toInt()).toString()))
+        val alt = when {
+            title.isNotEmpty() -> title
+            caption.isNotEmpty() -> caption.take(140)
+            else -> "Short video"
+        }
+        tags.add(listOf("alt", alt))
+        tags.addAll(NoteTagging.hashtagTags("$title $caption"))
+        return tags
+    }
+}
+
 /** A NIP-23 long-form post (kind 30023): an article, or a recipe as zap.cooking writes them. */
 data class LongFormDraft(
     val title: String,

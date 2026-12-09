@@ -1,6 +1,7 @@
 package com.nostrvault.ui.screens.profile
 
 import com.nostrvault.data.model.FeedNote
+import com.nostrvault.data.model.Reel
 import com.nostrvault.data.music.WavlakeTrack
 import com.nostrvault.relay.HavenBridge
 import com.nostrvault.relay.RelayConfiguration
@@ -20,8 +21,8 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.longOrNull
 
 /**
- * One person's articles (kind 30023) from the relays the profile reads, and
- * their music from Wavlake.
+ * One person's articles (kind 30023) and diVines (kind 34236) from the relays
+ * the profile reads plus diVine's own relay, and their music from Wavlake.
  * Port of iOS ProfileExtrasLoader (ProfileView.swift).
  *
  * Wavlake can only be matched to a key through an artist's own page, so music
@@ -34,6 +35,9 @@ class ProfileExtrasLoader(
 ) {
     private val _articles = MutableStateFlow<List<FeedNote>>(emptyList())
     val articles: StateFlow<List<FeedNote>> = _articles.asStateFlow()
+
+    private val _reels = MutableStateFlow<List<Reel>>(emptyList())
+    val reels: StateFlow<List<Reel>> = _reels.asStateFlow()
 
     private val _tracks = MutableStateFlow<List<WavlakeTrack>>(emptyList())
     val tracks: StateFlow<List<WavlakeTrack>> = _tracks.asStateFlow()
@@ -62,7 +66,7 @@ class ProfileExtrasLoader(
         jobs.clear()
         // A refresh of the same person keeps their tabs until new answers land.
         if (loadedPubkey != pubkey) {
-            _articles.value = emptyList(); _tracks.value = emptyList()
+            _articles.value = emptyList(); _reels.value = emptyList(); _tracks.value = emptyList()
             _nostrTracks.value = emptyList(); receivedSongs = emptyList(); _playlists.value = emptyList()
         }
         loadedPubkey = pubkey
@@ -100,9 +104,10 @@ class ProfileExtrasLoader(
         )
         if (loadedPubkey != pubkey) return
         // No answer at all is a failed fetch, not proof the tabs are empty.
-        if (events.isEmpty() && (_articles.value.isNotEmpty() || _nostrTracks.value.isNotEmpty())) return
+        if (events.isEmpty() && (_articles.value.isNotEmpty() || _reels.value.isNotEmpty() || _nostrTracks.value.isNotEmpty())) return
         val notes = fold(token, events.mapNotNull { ev -> noteFrom(ev, pubkey) }) ?: return
         _articles.value = ProfileExtras.articles(notes)
+        _reels.value = ProfileExtras.reels(notes)
         receivedSongs = notes.mapNotNull { n ->
             com.nostrvault.service.audio.NostrTrack.parse(n.kind, n.id, n.pubkey, n.createdAt.time / 1000, n.tags)
         }
@@ -159,6 +164,7 @@ object ProfileExtras {
 
     fun filters(pubkey: String): List<String> = listOf(
         """{"kinds":[$ARTICLE_KIND],"authors":["$pubkey"],"limit":100}""",
+        """{"kinds":[${Reel.VIDEO_KINDS.joinToString(",")}],"authors":["$pubkey"],"limit":100}""",
         // Songs they posted on Nostr (Audio plan B3).
         """{"kinds":[${com.nostrvault.service.audio.NostrTrack.KINDS.joinToString(",")}],"authors":["$pubkey"],"limit":200}""",
         // Their albums/playlists (kind 34139), for the Music tab's shelf (Logen 2026-12-06, NV_PROFILE_MUSIC §4 B).
@@ -182,13 +188,21 @@ object ProfileExtras {
     fun articles(notes: List<FeedNote>): List<FeedNote> =
         newestVersions(notes.filter { it.kind == ARTICLE_KIND })
 
+    /** diVines that play, one per video file, newest first. */
+    fun reels(notes: List<FeedNote>): List<Reel> =
+        newestVersions(notes.filter { it.kind in Reel.VIDEO_KINDS })
+            .mapNotNull { Reel.from(it, it.createdAt.time / 1000) }
+            .distinctBy { it.videoUrl }
+            .sortedWith(Reel.NEWEST_FIRST)
+
     /**
-     * Where this person's articles and songs are likely to be: your relay
-     * when it is running, the feed relays and their outbox.
+     * Where this person's articles and diVines are likely to be: your relay
+     * when it is running, the feed relays, their outbox, and diVine's relay.
      */
     fun relays(ownRelay: String?, feedRelays: List<String>, outbox: List<String>): List<String> = buildList {
         ownRelay?.let { add(it) }
         addAll(feedRelays.ifEmpty { RelayConfiguration.FALLBACK_RELAYS }.take(3))
         addAll(outbox.take(3))
+        add(Reel.DIVINE_RELAY)
     }.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
 }

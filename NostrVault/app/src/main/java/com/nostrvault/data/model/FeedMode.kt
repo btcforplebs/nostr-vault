@@ -44,6 +44,14 @@ enum class FeedMode(val displayName: String) {
     RELAYS("Relays"),
 
     /**
+     * diVines: full-screen looping short videos, one per page. Like [LIVE],
+     * not a view of the note list: ReelsFeedService runs its own queries
+     * (diVine's kind-34236 videos), and the note subscription idles while this
+     * mode is showing.
+     */
+    REELS("diVines"),
+
+    /**
      * Long-form articles (kind 30023). The events were already arriving — the
      * feed subscription has asked for kind 30023 all along and the dashboard
      * counts them — so this mode is a lens on what the relay already holds,

@@ -46,6 +46,7 @@ class ModeComposeDraftAccountTest {
         return ModeComposeViewModel(
             nostrService = mockk(relaxed = true),
             blossomService = mockk(relaxed = true),
+            reelsFeedService = mockk(relaxed = true),
             marketplaceFeedService = mockk(relaxed = true),
             notificationManager = mockk(relaxed = true),
             configStore = config,
@@ -72,6 +73,7 @@ class ModeComposeDraftAccountTest {
         assertEquals(ComposerDraft.Kind.ARTICLE, viewModel("article").drafts!!.kind)
         assertEquals(ComposerDraft.Kind.RECIPE, viewModel("recipe").drafts!!.kind)
         assertEquals(ComposerDraft.Kind.POLL, viewModel("poll").drafts!!.kind)
+        assertNull(viewModel("divine").drafts)
         assertNull(viewModel("listing").drafts)
     }
 }
