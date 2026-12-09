@@ -95,6 +95,7 @@ import com.nostrvault.service.FeedService.Companion.STAGGER_RELAY_MS
                     FeedMode.MUSIC -> "music"
                     FeedMode.HASHTAGS -> "hashtags"
                     FeedMode.RELAYS -> "relays"
+                    FeedMode.BY_PERSON -> "byperson"
                 }
                 sendPrimaryFeedSubscription(relayUrl, "feed-$label")
                 continue
@@ -176,6 +177,7 @@ import com.nostrvault.service.FeedService.Companion.STAGGER_RELAY_MS
             FeedMode.MUSIC -> "music"
             FeedMode.HASHTAGS -> "hashtags"
             FeedMode.RELAYS -> "relays"
+            FeedMode.BY_PERSON -> "byperson"
         }
         return "feed-$label"
     }
@@ -281,6 +283,7 @@ import com.nostrvault.service.FeedService.Companion.STAGGER_RELAY_MS
             FeedMode.MUSIC -> return
             FeedMode.HASHTAGS -> return
             FeedMode.RELAYS -> return
+            FeedMode.BY_PERSON -> return
         }
         // A changed follow set changes which follows' own relays are needed.
         reconcileOutboxRelays(resend = false)
@@ -335,7 +338,7 @@ import com.nostrvault.service.FeedService.Companion.STAGGER_RELAY_MS
             // Their own services (Marketplace, Live, Hashtags' #t REQ, the
             // Relays feed's picked relays, Reels) or Wavlake (Music): no timeline REQ.
             FeedMode.MARKETPLACE, FeedMode.LIVE, FeedMode.MUSIC,
-            FeedMode.HASHTAGS, FeedMode.RELAYS, FeedMode.REELS -> return false
+            FeedMode.HASHTAGS, FeedMode.RELAYS, FeedMode.BY_PERSON, FeedMode.REELS -> return false
             FeedMode.RECIPES -> {
                 // Ask the relays for the topic rather than pulling every
                 // long-form event and throwing most of it away. Only the
@@ -533,6 +536,7 @@ import com.nostrvault.service.FeedService.Companion.STAGGER_RELAY_MS
 /** Feeds whose content comes from their own service, never the timeline REQ. */
 internal val OWN_SERVICE_MODES = setOf(
     FeedMode.REELS, FeedMode.LIVE, FeedMode.MARKETPLACE, FeedMode.MUSIC, FeedMode.HASHTAGS, FeedMode.RELAYS,
+    FeedMode.BY_PERSON,
 )
 
 /**

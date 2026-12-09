@@ -281,6 +281,7 @@ internal fun EmptyFeedPlaceholder(
                     FeedMode.MUSIC -> NostrVaultIcons.Music
                     FeedMode.HASHTAGS -> NostrVaultIcons.TagIcon
                     FeedMode.RELAYS -> NostrVaultIcons.Relay
+                    FeedMode.BY_PERSON -> NostrVaultIcons.Profile
                 },
                 contentDescription = null,
                 tint = colors.primaryLight,
@@ -305,6 +306,7 @@ internal fun EmptyFeedPlaceholder(
                     FeedMode.MUSIC -> "No Music"
                     FeedMode.HASHTAGS -> "No Hashtags"
                     FeedMode.RELAYS -> "No posts from these relays yet"
+                    FeedMode.BY_PERSON -> "You're all caught up"
                 },
                 color = PrimaryText,
                 fontSize = 22.sp,
@@ -330,6 +332,7 @@ internal fun EmptyFeedPlaceholder(
                     FeedMode.MUSIC -> "Songs from Wavlake show up here"
                     FeedMode.HASHTAGS -> "Posts in the hashtags you follow show up here"
                     FeedMode.RELAYS -> "Posts from the relays you picked show up here"
+                    FeedMode.BY_PERSON -> "People you follow show up here when they post something new"
                 },
                 color = SecondaryText,
                 fontSize = 13.sp,

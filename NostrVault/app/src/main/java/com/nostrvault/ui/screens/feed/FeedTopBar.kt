@@ -173,7 +173,8 @@ internal fun FeedTopBar(
         // this bar (the pieces fold in layout, and FoldBlocked takes the taps).
         val folded = rememberChromeFolded()
         AnimatedVisibility(
-            visible = !(!canThread && folded.value),
+            // By person has no layout button or filters: no pill at all.
+            visible = feedMode != FeedMode.BY_PERSON && !(!canThread && folded.value),
             enter = fadeIn(Motion.chrome()),
             exit = fadeOut(Motion.chrome()),
         ) { GlassPill(
@@ -202,6 +203,8 @@ internal fun FeedTopBar(
                 FeedMode.MUSIC -> com.nostrvault.ui.screens.audio.AudioToolbarButtons()
                 // The hashtag sheet's rule: follows, then your Web of Trust or everyone.
                 FeedMode.HASHTAGS -> TrustScopeButton(everyone = globalShowsEveryone, onClick = onToggleTrustScope)
+                // By person: follows only, no filters.
+                FeedMode.BY_PERSON -> Unit
                 // The picked relays, then Global's trust shield (Logen Q2).
                 FeedMode.RELAYS -> {
                     relaysChip?.invoke()

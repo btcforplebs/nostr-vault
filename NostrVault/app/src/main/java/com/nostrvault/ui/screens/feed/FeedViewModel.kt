@@ -382,7 +382,7 @@ class FeedViewModel @Inject constructor(
     fun feedSupportsThreading(mode: FeedMode): Boolean = when (mode) {
         FeedMode.FOLLOWING, FeedMode.DISCOVERY, FeedMode.GLOBAL, FeedMode.POPULAR,
         FeedMode.CATCH_UP, FeedMode.UNDERRATED, FeedMode.HASHTAGS -> true
-        FeedMode.MEDIA, FeedMode.ARTICLES, FeedMode.RECIPES, FeedMode.POLLS, FeedMode.LIVE, FeedMode.MARKETPLACE, FeedMode.REELS, FeedMode.MUSIC, FeedMode.RELAYS -> false
+        FeedMode.MEDIA, FeedMode.ARTICLES, FeedMode.RECIPES, FeedMode.POLLS, FeedMode.LIVE, FeedMode.MARKETPLACE, FeedMode.REELS, FeedMode.MUSIC, FeedMode.RELAYS, FeedMode.BY_PERSON -> false
     }
 
     /**
@@ -738,7 +738,7 @@ class FeedViewModel @Inject constructor(
             FeedMode.REELS -> { reelsFeedService.refresh(); return }
             FeedMode.LIVE -> { liveFeedService.refresh(); return }
             FeedMode.MARKETPLACE -> { marketplaceFeedService.refresh(); return }
-            FeedMode.MUSIC, FeedMode.HASHTAGS, FeedMode.RELAYS -> return
+            FeedMode.MUSIC, FeedMode.HASHTAGS, FeedMode.RELAYS, FeedMode.BY_PERSON -> return
             else -> Unit
         }
         // Refreshing takes in the posts waiting behind the New Posts pill, the
