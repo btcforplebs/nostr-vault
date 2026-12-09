@@ -135,6 +135,9 @@ export async function dmRelaysFor(pubkey, lookupRelays, { fallback = DEFAULT_REL
   // "no list" and the DM went to the fallback, the sender's own relays (Tron, PR #1995 review).
   const evs = await query(uniq(lookupRelays), { kinds: [10050, 10002], authors: [pubkey] }, { maxWait: 6000, quickConnect: false })
   const list = pickDmRelays(evs, pubkey, fallback)
+  // Their copy's pick (dmSendRelays): the same order with only public relays, so a 10050 naming only private relays
+  // falls through to their 10002 (Apple DMSendRelays.theirs). Kept beside the list; your own copy uses the list itself.
+  Object.defineProperty(list, "theirs", { value: pickDmRelays(evs, pubkey, fallback, u => isPublicRelayUrl(u, { plain: true })) })
   // No list found at all: cachedDmRelays must not keep this fallback, the lists may just not have come in yet.
   if (!evs.some(e => e.pubkey === pubkey && (e.kind === 10050 || e.kind === 10002))) Object.defineProperty(list, "unanswered", { value: true })
   return list
@@ -148,18 +151,20 @@ export const DM_SEND_RELAYS = 3
  *  keeps a loopback relay (the Mac's own vault), uncounted; their copy goes only to public relays (public-relay.js):
  *  their 10050/10002 must not point this browser at itself, the home network, CGNAT or the .fips mesh. */
 export function dmSendRelays(list, { keepLocal = false } = {}) {
-  const urls = uniq((list ?? []).map(u => String(u).replace(/\/+$/, "")))
-  if (!keepLocal) return urls.filter(u => isPublicRelayUrl(u, { plain: true })).slice(0, DM_SEND_RELAYS)
+  const clean = l => uniq((l ?? []).map(u => String(u).replace(/\/+$/, "")))
+  if (!keepLocal) return clean(list?.theirs ?? list).filter(u => isPublicRelayUrl(u, { plain: true })).slice(0, DM_SEND_RELAYS)
+  const urls = clean(list)
   return [...urls.filter(u => !isLoopback(u)).slice(0, DM_SEND_RELAYS), ...urls.filter(isLoopback)]
 }
 
-/** dmRelaysFor's choice from the lists found: 10050 inbox, else 10002 read list, else `fallback`. */
-function pickDmRelays(evs, pubkey, fallback) {
+/** dmRelaysFor's choice from the lists found: 10050 inbox, else 10002 read list, else `fallback`. A list counts only
+ *  when it names a relay `ok` keeps (by default any but loopback). */
+function pickDmRelays(evs, pubkey, fallback, ok = u => !isLoopback(u)) {
   // Safe only because this event came through pool.js (nostr-tools SimplePool passes verifyEvent).
   // If you ever call this with an event from another source, check `signed` first — a forged 10050 picks where DMs go.
   const newest = k => evs.filter(e => e.kind === k && e.pubkey === pubkey).sort((a, b) => b.created_at - a.created_at)[0]
   const inbox = (newest(10050)?.tags ?? []).filter(t => t[0] === "relay" && /^wss?:\/\//.test(t[1] ?? "")).map(t => t[1].replace(/\/+$/, ""))
-  const usable = list => uniq(list.filter(u => !isLoopback(u)))
+  const usable = list => uniq(list.filter(ok))
   if (usable(inbox).length) return usable(inbox)
   const general = newest(10002)
   if (general && usable(relayLists(general).read).length) return usable(relayLists(general).read)
