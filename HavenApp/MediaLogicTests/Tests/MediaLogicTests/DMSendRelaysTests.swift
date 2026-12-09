@@ -22,4 +22,13 @@ final class DMSendRelaysTests: XCTestCase {
     func testOneSourceNotMixed() {
         XCTAssertEqual(DMSendRelays.pick(dmInbox: ["wss://a.example"], inbox: ["wss://x.example"], ownWrite: []), ["wss://a.example"])
     }
+
+    /// Their lists can't point this device at the local network, CGNAT or the mesh; a list
+    /// with no public relay falls through to the next source.
+    func testRecipientListsPublicOnly() {
+        let hostile = ["ws://192.168.1.5", "wss://nas.local", "wss://node.fips", "wss://100.80.1.1", "wss://localhost.", "wss://[::ffff:127.0.0.1]"]
+        XCTAssertEqual(DMSendRelays.pick(dmInbox: hostile + ["wss://inbox.example"], inbox: nil, ownWrite: []), ["wss://inbox.example"])
+        XCTAssertEqual(DMSendRelays.pick(dmInbox: hostile, inbox: ["wss://x.example", "ws://10.0.0.2"], ownWrite: []), ["wss://x.example"])
+        XCTAssertEqual(DMSendRelays.pick(dmInbox: hostile, inbox: hostile, ownWrite: ["wss://mine.example"]), ["wss://mine.example"])
+    }
 }

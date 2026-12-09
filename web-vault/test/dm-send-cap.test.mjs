@@ -22,6 +22,12 @@ test("the cap: 3 network relays in the list's order, once each; a loopback only 
   assert.deepEqual(dmSendRelays(["ws://127.0.0.1:4869", ...many("x", 4)]), many("x", 3))
   assert.deepEqual(dmSendRelays(["ws://127.0.0.1:4869", ...many("x", 4)], { keepLocal: true }), [...many("x", 3), "ws://127.0.0.1:4869"])
   assert.deepEqual(dmSendRelays(undefined), [])
+  // Their copy goes only to public relays: their list can't point this browser at the LAN, CGNAT or the mesh.
+  const hostile = ["ws://192.168.1.5", "wss://nas.local", "wss://node.fips", "wss://100.80.1.1", "wss://box.ts.net", "wss://localhost."]
+  assert.deepEqual(dmSendRelays([...hostile, "wss://inbox.example"]), ["wss://inbox.example"])
+  assert.deepEqual(dmSendRelays(hostile), [])
+  // Your own copy keeps what your own list names (a LAN vault), loopback uncounted.
+  assert.deepEqual(dmSendRelays(["ws://192.168.1.5", "ws://127.0.0.1:4869"], { keepLocal: true }), ["ws://192.168.1.5", "ws://127.0.0.1:4869"])
 })
 
 test("a send reaches 3 of their 10050 and 3 of your own, never more", async () => {

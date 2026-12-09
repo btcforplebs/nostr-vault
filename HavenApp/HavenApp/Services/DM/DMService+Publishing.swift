@@ -4,20 +4,20 @@ import Combine
 extension DMService {
     /// The relays a message to `pubkey` goes to (DMSendRelays: their
     /// message inbox, else their relay list's inbox, else your write relays;
-    /// at most 3, never loopback). An unknown message inbox is fetched and
+    /// at most 3, public relays only). An unknown message inbox is fetched and
     /// waited on first: a general (kind 10002) list is only a fallback for
     /// someone who has published no DM list, so it must not win just
     /// because it arrived first.
     func fetchRecipientDMRelays(_ pubkey: String) async -> [String] {
         let nostr = NostrService.shared
-        let known = DMSendRelays.reachable(nostr.dmRelayLists[pubkey] ?? [])
+        let known = DMSendRelays.theirs(nostr.dmRelayLists[pubkey] ?? [])
         if !known.isEmpty { return known }
 
         nostr.fetchRelayList(for: pubkey)
         // Wait up to 4 seconds for the DM relay list to arrive
         for _ in 0..<8 {
             try? await Task.sleep(nanoseconds: 500_000_000) // 0.5s
-            if !DMSendRelays.reachable(nostr.dmRelayLists[pubkey] ?? []).isEmpty { break }
+            if !DMSendRelays.theirs(nostr.dmRelayLists[pubkey] ?? []).isEmpty { break }
         }
 
         let picked = DMSendRelays.pick(dmInbox: nostr.dmRelayLists[pubkey], inbox: nostr.relayLists[pubkey],
