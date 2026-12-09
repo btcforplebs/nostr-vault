@@ -705,7 +705,7 @@ private fun ReelsEmptyState(
 ) {
     val following = scope == ReelsScope.FOLLOWING
     val title = when {
-        classic && loadFailed -> "Could not reach diVine's relay"
+        classic && loadFailed -> "Could not reach diVine" // web reels.js wording
         classic && classicSearch.isNotEmpty() -> "No classic vines match \u201c$classicSearch\u201d"
         classic -> "No classic vines found"
         followSetIsEmpty -> "You aren't following anyone yet"
