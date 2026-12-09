@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import { transformSync } from "rolldown/utils"
 import { generateSecretKey, getPublicKey, finalizeEvent } from "nostr-tools/pure"
-import { DIVINE_RELAY, EMPTY_PAGES_MAX, REEL_KIND, aspectOf, fetchReelPage, imetaFields, loadScope, mergeReels, nextCursor, parseReel, reelFilter, reelRelays, reelsEmpty, saveScope } from "../src/readers/reels.js"
+import { CLASSIC_UNTIL, DIVINE_RELAY, EMPTY_PAGES_MAX, REEL_KIND, REEL_SCOPES, aspectOf, isClassicVine, loopsText, vineCaption, vineOf, fetchReelPage, imetaFields, loadScope, mergeReels, nextCursor, parseReel, reelFilter, reelRelays, reelsEmpty, saveScope } from "../src/readers/reels.js"
 
 registerHooks({
   load(url, context, next) {
@@ -118,4 +118,48 @@ test("diVines is a feed: in the picker with its icon, pinnable on the rail, with
   assert.equal(btn.props.href, "#/compose?type=divine"); assert.equal(btn.props["aria-label"], "Post a diVine")
   const { TILE_NAMES } = await import("../src/net/feed-dashboard.js")
   assert.equal(TILE_NAMES.reels, "diVines")
+})
+
+// Classic vines as diVine's archive importer tags them (relay.divine.video, checked 2026-12-09).
+const vine = (who, { at = 1484679750, title = "Farewell, Vine.", loops = "13004", author = "Dom Hofmann", extra = [] } = {}) => reel(who, {
+  at, content: `${title}\n\nOriginal stats: ${loops} loops - 0 likes`,
+  extra: [["title", title], ["loops", loops], ["author", author], ["vine_id", "5LZ13F0OM3n"], ["platform", "vine"],
+    ["r", "https://vine.co/v/5LZ13F0OM3n"], ["L", "archive.divine.video"], ["l", "vine-archive", "archive.divine.video"], ...extra] })
+
+test("Classic: a vine's author, loops, year and link; its caption without the importer's stats; others aren't vines", () => {
+  const r = parseReel(vine(a))
+  assert.deepEqual(r.vine, { author: "Dom Hofmann", loops: 13004, year: 2017, link: "https://vine.co/v/5LZ13F0OM3n" })
+  assert.equal(vineCaption(r), "")
+  assert.equal(vineCaption({ title: "T", caption: "More words\n\nOriginal stats: 3 loops - 0 likes" }), "More words")
+  assert.equal(vineCaption({ title: "Cat naked. #ripvine", caption: "Cat naked. #ripvine\n\nOriginal stats: 54 loops - 2 likes #ripvine" }), "#ripvine")
+  assert.equal(vineCaption({ title: "Vine by A", caption: "Vine by A" }), "")
+  assert.equal(parseReel(reel(a)).vine, null)
+  assert.equal(isClassicVine([["platform", "vine"]]), true); assert.equal(isClassicVine([["l", "vine-archive", "archive.divine.video"]]), true)
+  assert.equal(isClassicVine([["platform", "tiktok"]]), false)
+  assert.equal(vineOf([["platform", "vine"], ["loops", "x"], ["r", "https://evil.example/"]], 1400000000).loops, null)
+  assert.equal(vineOf([["platform", "vine"], ["r", "https://evil.example/"]], 1400000000).link, null)
+  assert.equal(loopsText(13004, "en"), "13K loops"); assert.equal(loopsText(1, "en"), "1 loop"); assert.equal(loopsText(null), null)
+})
+
+test("Classic: a scope after Global; filter before 2018, with NIP-50 search; diVine's relay only; only vines kept", async () => {
+  assert.deepEqual(REEL_SCOPES.map(s => s.id), ["following", "global", "classic"])
+  const store = new Map(), st = { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) }
+  saveScope("classic", st); assert.equal(loadScope(st), "classic")
+  assert.deepEqual(reelFilter("classic", []), { kinds: [REEL_KIND], limit: 100, until: CLASSIC_UNTIL })
+  assert.deepEqual(reelFilter("classic", [], 1484000000, "  cat "), { kinds: [REEL_KIND], limit: 100, until: 1484000000, search: "cat" })
+  assert.equal(reelFilter("classic", [], 1796000000).until, CLASSIC_UNTIL)
+  const asked = []
+  const v = vine(stranger), plain = reel(b, { at: 1480000000 })
+  const query = async (relays, f) => { asked.push([relays, f]); return [v, plain] }
+  const got = await fetchReelPage({ scope: "classic", me: a.pk, follows: [a.pk], readRelays: ["wss://r1.example"], search: "farewell", query })
+  assert.deepEqual(asked.map(x => x[0]), [[DIVINE_RELAY]]); assert.equal(asked[0][1].search, "farewell")
+  assert.equal(got.trust, null); assert.equal(got.cursor, 1480000000 - 1)
+  assert.deepEqual(mergeReels([], got.events, { classic: true }).map(r => r.id), [v.id])
+  assert.deepEqual(mergeReels([], got.events, { classic: true, blocked: new Set([stranger.pk]) }), [])
+})
+
+test("Classic empty states: a search that found nothing offers Clear; diVine down says so", () => {
+  assert.deepEqual(reelsEmpty({ scope: "classic", search: "zzz" }), { title: "No classic vines found", detail: "No classic vines match \u201czzz\u201d.", action: "clear" })
+  assert.equal(reelsEmpty({ scope: "classic" }).action, "retry")
+  assert.equal(reelsEmpty({ scope: "classic", failed: true }).title, "Could not reach diVine")
 })

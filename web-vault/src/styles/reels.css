@@ -36,6 +36,21 @@
 .reel-post span svg { width: 22px; height: 22px; }
 .reels-feed .reader-empty { padding-top: 40px; }
 
+/* Classic: the magnifier beside Post, and the field it opens under the scopes. A vine names its Vine author and year
+   and shows its original loops under the title. */
+.reels-actions { display: flex; align-items: center; gap: 8px; }
+.reels-search-btn { width: 30px; height: 30px; min-height: 30px; padding: 0; display: grid; place-items: center; border-radius: 50%;
+  border: 1px solid var(--hair); background: var(--s2); color: var(--text-2); cursor: pointer; }
+.reels-search-btn[aria-expanded="true"] { color: var(--text); border-color: var(--strong); }
+.reels-search { display: flex; align-items: center; gap: 8px; padding: 0 var(--gutter) 10px; }
+.reels-search-field { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px; border-radius: 999px;
+  border: 1px solid var(--hair); background: var(--s2); color: var(--text-2); }
+.reels-search-field:focus-within { border-color: var(--accent); }
+.reels-search-field input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; background: none; box-shadow: none; color: var(--text); font: var(--t-sub); outline: none; }
+.reels-search-cancel { flex: none; min-height: 30px; padding: 0 4px; border: 0; background: none; box-shadow: none; color: var(--accent); font: var(--t-foot); font-weight: 600; cursor: pointer; }
+.reel-vine-mark { flex: none; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 50%; background: rgb(255 255 255 / .18); color: #fff; }
+.reel-loops { margin: 0; font: 600 12px var(--font); color: rgb(255 255 255 / .8); }
+
 /* A phone: the column is the screen, edge to edge. */
 @media (max-width: 560px) {
   /* Ends above the floating Post button. */
