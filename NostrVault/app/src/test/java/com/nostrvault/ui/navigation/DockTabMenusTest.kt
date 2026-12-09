@@ -15,6 +15,24 @@ class DockTabMenusTest {
 
     // ── Messages ──
 
+    @Test fun `the top-left menu is the dock rows, then All groups under a line`() {
+        val groups = listOf(MessagesDockMenu.GroupRow(a, "Alpha", true), MessagesDockMenu.GroupRow(b, "Beta", false))
+        val rows = MessagesDockMenu.topBarItems(directUnread = true, groups = groups, showingDirect = true, showingGroups = false)
+        assertEquals(listOf("direct", "group:groups.example.com'alpha", "group:other.example.com'beta", "groups"), rows.map { it.id })
+        assertEquals(listOf("DM", "Alpha", "Beta", "All groups"), rows.map { it.title })
+        assertEquals(listOf(true, true, false, false), rows.map { it.unread })
+        assertEquals(listOf(false, false, true, false), rows.map { it.dividerBelow })
+        assertEquals(listOf(true, false, false, false), rows.map { it.current })
+    }
+
+    @Test fun `All groups is marked while the Groups list shows, and with no groups the line sits under DM`() {
+        val rows = MessagesDockMenu.topBarItems(directUnread = false, groups = emptyList(), showingDirect = false, showingGroups = true)
+        assertEquals(listOf("direct", "groups"), rows.map { it.id })
+        assertEquals(listOf(true, false), rows.map { it.dividerBelow })
+        assertEquals(listOf(false, true), rows.map { it.current })
+        assertEquals(MessagesDockMenu.Pick.AllGroups, MessagesDockMenu.pick(MessagesDockMenu.ALL_GROUPS_ID, listOf(a)))
+    }
+
     @Test fun `DM sits first, then each group in list order`() {
         val rows = MessagesDockMenu.items(
             directUnread = false,

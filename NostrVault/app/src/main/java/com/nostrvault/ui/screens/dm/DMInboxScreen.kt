@@ -278,7 +278,8 @@ private fun DMInboxList(
     // It closes the search and its keyboard, so neither DM nor Back to Groups stays filtered.
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
-    com.nostrvault.ui.navigation.MessagesDockRequestEffect { picked ->
+    // The header's top-left menu lands the same way (Apple #3012).
+    val land: (com.nostrvault.ui.navigation.MessagesDockMenu.Pick) -> Unit = { picked ->
         val landing = DMInboxDockLanding.of(picked)
         focus.clearFocus()
         keyboard?.hide()
@@ -288,6 +289,7 @@ private fun DMInboxList(
         pick(landing.tab)
         landing.group?.let(openGroup)
     }
+    com.nostrvault.ui.navigation.MessagesDockRequestEffect(land)
     val onGroups = tab == MessagesTab.GROUPS && !inRequests
     val shownGroups = if (searchingNow) {
         groupEntries.filter { com.nostrvault.ui.screens.groups.GroupsViewModel.displayName(it, groupStates[it.ref]).contains(query.trim(), ignoreCase = true) }
@@ -329,7 +331,15 @@ private fun DMInboxList(
                         selected = tab,
                         directUnread = MessagesTabUnread.direct(inbox),
                         groupsUnread = com.nostrvault.service.groups.GroupUnread.anyAlerting(unreadGroups, mutedGroups),
-                        onSelect = ::pick,
+                        groups = groupEntries.map {
+                            com.nostrvault.ui.navigation.MessagesDockMenu.GroupRow(
+                                it.ref,
+                                com.nostrvault.ui.screens.groups.GroupsViewModel.displayName(it, groupStates[it.ref]),
+                                unread = it.ref in unreadGroups && it.ref !in mutedGroups,
+                            )
+                        },
+                        muted = mutedGroups,
+                        onPick = land,
                     )
                 },
             )

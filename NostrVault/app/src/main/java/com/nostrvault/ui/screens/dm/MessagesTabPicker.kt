@@ -4,6 +4,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
@@ -29,6 +34,8 @@ import com.nostrvault.ui.components.GlassPill
 import com.nostrvault.ui.navigation.DockHoldMenuRow
 import com.nostrvault.ui.navigation.DockHoldRow
 import com.nostrvault.ui.navigation.DockMenuPopup
+import com.nostrvault.ui.navigation.MessagesDockMenu
+import com.nostrvault.data.model.groups.GroupRef
 import com.nostrvault.ui.theme.LocalNostrVaultColors
 import com.nostrvault.ui.theme.NostrVaultIcons
 import com.nostrvault.ui.theme.PrimaryText
@@ -41,28 +48,31 @@ internal val MessagesTab.icon: ImageVector
     }
 
 /**
- * Direct | Groups as the header's leading pill (Logen 4e43f3d9): the same pill
- * and menu as the Feed tab's feed picker (FeedTopBar, FeedPickerMenu), in the
- * same top-left spot. The pill names the open tab; a dot on it means the other
- * tab has unread, and the menu row with unread carries the dock menu's dot.
+ * The header's leading pill (Logen 4e43f3d9): the same pill as the Feed tab's
+ * feed picker (FeedTopBar), in the same top-left spot, naming the open list. A
+ * dot on it means the other list has unread. Its menu (Logen 079b2e26, Apple
+ * #3012) lists DM, then each joined group (a red dot when unread, a bell-slash
+ * when muted), then All groups: the dock's Messages rows ([MessagesDockMenu]).
  */
 @Composable
 internal fun MessagesTabPicker(
     selected: MessagesTab,
     directUnread: Boolean,
     groupsUnread: Boolean,
-    onSelect: (MessagesTab) -> Unit,
+    /** Joined groups in list order; [MessagesDockMenu.GroupRow.unread] is already false for a muted one. */
+    groups: List<MessagesDockMenu.GroupRow>,
+    muted: Set<GroupRef>,
+    onPick: (MessagesDockMenu.Pick) -> Unit,
 ) {
     val colors = LocalNostrVaultColors.current
     var expanded by remember { mutableStateOf(false) }
-    val unread = { tab: MessagesTab -> if (tab == MessagesTab.DIRECT) directUnread else groupsUnread }
-    val otherUnread = MessagesTab.entries.any { it != selected && unread(it) }
+    val otherUnread = if (selected == MessagesTab.DIRECT) groupsUnread else directUnread
     Box {
         GlassPill(
             horizontalArrangement = Arrangement.Start,
             modifier = Modifier
                 .clip(CircleShape)
-                .clickable(onClickLabel = "Switch Direct or Groups") { expanded = true }
+                .clickable(onClickLabel = "Open DM or a group") { expanded = true }
                 .semantics {
                     contentDescription = "Messages: ${selected.label}" + if (otherUnread) ", unread in the other tab" else ""
                 },
@@ -90,12 +100,33 @@ internal fun MessagesTabPicker(
         }
 
         DockMenuPopup(expanded = expanded, onDismiss = { expanded = false }, closeLabel = "Close Messages list") {
-            MessagesTab.entries.forEach { tab ->
-                DockHoldMenuRow(
-                    spec = DockHoldRow(tab.icon, tab.label, current = tab == selected, hasNews = unread(tab)),
-                    hovered = false,
-                    onClick = { expanded = false; onSelect(tab) },
-                )
+            val rows = MessagesDockMenu.topBarItems(
+                directUnread = directUnread,
+                groups = groups,
+                showingDirect = selected == MessagesTab.DIRECT,
+                showingGroups = selected == MessagesTab.GROUPS,
+            )
+            val mutedIds = muted.mapTo(HashSet()) { MessagesDockMenu.GROUP_PREFIX + it.canonicalId }
+            val refs = groups.map { it.ref }
+            // Every group is listed; past about two thirds of the screen the rows scroll.
+            val maxHeight = (LocalConfiguration.current.screenHeightDp * 2 / 3).dp
+            Column(Modifier.heightIn(max = maxHeight).verticalScroll(rememberScrollState())) {
+                rows.forEach { row ->
+                    val icon = when {
+                        row.id == MessagesDockMenu.DIRECT_ID -> MessagesTab.DIRECT.icon
+                        row.id == MessagesDockMenu.ALL_GROUPS_ID -> MessagesTab.GROUPS.icon
+                        row.id in mutedIds -> NostrVaultIcons.NotificationsMuted
+                        else -> NostrVaultIcons.Groups
+                    }
+                    DockHoldMenuRow(
+                        spec = DockHoldRow(icon, row.title, current = row.current, hasNews = row.unread, dividerBelow = row.dividerBelow),
+                        hovered = false,
+                        onClick = {
+                            expanded = false
+                            MessagesDockMenu.pick(row.id, refs)?.let(onPick)
+                        },
+                    )
+                }
             }
         }
     }
