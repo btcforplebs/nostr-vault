@@ -631,7 +631,7 @@ export function FeedScreen({ ctx }) {
           : !strange.length && choice.mode === "list" && choice.authors && !choice.authors.length ? <p class="empty">This list has no one in it, or it didn't come back from your relays.</p>
           : !strange.length ? <p class="empty">{popular ? "Nothing popular in the last day yet: a note needs likes, reposts or zaps from three people your follows follow."
             : catchup ? "All caught up: nobody you follow has posted in the last two weeks."
-            : underrated ? UNDERRATED_EMPTY[underratedWhy.current] ?? UNDERRATED_EMPTY.nothing_qualified : (global && !choice.everyone) || choice.mode === "relays" ? "No notes from your web of trust on these relays yet." : "No notes found."}</p>
+            : underrated ? UNDERRATED_EMPTY[underratedWhy.current] ?? UNDERRATED_EMPTY.nothing_qualified : choice.mode === "relays" ? "No posts from these relays yet." : global && !choice.everyone ? "No notes from your web of trust on these relays yet." : "No notes found."}</p>
           : <Notes shown={drawn} outside={outside} foldKey={feedKey(choice)} memoryOnly layout={layout} keepFeedOrder rankOf={rankOf} fetchRoots={rootFetcher(vault, feedRelays(choice, account.relays.read), { save: false })}
               olderState={olderState} onOlder={ranked || catchup ? null : () => runOlder(() => loadStrange(choice, strange.at(-1)?.created_at - 1))} />}
       </>}

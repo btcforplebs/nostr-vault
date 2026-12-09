@@ -192,7 +192,7 @@ export function reelsEmpty({ scope, noFollows, failed, search = "" }) {
     : { title: "No classic vines found", detail: "No classic vines came back from diVine.", action: "retry" }
   if (noFollows) return { title: "You aren't following anyone yet", detail: "Switch to Global to see everyone's videos.", action: "global" }
   if (failed) return scope === "classic"
-    ? { title: "Could not reach diVine", detail: "Classic vines come from diVine's relay, so this one needs a connection.", action: "retry" }
+    ? { title: "Could not reach diVine", detail: "Classic vines come from relay.divine.video, so this needs a connection.", action: "retry" }
     : { title: "Could not reach any relay", detail: "diVines come from relays, so this one needs a connection.", action: "retry" }
   return scope === "following"
     ? { title: "No videos from your follows", detail: "Nobody you follow has posted a diVine video recently.", action: "global" }

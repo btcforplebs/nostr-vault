@@ -68,7 +68,7 @@ export function RelayPicker({ account, me, onDone, onClose }) {
           <p class="relay-picker-lead">The Relays feed shows notes from only these relays, and a post you start there goes only to them.</p>
           <h3>Your relays</h3>
           {mine.length ? <ul class="relay-picker-list">{mine.map(r => row(r.url, marks(r), false))}</ul>
-            : <p class="relay-picker-none">Your relay list hasn't loaded. Paste a relay below.</p>}
+            : <p class="relay-picker-none">Your relay list is empty. Paste a relay below.</p>}
           <h3>Other relays</h3>
           {others.length > 0 && <ul class="relay-picker-list">{others.map(u => row(u, "", extra.includes(u)))}</ul>}
           <form class="relay-picker-add" onSubmit={add} noValidate>

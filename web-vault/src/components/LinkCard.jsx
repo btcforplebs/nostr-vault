@@ -33,7 +33,7 @@ export function LinkCard({ url, load = true }) {
   const stop = e => e.stopPropagation()
   if (meta?.title) {
     return (
-      <a ref={ref} class={meta.video ? "link-card link-card-rich link-card-video" : "link-card link-card-rich"} href={url} target="_blank" rel="noopener noreferrer" onClick={stop} title={url} aria-label={meta.video ? `${meta.siteName ?? "Video"}: ${meta.title}${meta.description ? `, by ${meta.description}` : ""}` : undefined}>
+      <a ref={ref} class={meta.video ? "link-card link-card-rich link-card-video" : "link-card link-card-rich"} href={url} target="_blank" rel="noopener noreferrer" onClick={stop} title={url} aria-label={meta.video ? `${meta.siteName ? `${meta.siteName} video` : "Video"}: ${meta.title}${meta.description ? `, by ${meta.description}` : ""}` : undefined}>
         {meta.image && !badImage && <img class="link-card-image" src={meta.image} alt="" loading="lazy" referrerpolicy="no-referrer" onError={() => setBadImage(true)} />}
         <span class="link-card-text">
           {meta.siteName && <span class="link-card-site">{meta.siteName}</span>}
