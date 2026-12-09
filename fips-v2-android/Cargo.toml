@@ -45,3 +45,9 @@ tracing-oslog = "0.3"
 lto = "thin"
 strip = true
 
+# Build scripts and proc macros keep their symbols: Xcode 27.2's strip removes
+# the metadata rustc reads from a proc-macro dylib ("can't find crate
+# rustversion" on a fresh target dir).
+[profile.release.build-override]
+strip = false
+
