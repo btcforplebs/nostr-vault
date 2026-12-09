@@ -33,6 +33,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.material.icons.filled.RecentActors
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -103,7 +108,7 @@ private fun PeopleList(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier.fillMaxWidth().padding(top = 60.dp, start = 32.dp, end = 32.dp),
                 ) {
-                    Icon(NostrVaultIcons.People, contentDescription = null, tint = SecondaryText, modifier = Modifier.size(28.dp))
+                    Icon(androidx.compose.material.icons.Icons.Filled.RecentActors, contentDescription = null, tint = SecondaryText, modifier = Modifier.size(28.dp))
                     Spacer(Modifier.height(10.dp))
                     Text("You're all caught up", color = PrimaryText, fontSize = 17.sp, textAlign = TextAlign.Center)
                     Spacer(Modifier.height(6.dp))
@@ -123,19 +128,33 @@ private fun PeopleList(
 @Composable
 private fun PersonRow(row: ByPersonRules.Row, profile: FeedProfile?, onClick: () -> Unit) {
     val colors = LocalNostrVaultColors.current
-    val name = profile?.bestName ?: "${row.pubkey.take(8)}..."
+    val name = profile?.bestName ?: com.nostrvault.ui.screens.profile.shortNpub(row.pubkey)
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 64.dp)
-            .clickable(onClick = onClick)
+            .clickable(onClickLabel = "Show their notes", onClick = onClick)
+            .clearAndSetSemantics {
+                contentDescription = "$name, ${row.newCount} new. ${ByPersonRules.preview(row.latest.content)}"
+                role = Role.Button
+            }
             .padding(horizontal = 16.dp, vertical = 10.dp),
     ) {
         AvatarImage(url = profile?.pictureURL, pubkey = row.pubkey, size = 44.dp, displayName = profile?.bestName)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(name, color = PrimaryText, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    name, color = PrimaryText, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+                )
+                // The newest note's time, as Apple and web show it (UX pass 2026-12-09).
+                Text(
+                    " · " + com.nostrvault.ui.components.formatTimestamp(row.latest.createdAt.time / 1000),
+                    color = SecondaryText, fontSize = 13.sp, maxLines = 1,
+                )
+            }
             Text(
                 ByPersonRules.preview(row.latest.content),
                 color = SecondaryText, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -180,6 +199,7 @@ private fun PersonNotes(
     val openNote: (String) -> Unit = { id -> cache(id); onNoteClick(id) }
     val reply: (String) -> Unit = { id -> cache(id); onReply(id) }
     val quote: (String) -> Unit = { id -> cache(id); onQuote(id) }
+    val name = profiles[pubkey]?.bestName ?: com.nostrvault.ui.screens.profile.shortNpub(pubkey)
     LazyColumn(state = listState, contentPadding = padding, modifier = Modifier.fillMaxSize()) {
         item(key = "byperson-header") {
             Row(
@@ -187,18 +207,34 @@ private fun PersonNotes(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
             ) {
-                IconButton(onClick = viewModel::close) {
-                    Icon(NostrVaultIcons.Back, contentDescription = "Back to people", tint = colors.primary)
+                // "‹ People" back and the person's avatar + name as the profile button, as on Apple and web.
+                androidx.compose.material3.TextButton(onClick = viewModel::close, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Icon(NostrVaultIcons.Back, contentDescription = null, tint = colors.primary, modifier = Modifier.size(20.dp))
+                    Text("People", color = colors.primary)
                 }
-                Text(
-                    profiles[pubkey]?.bestName ?: "${pubkey.take(8)}...",
-                    color = PrimaryText, fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
-                )
-                androidx.compose.material3.TextButton(onClick = { onProfileClick(pubkey) }, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Text("Profile", color = colors.primary)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .clickable(onClickLabel = "Open profile") { onProfileClick(pubkey) }
+                        .clearAndSetSemantics { contentDescription = "Open $name's profile"; role = Role.Button },
+                ) {
+                    AvatarImage(url = profiles[pubkey]?.pictureURL, pubkey = pubkey, size = 28.dp, displayName = profiles[pubkey]?.bestName)
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        name, color = PrimaryText, fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
+        }
+        if (notes.isEmpty()) item(key = "byperson-notes-empty") {
+            Text(
+                "No notes from $name in your feed right now.",
+                color = SecondaryText, fontSize = 14.sp, textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().padding(top = 40.dp, start = 32.dp, end = 32.dp),
+            )
         }
         items(notes, key = { it.id }) { note ->
             HashtagNote(note, emptyMap(), profiles, likedIds, repostedIds, viewModel,
