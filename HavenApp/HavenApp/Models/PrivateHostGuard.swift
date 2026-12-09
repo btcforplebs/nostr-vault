@@ -51,11 +51,22 @@ enum PrivateHostGuard {
                 || (a == 198 && (18...19).contains(b))    // benchmarking
         }
         guard bytes.count == 16 else { return true }
-        if bytes.allSatisfy({ $0 == 0 }) { return true }                          // ::
-        if bytes[0..<15].allSatisfy({ $0 == 0 }) && bytes[15] == 1 { return true } // ::1
+        // ::/96 IPv4-compatible (also covers :: and ::1): ::7f00:1 is 127.0.0.1.
+        if bytes[0..<12].allSatisfy({ $0 == 0 }) { return true }
         if bytes[0] & 0xFE == 0xFC { return true }                                // fc00::/7
         if bytes[0] == 0xFE && bytes[1] & 0xC0 == 0x80 { return true }            // fe80::/10
+        if bytes[0] == 0xFE && bytes[1] & 0xC0 == 0xC0 { return true }            // fec0::/10 site-local
         if bytes[0] == 0xFF { return true }                                       // multicast
+        // Forms that carry or tunnel to an IPv4 address are refused whole, the
+        // same as web (relay-gate.js): 2002::/16 6to4, 2001::/32 Teredo (its
+        // client address is the low 32 bits, inverted), ::ffff:0:0:0/96 SIIT,
+        // 64:ff9b:1::/48 local-use NAT64; 2001:db8::/32 is documentation.
+        if bytes[0] == 0x20 && bytes[1] == 0x02 { return true }
+        if bytes[0..<4] == [0x20, 0x01, 0x00, 0x00] { return true }
+        if bytes[0..<4] == [0x20, 0x01, 0x0D, 0xB8] { return true }
+        if bytes[0..<8].allSatisfy({ $0 == 0 }) && bytes[8] == 0xFF && bytes[9] == 0xFF
+            && bytes[10] == 0 && bytes[11] == 0 { return true }
+        if bytes[0..<6] == [0x00, 0x64, 0xFF, 0x9B, 0x00, 0x01] { return true }
         // ::ffff:a.b.c.d and the NAT64 prefix carry an IPv4 address.
         if bytes[0..<10].allSatisfy({ $0 == 0 }) && bytes[10] == 0xFF && bytes[11] == 0xFF {
             return isInternal(Array(bytes[12..<16]))
