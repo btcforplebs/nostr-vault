@@ -72,6 +72,10 @@ internal fun FeedTopBar(
     newPostsAbove: Boolean = false,
     /** The Relays feed's chip (RelaysChip), shown in its filter slot. */
     relaysChip: (@Composable () -> Unit)? = null,
+    /** diVines is on Classic: Following / Global show unpicked. */
+    reelsClassic: Boolean = false,
+    /** diVines' Classic button and search (ReelsClassicButtons), after Following / Global. */
+    reelsChip: (@Composable () -> Unit)? = null,
 ) {
     val colors = LocalNostrVaultColors.current
     var feedModeExpanded by remember { mutableStateOf(false) }
@@ -205,9 +209,15 @@ internal fun FeedTopBar(
                 }
                 // One rule for every feed with the choice: Following, Global
                 // (your Web of Trust, no warning), and the shield for Everyone.
-                FeedMode.ARTICLES, FeedMode.RECIPES, FeedMode.LIVE, FeedMode.MARKETPLACE, FeedMode.REELS -> {
+                FeedMode.ARTICLES, FeedMode.RECIPES, FeedMode.LIVE, FeedMode.MARKETPLACE -> {
                     ScopeButtons(scopeGlobal, onScopeFollowing, onScopeGlobal)
                     if (scopeGlobal) TrustScopeButton(everyone = globalShowsEveryone, onClick = onToggleTrustScope)
+                }
+                // diVines adds Classic, the archived Vines (no trust shield there).
+                FeedMode.REELS -> {
+                    ScopeButtons(scopeGlobal, onScopeFollowing, onScopeGlobal, unpicked = reelsClassic)
+                    if (scopeGlobal && !reelsClassic) TrustScopeButton(everyone = globalShowsEveryone, onClick = onToggleTrustScope)
+                    reelsChip?.invoke()
                 }
                 // Polls is a view of the note list, so auto-load applies (iOS
                 // keeps it next to the Open / Closed / All filter).
@@ -490,21 +500,23 @@ private fun LanguageFilterButton(selected: List<String>, onChange: (List<String>
 
 /** Following and Global, the pair every feed with the choice shows. */
 @Composable
-private fun ScopeButtons(global: Boolean, onFollowing: () -> Unit, onGlobal: () -> Unit) {
+private fun ScopeButtons(global: Boolean, onFollowing: () -> Unit, onGlobal: () -> Unit, unpicked: Boolean = false) {
     val colors = LocalNostrVaultColors.current
+    val following = !global && !unpicked
+    val everyone = global && !unpicked
     IconButton(onClick = onFollowing, modifier = Modifier.size(40.dp)) {
         Icon(
-            imageVector = if (!global) NostrVaultIcons.People else NostrVaultIcons.PeopleOutline,
+            imageVector = if (following) NostrVaultIcons.People else NostrVaultIcons.PeopleOutline,
             contentDescription = "Following",
-            tint = if (!global) colors.primary else SecondaryText,
+            tint = if (following) colors.primary else SecondaryText,
             modifier = Modifier.size(18.dp),
         )
     }
     IconButton(onClick = onGlobal, modifier = Modifier.size(40.dp)) {
         Icon(
-            imageVector = if (global) NostrVaultIcons.Globe else NostrVaultIcons.GlobeOutline,
+            imageVector = if (everyone) NostrVaultIcons.Globe else NostrVaultIcons.GlobeOutline,
             contentDescription = "Global",
-            tint = if (global) colors.primary else SecondaryText,
+            tint = if (everyone) colors.primary else SecondaryText,
             modifier = Modifier.size(18.dp),
         )
     }

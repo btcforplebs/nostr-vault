@@ -71,6 +71,7 @@ import androidx.media3.common.VideoSize
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import coil.compose.AsyncImage
+import com.nostrvault.data.model.ClassicVine
 import com.nostrvault.data.model.FeedNote
 import com.nostrvault.data.model.FeedProfile
 import com.nostrvault.data.model.Reel
@@ -129,6 +130,8 @@ internal fun ReelsFeed(
     val followSetIsEmpty by viewModel.reelsFollowSetIsEmpty.collectAsState()
     val scope by viewModel.reelsScope.collectAsState()
     val isMuted by viewModel.reelsMuted.collectAsState()
+    val classic by viewModel.reelsClassic.collectAsState()
+    val classicSearch by viewModel.reelsClassicSearch.collectAsState()
     val isLoadingContacts by viewModel.isLoadingContacts.collectAsState()
     val followedPubkeys by viewModel.followedPubkeys.collectAsState()
     val likedIds by viewModel.likedEventIds.collectAsState()
@@ -173,6 +176,8 @@ internal fun ReelsFeed(
                 CircularProgressIndicator(color = Color.White)
             } else {
                 ReelsEmptyState(
+                    classic = classic,
+                    classicSearch = classicSearch,
                     followSetIsEmpty = followSetIsEmpty,
                     loadFailed = loadFailed,
                     scope = scope,
@@ -241,6 +246,16 @@ internal fun ReelsFeed(
                         .size(20.dp),
                 )
             }
+        }
+
+        if (classic && (ReelsClassicSearchUi.open || classicSearch.isNotEmpty())) {
+            ReelsClassicSearchBar(
+                activeQuery = classicSearch,
+                onSearch = viewModel::searchClassicReels,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = topInset + 6.dp),
+            )
         }
     }
 }
@@ -360,7 +375,8 @@ private fun ReelPage(
         showHeart = false
     }
 
-    val authorName = profile?.bestName ?: (reel.note.pubkey.take(8) + "…")
+    // An archived Vine's key is the importer's, not the person's: use the Vine name.
+    val authorName = reel.classic?.author ?: profile?.bestName ?: (reel.note.pubkey.take(8) + "…")
     // The gesture detector below is installed once; these keep it reading the
     // page's current values rather than the ones from its first composition.
     val currentIsLiked by rememberUpdatedState(isLiked)
@@ -577,9 +593,20 @@ private fun ReelDetails(
                 modifier = Modifier.weight(1f, fill = false),
             )
             Text(
-                text = "· " + formatTimestamp(reel.createdAt),
+                // A Vine's date is its 2013-17 original: the year says it best.
+                text = "· " + (reel.classic?.year?.toString() ?: formatTimestamp(reel.createdAt)),
                 color = Color.White.copy(alpha = 0.75f),
                 fontSize = 13.sp,
+                maxLines = 1,
+            )
+        }
+
+        reel.classic?.loops?.let { loops ->
+            Text(
+                text = ClassicVine.loopsLabel(loops),
+                color = Color.White.copy(alpha = 0.85f),
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
             )
         }
@@ -595,7 +622,8 @@ private fun ReelDetails(
             )
         }
 
-        if (reel.caption.isNotEmpty()) {
+        // An archived Vine's text repeats its title plus "Original stats", shown above.
+        if (reel.caption.isNotEmpty() && reel.classic == null) {
             val caption = remember(reel.caption, profiles) { NostrMentions.toPlainText(reel.caption, profiles) }
             Text(
                 text = caption,
@@ -673,6 +701,8 @@ private fun RailPostButton(onClick: () -> Unit) {
 
 @Composable
 private fun ReelsEmptyState(
+    classic: Boolean,
+    classicSearch: String,
     followSetIsEmpty: Boolean,
     loadFailed: Boolean,
     scope: ReelsScope,
@@ -682,18 +712,24 @@ private fun ReelsEmptyState(
 ) {
     val following = scope == ReelsScope.FOLLOWING
     val title = when {
+        classic && loadFailed -> "Could not reach diVine's relay"
+        classic && classicSearch.isNotEmpty() -> "No classic vines match \u201c$classicSearch\u201d"
+        classic -> "No classic vines found"
         followSetIsEmpty -> "You aren't following anyone yet"
         loadFailed -> "Could not reach any relay"
         following -> "No videos from your follows"
         else -> "No videos found"
     }
     val message = when {
+        classic && loadFailed -> "Classic vines come from relay.divine.video, so this needs a connection."
+        classic && classicSearch.isNotEmpty() -> "Try other words, or clear the search to see them all."
+        classic -> "The Vine archive didn't answer. Try again in a moment."
         followSetIsEmpty -> "Switch to Global to see everyone's videos."
         loadFailed -> "diVines come from relays, so this one needs a connection."
         following -> "Nobody you follow has posted a diVine video recently."
         else -> "No diVine videos came back from the relays."
     }
-    val offerGlobal = followSetIsEmpty || (following && !loadFailed)
+    val offerGlobal = !classic && (followSetIsEmpty || (following && !loadFailed))
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -708,7 +744,7 @@ private fun ReelsEmptyState(
         )
         Text(title, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
         Text(message, color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp, textAlign = TextAlign.Center)
-        if (onPost != null) {
+        if (onPost != null && !classic) {
             Button(
                 onClick = onPost,
                 colors = ButtonDefaults.buttonColors(containerColor = LocalNostrVaultColors.current.primary),
