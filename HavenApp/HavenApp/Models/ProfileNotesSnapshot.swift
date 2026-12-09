@@ -32,22 +32,33 @@ enum ProfileNotesSnapshot {
         return Set(snapshot.filter { $0.createdAt < oldestFetched && !fetchedIds.contains($0.id) }.map(\.id))
     }
 
-    /// One file per profile under `directory`, with the last few in memory.
-    /// Main thread for reads (small files, read once per open); writes go
-    /// to a background queue.
-    final class Store {
-        static let shared = Store(directory: Store.defaultDirectory)
+    /// Profile files kept on disk per account; the least recently saved
+    /// or opened go first.
+    static let diskLimit = 100
 
-        private let directory: URL?
+    /// One file per profile in a folder per account (`root/<account>/`),
+    /// at most `diskLimit` of them, with the last few in memory. Main
+    /// thread for reads (small files, read once per open); writes, trims
+    /// and file dates go to a background queue.
+    final class Store {
+        private let root: URL?
+        private let account: () -> String?
+        private let diskLimit: Int
         private var memory: [String: [FeedNote]] = [:]
         private var order: [String] = []
+        private var memoryAccount: String?
+        private var removedLegacyFiles = false
         private let writeQueue = DispatchQueue(label: "ProfileNotesSnapshot.write", qos: .utility)
 
-        init(directory: URL?) {
-            self.directory = directory
+        /// `account` names the signed-in account (64 hex); with none, or
+        /// anything else, nothing is read or written.
+        init(root: URL?, account: @escaping () -> String?, diskLimit: Int = ProfileNotesSnapshot.diskLimit) {
+            self.root = root
+            self.account = account
+            self.diskLimit = diskLimit
         }
 
-        static var defaultDirectory: URL? {
+        static var defaultRoot: URL? {
             guard let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else { return nil }
             // Inside the app's own Caches folder, which AppDataWipe empties
             // on the Mac outside the sandbox too.
@@ -56,25 +67,35 @@ enum ProfileNotesSnapshot {
         }
 
         func notes(for pubkey: String) -> [FeedNote] {
+            guard let me = currentAccount() else { return [] }
             if let hit = memory[pubkey] {
                 touch(pubkey)
                 return hit
             }
-            guard let file = file(for: pubkey), let data = try? Data(contentsOf: file),
+            guard let file = file(for: pubkey, account: me), let data = try? Data(contentsOf: file),
                   let notes = try? JSONDecoder().decode([FeedNote].self, from: data) else { return [] }
             remember(pubkey, notes)
+            // Opening counts as use, so a profile read often is not trimmed.
+            writeQueue.async { try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: file.path) }
             return notes
         }
 
         func save(_ notes: [FeedNote], for pubkey: String) {
+            guard let me = currentAccount() else { return }
             let kept = ProfileNotesSnapshot.trimmed(notes, owner: pubkey)
             guard !kept.isEmpty, memory[pubkey]?.map(\.id) != kept.map(\.id) else { return }
             remember(pubkey, kept)
-            guard let file = file(for: pubkey), let directory else { return }
+            guard let root, let file = file(for: pubkey, account: me) else { return }
+            let folder = file.deletingLastPathComponent()
+            let removeLegacy = !removedLegacyFiles
+            removedLegacyFiles = true
+            let limit = diskLimit
             writeQueue.async {
+                if removeLegacy { Self.removeLegacyFiles(in: root) }
                 guard let data = try? JSONEncoder().encode(kept) else { return }
-                try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
                 try? data.write(to: file, options: .atomic)
+                Self.trim(folder, keeping: limit)
             }
         }
 
@@ -87,10 +108,48 @@ enum ProfileNotesSnapshot {
             order.removeAll()
         }
 
-        private func file(for pubkey: String) -> URL? {
+        /// Before 3.3.4 (105) every account shared one folder: the files
+        /// sitting straight in `root` are from then. Folders are accounts.
+        static func removeLegacyFiles(in root: URL) {
+            let fm = FileManager.default
+            guard let items = try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: nil) else { return }
+            for item in items where item.pathExtension == "json" { try? fm.removeItem(at: item) }
+        }
+
+        /// Keeps the `limit` most recently used files in `folder`.
+        static func trim(_ folder: URL, keeping limit: Int) {
+            let fm = FileManager.default
+            guard let files = try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey]),
+                  files.count > limit else { return }
+            func used(_ url: URL) -> Date {
+                (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+            }
+            let oldestFirst = files.map { ($0, used($0)) }
+                .sorted { $0.1 != $1.1 ? $0.1 < $1.1 : $0.0.lastPathComponent < $1.0.lastPathComponent }
+            for (file, _) in oldestFirst.prefix(files.count - limit) { try? fm.removeItem(at: file) }
+        }
+
+        /// The signed-in account, lowercased; switching drops the memory
+        /// of the account before.
+        private func currentAccount() -> String? {
+            guard let raw = account(), Self.isPubkey(raw) else { return nil }
+            let me = raw.lowercased()
+            if me != memoryAccount {
+                dropMemory()
+                memoryAccount = me
+            }
+            return me
+        }
+
+        private static func isPubkey(_ value: String) -> Bool {
+            value.count == 64 && value.allSatisfy(\.isHexDigit)
+        }
+
+        private func file(for pubkey: String, account: String) -> URL? {
             // A pubkey is 64 hex characters; anything else is no file name.
-            guard pubkey.count == 64, pubkey.allSatisfy(\.isHexDigit) else { return nil }
-            return directory?.appendingPathComponent("\(pubkey.lowercased()).json")
+            guard Self.isPubkey(pubkey) else { return nil }
+            return root?.appendingPathComponent(account, isDirectory: true)
+                .appendingPathComponent("\(pubkey.lowercased()).json")
         }
 
         private func remember(_ pubkey: String, _ notes: [FeedNote]) {
