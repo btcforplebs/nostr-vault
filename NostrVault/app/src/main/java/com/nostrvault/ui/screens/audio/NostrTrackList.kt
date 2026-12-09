@@ -108,7 +108,7 @@ fun NostrTrackRow(
             }
         }
         track.duration?.let { secs ->
-            Text("%d:%02d".format(secs / 60, secs % 60), color = SecondaryText, fontSize = 12.sp)
+            Text(com.nostrvault.ui.components.VideoPlayerControls.clock(secs * 1000L), color = SecondaryText, fontSize = 12.sp)
         }
         Spacer(Modifier.width(6.dp))
         NostrTrackZapButton(track, artist)

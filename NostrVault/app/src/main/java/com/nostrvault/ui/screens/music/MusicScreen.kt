@@ -59,7 +59,8 @@ data class MusicActions(
     val blockedPubkeys: StateFlow<Set<String>> = MutableStateFlow(emptySet()),
 )
 
-fun formatTime(sec: Long): String = "%d:%02d".format(sec / 60, sec % 60)
+/** "3:05", "1:10:00": the player clock shared with video. */
+fun formatTime(sec: Long): String = com.nostrvault.ui.components.VideoPlayerControls.clock(sec * 1000)
 
 /**
  * The Music feed: Wavlake's trending tracks, and search across songs, albums
