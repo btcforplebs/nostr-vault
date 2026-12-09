@@ -35,6 +35,10 @@ import { notifIntents, notifAnswer, NOTIF_TOPIC } from "./reader-notifications.j
 import { ReaderNotifSource } from "./ReaderNotifSource.jsx"
 import { vaultIntents, vaultAnswer, VAULT_TOPIC } from "./reader-vault.js"
 import { ReaderVaultSource } from "./ReaderVaultSource.jsx"
+import { relaysIntents, composeRelaysFor, RELAYS_TOPIC } from "./reader-relays.js"
+import { RelayPicker } from "../components/RelayPicker.jsx"
+import { loadRelaysFeed, setComposeRelays, composeHrefFor, composeRelaysNow } from "../net/relays-feed.js"
+import { fetchStrangerFeed } from "../net/feeds.js"
 import { verb as vaultVerb } from "../screens/VaultScreen.jsx"
 import { lineHref } from "../net/notify-watch.js"
 import { formatSats } from "../net/notifications.js"
@@ -81,6 +85,12 @@ export function ReaderPane({ ctx, open = null, hidden = false, beside = null, op
   // The Vault's list pages (plan step 8a): the latest from ReaderVaultSource and its controls.
   const vaultPipe = useMemo(() => ({ last: null, ctl: null, tell: () => {}, put(v) { this.last = v; this.tell() } }), [])
   const notifPipe = useMemo(() => ({ list: null, tell: () => {}, put(l) { this.list = l; this.tell() } }), [])
+  // The Relays feed (reader-relays.js): the picker's sheet, and whether the Reader shows that feed. A new post then
+  // goes only to its relays, while the Feed is the page on screen (the phone layout's FeedScreen does the same).
+  const [picking, setPicking] = useState(false)
+  const relaysPipe = useMemo(() => ({ shown: false, tell: () => {} }), [])
+  const syncRelays = () => setComposeRelays(composeRelaysFor({ shown: relaysPipe.shown, hash: location.hash, selected: loadRelaysFeed(ctx.session.pubkey).selected }))
+  useEffect(() => { addEventListener("hashchange", syncRelays); return () => { removeEventListener("hashchange", syncRelays); setComposeRelays(null) } }, [ctx.session.pubkey])
   const live = useRef(null) // { bus, me, reader }
   // Your web, for your own profile card's Following and Followers: only people inside it count, as on the profile
   // page (#2701, Logen 2026-11-27). Read through a ref by the card's intent handler, set up once below.
@@ -127,7 +137,7 @@ export function ReaderPane({ ctx, open = null, hidden = false, beside = null, op
     const watched = new Set() // the notes whose Like and zaps the Reader asked about (napplet:note/stats)
     const wire = readerIntents({
       bus, openCompose,
-      fullCompose: fullCompose ? (mode, ev) => { if (ev) composeFull(mode, ev); else location.hash = "#/compose" } : null,
+      fullCompose: fullCompose ? (mode, ev) => { if (ev) composeFull(mode, ev); else location.hash = composeHrefFor("note", composeRelaysNow()) } : null,
       onComposeDone: () => live.current?.closeCompose(),
       onComposeWaiting: () => setComposeAside(true),
       onComposeUndone: () => setComposeAside(false),
@@ -191,6 +201,12 @@ export function ReaderPane({ ctx, open = null, hidden = false, beside = null, op
       bus, openHash: to => { location.hash = to }, openDashboard,
       pipe: { get ctl() { return vaultPipe.ctl }, answer: () => (vaultPipe.last ? vaultAnswer(vaultPipe.last, { profileOf: getProfile, npubOf: npubEncode, verbOf: vaultVerb, whoOf: whoText, hrefOf: lineHref, formatSats, now: Math.floor(Date.now() / 1000) }) : null) },
     })
+    relaysPipe.tell = () => bus.emit(wire.me, RELAYS_TOPIC, {})
+    const offRelays = relaysIntents({
+      bus, fetch: fetchStrangerFeed, selected: () => loadRelaysFeed(liveCtx.session.pubkey).selected,
+      trust: () => globalTrust(liveCtx.session.pubkey, [...(liveCtx.account.follows ?? [])]), blocked: () => getBlocks().blocked,
+      openPicker: () => setPicking(true), setShown: on => { relaysPipe.shown = on; syncRelays() },
+    })
     const offMine = mineIntents({
       bus,
       profile: async () => {
@@ -238,7 +254,7 @@ export function ReaderPane({ ctx, open = null, hidden = false, beside = null, op
         if (openIdRef.current) bus.emit(wire.me, OPEN_TOPIC, { id: openIdRef.current })
       } catch (e) { if (!gone) setNote(`The Reader couldn't open: ${e?.message ?? e}`) }
     })()
-    return () => { removeEventListener(READER_CMD_EVENT, rowCmd); removeEventListener(NOTE_SENT_EVENT, sentNote); gone = true; offStats.forEach(f => f()); offMine(); offBookmarks(); offNotif(); notifPipe.tell = () => {}; offVault(); vaultPipe.tell = () => {}; wire.close(); live.current?.reader?.offs.forEach(f => f()); reader?.close(); compose?.close(); live.current = null }
+    return () => { removeEventListener(READER_CMD_EVENT, rowCmd); removeEventListener(NOTE_SENT_EVENT, sentNote); gone = true; offStats.forEach(f => f()); offMine(); offBookmarks(); offNotif(); notifPipe.tell = () => {}; offVault(); vaultPipe.tell = () => {}; offRelays(); relaysPipe.tell = () => {}; relaysPipe.shown = false; wire.close(); live.current?.reader?.offs.forEach(f => f()); reader?.close(); compose?.close(); live.current = null }
   }, [ctx.session.pubkey, ctx.vault, ctx.signer, grants])
 
   // The note open beside the list, marked in it (nv.note.open); "" when the side pane closes.
@@ -271,6 +287,7 @@ export function ReaderPane({ ctx, open = null, hidden = false, beside = null, op
       {sheet?.kind === "media" && <MediaLightbox items={sheet.items} author={sheet.author} start={sheet.start} onClose={() => setSheet(null)} />}
       {notifications && <ReaderNotifSource ctx={ctx} pipe={notifPipe} />}
       {vault && <ReaderVaultSource ctx={ctx} mode={vault === true ? null : vault} pipe={vaultPipe} />}
+      {picking && <RelayPicker account={ctx.account} me={ctx.session.pubkey} onClose={() => setPicking(false)} onDone={() => { setPicking(false); syncRelays(); relaysPipe.tell() }} />}
       {sheet?.kind === "live" && <LiveSheet ctx={ctx} stream={sheet.stream} onClose={() => setSheet(null)} />}
       {composing && <ComposeSheet aside={composeAside} onClose={() => live.current?.closeCompose()} onMount={el => live.current?.mountCompose(el)} />}
     </main>

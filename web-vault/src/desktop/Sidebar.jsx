@@ -11,6 +11,8 @@ import { Avatar } from "../components/Avatar.jsx"
 import { useProfile } from "../components/useProfile.js"
 import { READ_ONLY_SHORT } from "../signer/readonly.js"
 import { badgeCount, useMessagesUnread } from "../components/useUnreadTotal.js"
+import { useComposeRelays } from "../components/use-compose-relays.js"
+import { composeHrefFor } from "../net/relays-feed.js"
 import { useVaultUnread } from "../components/useVaultUnread.js"
 import { learn } from "../shell.js"
 import { resetBrowser } from "../screens/SettingsScreen.jsx"
@@ -50,12 +52,13 @@ export function Sidebar({ ctx, side, rail }) {
   useEffect(() => {
     if (people) fetchProfiles(ctx.vault, people.split(","), uniq([...ctx.account.relays.read, ...DEFAULT_RELAYS, ...PROFILE_RELAYS])).catch(() => {})
   }, [people])
+  const composeHref = composeHrefFor("note", useComposeRelays()) // on the Reader's Relays feed: a post to its relays only
   return (
     <nav class="desk-side" aria-label="Sections">
       <AccountButton ctx={ctx} rail={rail} />
       {readOnly
         ? <span class="side-row side-post off" aria-disabled="true" title={`New Post. ${READ_ONLY_SHORT}`}><Icon d={ICON.post} /><span class="side-label">New Post</span></span>
-        : <a class="side-row side-post" href="#/compose" title={rail ? "New Post (n)" : "n"} aria-label={rail ? "New Post" : undefined}><Icon d={ICON.post} /><span class="side-label">New Post</span></a>}
+        : <a class="side-row side-post" href={composeHref} title={rail ? "New Post (n)" : "n"} aria-label={rail ? "New Post" : undefined}><Icon d={ICON.post} /><span class="side-label">New Post</span></a>}
       <hr />
       {pins.filter(webHasFeedPin).map(p => <PinRow key={pinKey(p)} pin={p} on={p.type === "section" && side === p.id}
         badge={p.type === "section" ? (p.id === "messages" ? unread : p.id === "vault" ? vaultNew : 0) : 0} />)}

@@ -12,6 +12,7 @@ import { FeedScreen } from "../screens/FeedScreen.jsx"
 import { SettingsScreen } from "../screens/SettingsScreen.jsx"
 // Every other screen comes as its own chunk, when it is first shown (screens/lazy.jsx), the same wrappers the phone
 // layout uses: the boot bundle carries the desktop layout and the Feed, not Compose's editors or the Vault's gallery.
+import { composeHrefFor, composeRelaysNow } from "../net/relays-feed.js"
 import { ComposeScreen, ProfileScreen, PersonScreen, NotificationsScreen, ThreadScreen, MessagesScreen, ConversationScreen, GroupChatScreen, VaultScreen, AccountsScreen, WalletScreen, WotScreen, BookmarksScreen, EmojiScreen, SongPublishScreen, PodcastShowScreen, PodcastEpisodeScreen, ReaderPane, WotPane, MessagesPane, SettingsPane } from "../screens/lazy-screens.js"
 import { drawsHere as settingsInNapplet } from "../napplet/settings-answer.js"
 import { nappletsOn } from "../napplet/flag.js"
@@ -318,7 +319,7 @@ function useShortcuts(o) {
         }
         case "search": location.hash = WOT_FIND_HASH; return // the WoT page's global search (Search left, Logen 12-02)
         case "go": location.hash = `#/${c.arg}`; return
-        case "compose": if (s.ctx.signer?.readOnly) return false; location.hash = "#/compose"; return
+        case "compose": if (s.ctx.signer?.readOnly) return false; location.hash = composeHrefFor("note", composeRelaysNow()); return // the Relays feed's relays while it shows
         case "reply": {
           const box = document.querySelector(".desk-reply textarea")
           if (box && !selected()) return box.focus()
