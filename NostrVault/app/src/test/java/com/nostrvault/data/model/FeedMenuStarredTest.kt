@@ -24,7 +24,7 @@ class FeedMenuStarredTest {
     @Test
     fun catchUpAndTheRestAreUnderMore() {
         val shown = modes(FeedMenuSettings.Stored())
-        for (mode in listOf(FeedMode.CATCH_UP, FeedMode.GLOBAL, FeedMode.HASHTAGS, FeedMode.UNDERRATED, FeedMode.ARTICLES, FeedMode.RECIPES, FeedMode.MARKETPLACE, FeedMode.POLLS, FeedMode.MUSIC)) {
+        for (mode in listOf(FeedMode.CATCH_UP, FeedMode.BY_PERSON, FeedMode.RELAYS, FeedMode.GLOBAL, FeedMode.HASHTAGS, FeedMode.UNDERRATED, FeedMode.ARTICLES, FeedMode.RECIPES, FeedMode.MARKETPLACE, FeedMode.POLLS, FeedMode.MUSIC)) {
             assertEquals("$mode should be under More feeds", false, mode in shown)
         }
         // Every feed is still in the full list.
@@ -36,7 +36,7 @@ class FeedMenuStarredTest {
         // The old editor: everything shown except Global, Hashtags and Popular.
         val stored = FeedMenuSettings.Stored(hidden = "GLOBAL,HASHTAGS,POPULAR")
         assertEquals(
-            listOf(FeedMode.FOLLOWING, FeedMode.DISCOVERY, FeedMode.CATCH_UP, FeedMode.UNDERRATED, FeedMode.MEDIA, FeedMode.REELS),
+            listOf(FeedMode.FOLLOWING, FeedMode.BY_PERSON, FeedMode.DISCOVERY, FeedMode.CATCH_UP, FeedMode.UNDERRATED, FeedMode.MEDIA),
             modes(stored),
         )
     }
@@ -45,7 +45,8 @@ class FeedMenuStarredTest {
     fun aReaderWhoReorderedKeepsTheirFirstSix() {
         val stored = FeedMenuSettings.Stored(order = "MUSIC,LIVE,FOLLOWING,RECIPES")
         assertEquals(
-            listOf(FeedMode.MUSIC, FeedMode.LIVE, FeedMode.FOLLOWING, FeedMode.DISCOVERY, FeedMode.GLOBAL, FeedMode.HASHTAGS),
+            // Polls is new to this saved order: it slots in after Live, its default neighbour.
+            listOf(FeedMode.MUSIC, FeedMode.LIVE, FeedMode.POLLS, FeedMode.FOLLOWING, FeedMode.BY_PERSON, FeedMode.DISCOVERY),
             modes(stored),
         )
     }
