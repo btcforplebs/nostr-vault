@@ -28,6 +28,13 @@ object MediaDim {
         turned(bounds.outWidth, bounds.outHeight, ExifInterface(file).rotationDegrees)
     }.getOrNull()
 
+    /** A photo's size from its bytes after its EXIF turn, or null when it can't be read. */
+    fun ofPhoto(bytes: ByteArray): Pair<Int, Int>? = runCatching {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        turned(bounds.outWidth, bounds.outHeight, ExifInterface(bytes.inputStream()).rotationDegrees)
+    }.getOrNull()
+
     /** A video's size after its rotation, or null when it can't be read. */
     fun ofVideo(file: File): Pair<Int, Int>? = runCatching {
         val r = MediaMetadataRetriever()
