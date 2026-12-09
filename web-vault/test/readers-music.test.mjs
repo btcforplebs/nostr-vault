@@ -80,6 +80,8 @@ test("fetching: the right URLs, an artist page remembers the key it names", asyn
 test("clock and counts", () => {
   assert.equal(wl.clock(187), "3:07")
   assert.equal(wl.clock(null), "")
+  // h:mm:ss from an hour up, like the video clock (Logen: 70:00 must read 1:10:00).
+  assert.equal(wl.clock(3599), "59:59"); assert.equal(wl.clock(3600), "1:00:00"); assert.equal(wl.clock(4200), "1:10:00")
   assert.equal(wl.songs(1), "1 song")
 })
 
