@@ -1,13 +1,18 @@
 // The diVines feed (the iPhone's ReelsFeedService): short looping videos published as NIP-71 addressable short-video
 // events (kind 34236), one per page, newest first. Most live on diVine's own relay, so it is asked alongside the read
 // relays. Following asks for your follows' videos; Global for your web of trust's (everyone's while you follow nobody).
-// Strangers' videos live in memory only: nothing here is written to Haven.
+// Classic asks only diVine's relay for the Vine archive (the 2013-17 vines diVine re-published, `platform` vine) and can
+// search it (NIP-50). Strangers' videos live in memory only: nothing here is written to Haven.
 import { pool, uniq } from "../net/pool.js"
 import { globalTrust, trustedFilters } from "./trust.js"
 
 export const REEL_KIND = 34236
 export const DIVINE_RELAY = "wss://relay.divine.video"
-export const REEL_SCOPES = [{ id: "following", label: "Following" }, { id: "global", label: "Global" }]
+export const REEL_SCOPES = [{ id: "following", label: "Following" }, { id: "global", label: "Global" }, { id: "classic", label: "Classic" }]
+/** Classic vines keep their original 2013-17 date. Vine stopped taking posts on 2017-01-17, so pages start the day after
+ *  (2017-01-18 00:00 UTC): later-dated archive entries are phone uploads (3GPP) no browser plays. diVine's relay never
+ *  answers a `#l` filter and ignores `#platform`, so the archive is told apart on our side. */
+export const CLASSIC_UNTIL = 1484697600
 export const PAGE = 100
 /** Pages in a row that brought no playable video before Older stops asking (ReelsFeedService.reachedEnd). */
 export const EMPTY_PAGES_MAX = 4
@@ -73,8 +78,40 @@ export function parseReel(ev) {
   return {
     id: ev.id, pubkey: ev.pubkey, createdAt: ev.created_at, address: `${REEL_KIND}:${ev.pubkey}:${tag("d") ?? ""}`,
     video: pick.url, mime: pick.mime, poster: isHttp(poster) ? poster : null, aspect: aspectOf(pick.entry?.dim),
-    title: title || null, caption: String(ev.content ?? "").replace(pick.url, "").trim(), event: ev,
+    title: title || null, caption: String(ev.content ?? "").replace(pick.url, "").trim(), event: ev, vine: vineOf(tags, ev.created_at),
   }
+}
+
+/** A classic vine: tagged `platform` vine or labelled `vine-archive` by diVine's importer. */
+export const isClassicVine = tags => Array.isArray(tags) && tags.some(t => (t[0] === "platform" && t[1] === "vine") || (t[0] === "l" && t[1] === "vine-archive"))
+
+/** What a classic vine adds: its Vine author's name, original loops, the year it was posted, its vine.co link; else null. */
+export function vineOf(tags, createdAt) {
+  if (!isClassicVine(tags)) return null
+  const tag = n => tags.find(t => t[0] === n && t.length >= 2)?.[1]
+  const loops = Number.parseInt(tag("loops") ?? "", 10)
+  const link = tag("r")
+  return {
+    author: tag("author")?.trim() || null, loops: Number.isFinite(loops) && loops >= 0 ? loops : null,
+    year: Number.isFinite(createdAt) ? new Date(createdAt * 1000).getUTCFullYear() : null,
+    link: /^https:\/\/(www\.)?vine\.co\//i.test(link ?? "") ? link : null,
+  }
+}
+
+/** "13004" -> "13K loops" (one loop, no loops). */
+export function loopsText(loops, locale = undefined) {
+  if (!Number.isFinite(loops)) return null
+  const n = new Intl.NumberFormat(locale, { notation: "compact", maximumFractionDigits: 1 }).format(loops)
+  return `${n} ${loops === 1 ? "loop" : "loops"}`
+}
+
+/** A vine's caption without the importer's "Original stats: N loops - N likes" and without the title it starts with
+ *  (the importer repeats it), or "" when nothing else is left. */
+export function vineCaption(reel) {
+  let c = String(reel.caption ?? "").replace(/Original stats:\s*[\d,]+\s+loops?\s*-\s*[\d,]+\s+likes?/gi, " ").replace(/\s+/g, " ").trim()
+  const t = String(reel.title ?? "").replace(/\s+/g, " ").trim()
+  if (t && c.startsWith(t)) c = c.slice(t.length).trim()
+  return c
 }
 
 export const newestFirst = (a, b) => b.createdAt - a.createdAt || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0)
@@ -85,13 +122,13 @@ export const newestFirst = (a, b) => b.createdAt - a.createdAt || (a.id < b.id ?
  * The same video twice is one reel. Blocked people and, with `trust`, anyone outside it are left out. Arrivals are
  * sorted newest first and added after what is shown, so the video under the viewer's thumb never jumps.
  */
-export function mergeReels(shown, events, { blocked = new Set(), trust = null } = {}) {
+export function mergeReels(shown, events, { blocked = new Set(), trust = null, classic = false } = {}) {
   const byAddress = new Map(shown.map(r => [r.address, r]))
   const ids = new Set(shown.map(r => r.id)), videos = new Set(shown.map(r => r.video))
   const fresh = new Map()
   for (const ev of events) {
     const r = parseReel(ev)
-    if (!r || ids.has(r.id) || blocked.has(r.pubkey) || (trust && !trust.has(r.pubkey))) continue
+    if (!r || ids.has(r.id) || blocked.has(r.pubkey) || (trust && !trust.has(r.pubkey)) || (classic && !r.vine)) continue
     const old = fresh.get(r.address) ?? byAddress.get(r.address)
     if (old) {
       if (old.createdAt >= r.createdAt || ids.has(old.id)) continue
@@ -103,8 +140,13 @@ export function mergeReels(shown, events, { blocked = new Set(), trust = null } 
   return [...shown, ...[...fresh.values()].sort(newestFirst)]
 }
 
-/** The filter for a page, or null for Following with no follows. */
-export function reelFilter(scope, follows, until = null) {
+/** The filter for a page, or null for Following with no follows. Classic starts before 2018 and, with a `search`,
+ *  asks diVine's relay for matches (NIP-50). */
+export function reelFilter(scope, follows, until = null, search = "") {
+  if (scope === "classic") {
+    const q = String(search ?? "").trim()
+    return { kinds: [REEL_KIND], limit: PAGE, until: Math.min(until ?? CLASSIC_UNTIL, CLASSIC_UNTIL), ...(q ? { search: q } : {}) }
+  }
   const f = { kinds: [REEL_KIND], limit: PAGE, ...(until ? { until } : {}) }
   if (scope !== "following") return f
   return follows.length ? { ...f, authors: follows } : null
@@ -121,13 +163,14 @@ export function nextCursor(oldestByRelay) {
  * One page: each relay asked on its own, so each one's oldest event is known. -> { events, cursor, answered } where
  * `answered` is false when no relay answered at all (a network failure, not the end). `query(relays, filter)` for tests.
  */
-export async function fetchReelPage({ scope, me, follows, readRelays, until = null, trustOf,
+export async function fetchReelPage({ scope, me, follows, readRelays, until = null, search = "", trustOf,
   query = (r, f) => pool.querySync(r, f, { maxWait: 10000 }) }) {
-  const filter = reelFilter(scope, follows, until)
+  const filter = reelFilter(scope, follows, until, search)
   if (!filter) return { events: [], cursor: null, answered: true, noFollows: true, trust: null }
   const trust = scope === "global" ? await globalTrust(me, follows, trustOf) : null
   const filters = trust ? trustedFilters(filter, trust) : [filter]
-  const relays = reelRelays(readRelays)
+  // The archive lives on diVine's relay alone; other relays' old videos aren't classic vines.
+  const relays = scope === "classic" ? [DIVINE_RELAY] : reelRelays(readRelays)
   let answered = false
   const oldest = {}
   const pages = await Promise.all(relays.map(async r => {
@@ -142,9 +185,15 @@ export async function fetchReelPage({ scope, me, follows, readRelays, until = nu
 }
 
 /** The iPhone's empty diVines (ReelsFeedView.emptyTitle / emptyMessage), and which button it offers. */
-export function reelsEmpty({ scope, noFollows, failed }) {
+export function reelsEmpty({ scope, noFollows, failed, search = "" }) {
+  const q = String(search ?? "").trim()
+  if (scope === "classic" && !failed) return q
+    ? { title: "No classic vines found", detail: `No classic vines match “${q}”.`, action: "clear" }
+    : { title: "No classic vines found", detail: "No classic vines came back from diVine.", action: "retry" }
   if (noFollows) return { title: "You aren't following anyone yet", detail: "Switch to Global to see everyone's videos.", action: "global" }
-  if (failed) return { title: "Could not reach any relay", detail: "diVines come from relays, so this one needs a connection.", action: "retry" }
+  if (failed) return scope === "classic"
+    ? { title: "Could not reach diVine", detail: "Classic vines come from diVine's relay, so this one needs a connection.", action: "retry" }
+    : { title: "Could not reach any relay", detail: "diVines come from relays, so this one needs a connection.", action: "retry" }
   return scope === "following"
     ? { title: "No videos from your follows", detail: "Nobody you follow has posted a diVine video recently.", action: "global" }
     : { title: "No videos found", detail: "No diVine videos came back from the relays.", action: "retry" }
