@@ -150,13 +150,24 @@ extension SearchView {
                                        follows: feedService.followedPubkeys) { snapshot in
             // Ignore stale updates (user changed query).
             guard self.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines) == requestedQuery else { return }
+            // Sources report status every 150 ms; re-rank only when the
+            // results themselves changed.
+            let unchanged = self.globalSnapshot.map { Self.sameResults($0, snapshot) } ?? false
             self.globalSnapshot = snapshot
-            self.searchResults = self.filteredResults(from: snapshot, query: trimmedQuery)
+            if !unchanged {
+                self.searchResults = self.filteredResults(from: snapshot, query: trimmedQuery)
+            }
             self.openOutsideForTheOnlyExactMatch(query: requestedQuery)
             self.globalSources = snapshot.sources
             self.globalFinished = snapshot.isFinished
             self.isSearching = false
         }
+    }
+
+    /// Whether two streamed answers hold the same people and notes, so the
+    /// ranking (PeopleSearchRank, ~10-20 ms for a thousand people) can be skipped.
+    static func sameResults(_ a: GlobalSearchSnapshot, _ b: GlobalSearchSnapshot) -> Bool {
+        a.profiles == b.profiles && a.notes.map(\.id) == b.notes.map(\.id)
     }
 
     /// Re-applies the who/when filter to the answer already on hand. Nothing
