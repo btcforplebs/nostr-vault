@@ -105,8 +105,13 @@ extension FeedView {
             // Back on the Mac's Feed with rows from the last visit
             // (FeedScreenWatch.macWindow): those draw now, and what changed
             // while the page was gone (no observers ran) is resolved just after.
+            // Rows built for another account or feed are dropped first and
+            // built before the first frame, as a fresh view did.
+            if rowStore.builtFor != macRowsKey { rowStore.reset() }
             if rowDataCache.isEmpty { rebuildRowDataCache(immediate: true) } else { rebuildRowDataCache() }
-            if feedThreads.isEmpty { rebuildThreadsIfNeeded(immediate: true) } else { rebuildThreadsIfNeeded() }
+            // Each return re-sorts the threads by activity, as a fresh view
+            // did; while the page stays up their order holds.
+            if feedThreads.isEmpty { resortThreads(immediate: true) } else { resortThreads() }
             #else
             if rowDataCache.isEmpty { rebuildRowDataCache(immediate: true) }
             if feedThreads.isEmpty { rebuildThreadsIfNeeded(immediate: true) }

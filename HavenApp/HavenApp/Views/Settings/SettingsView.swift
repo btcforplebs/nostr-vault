@@ -320,6 +320,11 @@ struct SettingsView: View {
                             // The page has to lay out before it can scroll to a pane on it.
                             try? await Task.sleep(nanoseconds: 60_000_000)
                             withAnimation(Motion.control) { proxy.scrollTo(target, anchor: .top) }
+                            // The LazyVStack aims at estimated heights for panes it
+                            // hasn't built; once the scroll has built them, land
+                            // again on the real offset (Tron, #3391 review).
+                            try? await Task.sleep(nanoseconds: 200_000_000)
+                            proxy.scrollTo(target, anchor: .top)
                             macScrollTarget = nil
                         }
                     }

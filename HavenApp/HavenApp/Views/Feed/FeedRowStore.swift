@@ -38,6 +38,36 @@ final class FeedRowStore: ObservableObject {
     /// reply). May hold notes whose draft is gone; read it via `draftedNotes`.
     var draftNotes: [String: FeedNote] = [:]
 
+    #if os(macOS)
+    /// The account and feed these rows were built for, noted when the Mac
+    /// Feed page goes. The store outlives the page (FeedScreenWatch.macWindow),
+    /// and an account or feed switch made on another page reaches no Feed
+    /// handler: a return under a different pair starts from empty rather than
+    /// draw the old account's cards for a frame (Tron, #3391 review).
+    var builtFor: BuiltFor?
+    struct BuiltFor: Equatable {
+        let account: String
+        let mode: FeedMode
+    }
+
+    /// Drops every row, thread and pending rebuild, as a fresh store. Any
+    /// off-main grouping still running is never applied.
+    func reset() {
+        cacheRebuildWork?.cancel(); cacheRebuildWork = nil
+        threadRebuildWork?.cancel(); threadRebuildWork = nil
+        gapRegroupScheduled = false
+        threadGeneration &+= 1
+        threadFloor = threadGeneration &+ 1
+        rows = [:]
+        threads = []
+        popularRanks = [:]
+        frozenThreadKeys = [:]
+        drafts.removeAll()
+        draftNotes = [:]
+        builtFor = nil
+    }
+    #endif
+
     /// The notes of the drafts still held.
     var draftedNotes: [FeedNote] {
         draftNotes.values.filter { drafts.rows[$0.id] != nil }

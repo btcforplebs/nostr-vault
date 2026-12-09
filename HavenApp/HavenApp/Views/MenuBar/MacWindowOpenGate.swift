@@ -17,6 +17,11 @@ struct MacWindowOpenGate<Content: View>: View {
             if open { content() } else { Color.clear }
         }
         .background { WindowOpenReader(open: $open) }
+        // A closed window keeps no Feed rows in memory; the next visit to
+        // Feed builds them again (Tron, #3391 review).
+        .onChange(of: open) { _, isOpen in
+            if !isOpen { FeedScreenWatch.macWindow.rowStore.reset() }
+        }
     }
 }
 

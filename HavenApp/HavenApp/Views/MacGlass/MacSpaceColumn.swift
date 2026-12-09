@@ -259,12 +259,19 @@ struct WebCounts: Equatable {
     }
 
     /// Re-read after any input changes (the reach bar is in the config). `@Published` sends before it
-    /// stores, so hop to the main queue and read the stored values.
+    /// stores, so hop to the main queue and read the stored values. The contact-load flags and the
+    /// active account feed `followsKnownForAccountWeb`, which `feedTrustedPubkeys` reads: the 15 s
+    /// contact timeout flips one without touching follows (Tron, #3391 review).
     @MainActor static var changes: AnyPublisher<WebCounts, Never> {
         let feed = FeedService.shared
+        let config = ConfigService.shared
         return feed.$followedPubkeys.map { _ in () }
             .merge(with: feed.$wotPubkeys.map { _ in () },
-                   ConfigService.shared.$config.map { _ in () })
+                   config.$config.map { _ in () },
+                   feed.$hasAttemptedContactLoad.map { _ in () },
+                   feed.$isLoadingContacts.map { _ in () },
+                   feed.$contactListConfirmed.map { _ in () },
+                   config.$activeAccountHexPubkey.map { _ in () })
             .receive(on: DispatchQueue.main)
             .map { _ in MainActor.assumeIsolated { now() } }
             .removeDuplicates()

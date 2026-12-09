@@ -203,11 +203,19 @@ struct FeedView: View {
             rootContent
         }
         .onAppear { FeedActions.refreshEmoji(nostrService: nostrService) }
+        .onDisappear { rowStore.builtFor = macRowsKey }
         .onChange(of: configService.activeAccountHexPubkey) { _, _ in FeedActions.refreshEmoji(nostrService: nostrService) }
         .onReceive(feedService.$filteredNotes, perform: updatePopularRanks)
         .task(id: feedService.feedMode) { await feedService.refreshWhileOnScreen() }
         #endif
     }
+
+    #if os(macOS)
+    /// What the rows on screen are built for; see FeedRowStore.builtFor.
+    var macRowsKey: FeedRowStore.BuiltFor {
+        .init(account: configService.activeAccountHexPubkey, mode: feedService.feedMode)
+    }
+    #endif
 
     /// Width of the media grid itself, which sets how many tiles fit across.
     /// Zero until measured; the grid reads that as the phone count.
