@@ -72,12 +72,9 @@ extension MenuBarView {
                                                 (relayManager.isRunning && relayManager.isWotSyncing ? .orange :
                                                 (relayManager.isRunning ? Color(red: 0.2, green: 0.85, blue: 0.5) : .secondary))
                                             )
-                                            .scaleEffect(relayManager.isRunning && !relayManager.isBooting && statusPulse ? 1.08 : 1.0)
-                                            .animation(Motion.ambientPulse, value: statusPulse)
-                                            .onAppear { statusPulse = Motion.ambientPulse != nil }
-                                            .onChange(of: relayManager.isRunning) { _, running in
-                                                statusPulse = running && Motion.ambientPulse != nil
-                                            }
+                                            // No breathing loop (F5): an endless pulse here kept
+                                            // the window redrawing for as long as it was open (32% CPU,
+                                            // 11-28). The colour and the dot say the Vault is live.
 
                                         // Tiny status dot overlay
                                         Circle()
