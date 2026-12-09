@@ -66,3 +66,48 @@ export function voiceFaceShown(pk, { me = null, follows = [], trusted = null, bl
   if (!blocksLoaded || blocked?.has?.(pk)) return false
   return insideWeb(pk, trusted, { me, follows })
 }
+
+// ---- Who is talking, by name and face (Logen 1ec19747) ----
+// The mini bar and the room's header show up to 3 talkers' faces and "Alice is talking". Built on speakerPick: its face
+// leads, so the circle and the line agree; everyone else who talked stays listed for SPEAKER.holdMs after their last
+// word (LiveKit's flag drops on breaths). Apple twin: Models/Groups/GroupVoiceTalkers.swift (same rules, same cases).
+export const MAX_TALKER_FACES = 3
+
+/**
+ * Pure. Same inputs as speakerPick. `last`: the previous result, or null. -> { pick (speakerPick's result), heard:
+ * { pubkey: last ms heard }, order: [pubkey] (who started first), talkers: [pubkey] (lead first, then order), wakeIn:
+ * ms until this can change with nothing new arriving, or null }. You are never listed; anyone who left is dropped.
+ */
+export function talkersPick({ speakers = [], here = [], me = null, now = Date.now(), last = null } = {}) {
+  const pick = speakerPick({ speakers, here, me, now, last: last?.pick ?? null })
+  const inRoom = new Set(here)
+  const heard = { ...(last?.heard ?? {}) }
+  const order = [...(last?.order ?? [])]
+  for (const pk of speakers) {
+    if (!pk || pk === me || !inRoom.has(pk)) continue
+    heard[pk] = now
+    if (!order.includes(pk)) order.push(pk)
+  }
+  for (const pk of Object.keys(heard)) if (!inRoom.has(pk) || now - heard[pk] >= SPEAKER.holdMs) delete heard[pk]
+  const kept = order.filter(pk => pk in heard)
+  const lead = pick.shown
+  const talkers = lead ? [lead, ...kept.filter(pk => pk !== lead)] : kept
+  const waits = Object.values(heard).map(at => at + SPEAKER.holdMs - now)
+  if (pick.wakeIn != null) waits.push(pick.wakeIn)
+  return { pick, heard, order: kept, talkers, wakeIn: waits.length ? Math.max(0, Math.min(...waits)) : null }
+}
+
+/** The faces to draw: talkers whose own picture may be shown (`shows`, voiceFaceShown), at most MAX_TALKER_FACES. */
+export const talkerFaces = (talkers, shows) => talkers.filter(shows).slice(0, MAX_TALKER_FACES)
+
+/** "Alice is talking" / "Alice and Bob are talking" / "Alice, Bob and Dan are talking" / "Alice, Bob and 2 others are
+ *  talking"; `short` (the narrow mini bar): 3 or more read "Alice and 2 others are talking". null for nobody. */
+export function talkingLine(names, { short = false } = {}) {
+  const n = names.length
+  if (!n) return null
+  if (short && n >= 3) return `${names[0]} and ${n - 1} others are talking`
+  if (n === 1) return `${names[0]} is talking`
+  if (n === 2) return `${names[0]} and ${names[1]} are talking`
+  if (n === 3) return `${names[0]}, ${names[1]} and ${names[2]} are talking`
+  return `${names[0]}, ${names[1]} and ${n - 2} others are talking`
+}

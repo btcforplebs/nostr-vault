@@ -144,6 +144,66 @@ test("whose picture the room may draw: you and your web; strangers, blocked peop
 test("the bar draws the pick through the gate, and wakes only when a hold or dwell ends", () => {
   const bar = readFileSync(new URL("../src/components/GroupVoiceMiniBar.jsx", import.meta.url), "utf8")
   assert.match(bar, /const face = pick\.shown && voiceFaceShown\(pick\.shown, trust\) \? getProfile\(pick\.shown\) : null/)
-  assert.match(bar, /if \(!pick\?\.wakeIn\) return/)
+  const hook = readFileSync(new URL("../src/components/VoiceTalkers.jsx", import.meta.url), "utf8")
+  assert.match(hook, /if \(t\?\.wakeIn == null\) return/, "the talkers hook wakes only when a hold or dwell ends")
   assert.doesNotMatch(bar, /group-voice-mini-dot/, "the dot is now the circle")
 })
+
+// ---- Who is talking, by name and face (Logen 1ec19747); Apple GroupVoiceTalkersTests has the same cases ----
+import { talkersPick, talkerFaces, talkingLine, MAX_TALKER_FACES } from "../src/net/voice-minimise.js"
+{
+  const A = "a".repeat(64), B = "b".repeat(64), D = "e1".repeat(32), S = "f".repeat(64)
+  const room = [me, A, B, D, S]
+  const run = steps => { let last = null; return steps.map(([now, speakers, here = room]) => (last = talkersPick({ speakers, here, me, now, last }))) }
+  const names = { [A]: "Alice", [B]: "Bob", [D]: "Dan", [S]: "Eve" }
+  const line = (t, o) => talkingLine(t.talkers.map(pk => names[pk]), o)
+  const shows = pk => pk !== S
+
+  test("talkers: nobody says nothing; you are never named", () => {
+    const [t] = run([[0, []]])
+    assert.deepEqual(t.talkers, []); assert.equal(line(t), null); assert.equal(t.wakeIn, null)
+    assert.deepEqual(run([[0, [me, A]]])[0].talkers, [A])
+    assert.equal(line(run([[0, [me]]])[0]), null)
+  })
+
+  test("talkers: the lead is the circle's pick (sticky), then who started first", () => {
+    const [, t] = run([[0, [A]], [500, [B, A]]])
+    assert.equal(t.pick.shown, A); assert.deepEqual(t.talkers, [A, B])
+    assert.equal(line(t), "Alice and Bob are talking")
+  })
+
+  test("talkers: breaths don't flicker; quiet for the whole hold drops them", () => {
+    const ts = run([[0, [A, B]], [400, [A]], [1900, [A]], [SPEAKER.holdMs, [A]]])
+    assert.deepEqual(ts[1].talkers, [A, B]); assert.deepEqual(ts[2].talkers, [A, B]); assert.deepEqual(ts[3].talkers, [A])
+    assert.equal(ts[1].wakeIn, SPEAKER.holdMs - 400, "wakes when Bob's hold ends")
+  })
+
+  test("talkers: order stays while taking turns; leaving drops at once", () => {
+    const ts = run([[0, [A]], [200, [B]], [400, [D, B]], [600, [D]]])
+    assert.deepEqual(ts[3].talkers, [A, B, D]); assert.equal(line(ts[3]), "Alice, Bob and Dan are talking")
+    assert.deepEqual(run([[0, [A, B]], [300, [A], [me, A]]])[1].talkers, [A])
+  })
+
+  test("talkers: lines for 1, 2, 3, 4+ and the short bar form", () => {
+    assert.equal(talkingLine(["Alice"]), "Alice is talking")
+    assert.equal(talkingLine(["Alice", "Bob", "Dan", "Eve"]), "Alice, Bob and 2 others are talking")
+    assert.equal(talkingLine(["Alice", "Bob"], { short: true }), "Alice and Bob are talking")
+    assert.equal(talkingLine(["Alice", "Bob", "Dan"], { short: true }), "Alice and 2 others are talking")
+  })
+
+  test("talkers: a stranger is named but gets no face; faces cap at 3", () => {
+    const [t] = run([[0, [S]]])
+    assert.equal(line(t), "Eve is talking"); assert.deepEqual(talkerFaces(t.talkers, shows), [])
+    const [all] = run([[0, [S, A, B, D]]])
+    assert.equal(MAX_TALKER_FACES, 3)
+    assert.deepEqual(talkerFaces(all.talkers, shows).length, 3)
+    assert.ok(!talkerFaces(all.talkers, shows).includes(S))
+  })
+
+  test("the mini bar and the room show the talkers with the shared helper", () => {
+    const bar = readFileSync(new URL("../src/components/GroupVoiceMiniBar.jsx", import.meta.url), "utf8")
+    const roomSrc = readFileSync(new URL("../src/screens/GroupVoiceRoom.jsx", import.meta.url), "utf8")
+    for (const src of [bar, roomSrc]) { assert.match(src, /useTalkers\(/); assert.match(src, /<TalkingFaces/) }
+    assert.match(bar, /lineFor\(talkers, true\)/, "the narrow bar uses the short line")
+  })
+}

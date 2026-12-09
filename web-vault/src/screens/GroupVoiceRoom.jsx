@@ -14,6 +14,7 @@ import { groupRefOptions } from "../net/groups.js"
 import { checkSigned } from "../net/sync.js"
 import { voiceFaceShown } from "../net/voice-minimise.js"
 import { GroupDisc } from "../components/GroupVoiceMiniBar.jsx"
+import { lineFor, TalkingFaces, useTalkers } from "../components/VoiceTalkers.jsx"
 import { useDmTrust } from "../components/useDmTrust.js"
 import { useBlocks } from "../components/useBlocks.js"
 import { getGroups } from "../net/groups.js"
@@ -95,6 +96,9 @@ export function GroupVoiceRoom({ ctx, groupRef: ref, name, onClose, autoJoin = f
   useEffect(() => onRoomReaction(r => { const at = currentRoom()?.state.ref; if (at && groupKey(at) === groupKey(ref)) reactions.add(r) }), [groupKey(ref)])
   const react = e => { if (reactions.allow()) currentRoom()?.react(e) }
   const faces = new Set((view?.people ?? []).filter(p => p.face).map(p => p.pubkey))
+  // Who is talking, faces and a line under the header (Logen 1ec19747), the same as the mini bar.
+  const talkers = useTalkers(room, me, !!view && !view.connecting && !view.failed)
+  const talking = lineFor(talkers)
 
   const leave = async () => { await currentRoom()?.leave(); onClose?.() }
   const toggleMute = () => currentRoom()?.setMuted(!room?.muted)
@@ -114,6 +118,10 @@ export function GroupVoiceRoom({ ctx, groupRef: ref, name, onClose, autoJoin = f
       {view && !view.connecting && !view.failed && <>
         {view.listenOnly && <p class="status-line" role="status">Listen only: {groupHost(ref)} lets you listen here, not talk. Join the group to talk.</p>}
         {view.note && <p class="status-line muted small" role="status">{view.note}</p>}
+        <p class={`group-voice-talking-line small${talking ? " group-voice-talking" : " muted"}`} aria-live="polite">
+          <TalkingFaces talkers={talkers} shows={pk => faces.has(pk)} size={24} fallback={<GroupDisc name={name} picture={groupPicture} size={24} />} />
+          {talking ?? (view.muted && !view.listenOnly ? "You joined muted. Unmute to talk." : "Nobody is talking")}
+        </p>
         <div class="reaction-stage">
         <ul class="group-voice-people">
           {view.people.map(p => (

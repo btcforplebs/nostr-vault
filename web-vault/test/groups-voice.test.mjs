@@ -195,16 +195,16 @@ function fakeLivekit({ failConnect = false, micError = null } = {}) {
 }
 const creds = (canPublish = true) => ({ serverUrl: "wss://lk.example", token: "t", identity: me + ":ab", canPublish })
 
-test("a full pass joins with the microphone on; mute and unmute; leave disconnects once", async () => {
+test("a full pass joins muted (no microphone asked); unmute and mute; leave disconnects once", async () => {
   const lk = fakeLivekit(), states = []
   const h = await joinVoiceRoom({ livekit: lk.mod, creds: creds(true), ref, onChange: s => states.push(s) })
   const room = lk.made[0]
   assert.equal(room.url, "wss://lk.example")
-  assert.deepEqual(room.mic, [true])
-  assert.equal(h.state.phase, "live"); assert.equal(h.state.muted, false)
+  assert.deepEqual(room.mic, [], "joining never turns the microphone on")
+  assert.equal(h.state.phase, "live"); assert.equal(h.state.muted, true)
   assert.deepEqual(h.state.here, [me])
+  await h.setMuted(false); assert.deepEqual(room.mic, [true]); assert.equal(h.state.muted, false)
   await h.setMuted(true); assert.deepEqual(room.mic, [true, false]); assert.equal(h.state.muted, true)
-  await h.setMuted(false); assert.equal(h.state.muted, false)
   room.remoteParticipants.set("x", { identity: stranger + ":zz" }); room.fire("pc")
   assert.deepEqual(h.state.here, [me, stranger])
   room.fire("as", [{ identity: stranger + ":zz" }]); assert.deepEqual(h.state.speakers, [stranger])
@@ -231,7 +231,9 @@ test("one room: joining another leaves the first; a refused microphone still lis
   await b.leave()
   const denied = Object.assign(new Error("denied"), { name: "NotAllowedError" })
   const c = await joinVoiceRoom({ livekit: fakeLivekit({ micError: denied }).mod, creds: creds(), ref })
-  assert.equal(c.state.phase, "live"); assert.equal(c.state.muted, true); assert.match(c.state.reason, /didn't allow the microphone/)
+  assert.equal(c.state.phase, "live"); assert.equal(c.state.muted, true); assert.equal(c.state.reason, "")
+  await c.setMuted(false) // the first Unmute asks, and is refused
+  assert.equal(c.state.muted, true); assert.match(c.state.reason, /didn't allow the microphone/)
   await c.leave()
   const d = await joinVoiceRoom({ livekit: fakeLivekit({ failConnect: true }).mod, creds: creds(), ref })
   assert.equal(d.state.phase, "failed"); assert.equal(currentRoom(), null)

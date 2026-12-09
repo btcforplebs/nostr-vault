@@ -72,3 +72,13 @@ body:has(.music-player.floating) .group-voice-mini { transform: translateY(-58px
 .reaction-bar { display: flex; gap: 4px; flex-wrap: wrap; }
 .reaction-pick { min-width: 40px; min-height: 40px; padding: 4px; border-radius: 999px; font-size: 20px; line-height: 1; }
 .live-react-menu { min-width: 0; }
+
+/* Who is talking (Logen 1ec19747): up to 3 overlapped faces and "Alice is talking" (components/VoiceTalkers.jsx). */
+.group-voice-talking { color: #34c759; font-weight: 600; }
+.group-voice-talking-line { display: flex; align-items: center; gap: 8px; min-height: 24px; margin: 4px 0 8px; }
+.voice-talkers { display: inline-flex; align-items: center; flex: none; }
+.voice-talker-face { width: var(--face, 24px); height: var(--face, 24px); border-radius: 50%; object-fit: cover; box-shadow: 0 0 0 2px #34c759; border: 1.5px solid var(--bg, #000); position: relative; }
+.voice-talker-face + .voice-talker-face { margin-left: calc(var(--face, 24px) * -0.38); }
+.voice-talker-letter { display: inline-flex; align-items: center; justify-content: center; background: var(--accent-line, #444); color: #fff; font-size: calc(var(--face, 24px) * 0.45); font-weight: 700; }
+.group-voice-mini-open > .voice-talkers { margin-left: -6px; }
+.group-voice-mini-text > .group-voice-talking { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
