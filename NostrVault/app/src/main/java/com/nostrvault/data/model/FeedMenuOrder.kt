@@ -35,26 +35,69 @@ object FeedMenuOrder {
         return ordered(stored, defaults).filter { it !in hiddenSet }
     }
 
+    /**
+     * The starred feeds: the feed picker lists only these, at most [max], in
+     * the reader's order, with a last "More feeds" row for the rest.
+     * [starred] is null until the reader first stars or unstars a feed in the
+     * new list. Until then a reader who never touched the old show/hide editor
+     * gets [defaultStarred]; one who did keeps the first [max] feeds the old
+     * picker showed, so a picker they set up stays as they left it.
+     */
+    fun starred(
+        stored: List<String>,
+        hidden: List<String>,
+        starred: List<String>?,
+        defaults: List<String>,
+        defaultStarred: List<String>,
+        pinned: String,
+        max: Int = MAX_STARRED,
+    ): List<String> {
+        val ordered = ordered(stored, defaults)
+        val set = when {
+            starred != null -> starred.toSet()
+            stored.isEmpty() && hidden.isEmpty() -> defaultStarred.toSet()
+            else -> return visible(stored, hidden, defaults, pinned).take(max)
+        }
+        return ordered.filter { it in set }.take(max)
+    }
+
+    /** The feed picker's cap: six feeds plus "More feeds" fit on the smallest phone. */
+    const val MAX_STARRED = 6
+
     fun decode(string: String): List<String> = string.split(",").filter { it.isNotEmpty() }
 
     fun encode(values: List<String>): String = values.joinToString(",")
 }
 
 /**
- * The reader's feed picker settings: order and hidden feeds. Following is
- * the home feed and can't be hidden. Read by the feed's own picker, the hold
- * Feed tab picker and its accessibility actions, so all three list the same
- * feeds in the same order.
+ * The reader's feed picker settings: order and starred feeds. The picker
+ * lists the starred feeds (at most six) and a last "More feeds" row that
+ * opens the full list, where any feed can be opened, starred or unstarred.
+ * Read by the feed's own picker, the hold Feed tab picker and its
+ * accessibility actions, so all three list the same feeds in the same order.
+ * `hidden` is the old show/hide editor's list, read only to carry a reader's
+ * picker over the first time (see [FeedMenuOrder.starred]).
  */
 object FeedMenuSettings {
     private const val PREFS = "feed_menu"
     private const val ORDER_KEY = "order"
     private const val HIDDEN_KEY = "hidden"
+    private const val STARRED_KEY = "starred"
 
+    /** The home feed: what the old editor never let you hide. */
     val PINNED = FeedMode.FOLLOWING
+    const val MAX_STARRED = FeedMenuOrder.MAX_STARRED
+
+    /** Starred on a new install (same on iOS and web). Everything else is under More feeds. */
+    val DEFAULT_STARRED = listOf(
+        FeedMode.FOLLOWING, FeedMode.DISCOVERY, FeedMode.POPULAR,
+        FeedMode.MEDIA, FeedMode.REELS, FeedMode.LIVE,
+    )
+
     private val defaults: List<String> get() = FeedMode.entries.map { it.name }
 
-    data class Stored(val order: String = "", val hidden: String = "")
+    /** [starred] null: the reader hasn't used the starred list yet. */
+    data class Stored(val order: String = "", val hidden: String = "", val starred: String? = null)
 
     private var prefs: SharedPreferences? = null
     private val _stored = MutableStateFlow(Stored())
@@ -64,33 +107,49 @@ object FeedMenuSettings {
         if (prefs != null) return
         val p = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         prefs = p
-        _stored.value = Stored(p.getString(ORDER_KEY, "") ?: "", p.getString(HIDDEN_KEY, "") ?: "")
+        _stored.value = Stored(
+            p.getString(ORDER_KEY, "") ?: "",
+            p.getString(HIDDEN_KEY, "") ?: "",
+            p.getString(STARRED_KEY, null),
+        )
     }
 
-    /** Every feed, in the reader's order, hidden ones included: the editor's list. */
+    /** Every feed, in the reader's order: the More feeds list. */
     fun menuOrder(stored: Stored = _stored.value): List<FeedMode> =
         FeedMenuOrder.ordered(FeedMenuOrder.decode(stored.order), defaults).mapNotNull(::modeNamed)
 
-    /** The feeds the pickers list, in the reader's order. */
+    /** The feeds the pickers list (the starred ones), in the reader's order. */
     fun menuModes(stored: Stored = _stored.value): List<FeedMode> =
-        FeedMenuOrder.visible(
+        FeedMenuOrder.starred(
             FeedMenuOrder.decode(stored.order),
             FeedMenuOrder.decode(stored.hidden),
+            stored.starred?.let(FeedMenuOrder::decode),
             defaults,
+            DEFAULT_STARRED.map { it.name },
             PINNED.name,
         ).mapNotNull(::modeNamed)
 
-    fun hidden(stored: Stored = _stored.value): Set<FeedMode> =
-        FeedMenuOrder.decode(stored.hidden).mapNotNull(::modeNamed).toSet() - PINNED
+    fun starred(stored: Stored = _stored.value): Set<FeedMode> = menuModes(stored).toSet()
 
-    /** The default order is stored as empty, so later versions' defaults still apply. */
-    fun save(order: List<FeedMode>, hidden: Set<FeedMode>) {
+    /**
+     * The default order and stars are stored as unset, so later versions'
+     * defaults still apply. More than [MAX_STARRED] starred keeps the first
+     * ones in [order]; the editor refuses a seventh before it gets here.
+     */
+    fun save(order: List<FeedMode>, starred: Set<FeedMode>) {
+        val kept = order.filter { it in starred }.take(MAX_STARRED)
+        val isDefault = order == FeedMode.entries && kept == DEFAULT_STARRED
         val next = Stored(
             order = if (order == FeedMode.entries) "" else FeedMenuOrder.encode(order.map { it.name }),
-            hidden = FeedMenuOrder.encode(order.filter { it in hidden && it != PINNED }.map { it.name }),
+            hidden = "",
+            starred = if (isDefault) null else FeedMenuOrder.encode(kept.map { it.name }),
         )
         _stored.value = next
-        prefs?.edit()?.putString(ORDER_KEY, next.order)?.putString(HIDDEN_KEY, next.hidden)?.apply()
+        prefs?.edit()?.apply {
+            putString(ORDER_KEY, next.order)
+            remove(HIDDEN_KEY)
+            if (next.starred == null) remove(STARRED_KEY) else putString(STARRED_KEY, next.starred)
+        }?.apply()
     }
 
     private fun modeNamed(name: String): FeedMode? = FeedMode.entries.find { it.name == name }

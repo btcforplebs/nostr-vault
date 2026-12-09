@@ -79,7 +79,7 @@ internal fun FeedTopBar(
 ) {
     val colors = LocalNostrVaultColors.current
     var feedModeExpanded by remember { mutableStateOf(false) }
-    // The reader's order, less hidden feeds (Edit Feeds).
+    // The starred feeds, in the reader's order (More feeds stars them).
     val menuStored by FeedMenuSettings.stored.collectAsState()
     val menuModes = remember(menuStored) { FeedMenuSettings.menuModes(menuStored) }
 
@@ -149,7 +149,7 @@ internal fun FeedTopBar(
                 current = feedMode,
                 onPick = onModeChange,
                 onOpenDashboard = onOpenDashboard,
-                onEditFeeds = onEditFeeds,
+                onMoreFeeds = onEditFeeds,
             )
         }
 

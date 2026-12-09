@@ -60,8 +60,6 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.stateDescription
-import com.nostrvault.data.model.FeedMenuSettings
-import com.nostrvault.data.model.FeedMode
 import com.nostrvault.data.model.VaultMode
 import com.nostrvault.ui.components.AvatarImage
 import com.nostrvault.ui.components.glassPillBackground
@@ -145,7 +143,7 @@ fun BottomNavBar(
     /** Left of the avatar in the folded bar: music's now-playing disc (iOS CollapsedNowPlayingButton). */
     nowPlaying: @Composable () -> Unit = {},
     /** Hold the Feed tab and slide to a feed (iOS #239). Null keeps it a plain tab. */
-    onPickFeedMode: ((FeedMode) -> Unit)? = null,
+    onPickFeedMode: ((FeedPick) -> Unit)? = null,
     /** Hold the Vault tab and slide to one of its pages (iOS #1505). Null keeps it a plain tab. */
     onPickVaultMode: ((com.nostrvault.data.model.VaultMode) -> Unit)? = null,
     /** Hold Messages or WoT and slide to a row (iOS #3024); the row's id. Null keeps a plain tab. */
@@ -283,7 +281,7 @@ private fun ExpandedNavRow(
     onReselect: (Screen) -> Unit,
     onAccountSwitcher: () -> Unit,
     onPickAccount: ((String) -> Unit)? = null,
-    onPickFeedMode: ((FeedMode) -> Unit)? = null,
+    onPickFeedMode: ((FeedPick) -> Unit)? = null,
     onPickVaultMode: ((com.nostrvault.data.model.VaultMode) -> Unit)? = null,
     onPickMessages: ((String) -> Unit)? = null,
     onPickWot: ((String) -> Unit)? = null,

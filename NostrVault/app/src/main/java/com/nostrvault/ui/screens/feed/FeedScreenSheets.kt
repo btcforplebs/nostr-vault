@@ -2,7 +2,6 @@ package com.nostrvault.ui.screens.feed
 
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import com.nostrvault.data.model.FeedMenuSettings
 import com.nostrvault.data.model.FeedMode
 import com.nostrvault.data.model.FeedNote
 import com.nostrvault.data.model.FeedProfile
@@ -230,11 +229,10 @@ internal fun FeedScreenSheets(
         )
     }
 
-    // Edit Feeds: show, hide and reorder the feed picker's feeds (iOS #303).
+    // More feeds: every feed, to open, star or reorder (iOS #303).
     if (showFeedMenuEditor) {
         FeedMenuEditor(
-            // Hiding the feed you're on would leave the picker without it.
-            onSaved = { hidden -> if (feedMode in hidden) viewModel.setFeedMode(FeedMenuSettings.PINNED) },
+            onOpen = { mode -> if (mode != viewModel.feedMode.value) viewModel.setFeedMode(mode) },
             onDismiss = { showFeedMenuEditor = false },
         )
     }

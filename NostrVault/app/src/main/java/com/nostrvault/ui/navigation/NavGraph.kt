@@ -464,10 +464,10 @@ fun NostrVaultNavHost(
                     onPickWot = { id -> pickFromWotMenu(id) },
                     // As iOS: the hold menu has the settings rows, so it opens with one account too.
                     onPickAccount = { id -> pickFromAccountMenu(id) },
-                    onPickFeedMode = { mode ->
+                    onPickFeedMode = { pick ->
                         // The feed applies it (its ViewModel owns the mode),
                         // now or as soon as it is back on screen.
-                        FeedTabPicker.request.value = mode
+                        FeedTabPicker.send(pick)
                         if (currentRoute != Screen.Feed.route) {
                             navController.navigate(Screen.Feed.route) {
                                 popUpTo(Screen.Feed.route) { saveState = true }
@@ -545,8 +545,8 @@ fun NostrVaultNavHost(
         // Hold-the-Feed-tab list: over everything, the bar included.
         if (showBottomBar) {
             FeedTabPickerOverlay(
-                onPick = { mode ->
-                    FeedTabPicker.request.value = mode
+                onPick = { pick ->
+                    FeedTabPicker.send(pick)
                     if (currentRoute != Screen.Feed.route) {
                         navController.navigate(Screen.Feed.route) {
                             popUpTo(Screen.Feed.route) { saveState = true }

@@ -7,6 +7,9 @@ import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.automirrored.filled.ListAlt
 import androidx.compose.material.icons.filled.DesktopMac
+import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.ManageHistory
 import androidx.compose.material.icons.filled.Newspaper
@@ -256,6 +259,9 @@ object NostrVaultIcons {
     val CircleOutline: ImageVector = Icons.Outlined.Circle  // circle
     val DragHandle: ImageVector = Icons.Filled.DragHandle  // line.3.horizontal
     val EditFeeds: ImageVector = Icons.Filled.Tune         // slider.horizontal.3
+    val MoreFeeds: ImageVector = Icons.Filled.MoreHoriz    // ellipsis.circle
+    val StarFill: ImageVector = Icons.Filled.Star          // star.fill
+    val StarOutline: ImageVector = Icons.Outlined.StarBorder // star
     val Info: ImageVector = Icons.Filled.Info              // info.circle
     val Tutorials: ImageVector = Icons.Filled.School       // graduationcap
     @Suppress("DEPRECATION")
