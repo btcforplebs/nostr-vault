@@ -60,7 +60,7 @@ class FeedMenuStarredTest {
     @Test
     fun theStarredListWinsOverTheOldHiddenList() {
         val stored = FeedMenuSettings.Stored(order = "", hidden = "LIVE", starred = "LIVE,MUSIC")
-        assertEquals(listOf(FeedMode.LIVE, FeedMode.MUSIC), modes(stored))
+        assertEquals(listOf(FeedMode.FOLLOWING, FeedMode.LIVE, FeedMode.MUSIC), modes(stored))
     }
 
     @Test
@@ -70,20 +70,46 @@ class FeedMenuStarredTest {
     }
 
     @Test
-    fun anyFeedCanBeUnstarredEvenAll() {
-        assertEquals(emptyList<FeedMode>(), modes(FeedMenuSettings.Stored(starred = "")))
-        assertEquals(listOf(FeedMode.DISCOVERY), modes(FeedMenuSettings.Stored(starred = "DISCOVERY")))
+    fun followingIsAlwaysStarredAndCountsTowardTheSix() {
+        // Saved lists without Following get it back, in the reader's order.
+        assertEquals(listOf(FeedMode.FOLLOWING), modes(FeedMenuSettings.Stored(starred = "")))
+        assertEquals(listOf(FeedMode.FOLLOWING, FeedMode.DISCOVERY), modes(FeedMenuSettings.Stored(starred = "DISCOVERY")))
+        // A full list of six others: Following takes the last one's place.
+        val six = "DISCOVERY,GLOBAL,POPULAR,CATCH_UP,MEDIA,LIVE"
+        assertEquals(
+            listOf(FeedMode.FOLLOWING, FeedMode.DISCOVERY, FeedMode.GLOBAL, FeedMode.POPULAR, FeedMode.CATCH_UP, FeedMode.MEDIA),
+            modes(FeedMenuSettings.Stored(starred = six)),
+        )
+        // Moved down the order, it keeps its place there and still counts.
+        val moved = modes(FeedMenuSettings.Stored(order = "MUSIC,LIVE,POLLS,MEDIA,REELS,ARTICLES,FOLLOWING", starred = "MUSIC,LIVE,POLLS,MEDIA,REELS,ARTICLES"))
+        assertEquals(listOf(FeedMode.MUSIC, FeedMode.LIVE, FeedMode.POLLS, FeedMode.MEDIA, FeedMode.REELS, FeedMode.FOLLOWING), moved)
+    }
+
+    @Test
+    fun anOldPickerWithFollowingMovedDownKeepsIt() {
+        val stored = FeedMenuSettings.Stored(order = "MUSIC,LIVE,POLLS,MEDIA,REELS,ARTICLES,RECIPES,FOLLOWING")
+        val shown = modes(stored)
+        assertEquals(6, shown.size)
+        assertEquals(FeedMode.FOLLOWING, shown.last())
+    }
+
+    @Test
+    fun followingsStarCannotBeTurnedOff() {
+        val six = FeedMenuSettings.DEFAULT_STARRED.toSet()
+        assertEquals(six, FeedMenuStars.toggle(six, FeedMode.FOLLOWING))
+        assertEquals(setOf(FeedMode.FOLLOWING), FeedMenuStars.toggle(emptySet(), FeedMode.FOLLOWING))
     }
 
     @Test
     fun aStoredListOverTheCapShowsOnlySix() {
         val stored = FeedMenuSettings.Stored(starred = FeedMode.entries.joinToString(",") { it.name })
         assertEquals(FeedMode.entries.take(6), modes(stored))
+        assertEquals(FeedMode.FOLLOWING, FeedMode.entries.first())
     }
 
     @Test
     fun aRemovedFeedInTheStarredListIsDropped() {
-        assertEquals(listOf(FeedMode.LIVE), modes(FeedMenuSettings.Stored(starred = "GONE_FEED,LIVE")))
+        assertEquals(listOf(FeedMode.FOLLOWING, FeedMode.LIVE), modes(FeedMenuSettings.Stored(starred = "GONE_FEED,LIVE")))
     }
 
     @Test
@@ -97,8 +123,8 @@ class FeedMenuStarredTest {
     @Test
     fun theStarredRuleIsPure() {
         val defaults = listOf("a", "b", "c", "d", "e", "f", "g", "h")
-        // Untouched: the default stars.
-        assertEquals(listOf("b", "d"), FeedMenuOrder.starred(emptyList(), emptyList(), null, defaults, listOf("d", "b"), "a"))
+        // Untouched: the default stars, plus the home feed.
+        assertEquals(listOf("a", "b", "d"), FeedMenuOrder.starred(emptyList(), emptyList(), null, defaults, listOf("d", "b"), "a"))
         // Old hidden list: first max shown, home never hidden.
         assertEquals(listOf("a", "c", "d"), FeedMenuOrder.starred(emptyList(), listOf("a", "b"), null, defaults, listOf("d"), "a", max = 3))
     }
