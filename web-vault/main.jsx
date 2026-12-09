@@ -40,7 +40,7 @@ import { startAppearance } from "./src/net/appearance.js"
 import { startAccent } from "./src/net/accent.js"
 import { startAccentIcon } from "./src/net/accent-icon.js"
 import { startPostStyle } from "./src/net/post-style.js"
-import { ComposeScreen, ProfileScreen, PersonScreen, NotificationsScreen, ThreadScreen, MessagesScreen, ConversationScreen, GroupChatScreen, VaultScreen, AccountsScreen, WalletScreen, WotScreen, BookmarksScreen, EmojiScreen, RelayScreen, DesktopShell, VaultDashboard, SongPublishScreen } from "./src/screens/lazy-screens.js"
+import { ComposeScreen, ProfileScreen, PersonScreen, NotificationsScreen, ThreadScreen, MessagesScreen, ConversationScreen, GroupChatScreen, VaultScreen, AccountsScreen, WalletScreen, WotScreen, BookmarksScreen, EmojiScreen, RelayScreen, DesktopShell, VaultDashboard, SongPublishScreen, PodcastShowScreen, PodcastEpisodeScreen } from "./src/screens/lazy-screens.js"
 import { setDeskLayout, forgetOldSwitch, DESK_NAPPLETS } from "./src/napplet/flag.js"
 import { warmScreens } from "./src/screens/warm-screens.js"
 import { GuestApp } from "./src/guest/GuestApp.jsx"
@@ -73,7 +73,7 @@ import { isPeerId } from "./src/net/dm-room.js"
 
 // The old napplet preview switch (?napplets=1 in a bookmark, the stored tick) is gone: the layout decides (plan step 11).
 forgetOldSwitch()
-const ROUTES = ["feed", "wot", "notifications", "compose", "profile", "relay", "thread", "messages", "dm", "group", "vault", "bookmarks", "emoji", "settings", "accounts", "wallet", "song", ...(BOX ? ["box"] : [])]
+const ROUTES = ["feed", "wot", "notifications", "compose", "profile", "relay", "thread", "messages", "dm", "group", "vault", "bookmarks", "emoji", "settings", "accounts", "wallet", "song", "show", "episode", ...(BOX ? ["box"] : [])]
 // "#/thread/<id>" -> { route: "thread", arg: "<id>" }; "#/profile/<pubkey>" is someone else's profile.
 // One Vault W1: on a box, #/relay and #/box are the Vault Dashboard (src/box/mode.js boxDashboardRedirect).
 if (BOX && globalThis.location) {
@@ -394,6 +394,8 @@ function PhoneScreens({ ctx, route, arg, other }) {
       {route === "accounts" && <AccountsScreen ctx={ctx} />}
       {route === "wallet" && <WalletScreen />}
       {route === "song" && <SongPublishScreen ctx={ctx} />}
+      {route === "show" && <PodcastShowScreen ctx={ctx} />}
+      {route === "episode" && <PodcastEpisodeScreen ctx={ctx} />}
     </>
   )
 }

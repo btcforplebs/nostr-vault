@@ -21,6 +21,8 @@ export const WalletScreen = lazyScreen("WalletScreen", () => import("./WalletScr
 export const WotScreen = lazyScreen("WotScreen", () => import("./WotScreen.jsx"))
 export const BookmarksScreen = lazyScreen("BookmarksScreen", () => import("./BookmarksScreen.jsx"))
 export const SongPublishScreen = lazyScreen("SongPublishScreen", () => import("./song/SongPublishScreen.jsx"))
+export const PodcastShowScreen = lazyScreen("PodcastShowScreen", () => import("./podcasts/PodcastShowScreen.jsx"))
+export const PodcastEpisodeScreen = lazyScreen("PodcastEpisodeScreen", () => import("./podcasts/PodcastEpisodeScreen.jsx"))
 export const EmojiScreen = lazyScreen("EmojiScreen", () => import("./emoji/EmojiScreen.jsx"))
 // A sheet over the screen, not a screen: nothing in its place while it loads, as before.
 // Compose's "pick from your Vault" sheet (compose/VaultMediaPicker.jsx): Media's grid, loaded when it is opened.
