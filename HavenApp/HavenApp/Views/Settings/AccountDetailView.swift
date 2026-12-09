@@ -231,6 +231,7 @@ struct AccountDetailView: View {
             configService.setSigningMode("nip46", forNpub: npub)
         }
         configService.save()
+        GiftWrapDrainKey.localKeyRemoved() // a DM backlog being opened stops using the deleted key
         if isOwner {
             RelaySignInKeySync.refresh() // the engine must forget the deleted key now, not at the next start
         }
