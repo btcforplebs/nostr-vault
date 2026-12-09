@@ -4,7 +4,8 @@
 // author's relay (a Mostr reply's parent on relay.ditto.pub) never loaded before. NIP-22 comments name their root only
 // in an uppercase `E` tag, with the author in the fourth slot, and a phone-only poster's hint is their own
 // ws://127.0.0.1 (2026-11-26 Mostr thread): `E` tags count and loopback/LAN hints are dropped.
-import { isLoopback, pool } from "./pool.js"
+import { pool } from "./pool.js"
+import { isPublicRelayUrl } from "./public-relay.js"
 import { followOutboxes } from "./relay-suggestions.js"
 import { replyToPubkey } from "./thread.js"
 
@@ -14,18 +15,11 @@ export const MAX_EXTRA = 8
 
 const key = url => String(url).trim().toLowerCase().replace(/\/+$/, "")
 
-const PRIVATE_V4 = /^(10|127|0)\.|^172\.(1[6-9]|2\d|3[01])\.|^192\.168\.|^169\.254\.|^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./
-const LAN_SUFFIX = /\.(localhost|local|lan|home\.arpa|internal|ts\.net)$/
-
-/** `url` when it is a websocket address others can reach: not loopback, a home network or a bare name. */
+/** `url` when it is a websocket address others can reach: a public host (public-relay.js: not loopback, a home
+ *  network, the mesh or a bare name). */
 export function reachableHint(url) {
   const u = String(url ?? "").trim()
-  const m = /^wss?:\/\/(\[[^\]]*\]|[^/:?#]+)/i.exec(u)
-  if (!m || isLoopback(u)) return null
-  const host = m[1].replace(/^\[|\]$/g, "").toLowerCase().replace(/\.+$/, "")
-  if (host.includes(":")) return /^(::1?|f[cd]|fe[89ab])/.test(host) ? null : u
-  if (!host.includes(".") || LAN_SUFFIX.test(host) || PRIVATE_V4.test(host)) return null
-  return u
+  return isPublicRelayUrl(u, { plain: true }) ? u : null
 }
 
 /** `url` when it is a relay worth dialling from someone else's 10002 list: wss:// on a public host. Loopback, 127.x,

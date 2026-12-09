@@ -29,6 +29,14 @@ test("relays that aren't public are never blocked: the user's own vault lives th
   assert.equal(isPublicRelay("wss://172.32.0.1"), true)
 })
 
+test("an entry saved before the stricter policy stays blocked, though it can't be added now", () => {
+  for (const u of ["wss://box.ts.net", "wss://100.80.1.1", "wss://node.fips", "wss://nas.lan", "wss://relay.corp"]) {
+    assert.equal(isPublicRelay(u), false, u)
+    assert.equal(blocklist([u])(u), true, u)
+    assert.equal(blocklist([u])(u + "/inbox"), true, u)
+  }
+})
+
 test("the pool refuses a Never Connect relay, closes it if open, and a bunker's relay still connects", async t => {
   const base = Object.getPrototypeOf(Object.getPrototypeOf(pool)) // SimplePool's ensureRelay: no real connection here
   t.mock.method(base, "ensureRelay", async url => ({ url }))

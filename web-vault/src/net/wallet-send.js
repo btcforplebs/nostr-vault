@@ -4,6 +4,7 @@
 // only after the screen has shown the amount and the user has confirmed it.
 import { decodeLnurl, invoiceMsat, isAllowedEndpoint } from "./zaps.js"
 import { MAX_SEND_SATS, payInvoice } from "./wallet.js"
+import { cappedJson } from "./capped-body.js"
 
 /**
  * What was pasted -> { kind: "invoice", invoice } | { kind: "address", address } | { kind: "lnurl", url }, or null
@@ -81,7 +82,7 @@ async function lnurlGet(u, fetchImpl) {
   if (!isAllowedEndpoint(u)) throw new Error("It doesn't use a secure (https) connection, so the wallet won't pay it.")
   const res = await fetchImpl(u, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(10_000) })
   if (res.url && !isAllowedEndpoint(res.url)) throw new Error("It redirected to an insecure address, so the wallet won't pay it.")
-  const body = await res.json().catch(() => null)
+  const body = await cappedJson(res) // at most 64 KB: a pay request or an invoice is a few hundred bytes
   if (body?.status?.toUpperCase?.() === "ERROR") throw new Error(`The service said: ${String(body.reason ?? "no").slice(0, 200)}`)
   if (!res.ok || !body) throw new Error("The service didn't answer properly.")
   return body

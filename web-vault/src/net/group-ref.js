@@ -94,8 +94,14 @@ export function parseGroupRef(text, opts) {
 export const groupKey = ref => `${ref.relay}'${ref.id}`
 /** The relay's host (and port), for rows and errors. */
 export const groupHost = ref => { try { return new URL(ref.relay).host } catch { return ref.relay } }
-/** NIP-29's `<host>'<group-id>`. */
-export const canonicalId = ref => `${groupHost(ref)}'${ref.id}`
+/** NIP-29's `<host>'<group-id>` for a relay at its host's root; a relay with a path is written whole,
+ *  `wss://host/path'<group-id>`, so two groups that differ only by path never show (or share) as the same one
+ *  (Apple GroupRef.canonicalId, #3234). parseGroupRef reads both forms back to the same ref. */
+export const canonicalId = ref => {
+  let path = ""
+  try { path = new URL(ref.relay).pathname.replace(/\/+$/, "") } catch {}
+  return path ? `${ref.relay}'${ref.id}` : `${groupHost(ref)}'${ref.id}`
+}
 
 // ---- Filters and tags ----
 

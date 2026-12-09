@@ -30,7 +30,7 @@ test("one vote per person, their newest, only known options, nothing after it cl
 
 test("vote tags and relays", () => {
   const p = parsePoll(pollEv([["option", "x", "Yes"], ["option", "y", "No"], ["relay", "wss://192.168.1.2"], ["relay", "wss://good.example/"]]))
-  assert.deepEqual(voteTags(p, ["y", "x", "zz"], "wss://h"), [["e", p.id, "wss://h"], ["p", A], ["response", "y"]])
+  assert.deepEqual(voteTags(p, ["y", "x", "zz"], "wss://h.example"), [["e", p.id, "wss://h.example"], ["p", A], ["response", "y"]])
   assert.deepEqual(pollRelays(p, ["wss://good.example", "wss://mine.example"]), ["wss://good.example/", "wss://mine.example"])
   for (const bad of ["wss://localhost", "ws://10.0.0.2", "wss://x.onion", "https://a.b", "wss://172.20.1.1"]) assert.equal(isPublicRelay(bad), false, bad)
 })
