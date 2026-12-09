@@ -23,6 +23,7 @@ extension FeedView {
             connectionStatus: feedService.connectionStatus,
             isCompactWidth: isCompactWidth,
             modes: menuModes,
+            allModes: allMenuModes,
             byPerson: byPersonOn,
             onSelect: { selectFeed($0) },
             onByPerson: { selectByPerson() },

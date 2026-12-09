@@ -25,6 +25,22 @@ extension FeedView {
                         }
                     }
                 }
+                // Feeds that are not starred, as on iOS's "More feeds" row.
+                let starred = Set(menuModes)
+                let more = allMenuModes.filter { !starred.contains($0) }
+                if !more.isEmpty {
+                    Menu("More Feeds") {
+                        ForEach(more, id: \.self) { mode in
+                            Button(action: { selectFeed(mode) }) {
+                                if feedService.feedMode == mode {
+                                    Label(mode.displayName, systemImage: "checkmark")
+                                } else {
+                                    Text(mode.displayName)
+                                }
+                            }
+                        }
+                    }
+                }
                 Divider()
                 Button("Edit Feeds…") { showingFeedMenuEditor = true }
             } label: {

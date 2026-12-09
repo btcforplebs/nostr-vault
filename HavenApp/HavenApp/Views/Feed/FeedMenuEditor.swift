@@ -2,15 +2,18 @@ import SwiftUI
 
 // MARK: - Feed picker editor
 
-/// Show, hide and reorder the feeds in the feed picker. Following is the
-/// home feed, so it is always shown. Hiding the feed you're on takes you
-/// back to Following.
+/// Star and reorder the feeds in the feed picker. Starred feeds (at most
+/// six) are listed in the picker; the rest are under its "More feeds" row.
+/// Following is the home feed, so it is always starred.
 struct FeedMenuEditor: View {
     let onDismiss: () -> Void
     @AppStorage(FeedMode.menuOrderKey) private var orderRaw = ""
     @AppStorage(FeedMode.menuHiddenKey) private var hiddenRaw = ""
+    @AppStorage(FeedMode.menuStarredKey) private var starredRaw: String?
     @State private var order: [FeedMode] = []
-    @State private var hidden: Set<FeedMode> = []
+    @State private var starred: Set<FeedMode> = []
+    private var isFull: Bool { starred.count >= FeedMenuOrder.starredCap }
+    private var isDefault: Bool { order == FeedMode.allCases && starred == Set(FeedMode.defaultStarred) }
 
     var body: some View {
         NavigationStack {
@@ -24,15 +27,15 @@ struct FeedMenuEditor: View {
                         save()
                     }
                 } footer: {
-                    Text("Tap a feed to show or hide it. Drag to change the order. Following is always shown.")
+                    Text("Star up to \(FeedMenuOrder.starredCap) feeds to list them in the feed picker; the rest are under More feeds. Drag to change the order. Following is always starred.")
                 }
                 Section {
                     Button("Reset to Default") {
                         order = FeedMode.allCases
-                        hidden = []
+                        starred = Set(FeedMode.defaultStarred)
                         save()
                     }
-                    .disabled(order == FeedMode.allCases && hidden.isEmpty)
+                    .disabled(isDefault)
                 }
             }
             #if os(iOS)
@@ -49,20 +52,22 @@ struct FeedMenuEditor: View {
         }
         .onAppear {
             order = FeedMode.menuOrder(orderRaw)
-            hidden = Set(FeedMenuOrder.decode(hiddenRaw).compactMap(FeedMode.init(rawValue:)))
+            starred = Set(FeedMode.menuModes(order: orderRaw, hidden: hiddenRaw, starred: starredRaw))
         }
     }
 
     private func row(_ mode: FeedMode) -> some View {
         let isPinned = mode == .following
-        let isShown = isPinned || !hidden.contains(mode)
+        let isShown = isPinned || starred.contains(mode)
+        // Full: an unstarred feed can't be starred until one is unstarred.
+        let isLocked = isPinned || (!isShown && isFull)
         return Button {
-            guard !isPinned else { return }
-            if isShown { hidden.insert(mode) } else { hidden.remove(mode) }
+            guard !isLocked else { return }
+            if isShown { starred.remove(mode) } else { starred.insert(mode) }
             save()
         } label: {
             HStack(spacing: 12) {
-                Image(systemName: isShown ? "checkmark.circle.fill" : "circle")
+                Image(systemName: isShown ? "star.fill" : "star")
                     .font(.appSystem(size: 20))
                     .foregroundColor(isShown ? (isPinned ? .secondary : .accentText) : .secondary)
                 Image(systemName: mode.symbolName)
@@ -77,15 +82,19 @@ struct FeedMenuEditor: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(Text(mode.displayName))
-        .accessibilityValue(Text(isShown ? "Shown" : "Hidden"))
-        .accessibilityHint(isPinned ? Text("Always shown") : Text("Shows or hides this feed"))
+        .accessibilityValue(Text(isShown ? "Starred" : "Not starred"))
+        .accessibilityHint(isPinned ? Text("Always starred")
+            : isLocked ? Text("Six feeds are starred. Unstar one first.")
+            : Text("Lists this feed in the feed picker, or moves it to More feeds"))
     }
 
     private func save() {
         orderRaw = order == FeedMode.allCases ? "" : FeedMenuOrder.encode(order.map(\.rawValue))
-        hiddenRaw = FeedMenuOrder.encode(order.filter { hidden.contains($0) }.map(\.rawValue))
-        // Hiding the feed you're on would leave the picker without it.
-        let feedService = FeedService.shared
-        if hidden.contains(feedService.feedMode) { feedService.switchMode(.following) }
+        // Reset clears the setting, so a later change to the defaults
+        // reaches this reader too. The old show/hide list is retired once a
+        // starred list is saved.
+        starredRaw = isDefault ? nil : FeedMenuOrder.encode(order.filter { starred.contains($0) || $0 == .following }.map(\.rawValue))
+        hiddenRaw = ""
+        // An unstarred feed stays open: it is still under More feeds.
     }
 }

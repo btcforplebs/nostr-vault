@@ -108,6 +108,38 @@ enum FeedMenuOrder {
         return ordered(stored: stored, defaults: defaults).filter { !hiddenSet.contains($0) }
     }
 
+    /// How many feeds the picker lists before its "More feeds" row. Same
+    /// number on web and Android.
+    static let starredCap = 6
+
+    /// The starred feeds: the ones the picker lists, in the reader's order,
+    /// at most `cap`, `pinned` always first among them. `stored` is the
+    /// saved starred list, or nil when the reader has never saved one: then
+    /// a reader who had edited the old show/hide picker (`legacyOrder` or
+    /// `legacyHidden` set) keeps their first `cap` shown feeds, and everyone
+    /// else gets `defaultStarred`.
+    static func starred(stored: [String]?, order: [String], legacyHidden: [String],
+                        defaults: [String], defaultStarred: [String], pinned: String,
+                        cap: Int = starredCap) -> [String] {
+        let all = ordered(stored: order, defaults: defaults)
+        let picked: Set<String>
+        if let stored {
+            picked = Set(stored).union([pinned])
+        } else if !order.isEmpty || !legacyHidden.isEmpty {
+            picked = Set(visible(stored: order, hidden: legacyHidden, defaults: defaults, pinned: pinned).prefix(cap))
+        } else {
+            picked = Set(defaultStarred)
+        }
+        var out = all.filter { picked.contains($0) }
+        // Over the cap (a hand-edited setting): keep the pinned feed, then
+        // the first ones in order.
+        if out.count > cap {
+            out = Array(([pinned] + out.filter { $0 != pinned }).prefix(cap))
+            out = all.filter { out.contains($0) }
+        }
+        return out
+    }
+
     /// Stored as one comma-separated string so `@AppStorage` can hold it.
     static func decode(_ string: String) -> [String] {
         string.split(separator: ",").map(String.init).filter { !$0.isEmpty }

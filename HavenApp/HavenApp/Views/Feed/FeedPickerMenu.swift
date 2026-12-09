@@ -7,19 +7,23 @@ struct FeedPickerMenu: View, Equatable {
     let mode: FeedMode
     let connectionStatus: String
     let isCompactWidth: Bool
-    /// The feeds to list, in the reader's order.
+    /// The starred feeds to list (at most six), in the reader's order.
     let modes: [FeedMode]
+    /// Every feed, in the reader's order, for the "More feeds" sheet.
+    let allModes: [FeedMode]
     /// Following grouped by author (By person), listed right after Following.
     let byPerson: Bool
     let onSelect: (FeedMode) -> Void
     let onByPerson: () -> Void
     let onEdit: () -> Void
     let onDashboard: () -> Void
+    @State private var showingMore = false
 
     static func == (lhs: FeedPickerMenu, rhs: FeedPickerMenu) -> Bool {
         lhs.mode == rhs.mode
             && lhs.byPerson == rhs.byPerson
             && lhs.modes == rhs.modes
+            && lhs.allModes == rhs.allModes
             && lhs.connectionStatus == rhs.connectionStatus
             && lhs.isCompactWidth == rhs.isCompactWidth
     }
@@ -49,6 +53,12 @@ struct FeedPickerMenu: View, Equatable {
                 EmptyView()
             }
             .pickerStyle(.inline)
+
+            // The last feed row: the picker lists only the starred feeds,
+            // so it never runs off the top; the rest are one tap away.
+            Button { showingMore = true } label: {
+                Label("More feeds", systemImage: "ellipsis.circle")
+            }
 
             Divider()
 
@@ -97,6 +107,11 @@ struct FeedPickerMenu: View, Equatable {
         .accessibilityLabel("Feed: \(shownName)")
         .accessibilityValue(connectionStatus)
         .accessibilityHint("Switch feeds or open the feed dashboard")
+        .sheet(isPresented: $showingMore) {
+            MoreFeedsSheet(current: mode, modes: allModes, starred: Set(modes),
+                           onSelect: onSelect, onEdit: onEdit,
+                           onDismiss: { showingMore = false })
+        }
     }
 }
 #endif
