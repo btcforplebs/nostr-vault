@@ -4,7 +4,7 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import { generateSecretKey, getPublicKey, finalizeEvent } from "nostr-tools/pure"
 import * as nip44 from "nostr-tools/nip44"
-import { DM_SEND_RELAYS, dmSendRelays, resetMessages, sendMessage } from "../src/net/dms.js"
+import { DM_SEND_RELAYS, dmRelaysFor, dmSendRelays, resetMessages, sendMessage } from "../src/net/dms.js"
 
 const A = generateSecretKey(), B = generateSecretKey()
 const pk = sk => getPublicKey(sk)
@@ -52,4 +52,16 @@ test("no 10050 and no 10002: 3 of your write relays, the last resort, so a send 
   resetMessages(pk(A))
   await sendMessage(ctxOf(A, many("w", 5)), pk(B), "hi", { crypto: cryptoOf(A), query: async () => [], chat: chat(), publish })
   assert.deepEqual(sent.filter(s => s.to === pk(B)).map(s => s.url), many("w", 3))
+})
+
+test("their 10050 with only private relays falls through to their 10002's public read relays; yours keeps your list", async () => {
+  const inbox = finalizeEvent({ kind: 10050, created_at: 2, content: "", tags: [["relay", "ws://192.168.1.5"], ["relay", "wss://node.fips"]] }, B)
+  const general = finalizeEvent({ kind: 10002, created_at: 2, content: "", tags: [["r", "wss://read.example", "read"], ["r", "wss://nas.local"], ["r", "wss://write.example", "write"]] }, B)
+  const list = await dmRelaysFor(pk(B), ["wss://lookup.example"], { fallback: ["wss://mine.example"], query: async () => [inbox, general] })
+  assert.deepEqual(dmSendRelays(list), ["wss://read.example"], "their copy: 10002 public read relays")
+  assert.deepEqual(dmSendRelays(list, { keepLocal: true }), ["ws://192.168.1.5", "wss://node.fips"], "own copy: the 10050 as named")
+  const none = await dmRelaysFor(pk(B), ["wss://lookup.example"], { fallback: ["wss://mine.example"], query: async () => [inbox] })
+  assert.deepEqual(dmSendRelays(none), ["wss://mine.example"], "no public list at all: the fallback")
+  const ok = finalizeEvent({ kind: 10050, created_at: 3, content: "", tags: [["relay", "wss://dm.example"], ["relay", "ws://10.0.0.2"]] }, B)
+  assert.deepEqual(dmSendRelays(await dmRelaysFor(pk(B), [], { query: async () => [ok, general] })), ["wss://dm.example"], "a 10050 with a public relay still wins")
 })
