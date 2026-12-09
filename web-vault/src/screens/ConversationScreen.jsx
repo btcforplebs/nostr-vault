@@ -1,8 +1,9 @@
 // One conversation (iPhone DMThreadView): their messages on the left, the user's on the right, a field and Send at
-// the bottom. Sending is NIP-17 through net/dms.js; the sent text shows at once and stays in memory only. A photo
-// (picked, pasted or dropped, one per message) is cleaned (net/dm-photo.js), encrypted and uploaded first, then sent as a
-// kind 15 file message after the text (net/dm-file.js).
-import { useEffect, useRef, useState } from "preact/hooks"
+// the bottom. Sending is NIP-17 through net/dms.js; the sent text shows at once and stays in memory only. The + menu
+// (components/GroupAttach.jsx, as in a group and on the phones) takes several photos and videos (picked, pasted or
+// dropped), Vault items and a pasted photo; each goes as its own message after the text (net/dm-multi-send.js): a
+// picked one cleaned, encrypted and uploaded first as a kind 15 (net/dm-file.js), a Vault item as its link.
+import { useCallback, useEffect, useRef, useState } from "preact/hooks"
 import { Avatar } from "../components/Avatar.jsx"
 import { AuthorName } from "../components/NoteCard.jsx"
 import { NoteText } from "../components/NoteText.jsx"
@@ -11,9 +12,11 @@ import { useBlocks } from "../components/useBlocks.js"
 import { fetchProfiles } from "../net/profiles.js"
 import { DEFAULT_RELAYS, PROFILE_RELAYS, uniq } from "../net/pool.js"
 import { dmPrefill, dropFailed, getMessages, hasLegacy, sendMessage, sendFailure, threadShown, warmDmRelays } from "../net/dms.js"
-import { preparePhoto } from "../net/dm-photo.js"
 import { encryptedPhoto } from "../net/dm-file.js"
 import { prepareVideo, isVideoFile } from "../net/dm-video.js"
+import { dmSendPlan, sendDmBatch } from "../net/dm-multi-send.js"
+import { GroupAttachButton, GroupAttachTray, GroupVaultPicker, clipboardPhotos, useGroupTray } from "../components/GroupAttach.jsx"
+import { GroupReactorsSheet, useReactorTaps } from "../components/GroupReactorsSheet.jsx"
 import { markRead } from "../net/dm-read.js"
 import { lockedFileServers, mediaServers, uploadPhoto } from "../net/upload.js"
 import { useMessages, SignerTrouble, AuthTrouble, OpenMore } from "./MessagesScreen.jsx"
@@ -44,8 +47,10 @@ const fiveLines = el => { const cs = getComputedStyle(el); return parseFloat(cs.
 
 // A pasted image can come without a type; preparePhoto decides whether it's a drawable image.
 const isImageFile = f => !f.type || /^image\//.test(f.type)
-// A video goes locked too (net/dm-video.js); one photo or video per message.
+// A video goes locked too (net/dm-video.js).
 const isAttachable = f => isImageFile(f) || isVideoFile(f)
+// A pasted image with no type is named as a PNG so the tray (takeFiles) keeps it; preparePhoto still checks it draws.
+const typed = files => [...(files ?? [])].map(f => f.type ? f : new File([f], f.name || "pasted.png", { type: "image/png" }))
 
 export function ConversationScreen({ ctx, peer }) {
   const { messages, note, trouble, retry, refresh, more, loaded } = useMessages(ctx)
@@ -54,12 +59,18 @@ export function ConversationScreen({ ctx, peer }) {
   // A link may start the box with a message (DMThreadView initialMessage): typed in, never sent until Send.
   const [text, setText] = useState(() => dmPrefill().text)
   const [status, setStatus] = useState("")
-  const [photo, setPhoto] = useState(null) // { file, preview } ready to upload with the next send
-  const [preparing, setPreparing] = useState(false) // a photo being redrawn: Send waits for it
+  // Photos, videos and Vault items for the next send, in pick order (GroupAttach.jsx useGroupTray), emptied on a new peer.
+  const tray = useGroupTray(peer, setStatus)
+  const preparing = tray.reading // a photo being redrawn: Send waits for it
+  const [vaultPick, setVaultPick] = useState(false)
   const [dragging, setDragging] = useState(false)
   const [replying, setReplying] = useState(null) // the message the next send replies to (net/dm-reply.js)
   const end = useRef(null)
   const thread = useRef(null)
+  // Who reacted (GroupReactorsSheet.jsx, Apple MessageReactorsSheet): a tap on a bubble's chips opens it.
+  const [reactorsOf, setReactorsOf] = useState("")
+  useReactorTaps(thread, useCallback(id => setReactorsOf(id), []))
+  useEffect(() => setReactorsOf(""), [peer])
   const picker = useRef(null)
   const field = useRef(null)
   // Grows with the text up to five lines, then scrolls (DMThreadView lineLimit(1...5)); back to one line once sent.
@@ -98,41 +109,30 @@ export function ConversationScreen({ ctx, peer }) {
     return () => document.removeEventListener("visibilitychange", read)
   }, [peer, rows.length, isBlocked])
 
-  const clearPhoto = () => setPhoto(p => { if (p) URL.revokeObjectURL(p.preview); return null })
-  useEffect(() => clearPhoto, [peer])
-  const attach = async files => {
-    const file = [...(files ?? [])].find(isAttachable)
-    if (!file || preparing) return
-    setStatus(""); setPreparing(true)
-    const video = isVideoFile(file)
-    try {
-      const ready = video ? await prepareVideo(file) : await preparePhoto(file)
-      clearPhoto()
-      setPhoto({ file: ready, preview: URL.createObjectURL(ready), video })
-    } catch (err) { setStatus(err?.message || `Couldn't read that ${video ? "video" : "photo"}.`) } finally { setPreparing(false) }
-  }
+  const attach = files => { if (preparing) return; setStatus(""); tray.addFiles(typed(files)) }
+  const pastePhoto = async () => { const c = await clipboardPhotos(); if (c.why) setStatus(c.why); else attach(c.files) }
+  // A picked item locked and uploaded (dm-file.js); a video loses its location first (dm-video.js), a photo was
+  // already redrawn without its metadata when it went in the tray.
+  const lockFile = async item => encryptedPhoto(item.video ? await prepareVideo(item.file) : item.file,
+    { upload: async f => uploadPhoto(f, { ctx, servers: lockedFileServers(await mediaServers(ctx)), raw: true }) })
+  const reactorsChips = reactorsOf ? chipsOf(rows.find(m => m.id === reactorsOf)?.rid) : []
 
   const send = async e => {
     e.preventDefault()
     // Each @Name picked from the list goes out as nostr:nprofile… (no p tag in a DM).
     const t = mentions.resolve(text.trim()).content
-    if ((!t && !photo) || preparing) return
+    const items = tray.items
+    if ((!t && !items.length) || preparing) return
     // A secret key never goes out, and the box keeps it so it can be taken out (net/secret-key-leak.js).
     if (containsSecretKey(t)) return setStatus(SECRET_KEY_BLOCKED)
     // As on the iPhone: the box clears and the bubble shows at once ("Sending…"); the next message can be typed and
     // sent straight away. A send that fails stays in the thread as "Not sent" with Try again (net/dms.js).
-    const sending = photo
     const replyTo = replying?.rid ?? null
-    setText(""); setStatus(""); mentions.clear(); setReplying(null); if (sending) setPhoto(null)
+    // The tray empties now (the bubbles say "(photo)" / "(video)"; the files stay with the sends).
+    setText(""); setStatus(""); mentions.clear(); setReplying(null); tray.clear()
     field.current?.focus()
-    try {
-      await sendMessage(ctx, peer, t, sending ? {
-        replyTo,
-        preview: `${t ? `${t}\n` : ""}(${sending.video ? "video" : "photo"})`,
-        // Encrypted before it goes up (dm-file.js): the server gets ciphertext, the key goes inside the sealed kind 15.
-        prepare: async () => encryptedPhoto(sending.file, { upload: async f => uploadPhoto(f, { ctx, servers: lockedFileServers(await mediaServers(ctx)), raw: true }) }),
-      } : { replyTo })
-    } catch (err) { setStatus(sendFailure(err)) } finally { if (sending) URL.revokeObjectURL(sending.preview) }
+    const failed = await sendDmBatch(dmSendPlan(t, items), { replyTo, lockFile, send: (words, opts) => sendMessage(ctx, peer, words, opts) })
+    if (failed.length) setStatus(sendFailure(failed[0]))
   }
 
   return (
@@ -182,17 +182,11 @@ export function ConversationScreen({ ctx, peer }) {
           onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget)) setDragging(false) }}
           onDrop={e => { e.preventDefault(); setDragging(false); attach(e.dataTransfer?.files) }}>
           {status && <div class="status-line error" role="status">{status}</div>}
-          {photo && (
-            <div class="dm-attachment">
-              {photo.video ? <video src={photo.preview} muted playsinline preload="metadata" aria-label="Video to send" /> : <img src={photo.preview} alt="Photo to send" />}
-              <button type="button" class="dm-attachment-remove" onClick={clearPhoto} aria-label={photo.video ? "Remove video" : "Remove photo"}>×</button>
-            </div>
-          )}
+          <GroupAttachTray items={tray.items} busy={false} onRemove={tray.remove} />
           {replying && <DmReplyBar parent={replying} me={me} onCancel={() => { setReplying(null); field.current?.focus() }} />}
           {mentions.strip}
           <div class="dm-compose-row">
-            <button type="button" class="small dm-photo-button" onClick={() => picker.current?.click()} disabled={preparing} aria-label="Attach photo or video">{preparing ? "Photo…" : "Photo"}</button>
-            <input ref={picker} type="file" accept="image/*,video/*" hidden onChange={e => { attach(e.currentTarget.files); e.currentTarget.value = "" }} />
+            <GroupAttachButton disabled={preparing} room={tray.room} picker={picker} onFiles={attach} onVault={() => setVaultPick(true)} onPaste={pastePhoto} />
             <textarea ref={field} rows={1} value={text} onInput={e => { setText(e.currentTarget.value); mentions.track(e.currentTarget) }} placeholder="Message…" aria-label="Message"
               aria-autocomplete="list" aria-expanded={mentions.open} aria-controls={mentions.open ? "chat-mentions" : undefined} onClick={e => mentions.track(e.currentTarget)}
               onKeyDown={e => { if (mentions.keyDown(e)) return; if (e.key === "Escape" && replying) { e.preventDefault(); return setReplying(null) } if (sendsOnEnter(e, coarse())) { e.preventDefault(); e.currentTarget.form?.requestSubmit() } }}
@@ -202,10 +196,14 @@ export function ConversationScreen({ ctx, peer }) {
                 if (!e.clipboardData.getData("text/plain")) e.preventDefault() // text copied with the image still pastes
                 attach(files)
               }} />
-            <button type="submit" class="primary small" disabled={preparing || (!text.trim() && !photo)}>Send</button>
+            <button type="submit" class="primary small" disabled={preparing || (!text.trim() && !tray.items.length)}>{preparing ? "Reading…" : "Send"}</button>
           </div>
         </form>
       )}
+      {vaultPick && <GroupVaultPicker ctx={ctx} room={tray.room} onPick={b => { setVaultPick(false); tray.addHosted(b) }}
+        onDevice={() => { setVaultPick(false); picker.current?.click() }} onClose={() => setVaultPick(false)} />}
+      {reactorsOf && <GroupReactorsSheet ctx={ctx} chips={reactorsChips} me={me} follows={new Set(ctx.account.follows)}
+        load={from => from.every(pk => pk === me || followsPk(pk))} onClose={() => setReactorsOf("")} />}
     </main>
   )
 }

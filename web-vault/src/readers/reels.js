@@ -8,7 +8,7 @@ import { globalTrust, trustedFilters } from "./trust.js"
 
 export const REEL_KIND = 34236
 export const DIVINE_RELAY = "wss://relay.divine.video"
-export const REEL_SCOPES = [{ id: "following", label: "Following" }, { id: "global", label: "Global" }, { id: "classic", label: "Classic" }]
+export const REEL_SCOPES = [{ id: "following", label: "Following" }, { id: "global", label: "Global" }, { id: "classic", label: "Classic vines" }]
 /** Classic vines keep their original 2013-17 date. Vine stopped taking posts on 2017-01-17, so pages start the day after
  *  (2017-01-18 00:00 UTC): later-dated archive entries are phone uploads (3GPP) no browser plays. diVine's relay never
  *  answers a `#l` filter and ignores `#platform`, so the archive is told apart on our side. */
