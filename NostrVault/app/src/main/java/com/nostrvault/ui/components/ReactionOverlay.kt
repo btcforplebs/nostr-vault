@@ -44,6 +44,10 @@ import androidx.compose.ui.unit.sp
 import com.nostrvault.data.model.FeedProfile
 import com.nostrvault.data.model.ReactionBurst
 import com.nostrvault.ui.theme.Motion
+import com.nostrvault.ui.theme.LocalNostrVaultColors
+import com.nostrvault.ui.theme.SecondaryGroupedBg
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.clip
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 
@@ -136,11 +140,13 @@ fun ReactionOverlay(
 
 @Composable
 private fun BubbleChip(b: ReactionBurst.Bubble, profiles: Map<String, FeedProfile>, showsFace: (String) -> Boolean) {
-    val label = if (b.count > 1) "${b.emoji} times ${b.count}" else b.emoji
+    val label = if (b.count > 1) "${b.emoji} ${b.count} times" else b.emoji
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
+            // Your own reaction is outlined, as on Apple and web (UX pass 2026-12-09).
+            .then(if (b.mine) Modifier.border(1.5.dp, LocalNostrVaultColors.current.primary, RoundedCornerShape(16.dp)) else Modifier)
             .padding(horizontal = 8.dp, vertical = 4.dp)
             .clearAndSetSemantics { contentDescription = label },
     ) {
@@ -170,13 +176,15 @@ fun ReactionQuickBar(preferred: String?, onPick: (String) -> Unit, modifier: Mod
     var picker by remember { mutableStateOf(false) }
     Row(
         horizontalArrangement = Arrangement.SpaceEvenly,
-        modifier = modifier.semantics { contentDescription = "Reactions" },
+        modifier = modifier.semantics { contentDescription = "React" },
     ) {
         for (e in ReactionBurst.quickBar(preferred)) {
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .size(44.dp)
+                    .clip(CircleShape)
+                    .background(SecondaryGroupedBg)
                     .combinedClickable(
                         onClickLabel = "React $e",
                         onLongClickLabel = "More reactions",
