@@ -4,18 +4,26 @@ import Foundation
 /// the recipient's message inbox (kind 10050); if they published none, the
 /// inbox in their relay list (10002 read); failing both, your own write
 /// relays. At most `max` relays, from one source, the same on every platform
-/// (Android DMSendRelays.kt, web net/dms.js). Someone else's loopback relay
-/// is this device's own, so it is never used.
+/// (Android DMSendRelays.kt, web net/dms.js). The recipient's lists are
+/// theirs to write, so only public relays count (`PublicRelayPolicy`):
+/// never this device, the local network or the mesh. A list with none
+/// falls through to the next source. Your own write relays keep only the
+/// loopback rule.
 enum DMSendRelays {
     /// Message inbox relays per send.
     static let max = 3
 
     static func pick(dmInbox: [String]?, inbox: [String]?, ownWrite: [String]) -> [String] {
-        let dm = reachable(dmInbox ?? [])
+        let dm = theirs(dmInbox ?? [])
         if !dm.isEmpty { return dm }
-        let general = reachable(inbox ?? [])
+        let general = theirs(inbox ?? [])
         if !general.isEmpty { return general }
         return reachable(ownWrite)
+    }
+
+    /// Someone else's `relays`: public ones only (`PublicRelayPolicy`), then as `reachable`.
+    static func theirs(_ relays: [String]) -> [String] {
+        reachable(relays.filter(PublicRelayPolicy.allows))
     }
 
     /// `relays` without loopback, blanks and repeats, at most `max`.

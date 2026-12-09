@@ -26,6 +26,7 @@ import { assertNoSecretKey, containsSecretKey, secretKeyError } from "./secret-k
 import { dmHiddenPeers } from "./dm-muted.js"
 import { clean } from "./clean-mode.js"
 import { convHidden, deliverToRoom, isPeerId, isRoom, membersOf, roomNotDelivered, roomOf, sealRoom, sendMembers } from "./dm-room.js"
+import { isPublicRelayUrl } from "./public-relay.js"
 
 const HEX64 = /^[0-9a-f]{64}$/
 const now = () => Math.floor(Date.now() / 1000)
@@ -144,10 +145,12 @@ export async function dmRelaysFor(pubkey, lookupRelays, { fallback = DEFAULT_REL
  *  see your IP and a copy of the wrap. */
 export const DM_SEND_RELAYS = 3
 /** A picked list as a send uses it: once each, at most DM_SEND_RELAYS network relays. `keepLocal`: your own copy also
- *  keeps a loopback relay (the Mac's own vault), uncounted; their copy never goes to one (it would be this machine). */
+ *  keeps a loopback relay (the Mac's own vault), uncounted; their copy goes only to public relays (public-relay.js):
+ *  their 10050/10002 must not point this browser at itself, the home network, CGNAT or the .fips mesh. */
 export function dmSendRelays(list, { keepLocal = false } = {}) {
   const urls = uniq((list ?? []).map(u => String(u).replace(/\/+$/, "")))
-  return [...urls.filter(u => !isLoopback(u)).slice(0, DM_SEND_RELAYS), ...(keepLocal ? urls.filter(isLoopback) : [])]
+  if (!keepLocal) return urls.filter(u => isPublicRelayUrl(u, { plain: true })).slice(0, DM_SEND_RELAYS)
+  return [...urls.filter(u => !isLoopback(u)).slice(0, DM_SEND_RELAYS), ...urls.filter(isLoopback)]
 }
 
 /** dmRelaysFor's choice from the lists found: 10050 inbox, else 10002 read list, else `fallback`. */
