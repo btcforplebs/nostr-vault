@@ -44,6 +44,7 @@ class DMThreadAccountSwitchTest {
         vm = DMThreadViewModel(
             savedStateHandle = SavedStateHandle(mapOf("pubkey" to them)),
             context = mockk(relaxed = true),
+            vaultMedia = mockk(relaxed = true),
             dmService = dmService,
             nostrService = nostrService,
             configStore = configStore,
@@ -85,6 +86,7 @@ class DMThreadAccountSwitchTest {
         val fresh = DMThreadViewModel(
             savedStateHandle = SavedStateHandle(mapOf("pubkey" to them)),
             context = mockk(relaxed = true),
+            vaultMedia = mockk(relaxed = true),
             dmService = dmService,
             nostrService = mockk<NostrService>(relaxed = true).also {
                 every { it.profiles } returns MutableStateFlow(emptyMap())

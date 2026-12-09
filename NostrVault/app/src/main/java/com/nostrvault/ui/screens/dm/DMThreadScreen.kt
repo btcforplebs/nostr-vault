@@ -1,5 +1,8 @@
 package com.nostrvault.ui.screens.dm
 
+import com.nostrvault.ui.components.ChatAttachMenu
+import com.nostrvault.ui.screens.groups.GroupComposerTray
+import com.nostrvault.ui.screens.groups.GroupMediaSender
 import com.nostrvault.util.RelativeTime
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
@@ -87,6 +90,7 @@ class DMThreadViewModel @Inject constructor(
     private val configStore: ConfigStore,
     private val blossomService: BlossomService,
     private val notificationManager: com.nostrvault.ui.notification.NotificationManager,
+    private val vaultMedia: com.nostrvault.ui.screens.BlossomPickerMedia,
 ) : ViewModel() {
 
     val counterpartyPubkey: String = savedStateHandle["pubkey"] ?: ""
@@ -180,7 +184,7 @@ class DMThreadViewModel @Inject constructor(
     val isSending = _isSending.asStateFlow()
 
     /** The photos and videos for the next message, up to 10 (DMMultiAttach). */
-    private val tray = DMAttachmentTray<Uri>(DMPastedImage::discard)
+    private val tray = DMAttachmentTray<GroupMediaSender.Item>(GroupMediaSender::discard)
     internal val attachments = tray.items
 
     /** "Sending 2 of 5…" while a run of photos goes out. */
@@ -241,10 +245,18 @@ class DMThreadViewModel @Inject constructor(
     }
 
     /** Picked in order, up to 10; in NIP-04 one, replacing the one there. */
-    fun attach(uris: List<Uri>) {
-        if (uris.isEmpty() || _isSending.value) return
-        val added = tray.add(uris, _useNIP04.value)
-        if (added < uris.size) _sendError.value = "A message holds at most ${DMMultiAttach.MAX_ITEMS} photos or videos, so $added were added."
+    fun attach(uris: List<Uri>) = attachItems(uris.map { GroupMediaSender.Item.Picked(it) })
+
+    /** From your Vault (the + menu): already hosted, so a link, or locked from this phone's copy (DMVaultSend). */
+    fun attachVault(items: List<com.nostrvault.ui.screens.BlossomMediaItem>) = attachItems(items.map { GroupMediaSender.Item.Hosted(it) })
+
+    /** The + menu's Vault grid. */
+    suspend fun loadVaultMedia(): List<com.nostrvault.ui.screens.BlossomMediaItem> = vaultMedia.load()
+
+    private fun attachItems(items: List<GroupMediaSender.Item>) {
+        if (items.isEmpty() || _isSending.value) return
+        val added = tray.add(items, _useNIP04.value)
+        if (added < items.size) _sendError.value = "A message holds at most ${DMMultiAttach.MAX_ITEMS} photos or videos, so $added were added."
     }
     fun removeAttachment(id: Long) = tray.remove(id)
     fun pickRoom() = tray.room(_useNIP04.value)
@@ -257,7 +269,7 @@ class DMThreadViewModel @Inject constructor(
             if (copy == null) {
                 _sendError.value = "Couldn't read that photo."
             } else {
-                if (tray.add(listOf(copy), _useNIP04.value) == 0) {
+                if (tray.add(listOf(GroupMediaSender.Item.Picked(copy)), _useNIP04.value) == 0) {
                     _sendError.value = "A message holds at most ${DMMultiAttach.MAX_ITEMS} photos or videos."
                 }
             }
@@ -314,7 +326,7 @@ class DMThreadViewModel @Inject constructor(
                         stillOk = { stillSameAccount(account) },
                         onWordsSent = { wordsSent = true },
                         onProgress = { _sendStage.value = it },
-                        onSent = { tray.sent(it.id); DMPastedImage.discard(it.media) },
+                        onSent = { tray.sent(it.id); GroupMediaSender.discard(it.media) },
                         onFailed = { item, reason -> tray.markFailed(item.id, reason) },
                         replyTo = parent?.rumorId,
                     )
@@ -351,7 +363,7 @@ class DMThreadViewModel @Inject constructor(
     }
 
     /** NIP-04 has no file message: the one photo or video is uploaded and its link goes in the text. */
-    private suspend fun sendLegacy(text: String, item: DMPickedItem<Uri>?, account: String) {
+    private suspend fun sendLegacy(text: String, item: DMPickedItem<GroupMediaSender.Item>?, account: String) {
         // The photo goes up first: a message naming a URL no server holds would reach them as a dead link (as iOS).
         val imageUrl = item?.let { DMMultiSend.legacyLink(context, it.media, blossomService) ?: throw DMPhotoUploadException() }
         val content = buildString {
@@ -364,7 +376,7 @@ class DMThreadViewModel @Inject constructor(
         // An account switch during the upload: it was written as the old account.
         if (!stillSameAccount(account)) return
         if (content.isNotEmpty()) dmService.sendMessage(counterpartyPubkey, content, true)
-        item?.let { tray.sent(it.id); DMPastedImage.discard(it.media) }
+        item?.let { tray.sent(it.id); GroupMediaSender.discard(it.media) }
     }
 }
 
@@ -405,14 +417,6 @@ fun DMThreadScreen(
     val listState = rememberLazyListState()
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val colors = LocalNostrVaultColors.current
-
-    // Up to 10 at once, in the order picked (DMMultiAttach); NIP-04 takes one.
-    val imagesPicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.PickMultipleVisualMedia(DMMultiAttach.MAX_ITEMS),
-    ) { uris -> viewModel.attach(uris) }
-    val imagePicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.PickVisualMedia(),
-    ) { uri -> uri?.let { viewModel.attach(listOf(it)) } }
 
     sendError?.let { DMSendFailedDialog(it, onDismiss = viewModel::clearSendError) }
 
@@ -527,16 +531,22 @@ fun DMThreadScreen(
                         isSending = isSending,
                         attachments = attachments,
                         sendStage = sendStage,
-                        canPick = viewModel.pickRoom() > 0,
                         onPasteImage = viewModel::attachPastedImage,
-                        onNoClipboardPhoto = viewModel::noClipboardPhoto,
                         onSend = viewModel::sendMessage,
-                        onPickImage = {
-                            // Photos and videos from one button (Logen 2026-11-06).
-                            val request = PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
-                            if (useNIP04) imagePicker.launch(request) else imagesPicker.launch(request)
-                        },
                         onRemove = viewModel::removeAttachment,
+                        attach = {
+                            // One + for photos and videos (up to 10 in pick order, NIP-04 one), Vault items and
+                            // Paste Photo, as in a group and on iPhone (ChatAttachMenu, #3338).
+                            ChatAttachMenu(
+                                room = viewModel.pickRoom(),
+                                enabled = !isSending,
+                                onPicked = viewModel::attach,
+                                onVault = viewModel::attachVault,
+                                loadVaultItems = viewModel::loadVaultMedia,
+                                onPaste = viewModel::attachPastedImage,
+                                onNoClipboardPhoto = viewModel::noClipboardPhoto,
+                            )
+                        },
                     )
                 }
             }
@@ -636,14 +646,13 @@ private fun NIP04WarningBanner() {
 private fun MessageInputBar(
     field: TextFieldState,
     isSending: Boolean,
-    attachments: List<DMPickedItem<Uri>>,
+    attachments: List<DMPickedItem<GroupMediaSender.Item>>,
     sendStage: String?,
-    canPick: Boolean,
     onPasteImage: (Uri) -> Unit,
-    onNoClipboardPhoto: () -> Unit,
     onSend: () -> Unit,
-    onPickImage: () -> Unit,
     onRemove: (Long) -> Unit,
+    /** The + button (ChatAttachMenu). */
+    attach: @Composable () -> Unit,
 ) {
     val colors = LocalNostrVaultColors.current
     val canSend = (field.text.isNotBlank() || attachments.isNotEmpty()) && !isSending
@@ -657,7 +666,7 @@ private fun MessageInputBar(
                 Text(it, color = SecondaryText, fontSize = 13.sp, modifier = Modifier.padding(start = 16.dp, top = 8.dp))
             }
             if (attachments.isNotEmpty()) {
-                DMAttachmentRow(attachments, isSending, onRemove)
+                GroupComposerTray(attachments, isSending, onRemove)
             }
 
             Row(
@@ -666,12 +675,7 @@ private fun MessageInputBar(
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp, vertical = 8.dp),
             ) {
-                DMPhotoButton(
-                    enabled = !isSending && canPick,
-                    onPick = onPickImage,
-                    onPaste = onPasteImage,
-                    onNoPhoto = onNoClipboardPhoto,
-                )
+                attach()
 
                 DMMessageField(
                     state = field,

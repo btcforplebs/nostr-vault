@@ -28,6 +28,7 @@ class NewMessageLockedRecipientTest {
     private fun model(pubkey: String?) = NewMessageViewModel(
         savedStateHandle = SavedStateHandle(if (pubkey != null) mapOf("pubkey" to pubkey) else emptyMap()),
         context = mockk(relaxed = true),
+        vaultMedia = mockk(relaxed = true),
         dmService = mockk(relaxed = true),
         nostrService = mockk(relaxed = true) { every { profiles } returns MutableStateFlow(emptyMap()) },
         blossomService = mockk(relaxed = true),
