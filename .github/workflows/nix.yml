@@ -5,7 +5,10 @@ name: Nix flake
 # Each arch on its own runner, nothing cross-built. Publishes nothing: no cache, no release, no upload but logs.
 #
 # It also runs when a lockfile the Nix build pins changes (go.sum, package-lock.json, Cargo.lock): those changes move
-# the fixed-output hashes in nix/packages/, and this is where that shows up.
+# the fixed-output hashes in nix/packages/, and this is where that shows up. The same goes for the vendored copies the
+# build reads: haven-go/third_party (go.mod `replace`s into it, and go mod vendor copies them in, so any change moves
+# havend's vendorHash), third_party/nvpn-fips-tcp and the path crates nv-mesh compiles (a Cargo.toml change there can
+# leave linux/mesh/Cargo.lock stale, which a --locked build refuses), and web-vault/src/vendor (built into the web app).
 on:
   workflow_dispatch:
   pull_request:
@@ -16,10 +19,15 @@ on:
       - ".github/workflows/nix.yml"
       - "haven-go/go.mod"
       - "haven-go/go.sum"
+      - "haven-go/third_party/**"
       - "web-relay/package-lock.json"
       - "web-vault/package-lock.json"
       - "linux/mesh/Cargo.lock"
       - "linux/mesh/Cargo.toml"
+      - "third_party/nvpn-fips-tcp/**"
+      - "fips-v2-android/Cargo.toml"
+      - "web-relay-vault/Cargo.toml"
+      - "web-vault/src/vendor/**"
       - "linux/native/lib/prepare"
       - "linux/native/test/keytool/**"
 
