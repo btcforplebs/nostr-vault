@@ -62,6 +62,11 @@ struct GroupBubble: View {
                     .messageReactionMenu(enabled: onReact != nil && state == nil, copyText: parts.text,
                                          mine: myReactions, onPick: { onReact?($0) }, onRemove: { onUnreact?($0) },
                                          onDelete: onDelete, onReply: onReply)
+                    // VoiceOver's way to swipe-reply: a named action on the
+                    // bubble itself (on the row it would merge the bubble).
+                    .accessibilityActions {
+                        if state == nil, let onReply { Button("Reply", action: onReply) }
+                    }
                     .messageReactionChips(reactions, me: me, fromMe: fromMe)
                 status
             }

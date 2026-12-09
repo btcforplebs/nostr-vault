@@ -17,8 +17,9 @@ import AppKit
 /// keyboard still follows a drag down, and the long press still opens the
 /// menu. On the Mac a two-finger trackpad swipe over the bubble does it.
 /// Where neither is available (iOS 17), long-press Reply stays the way in;
-/// it is also VoiceOver's (the menu's actions). No accessibility action is
-/// added here: on the row it would merge the bubble into one element.
+/// VoiceOver gets a named "Reply" action on the bubble itself (GroupBubble,
+/// MessageBubbleView), not here: on the row it would merge the bubble into
+/// one element.
 struct SwipeToReply: ViewModifier {
     /// Nil turns the swipe off (can't sign, still sending).
     let onReply: (() -> Void)?
