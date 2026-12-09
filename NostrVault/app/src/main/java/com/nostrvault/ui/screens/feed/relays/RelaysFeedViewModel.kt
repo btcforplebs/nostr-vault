@@ -118,6 +118,10 @@ class RelaysFeedViewModel @Inject constructor(
     private val _status = MutableStateFlow<Map<String, RelayStatus>>(emptyMap())
     val status: StateFlow<Map<String, RelayStatus>> = _status.asStateFlow()
 
+    /** The trust shield is off: the empty state says "Nothing came back" rather than naming the Web of Trust. */
+    val showsEveryone: StateFlow<Boolean> = configStore.config.map { it.globalShowsEveryone }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, configStore.config.value.globalShowsEveryone)
+
     private val _showPicker = MutableStateFlow(false)
     val showPicker: StateFlow<Boolean> = _showPicker.asStateFlow()
 
