@@ -79,19 +79,19 @@ enum class FeedMode(val displayName: String) {
     RECIPES("Recipes"),
 
     /**
+     * Marketplace: NIP-15 products/auctions and NIP-99 classifieds, as in the
+     * MyNostrSpace marketplace. Like [LIVE], not a view of the note list —
+     * MarketplaceFeedService fetches listings from the marketplace relays.
+     */
+    MARKETPLACE("Marketplace"), // before Live, as on Apple and web (UX pass 2026-12-09)
+
+    /**
      * NIP-53 live streams (kind 30311). Unlike every other mode this is not a
      * view of the note list — live events are replaceable announcements
      * fetched fresh each time, because one that ended two minutes ago still
      * says "live" in anything cached.
      */
     LIVE("Live"),
-
-    /**
-     * Marketplace: NIP-15 products/auctions and NIP-99 classifieds, as in the
-     * MyNostrSpace marketplace. Like Live, not a view of the note list —
-     * MarketplaceFeedService fetches listings from the marketplace relays.
-     */
-    MARKETPLACE("Marketplace"),
 
     /**
      * NIP-88 polls (kind 1068). A view of the note list like [ARTICLES]: the
