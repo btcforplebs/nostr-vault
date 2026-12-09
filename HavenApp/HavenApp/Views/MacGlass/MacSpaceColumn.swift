@@ -1,4 +1,5 @@
 import SwiftUI
+import Combine
 
 #if os(macOS)
 
@@ -14,7 +15,9 @@ struct MacSpaceColumn: View {
     @ObservedObject private var statsService = StatsService.shared
     @ObservedObject private var mesh = MacFipsMeshService.shared
     @ObservedObject private var outbox = MediaPostQueue.shared
-    @ObservedObject private var feedService = FeedService.shared
+    /// The two Web of Trust counts, not all of FeedService: the feed
+    /// publishes on every page of notes, and this column sits beside it.
+    @State private var webCounts = WebCounts.now()
     @Binding var selectedTab: MenuBarView.Tab
     @Binding var settingsPaneRequest: SettingsView.SettingsTab?
 
@@ -42,6 +45,7 @@ struct MacSpaceColumn: View {
         }
         .frame(width: MacShellLayout.spaceWidth)
         .onAppear { MacVaultGlance.refreshConnections(relayManager) }
+        .onReceive(WebCounts.changes) { if webCounts != $0 { webCounts = $0 } }
     }
 
     // MARK: Live Vault
@@ -180,8 +184,8 @@ struct MacSpaceColumn: View {
 
     private var web: some View {
         MacSpacePanel(title: "Web of Trust", systemImage: "globe", action: ("Open", { selectedTab = .wot })) {
-            let follows = feedService.followedPubkeys.count
-            let trusted = feedService.feedTrustedPubkeys.count
+            let follows = webCounts.follows
+            let trusted = webCounts.trusted
             if follows == 0 {
                 line("Follow people to build your web. Global shows only people your web reaches.")
             } else {
@@ -241,6 +245,30 @@ struct MacSpacePanel<Content: View>: View {
             RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .stroke(Color.havenPurple.opacity(0.28), lineWidth: 1)
         )
+    }
+}
+
+/// "Following" and "In your web" for Your space.
+struct WebCounts: Equatable {
+    var follows: Int
+    var trusted: Int
+
+    @MainActor static func now() -> WebCounts {
+        let feed = FeedService.shared
+        return WebCounts(follows: feed.followedPubkeys.count, trusted: feed.feedTrustedPubkeys.count)
+    }
+
+    /// Re-read after any input changes (the reach bar is in the config). `@Published` sends before it
+    /// stores, so hop to the main queue and read the stored values.
+    @MainActor static var changes: AnyPublisher<WebCounts, Never> {
+        let feed = FeedService.shared
+        return feed.$followedPubkeys.map { _ in () }
+            .merge(with: feed.$wotPubkeys.map { _ in () },
+                   ConfigService.shared.$config.map { _ in () })
+            .receive(on: DispatchQueue.main)
+            .map { _ in MainActor.assumeIsolated { now() } }
+            .removeDuplicates()
+            .eraseToAnyPublisher()
     }
 }
 
