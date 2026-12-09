@@ -1,12 +1,10 @@
 package com.nostrvault.ui.screens.groups
 
 import android.content.Context
-import android.graphics.BitmapFactory
-import android.media.MediaMetadataRetriever
 import android.net.Uri
-import androidx.exifinterface.media.ExifInterface
 import com.nostrvault.service.BlossomService
 import com.nostrvault.service.MediaPrivacy
+import com.nostrvault.service.media.MediaDim
 import com.nostrvault.ui.screens.BlossomMediaItem
 import com.nostrvault.ui.screens.blobMimeType
 import com.nostrvault.ui.screens.blossomShareLink
@@ -171,7 +169,7 @@ internal object GroupMediaSender {
             if (!cleanForUpload(temp, mime)) throw IllegalStateException(MediaPrivacy.FAILURE_MESSAGE)
             val sha256 = blossom.computeSHA256(temp)
             val size = temp.length()
-            val dim = if (video) videoSize(temp) else photoSize(temp)
+            val dim = if (video) MediaDim.ofVideo(temp) else MediaDim.ofPhoto(temp)
             val url = blossom.uploadAndMirror(temp, sha256, mime, toHomeVault = false) ?: throw IllegalStateException(UPLOAD_FAILED)
             // The bubble and other apps tell a photo or video by its extension, so the link always has one.
             Uploaded(DMAttachment.videoLink(url, extension(mime)), mime, sha256, size, dim?.first, dim?.second)
@@ -182,31 +180,4 @@ internal object GroupMediaSender {
 
     fun extension(mime: String): String =
         if (DMVideo.isVideoMime(mime)) DMVideo.extension(mime) else GroupPhotoUpload.extension(mime)
-
-    /** [w] x [h] as shown: turned on its side when [degrees] is a quarter turn. */
-    fun turned(w: Int, h: Int, degrees: Int): Pair<Int, Int>? = when {
-        w <= 0 || h <= 0 -> null
-        degrees % 180 != 0 -> h to w
-        else -> w to h
-    }
-
-    private fun photoSize(file: File): Pair<Int, Int>? = runCatching {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(file.path, bounds)
-        turned(bounds.outWidth, bounds.outHeight, ExifInterface(file).rotationDegrees)
-    }.getOrNull()
-
-    private fun videoSize(file: File): Pair<Int, Int>? = runCatching {
-        val r = MediaMetadataRetriever()
-        try {
-            r.setDataSource(file.path)
-            fun n(key: Int) = r.extractMetadata(key)?.toIntOrNull() ?: 0
-            turned(
-                n(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH), n(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT),
-                n(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION),
-            )
-        } finally {
-            r.release()
-        }
-    }.getOrNull()
 }

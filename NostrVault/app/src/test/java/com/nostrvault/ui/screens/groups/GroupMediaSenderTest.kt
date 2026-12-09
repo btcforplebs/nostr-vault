@@ -1,5 +1,6 @@
 package com.nostrvault.ui.screens.groups
 
+import com.nostrvault.service.media.MediaDim
 import com.nostrvault.data.model.groups.GroupImeta
 import com.nostrvault.ui.screens.BlossomMediaItem
 import com.nostrvault.ui.screens.BlossomPickMarks
@@ -89,9 +90,9 @@ class GroupMediaSenderTest {
     }
 
     @Test fun `a photo taken on its side is measured as shown`() {
-        assertEquals(3000 to 4000, GroupMediaSender.turned(4000, 3000, 90))
-        assertEquals(4000 to 3000, GroupMediaSender.turned(4000, 3000, 180))
-        assertNull(GroupMediaSender.turned(0, 3000, 0))
+        assertEquals(3000 to 4000, MediaDim.turned(4000, 3000, 90))
+        assertEquals(4000 to 3000, MediaDim.turned(4000, 3000, 180))
+        assertNull(MediaDim.turned(0, 3000, 0))
     }
 
     @Test fun `a Vault item's type is worked out when its server only says image or video`() {
