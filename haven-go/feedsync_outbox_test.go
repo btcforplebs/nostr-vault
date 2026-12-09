@@ -124,6 +124,8 @@ func TestOutboxRelayKeyRefusesAddressesAFollowPicks(t *testing.T) {
 		// private-use names, trailing dot, dotless
 		"wss://localhost.", "wss://relay.localhost", "wss://nas.lan", "wss://router.home.arpa", "wss://vault.internal", "wss://relay.test", "wss://intranet",
 		"wss://LOCALHOST", "wss://Box.Local.",
+		// the mesh, with a port, trailing dot or upper case (Tron #2813)
+		"wss://npub1abc.fips", "wss://abc.fips:443", "wss://npub1x.fips.:443", "wss://ABC.FIPS:7777/", "wss://fips",
 		// not wss
 		"ws://relay.example.com", "https://relay.example.com",
 	}
