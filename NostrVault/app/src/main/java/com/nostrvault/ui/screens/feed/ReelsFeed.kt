@@ -184,6 +184,7 @@ internal fun ReelsFeed(
                     onShowGlobal = onShowGlobal,
                     onRetry = viewModel::refreshReels,
                     onPost = onPost,
+                    onClearSearch = { viewModel.searchClassicReels(""); ReelsClassicSearchUi.open = false },
                 )
             }
         } else {
@@ -709,6 +710,7 @@ private fun ReelsEmptyState(
     onShowGlobal: () -> Unit,
     onRetry: () -> Unit,
     onPost: (() -> Unit)?,
+    onClearSearch: () -> Unit,
 ) {
     val following = scope == ReelsScope.FOLLOWING
     val title = when {
@@ -723,7 +725,7 @@ private fun ReelsEmptyState(
     val message = when {
         classic && loadFailed -> "Classic vines come from relay.divine.video, so this needs a connection."
         classic && classicSearch.isNotEmpty() -> "Try other words, or clear the search to see them all."
-        classic -> "The Vine archive didn't answer. Try again in a moment."
+        classic -> "No classic vines came back from diVine."
         followSetIsEmpty -> "Switch to Global to see everyone's videos."
         loadFailed -> "diVines come from relays, so this one needs a connection."
         following -> "Nobody you follow has posted a diVine video recently."
@@ -737,7 +739,7 @@ private fun ReelsEmptyState(
         modifier = Modifier.padding(horizontal = 40.dp),
     ) {
         Icon(
-            imageVector = if (loadFailed) NostrVaultIcons.Alert else NostrVaultIcons.Reels,
+            imageVector = if (loadFailed) NostrVaultIcons.NoConnection else NostrVaultIcons.Reels,
             contentDescription = null,
             tint = Color.White.copy(alpha = 0.7f),
             modifier = Modifier.size(40.dp),
@@ -755,9 +757,11 @@ private fun ReelsEmptyState(
                 Text("Post a diVine", color = Color.White, fontWeight = FontWeight.Bold)
             }
         }
-        TextButton(onClick = if (offerGlobal) onShowGlobal else onRetry) {
+        // Wording as on Apple and web (UX pass 2026-12-09): "Show Global videos", and "Clear search" after a search.
+        val clearSearch = classic && !loadFailed && classicSearch.isNotEmpty()
+        TextButton(onClick = when { offerGlobal -> onShowGlobal; clearSearch -> onClearSearch; else -> onRetry }) {
             Text(
-                text = if (offerGlobal) "Show everyone's videos" else "Try again",
+                text = when { offerGlobal -> "Show Global videos"; clearSearch -> "Clear search"; else -> "Try again" },
                 color = LocalNostrVaultColors.current.primaryLight,
             )
         }
