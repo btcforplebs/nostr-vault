@@ -78,7 +78,9 @@ extension DMService {
             // Verify account hasn't switched since we started processing
             guard self.switchGeneration == generation else { return }
 
-            let recipientPrivkey = try await key.privateKey { try await self.activePrivateKey() }
+            let recipientPrivkey = try await key.privateKey(
+                isBunker: { ConfigService.shared.config.activeSigningMode() == "nip46" },
+                { try await self.activePrivateKey() })
 
             let opened = try await NIP17Service.unwrapGiftWrapAsync(event, recipientPrivkey: recipientPrivkey)
             let (senderPubkey, content, timestamp, rumorTags) = (opened.senderPubkey, opened.content, opened.timestamp, opened.rumorTags)

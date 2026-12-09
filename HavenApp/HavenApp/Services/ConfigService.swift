@@ -764,6 +764,7 @@ class ConfigService: ObservableObject {
         config.accountCredentials.removeValue(forKey: npub)
         CredentialStore.deletePassword(forNpub: npub)
         save()
+        GiftWrapDrainKey.localKeyRemoved()
     }
 
     // MARK: - Per-Account NIP-46 Bunker Configuration
