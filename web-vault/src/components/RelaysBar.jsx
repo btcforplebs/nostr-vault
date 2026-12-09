@@ -4,6 +4,7 @@
 import { useEffect, useState } from "preact/hooks"
 import { RelayPicker } from "./RelayPicker.jsx"
 import { relaysLabel } from "../net/relays-feed.js"
+import { RELAYS_PICK_EVENT } from "../net/relays-empty.js"
 
 if (import.meta.env) import("../styles/relay-picker.css")
 
@@ -14,6 +15,8 @@ export function RelaysBar({ ctx, choice, onPick }) {
   const relays = choice.relays ?? []
   const [open, setOpen] = useState(false)
   useEffect(() => { if (!relays.length) setOpen(true) }, [])
+  // The empty state's "Choose relays" (RelaysEmpty.jsx).
+  useEffect(() => { const show = () => setOpen(true); addEventListener(RELAYS_PICK_EVENT, show); return () => removeEventListener(RELAYS_PICK_EVENT, show) }, [])
   return (
     <div class="feed-relays">
       <button type="button" class="feed-relays-chip" onClick={() => setOpen(true)} aria-haspopup="dialog"

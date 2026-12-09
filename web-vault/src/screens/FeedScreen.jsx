@@ -11,6 +11,7 @@ import { MAX_NOTES, DRAW_NOTES, GROW_PX, capNotes, capOlder, readLimit, drawNote
 import { FeedModeMenu, FeedToolbar } from "../components/FeedPickerMenu.jsx"
 import { EditFeeds } from "../components/EditFeeds.jsx"
 import { RelaysBar } from "../components/RelaysBar.jsx"
+import { RelaysEmpty } from "../components/RelaysEmpty.jsx"
 import { setComposeRelays, withRelays } from "../net/relays-feed.js"
 import { FeedDashboard } from "../components/FeedDashboard.jsx"
 import { readFeed, syncFeed, FEED_KINDS } from "../net/sync.js"
@@ -615,7 +616,7 @@ export function FeedScreen({ ctx }) {
           : media ? <Media tiles={tiles} blockedAll={!shown.length} onOlder={older} olderState={olderState} />
           : <Notes shown={drawn} outside={outside} foldKey={feedKey(choice)} onOlder={older} olderState={olderState} layout={layout} fetchRoots={rootFetcher(vault, relays)} />
         : choice.mode === "hashtag" && !choice.tag ? <p class="empty">Type a hashtag to see notes tagged with it.</p>
-          : choice.mode === "relays" && !choice.relays?.length ? <p class="empty">Pick relays to read: tap Choose relays above.</p>
+          : choice.mode === "relays" && !choice.relays?.length ? <RelaysEmpty picked={false} />
           : choice.mode === "relays" && !follows.length ? <p class="empty">{account.loaded ? "The Relays feed shows people in your web of trust. Follow people to build it." : "Loading your follows…"}</p>
           : popular && !follows.length ? <p class="empty">{account.loaded ? "Popular counts what the people you follow, and the people they follow, liked. Follow someone first." : "Loading your follows…"}</p>
           : underrated && !follows.length ? <p class="empty">{account.loaded ? "Underrated shows people your follows follow and you don't. Follow someone first." : "Loading your follows…"}</p>
@@ -628,10 +629,11 @@ export function FeedScreen({ ctx }) {
               ? "No notes from your extended network on these relays yet." : "No follow lists came back from your relays yet. Asking again…"} />
           : media ? <Media tiles={tiles} blockedAll={!!strange.length && !shown.length}
               onOlder={() => runOlder(() => loadStrange(choice, strange.at(-1)?.created_at - 1))} olderState={olderState} />
+          : !strange.length && choice.mode === "relays" ? <RelaysEmpty picked everyone={!!choice.everyone} onRetry={() => loadStrange(choice)} />
           : !strange.length && choice.mode === "list" && choice.authors && !choice.authors.length ? <p class="empty">This list has no one in it, or it didn't come back from your relays.</p>
           : !strange.length ? <p class="empty">{popular ? "Nothing popular in the last day yet: a note needs likes, reposts or zaps from three people your follows follow."
             : catchup ? "All caught up: nobody you follow has posted in the last two weeks."
-            : underrated ? UNDERRATED_EMPTY[underratedWhy.current] ?? UNDERRATED_EMPTY.nothing_qualified : choice.mode === "relays" ? "No posts from these relays yet." : global && !choice.everyone ? "No notes from your web of trust on these relays yet." : "No notes found."}</p>
+            : underrated ? UNDERRATED_EMPTY[underratedWhy.current] ?? UNDERRATED_EMPTY.nothing_qualified : global && !choice.everyone ? "No notes from your web of trust on these relays yet." : "No notes found."}</p>
           : <Notes shown={drawn} outside={outside} foldKey={feedKey(choice)} memoryOnly layout={layout} keepFeedOrder rankOf={rankOf} fetchRoots={rootFetcher(vault, feedRelays(choice, account.relays.read), { save: false })}
               olderState={olderState} onOlder={ranked || catchup ? null : () => runOlder(() => loadStrange(choice, strange.at(-1)?.created_at - 1))} />}
       </>}
