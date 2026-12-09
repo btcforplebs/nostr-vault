@@ -12,7 +12,7 @@ import { FeedScreen } from "../screens/FeedScreen.jsx"
 import { SettingsScreen } from "../screens/SettingsScreen.jsx"
 // Every other screen comes as its own chunk, when it is first shown (screens/lazy.jsx), the same wrappers the phone
 // layout uses: the boot bundle carries the desktop layout and the Feed, not Compose's editors or the Vault's gallery.
-import { ComposeScreen, ProfileScreen, PersonScreen, NotificationsScreen, ThreadScreen, MessagesScreen, ConversationScreen, GroupChatScreen, VaultScreen, AccountsScreen, WalletScreen, WotScreen, BookmarksScreen, EmojiScreen, SongPublishScreen, ReaderPane, WotPane, MessagesPane, SettingsPane } from "../screens/lazy-screens.js"
+import { ComposeScreen, ProfileScreen, PersonScreen, NotificationsScreen, ThreadScreen, MessagesScreen, ConversationScreen, GroupChatScreen, VaultScreen, AccountsScreen, WalletScreen, WotScreen, BookmarksScreen, EmojiScreen, SongPublishScreen, PodcastShowScreen, PodcastEpisodeScreen, ReaderPane, WotPane, MessagesPane, SettingsPane } from "../screens/lazy-screens.js"
 import { drawsHere as settingsInNapplet } from "../napplet/settings-answer.js"
 import { nappletsOn } from "../napplet/flag.js"
 import { isPeerId } from "../net/dm-room.js"
@@ -152,6 +152,8 @@ export function DesktopShell({ ctx, mode, hash, lastList }) {
     : view.route === "accounts" ? <AccountsScreen ctx={ctx} />
     : view.route === "wallet" ? <WalletScreen />
     : view.route === "song" ? <SongPublishScreen ctx={ctx} />
+    : view.route === "show" ? <PodcastShowScreen ctx={ctx} />
+    : view.route === "episode" ? <PodcastEpisodeScreen ctx={ctx} />
     : null
   return (
     <div class={`desk ${mode}${space ? (spaceFolded ? " space folded" : " space") : ""}${leftOn ? " left-on" : ""}`}>

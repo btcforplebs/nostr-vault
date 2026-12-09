@@ -175,7 +175,9 @@ export async function publishAudio(file, { ctx, servers, fetch = (u, o) => globa
   return { urls: hostedUrls(order, rows), mime, sha256, size, duration: seconds, order, rows: { ...rows }, vaultNote: vaultSkip(size) }
 }
 
-// ---- Events (§1b-§1d). Unsigned templates: { kind, content, tags }. ----
+// ---- Events (§1b-§1d). Unsigned templates: { kind, created_at, content, tags }. Every template carries its created_at:
+// the local signer (finalizeEvent) refuses one without it ("can't serialize event"), unlike a NIP-07 extension. ----
+const nowSec = () => Math.floor(Date.now() / 1000)
 
 /** NIP-92 imeta for a published file, with one `fallback` per mirror (PublishedAudio.imeta). */
 export function audioImeta(a) {
@@ -204,7 +206,7 @@ export function showEvent(s) {
   for (const c of s.categories ?? []) if (c) tags.push(["t", c.toLowerCase()])
   if (s.language) tags.push(["language", s.language])
   tags.push(["alt", `Podcast: ${s.title}`])
-  return { kind: KIND.nativeShow, content: "", tags }
+  return { kind: KIND.nativeShow, created_at: s.at ?? nowSec(), content: "", tags }
 }
 
 /** An episode (54). An edit keeps `guid` (readers keep the newest 54 per item guid).
@@ -220,14 +222,14 @@ export function episodeEvent(e) {
   tags.push(["published_at", String(e.publishedAt)])
   tags.push(["i", podcastValue(episodeId(e.guid))], ["k", podcastKind(episodeId(e.guid))])
   tags.push(["alt", `Podcast episode: ${e.title}`])
-  return { kind: KIND.nativeEpisode, content: e.notes ?? "", tags }
+  return { kind: KIND.nativeEpisode, created_at: e.at ?? nowSec(), content: e.notes ?? "", tags }
 }
 
 /** The owner's shows under both 10064 and 10164 until nips PR 2535 settles (§1d). `shows` is the whole list: these
  *  are replaceable, so a show left out is removed. */
-export function ownerListEvents(shows) {
+export function ownerListEvents(shows, at = nowSec()) {
   const tags = lowerUniq(shows).map(pk => ["p", pk])
-  return OWNER_LIST_KINDS.map(kind => ({ kind, content: "", tags: tags.map(t => [...t]) }))
+  return OWNER_LIST_KINDS.map(kind => ({ kind, created_at: at, content: "", tags: tags.map(t => [...t]) }))
 }
 
 /** The owner's list with `show` added, keeping every show already there. */
@@ -251,5 +253,5 @@ export function songEvent(s) {
   for (const g of s.genres ?? []) if (g) tags.push(["t", g.toLowerCase()])
   tags.push(...zapSplitTags(s.splits, s.splitRelay ?? "wss://relay.primal.net"))
   tags.push(["alt", `Song: ${s.title}${s.artist ? ` by ${s.artist}` : ""}`])
-  return { kind: SONG_KIND, content: s.notes ?? "", tags }
+  return { kind: SONG_KIND, created_at: s.at ?? nowSec(), content: s.notes ?? "", tags }
 }

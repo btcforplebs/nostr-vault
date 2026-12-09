@@ -3,8 +3,9 @@
 // to that kind. A tap still opens Compose as a note, as before. The Apple (Tal) and Android (Tao) apps fan the same.
 // The kinds are New Post's own (compose/ComposeKinds.jsx COMPOSE_TYPES), in the apps' fan order (FAN_ORDER, Logen 12-04):
 // Note sits straight above the button, where a slide up from the thumb lands, then Poll, Article and Recipe round to
-// the left, Highlight then Song (Logen 2026-12-06, Apple PostFanKind.song) last. Song isn't a composer kind: it opens the
-// song publish form (#/song, screens/song/SongPublishScreen.jsx). The composer's own switcher keeps its order.
+// the left, Highlight then Song and Episode (Logen 2026-12-06, Apple PostFanKind.song/.episode #3172) last. Neither is a
+// composer kind: Song opens the song publish form (#/song, screens/song/SongPublishScreen.jsx), Episode the episode form
+// (#/episode, screens/podcasts/PodcastEpisodeScreen.jsx; your account is the show, "Publish as me" #3132). The composer's own switcher keeps its order.
 // The gesture and its timing are the dock's (AccountSwitch.jsx holdHandlers, as the tab menus in DockTabMenu.jsx);
 // only the hit test differs: on a fan the direction of the slide picks, not the row under the finger, from any distance
 // past a short dead zone (Logen 2026-12-08), so a quick flick picks; letting go in the dead zone or sliding back down
@@ -19,7 +20,7 @@ import { RELAYS_COMPOSE_TYPES, composeHrefFor, composeRelaysNow } from "../net/r
 import "../styles/post-fan.css"
 
 /** From the button's centre to each kind's centre, in px. */
-export const FAN_RADIUS = 184 // six bubbles 15° apart, 57 px between centres
+export const FAN_RADIUS = 216 // seven bubbles 15° apart, 56 px between centres (Apple 176 -> 208 for seven)
 /** Closer to the button than this, nothing is marked: the finger hasn't picked a way yet. */
 export const FAN_DEAD_PX = 44
 /** This many degrees beyond either end, the slide points away from the fan (or back down). */
@@ -36,13 +37,14 @@ const ICON = {
   poll: FEED_ICON.polls,
   highlight: "M9 11l-6 6v3h9l3-3M22 12l-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4", // highlighter
   song: "M9 18V5l12-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM21 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z", // music note
+  episode: "M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3zM19 10v2a7 7 0 0 1-14 0v-2M12 19v3", // mic
 }
 
 /** Fan kinds that open their own page, not Compose: [id, title, href]. */
-export const FAN_EXTRAS = [["song", "Song", "#/song"]]
+export const FAN_EXTRAS = [["song", "Song", "#/song"], ["episode", "Episode", "#/episode"]]
 
 /** The fan's order, nearest the thumb first, as the Apple and Android fans. A kind not named here goes last. */
-export const FAN_ORDER = ["note", "poll", "article", "recipe", "highlight", "song"]
+export const FAN_ORDER = ["note", "poll", "article", "recipe", "highlight", "song", "episode"]
 const fanRank = id => { const i = FAN_ORDER.indexOf(id); return i < 0 ? FAN_ORDER.length : i }
 
 /** The fan's kinds, nearest the thumb first: [{ id, title, href, icon }]. `extras` (FAN_EXTRAS with the composer's own

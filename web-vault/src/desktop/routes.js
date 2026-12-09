@@ -17,7 +17,7 @@ export function deskModeFor(width) {
 /** Screens with a list that a note, conversation or person opens over. WoT, the Dashboard (relay) and Settings (with
  *  Accounts and Wallet) are pages of their own. */
 export const SPLIT = new Set(["feed", "profile", "vault", "messages", "notifications", "bookmarks", "emoji"])
-export const FULL = new Set(["wot", "relay", "settings", "accounts", "wallet", "apps", "song"])
+export const FULL = new Set(["wot", "relay", "settings", "accounts", "wallet", "apps", "song", "show", "episode"])
 
 import { isPeerId } from "../net/dm-room.js"
 
