@@ -64,8 +64,8 @@ extension VaultView {
                     .padding(.horizontal, 18)
                     .background(
                         Capsule()
-                            .fill(statusColor)
-                            .shadow(color: statusColor.opacity(0.35), radius: 8, x: 0, y: 4)
+                            .fill(VaultDashboard.buttonColor)
+                            .shadow(color: VaultDashboard.buttonColor.opacity(0.35), radius: 8, x: 0, y: 4)
                     )
                 }
                 .tutorialAnchor(TutorialContent.vaultRelay, isActive: showsVaultTutorialAnchors)
@@ -200,8 +200,8 @@ extension VaultView {
                     .padding(.horizontal, 18)
                     .background(
                         Capsule()
-                            .fill(statusColor)
-                            .shadow(color: statusColor.opacity(0.35), radius: 8, x: 0, y: 4)
+                            .fill(VaultDashboard.buttonColor)
+                            .shadow(color: VaultDashboard.buttonColor.opacity(0.35), radius: 8, x: 0, y: 4)
                     )
                 }
                 .tutorialAnchor(TutorialContent.vaultRelay, isActive: showsVaultTutorialAnchors)

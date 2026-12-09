@@ -42,18 +42,6 @@ struct BottomTabBar: View {
 
     private var activeHex: String { configService.activeAccountHexPubkey }
 
-    private var relayStatusColor: Color {
-        if relayManager.isBooting {
-            return .yellow
-        } else if relayManager.isRunning && relayManager.isWotSyncing {
-            return .orange
-        } else if relayManager.isRunning {
-            return .green
-        } else {
-            return .red
-        }
-    }
-
     var body: some View {
         Group {
             // The floating dock sits over the trust globe on WoT, which is dark in every mode.
@@ -283,7 +271,7 @@ struct BottomTabBar: View {
     }
 
     private var collapsedFABColor: Color {
-        opensVaultDashboard ? relayStatusColor : Color.havenPurple
+        opensVaultDashboard ? VaultDashboard.buttonColor : Color.havenPurple
     }
 
     private var collapsedFABLabel: String {

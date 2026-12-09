@@ -97,6 +97,11 @@ struct VaultTabView<Notes: View>: View {
 enum VaultDashboard {
     static let title = "Vault Dashboard"
     static let symbol = "lock.rectangle.stack"
+    /// The button that opens it (Vault tab corner, Media half, folded dock)
+    /// is a way in, not a status light: the dashboard itself shows the
+    /// relay's health. Colouring it by connection state painted it red on a
+    /// normal launch, before the local relay was up (Logen, 2026-12-09).
+    @MainActor static var buttonColor: Color { .havenPurple }
 }
 
 /// The Vault tab's modes, in menu order.
