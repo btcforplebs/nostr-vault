@@ -10,6 +10,7 @@ import com.nostrvault.service.BlossomService
 import com.nostrvault.service.DMFile
 import com.nostrvault.service.MediaPrivacy
 import com.nostrvault.service.uploadLocked
+import com.nostrvault.service.media.MediaDim
 import com.nostrvault.service.media.VideoCompressor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -43,9 +44,11 @@ object DMLockedVideo {
         val file = compressed(context, uri)
         try {
             sizeError(file.length())?.let { throw DMLockedPhoto.Unsendable(it) }
+            // Read before encrypting deletes it: as shown, so a portrait clip is HxW.
+            val dim = withContext(Dispatchers.IO) { MediaDim.tag(MediaDim.ofVideo(file)) }
             val enc = encryptFile(file)
             val url = blossom.uploadLocked(enc.cipher, enc.x) ?: throw DMPhotoUploadException()
-            return DMFile.fileMessage(url, enc, "video/mp4")
+            return DMFile.fileMessage(url, enc, "video/mp4", dim)
         } finally {
             file.delete()
         }

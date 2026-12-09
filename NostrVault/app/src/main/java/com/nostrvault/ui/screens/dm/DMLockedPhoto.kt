@@ -8,6 +8,7 @@ import com.nostrvault.service.DMFile
 import com.nostrvault.service.GifStrip
 import com.nostrvault.service.MediaPrivacy
 import com.nostrvault.service.media.ImageCompressor
+import com.nostrvault.service.media.MediaDim
 import com.nostrvault.service.media.UploadQuality
 import com.nostrvault.service.uploadLocked
 import kotlinx.coroutines.Dispatchers
@@ -32,9 +33,10 @@ object DMLockedPhoto {
     /** Throws [Unsendable] for a photo that can't be read, [com.nostrvault.ui.screens.dm.DMPhotoUploadException] when no server took it. */
     suspend fun prepare(context: Context, uri: Uri, blossom: BlossomService): DMFile.Message {
         val (bytes, type) = withContext(Dispatchers.IO) { clean(context, uri) }
+        val dim = MediaDim.tag(MediaDim.ofPhoto(bytes))
         val enc = withContext(Dispatchers.Default) { DMFile.encrypt(bytes) }
         val url = blossom.uploadLocked(enc.cipher, enc.x) ?: throw DMPhotoUploadException()
-        return DMFile.fileMessage(url, enc, type)
+        return DMFile.fileMessage(url, enc, type, dim)
     }
 
     /** Whether [uri] is a video (locked too, compressed first: [DMLockedVideo]). */
