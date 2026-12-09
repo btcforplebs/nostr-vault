@@ -9,6 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.nostrvault.service.groups.GroupMuteRule
+import androidx.compose.material.icons.filled.Notifications
 import com.nostrvault.service.groups.GroupMuteSetting
 import com.nostrvault.ui.theme.LocalNostrVaultColors
 import com.nostrvault.ui.theme.NostrVaultIcons
@@ -34,9 +35,18 @@ internal fun GroupMuteMenu(
             val checked = GroupMuteRule.isChoice(index, shown, now)
             DropdownMenuItem(
                 text = { Text(label) },
-                trailingIcon = if (checked) {
-                    { Icon(NostrVaultIcons.Check, contentDescription = "Current", tint = LocalNostrVaultColors.current.primary, modifier = Modifier.size(18.dp)) }
-                } else null,
+                // As Apple's GroupMuteMenuItems: a check on the current choice, else its bell / @ / bell-slash.
+                leadingIcon = {
+                    if (checked) Icon(NostrVaultIcons.Check, contentDescription = "Current", tint = LocalNostrVaultColors.current.primary, modifier = Modifier.size(18.dp))
+                    else Icon(
+                        when (setting.mode) {
+                            GroupMuteSetting.Mode.ON -> androidx.compose.material.icons.Icons.Filled.Notifications // bell
+                            GroupMuteSetting.Mode.MENTIONS -> NostrVaultIcons.At
+                            GroupMuteSetting.Mode.MUTED -> NostrVaultIcons.NotificationsMuted
+                        },
+                        contentDescription = null, modifier = Modifier.size(18.dp),
+                    )
+                },
                 onClick = { onDismiss(); onPick(setting) },
             )
         }
