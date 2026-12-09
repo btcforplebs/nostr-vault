@@ -52,9 +52,25 @@ func withAccounts(t *testing.T, pks ...string) {
 // readResult runs one REQ and reports the events or the CLOSED reason.
 func readResult(t *testing.T, url string, f nostr.Filter, signAs string) ([]*nostr.Event, string) {
 	t.Helper()
+	return readResultOpts(t, url, f, signAs, nil)
+}
+
+// readResultWithHeader reads without signing in, dialling with h (an Origin,
+// say).
+func readResultWithHeader(t *testing.T, url string, f nostr.Filter, h http.Header) ([]*nostr.Event, string) {
+	t.Helper()
+	return readResultOpts(t, url, f, "", h)
+}
+
+func readResultOpts(t *testing.T, url string, f nostr.Filter, signAs string, h http.Header) ([]*nostr.Event, string) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	rl, err := nostr.RelayConnect(ctx, url)
+	var opts []nostr.RelayOption
+	if h != nil {
+		opts = append(opts, nostr.WithRequestHeader(h))
+	}
+	rl, err := nostr.RelayConnect(ctx, url, opts...)
 	if err != nil {
 		t.Fatal(err)
 	}

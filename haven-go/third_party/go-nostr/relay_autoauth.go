@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -39,10 +40,28 @@ func (o WithAutoAuth) ApplyRelayOption(r *Relay) {
 var autoAuthTimeout = 10 * time.Second
 
 type autoAuthState struct {
-	mu   sync.Mutex
-	done chan struct{}
-	err  error // written before done closes
+	mu  sync.Mutex
+	cur *autoAuthRound // the latest sign-in, nil before the first
 }
+
+// autoAuthRound is one sign-in. Its err belongs to it alone, so a caller
+// waiting on an old round still gets that round's result after a key change
+// has started a new one.
+type autoAuthRound struct {
+	done  chan struct{}
+	err   error  // written before done closes
+	epoch uint64 // autoAuthEpoch when this sign-in started
+}
+
+// autoAuthEpoch moves on with RetryAutoAuthFailures. A connection's failed
+// sign-in from an earlier epoch is tried once more; a successful one stays.
+var autoAuthEpoch atomic.Uint64
+
+// RetryAutoAuthFailures lets every open connection whose one sign-in failed
+// (no key yet, a key the relay refused) sign in again on its next refused
+// REQ or EVENT: call it when the signing key changes, so a key handed over
+// mid-run reaches sockets that are already open.
+func RetryAutoAuthFailures() { autoAuthEpoch.Add(1) }
 
 func isAuthRequired(reason string) bool { return strings.HasPrefix(reason, "auth-required:") }
 
@@ -51,30 +70,44 @@ func isAuthRequired(reason string) bool { return strings.HasPrefix(reason, "auth
 // context, so a caller giving up doesn't spoil it for the others.
 func (r *Relay) signInOnce(ctx context.Context) error {
 	st := &r.autoAuthState
+	epoch := autoAuthEpoch.Load()
 	st.mu.Lock()
-	if st.done != nil {
-		done := st.done
+	if rd := st.cur; rd != nil && !rd.staleFailure(epoch) {
 		st.mu.Unlock()
 		select {
-		case <-done:
-			return st.err
+		case <-rd.done:
+			return rd.err // written before done closed
 		case <-ctx.Done():
 			return ctx.Err()
 		}
 	}
-	done := make(chan struct{})
-	st.done = done
+	rd := &autoAuthRound{done: make(chan struct{}), epoch: epoch}
+	st.cur = rd
 	st.mu.Unlock()
 
 	actx, cancel := context.WithTimeout(r.connectionContext, autoAuthTimeout)
 	err := r.Auth(actx, func(ev *Event) error { return r.autoAuth.Sign(actx, r.URL, ev) })
 	cancel()
-	st.err = err
-	close(done)
+	rd.err = err
+	close(rd.done)
 	if r.autoAuth.Done != nil {
 		r.autoAuth.Done(r.URL, err)
 	}
 	return err
+}
+
+// staleFailure: the sign-in ended in failure before the signing key last
+// changed.
+func (rd *autoAuthRound) staleFailure(epoch uint64) bool {
+	if rd.epoch == epoch {
+		return false
+	}
+	select {
+	case <-rd.done:
+		return rd.err != nil
+	default:
+		return false // still running: wait for it
+	}
 }
 
 // publishSigningIn is Publish for a relay with WithAutoAuth: an EVENT refused

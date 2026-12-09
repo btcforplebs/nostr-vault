@@ -100,8 +100,9 @@ func TestBoxFrontDoorFeedNeedsSignIn(t *testing.T) {
 	engineURL := nostr.NormalizeURL("ws" + strings.TrimPrefix(engine.URL, "http"))
 
 	front := box.EngineProxy(engine.Listener.Addr().(*net.TCPAddr).Port)
+	peer := "192.168.1.50:51000"
 	door := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		r.RemoteAddr = "192.168.1.50:51000"
+		r.RemoteAddr = peer
 		front.ServeHTTP(w, r)
 	}))
 	t.Cleanup(door.Close)
@@ -119,5 +120,22 @@ func TestBoxFrontDoorFeedNeedsSignIn(t *testing.T) {
 	}
 	if got, reason := readResult(t, doorURL, nostr.Filter{Kinds: []int{1}}, owner); reason != "" || len(got) != 1 {
 		t.Fatalf("LAN read through the box door signed in as the owner: %d events, closed %q", len(got), reason)
+	}
+
+	// The box's own window (the Linux desktop app, a browser on the box)
+	// loads the web app from havend on loopback and reads /feed through the
+	// same door, which adds X-Forwarded-Host/Proto. It reads without signing
+	// in, as on master.
+	peer = "127.0.0.1:52000"
+	if got, reason := readResult(t, doorURL, nostr.Filter{Kinds: []int{1}}, ""); reason != "" || len(got) != 1 {
+		t.Fatalf("box's own loopback read through havend: %d events, closed %q", len(got), reason)
+	}
+	// ...with its own loopback Origin too.
+	if got, reason := readResultWithHeader(t, doorURL, nostr.Filter{Kinds: []int{1}}, http.Header{"Origin": {"http://127.0.0.1:8080"}}); reason != "" || len(got) != 1 {
+		t.Fatalf("box's own window (Origin 127.0.0.1:8080) through havend: %d events, closed %q", len(got), reason)
+	}
+	// A rebinding page on the box's loopback still doesn't get through.
+	if got, reason := readResultWithHeader(t, doorURL, nostr.Filter{Kinds: []int{1}}, http.Header{"Origin": {"http://evil.example"}}); len(got) != 0 || !strings.HasPrefix(reason, "auth-required:") {
+		t.Fatalf("foreign Origin on loopback through havend: %d events, closed %q; want refused", len(got), reason)
 	}
 }

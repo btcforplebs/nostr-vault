@@ -56,7 +56,7 @@ var relaySignInKey atomic.Pointer[string]
 // key again clears the refusals, as the apps' Sign in now does; any other
 // change (a new key, a key removed, an owner switch) empties the status book,
 // which outlives StartRelayC, so no relay keeps a "refused" or "signed-in"
-// earned under the old key.
+// earned under the old key. Either way open connections may sign in again.
 func setRelaySignInKey(sk string) error {
 	if sk != "" && !validSecretKeyHex(sk) {
 		relaySignInKey.Store(nil)
@@ -77,6 +77,9 @@ func setRelaySignInKey(sk string) error {
 	} else {
 		relaySignIns.reset()
 	}
+	// Open sockets whose one sign-in failed (no key yet, refused) try again
+	// on their next refused REQ or EVENT, not only after a reconnect.
+	nostr.RetryAutoAuthFailures()
 	return nil
 }
 
