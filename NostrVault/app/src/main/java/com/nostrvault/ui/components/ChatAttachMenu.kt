@@ -35,8 +35,8 @@ import com.nostrvault.ui.theme.TertiaryText
  * can carry. "Photos & videos" opens the system picker for several at once, in the order picked;
  * "From your Vault" opens the Blossom grid to mark several already-hosted items; "Paste Photo" takes
  * a photo copied in another app. Everything lands on the tray above the box and goes out with Send.
- * Used by the group chat; the DM thread still has DMPhotoButton, and live chat its own single-pick
- * menu (LiveChatMediaButton). Apple twin: Views/Components/ChatAttachMenu.swift.
+ * Used by the group chat, the DM thread (rooms too) and New Message; live chat keeps its own
+ * single-pick menu (LiveChatMediaButton). Apple twin: Views/Components/ChatAttachMenu.swift.
  */
 @Composable
 internal fun ChatAttachMenu(

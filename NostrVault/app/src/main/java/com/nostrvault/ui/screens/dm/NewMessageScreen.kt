@@ -1,5 +1,8 @@
 package com.nostrvault.ui.screens.dm
 
+import com.nostrvault.ui.components.ChatAttachMenu
+import com.nostrvault.ui.screens.groups.GroupComposerTray
+import com.nostrvault.ui.screens.groups.GroupMediaSender
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
@@ -71,6 +74,7 @@ class NewMessageViewModel @Inject constructor(
     private val nostrService: NostrService,
     private val blossomService: BlossomService,
     private val feedService: com.nostrvault.service.FeedService,
+    private val vaultMedia: com.nostrvault.ui.screens.BlossomPickerMedia,
 ) : ViewModel() {
 
     /** Optional pre-locked recipient (e.g. opened from a profile). null = free picker. */
@@ -94,8 +98,8 @@ class NewMessageViewModel @Inject constructor(
     val isSending: StateFlow<Boolean> = _isSending.asStateFlow()
 
     /** The photos and videos for the message, up to 10, sent in order (DMMultiAttach, as in a chat). */
-    private val tray = DMAttachmentTray<Uri>(DMPastedImage::discard)
-    internal val attachments: StateFlow<List<DMPickedItem<Uri>>> = tray.items
+    private val tray = DMAttachmentTray<GroupMediaSender.Item>(GroupMediaSender::discard)
+    internal val attachments: StateFlow<List<DMPickedItem<GroupMediaSender.Item>>> = tray.items
 
     /** "Sending 2 of 5…" while a run of photos goes out. */
     private val _sendStage = MutableStateFlow<String?>(null)
@@ -158,10 +162,28 @@ class NewMessageViewModel @Inject constructor(
 
     fun setMessageText(text: String) { _messageText.value = text }
 
-    fun attach(uris: List<Uri>) {
-        if (uris.isEmpty() || _isSending.value) return
-        val added = tray.add(uris, nip04 = false)
-        if (added < uris.size) _sendError.value = "A message holds at most ${DMMultiAttach.MAX_ITEMS} photos or videos, so $added were added."
+    fun attach(uris: List<Uri>) = attachItems(uris.map { GroupMediaSender.Item.Picked(it) })
+
+    /** From your Vault (the + menu), as in a chat (DMVaultSend). */
+    fun attachVault(items: List<com.nostrvault.ui.screens.BlossomMediaItem>) = attachItems(items.map { GroupMediaSender.Item.Hosted(it) })
+
+    suspend fun loadVaultMedia(): List<com.nostrvault.ui.screens.BlossomMediaItem> = vaultMedia.load()
+
+    /** A photo copied in another app (the + menu's Paste Photo). */
+    fun attachPastedImage(uri: Uri) {
+        if (_isSending.value) return
+        viewModelScope.launch {
+            DMPastedImage.copy(context, uri)?.let { attachItems(listOf(GroupMediaSender.Item.Picked(it))) }
+                ?: run { _sendError.value = "Couldn't read that photo." }
+        }
+    }
+
+    fun noClipboardPhoto() { _sendError.value = "There's no photo on the clipboard." }
+
+    private fun attachItems(items: List<GroupMediaSender.Item>) {
+        if (items.isEmpty() || _isSending.value) return
+        val added = tray.add(items, nip04 = false)
+        if (added < items.size) _sendError.value = "A message holds at most ${DMMultiAttach.MAX_ITEMS} photos or videos, so $added were added."
     }
     fun removeAttachment(id: Long) = tray.remove(id)
     fun pickRoom() = tray.room(nip04 = false)
@@ -186,7 +208,7 @@ class NewMessageViewModel @Inject constructor(
                     context, text, items, recipient, blossomService, dmService,
                     onWordsSent = { _messageText.value = "" }, // the words went: a retry must not send them twice
                     onProgress = { _sendStage.value = it },
-                    onSent = { tray.sent(it.id); DMPastedImage.discard(it.media) },
+                    onSent = { tray.sent(it.id); GroupMediaSender.discard(it.media) },
                     onFailed = { item, reason -> tray.markFailed(item.id, reason) },
                 )
             } catch (e: CancellationException) {
@@ -225,11 +247,6 @@ fun NewMessageScreen(
     val colors = LocalNostrVaultColors.current
 
     sendError?.let { DMSendFailedDialog(it, onDismiss = viewModel::clearSendError) }
-
-    // Up to 10 at once, in the order picked (DMMultiAttach).
-    val imagePicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.PickMultipleVisualMedia(DMMultiAttach.MAX_ITEMS),
-    ) { uris -> viewModel.attach(uris) }
 
     // iOS MessageComposerView: Cancel and the title on top, the recipient
     // card, the message, then a Send capsule at the bottom right. The photo
@@ -318,7 +335,7 @@ fun NewMessageScreen(
                     Text(it, color = SecondaryText, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp))
                 }
                 if (attachments.isNotEmpty()) {
-                    DMAttachmentRow(attachments, isSending, viewModel::removeAttachment)
+                    GroupComposerTray(attachments, isSending, viewModel::removeAttachment)
                 }
             }
 
@@ -332,21 +349,16 @@ fun NewMessageScreen(
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 12.dp),
             ) {
-                IconButton(
-                    onClick = {
-                        imagePicker.launch(
-                            // Photos and videos, as in a chat (B12; DMLockedPhoto locks either).
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo),
-                        )
-                    },
-                    enabled = !isSending && viewModel.pickRoom() > 0,
-                ) {
-                    Icon(
-                        imageVector = NostrVaultIcons.Media,
-                        contentDescription = "Attach photos or videos",
-                        tint = colors.primary,
-                    )
-                }
+                // Photos and videos, Vault items and Paste Photo, as in a chat (ChatAttachMenu, #3338).
+                ChatAttachMenu(
+                    room = viewModel.pickRoom(),
+                    enabled = !isSending,
+                    onPicked = viewModel::attach,
+                    onVault = viewModel::attachVault,
+                    loadVaultItems = viewModel::loadVaultMedia,
+                    onPaste = viewModel::attachPastedImage,
+                    onNoClipboardPhoto = viewModel::noClipboardPhoto,
+                )
                 Spacer(Modifier.weight(1f))
                 if (isSending) {
                     CircularProgressIndicator(

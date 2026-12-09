@@ -6,8 +6,10 @@ import com.nostrvault.service.BlossomService
 import com.nostrvault.service.DMFileSend
 import com.nostrvault.service.DMService
 import com.nostrvault.service.MediaPrivacy
+import com.nostrvault.ui.screens.groups.GroupMediaSender
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -17,12 +19,16 @@ import java.io.File
  * one after another in the order picked, each dated a second after the one before
  * ([DMMultiAttach.nextStamp]). One that fails is reported through [onFailed] and the rest still go;
  * words that fail throw before any photo goes.
+ *
+ * A Vault item (the + menu's "From your Vault", [GroupMediaSender.Item.Hosted]) on a server others can
+ * reach goes as its link in a message of its own; one only on this device goes locked like a picked
+ * one, so a private photo never lands on a public server (Apple DMMediaSender.sendLocked).
  */
 internal object DMMultiSend {
     suspend fun run(
         context: Context,
         text: String,
-        items: List<DMPickedItem<Uri>>,
+        items: List<DMPickedItem<GroupMediaSender.Item>>,
         recipient: String,
         blossom: BlossomService,
         dmService: DMService,
@@ -30,8 +36,8 @@ internal object DMMultiSend {
         stillOk: () -> Boolean = { true },
         onWordsSent: () -> Unit = {},
         onProgress: (String?) -> Unit = {},
-        onSent: (DMPickedItem<Uri>) -> Unit = {},
-        onFailed: (DMPickedItem<Uri>, String) -> Unit = { _, _ -> },
+        onSent: (DMPickedItem<GroupMediaSender.Item>) -> Unit = {},
+        onFailed: (DMPickedItem<GroupMediaSender.Item>, String) -> Unit = { _, _ -> },
         /** The rumor id being replied to (DMReply): the first message that goes out carries it. */
         replyTo: String? = null,
     ): Int {
@@ -48,13 +54,26 @@ internal object DMMultiSend {
         for ((index, item) in items.withIndex()) {
             onProgress(DMMultiAttach.progress(index, items.size))
             try {
-                val uri = item.media
-                val file = if (DMLockedPhoto.isVideo(context, uri)) DMLockedVideo.prepare(context, uri, blossom)
-                else DMLockedPhoto.prepare(context, uri, blossom)
-                if (!stillOk()) return items.size - index
-                val stamp = DMMultiAttach.nextStamp(now(), last)
-                last = stamp
-                dmService.sendMessage(recipient, "", false, DMFileSend(file, stamp), replyTo = reply)
+                when (val step = DMVaultSend.plan(item.media)) {
+                    is DMVaultSend.Step.Link -> {
+                        if (!stillOk()) return items.size - index
+                        // A kind 14 is dated when it is signed: wait out the second so it sorts after the one before.
+                        val stamp = DMMultiAttach.nextStamp(now(), last)
+                        DMVaultSend.waitMs(System.currentTimeMillis(), stamp).takeIf { it > 0 }?.let { delay(it) }
+                        last = stamp
+                        dmService.sendMessage(recipient, step.url, false, replyTo = reply)
+                    }
+                    is DMVaultSend.Step.Lock, is DMVaultSend.Step.LockFile -> {
+                        val file = when (step) {
+                            is DMVaultSend.Step.LockFile -> locked(context, Uri.fromFile(step.file), step.video, blossom)
+                            else -> (step as DMVaultSend.Step.Lock).uri.let { locked(context, it, DMLockedPhoto.isVideo(context, it), blossom) }
+                        }
+                        if (!stillOk()) return items.size - index
+                        val stamp = DMMultiAttach.nextStamp(now(), last)
+                        last = stamp
+                        dmService.sendMessage(recipient, "", false, DMFileSend(file, stamp), replyTo = reply)
+                    }
+                }
                 reply = null
                 onSent(item)
             } catch (e: CancellationException) {
@@ -70,11 +89,20 @@ internal object DMMultiSend {
 
     private fun now() = System.currentTimeMillis() / 1000
 
+    private suspend fun locked(context: Context, uri: Uri, video: Boolean, blossom: BlossomService) =
+        if (video) DMLockedVideo.prepare(context, uri, blossom) else DMLockedPhoto.prepare(context, uri, blossom)
+
     /**
      * NIP-04 has no file message: the photo or video is uploaded as it is (a GIF keeps only its
      * frames, nothing keeps where it was taken) and its link goes in the text. Null when it failed.
      */
-    suspend fun legacyLink(context: Context, uri: Uri, blossom: BlossomService): String? = withContext(Dispatchers.IO) {
+    suspend fun legacyLink(context: Context, item: GroupMediaSender.Item, blossom: BlossomService): String? = when (item) {
+        // A Vault item is already hosted (or goes to your media servers first when only here), as in a group.
+        is GroupMediaSender.Item.Hosted -> runCatching { GroupMediaSender.upload(context, item, blossom).url }.getOrNull()
+        is GroupMediaSender.Item.Picked -> legacyLink(context, item.uri, blossom)
+    }
+
+    private suspend fun legacyLink(context: Context, uri: Uri, blossom: BlossomService): String? = withContext(Dispatchers.IO) {
         try {
             val input = context.contentResolver.openInputStream(uri) ?: return@withContext null
             val tempFile = File.createTempFile("dm_upload_", ".tmp", context.cacheDir)
