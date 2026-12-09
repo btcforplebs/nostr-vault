@@ -30,8 +30,15 @@ data class ClassicVine(
          */
         const val RELAY = Reel.DIVINE_RELAY
 
-        /** 2018-01-01 UTC: the archive runs to October 2017, diVine's own videos start in 2025. */
+        /** 2018-01-01 UTC: the archive runs to October 2017, diVine's own videos start in 2025. Search uses this. */
         const val BEFORE = 1_514_764_800L
+
+        /**
+         * 2017-01-18 UTC: where browsing starts. Archive entries after this are
+         * user-submitted 3GPP phone clips that often won't play; web and Apple
+         * start here too, so all three open on the same vine.
+         */
+        const val BROWSE_BEFORE = 1_484_697_600L
 
         const val LABEL = "vine-archive"
 
