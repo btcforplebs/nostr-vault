@@ -81,6 +81,7 @@ test("buildDashboard: tiles in the iPhone's order with a preview of the newest; 
     { feed: "polls", count: 2, preview: "Best pizza?" },
     { feed: "marketplace", count: 1, preview: "Old chair, cheaper" },
     { feed: "articles", count: 1, preview: "My essay" },
+    { feed: "reels", count: 1, preview: "A short video" },
     { feed: "recipes", count: 1, preview: "Shakshuka" },
     { feed: "music", count: 1, preview: null },
   ])
@@ -121,7 +122,7 @@ test("dashboardFilters: follows in chunks of 500, the iPhone's kinds and limits"
   const f = dashboardFilters({ follows: many, owner: me.pk, since })
   assert.equal(f.notes.length, 9)
   assert.deepEqual(f.notes.map(x => [x.kinds, x.limit, x.authors.length]).slice(0, 3), [[[1, 6], 1500, AUTHORS_PER_FILTER], [[1, 6], 1500, 500], [[1, 6], 1500, 201]])
-  assert.deepEqual(f.notes[3].kinds, [7]); assert.deepEqual(f.notes[6].kinds, [1068, 30023]); assert.equal(f.notes[6].limit, 200)
+  assert.deepEqual(f.notes[3].kinds, [7]); assert.deepEqual(f.notes[6].kinds, [1068, 30023, 34236]); assert.equal(f.notes[6].limit, 200)
   assert.ok(f.notes.every(x => x.since === since))
   assert.deepEqual(f.listings[0].kinds, [30018, 30020, 30402])
   assert.deepEqual(f.live.map(x => (x.authors ? "authors" : "#p")), ["authors", "authors", "authors", "#p", "#p", "#p"])
@@ -163,7 +164,7 @@ test("attachPopular drops a popular note no relay had", () => {
   assert.deepEqual(attachPopular(s, [{ id: "y", content: "found" }]).popular, [{ id: "y", people: 2, note: { id: "y", content: "found" } }])
 })
 
-test("the sheet's words: vault line, and a tile opens its feed on Following; no diVines tile since it went", async () => {
+test("the sheet's words: vault line, and a tile opens its feed on Following (diVines too, since #17)", async () => {
   const store = new Map()
   globalThis.localStorage = { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)), removeItem: k => store.delete(k) }
   const { openOnFollowing, vaultLine } = await import("../src/components/FeedDashboard.jsx")
@@ -173,9 +174,11 @@ test("the sheet's words: vault line, and a tile opens its feed on Following; no 
   const picked = []
   for (const f of ["recipes", "polls", "live", "marketplace", "music", "articles"]) assert.equal(openOnFollowing(f, c => picked.push(c.mode)), true)
   assert.deepEqual(picked, ["recipes", "polls", "live", "marketplace", "music", "articles"])
+  assert.equal(openOnFollowing("reels", c => picked.push(c.mode)), true)
+  assert.equal(picked.at(-1), "reels")
   const scopes = [...store].filter(([, v]) => v === "following").map(([k]) => k)
-  assert.equal(scopes.length, 4)
-  assert.ok(!scopes.includes("nv-reels-scope"))
+  assert.equal(scopes.length, 5)
+  assert.ok(scopes.includes("nv-reels-scope"))
 })
 
 test("the feed menu offers Dashboard just above Edit Feeds", async () => {

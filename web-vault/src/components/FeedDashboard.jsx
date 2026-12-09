@@ -14,6 +14,7 @@ import { savePollScope } from "../readers/polls.js"
 import { saveScope as saveMarketScope } from "../readers/market.js"
 import { saveScope as saveRecipeScope } from "../readers/recipes.js"
 import { saveScope as saveLiveScope } from "../readers/live.js"
+import { saveScope as saveReelScope } from "../readers/reels.js"
 import { TILE_NAMES, WINDOW_S, compact, fetchDashboard, newFollowersSince, profilesOf } from "../net/feed-dashboard.js"
 import { countEvents } from "../net/feed-dashboard-vault.js"
 
@@ -25,7 +26,7 @@ const kept = { key: null, at: 0, snapshot: null }
 
 /** Where each tile's feed keeps its Following / Global choice (FeedDashboardStore.openOnFollowing). */
 const FOLLOWING_SCOPE = { polls: () => savePollScope("following"), marketplace: () => saveMarketScope("following"),
-  recipes: () => saveRecipeScope("following"), live: () => saveLiveScope("following") }
+  recipes: () => saveRecipeScope("following"), live: () => saveLiveScope("following"), reels: () => saveReelScope("following") }
 /** Opens `feed` on Following. */
 export function openOnFollowing(feed, onPick) {
   FOLLOWING_SCOPE[feed]?.()

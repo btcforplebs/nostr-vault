@@ -93,7 +93,7 @@ test("keys: J / L jump, K and space play; never in a field, never with a modifie
   assert.equal(k("ArrowLeft"), null); assert.equal(k("ArrowRight"), null)
 })
 
-test("drawn in the lightbox and the Vault viewer; not the feed tile; Live gets the badge only", () => {
+test("drawn in the lightbox, the Vault viewer and Reels; not the feed tile; Live gets the badge only", () => {
   const lightbox = src("components/MediaLightbox.jsx")
   assert.match(lightbox, /extras=\{\{ mode: n > 1 \? "hold" : "swipe", active: i === at \}\}/)
   assert.match(src("components/MediaParts.jsx"), /\{extras && <VideoExtras key=\{src\} video=\{ref\} mode=\{extras\.mode\} active=\{extras\.active\} \/>\}/)
@@ -101,8 +101,10 @@ test("drawn in the lightbox and the Vault viewer; not the feed tile; Live gets t
   const vault = src("screens/BlossomGallery.jsx")
   assert.match(vault, /<VideoExtras key=\{blob\.url\} video=\{ref\} mode=\{pages \? "hold" : "swipe"\} \/>/)
   assert.match(vault, /<Thumb blob=\{blob\} big pages=\{!!\(prev \|\| next\)\} \/>/)
+  assert.match(src("readers/ReelPage.jsx"), /\{near && !broken && <VideoExtras key=\{reel\.video\} video=\{video\} mode="swipe" active=\{active\} \/>\}/)
   assert.match(src("readers/LiveScreen.jsx"), /<VideoExtras video=\{ref\} live \/>/)
   const extras = src("components/VideoExtras.jsx")
   assert.match(extras, /if \(isLive\) return <span class="vx-live"/)
   assert.match(src("styles/boot-sheets.js"), /import "\.\/video-extras\.css"/)
+  assert.match(src("styles/video-extras.css"), /\.reel-video\.vx-video \{ touch-action: pan-y; \}/)
 })

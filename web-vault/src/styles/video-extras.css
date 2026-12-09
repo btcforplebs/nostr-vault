@@ -1,4 +1,4 @@
-/* VideoExtras.jsx: ∓10 s and speed over a video (lightbox, Vault viewer), the seek pill, the LIVE badge. */
+/* VideoExtras.jsx: ∓10 s and speed over a video (lightbox, Vault viewer, Reels), the seek pill, the LIVE badge. */
 .vx-bar { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 2; display: flex; align-items: center; gap: 4px;
   padding: 3px; border-radius: 999px; background: rgb(0 0 0 / .55); color: #fff; transition: opacity .2s; }
 .vx-bar.vx-hidden { opacity: 0; pointer-events: none; }
@@ -13,6 +13,8 @@
   color: #fff; font: 700 12px var(--font); letter-spacing: .04em; pointer-events: none; }
 /* A held finger on a video is a seek, not iOS's callout or a text selection. */
 .vx-video { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
-/* Lightbox: below the close button and the count. */
+/* Lightbox: below the close button and the count. Reels: a plain sideways swipe is ours, up and down still page. */
 .lightbox .vx-bar { top: calc(env(safe-area-inset-top) + 64px); }
+.reel-video.vx-video { touch-action: pan-y; }
+.reel .vx-bar { top: 12px; }
 @media (prefers-reduced-motion: reduce) { .vx-bar { transition: none; } }
