@@ -4,7 +4,7 @@ import SwiftUI
 /// The Mac's way into the Article and Recipe composers: the button iPhone
 /// floats over every feed, shown on the Mac in the two feeds whose composer
 /// had no other entry (parity sweep 2026-11-02, #22 and #23). Notes keep ⌘N /
-/// New Post, and polls keep the buttons in their own feeds.
+/// New Post, diVines and polls keep the buttons in their own feeds.
 struct MacModeComposeButton: View {
     let feedMode: FeedMode
     let canSign: Bool

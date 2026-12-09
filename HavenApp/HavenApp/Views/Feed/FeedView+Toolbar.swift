@@ -145,7 +145,17 @@ extension FeedView {
                     .padding(.horizontal, 4)
             }
 
-            if feedService.feedMode == .media {
+            if feedService.feedMode == .reels {
+                IconFilterButton(icon: reelsService.scope == .following ? "person.2.fill" : "person.2", tooltip: "Following", isSelected: reelsService.scope == .following, color: .havenPurple) {
+                    reelsService.setScope(.following)
+                }
+                IconFilterButton(icon: "globe", tooltip: "Global", isSelected: reelsService.scope == .global, color: .havenPurple) {
+                    reelsService.setScope(.global)
+                }
+                if reelsService.scope == .global {
+                    trustScopeButton
+                }
+            } else if feedService.feedMode == .media {
                 IconFilterButton(icon: feedService.mediaFeedMode == .following ? "person.2.fill" : "person.2", tooltip: "Following", isSelected: feedService.mediaFeedMode == .following, color: .havenPurple) {
                     feedService.mediaFeedMode = .following
                     feedService.refresh()
@@ -368,6 +378,7 @@ extension FeedView {
 
     private var followingScope: Bool? {
         switch feedService.feedMode {
+        case .reels: return reelsService.scope == .following
         case .media: return feedService.mediaFeedMode == .following
         case .recipes: return recipeService.scope == .following
         case .articles: return feedService.articlesFeedMode == .following
@@ -438,7 +449,7 @@ extension FeedView {
                 // fades out, centred in the circle the pill folds to.
                 // Feeds without layouts get the filter menu there
                 // instead, so the circle is never empty.
-                if isCompactWidth {
+                if isCompactWidth && feedService.feedMode != .reels {
                     ChromeFold(anchor: .trailing, inverted: true) {
                         if currentFeedHasLayouts {
                             layoutModeButton

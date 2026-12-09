@@ -233,7 +233,7 @@ extension FeedService {
     }
 
     /// The one rule every feed with a Global button follows (Global, Media,
-    /// Articles, Recipes, Live, Marketplace): Global shows your Web of
+    /// Articles, diVines, Recipes, Live, Marketplace): Global shows your Web of
     /// Trust until the shield is switched to Everyone. nil means everyone.
     /// Fails closed like the Global feed: with no graph yet, only follows pass.
     func globalTrustSet() -> Set<String>? {

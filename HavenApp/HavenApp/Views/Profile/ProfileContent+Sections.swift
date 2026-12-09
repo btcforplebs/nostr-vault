@@ -126,7 +126,7 @@ extension ProfileContent {
             switch section {
             case .shop: return shopAlwaysVisible || revealedSections.contains(.shop)
             // Only when this person has some, so most profiles keep five tabs.
-            case .articles, .music: return revealedSections.contains(section)
+            case .articles, .divines, .music: return revealedSections.contains(section)
             default: return true
             }
         }
@@ -137,8 +137,9 @@ extension ProfileContent {
     func revealLateSections() {
         var next = revealedSections
         if !extras.isLoading {
-            next.subtract([.articles, .music])
+            next.subtract([.articles, .divines, .music])
             if !extras.articles.isEmpty { next.insert(.articles) }
+            if !extras.reels.isEmpty { next.insert(.divines) }
             if !extras.tracks.isEmpty || !extras.nostrTracks.isEmpty { next.insert(.music) }
         }
         if !shop.isLoading {
@@ -153,6 +154,7 @@ extension ProfileContent {
         switch section {
         case .shop: return shop.listings.count
         case .articles: return extras.articles.count
+        case .divines: return extras.reels.count
         case .music: return extras.tracks.count + extras.nostrTracks.count
         // Only tagged notes from inside your web are counted, folded or not.
         case .tagged: return loader.buckets.tagged.count
@@ -175,12 +177,13 @@ extension ProfileContent {
         switch selectedSection {
         case .shop: shopSection
         case .articles: articlesSection
+        case .divines: divinesSection
         case .music: musicSection
         default: noteSectionContent
         }
     }
 
-    // MARK: - Articles, music
+    // MARK: - Articles, diVines, music
 
     private var articlesSection: some View {
         LazyVStack(spacing: 12) {
@@ -188,6 +191,36 @@ extension ProfileContent {
                 ArticleCardView(note: article, profile: profile)
                     .contentShape(Rectangle())
                     .onTapGesture { showingArticle = ArticleRoute(note: article) }
+            }
+        }
+        .padding(16)
+    }
+
+    private var divinesSection: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 110), spacing: 4)], spacing: 4) {
+            ForEach(extras.reels) { reel in
+                ZStack(alignment: .bottomLeading) {
+                    Color.black
+                    if let poster = reel.posterURL {
+                        RetryableAsyncImage(url: poster, contentMode: .fill, targetSize: CGSize(width: 300, height: 530))
+                    } else {
+                        VideoThumbnailView(url: reel.videoURL, mimeType: reel.mimeType)
+                    }
+                    Image(systemName: "play.fill")
+                        .font(.appSystem(size: 12, weight: .bold))
+                        .foregroundColor(.white)
+                        .shadow(radius: 3)
+                        .padding(6)
+                }
+                .aspectRatio(9.0 / 16.0, contentMode: .fit)
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    let urls = extras.reels.map(\.videoURL)
+                    showingMediaUrl = IdentifiableURL(url: reel.videoURL, allURLs: urls)
+                }
+                .accessibilityLabel(Text(reel.title ?? "diVine"))
+                .accessibilityAddTraits(.isButton)
             }
         }
         .padding(16)

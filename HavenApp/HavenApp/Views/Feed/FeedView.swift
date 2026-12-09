@@ -16,7 +16,7 @@ struct FeedView: View {
     var pendingManager: PendingPostManager { .shared }
     var tutorialCenter: TutorialCenter { .shared }
     @State var composeContext: ComposeContext?
-    /// The article, recipe or other mode composer, when the post button opens one.
+    /// The diVine, article or recipe composer, when the post button opens one.
     @State var modeComposer: ModeComposer?
     @State var showingFeedMenuEditor = false
     @State var showingDashboard = false
@@ -34,6 +34,7 @@ struct FeedView: View {
     var marketplaceService: MarketplaceFeedService { .shared }
     @State var selectedListing: MarketListing?
     var liveService: LiveFeedService { .shared }
+    var reelsService: ReelsFeedService { .shared }
     @State var playingStream: LiveStream?
     @State var selectedGridMediaNoteId: String?
     /// The grid viewer's notes travel with the presentation: a separate

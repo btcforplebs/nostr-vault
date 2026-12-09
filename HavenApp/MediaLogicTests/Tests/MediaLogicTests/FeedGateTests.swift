@@ -65,7 +65,7 @@ final class FeedGateTests: XCTestCase {
 
     func testFallThroughModesKeepTheWeb() {
         let fromWeb = note("w", by: webbie)
-        for mode in [FeedMode.music, .recipes, .live, .marketplace, .hashtags, .media] {
+        for mode in [FeedMode.reels, .music, .recipes, .live, .marketplace, .hashtags, .media] {
             XCTAssertEqual(run([fromWeb, spam], mode), ["w"], "\(mode)")
         }
     }

@@ -149,15 +149,11 @@ struct SpaceLayout: Equatable {
             return normaliseRelay(v)
         case "feed":
             let id = v.lowercased()
-            return id.contains(where: \.isWhitespace) || retiredFeeds.contains(id) ? nil : id
+            return id.contains(where: \.isWhitespace) ? nil : id
         default:
             return v
         }
     }
-
-    /// Feeds no platform has any more. A pin to one drops on load, and the
-    /// next save leaves it out of the synced layout (diVines, 2026-12-08).
-    static let retiredFeeds: Set<String> = ["reels"]
 
     static func normaliseRelay(_ url: String) -> String? {
         guard var parts = URLComponents(string: url.trimmingCharacters(in: .whitespacesAndNewlines)),

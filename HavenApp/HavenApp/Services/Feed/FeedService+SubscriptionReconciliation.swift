@@ -14,7 +14,7 @@ extension FeedService {
         case .media: return mediaFeedMode == .following
         case .articles: return articlesFeedMode == .following
         case .polls: return pollsFeedMode == .following
-        case .global, .popular, .catchUp, .underrated, .recipes, .marketplace, .live, .music, .hashtags, .relays: return false
+        case .global, .popular, .catchUp, .underrated, .recipes, .marketplace, .live, .reels, .music, .hashtags, .relays: return false
         }
     }
 
@@ -47,7 +47,7 @@ extension FeedService {
         case .polls: return pollsFeedMode == .following ? followSetFeedAuthors : []
         case .media: return mediaFeedMode == .following ? followSetFeedAuthors : []
         case .discovery: return extendedNetworkPubkeys
-        case .global, .popular, .catchUp, .underrated, .recipes, .marketplace, .live, .music, .hashtags, .relays: return []
+        case .global, .popular, .catchUp, .underrated, .recipes, .marketplace, .live, .reels, .music, .hashtags, .relays: return []
         }
     }
 
@@ -72,6 +72,7 @@ extension FeedService {
 
         guard !isPaused else { return }
         guard !feedMode.isLocalDvm else { return }   // local DVM feeds have no relay subs
+        guard feedMode != .reels else { return }     // ReelsFeedService owns its own
         // Recipes, Marketplace and Live run their own services and Music has
         // no relay feed. Reconciling here opened an author-less kind-1 REQ
         // underneath them, so the hidden note pipeline filled with strangers'

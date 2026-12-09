@@ -1,9 +1,9 @@
 import Foundation
 import CryptoKit
 
-/// Uploads and publishing shared by the article, recipe and other mode composers.
+/// Uploads and publishing shared by the diVine, article and recipe composers.
 ///
-/// These are addressable events (such as kind 30023). The device's relay
+/// These are addressable events (kinds 34236 and 30023). The device's relay
 /// stores them through its replace path, which does not blast them onward the
 /// way it does notes, so they are sent to the outside relays directly here.
 @MainActor
@@ -110,6 +110,15 @@ enum ModePostPublisher {
         nostrService.postEvent(event, directBroadcast: false)
         nostrService.broadcastRawEvent(rawDict(event), extraRelays: extraRelays, onRelayResult: onRelayResult)
         return event
+    }
+
+    /// Sends `pubkey`'s newest profile (kind 0), exactly as already signed, to
+    /// `relay`. diVine's search and author pages only know profiles that reach
+    /// its own relay, which otherwise happens only for people who have used
+    /// the diVine app. Nothing is signed, so no signer prompt.
+    static func sendProfile(of pubkey: String, to relay: String, nostrService: NostrService) async {
+        guard let profile = await nostrService.fetchNewestReplaceable(kind: 0, for: pubkey, alsoAsk: []) else { return }
+        nostrService.broadcastRawEvent(rawDict(profile), to: [relay])
     }
 
     private static func rawDict(_ event: NostrEvent) -> [String: Any] {

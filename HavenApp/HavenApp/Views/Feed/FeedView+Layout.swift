@@ -9,14 +9,14 @@ extension FeedView {
         switch feedService.feedMode {
         case .following, .discovery, .global, .popular, .catchUp, .underrated, .hashtags:
             return true
-        case .media, .relays, .articles, .recipes, .marketplace, .live, .music, .polls:
+        case .media, .relays, .articles, .recipes, .marketplace, .live, .reels, .music, .polls:
             return false
         }
     }
 
     /// Whether the layout button has anything to switch. Expanded and
     /// threaded only change timeline rows (`isThreadedModeActive`); grids,
-    /// and card lists ignore them, so the button there cycled an icon
+    /// card lists and Reels ignore them, so the button there cycled an icon
     /// and nothing else. The Mac toolbar
     /// already left it out for these feeds.
     var currentFeedHasLayouts: Bool { currentFeedSupportsThreading }

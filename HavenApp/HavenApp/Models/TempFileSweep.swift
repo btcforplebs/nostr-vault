@@ -66,6 +66,7 @@ enum TempFileSweep {
         ("BlossomImport_", .export),
         ("nv-video-", .videoOut),
         ("dm-video-", .videoOut),
+        ("divine-", .videoOut),
         ("share-", .scratch),
         ("private-copy-", .scratch),
         ("emoji-zip-", .scratch),
