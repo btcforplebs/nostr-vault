@@ -127,17 +127,36 @@ internal object GroupMediaSender {
 
     /** Uploads one item, or throws with a line for the tray. */
     suspend fun upload(context: Context, item: Item, blossom: BlossomService): Uploaded = when (item) {
-        is Item.Hosted -> uploadHosted(item.item, blossom)
+        is Item.Hosted -> uploadHosted(context, item.item, blossom)
         is Item.Picked -> uploadPicked(context, item.uri, blossom)
     }
 
-    /** Nobody else can reach this device's relay, so a blob only here goes to your media servers first. */
-    private suspend fun uploadHosted(item: BlossomMediaItem, blossom: BlossomService): Uploaded = withContext(Dispatchers.IO) {
+    /**
+     * Nobody else can reach this device's relay, so a blob only here goes to your media servers first.
+     * The Vault keeps originals, so it goes as a copy with the location removed (and a GIF's extra
+     * blocks dropped), the same as a picked photo: never the original as it is.
+     */
+    private suspend fun uploadHosted(context: Context, item: BlossomMediaItem, blossom: BlossomService): Uploaded = withContext(Dispatchers.IO) {
         if (!isLoopback(item.displayUrl)) return@withContext hosted(item)
         val file = item.localFile?.takeIf { it.exists() } ?: throw IllegalStateException(DEVICE_ONLY)
         val mime = hostedMime(item)
-        val url = blossom.uploadAndMirror(file, item.sha256, mime, toHomeVault = false) ?: throw IllegalStateException(DEVICE_ONLY)
-        Uploaded(DMAttachment.videoLink(url, extension(mime)), mime, item.sha256, file.length())
+        val temp = File.createTempFile("vault_upload_", ".tmp", context.cacheDir)
+        try {
+            file.inputStream().use { input -> temp.outputStream().use { input.copyTo(it) } }
+            if (!cleanForUpload(temp, mime)) throw IllegalStateException(MediaPrivacy.FAILURE_MESSAGE)
+            val sha256 = blossom.computeSHA256(temp)
+            val size = temp.length()
+            val url = blossom.uploadAndMirror(temp, sha256, mime, toHomeVault = false) ?: throw IllegalStateException(DEVICE_ONLY)
+            Uploaded(DMAttachment.videoLink(url, extension(mime)), mime, sha256, size)
+        } finally {
+            temp.delete()
+        }
+    }
+
+    /** Drops a GIF's extra blocks and any location from [file] in place. False: it must not be uploaded. */
+    fun cleanForUpload(file: File, mime: String): Boolean {
+        val video = DMVideo.isVideoMime(mime)
+        return !(!video && stripGifInPlace(file) == false) && MediaPrivacy.removeLocation(file, mime)
     }
 
     private suspend fun uploadPicked(context: Context, uri: Uri, blossom: BlossomService): Uploaded = withContext(Dispatchers.IO) {
@@ -148,9 +167,7 @@ internal object GroupMediaSender {
             val mime = context.contentResolver.getType(uri) ?: DMPastedImage.mimeType(uri) ?: "image/jpeg"
             val video = DMVideo.isVideoMime(mime)
             if (!video && !mime.startsWith("image/")) throw IllegalStateException("Only photos and videos go in a message.")
-            if ((!video && stripGifInPlace(temp) == false) || !MediaPrivacy.removeLocation(temp, mime)) {
-                throw IllegalStateException(MediaPrivacy.FAILURE_MESSAGE)
-            }
+            if (!cleanForUpload(temp, mime)) throw IllegalStateException(MediaPrivacy.FAILURE_MESSAGE)
             val sha256 = blossom.computeSHA256(temp)
             val size = temp.length()
             val dim = if (video) videoSize(temp) else photoSize(temp)
