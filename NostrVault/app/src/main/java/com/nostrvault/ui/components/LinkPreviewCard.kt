@@ -40,7 +40,6 @@ import coil.imageLoader
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
-import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.TimeUnit
 
@@ -284,17 +283,14 @@ private suspend fun fetchYouTubeOembed(videoId: String): YouTubeLink.Oembed = wi
     val target = YouTubeLink.oembedUrl(videoId)
     if (!UrlSafety.isSafeRemoteUrl(target)) return@withContext empty
     try {
-        val conn = (URL(target).openConnection() as HttpURLConnection).apply {
-            setRequestProperty("User-Agent", "NostrVault/1.0")
-            setRequestProperty("Accept", "application/json")
-            useCaches = false
-            connectTimeout = 5000
-            readTimeout = 5000
-            instanceFollowRedirects = false
-        }
-        try {
-            if (conn.responseCode != 200) return@withContext empty
-            val body = conn.inputStream.bufferedReader().use { reader ->
+        // Same guarded client as the OG page: checked-once DNS, public peer only, no redirects.
+        val request = Request.Builder().url(target)
+            .header("User-Agent", "NostrVault/1.0")
+            .header("Accept", "application/json")
+            .build()
+        ogPageHttp.newCall(request).execute().use { resp ->
+            if (resp.code != 200) return@withContext empty
+            val body = resp.body?.charStream()?.buffered()?.use { reader ->
                 val sb = StringBuilder()
                 val buf = CharArray(4096)
                 while (sb.length < 16_384) {
@@ -303,10 +299,8 @@ private suspend fun fetchYouTubeOembed(videoId: String): YouTubeLink.Oembed = wi
                     sb.append(buf, 0, n)
                 }
                 sb.toString()
-            }
+            } ?: return@withContext empty
             YouTubeLink.parseOembed(body) ?: empty
-        } finally {
-            conn.disconnect()
         }
     } catch (_: Exception) {
         empty
@@ -394,13 +388,15 @@ private fun extractDomain(url: String): String {
 private const val MAX_OG_REDIRECTS = 5
 
 /**
- * Client for the OG page and its og:image. Every hop must have connected to a
- * public address (UrlSafety.reachedPublicInterceptor), so a name that passes
- * the pre-check and then re-resolves to 127.0.0.1 or the LAN (DNS rebinding)
- * is refused on the socket it actually reached.
+ * Client for the OG page, its og:image and YouTube oEmbed. The name is looked
+ * up once (UrlSafety.CheckedDns) and refused before any connect if an answer
+ * is internal, so a rebinding name (public, then 127.0.0.1 or the LAN) is
+ * never dialled; every hop must also have connected to a public address
+ * (UrlSafety.reachedPublicInterceptor).
  */
 private val previewHttp: OkHttpClient by lazy {
     com.nostrvault.service.ImageHttp.root.newBuilder()
+        .dns(UrlSafety.CheckedDns())
         .connectTimeout(5, TimeUnit.SECONDS)
         .readTimeout(5, TimeUnit.SECONDS)
         .addNetworkInterceptor(UrlSafety.reachedPublicInterceptor())

@@ -1,9 +1,11 @@
 package com.nostrvault.util
 
+import okhttp3.Dns
 import okhttp3.Interceptor
 import java.io.IOException
 import java.net.Inet6Address
 import java.net.InetAddress
+import java.net.UnknownHostException
 
 /**
  * SSRF guard for fetching attacker-controlled URLs (e.g. link previews built from
@@ -17,6 +19,12 @@ import java.net.InetAddress
  *
  * Usage: validate every URL before fetching it AND after every redirect hop.
  * Fails closed — anything that can't be resolved/parsed is treated as unsafe.
+ *
+ * [isSafeRemoteUrl] looks the name up to check it; a fetch that looks it up
+ * again can get a different answer (DNS rebinding: public the first time,
+ * 127.0.0.1 the second). Fetch through [CheckedDns], which checks the very
+ * addresses the connection then uses, so nothing is dialled at all;
+ * [reachedPublicInterceptor] then backs it up on the socket it reached.
  */
 object UrlSafety {
 
@@ -105,5 +113,33 @@ object UrlSafety {
             throw IOException("Refused: ${chain.request().url.host} is not a public address")
         }
         chain.proceed(chain.request())
+    }
+
+    /**
+     * An OkHttp [Dns] that looks a name up once and hands OkHttp only those
+     * addresses, after refusing the lot if any is internal: the address that
+     * was checked is the one connected to, so no second lookup can rebind it
+     * (Tron A1 twin, 2026-12-09). `localhost` names never reach the resolver.
+     * IP literals don't come here (OkHttp parses them itself), so check the URL
+     * with [isSafeRemoteUrl] first as well.
+     */
+    class CheckedDns(
+        private val resolve: (String) -> List<InetAddress> = { InetAddress.getAllByName(it).toList() },
+    ) : Dns {
+        override fun lookup(hostname: String): List<InetAddress> {
+            val h = hostname.lowercase().trim().trimEnd('.')
+            if (h.isEmpty() || h == "localhost" || h.endsWith(".localhost")) throw UnknownHostException("Refused: $hostname")
+            val addresses = try {
+                resolve(hostname)
+            } catch (e: UnknownHostException) {
+                throw e
+            } catch (e: Exception) {
+                throw UnknownHostException("$hostname: ${e.message}")
+            }
+            if (addresses.isEmpty() || addresses.any { isInternalAddress(it) }) {
+                throw UnknownHostException("Refused: $hostname is not a public address")
+            }
+            return addresses
+        }
     }
 }
