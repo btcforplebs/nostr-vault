@@ -34,7 +34,7 @@ internal fun ReelsClassicButtons(
     ) {
         Icon(
             imageVector = NostrVaultIcons.History,
-            contentDescription = "Classic",
+            contentDescription = "Classic vines", // web REEL_SCOPES label (#3395)
             tint = if (classic) colors.primary else SecondaryText,
             modifier = Modifier.size(19.dp),
         )
