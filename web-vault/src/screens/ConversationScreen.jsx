@@ -156,7 +156,7 @@ export function ConversationScreen({ ctx, peer }) {
           <ReactBubble key={m.from === me ? m.id : undefined} dataId={m.from === me ? m.id : undefined} class={`dm-bubble${m.from === me ? " mine" : ""}${m.pending ? " pending" : ""}${m.failed ? " failed" : ""}`}
             ctx={ctx} chips={chipsOf(m.rid)} mine={m.from === me} load={from => from.every(pk => pk === me || followsPk(pk))}
             react={m.rid && !m.pending && !m.failed && canReact ? a => reactTo(m, a) : null}
-            onReply={m.rid && !m.pending && !m.failed && canReact ? () => startReply(m) : null}>
+            onReply={m.rid && !m.pending && !m.failed && canReact ? () => startReply(m) : null} copyText={m.content}>
             {/* depth={1} stops DM text building quote cards, which would query relays the sender names and write
                 into /feed; dm keeps video links as links and names only people already in memory (no profile fetch), and a stranger’s
                 images wait for a tap. */}

@@ -125,6 +125,11 @@
   border-radius: 50%; background: var(--s2); color: var(--text-2); pointer-events: none; transition: background .12s, color .12s, transform .12s; }
 .swipe-reply-arrow.armed { background: var(--accent); color: var(--on-accent); transform: scale(1.12); }
 .msg-tapback .tapback-reply { display: grid; place-items: center; color: var(--text); }
+/* Reply and Copy follow the emoji (Apple/Android order), after a hairline. Nine buttons fit a 390 px phone: narrower
+   ones there, and the bar never runs wider than the screen. */
+.msg-tapback .tapback-more + .tapback-reply, .msg-tapback > .tapback-reply:first-child + .tapback-copy { margin-left: 4px; box-shadow: -3px 0 0 -2px var(--hair); }
+.msg-tapback { max-width: calc(100vw - 24px); }
+@media (max-width: 480px) { .msg-tapback button { width: 36px; height: 40px; font-size: 21px; } .msg-tapback .tapback-more { font-size: 23px; } }
 /* A reply's quote (DmReply.jsx): the parent's sender and first line, tapped to show it. */
 .dm-quote { display: grid; gap: 1px; width: 100%; min-height: 0; margin: 0 0 6px; padding: 5px 9px; border: 0; border-left: 3px solid var(--accent-line, var(--accent));
   border-radius: 8px; background: rgb(0 0 0 / .18); color: inherit; font: 13px/1.3 var(--font); text-align: left; cursor: pointer; }
