@@ -125,18 +125,9 @@ struct MediaGalleryView: View {
         BlossomService(configService: configService, nostrService: nostrService)
     }
 
-    var statusColor: Color {
-        switch nostrService.connectionColor {
-        case "green": return .green
-        case "yellow": return .yellow
-        case "red": return .red
-        default: return .gray
-        }
-    }
-
-    /// In the Vault tab the corner button is the Vault Dashboard's, coloured
-    /// by the relay's health as it is on the relay modes.
-    var dashboardButtonColor: Color { inVaultTab ? statusColor : .havenPurple }
+    /// In the Vault tab the corner button is the Vault Dashboard's, in its
+    /// one colour (`VaultDashboard.buttonColor`), never a status light.
+    var dashboardButtonColor: Color { inVaultTab ? VaultDashboard.buttonColor : .havenPurple }
 
     /// The relay half fetches the same events when the relay starts; in the
     /// Vault tab the gallery only rescans its files, so the two don't race

@@ -248,15 +248,6 @@ struct VaultView: View {
     nonisolated static let hexPattern = try! NSRegularExpression(pattern: "[a-f0-9]{64}", options: .caseInsensitive)
 
 
-    var statusColor: Color {
-        switch nostrService.connectionColor {
-        case "green": return .green
-        case "yellow": return .yellow
-        case "red": return .red
-        default: return .gray
-        }
-    }
-
     var currentPageTitle: String {
         switch viewMode {
         case .activity:
