@@ -1,0 +1,42 @@
+// Several photos, videos and Vault items in one DM send (the + menu, components/GroupAttach.jsx; Android DMMultiSend,
+// #3354, and Apple DMMediaSender). NIP-17 has no message holding several files, so each goes as its own message, in the
+// tray's order, after the words:
+//   - the words (if any) as a kind 14;
+//   - a picked photo or video locked as a kind 15 (dm-file.js), as one photo always went;
+//   - a Vault item (already on your public media servers) as its link in a kind 14 of its own, as on Android.
+// Each waits for the next second so they sort in order (created_at is in seconds). The reply (an e tag) rides the first.
+// One that fails stays in the thread as "Not sent" with Try again (dms.js); the rest still go.
+
+/** The messages one send makes, in order. `items`: the tray's ({ file?, hosted?, video }).
+ *  -> [{ kind: "text", text } | { kind: "file", item } | { kind: "link", url }] */
+export function dmSendPlan(text, items = []) {
+  const steps = []
+  if (text) steps.push({ kind: "text", text })
+  for (const item of items) {
+    if (item.hosted?.url) steps.push({ kind: "link", url: item.hosted.url })
+    else if (item.file) steps.push({ kind: "file", item })
+  }
+  return steps
+}
+
+const sleep = ms => new Promise(ok => setTimeout(ok, ms))
+
+/** Sends `steps` one after another. `send(text, opts)` is dms.js sendMessage for this conversation; `lockFile(item)` is
+ *  the `prepare` that uploads a picked item locked. The first message carries `replyTo`. Resolves to the error messages
+ *  of the sends that failed (each also stays in the thread as "Not sent"). `clock`/`wait` are for the tests. */
+export async function sendDmBatch(steps, { send, lockFile, replyTo = null, clock = () => Date.now(), wait = sleep } = {}) {
+  const failed = []
+  let last = -1 // the second the previous message was stamped in
+  for (const [n, step] of steps.entries()) {
+    if (last >= 0) { const ms = (last + 1) * 1000 - clock(); if (ms > 0) await wait(ms) }
+    last = Math.floor(clock() / 1000)
+    const re = n === 0 ? { replyTo } : {}
+    try {
+      if (step.kind === "file") {
+        const word = step.item.video ? "video" : "photo"
+        await send("", { ...re, preview: `(${word})`, prepare: () => lockFile(step.item) })
+      } else await send(step.kind === "link" ? step.url : step.text, re)
+    } catch (err) { failed.push(err) }
+  }
+  return failed
+}

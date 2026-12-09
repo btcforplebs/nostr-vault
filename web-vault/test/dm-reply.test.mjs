@@ -117,5 +117,5 @@ test("the bubble: touch swipe ignores a mouse (text stays selectable); pan-y kee
   assert.match(css, /prefers-reduced-motion/)
   const screen = fs.readFileSync(new URL("../src/screens/ConversationScreen.jsx", import.meta.url), "utf8")
   assert.match(screen, /onReply=\{m\.rid && !m\.pending && !m\.failed/)
-  assert.match(screen, /replyTo \}/)
+  assert.match(screen, /sendDmBatch\(dmSendPlan\(t, items\), \{ replyTo,/, "the reply rides the send (dm-multi-send.js puts it on the first message)")
 })

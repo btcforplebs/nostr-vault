@@ -1,6 +1,6 @@
 // A group chat's one + button and the tray above its box (Apple Views/Components/ChatAttachMenu.swift and
 // DMAttachmentTray, #3171): Photos & videos (several at once, kept in pick order), From your Vault (Vault › Media's grid,
-// compose/VaultMediaPicker.jsx; already up, so sent by link), Paste photo. Up to MAX_GROUP_MEDIA ride in one message.
+// compose/VaultMediaPicker.jsx; already up, so sent by link), Paste Photo. Up to MAX_GROUP_MEDIA ride in one message.
 import { useEffect, useRef, useState } from "preact/hooks"
 import { preparePhoto } from "../net/dm-photo.js"
 import { MAX_GROUP_MEDIA } from "../net/group-photo.js"
@@ -89,7 +89,7 @@ export function GroupAttachButton({ disabled, room, picker, onFiles, onVault, on
         <div class="group-attach-menu" role="menu" aria-label="Add to the message">
           <button type="button" role="menuitem" disabled={room <= 0} onClick={pick(() => picker.current?.click())}>Photos &amp; videos</button>
           <button type="button" role="menuitem" disabled={room <= 0} onClick={pick(onVault)}>From your Vault</button>
-          <button type="button" role="menuitem" disabled={room <= 0} onClick={pick(onPaste)}>Paste photo</button>
+          <button type="button" role="menuitem" disabled={room <= 0} onClick={pick(onPaste)}>Paste Photo</button>
           <p class="muted small">{room > 0 ? `Up to ${room} more` : `${MAX_GROUP_MEDIA} is the most for one message`}</p>
         </div>
       )}
@@ -97,7 +97,7 @@ export function GroupAttachButton({ disabled, room, picker, onFiles, onVault, on
   )
 }
 
-/** Photos on the clipboard (Paste photo in the menu), or a reason there are none. -> { files } | { why } */
+/** Photos on the clipboard (Paste Photo in the menu), or a reason there are none. -> { files } | { why } */
 export async function clipboardPhotos(clip = globalThis.navigator?.clipboard) {
   if (!clip?.read) return { why: "This browser doesn't let the page read the clipboard. Paste into the box instead." }
   try {
