@@ -106,8 +106,9 @@ fun SwipeToReply(
 
 /** The swipe's numbers, apart so a unit test can check them. Offsets are pixels, negative = left. */
 object SwipeToReplyMath {
-    const val THRESHOLD_DP = 64f
-    const val MAX_DP = 96f
+    // Same distances as Apple (SwipeToReply.swift) and web (swipe-reply.js), UX pass 2026-12-09.
+    const val THRESHOLD_DP = 56f
+    const val MAX_DP = 84f
 
     /** Where the row sits after a drag of [amount]: left only, never past [maxPx]. */
     fun follow(current: Float, amount: Float, maxPx: Float): Float = (current + amount).coerceIn(-maxPx, 0f)

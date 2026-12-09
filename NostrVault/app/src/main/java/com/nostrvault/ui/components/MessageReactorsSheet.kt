@@ -123,7 +123,7 @@ fun MessageReactorsSheet(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable { onProfileClick(pubkey) }
+                                .clickable(onClickLabel = "Open profile") { onProfileClick(pubkey) }
                                 .clearAndSetSemantics { contentDescription = "$name, $glyph" }
                                 .padding(horizontal = 20.dp, vertical = 8.dp),
                         ) {

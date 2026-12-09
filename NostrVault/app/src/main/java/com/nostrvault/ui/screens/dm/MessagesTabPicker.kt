@@ -74,7 +74,7 @@ internal fun MessagesTabPicker(
                 .clip(CircleShape)
                 .clickable(onClickLabel = "Open DM or a group") { expanded = true }
                 .semantics {
-                    contentDescription = "Messages: ${selected.label}" + if (otherUnread) ", unread in the other tab" else ""
+                    contentDescription = "Messages: ${selected.label}" + if (otherUnread) ", unread elsewhere" else ""
                 },
         ) {
             Box(Modifier.size(30.dp), contentAlignment = Alignment.Center) {

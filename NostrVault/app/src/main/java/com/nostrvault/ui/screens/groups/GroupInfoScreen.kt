@@ -241,7 +241,13 @@ private fun GroupNotificationsRow(ref: GroupRef, viewModel: GroupsViewModel) {
             modifier = Modifier.fillMaxWidth().clickable { open = true }.padding(vertical = 4.dp),
         ) {
             Icon(
-                if (ref in muted) NostrVaultIcons.NotificationsMuted else NostrVaultIcons.Notifications,
+                // "@" for Mentions only, as on Apple and web (UX pass 2026-12-09).
+                when {
+                    ref in muted -> NostrVaultIcons.NotificationsMuted
+                    com.nostrvault.service.groups.GroupMuteRule.effective(settings[ref], now).mode ==
+                        com.nostrvault.service.groups.GroupMuteSetting.Mode.MENTIONS -> NostrVaultIcons.At
+                    else -> NostrVaultIcons.Notifications
+                },
                 contentDescription = null,
                 tint = SecondaryText,
                 modifier = Modifier.size(18.dp),
