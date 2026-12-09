@@ -289,7 +289,10 @@ struct SettingsView: View {
 
                     ScrollViewReader { proxy in
                         ScrollView {
-                            VStack(alignment: .leading, spacing: 0) {
+                            // Lazy: a page builds the panes on screen, not all
+                            // five (Account's wallet and bitcoin panes made the
+                            // first frame of Settings take 150-580 ms).
+                            LazyVStack(alignment: .leading, spacing: 0) {
                                 ForEach(Array(macGroup.tabs.enumerated()), id: \.element) { index, tab in
                                     if index > 0 {
                                         Divider()
