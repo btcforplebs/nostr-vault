@@ -1,11 +1,13 @@
 // Reacting to a message (Messages step 4; Apple MessageReactionMenu, #2994): hold a bubble (or right-click it) for the
-// tapback bar, the feed's quick emoji and "+" for the feed's emoji picker (your custom emoji included). Picking an emoji
-// you already put there takes it back (a kind 5, dm-react.js / groups.js). Whatever didn't go out says so under the box.
+// tapback bar in Apple's and Android's order: the feed's quick emoji, "More emoji" (+, the feed's emoji picker, your
+// custom emoji included), then Reply and Copy. Picking an emoji you already put there takes it back (a kind 5,
+// dm-react.js / groups.js). Whatever didn't go out says so under the box.
 import { useEffect, useRef, useState } from "preact/hooks"
 import { EmojiPicker, TAPBACK } from "./ReactionButton.jsx"
 import { pickAction } from "../net/msg-reactions.js"
 import { ReactionChips } from "./ReactionChips.jsx"
 import { AXIS_LOCK, SWIPE_AT, useSwipeReply } from "./swipe-reply.js"
+import { copyMessage } from "./copy-message.js"
 
 const HOLD_MS = 350
 
@@ -28,8 +30,8 @@ export function useBubbleHold(enabled) {
 }
 
 /** The bar over a held bubble. `chips`: its chips (msg-reactions.js, `mineIds` yours). `onPick(action)`: pickAction's
- *  result, with `custom` ({ code, url }) for a custom emoji. */
-export function BubbleReactBar({ ctx, chips, mine = false, onPick, onReply = null, onClose }) {
+ *  result, with `custom` ({ code, url }) for a custom emoji. `copyText`: the message's text, for Copy (none: no Copy). */
+export function BubbleReactBar({ ctx, chips, mine = false, onPick, onReply = null, copyText = "", onClose }) {
   const [picker, setPicker] = useState(false)
   const ref = useRef(null)
   useEffect(() => {
@@ -44,9 +46,10 @@ export function BubbleReactBar({ ctx, chips, mine = false, onPick, onReply = nul
   if (picker) return <EmojiPicker ctx={ctx} current={[...yours][0]} onPick={pick} onClose={() => { setPicker(false); onClose() }} />
   return (
     <div ref={ref} class={`msg-tapback${mine ? " mine" : ""}`} role="menu" aria-label={onPick ? "React to this message" : "Message actions"} onClick={e => e.stopPropagation()}>
+      {onPick && TAPBACK.map(e => <button key={e} type="button" role="menuitem" class={yours.has(e) ? "on" : ""} aria-label={yours.has(e) ? `${e}, your reaction. Take it back` : `React ${e}`} onClick={() => pick(e)}>{e}</button>)}
+      {onPick && <button type="button" role="menuitem" class="tapback-more" aria-label="More emoji" title="More emoji" onClick={() => setPicker(true)}>+</button>}
       {onReply && <button type="button" role="menuitem" class="tapback-reply" aria-label="Reply" title="Reply" onClick={() => { onClose(); onReply() }}><ReplyArrow /></button>}
-      {onPick && TAPBACK.map(e => <button key={e} type="button" role="menuitem" class={yours.has(e) ? "on" : ""} aria-label={yours.has(e) ? `${e}, your reaction. Take it back` : e} onClick={() => pick(e)}>{e}</button>)}
-      {onPick && <button type="button" role="menuitem" class="tapback-more" aria-label="More reactions" onClick={() => setPicker(true)}>+</button>}
+      {copyText && <button type="button" role="menuitem" class="tapback-reply tapback-copy" aria-label="Copy" title="Copy" onClick={() => { onClose(); copyMessage(copyText) }}><CopyIcon /></button>}
     </div>
   )
 }
@@ -55,6 +58,13 @@ export function BubbleReactBar({ ctx, chips, mine = false, onPick, onReply = nul
 export const ReplyArrow = () => (
   <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
     <path d="M9 14 4 9l5-5" /><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
+  </svg>
+)
+
+/** The copy icon (SF Symbol doc.on.doc). */
+const CopyIcon = () => (
+  <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="9" y="9" width="11" height="11" rx="2" /><path d="M5 15V6a2 2 0 0 1 2-2h9" />
   </svg>
 )
 
@@ -68,9 +78,11 @@ const both = (a, b) => {
 /** A message bubble you can react to: the bubble (`class`), its chips on the corner, and the bar while held. `react`
  *  null: this one can't take a reaction (still sending, failed, or this sign-in can't sign). `onReply`: swipe it left
  *  (swipe-reply.js), or pick Reply in the hold bar, to reply to it; null where replies aren't offered. `load(pubkeys)`:
- *  may a chip's custom emoji picture load. */
-export function ReactBubble({ ctx, class: cls, dataId, chips, mine = false, react = null, onReply = null, load, children }) {
-  const hold = useBubbleHold(!!react || !!onReply)
+ *  may a chip's custom emoji picture load. `copyText`: the message's text, for Copy in the hold bar. A right-click on
+ *  desktop opens the same bar (useBubbleHold). */
+export function ReactBubble({ ctx, class: cls, dataId, chips, mine = false, react = null, onReply = null, copyText = "", load, children }) {
+  const text = String(copyText ?? "").trim() ? copyText : ""
+  const hold = useBubbleHold(!!react || !!onReply || !!text)
   const swipe = useSwipeReply(onReply)
   const style = swipe.offset ? { transform: `translateX(${-swipe.offset}px)` } : undefined
   return (
@@ -78,7 +90,7 @@ export function ReactBubble({ ctx, class: cls, dataId, chips, mine = false, reac
       {children}
       <ReactionChips chips={chips} mine={mine} load={load} />
       {swipe.offset > 0 && <span class={`swipe-reply-arrow${swipe.armed ? " armed" : ""}`} style={{ opacity: Math.min(1, swipe.offset / SWIPE_AT) }} aria-hidden="true"><ReplyArrow /></span>}
-      {hold.open && (react || onReply) && <BubbleReactBar ctx={ctx} chips={chips} mine={mine} onPick={react} onReply={onReply} onClose={hold.close} />}
+      {hold.open && (react || onReply || text) && <BubbleReactBar ctx={ctx} chips={chips} mine={mine} onPick={react} onReply={onReply} copyText={text} onClose={hold.close} />}
     </div>
   )
 }

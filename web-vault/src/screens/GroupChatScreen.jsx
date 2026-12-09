@@ -207,7 +207,7 @@ export function GroupChatScreen({ ctx, groupKey: key }) {
               <ReactBubble key={m.mine ? m.id : undefined} dataId={m.id} class={`dm-bubble${m.mine ? " mine" : ""}${m.state === "sending" ? " pending" : ""}${m.state === "failed" ? " failed" : ""}`}
                 ctx={ctx} chips={chipsOf(m.id)} mine={m.mine} load={from => from.every(pk => pk === ctx.session.pubkey || follows.has(pk))}
                 react={!m.state && m.from && inGroup && g.canSign ? a => reactTo(m, a) : null}
-                onReply={!m.state && m.from && inGroup && g.canSign ? () => startReply(m) : null}>
+                onReply={!m.state && m.from && inGroup && g.canSign ? () => startReply(m) : null} copyText={m.text}>
                 {!m.mine && <span class="group-sender small"><AuthorName pubkey={m.from} /></span>}
                 {parentId && <GroupReplyQuote parent={parent} hidden={!!parent && folds.get(parent.id) !== FOLDS.shown} me={ctx.session.pubkey} />}
                 {/* depth={1} and dm: no quote cards that query other relays, and a stranger's images wait for a tap. */}
