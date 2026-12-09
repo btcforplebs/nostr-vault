@@ -23,6 +23,9 @@ final class ByPersonStore: ObservableObject {
     @Published var openPubkey: String?
     @Published private(set) var seen: [String: Int64] = [:]
 
+    /// The people list, rebuilt only when its inputs change.
+    let rowsMemo = ByPersonRowsMemo()
+
     private let seenStore = ByPersonSeenStore(defaults: .standard)
     private var account = ""
     private var cancellables = Set<AnyCancellable>()
@@ -46,6 +49,20 @@ final class ByPersonStore: ObservableObject {
                 self?.openPubkey = nil
             }
             .store(in: &cancellables)
+    }
+
+    /// Makes the store, and with it the sink that clears a stale `isOn`
+    /// when the app starts on another feed. Called when the feed first
+    /// shows and when a feed is picked outside FeedView.
+    static func start() { _ = shared }
+
+    /// Following picked explicitly anywhere but the By person choice
+    /// (dashboard tile, Mac menu-bar tab menu): show the plain timeline.
+    /// The feed mode is already `.following` under By person, so the mode
+    /// sink never fires for this.
+    static func leave() {
+        if isOn { isOn = false }
+        shared.openPubkey = nil
     }
 
     /// Open a person: their notes show and they count as seen up to their newest note.
