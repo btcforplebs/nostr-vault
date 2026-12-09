@@ -53,6 +53,13 @@ class MediaPrivacyTest {
         assertArrayEquals(clean, f.readBytes())
     }
 
+    @Test fun aVaultCopyLosesItsLocationBeforeAGroupOrOldDmUpload() {
+        // GroupMediaSender.uploadHosted (device-only Vault item, also the NIP-04 DM path) runs this on its copy.
+        val f = file(exifGpsJpeg)
+        assertTrue(com.nostrvault.ui.screens.groups.GroupMediaSender.cleanForUpload(f, "image/jpeg"))
+        assertFalse(MediaPrivacy.imageHasLocation(ExifInterface(f)))
+    }
+
     @Test fun otherFilesPassThrough() {
         val f = File.createTempFile("privacy_", ".txt").apply { writeText("hello"); deleteOnExit() }
         assertTrue(MediaPrivacy.removeLocation(f, "text/plain"))

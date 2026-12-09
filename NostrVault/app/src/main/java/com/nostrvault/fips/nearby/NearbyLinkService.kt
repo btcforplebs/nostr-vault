@@ -71,6 +71,7 @@ class NearbyLinkService : Service() {
     private var loop: Job? = null
     private var lanes: List<NearbyLane> = emptyList()
     private var runningAs: String? = null
+    private var runningGeneration = -1L
     private val sightings = ConcurrentHashMap<NearbyLaneKind, List<NearbySighting>>()
     private val dialer = NearbyDialer()
     private val dialing = ConcurrentHashMap.newKeySet<String>()
@@ -116,8 +117,11 @@ class NearbyLinkService : Service() {
             _snapshot.value = Snapshot(State.WAITING_FOR_MESH)
             return
         }
-        if (runningAs != npub) {
+        // A new engine (a restart keeps the npub) has a new port: the adverts must carry it.
+        val generation = FipsBridge.generation
+        if (runningAs != npub || runningGeneration != generation) {
             stopLanes()
+            runningGeneration = generation
             val port = FipsBridge.udpPort()
             if (port <= 0) {
                 _snapshot.value = Snapshot(State.WAITING_FOR_MESH)

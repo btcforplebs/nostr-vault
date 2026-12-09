@@ -28,6 +28,15 @@ object FipsBridge {
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
+    /**
+     * Counts engine stops. The next start binds a new UDP port, so anything that advertised the old
+     * one (the nearby lanes) compares this to know it must advertise again: a restart (stop, then
+     * start) can finish between two of its ticks and never show as stopped.
+     */
+    @Volatile
+    var generation: Long = 0L
+        private set
+
     init {
         try {
             System.loadLibrary("nvfips")
@@ -128,7 +137,10 @@ object FipsBridge {
         if (!isAvailable) ERR_UNAVAILABLE else nativeUdpPort()
 
     fun stop() {
-        if (isAvailable) nativeStop()
+        if (isAvailable) {
+            nativeStop()
+            generation++
+        }
     }
 
     // Mirrors the ERR_* constants in fips-v2-android/src/lib.rs.

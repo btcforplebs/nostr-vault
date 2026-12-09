@@ -93,7 +93,8 @@ class ByPersonViewModel @Inject constructor(
             feedService.notes.collect { notes ->
                 val follows = feedService.followedPubkeys.value.toHashSet()
                 val since = (System.currentTimeMillis() / 1000 - ByPersonRules.WINDOW_SEC) * 1000
-                val add = notes.filter { it.pubkey in follows && ByPersonRules.counts(it) && it.createdAt.time >= since }
+                // The raw feed list: a muted word or a blocked author is dropped here, as on the cache read.
+                val add = notes.filter { it.pubkey in follows && it.createdAt.time >= since && shows(it) }
                 if (add.isEmpty()) return@collect
                 _fromFeed.value = ByPersonRules.keepNewest(_fromFeed.value + add.associateBy { it.id })
             }
@@ -114,6 +115,8 @@ class ByPersonViewModel @Inject constructor(
         val account = configStore.activeAccountHexPubkey.value
         val follows = feedService.followedPubkeys.value
         _seen.value = seenPrefs.seen(account)
+        // A mute or block added since these came in from the Following feed applies to them now.
+        _fromFeed.value = _fromFeed.value.filterValues(::shows)
         val config = configStore.config.value
         val relay = config.localRelayURL("feed") ?: config.nostrURL
         if (follows.isEmpty() || relay == null) {
@@ -168,17 +171,19 @@ class ByPersonViewModel @Inject constructor(
         if (id == null || pubkey == null || content == null || createdAt == null || kind != 1 || tags == null) {
             null
         } else {
-            val note = FeedNote.fromEvent(id, pubkey, content, tags, createdAt, kind)
-            val blocked = feedService.blockedHexForActiveAccount()
-            note.takeIf {
-                ByPersonRules.counts(it) &&
-                    !FeedFilterEngine.involvesBlocked(it, blocked) { ref -> feedService.findNote(ref)?.pubkey } &&
-                    !FeedFilterEngine.mutedFor(it, configStore.config.value.muteRulesForActiveAccount(), setOf(nostrService.activeHexPubkey))
-            }
+            FeedNote.fromEvent(id, pubkey, content, tags, createdAt, kind).takeIf(::shows)
         }
     } catch (e: Exception) {
         Log.w(TAG, "unusable event: ${e.message}")
         null
+    }
+
+    /** Counts for By person and is not hidden by a block or a muted word, wherever it came from. */
+    private fun shows(note: FeedNote): Boolean {
+        val blocked = feedService.blockedHexForActiveAccount()
+        return ByPersonRules.counts(note) &&
+            !FeedFilterEngine.involvesBlocked(note, blocked) { ref -> feedService.findNote(ref)?.pubkey } &&
+            !FeedFilterEngine.mutedFor(note, configStore.config.value.muteRulesForActiveAccount(), setOf(nostrService.activeHexPubkey))
     }
 
     // ── Row actions (same services as the hashtag and Relays feeds) ────
