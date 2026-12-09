@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -76,12 +77,15 @@ fun NostrTrackRow(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(role = Role.Button) {
+            .clickable(role = Role.Button, onClickLabel = if (isCurrent && playing) "Pause" else "Play") {
                 if (isCurrent) MusicPlayer.togglePlayPause()
                 else MusicPlayer.playTracks(list.map { it.toPlayerTrack(artistName(it, profiles)) }, index)
             }
             .padding(vertical = 6.dp)
-            .semantics { contentDescription = "${track.title}, $artist" },
+            .semantics {
+                contentDescription = "${track.title}, $artist"
+                if (isCurrent) stateDescription = if (playing) "Playing" else "Paused"
+            },
     ) {
         Box(contentAlignment = Alignment.Center) {
             Artwork(track.artworkUrl, 48.dp)

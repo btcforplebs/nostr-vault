@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.FlashOff
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -52,13 +53,16 @@ fun NostrTrackZapButton(track: NostrTrack, artist: String) {
     val note = cantTakeZapsNote(artist)
     Box {
         IconButton(onClick = { noteShown = true }, modifier = Modifier.size(36.dp).semantics { contentDescription = note }) {
-            Icon(Icons.Filled.Bolt, contentDescription = null, tint = SecondaryText.copy(alpha = 0.45f), modifier = Modifier.size(18.dp))
+            Icon(Icons.Filled.FlashOff, contentDescription = null, tint = SecondaryText.copy(alpha = 0.6f), modifier = Modifier.size(18.dp))
         }
         DropdownMenu(expanded = noteShown, onDismissRequest = { noteShown = false }) {
             Text(note, color = SecondaryText, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
         }
     }
 }
+
+/** The short line Now Playing and the split pill show, as Apple and web do; the full [cantTakeZapsNote] is its TalkBack text. */
+const val CANT_TAKE_ZAPS_SHORT = "Can't take zaps"
 
 /** What a song row and Now Playing say when the artist has no lightning address (lud16/lud06). */
 fun cantTakeZapsNote(name: String): String = "${name.trim().ifEmpty { "This artist" }} can't take zaps yet: no lightning address on their profile."
