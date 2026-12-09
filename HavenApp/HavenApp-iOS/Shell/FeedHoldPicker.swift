@@ -45,7 +45,7 @@ struct FeedTabHoldItem: View {
     private func entries() -> [DockHoldEntry] {
         FeedMode.menuModes.map {
             DockHoldEntry(id: $0.rawValue, title: $0.displayName, symbol: $0.symbolName,
-                          isCurrent: $0 == feedService.feedMode)
+                          isCurrent: $0 == feedService.feedMode && !($0 == .following && ByPersonStore.isOn))
         }
     }
 
@@ -55,6 +55,10 @@ struct FeedTabHoldItem: View {
     }
 
     private func select(_ mode: FeedMode) {
+        // Any pick here, Following included, leaves By person: under By
+        // person the mode is already .following, so switchMode alone would
+        // do nothing (bug review 2026-12-09 #2, as in #3371).
+        ByPersonStore.leave()
         if mode != feedService.feedMode { feedService.switchMode(mode) }
         if !selected { onTap() }
     }
