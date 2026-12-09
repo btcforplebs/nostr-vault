@@ -348,7 +348,7 @@ object NIP46Service {
         // The session this request goes to, so a late failure can never drop
         // the session of an account switched to while it was waiting.
         val sessionKey = activeSignerKey
-        val signed = withContext(Dispatchers.IO) {
+        val request: suspend () -> String? = { withContext(Dispatchers.IO) {
             outstandingRequests.incrementAndGet()
             try {
                 HavenBridge.nip46SignEvent(eventJson)
@@ -358,7 +358,9 @@ object NIP46Service {
             } finally {
                 outstandingRequests.decrementAndGet()
             }
-        }
+        } }
+        // Only something the person did can show "Waiting for your signer…" (SignerWait, as Apple).
+        val signed = if (userInitiated) SignerWait.shared.around(request) else request()
         if (signed == null && userInitiated) recheckSession(sessionKey)
         return signed
     }
