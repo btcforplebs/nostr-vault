@@ -128,7 +128,7 @@ test("sw.js: the line's address reaches an open tab whole, and opens the app the
 })
 
 test("VaultScreen: the landing is read, searched for LINE_WAIT_MS, outlined, and the row alone loses its dot", () => {
-  const src = readFileSync(new URL("../src/screens/VaultScreen.jsx", import.meta.url), "utf8")
+  const src = ["VaultScreen.jsx", "useVaultLineFocus.js"].map(f => readFileSync(new URL(`../src/screens/${f}`, import.meta.url), "utf8")).join("\n")
   assert.match(src, /const focus = useLineFocus\(root, \{/)
   assert.match(src, /lineFocus\(location\.hash\)/)
   assert.match(src, /setTimeout\(\(\) => \{ setWant\(null\); openHref\(want\.then\) \}, LINE_WAIT_MS\)/)
