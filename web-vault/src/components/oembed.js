@@ -2,6 +2,7 @@
 // its thumbnail and title instead of the bare domain (RESEARCH/NV_LINK_PREVIEWS_2026_12_07.md). Only the providers in
 // PROVIDERS are asked; each one's CORS was checked before it was added (2026-12-07: youtube.com/oembed echoes the
 // Origin, vimeo.com/api/oembed.json sends "*"). No cookies and no referrer go with the ask.
+import { cappedJson } from "../net/capped-body.js"
 
 const ID11 = /^[A-Za-z0-9_-]{11}$/
 const YT_HOSTS = new Set(["youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtube-nocookie.com", "www.youtube-nocookie.com"])
@@ -76,7 +77,7 @@ export async function fetchOEmbed(url, { fetch: get = globalThis.fetch, signal }
   let o = null
   try {
     const res = await get(provider.ask(v), { mode: "cors", credentials: "omit", referrerPolicy: "no-referrer", signal, headers: { Accept: "application/json" } })
-    if (res.ok) o = await res.json()
+    if (res.ok) o = await cappedJson(res) // at most 64 KB: a card needs a title and a thumbnail
   } catch { /* the fallback card */ }
   return provider.card(v, o && typeof o === "object" ? o : null)
 }

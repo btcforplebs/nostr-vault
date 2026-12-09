@@ -6,7 +6,8 @@
 // a 9735, so one nobody can check proves nothing.
 import { withItemTags } from "../readers/audio-zap-item.js"
 import { queryMany } from "./query-many.js"
-import { pool, DEFAULT_RELAYS, PROFILE_RELAYS, isLoopback, uniq } from "./pool.js"
+import { isPublicRelayUrl } from "./public-relay.js"
+import { pool, DEFAULT_RELAYS, PROFILE_RELAYS, uniq } from "./pool.js"
 import { checkSigned } from "./sync.js"
 import { getProfile } from "./profiles.js"
 import { bolt11Sats, zapRequest } from "./notifications.js"
@@ -166,16 +167,7 @@ export async function resolvePay(ln, fetchImpl = globalThis.fetch) {
   }
 }
 
-const isPublicRelay = u => {
-  let h
-  try { h = new URL(u).hostname.toLowerCase() } catch { return false }
-  if (isLoopback(u) || h.endsWith(".local")) return false
-  const o = h.split(".").map(Number)
-  if (o.length === 4 && o.every(Number.isInteger))
-    return !(o[0] === 10 || o[0] === 0 || (o[0] === 192 && o[1] === 168) || (o[0] === 169 && o[1] === 254) ||
-      (o[0] === 172 && o[1] >= 16 && o[1] <= 31) || (o[0] === 100 && o[1] >= 64 && o[1] <= 127))
-  return true
-}
+const isPublicRelay = u => isPublicRelayUrl(u, { plain: true })
 
 /** Where the zap service should publish the receipt: relays it can reach and that get read (ZapService.receiptRelays). */
 export const receiptRelays = account =>

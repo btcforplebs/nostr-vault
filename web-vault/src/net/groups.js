@@ -27,6 +27,7 @@ import { groupHidden, keepUnopenedPrivate, listEntriesRead } from "./groups-list
 import { voiceParticipants, voiceSupport } from "./groups-voice.js"
 import { ADMIN_KINDS, deletedIds, moderationFilter } from "./group-admin.js"
 import { groupReplyTags } from "./group-reply.js"
+import { cappedJson } from "./capped-body.js"
 
 /** How long a send or leave (10 s) and a join (20 s: the relay answers, then writes its 9000) wait. Tests shorten them. */
 export const groupTimings = { send: 10_000, join: 20_000, connect: 5_000, backoffMax: 60_000, nip11: 3_000 }
@@ -444,7 +445,7 @@ function relaySigner(url) {
     try {
       const http = url.replace(/^ws/i, "http")
       const info = await Promise.race([
-        groupNet.fetch(http, { headers: { Accept: "application/nostr+json" } }).then(res => res.json()),
+        groupNet.fetch(http, { headers: { Accept: "application/nostr+json" } }).then(res => cappedJson(res)), // at most 64 KB
         new Promise((_, no) => { t = setTimeout(() => no(new Error("no answer")), groupTimings.nip11) }),
       ])
       // NIP-11 `self` is the key the relay signs with; `pubkey` is its operator's. Pyramid relays sign 39000 with `self`

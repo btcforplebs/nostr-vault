@@ -4,6 +4,8 @@
 // .local, plain ws://) are never blocked: the user's own vault relay lives there (RelayMatrix.isPublicRelay).
 // Kept per account in this browser too, so it holds from the first socket of the next visit, before Haven is up.
 
+import { isPublicRelayUrl } from "./public-relay.js"
+
 const KEY = "nv-never-connect"
 
 const parse = url => {
@@ -15,16 +17,9 @@ const parse = url => {
   } catch { return null }
 }
 
-/** The iPhone's RelayMatrix.isPublicRelay: wss, a dotted host, not loopback, LAN, link-local, .onion or .local. */
-export function isPublicRelay(url) {
-  const p = parse(url)
-  if (!p || p.scheme !== "wss:" || !p.host.includes(".")) return false
-  const h = p.host
-  if (h === "localhost" || h.endsWith(".onion") || h.endsWith(".local")) return false
-  if (["127.", "10.", "192.168.", "0.", "169.254."].some(x => h.startsWith(x))) return false
-  const m = /^172\.(\d+)\./.exec(h)
-  return !(m && +m[1] >= 16 && +m[1] <= 31)
-}
+/** The iPhone's RelayMatrix.isPublicRelay: wss on a public host (public-relay.js: not loopback however spelled, LAN,
+ *  link-local, CGNAT, .onion, .local, .fips or a one-word name; a trailing dot hides nothing). */
+export const isPublicRelay = url => isPublicRelayUrl(url)
 
 /** A matcher for `urls`: -> url => whether it is blocked. */
 export function blocklist(urls = []) {

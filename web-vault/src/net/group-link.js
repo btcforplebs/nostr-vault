@@ -25,11 +25,7 @@ export function groupNaddr(ref, relayPk) {
 
 /** The group by name alone: NIP-29's `host'id` for a relay at its host's root, the whole `wss://host/path'id` for one
  *  with a path (`host'id` would name a different relay: the one at the root). Both paste into Join a group. */
-export function groupShareId(ref) {
-  let path = ""
-  try { path = new URL(ref.relay).pathname.replace(/\/+$/, "") } catch {}
-  return path ? `${ref.relay}'${ref.id}` : canonicalId(ref)
-}
+export const groupShareId = ref => canonicalId(ref)
 
 /** What the link and the app link carry for the group: the naddr, else groupShareId. */
 const groupToken = (ref, relayPk) => groupNaddr(ref, relayPk) || groupShareId(ref)

@@ -32,7 +32,9 @@ test("an naddr of kind 39000 uses its first relay hint; another kind or no relay
 test("relay and id typed apart keep the port and path", () => {
   const r = groupRef("wss://relay.example.com:4443/groups/", "_").ref
   assert.equal(r.relay, "wss://relay.example.com:4443/groups")
-  assert.equal(canonicalId(r), "relay.example.com:4443'_")
+  // A relay with a path is named whole (Apple #3234): host'id would name the relay at the root.
+  assert.equal(canonicalId(r), "wss://relay.example.com:4443/groups'_")
+  assert.equal(canonicalId(groupRef("wss://relay.example.com:4443", "_").ref), "relay.example.com:4443'_")
 })
 
 test("mesh and .fips relays are refused, the fixture's too", () => {
