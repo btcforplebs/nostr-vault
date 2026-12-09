@@ -23,6 +23,8 @@ struct FeedView: View {
     @AppStorage(FeedMode.menuOrderKey) private var feedMenuOrder = ""
     @AppStorage(FeedMode.menuHiddenKey) private var feedMenuHidden = ""
     var menuModes: [FeedMode] { FeedMode.menuModes(order: feedMenuOrder, hidden: feedMenuHidden) }
+    /// The picker's By person choice (Following grouped by author).
+    @AppStorage(ByPersonStore.onKey) var byPersonOn = false
     @State var showingNoteId: String?
     @State var showingProfileKey: IdentifiableString?
     var fillGuide: FillYourVaultCoordinator { .shared }

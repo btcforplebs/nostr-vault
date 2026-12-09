@@ -159,7 +159,9 @@ extension FeedView {
                                 .padding(.bottom, 8)
                         }
 
-                        if feedService.feedMode == .media {
+                        if showsByPerson {
+                            byPersonFeedView
+                        } else if feedService.feedMode == .media {
                             mediaGridView
                         } else if feedService.feedMode == .articles {
                             articleListView
