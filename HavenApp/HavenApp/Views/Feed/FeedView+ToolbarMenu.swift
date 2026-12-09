@@ -32,12 +32,15 @@ extension FeedView {
 
             if feedService.feedMode == .reels {
                 Button { reelsService.setScope(.following) } label: {
-                    Label("Following", systemImage: reelsService.scope == .following ? "checkmark" : "person.2")
+                    Label("Following", systemImage: !reelsService.isClassic && reelsService.scope == .following ? "checkmark" : "person.2")
                 }
                 Button { reelsService.setScope(.global) } label: {
-                    Label("Global", systemImage: reelsService.scope == .following ? "globe" : "checkmark")
+                    Label("Global", systemImage: !reelsService.isClassic && reelsService.scope == .global ? "checkmark" : "globe")
                 }
-                if reelsService.scope == .global {
+                Button { reelsService.showClassic() } label: {
+                    Label("Classic", systemImage: reelsService.isClassic ? "checkmark" : "clock.arrow.circlepath")
+                }
+                if reelsService.scope == .global && !reelsService.isClassic {
                     Divider()
                     trustScopeMenuItems
                 }

@@ -44,7 +44,7 @@ extension FeedView {
                 Button(action: { reelsService.setScope(.following) }) {
                     Image(systemName: reelsService.scope == .following ? "person.2.fill" : "person.2")
                         .font(.appSystem(size: 15, weight: .semibold))
-                        .foregroundColor(reelsService.scope == .following ? Color.accentText : .secondary)
+                        .foregroundColor(!reelsService.isClassic && reelsService.scope == .following ? Color.accentText : .secondary)
                 }
                 .buttonStyle(.plain)
                 .help("Videos from people you follow")
@@ -52,12 +52,20 @@ extension FeedView {
                 Button(action: { reelsService.setScope(.global) }) {
                     Image(systemName: "globe")
                         .font(.appSystem(size: 15, weight: .semibold))
-                        .foregroundColor(reelsService.scope == .global ? Color.accentText : .secondary)
+                        .foregroundColor(!reelsService.isClassic && reelsService.scope == .global ? Color.accentText : .secondary)
                 }
                 .buttonStyle(.plain)
                 .help("Global videos: your Web of Trust, or everyone with the shield off")
 
-                if reelsService.scope == .global {
+                Button(action: { reelsService.showClassic() }) {
+                    Image(systemName: "clock.arrow.circlepath")
+                        .font(.appSystem(size: 15, weight: .semibold))
+                        .foregroundColor(reelsService.isClassic ? Color.accentText : .secondary)
+                }
+                .buttonStyle(.plain)
+                .help("Classic vines: the original Vines from diVine's archive")
+
+                if reelsService.scope == .global && !reelsService.isClassic {
                     trustScopeButton
                 }
             } else if feedService.feedMode == .media {

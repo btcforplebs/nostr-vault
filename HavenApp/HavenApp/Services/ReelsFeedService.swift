@@ -21,6 +21,10 @@ final class ReelsFeedService: ObservableObject {
     /// Following by default. Global is filtered by the Web of Trust shield;
     /// Everyone (unfiltered) is behind the sensitive-content warning.
     @Published private(set) var scope: RecipeScope = .following
+    /// Classic: the original Vines diVine archived, from its relay only.
+    @Published private(set) var isClassic = false
+    /// NIP-50 search inside Classic; nil browses the archive.
+    @Published private(set) var classicQuery: String?
 
     static let videoKinds = [34236]
     static let divineRelay = "wss://relay.divine.video"
@@ -70,8 +74,25 @@ final class ReelsFeedService: ObservableObject {
     }
 
     func setScope(_ newScope: RecipeScope) {
-        guard newScope != scope else { return }
+        guard newScope != scope || isClassic else { return }
         scope = newScope
+        isClassic = false
+        classicQuery = nil
+        refresh()
+    }
+
+    func showClassic() {
+        guard !isClassic else { return }
+        isClassic = true
+        classicQuery = nil
+        refresh()
+    }
+
+    /// Searches the archive; empty text goes back to browsing it.
+    func searchClassic(_ text: String?) {
+        let query = ClassicVine.normalizedQuery(text)
+        guard isClassic, query != classicQuery else { return }
+        classicQuery = query
         refresh()
     }
 
@@ -139,6 +160,11 @@ final class ReelsFeedService: ObservableObject {
     private func fetch() {
         disconnect()
 
+        if isClassic {
+            fetchClassic()
+            return
+        }
+
         var authors: [String]?
         if scope == .following {
             let follows = FeedService.shared.followedPubkeys
@@ -164,8 +190,23 @@ final class ReelsFeedService: ObservableObject {
         if let authors { filter["authors"] = authors }
         if let cursor { filter["until"] = cursor }
         let filters = FeedService.trustScopedFilters(filter, trust: trust)
+        subscribe(filters: filters, relayURLs: Self.relayURLs(scope: scope))
+    }
 
-        let relayURLs = Self.relayURLs(scope: scope)
+    /// Classic reads diVine's archive on its own relay, open to everyone: the
+    /// archive is published by diVine's importer keys, which no Web of Trust
+    /// holds, so the shield would hide all of it.
+    private func fetchClassic() {
+        trust = nil
+        guard !exhausted, let url = URL(string: ClassicVine.relay) else {
+            isLoading = false
+            isLoadingMore = false
+            return
+        }
+        subscribe(filters: [ClassicVine.filter(search: classicQuery, until: cursor)], relayURLs: [url])
+    }
+
+    private func subscribe(filters: [[String: Any]], relayURLs: [URL]) {
         guard !relayURLs.isEmpty else {
             isLoading = false
             isLoadingMore = false
@@ -249,8 +290,11 @@ final class ReelsFeedService: ObservableObject {
               let content = event["content"] as? String,
               Self.videoKinds.contains(kind)
         else { return }
-
         pageOldest[relay] = min(pageOldest[relay] ?? createdAt, createdAt)
+
+        // The relay cannot filter on the archive label, so check it here
+        // (after the cursor, so a page of other videos still moves it on).
+        if isClassic, !ClassicVine.isClassic(tags: tags) { return }
 
         guard !blocked.contains(pubkey), trust?.contains(pubkey) != false, collected[id] == nil else { return }
 
@@ -359,6 +403,8 @@ struct Reel: Identifiable, Equatable {
     /// Width / height when the event says; otherwise learned from the player.
     let aspectRatio: CGFloat?
     let title: String?
+    /// Set for an archived original Vine: its author, loops and year.
+    let classic: ClassicVine?
     /// The note text with the video link itself taken out.
     let caption: String
 
@@ -413,6 +459,7 @@ struct Reel: Identifiable, Equatable {
         let title = note.tags.first(where: { $0.count >= 2 && $0[0] == "title" })?[1]
             .trimmingCharacters(in: .whitespacesAndNewlines)
         self.title = (title?.isEmpty ?? true) ? nil : title
+        self.classic = ClassicVine(tags: note.tags, createdAt: createdAt)
         self.caption = note.content
             .replacingOccurrences(of: pick.url.absoluteString, with: "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
