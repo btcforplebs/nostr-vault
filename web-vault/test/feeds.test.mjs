@@ -9,7 +9,7 @@ const memStorage = () => { const m = new Map(); return { getItem: k => m.get(k) 
 const A = "a".repeat(64), B = "b".repeat(64)
 
 test("the picker offers Following, Discover, Global, Hashtag, Popular, Catch Up, Underrated, Media and Relays, in the iPhone's order", () => {
-  assert.deepEqual(FEEDS.map(f => f.label), ["Following", "Discover", "Global", "Hashtag", "Popular", "Catch Up", "Underrated", "Media", "Relays"])
+  assert.deepEqual(FEEDS.map(f => f.label), ["Following", "Discover", "Global", "Hashtags", "Popular", "Catch Up", "Underrated", "Media", "Relays"])
 })
 
 test("readers take their iPhone FeedMode place in the picker, and a saved reader is remembered", () => {

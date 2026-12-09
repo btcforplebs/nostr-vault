@@ -848,7 +848,7 @@ async function showByPerson() {
     return b
   }))
   $("list").setAttribute("aria-busy", "false")
-  $("foot").textContent = rows.length ? "" : !follows.length ? "Follow people to fill this feed." : "All caught up: nobody you follow has posted since you last looked."
+  $("foot").textContent = rows.length ? "" : !follows.length ? "Follow people to fill this feed." : "You're all caught up. People you follow show up here when they post something new."
 }
 /** A note's one line, as the phone layout's net/by-person.js preview draws it. */
 function bpPreview(ev) {
@@ -867,7 +867,7 @@ function drawFeed() {
   $("foot").replaceChildren()
   if (!notes.length) {
     $("foot").textContent = mode === "relays" ? (!rstate?.relays.length ? "Pick relays to read: use Choose relays above."
-        : rwhy === "no-web" ? "The Relays feed shows people in your web of trust. Follow people to build it." : "No notes from your web of trust on these relays yet.")
+        : rwhy === "no-web" ? "The Relays feed shows people in your web of trust. Follow people to build it." : "No posts from these relays yet.")
       : !follows.length ? "Follow people to fill this feed."
       : mode === "following" ? "No notes yet." : mode === "media" ? "No pictures or videos from the people you follow yet."
       : !web?.length ? "Your web is still loading. Try again in a moment." : `No ${mode === "articles" ? "articles" : mode === "polls" ? "polls" : "notes"} from your web yet.`

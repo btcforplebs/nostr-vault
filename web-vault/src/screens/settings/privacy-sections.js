@@ -6,7 +6,7 @@ import { linkPreviews, setLinkPreviews } from "../../components/link-preview.js"
 /** The page's sections: a label, its note, and the one switch. `key`: the setting it changes; none = not on the web yet. */
 export const PRIVACY_SECTIONS = [
   { label: "Articles", note: "Off, a locked Fanfares article links out to Fanfares, where you open it.", title: "Check Fanfares Articles", info: "privacy.fanfares" },
-  { label: "Links", note: "Previews are fetched by this device from the linked site. That site sees your IP address. Off, a link shows only its domain.", title: "Load Link Previews", key: "linkPreviews" },
+  { label: "Links", note: "Previews are fetched by this device from the linked site. That site sees your IP address. Off, a link shows only its domain and nothing is fetched.", title: "Load Link Previews", key: "linkPreviews" },
 ]
 
 /** Settings › Appearance › Profiles: the Vertex switch (off by default). Off, a profile's followers are those in your

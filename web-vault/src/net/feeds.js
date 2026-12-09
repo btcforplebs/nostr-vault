@@ -15,7 +15,7 @@ export const FEEDS = [
   { id: "following", label: "Following" },
   { id: "discovery", label: "Discover" },
   { id: "global", label: "Global" },
-  { id: "hashtag", label: "Hashtag" },
+  { id: "hashtag", label: "Hashtags" },
   { id: "popular", label: "Popular" },
   { id: "catchup", label: "Catch Up" },
   { id: "underrated", label: "Underrated" },

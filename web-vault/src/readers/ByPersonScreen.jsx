@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "preact/hooks"
 import { Avatar } from "../components/Avatar.jsx"
 import { NoteCard } from "../components/NoteCard.jsx"
 import { SkeletonRows } from "../components/FeedExtras.jsx"
+import { EmptyState } from "./EmptyState.jsx"
 import { useProfile } from "../components/useProfile.js"
 import { useBlocks } from "../components/useBlocks.js"
 import { ago } from "../components/time.js"
@@ -62,7 +63,7 @@ export function ByPersonScreen({ ctx }) {
       {line && <div class="status-line">{line}</div>}
       {!follows.length ? <p class="empty">{account.loaded ? "By person shows the people you follow who have new posts. Follow someone first." : "Loading your follows…"}</p>
         : rows === null ? <SkeletonRows count={4} label="Reading your feed…" />
-        : !shown.length ? <p class="empty">All caught up: nobody you follow has posted since you last looked.</p>
+        : !shown.length ? <EmptyState title="You're all caught up" detail="People you follow show up here when they post something new." />
         : <ul class="bp-list" aria-label="People with new posts">
           {shown.map(r => <PersonRow key={r.pubkey} row={r} onOpen={() => open(r.pubkey)} />)}
         </ul>}
@@ -76,7 +77,7 @@ function PersonRow({ row, onOpen }) {
   const text = preview(row.latest)
   return (
     <li>
-      <button type="button" class="bp-row" onClick={onOpen} aria-label={`${name}: ${row.count} new. ${text}`}>
+      <button type="button" class="bp-row" onClick={onOpen} aria-label={`${name}, ${row.count} new`}>
         <Avatar pubkey={row.pubkey} size={44} liveTap={false} />
         <span class="bp-main">
           <span class="bp-top"><span class="bp-name">{name}</span><span class="bp-when">{ago(row.latest.created_at)}</span></span>
