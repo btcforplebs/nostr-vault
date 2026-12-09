@@ -45,9 +45,7 @@ extension NostrService {
         let session = GlobalSearchSession(request: request) { [weak self] snapshot in
             guard let self = self else { return }
             // Merge discovered profiles into the shared cache so avatars/names render.
-            for profile in snapshot.profiles where self.profiles[profile.pubkey] == nil {
-                self.profiles[profile.pubkey] = profile
-            }
+            self.addMissingProfiles(snapshot.profiles)
             onUpdate(snapshot)
         }
         globalSearchSession = session
@@ -73,15 +71,28 @@ extension NostrService {
         request.includeDevice = false
         let session = GlobalSearchSession(request: request) { [weak self] snapshot in
             guard let self = self else { return }
-            for profile in snapshot.profiles where self.profiles[profile.pubkey] == nil {
-                self.profiles[profile.pubkey] = profile
-            }
+            self.addMissingProfiles(snapshot.profiles)
             if snapshot.isFinished { self.mentionSearchSession = nil }
             completion(GlobalSearchResults(profiles: snapshot.profiles, notes: snapshot.notes,
                                            isFinished: snapshot.isFinished))
         }
         mentionSearchSession = session
         session.start()
+    }
+
+    /// Adds the found profiles the cache does not hold yet, in ONE write to
+    /// `profiles`. Writing them one by one copied the whole cache on every
+    /// insert (`profiles` has a `didSet`) and redrew every screen watching
+    /// it each time: the largest main-thread cost of a search on a
+    /// 10k-profile cache (Mac search speed, 2026-12-09).
+    func addMissingProfiles(_ found: [FeedProfile]) {
+        var next = profiles
+        var added = false
+        for profile in found where next[profile.pubkey] == nil {
+            next[profile.pubkey] = profile
+            added = true
+        }
+        if added { profiles = next }
     }
 
     /// Stops the Search tab's Global search. No update arrives after this.
@@ -142,9 +153,7 @@ extension NostrService {
                                               authors: authors) { [weak self] results in
             guard let self = self else { return }
             DispatchQueue.main.async {
-                for profile in results.profiles where self.profiles[profile.pubkey] == nil {
-                    self.profiles[profile.pubkey] = profile
-                }
+                self.addMissingProfiles(results.profiles)
                 completion(results)
             }
         }
