@@ -246,7 +246,7 @@ export function Tracks({ tracks, numbered = false, extra = null }) {
           {numbered ? <span class="music-num">{on && s.playing ? "▮▮" : i + 1}</span>
             : <span class="music-cover">{t.art ? <img src={t.art} alt="" loading="lazy" referrerpolicy="no-referrer" /> : <div class="music-art small" />}
                 {on && <span class="music-cover-on" aria-hidden="true">{s.playing ? "▮▮" : "▶"}</span>}</span>}
-          <span class="music-track-text"><span class="music-track-title">{t.title}</span><span class="muted small">{t.artist}</span></span>
+          <span class="music-track-text"><span class="music-track-title">{t.title}</span><span class="muted small">{t.isPreview && <span class="music-preview">Preview</span>}{t.artist}</span></span>
           {t.sats > 0 && <span class="music-sats small">⚡ {formatSats(t.sats)}</span>}
           <span class="muted small">{wl.clock(t.duration)}</span>
         </button>

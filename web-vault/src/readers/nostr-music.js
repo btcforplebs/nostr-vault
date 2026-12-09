@@ -200,6 +200,6 @@ export async function personSongs(pubkey, relays, { query = (r, f, o) => pool.qu
 /** A song as a player item (player.js, MusicScreen Tracks). */
 export const songItem = (s, name = "") => ({
   id: `nostr:${s.address}`, title: s.title, artist: s.artist ?? name ?? "Nostr", art: s.art, mediaUrl: s.audioUrl,
-  duration: s.duration, albumTitle: s.album, pageUrl: s.pageUrl, author: s.pubkey, splits: s.splits ?? [],
+  duration: s.duration, albumTitle: s.album, pageUrl: s.pageUrl, author: s.pubkey, splits: s.splits ?? [], isPreview: !!s.isPreview,
   source: { kind: "nostrTrack", id: s.address },
 })
