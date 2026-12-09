@@ -23,6 +23,7 @@ import com.nostrvault.data.model.BlossomUri
 import com.nostrvault.fips.MeshMediaStatus
 import com.nostrvault.fips.meshAuthor
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import com.nostrvault.ui.theme.*
 import kotlinx.coroutines.delay
 
@@ -188,7 +189,8 @@ private fun SingleMediaPreview(
                     .mediaZoomSource(sourceKey)
                     .clipToBounds()
                     .then(if (loaded) Modifier else Modifier.background(TertiaryGroupedBg))
-                    .clickable { onMediaClick(url) },
+                    .clickable(onClickLabel = "Open photo") { onMediaClick(url) }
+                    .semantics { contentDescription = "Photo" },
             ) {
                 BlurHashPreview(
                     url = url,

@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -202,14 +203,14 @@ private fun YouTubePreviewCard(videoId: String, url: String, modifier: Modifier)
             .semantics(mergeDescendants = true) {
                 contentDescription = "YouTube video: $title" + (channel?.let { ", by $it" } ?: "")
             }
-            .clickable {
+            .clickable(role = Role.Button, onClickLabel = "Open link") {
                 try { uriHandler.openUri(url) } catch (_: Exception) {}
             },
     ) {
         Column {
             Box(
                 contentAlignment = Alignment.Center,
-                modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black),
+                modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Surface2),
             ) {
                 AsyncImage(
                     model = YouTubeLink.thumbnailUrl(videoId),
@@ -239,7 +240,11 @@ private fun YouTubePreviewCard(videoId: String, url: String, modifier: Modifier)
                 }
             }
             Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
-                Text(
+                // While oEmbed is loading, a grey bar as on Apple; "YouTube" only once the fetch came back empty.
+                if (oembed == null) Box(
+                    Modifier.padding(vertical = 2.dp).fillMaxWidth(0.7f).height(15.dp)
+                        .clip(RoundedCornerShape(4.dp)).background(Surface3),
+                ) else Text(
                     text = com.nostrvault.util.CleanMode.shown(title),
                     color = PrimaryText,
                     fontWeight = FontWeight.SemiBold,

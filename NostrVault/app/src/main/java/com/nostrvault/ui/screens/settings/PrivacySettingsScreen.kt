@@ -71,7 +71,7 @@ fun PrivacySettingsScreen(
 
             OpenLinksSection()
 
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(12.dp))
 
             LinkPreviewsSection()
 
@@ -107,7 +107,7 @@ private fun OpenLinksSection() {
 private fun LinkPreviewsSection() {
     val context = androidx.compose.ui.platform.LocalContext.current
     val on = com.nostrvault.util.LinkPreviewPrefs.loads(context)
-    SectionLabel("Link Previews")
+    // Under the same "Links" section as Open Links, as on Apple and web (UX pass 2026-12-09).
     ToggleRow("Load Link Previews", on, { com.nostrvault.util.LinkPreviewPrefs.setLoads(context, it) })
     Caption(
         "Previews are fetched by this device from the linked site. That site sees your IP address. " +
