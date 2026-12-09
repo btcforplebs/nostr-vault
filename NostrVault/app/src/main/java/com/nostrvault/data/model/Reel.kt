@@ -23,6 +23,8 @@ data class Reel(
     val title: String?,
     /** The note text with the video link itself taken out. */
     val caption: String,
+    /** Set for an archived 2013-17 Vine (Classic): its Vine name, loops and year. */
+    val classic: ClassicVine? = null,
 ) {
     val id: String get() = note.id
 
@@ -105,6 +107,7 @@ data class Reel(
                 aspectRatio = entry?.get("dim")?.let(::aspectFromDim),
                 title = note.tags.value("title")?.trim()?.takeIf { it.isNotEmpty() },
                 caption = note.content.replace(url, "").trim(),
+                classic = ClassicVine.from(note.tags, createdAt),
             )
         }
 
@@ -213,8 +216,12 @@ data class ReelCursors(
         )
     }
 
-    /** The REQ filters for the next page, one per stream still paging. */
-    fun filters(authors: List<String>?): List<String> = activeStreams.map { stream ->
+    /**
+     * The REQ filters for the next page, one per stream still paging.
+     * [startBefore] caps the first page's `until` (Classic asks for the
+     * archive's years only); [search] adds a NIP-50 search.
+     */
+    fun filters(authors: List<String>?, startBefore: Long? = null, search: String? = null): List<String> = activeStreams.map { stream ->
         buildString {
             append("{\"kinds\":[")
             append(stream.kinds.joinToString(","))
@@ -225,7 +232,13 @@ data class ReelCursors(
                 append(authors.joinToString(",") { "\"$it\"" })
                 append("]")
             }
-            until[stream]?.let { append(",\"until\":").append(it) }
+            val resume = until[stream]
+            val cap = if (resume != null && startBefore != null) minOf(resume, startBefore) else resume ?: startBefore
+            cap?.let { append(",\"until\":").append(it) }
+            search?.takeIf { it.isNotBlank() }?.let {
+                append(",\"search\":")
+                append(kotlinx.serialization.json.JsonPrimitive(it.trim()).toString())
+            }
             append("}")
         }
     }

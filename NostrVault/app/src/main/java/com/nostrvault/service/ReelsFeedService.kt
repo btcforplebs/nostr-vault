@@ -3,6 +3,7 @@ package com.nostrvault.service
 import android.content.Context
 import android.util.Log
 import com.nostrvault.data.local.ConfigStore
+import com.nostrvault.data.model.ClassicVine
 import com.nostrvault.data.model.FeedNote
 import com.nostrvault.data.model.Reel
 import com.nostrvault.data.model.ReelCursors
@@ -104,6 +105,18 @@ class ReelsFeedService @Inject constructor(
      */
     val reelsScope: StateFlow<ReelsScope> = _scope.asStateFlow()
 
+    private val _classic = MutableStateFlow(false)
+    /**
+     * Classic: the original 2013-17 Vines diVine re-published, read from its
+     * relay only. Off the shared [ReelsScope] on purpose: Live and Marketplace
+     * use that enum too. Following or Global turns it off.
+     */
+    val classic: StateFlow<Boolean> = _classic.asStateFlow()
+
+    private val _classicSearch = MutableStateFlow("")
+    /** The NIP-50 search inside Classic; empty = the whole archive, newest first. */
+    val classicSearch: StateFlow<String> = _classicSearch.asStateFlow()
+
     private val _isMuted = MutableStateFlow(prefs.getBoolean(KEY_MUTED, false))
     /** Sound follows the viewer from reel to reel and across launches. */
     val isMuted: StateFlow<Boolean> = _isMuted.asStateFlow()
@@ -142,8 +155,30 @@ class ReelsFeedService @Inject constructor(
 
     fun setScope(newScope: ReelsScope) {
         synchronized(lock) {
-            if (newScope == _scope.value) return
+            if (newScope == _scope.value && !_classic.value) return
             _scope.value = newScope
+            _classic.value = false
+            _classicSearch.value = ""
+            refreshLocked()
+        }
+    }
+
+    /** Turns Classic on or off; off also clears its search. */
+    fun setClassic(on: Boolean) {
+        synchronized(lock) {
+            if (on == _classic.value) return
+            _classic.value = on
+            _classicSearch.value = ""
+            refreshLocked()
+        }
+    }
+
+    /** Searches the Classic archive (NIP-50 on diVine's relay); blank shows it all. */
+    fun setClassicSearch(query: String) {
+        val trimmed = query.trim()
+        synchronized(lock) {
+            if (!_classic.value || trimmed == _classicSearch.value) return
+            _classicSearch.value = trimmed
             refreshLocked()
         }
     }
@@ -240,12 +275,21 @@ class ReelsFeedService @Inject constructor(
     /** Who Global may show this page; null = everyone (FeedService.globalTrustSet). */
     @Volatile private var trust: Set<String>? = null
 
+    /** This page is Classic: only archived Vines become reels. */
+    @Volatile private var classicOnly = false
+
     private fun fetchLocked() {
         disconnectLocked()
         val gen = generation
-        trust = if (_scope.value == ReelsScope.GLOBAL) feedService.globalTrustSet() else null
+        val classicPage = _classic.value
+        classicOnly = classicPage
+        // The archive is diVine's own import: its keys are archive keys, not
+        // people, so neither the follow set nor the Web of Trust can judge it.
+        trust = if (!classicPage && _scope.value == ReelsScope.GLOBAL) feedService.globalTrustSet() else null
 
-        val authors: List<String>? = if (_scope.value == ReelsScope.FOLLOWING) {
+        val authors: List<String>? = if (classicPage) {
+            null
+        } else if (_scope.value == ReelsScope.FOLLOWING) {
             val follows = feedService.followedPubkeys.value
             if (follows.isEmpty()) {
                 _isLoading.value = false
@@ -260,14 +304,18 @@ class ReelsFeedService @Inject constructor(
             trust?.takeIf { it.isNotEmpty() }?.sorted()?.take(500)
         }
 
-        val filters = cursors.filters(authors)
+        val filters = if (classicPage) {
+            cursors.filters(null, startBefore = ClassicVine.BEFORE, search = _classicSearch.value)
+        } else {
+            cursors.filters(authors)
+        }
         if (filters.isEmpty()) {
             _isLoading.value = false
             _isLoadingMore.value = false
             return
         }
 
-        val relayUrls = relayUrls(_scope.value)
+        val relayUrls = if (classicPage) listOf(ClassicVine.RELAY) else relayUrls(_scope.value)
         if (relayUrls.isEmpty()) {
             _isLoading.value = false
             _isLoadingMore.value = false
@@ -406,6 +454,8 @@ class ReelsFeedService @Inject constructor(
                     kind = kind!!,
                 )
                 Reel.from(note, createdAt, mediaTypeDetector::getCachedContentType)
+                    // The relay ignores the label filter, so Classic checks each one.
+                    ?.takeIf { !classicOnly || it.classic != null }
             }
             ParsedEvent(stream, createdAt, reel)
         }

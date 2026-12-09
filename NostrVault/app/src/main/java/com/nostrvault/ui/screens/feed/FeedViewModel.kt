@@ -190,6 +190,8 @@ class FeedViewModel @Inject constructor(
     val reelsFollowSetIsEmpty: StateFlow<Boolean> = reelsFeedService.followSetIsEmpty
     val reelsScope: StateFlow<ReelsScope> = reelsFeedService.reelsScope
     val reelsMuted: StateFlow<Boolean> = reelsFeedService.isMuted
+    val reelsClassic: StateFlow<Boolean> = reelsFeedService.classic
+    val reelsClassicSearch: StateFlow<String> = reelsFeedService.classicSearch
     val isLoadingContacts: StateFlow<Boolean> = feedService.isLoadingContacts
     /** A contact load has finished for this account: what "you follow nobody" needs behind it. */
     val hasAttemptedContactLoad: StateFlow<Boolean> = feedService.hasAttemptedContactLoad
@@ -212,6 +214,8 @@ class FeedViewModel @Inject constructor(
     fun pruneBlockedReels() = reelsFeedService.pruneBlocked()
     fun setReelsScope(scope: ReelsScope) = reelsFeedService.setScope(scope)
     fun setReelsMuted(muted: Boolean) = reelsFeedService.setMuted(muted)
+    fun setReelsClassic(on: Boolean) = reelsFeedService.setClassic(on)
+    fun searchClassicReels(query: String) = reelsFeedService.setClassicSearch(query)
     fun fetchMissingProfiles(pubkeys: List<String>) = nostrService.fetchMissingProfiles(pubkeys)
 
     /**

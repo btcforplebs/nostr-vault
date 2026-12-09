@@ -226,6 +226,7 @@ fun FeedScreen(
     // Global's Everyone scope sits behind the same warning (iOS parity).
     var showGlobalEveryoneWarning by sheets::showGlobalEveryoneWarning
     val reelsScope by viewModel.reelsScope.collectAsState()
+    val reelsClassic by viewModel.reelsClassic.collectAsState()
 
     // Trigger load-more when near bottom
     val shouldLoadMore by remember {
@@ -460,6 +461,18 @@ fun FeedScreen(
                 onLoadNewPosts = if (showNewPosts) loadNewPosts else goUpToNew,
                 newPostsAbove = !showNewPosts && showAbove,
                 relaysChip = { com.nostrvault.ui.screens.feed.relays.RelaysChip(relaysViewModel) },
+                reelsClassic = reelsClassic,
+                reelsChip = {
+                    ReelsClassicButtons(
+                        classic = reelsClassic,
+                        searching = ReelsClassicSearchUi.open,
+                        onClassic = {
+                            ReelsClassicSearchUi.open = false
+                            viewModel.setReelsClassic(!reelsClassic)
+                        },
+                        onSearch = { ReelsClassicSearchUi.open = !ReelsClassicSearchUi.open },
+                    )
+                },
             )
         },
         floatingActionButton = {
