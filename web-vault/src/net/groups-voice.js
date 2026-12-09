@@ -389,10 +389,8 @@ export async function joinVoiceRoom({ livekit, creds, ref, name = "", account = 
   state.phase = "live"
   for (const p of room.remoteParticipants?.values?.() ?? []) for (const pub of p.trackPublications?.values?.() ?? []) takeAudio(pub)
   people()
-  // A full pass starts with the microphone on, as the other NIP-29 clients do; listen-only stays muted.
-  if (state.canPublish) {
-    try { await room.localParticipant.setMicrophoneEnabled(true); state.muted = false } catch (e) { state.muted = true; state.reason = micReason(e) }
-  }
+  // Everyone joins muted (Logen 1ec19747; Apple GroupVoiceSession.connected): walking in never puts your voice in the
+  // room. The microphone, and the browser's permission prompt, wait for the first Unmute (setMuted).
   emit()
   return handle
 }

@@ -5,9 +5,10 @@
 // the app signs out (this bar unmounts with the signed-in app). Pure parts: net/voice-minimise.js.
 // Its circle (voice room plan §6) shows whoever is talking (speakerPick), else the group's picture; a speaker outside
 // your web gets the group's picture too (voiceFaceShown). The mic state is a badge on the circle.
-import { useEffect, useRef, useState } from "preact/hooks"
+import { useEffect, useState } from "preact/hooks"
 import { currentRoom, leaveVoiceRoomUnlessAccount, onVoiceRoom, voiceRoomState } from "../net/groups-voice.js"
-import { askRoomOpen, miniBarLine, roomChatHash, speakerPick, voiceFaceShown } from "../net/voice-minimise.js"
+import { askRoomOpen, miniBarLine, roomChatHash, voiceFaceShown } from "../net/voice-minimise.js"
+import { lineFor, TalkingFaces, useTalkers } from "./VoiceTalkers.jsx"
 import { groupOnScreen } from "../net/group-notify.js"
 import { getProfile, onProfiles } from "../net/profiles.js"
 import { getGroups, onGroups } from "../net/groups.js"
@@ -80,17 +81,11 @@ export function GroupVoiceMiniBar({ ctx, account }) {
   const { blocked, loaded } = useBlocks(ctx ?? {})
   // Another account, or signing out (unmount): the room the last one joined is left.
   useEffect(() => { leaveVoiceRoomUnlessAccount(account); return () => { leaveVoiceRoomUnlessAccount(null) } }, [account])
-  const pickRef = useRef(null)
-  const [, wake] = useState(0)
   const line = miniBarLine(room, onScreen)
-  const pick = line ? speakerPick({ speakers: room.speakers, here: room.here, me: account, now: Date.now(), last: pickRef.current }) : null
-  pickRef.current = pick
-  // A hold or a dwell is running: look again when it ends. No timer while nothing is changing.
-  useEffect(() => {
-    if (!pick?.wakeIn) return
-    const t = setTimeout(() => wake(n => n + 1), pick.wakeIn + 20)
-    return () => clearTimeout(t)
-  }, [pick?.shown, pick?.wakeIn != null && Math.round(pick.since + (pick.wakeIn ?? 0))])
+  // Who is talking (Logen 1ec19747): the circle shows the lead (speakerPick, inside talkersPick), the faces after it
+  // the rest, and the line names them. The hook wakes itself when a hold or a dwell ends.
+  const talkers = useTalkers(room, account, !!line && !line.connecting)
+  const pick = talkers?.pick ?? { shown: null }
   const trust = { me: account, follows: ctx?.account?.follows ?? [], trusted, blocked, blocksLoaded: loaded === true }
   // Warm the pictures of the people in the room this page may show, so a swap draws at once.
   const warm = line ? (room.here ?? []).filter(pk => pk !== account && voiceFaceShown(pk, trust)).map(pk => getProfile(pk)?.picture).filter(Boolean) : []
@@ -98,19 +93,21 @@ export function GroupVoiceMiniBar({ ctx, account }) {
   if (!line) return null
   const info = getGroups().groups.get(line.key)?.info
   const face = pick.shown && voiceFaceShown(pick.shown, trust) ? getProfile(pick.shown) : null
-  const talker = face ? (face.display_name || face.name || "") : ""
+  const talking = lineFor(talkers, true)
+  const rest = talkers ? { ...talkers, talkers: talkers.talkers.filter(pk => pk !== pick.shown) } : null
   const disc = <GroupDisc name={line.name} picture={info?.picture ?? ""} size={28} />
   const back = () => { askRoomOpen(line.key); location.hash = roomChatHash(room.ref) }
   return (
     <div class="group-voice-mini" role="region" aria-label={`Voice room of ${line.name}`}>
-      <button type="button" class="group-voice-mini-open" onClick={back} aria-label={`Back to the voice room of ${line.name}${talker ? `, ${talker} talking` : ""}`}>
+      <button type="button" class="group-voice-mini-open" onClick={back} aria-label={`Back to the voice room of ${line.name}${talking ? `, ${talking}` : ""}`}>
         <span class={`group-voice-mini-face${line.mic === "unmute" ? " muted" : ""}${line.connecting ? " joining" : ""}`} aria-hidden="true">
           {line.connecting ? disc : <FadeFace src={face?.picture || ""} fallback={disc} />}
           <MicBadge mic={line.mic} connecting={line.connecting} />
         </span>
+        {pick.shown && <TalkingFaces talkers={rest} shows={pk => voiceFaceShown(pk, trust)} size={22} />}
         <span class="group-voice-mini-text">
           <span class="group-voice-mini-name">{line.name}</span>
-          <span class="muted small">{line.connecting ? "Joining…" : talker ? `${talker} talking` : line.mic ? "Voice room" : "Listening"}</span>
+          <span class={talking ? "small group-voice-talking" : "muted small"}>{line.connecting ? "Joining…" : talking ?? (line.mic === "unmute" ? "Muted" : line.mic ? "Voice room" : "Listening")}</span>
         </span>
       </button>
       {line.mic && <button type="button" class={line.mic === "unmute" ? "small primary" : "small"} aria-pressed={line.mic === "unmute"}
