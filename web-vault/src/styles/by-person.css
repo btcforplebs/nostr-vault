@@ -1,0 +1,21 @@
+/* The By person feed (readers/ByPersonScreen.jsx): one row per followed person with new posts. */
+.bp-list { list-style: none; margin: 0; padding: 0; }
+.bp-row { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; align-items: center; gap: 12px; width: 100%;
+  min-height: 68px; padding: 10px var(--gutter); border: 0; border-bottom: 1px solid var(--hair); border-radius: 0;
+  background: none; color: var(--text); text-align: left; cursor: pointer; }
+.bp-row:hover { background: var(--s1); }
+.bp-row:focus-visible { outline: 2px solid var(--accent-light); outline-offset: -2px; }
+.bp-row .avatar { flex: none; }
+.bp-main { display: grid; gap: 2px; min-width: 0; }
+.bp-top { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.bp-name { font: var(--t-headline); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bp-when { flex: none; color: var(--text-2); font: 400 11px/1.3 var(--mono); }
+.bp-preview { font: var(--t-sub); color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bp-count { min-width: 24px; height: 24px; padding: 0 7px; border-radius: 999px; display: grid; place-items: center;
+  background: var(--accent); color: var(--on-accent); font: 700 12px/1 var(--font); font-variant-numeric: tabular-nums; }
+.bp-head { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: 10px; padding: 6px var(--gutter) 10px;
+  background: var(--bg); border-bottom: 1px solid var(--hair); }
+.bp-back { min-height: 32px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--hair); background: var(--s2);
+  color: var(--text); font: var(--t-foot); font-weight: 600; }
+.bp-who { display: inline-flex; align-items: center; gap: 8px; min-width: 0; color: var(--text); text-decoration: none; font: var(--t-headline); }
+.bp-who span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

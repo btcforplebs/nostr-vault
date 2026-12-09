@@ -8,6 +8,7 @@ import { LAYOUT_NAME, nextLayout } from "../net/feed-layout.js"
 // SF Symbol look-alikes for FeedMode.icon (Services/FeedServiceTypes.swift).
 export const FEED_ICON = {
   following: "M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21v-1a6 6 0 0 1 12 0v1M16 3.1a4 4 0 0 1 0 7.8M22 21v-1a6 6 0 0 0-4-5.6",
+  byperson: "M10 8a3 3 0 1 0-6 0 3 3 0 0 0 6 0zM2 20v-1a5 5 0 0 1 10 0v1M14 7h8M14 12h8M16 17h6", // a person beside rows
   discovery: "M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z",
   global: "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0zM3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18",
   hashtag: "M4 9h16M4 15h16M10 3 8 21M16 3l-2 18",

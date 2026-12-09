@@ -9,7 +9,7 @@ import { filterGlobal, trustShows, everyoneOn, everyoneShows } from "./global-tr
 import { trustedFilters } from "../readers/trust.js"
 
 // The iPhone's FeedMode order (Services/FeedServiceTypes.swift FeedMode). Readers (src/readers) take their place in it.
-export const FEED_ORDER = ["following", "discovery", "global", "hashtag", "popular", "catchup", "underrated", "media", "relays", "reels", "articles", "recipes",
+export const FEED_ORDER = ["following", "byperson", "discovery", "global", "hashtag", "popular", "catchup", "underrated", "media", "relays", "reels", "articles", "recipes",
   "marketplace", "live", "polls", "music"]
 export const FEEDS = [
   { id: "following", label: "Following" },
