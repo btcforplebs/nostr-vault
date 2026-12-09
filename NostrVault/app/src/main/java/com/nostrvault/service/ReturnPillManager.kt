@@ -42,6 +42,11 @@ object ReturnPillManager {
     val spoken: StateFlow<String> = _spoken.asStateFlow()
     private val _isShowing = MutableStateFlow(false)
     val isShowing: StateFlow<Boolean> = _isShowing.asStateFlow()
+    /** Only messages came in ([ReturnSummary.onlyMessages]): the pill points at Messages, not the Vault. */
+    private val _pointsAtMessages = MutableStateFlow(false)
+    val pointsAtMessages: StateFlow<Boolean> = _pointsAtMessages.asStateFlow()
+    /** Each group's alert author ([com.nostrvault.service.groups.GroupMessageAlerts.decode]), by its name in the pill. */
+    private val groupTargets = HashMap<String, String>()
 
     private val lock = Any()
     private var window: ReturnWindow? = null
@@ -55,6 +60,7 @@ object ReturnPillManager {
         hideJob?.cancel()
         window = ReturnWindow(now)
         summary = ReturnSummary()
+        groupTargets.clear()
         publish()
         _isShowing.value = false
     }
@@ -70,7 +76,15 @@ object ReturnPillManager {
      * Called for every arrival pill before it is shown. [createdAt] is the
      * event's own time in epoch ms, when known (see [ReturnWindow.arrive]).
      */
-    fun gather(type: String, key: String, createdAt: Long? = null, now: Long = System.currentTimeMillis(), group: String? = null): Gathered =
+    fun gather(
+        type: String,
+        key: String,
+        createdAt: Long? = null,
+        now: Long = System.currentTimeMillis(),
+        group: String? = null,
+        /** The group alert's author, which names the group, so a pill of only that group opens it. */
+        groupTarget: String? = null,
+    ): Gathered =
         synchronized(lock) {
             val w = window ?: return Gathered.NO
             if (!w.arrive(now, createdAt)) return Gathered.NO
@@ -78,22 +92,37 @@ object ReturnPillManager {
             // The folded strangers' alert keeps one id however many follow, and
             // each call is one more stranger, so each counts.
             summary.add(type, if (type == "followers") "followers-${followerSerial++}" else key, group)
+            if (group != null && groupTarget != null) groupTargets.putIfAbsent(group, groupTarget)
             publish()
             _isShowing.value = true
             scheduleHide(w, now)
             if (first) Gathered.FIRST else Gathered.ADDED
         }
 
-    /** The pill was tapped: open the Vault's "Vault" list, everything new. */
+    /**
+     * The pill was tapped. Only messages: the DM inbox, or the one group's
+     * chat over it when only that group's messages came in (Apple #3183).
+     * Anything else: the Vault's "Vault" list, everything new.
+     */
     fun open() {
+        val group = synchronized(lock) { summary.onlyGroup?.let { groupTargets[it] } }
+        val messages = synchronized(lock) { summary.onlyMessages }
         endReturn()
-        VaultSection.showActivity()
-        PendingDeepLink.post(DeepLinkTarget(Screen.Dashboard.route))
+        val ref = group?.let { com.nostrvault.service.groups.GroupMessageAlerts.decode(it) }
+        when {
+            ref != null -> PendingDeepLink.post(DeepLinkTarget(Screen.GroupChat.createRoute(ref), overTab = Screen.DMInbox.route))
+            messages -> PendingDeepLink.post(DeepLinkTarget(Screen.DMInbox.route))
+            else -> {
+                VaultSection.showActivity()
+                PendingDeepLink.post(DeepLinkTarget(Screen.Dashboard.route))
+            }
+        }
     }
 
     private fun publish() {
         _text.value = summary.text
         _spoken.value = summary.spokenText
+        _pointsAtMessages.value = summary.onlyMessages
     }
 
     private fun scheduleHide(w: ReturnWindow, now: Long) {

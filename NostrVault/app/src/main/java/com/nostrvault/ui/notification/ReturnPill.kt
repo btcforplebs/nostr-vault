@@ -90,7 +90,9 @@ private val BarTopPadding = 12.dp
  * (and the mini player), over the Vault tab with its arrow pointing down at
  * it. The screen's floating button (Post) rises clear of it while it shows
  * and settles back as it goes. With no Vault tab on screen it sits at the
- * bottom centre with no arrow. A tap opens the Vault on its "Vault" list.
+ * bottom centre with no arrow. A tap opens the Vault on its "Vault" list. Only DMs and
+ * group messages: the envelope, over the Messages tab, and a tap opens the inbox or the
+ * one group (Apple #3183).
  * [ReturnPillManager] decides when it shows. Fills the screen; only the pill
  * takes touches.
  */
@@ -99,7 +101,11 @@ fun ReturnPill(modifier: Modifier = Modifier) {
     val showing by ReturnPillManager.isShowing.collectAsState()
     val text by ReturnPillManager.text.collectAsState()
     val spoken by ReturnPillManager.spoken.collectAsState()
-    val anchor by VaultAnchor.frame.collectAsState()
+    // Only messages: over the Messages tab with the envelope; else over the Vault (Apple #3183).
+    val toMessages by ReturnPillManager.pointsAtMessages.collectAsState()
+    val vaultFrame by VaultAnchor.frame.collectAsState()
+    val messagesFrame by MessagesAnchor.frame.collectAsState()
+    val anchor = if (toMessages) messagesFrame else vaultFrame
     val track by MusicPlayer.current.collectAsState()
     val visible = showing && text.isNotEmpty()
     val density = LocalDensity.current
@@ -137,7 +143,7 @@ fun ReturnPill(modifier: Modifier = Modifier) {
                 enter = slideInVertically { it } + fadeIn(),
                 exit = slideOutVertically { it } + fadeOut(),
             ) {
-                ReturnPillCapsule(text, spoken, arrowAt = anchor?.center?.x)
+                ReturnPillCapsule(text, spoken, arrowAt = anchor?.center?.x, toMessages = toMessages)
             }
         },
     ) { measurables, constraints ->
@@ -168,7 +174,7 @@ fun ReturnPill(modifier: Modifier = Modifier) {
  * root coordinates; the shape gets it relative to the pill's left edge.
  */
 @Composable
-private fun ReturnPillCapsule(text: String, spoken: String, arrowAt: Float?) {
+private fun ReturnPillCapsule(text: String, spoken: String, arrowAt: Float?, toMessages: Boolean) {
     var left by remember { mutableStateOf(0f) }
     val shape = remember(arrowAt, left) { ReturnPillShape(arrowAt?.minus(left)) }
     Row(
@@ -184,10 +190,10 @@ private fun ReturnPillCapsule(text: String, spoken: String, arrowAt: Float?) {
             .padding(vertical = PillSize.REGULAR.vertical, horizontal = PillSize.REGULAR.horizontal)
             .semantics(mergeDescendants = true) {
                 role = Role.Button
-                contentDescription = "While you were away: $spoken. Opens the Vault."
+                contentDescription = "While you were away: $spoken. Opens " + if (toMessages) "Messages." else "the Vault."
             },
     ) {
-        PillIcon(NostrVaultIcons.TabVault)
+        PillIcon(if (toMessages) NostrVaultIcons.Messages else NostrVaultIcons.TabVault)
         PillText(text)
     }
 }

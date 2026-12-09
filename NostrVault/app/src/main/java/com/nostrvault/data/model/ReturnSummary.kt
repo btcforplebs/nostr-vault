@@ -55,6 +55,18 @@ class ReturnSummary {
     fun count(category: Category): Int = keys[category]?.size ?: 0
     fun count(group: String): Int = groups[group]?.size ?: 0
 
+    /**
+     * Only DMs and group chat messages came in: the pill points at Messages
+     * and opens the inbox, not the Vault list, which never shows group
+     * messages (Logen 2026-12-06, Apple #3183).
+     */
+    val onlyMessages: Boolean
+        get() = !isEmpty && keys.all { (category, ids) -> category == Category.DM || ids.isEmpty() }
+
+    /** The one group, when only that group's messages came in: the pill opens its chat. */
+    val onlyGroup: String?
+        get() = groups.keys.singleOrNull()?.takeIf { onlyMessages && count(Category.DM) == 0 }
+
     /** Each kind present, then each group ("3 in Study"), with its count. */
     private val listed: List<Pair<Int, String>>
         get() = Category.entries.filter { count(it) > 0 }.map { count(it) to "${count(it)} ${it.label(count(it))}" } +
