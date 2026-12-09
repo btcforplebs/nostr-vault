@@ -35,7 +35,8 @@ extension NostrService {
                     self.activeSubscriptionCount = 0
                     self.cancelFetchWatchdog()
                 }
-                self.events.sort(by: { $0.created_at > $1.created_at })
+                // No re-sort here: flushEventBuffer keeps `events` in order,
+                // and sorting it again redrew every observer at each EOSE.
                 self.eventUpdateSubject.send()
             }
         }
@@ -249,30 +250,26 @@ extension NostrService {
             }
         }
 
-        // Efficiently merge and sort
-        events.append(contentsOf: newEvents)
-
-        // Only sort if we have a significant number of new events or the list is out of order
-        // This is a trade-off: keep it snappy vs perfectly sorted at all times.
-        if events.count > 1 {
-            events.sort(by: { $0.created_at > $1.created_at })
-        }
-
-        if events.count > Self.maxEvents {
-            events = Array(events.prefix(Self.maxEvents))
+        // The batch merged into the held list in order (OrderedMerge), built
+        // locally and published once: appending and re-sorting up to
+        // `maxEvents` rows on main published twice per flush.
+        var merged = OrderedMerge.inserting(newEvents, into: events, by: { $0.created_at > $1.created_at })
+        if merged.count > Self.maxEvents {
+            merged.removeLast(merged.count - Self.maxEvents)
         }
         // Bound the heavy long-form bodies independently of the overall ceiling. `events`
         // is sorted newest→oldest, so this keeps the newest `maxLongFormEvents` articles
         // in full and drops older ones, without touching the lightweight bulk.
-        let longFormCount = events.reduce(0) { $0 + ($1.kind == 30023 ? 1 : 0) }
+        let longFormCount = merged.reduce(0) { $0 + ($1.kind == 30023 ? 1 : 0) }
         if longFormCount > Self.maxLongFormEvents {
             var kept = 0
-            events = events.filter { event in
+            merged = merged.filter { event in
                 guard event.kind == 30023 else { return true }
                 kept += 1
                 return kept <= Self.maxLongFormEvents
             }
         }
+        events = merged
         if noteMedia.count > Self.maxNoteMedia {
             noteMedia.sort(by: { $0.dateAdded > $1.dateAdded })
             noteMedia = Array(noteMedia.prefix(Self.maxNoteMedia))
