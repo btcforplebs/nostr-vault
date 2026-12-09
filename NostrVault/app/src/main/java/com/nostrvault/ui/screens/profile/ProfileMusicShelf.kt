@@ -63,7 +63,8 @@ private fun ProfileMusicShelf(shelf: ProfileAlbums.Shelf, onPostAbout: ((String)
             }
             album.tracks.forEachIndexed { index, track ->
                 Box(Modifier.padding(horizontal = 16.dp)) {
-                    NostrTrackRow(track, album.tracks, index, profiles = emptyMap(), onPostAbout = onPostAbout)
+                    NostrTrackRow(track, album.tracks, index, profiles = emptyMap(), onPostAbout = onPostAbout,
+                        number = if (album.isAlbum) album.numbers.getOrNull(index) else null)
                 }
             }
         }

@@ -28,6 +28,16 @@ class ProfileAlbumsTest {
         assertEquals(listOf("three", "one"), shelf.albums.single().tracks.map { it.d })
     }
 
+    @Test fun albumNumbersAreListPlacesWithGapsLikeApple() {
+        val album = ProfileAlbums.shelf(listOf(list("album", listOf(ref("three"), ref("gone"), ref("one")))),
+            listOf(song("one"), song("three")), me).albums.single()
+        assertTrue(album.isAlbum)
+        assertEquals(listOf(1, 3), album.numbers)
+        val mix = ProfileAlbums.shelf(listOf(list("mix", listOf(ref("one"), ref("theirs", other)))),
+            listOf(song("one"), song("theirs", other)), me).albums.single()
+        assertFalse(mix.isAlbum)
+    }
+
     @Test fun someoneElsesSongMakesItPlaylistsAndIsDropped() {
         val shelf = ProfileAlbums.shelf(listOf(list("mix", listOf(ref("one"), ref("theirs", other)))),
             listOf(song("one"), song("theirs", other)), me)
