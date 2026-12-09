@@ -181,7 +181,7 @@ test("the sheet's words: vault line, and a tile opens its feed on Following (diV
   assert.ok(scopes.includes("nv-reels-scope"))
 })
 
-test("the feed menu offers Dashboard just above Edit Feeds", async () => {
+test("the feed menu offers Dashboard just above More feeds", async () => {
   const src = readFileSync(new URL("../src/components/FeedPickerMenu.jsx", import.meta.url), "utf8")
-  assert.ok(src.indexOf("<span>Dashboard</span>") > 0 && src.indexOf("<span>Dashboard</span>") < src.indexOf("<span>Edit Feeds</span>"))
+  assert.ok(src.indexOf("<span>Dashboard</span>") > 0 && src.indexOf("<span>Dashboard</span>") < src.indexOf("<span>{MORE_FEEDS}</span>"))
 })

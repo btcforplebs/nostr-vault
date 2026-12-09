@@ -27,11 +27,11 @@ test("the four tabs with a menu; Profile keeps the account menu", () => {
   assert.deepEqual(DOCK_MENU_TABS, ["feed", "messages", "wot", "vault"])
 })
 
-test("Feed: the picker's feeds in order, each opening #/feed?feed=, the one shown ticked", () => {
+test("Feed: the starred feeds in order, each opening #/feed?feed=, the one shown ticked, then More feeds", () => {
   const rows = dockRows("feed", { feeds: [{ id: "following", label: "Following" }, { id: "popular", label: "Popular" }, { id: "articles", label: "Articles" }], feedNow: "popular" })
-  assert.deepEqual(ids(rows), ["following", "popular", "articles"])
-  assert.deepEqual(rows.map(r => r.href), ["#/feed?feed=following", "#/feed?feed=popular", "#/feed?feed=articles"])
-  assert.deepEqual(rows.map(r => !!r.current), [false, true, false])
+  assert.deepEqual(ids(rows), ["following", "popular", "articles", "more-feeds"])
+  assert.deepEqual(rows.map(r => r.href), ["#/feed?feed=following", "#/feed?feed=popular", "#/feed?feed=articles", "#/feed?feeds=more"])
+  assert.deepEqual(rows.map(r => !!r.current), [false, true, false, false])
   assert.ok(rows.every(r => typeof r.icon === "string" && r.icon.length))
 })
 
@@ -187,7 +187,7 @@ test("the hold notes the pointer's x before its own handler runs (the menu opens
 })
 
 // ── Room (17 groups ran off the top, Logen 2026-12-06; Apple #3194) ──
-const { ALL_GROUPS_ID, fittingGroups, menuRows, MENU_CHROME, MENU_ROW } = await import("../src/components/DockTabMenu.jsx")
+const { ALL_GROUPS_ID, MORE_FEEDS_ID, fittingGroups, menuRows, MENU_CHROME, MENU_ROW } = await import("../src/components/DockTabMenu.jsx")
 const many = (n, unread = []) => Array.from({ length: n }, (_, i) => ({ ref: { relay: "wss://g.example", id: `g${i}` }, name: `G${i}`, unread: unread.includes(i) }))
 
 test("every group shows when they fit", () => {
@@ -237,4 +237,12 @@ test("menu rows that fit the room", () => {
   assert.equal(menuRows(MENU_ROW * 3 + MENU_CHROME), 3)
   assert.equal(menuRows(0), 3)
   assert.equal(menuRows(Infinity), Infinity)
+})
+
+test("Feed: More feeds is the last row, ticked when the feed shown is not starred (Logen 2026-12-09)", () => {
+  const feeds = [["following", "Following"], ["discovery", "Discover"], ["popular", "Popular"], ["media", "Media"], ["reels", "diVines"], ["live", "Live"]].map(([id, label]) => ({ id, label }))
+  const rows = dockRows("feed", { feeds, feedNow: "catchup" })
+  assert.equal(rows.length, 7)
+  assert.deepEqual({ ...rows.at(-1), icon: "" }, { id: MORE_FEEDS_ID, title: "More feeds", icon: "", href: "#/feed?feeds=more", current: true })
+  assert.equal(dockRows("feed", { feeds, feedNow: "media" }).at(-1).current, false)
 })

@@ -20,56 +20,61 @@ test("a feed the saved order doesn't know goes in after its default neighbour, o
   assert.deepEqual(menuOrder([], ids(FEEDS)), ids(FEEDS))
 })
 
-test("nothing saved, or junk, means the default order with nothing hidden", () => {
+test("nothing saved, or junk, means the default order and the default stars", () => {
   const s = memStorage()
-  assert.deepEqual(loadMenu(s), { order: [], hidden: [] })
+  const none = { order: [], hidden: [], starred: null }
+  assert.deepEqual(loadMenu(s), none)
   s.setItem("nv-feed-menu", "{not json")
-  assert.deepEqual(loadMenu(s), { order: [], hidden: [] })
-  s.setItem("nv-feed-menu", JSON.stringify({ order: "media", hidden: [3, "popular"] }))
-  assert.deepEqual(loadMenu(s), { order: [], hidden: ["popular"] })
-  assert.deepEqual(ids(visibleFeeds(FEEDS, loadMenu(memStorage()))), ids(FEEDS))
+  assert.deepEqual(loadMenu(s), none)
+  s.setItem("nv-feed-menu", JSON.stringify({ order: "media", hidden: [3, "popular"], starred: "x" }))
+  assert.deepEqual(loadMenu(s), { order: [], hidden: ["popular"], starred: null })
+  s.setItem("nv-feed-menu", JSON.stringify({ starred: ["media", 4] }))
+  assert.deepEqual(loadMenu(s).starred, ["media"])
+  assert.deepEqual(ids(visibleFeeds(FEEDS, loadMenu(memStorage()))), ["following", "discovery", "popular", "media"])
 })
 
-test("hiding and reordering is saved and shapes the picker; Following can't be hidden", () => {
+test("reordering is saved and shapes the picker; Following stays starred", () => {
   const s = memStorage()
   const order = moveItem(ids(FEEDS), ids(FEEDS).indexOf("media"), 0) // Media to the top
-  saveMenu({ order, hidden: ["popular", "following"] }, FEEDS, s)
+  saveMenu({ order, hidden: [], starred: ["media", "popular", "global"] }, FEEDS, s)
   const menu = loadMenu(s)
-  assert.deepEqual(menu, { order: ["media", "following", "discovery", "global", "hashtag", "popular", "catchup", "underrated", "relays"], hidden: ["popular"] })
-  assert.deepEqual(ids(visibleFeeds(FEEDS, menu)), ["media", "following", "discovery", "global", "hashtag", "catchup", "underrated", "relays"])
+  assert.deepEqual(menu.order, ["media", "following", "discovery", "global", "hashtag", "popular", "catchup", "underrated", "relays"])
+  assert.deepEqual(menu.starred, ["media", "following", "global", "popular"])
+  assert.deepEqual(ids(visibleFeeds(FEEDS, menu)), ["media", "following", "global", "popular"])
   assert.deepEqual(menuFeeds(FEEDS, { order: [], hidden: ["following"] })[0], { id: "following", label: "Following", shown: true })
   assert.equal(visibleFeeds(FEEDS, menu)[0].shown, undefined)
 })
 
 test("Reset to Default saves nothing, so feeds added later keep their default place", () => {
   const s = memStorage()
-  saveMenu({ order: ["global", "following"], hidden: ["media"] }, FEEDS, s)
+  saveMenu({ order: ["global", "following"], hidden: [], starred: ["global"] }, FEEDS, s)
   assert.ok(s.m.has("nv-feed-menu"))
-  saveMenu({ order: [], hidden: [] }, FEEDS, s)
+  saveMenu({ order: [], hidden: [], starred: null }, FEEDS, s)
   assert.equal(s.m.has("nv-feed-menu"), false)
-  saveMenu({ order: ids(FEEDS), hidden: ["global"] }, FEEDS, s)
-  assert.deepEqual(JSON.parse(s.getItem("nv-feed-menu")), { order: [], hidden: ["global"] })
+  saveMenu({ order: ids(FEEDS), hidden: [], starred: ["global"] }, FEEDS, s)
+  assert.deepEqual(JSON.parse(s.getItem("nv-feed-menu")), { order: [], starred: ["following", "global"] })
 })
 
-test("a saved feed that has been hidden opens Following", () => {
+test("a saved feed opens again even when it isn't starred (it is under More feeds)", () => {
   const s = memStorage()
-  s.setItem("nv-feed", JSON.stringify({ mode: "popular" }))
-  assert.equal(loadChoice(s, visibleFeeds(FEEDS, { order: [], hidden: ["popular"] })).mode, "following")
-  assert.equal(loadChoice(s, visibleFeeds(FEEDS, { order: [], hidden: [] })).mode, "popular")
+  s.setItem("nv-feed", JSON.stringify({ mode: "catchup" }))
+  assert.equal(loadChoice(s, FEEDS).mode, "catchup")
+  s.setItem("nv-feed", JSON.stringify({ mode: "gone" }))
+  assert.equal(loadChoice(s, FEEDS).mode, "following")
 })
 
 test("Discover, new in this version, joins a saved order after Following", () => {
-  const saved = { order: ["media", "following", "global", "hashtag", "popular"], hidden: [] }
-  assert.deepEqual(ids(visibleFeeds(FEEDS, saved)), ["media", "relays", "following", "discovery", "global", "hashtag", "popular", "catchup", "underrated"])
+  assert.deepEqual(menuOrder(["media", "following", "global", "hashtag", "popular"], ids(FEEDS)),
+    ["media", "relays", "following", "discovery", "global", "hashtag", "popular", "catchup", "underrated"])
 })
 
 test("Catch Up and Underrated, new in this version, join a saved order right after Popular", () => {
-  const saved = { order: ["popular", "following", "discovery", "global", "hashtag", "media"], hidden: [] }
-  assert.deepEqual(ids(visibleFeeds(FEEDS, saved)), ["popular", "catchup", "underrated", "following", "discovery", "global", "hashtag", "media", "relays"])
+  assert.deepEqual(menuOrder(["popular", "following", "discovery", "global", "hashtag", "media"], ids(FEEDS)),
+    ["popular", "catchup", "underrated", "following", "discovery", "global", "hashtag", "media", "relays"])
 })
 
 test("Relays, new in this version (where diVines was), joins a saved order right after Media", () => {
-  const got = ids(visibleFeeds(FEEDS, { order: ["following", "media", "global"], hidden: [] }))
+  const got = menuOrder(["following", "media", "global"], ids(FEEDS))
   assert.equal(got.indexOf("relays"), got.indexOf("media") + 1)
 })
 

@@ -4,6 +4,7 @@
 import { AUDIENCES } from "../net/popular.js"
 import { useEffect, useRef, useState } from "preact/hooks"
 import { LAYOUT_NAME, nextLayout } from "../net/feed-layout.js"
+import { MORE_FEEDS } from "../net/feed-stars.js"
 
 // SF Symbol look-alikes for FeedMode.icon (Services/FeedServiceTypes.swift).
 export const FEED_ICON = {
@@ -27,7 +28,7 @@ export const FEED_ICON = {
 export const LIST_ICON = "M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"
 // Your network's day (the iPhone's square.grid.2x2).
 const DASHBOARD_ICON = "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"
-const EDIT_ICON = "M4 6h10M4 12h7M4 18h10M18 5v14M15 16l3 3 3-3M15 8l3-3 3 3" // arrow.up.arrow.down + list
+const MORE_ICON = "M5 12h.01M12 12h.01M19 12h.01" // ellipsis
 const LAYOUT_ICON = {
   expanded: "M4 4h16v7H4zM4 14h16v6H4z",
   threaded: "M4 5h.01M8 5h12M8 10h.01M12 10h8M8 15h.01M12 15h8M4 20h.01M8 20h12",
@@ -61,14 +62,16 @@ export function useDismiss(open, setOpen, ref) {
   }, [open])
 }
 
-/** The left pill: icon + name + chevron; it opens the feeds. `feeds`: [{ id, label }] in the picker's order.
- *  `onEdit` opens Edit Feeds, the list's last item as on the iPhone; `onDashboard` the Feed Dashboard, just above it. */
-export function FeedModeMenu({ feeds, choice, onPick, onEdit, onDashboard }) {
+/** The left pill: icon + name + chevron; it opens the feeds. `feeds`: the starred [{ id, label }] in the picker's order
+ *  (six at most, net/feed-stars.js); `all`: every feed, for the name of one picked from More feeds. `onEdit` opens More
+ *  feeds, the list's last item; `onDashboard` the Feed Dashboard, just above it. */
+export function FeedModeMenu({ feeds, all = feeds, choice, onPick, onEdit, onDashboard }) {
   const [open, setOpen] = useState(false)
   const ref = useRef(null)
   useDismiss(open, setOpen, ref)
   // A relay's or a list's feed (a rail favourite) isn't in the picker: it carries its own name.
-  const label = choice.mode === "hashtag" && choice.tag ? `#${choice.tag}` : feeds.find(f => f.id === choice.mode)?.label ?? choice.label ?? "Feed"
+  const label = choice.mode === "hashtag" && choice.tag ? `#${choice.tag}` : all.find(f => f.id === choice.mode)?.label ?? choice.label ?? "Feed"
+  const elsewhere = !feeds.some(f => f.id === choice.mode) && all.some(f => f.id === choice.mode) // picked from More feeds
   return (
     <div class="feed-mode-menu" ref={ref}>
       <button type="button" class="feed-mode-pill" aria-haspopup="menu" aria-expanded={open} aria-label={`Feed: ${label}`}
@@ -91,8 +94,8 @@ export function FeedModeMenu({ feeds, choice, onPick, onEdit, onDashboard }) {
           <Icon d={DASHBOARD_ICON} size={17} /><span>Dashboard</span><span class="check" aria-hidden="true" />
         </button>}
         {onEdit && <>
-          <button type="button" role="menuitem" class="feed-mode-edit" onClick={() => { setOpen(false); onEdit() }}>
-            <Icon d={EDIT_ICON} size={17} /><span>Edit Feeds</span><span class="check" aria-hidden="true" />
+          <button type="button" role="menuitem" class={`feed-mode-edit feed-mode-more${elsewhere ? " on" : ""}`} onClick={() => { setOpen(false); onEdit() }}>
+            <Icon d={MORE_ICON} size={17} /><span>{MORE_FEEDS}</span><span class="check" aria-hidden="true">{elsewhere ? "✓" : ""}</span>
           </button>
         </>}
       </div>}

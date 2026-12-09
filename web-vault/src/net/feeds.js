@@ -7,6 +7,7 @@ import { followCounts, screenTopic, strangersFirst } from "./topic-filter.js"
 import { FEED_KINDS } from "./sync.js"
 import { filterGlobal, trustShows, everyoneOn, everyoneShows } from "./global-trust.js"
 import { trustedFilters } from "../readers/trust.js"
+import { starredIds, defaultStars } from "./feed-stars.js"
 
 // The iPhone's FeedMode order (Services/FeedServiceTypes.swift FeedMode). Readers (src/readers) take their place in it.
 export const FEED_ORDER = ["following", "byperson", "discovery", "global", "hashtag", "popular", "catchup", "underrated", "media", "relays", "reels", "articles", "recipes",
@@ -29,8 +30,9 @@ export function feedList(readers = []) {
   const at = id => { const i = FEED_ORDER.indexOf(id); return i < 0 ? FEED_ORDER.length : i }
   return all.sort((a, b) => at(a.id) - at(b.id))
 }
-// Edit Feeds (iPhone FeedMenuEditor, Models/FeedLayoutMode.swift FeedMenuOrder): the picker's order and the feeds it
-// hides, saved on this browser. Following is the home feed, so it is always shown.
+// Edit Feeds (iPhone FeedMenuEditor, Models/FeedLayoutMode.swift FeedMenuOrder): the picker's order and its starred
+// feeds (net/feed-stars.js, at most six; the rest are under More feeds), saved on this browser. `hidden` is the
+// pre-star menu's, read only to keep such a user's first six. Following is the home feed, so it is always starred.
 const MENU_KEY = "nv-feed-menu"
 export const PINNED_FEED = "following"
 
@@ -46,30 +48,33 @@ export function menuOrder(stored, defaults) {
   return out
 }
 
-/** The saved { order, hidden }: lists of feed ids, empty when nothing (or junk) is saved. */
+/** The saved { order, hidden, starred }: lists of feed ids, empty when nothing (or junk) is saved; `starred` is null
+ *  when the stars were never saved (feed-stars.js starredIds then works them out). */
 export function loadMenu(storage = globalThis.localStorage) {
+  const none = { order: [], hidden: [], starred: null }
   try {
     const m = JSON.parse(storage?.getItem(MENU_KEY) ?? "null")
     const ids = v => (Array.isArray(v) ? v.filter(x => typeof x === "string") : [])
-    return { order: ids(m?.order), hidden: ids(m?.hidden) }
-  } catch { return { order: [], hidden: [] } }
+    return m && typeof m === "object" ? { order: ids(m.order), hidden: ids(m.hidden), starred: Array.isArray(m.starred) ? ids(m.starred) : null } : none
+  } catch { return none }
 }
 
-/** Saves the menu; the default order and nothing hidden is saved as nothing, so later feeds keep their default place. */
-export function saveMenu({ order, hidden }, feeds, storage = globalThis.localStorage) {
+/** Saves the menu; the default order with the default stars is saved as nothing, so later feeds keep their default
+ *  place. Otherwise the stars are written out, which retires an old `hidden`. */
+export function saveMenu(menu, feeds, storage = globalThis.localStorage) {
   const defaults = feeds.map(f => f.id)
-  const ordered = menuOrder(order, defaults)
-  const hide = ordered.filter(id => id !== PINNED_FEED && hidden.includes(id))
+  const ordered = menuOrder(menu.order ?? [], defaults)
   const same = ordered.every((id, i) => id === defaults[i])
-  if (same && !hide.length) return storage?.removeItem(MENU_KEY)
-  storage?.setItem(MENU_KEY, JSON.stringify({ order: same ? [] : ordered, hidden: hide }))
+  const m = { order: same ? [] : ordered, hidden: menu.hidden ?? [], starred: menu.starred ?? null }
+  if (same && defaultStars(feeds, m)) return storage?.removeItem(MENU_KEY)
+  storage?.setItem(MENU_KEY, JSON.stringify({ order: m.order, starred: starredIds(feeds, m) }))
 }
 
-/** Every feed in the menu's order, each with `shown`. */
+/** Every feed in the menu's order, each with `shown`: whether it is starred, so in the picker. */
 export function menuFeeds(feeds, menu) {
   const byId = new Map(feeds.map(f => [f.id, f]))
-  return menuOrder(menu.order, feeds.map(f => f.id))
-    .map(id => ({ ...byId.get(id), shown: id === PINNED_FEED || !menu.hidden.includes(id) }))
+  const starred = starredIds(feeds, menu)
+  return menuOrder(menu.order ?? [], feeds.map(f => f.id)).map(id => ({ ...byId.get(id), shown: starred.includes(id) }))
 }
 
 /** Moves the item at `from` to `to` in a copy of `list`. */
@@ -79,7 +84,7 @@ export const moveItem = (list, from, to) => {
   return out
 }
 
-/** The feeds the picker lists: shown ones, in the menu's order. */
+/** The feeds the picker lists: the starred ones (six at most), in the menu's order. */
 export const visibleFeeds = (feeds, menu) => menuFeeds(feeds, menu).filter(f => f.shown).map(({ shown, ...f }) => f)
 
 /** Following and Media are read from Haven /feed; the others are held in memory (Catch Up's are follows' notes, but
@@ -138,7 +143,7 @@ export function tagChoice(hash = "") {
 // one relay's notes ("relay", `relay` its address) and a people list's notes ("list", `list` its address
 // "<kind>:<author>:<d>", kind 30000 or 39089 as docs/SPACE_LAYOUT.md's list pin, with
 // `authors` once the list is read, net/list-feed.js). Both are strangers' notes, held in memory like Global's.
-export const LINK_PARAMS = ["tag", "feed", "relay", "list"]
+export const LINK_PARAMS = ["tag", "feed", "relay", "list", "feeds"] // feeds=more: feed-stars.js moreFeedsLink
 const HEX = /^[0-9a-f]{64}$/
 
 /** The relay address in "?relay=", kept as typed when it is ws(s)://; "" otherwise. */
