@@ -6,7 +6,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.DropdownMenu
@@ -26,8 +26,8 @@ import com.nostrvault.ui.theme.SecondaryText
 
 /**
  * The Share menu of a Nostr song (Music tab check 2026-12-07, fix 4): Post about this (opens compose with the song,
- * signing accounts only), Copy naddr, and Share… to another app. [chip] draws it as Now Playing's "Share" chip instead
- * of a row's ⋮ button. iOS: NostrSongShareMenu.
+ * signing accounts only), Share to another app, Copy link and Copy naddr, in Apple's and web's order (UX pass
+ * 2026-12-09). [chip] draws it as Now Playing's "Share" chip instead of a row's share button. iOS: NostrSongShareMenu.
  */
 @Composable
 fun NostrSongMenu(address: String, title: String, artist: String?, onPostAbout: ((String) -> Unit)?, chip: Boolean = false) {
@@ -39,7 +39,7 @@ fun NostrSongMenu(address: String, title: String, artist: String?, onPostAbout: 
             AssistChip(onClick = { open = true }, label = { Text("Share") }, leadingIcon = { Icon(Icons.Filled.Share, null) })
         } else {
             IconButton(onClick = { open = true }, modifier = Modifier.size(36.dp)) {
-                Icon(Icons.Filled.MoreVert, contentDescription = "Share $title", tint = SecondaryText, modifier = Modifier.size(20.dp))
+                Icon(Icons.Filled.Share, contentDescription = "Share $title", tint = SecondaryText, modifier = Modifier.size(20.dp))
             }
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
@@ -49,18 +49,27 @@ fun NostrSongMenu(address: String, title: String, artist: String?, onPostAbout: 
                 onClick = { open = false; onPostAbout(NostrSongShare.noteText(title, artist, NostrSongShare.naddr(address))) },
             )
             DropdownMenuItem(
+                text = { Text("Share") },
+                leadingIcon = { Icon(Icons.Filled.Share, null) },
+                onClick = { open = false; NostrSongShare.share(context, address, title, artist) },
+            )
+            DropdownMenuItem(
+                text = { Text("Copy link") },
+                leadingIcon = { Icon(Icons.Filled.Link, null) },
+                onClick = {
+                    open = false
+                    val copied = NostrSongShare.copyLink(context, address)
+                    Toast.makeText(context, if (copied) "Link copied" else "This song has no address", Toast.LENGTH_SHORT).show()
+                },
+            )
+            DropdownMenuItem(
                 text = { Text("Copy naddr") },
                 leadingIcon = { Icon(Icons.Filled.ContentCopy, null) },
                 onClick = {
                     open = false
                     val copied = NostrSongShare.copyNaddr(context, address)
-                    Toast.makeText(context, if (copied) "Copied" else "This song has no address", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, if (copied) "naddr copied" else "This song has no address", Toast.LENGTH_SHORT).show()
                 },
-            )
-            DropdownMenuItem(
-                text = { Text("Share…") },
-                leadingIcon = { Icon(Icons.Filled.Share, null) },
-                onClick = { open = false; NostrSongShare.share(context, address, title, artist) },
             )
         }
     }

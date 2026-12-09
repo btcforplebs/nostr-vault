@@ -193,8 +193,9 @@ fun NowPlayingSheet(actions: MusicActions, onDismiss: () -> Unit) {
                             item = com.nostrvault.data.audio.AudioZapItem(target),
                         ) else if (profiles[author] != null) {
                             // Loaded, but no lightning address: say so instead of hiding the zap (Music tab check 2026-12-07).
-                            Text(com.nostrvault.ui.screens.audio.cantTakeZapsNote(t.artist), color = SecondaryText, fontSize = 12.sp,
-                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp))
+                            val note = com.nostrvault.ui.screens.audio.cantTakeZapsNote(t.artist)
+                            Text(com.nostrvault.ui.screens.audio.CANT_TAKE_ZAPS_SHORT, color = SecondaryText, fontSize = 12.sp,
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp).semantics { contentDescription = note })
                         }
                     }
                 }

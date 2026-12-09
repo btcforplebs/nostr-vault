@@ -56,7 +56,10 @@ fun SongZapSplitPill(splits: List<ZapSplit>, artist: String, zapModel: MusicZapV
     val payable = splits.filter { takesZaps(profiles[it.pubkey]) }
     val looking = if (gaveUp) emptyList() else splits.filter { profiles[it.pubkey] == null }
     if (payable.isEmpty()) {
-        if (looking.isEmpty()) Text(cantTakeZapsNote(artist), color = SecondaryText, fontSize = 12.sp, modifier = Modifier.padding(4.dp))
+        if (looking.isEmpty()) {
+            val note = cantTakeZapsNote(artist)
+            Text(CANT_TAKE_ZAPS_SHORT, color = SecondaryText, fontSize = 12.sp, modifier = Modifier.padding(4.dp).semantics { contentDescription = note })
+        }
         return
     }
     val total = zapModel.defaultZapSats
@@ -74,7 +77,7 @@ fun SongZapSplitPill(splits: List<ZapSplit>, artist: String, zapModel: MusicZapV
             Text("Split between ${splits.size}", color = PrimaryText, fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp))
             shares.forEach { s ->
-                Text("${zapRecipientName(profiles, s.pubkey)}: ${s.sats} sats (${ZapSplits.percentLabel(s.percent)})",
+                Text("${zapRecipientName(profiles, s.pubkey)}: ${s.sats} ${if (s.sats == 1) "sat" else "sats"} (${ZapSplits.percentLabel(s.percent)})",
                     color = PrimaryText, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp))
             }
             splits.filter { it !in payable }.forEach { s ->

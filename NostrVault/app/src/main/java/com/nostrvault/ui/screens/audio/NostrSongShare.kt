@@ -56,6 +56,14 @@ object NostrSongShare {
         return true
     }
 
+    /** Copies the song's nostrvault.app page. @return false when there is none. */
+    fun copyLink(context: Context, address: String): Boolean {
+        val link = naddr(address)?.let(::threadLink) ?: return false
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("Song", link))
+        return true
+    }
+
     /** Hands the song's nostrvault.app page to the system share sheet. */
     fun share(context: Context, address: String, title: String, artist: String?) {
         val link = naddr(address)?.let(::threadLink) ?: return
