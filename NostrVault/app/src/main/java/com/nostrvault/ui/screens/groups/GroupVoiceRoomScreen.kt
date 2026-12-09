@@ -135,7 +135,7 @@ fun GroupVoiceRoomScreen(
             when {
                 inRoom != null -> {
                     if (inRoom.reconnecting) Notice("Reconnecting…", SecondaryText)
-                    if (!inRoom.canPublish) Notice("Listening only: the relay lets members talk.", SecondaryText)
+                    if (!inRoom.canPublish) Notice("You're listening. Only members can talk.", SecondaryText)
                     if (inRoom.noMicPermission) Notice("Allow the microphone to talk.", ErrorRed)
                     VoiceRoomTalkingRow(inRoom, viewModel, webFold, profiles, groupPicture)
                     Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -150,7 +150,7 @@ fun GroupVoiceRoomScreen(
                     }
                     RoomReactionBar(inRoom, reactions, viewModel)
                     Text(
-                        "The relay's voice server can hear the audio.",
+                        "The group's relay runs this room, and its server can hear the audio.",
                         color = SecondaryText, fontSize = 11.sp, textAlign = TextAlign.Center,
                         modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
                     )
