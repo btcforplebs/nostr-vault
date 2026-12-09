@@ -48,6 +48,15 @@ final class ClassicVineTests: XCTestCase {
         XCTAssertNil(ClassicVine(tags: [["title", "new"]], createdAt: 1_796_816_730))
     }
 
+    /// Phone uploads sent to the archive are vines too, but not on Classic.
+    func testUserSubmittedUploadsStayOffTheClassicPage() {
+        XCTAssertTrue(ClassicVine.isClassic(tags: archiveTags))
+        XCTAssertFalse(ClassicVine.belongsOnClassicPage(tags: archiveTags))
+        let realVine = [["l", "vine-archive", "archive.divine.video"], ["platform", "vine"], ["loops", "54"], ["vine_id", "abc"]]
+        XCTAssertTrue(ClassicVine.belongsOnClassicPage(tags: realVine))
+        XCTAssertFalse(ClassicVine.belongsOnClassicPage(tags: [["title", "new diVine"]]))
+    }
+
     func testYearIsUTC() throws {
         // 2014-12-31 23:30 UTC is already 2015 east of UTC; the year stays 2014.
         let vine = try XCTUnwrap(ClassicVine(tags: [["platform", "vine"]], createdAt: 1_420_068_600))
@@ -61,6 +70,19 @@ final class ClassicVineTests: XCTestCase {
         XCTAssertEqual(ClassicVine.loopsText(2_000_000), "2M loops")
         XCTAssertEqual(ClassicVine.loopsText(1_234_567_890), "1.2B loops")
         XCTAssertEqual(ClassicVine.loopsText(150_400), "150K loops")
+    }
+
+    func testCaptionThatRepeatsTheTitleIsDropped() throws {
+        let vine = try XCTUnwrap(ClassicVine(
+            tags: [["platform", "vine"], ["title", "Reliving Vine ReUp Party.  The time I saw Corduroy Cat naked. #ripvine"]],
+            createdAt: 1_500_000_000
+        ))
+        XCTAssertTrue(vine.repeatsTitle("Reliving Vine ReUp Party.  The time I saw Corduroy Cat naked. #ripvine"))
+        XCTAssertTrue(vine.repeatsTitle("Reliving Vine ReUp Party.  The time I saw…"))
+        XCTAssertTrue(vine.repeatsTitle("Reliving Vine ReUp Party.  The time I saw Corduroy Cat naked. #ripvine #cats"))
+        XCTAssertFalse(vine.repeatsTitle("Something else entirely"))
+        let untitled = try XCTUnwrap(ClassicVine(tags: [["platform", "vine"]], createdAt: 1_500_000_000))
+        XCTAssertFalse(untitled.repeatsTitle("Any caption"))
     }
 
     /// The relay hangs on `#l` and answers new diVines to a bare `search`, so

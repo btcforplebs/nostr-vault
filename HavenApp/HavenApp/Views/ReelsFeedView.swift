@@ -558,7 +558,7 @@ private struct ReelPageView: View {
             }
 
             // An archived vine's text is usually its title again.
-            if !reel.caption.isEmpty, reel.caption != reel.classic?.title {
+            if !reel.caption.isEmpty, reel.classic?.repeatsTitle(reel.caption) != true {
                 Text(reel.caption)
                     .font(.appSystem(size: 14))
                     .lineLimit(captionExpanded ? 12 : 2)

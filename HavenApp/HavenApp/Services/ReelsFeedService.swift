@@ -203,10 +203,14 @@ final class ReelsFeedService: ObservableObject {
             isLoadingMore = false
             return
         }
-        subscribe(filters: [ClassicVine.filter(search: classicQuery, until: cursor)], relayURLs: [url])
+        subscribe(
+            filters: [ClassicVine.filter(search: classicQuery, until: cursor)],
+            relayURLs: [url],
+            timeout: classicQuery == nil ? 10 : ClassicVine.searchTimeout
+        )
     }
 
-    private func subscribe(filters: [[String: Any]], relayURLs: [URL]) {
+    private func subscribe(filters: [[String: Any]], relayURLs: [URL], timeout: TimeInterval = 10) {
         guard !relayURLs.isEmpty else {
             isLoading = false
             isLoadingMore = false
@@ -245,7 +249,7 @@ final class ReelsFeedService: ObservableObject {
         }
 
         loadTimeout?.invalidate()
-        loadTimeout = Timer.scheduledTimer(withTimeInterval: 10.0, repeats: false) { [weak self] _ in
+        loadTimeout = Timer.scheduledTimer(withTimeInterval: timeout, repeats: false) { [weak self] _ in
             Task { @MainActor [weak self] in self?.finishPage() }
         }
     }
@@ -294,7 +298,7 @@ final class ReelsFeedService: ObservableObject {
 
         // The relay cannot filter on the archive label, so check it here
         // (after the cursor, so a page of other videos still moves it on).
-        if isClassic, !ClassicVine.isClassic(tags: tags) { return }
+        if isClassic, !ClassicVine.belongsOnClassicPage(tags: tags) { return }
 
         guard !blocked.contains(pubkey), trust?.contains(pubkey) != false, collected[id] == nil else { return }
 
