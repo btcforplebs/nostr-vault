@@ -178,7 +178,7 @@ class LinkPreviewService {
         request.httpShouldHandleCookies = false
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         var parsed: (title: String, author: String?)?
-        if let (data, response) = try? await MediaSessionService.shared.session.data(for: request, delegate: RedirectGuard.shared),
+        if let (data, response) = try? await MediaSessionService.shared.session.data(for: request, delegate: PeerCheckingDelegate()),
            let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) {
             parsed = YouTubeLink.parseOEmbed(data)
         }
@@ -201,7 +201,12 @@ class LinkPreviewService {
         request.setValue("text/html", forHTTPHeaderField: "Accept")
 
         do {
-            let (data, response) = try await MediaSessionService.shared.session.data(for: request, delegate: RedirectGuard.shared)
+            // The name was checked before this, but URLSession looks it up
+            // again; drop the page unless the address it connected to (and
+            // every redirect hop's) was public too.
+            let peerCheck = PeerCheckingDelegate()
+            let (data, response) = try await MediaSessionService.shared.session.data(for: request, delegate: peerCheck)
+            guard peerCheck.peersWerePublic else { return nil }
 
             // Only parse HTML responses
             guard let httpResponse = response as? HTTPURLResponse,
@@ -326,23 +331,5 @@ class LinkPreviewService {
         let path = cacheFilePath(for: url)
         guard let data = try? JSONEncoder().encode(metadata) else { return }
         try? data.write(to: path, options: .atomic)
-    }
-}
-
-/// Refuses a redirect to a host a preview may not contact, so a public page
-/// cannot bounce the request onto the LAN or the app's own relay.
-private final class RedirectGuard: NSObject, URLSessionTaskDelegate {
-    static let shared = RedirectGuard()
-
-    func urlSession(_ session: URLSession, task: URLSessionTask,
-                    willPerformHTTPRedirection response: HTTPURLResponse,
-                    newRequest request: URLRequest,
-                    completionHandler: @escaping (URLRequest?) -> Void) {
-        guard let url = request.url, PrivateHostGuard.allows(url),
-              let host = url.host, PrivateHostGuard.resolvesPublic(host) else {
-            completionHandler(nil)
-            return
-        }
-        completionHandler(request)
     }
 }
