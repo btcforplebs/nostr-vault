@@ -2,6 +2,7 @@
 // Wavlake answers with `Access-Control-Allow-Origin: *`, so the page asks it directly. Nothing is stored in Haven.
 import { accountKey } from "../net/account-key.js"
 import { decode } from "nostr-tools/nip19"
+import { clock as videoClock } from "../components/video-controls.js"
 
 export const API = "https://wavlake.com/api/v1/content"
 /** Trending is ranked by song; its artist and album rows come out in the order their best song places. */
@@ -203,5 +204,5 @@ export async function followedArtists({ follows, blocked = new Set(), recent = l
 }
 
 /** 3:07 */
-export const clock = s => (s == null || !Number.isFinite(s) ? "" : `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`)
+export const clock = s => (s == null || !Number.isFinite(s) ? "" : videoClock(s))
 export const songs = n => (n === 1 ? "1 song" : `${n} songs`)
