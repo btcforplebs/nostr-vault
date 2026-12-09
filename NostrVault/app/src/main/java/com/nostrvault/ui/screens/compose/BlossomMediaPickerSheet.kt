@@ -9,6 +9,7 @@ import android.util.Log
 import com.nostrvault.ui.notification.LocalNotificationManager
 import com.nostrvault.ui.theme.NostrVaultIcons
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
@@ -24,6 +25,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -40,7 +42,15 @@ internal fun BlossomMediaPickerSheet(
     onSelect: (BlossomMediaItem) -> Unit,
     /** Shared with the live stream chat, so the loader comes from the caller. */
     loadItems: suspend () -> List<BlossomMediaItem>,
+    /**
+     * Several at once (a chat's + menu, ChatAttachMenu): a tap marks photos and videos in order,
+     * "Add 3" hands them over. Null keeps the one-tap pick ([onSelect]).
+     */
+    onSelectMany: ((List<BlossomMediaItem>) -> Unit)? = null,
+    maxSelection: Int = 10,
 ) {
+    // Marked for a several-at-once pick, in the order tapped.
+    var marked by remember { mutableStateOf<List<BlossomMediaItem>>(emptyList()) }
     val context = LocalContext.current
     val lane = LocalNotificationManager.current
     val colors = LocalNostrVaultColors.current
@@ -66,7 +76,8 @@ internal fun BlossomMediaPickerSheet(
         withContext(Dispatchers.IO) {
             try {
                 // Load blossom media from local relay
-                val items = loadItems()
+                // A message carries photos and videos only, so a several-at-once pick lists no audio.
+                val items = loadItems().let { all -> if (onSelectMany == null) all else all.filter { it.isImage || it.isVideo } }
                 withContext(Dispatchers.Main) {
                     blossomMedia = items
                     isLoading = false
@@ -93,13 +104,23 @@ internal fun BlossomMediaPickerSheet(
                 .fillMaxHeight()
                 .padding(vertical = 16.dp)
         ) {
-            Text(
-                text = "Pick from your media",
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Bold,
-                color = PrimaryText,
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp)
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(start = 16.dp, end = 8.dp, bottom = 8.dp),
+            ) {
+                Text(
+                    text = "Pick from your media",
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = PrimaryText,
+                    modifier = Modifier.weight(1f),
+                )
+                if (onSelectMany != null) {
+                    TextButton(onClick = { onSelectMany(marked) }, enabled = marked.isNotEmpty()) {
+                        Text(if (marked.isEmpty()) "Add" else "Add ${marked.size}", fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
             // The Media tab's filter and sort (iOS: type row + sort menu).
             // Audio has no chip of its own, as on iOS; it shows under All.
             Row(
@@ -110,12 +131,12 @@ internal fun BlossomMediaPickerSheet(
                     MediaTypeFilterPill(
                         selection = typeSelection,
                         onSelect = onTypeTap,
-                        filters = listOf(
+                        filters = listOfNotNull(
                             MediaTypeFilter.ALL,
                             MediaTypeFilter.PHOTO,
                             MediaTypeFilter.VIDEO,
                             MediaTypeFilter.GIF,
-                            MediaTypeFilter.AUDIO,
+                            MediaTypeFilter.AUDIO.takeIf { onSelectMany == null },
                         ),
                     )
                 }
@@ -192,17 +213,46 @@ internal fun BlossomMediaPickerSheet(
                         item = item,
                         mosaic = mosaic,
                         moderationTarget = null,
-                        onTap = { onSelect(item) },
+                        onTap = {
+                            if (onSelectMany == null) onSelect(item)
+                            else marked = BlossomPickMarks.toggle(marked, item, maxSelection)
+                        },
                         onLongPress = {
                             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                             clipboard.setPrimaryClip(ClipData.newPlainText("Blossom URL", item.displayUrl))
                             lane.showFeedback("Link copied", NostrVaultIcons.LinkIcon)
                         },
-                    )
+                    ) {
+                        val place = marked.indexOfFirst { it.sha256 == item.sha256 }
+                        if (place >= 0) BlossomPickMark(place + 1, Modifier.align(Alignment.TopEnd))
+                    }
                 }
             }
 
             Spacer(Modifier.height(16.dp))
         }
+    }
+}
+
+/** Which items a several-at-once pick has marked, in the order tapped. */
+internal object BlossomPickMarks {
+    /** A tap on [item]: takes its mark off, or marks it last while fewer than [max] are marked. */
+    fun toggle(marked: List<BlossomMediaItem>, item: BlossomMediaItem, max: Int): List<BlossomMediaItem> = when {
+        marked.any { it.sha256 == item.sha256 } -> marked.filterNot { it.sha256 == item.sha256 }
+        marked.size < max -> marked + item
+        else -> marked
+    }
+}
+
+/** The numbered mark on a tile picked for a message: its place in the send order. */
+@Composable
+private fun BlossomPickMark(number: Int, modifier: Modifier = Modifier) {
+    val accent = LocalNostrVaultColors.current.primary
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier.padding(6.dp).size(24.dp).clip(androidx.compose.foundation.shape.CircleShape)
+            .background(accent).semantics { contentDescription = "Picked, number $number" },
+    ) {
+        Text(number.toString(), color = OnAccent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
     }
 }

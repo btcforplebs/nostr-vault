@@ -36,7 +36,11 @@ class GroupsViewModel @Inject constructor(
     val readState: com.nostrvault.service.groups.GroupUnread,
     /** Each group's notification setting on this device (GroupMute). */
     val mute: com.nostrvault.service.groups.GroupMute,
+    /** Your Vault's photos and videos, for the chat's + menu (ChatAttachMenu). */
+    private val vaultMedia: com.nostrvault.ui.screens.BlossomPickerMedia,
 ) : ViewModel() {
+    suspend fun loadVaultMedia(): List<com.nostrvault.ui.screens.BlossomMediaItem> = vaultMedia.load()
+
     val entries: StateFlow<List<GroupList10009.Entry>> = groups.entries
     val states: StateFlow<Map<GroupRef, GroupService.GroupState>> = groups.states
     val outgoing: StateFlow<Map<String, GroupService.Outgoing>> = groups.outgoing
