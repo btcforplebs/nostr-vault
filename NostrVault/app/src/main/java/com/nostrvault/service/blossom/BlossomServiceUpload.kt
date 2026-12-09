@@ -18,13 +18,15 @@ import com.nostrvault.service.BlossomService.UploadSource
         toHomeVault: Boolean = true,
         /** The account a note's media is signed as; null signs as the owner (see signAuthHeader). */
         signAs: com.nostrvault.data.model.PostingAccount.Lock? = null,
+        /** False: outside servers only, no copy on this phone's relay (a derived copy of a blob the Vault already has). */
+        saveLocally: Boolean = true,
     ): UploadAttempt {
         // Read now: the caller may delete its temp file once this returns.
         val size = when (source) {
             is UploadSource.Data -> source.data.size.toLong()
             is UploadSource.FileSource -> source.file.length()
         }
-        val attempt = uploadOnce(source, sha256, contentType, skipOutsideServers, toHomeVault, signAs)
+        val attempt = uploadOnce(source, sha256, contentType, skipOutsideServers, toHomeVault, signAs, saveLocally)
         // The owner's media only, and never a DM attachment (the vault serves any blob to anyone with its hash).
         val asOwner = signAs == null || signAs.hex.equals(nostrService.ownerHexPubkey, ignoreCase = true)
         if (toHomeVault && asOwner) fileNoteServers(attempt, configStore.config.value.activeBlossomMirrors)?.let { servers ->
@@ -40,6 +42,7 @@ import com.nostrvault.service.BlossomService.UploadSource
         skipOutsideServers: Boolean,
         toHomeVault: Boolean,
         signAs: com.nostrvault.data.model.PostingAccount.Lock?,
+        saveLocally: Boolean,
     ): UploadAttempt = withContext(Dispatchers.IO) {
         // Sign the BUD-02 auth event ONCE and reuse it for the local relay and
         // every mirror. The event is server-agnostic (no "u" tag), so one
@@ -55,7 +58,7 @@ import com.nostrvault.service.BlossomService.UploadSource
             return@withContext UploadAttempt(PostUploadOutcome.NotSavedOnDevice, null)
         }
 
-        val localUrl = localBlossomURL()
+        val localUrl = if (saveLocally) localBlossomURL() else null
         val localOk = when {
             localUrl == null -> false
             source is UploadSource.Data -> saveToLocalRelay(source.data, sha256, contentType, authHeader)

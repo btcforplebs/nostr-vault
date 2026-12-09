@@ -146,7 +146,8 @@ internal object GroupMediaSender {
             if (!cleanForUpload(temp, mime)) throw IllegalStateException(MediaPrivacy.FAILURE_MESSAGE)
             val sha256 = blossom.computeSHA256(temp)
             val size = temp.length()
-            val url = blossom.uploadAndMirror(temp, sha256, mime, toHomeVault = false) ?: throw IllegalStateException(DEVICE_ONLY)
+            // The Vault already has the original: the stripped copy goes to the media servers only, not back into it (Tron #3369 L1).
+            val url = blossom.uploadAndMirror(temp, sha256, mime, toHomeVault = false, saveLocally = false) ?: throw IllegalStateException(DEVICE_ONLY)
             Uploaded(DMAttachment.videoLink(url, extension(mime)), mime, sha256, size)
         } finally {
             temp.delete()
