@@ -42,6 +42,11 @@ struct SearchView: View {
     /// The latest unfiltered answer, kept so `searchFilter` can be re-applied.
     @State var globalSnapshot: GlobalSearchSnapshot?
     @State var globalFinished = true
+    /// The instant pass's answer (SearchView+Instant), and its running task.
+    @State var instantAnswer: InstantSearchAnswer?
+    @State var instantTask: Task<Void, Never>?
+    /// The query the streamed Global search is running for.
+    @State var liveQuery = ""
     /// Cancels Global search when this view is really gone. Not `onDisappear`:
     /// that also fires when a result is opened on top, and the search (and the
     /// results already shown) must survive the round trip.
