@@ -34,6 +34,7 @@
   article.focus { background: var(--s1); cursor: default; }
   article.kbd { box-shadow: inset 3px 0 0 var(--accent); background: var(--s1); }
   article.open { background: var(--s2); box-shadow: inset 3px 0 0 var(--accent); }
+  article.landed { outline: 2px solid var(--accent); outline-offset: -2px; }
   /* Beside the list (plan step 2): the shell's bar names the thread and closes it; only ‹ Back stays here, when needed. */
   body.side #title, body.side #new { display: none; }
   body.side header:has(#back[hidden]) { display: none; }
@@ -903,13 +904,15 @@ function engageRow(r) {
   if (r.open) { a.tabIndex = 0; a.setAttribute("role", "link"); a.onclick = () => vask("open", { id: r.id }); a.onkeydown = e => { if (e.key === "Enter") a.onclick() } }
   return a
 }
-const vline = r => notifRow({ ...r, about: r.about || r.thumbs.length ? { text: r.about, thumbs: r.thumbs, more: 0 } : null }, "vault")
+const vline = r => { const a = notifRow({ ...r, about: r.about || r.thumbs.length ? { text: r.about, thumbs: r.thumbs, more: 0 } : null }, "vault"); a.dataset.line = r.id; return a }
+let vlit = "" // the line a notification click landed on (vault/state `lit`): scrolled to once, outlined while the shell says so
 async function showVault(again = false) {
   $("title").textContent = "Vault"
   // A state with nothing yet answers ok with no data: that is "not yet", not a page.
   const got = await vask("state"), d = got && typeof got === "object" ? got : null
   if (view.kind !== "vault") return
   if (d && vadopt) { vadopt = false; if (d.search?.text && !vsearching) { vsearching = true; vaultBar(); vinput.value = d.search.text; openVaultBar(true) } } // typed before, on coming back
+  if (d?.lit && d.lit !== vlit && vsearching) { vsearching = false; vsec = "all"; if (vinput) vinput.value = "" } // a search left open gives way to the line
   $("vbar").hidden = !vsearching
   const key = JSON.stringify([d, vfilterOpen, vsearching, vsec])
   if (again && key === vdrawn) return
@@ -945,6 +948,9 @@ async function showVault(again = false) {
   const draw = d.kind === "events" ? ev => card(ev) : d.kind === "engage" ? engageRow : d.kind === "people" ? p => personBtn(p, () => vask("open", { id: p.id })) : vline
   out.push(...d.rows.map(draw))
   $("list").replaceChildren(...out)
+  const hit = d.lit ? out.find(a => a.dataset?.line === d.lit) : null
+  if (hit) { hit.classList.add("landed"); if (d.lit !== vlit) hit.scrollIntoView({ block: "center" }) }
+  vlit = d.lit || ""
   $("list").setAttribute("aria-busy", String(!d.loaded))
   if (!d.loaded || (!d.rows.length && !d.ready)) foot.textContent = "Reading your vault…"
   else if (!d.rows.length && !d.more) foot.textContent = d.empty

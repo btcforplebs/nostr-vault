@@ -20,7 +20,7 @@ import { useBlocks } from "../components/useBlocks.js"
 import { useTrustedWeb } from "../components/useDmTrust.js"
 import { readSince, unreadFrom, getVaultUnread } from "../net/notify-watch.js"
 import { onRound, addRoundWork } from "../net/notify-live.js"
-import { lineFocus, openHref, LINE_WAIT_MS } from "../net/notify-show.js"
+import { useLineFocus } from "./useVaultLineFocus.js"
 import { Faces, Who as Names } from "../components/ActivityFaces.jsx"
 import { fetchProfiles } from "../net/profiles.js"
 import { formatSats, fetchNotes, reactionEmojiSummary } from "../net/notifications.js"
@@ -284,51 +284,15 @@ export function useVault(ctx, root) {
   return { me, mode, filter, filters, f, fresh, pick, choose, searching, setSearching, status, loaded, items, followers, notes, trusted, unreadSince: unreadSince.current, refreshes, ready, shown, onMore, paging, older, reveal: n => setShown(s => Math.max(s, n)) }
 }
 
-const LIT_MS = 3000 // how long the landed line stays outlined, as on the phones
-/**
- * A notification click's line (net/notify-show.js lineLanding: "#/vault/activity?line=<id>"; Apple #3215, Android
- * #3332): the Vault list scrolls to it and outlines it, and it alone loses its "new" dot; a tap on it opens the note.
- * No such line within LINE_WAIT_MS: where the click went before (its `then`). -> { lit: the outlined line's id or "",
- * landed: Set of ids landed on this visit }
- */
-function useLineFocus(root, { mode, items, loaded, shown, pick, reveal, setSearching }) {
-  const [want, setWant] = useState(null)
-  const [lit, setLit] = useState("")
-  const landed = useRef(new Set())
-  useEffect(() => {
-    const read = () => {
-      const f = lineFocus(location.hash)
-      if (!f) return
-      // Taken once: the address is the Vault list's own again, so Back or a reload doesn't land a second time.
-      try { history.replaceState(history.state, "", "#/vault/activity") } catch {}
-      setSearching(false); pick("activity"); setWant(f)
-    }
-    read(); addEventListener("hashchange", read); return () => removeEventListener("hashchange", read)
-  }, [])
-  useEffect(() => {
-    if (!want) return
-    const t = setTimeout(() => { setWant(null); openHref(want.then) }, LINE_WAIT_MS)
-    return () => clearTimeout(t)
-  }, [want])
-  useEffect(() => {
-    if (!want || !loaded || mode !== "activity") return
-    const i = items.findIndex(r => r.id === want.line)
-    if (i < 0) return
-    if (i >= shown) { reveal(i + 1); return } // drawn on the next render
-    const el = [...(root.current?.querySelectorAll("[data-row-id]") ?? [])].find(e => e.dataset.rowId === want.line)
-    if (!el) return
-    el.scrollIntoView({ block: "center" })
-    landed.current.add(want.line); setLit(want.line); setWant(null)
-  }, [want, items, loaded, mode, shown])
-  useEffect(() => { if (!lit) return; const t = setTimeout(() => setLit(""), LIT_MS); return () => clearTimeout(t) }, [lit])
-  return { lit, landed: landed.current }
-}
-
 /** `desk`: the desktop's list column, where the modes are a segmented header and Messages is a sidebar row. */
 export function VaultScreen({ ctx, desk = false }) {
   const root = useRef()
   const { me, mode, filter, filters, f, fresh, pick, choose, searching, setSearching, status, loaded, items, followers, notes, trusted, unreadSince, refreshes, ready, shown, onMore, paging, older, reveal } = useVault(ctx, root)
-  const focus = useLineFocus(root, { mode, items, loaded, shown, pick, reveal, setSearching })
+  const focus = useLineFocus({ mode, items, loaded, shown, pick, reveal, setSearching, show: id => {
+    const el = [...(root.current?.querySelectorAll("[data-row-id]") ?? [])].find(e => e.dataset.rowId === id)
+    el?.scrollIntoView({ block: "center" })
+    return !!el
+  } })
   return (
     <main class="screen vault" ref={root}>
       <header class="screen-head vault-head">
