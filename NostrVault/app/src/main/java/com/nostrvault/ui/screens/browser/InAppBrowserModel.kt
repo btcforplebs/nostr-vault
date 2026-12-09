@@ -107,7 +107,15 @@ class InAppBrowserModel(context: Context, door: (String) -> MeshSiteIngress) {
         if (guardInstalled) WebViewCompat.addDocumentStartJavaScript(this, MeshGuardScript.SOURCE, setOf("*"))
     }
 
+    /** The page dropped while the app was off screen, opened again on return ([BrowserBackgroundDrop]). */
+    private var dropped: String? = null
+    private var closed = false
+    private val onScreenListener: (Boolean) -> Unit = { on ->
+        main.post { if (on) reopenAfterBackground() else dropForBackground() }
+    }
+
     init {
+        com.nostrvault.data.remote.AppOnScreen.addListener(onScreenListener)
         client.onExternal = { onExternal(it) }
         client.onLeaveMesh = { leavingMesh = it }
         client.onPage = { url -> pageChanged(url) }
@@ -116,7 +124,9 @@ class InAppBrowserModel(context: Context, door: (String) -> MeshSiteIngress) {
 
     private fun refreshNav() {
         canGoBack = webView.canGoBack()
-        canGoForward = webView.canGoForward()
+        val list = webView.copyBackForwardList()
+        canGoForward = webView.canGoForward() &&
+            BrowserBackgroundDrop.canGoForwardTo(list.getItemAtIndex(list.currentIndex + 1)?.url)
     }
 
     private fun pageChanged(url: String) {
@@ -128,6 +138,7 @@ class InAppBrowserModel(context: Context, door: (String) -> MeshSiteIngress) {
 
     /** Opens [url] here: a `.fips` site over the mesh, an http(s) page on the web. */
     fun open(url: String) {
+        dropped = null
         when (val route = FipsUrl.route(url, inApp = true)) {
             is FipsUrl.Route.Mesh -> {
                 kind = Kind.Mesh; address = route.url
@@ -170,6 +181,7 @@ class InAppBrowserModel(context: Context, door: (String) -> MeshSiteIngress) {
     private fun step(by: Int) {
         val list = webView.copyBackForwardList()
         val item = list.getItemAtIndex(list.currentIndex + by) ?: return
+        if (by > 0 && !BrowserBackgroundDrop.canGoForwardTo(item.url)) return
         client.allowedOnce = item.url
         webView.goBackOrForward(by)
     }
@@ -212,6 +224,9 @@ class InAppBrowserModel(context: Context, door: (String) -> MeshSiteIngress) {
 
     /** The browser is closing: stop loads, and keep nothing it stored. */
     fun close() {
+        closed = true
+        dropped = null
+        com.nostrvault.data.remote.AppOnScreen.removeListener(onScreenListener)
         webView.stopLoading()
         webView.loadUrl("about:blank")
         webView.clearHistory()
@@ -223,5 +238,29 @@ class InAppBrowserModel(context: Context, door: (String) -> MeshSiteIngress) {
         webView.destroy()
         // The override is WebView-wide: it goes with this browser only if this browser set it.
         MeshProxy.release(client)
+    }
+
+    /** The app left the screen: the page goes blank so it runs nothing and its renderer can be taken back. */
+    fun dropForBackground() {
+        val page = BrowserBackgroundDrop.pageToDrop(webView.url, closed, minimized, dropped != null) ?: return
+        dropped = page
+        webView.stopLoading()
+        webView.loadUrl(BrowserBackgroundDrop.BLANK)
+        isLoading = false
+        progress = 0f
+    }
+
+    /** The app is back: the dropped page opens again, fresh. */
+    fun reopenAfterBackground() {
+        if (closed) return
+        val page = dropped ?: return
+        dropped = null
+        val list = webView.copyBackForwardList()
+        val back = list.getItemAtIndex(list.currentIndex - 1)?.url
+        client.allowedOnce = page
+        when (val step = BrowserBackgroundDrop.reopen(page, webView.url, back)) {
+            BrowserBackgroundDrop.Reopen.GoBack -> webView.goBack()
+            is BrowserBackgroundDrop.Reopen.Load -> webView.loadUrl(step.url)
+        }
     }
 }
