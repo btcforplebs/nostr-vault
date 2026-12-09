@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.nostrvault.service.ReturnPillManager
 import com.nostrvault.ui.navigation.FloatingButtonRow
+import com.nostrvault.ui.navigation.VoiceBarInset
 import com.nostrvault.service.music.MusicPlayer
 import com.nostrvault.ui.theme.NostrVaultIcons
 import com.nostrvault.ui.theme.Shade
@@ -104,9 +105,11 @@ fun ReturnPill(modifier: Modifier = Modifier) {
     val density = LocalDensity.current
 
     // The arrow's tip above the screen's bottom: over the tab bar's pill, or
-    // over the mini player when one is up (iOS bottomInset).
-    val tipAbove = if (track != null) {
-        FloatingButtonRow.rowBottom + FloatingButtonRow.miniPlayerHeight + Gap
+    // over the mini player and the voice room bar when they are up (iOS bottomInset).
+    val voiceBar = VoiceBarInset.showing
+    val stack = VoiceBarInset.stackAboveRow(music = track != null, voice = voiceBar)
+    val tipAbove = if (stack > 0.dp) {
+        FloatingButtonRow.rowBottom + stack + Gap
     } else {
         FloatingButtonRow.rowBottom - FloatingButtonRow.aboveBar + Gap
     }
