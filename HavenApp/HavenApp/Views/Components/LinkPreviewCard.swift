@@ -27,9 +27,11 @@ struct LinkPreviewCard: View {
         Group {
             if !loadPreviews {
                 LinkFallbackCard(url: url)
-            } else if let videoId = YouTubeLink.videoId(from: url), metadata != nil || isLoading {
-                // The thumbnail needs no lookup, so it shows while the title loads.
-                YouTubeLinkCard(url: url, videoId: videoId, metadata: metadata)
+            } else if let videoId = YouTubeLink.videoId(from: url) {
+                // The thumbnail needs no lookup, so it shows while the title
+                // loads, and stays (titled "YouTube") if the lookup fails, as
+                // on Android.
+                YouTubeLinkCard(url: url, videoId: videoId, metadata: metadata, isLoading: isLoading)
             } else if let metadata = metadata, metadata.title != nil {
                 cardContent(metadata)
             } else if isLoading {
