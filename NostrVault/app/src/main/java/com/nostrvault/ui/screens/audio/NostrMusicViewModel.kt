@@ -103,7 +103,9 @@ class NostrMusicViewModel @Inject constructor(
         lastWavlakeIds = wavlakeIds
         val mutes = configStore.config.value.muteRulesForActiveAccount()
         val lowerBlocked = blocked.map(String::lowercase).toSet()
-        val shown = PublishedSongs.merged(received, PublishedSongs.songs.value).filter { it.pubkey !in lowerBlocked && !NostrTrack.isMuted(it, mutes) }
+        // Only the active account's own just-published songs: another account on this phone's stay out of its tab.
+        val mine = PublishedSongs.songs.value.filter { it.pubkey.equals(nostrService.activeHexPubkey, ignoreCase = true) }
+        val shown = PublishedSongs.merged(received, mine).filter { it.pubkey !in lowerBlocked && !NostrTrack.isMuted(it, mutes) }
         _tracks.value = NostrTrack.removingWavlake(NostrTrack.latest(shown), wavlakeIds)
     }
 

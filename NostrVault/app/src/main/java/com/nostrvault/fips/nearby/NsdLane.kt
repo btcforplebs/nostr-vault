@@ -84,7 +84,9 @@ class NsdLane(private val context: Context) : NearbyLane {
         val cb = object : NsdManager.ServiceInfoCallback {
             override fun onServiceInfoCallbackRegistrationFailed(code: Int) { callbacks.remove(name) }
             override fun onServiceUpdated(info: NsdServiceInfo) { take(name, info, info.hostAddresses) }
-            override fun onServiceLost() { forget(name, unregister = false) }
+            // Unregistered too: forgetting it alone left it registered, and the phone coming back registered another, so
+            // every drop leaked one (NsdManager caps them per app) and stop() could not reach the old ones.
+            override fun onServiceLost() { forget(name) }
             override fun onServiceInfoCallbackUnregistered() {}
         }
         callbacks[name] = cb
@@ -114,7 +116,8 @@ class NsdLane(private val context: Context) : NearbyLane {
                 resolveNext()
             }
             override fun onServiceResolved(s: NsdServiceInfo) {
-                take(next.serviceName, s, listOfNotNull(s.host))
+                // Lost while it was resolving: don't bring back a phone that is gone (it would be redialled forever).
+                if (callbacks.containsKey(next.serviceName)) take(next.serviceName, s, listOfNotNull(s.host))
                 resolving = false
                 resolveNext()
             }

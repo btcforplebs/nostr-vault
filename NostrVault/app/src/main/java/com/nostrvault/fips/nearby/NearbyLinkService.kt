@@ -137,7 +137,12 @@ class NearbyLinkService : Service() {
         _snapshot.value = Snapshot(State.LOOKING, peers, lanes.map { it.kind })
     }
 
+    /** Set by [onDestroy]: a tick still blocked in udpPort() must not start lanes nothing will stop. */
+    @Volatile private var destroyed = false
+
+    @Synchronized
     private fun startLanes(npub: String, port: Int) {
+        if (destroyed) return
         runningAs = npub
         lanes = lanes(this).filter { it.isUsable() }
         for (lane in lanes) {
@@ -147,6 +152,7 @@ class NearbyLinkService : Service() {
         Log.i(TAG, "looking on ${lanes.map { it.kind }} (port $port)")
     }
 
+    @Synchronized
     private fun stopLanes() {
         lanes.forEach { lane -> runCatching { lane.stop() } }
         lanes = emptyList()
@@ -169,6 +175,7 @@ class NearbyLinkService : Service() {
     }
 
     override fun onDestroy() {
+        destroyed = true
         loop?.cancel()
         stopLanes()
         scope.cancel()

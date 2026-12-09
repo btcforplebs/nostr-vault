@@ -107,7 +107,8 @@ fun FeedScreen(
     }
     // In Relays, a post goes only to the relays picked when Post was tapped.
     val postAction: () -> Unit = {
-        if (feedMode == FeedMode.RELAYS) onComposeRelays(relaysViewModel.selected.value)
+        // Nothing picked: pick first. An empty set made the route drop `relays`, so the post went everywhere (Apple: never).
+        if (feedMode == FeedMode.RELAYS) relaysViewModel.selected.value.let { if (it.isEmpty()) relaysViewModel.openPicker() else onComposeRelays(it) }
         else modeComposer?.let(onComposeMode) ?: onCompose()
     }
     val relaysListState = rememberLazyListState()

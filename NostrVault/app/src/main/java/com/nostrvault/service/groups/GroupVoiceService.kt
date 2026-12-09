@@ -168,10 +168,17 @@ class GroupVoiceService @Inject constructor(
             return
         }
         val mine = attempt
+        // Unmute is a tap in the visible app: take the microphone type now, while Android allows it, not after the publish
+        // (by then the app may be in the background, where a microphone service can't start).
+        if (!muted) GroupVoiceForegroundService.start(context, title(s.ref), GroupVoice.foregroundUsesMicrophone(s.canPublish, false, true))
         scope.launch {
             val ok = runCatching {
                 if (muted) stopMic(r) else r.localParticipant.setMicrophoneEnabled(true)
             }.getOrDefault(false)
+            // The microphone didn't come on: give the type back.
+            if (!ok && !muted && mine == attempt) {
+                GroupVoiceForegroundService.start(context, title(s.ref), GroupVoice.foregroundUsesMicrophone(s.canPublish, true, true))
+            }
             if (mine != attempt) return@launch
             val now = _state.value as? State.InRoom ?: return@launch
             _state.value = now.copy(muted = if (ok) muted else now.muted, noMicPermission = false, people = people(r), speakingOrder = speakingOrder(r))

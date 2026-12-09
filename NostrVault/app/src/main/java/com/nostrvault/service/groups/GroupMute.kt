@@ -129,7 +129,14 @@ class GroupMute internal constructor(
     main: CoroutineDispatcher,
 ) {
     @Inject constructor(@ApplicationContext context: Context, groups: GroupService) :
-        this(groups, Store(context), Dispatchers.Main.immediate)
+        this(groups, Store(context), Dispatchers.Main.immediate) {
+        // The lapse timer's delay stops in deep sleep: back in the foreground, a timed mute that ran out meanwhile ends now.
+        scope.launch {
+            androidx.lifecycle.ProcessLifecycleOwner.get().lifecycle.addObserver(object : androidx.lifecycle.DefaultLifecycleObserver {
+                override fun onStart(owner: androidx.lifecycle.LifecycleOwner) = refresh()
+            })
+        }
+    }
 
     private constructor(groups: GroupService, store: Store, main: CoroutineDispatcher) :
         this(groups, store::load, store::save, { System.currentTimeMillis() / 1000 }, main)
@@ -164,6 +171,9 @@ class GroupMute internal constructor(
         _settings.value = if (setting.mode == GroupMuteSetting.Mode.ON) _settings.value - ref else _settings.value + (ref to setting)
         publish()
     }
+
+    /** Judges the settings against the clock again (a timed mute may have run out while the phone slept). */
+    fun refresh() { reloadIfSwitched(); publish() }
 
     private fun current(): Map<GroupRef, GroupMuteSetting> { reloadIfSwitched(); return _settings.value }
 

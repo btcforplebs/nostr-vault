@@ -26,6 +26,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 import com.nostrvault.data.audio.AudioZapItem
 import com.nostrvault.data.audio.ZapSplit
 import com.nostrvault.data.audio.ZapSplits
@@ -44,9 +45,16 @@ import com.nostrvault.ui.theme.SecondaryText
 @Composable
 fun SongZapSplitPill(splits: List<ZapSplit>, artist: String, zapModel: MusicZapViewModel, item: AudioZapItem?, compact: Boolean) {
     val profiles by zapModel.profiles.collectAsState()
-    LaunchedEffect(splits) { zapModel.loadSplitProfiles(splits) }
+    // A payee still being looked up would lose their share to the others, so Zap waits for every lookup; one that never
+    // answers is left out after the give-up wait, as one with no lightning address is.
+    var gaveUp by remember(splits) { mutableStateOf(false) }
+    LaunchedEffect(splits) {
+        zapModel.loadSplitProfiles(splits)
+        delay(minOf(LOOKUP_GIVE_UP_MAX_MS, LOOKUP_GIVE_UP_EACH_MS * (splits.size + 1)))
+        gaveUp = true
+    }
     val payable = splits.filter { takesZaps(profiles[it.pubkey]) }
-    val looking = splits.filter { profiles[it.pubkey] == null }
+    val looking = if (gaveUp) emptyList() else splits.filter { profiles[it.pubkey] == null }
     if (payable.isEmpty()) {
         if (looking.isEmpty()) Text(cantTakeZapsNote(artist), color = SecondaryText, fontSize = 12.sp, modifier = Modifier.padding(4.dp))
         return
@@ -70,7 +78,11 @@ fun SongZapSplitPill(splits: List<ZapSplit>, artist: String, zapModel: MusicZapV
                     color = PrimaryText, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp))
             }
             splits.filter { it !in payable }.forEach { s ->
-                val why = if (profiles[s.pubkey] == null) "looking up…" else "can't take zaps, left out"
+                val why = when {
+                    profiles[s.pubkey] != null -> "can't take zaps, left out"
+                    gaveUp -> "not found, left out"
+                    else -> "looking up…"
+                }
                 Text("${zapRecipientName(profiles, s.pubkey)}: $why", color = SecondaryText, fontSize = 13.sp,
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp))
             }
@@ -78,10 +90,15 @@ fun SongZapSplitPill(splits: List<ZapSplit>, artist: String, zapModel: MusicZapV
                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp))
             HorizontalDivider()
             DropdownMenuItem(
-                text = { Text("Zap $total sats") },
+                text = { Text(if (looking.isEmpty()) "Zap $total sats" else "Looking up everyone…") },
+                enabled = looking.isEmpty(),
                 leadingIcon = { Icon(Icons.Filled.Bolt, null, tint = Color(0xFFFF9800)) },
                 onClick = { open = false; zapModel.zapSplit(shares, item) },
             )
         }
     }
 }
+
+/** How long Zap waits for payees' profiles before leaving the missing ones out: the hint wait, then up to 6 s per payee. */
+private const val LOOKUP_GIVE_UP_EACH_MS = 6_000L
+private const val LOOKUP_GIVE_UP_MAX_MS = 40_000L
