@@ -22,7 +22,8 @@ final class GroupVoiceBarLineTests: XCTestCase {
     func testInAnotherRoomStillJustVoiceRoom() {
         var s = GroupVoiceSession()
         let n = s.beginJoin(b)
-        s.connected(attempt: n, canPublish: true, micAllowed: true)
+        s.connected(attempt: n, canPublish: true)
+        s.setMuted(false) // joins muted; unmute to talk
         XCTAssertNil(s.barLine(for: a, people: []))
     }
 
@@ -30,14 +31,15 @@ final class GroupVoiceBarLineTests: XCTestCase {
         var s = GroupVoiceSession()
         let n = s.beginJoin(a)
         XCTAssertEqual(s.barLine(for: a, people: []), "Joining…")
-        s.connected(attempt: n, canPublish: true, micAllowed: true)
+        s.connected(attempt: n, canPublish: true)
+        s.setMuted(false) // joins muted; unmute to talk
         XCTAssertEqual(s.barLine(for: a, people: [alice, bob]), "You're in · 2 here")
     }
 
     func testListenOnlyInThisRoom() {
         var s = GroupVoiceSession()
         let n = s.beginJoin(a)
-        s.connected(attempt: n, canPublish: false, micAllowed: false)
+        s.connected(attempt: n, canPublish: false)
         XCTAssertEqual(s.barLine(for: a, people: [alice]), "You're listening")
     }
 }

@@ -18,30 +18,36 @@ final class GroupVoiceSessionTests: XCTestCase {
         XCTAssertFalse(s.canToggleMute)
     }
 
-    func testMemberJoinsWithMicOn() {
+    func testMemberJoinsMutedThenUnmutesToTalk() {
+        // Logen 1ec19747: walking into a room never puts your voice in it.
         var s = GroupVoiceSession()
         let n = s.beginJoin(a)
         XCTAssertEqual(s.phase, .joining)
         XCTAssertTrue(s.isIn(a))
-        s.connected(attempt: n, canPublish: true, micAllowed: true)
+        s.connected(attempt: n, canPublish: true)
         XCTAssertEqual(s.phase, .live)
-        XCTAssertFalse(s.muted)
+        XCTAssertTrue(s.muted)
+        XCTAssertEqual(s.micSymbol, "mic.slash.fill")
+        XCTAssertEqual(s.collapsedLabel, "Unmute")
         XCTAssertTrue(s.canToggleMute)
         XCTAssertFalse(s.isListenOnly)
+        XCTAssertTrue(s.setMuted(false))
+        XCTAssertFalse(s.muted)
     }
 
-    func testMicRefusedJoinsMutedButCanTryAgain() {
+    func testMutedJoinLeavesUsOutOfSpeaking() {
         var s = GroupVoiceSession()
         let n = s.beginJoin(a)
-        s.connected(attempt: n, canPublish: true, micAllowed: false)
-        XCTAssertTrue(s.muted)
-        XCTAssertTrue(s.canToggleMute)
+        s.connected(attempt: n, canPublish: true)
+        s.roster(identities: [me, alice], speakingIdentities: [me, alice], micOnIdentities: [alice], me: me)
+        XCTAssertEqual(s.speakingOrder, [alice])
+        XCTAssertTrue(s.isMicOff(me, me: me))
     }
 
     func testListenOnlyJoinsMutedAndStaysMuted() {
         var s = GroupVoiceSession()
         let n = s.beginJoin(a)
-        s.connected(attempt: n, canPublish: false, micAllowed: true)
+        s.connected(attempt: n, canPublish: false)
         XCTAssertTrue(s.muted)
         XCTAssertTrue(s.isListenOnly)
         XCTAssertFalse(s.canToggleMute)
@@ -52,7 +58,8 @@ final class GroupVoiceSessionTests: XCTestCase {
     func testMuteToggle() {
         var s = GroupVoiceSession()
         let n = s.beginJoin(a)
-        s.connected(attempt: n, canPublish: true, micAllowed: true)
+        s.connected(attempt: n, canPublish: true)
+        s.setMuted(false) // joins muted; unmute to talk
         XCTAssertTrue(s.setMuted(true))
         XCTAssertTrue(s.muted)
         XCTAssertTrue(s.setMuted(false))
@@ -69,7 +76,8 @@ final class GroupVoiceSessionTests: XCTestCase {
     func testOneRoomAtATime() {
         var s = GroupVoiceSession()
         let n = s.beginJoin(a)
-        s.connected(attempt: n, canPublish: true, micAllowed: true)
+        s.connected(attempt: n, canPublish: true)
+        s.setMuted(false) // joins muted; unmute to talk
         XCTAssertFalse(s.needsLeave(for: a))
         XCTAssertTrue(s.needsLeave(for: b))
         _ = s.beginJoin(b)
@@ -81,11 +89,13 @@ final class GroupVoiceSessionTests: XCTestCase {
         var s = GroupVoiceSession()
         let first = s.beginJoin(a)
         let second = s.beginJoin(b)
-        s.connected(attempt: first, canPublish: true, micAllowed: true)
+        s.connected(attempt: first, canPublish: true)
+        s.setMuted(false) // joins muted; unmute to talk
         XCTAssertEqual(s.phase, .joining)
         s.failed(attempt: first, "late")
         XCTAssertEqual(s.phase, .joining)
-        s.connected(attempt: second, canPublish: true, micAllowed: true)
+        s.connected(attempt: second, canPublish: true)
+        s.setMuted(false) // joins muted; unmute to talk
         XCTAssertEqual(s.phase, .live)
         XCTAssertEqual(s.ref, b)
     }
@@ -94,7 +104,8 @@ final class GroupVoiceSessionTests: XCTestCase {
         var s = GroupVoiceSession()
         let n = s.beginJoin(a)
         s.left()
-        s.connected(attempt: n, canPublish: true, micAllowed: true)
+        s.connected(attempt: n, canPublish: true)
+        s.setMuted(false) // joins muted; unmute to talk
         XCTAssertEqual(s.phase, .idle)
         XCTAssertNil(s.ref)
     }
@@ -114,7 +125,8 @@ final class GroupVoiceSessionTests: XCTestCase {
     func testRosterDropsSelfRepeatsAndBadIdentities() {
         var s = GroupVoiceSession()
         let n = s.beginJoin(a)
-        s.connected(attempt: n, canPublish: true, micAllowed: true)
+        s.connected(attempt: n, canPublish: true)
+        s.setMuted(false) // joins muted; unmute to talk
         s.roster(identities: [alice + ":x1", me + ":q2", alice + ":z9", "not-a-key", bob.uppercased() + "ab"],
                  speakingIdentities: [bob + "ab", me + ":q2"], micOnIdentities: [], me: me)
         XCTAssertEqual(s.others, [alice, bob])
@@ -124,7 +136,8 @@ final class GroupVoiceSessionTests: XCTestCase {
     func testMutedSelfIsNotSpeaking() {
         var s = GroupVoiceSession()
         let n = s.beginJoin(a)
-        s.connected(attempt: n, canPublish: true, micAllowed: true)
+        s.connected(attempt: n, canPublish: true)
+        s.setMuted(false) // joins muted; unmute to talk
         s.roster(identities: [], speakingIdentities: [me + "xx"], micOnIdentities: [], me: me)
         XCTAssertTrue(s.speaking.contains(me))
         s.setMuted(true)
@@ -144,7 +157,8 @@ final class GroupVoiceSessionTests: XCTestCase {
     func testOthersWithoutAnUnmutedMicShowMuted() {
         var s = GroupVoiceSession()
         let n = s.beginJoin(a)
-        s.connected(attempt: n, canPublish: true, micAllowed: true)
+        s.connected(attempt: n, canPublish: true)
+        s.setMuted(false) // joins muted; unmute to talk
         // alice talks, bob has no microphone track (or a muted one).
         s.roster(identities: [alice + ":x1", bob + ":y2"], speakingIdentities: [],
                  micOnIdentities: [alice.uppercased() + ":x1"], me: me)
@@ -161,7 +175,8 @@ final class GroupVoiceSessionTests: XCTestCase {
     func testOwnMarkFollowsOwnSwitchNotTheRoster() {
         var s = GroupVoiceSession()
         let n = s.beginJoin(a)
-        s.connected(attempt: n, canPublish: true, micAllowed: true)
+        s.connected(attempt: n, canPublish: true)
+        s.setMuted(false) // joins muted; unmute to talk
         s.roster(identities: [], speakingIdentities: [], micOnIdentities: [me + "xx"], me: me)
         XCTAssertFalse(s.micOn.contains(me))
         XCTAssertFalse(s.isMicOff(me, me: me))
@@ -172,14 +187,15 @@ final class GroupVoiceSessionTests: XCTestCase {
     func testListenOnlySelfAlwaysShowsMuted() {
         var s = GroupVoiceSession()
         let n = s.beginJoin(a)
-        s.connected(attempt: n, canPublish: false, micAllowed: true)
+        s.connected(attempt: n, canPublish: false)
         XCTAssertTrue(s.isMicOff(me, me: me))
     }
 
     func testLeavingClearsMicMarks() {
         var s = GroupVoiceSession()
         let n = s.beginJoin(a)
-        s.connected(attempt: n, canPublish: true, micAllowed: true)
+        s.connected(attempt: n, canPublish: true)
+        s.setMuted(false) // joins muted; unmute to talk
         s.roster(identities: [alice + "x"], speakingIdentities: [], micOnIdentities: [alice + "x"], me: me)
         s.left()
         XCTAssertEqual(s.micOn, [])
@@ -199,7 +215,8 @@ final class GroupVoiceSessionTests: XCTestCase {
         var s = GroupVoiceSession()
         let n = s.beginJoin(a)
         XCTAssertEqual(s.collapsedTap, .openRoom, "still joining: no mic yet")
-        s.connected(attempt: n, canPublish: true, micAllowed: true)
+        s.connected(attempt: n, canPublish: true)
+        s.setMuted(false) // joins muted; unmute to talk
         XCTAssertEqual(s.collapsedTap, .toggleMute)
         XCTAssertEqual(s.micSymbol, "mic.fill")
         XCTAssertEqual(s.collapsedLabel, "Mute")
@@ -215,7 +232,7 @@ final class GroupVoiceSessionTests: XCTestCase {
     func testFoldedBarOpensTheRoomForListenOnly() {
         var s = GroupVoiceSession()
         let n = s.beginJoin(a)
-        s.connected(attempt: n, canPublish: false, micAllowed: true)
+        s.connected(attempt: n, canPublish: false)
         XCTAssertEqual(s.collapsedTap, .openRoom)
         XCTAssertEqual(s.micSymbol, "headphones")
         XCTAssertEqual(s.collapsedLabel, "Open the voice room")
@@ -226,7 +243,8 @@ final class GroupVoiceSessionTests: XCTestCase {
     func testTappingSomeoneInTheRoomOpensTheirProfile() {
         var s = GroupVoiceSession()
         let n = s.beginJoin(a)
-        s.connected(attempt: n, canPublish: true, micAllowed: true)
+        s.connected(attempt: n, canPublish: true)
+        s.setMuted(false) // joins muted; unmute to talk
         s.roster(identities: [alice.uppercased() + ":x1", bob + ":x2"], speakingIdentities: [], micOnIdentities: [], me: me)
         XCTAssertEqual(s.profileTarget(alice.uppercased(), me: me), alice)
         XCTAssertEqual(s.profileTarget(bob, me: me), bob)
@@ -239,7 +257,8 @@ final class GroupVoiceSessionTests: XCTestCase {
         XCTAssertNil(s.profileTarget(alice, me: me), "idle")
         let n = s.beginJoin(a)
         XCTAssertNil(s.profileTarget(me, me: me), "still joining")
-        s.connected(attempt: n, canPublish: true, micAllowed: true)
+        s.connected(attempt: n, canPublish: true)
+        s.setMuted(false) // joins muted; unmute to talk
         s.roster(identities: [alice + ":x1"], speakingIdentities: [], micOnIdentities: [], me: me)
         s.roster(identities: [], speakingIdentities: [], micOnIdentities: [], me: me)
         XCTAssertNil(s.profileTarget(alice, me: me), "left the room")
@@ -250,7 +269,8 @@ final class GroupVoiceSessionTests: XCTestCase {
     func testSpeakingOrderKeepsLoudestFirstAndDropsUsWhenMuted() {
         var s = GroupVoiceSession()
         let n = s.beginJoin(a)
-        s.connected(attempt: n, canPublish: true, micAllowed: true)
+        s.connected(attempt: n, canPublish: true)
+        s.setMuted(false) // joins muted; unmute to talk
         s.roster(identities: [alice + ":1", bob + ":2"],
                  speakingIdentities: [bob + ":2", me + ":0", alice + ":1", bob + ":2"], micOnIdentities: [], me: me)
         XCTAssertEqual(s.speakingOrder, [bob, me, alice], "loudest first, each once")
