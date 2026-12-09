@@ -6,6 +6,13 @@ import SwiftUI
 /// (the "in a room" bar brings it back). Android twin (G4):
 /// ui/screens/groups/GroupVoiceRoomScreen.kt.
 struct GroupVoiceRoomView: View {
+    /// iPhone and iPad match Android; the Mac says click.
+    #if os(macOS)
+    static let joinedMutedLine = "You joined muted. Click the microphone to talk."
+    #else
+    static let joinedMutedLine = "You joined muted. Tap the microphone to talk."
+    #endif
+
     let ref: GroupRef
     @ObservedObject private var groups = GroupService.shared
     @ObservedObject private var voice = GroupVoiceService.shared
@@ -82,7 +89,7 @@ struct GroupVoiceRoomView: View {
                 HStack(spacing: 8) {
                     VoiceTalkingFaces(ref: ref, size: 28, line: $talkingLine)
                     Text(talkingLine ?? (session.muted && session.canToggleMute
-                                         ? "You joined muted. Tap the microphone to talk." : "Nobody is talking"))
+                                         ? Self.joinedMutedLine : "Nobody is talking"))
                         .font(.appSystem(size: 13, weight: talkingLine == nil ? .regular : .semibold))
                         .foregroundColor(talkingLine == nil ? .secondary : .green)
                         .lineLimit(2)
