@@ -1,0 +1,126 @@
+import SwiftUI
+
+/// The By person feed: people you follow who posted, newest activity first,
+/// with how many notes are new since you last opened them. Tap a person to
+/// read just their notes from the same data, which marks them seen.
+/// Rules: Models/ByPersonFeed.swift. Android twin: ByPersonFeed.kt.
+struct ByPersonView<Row: View>: View {
+    /// Draws one post the way the main feed does (navigation, actions).
+    let row: (FeedNote) -> Row
+    let onProfile: (String) -> Void
+
+    @ObservedObject private var store = ByPersonStore.shared
+    @ObservedObject private var feedService = FeedService.shared
+    @ObservedObject private var nostrService = NostrService.shared
+    @ObservedObject private var configService = ConfigService.shared
+
+    init(onProfile: @escaping (String) -> Void, @ViewBuilder row: @escaping (FeedNote) -> Row) {
+        self.onProfile = onProfile
+        self.row = row
+    }
+
+    private var notes: [FeedNote] { feedService.filteredNotes }
+
+    private var rows: [ByPersonRow] {
+        ByPersonFeed.rows(notes: notes, follows: Set(feedService.followedPubkeys),
+                          me: configService.activeAccountHexPubkey, lastSeen: store.seen)
+    }
+
+    var body: some View {
+        Group {
+            if let pubkey = store.openPubkey {
+                ByPersonNotesView(pubkey: pubkey, notes: ByPersonFeed.notes(of: pubkey, in: notes),
+                                  profile: nostrService.profiles[pubkey], row: row,
+                                  onBack: { store.openPubkey = nil },
+                                  onProfile: { onProfile(pubkey) },
+                                  onNotesChanged: { store.markSeen(pubkey, notes: notes) })
+            } else {
+                list
+            }
+        }
+        .padding(.vertical, 8)
+    }
+
+    @ViewBuilder private var list: some View {
+        let rows = rows
+        if rows.isEmpty {
+            VStack(spacing: 12) {
+                if feedService.isLoadingFeed {
+                    ProgressView().controlSize(.large).tint(Color.havenPurple)
+                } else {
+                    Image(systemName: "person.crop.rectangle.stack")
+                        .font(.appSystem(size: 40))
+                        .foregroundColor(.secondary)
+                    Text("No posts from people you follow yet")
+                        .font(.appSystem(size: 17, weight: .semibold))
+                    Text("People show here once their posts reach your Following feed.")
+                        .font(.appSystem(size: 14))
+                        .foregroundColor(.secondary)
+                        .multilineTextAlignment(.center)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 32)
+            .padding(.vertical, 60)
+        } else {
+            LazyVStack(spacing: 0) {
+                ForEach(rows) { item in
+                    Button { store.open(item.pubkey, notes: notes) } label: {
+                        ByPersonRowView(row: item, profile: nostrService.profiles[item.pubkey])
+                    }
+                    .buttonStyle(.plain)
+                    .onAppear { nostrService.fetchMissingProfiles(for: [item.pubkey]) }
+                    Divider().padding(.leading, 76)
+                }
+            }
+        }
+    }
+}
+
+/// One person: avatar, name, new count and the latest note's first line.
+struct ByPersonRowView: View {
+    let row: ByPersonRow
+    let profile: FeedProfile?
+
+    private var name: String { profile?.bestName ?? ("npub…" + String(row.pubkey.suffix(6))) }
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 12) {
+            AvatarView(url: profile?.pictureURL, pubkey: row.pubkey, size: 48)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text(name)
+                        .font(.appSystem(size: 16, weight: row.newCount > 0 ? .bold : .semibold))
+                        .foregroundColor(.ink)
+                        .lineLimit(1)
+                    Spacer(minLength: 4)
+                    Text(CondensedNoteLine.relativeTime(row.latestAt))
+                        .font(.appSystem(size: 12))
+                        .foregroundColor(.secondary)
+                        .lineLimit(1)
+                }
+                HStack(spacing: 8) {
+                    Text(ByPersonFeed.preview(row.latest))
+                        .font(.appSystem(size: 14))
+                        .foregroundColor(.secondary)
+                        .lineLimit(1)
+                    Spacer(minLength: 4)
+                    if row.newCount > 0 {
+                        Text("\(row.newCount)")
+                            .font(.appSystem(size: 12, weight: .bold))
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2)
+                            .background(Capsule().fill(Color.havenPurple))
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(row.newCount > 0 ? "\(name), \(row.newCount) new" : name)
+        .accessibilityIdentifier("byPerson.row")
+    }
+}

@@ -9,26 +9,41 @@ struct FeedPickerMenu: View, Equatable {
     let isCompactWidth: Bool
     /// The feeds to list, in the reader's order.
     let modes: [FeedMode]
+    /// Following grouped by author (By person), listed right after Following.
+    let byPerson: Bool
     let onSelect: (FeedMode) -> Void
+    let onByPerson: () -> Void
     let onEdit: () -> Void
     let onDashboard: () -> Void
 
     static func == (lhs: FeedPickerMenu, rhs: FeedPickerMenu) -> Bool {
         lhs.mode == rhs.mode
+            && lhs.byPerson == rhs.byPerson
             && lhs.modes == rhs.modes
             && lhs.connectionStatus == rhs.connectionStatus
             && lhs.isCompactWidth == rhs.isCompactWidth
     }
 
+    private var showsByPerson: Bool { byPerson && mode == .following }
+    private var shownName: String { showsByPerson ? ByPersonChoice.title : mode.displayName }
+    private var shownSymbol: String { showsByPerson ? ByPersonChoice.symbolName : mode.symbolName }
+
     var body: some View {
         Menu {
             Picker(selection: Binding(
-                get: { mode },
-                set: { onSelect($0) }
+                get: { showsByPerson ? ByPersonChoice.tag : mode.rawValue },
+                set: { tag in
+                    if tag == ByPersonChoice.tag { onByPerson() }
+                    else if let picked = FeedMode(rawValue: tag) { onSelect(picked) }
+                }
             )) {
                 ForEach(modes, id: \.self) { mode in
                     Label(mode.displayName, systemImage: mode.symbolName)
-                        .tag(mode)
+                        .tag(mode.rawValue)
+                    if mode == .following {
+                        Label(ByPersonChoice.title, systemImage: ByPersonChoice.symbolName)
+                            .tag(ByPersonChoice.tag)
+                    }
                 }
             } label: {
                 EmptyView()
@@ -51,7 +66,7 @@ struct FeedPickerMenu: View, Equatable {
                 // No glass ring of its own: glassEffect takes touches even
                 // with hit testing off, which left the icon the one spot that
                 // did not open the menu. Folded, the pill itself is the ring.
-                Image(systemName: mode.symbolName)
+                Image(systemName: shownSymbol)
                     .font(.appSystem(size: 15, weight: .semibold))
                     .foregroundColor(.ink)
                     .frame(width: 30, height: 30)
@@ -60,7 +75,7 @@ struct FeedPickerMenu: View, Equatable {
                 // toolbar item and make the navigation bar relayout mid-fold.
                 ChromeFold(anchor: .leading, isEnabled: isCompactWidth) {
                     HStack(spacing: 3) {
-                        Text(mode.displayName)
+                        Text(shownName)
                             .font(.appSystem(size: 17, weight: .bold))
                         Image(systemName: "chevron.down")
                             .font(.appSystem(size: 9, weight: .bold))
@@ -79,7 +94,7 @@ struct FeedPickerMenu: View, Equatable {
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
-        .accessibilityLabel("Feed: \(mode.displayName)")
+        .accessibilityLabel("Feed: \(shownName)")
         .accessibilityValue(connectionStatus)
         .accessibilityHint("Switch feeds or open the feed dashboard")
     }

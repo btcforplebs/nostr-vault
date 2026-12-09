@@ -7,12 +7,21 @@ extension FeedView {
             // Feed mode picker
             Menu {
                 ForEach(menuModes, id: \.self) { mode in
-                    Button(action: { feedService.switchMode(mode) }) {
+                    Button(action: { selectFeed(mode) }) {
                         let displayName = mode == .discovery ? "Discover" : mode.rawValue
-                        if feedService.feedMode == mode {
+                        if feedService.feedMode == mode && !showsByPerson {
                             Label(displayName, systemImage: "checkmark")
                         } else {
                             Text(displayName)
+                        }
+                    }
+                    if mode == .following {
+                        Button(action: { selectByPerson() }) {
+                            if showsByPerson {
+                                Label(ByPersonChoice.title, systemImage: "checkmark")
+                            } else {
+                                Text(ByPersonChoice.title)
+                            }
                         }
                     }
                 }
@@ -20,7 +29,8 @@ extension FeedView {
                 Button("Edit Feeds…") { showingFeedMenuEditor = true }
             } label: {
                 HStack(spacing: 4) {
-                    let displayName = feedService.feedMode == .discovery ? "Discover" : feedService.feedMode.rawValue
+                    let displayName = showsByPerson ? ByPersonChoice.title
+                        : feedService.feedMode == .discovery ? "Discover" : feedService.feedMode.rawValue
                     Text(displayName)
                         .font(.appSystem(size: 13, weight: .semibold))
                     Image(systemName: "chevron.down")
