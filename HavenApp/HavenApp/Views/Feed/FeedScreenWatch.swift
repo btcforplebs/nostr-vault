@@ -28,6 +28,11 @@ final class FeedScreenWatch: ObservableObject {
     /// covers the whole stack, which stays on screen.
     private(set) var isOnScreen = true
 
+    #if os(macOS)
+    /// The Mac main window's Feed; see FeedView.screen.
+    static let macWindow = FeedScreenWatch()
+    #endif
+
     init() {
         let sources: [ObservableObjectPublisher] = [
             rowStore.objectWillChange,

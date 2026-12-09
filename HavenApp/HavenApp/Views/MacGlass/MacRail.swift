@@ -12,7 +12,6 @@ struct MacRail: View {
     @ObservedObject var relayManager: RelayProcessManager
     /// Connection count, read through relayManager; observed here so it stays live.
     @ObservedObject private var relayCounters = RelayCounters.shared
-    @ObservedObject private var nostrService = NostrService.shared
     /// The Messages item's dot: the unread total only.
     @ObservedObject private var dmUnread = DMUnreadBadge.shared
     @ObservedObject private var groupUnread = GroupUnreadBadge.shared
@@ -86,7 +85,11 @@ struct MacRail: View {
                     .messagesAnchor(.leading)
                     MacRailItem(title: "Profile", selected: selectedTab == .profile) { selectedTab = .profile } icon: {
                         // The live account picture: the zap flight lands here.
-                        AvatarView(url: nostrService.profiles[activeHex]?.pictureURL, pubkey: activeHex, size: 22)
+                        // The one picture, not all of NostrService: a feed load
+                        // publishes hundreds of profiles (ProfilePictureReader).
+                        ProfilePictureReader(pubkey: activeHex) { url in
+                            AvatarView(url: url, pubkey: activeHex, size: 22)
+                        }
                             .id(activeHex)
                             .overlay(Circle().stroke(selectedTab == .profile ? Color.havenPurple : .clear, lineWidth: 1.5))
                             .zapFlightOrigin()

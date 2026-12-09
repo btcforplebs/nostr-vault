@@ -338,8 +338,19 @@ extension MenuBarView {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .animation(Motion.toggle, value: selectedTab)
+        .animation(Self.pageSwitch, value: selectedTab)
         .animation(Motion.fade, value: activeHex)
+    }
+
+    /// A page change on the Mac is instant, as in Mail or Finder: the 0.18 s
+    /// cross-fade kept the old page and the new one both drawing, and read as
+    /// lag on a desktop. The iPad sidebar keeps its fade.
+    static var pageSwitch: Animation? {
+        #if os(macOS)
+        nil
+        #else
+        Motion.toggle
+        #endif
     }
 
     /// The Mac's one Vault (MacVaultFold) takes the Vault, Media, Emoji and

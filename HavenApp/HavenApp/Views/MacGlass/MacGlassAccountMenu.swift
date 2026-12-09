@@ -1,4 +1,5 @@
 import SwiftUI
+import Combine
 
 #if os(macOS)
 
@@ -11,7 +12,9 @@ import SwiftUI
 /// NSPopUpButton, which drops the avatar's frame and clip.
 struct MacGlassAccountMenu: View {
     @ObservedObject var configService: ConfigService
-    @ObservedObject private var nostrService = NostrService.shared
+    /// The accounts' names and pictures, not all of NostrService: a feed load
+    /// publishes hundreds of profiles, and this sits in the rail on every page.
+    @State private var looks: [String: AccountLook] = [:]
     @ObservedObject private var unreadStore = AccountUnreadStore.shared
     // Shows pictures the window already cached; starts no loads.
     @ObservedObject private var accountAvatars = AccountMenuAvatars.shared
@@ -32,7 +35,7 @@ struct MacGlassAccountMenu: View {
     private var hasMultipleAccounts: Bool { configService.allAccountNpubs.count > 1 }
 
     private var accountName: String {
-        nostrService.profiles[activeHex]?.bestName ?? (isOwner ? "Owner" : "User")
+        look(activeHex)?.name ?? (isOwner ? "Owner" : "User")
     }
 
     var body: some View {
@@ -66,12 +69,23 @@ struct MacGlassAccountMenu: View {
         .onReceive(ConfigService.shared.$activeAccountHexPubkey) { newHex in
             if activeHex != newHex { activeHex = newHex }
         }
+        .onReceive(AccountLook.looks(hexes: accountHexes)) { if looks != $0 { looks = $0 } }
+    }
+
+    /// Before the first receive, read the service once (not observed).
+    private func look(_ hex: String) -> AccountLook? {
+        looks[hex] ?? NostrService.shared.profiles[hex].map { AccountLook(name: $0.bestName, pictureURL: $0.pictureURL) }
+    }
+
+    /// The active account and every signed-in one.
+    private var accountHexes: [String] {
+        [activeHex] + configService.allAccountNpubs.compactMap { Bech32.decode($0)?.hexString }
     }
 
     private var label: some View {
         HStack(spacing: 8) {
             AvatarView(
-                url: nostrService.profiles[activeHex]?.pictureURL,
+                url: look(activeHex)?.pictureURL,
                 pubkey: activeHex,
                 size: avatarSize
             )
@@ -101,10 +115,10 @@ struct MacGlassAccountMenu: View {
             .trimmingCharacters(in: .whitespacesAndNewlines)
         let isActive = activeNpub.isEmpty ? rowIsOwner : npub == activeNpub
         let hex = Bech32.decode(npub)?.hexString ?? ""
-        let profile = nostrService.profiles[hex]
+        let profile = look(hex)
         AccountMenuItem(
             npub: npub,
-            name: profile?.bestName
+            name: profile?.name
                 ?? (rowIsOwner ? "Owner" : AccountSwitcherIdentity.shortNpub(npub)),
             pictureURL: profile?.pictureURL,
             isActive: isActive,
@@ -112,6 +126,25 @@ struct MacGlassAccountMenu: View {
         ) {
             configService.switchActiveAccount(to: npub)
         }
+    }
+}
+
+/// What the account menu shows of one account's profile.
+struct AccountLook: Equatable {
+    let name: String
+    let pictureURL: URL?
+
+    @MainActor static func looks(hexes: [String]) -> AnyPublisher<[String: AccountLook], Never> {
+        NostrService.shared.$profiles
+            .map { profiles in
+                var out: [String: AccountLook] = [:]
+                for hex in hexes {
+                    if let p = profiles[hex] { out[hex] = AccountLook(name: p.bestName, pictureURL: p.pictureURL) }
+                }
+                return out
+            }
+            .removeDuplicates()
+            .eraseToAnyPublisher()
     }
 }
 

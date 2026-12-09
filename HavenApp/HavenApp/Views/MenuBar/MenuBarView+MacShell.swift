@@ -57,8 +57,9 @@ extension MenuBarView {
                 }
                 .padding(MacShellLayout.inset)
             }
-            .animation(Motion.panel, value: threadOpen)
-            .animation(Motion.panel, value: showsSpace)
+            // No spring on these: animating the page column's width re-flowed
+            // every visible post on each frame of the ~0.6 s spring. The
+            // Thread column and Your space now appear in one frame.
             .onAppear { macThreadBeside = MacShellLayout.threadBeside(windowWidth: width) }
             .onChange(of: MacShellLayout.threadBeside(windowWidth: width)) { _, beside in
                 macThreadBeside = beside

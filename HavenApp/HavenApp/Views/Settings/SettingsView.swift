@@ -289,7 +289,10 @@ struct SettingsView: View {
 
                     ScrollViewReader { proxy in
                         ScrollView {
-                            VStack(alignment: .leading, spacing: 0) {
+                            // Lazy: a page builds the panes on screen, not all
+                            // five (Account's wallet and bitcoin panes made the
+                            // first frame of Settings take 150-580 ms).
+                            LazyVStack(alignment: .leading, spacing: 0) {
                                 ForEach(Array(macGroup.tabs.enumerated()), id: \.element) { index, tab in
                                     if index > 0 {
                                         Divider()
@@ -317,6 +320,11 @@ struct SettingsView: View {
                             // The page has to lay out before it can scroll to a pane on it.
                             try? await Task.sleep(nanoseconds: 60_000_000)
                             withAnimation(Motion.control) { proxy.scrollTo(target, anchor: .top) }
+                            // The LazyVStack aims at estimated heights for panes it
+                            // hasn't built; once the scroll has built them, land
+                            // again on the real offset (Tron, #3391 review).
+                            try? await Task.sleep(nanoseconds: 200_000_000)
+                            proxy.scrollTo(target, anchor: .top)
                             macScrollTarget = nil
                         }
                     }

@@ -4,9 +4,23 @@ import Combine
 struct MenuBarView: View {
     @ObservedObject var configService: ConfigService
     @ObservedObject var relayManager: RelayProcessManager
-    @ObservedObject var feedService = FeedService.shared
     #if os(macOS)
-    @State var selectedTab: Tab = .relay
+    /// The Mac window's shell (macShellLayout) reads nothing off these two, so
+    /// it does not observe them: every feed or profile publish used to redraw
+    /// the whole window, rail and Your space included. The pages observe what
+    /// they show themselves.
+    var feedService: FeedService { .shared }
+    var nostrService: NostrService { .shared }
+    #else
+    @ObservedObject var feedService = FeedService.shared
+    @ObservedObject var nostrService = NostrService.shared
+    #endif
+    #if os(macOS)
+    /// Starts on the tab the window was opened for (the Go menu, a status
+    /// panel button, or the tab kept when it last closed), which onAppear
+    /// then consumes. Starting on Relay and switching in onAppear built the
+    /// whole Vault Dashboard first on every open: ~2 s of an open on Feed.
+    @State var selectedTab: Tab = MacWindow.pendingTab ?? .relay
     #else
     @State var selectedTab: Tab = .feed
     #endif
@@ -17,8 +31,7 @@ struct MenuBarView: View {
     @Environment(\.horizontalSizeClass) var horizontalSizeClass
     #endif
     var isPoppedOut: Bool = false
-    
-    @ObservedObject var nostrService = NostrService.shared
+
     // Rebuilds the account menu once each account's picture is cached.
     @ObservedObject var accountAvatars = AccountMenuAvatars.shared
     @ObservedObject var unreadStore = AccountUnreadStore.shared
@@ -113,9 +126,22 @@ struct MenuBarView: View {
         }
         .overlay { ZapFlightStage() }
         .hashtagLinks()
+        #if os(macOS)
+        // Profiles are not observed here (see `nostrService`): listen for the
+        // account pictures alone, and for the account list itself.
+        .onReceive(nostrService.$profiles
+            .map { AccountMenuAvatars.pictureURLs(npubs: ConfigService.shared.allAccountNpubs, profiles: $0) }
+            .removeDuplicates()) { urls in
+            accountAvatars.prefetch(urls)
+        }
+        .task(id: configService.allAccountNpubs) {
+            accountAvatars.prefetch(AccountMenuAvatars.pictureURLs(npubs: configService.allAccountNpubs, profiles: nostrService.profiles))
+        }
+        #else
         .task(id: AccountMenuAvatars.pictureURLs(npubs: configService.allAccountNpubs, profiles: nostrService.profiles)) {
             accountAvatars.prefetch(AccountMenuAvatars.pictureURLs(npubs: configService.allAccountNpubs, profiles: nostrService.profiles))
         }
+        #endif
         #if os(macOS)
         .environment(\.noteDetailSelection, noteSelection)
         .sheet(isPresented: Binding(

@@ -5,7 +5,16 @@ import SwiftUI
 struct FeedView: View {
     /// Everything below is read, not observed: `screen` forwards their
     /// changes only while the Feed is on screen (Feed perf review 11-27 #4).
+    #if os(macOS)
+    /// The Mac window drops FeedView on every page switch (no TabView keeps
+    /// it), and a fresh watch meant a fresh row store: every return to Feed
+    /// resolved every row and regrouped every thread before its first frame.
+    /// One watch for the window keeps the rows; onAppear refreshes them after
+    /// the page is up.
+    @ObservedObject var screen = FeedScreenWatch.macWindow
+    #else
     @StateObject var screen = FeedScreenWatch()
+    #endif
     var feedService: FeedService { .shared }
     var relayManager: RelayProcessManager { .shared }
     var configService: ConfigService { .shared }
@@ -194,11 +203,19 @@ struct FeedView: View {
             rootContent
         }
         .onAppear { FeedActions.refreshEmoji(nostrService: nostrService) }
+        .onDisappear { rowStore.builtFor = macRowsKey }
         .onChange(of: configService.activeAccountHexPubkey) { _, _ in FeedActions.refreshEmoji(nostrService: nostrService) }
         .onReceive(feedService.$filteredNotes, perform: updatePopularRanks)
         .task(id: feedService.feedMode) { await feedService.refreshWhileOnScreen() }
         #endif
     }
+
+    #if os(macOS)
+    /// What the rows on screen are built for; see FeedRowStore.builtFor.
+    var macRowsKey: FeedRowStore.BuiltFor {
+        .init(account: configService.activeAccountHexPubkey, mode: feedService.feedMode)
+    }
+    #endif
 
     /// Width of the media grid itself, which sets how many tiles fit across.
     /// Zero until measured; the grid reads that as the phone count.
