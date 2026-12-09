@@ -336,6 +336,8 @@ struct DMThreadView: View {
             .dropTargetHighlight(isDropTargeted, cornerRadius: 0)
             #if os(iOS)
             .modifier(PastesClipboardImage(action: pasteClipboardImage))
+            #else
+            .modifier(MacPastesClipboardMedia(onFiles: attachPastedFiles, onImage: pasteClipboardImage))
             #endif
             .navigationTitle(isRoom ? DMRoomAvatar.title(DMRoom.members(counterpartyPubkey), profiles: nostrService.profiles)
                                     : counterpartyProfile?.bestName ?? "DM")
@@ -500,6 +502,14 @@ struct DMThreadView: View {
             break
         }
     }
+
+    #if os(macOS)
+    private func attachPastedFiles(_ providers: [NSItemProvider]) {
+        let fits = DMMultiAttach.accepted(providers, current: tray.items.count, nip04: useNIP04)
+        guard !isSending, !fits.isEmpty else { return }
+        Task { await attachDropped(fits) }
+    }
+    #endif
 
     private func pasteClipboardImage() {
         guard !isSending else { return }

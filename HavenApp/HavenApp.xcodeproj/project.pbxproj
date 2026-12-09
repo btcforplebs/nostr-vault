@@ -2328,6 +2328,7 @@
 		B25768AB80830045BFF10182 /* EpisodePublishForm.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C4398B8D86646E6CA7236A2 /* EpisodePublishForm.swift */; };
 		B26640D754A0004EFFBC7468 /* NearbyAdvert.swift in Sources */ = {isa = PBXBuildFile; fileRef = A06520D0A95EF985832CA538 /* NearbyAdvert.swift */; };
 		B274CA36A12F025B5F22264C /* LiveNow.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD9985D2718F64F8D0F52630 /* LiveNow.swift */; };
+		B27A9E44753AE6D0FE733678 /* MacPastesClipboardMedia.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00EBD0F87D2E4F4311BEB5F8 /* MacPastesClipboardMedia.swift */; };
 		B2889A6B902C69E8612485A8 /* CustomZapSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6CFC29BEE8A95187513A3787 /* CustomZapSheet.swift */; };
 		B293514D8A3FC0B51C228525 /* DraftTombstones.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC1096A9CAC6ECB80F009AD7 /* DraftTombstones.swift */; };
 		B2945DA33D91B6F720F44B90 /* FloatingButtonRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC11AD03532022248A5C4583 /* FloatingButtonRow.swift */; };
@@ -2896,6 +2897,7 @@
 		DF334F134363929C956118D8 /* SidebarTabButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BE56AF7542C25844828CE9F /* SidebarTabButton.swift */; };
 		DF4143155CD91816ECF99F53 /* PodcastFeedParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 443CFD9628DF3BB5820751FB /* PodcastFeedParser.swift */; };
 		DF41EBC4F8B4951C81DB7698 /* WalletLightningTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA979A3F7ED54EAB8F501F2E /* WalletLightningTab.swift */; };
+		DF45660676FFBB717D6289A0 /* MacPastesClipboardMedia.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00EBD0F87D2E4F4311BEB5F8 /* MacPastesClipboardMedia.swift */; };
 		DF611F7704238D2428B42622 /* VaultContentsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = C479523C73672690926ABDA0 /* VaultContentsSection.swift */; };
 		DF7BF9B0DE1B1BF4143E4433 /* ImportJobsService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7AF18504D84D1E58D74B502E /* ImportJobsService.swift */; };
 		DF8A93DDB4F9F51190A37B84 /* BlockedSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F278E9BCFC93BB667E56D3D /* BlockedSettingsView.swift */; };
@@ -3390,6 +3392,7 @@
 		0006A2B10762A75E950F4478 /* ListVersionWording.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ListVersionWording.swift; sourceTree = "<group>"; };
 		0040BB6771C3E16494146D8E /* SuggestedMediaServersSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SuggestedMediaServersSection.swift; sourceTree = "<group>"; };
 		00B12BB60B1C50EA29FC4FB0 /* NIP10ReplyTags.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NIP10ReplyTags.swift; sourceTree = "<group>"; };
+		00EBD0F87D2E4F4311BEB5F8 /* MacPastesClipboardMedia.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacPastesClipboardMedia.swift; sourceTree = "<group>"; };
 		00EEBBD053BF926D80B3A2E3 /* ByPersonStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ByPersonStore.swift; sourceTree = "<group>"; };
 		00EFFE64108C98AAB7C4EFAB /* DMReply.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DMReply.swift; sourceTree = "<group>"; };
 		0148FE6656C62C9C703374B7 /* LiveTrustPath.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveTrustPath.swift; sourceTree = "<group>"; };
@@ -6873,6 +6876,7 @@
 				B47E236ED95FBA8F96006C54 /* ListHistoryOptInToggle.swift */,
 				56BD3061693CB7921DAB3A13 /* ListHistoryScanStatus.swift */,
 				8FA4CE891A38A87FEB1B8D90 /* LiveAvatarRing.swift */,
+				00EBD0F87D2E4F4311BEB5F8 /* MacPastesClipboardMedia.swift */,
 				279617C6C46FE95602AF2F5B /* MediaGridItem.swift */,
 				9C40BA5C7F1973E84E4C8AA9 /* MediaListItem.swift */,
 				386C4E65A0BCCD9FB26A0289 /* MediaTileFace.swift */,
@@ -8597,6 +8601,7 @@
 				EFEB92E56FE4F13428FBC377 /* MacGlassVaultPanel.swift in Sources */,
 				42B35D0050A7F0AB411E9D97 /* MacMeshMediaSwitch.swift in Sources */,
 				B214FDD53C7C0AD906BCEC1B /* MacModeComposeButton.swift in Sources */,
+				B27A9E44753AE6D0FE733678 /* MacPastesClipboardMedia.swift in Sources */,
 				5FE2DB8A760080B3DCFE08DA /* MacRail.swift in Sources */,
 				21B7CF7CF4861D17CFDB2A1B /* MacRelayDomainSettingsView.swift in Sources */,
 				D63FFB1B0B8C7246DA32939B /* MacRelaySyncStatusView.swift in Sources */,
@@ -10274,6 +10279,7 @@
 				ADFC4468999746C7C2BD5032 /* MacGlassVaultPanel.swift in Sources */,
 				327C256420C46FC339DC66AD /* MacMeshMediaSwitch.swift in Sources */,
 				31409DF40877139C30BAAF30 /* MacModeComposeButton.swift in Sources */,
+				DF45660676FFBB717D6289A0 /* MacPastesClipboardMedia.swift in Sources */,
 				FEF41FC3CF9876119A4BFF0D /* MacRail.swift in Sources */,
 				DFFC01343DA4371437214187 /* MacRelayDomainSettingsView.swift in Sources */,
 				BB5C8F527ABD9F6C8C1D96CB /* MacRelaySyncStatusView.swift in Sources */,

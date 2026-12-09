@@ -29,6 +29,7 @@ struct GroupChatView: View {
     @Namespace private var mediaZoom
     /// Photos, videos and vault items waiting to go with the next message (GroupMediaSender).
     @State private var tray = DMAttachmentTray()
+    @State private var isDropTargeted = false
     /// "2 of 3" while they upload.
     @State private var sendStage: String?
     /// The message the next one replies to (GroupReply), shown over the box.
@@ -106,9 +107,20 @@ struct GroupChatView: View {
                 .environmentObject(ConfigService.shared)
         }
         .mediaViewer(item: $showingMedia, namespace: mediaZoom)
+        // A photo or video dragged in from Photos, Finder or Safari goes on
+        // the tray, the same as one picked with the + button (as in a DM).
+        .onDrop(of: DroppedMedia.acceptedTypes, isTargeted: $isDropTargeted) { providers in
+            let fits = DMMultiAttach.accepted(providers, current: tray.items.count, nip04: false)
+            guard !sending, !fits.isEmpty else { return false }
+            Task { await attachDropped(fits) }
+            return true
+        }
+        .dropTargetHighlight(isDropTargeted, cornerRadius: 0)
         #if os(iOS)
         // ⌘V on an iPad keyboard attaches a copied photo, as in a DM thread.
         .modifier(PastesClipboardImage(action: pasteClipboardImage))
+        #else
+        .modifier(MacPastesClipboardMedia(onFiles: attachPastedFiles, onImage: pasteClipboardImage))
         #endif
         .confirmationDialog("Delete this message for everyone?", isPresented: Binding(
             get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible, presenting: deleting) { m in
@@ -347,6 +359,24 @@ struct GroupChatView: View {
             return
         }
     }
+
+    private func attachDropped(_ providers: [NSItemProvider]) async {
+        for provider in providers {
+            switch await DMAttachmentTray.media(from: provider) {
+            case .success(let media): if !tray.add(media, nip04: false) { sendError = Self.full; return }
+            case .failure(let error): sendError = error.message
+            }
+        }
+    }
+
+    #if os(macOS)
+    private func attachPastedFiles(_ providers: [NSItemProvider]) {
+        guard !sending else { return }
+        let fits = DMMultiAttach.accepted(providers, current: tray.items.count, nip04: false)
+        guard !fits.isEmpty else { sendError = Self.full; return }
+        Task { await attachDropped(fits) }
+    }
+    #endif
 
     private func pasteClipboardImage() {
         guard !sending else { return }
