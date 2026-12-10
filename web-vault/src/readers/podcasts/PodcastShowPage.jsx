@@ -12,7 +12,7 @@ import { podcastTarget } from "../audio-comments.js"
 import { PodcastHosts } from "./PodcastHosts.jsx"
 import { Cover, EpisodeList } from "./PodcastRows.jsx"
 import { SubscribeButton } from "./SubscribeButton.jsx"
-import { episodeFromFeed, episodeFromNostr, feedPodcaster, plainText } from "./podcast-episode-ref.js"
+import { episodeFromFeed, episodeFromNostr, feedPodcaster, feedWebsite, plainText } from "./podcast-episode-ref.js"
 import { playableEpisodes } from "./podcast-feed.js"
 import { loadShow, onShows, showKey, showState } from "./podcast-feed-loader.js"
 import { feedSub, showSub } from "./podcast-subscriptions.js"
@@ -38,7 +38,7 @@ export function PodcastShowPage({ ctx, show, onBack, onOpenEpisode }) {
 
   const sub = show.type === "feed" ? feedSub(show.url) : showSub(show.pubkey)
   const c = st?.feed
-    ? { title: st.feed.title, author: st.feed.author, art: st.feed.imageUrl, summary: st.feed.summary, license: st.feed.license, blocked: st.feed.isBlocked, link: st.feed.link, guid: st.feed.guid, podcaster: feedPodcaster(st.feed), linkedByFeed: true,
+    ? { title: st.feed.title, author: st.feed.author, art: st.feed.imageUrl, summary: st.feed.summary, license: st.feed.license, blocked: st.feed.isBlocked, link: feedWebsite(st.feed), guid: st.feed.guid, podcaster: feedPodcaster(st.feed), linkedByFeed: true,
         episodes: playableEpisodes(st.feed).map(e => episodeFromFeed(e, st.feed, show.url)).filter(Boolean) }
     : st?.show
       ? { title: st.show.title ?? "Podcast on Nostr", author: null, art: st.show.imageUrl, summary: st.show.summary, license: null, blocked: false, link: st.show.website, guid: null, podcaster: st.show.pubkey, linkedByFeed: false, hosts: st.show.hosts ?? [], claimedHosts: st.show.claimedHosts ?? [],
