@@ -24,7 +24,7 @@ enum FeedUITestDriving {
     /// finish. Does nothing once the feed is up.
     static func setUpReadOnlyIfNeeded(_ app: XCUIApplication, npub: String) {
         let steps = ["Yes, bring my notes from my relays", "Start import", "Keep it running in the background",
-                     "Bring an account", "Continue", "Next", "Not now", "Skip"]
+                     "Bring an account", "Continue", "Next", "Enter", "Not now", "Skip"]
         for _ in 0..<40 {
             if feedPicker(app).exists { return }
             let field = app.textFields.firstMatch
