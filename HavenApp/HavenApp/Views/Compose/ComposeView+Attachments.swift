@@ -9,89 +9,82 @@ import UIKit
 #endif
 
 extension ComposeView {
+    /// What loading one picked item came to.
+    enum PickedLoad {
+        case attachment(Attachment)
+        case failed(String)
+    }
+
+    /// Attaches what was picked, in the order it was picked. The loads run
+    /// side by side; each attaches only once every photo picked before it
+    /// has (ComposerPlacement.deliverInPickedOrder), so the attachment list,
+    /// the links in the text and the `imeta` tags all keep the author's order.
     func loadSelectedItems() {
-        for item in selectedItems {
+        let items = selectedItems
+        guard !items.isEmpty else { return }
+        selectedItems = []
+        let loads: [() async -> PickedLoad] = items.map { item in
             // Check ALL supported content types — .first can be a non-video type
             // even for videos (e.g. HEVC, iCloud items, combined pickers).
             let isVideo = item.supportedContentTypes.contains { $0.conforms(to: .movie) || $0.conforms(to: .video) }
             let contentType = item.supportedContentTypes.first ?? .image
-
-            if isVideo {
-                loadVideoItem(item, contentType: contentType)
-            } else {
-                loadImageItem(item, contentType: contentType)
-            }
+            return isVideo
+                ? { await self.loadVideoItem(item, contentType: contentType) }
+                : { await self.loadImageItem(item, contentType: contentType) }
         }
-        selectedItems = []
-    }
-
-    private func loadVideoItem(_ item: PhotosPickerItem, contentType: UTType) {
-        Task {
-            // Try file-based ImportedVideoFile first, fall back to Data if the system
-            // can't provide a .movie file representation (HEVC transcoding, iCloud, etc.).
-            if let video = try? await item.loadTransferable(type: ImportedVideoFile.self) {
-                let derivedType = UTType(filenameExtension: video.url.pathExtension) ?? contentType
-                let videoURL = video.url
-                let thumbnail = await self.generateVideoThumbnail(url: videoURL)
-                await MainActor.run {
-                    self.appendAttachment(Attachment(
-                        data: nil,
-                        fileURL: videoURL,
-                        type: derivedType,
-                        thumbnail: thumbnail
-                    ))
-                }
-            } else if let data = try? await item.loadTransferable(type: Data.self) {
-                // Fallback: write bytes to temp file so the upload can stream from disk.
-                let videoType = item.supportedContentTypes.first { $0.conforms(to: .movie) || $0.conforms(to: .video) } ?? contentType
-                let ext = videoType.preferredFilenameExtension ?? "mp4"
-                let dest = FileManager.default.temporaryDirectory
-                    .appendingPathComponent("haven-upload-\(UUID().uuidString)")
-                    .appendingPathExtension(ext)
-                do {
-                    try data.write(to: dest)
-                    let derivedType = UTType(filenameExtension: ext) ?? videoType
-                    let thumbnail = await self.generateVideoThumbnail(url: dest)
-                    await MainActor.run {
-                        self.appendAttachment(Attachment(
-                            data: nil,
-                            fileURL: dest,
-                            type: derivedType,
-                            thumbnail: thumbnail
-                        ))
-                    }
-                } catch {
-                    await MainActor.run {
-                        self.error = "Failed to load video: \(error.localizedDescription)"
-                    }
-                }
-            } else {
-                await MainActor.run {
-                    self.error = "Failed to load video file."
+        Task { @MainActor in
+            await ComposerPlacement.deliverInPickedOrder(loads) { result in
+                switch result {
+                case .attachment(let attachment): self.appendAttachment(attachment)
+                case .failed(let message): self.error = message
                 }
             }
         }
     }
 
-    private func loadImageItem(_ item: PhotosPickerItem, contentType: UTType) {
+    private func loadVideoItem(_ item: PhotosPickerItem, contentType: UTType) async -> PickedLoad {
+        // Try file-based ImportedVideoFile first, fall back to Data if the system
+        // can't provide a .movie file representation (HEVC transcoding, iCloud, etc.).
+        if let video = try? await item.loadTransferable(type: ImportedVideoFile.self) {
+            let derivedType = UTType(filenameExtension: video.url.pathExtension) ?? contentType
+            let thumbnail = await generateVideoThumbnail(url: video.url)
+            return .attachment(Attachment(data: nil, fileURL: video.url, type: derivedType, thumbnail: thumbnail))
+        }
+        guard let data = try? await item.loadTransferable(type: Data.self) else {
+            return .failed("Failed to load video file.")
+        }
+        // Fallback: write bytes to temp file so the upload can stream from disk.
+        let videoType = item.supportedContentTypes.first { $0.conforms(to: .movie) || $0.conforms(to: .video) } ?? contentType
+        let ext = videoType.preferredFilenameExtension ?? "mp4"
+        let dest = FileManager.default.temporaryDirectory
+            .appendingPathComponent("haven-upload-\(UUID().uuidString)")
+            .appendingPathExtension(ext)
+        do {
+            try data.write(to: dest)
+        } catch {
+            return .failed("Failed to load video: \(error.localizedDescription)")
+        }
+        let derivedType = UTType(filenameExtension: ext) ?? videoType
+        let thumbnail = await generateVideoThumbnail(url: dest)
+        return .attachment(Attachment(data: nil, fileURL: dest, type: derivedType, thumbnail: thumbnail))
+    }
+
+    private func loadImageItem(_ item: PhotosPickerItem, contentType: UTType) async -> PickedLoad {
         let quality = UploadQuality.current
-        item.loadTransferable(type: Data.self) { result in
-            switch result {
-            case .success(let data):
-                guard let data = data else { return }
-                // Off the main thread: a 48 MP photo takes a moment to shrink.
-                let photo = ImageCompressor.prepare(data, type: contentType, quality: quality)
-                DispatchQueue.main.async {
-                    self.addImage(photo)
-                }
-            case .failure(let error):
-                #if DEBUG
-                print("Failed to load media: \(error)")
-                #endif
-                DispatchQueue.main.async {
-                    self.error = "Failed to load media: \(error.localizedDescription)"
-                }
+        do {
+            guard let data = try await item.loadTransferable(type: Data.self) else {
+                return .failed("Failed to load media.")
             }
+            // Off the main thread: a 48 MP photo takes a moment to shrink.
+            let photo = await Task.detached(priority: .userInitiated) {
+                ImageCompressor.prepare(data, type: contentType, quality: quality)
+            }.value
+            return .attachment(Attachment(data: photo.data, fileURL: nil, type: photo.type, thumbnail: nil))
+        } catch {
+            #if DEBUG
+            print("Failed to load media: \(error)")
+            #endif
+            return .failed("Failed to load media: \(error.localizedDescription)")
         }
     }
 

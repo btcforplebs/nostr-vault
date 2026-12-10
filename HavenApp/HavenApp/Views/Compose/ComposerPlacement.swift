@@ -96,6 +96,19 @@ enum ComposerPlacement {
         return out
     }
 
+    /// Runs every load at once and hands each result to `deliver` in the
+    /// order the loads were given, which is the order the author picked.
+    ///
+    /// The photo picker used to append each photo as its own load finished,
+    /// so a small photo overtook a big one and a several-photo note posted in
+    /// whatever order the loads happened to land (Logen 12-10, on 106). The
+    /// loads still overlap; only the handing back waits its turn.
+    @MainActor
+    static func deliverInPickedOrder<T>(_ loads: [() async -> T], deliver: (T) -> Void) async {
+        let tasks = loads.map { load in Task { await load() } }
+        for task in tasks { deliver(await task.value) }
+    }
+
     /// Items sorted by where their link first appears in `content`, which is
     /// the order NIP-92 `imeta` tags follow. Items whose link is missing keep
     /// their relative order at the end.

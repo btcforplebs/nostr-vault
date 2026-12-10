@@ -18,6 +18,30 @@ extension FeedNoteRow {
             )
             .meshMediaNote(author: bodySource.pubkey, tags: bodySource.tags)
             .frame(maxWidth: .infinity)
+        } else if showsAllMedia {
+            // The composer's preview: the row takes no taps there, so a
+            // carousel showed only its first page (Logen 12-10). Every photo
+            // laid out at once, numbered in the order it will post.
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 4), GridItem(.flexible(), spacing: 4)], spacing: 4) {
+                ForEach(Array(urls.enumerated()), id: \.offset) { offset, url in
+                    Color.clear
+                        .aspectRatio(1, contentMode: .fit)
+                        .overlay {
+                            FeedMediaView(url: url, isThumbnail: true)
+                                .meshMediaNote(author: bodySource.pubkey, tags: bodySource.tags)
+                        }
+                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .overlay(alignment: .topLeading) {
+                            Text("\(offset + 1)")
+                                .font(.appSystem(size: 11, weight: .bold))
+                                .foregroundColor(.white)
+                                .frame(width: 20, height: 20)
+                                .background(Circle().fill(Color.black.opacity(0.7)))
+                                .padding(6)
+                        }
+                        .accessibilityLabel("Image \(offset + 1) of \(urls.count)")
+                }
+            }
         } else {
             // Multiple media — swipeable carousel. No fade on the pages: a page
             // swiped to fading in from clear showed the grey placeholder first.

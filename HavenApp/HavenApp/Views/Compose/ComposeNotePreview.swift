@@ -63,6 +63,8 @@ struct ComposeNotePreview: View {
         .background(Color.platformSecondaryGroupedBackground)
         // Inside the composer's sheet: a link must not push behind it.
         .environment(\.pushNoteID, nil)
+        // It takes no taps, so a carousel could never turn past its first photo.
+        .environment(\.feedRowShowsAllMedia, true)
         .onReceive(FeedService.shared.$parentNotesCache) { cache in
             let ids = note?.quotedEventIds ?? []
             let arrived = ids.filter { cache[$0] != nil || FeedService.shared.findNote(id: $0) != nil }
