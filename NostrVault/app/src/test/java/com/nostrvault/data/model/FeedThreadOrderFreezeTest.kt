@@ -113,4 +113,25 @@ class FeedThreadOrderFreezeTest {
         worker.join()
         org.junit.Assert.assertTrue("resort blocked behind apply", returned)
     }
+
+    // Logen 2026-12-10: Following, threaded, Replies turned off. The card
+    // seen with its reply held the reply's time as its key, so the parent
+    // stayed above newer posts until the next refresh.
+    @Test
+    fun repliesOffSortsByThePostsOwnTime() {
+        val freeze = FeedThreadOrderFreeze()
+        freeze.apply(threads(base + note("r", 400, parent = "c")))
+        freeze.resort()
+        assertEquals(listOf("c", "a", "b"), roots(freeze.apply(threads(base + note("r", 400, parent = "c")))))
+        // Replies off: the reply leaves the feed, the parent stays.
+        val after = freeze.apply(threads(base))
+        assertEquals(listOf("a", "b", "c"), roots(after))
+        assertEquals(listOf("c"), after.last().entries.map { it.id })
+    }
+
+    @Test
+    fun repliesOffBuildIsPlainChronological() {
+        // Without replies in the pool every card is its own post's time.
+        assertEquals(listOf("a", "b", "c"), roots(threads(base)))
+    }
 }

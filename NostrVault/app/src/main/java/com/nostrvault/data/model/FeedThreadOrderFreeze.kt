@@ -40,7 +40,7 @@ class FeedThreadOrderFreeze {
     fun apply(threads: List<FeedThread>): List<FeedThread> {
         val (held, startedAt) = synchronized(lock) { keys to generation }
         val ordered = order(threads, held)
-        val next = ordered.associate { it.rootId to (held[it.rootId] ?: it.latestActivity) }
+        val next = ordered.associate { it.rootId to key(it, held) }
         afterSort?.invoke()
         synchronized(lock) {
             // A resort came in while this sorted: keep its empty keys, so the
@@ -52,6 +52,19 @@ class FeedThreadOrderFreeze {
 
     companion object {
         /**
+         * The held key, but never later than the card's own activity now.
+         * A card's activity only drops when replies leave it (the Replies
+         * filter turned off, a reply muted or deleted); its old key then
+         * named a reply no longer shown, and the parent sat above newer
+         * posts. With replies off the order is the posts' own time (Logen
+         * 2026-12-10).
+         */
+        private fun key(thread: FeedThread, keys: Map<String, Date>): Date {
+            val held = keys[thread.rootId] ?: return thread.latestActivity
+            return if (held.after(thread.latestActivity)) thread.latestActivity else held
+        }
+
+        /**
          * Sorts [threads] by their frozen key from [keys], or by their own
          * latest activity when they have none. Ties keep the order given.
          */
@@ -59,7 +72,7 @@ class FeedThreadOrderFreeze {
             if (keys.isEmpty()) return threads
             return threads.withIndex()
                 .sortedWith(
-                    compareByDescending<IndexedValue<FeedThread>> { keys[it.value.rootId] ?: it.value.latestActivity }
+                    compareByDescending<IndexedValue<FeedThread>> { key(it.value, keys) }
                         .thenBy { it.index },
                 )
                 .map { it.value }
