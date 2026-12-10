@@ -81,6 +81,10 @@ class FeedServiceFollowListTest {
         }
         coEvery { nostr.lookupNewestReplaceable(3, alice, any(), any(), any()) } answers { onRelays }
         coEvery { nostr.ownListRelays(alice) } answers { own }
+        every { nostr.configStore.config } returns MutableStateFlow(HavenConfig())
+        // No own relays known: the relay list is looked up again (OwnRelayListRefresh); every relay answered, no list.
+        coEvery { nostr.lookupNewestReplaceable(10002, alice, any(), any(), any()) } returns
+            NostrService.ReplaceableLookup(null, asked = 2, answered = 2, answeredBy = setOf("wss://x", "wss://y"))
         feed = FeedService(
             appContext = mockk(relaxed = true),
             configStore = mockk<ConfigStore>(relaxed = true) {

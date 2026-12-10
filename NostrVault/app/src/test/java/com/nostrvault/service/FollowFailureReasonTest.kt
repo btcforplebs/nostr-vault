@@ -43,6 +43,7 @@ class FollowFailureReasonTest {
     private lateinit var nostr: NostrService
     private lateinit var feed: FeedService
     @Volatile private var own: List<String> = listOf("wss://one", "wss://two", "wss://three")
+    @Volatile private var relayList = NostrService.ReplaceableLookup(null, asked = 3, answered = 3, answeredBy = setOf("wss://one", "wss://two", "wss://three"))
     @Volatile private var onRelays: NostrService.ReplaceableLookup = copy(setOf("wss://one", "wss://two", "wss://three"))
 
     private fun copy(answeredBy: Set<String>) = NostrService.ReplaceableLookup(
@@ -65,6 +66,9 @@ class FollowFailureReasonTest {
         }
         coEvery { nostr.lookupNewestReplaceable(3, alice, any(), any(), any()) } answers { onRelays }
         coEvery { nostr.ownListRelays(alice) } answers { own }
+        every { nostr.configStore.config } returns MutableStateFlow(HavenConfig())
+        // The relay list looked up again when no own relays are known (OwnRelayListRefresh): every relay answered, no list.
+        coEvery { nostr.lookupNewestReplaceable(10002, alice, any(), any(), any()) } answers { relayList }
         feed = FeedService(
             appContext = mockk(relaxed = true),
             // Main is unconfined, so the observers FeedService starts run now: a relaxed mock's flow throws when collected,
@@ -97,13 +101,13 @@ class FollowFailureReasonTest {
     }
 
     /** The pill a follow (or unfollow) tap would show for this publish. */
-    private fun pill(follow: Boolean = true): String {
+    private fun pill(follow: Boolean = true, timeoutS: Long = 5): String {
         val pills = ArrayBlockingQueue<String>(1)
         feed._followedPubkeys.value = listOf(bob, alice)
         feed.publishContactList(listOf(bob, alice), ContactManager.FollowEdit(add = listOf(alice)), rollback = listOf(bob)) { why ->
             pills.add(followFailedMessage(follow, why))
         }
-        return pills.poll(5, TimeUnit.SECONDS) ?: error("no failure pill")
+        return pills.poll(timeoutS, TimeUnit.SECONDS) ?: error("no failure pill")
     }
 
     @Test fun `own relays below majority say how many answered`() {
@@ -160,8 +164,42 @@ class FollowFailureReasonTest {
         assertEquals("Couldn't follow: every relay refused it. Nothing changed. Check your relays in Settings › Relays.", pill())
     }
 
-    @Test fun `no relay list keeps its own wording`() {
+    @Test fun `a relay list confirmed missing says the account has none`() {
         own = emptyList()
-        assertEquals("Couldn't follow. ${ListMerge.NO_RELAY_LIST}", pill())
+        assertEquals(
+            "Couldn't follow: your account has no relay list yet, so your follow list has nowhere to go. Nothing changed. " +
+                "Add a relay in Settings › Relays, then try again.",
+            pill(),
+        )
+    }
+
+    @Test fun `a relay list nobody answered for is asked again, then says none answered`() {
+        own = emptyList()
+        relayList = NostrService.ReplaceableLookup(null, asked = 3, answered = 1, answeredBy = setOf("wss://one"))
+        assertEquals(
+            "Couldn't follow: none of your relays answered, so your newest follow list can't be checked. Nothing changed. " +
+                "Check your connection, then try again.",
+            pill(timeoutS = 15),
+        )
+        io.mockk.coVerify(exactly = 3) { nostr.lookupNewestReplaceable(10002, alice, any(), any(), any()) }
+        io.mockk.coVerify(exactly = 0) { nostr.lookupNewestReplaceable(3, alice, any(), any(), any()) }
+    }
+
+    @Test fun `a relay list found on the second lookup lets the follow go out`() {
+        own = emptyList()
+        var calls = 0
+        coEvery { nostr.lookupNewestReplaceable(10002, alice, any(), any(), any()) } answers {
+            if (++calls == 1) NostrService.ReplaceableLookup(null, asked = 3, answered = 0)
+            else NostrService.ReplaceableLookup(
+                NostrEvent(id = "e".repeat(64), pubkey = alice, createdAt = 50, kind = 10002,
+                    tags = listOf(listOf("r", "wss://one"), listOf("r", "wss://two"), listOf("r", "wss://three")), content = "", sig = ""),
+                asked = 3, answered = 3, answeredBy = setOf("wss://one", "wss://two", "wss://three"),
+            )
+        }
+        every { nostr.profileRepository.parseRelayListTags(any()) } returns (emptyList<String>() to listOf("wss://one", "wss://two", "wss://three"))
+        feed._followedPubkeys.value = listOf(bob, alice)
+        feed.publishContactList(listOf(bob, alice), ContactManager.FollowEdit(add = listOf(alice)), rollback = listOf(bob))
+        io.mockk.coVerify(timeout = 10_000) { nostr.signEventAsync(3, any(), any(), any(), any(), any(), any(), any()) }
+        io.mockk.coVerify { nostr.lookupNewestReplaceable(3, alice, match { "wss://one" in it }, any(), any()) }
     }
 }

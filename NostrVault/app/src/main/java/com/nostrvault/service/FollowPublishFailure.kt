@@ -6,7 +6,7 @@ package com.nostrvault.service
  * Same cases and words as iOS FollowPublishFailure (Tory, nv-apple 2026-11-27 10:19Z).
  */
 sealed interface FollowPublishFailure {
-    /** The account has no relay list (kind 10002), so it has no relays of its own to ask. */
+    /** The account has no relay list (kind 10002), checked on the relays just now ([OwnRelayListRefresh.None]). */
     data object NoRelayList : FollowPublishFailure
 
     /** Only [answered] of the account's [own] write relays answered: the newest list can't be checked. */
@@ -79,7 +79,10 @@ internal fun followFailedMessage(follow: Boolean, failure: FollowPublishFailure?
     val verb = if (follow) "follow" else "unfollow"
     return when (failure) {
         null -> "Couldn't $verb, try again"
-        FollowPublishFailure.NoRelayList -> "Couldn't $verb. ${ListMerge.NO_RELAY_LIST}"
+        // Only after a fresh lookup found no list (OwnRelayListRefresh.None): same words as iOS #3451.
+        FollowPublishFailure.NoRelayList ->
+            "Couldn't $verb: your account has no relay list yet, so your follow list has nowhere to go. Nothing " +
+                "changed. Add a relay in Settings › Relays, then try again."
         is FollowPublishFailure.OwnRelaysShort ->
             "Couldn't $verb: only ${failure.answered} of your ${failure.own} relays answered, so your newest follow " +
                 "list can't be checked. Nothing changed. Remove dead relays in Settings › Relays, then try again."

@@ -88,7 +88,11 @@ class FollowListWipeGuardTest {
         // A key made on this device has no lists anywhere: its first follow still goes out.
         assertEquals(0, ContactManager.saveBase(me, null, false, freshKey = true, known = null, unknownWhy = ListMerge.NO_RELAY_LIST)!!.tags.size)
         // The toast says why rather than "try again".
-        assertEquals("Couldn't follow. ${ListMerge.NO_RELAY_LIST}", followFailedMessage(follow = true, FollowPublishFailure.NoRelayList))
+        assertEquals(
+            "Couldn't follow: your account has no relay list yet, so your follow list has nowhere to go. Nothing changed. " +
+                "Add a relay in Settings › Relays, then try again.",
+            followFailedMessage(follow = true, FollowPublishFailure.NoRelayList),
+        )
     }
 
     @Test fun aCopyDatedAheadIsNeverTheBase() {
