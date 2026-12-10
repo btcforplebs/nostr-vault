@@ -62,15 +62,11 @@ import com.nostrvault.ui.components.GlassPill
 import com.nostrvault.ui.components.chromeFold
 import com.nostrvault.ui.navigation.Screen
 import com.nostrvault.ui.navigation.VaultSection
-import com.nostrvault.ui.theme.ErrorRed
 import com.nostrvault.ui.theme.NostrVaultIcons
 import com.nostrvault.ui.theme.PrimaryText
-import com.nostrvault.ui.theme.SuccessGreen
-import com.nostrvault.ui.theme.ZapOrange
 import com.nostrvault.ui.screens.dashboard.DashboardScreen
 import com.nostrvault.ui.screens.dashboard.DashboardViewModel
 import com.nostrvault.ui.screens.dashboard.VaultDashboardSheet
-import com.nostrvault.ui.screens.dashboard.connectionDotColor
 import com.nostrvault.ui.screens.vault.LocalOpenVaultSearch
 import com.nostrvault.ui.screens.vault.VaultSearchScreen
 
@@ -241,13 +237,12 @@ fun VaultTabScreen(
         )
     } else if (!showsMedia && showsActivity) {
         halves.SaveableStateProvider("activity") {
-            val connectionColor by viewModel.connectionColor.collectAsState()
             VaultActivityScreen(
                 activity = activity,
                 zapsOnly = com.nostrvault.ui.theme.LocalZapsOnlyMode.current,
                 // Seeing "Vault" sees every list, so it marks none of them new.
                 newModes = emptySet(),
-                dashboardColor = connectionDotColor(connectionColor),
+                dashboardColor = vaultButtonColor(),
                 onSelect = viewModel::selectMode,
                 onOpenDashboard = openDashboard,
                 onOpenLine = { line, forOtherAccount ->
@@ -265,10 +260,7 @@ fun VaultTabScreen(
         }
     } else if (showsMedia) {
         halves.SaveableStateProvider("media") {
-            // The same health colour the relay half shows, from the same connection.
-            val connectionColor by viewModel.connectionColor.collectAsState()
             val newModes by viewModel.newModes.collectAsState()
-            val statusColor = connectionDotColor(connectionColor)
             MediaGalleryScreen(
                 feedService = feedService,
                 onMediaClick = onMediaClick,
@@ -284,7 +276,7 @@ fun VaultTabScreen(
                         modifier = Modifier.tutorialAnchor(TutorialContent.VAULT_MODES),
                     )
                 },
-                dashboardColor = statusColor,
+                dashboardColor = vaultButtonColor(),
             )
         }
     } else {
@@ -313,13 +305,15 @@ fun VaultTabScreen(
     }
 }
 
-/** The relay's health as the Vault button's colour (the folded bar's tint too). */
-fun relayStatusColor(status: RelayForegroundService.RelayStatus): Color = when (status) {
-    RelayForegroundService.RelayStatus.RUNNING -> SuccessGreen
-    RelayForegroundService.RelayStatus.BOOTING,
-    RelayForegroundService.RelayStatus.IMPORTING -> ZapOrange
-    RelayForegroundService.RelayStatus.OFFLINE -> ErrorRed
-}
+/**
+ * The colour of every button that opens the Vault Dashboard (Vault tab corner,
+ * Media half, folded bar): the app accent, never a status light. The dashboard
+ * itself shows the relay's health; colouring the button by connection painted
+ * it red on a normal launch, before the built-in relay was up (Logen,
+ * 2026-12-09; Apple twin #3441).
+ */
+@Composable
+fun vaultButtonColor(): Color = com.nostrvault.ui.theme.LocalNostrVaultColors.current.primary
 
 private const val ACTIVITY_PART = "activity"
 private const val RELAY_PART = "relay"

@@ -359,12 +359,11 @@ fun NostrVaultNavHost(
 
             // Contextual condensed action (icon + tint + click), matching iOS:
             // compose, or on the Vault tab (either half) the Vault Dashboard,
-            // tinted by live relay status.
+            // in the accent (the dashboard shows relay health, not the button).
             val colors = LocalNostrVaultColors.current
-            val relayStatus by RelayForegroundService.relayStatus.collectAsState()
             val opensVaultDashboard = currentRoute == Screen.Dashboard.route
             val condensedActionIcon = if (opensVaultDashboard) NostrVaultIcons.TabVault else NostrVaultIcons.Compose
-            val condensedActionTint = if (opensVaultDashboard) relayStatusColor(relayStatus) else colors.primary
+            val condensedActionTint = colors.primary
             // A read-only sign-in can't sign a post: no compose action.
             val canSign = com.nostrvault.ui.components.rememberCanSign()
             val onCondensedAction: (() -> Unit)? = if (opensVaultDashboard) {

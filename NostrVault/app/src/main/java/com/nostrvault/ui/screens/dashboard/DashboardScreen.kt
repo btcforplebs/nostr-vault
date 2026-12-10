@@ -245,7 +245,6 @@ fun DashboardScreen(
     val isLoadingMore by viewModel.isLoadingMore.collectAsState()
     val isLoadingOlder by viewModel.isLoadingOlder.collectAsState()
     val noOlderPages by viewModel.noOlderPages.collectAsState()
-    val connectionColor by viewModel.connectionColor.collectAsState()
     val allProfiles by viewModel.profiles.collectAsState()
     // NostrService's fetches reach this list only while it shows (V-D10).
     androidx.lifecycle.compose.LifecycleResumeEffect(viewModel) {
@@ -330,8 +329,8 @@ fun DashboardScreen(
         }
     }
 
-    // The Vault button carries the relay health colour.
-    val dotColor = connectionDotColor(connectionColor)
+    // The Vault button is a way in, not a status light (the dashboard shows relay health).
+    val dotColor = com.nostrvault.ui.screens.vaultButtonColor()
 
     // Where the list is relative to its top: the chrome always shows near it.
     ScrollCondenseEffect(
@@ -586,14 +585,6 @@ fun DashboardScreen(
             }
         }
     }
-}
-
-/** The local relay connection's colour, for the Vault button. */
-internal fun connectionDotColor(connectionColor: String): androidx.compose.ui.graphics.Color = when (connectionColor) {
-    "green" -> SuccessGreen
-    "yellow", "orange" -> ZapOrange
-    "red" -> ErrorRed
-    else -> SecondaryText
 }
 
 /** The list on screen for the current view mode. */
