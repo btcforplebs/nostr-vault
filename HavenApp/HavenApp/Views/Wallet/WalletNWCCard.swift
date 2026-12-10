@@ -15,6 +15,8 @@ struct WalletNWCCard: View {
     @State private var showingScanner = false
 
     @State private var balanceSats: Int?
+    /// The link `balanceSats` was read from.
+    @State private var balanceURI = ""
     @State private var loadingBalance = false
     @State private var balanceError: String?
 
@@ -23,6 +25,8 @@ struct WalletNWCCard: View {
             if wallet.hasNWC { linked } else { connect }
         }
         .task(id: configService.config.nwcURI) {
+            // Connect just read this link's balance: don't ask twice.
+            if balanceURI == configService.config.nwcURI, balanceSats != nil { return }
             balanceSats = nil
             balanceError = nil
             if wallet.hasNWC { await fetchBalance() }
@@ -132,8 +136,9 @@ struct WalletNWCCard: View {
                 // Kept only once the wallet answers: a link that can't pay is
                 // worse than none (bolts would show and every zap would fail).
                 let msat = try await NWCService.getBalance(uri: uri)
-                wallet.connectNWC(uri)
                 balanceSats = msat / 1000
+                balanceURI = uri
+                wallet.connectNWC(uri)
                 input = ""
             } catch let error as NSError where error.domain == "NWC" {
                 // The wallet answered, with an error (a pay-only link that
@@ -248,6 +253,7 @@ struct WalletNWCCard: View {
         balanceError = nil
         do {
             balanceSats = try await NWCService.getBalance() / 1000
+            balanceURI = configService.config.nwcURI
         } catch {
             balanceError = error.localizedDescription
         }

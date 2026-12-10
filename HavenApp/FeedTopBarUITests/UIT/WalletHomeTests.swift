@@ -51,6 +51,12 @@ final class WalletHomeTests: XCTestCase {
         // 4. Default amount: a preset is saved.
         app.buttons["500 sats"].firstMatch.tap(); sleep(1)
         XCTAssertTrue(app.staticTexts["500 sats"].exists)
+        // A 17-digit "Other" (Tron #3487) is refused, not a crash.
+        let other = app.textFields["Other amount in sats"].firstMatch
+        other.tap(); other.typeText("99999999999999999")
+        app.staticTexts["ZAPS"].firstMatch.tap(); sleep(1)
+        XCTAssertEqual(app.state, .runningForeground, "the app should still be running")
+        XCTAssertTrue(app.staticTexts["500 sats"].exists, "an over-cap amount is not saved")
         shot("4-amount-500")
 
         // 5. One tap deeper: connection + backup.

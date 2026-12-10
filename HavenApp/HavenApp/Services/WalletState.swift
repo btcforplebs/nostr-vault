@@ -84,6 +84,12 @@ final class WalletState: ObservableObject {
         if let fix = WalletRules.choiceToSave(hasNWC: nwc, hasCashu: cashu, stored: stored), !account.isEmpty {
             PayZapsWith.set(fix, accountHex: account, defaults: defaults)
         }
+        // Someone who already had a wallet before the auto-on existed (and
+        // may have left zap buttons off on purpose): their first wallet is
+        // behind them, so a reconnect must never flip the switch on.
+        if WalletRules.marksAutoOnDone(hasWallet: nwc || cashu, autoOnDone: defaults.bool(forKey: Self.autoOnDoneKey)) {
+            defaults.set(true, forKey: Self.autoOnDoneKey)
+        }
         let switchOn = WalletRules.zapButtonsOn(storedText: defaults.string(forKey: PostButtons.storageKey) ?? "")
         let zap = Self.canZap(hasNWC: nwc, hasCashu: cashu, zapButtonsOn: switchOn,
                               canSign: ConfigService.shared.activeAccountCanSign)

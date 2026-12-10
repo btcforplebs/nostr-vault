@@ -93,13 +93,18 @@ struct WalletZapsCard: View {
     }
 
     private func commitCustom() {
-        guard let sats = Int(customSats.filter(\.isNumber)), sats > 0 else { return }
+        guard let sats = WalletRules.zapSats(fromText: customSats) else {
+            // Nothing saved: show the amount that is actually set.
+            if !customSats.isEmpty { customSats = WalletRules.zapPresets.contains(amountSats) ? "" : String(amountSats) }
+            return
+        }
         setAmount(sats)
     }
 
     /// Saved now: on the Profile path no Settings debounce saves it later.
     private func setAmount(_ sats: Int) {
-        guard sats * 1000 != configService.config.defaultZapAmount else { return }
+        guard (1...WalletRules.maxZapSats).contains(sats),
+              sats * 1000 != configService.config.defaultZapAmount else { return }
         configService.config.defaultZapAmount = sats * 1000
         configService.save()
     }

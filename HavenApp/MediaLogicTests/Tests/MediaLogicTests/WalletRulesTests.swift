@@ -71,7 +71,31 @@ final class WalletRulesTests: XCTestCase {
         XCTAssertTrue(WalletRules.zapButtonsOnWithFirstWallet, "§4 Q1 suggested answer: on, Apple included")
     }
 
+    /// Tron #3487 should-fix: an upgrader with a link and zap buttons off
+    /// must not get them switched on by a disconnect + reconnect.
+    func testAnUpgraderWithAWalletNeverGetsTheAutoOn() {
+        XCTAssertTrue(WalletRules.marksAutoOnDone(hasWallet: true, autoOnDone: false))
+        XCTAssertFalse(WalletRules.marksAutoOnDone(hasWallet: false, autoOnDone: false), "a new user keeps the auto-on")
+        XCTAssertFalse(WalletRules.marksAutoOnDone(hasWallet: true, autoOnDone: true))
+        // After the mark, Disconnect then Connect: no auto-on.
+        XCTAssertFalse(WalletRules.turnsZapButtonsOn(hadWallet: false, autoOnDone: true, enabled: true))
+    }
+
     // MARK: amounts
+
+    /// Tron #3487 must-fix: 17 digits overflowed `sats * 1000` and crashed.
+    func testOtherAmountIsCappedAndNeverOverflows() {
+        XCTAssertEqual(WalletRules.zapSats(fromText: "250"), 250)
+        XCTAssertEqual(WalletRules.zapSats(fromText: " 2,100 "), 2_100)
+        XCTAssertEqual(WalletRules.zapSats(fromText: "1000000"), WalletRules.maxZapSats)
+        XCTAssertNil(WalletRules.zapSats(fromText: "1000001"))
+        XCTAssertNil(WalletRules.zapSats(fromText: "99999999999999999"))
+        XCTAssertNil(WalletRules.zapSats(fromText: String(repeating: "9", count: 40)))
+        XCTAssertNil(WalletRules.zapSats(fromText: "0"))
+        XCTAssertNil(WalletRules.zapSats(fromText: ""))
+        XCTAssertNil(WalletRules.zapSats(fromText: "abc"))
+        XCTAssertNil(WalletRules.zapSats(fromText: "١٢٣"), "non-ASCII digits are not read")
+    }
 
     func testNewUsersGet21SatsAndSavedValuesStay() throws {
         XCTAssertEqual(HavenConfig().defaultZapAmount, 21_000)

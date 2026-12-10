@@ -8,6 +8,19 @@ enum WalletRules {
     /// suggested answer §4 Q1, Apple included). The one spot to flip.
     static let zapButtonsOnWithFirstWallet = true
 
+    /// The largest one-tap zap the Wallet screen saves, in sats: a typo can't
+    /// become a huge one-tap spend, and `sats * 1000` can't overflow.
+    static let maxZapSats = 1_000_000
+
+    /// A typed "Other" amount in sats, or nil when it is empty, zero or over
+    /// `maxZapSats` (17 digits used to overflow the msats multiply and crash).
+    static func zapSats(fromText text: String) -> Int? {
+        let digits = text.filter(\.isASCII).filter(\.isNumber)
+        guard !digits.isEmpty, digits.count <= String(maxZapSats).count,
+              let sats = Int(digits), (1...maxZapSats).contains(sats) else { return nil }
+        return sats
+    }
+
     /// One-tap zap presets on the Wallet screen, in sats.
     static let zapPresets = [21, 100, 500, 1_000]
 
@@ -56,6 +69,13 @@ enum WalletRules {
     static func turnsZapButtonsOn(hadWallet: Bool, autoOnDone: Bool,
                                   enabled: Bool = zapButtonsOnWithFirstWallet) -> Bool {
         enabled && !hadWallet && !autoOnDone
+    }
+
+    /// Whether to mark the auto-on as used without firing it: a wallet is
+    /// already there (someone who upgraded with a link and zap buttons left
+    /// off), so a later reconnect isn't their "first wallet".
+    static func marksAutoOnDone(hasWallet: Bool, autoOnDone: Bool) -> Bool {
+        hasWallet && !autoOnDone
     }
 
     /// The relay host an NWC link names, for the wallet card's title.
