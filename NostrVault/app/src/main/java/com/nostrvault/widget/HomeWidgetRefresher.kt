@@ -15,7 +15,9 @@ import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -62,8 +64,12 @@ class HomeWidgetRefresher @Inject constructor(
      * the previous account's list; so does the follow list arriving, which
      * at launch lands after the first pass. A pass that got no answer (the
      * vault still starting, no network) is tried again after [RETRY_MS].
+     *
+     * Runs on IO, never main: the activity starts it on every return to the
+     * app, and its first step reads and parses the snapshot file under the
+     * lock the relay service's [WidgetPublisher] holds while it writes.
      */
-    suspend fun runWhileOpen() {
+    suspend fun runWhileOpen() = withContext(Dispatchers.IO) {
         combine(configStore.activeAccountHexPubkey, feedService.followListIsKnown) { me, known -> me to known }
             .distinctUntilChanged()
             .collectLatest { (me, _) ->
@@ -257,7 +263,8 @@ class HomeWidgetRefresher @Inject constructor(
             (tag as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
         }
 
-    private suspend fun write(transform: (VaultSnapshot) -> VaultSnapshot) {
+    /** File I/O, so on IO whichever thread asked. */
+    private suspend fun write(transform: (VaultSnapshot) -> VaultSnapshot) = withContext(Dispatchers.IO) {
         val changed = WidgetSnapshotStore.update(context, transform)
         if (changed) WidgetPublisher.redraw(context)
     }

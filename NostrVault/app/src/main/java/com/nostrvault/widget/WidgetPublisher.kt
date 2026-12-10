@@ -141,7 +141,10 @@ class WidgetPublisher @Inject constructor(
                 open = mode == FeedMode.FOLLOWING,
             )
         }
-        scope.launch {
+        // On IO through to the write: [scope] is the activity's, and the
+        // collect below reads, encodes and writes the snapshot file after
+        // every settled feed change, a return to the app included.
+        scope.launch(Dispatchers.IO) {
             combine(
                 feedService.notes,
                 dmService.totalUnreadCountFlow,
