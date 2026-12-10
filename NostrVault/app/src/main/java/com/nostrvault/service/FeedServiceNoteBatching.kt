@@ -76,6 +76,17 @@ import com.nostrvault.service.FeedService.Companion.MAX_SEEN_IDS
                         handleFeedEOSE(subId, relayUrl)
                     }
                 }
+                "CLOSED" -> {
+                    // A follow's own relay that refuses the feed (relay.eu.whitenoise.chat:
+                    // "kind not allowed: 1") reaches nobody: the plan asks elsewhere.
+                    // Not a sign-in request: the socket answers those and asks again.
+                    val reason = (parsed.getOrNull(2) as? JsonPrimitive)?.contentOrNull ?: ""
+                    if (subId == primaryFeedSubId() && relayUrl in outboxPlan &&
+                        !reason.startsWith("auth-required") && downRelayUrls.add(relayUrl)
+                    ) {
+                        scope.launch { reconcileOutboxRelays() }
+                    }
+                }
                 else -> {}
             }
         } catch (e: Exception) {

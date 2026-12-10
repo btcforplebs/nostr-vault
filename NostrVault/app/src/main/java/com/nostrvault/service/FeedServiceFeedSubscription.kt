@@ -204,6 +204,9 @@ import com.nostrvault.service.FeedService.Companion.STAGGER_RELAY_MS
         val epoch = feedEpoch
         val messagesJob = scope.launch(processingDispatcher) {
             client.messages.collect { msg ->
+                // In order, before the hand-off: a page's EOSE must not be
+                // counted ahead of its last notes.
+                observeScrollBackMessage(msg, relayUrl)
                 launch(processingDispatcher) {
                     processAccumulatorMessage(msg, relayUrl, epoch)
                 }
@@ -290,7 +293,7 @@ import com.nostrvault.service.FeedService.Companion.STAGGER_RELAY_MS
         for ((relayUrl, client) in feedClients) {
             if (client.connectionState.value == WebSocketClient.ConnectionState.CONNECTED) {
                 // A changed follow set: the new follows' older notes are wanted too.
-                sendPrimaryFeedSubscription(relayUrl, "feed-$label", resume = false)
+                sendPrimaryFeedSubscription(relayUrl, "feed-$label", resume = false, fill = false)
             }
         }
     }
@@ -319,7 +322,8 @@ import com.nostrvault.service.FeedService.Companion.STAGGER_RELAY_MS
         when (_feedMode.value) {
             FeedMode.FOLLOWING -> {
                 // Send the full follow list (iOS does not cap); capping at
-                // 500 silently hid notes from any follows beyond that.
+                // 500 silently hid notes from any follows beyond that. The
+                // sender splits it into filters of 100 (FeedAuthorChunks).
                 val authors = followAuthors(relayUrl)
                 if (authors.isNotEmpty()) {
                     sb.append(",\"authors\":[${authors.joinToString(",") { "\"$it\"" }}]")
@@ -371,12 +375,16 @@ import com.nostrvault.service.FeedService.Companion.STAGGER_RELAY_MS
      * a changed author set needs the new authors' older notes too.
      * [withDeletes] false leaves the owner's deletion REQ alone: a re-send
      * that only changes the authors has nothing new to ask it.
+     * [fill] false skips paging the slices this relay cut (FeedServiceScrollBack.kt):
+     * a follow-set change re-sends to every relay, and paging the whole week
+     * again on each follow would refetch everything the feed already holds.
      */
     internal fun FeedService.sendPrimaryFeedSubscription(
         relayUrl: String,
         subId: String,
         resume: Boolean = true,
         withDeletes: Boolean = true,
+        fill: Boolean = true,
     ) {
         // Reels, Live, Marketplace, Music and Hashtags run their own queries.
         // The feed connections stay up for mentions, but the note timeline
@@ -401,31 +409,28 @@ import com.nostrvault.service.FeedService.Companion.STAGGER_RELAY_MS
         // A relay that did not answer that round (new, or failed to connect) asks wide.
         val resumeSince = if (resume && relayUrl in roundResumeRelays) roundSinceSec else null
 
-        val filter = buildString {
-            append("{\"kinds\":[${primaryFeedKinds()}]")
-            if (!appendPrimaryScope(this, relayUrl)) return
-
-            if (resumeSince != null) {
-                append(",\"since\":$resumeSince,\"limit\":500}")
-                return@buildString
-            }
-            // Since timestamp. The note list outlives a mode switch, so Polls
-            // counts only polls: another mode's notes would cut older polls off.
+        // Where this REQ starts: the resume point, else the oldest note on
+        // screen, else a week back. The note list outlives a mode switch, so
+        // Polls counts only polls: another mode's notes would cut older polls off.
+        // Polls are rare next to notes: a week of them from the people you
+        // follow is often none, so Polls with no polls asks for the newest however old.
+        val sinceSec: Long? = resumeSince ?: run {
             val oldest = if (_feedMode.value == FeedMode.POLLS) {
                 _notes.value.lastOrNull { it.kind == NIP88Poll.KIND }?.createdAt
             } else {
                 _notes.value.lastOrNull()?.createdAt
             }
-            if (oldest != null) {
-                append(",\"since\":${oldest.time / 1000}")
-            } else if (_feedMode.value == FeedMode.POLLS) {
-                // Polls are rare next to notes: a week of them from the people
-                // you follow is often none, so ask for the newest however old.
-            } else {
-                val sevenDaysAgo = System.currentTimeMillis() / 1000 - (7 * 24 * 60 * 60)
-                append(",\"since\":$sevenDaysAgo")
+            when {
+                oldest != null -> oldest.time / 1000
+                _feedMode.value == FeedMode.POLLS -> null
+                else -> System.currentTimeMillis() / 1000 - (7 * 24 * 60 * 60)
             }
-            append(",\"limit\":500}")
+        }
+        val filter = buildString {
+            append("{\"kinds\":[${primaryFeedKinds()}]")
+            if (!appendPrimaryScope(this, relayUrl)) return
+            if (sinceSec != null) append(",\"since\":$sinceSec")
+            append(",\"limit\":${FeedScrollBack.PAGE_LIMIT}}")
         }
 
         // Global under the Web of Trust asks twice, once naming trusted authors
@@ -441,7 +446,10 @@ import com.nostrvault.service.FeedService.Companion.STAGGER_RELAY_MS
             globalTrustScopedFilters(primaryFeedKinds(), filter, trust, resumeSince ?: trustedSince(trust))
         } else {
             listOfNotNull(filter, distantPostsFilter(filter, relayUrl))
-        }
+        }.let(FeedAuthorChunks::splitAll)
+        // Each slice of the follow list on this relay keeps its own
+        // scroll-back point; a slice the relay cut is paged down to sinceSec.
+        startPrimaryScrollBack(relayUrl, subId, filters, sinceSec.takeIf { fill })
 
         if (BuildConfig.DEBUG) Log.d(TAG, "sendPrimaryFeedSubscription: $relayUrl subId=$subId followedPubkeys=${_followedPubkeys.value.size}")
         client.send("[\"REQ\",\"$subId\",${filters.joinToString(",")}]")

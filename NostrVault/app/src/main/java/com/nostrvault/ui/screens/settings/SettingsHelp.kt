@@ -68,6 +68,12 @@ enum class SettingsHelp(val key: String, val title: String, val text: String) {
         "Auto-Load",
         "Adds new posts to your feed as they arrive, instead of waiting for you to tap.",
     ),
+    FEED_PUBLIC_FALLBACK(
+        "feed.publicFallback",
+        "Public relays",
+        "Some people you follow have no relay list, so the app can't tell where they post. " +
+            "When this is on, Following also looks for their notes on Primal, Snort and btcforplebs.",
+    ),
     POST_SEND_DELAY(
         "post.sendDelay",
         "Send Delay",

@@ -9,7 +9,7 @@ import org.junit.Test
 /** Mirrors iOS FeedOutboxPlanTests (#227). */
 class FeedOutboxPlanTest {
     private val feed = listOf("wss://relay.primal.net", "wss://nostr-pub.wellorder.net")
-    /** The fallback mechanism, tested with a relay of the test's own: the app passes none (Logen 2026-11-08). */
+    /** The fallback mechanism, tested with a relay of the test's own: the app passes the public three only when the user turned them on. */
     private val fallback = "wss://fallback.example"
 
     /** No hidden relay: a follow with no list is reached only through the owner's own relays. */
@@ -31,7 +31,7 @@ class FeedOutboxPlanTest {
         val plan = FeedOutboxPlan.plan(
             follows = listOf("a", "b", "c"),
             writeRelays = mapOf("a" to listOf("wss://nostr-pub.wellorder.net/"), "b" to listOf("wss://relay.damus.io"), "c" to emptyList()),
-            feedRelays = feed, fallbackRelay = fallback,
+            feedRelays = feed, fallbackRelays = listOf(fallback),
         )
         assertEquals(mapOf("wss://relay.damus.io" to listOf("b"), fallback to listOf("c")), plan)
     }
@@ -48,31 +48,53 @@ class FeedOutboxPlanTest {
     }
 
     /**
-     * The relay reaching the most uncovered follows is picked first, and a
-     * follow already reached is not asked again on a later pick.
+     * The relay reaching the most follows still short of their two relays is
+     * picked first, and no follow is asked on more than two.
      */
     @Test
-    fun `greedy cover picks the widest relay and asks each follow once`() {
+    fun `greedy cover picks the widest relay and asks each follow at most twice`() {
         val plan = FeedOutboxPlan.plan(
             follows = listOf("a", "b", "c", "d"),
             writeRelays = mapOf(
                 "a" to listOf("wss://relay.damus.io", "wss://x.example"),
                 "b" to listOf("wss://relay.damus.io"),
-                "c" to listOf("wss://relay.damus.io", "wss://y.example"),
+                "c" to listOf("wss://relay.damus.io", "wss://y.example", "wss://z.example"),
                 "d" to listOf("wss://y.example"),
             ),
             feedRelays = feed,
         )
+        assertEquals(listOf("wss://relay.damus.io", "wss://y.example", "wss://x.example"), plan.keys.toList())
         assertEquals(listOf("a", "b", "c"), plan["wss://relay.damus.io"])
-        assertEquals(listOf("d"), plan["wss://y.example"])
-        assertNull(plan["wss://x.example"])
-        val asked = plan.values.flatten()
-        assertEquals("a follow is asked on one extra relay only", asked.toSet().size, asked.size)
+        assertEquals(listOf("c", "d"), plan["wss://y.example"])
+        assertEquals(listOf("a"), plan["wss://x.example"])
+        assertNull("c already has two", plan["wss://z.example"])
+        val asked = plan.values.flatten().groupingBy { it }.eachCount()
+        assertTrue(asked.values.all { it <= FeedOutboxPlan.RELAYS_PER_FOLLOW })
+    }
+
+    /** A feed relay the follow writes to is one of their two: only one more is asked. */
+    @Test
+    fun `a feed relay counts as one of the two`() {
+        val lists = mapOf(
+            "a" to listOf("wss://relay.primal.net", "wss://x.example", "wss://y.example"),
+            "b" to listOf("wss://relay.primal.net", "wss://nostr-pub.wellorder.net", "wss://x.example"),
+        )
+        val plan = FeedOutboxPlan.plan(follows = listOf("a", "b"), writeRelays = lists, feedRelays = feed)
+        assertEquals(mapOf("wss://x.example" to listOf("a")), plan)
+    }
+
+    /** The old rule, one relay each, is still there for a caller that wants it. */
+    @Test
+    fun `one relay per follow when asked for`() {
+        val lists = mapOf("a" to listOf("wss://x.example", "wss://y.example"))
+        val plan = FeedOutboxPlan.plan(follows = listOf("a"), writeRelays = lists, feedRelays = feed, perFollow = 1)
+        assertEquals(mapOf("wss://x.example" to listOf("a")), plan)
     }
 
     @Test
     fun `extra relays are capped`() {
-        val lists = (0 until 20).associate { "p$it" to listOf("wss://r$it.example") }
+        assertEquals(20, FeedOutboxPlan.MAX_EXTRA_RELAYS)
+        val lists = (0 until 30).associate { "p$it" to listOf("wss://r$it.example") }
         val plan = FeedOutboxPlan.plan(follows = lists.keys, writeRelays = lists, feedRelays = feed)
         assertEquals(FeedOutboxPlan.MAX_EXTRA_RELAYS, plan.size)
     }
@@ -86,7 +108,7 @@ class FeedOutboxPlanTest {
                 "wss://192.168.1.4", "wss://localhost", "wss://box.local",
             ),
         )
-        val plan = FeedOutboxPlan.plan(follows = listOf("a"), writeRelays = lists, feedRelays = feed, fallbackRelay = fallback)
+        val plan = FeedOutboxPlan.plan(follows = listOf("a"), writeRelays = lists, feedRelays = feed, fallbackRelays = listOf(fallback))
         assertEquals("no usable relay = no list", mapOf(fallback to listOf("a")), plan)
     }
 
@@ -98,15 +120,15 @@ class FeedOutboxPlanTest {
     @Test
     fun `a down feed relay reaches nobody`() {
         val lists = mapOf("a" to listOf("wss://nostr-pub.wellorder.net", "wss://relay.damus.io"))
-        assertTrue(FeedOutboxPlan.plan(follows = listOf("a"), writeRelays = lists, feedRelays = feed).isEmpty())
+        assertTrue(FeedOutboxPlan.plan(follows = listOf("a"), writeRelays = lists, feedRelays = feed, perFollow = 1).isEmpty())
         val plan = FeedOutboxPlan.plan(
             follows = listOf("a"), writeRelays = lists, feedRelays = feed,
-            unreachableRelays = listOf("wss://nostr-pub.wellorder.net/"),
+            unreachableRelays = listOf("wss://nostr-pub.wellorder.net/"), perFollow = 1,
         )
         assertEquals(mapOf("wss://relay.damus.io" to listOf("a")), plan)
         val onlyDown = FeedOutboxPlan.plan(
             follows = listOf("b"), writeRelays = mapOf("b" to listOf("wss://relay.damus.io")),
-            feedRelays = feed, unreachableRelays = listOf("wss://relay.damus.io"), fallbackRelay = fallback,
+            feedRelays = feed, unreachableRelays = listOf("wss://relay.damus.io"), fallbackRelays = listOf(fallback),
         )
         assertEquals("never pick a down relay", mapOf(fallback to listOf("b")), onlyDown)
     }
@@ -120,25 +142,48 @@ class FeedOutboxPlanTest {
         val plan = FeedOutboxPlan.plan(
             follows = listOf("a", "b", "c"),
             writeRelays = mapOf("b" to listOf(fallback, "wss://relay.damus.io"), "c" to listOf("wss://relay.damus.io")),
-            feedRelays = feed, fallbackRelay = fallback,
+            feedRelays = feed, fallbackRelays = listOf(fallback),
         )
         assertEquals(listOf("a", "b"), plan[fallback])
-        assertEquals(listOf("c"), plan["wss://relay.damus.io"])
+        assertEquals("b has one more to go, c two", listOf("b", "c"), plan["wss://relay.damus.io"])
         assertTrue(
             "a fallback already among the feed relays costs nothing",
-            FeedOutboxPlan.plan(follows = listOf("a"), writeRelays = emptyMap(), feedRelays = feed + fallback, fallbackRelay = fallback).isEmpty(),
+            FeedOutboxPlan.plan(follows = listOf("a"), writeRelays = emptyMap(), feedRelays = feed + fallback, fallbackRelays = listOf(fallback)).isEmpty(),
         )
         assertTrue(
-            FeedOutboxPlan.plan(follows = listOf("a"), writeRelays = emptyMap(), feedRelays = feed, fallbackRelay = null).isEmpty(),
+            FeedOutboxPlan.plan(follows = listOf("a"), writeRelays = emptyMap(), feedRelays = feed, fallbackRelays = emptyList()).isEmpty(),
         )
     }
 
     @Test
     fun `the fallback counts toward the cap`() {
-        val lists = (0 until 20).associate { "p$it" to listOf("wss://r$it.example") }
-        val plan = FeedOutboxPlan.plan(follows = lists.keys + "unlisted", writeRelays = lists, feedRelays = feed, fallbackRelay = fallback)
+        val lists = (0 until 30).associate { "p$it" to listOf("wss://r$it.example") }
+        val plan = FeedOutboxPlan.plan(follows = lists.keys + "unlisted", writeRelays = lists, feedRelays = feed, fallbackRelays = listOf(fallback))
         assertEquals(FeedOutboxPlan.MAX_EXTRA_RELAYS, plan.size)
         assertEquals(listOf("unlisted"), plan[fallback])
+    }
+
+    /** The public three, each asked for the follows with no list, skipping one the feed already asks. */
+    @Test
+    fun `public fallbacks each take the unlisted follows`() {
+        val plan = FeedOutboxPlan.plan(
+            follows = listOf("a", "b"), writeRelays = mapOf("b" to listOf("wss://x.example")),
+            feedRelays = feed, fallbackRelays = FeedOutboxPlan.PUBLIC_FALLBACK_RELAYS,
+        )
+        assertEquals(
+            mapOf(
+                "wss://relay.snort.social" to listOf("a"),
+                "wss://relay.btcforplebs.com" to listOf("a"),
+                "wss://x.example" to listOf("b"),
+            ),
+            plan,
+        )
+    }
+
+    @Test
+    fun `unlisted means no usable write relay`() {
+        val lists = mapOf("b" to listOf("wss://x.example"), "c" to listOf("ws://plain.example"), "d" to emptyList())
+        assertEquals(listOf("a", "c", "d"), FeedOutboxPlan.unlisted(listOf("a", "b", "c", "d"), lists))
     }
 
     /** Same inputs, same relays: map order must not change the pick. */
@@ -160,6 +205,7 @@ class FeedOutboxPlanTest {
         assertNotEquals(a, a.copy(writeRelays = mapOf("p1" to listOf("wss://b"))))
         assertNotEquals(a, a.copy(feedRelays = feed.take(1)))
         assertNotEquals(a, a.copy(unreachableRelays = setOf("wss://a")))
+        assertNotEquals(a, a.copy(fallbackRelays = FeedOutboxPlan.PUBLIC_FALLBACK_RELAYS))
     }
 
     @Test
