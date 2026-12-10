@@ -18,6 +18,7 @@ import { dmSendPlan, sendDmBatch } from "../net/dm-multi-send.js"
 import { GroupAttachButton, GroupAttachTray, GroupVaultPicker, clipboardPhotos, useGroupTray } from "../components/GroupAttach.jsx"
 import { GroupReactorsSheet, useReactorTaps } from "../components/GroupReactorsSheet.jsx"
 import { markRead } from "../net/dm-read.js"
+import { dismissNip04Banner, nip04BannerDismissed } from "../net/nip04-banner.js"
 import { lockedFileServers, mediaServers, uploadPhoto } from "../net/upload.js"
 import { useMessages, SignerTrouble, AuthTrouble, OpenMore } from "./MessagesScreen.jsx"
 import { useChatScroll } from "../components/chat-scroll.js"
@@ -59,6 +60,9 @@ export function ConversationScreen({ ctx, peer }) {
   // A link may start the box with a message (DMThreadView initialMessage): typed in, never sent until Send.
   const [text, setText] = useState(() => dmPrefill().text)
   const [status, setStatus] = useState("")
+  // The NIP-04 banner's ✕, tapped once in this browser: hidden in every conversation (net/nip04-banner.js).
+  const [legacyClosed, setLegacyClosed] = useState(nip04BannerDismissed)
+  const closeLegacy = () => { dismissNip04Banner(); setLegacyClosed(true) }
   // Photos, videos and Vault items for the next send, in pick order (GroupAttach.jsx useGroupTray), emptied on a new peer.
   const tray = useGroupTray(peer, setStatus)
   const preparing = tray.reading // a photo being redrawn: Send waits for it
@@ -147,7 +151,10 @@ export function ConversationScreen({ ctx, peer }) {
       <SignerTrouble trouble={trouble} retry={retry} />
       <AuthTrouble refresh={refresh} />
       <OpenMore ctx={ctx} more={more} />
-      {hasLegacy(rows) && <div class="status-line" role="note">Some messages use NIP-04 (legacy encryption). New messages default to NIP-17.</div>}
+      {hasLegacy(rows) && !legacyClosed && <div class="status-line dm-legacy-note" role="note">
+        <span>Some messages use NIP-04 (legacy encryption). New messages default to NIP-17.</span>
+        <button type="button" class="dm-legacy-close" aria-label="Dismiss" onClick={closeLegacy}>✕</button>
+      </div>}
       {isBlocked && <div class="status-line">{room ? "You blocked everyone else here, so their messages are hidden and you can't message them." : "You blocked this person, so their messages are hidden here and you can't message them."}</div>}
       <div class="dm-thread" ref={thread}>
         {!rows.length && !note && (loaded ? <p class="empty">Start a conversation</p> : <BubbleSkeletons />)}

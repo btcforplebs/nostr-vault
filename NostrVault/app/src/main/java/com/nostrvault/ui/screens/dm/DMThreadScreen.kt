@@ -91,6 +91,7 @@ class DMThreadViewModel @Inject constructor(
     private val blossomService: BlossomService,
     private val notificationManager: com.nostrvault.ui.notification.NotificationManager,
     private val vaultMedia: com.nostrvault.ui.screens.BlossomPickerMedia,
+    private val nip04Banner: com.nostrvault.data.local.Nip04BannerStore,
 ) : ViewModel() {
 
     val counterpartyPubkey: String = savedStateHandle["pubkey"] ?: ""
@@ -172,6 +173,11 @@ class DMThreadViewModel @Inject constructor(
     val hasNIP04Messages: StateFlow<Boolean> = messages
         .map { msgs -> msgs.any { it.isNIP04 } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    /** The NIP-04 banner's ✕ was tapped once on this phone: hidden in every conversation (Nip04BannerStore). */
+    val nip04BannerDismissed: StateFlow<Boolean> = nip04Banner.dismissed
+
+    fun dismissNip04Banner() = nip04Banner.dismiss()
 
     /** Selected send protocol. false = NIP-17 (default, encrypted), true = NIP-04 (legacy). */
     private val _useNIP04 = MutableStateFlow(false)
@@ -408,6 +414,7 @@ fun DMThreadScreen(
     val isSending by viewModel.isSending.collectAsState()
     val useNIP04 by viewModel.useNIP04.collectAsState()
     val hasNIP04Messages by viewModel.hasNIP04Messages.collectAsState()
+    val nip04BannerDismissed by viewModel.nip04BannerDismissed.collectAsState()
     val attachments by viewModel.attachments.collectAsState()
     val sendStage by viewModel.sendStage.collectAsState()
     val sendError by viewModel.sendError.collectAsState()
@@ -558,8 +565,8 @@ fun DMThreadScreen(
                 .fillMaxSize()
                 .padding(padding),
         ) {
-            if (hasNIP04Messages) {
-                NIP04WarningBanner()
+            if (hasNIP04Messages && !nip04BannerDismissed) {
+                NIP04WarningBanner(onDismiss = viewModel::dismissNip04Banner)
             }
 
             if (messages.isEmpty()) {
@@ -618,7 +625,7 @@ fun DMThreadScreen(
 }
 
 @Composable
-private fun NIP04WarningBanner() {
+private fun NIP04WarningBanner(onDismiss: () -> Unit) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -638,7 +645,17 @@ private fun NIP04WarningBanner() {
             color = ZapOrange.copy(alpha = 0.9f),
             fontSize = 11.sp,
             fontWeight = FontWeight.Medium,
+            modifier = Modifier.weight(1f),
         )
+        // Closed once, hidden on this phone for every conversation (Nip04BannerStore).
+        IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
+            Icon(
+                imageVector = NostrVaultIcons.Dismiss,
+                contentDescription = "Dismiss",
+                tint = ZapOrange.copy(alpha = 0.9f),
+                modifier = Modifier.size(14.dp),
+            )
+        }
     }
 }
 

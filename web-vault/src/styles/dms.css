@@ -151,3 +151,8 @@
   .dm-bubble.can-swipe, .swipe-reply-arrow { transition: none; }
   .dm-bubble.reply-flash { animation: none; outline: 3px solid var(--accent-line, var(--accent)); }
 }
+/* The NIP-04 banner and its ✕ (net/nip04-banner.js): closed once, hidden on this device. */
+.dm-legacy-note { display: flex; align-items: center; gap: 8px; }
+.dm-legacy-note > span { flex: 1; min-width: 0; }
+.dm-legacy-close { flex: none; display: grid; place-items: center; width: 28px; height: 28px; min-height: 0; padding: 0; border: 0;
+  border-radius: 50%; background: none; color: var(--text-3); font: 13px/1 var(--font); cursor: pointer; }

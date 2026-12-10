@@ -1371,6 +1371,7 @@
 		68B9084DB6D148FEFCE2C608 /* ConfigService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1810634848EE1957C7E49DAF /* ConfigService.swift */; };
 		68C1B359EF5E39939FEC8BCA /* ClassicVineDetails.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E91E37A03BC586DCF2F35E3 /* ClassicVineDetails.swift */; };
 		68C806A958DF4C6F87BCE4DD /* ProfileMusicShelf.swift in Sources */ = {isa = PBXBuildFile; fileRef = 78DCE33678D881C375D53B4B /* ProfileMusicShelf.swift */; };
+		68CAF13CC7DB3CAD46FB68D9 /* NIP04Banner.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEABB1C1B16E4F21ADD3D796 /* NIP04Banner.swift */; };
 		68F066E28C0FC9F155C83D1A /* NVOnThisDaySnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = B49E31E5B1EE6704092B3348 /* NVOnThisDaySnapshot.swift */; };
 		68F3BD9BD7C48F4E67F8BA65 /* GroupMuteMenuItems.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6304A8197A87E19CC3BA62DF /* GroupMuteMenuItems.swift */; };
 		68F697D47223F3BB082DC65B /* MediaTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3479233DA13D1E79374B68FD /* MediaTabView.swift */; };
@@ -2914,6 +2915,7 @@
 		DFABCE1B4E353FFA66402575 /* NVShareAction+Display.swift in Sources */ = {isa = PBXBuildFile; fileRef = 11DACF33881364138C48F3B4 /* NVShareAction+Display.swift */; };
 		DFAD311ED2D7C6C543A2641D /* GroupModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE42BC5AEF62E6587927F449 /* GroupModels.swift */; };
 		DFAD3A01030B319261DE9567 /* DesktopVaultsSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9AEF4E086BE0AB0610CFC72 /* DesktopVaultsSettingsView.swift */; };
+		DFADAC8B19874EBEF848D208 /* NIP04Banner.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEABB1C1B16E4F21ADD3D796 /* NIP04Banner.swift */; };
 		DFD0360F6040E4F5A65B2CE9 /* DMMutedWordsRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 086AE6CAA37896A4FAE0C3EF /* DMMutedWordsRow.swift */; };
 		DFDA2D4ADCC88506D3F07CF0 /* SleepWakeMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B403C7767568BFB3E44E0CE /* SleepWakeMonitor.swift */; };
 		DFFC01343DA4371437214187 /* MacRelayDomainSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B94D10CDC71BCC7F67AC26E1 /* MacRelayDomainSettingsView.swift */; };
@@ -5103,6 +5105,7 @@
 		FE245B1EAB0D95B313A96D6B /* MeshKeyAuth.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeshKeyAuth.swift; sourceTree = "<group>"; };
 		FE641C5C92C95F7331C21FD9 /* NostrPlaylist.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NostrPlaylist.swift; sourceTree = "<group>"; };
 		FE65F95458326DF0C43FCEAC /* FilterButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilterButton.swift; sourceTree = "<group>"; };
+		FEABB1C1B16E4F21ADD3D796 /* NIP04Banner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NIP04Banner.swift; sourceTree = "<group>"; };
 		FEAE224EF3A8A96C61DF7CC0 /* MediaServersDraft.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaServersDraft.swift; sourceTree = "<group>"; };
 		FEC8D69A1DD319E0BBC022F1 /* MediaDateGrouping.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaDateGrouping.swift; sourceTree = "<group>"; };
 		FF21CF6914CD51F0FB36D7B3 /* VaultTopics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VaultTopics.swift; sourceTree = "<group>"; };
@@ -6693,6 +6696,7 @@
 				E6123D97505D017C00A6C40C /* MyDevicesCheckGate.swift */,
 				9FEFD738FD3D4C13BCD7D2A6 /* MyDevicesStatus.swift */,
 				22900149BE690CB8BA39CE5A /* NewToVaultQuestion.swift */,
+				FEABB1C1B16E4F21ADD3D796 /* NIP04Banner.swift */,
 				00B12BB60B1C50EA29FC4FB0 /* NIP10ReplyTags.swift */,
 				DFA1340FD03E8DB6CA418503 /* NIP10Thread.swift */,
 				35CEC11DFB9799BD11CD5E4F /* NIP46SessionChoice.swift */,
@@ -8798,6 +8802,7 @@
 				292899C69F326043A00AAF4C /* MyDevicesStatus.swift in Sources */,
 				5ACED3DC08D71D9754190597 /* MyProfileView.swift in Sources */,
 				EA6BE3A2ECEC4DCD6D263144 /* MyWebDesktopVaultSection.swift in Sources */,
+				DFADAC8B19874EBEF848D208 /* NIP04Banner.swift in Sources */,
 				CA497CFA23450F95D10AA7F8 /* NIP04Service.swift in Sources */,
 				CC2CCF6106888ACE8588F574 /* NIP10ReplyTags.swift in Sources */,
 				9184E1F83695DECDCF056AD5 /* NIP10Thread.swift in Sources */,
@@ -10479,6 +10484,7 @@
 				32A4EFC561EE35CE57FE33D4 /* MyDevicesStatus.swift in Sources */,
 				D438A7C7A163F62FD69AE216 /* MyProfileView.swift in Sources */,
 				8E63DF6E71F310F5141A235B /* MyWebDesktopVaultSection.swift in Sources */,
+				68CAF13CC7DB3CAD46FB68D9 /* NIP04Banner.swift in Sources */,
 				1C825DA9B33BBA981AE9C5AA /* NIP04Service.swift in Sources */,
 				1F71C0DFEFDCC6F14F4CFD22 /* NIP10ReplyTags.swift in Sources */,
 				882F2AC7BF561F047511CDA1 /* NIP10Thread.swift in Sources */,
