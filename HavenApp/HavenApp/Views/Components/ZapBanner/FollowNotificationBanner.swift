@@ -81,9 +81,22 @@ class FollowNotificationManager: ObservableObject {
         }
     }
 
+    /// Takes a pill down now (a tap on an error).
+    func dismiss(_ id: UUID) {
+        withAnimation(Motion.bannerOut) { notifications.removeAll { $0.id == id } }
+    }
+
     private func dismissDelay(_ kind: FollowNotification.Kind) -> TimeInterval {
-        if case .failed = kind { return 5.0 }
+        if case .failed(let reason) = kind { return Self.readingTime(reason) }
         return 3.0
+    }
+
+    /// How long an error stays up: 5 s, or long enough to read all of it
+    /// (about 12 characters a second, at most 20 s). A follow failure names
+    /// its reason and what to do, often 200+ characters (Logen 12-10: the
+    /// one-line pill cut it off). A tap takes it down sooner.
+    nonisolated static func readingTime(_ text: String) -> TimeInterval {
+        min(20, max(5, Double(text.count) / 12))
     }
 
     private func scheduleDismiss(_ id: UUID, after delay: TimeInterval) {
@@ -124,7 +137,7 @@ struct FollowPill: View {
     let notification: FollowNotification
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(alignment: isFailure ? .firstTextBaseline : .center, spacing: 6) {
             if case .pending = notification.kind {
                 ProgressView()
                     .controlSize(.mini)
@@ -135,21 +148,35 @@ struct FollowPill: View {
             }
 
             Text(label)
-                .lineLimit(1)
+                // An error says why and what to do: show all of it.
+                .lineLimit(isFailure ? nil : 1)
+                .fixedSize(horizontal: false, vertical: isFailure)
+                .multilineTextAlignment(.leading)
 
             if notification.undo != nil {
                 PillButton("Undo") { FollowNotificationManager.shared.undo(notification.id) }
             }
         }
         // With Undo, the 44 pt button sets the height.
-        .pillCapsule(tone, vertical: notification.undo == nil ? nil : 0)
+        .pillCapsule(tone, vertical: notification.undo == nil ? nil : 0, wraps: isFailure)
+        .onTapGesture {
+            if isFailure { FollowNotificationManager.shared.dismiss(notification.id) }
+        }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label)
         .accessibilityActions {
             if notification.undo != nil {
                 Button("Undo") { FollowNotificationManager.shared.undo(notification.id) }
             }
+            if isFailure {
+                Button("Dismiss") { FollowNotificationManager.shared.dismiss(notification.id) }
+            }
         }
+    }
+
+    private var isFailure: Bool {
+        if case .failed = notification.kind { return true }
+        return false
     }
 
     private var iconName: String {
