@@ -199,10 +199,13 @@ import com.nostrvault.service.FeedService.Companion.STAGGER_RELAY_MS
         teardownFeedClient(relayUrl)
         feedClients[relayUrl] = client
 
-        // Collected on Default, not Main: each message used to cost a Main
-        // dispatch just to be handed on to Default.
+        // Collected on IO, not Main (a Main dispatch per message) nor Default:
+        // the hand-offs below queue on Default, and a collector queued behind
+        // thousands of them fell so far behind on a cold start that the socket
+        // dropped frames, EOSEs included (2-core emulator, 2026-12-10). On its
+        // own thread the collector keeps up; the parsing still runs on Default.
         val epoch = feedEpoch
-        val messagesJob = scope.launch(processingDispatcher) {
+        val messagesJob = scope.launch(Dispatchers.IO) {
             client.messages.collect { msg ->
                 // In order, before the hand-off: a page's EOSE must not be
                 // counted ahead of its last notes.
