@@ -121,7 +121,7 @@ class NWCServiceTest {
         assertFalse(NWCService.mayStillSettle(NWCNotSentException("x")))
         assertFalse(NWCService.mayStillSettle(NWCWalletException("INSUFFICIENT_BALANCE", "low")))
         // The wallet screen's LNURL send clears its form on either (it must not leave Send one tap away).
-        val screen = java.io.File("src/main/java/com/nostrvault/ui/screens/WalletScreen.kt").readText()
+        val screen = java.io.File("src/main/java/com/nostrvault/ui/screens/wallet/WalletViewModel.kt").readText()
         val pay = screen.substringAfter("nwcService.payInvoice(invoice)").substringBefore("onSent()")
         assertTrue(Regex("""catch \(e: NWCException\) \{\s*if \(!NWCService\.mayStillSettle\(e\)\) throw e""").containsMatchIn(pay))
     }

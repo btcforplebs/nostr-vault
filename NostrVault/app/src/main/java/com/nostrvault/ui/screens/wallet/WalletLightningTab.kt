@@ -34,7 +34,7 @@ import com.nostrvault.ui.components.DestructiveConfirmDialog
 import com.nostrvault.ui.screens.WalletCaption
 import com.nostrvault.ui.screens.WalletQr
 import com.nostrvault.ui.screens.WalletSectionLabel
-import com.nostrvault.ui.screens.WalletViewModel
+import com.nostrvault.ui.screens.wallet.WalletViewModel
 import com.nostrvault.ui.screens.walletFieldColors
 import com.nostrvault.ui.theme.*
 import com.nostrvault.util.Bolt11
