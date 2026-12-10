@@ -55,7 +55,7 @@ internal fun ComposeNoteViewModel.previewNote(draft: ComposeNoteDraft): FeedNote
     tags += NoteTagging.hashtagTags(content)
     val media = draft.attachments.mapNotNull { attachment ->
         (draft.upload(attachment.id) as? ComposeNoteUpload.Done)?.media?.takeIf { it.url != null }
-            ?.copy(alt = attachment.altText)?.descriptor()
+            ?.descriptor()
     }
     tags += NoteTagging.imetaTags(media)
     return FeedNote.fromEvent(

@@ -18,11 +18,6 @@ data class Attachment(
     var isUploading: Boolean = false,
     var uploadProgress: Float = 0f,
     /**
-     * NIP-92 `alt` — what this media is, for anyone who cannot see it.
-     * Published inside the attachment's `imeta` tag; blank means omitted.
-     */
-    val altText: String = "",
-    /**
      * Set when the media is already on a Blossom server (picked from the
      * relay picker): posting publishes this URL as-is instead of uploading.
      */

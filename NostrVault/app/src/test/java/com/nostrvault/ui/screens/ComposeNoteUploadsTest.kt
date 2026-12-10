@@ -146,13 +146,13 @@ class ComposeNoteUploadsTest {
         assertEquals(ComposeNoteViewModel.AttachmentUploadResult.Failed("nope"), uploads.await(listOf(photo("1")), me))
     }
 
-    /** ALT text written after the upload finished still reaches the post. */
-    @Test fun altWrittenLaterIsUsed() = runTest {
+    /** The composer writes no ALT text (organizer, 2026-12-10): none reaches the post. */
+    @Test fun noAltReachesThePost() = runTest {
         val uploads = ComposeNoteUploads(this, { a, _, _, _ -> ComposeNoteUpload.Done(media(a.id)) }, active, hosted)
         uploads.start(photo("1"))
         advanceUntilIdle()
-        val done = uploads.await(listOf(photo("1").copy(altText = "a dog")), me) as ComposeNoteViewModel.AttachmentUploadResult.Done
-        assertEquals("a dog", done.media.single().alt)
+        val done = uploads.await(listOf(photo("1")), me) as ComposeNoteViewModel.AttachmentUploadResult.Done
+        assertEquals(null, done.media.single().alt)
     }
 
     @Test fun progressShowsWhileSending() = runTest {

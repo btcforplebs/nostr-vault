@@ -406,13 +406,6 @@ class ComposeNoteViewModel @Inject constructor(
         }
     }
 
-    /** Stores the NIP-92 description the author wrote for one attachment. */
-    fun setAttachmentAlt(id: String, alt: String) {
-        _attachments.value = _attachments.value.map {
-            if (it.id == id) it.copy(altText = alt) else it
-        }
-    }
-
     fun removeAttachment(id: String) {
         // Post is waiting on this photo's upload: what was tapped is what posts.
         if (_isPublishing.value) return
@@ -510,7 +503,7 @@ class ComposeNoteViewModel @Inject constructor(
                     notificationManager.showError(com.nostrvault.service.FOREIGN_URI_REFUSED)
                     return
                 }
-                if (_attachments.value.size < 4) {
+                if (_attachments.value.size < MAX_ATTACHMENTS) {
                     addAttachments(listOf(uri))
                     return
                 }
@@ -522,7 +515,7 @@ class ComposeNoteViewModel @Inject constructor(
                     // Check if it's a media URL
                     val ext = text.substringAfterLast('.', "").lowercase()
                     val isMediaUrl = ext in listOf("jpg", "jpeg", "png", "gif", "webp", "mp4", "mov", "webm")
-                    if (isMediaUrl && _attachments.value.size < 4) {
+                    if (isMediaUrl && _attachments.value.size < MAX_ATTACHMENTS) {
                         // Download and add as attachment
                         viewModelScope.launch {
                             downloadAndAttachUrl(text)

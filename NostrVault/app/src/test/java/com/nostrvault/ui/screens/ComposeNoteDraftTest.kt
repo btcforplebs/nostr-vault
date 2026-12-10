@@ -172,4 +172,131 @@ class ComposeNoteDraftTest {
         assertEquals(true, done("https://x/1.jpg", signer = null).needsReupload(me))
         assertEquals(false, done(null, signer = "b".repeat(64)).needsReupload(me))
     }
+
+    // The media organizer's order rule (plan NV_MEDIA_UPLOADER_PLAN_2026_12_10 §2, vectors 1-6):
+    // the strip shows the post order, and the post order is the strip.
+
+    private fun ComposeNoteDraft.ids() = inPostOrder().map { it.id }
+    private fun ComposeNoteDraft.after(m: ComposeNoteDraft.Reordered) = copy(text = m.text, attachments = m.attachments, anchors = m.anchors)
+
+    /** 1. Three picked into an empty box: 1-2-3; drag 3 to the front and the note ends 3, 1, 2. */
+    @Test fun vector1DragTheLastToTheFront() {
+        val draft = ComposeNoteDraft(
+            attachments = listOf(photo("1"), photo("2"), photo("3")),
+            uploads = (1..3).associate { "$it" to done("https://x/$it.jpg") },
+        )
+        assertEquals(listOf("1", "2", "3"), draft.ids())
+        assertEquals("https://x/1.jpg\nhttps://x/2.jpg\nhttps://x/3.jpg", draft.previewBody())
+        val moved = draft.after(draft.move(2, 0))
+        assertEquals(listOf("3", "1", "2"), moved.ids())
+        assertEquals("https://x/3.jpg\nhttps://x/1.jpg\nhttps://x/2.jpg", moved.previewBody())
+    }
+
+    /** 2. Two placed links swap places; the words stay where they are. */
+    @Test fun vector2SwapLeavesTheWords() {
+        val draft = ComposeNoteDraft(
+            text = "Hello\nhttps://x/A\nworld\nhttps://x/B",
+            attachments = listOf(photo("A"), photo("B")),
+            uploads = mapOf("A" to done("https://x/A"), "B" to done("https://x/B")),
+        )
+        val m = draft.move(1, 0)
+        assertEquals("Hello\nhttps://x/B\nworld\nhttps://x/A", m.text)
+        assertEquals(listOf("B", "A"), m.attachments.map { it.id })
+    }
+
+    /** 3. A placed mid-text, B at the end: B dragged before A takes A's spot, A goes to the end. */
+    @Test fun vector3TrailingTakesThePlacedSpot() {
+        val draft = ComposeNoteDraft(
+            text = "Look\nhttps://x/A\nhere",
+            attachments = listOf(photo("A"), photo("B")),
+            uploads = mapOf("A" to done("https://x/A"), "B" to done("https://x/B")),
+        )
+        val moved = draft.after(draft.move(1, 0))
+        assertEquals("Look\nhttps://x/B\nhere", moved.text)
+        assertEquals(listOf("B", "A"), moved.ids())
+        assertEquals("Look\nhttps://x/B\nhere\nhttps://x/A", moved.previewBody())
+    }
+
+    /** 4. B still uploading: its spot moves with it, and its link lands there. */
+    @Test fun vector4ReorderWhileUploading() {
+        val draft = ComposeNoteDraft(
+            text = "Hello\nhttps://x/A\nworld\n",
+            attachments = listOf(photo("A"), photo("B")),
+            uploads = mapOf("A" to done("https://x/A"), "B" to ComposeNoteUpload.Sending(0.4f)),
+            anchors = mapOf("B" to "Hello\nhttps://x/A\nworld\n".length - 1),
+        )
+        val moved = draft.after(draft.move(1, 0))
+        assertEquals(listOf("B", "A"), moved.ids())
+        assertEquals(mapOf("B" to 6), moved.anchors)
+        val (text, _) = moved.place("B", "https://x/B")!!
+        assertEquals("Hello\nhttps://x/B\nworld\nhttps://x/A\n", text)
+    }
+
+    /** 5. The text moved the links (cut and paste): the strip follows the text. */
+    @Test fun vector5StripFollowsTheText() {
+        val draft = ComposeNoteDraft(
+            text = "https://x/2\nhi\nhttps://x/1",
+            attachments = listOf(photo("1"), photo("2"), photo("3")),
+            uploads = (1..3).associate { "$it" to done("https://x/$it") },
+        )
+        assertEquals(listOf("2", "1", "3"), draft.ids())
+    }
+
+    /** 6. The middle one removed: the others keep their order and its line goes. */
+    @Test fun vector6RemoveTheMiddle() {
+        val draft = ComposeNoteDraft(
+            text = "a\nhttps://x/1\nhttps://x/2\nhttps://x/3",
+            attachments = listOf(photo("1"), photo("2"), photo("3")),
+            uploads = (1..3).associate { "$it" to done("https://x/$it") },
+        )
+        val text = ComposeNoteDraft.removeLink(draft.text, draft.linkToRemove("2")!!)
+        val left = draft.copy(text = text, attachments = draft.attachments.filter { it.id != "2" })
+        assertEquals("a\nhttps://x/1\nhttps://x/3", text)
+        assertEquals(listOf("1", "3"), left.ids())
+    }
+
+    /** Three picked together at one spot land in strip order, not each in front of the last. */
+    @Test fun photosPickedTogetherLandInStripOrder() {
+        var draft = ComposeNoteDraft(
+            text = "Look here",
+            attachments = listOf(photo("1"), photo("2"), photo("3")),
+            anchors = mapOf("1" to 4, "2" to 4, "3" to 4),
+        )
+        for (id in listOf("1", "2", "3")) {
+            val (text, anchors) = draft.place(id, "https://x/$id")!!
+            draft = draft.copy(text = text, anchors = anchors, uploads = draft.uploads + (id to done("https://x/$id")))
+        }
+        assertEquals("Look\nhttps://x/1\nhttps://x/2\nhttps://x/3\n here", draft.text)
+        assertEquals(listOf("1", "2", "3"), draft.ids())
+    }
+
+    /** A spot still waiting sorts before a link at the same offset: its link goes in in front. */
+    @Test fun aWaitingSpotSortsBeforeALinkAtTheSameOffset() {
+        val draft = ComposeNoteDraft(
+            text = "https://x/1\nhi",
+            attachments = listOf(photo("1"), photo("2")),
+            uploads = mapOf("1" to done("https://x/1"), "2" to ComposeNoteUpload.Sending(0.1f)),
+            anchors = mapOf("2" to 0),
+        )
+        assertEquals(listOf("2", "1"), draft.ids())
+    }
+
+    /** Relay media dragged into a placed spot gets its link there, and removing it takes that line out. */
+    @Test fun relayMediaMovedIntoTheTextIsTakenOutOnRemove() {
+        val draft = ComposeNoteDraft(
+            text = "Look\nhttps://x/A\nhere",
+            attachments = listOf(photo("A"), photo("H", hosted = "https://h/H.jpg")),
+            uploads = mapOf("A" to done("https://x/A")),
+        )
+        val moved = draft.after(draft.move(1, 0))
+        assertEquals("Look\nhttps://h/H.jpg\nhere", moved.text)
+        assertEquals("https://h/H.jpg", moved.linkToRemove("H"))
+    }
+
+    @Test fun aMoveOutOfRangeChangesNothing() {
+        val draft = ComposeNoteDraft(text = "hi", attachments = listOf(photo("1"), photo("2")))
+        val m = draft.move(0, 5)
+        assertEquals("hi", m.text)
+        assertEquals(listOf("1", "2"), m.attachments.map { it.id })
+    }
 }
