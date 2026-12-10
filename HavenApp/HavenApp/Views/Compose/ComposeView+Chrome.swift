@@ -224,7 +224,10 @@ extension ComposeView {
     }
     
     var attachmentGrid: some View {
-        let side: CGFloat = 72
+        // Up to 112 so a video can play in its tile, but never so big that
+        // the cap of 4 needs a sideways scroll on a phone (16 + 3×8 + 16).
+        let fitsFour = (composerWidth - 56) / CGFloat(Self.maxAttachments)
+        let side: CGFloat = composerWidth > 0 ? min(112, max(72, fitsFour.rounded(.down))) : 112
         return VStack(alignment: .leading, spacing: 0) {
             attachmentStrip(side: side)
             if let progress = note.compressingProgress {
@@ -237,183 +240,111 @@ extension ComposeView {
                     .accessibilityAddTraits(.updatesFrequently)
             }
         }
+        // Closing the composer (or posting, which closes it) stops playback.
+        .onDisappear { tilePlayback.stop() }
     }
 
+    /// The media organizer: every attachment in post order. Drag a tile to
+    /// reorder (long-press on touch, click-drag with a mouse), or use Move
+    /// left / Move right from the context menu, VoiceOver or ⌥← / ⌥→. The
+    /// order shown is the order that posts (`ComposerNote.postOrder`).
     private func attachmentStrip(side: CGFloat) -> some View {
-        ScrollView(.horizontal) {
+        let ordered = note.postOrder
+        return ScrollView(.horizontal) {
             HStack(spacing: 8) {
-                ForEach(attachments) { attachment in
-                    ZStack(alignment: .topTrailing) {
-                        Group {
-                            if let thumbnail = attachment.thumbnail {
-                                Image(platformImage: thumbnail)
-                                    .resizable()
-                                    .scaledToFill()
-                                    .frame(width: side, height: side)
-                                    .clipShape(RoundedRectangle(cornerRadius: 12))
-                            } else if let data = attachment.data, attachment.isAnimatable {
-                                AnimatedThumbnail(data: data)
-                                    .frame(width: side, height: side)
-                                    .clipShape(RoundedRectangle(cornerRadius: 12))
-                            } else if let data = attachment.data, let img = PlatformImage(data: data) {
-                                Image(platformImage: img)
-                                    .resizable()
-                                    .scaledToFill()
-                                    .frame(width: side, height: side)
-                                    .clipShape(RoundedRectangle(cornerRadius: 12))
-                            } else if let url = attachment.url, attachment.data == nil, attachment.fileURL == nil {
-                                relayMediaThumbnail(url: url, type: attachment.type)
-                                    .frame(width: side, height: side)
-                                    .clipShape(RoundedRectangle(cornerRadius: 12))
-                            } else {
-                                ZStack {
-                                    Color.platformSecondaryGroupedBackground
-                                    Image(systemName: attachment.type.conforms(to: .movie) || attachment.type.conforms(to: .video) ? "video.fill" : "doc.fill")
-                                        .font(.appTitle)
-                                        .foregroundColor(Color.accentText.opacity(0.8))
-                                }
-                                .frame(width: side, height: side)
-                                .clipShape(RoundedRectangle(cornerRadius: 12))
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 12)
-                                        .stroke(Color.havenPurple.opacity(0.3), lineWidth: 1)
-                                )
-                            }
-                        }
-                        
-                        if attachment.type.conforms(to: .movie) || attachment.type.conforms(to: .video) {
-                            ZStack {
-                                Circle()
-                                    .fill(.black.opacity(0.4))
-                                    .frame(width: 32, height: 32)
-                                
-                                Image(systemName: "play.fill")
-                                    .font(.appSystem(size: 14, weight: .bold))
-                                    .foregroundColor(.white)
-                                    .offset(x: 1)
-                            }
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        }
-                        
-                        Button {
+                ForEach(Array(ordered.enumerated()), id: \.element.id) { index, attachment in
+                    ComposeAttachmentTile(
+                        attachment: attachment,
+                        position: index + 1,
+                        count: ordered.count,
+                        side: side,
+                        playback: tilePlayback,
+                        onRemove: {
+                            tilePlayback.stop(attachment.id)
                             withdraw(attachment.id)
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .symbolRenderingMode(.palette)
-                                .foregroundStyle(.white, .black.opacity(0.6))
-                        }
-                        .padding(4)
-                        .accessibilityLabel("Remove attachment")
+                        },
+                        onRetry: { startUpload(for: attachment.id) },
+                        onMove: { delta in moveAttachment(attachment.id, by: delta) },
+                        onMoveToCaret: attachment.upload == .hosted ? { note.moveToCaret(attachment.id) } : nil
+                    )
+                    .overlay(alignment: .leading) {
+                        if stripDropSlot == index { insertionMarker(height: side).offset(x: -5) }
                     }
-                    // Overlaid rather than stacked: a Button sized to the whole
-                    // thumbnail would sit on top of the remove button and
-                    // swallow its taps.
-                    .overlay {
-                        AttachmentUploadBadge(state: attachment.upload) {
-                            startUpload(for: attachment.id)
-                        }
+                    .dropDestination(for: ComposeAttachmentDrag.self) { items, _ in
+                        dropAttachment(items.first, at: index)
+                    } isTargeted: { targeted in
+                        trackDropSlot(index, targeted: targeted)
                     }
-                    .overlay(alignment: .bottomLeading) {
-                        altChip(for: attachment)
+                    .focusable()
+                    .onKeyPress(keys: [.leftArrow, .rightArrow]) { press in
+                        guard press.modifiers.contains(.option) else { return .ignored }
+                        moveAttachment(attachment.id, by: press.key == .leftArrow ? -1 : 1)
+                        return .handled
                     }
-                    .contextMenu {
-                        if attachment.upload == .hosted {
-                            Button {
-                                note.moveToCaret(attachment.id)
-                            } label: {
-                                Label("Move to cursor", systemImage: "text.insert")
-                            }
-                        }
-                        Button(role: .destructive) {
-                            withdraw(attachment.id)
-                        } label: {
-                            Label("Remove", systemImage: "trash")
-                        }
-                    }
-                    .accessibilityElement(children: .contain)
                 }
+                // After the last tile: a drop here moves the item to the end.
+                Color.clear
+                    .frame(width: 24, height: side)
+                    .contentShape(Rectangle())
+                    .overlay(alignment: .leading) {
+                        if stripDropSlot == ordered.count { insertionMarker(height: side) }
+                    }
+                    .dropDestination(for: ComposeAttachmentDrag.self) { items, _ in
+                        dropAttachment(items.first, at: ordered.count)
+                    } isTargeted: { targeted in
+                        trackDropSlot(ordered.count, targeted: targeted)
+                    }
+                    .accessibilityHidden(true)
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
+            .animation(.easeInOut(duration: 0.2), value: ordered.map(\.id))
         }
         .frame(height: side + 16)
         .overlay(alignment: .top) { Divider() }
     }
 
-    /// Preview for media picked from the relay: it is already hosted, so it
-    /// renders from its URL the same way the picker grid did.
-    @ViewBuilder
-    private func relayMediaThumbnail(url: URL, type: UTType) -> some View {
-        if type.conforms(to: .movie) || type.conforms(to: .video) {
-            VideoThumbnailView(url: url, mimeType: type.preferredMIMEType)
-        } else if type.conforms(to: .gif) {
-            AnimatedThumbnail(url: url)
-        } else {
-            RetryableAsyncImage(url: url, contentMode: .fill, targetSize: CGSize(width: 200, height: 200))
-        }
+    /// Where a dragged tile will land: a bar in the gap before the slot.
+    private func insertionMarker(height: CGFloat) -> some View {
+        Capsule()
+            .fill(Color.havenPurple)
+            .frame(width: 3, height: height)
+            .allowsHitTesting(false)
+            .transition(.opacity)
     }
 
-    /// The ALT affordance on a thumbnail: filled once the attachment has a
-    /// description, hollow while it has none, so an undescribed image is
-    /// visible as such at a glance rather than only after publishing.
-    private func altChip(for attachment: Attachment) -> some View {
-        let described = !attachment.altText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        return Button {
-            altEditorText = attachment.altText
-            altEditorTarget = AltEditorTarget(id: attachment.id)
-        } label: {
-            Text("ALT")
-                .font(.appSystem(size: 10, weight: .bold))
-                .foregroundColor(described ? .onAccent : .white.opacity(0.85))
-                .padding(.horizontal, 6)
-                .padding(.vertical, 3)
-                .background(
-                    Capsule().fill(described ? Color.havenPurple : Color.black.opacity(0.55))
-                )
-                .overlay(
-                    Capsule().stroke(.white.opacity(described ? 0 : 0.7), lineWidth: 1)
-                )
-        }
-        .buttonStyle(.plain)
-        .padding(6)
-        .accessibilityLabel(described ? "Edit description" : "Add description")
-        .accessibilityValue(described ? attachment.altText : "No description")
-        .help(described ? attachment.altText : "Describe this media for screen readers")
+    private func trackDropSlot(_ slot: Int, targeted: Bool) {
+        if targeted { stripDropSlot = slot } else if stripDropSlot == slot { stripDropSlot = nil }
     }
 
-    /// Sheet for writing one attachment's NIP-92 `alt` text.
-    var altEditorSheet: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Describe this media")
-                .font(.appHeadline)
-            Text("Published as the image's ALT text. Screen readers read this instead of the picture.")
-                .font(.appSystem(size: 12, weight: .regular))
-                .foregroundColor(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+    /// Moves the dragged attachment into the gap before `slot` (0...count).
+    /// `slot` is the gap the marker showed. Where the tile is now is read from
+    /// the live order, not the one captured when the strip was drawn.
+    private func dropAttachment(_ item: ComposeAttachmentDrag?, at slot: Int) -> Bool {
+        stripDropSlot = nil
+        let ordered = note.postOrder
+        guard let item, let from = ordered.firstIndex(where: { $0.id == item.id }) else { return false }
+        // Dropped back where it was.
+        if slot == from || slot == from + 1 { return true }
+        tilePlayback.stop()
+        note.move(fromOffsets: IndexSet(integer: from), toOffset: min(slot, ordered.count))
+        AccessibilityNotification.Announcement("\(attachmentKind(ordered[from])) moved to position \(slot > from ? slot : slot + 1)").post()
+        return true
+    }
 
-            TextEditor(text: $altEditorText)
-                .font(.appBody)
-                .frame(minHeight: 100)
-                .padding(6)
-                .background(Color.platformSecondaryGroupedBackground)
-                .cornerRadius(10)
-                .accessibilityLabel("Media description")
+    /// Move left (-1) or right (+1) by one place.
+    private func moveAttachment(_ id: UUID, by delta: Int) {
+        let ordered = note.postOrder
+        guard let index = ordered.firstIndex(where: { $0.id == id }) else { return }
+        let target = index + delta
+        guard target >= 0, target < ordered.count else { return }
+        tilePlayback.stop()
+        // Array.move semantics: the offset is the gap before which it lands.
+        note.move(fromOffsets: IndexSet(integer: index), toOffset: delta < 0 ? target : target + 1)
+        AccessibilityNotification.Announcement("\(attachmentKind(ordered[index])) moved to position \(target + 1)").post()
+    }
 
-            HStack {
-                Spacer()
-                Button("Cancel") { altEditorTarget = nil }
-                    .keyboardShortcut(.cancelAction)
-                Button("Save") {
-                    if let id = altEditorTarget?.id,
-                       let index = attachments.firstIndex(where: { $0.id == id }) {
-                        attachments[index].altText = altEditorText
-                    }
-                    altEditorTarget = nil
-                }
-                .keyboardShortcut(.defaultAction)
-            }
-        }
-        .padding(20)
-        .frame(minWidth: 320, idealWidth: 380)
+    private func attachmentKind(_ attachment: Attachment) -> String {
+        attachment.isVideo ? "Video" : attachment.type.conforms(to: .audio) ? "Audio" : "Photo"
     }
 }

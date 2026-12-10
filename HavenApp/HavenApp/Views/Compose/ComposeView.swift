@@ -99,10 +99,10 @@ struct ComposeView: View {
     @State var showingDiscardConfirm = false
     @StateObject var draftService = DraftService.shared
 
-    // ALT-text editor: which attachment is being described, and the text being
-    // written for it. Nil target = sheet closed.
-    @State var altEditorTarget: AltEditorTarget? = nil
-    @State var altEditorText: String = ""
+    /// The media strip's one player (only one item plays at a time).
+    @StateObject var tilePlayback = ComposeTilePlayback()
+    /// The gap a dragged tile would drop into (0...count), for the marker.
+    @State var stripDropSlot: Int? = nil
 
     // Draft-loaded reply/quote context (overrides init-provided values)
     @State var draftReplyTo: FeedNote? = nil
@@ -161,9 +161,6 @@ struct ComposeView: View {
         var url: URL?
         var isUploaded: Bool = false
         var thumbnail: PlatformImage?
-        /// NIP-92 `alt` — what this media is, for anyone who cannot see it.
-        /// Published inside the attachment's `imeta` tag; empty means omitted.
-        var altText: String = ""
         /// For relay-picked media: the blob in the local Blossom directory,
         /// read only for `imeta` dimensions and size. Never uploaded or deleted.
         var relayBlobFile: URL? = nil
@@ -183,11 +180,6 @@ struct ComposeView: View {
         var isAnimatable: Bool { type.conforms(to: .gif) || type.conforms(to: .webP) }
     }
 
-    /// `sheet(item:)` needs an Identifiable; the attachment's own id is a bare
-    /// UUID, so it is wrapped rather than conformance being added to UUID.
-    struct AltEditorTarget: Identifiable {
-        let id: Attachment.ID
-    }
     
     var body: some View {
         Group {
@@ -383,9 +375,6 @@ struct ComposeView: View {
             }
             .sheet(isPresented: $showingGifPicker) {
                 GifPickerSheet { item in attachGif(item) }
-            }
-            .sheet(item: $altEditorTarget) { _ in
-                altEditorSheet
             }
             .sheet(isPresented: $showingDraftPicker) {
                 DraftPickerView(
