@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "preact/hooks"
 import { actionContext, addressOf } from "../net/actions.js"
 import { formatSats } from "../net/notifications.js"
 import { ensureWallet, onWallet, walletState, zapDefault } from "../net/wallet.js"
+import { canZap, onZapButton, zapButtonOn } from "../net/post-buttons.js"
 import { MAX_ZAP_SATS, PRESET_SATS, ZAP_COMMENT_MAX, onZapTotals, wantTotals, zap, zapComment, zapTotal } from "../net/zaps.js"
 import { ZappersList } from "./ZappersList.jsx"
 import { useProfile } from "./useProfile.js"
@@ -49,6 +50,13 @@ export function useWallet() {
   return w
 }
 
+/** Wallet & Zaps › "Zap buttons on posts", re-rendering when it is switched (net/post-buttons.js). */
+export function useZapButtonOn() {
+  const [on, setOn] = useState(zapButtonOn)
+  useEffect(() => { setOn(zapButtonOn()); return onZapButton(setOn) }, [])
+  return on
+}
+
 /**
  * The zap button, as on the iPhone (FeedNoteRow+NoteBody, PersonProfileView.zapPill): a tap zaps the default
  * amount, a long press (or right-click) picks one. With no wallet a note still shows the sats others sent, and a
@@ -59,6 +67,7 @@ export function useWallet() {
 export function ZapButton({ note, pubkey, pickFirst = false, item = null }) {
   const ctx = actionContext()
   const wallet = useWallet()
+  const on = useZapButtonOn()
   const id = note?.id
   const recipient = note?.pubkey ?? pubkey
   const [total, setTotal] = useState(() => id ? zapTotal(id) : null)
@@ -83,9 +92,11 @@ export function ZapButton({ note, pubkey, pickFirst = false, item = null }) {
   const trusted = pk => pk === ctx.session.pubkey || ctx.account?.follows?.includes(pk)
   const list = listing && <ZappersList ctx={ctx} noteId={id} trusted={trusted} onClose={() => setListing(false)}
     onPerson={pk => { setListing(false); location.hash = `#/profile/${pk}` }} />
-  if (wallet.status !== "ready" || ctx.signer?.readOnly) { // read-only can't sign the zap request
+  // No wallet, zap buttons switched off, or a read-only sign-in (it can't sign the zap request): no bolt to tap
+  // (plan §2d canZap, the same answer for notes, articles, audio and profiles).
+  if (!canZap({ wallet, readOnly: ctx.signer?.readOnly, on })) {
     if (!sats) return null
-    // No wallet to zap from, but the sats others sent still show, and who sent them.
+    // Nothing to zap from, but the sats others sent still show, and who sent them.
     return (
       <span class="zap">
         <button type="button" class="note-action zap-total" aria-label={`${formatSats(sats)} sats zapped. Show who zapped`} aria-haspopup="dialog"

@@ -11,9 +11,12 @@ import { DEFAULT_ZAP_SATS, loadWallet, walletState, zapDefault } from "../src/ne
 const src = p => fs.readFileSync(new URL(`../${p}`, import.meta.url), "utf8")
 const note = finalizeEvent({ kind: 1, created_at: 100, tags: [], content: "zap me" }, generateSecretKey())
 
-test("quick zap floors at 1 sat: a saved 0, a fraction or junk sends the 1-sat default, never 0", async () => {
-  assert.equal(DEFAULT_ZAP_SATS, 1)
-  for (const v of [0, -5, 0.4, "0", "abc", null, undefined, NaN, Infinity]) assert.equal(zapDefault(v), 1, String(v))
+test("quick zap never sends 0: a saved 0, a fraction or junk sends the default (21 new, 1 for an old record)", async () => {
+  assert.equal(DEFAULT_ZAP_SATS, 21)
+  for (const v of [0, -5, 0.4, "0", "abc", null, undefined, NaN, Infinity]) {
+    assert.equal(zapDefault(v), 21, String(v))
+    assert.equal(zapDefault(v, 1), 1, String(v))
+  }
   assert.equal(zapDefault(21.9), 21)
   assert.equal(zapDefault("1000"), 1000)
   assert.equal(zapDefault(50_000_000), 10_000_000)

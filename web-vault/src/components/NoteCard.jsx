@@ -9,7 +9,6 @@ import { repostHiddenText } from "./HiddenPost.jsx"
 import { useProfile } from "./useProfile.js"
 import { ago } from "./time.js"
 import { ZapButton } from "./ZapButton.jsx"
-import { zapButtonOn } from "../net/post-buttons.js"
 import { MoreMenu } from "./Moderation.jsx"
 import { READ_ONLY_SHORT } from "../signer/readonly.js"
 import { repostWithUndo } from "./repost-undo.js"
@@ -214,7 +213,8 @@ function NoteActions({ note }) {
       <ActionButton label="Repost" off={off} doneLabel="Reposted" kind="repost" state={s.repost} icon={ICONS.repost} onClick={() => repostWithUndo(ctx, note)} />
       <ActionButton label="Quote" off={off} icon={ICONS.quote} onClick={() => compose("quote", note)} />
       <ReactionButton ctx={ctx} note={note} state={s.like} off={off} />
-      {zapButtonOn() && <ZapButton note={note} />}
+      {/* Shown only when you can zap (a wallet and Wallet & Zaps › Zap buttons on); else only the sats others sent. */}
+      <ZapButton note={note} />
       <EventInfoButton event={note} account={ctx.account} />
     </div>
   )

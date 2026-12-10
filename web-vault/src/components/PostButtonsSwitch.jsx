@@ -1,16 +1,16 @@
-// Settings › Post buttons (iPhone AppearanceSettingsView): the zap button under posts, on until turned off here.
-import { useState } from "preact/hooks"
-import { zapButtonOn, setZapButton } from "../net/post-buttons.js"
+// Wallet & Zaps › Zaps › "Zap buttons on posts" (plan W-W1; it was Settings › Appearance › Post buttons). A real switch,
+// live everywhere at once (net/post-buttons.js tells every bolt). `disabled`: no wallet yet, so there is nothing to zap
+// from; it reads off until one is connected, then the first wallet turns it on (autoOnZapButtons).
+import { setZapButton } from "../net/post-buttons.js"
+import { useZapButtonOn } from "./ZapButton.jsx"
 
-export function PostButtonsSwitch() {
-  const [on, setOn] = useState(() => zapButtonOn())
+export function PostButtonsSwitch({ disabled = false }) {
+  const on = useZapButtonOn()
   return (
-    <>
-      <label class="settings-row static notify-switch">
-        <span class="settings-title">Zap button ⚡️</span>
-        <input type="checkbox" role="switch" checked={on} onChange={e => { setZapButton(e.currentTarget.checked); setOn(zapButtonOn()) }} />
-      </label>
-      <p class="settings-note muted small">Shows a zap button on posts. Zaps go straight from your own wallet to the author over Nostr Wallet Connect. Profile zaps are always available.</p>
-    </>
+    <label class="wallet-row notify-switch">
+      <span>Zap buttons on posts</span>
+      <input type="checkbox" role="switch" checked={on && !disabled} disabled={disabled}
+        aria-describedby="zap-buttons-note" onChange={e => setZapButton(e.currentTarget.checked)} />
+    </label>
   )
 }

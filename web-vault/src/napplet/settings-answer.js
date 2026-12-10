@@ -2,7 +2,7 @@
 // (Feed, Media & Cache, Privacy, Notifications) are the Settings napplet on the desktop while napplets are on. The shell
 // reads each preference with the page's own module and hands the napplet the words, the rows and the values; a change
 // comes back by name and the shell writes it with the same module. Every other row (keys, accounts, Blocked, Relays,
-// Media Servers, the vault and backup pages, Wallet, Appearance) opens the shell's own page, as before.
+// Media Servers, the vault and backup pages, Wallet & Zaps, Appearance) opens the shell's own page, as before.
 //   napplet:settings/state {}             -> { data } (settingsAnswer) for the page in the address: "" (the list) or one
 //                                            of PAGES_HERE
 //   napplet:settings/go { to }            -> a row id, "key" (only with a key in this browser), "box" (box mode), "list", "close",
