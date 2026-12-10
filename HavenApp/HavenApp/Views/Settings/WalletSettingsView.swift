@@ -2,9 +2,6 @@ import SwiftUI
 
 struct WalletSettingsView: View {
     @EnvironmentObject var configService: ConfigService
-    @State private var balance: Int? = nil
-    @State private var isFetchingBalance = false
-    @State private var balanceError: String? = nil
     /// The wallet slot on this Nostr account (NIP-78, Wisp's format), and
     /// whose account it was read for: an action on another account's state
     /// would publish into the wrong slot.
@@ -14,95 +11,65 @@ struct WalletSettingsView: View {
     @State private var backupBusy = false
     @State private var backupError: String?
 
+    @State private var confirmingDisconnect = false
+
+    /// One tap deeper than the Wallet screen's NWC card: the link's details,
+    /// Disconnect, and the copy saved on the Nostr account. Pasting a link,
+    /// the balance and the zap settings live on the Wallet screen itself.
     var body: some View {
         Form {
-            Section {
-                TextEditor(text: $configService.config.nwcURI)
-                    .font(.system(.body, design: .monospaced))
-                    .frame(minHeight: 80)
-                    .padding(4)
-                    .background(Color.platformControlBackground)
-                    .cornerRadius(6)
-                    #if os(iOS)
-                    .textInputAutocapitalization(.never)
-                    .keyboardType(.URL)
-                    #endif
-            } header: {
-                Text("Wallet Connect").settingInfo(.walletNWC)
-            } footer: {
-                Text("Paste a nostr+walletconnect:// link.")
+            if !currentWallet.isEmpty {
+                connectionSection
             }
 
             if backupChecked {
                 accountBackupSection
-            }
-
-            if !configService.config.nwcURI.isEmpty {
-                Section("Zaps") {
+            } else {
+                Section {
                     HStack {
-                        Text("Default Zap").settingInfo(.walletDefaultZap)
-                        Spacer()
-                        let amountSats = configService.config.defaultZapAmount / 1000
-                        TextField("Sats", value: Binding(
-                            get: { amountSats },
-                            set: { configService.config.defaultZapAmount = $0 * 1000 }
-                        ), formatter: NumberFormatter())
-                        #if os(iOS)
-                        .keyboardType(.numberPad)
-                        #endif
-                        .multilineTextAlignment(.trailing)
-                        .frame(width: 80)
-                        Text("sats")
+                        Text("Checking your Nostr account for a saved wallet…")
                             .foregroundColor(.secondary)
-                    }
-
-                    HStack {
-                        Text("Balance")
                         Spacer()
-                        if isFetchingBalance {
-                            ProgressView().controlSize(.small)
-                        } else if let bal = balance {
-                            Text("\(bal / 1000) sats")
-                                .foregroundColor(.secondary)
-                        } else if let error = balanceError {
-                            Text(error)
-                                .foregroundColor(.red)
-                                .font(.appCaption)
-                        } else {
-                            Text("Unknown")
-                                .foregroundColor(.secondary)
-                        }
-
-                        Button {
-                            fetchBalance()
-                        } label: {
-                            Image(systemName: "arrow.clockwise")
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(isFetchingBalance)
+                        ProgressView().controlSize(.small)
                     }
                 }
             }
-
-            ValueStreamSettingsSection()
         }
         .warmFormBackground()
         .groupedFormStyleCompat()
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
-        .onAppear {
-            if !configService.config.nwcURI.isEmpty {
-                fetchBalance()
-            }
-        }
         .onChange(of: configService.config.nwcURI) { _, _ in
-            balance = nil
-            balanceError = nil
             backupError = nil
         }
         .task(id: configService.activeAccountHexPubkey) {
             await refreshBackupStatus(askSigner: false)
+        }
+        .confirmationDialog("Disconnect this wallet?", isPresented: $confirmingDisconnect, titleVisibility: .visible) {
+            Button("Disconnect", role: .destructive) { WalletState.shared.disconnectNWC() }
+        } message: {
+            Text("Nostr Vault forgets the link on this device. The wallet and its sats are not touched, and a copy saved on your Nostr account stays there.")
+        }
+    }
+
+    // MARK: - Connection
+
+    private var connectionSection: some View {
+        Section {
+            if let host = WalletRules.nwcRelayHost(currentWallet) {
+                LabeledContent("Relay", value: host)
+            }
+            if let wallet = try? NWCService.parseURI(currentWallet) {
+                LabeledContent("Wallet") {
+                    Text(String(wallet.pubkey.prefix(8)) + "…" + String(wallet.pubkey.suffix(4)))
+                        .font(.system(.body, design: .monospaced))
+                        .foregroundColor(.secondary)
+                }
+            }
+            Button("Disconnect", role: .destructive) { confirmingDisconnect = true }
+        } header: {
+            Text("Wallet Connect").settingInfo(.walletNWC)
         }
     }
 
@@ -139,8 +106,7 @@ struct WalletSettingsView: View {
             case .saved(let uri, _):
                 if currentWallet.isEmpty {
                     Button {
-                        configService.config.nwcURI = uri
-                        configService.save()
+                        WalletState.shared.connectNWC(uri)
                     } label: {
                         Label("Use saved wallet", systemImage: "arrow.down.circle")
                     }
@@ -252,26 +218,6 @@ struct WalletSettingsView: View {
             // Only the account it was done for gets the new state.
             if let next, configService.activeAccountHexPubkey == lock.hex { backupStatus = next }
             backupBusy = false
-        }
-    }
-
-    private func fetchBalance() {
-        guard !configService.config.nwcURI.isEmpty else { return }
-        isFetchingBalance = true
-        balanceError = nil
-        Task {
-            do {
-                let msat = try await NWCService.getBalance()
-                await MainActor.run {
-                    self.balance = msat
-                    self.isFetchingBalance = false
-                }
-            } catch {
-                await MainActor.run {
-                    self.balanceError = error.localizedDescription
-                    self.isFetchingBalance = false
-                }
-            }
         }
     }
 }
