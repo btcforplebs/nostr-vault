@@ -10,6 +10,8 @@ import { getGroups, groupNet, groupTimings, joinGroup, readGroupChat, resetGroup
 import { groupKey, groupRef } from "../src/net/group-ref.js"
 import { FIRST_WINDOW, loadSyncMarks } from "../src/net/group-sync.js"
 import { nip29Relays } from "./nip29-fake-relay.mjs"
+import { unreadGroups } from "../src/net/group-seen.js"
+import { groupNotices } from "../src/net/group-notify.js"
 
 const mem = new Map()
 Object.defineProperty(globalThis, "localStorage", { configurable: true, value: {
@@ -60,7 +62,7 @@ check("off screen: the newest message and a small first window, no reactions; th
   const g = () => getGroups().groups.get(groupKey(ref("g1")))
   assert.ok(await until(() => g()?.loaded && g().messages.length === 2))
   const content = reqs().find(isContent)
-  assert.deepEqual(content, [{ kinds: [9], "#h": ["g1"], limit: 1 }, { kinds: [9], "#h": ["g1"], limit: FIRST_WINDOW }, { kinds: [9005], "#h": ["g1"], limit: FIRST_WINDOW }])
+  assert.deepEqual(content, [{ kinds: [9], "#h": ["g1"], limit: FIRST_WINDOW }, { kinds: [9005], "#h": ["g1"], limit: FIRST_WINDOW }])
   assert.ok(!reqs().some(isHistory), "no history REQ while the chat is closed")
   assert.ok(await until(() => loadSyncMarks(me)[groupKey(ref("g1"))] === t + 10), "the newest message read is saved")
   // A live one after the stored ones moves the mark too.
@@ -72,9 +74,17 @@ check("off screen: the newest message and a small first window, no reactions; th
   signIn()
   assert.ok(await until(() => reqs().some(isContent)))
   const next = reqs().find(isContent)
+  assert.deepEqual(next[0], { kinds: [9], "#h": ["g1"], limit: FIRST_WINDOW }, "the last 20 always: unread dot + notify base")
   assert.deepEqual(next[1], { kinds: [9], "#h": ["g1"], limit: 200, since: t + 20 })
   assert.deepEqual(next[2], { kinds: [9005], "#h": ["g1"], limit: 200, since: t + 20 })
-  assert.ok(await until(() => g()?.messages.at(-1)?.text === "three"), "the row's last line still comes (limit 1)")
+  assert.ok(await until(() => g()?.messages.length === 3 && g().messages.at(-1).text === "three"), "the row's last line, and the older ones")
+  // Quiet since the last visit (nothing after the mark), and the three readers of the held messages still work (Tom):
+  const key = groupKey(ref("g1"))
+  globalThis.localStorage.setItem(`nv-group-seen:${me}`, JSON.stringify({ [key]: t + 10 }))
+  assert.ok(unreadGroups(getGroups()).has(key), "unread dot: B's message after what was seen")
+  const n = groupNotices(getGroups(), me, { mark: t + 5, seen: { [key]: t + 10 }, now: t + 100 })
+  assert.equal(n.notices.length, 1, "notify base: the one after seen")
+  assert.equal(n.mark, t + 20)
 })
 
 check("the chat open: its history and reactions are read; closed: that REQ is closed and the background one stays", async () => {
