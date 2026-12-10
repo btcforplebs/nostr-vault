@@ -5,13 +5,12 @@
 import { createPortal } from "preact/compat"
 import { useEffect, useRef, useState } from "preact/hooks"
 import { actionContext } from "../net/actions.js"
-import { LIVE_KIND, isPlayableLive, parseStream } from "./live.js"
+import { isPlayableLive } from "./live.js"
 import { LivePlayer, LiveTile } from "./LiveScreen.jsx"
 
 if (import.meta.env) { import("./readers.css"); import("./live.css") }
 
-/** The stream an event is, for an embed, or null when it isn't one. */
-export const embeddedStream = ev => (ev?.kind === LIVE_KIND ? parseStream(ev) : null)
+export { embeddedStream } from "./live.js"
 
 /** `load` false: the tile draws without its picture (a stranger's stream quoted in a Vault list note). */
 export function LiveEmbed({ stream, now = Math.floor(Date.now() / 1000), load = true }) {

@@ -2,7 +2,6 @@
 // signer/local.js lockedKeySession). The user's secret key in the clear is never typed into this page.
 // The same options add an account on the Accounts screen; accounts this browser already remembers are listed first.
 import { useEffect, useState } from "preact/hooks"
-import { npubEncode } from "nostr-tools/nip19"
 import { findExtension, extensionSignIn } from "../signer/nip07.js"
 import { bunkerSignIn, cleanBunkerInput } from "../signer/nip46.js"
 import { ReadOnlySignIn } from "../components/ReadOnlySignIn.jsx"
@@ -20,6 +19,7 @@ import { useProfile } from "../components/useProfile.js"
 import { StorageNote, askToKeep } from "../components/StorageNote.jsx"
 import { learn } from "../shell.js"
 import "../styles/accounts.css"
+import { accountName, methodLabel } from "../components/account-label.js"
 
 /** `onCreate`: Create an account (screens/CreateAccount.jsx), for someone new to Nostr. */
 export function SignInScreen({ onSignedIn, onCreate }) {
@@ -73,8 +73,7 @@ function SavedAccount({ account, busy, disabled, onClick }) {
   )
 }
 
-export const accountName = (account, profile) => profile?.name || npubEncode(account.pubkey).slice(0, 16) + "…"
-export const methodLabel = account => account.method === "nip46" ? "Remote signer (bunker)" : account.method === "readonly" ? "Read-only" : account.method === "local" ? "Key in this browser" : "Browser extension"
+export { accountName, methodLabel }
 
 /** The extension button and the bunker field. onSignedIn({ signer, session }). Also the Accounts screen's "Add". */
 export function SignInOptions({ onSignedIn }) {
