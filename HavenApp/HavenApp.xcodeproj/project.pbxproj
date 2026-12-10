@@ -100,6 +100,7 @@
 		070BC2E922A305BD037D845B /* ReelsFeedView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A98C1C315AD9DCB214071B65 /* ReelsFeedView.swift */; };
 		072888AF5265939B4F99724D /* TrustCardWebButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8998AD992C68DCAF68A30092 /* TrustCardWebButton.swift */; };
 		0731D8B3DE085946811D3C1A /* libhaven.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 27A87225270090D65AC98D48 /* libhaven.a */; };
+		073F720EDF2959EF7D567703 /* ShowInDockToggle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 95A98DCF4B989B89B5B06A9B /* ShowInDockToggle.swift */; };
 		073FD1BC740E9E0EF7325E7A /* RelayStatusBook.swift in Sources */ = {isa = PBXBuildFile; fileRef = A16CF3E05F48339B0A18C305 /* RelayStatusBook.swift */; };
 		0747868ACF7C85B5C374FE46 /* VaultAccountChips.swift in Sources */ = {isa = PBXBuildFile; fileRef = 08B8C6912FB25B264EDAE511 /* VaultAccountChips.swift */; };
 		077B1D3ADA470A6BE173B8E4 /* ComposeView+Drafts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E36D157E04EFBA9F2C2C802 /* ComposeView+Drafts.swift */; };
@@ -1404,6 +1405,7 @@
 		6B415D28731D3A962FAB0E57 /* NoteDetailViewWrapper.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0AB55D0A09A0123F9C8A2B32 /* NoteDetailViewWrapper.swift */; };
 		6B4617B3CBD0F2E734086DAF /* IconAccentApply.swift in Sources */ = {isa = PBXBuildFile; fileRef = 07DE02205BBB91AC1EBC9ABA /* IconAccentApply.swift */; };
 		6B5FEA48F3529E68873144F1 /* ImportJobsService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7AF18504D84D1E58D74B502E /* ImportJobsService.swift */; };
+		6B6C2710F09AEC69EDAB7C5B /* DockIcon.swift in Sources */ = {isa = PBXBuildFile; fileRef = 17A767AF0263D3BF9A494B30 /* DockIcon.swift */; };
 		6B6C7CB4A88360314C4D9A52 /* EventInspector.swift in Sources */ = {isa = PBXBuildFile; fileRef = D343EC33764F0FED0D74697A /* EventInspector.swift */; };
 		6B7C1697E43C11DAD27D850A /* NWCService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 19B6B870C61AB1313009408E /* NWCService.swift */; };
 		6B7D5768562103410EC14519 /* DMThreadPresence.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5EB6A71EDA720C19D24CE91 /* DMThreadPresence.swift */; };
@@ -2907,6 +2909,7 @@
 		DF4143155CD91816ECF99F53 /* PodcastFeedParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 443CFD9628DF3BB5820751FB /* PodcastFeedParser.swift */; };
 		DF41EBC4F8B4951C81DB7698 /* WalletLightningTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA979A3F7ED54EAB8F501F2E /* WalletLightningTab.swift */; };
 		DF45660676FFBB717D6289A0 /* MacPastesClipboardMedia.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00EBD0F87D2E4F4311BEB5F8 /* MacPastesClipboardMedia.swift */; };
+		DF557EB89368950D32A36954 /* ShowInDockToggle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 95A98DCF4B989B89B5B06A9B /* ShowInDockToggle.swift */; };
 		DF611F7704238D2428B42622 /* VaultContentsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = C479523C73672690926ABDA0 /* VaultContentsSection.swift */; };
 		DF7BF9B0DE1B1BF4143E4433 /* ImportJobsService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7AF18504D84D1E58D74B502E /* ImportJobsService.swift */; };
 		DF8A93DDB4F9F51190A37B84 /* BlockedSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F278E9BCFC93BB667E56D3D /* BlockedSettingsView.swift */; };
@@ -2933,6 +2936,7 @@
 		E132D8C9EABBA9ED40694B45 /* MusicBrowserView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34514E56570393BEB67F9D54 /* MusicBrowserView.swift */; };
 		E1371484FC38562AF16186FC /* PodcastSpamFilter.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF4681EF0C13C38698B551E0 /* PodcastSpamFilter.swift */; };
 		E13D6419258774DD1ECA789A /* RelayCheckProbe.swift in Sources */ = {isa = PBXBuildFile; fileRef = F45EAC47FAD37FE1E1C42AC0 /* RelayCheckProbe.swift */; };
+		E15DD012B22028F30FBD3E0F /* DockIcon.swift in Sources */ = {isa = PBXBuildFile; fileRef = 17A767AF0263D3BF9A494B30 /* DockIcon.swift */; };
 		E1612DF2F9C7C762F1BE148B /* MusicToolbarButtons.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A927C4C3EB88D75B8E8AF17 /* MusicToolbarButtons.swift */; };
 		E169BDD9A242B04B8B984B7A /* ThreadedReplyNode.swift in Sources */ = {isa = PBXBuildFile; fileRef = 683CAD74DC1CCF06AAE882CF /* ThreadedReplyNode.swift */; };
 		E17DD5043D621E6B131F1025 /* VaultLoadingRule.swift in Sources */ = {isa = PBXBuildFile; fileRef = 49DF31306D764193901897D0 /* VaultLoadingRule.swift */; };
@@ -3560,6 +3564,7 @@
 		17163EA755D614A59098581B /* ShareLinkedData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareLinkedData.swift; sourceTree = "<group>"; };
 		177153C4A2D4AFBC483689BE /* MediaPostRetry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaPostRetry.swift; sourceTree = "<group>"; };
 		177631ABDA7A587B84D0EF59 /* AccountTabHoldItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountTabHoldItem.swift; sourceTree = "<group>"; };
+		17A767AF0263D3BF9A494B30 /* DockIcon.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DockIcon.swift; sourceTree = "<group>"; };
 		17B8F381B12507EAB82C2B43 /* DMTrustSplitMemo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DMTrustSplitMemo.swift; sourceTree = "<group>"; };
 		17BD202097026B7B7AE2D6F1 /* ArticleEngagement.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArticleEngagement.swift; sourceTree = "<group>"; };
 		17D5FD74D905BFF2FB07AFF4 /* VaultNoteScope.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VaultNoteScope.swift; sourceTree = "<group>"; };
@@ -4413,6 +4418,7 @@
 		958E089A3CC8BFBB0DAB5413 /* BackgroundModePolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundModePolicy.swift; sourceTree = "<group>"; };
 		95A127DD2A70200F458E9D25 /* SigningKeyCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SigningKeyCache.swift; sourceTree = "<group>"; };
 		95A69FF314C01604E9AB69A9 /* LiveStreamPlayerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveStreamPlayerView.swift; sourceTree = "<group>"; };
+		95A98DCF4B989B89B5B06A9B /* ShowInDockToggle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShowInDockToggle.swift; sourceTree = "<group>"; };
 		95CEF2310C98ACF1EC0E34C6 /* RailEditSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RailEditSheet.swift; sourceTree = "<group>"; };
 		95D067C84E080273BBCC96B7 /* VaultAccountScope.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VaultAccountScope.swift; sourceTree = "<group>"; };
 		95DAB8620C73EF55984EF22A /* RelayAccessLimits.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayAccessLimits.swift; sourceTree = "<group>"; };
@@ -6012,6 +6018,7 @@
 				37AF46E9A3FA8D16190AD62B /* RevealKeySheetView.swift */,
 				D9246F5D41787687F53D8D1D /* RunInBackgroundToggle.swift */,
 				716EDC59763B44048B40E416 /* SettingsView.swift */,
+				95A98DCF4B989B89B5B06A9B /* ShowInDockToggle.swift */,
 				F93CB9AC3A12C978695F2627 /* StartupSettingsView.swift */,
 				0040BB6771C3E16494146D8E /* SuggestedMediaServersSection.swift */,
 				9CD0604410C18E72F1D1C55C /* ValueStreamSettingsSection.swift */,
@@ -7147,6 +7154,7 @@
 				691A7E5ECDDE25E42763B261 /* DiscoveryReachStore.swift */,
 				ED05491FBA92528790E989E2 /* DM */,
 				775FD3A0FC8C2289FB4BBFE3 /* DMService.swift */,
+				17A767AF0263D3BF9A494B30 /* DockIcon.swift */,
 				3800D9290BD369F4F26BC5C3 /* DraftService.swift */,
 				056500E0943FECEBFE6EBC1C /* EmojiListService.swift */,
 				B589B40DCA89EA8C175FEF32 /* EmojiPaletteStore.swift */,
@@ -8182,6 +8190,7 @@
 				14A0DBD8CBFCE10ECA53C485 /* DockHoldHover.swift in Sources */,
 				56306706B175F8D4376071C5 /* DockHoldMenu.swift in Sources */,
 				B2205E2281C35A3C72370D71 /* DockHoldMenuRow.swift in Sources */,
+				E15DD012B22028F30FBD3E0F /* DockIcon.swift in Sources */,
 				8C6567E64873C61D0FF6E801 /* DockInset.swift in Sources */,
 				CDF7CFA6912E6CE991DD11BA /* DockSafeAreaInset.swift in Sources */,
 				2B6A763D8B8BAE99BD4EFD2B /* DockShownValues.swift in Sources */,
@@ -9258,6 +9267,7 @@
 				A667412213DA79A948F6F2ED /* ShellLayout+Space.swift in Sources */,
 				663A7F85A2A87FCC26284490 /* ShellLayout.swift in Sources */,
 				CE9366107077F3B7C6705195 /* ShowDraftStore.swift in Sources */,
+				DF557EB89368950D32A36954 /* ShowInDockToggle.swift in Sources */,
 				90DBAC1809766D2332566B30 /* ShowKeyBackup.swift in Sources */,
 				31F81F035D1EC8B51F56323B /* ShowKeyCopyStep.swift in Sources */,
 				3B33E452B1BB8E31CBDDB0B1 /* ShowKeyRelayOK.swift in Sources */,
@@ -9872,6 +9882,7 @@
 				DCE772251391A5A6446A595C /* DivineComposeView.swift in Sources */,
 				33DC6E222AE0280108199AAA /* DockClearance.swift in Sources */,
 				2FBA6051BF27F2577401EED7 /* DockHoldFollow.swift in Sources */,
+				6B6C2710F09AEC69EDAB7C5B /* DockIcon.swift in Sources */,
 				BF5F617A740BAB43FADD3BAD /* DockInset.swift in Sources */,
 				D16FA2AF2347313B0470602A /* DockTabMenus.swift in Sources */,
 				D4DB885E355420E6D6846426 /* DraftEnvelope.swift in Sources */,
@@ -10914,6 +10925,7 @@
 				7E15E5188571B69C23C0C0A6 /* ShellLayout+Space.swift in Sources */,
 				937E3DDB1DBFEC84603EFE1F /* ShellLayout.swift in Sources */,
 				5429946461F1AFECEF3E4B49 /* ShowDraftStore.swift in Sources */,
+				073F720EDF2959EF7D567703 /* ShowInDockToggle.swift in Sources */,
 				7CB99BED0DFD2FD020FDCE8B /* ShowKeyBackup.swift in Sources */,
 				196C432F95B5604CCCFA3D7C /* ShowKeyCopyStep.swift in Sources */,
 				C6C017FB82BE4497064555B0 /* ShowKeyRelayOK.swift in Sources */,
@@ -11257,7 +11269,6 @@
 				);
 				INFOPLIST_FILE = HavenApp/App/Info.plist;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
-				INFOPLIST_KEY_LSUIElement = YES;
 				INFOPLIST_KEY_NSCameraUsageDescription = "Nostr Vault uses the camera to scan the code on your other device when you link it.";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Nostr Vault uses the microphone for group voice rooms.";
@@ -11321,7 +11332,6 @@
 				);
 				INFOPLIST_FILE = HavenApp/App/Info.plist;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
-				INFOPLIST_KEY_LSUIElement = YES;
 				INFOPLIST_KEY_NSCameraUsageDescription = "Nostr Vault uses the camera to scan the code on your other device when you link it.";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Nostr Vault uses the microphone for group voice rooms.";

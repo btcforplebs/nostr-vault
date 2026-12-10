@@ -84,8 +84,9 @@ struct MenuBarStatusView: View {
     }
 
     /// Opens Settings in front, as `openMainWindow` does for the main window.
-    /// The app has no Dock icon (LSUIElement), so a Settings window opened
-    /// without activating the app can land behind whatever app is in front.
+    /// Opened from the menu bar panel, the app is usually not active (and has
+    /// no Dock icon at all when Show in Dock is off), so a Settings window
+    /// opened without activating the app can land behind the app in front.
     private func showSettings() {
         openSettings()
         DispatchQueue.main.async {

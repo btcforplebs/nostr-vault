@@ -23,6 +23,28 @@ class AppDelegate: NSObject, ObservableObject {
     private var relayListRecheck: Task<Void, Never>?
     #endif
 
+    #if os(macOS)
+    /// Dock icon on or off (DockIcon) before any window or icon shows, so
+    /// turning it off does not flash an icon in the Dock at launch.
+    @MainActor
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        DockIcon.apply()
+    }
+
+    /// A click on the Dock icon with no window open brings the main window
+    /// back (or setup, before it is done), as the menu bar item does.
+    @MainActor
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        guard !flag else { return true }
+        if ConfigService.shared.config.hasCompletedSetup {
+            MacWindow.openMainFromAppKit()
+        } else {
+            openWelcomeWindow()
+        }
+        return false
+    }
+    #endif
+
     @MainActor
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Ignore SIGPIPE so broken pipe writes (e.g. from the Go relay's
