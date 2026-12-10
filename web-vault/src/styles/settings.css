@@ -306,3 +306,5 @@ button.reload-feed:active { transform: none; }
 .relay-log-lines li { overflow-wrap: anywhere; }
 /* Settings › Who Can Reach You › Follow Distance: what the number means, under its row. */
 .settings-row-note { margin: 0; padding: 0 16px 12px; }
+/* Settings › Feed › Public Relays: the relay names are the point of the label, so it wraps rather than ellipsizes. */
+.public-fallback-row .settings-title { white-space: normal; }

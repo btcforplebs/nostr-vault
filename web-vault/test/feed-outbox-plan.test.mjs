@@ -13,29 +13,49 @@ import { followOutboxes } from "../src/net/relay-suggestions.js"
 const pk = n => String(n).padStart(64, "0")
 const memStorage = () => { const m = new Map(); return { getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), m } }
 
-test("a relay key: public wss by hostname only, one spelling, dead hosts out", () => {
+test("a relay key: public wss by hostname only, one spelling, dead hosts out (nos.lol is not one here)", () => {
   assert.equal(outboxKey("wss://Relay.Example.com/"), "wss://relay.example.com")
+  assert.equal(outboxKey("wss://nos.lol/"), "wss://nos.lol")
   assert.equal(outboxKey("wss://relay.example.com:444/inbox/"), "wss://relay.example.com:444/inbox")
   for (const bad of ["ws://relay.example.com", "wss://127.0.0.1", "wss://127.1", "wss://0x7f.1", "wss://[::1]", "wss://10.0.0.2:4848",
-    "wss://localhost", "wss://box.local", "wss://abc.onion", "wss://dotless", "wss://nos.lol", "nonsense", null])
+    "wss://localhost", "wss://box.local", "wss://abc.onion", "wss://dotless", "wss://nostr.mom", "nonsense", null])
     assert.equal(outboxKey(bad), null, String(bad))
 })
 
-test("the plan: follows your relays reach add nothing; the rest covered greedily, each under its first pick", () => {
+test("the plan: each follow from 2 of their relays, one of yours counting as one; greedy, ties by address", () => {
   const w = new Map([
-    [pk(1), ["wss://mine.example.com", "wss://big.example.com"]], // reached by yours
-    [pk(2), ["wss://big.example.com"]], [pk(3), ["wss://BIG.example.com/", "wss://small.example.com"]], [pk(4), ["wss://big.example.com"]],
-    [pk(5), ["wss://small.example.com"]], [pk(6), ["ws://127.0.0.1:4869"]], // nothing usable: yours alone
+    [pk(1), ["wss://mine.example.com", "wss://mine2.example.com", "wss://big.example.com"]], // two of yours: nothing added
+    [pk(2), ["wss://big.example.com"]], // one relay only: that one
+    [pk(3), ["wss://BIG.example.com/", "wss://small.example.com"]], // both
+    [pk(4), ["wss://big.example.com", "wss://mine.example.com"]], // one of yours + big
+    [pk(5), ["wss://small.example.com", "wss://tiny.example.com"]],
+    [pk(6), ["ws://127.0.0.1:4869"]], // nothing usable: no list
   ])
-  const plan = outboxPlan([pk(1), pk(2), pk(3), pk(4), pk(5), pk(6), pk(7)], w, ["wss://mine.example.com/"])
-  assert.deepEqual([...plan], [["wss://big.example.com", [pk(2), pk(3), pk(4)]], ["wss://small.example.com", [pk(5)]]])
+  const plan = outboxPlan([pk(1), pk(2), pk(3), pk(4), pk(5), pk(6), pk(7)], w, ["wss://mine.example.com/", "wss://mine2.example.com"])
+  assert.deepEqual([...plan], [
+    ["wss://big.example.com", [pk(2), pk(3), pk(4)]],
+    ["wss://small.example.com", [pk(3), pk(5)]],
+    ["wss://tiny.example.com", [pk(5)]],
+  ])
+  assert.deepEqual(plan.noList, [pk(6)], "pk(7)'s list was never fetched: not counted as having none")
 })
 
-test("at most 8 extra relays; ties go by address", () => {
-  const w = new Map(Array.from({ length: 20 }, (_, i) => [pk(i), [`wss://r${String(i).padStart(2, "0")}.example.com`]]))
-  const plan = outboxPlan([...w.keys()], w, [])
-  assert.equal(plan.size, OUTBOX_EXTRA_RELAYS)
-  assert.deepEqual([...plan.keys()].slice(0, 2), ["wss://r00.example.com", "wss://r01.example.com"])
+test("an avoided relay is left out and its follows go to their next relay; all avoided counts as unreachable", () => {
+  const w = new Map([
+    [pk(1), ["wss://slow.example.com", "wss://a.example.com", "wss://b.example.com"]],
+    [pk(2), ["wss://slow.example.com"]],
+  ])
+  const plan = outboxPlan([pk(1), pk(2)], w, [], 20, { avoid: new Set(["wss://slow.example.com"]) })
+  assert.deepEqual([...plan], [["wss://a.example.com", [pk(1)]], ["wss://b.example.com", [pk(1)]]])
+  assert.deepEqual(plan.unreachable, [pk(2)])
+})
+
+test("public relays: only when asked, only for follows with no usable list, never one of yours", () => {
+  const w = new Map([[pk(1), []], [pk(2), ["wss://a.example.com"]]])
+  const off = outboxPlan([pk(1), pk(2)], w, ["wss://relay.btcforplebs.com"])
+  assert.deepEqual([...off.keys()], ["wss://a.example.com"])
+  const on = outboxPlan([pk(1), pk(2)], w, ["wss://relay.btcforplebs.com"], 20, { publicRelays: ["wss://relay.primal.net", "wss://relay.snort.social", "wss://relay.btcforplebs.com"] })
+  assert.deepEqual([...on], [["wss://a.example.com", [pk(2)]], ["wss://relay.primal.net", [pk(1)]], ["wss://relay.snort.social", [pk(1)]]])
 })
 
 test("lists are kept 24 h in this browser; only new follows are asked; a failed ask plans from what is known", async () => {

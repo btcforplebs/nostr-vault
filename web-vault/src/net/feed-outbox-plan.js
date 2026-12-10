@@ -1,21 +1,29 @@
 // The Following feed reads each follow where they post (NIP-65 outbox model, web row W-O1): the follows' own write
-// relays, not only yours. The same rule as iPhone/Mac FeedOutboxPlan.swift, Android FeedOutboxPlan.kt and the engine's
-// feedOutboxPlan (haven-go/feedsync_outbox.go): a follow one of your relays already reaches adds nothing; the rest are
-// covered greedily by at most OUTBOX_EXTRA_RELAYS extra relays, each asked only for the follows it was picked for. A
-// follow with no relay list is read from your relays alone: there is no hidden fallback relay.
+// relays, not only yours. The shared rule (Following missing-notes fix, Logen 6b349b81 / a2e2e9de; iPhone/Mac
+// FeedOutboxPlan.swift, Android FeedOutboxPlan.kt, the engine's feedOutboxPlan): each follow is read from OUTBOX_PER_FOLLOW
+// of their own write relays. One of yours on their list counts as one; the rest are covered greedily by at most
+// OUTBOX_EXTRA_RELAYS extra relays, each asked only for the follows it was picked for. Reading one relay per follow lost
+// ~20 % of their notes (RESEARCH/NV_FOLLOWING_GAPS_WEB_2026_12_10.md). A relay that just failed or refused
+// (relay-health.js) is left out and its follows go to their next relay. A follow with no relay list is read from your
+// relays alone, unless the user turned on "Also look on public relays" (public-fallback.js): then from DEFAULT_RELAYS too.
 // The follows' write relays come from their kind 10002 (relay-suggestions.js followOutboxes) and are kept in this
 // browser for OUTBOX_LISTS_KEEP_MS: Haven's /feed takes feed notes only, so the lists can't be kept there.
-import { isDead, DEFAULT_RELAYS, uniq } from "./pool.js"
+import { isDead, isRevivedOutbox, pool, DEFAULT_RELAYS, uniq } from "./pool.js"
 import { followOutboxes } from "./relay-suggestions.js"
+import { avoidedRelays } from "./relay-health.js"
+import { publicFallbackOn } from "./public-fallback.js"
 
-export const OUTBOX_EXTRA_RELAYS = 8
+export const OUTBOX_EXTRA_RELAYS = 20
+/** How many of each follow's own write relays the feed reads them from (Gossip/Amethyst do the same). */
+export const OUTBOX_PER_FOLLOW = 2
 export const OUTBOX_LISTS_KEEP_MS = 24 * 3600_000
 // Write relays kept per follow: more than this is a list nobody else reads past either (plan §3: 2-4 is the norm).
 const KEEP_PER_FOLLOW = 4
 const IP_LITERAL = /^(\[.*\]|(0x[0-9a-f]+|\d+)(\.(0x[0-9a-f]+|\d+))*)$/i
 
 /** One relay however it is spelled, or null for a relay a follow's list must not make this page dial: only public wss
- *  by hostname (no ws://, no IP literal of any form, no dotless name, localhost, .local or .onion), never a dead host.
+ *  by hostname (no ws://, no IP literal of any form, no dotless name, localhost, .local or .onion), never a dead host
+ *  (nos.lol is not one here: pool.js OUTBOX_REVIVED_HOSTS).
  *  The engine's outboxRelayKey. -> "wss://host[:port][/path]" or null */
 export function outboxKey(raw) {
   let u
@@ -24,41 +32,65 @@ export function outboxKey(raw) {
   const host = u.hostname.toLowerCase().replace(/\.$/, "")
   if (!host.includes(".") || IP_LITERAL.test(host) || host === "localhost" || /\.(local|onion|localhost|internal|lan|home\.arpa)$/.test(host)) return null
   const key = `wss://${host}${u.port ? `:${u.port}` : ""}${u.pathname.replace(/\/+$/, "")}`
-  return isDead(key) ? null : key
+  return isDead(key) && !isRevivedOutbox(key) ? null : key
 }
 
 /**
- * The extra relays to read and who to ask each for. `writeRelays`: Map pubkey -> their write relays. `feedRelays`:
- * the relays the feed already reads (yours); a follow writing to one of them is covered. Greedy: the relay reaching
- * the most follows not yet covered first (ties by address), until OUTBOX_EXTRA_RELAYS or nobody is left. Each follow
- * is under the first pick that reached them. -> Map url -> [pubkey] (sorted)
+ * The extra relays to read and who to ask each for. `writeRelays`: Map pubkey -> their write relays. `feedRelays`: the
+ * relays the feed already reads (yours): each one on a follow's list counts toward their OUTBOX_PER_FOLLOW. Greedy: the
+ * relay reaching the most follows still short first, a follow no relay reaches yet counting double (ties by address),
+ * until OUTBOX_EXTRA_RELAYS or nobody is short.
+ * `avoid`: relay keys to leave out (failed or refused just now); a follow whose relays are all avoided counts as having
+ * none reachable. `publicRelays`: when given (the user's "Also look on public relays"), the follows with no usable
+ * list are asked of each of those that isn't yours already, past the cap.
+ * -> Map url -> [pubkey] (sorted), with `noList`: the follows heard to have no usable list (not counting the ones whose
+ *    list wasn't fetched), and `unreachable`: the ones whose every relay is avoided.
  */
-export function outboxPlan(follows, writeRelays, feedRelays = [], maxExtra = OUTBOX_EXTRA_RELAYS) {
+export function outboxPlan(follows, writeRelays, feedRelays = [], maxExtra = OUTBOX_EXTRA_RELAYS, { avoid = new Set(), publicRelays = null, perFollow = OUTBOX_PER_FOLLOW } = {}) {
   const asked = new Set(feedRelays.map(outboxKey).filter(Boolean))
   const candidates = new Map() // key -> Set(pubkey)
+  const short = new Map() // pubkey -> how many more relays they need
+  const reached = new Map() // pubkey -> how many of their relays are read so far (yours, then picks)
+  const noList = [], unreachable = []
   for (const pk of new Set(follows)) {
-    const usable = [...new Set((writeRelays.get(pk) ?? []).map(outboxKey).filter(Boolean))]
-    if (!usable.length || usable.some(k => asked.has(k))) continue
+    if (!writeRelays.has(pk)) continue
+    const keys = [...new Set((writeRelays.get(pk) ?? []).map(outboxKey).filter(Boolean))]
+    if (!keys.length) { noList.push(pk); continue }
+    const usable = keys.filter(k => !avoid.has(k))
+    if (!usable.length) { unreachable.push(pk); continue }
+    const need = Math.min(perFollow, usable.length) - usable.filter(k => asked.has(k)).length
+    if (need <= 0) continue
+    short.set(pk, need)
+    reached.set(pk, usable.filter(k => asked.has(k)).length)
     for (const k of usable) {
+      if (asked.has(k)) continue
       if (!candidates.has(k)) candidates.set(k, new Set())
       candidates.get(k).add(pk)
     }
   }
-  const plan = new Map(), covered = new Set()
+  const plan = new Map()
   while (plan.size < maxExtra) {
     let best = null, bestGain = 0
     for (const [k, authors] of candidates) {
+      // A follow no relay reaches yet counts double: a first relay for someone beats a second one for someone else.
       let gain = 0
-      for (const a of authors) if (!covered.has(a)) gain++
+      for (const a of authors) if (short.get(a) > 0) gain += reached.get(a) ? 1 : 2
       if (gain && (gain > bestGain || (gain === bestGain && k < best))) { best = k; bestGain = gain }
     }
     if (!best) break
-    const picked = [...candidates.get(best)].filter(a => !covered.has(a)).sort()
-    picked.forEach(a => covered.add(a))
+    const picked = [...candidates.get(best)].filter(a => short.get(a) > 0).sort()
+    for (const a of picked) { short.set(a, short.get(a) - 1); reached.set(a, (reached.get(a) ?? 0) + 1) }
     candidates.delete(best)
     plan.set(best, picked)
   }
-  return plan
+  const fallback = [...noList, ...unreachable].sort()
+  if (publicRelays && fallback.length) {
+    for (const k of publicRelays.map(outboxKey).filter(Boolean)) {
+      if (asked.has(k) || avoid.has(k)) continue
+      plan.set(k, [...new Set([...(plan.get(k) ?? []), ...fallback])].sort())
+    }
+  }
+  return Object.assign(plan, { noList: noList.sort(), unreachable: unreachable.sort() })
 }
 
 /** The relays the Following feed reads besides the outbox plan: your read relays alone, no defaults on top. With none
@@ -116,7 +148,8 @@ export function keepOutboxes(me, lists, { storage = globalThis.localStorage, now
  * kept at all and is asked again on the next load. Never throws: a failed ask plans from what is known.
  * -> Map url -> [pubkey]
  */
-export async function followingPlan({ me, vault, follows, relays, storage = globalThis.localStorage, now = Date.now(), fetch = followOutboxes, maxExtra = OUTBOX_EXTRA_RELAYS }) {
+export async function followingPlan({ me, vault, follows, relays, storage = globalThis.localStorage, now = Date.now(), fetch = followOutboxes, maxExtra = OUTBOX_EXTRA_RELAYS,
+  avoid = avoidedRelays({ now }), publicFallback = publicFallbackOn() }) {
   const kept = readKept(me, storage, now)
   const lists = new Map(kept?.lists ?? []), noneAt = new Map(kept?.none ?? [])
   for (const pk of noneAt.keys()) lists.set(pk, [])
@@ -134,7 +167,9 @@ export async function followingPlan({ me, vault, follows, relays, storage = glob
       if (changed) keepOutboxes(me, lists, { storage, now, at: kept?.at ?? now, noneAt })
     }
   }
-  return outboxPlan(follows, lists, relays, maxExtra)
+  const plan = outboxPlan(follows, lists, relays, maxExtra, { avoid, publicRelays: publicFallback ? DEFAULT_RELAYS : null })
+  pool.allowOutboxRelays?.(plan.keys())
+  return plan
 }
 
 /** The authors of `plan` (Map url -> [pubkey]) who are also in `part`, per relay; relays left with none dropped.
@@ -153,11 +188,12 @@ function fingerprint(list) {
   return `${list.length}.${(h >>> 0).toString(36)}`
 }
 /** followingPlan, worked out once for this account, follow set and relays (any follow added or dropped plans again),
- *  and again each OUTBOX_NONE_KEEP_MS so a tab left open picks up lists that were missing or have aged out.
- *  -> Promise<Map url -> [pubkey]>, never rejecting */
-export function sharedFollowingPlan({ me, vault, follows, relays, now = Date.now(), ...opts }) {
-  const key = `${me}|${fingerprint(follows)}|${[...relays].sort().join(",")}|${Math.floor(now / OUTBOX_NONE_KEEP_MS)}`
-  if (held?.key !== key) held = { key, plan: followingPlan({ me, vault, follows, relays, now, ...opts }).catch(() => new Map()) }
+ *  again each OUTBOX_NONE_KEEP_MS so a tab left open picks up lists that were missing or have aged out, again when a
+ *  relay starts or stops being avoided (relay-health.js: its follows move to their next relay), and again when the
+ *  public-relays setting changes. -> Promise<Map url -> [pubkey]>, never rejecting */
+export function sharedFollowingPlan({ me, vault, follows, relays, now = Date.now(), avoid = avoidedRelays({ now }), publicFallback = publicFallbackOn(), ...opts }) {
+  const key = `${me}|${fingerprint(follows)}|${[...relays].sort().join(",")}|${Math.floor(now / OUTBOX_NONE_KEEP_MS)}|${[...avoid].sort().join(",")}|${publicFallback ? 1 : 0}`
+  if (held?.key !== key) held = { key, plan: followingPlan({ me, vault, follows, relays, now, avoid, publicFallback, ...opts }).catch(() => new Map()) }
   return held.plan
 }
 /** Forget the shared plan (tests; an account switch plans again anyway, its key differs). */
