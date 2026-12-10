@@ -71,6 +71,8 @@ function gatedRelays() {
   // The live subscription for new notes (net/feed-live.js): recorded, never opened.
   const live = []
   pool.subscribeMany = (urls, filter, params) => { const sub = { filter, params, closed: false, close() { sub.closed = true } }; live.push(sub); return sub }
+  // Following's live REQ carries several filters per relay (feed-live.js subscribeAll): one fake sub per filter here.
+  pool.subscribeMap = (reqs, params) => { const subs = [...new Set(reqs.map(r => r.filter))].map(f => pool.subscribeMany([...new Set(reqs.map(r => r.url))], f, params)); return { close() { subs.forEach(s => s.close()) } } }
   // Each relay is asked on its own: a chunk is one gate per relay (R here, the default relays).
   return { live, pending: () => gates.length, release: () => gates.shift()(), releaseChunk: () => { for (const g of gates.splice(0)) g() } }
 }
