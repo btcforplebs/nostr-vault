@@ -12,8 +12,8 @@ import kotlinx.serialization.json.JsonPrimitive
  * [ConfigStore] fills them in at load and writes the file without each one the
  * store holds. Mirrors iOS HavenConfig+ConfigSecrets.
  *
- * Not the S3 fields: nothing on Android sets them, and the relay service reads
- * them straight from the file ([com.nostrvault.relay.RelayForegroundService.loadSavedConfig]).
+ * No S3 fields: nothing on Android set them, so [HavenConfig] no longer has
+ * them (an old file's s3* keys are dropped on the next save).
  */
 internal object ConfigSecrets {
     const val NWC_URI = "config-nwc-uri"
