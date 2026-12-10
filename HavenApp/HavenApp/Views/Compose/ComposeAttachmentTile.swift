@@ -29,6 +29,15 @@ struct ComposeAttachmentTile: View {
     private var playableURL: URL? { (isVideo || isAudio) ? (attachment.fileURL ?? attachment.url) : nil }
     private var isCurrent: Bool { playback.playingID == attachment.id }
     private var isPlaying: Bool { isCurrent && playback.isPlaying }
+    private var isLoading: Bool { playback.loadingID == attachment.id }
+    private var isUnavailable: Bool { playback.unavailableID == attachment.id }
+    /// Who uploaded it and its hash: what a mesh read of a `.fips` link needs.
+    private var meshNote: MeshMediaNote? {
+        guard let author = attachment.signer, let url = attachment.url else { return nil }
+        var imeta = ["imeta", "url \(url.absoluteString)"]
+        if let sha = attachment.sha256 { imeta.append("x \(sha)") }
+        return MeshMediaNote(author: author, tags: [imeta])
+    }
     private var kindName: String { isVideo ? "Video" : isAudio ? "Audio" : "Photo" }
 
     var body: some View {
@@ -151,17 +160,30 @@ struct ComposeAttachmentTile: View {
 
     private var playButton: some View {
         Button(action: toggle) {
-            Image(systemName: isPlaying ? "pause.fill" : "play.fill")
-                .font(.appSystem(size: 13, weight: .bold))
-                .foregroundColor(.white)
-                .offset(x: isPlaying ? 0 : 1)
-                .frame(width: 28, height: 28)
-                .background(Circle().fill(Color.black.opacity(0.55)))
+            Group {
+                if isLoading {
+                    ProgressView().controlSize(.small).tint(.white)
+                } else {
+                    Image(systemName: isUnavailable ? "exclamationmark" : isPlaying ? "pause.fill" : "play.fill")
+                        .font(.appSystem(size: 13, weight: .bold))
+                        .foregroundColor(.white)
+                        .offset(x: isPlaying || isUnavailable ? 0 : 1)
+                }
+            }
+            .frame(width: 28, height: 28)
+            .background(Circle().fill(Color.black.opacity(0.55)))
         }
         .buttonStyle(.plain)
         .padding(4)
-        .help(isPlaying ? "Pause" : "Play")
-        .accessibilityLabel(isPlaying ? "Pause \(kindName.lowercased()) \(position)" : "Play \(kindName.lowercased()) \(position)")
+        .help(playLabel)
+        .accessibilityLabel("\(playLabel) \(kindName.lowercased()) \(position)")
+    }
+
+    /// What the play button does now, for its tooltip and VoiceOver.
+    private var playLabel: String {
+        if isLoading { return "Loading, tap to stop" }
+        if isUnavailable { return "Not on this device yet, tap to try again" }
+        return isPlaying ? "Pause" : "Play"
     }
 
     private var progressBar: some View {
@@ -196,7 +218,7 @@ struct ComposeAttachmentTile: View {
 
     private func toggle() {
         guard let url = playableURL else { return }
-        playback.toggle(attachment.id, url: url)
+        playback.toggle(attachment.id, url: url, meshNote: meshNote)
     }
 }
 
