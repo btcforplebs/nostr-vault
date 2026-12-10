@@ -23,7 +23,11 @@ extension FeedNoteRow {
             // carousel showed only its first page (Logen 12-10). Every photo
             // laid out at once, numbered in the order it will post.
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 4), GridItem(.flexible(), spacing: 4)], spacing: 4) {
-                ForEach(Array(urls.enumerated()), id: \.offset) { offset, url in
+                // Keyed by the photo, not its slot: FeedMediaView loads once
+                // on appear, so slot-keyed tiles kept their old picture when
+                // the composer strip was reordered under an open preview.
+                ForEach(Array(Self.previewGridItems(urls).enumerated()), id: \.element.id) { offset, item in
+                    let url = item.url
                     Color.clear
                         .aspectRatio(1, contentMode: .fit)
                         .overlay {
@@ -60,6 +64,22 @@ extension FeedNoteRow {
             // Every page fills the whole carousel (fillsFrame) rather than
             // sitting letterboxed in it.
             .frame(height: 400)
+        }
+    }
+
+    /// One preview tile: the URL plus which copy of it this is, so the same
+    /// URL attached twice still gets two distinct, stable identities.
+    struct PreviewGridItem: Identifiable {
+        let id: String
+        let url: URL
+    }
+
+    static func previewGridItems(_ urls: [URL]) -> [PreviewGridItem] {
+        var seen: [URL: Int] = [:]
+        return urls.map { url in
+            let copy = seen[url, default: 0]
+            seen[url] = copy + 1
+            return PreviewGridItem(id: "\(copy)|\(url.absoluteString)", url: url)
         }
     }
 
