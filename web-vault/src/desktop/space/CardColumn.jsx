@@ -9,15 +9,16 @@ import { setOpen } from "./space-layout.js"
 import { CollapseButton, EditTools, useDragPanels } from "./SpaceEdit.jsx"
 import { AppCard, appTitle } from "./AppCard.jsx"
 import { WidgetCard, isWidget } from "./WidgetCard.jsx"
-import { nappletsOn } from "../../napplet/flag.js"
+import { nappletsOn, DESK_NAPPLETS } from "../../napplet/flag.js"
 
 const ADD = "M12 5v14M5 12h14"
 export const PANEL_BY_ID = new Map(PANELS.map(p => [p.id, p]))
 export const PANEL_NAMES = Object.fromEntries(PANELS.map(p => [p.id, p.name]))
 
-/** What a column can draw: our panels, and the apps this account still has installed. */
-export function drawableFor(me) {
-  const installed = new Set(appStore(localStorage, me).list().map(a => a.line))
+/** What a column can draw: our panels, and the apps this account still has installed. `apps`: a build with the
+ *  napplets off (every build since Logen 2026-12-10) draws no app card, so an app added before runs nowhere. */
+export function drawableFor(me, apps = DESK_NAPPLETS) {
+  const installed = new Set(apps ? appStore(localStorage, me).list().map(a => a.line) : [])
   return id => PANEL_IDS.includes(id) || (isAppCard(id) && installed.has(lineOfCard(id)))
 }
 

@@ -16,12 +16,13 @@ const commit = process.env.NV_COMMIT || (() => {
 
 // NV_BOX=1: the build NV for Linux serves at its own root, its vault the box on the same origin (src/box/mode.js).
 const box = process.env.NV_BOX === "1"
-// The desktop layout's napplets (plan step 11, src/napplet/flag.js): off in the box build until Logen turns them on
-// (2026-11-20, the Linux beta 6 hang on .108). NV_DESK_NAPPLETS=1 or =0 overrides; flip the default here to change it.
+// The desktop layout's napplets (plan step 11, src/napplet/flag.js): off in every build, the site's and NV for Linux's
+// (Logen 2026-12-10: napplets dropped for now, revisited later; the box build since 2026-11-20). The code stays.
+// NV_DESK_NAPPLETS=1 turns them on for a test build only; nothing in the UI does.
 // NV_RANK_FIXTURES=1: a test build that lets a headless check hand the globe a rank copy (src/net/rank-copy-store.js).
 // Off in every real build, where that code is left out.
 const rankFixtures = process.env.NV_RANK_FIXTURES === "1"
-const deskNapplets = process.env.NV_DESK_NAPPLETS ? process.env.NV_DESK_NAPPLETS === "1" : !box
+const deskNapplets = process.env.NV_DESK_NAPPLETS === "1"
 
 // The napplet loader gets its own CSP in dev, as nginx sends it on the site (src/napplet/csp.js): the shell's
 // script-src 'self' would stop every napplet's inline script.

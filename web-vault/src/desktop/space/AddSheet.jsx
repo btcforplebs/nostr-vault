@@ -7,6 +7,7 @@ import { useEffect, useMemo, useState } from "preact/hooks"
 import { Dialog } from "../../components/Moderation.jsx"
 import { readCatalog, fetchAppArtifact } from "../../napplet/shell-deps.js"
 import { appStore } from "../../napplet/catalog.js"
+import { DESK_NAPPLETS } from "../../napplet/flag.js"
 import { parseManifest } from "../../napplet/manifest.js"
 import { idbArtifacts } from "../../napplet/storage-idb.js"
 import { addGroups, addCard, appCardId, LEFT, RIGHT } from "./columns.js"
@@ -16,7 +17,9 @@ import "../../napplet/napplet.css"
 const short = pk => `${pk.slice(0, 8)}…`
 
 /** side: the column it adds to first; canLeft: the left column shows at this width; names: our cards' names by id. */
-export function AddSheet({ ctx, layout, change, side: first, canLeft, names, onClose }) {
+// `apps`: a build with the napplets off (every build since Logen 2026-12-10) offers only our own cards: no installed
+// apps, no other people's, and no catalog read on the relays.
+export function AddSheet({ ctx, layout, change, side: first, canLeft, names, onClose, apps: withApps = DESK_NAPPLETS }) {
   const me = ctx.session.pubkey
   const apps = useMemo(() => appStore(localStorage, me), [me])
   const artifacts = useMemo(() => idbArtifacts(me), [me])
@@ -25,9 +28,9 @@ export function AddSheet({ ctx, layout, change, side: first, canLeft, names, onC
   const [busy, setBusy] = useState("")
   const [note, setNote] = useState("")
   const [query, setQuery] = useState("")
-  const look = () => { setCatalog(null); readCatalog(ctx).then(setCatalog, () => setCatalog([])) }
+  const look = () => { if (!withApps) return; setCatalog(null); readCatalog(ctx).then(setCatalog, () => setCatalog([])) }
   useEffect(look, [me])
-  const groups = addGroups({ layout, ids: PANEL_IDS, installed: apps.list(), catalog: catalog ?? [], manifestOf: parseManifest })
+  const groups = addGroups({ layout, ids: PANEL_IDS, installed: withApps ? apps.list() : [], catalog: catalog ?? [], manifestOf: parseManifest })
   const q = query.trim().toLowerCase()
   const match = (title, more = "") => !q || `${title} ${more}`.toLowerCase().includes(q)
   const put = id => change(l => addCard(l, id, side))
@@ -55,7 +58,7 @@ export function AddSheet({ ctx, layout, change, side: first, canLeft, names, onC
             ))}
           </div>
         )}
-        <input type="search" class="apps-search" placeholder="Find a card or an app" value={query} onInput={e => setQuery(e.currentTarget.value)} />
+        <input type="search" class="apps-search" placeholder={withApps ? "Find a card or an app" : "Find a card"} value={query} onInput={e => setQuery(e.currentTarget.value)} />
         {note && <p class="muted small" role="status">{note}</p>}
 
         <section aria-label="Ours">
@@ -84,7 +87,7 @@ export function AddSheet({ ctx, layout, change, side: first, canLeft, names, onC
           </section>
         )}
 
-        <section aria-label="Other people's">
+        {withApps && <section aria-label="Other people's">
           <div class="apps-head"><h4>Other people's</h4><button type="button" class="sp-link" onClick={look} disabled={catalog === null}>{catalog === null ? "Looking…" : "Look again"}</button></div>
           <p class="muted small">Cards and apps people published to your relays. Nostr Vault hasn't checked them: each runs walled off, sees public data only, and asks before it gets anything.</p>
           {catalog !== null && groups.catalog.filter(e => match(e.manifest.title, e.summary)).length === 0 && <p class="muted small">{q ? "None matches." : "None found on your relays."}</p>}
@@ -96,7 +99,7 @@ export function AddSheet({ ctx, layout, change, side: first, canLeft, names, onC
               <div class="apps-acts"><button type="button" class="primary" disabled={!!busy} onClick={() => install(e)}>{busy === e.line ? "Adding…" : "Add"}</button></div>
             </li>
           ))}</ul>
-        </section>
+        </section>}
         <div class="mod-row"><button type="button" onClick={onClose}>Done</button></div>
       </div>
     </Dialog>
