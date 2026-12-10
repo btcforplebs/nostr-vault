@@ -76,9 +76,10 @@ export async function readByPerson(vault, follows, now = Math.floor(Date.now() /
   return vault.feed.query({ kinds: KINDS, authors, since: now - WINDOW, limit: READ_LIMIT })
 }
 
-/** One person's notes from Haven /feed, newest first (the same kinds; replies left out). */
-export async function readPerson(vault, pk, { until, limit = PERSON_PAGE } = {}) {
+/** One person's notes from Haven /feed, newest first (the same kinds; replies left out unless `replies`: Threaded View
+ *  draws their replies under the start of each thread, as Following does). */
+export async function readPerson(vault, pk, { until, limit = PERSON_PAGE, replies = false } = {}) {
   if (!HEX.test(pk ?? "") || !vault?.feed) return []
   const evs = await vault.feed.query({ kinds: KINDS, authors: [pk], limit, ...(until ? { until } : {}) })
-  return evs.filter(counts).sort((a, b) => b.created_at - a.created_at)
+  return evs.filter(replies ? ev => KINDS.includes(ev?.kind) : counts).sort((a, b) => b.created_at - a.created_at)
 }

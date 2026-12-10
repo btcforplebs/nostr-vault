@@ -1,18 +1,19 @@
 // Starred feeds (Logen 2026-12-09, Tod 5fe42bf5): the picker had too many feeds and ran off the top. It now lists at most
-// six starred feeds, then "More feeds", which opens every feed; any feed can be starred or unstarred there. Following
-// is the home feed, so it stays starred. Twins: Apple (Tom) and Android (Tao), same defaults and wording.
+// ten starred feeds (six until Logen 2026-12-10, fa5006a0), then "More feeds", which opens every feed; any feed, By
+// person too, can be starred or unstarred there. Following is the home feed, so it stays starred.
+// Twins: Apple (Tom) and Android (Tao), same defaults and wording.
 //
 // Stars are kept in Edit Feeds' saved menu (net/feeds.js "nv-feed-menu") as `starred`. A menu saved before stars
-// (someone who showed, hid or moved feeds) keeps its first six shown feeds; nothing saved means the defaults.
+// (someone who showed, hid or moved feeds) keeps its first ten shown feeds; nothing saved means the defaults.
 
 import { menuOrder } from "./feeds.js"
 
-export const MAX_STARRED = 6
+export const MAX_STARRED = 10
 export const DEFAULT_STARRED = ["following", "discovery", "popular", "media", "reels", "live"]
 export const MORE_FEEDS = "More feeds"
 const HOME = "following"
 
-/** The starred feed ids, in the menu's order, at most six, Following always one of them. `menu`: { order, hidden, starred }. */
+/** The starred feed ids, in the menu's order, at most ten, Following always one of them. `menu`: { order, hidden, starred }. */
 export function starredIds(feeds, menu = {}) {
   const defaults = feeds.map(f => f.id)
   const order = menuOrder(menu.order ?? [], defaults)
@@ -22,7 +23,7 @@ export function starredIds(feeds, menu = {}) {
     : legacy ? new Set(order.filter(id => id === HOME || !hidden.includes(id)))
     : new Set(DEFAULT_STARRED)
   if (defaults.includes(HOME)) wanted.add(HOME)
-  // Over six (an old menu that showed more): the first six in the menu's order, Following kept.
+  // Over ten (an old menu that showed more): the first ten in the menu's order, Following kept.
   const picked = order.filter(id => wanted.has(id))
   const keep = picked.slice(0, MAX_STARRED)
   if (picked.includes(HOME) && !keep.includes(HOME)) keep.splice(MAX_STARRED - 1, 1, HOME)
@@ -34,7 +35,7 @@ export const isStarred = (feeds, menu, id) => starredIds(feeds, menu).includes(i
 
 /**
  * The menu with `id` starred or unstarred, the stars written out (so later default changes don't move them). null when
- * nothing changes: Following can't be unstarred, and a seventh star is refused (the sheet says six is the most).
+ * nothing changes: Following can't be unstarred, and an eleventh star is refused (the sheet says ten is the most).
  */
 export function toggleStar(feeds, menu, id) {
   const now = starredIds(feeds, menu)
