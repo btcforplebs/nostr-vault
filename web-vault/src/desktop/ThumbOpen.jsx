@@ -22,7 +22,7 @@ export function ThumbOpen({ media, note, more, big }) {
     <span class={`condensed-thumb${big ? " big" : ""}`}>
       <button type="button" class="condensed-pic condensed-open" aria-label={more > 0 ? `View ${more + 1} photos and videos` : "View image"}
         onClick={e => { e.stopPropagation(); setOpen(true) }}>
-        <ThumbPicture item={imageItem(url, note.tags)} author={note.pubkey} size={big ? 80 : 56} />
+        <ThumbPicture item={imageItem(url, note.tags)} tags={note.tags} author={note.pubkey} size={big ? 80 : 56} />
         {more > 0 && <span class="condensed-more">+{more}</span>}
       </button>
       {open && <MediaLightbox items={lightboxItems(media, note.tags)} author={note.pubkey} onClose={() => setOpen(false)} />}
