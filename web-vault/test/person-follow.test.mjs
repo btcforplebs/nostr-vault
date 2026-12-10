@@ -185,13 +185,14 @@ test("guard: most of your relays answering is enough for a found list, never one
 
 test("no 10002 yet: the defaults the account reads and writes with are not its own relays, so a follow is refused", async () => {
   // Every relay asked (the defaults, purplepag.es) answers with no list, as for a real account whose 10002 just
-  // didn't load: before, the defaults counted as the user's own and a first list of one follow was signed over it.
+  // didn't load (and the fresh 10002 lookup confirms none): before, the defaults counted as the user's own and a first list of one follow was signed over it.
   let signed = false, asked = []
   await assert.rejects(setFollow({ vault: fakeVault(), pubkey: mePk, target: pk(), follow: true, publish: okPublish,
     readRelays: ["wss://default-a.example"], writeRelays: ["wss://default-b.example"], ownRelays: [],
-    ask: async url => { asked.push(url); return { events: [], answered: true } },
+    ask: async (url, f) => { if (f.kinds.includes(3)) asked.push(url); return { events: [], answered: true } },
     signer: { signEvent: async t => { signed = true; return finalizeEvent(t, me) } } }), /no relay list yet/)
   assert.equal(signed, false)
+  // The defaults are asked for the 10002 (own-relay-refresh.js), never counted as own relays for the follow list.
   assert.ok(!asked.includes("wss://default-a.example") && !asked.includes("wss://default-b.example"), "the defaults aren't asked as own relays")
   // Leaving ownRelays out is the same: refused, never decided by readRelays/writeRelays.
   await assert.rejects(setFollow({ vault: fakeVault(), signer, pubkey: mePk, target: pk(), follow: true, publish: okPublish,
