@@ -43,6 +43,8 @@ data class WalletState(
 @Singleton
 class WalletStatus internal constructor(
     config: StateFlow<HavenConfig>,
+    /** The active account; its own flow, as ConfigStore sets it after the config on a switch. */
+    activeAccountHex: StateFlow<String>,
     private val activeHex: () -> String,
     private val cashuExists: (String) -> Boolean,
     private val storedPayer: (String) -> ZapWallet?,
@@ -56,6 +58,7 @@ class WalletStatus internal constructor(
         payZapsWith: PayZapsWith,
     ) : this(
         config = configStore.config,
+        activeAccountHex = configStore.activeAccountHexPubkey,
         activeHex = { nostrService.activeHexPubkey },
         cashuExists = cashuWallets::exists,
         storedPayer = payZapsWith::stored,
@@ -65,7 +68,7 @@ class WalletStatus internal constructor(
 
     private val ticks = MutableStateFlow(0)
 
-    val state: StateFlow<WalletState> = combine(config, ticks) { c, _ -> compute(c) }
+    val state: StateFlow<WalletState> = combine(config, activeAccountHex, ticks) { c, _, _ -> compute(c) }
         .stateIn(scope, SharingStarted.Eagerly, compute(config.value))
 
     fun current(): WalletState = state.value

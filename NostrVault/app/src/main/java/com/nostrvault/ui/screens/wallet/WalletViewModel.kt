@@ -226,8 +226,9 @@ class WalletViewModel @Inject constructor(
     // ── Connecting and disconnecting the NWC wallet ──────────────
 
     /**
-     * Connect: the link is kept only once the wallet answered get_balance, so
-     * a typo or a dead relay never gets saved (the old field saved every
+     * Connect: the link is kept only once the wallet answered get_balance
+     * (with a balance, or with an error such as RESTRICTED from a pay-only
+     * link), so a typo or a dead relay never gets saved (the old field saved every
      * keystroke). [onConnected] clears the field.
      */
     fun connectNwc(input: String, onConnected: () -> Unit = {}) {
@@ -248,6 +249,13 @@ class WalletViewModel @Inject constructor(
                 onConnected()
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: NWCWalletException) {
+                // The wallet answered, so the link works; it just won't share
+                // the balance (a pay-only link from a budget app). Keep it.
+                keepNwcLink(uri)
+                _lightningBalance.value = null
+                _message.value = "Wallet connected"
+                onConnected()
             } catch (e: Exception) {
                 _connectError.value = "Your wallet didn't answer, so the link wasn't saved. " +
                     "Check it's switched on and try again. (${e.message ?: "no reply"})"

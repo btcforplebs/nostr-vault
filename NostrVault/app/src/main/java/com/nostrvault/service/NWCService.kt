@@ -162,7 +162,9 @@ class NWCService @Inject constructor(
         if (balance != null) {
             return@withContext extractLongValue(balance)
         }
-        response.error?.let { throw NWCException(it.message) }
+        // Typed, so a pay-only link (RESTRICTED / NOT_IMPLEMENTED) reads as
+        // "the wallet answered", not "no reply".
+        response.error?.let { throw NWCWalletException(it.code, it.message.ifBlank { it.code }) }
         0L
     }
 

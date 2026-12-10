@@ -23,9 +23,14 @@ class WalletStatusTest {
         var canSign = true
     }
 
-    private fun status(config: MutableStateFlow<HavenConfig>, f: Fakes, active: String = hex) = WalletStatus(
+    private fun status(
+        config: MutableStateFlow<HavenConfig>,
+        f: Fakes,
+        active: MutableStateFlow<String> = MutableStateFlow(hex),
+    ) = WalletStatus(
         config = config,
-        activeHex = { active },
+        activeAccountHex = active,
+        activeHex = { active.value },
         cashuExists = { it == hex && f.cashu },
         storedPayer = { f.stored },
         canSign = { f.canSign },
@@ -90,5 +95,18 @@ class WalletStatusTest {
     fun `a blank link is no wallet`() {
         val st = status(MutableStateFlow(HavenConfig(nwcURI = "  ").withZapButtons(true)), Fakes())
         assertFalse(st.current().hasNWC)
+    }
+
+    @Test
+    fun `an account switch that lands after the config write still recomputes`() {
+        val f = Fakes().apply { cashu = true }
+        val other = "b".repeat(64)
+        val config = MutableStateFlow(HavenConfig().withZapButtons(true))
+        val active = MutableStateFlow(other)
+        val st = status(config, f, active)
+        assertFalse(st.current().hasCashu)
+        // ConfigStore writes the config first, then the hex: only the hex moves here.
+        active.value = hex
+        assertTrue(st.current().hasCashu)
     }
 }
