@@ -5,7 +5,7 @@ import assert from "node:assert/strict"
 import { watchFollowing } from "../src/net/feed-live.js"
 
 const hex = n => n.toString(16).padStart(64, "0")
-const follows = Array.from({ length: 300 }, (_, i) => hex(i + 1))
+const follows = Array.from({ length: 150 }, (_, i) => hex(i + 1))
 
 function rig() {
   const subs = [], timers = [], saved = []
@@ -17,10 +17,10 @@ function rig() {
   return { subs, timers, saved, vault, subscribe, setTimer, clearTimer, run }
 }
 
-test("one REQ per 250 follows, for the feed's kinds, from `since`", () => {
+test("one REQ per 100 follows, for the feed's kinds, from `since`", () => {
   const r = rig()
   const close = watchFollowing({ vault: r.vault, follows, relays: ["wss://a", "wss://b"], since: 1000, onNotes() {}, subscribe: r.subscribe, setTimer: r.setTimer, clearTimer: r.clearTimer })
-  assert.deepEqual(r.subs.map(s => s.filter.authors.length), [250, 50])
+  assert.deepEqual(r.subs.map(s => s.filter.authors.length), [100, 50])
   assert.ok(r.subs.every(s => s.filter.since === 1000 && s.filter.kinds.includes(1) && s.filter.kinds.includes(6)))
   assert.deepEqual(r.subs[0].urls, ["wss://a", "wss://b"])
   close()

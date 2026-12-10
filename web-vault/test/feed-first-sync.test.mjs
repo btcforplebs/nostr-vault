@@ -6,6 +6,7 @@ import assert from "node:assert/strict"
 import { fileURLToPath } from "node:url"
 import { createServer } from "vite"
 import { h, render } from "preact"
+import { eoseFromQuerySync } from "./support/eose-from-query.mjs"
 
 // Just enough DOM for preact to render into and for the test to read text back.
 class Node {
@@ -39,13 +40,14 @@ const root = fileURLToPath(new URL("..", import.meta.url))
 const vite = await createServer({ root, configFile: false, logLevel: "silent", appType: "custom", server: { middlewareMode: true, hmr: false, ws: false }, oxc: { jsx: { runtime: "automatic", importSource: "preact" } } })
 const { FeedScreen } = await vite.ssrLoadModule("/src/screens/FeedScreen.jsx")
 const { pool, DEFAULT_RELAYS } = await vite.ssrLoadModule("/src/net/pool.js")
+eoseFromQuerySync(pool) // the Following sync reads relays through relay-ask.js
 const R = DEFAULT_RELAYS.length // an account with no read list reads from the defaults
 test.after(() => vite.close())
 
 Object.defineProperty(globalThis.navigator, "onLine", { value: true, configurable: true })
 const tick = (ms = 0) => new Promise(r => setTimeout(r, ms))
 const hex = (n, w = 64) => n.toString(16).padStart(w, "0")
-const follows = Array.from({ length: 695 }, (_, i) => hex(i + 1))
+const follows = Array.from({ length: 300 }, (_, i) => hex(i + 1)) // three groups of FEED_AUTHORS_PER_REQ (100)
 const now = Math.floor(Date.now() / 1000)
 
 /** Haven /feed in memory. */
@@ -102,11 +104,11 @@ test("the first chunk of follows is asked alone and its notes show; the other ch
   assert.match(text(m.el), /Fetching notes from the people you follow…/)
   assert.doesNotMatch(text(m.el), /No notes saved yet\./)
 
-  relays.releaseChunk() // chunk 1 of 3 (follows 1-250) lands
+  relays.releaseChunk() // chunk 1 of 3 (follows 1-100) lands
   await until(() => /note from/.test(text(m.el)), "chunk 1's notes on screen")
-  // 695 follows: chunks 2 and 3 open together, not one after the other.
+  // 300 follows: chunks 2 and 3 open together, not one after the other.
   await until(() => relays.pending() === 2 * R, "chunks 2 and 3 asked together")
-  assert.match(text(m.el), /Syncing 250\/695 follows · 3 saved/)
+  assert.match(text(m.el), /Syncing 100\/300 follows · 3 saved/)
   assert.doesNotMatch(text(m.el), /No notes saved yet\./)
 
   relays.releaseChunk()
@@ -124,7 +126,7 @@ test("the first relay's notes show while a slower relay is still answering", asy
   relays.release() // the fast relay answers; the slow ones haven't
   await until(() => /note from/.test(text(m.el)), "the fast relay's notes on screen")
   assert.equal(relays.pending(), R - 1, "the slow relays are still being waited on")
-  assert.match(text(m.el), /Syncing 0\/695 follows · 3 saved/)
+  assert.match(text(m.el), /Syncing 0\/300 follows · 3 saved/)
   for (let i = 1; i < R; i++) relays.release()
   await until(() => relays.pending() > 0, "the next chunks' queries")
   assert.equal((text(m.el).match(/note from/g) ?? []).length, 3, "the slow relay's copies aren't saved twice")
@@ -152,7 +154,7 @@ test("answers landing while the feed is being read wait for one more read, not o
   await until(() => relays.pending() === N, "chunk 1 asked of every relay")
   relays.releaseChunk()
   await until(() => relays.pending() === 2 * N, "chunks 2 and 3 asked")
-  await until(() => /Syncing 250\/695/.test(text(m.el)), "chunk 1 shown")
+  await until(() => /Syncing 100\/300/.test(text(m.el)), "chunk 1 shown")
   await tick(100)
   const before = reads
   relays.releaseChunk() // 2N answers, each saving notes, all inside one read
@@ -191,14 +193,14 @@ test("a follow's new note arrives live, is saved and goes in on its own (no pill
   await until(() => relays.pending() === 2 * R, "chunks 2 and 3 asked")
   relays.releaseChunk()
   await until(() => /notes saved to your vault/.test(text(m.el)), "the finished sync")
-  // One REQ per 250 follows, from now on, for the feed's kinds.
+  // One REQ per 100 follows, from now on, for the feed's kinds.
   const open = relays.live.filter(s => !s.closed)
-  assert.deepEqual(open.map(s => s.filter.authors.length), [250, 250, 195])
+  assert.deepEqual(open.map(s => s.filter.authors.length), [100, 100, 100])
   // Opened `LIVE_SINCE_S` (60 s) back rather than at this instant: a note whose author's clock is a little behind still
   // matches the REQ instead of never arriving (Logen 2026-11-10, "posts not dropping in").
   assert.ok(open.every(s => s.filter.kinds.includes(1) && s.filter.since <= now + 1 && s.filter.since >= now - 65),
     `since ${open.map(s => now - s.filter.since).join(",")} s back`)
-  const fresh = { id: hex(9_999_999), pubkey: follows[300], kind: 1, created_at: now + 60, tags: [], content: "live from a follow", sig: "" }
+  const fresh = { id: hex(9_999_999), pubkey: follows[150], kind: 1, created_at: now + 60, tags: [], content: "live from a follow", sig: "" }
   open[1].params.onevent(fresh)
   open[1].params.onevent(fresh) // a second relay's copy
   open[0].params.onevent({ ...fresh, id: hex(9_999_998), pubkey: hex(9_999) }) // not a follow: dropped

@@ -9,6 +9,9 @@ import { neverConnectUrls } from "./never-connect.js"
 import { withImportLock } from "./import-lock.js"
 import { planFor } from "./feed-outbox-plan.js"
 import { pageRelays } from "./feed-probe.js"
+import { relayMarks, relaySince } from "./feed-marks.js"
+import { askRelay } from "./relay-ask.js"
+import { noteRelayFailure, noteRelayOk } from "./relay-health.js"
 import { reachableRead } from "./feed-fallback.js"
 import { sendToInboxes } from "./inbox-targets.js"
 import { unhinted, withRelayHints } from "./relay-hints.js"
@@ -162,15 +165,20 @@ export async function readFeed(vault, follows, { limit = 100, until } = {}) {
 }
 
 /**
- * Pull follows' notes since the newest one cached (or the last two days) into Haven /feed. `onFirstPage` runs once
- * the first group of follows is stored, before the rest are asked. `tally` counts { failed: stores Haven didn't
- * answer, capped: relay pages cut at FEED_MAX_PAGES }. `outboxes`: the follows' own write relays to read too (a Map
- * url -> [pubkey], or a Promise of one: feed-outbox-plan.js followingPlan). -> notes stored
+ * Pull follows' notes into Haven /feed: each relay from its own scroll-back point less FEED_OVERLAP_S (feed-marks.js;
+ * the last two days for a relay with none). `onFirstPage` runs once the first group of follows is stored, before the
+ * rest are asked. `tally` counts { failed: stores Haven didn't answer, capped: relay pages cut at FEED_MAX_PAGES,
+ * relaysFailed: relays that didn't answer }. `outboxes`: the follows' own write relays to read too (a Map url ->
+ * [pubkey], a Promise of one, or a function returning either: feed-outbox-plan.js sharedFollowingPlan); a function is
+ * called again after an outbox relay fails, so its follows are read from their next relay in the same sync. `me`: the
+ * account whose relay points are read and moved (none: every relay starts as a new one and nothing is kept).
+ * -> notes stored
  */
-export async function syncFeed(vault, follows, relays, { onProgress = () => {}, onFirstPage = () => {}, tally = { failed: 0, capped: 0 }, outboxes = null,
-  query = (r, f, o) => pool.querySync(r, f, o), reach = urls => Promise.any(urls.map(url => pool.ensureRelay(url, { connectionTimeout: 5000 }))) } = {}) {
+export async function syncFeed(vault, follows, relays, { onProgress = () => {}, onFirstPage = () => {}, tally = { failed: 0, capped: 0 }, outboxes = null, me = null,
+  marks = relayMarks(me), sleep = ms => new Promise(r => setTimeout(r, ms)?.unref?.()),
+  query = (r, f, o) => askRelay(r[0], f, o), reach = urls => Promise.any(urls.map(url => pool.ensureRelay(url, { connectionTimeout: 5000 }))) } = {}) {
   if (!follows.length) return 0
-  tally.failed ??= 0; tally.capped ??= 0
+  tally.failed ??= 0; tally.capped ??= 0; tally.relaysFailed ??= 0
   // querySync treats a relay it can't reach as an empty answer, so check that at least one relay is up first. The
   // first one up is enough: the rest join the query as they connect, rather than the slowest connect (up to 5 s for
   // a host that never answers) holding back every relay's notes.
@@ -178,65 +186,107 @@ export async function syncFeed(vault, follows, relays, { onProgress = () => {}, 
   // (feed-fallback.js). Throws "no relay reachable" only when none of either opens.
   relays = await reachableRead(relays, reach)
   const top = (await readFeed(vault, follows, { limit: 1 }))[0]
-  const since = top ? top.created_at - 600 : now() - 2 * 86400
+  const started = now()
+  const sinceOf = url => relaySince(marks.get(url), { top: top?.created_at ?? null, now: started })
   let stored = 0, done = 0
   const sent = new Set(), ask = oneAsk() // every relay's read is one ask for the quick cap (pool.js QUICK_CONNECT_MS)
+  const asked = new Set(), failed = new Set() // relays asked this sync, and those that didn't answer (after a retry)
+  const onFailed = url => { if (!failed.has(url)) { failed.add(url); tally.relaysFailed++ } }
   const chunk = async i => {
     // Each relay's answer is stored as it lands, so the fastest relay's notes show without waiting for the slowest
     // (up to maxWait). A note two relays send is written once: Haven takes one request per id at a time.
     // A relay whose notes Haven refused doesn't stop the others; the sync fails once they have all finished.
     // A relay that sends a full page has more: it is paged back (until = the page's oldest) until a page comes back
-    // short, so a busy group of follows isn't cut at 500 with the rest never asked again (the next sync starts from the
-    // newest cached note; Tidy 8). FEED_MAX_PAGES is the backstop. Every relay gets a small first page at once; the
-    // first to send notes is paged to the end, the others on only while a page brings a note not in hand
-    // (feed-probe.js, LAUNCH-6a): they used to send the same 500 notes each.
-    const filter = { kinds: FEED_KINDS, authors: follows.slice(i, i + 250), since, limit: FEED_PAGE }
-    await pageRelays(relays, (url, o) => pageOf(url, filter, o), { pageSize: FEED_PAGE, maxPages: FEED_MAX_PAGES, since, onCapped })
-    done = Math.min(done + 250, follows.length)
+    // short, so a busy group of follows isn't cut at 500. FEED_MAX_PAGES is the backstop. Every relay gets a small
+    // first page at once; the first to send notes is paged to the end, the others on only while a page brings a note
+    // not in hand (feed-probe.js, LAUNCH-6a): they used to send the same 500 notes each.
+    const filter = { kinds: FEED_KINDS, authors: follows.slice(i, i + FEED_AUTHORS_PER_REQ), limit: FEED_PAGE }
+    await pageRelays(relays, (url, o) => pageOf(url, filter, o), { pageSize: FEED_PAGE, maxPages: FEED_MAX_PAGES, since: sinceOf, onCapped, onFailed })
+    done = Math.min(done + FEED_AUTHORS_PER_REQ, follows.length)
     onProgress({ done, of: follows.length, stored })
   }
   const onCapped = () => { tally.capped++ }
-  // One page of `filter` from `url`, stored as it lands. -> what pageRelays reads ({ ids, n, oldest })
-  const pageOf = async (url, filter, { until, limit }) => {
-    const page = await query([url], { ...filter, limit, ...(until === undefined ? {} : { until }) }, { maxWait: 8000, ask }).catch(() => [])
+  // One page of `filter` from `url` (from that relay's own start), stored as it lands. A page that fails (closed,
+  // "slow down", no EOSE, no connection) is asked once more after FEED_RETRY_MS; failing again, it is `failed` and the
+  // relay's point stays where it was. What came before a failure is still stored. A relay that already failed this sync
+  // isn't asked again until the next one: a relay saying "slow down" gets a rest, and a down one doesn't cost every
+  // group of follows a retry. -> what pageRelays reads
+  const pageOf = async (url, filter, { until, limit, since }) => {
+    asked.add(url)
+    if (failed.has(url)) return { ids: [], n: 0, oldest: Infinity, failed: true }
+    const f = { ...filter, since: since ?? sinceOf(url), limit, ...(until === undefined ? {} : { until }) }
+    let page, bad = false
+    try { page = await query([url], f, { maxWait: 8000, ask }) } catch (e) {
+      // The retry waits for the relay's whole connect (a follow's outbox is usually a cold socket, slower than the quick
+      // cap), and a relay that refused a kind is asked for notes and reposts alone rather than lost whole.
+      await sleep(FEED_RETRY_MS)
+      const again = KIND_REFUSED.test(String(e?.reason ?? e?.message ?? "")) ? { ...f, kinds: [1, 6] } : f
+      try { page = await query([url], again, { maxWait: 8000, ask, quickConnect: false }) } catch (e2) { page = [...(e?.events ?? []), ...(e2?.events ?? [])]; bad = true }
+    }
     // Only what was asked for: a relay (a follow's own outbox above all, whose address a follow's 10002 chose) can
     // answer with anyone's notes, and /feed takes any author's feed kinds and prunes by age only (Tron, #2773).
     const want = new Set(filter.authors)
-    const asked = page.filter(e => want.has(e?.pubkey) && FEED_KINDS.includes(e.kind))
-    const evs = asked.filter(e => !sent.has(e.id) && sent.add(e.id))
+    const wanted = page.filter(e => want.has(e?.pubkey) && FEED_KINDS.includes(e.kind))
+    const evs = wanted.filter(e => !sent.has(e.id) && sent.add(e.id))
     // A store Haven doesn't answer is counted, not thrown: one timeout no longer fails the whole sync (Tidy 6).
     const k = await storeAll(vault.feed, evs, { tally })
     if (k) onProgress({ done, of: follows.length, stored: (stored += k) })
-    return { ids: asked.map(e => e.id), n: page.length, oldest: page.reduce((m, e) => Math.min(m, e.created_at), Infinity) }
+    // In the order the relay sent them: a later note after an earlier one means this isn't its newest page (feed-probe.js).
+    const unordered = page.some((e, i) => i > 0 && e.created_at > page[i - 1].created_at)
+    return { ids: wanted.map(e => e.id), n: page.length, oldest: page.reduce((m, e) => Math.min(m, e.created_at), Infinity), failed: bad, unordered }
   }
-  // A follow's own outbox relay alone, paged to the end of the window (no other relay to compare it with).
-  const pageFrom = (url, filter) => pageRelays([url], (u, o) => pageOf(u, filter, o), { pageSize: FEED_PAGE, probe: FEED_PAGE, maxPages: FEED_MAX_PAGES, since, onCapped })
-  // The follows' own outboxes (feed-outbox-plan.js, W-O1), beside your relays: each extra relay asked only for the
-  // follows it was picked for, 250 at a time. The plan may still be arriving; it never holds the first page, and an
-  // extra relay failing never fails the sync.
-  const extra = Promise.resolve(outboxes).then(async plan => {
-    for (let i = 0; i < follows.length; i += 250) {
-      await Promise.all(planFor(plan, follows.slice(i, i + 250)).map(([url, authors]) =>
-        pageFrom(url, { kinds: FEED_KINDS, authors, since, limit: FEED_PAGE }).catch(() => {})))
-    }
+  // A follow's own outbox relay alone, paged to the end of its window (no other relay to compare it with).
+  const pageFrom = (url, filter) => pageRelays([url], (u, o) => pageOf(u, filter, o), { pageSize: FEED_PAGE, probe: FEED_PAGE, maxPages: FEED_MAX_PAGES, since: sinceOf, onCapped, onFailed })
+  // The follows' own outboxes (feed-outbox-plan.js), beside your relays: each extra relay asked only for the follows it
+  // was picked for, FEED_AUTHORS_PER_REQ at a time. The plan may still be arriving; it never holds the first page, and
+  // an extra relay failing never fails the sync. A relay that failed is noted (relay-health.js) and, when `outboxes`
+  // can plan again, the follows it was asked for are read from the relays the new plan puts them under.
+  const outboxAsked = new Map() // url -> the follows it was asked about, so a swap asks only who it wasn't
+  const readPlan = (plan, only = null) => Promise.all([...(plan ?? new Map())].flatMap(([url, authors]) => {
+    const before = outboxAsked.get(url) ?? new Set()
+    const a = authors.filter(pk => (!only || only.has(pk)) && !before.has(pk))
+    for (const pk of a) before.add(pk)
+    outboxAsked.set(url, before)
+    const out = []
+    for (let i = 0; i < a.length; i += FEED_AUTHORS_PER_REQ) out.push(pageFrom(url, { kinds: FEED_KINDS, authors: a.slice(i, i + FEED_AUTHORS_PER_REQ), limit: FEED_PAGE }).catch(() => {}))
+    return out
+  }))
+  const planNow = () => Promise.resolve(typeof outboxes === "function" ? outboxes() : outboxes)
+  const extra = planNow().then(async plan => {
+    await readPlan(plan)
+    const lost = [...(plan ?? new Map())].filter(([url]) => failed.has(url))
+    if (!lost.length) return
+    for (const [url] of lost) noteRelayFailure(url)
+    if (typeof outboxes !== "function") return
+    await readPlan(await planNow(), new Set(lost.flatMap(([, authors]) => authors)))
   }).catch(() => {})
-  // The first 250 follows alone, so the first screen isn't slowed by the rest (asking them too put the first notes
-  // ~2.5 s later), then FEED_CHUNKS_AT_ONCE groups at a time, not one after another: 1,000 follows took ~43 s in turn.
+  // The first group of follows alone, so the first screen isn't slowed by the rest, then FEED_CHUNKS_AT_ONCE groups at a
+  // time, not one after another: 1,000 follows took ~43 s in turn.
   await chunk(0)
   onFirstPage()
-  const starts = Array.from({ length: Math.ceil(follows.length / 250) - 1 }, (_, k) => (k + 1) * 250).values()
+  const starts = Array.from({ length: Math.ceil(follows.length / FEED_AUTHORS_PER_REQ) - 1 }, (_, k) => (k + 1) * FEED_AUTHORS_PER_REQ).values()
   const errors = await Promise.allSettled(Array.from({ length: FEED_CHUNKS_AT_ONCE }, async () => { for (const i of starts) await chunk(i) }))
   await extra
-  const failed = errors.find(r => r.status === "rejected")
-  if (failed) throw failed.reason
+  // Every relay that answered every page moves its point to when this sync began; one that failed keeps its old one.
+  const answered = [...asked].filter(url => !failed.has(url))
+  marks.set(answered, started)
+  for (const url of answered) noteRelayOk(url)
+  const bad = errors.find(r => r.status === "rejected")
+  if (bad) throw bad.reason
   return stored
 }
 
-/** How many groups of 250 follows syncFeed asks the relays for at once: one REQ each per relay. */
+/** Authors per REQ: relay.btcforplebs.com never answered 1,067 at once, and big REQs are the ones relays cut or refuse. */
+export const FEED_AUTHORS_PER_REQ = 100
+/** How many groups of follows syncFeed asks the relays for at once: one REQ each per relay. */
 export const FEED_CHUNKS_AT_ONCE = 3
 /** One page of follows' notes from one relay, and how many pages a group may take since the last sync. */
 export const FEED_PAGE = 500
 export const FEED_MAX_PAGES = 20
+/** A relay's CLOSED saying it won't serve one of the kinds asked for ("kind not allowed", "unsupported kind"). */
+const KIND_REFUSED = /kind[^]*(not allowed|unsupported|blocked|not accepted)|(unsupported|blocked|disallowed) kind/i
+/** A failed page is asked once more after this (a "slow down" wants a pause, not the same REQ at once). */
+export const FEED_RETRY_MS = 1500
 
 /**
  * The user's own notes and articles from their write relays into Haven's outbox route. Each relay is asked on its

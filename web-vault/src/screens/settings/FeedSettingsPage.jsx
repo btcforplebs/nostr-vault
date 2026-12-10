@@ -1,4 +1,5 @@
-// Settings › Feed (iPhone FeedSettingsView): where the feed reads from (Feed Relays, Settings › Relays) and Posting's
+// Settings › Feed (iPhone FeedSettingsView): where the feed reads from (Feed Relays, Settings › Relays, and whether
+// follows with no relay list are also looked for on public relays) and Posting's
 // Send Delay, What You See (Show Reposts, Show Replies, Auto-Load New Posts) and Troubleshooting's Reload Feed, with the
 // phone's words.
 import { SendDelayPicker } from "../../components/SendDelayPicker.jsx"
@@ -7,6 +8,8 @@ import { Section } from "./Section.jsx"
 import { FeedReachSection } from "./FeedReachSection.jsx"
 import { OutsideSwitch } from "../../components/OutsideSwitch.jsx"
 import { FeedFilterSwitches } from "../../components/FeedFilterSwitches.jsx"
+import { PublicFallbackSwitch } from "../../components/PublicFallbackSwitch.jsx"
+import { PUBLIC_FALLBACK_NOTE } from "../../net/public-fallback.js"
 import { askFeedReload } from "../../net/feed-reload.js"
 
 const Chevron = () => <svg class="settings-chevron" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
@@ -25,6 +28,7 @@ export function FeedSettingsPage() {
           <Chevron />
         </a>
       </Section>
+      <Section label="Public Relays" note={PUBLIC_FALLBACK_NOTE}><PublicFallbackSwitch /></Section>
       <Section label="What You See"><FeedFilterSwitches /></Section>
       <FeedReachSection />
       <Section label="Web of Trust"><OutsideSwitch /></Section>

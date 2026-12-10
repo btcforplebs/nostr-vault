@@ -15,6 +15,11 @@ export const DEAD_RELAY_HOSTS = new Set(["nos.lol", "nostr.mom", "offchain.pub"]
 
 const hostOf = url => { try { return new URL(url).hostname.toLowerCase() } catch { return "" } }
 export const isDead = url => DEAD_RELAY_HOSTS.has(hostOf(url))
+// The Following feed's outbox plan may still pick these for a follow who writes there (Tod, Following missing-notes
+// fix: "nos.lol is not dead"): it answers again. A pick that fails is left out for a while (relay-health.js). Every
+// other read and write still skips them.
+export const OUTBOX_REVIVED_HOSTS = new Set(["nos.lol"])
+export const isRevivedOutbox = url => OUTBOX_REVIVED_HOSTS.has(hostOf(url))
 
 // Every read, query and publish opens its relays through ensureRelay, so a dead host is refused here and its
 // subscription closes at once instead of holding querySync to its timeout (primal alone 541 ms, + nos.lol 5,002 ms).
@@ -95,6 +100,7 @@ export const socketFailure = err => !err?.refused && /^(connection failed|websoc
 
 export class LivePool extends SimplePool {
   signerRelays = new Set()
+  outboxRelays = new Set() // normalized: OUTBOX_REVIVED_HOSTS relays the Following outbox plan picked (allowOutboxRelays)
   maxOpenRelays = MAX_OPEN_RELAYS
   strictCap = !!globalThis.navigator?.brave // Brave: never open past the cap
   lastUsed = new WeakMap()
@@ -186,11 +192,15 @@ export class LivePool extends SimplePool {
    */
   refuse(url, n = 1, where = "request") {
     const signer = this.signerRelays.has(normalizeURL(url))
-    if (isDead(url) && !signer) return `dead relay skipped: ${url}`
+    if (isDead(url) && !signer && !this.outboxRelays.has(normalizeURL(url))) return `dead relay skipped: ${url}`
     if (this.neverConnect(url) && !signer) return `on your Never Connect list: ${url}`
     if (blockedPlain(url, this.pageProtocol())) return `plain ws:// relay skipped on an https page: ${url}`
     if (!signer && !this.budget.takeMany(url, n)) return `relay skipped, ${where} budget used: ${url}`
     return null
+  }
+  /** The Following outbox plan's picks: an OUTBOX_REVIVED_HOSTS relay among them may be dialed (only those). */
+  allowOutboxRelays(urls) {
+    for (const url of urls) if (isRevivedOutbox(url)) this.outboxRelays.add(normalizeURL(url))
   }
   /**
    * querySync, plus `params.first(ev)`: when it is true for an event the read ends there with what has come in so far,

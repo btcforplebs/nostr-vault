@@ -15,10 +15,12 @@ import { RelaysBar } from "../components/RelaysBar.jsx"
 import { RelaysEmpty } from "../components/RelaysEmpty.jsx"
 import { setComposeRelays, withRelays } from "../net/relays-feed.js"
 import { FeedDashboard } from "../components/FeedDashboard.jsx"
-import { readFeed, syncFeed, FEED_KINDS } from "../net/sync.js"
-import { followingRelays, planFor, sharedFollowingPlan } from "../net/feed-outbox-plan.js"
+import { readFeed, syncFeed } from "../net/sync.js"
+import { followingRelays, sharedFollowingPlan } from "../net/feed-outbox-plan.js"
 import { watchFollowing, watchLive } from "../net/feed-live.js"
-import { pool, DEFAULT_RELAYS, uniq } from "../net/pool.js"
+import { DEFAULT_RELAYS, uniq } from "../net/pool.js"
+import { fetchOlder, olderPoints } from "../net/feed-older.js"
+import { PublicFallbackCard } from "../components/PublicFallbackCard.jsx"
 import { fetchProfiles } from "../net/profiles.js"
 import { backgroundFill } from "../net/vault-ready.js"
 import { markSynced, syncedRecently } from "../net/feed-synced.js"
@@ -239,7 +241,7 @@ export function FeedScreen({ ctx }) {
       }
       // A first sign-in opens on the first page while its fill carries on: draw from that one, don't start another.
       const fill = backgroundFill()
-      const n = await (fill ? fill.join(onProgress) : syncFeed(vault, follows, followRelays, { onProgress, outboxes: outboxes() }))
+      const n = await (fill ? fill.join(onProgress) : syncFeed(vault, follows, followRelays, { onProgress, outboxes, me }))
       await shown
       await reload()
       markSynced(me, follows)
@@ -262,19 +264,16 @@ export function FeedScreen({ ctx }) {
     catch (e) { setOlderState(String(e?.message ?? e)) }
     finally { olderBusy.current = false }
   }
+  // Older from the network every time, each relay from its own scroll-back point (net/feed-older.js), not only when
+  // the vault is thin. A full page already in the vault shows at once and the network fills behind it.
+  const olderAt = useRef(olderPoints())
   const older = () => runOlder(async () => {
     const until = notes.at(-1)?.created_at - 1
     let more = await readFeed(vault, follows, { limit: page, until })
-    if (more.length < page / 2 && navigator.onLine) {
-      for (let i = 0; i < follows.length; i += 250) {
-        const part = follows.slice(i, i + 250)
-        const asks = [pool.querySync(followRelays, { kinds: FEED_KINDS, authors: part, until, limit: 200 }, { maxWait: 8000 }),
-          ...planFor(await outboxes(), part).map(([url, authors]) => pool.querySync([url], { kinds: FEED_KINDS, authors, until, limit: 200 }, { maxWait: 8000 }).catch(() => []))]
-        // Only the follows asked about and the feed's kinds: a follow's outbox can answer with anyone's (Tron, #2773).
-        const want = new Set(part)
-        for (const ev of (await Promise.all(asks)).flat()) if (want.has(ev?.pubkey) && FEED_KINDS.includes(ev.kind)) await vault.feed.event(ev)
-      }
-      more = await readFeed(vault, follows, { limit: page, until })
+    if (navigator.onLine) {
+      const fill = outboxes().then(plan => fetchOlder({ vault, follows, relays: followRelays, plan, until, points: olderAt.current }))
+      if (more.length < page) { await fill.catch(() => {}); more = await readFeed(vault, follows, { limit: page, until }) }
+      else fill.catch(() => {})
     }
     // Older joins at the bottom, so the ceiling trims the newest (feed-window.js capOlder): the page just read stays,
     // and the next `until` moves on. Capping the head here dropped exactly the page Older had fetched, every time (D1).
@@ -335,7 +334,7 @@ export function FeedScreen({ ctx }) {
     }
     const catchUp = async () => {
       if (!navigator.onLine) return
-      try { await syncFeed(vault, follows, followRelays, { outboxes: outboxes() }); markSynced(me, follows); await show() } catch {}
+      try { await syncFeed(vault, follows, followRelays, { outboxes, me }); markSynced(me, follows); await show() } catch {}
     }
     const close = watchFollowing({ vault, follows, relays: followRelays, outboxes: outboxes(), since: Math.floor(Date.now() / 1000) - LIVE_SINCE_S,
       onNotes: (evs, o) => show(evs, o).catch(() => {}), onReopen: catchUp })
@@ -608,6 +607,7 @@ export function FeedScreen({ ctx }) {
       {/* Always there, so the list doesn't move when "Syncing…" comes and goes. */}
       <div class="status-line keep">{status}</div>
       {me && <FirstPublishNote me={me} />}
+      {following && follows.length > 0 && <PublicFallbackCard plan={outboxes} onYes={() => sync()} />}
       {hashtagScreened(choice) && <div class="status-line muted small">{SCREENED_LINE}</div>}
       {privateNote && !ctx.signer?.readOnly && <div class="status-line">Your private blocks weren't read ({privateNote}), so those people may still show.</div>}
       {newCount > 0 && <NewPostsPill count={newCount} onShow={following ? showPending : showStrangePending} />}

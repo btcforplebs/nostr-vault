@@ -146,3 +146,9 @@
 .popular-rank { display: flex; align-items: center; gap: 5px; margin: 10px var(--gutter) 4px 4px; font: 600 12px var(--font); color: var(--text-2); }
 .popular-rank b { color: var(--text); }
 .popular-rank .mono { font: 500 11px var(--mono); color: var(--text-3); }
+/* Following's one-time "no relay list" question (components/PublicFallbackCard.jsx): a note-card look, buttons at the end. */
+.public-fallback-card { margin: 0 var(--gutter) 12px; padding: 14px 16px; background: var(--s1); border: 1.5px solid var(--accent-line);
+  border-radius: var(--radius); font: var(--t-sub); }
+.public-fallback-card p { margin: 0 0 12px; }
+.public-fallback-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.public-fallback-actions button { min-height: 44px; padding: 0 18px; }

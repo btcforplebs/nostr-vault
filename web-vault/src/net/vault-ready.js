@@ -123,7 +123,7 @@ export async function prepareVault({ vault, pubkey, local, early, log = () => {}
   const joined = new Set()
   // Following reads your relays and each follow's own outboxes, not the defaults (feed-outbox-plan.js, W-O1).
   const feedWork = syncFeed(vault, follows, followingRelays(account), {
-    outboxes: sharedFollowingPlan({ me: pubkey, vault, follows, relays: followingRelays(account) }),
+    outboxes: () => sharedFollowingPlan({ me: pubkey, vault, follows, relays: followingRelays(account) }), me: pubkey,
     onFirstPage: () => firstPage(),
     onProgress: p => {
       if (p.stored >= FIRST_PAGE) firstPage()

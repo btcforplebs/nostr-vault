@@ -1,15 +1,15 @@
 // New posts from live subscriptions, as on the iPhone (FeedService+FeedSubscription.swift keeps the feed REQ open after
-// EOSE), not a poll. Following: one REQ per 250 follows on the read relays, from now on; each note that arrives is a
+// EOSE), not a poll. Following: one REQ per 100 follows on the read relays, from now on; each note that arrives is a
 // follow's feed kind, is saved to Haven /feed as a sync would save it, and is handed on in batches, so a burst draws
 // once. Global, Hashtag and Discover (FeedScreen) keep their own filters open the same way and save nothing. When every
 // relay has closed the subscription (asleep, offline), it opens again after RETRY_MS and the caller fetches what was
 // missed.
 import { pool } from "./pool.js"
-import { FEED_KINDS, storeAll } from "./sync.js"
+import { FEED_KINDS, FEED_AUTHORS_PER_REQ, storeAll } from "./sync.js"
 
 export const LIVE_BATCH_MS = 1500
 export const LIVE_RETRY_MS = 30_000
-const AUTHORS_PER_REQ = 250
+const AUTHORS_PER_REQ = FEED_AUTHORS_PER_REQ // 100: big REQs are the ones relays cut or refuse
 
 /**
  * Keeps `filters` open on `relays` (one REQ each), each from `since`. Each event `keep` accepts, once, joins a batch;
@@ -66,7 +66,7 @@ export function watchLive({ filters, relays, keep = () => true, save = null, onN
   }
 }
 
-/** Following: one REQ per 250 follows, for the feed's kinds; each follow's note is saved to Haven /feed as a sync
+/** Following: one REQ per 100 follows, for the feed's kinds; each follow's note is saved to Haven /feed as a sync
  *  would save it, and `onNotes` gets the batches that saved something. `outboxes` (a Map url -> [pubkey], or a
  *  Promise of one) adds each extra relay for its follows. */
 export function watchFollowing({ vault, follows, outboxes = null, ...rest }) {

@@ -6,6 +6,7 @@ import assert from "node:assert/strict"
 import { fileURLToPath } from "node:url"
 import { createServer } from "vite"
 import { h, render } from "preact"
+import { eoseFromQuerySync } from "./support/eose-from-query.mjs"
 
 class Node {
   constructor(nodeType, localName) { this.nodeType = nodeType; this.localName = localName; this.childNodes = []; this.parentNode = null; this.style = {}; this.attributes = {} }
@@ -32,6 +33,7 @@ const vite = await createServer({ root, configFile: false, logLevel: "silent", a
 const { FeedScreen } = await vite.ssrLoadModule("/src/screens/FeedScreen.jsx")
 const { DRAW_NOTES, MAX_NOTES } = await vite.ssrLoadModule("/src/net/feed-window.js")
 const { pool } = await vite.ssrLoadModule("/src/net/pool.js")
+eoseFromQuerySync(pool) // the Following sync reads relays through relay-ask.js
 test.after(() => vite.close())
 
 Object.defineProperty(globalThis.navigator, "onLine", { value: true, configurable: true })

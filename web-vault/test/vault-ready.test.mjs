@@ -19,6 +19,8 @@ registerHooks({
   },
 })
 const { pool, DEFAULT_RELAYS } = await import("../src/net/pool.js")
+const { eoseFromQuerySync } = await import("./support/eose-from-query.mjs")
+eoseFromQuerySync(pool) // the Following sync reads relays through relay-ask.js
 const { STEPS, prepareVault, hasLocalData, wasPrepared, markPrepared, progressOf, READY_KEY, FIRST_PAGE, backgroundFill } = await import("../src/net/vault-ready.js")
 const { VaultReady, stepDetail } = await import("../src/components/VaultReady.jsx")
 const { readHistory } = await import("../src/net/vault-history.js")
@@ -132,7 +134,7 @@ test("the screen lets go once the first page and its authors' names are stored; 
       // Names of the first page's authors answer; the 1,000-follow sweep is still out when the screen lets go.
       return f.authors.length <= 10 ? f.authors.map(p => ev(0, p)) : rest.then(() => f.authors.map(p => ev(0, p)))
     }
-    // The first 250 follows answer at once; the other groups are still out.
+    // The first 100 follows (one group, FEED_AUTHORS_PER_REQ) answer at once; the other groups are still out.
     if (f.authors[0] === FOLLOWS2[0]) return f.authors.slice(0, 3).map(p => ev(1, p))
     return rest.then(() => f.authors.slice(0, 2).map(p => ev(1, p)))
   })
@@ -151,7 +153,7 @@ test("the screen lets go once the first page and its authors' names are stored; 
   releaseRest()
   await filled
   await joined
-  assert.equal(v.feed.evs.filter(e => e.kind === 1).length, (3 + 3 * 2) * R, "the other three groups landed behind it")
+  assert.equal(v.feed.evs.filter(e => e.kind === 1).length, (3 + 9 * 2) * R, "the other nine groups landed behind it")
   assert.ok(seen.length > 0, "a joined Feed hears each store")
   assert.equal(backgroundFill(), null, "a finished fill is gone")
   for (const id of ["notes", "feed", "profiles"]) assert.equal(steps[id].state, "done", id)

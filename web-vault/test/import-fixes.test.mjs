@@ -126,7 +126,7 @@ test("follows' feed: a relay that sends a full page is paged until a short one (
   assert.equal(feed.stored.size, notes.length - 1)
   assert.equal(stored, notes.length - 1)
   assert.equal(asks.length, 3, "two full pages, then a short one")
-  assert.deepEqual(tally, { failed: 1, capped: 0 })
+  assert.deepEqual(tally, { failed: 1, capped: 0, relaysFailed: 0 })
 })
 
 test("a restore whose writes time out counts them and goes on, under the import lock (Tron 18, Tidy 20)", async () => {

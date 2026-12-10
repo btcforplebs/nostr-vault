@@ -18,7 +18,7 @@ export async function freshenFeed({ vault, me, account }, { recently = syncedRec
     try {
       const filling = fill()
       if (filling) await filling.join(() => {})
-      else { const relays = followingRelays(account); await sync(vault, follows, relays, { outboxes: sharedFollowingPlan({ me, vault, follows, relays }) }) }
+      else { const relays = followingRelays(account); await sync(vault, follows, relays, { outboxes: () => sharedFollowingPlan({ me, vault, follows, relays }), me }) }
       markSynced(me, follows)
       return true
     } catch { return false } finally { running = null }
