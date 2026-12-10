@@ -193,6 +193,11 @@ import com.nostrvault.service.FeedService.Companion.AVATAR_PREWARM_COUNT
         // the sockets, and whatever they still deliver, and reconnect fresh.
         feedEpoch++
         teardownAllFeedClients()
+        scrollBack.stopAll()
+        // Relays marked down (refused the feed, or failed to connect) under the
+        // previous list or account get their chance again: a torn-down socket
+        // never reconnects to clear its own mark.
+        downRelayUrls.clear()
         // Notes, reactions and zaps still waiting to flush: thrown away too.
         accumulator.drain()
         // The list is emptied for this account: what fills it from here is its own.

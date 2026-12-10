@@ -51,6 +51,25 @@ internal class FeedScrollBackState {
     /** Relay → [FeedScrollBack.scopeKey] of the primary REQ it was last sent. */
     val sentScope = ConcurrentHashMap<String, String>()
 
+    /**
+     * Fill page subIds in flight → the mode they page. A feed-fill EVENT whose
+     * subId isn't here for the current mode is dropped by the accumulator: a
+     * page still landing after Following → Global would pour follows' notes
+     * into Global.
+     */
+    val activeFillSubs = ConcurrentHashMap<String, FeedMode>()
+
+    /** Stops every fill and forgets every page: mode switch, reload, account switch. */
+    fun stopAll() {
+        fills.values.forEach { it.cancel() }
+        fills.clear()
+        primaryPages.clear()
+        activeFillSubs.clear()
+        sentScope.clear()
+        windowBottom = null
+        stepSec = STEP_START_SEC
+    }
+
     /** Where Following's older pages have reached, for the feed epoch it was set in. */
     @Volatile var windowBottom: Pair<Int, Long>? = null
 
@@ -58,6 +77,7 @@ internal class FeedScrollBackState {
     @Volatile var stepSec: Long = STEP_START_SEC
 
     companion object {
+        const val FILL_SUB_PREFIX = "feed-fill-"
         const val STEP_START_SEC = 24 * 3_600L
         const val STEP_MIN_SEC = 6 * 3_600L
         const val STEP_MAX_SEC = 30 * 24 * 3_600L
@@ -143,6 +163,15 @@ private fun FeedService.tallyEvent(msg: String, tally: FeedScrollBack.Tally) {
     }
 }
 
+/** The feed's collector saw a fill page end on a feed socket. */
+internal fun FeedService.endFillSubscription(subId: String) {
+    if (subId.startsWith(FeedScrollBackState.FILL_SUB_PREFIX)) scrollBack.activeFillSubs.remove(subId)
+}
+
+/** False for a fill page's EVENT that no running fill of the current mode asked for. */
+internal fun FeedService.isLiveFillSubscription(subId: String): Boolean =
+    !subId.startsWith(FeedScrollBackState.FILL_SUB_PREFIX) || scrollBack.activeFillSubs[subId] == _feedMode.value
+
 /**
  * Pages [lanes] on [relayUrl] from each one's own point down to [target],
  * one REQ per page carrying every open lane, until none is cut, the pages run
@@ -169,7 +198,8 @@ internal suspend fun FeedService.fillRelay(
         // filters() drops a lane whose start is already under the target: keep the two in step.
         open = open.filter { it.until != null && it.until >= target && it.authors.isNotEmpty() }
         val tally = FeedScrollBack.Tally(open.map { it.authors })
-        val subId = "feed-fill-${UUID.randomUUID().toString().take(8)}"
+        val subId = FeedScrollBackState.FILL_SUB_PREFIX + UUID.randomUUID().toString().take(8)
+        scrollBack.activeFillSubs[subId] = mode
         val finished = askScrollBackPage(relayUrl, subId, filters, epoch, tally)
         total += tally.total()
         if (!finished) {
@@ -200,6 +230,9 @@ private suspend fun FeedService.askScrollBackPage(
     val feedClient = feedClients[relayUrl]
         ?.takeIf { it.connectionState.value == WebSocketClient.ConnectionState.CONNECTED }
     if (feedClient != null) {
+        // On a feed socket the feed's own collector takes the notes, maybe
+        // after this one saw the EOSE: it drops the subId at the page's own
+        // EOSE/CLOSED ([endFillSubscription]), else a reset or switch does.
         askOnFeedClient(feedClient, subId, filters) { msg ->
             val route = LookupSocketPool.route(msg)
             if (route != null && route.second == subId) {
@@ -211,9 +244,14 @@ private suspend fun FeedService.askScrollBackPage(
         }
         return ended
     }
-    val outcome = lookupPool.query(relayUrl, subId, filters, NOTE_FETCH_TIMEOUT_MS) { msg ->
-        if (LookupSocketPool.route(msg)?.first == "EVENT") tallyEvent(msg, tally)
-        processAccumulatorMessage(msg, relayUrl, epoch)
+    val outcome = try {
+        lookupPool.query(relayUrl, subId, filters, NOTE_FETCH_TIMEOUT_MS) { msg ->
+            if (LookupSocketPool.route(msg)?.first == "EVENT") tallyEvent(msg, tally)
+            processAccumulatorMessage(msg, relayUrl, epoch)
+        }
+    } finally {
+        // The pool hands every message over inline: nothing of this page comes later.
+        scrollBack.activeFillSubs.remove(subId)
     }
     return outcome == LookupSocketPool.Outcome.EOSE || outcome == LookupSocketPool.Outcome.CLOSED
 }
