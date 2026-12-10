@@ -226,18 +226,10 @@ import java.net.URL
         }
     }
 
-    fun SetupWizardViewModel.advanceFromMedia() { _step.value = WizardStep.WALLET }
-    fun SetupWizardViewModel.skipMedia() { _step.value = WizardStep.WALLET }
-
-    // ── Wallet ───────────────────────────────────────────────────
-
-    fun SetupWizardViewModel.advanceFromWallet() {
-        val nwc = _nwcInput.value.trim().ifEmpty { null }
-        configStore.update { it.copy(nwcURI = nwc) }
-        _step.value = stepAfter(WizardStep.WALLET)
-    }
-
-    fun SetupWizardViewModel.skipWallet() { _step.value = stepAfter(WizardStep.WALLET) }
+    // The wallet step is gone (wallet plan §2a): the Wallet screen's empty
+    // state replaces it, so media goes straight on.
+    fun SetupWizardViewModel.advanceFromMedia() { _step.value = stepAfter(WizardStep.MIRROR_MEDIA) }
+    fun SetupWizardViewModel.skipMedia() { _step.value = stepAfter(WizardStep.MIRROR_MEDIA) }
 
 /** Suggested in setup's media step: a server to sync from. */
 internal const val SUGGESTED_MIRROR_SOURCE = "https://blossom.primal.net"

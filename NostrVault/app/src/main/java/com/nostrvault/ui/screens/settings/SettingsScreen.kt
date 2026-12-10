@@ -158,7 +158,7 @@ val SETTINGS_GROUPS: List<SettingsGroup> = listOf(
         SettingsRow("Recently Deleted", NostrVaultIcons.Delete, SettingsTile.Gray, Screen.RecentlyDeletedSettings),
         SettingsRow("Following Backup", NostrVaultIcons.SettingsFollowingBackup, SettingsTile.Teal, Screen.FollowingBackup),
         SettingsRow("List backups", NostrVaultIcons.History, SettingsTile.Indigo, Screen.ListBackup),
-        SettingsRow("Wallet", NostrVaultIcons.Wallet, SettingsTile.Orange, Screen.WalletSettings),
+        SettingsRow("Wallet & Zaps", NostrVaultIcons.Wallet, SettingsTile.Orange, Screen.Wallet),
         SettingsRow("Privacy", NostrVaultIcons.SettingsPrivacy, SettingsTile.Blue, Screen.PrivacySettings),
     )),
     SettingsGroup("Feed & Display", listOf(

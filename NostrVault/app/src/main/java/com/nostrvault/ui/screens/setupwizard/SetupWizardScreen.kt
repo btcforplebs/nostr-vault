@@ -121,7 +121,6 @@ fun SetupWizardScreen(
                     WizardStep.RELAYS -> RelayStep(viewModel)
                     WizardStep.IMPORT_NOTES -> ImportNotesStep(viewModel)
                     WizardStep.MIRROR_MEDIA -> MirrorMediaStep(viewModel)
-                    WizardStep.WALLET -> WalletSetupStep(viewModel)
                     WizardStep.COMPLETE -> CompleteStep(
                         setupPath = setupPath,
                         readOnly = viewModel.setupModeNow() == "browse",

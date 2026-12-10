@@ -144,20 +144,12 @@ class AppearanceViewModel @Inject constructor(
         configStore.update { it.copy(hideNostrVaultBadge = on) }
     }
 
-    val postButtons = configStore.config
-        .map { it.postButtons }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), configStore.config.value.postButtons)
-
     val postStyle = configStore.config
         .map { PostStyle.from(it.postStyle) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), PostStyle.from(configStore.config.value.postStyle))
 
     fun setPostStyle(style: PostStyle) {
         configStore.update { it.copy(postStyle = style.key) }
-    }
-
-    fun setPostButtons(value: String) {
-        configStore.update { it.copy(postButtons = value) }
     }
 
     init {
@@ -222,7 +214,6 @@ fun AppearanceSettingsScreen(
     val translateTarget by viewModel.translateTarget.collectAsState()
     val showNewPostsPill by viewModel.showNewPostsPill.collectAsState()
     val hideNostrVaultBadge by viewModel.hideNostrVaultBadge.collectAsState()
-    val postButtons by viewModel.postButtons.collectAsState()
     val sendDelaySeconds by viewModel.sendDelaySeconds.collectAsState()
     val appearanceMode by viewModel.appearanceMode.collectAsState()
     val accent by viewModel.accent.collectAsState()
@@ -349,10 +340,6 @@ fun AppearanceSettingsScreen(
                     ),
                 )
             }
-
-            Spacer(Modifier.height(32.dp))
-
-            PostButtonsSection(postButtons, viewModel::setPostButtons)
 
             Spacer(Modifier.height(32.dp))
 

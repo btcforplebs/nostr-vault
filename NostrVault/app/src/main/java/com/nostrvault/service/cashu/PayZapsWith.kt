@@ -19,7 +19,7 @@ enum class ZapWallet(val raw: String) {
 /**
  * The per-account "Pay zaps with" choice (design §6; Apple twin
  * `PayZapsWith.swift`). No choice yet means NWC, so nothing changes until the
- * user picks Built-in in Settings › Wallet (step D3). The prefs file is not in
+ * user adds a second wallet or picks one in Wallet › Zaps › "Pay zaps from". The prefs file is not in
  * Auto Backup, so a restored phone starts on NWC again.
  */
 @Singleton
@@ -40,6 +40,13 @@ class PayZapsWith(private val prefs: () -> SharedPreferences) {
         if (accountHex.isEmpty()) return
         prefs().edit().putString(key(accountHex), wallet.raw).apply()
     }
+
+    /**
+     * A wallet was just added for this account: it pays from now on, so with
+     * two wallets the one added last pays (design §6, Logen 11-25). The
+     * Wallet screen's "Pay zaps from" picker can change it afterwards.
+     */
+    fun walletAdded(wallet: ZapWallet, accountHex: String) = set(wallet, accountHex)
 
     /** Forgets the choice (the account is removed): back to NWC. */
     fun clear(accountHex: String) {

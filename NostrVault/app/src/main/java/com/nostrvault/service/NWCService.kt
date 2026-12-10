@@ -151,17 +151,20 @@ class NWCService @Inject constructor(
     }
 
     /**
-     * Get wallet balance in millisatoshis.
+     * Get wallet balance in millisatoshis. [uri] asks a link that isn't saved
+     * yet (the Wallet screen tests a pasted link before keeping it).
      */
-    suspend fun getBalance(): Long = withContext(Dispatchers.IO) {
+    suspend fun getBalance(uri: String? = null): Long = withContext(Dispatchers.IO) {
         val request = NWCRequest(method = "get_balance")
-        val response = sendNWCRequest(request)
+        val response = sendNWCRequest(json.encodeToString(NWCRequest.serializer(), request), TIMEOUT_MS, uri)
 
         val balance = response.result?.get("balance")
         if (balance != null) {
             return@withContext extractLongValue(balance)
         }
-        response.error?.let { throw NWCException(it.message) }
+        // Typed, so a pay-only link (RESTRICTED / NOT_IMPLEMENTED) reads as
+        // "the wallet answered", not "no reply".
+        response.error?.let { throw NWCWalletException(it.code, it.message.ifBlank { it.code }) }
         0L
     }
 
@@ -225,8 +228,8 @@ class NWCService @Inject constructor(
         sendNWCRequest(json.encodeToString(NWCRequest.serializer(), request), timeoutMs)
 
     /** Sends one already-encoded NIP-47 request payload and awaits its reply, for up to [timeoutMs]. */
-    private suspend fun sendNWCRequest(payloadJson: String, timeoutMs: Long = TIMEOUT_MS): NWCResponse {
-        val connectionUri = configStore.config.value.nwcURI
+    private suspend fun sendNWCRequest(payloadJson: String, timeoutMs: Long = TIMEOUT_MS, uri: String? = null): NWCResponse {
+        val connectionUri = uri ?: configStore.config.value.nwcURI
             ?: throw NWCNotSentException("No NWC connection configured")
         val connection = parseURI(connectionUri)
             ?: throw NWCNotSentException("Invalid NWC URI")
