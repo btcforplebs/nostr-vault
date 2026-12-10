@@ -14,7 +14,9 @@ import { ago } from "./time.js"
 import { mediaType, mediaUrls, tileNote } from "../net/media.js"
 import { imageItem } from "../net/note-media.js"
 import { MediaImage } from "./MediaImage.jsx"
-import { useSmallSrc } from "./small-image.js"
+import { PHOTO_CAP_BYTES, useSmallSrc } from "./small-image.js"
+import { BigPhotoThumb } from "./BigPhotoTile.jsx"
+import { imetaPreview } from "./grid-thumb.js"
 import { ThumbOpen, thumbOpens } from "../desktop/ThumbOpen.jsx"
 import { gateIds } from "../net/actions.js"
 import { rememberNote } from "../desktop/noteIndex.js"
@@ -168,7 +170,7 @@ export function Thumb({ url, note, more, big, media = [url] }) {
     <span class={`condensed-thumb${big ? " big" : ""}`} aria-hidden="true">
       {video ? <span class="condensed-play">▶</span> : (
         <span class="condensed-pic">
-          <ThumbPicture item={imageItem(url, note.tags)} author={note.pubkey} size={big ? 80 : 56} />
+          <ThumbPicture item={imageItem(url, note.tags)} tags={note.tags} author={note.pubkey} size={big ? 80 : 56} />
           {more > 0 && <span class="condensed-more">+{more}</span>}
         </span>
       )}
@@ -178,8 +180,12 @@ export function Thumb({ url, note, more, big, media = [url] }) {
 }
 
 /** The photo drawn at the thumb's size, a GIF as a still that plays on hover (small-image.js). */
-export function ThumbPicture({ item, author, size }) {
-  const small = useSmallSrc(item.url, { box: { w: size, h: size }, fit: "contain" })
+export function ThumbPicture({ item, tags, author, size }) {
+  // Over the feed's 1 MB cap: the size in a square, nothing downloaded (the thread's card has the tap-to-load tile).
+  const said = imetaPreview(item.url, tags).size
+  const small = useSmallSrc(said > PHOTO_CAP_BYTES ? null : item.url, { box: { w: size, h: size }, fit: "contain", maxBytes: PHOTO_CAP_BYTES })
+  if (said > PHOTO_CAP_BYTES) return <BigPhotoThumb size={said} px={size} />
+  if (small.ready && small.tooBig != null) return <BigPhotoThumb size={small.tooBig} px={size} />
   if (!small.ready) return <span ref={small.ref} style={{ display: "block", width: size, height: size }} />
   return <MediaImage item={small.src === item.url ? item : { ...item, url: small.src }} author={author} loading="lazy" onError={e => e.currentTarget.classList.add("failed")} {...small.hover} />
 }

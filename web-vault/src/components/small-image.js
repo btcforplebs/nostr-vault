@@ -38,9 +38,19 @@ let originalBytes = 0
 export const ORIGINALS_BYTES = 24 * 1024 * 1024
 export const ORIGINAL_MAX_BYTES = 2 * 1024 * 1024
 const FAILED_MAX = 2000
+// Feed photos over PHOTO_CAP_BYTES wait for a tap (Logen ec8e012e, runtime weight #1: 21 photos over 1 MB were 59 MB,
+// half of a 10-minute visit; one was 9.8 MB). A capped ask reads Content-Length before the body and stops there; with
+// no length it counts the body as it comes and stops at the cap. `big`: url -> its size (bytes; -1 = over the cap,
+// size unknown), so a capped ask for it again fetches nothing.
+export const PHOTO_CAP_BYTES = 1_000_000
+const big = new Map()
+const BIG_MAX = 2000
+/** A capped fetch stopped: `size` the original's bytes, or -1 when the server didn't say. */
+export class TooBig extends Error { constructor(size) { super("over the cap"); this.size = size } }
+const tooBig = (url, size) => { if (big.size >= BIG_MAX) big.clear(); big.set(url, size); return new TooBig(size) }
 /** Tests: the fetch, and a clean slate. */
 export const smallImageNet = { fetch: (...a) => globalThis.fetch(...a) }
-export function resetSmallImages() { done.clear(); pending.clear(); originals.clear(); fetching.clear(); failed.clear(); originalBytes = 0 }
+export function resetSmallImages() { done.clear(); pending.clear(); originals.clear(); fetching.clear(); failed.clear(); big.clear(); originalBytes = 0 }
 
 function keepOriginal(url, blob) {
   if (blob.size > ORIGINAL_MAX_BYTES) return
@@ -53,31 +63,59 @@ function keepOriginal(url, blob) {
   }
 }
 
-/** `url`'s bytes, fetched once per session while kept. Rejects for a failed fetch (and again, without asking, after). */
-export function originalOf(url) {
+/** The body, read as it comes; over `cap` bytes (0 = no cap) the read stops and the download is aborted. */
+async function capped(res, cap, stop) {
+  if (!cap || !res.body?.getReader) return res.blob()
+  const reader = res.body.getReader(), parts = []
+  let n = 0
+  for (;;) {
+    const { done: end, value } = await reader.read()
+    if (end) break
+    n += value.byteLength
+    if (n > cap) { stop(); try { await reader.cancel() } catch {} return null }
+    parts.push(value)
+  }
+  return new Blob(parts, { type: res.headers.get("content-type") ?? "" })
+}
+
+/** `url`'s bytes, fetched once per session while kept. Rejects for a failed fetch (and again, without asking, after).
+ *  `maxBytes`: over it, rejects with TooBig before (or while) the body downloads; it is never counted as failed. */
+export function originalOf(url, { maxBytes = 0 } = {}) {
   const kept = originals.get(url)
   if (kept) { originals.delete(url); originals.set(url, kept); return Promise.resolve(kept) }
   if (failed.has(url)) return Promise.reject(new Error("failed before"))
-  if (!fetching.has(url)) {
-    fetching.set(url, (async () => {
-      const res = await smallImageNet.fetch(url, { mode: "cors", credentials: "omit", referrerPolicy: "no-referrer" })
+  if (maxBytes && big.has(url)) { const n = big.get(url); if (n < 0 || n > maxBytes) return Promise.reject(new TooBig(n)) }
+  const key = maxBytes ? `${maxBytes}|${url}` : url
+  if (!fetching.has(key)) {
+    fetching.set(key, (async () => {
+      const ctl = typeof AbortController === "function" ? new AbortController() : null
+      const res = await smallImageNet.fetch(url, { mode: "cors", credentials: "omit", referrerPolicy: "no-referrer", signal: ctl?.signal })
       if (!res.ok) throw new Error(`HTTP ${res.status}`)
-      const blob = await res.blob()
+      const length = Number(res.headers?.get?.("content-length"))
+      if (maxBytes && length > maxBytes) { ctl?.abort(); throw tooBig(url, length) }
+      const blob = await capped(res, maxBytes, () => ctl?.abort())
+      if (!blob) throw tooBig(url, -1)
       keepOriginal(url, blob)
       return blob
     })().catch(err => {
+      if (err instanceof TooBig) throw err
       if (failed.size >= FAILED_MAX) failed.clear()
       failed.add(url)
       throw err
-    }).finally(() => fetching.delete(url)))
+    }).finally(() => fetching.delete(key)))
   }
-  return fetching.get(url)
+  return fetching.get(key)
 }
 
-/** -> { src, animated }: src a blob: URL of the small still, or null to draw `url` as it is. */
-async function makeStill(url, box, fit) {
+/** -> { src, animated, tooBig? }: src a blob: URL of the small still, or null to draw `url` as it is. `tooBig`: the
+ *  original is over `maxBytes` (its size, -1 unknown): draw a tap-to-load tile, not the original. */
+async function makeStill(url, box, fit, maxBytes) {
   if (typeof createImageBitmap !== "function" || typeof OffscreenCanvas !== "function") return { src: null, animated: false }
-  const blob = await originalOf(url)
+  let blob
+  try { blob = await originalOf(url, { maxBytes }) } catch (err) {
+    if (err instanceof TooBig) return { src: null, animated: false, tooBig: err.size }
+    throw err
+  }
   const animated = animatedBytes(blob.type, new Uint8Array(await blob.slice(0, 256).arrayBuffer()))
   const bmp = await createImageBitmap(blob)
   try {
@@ -104,13 +142,13 @@ function remember(key, v) {
 
 /** The still for `url` in a box (CSS px; the pixel ratio is applied here) -> promise of { src, animated }. A failed
  *  fetch (CORS, 404) is { src: null }: the caller draws the original, which keeps its own error and mesh handling. */
-export function stillOf(url, box, fit) {
+export function stillOf(url, box, fit, { maxBytes = 0 } = {}) {
   const dpr = Math.min(3, Math.max(1, globalThis.devicePixelRatio || 1))
   const px = { w: Math.ceil(box.w * dpr), h: Math.ceil(box.h * dpr) }
-  const key = `${fit}|${px.w}x${px.h}|${url}`
+  const key = `${maxBytes ? `cap${maxBytes}|` : ""}${fit}|${px.w}x${px.h}|${url}`
   if (done.has(key)) { const v = done.get(key); done.delete(key); done.set(key, v); return Promise.resolve(v) }
   if (!pending.has(key)) {
-    pending.set(key, makeStill(url, px, fit).catch(() => ({ src: null, animated: false }))
+    pending.set(key, makeStill(url, px, fit, maxBytes).catch(() => ({ src: null, animated: false }))
       .then(v => { pending.delete(key); remember(key, v); return v }))
   }
   return pending.get(key)
@@ -125,7 +163,7 @@ const httpUrl = u => typeof u === "string" && /^https:\/\//i.test(u)
  * `ready` false: nothing decided yet (draw a blank of the same size, not the original). An animated picture shows
  * its original while hovered or focused.
  */
-export function useSmallSrc(url, { box, fit = "cover", lazy = true } = {}) {
+export function useSmallSrc(url, { box, fit = "cover", lazy = true, maxBytes = 0 } = {}) {
   const ok = httpUrl(url)
   const [got, setGot] = useState(null) // { url, src, animated }
   const [live, setLive] = useState(false)
@@ -140,7 +178,7 @@ export function useSmallSrc(url, { box, fit = "cover", lazy = true } = {}) {
     const go = () => {
       const b = typeof box === "function" ? box(el) : box
       if (!b?.w || !b?.h) { setGot({ url, src: null, animated: false }); return }
-      stillOf(url, b, fit).then(v => { if (!gone) setGot({ url, ...v }) })
+      stillOf(url, b, fit, { maxBytes }).then(v => { if (!gone) setGot({ url, ...v }) })
     }
     if (!lazy || typeof IntersectionObserver !== "function") go()
     else if (el) {
@@ -154,5 +192,7 @@ export function useSmallSrc(url, { box, fit = "cover", lazy = true } = {}) {
   const hover = mine?.animated ? { onPointerEnter: on, onPointerLeave: off, onFocus: on, onBlur: off } : {}
   if (!ok) return { src: url, ready: true, animated: false, hover, ref }
   if (!mine) return { src: null, ready: false, animated: false, hover, ref }
+  // Over `maxBytes`: no src; the caller draws its tap-to-load tile (tooBig: the size, -1 unknown).
+  if (mine.tooBig != null) return { src: null, ready: true, animated: false, tooBig: mine.tooBig, hover, ref }
   return { src: mine.src && !(mine.animated && live) ? mine.src : url, ready: true, animated: mine.animated, hover, ref }
 }

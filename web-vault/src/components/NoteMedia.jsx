@@ -7,7 +7,9 @@ import { MediaLightbox } from "./MediaLightbox.jsx"
 import { Chevron, InlineVideo } from "./MediaParts.jsx"
 import { MediaImage } from "./MediaImage.jsx"
 import { pageOf, scrollToPage } from "./pager.js"
-import { useSmallSrc } from "./small-image.js"
+import { PHOTO_CAP_BYTES, useSmallSrc } from "./small-image.js"
+import { BigPhotoTile } from "./BigPhotoTile.jsx"
+import { imetaPreview } from "./grid-thumb.js"
 import { LitePicture, LiteVideo } from "./LiteMedia.jsx"
 import { liteMedia } from "../net/lite-media.js"
 
@@ -39,12 +41,22 @@ function MediaItem({ item, author, tags, onOpen, fit = "contain" }) {
   // Thumbnails only and no autoplay during the guide and on slow links (net/lite-media.js, Logen go ee12548d).
   if (liteMedia()) return item.type === "video" ? <LiteVideo item={item} tags={tags} /> : <LitePicture item={item} tags={tags} author={author} onOpen={onOpen} />
   if (item.type === "video") return <InlineVideo src={item.url} minimize={{ meta: { author } }} />
-  return <MediaPicture item={item} author={author} onOpen={onOpen} fit={fit} />
+  return <MediaPicture item={item} author={author} tags={tags} onOpen={onOpen} fit={fit} />
+}
+
+/** A photo over PHOTO_CAP_BYTES waits for a tap (BigPhotoTile): known from the note's imeta `size` before anything is
+ *  fetched, else from the server's answer before its body (small-image.js). After the tap it loads as any other. */
+function MediaPicture({ item, author, tags, onOpen, fit }) {
+  const [load, setLoad] = useState(false)
+  const said = imetaPreview(item.url, tags).size
+  if (!load && said > PHOTO_CAP_BYTES) return <BigPhotoTile size={said} item={item} onLoad={() => setLoad(true)} maxH={MAX_H} />
+  return <DrawnPicture key={load ? "all" : "capped"} item={item} author={author} onOpen={onOpen} fit={fit} cap={load ? 0 : PHOTO_CAP_BYTES} onBig={() => setLoad(true)} />
 }
 
 /** Drawn at the size it is shown, a GIF as a still that plays on hover (small-image.js); the lightbox has the original. */
-function MediaPicture({ item, author, onOpen, fit }) {
-  const small = useSmallSrc(item.url, { box: slot, fit })
+function DrawnPicture({ item, author, onOpen, fit, cap, onBig }) {
+  const small = useSmallSrc(item.url, { box: slot, fit, maxBytes: cap })
+  if (small.ready && small.tooBig != null) return <BigPhotoTile size={small.tooBig} item={item} onLoad={onBig} maxH={MAX_H} />
   const ratio = item.width > 0 && item.height > 0 ? { aspectRatio: `${item.width} / ${item.height}`, maxHeight: MAX_H } : null
   return (
     <button type="button" class="media-tap" aria-label="View image" onClick={onOpen} {...small.hover}>
