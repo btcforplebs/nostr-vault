@@ -61,7 +61,12 @@ struct WalletLightningTab: View {
         ScrollView {
             VStack(spacing: 20) {
                 if !hasNWC {
-                    nwcNotConfiguredCard
+                    // Reached from the Wallet screen's linked card only; a
+                    // Disconnect meanwhile leaves this.
+                    Text("No wallet connected.")
+                        .font(.appSystem(size: 14))
+                        .foregroundColor(.secondary)
+                        .padding(.top, 40)
                 } else {
                     // MARK: - Balance
                     balanceCard
@@ -94,53 +99,6 @@ struct WalletLightningTab: View {
         .task(id: invoiceToPay) { await resolveLNURLIfNeeded() }
         .navigationDestination(for: FeedNote.self) { note in
             NoteDetailView(note: note)
-        }
-    }
-
-    // MARK: - NWC Not Configured
-
-    private var nwcNotConfiguredCard: some View {
-        VStack(spacing: 12) {
-            Image(systemName: "bolt.slash.fill")
-                .font(.appSystem(size: 32))
-                .foregroundColor(.secondary)
-            Text("No Wallet Connected")
-                .font(.appSystem(size: 16, weight: .semibold))
-                .foregroundColor(.primary)
-            Text("Link a wallet you already use to send and receive zaps.")
-                .font(.appSystem(size: 13))
-                .foregroundColor(.secondary)
-                .multilineTextAlignment(.center)
-            NavigationLink {
-                WalletSettingsView()
-                    .environmentObject(configService)
-                    .navigationTitle("Wallet")
-            } label: {
-                Text("Connect a wallet")
-                    .font(.appSystem(size: 15, weight: .semibold))
-                    .foregroundColor(.onAccent)
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 10)
-                    .background(Capsule().fill(Color.havenPurple))
-            }
-            .buttonStyle(.plain)
-            .padding(.top, 4)
-            .tutorialAnchor(TutorialContent.walletConnectButton)
-        }
-        .padding(24)
-        .frame(maxWidth: .infinity)
-        .background(Color.platformControlBackground.opacity(0.6))
-        .cornerRadius(12)
-        .overlay(
-            RoundedRectangle(cornerRadius: 12)
-                .stroke(Color.platformSeparator.opacity(0.4), lineWidth: 1)
-        )
-        .tutorialAnchor(TutorialContent.walletEmpty)
-        .padding(.horizontal, 16)
-        // The Wallet Connect tutorial starts the first time the wallet opens
-        // with nothing linked.
-        .task(id: TutorialCenter.shared.revision) {
-            TutorialCenter.shared.startIfEligible(.walletConnect, account: NostrService.shared.activeHexPubkey)
         }
     }
 

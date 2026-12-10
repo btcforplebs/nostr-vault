@@ -18,6 +18,7 @@ enum SettingsHelp: String, CaseIterable {
     case accountFollowingBackup = "account.followingBackup"
     case walletNWC = "wallet.nwc"
     case walletDefaultZap = "wallet.defaultZap"
+    case walletZapButtons = "wallet.zapButtons"
     case walletBitcoin = "wallet.bitcoin"
 
     // Feed & Display
@@ -79,7 +80,8 @@ enum SettingsHelp: String, CaseIterable {
         case .accountBlocked: return "Blocked"
         case .accountFollowingBackup: return "Following Backup"
         case .walletNWC: return "Wallet Connect"
-        case .walletDefaultZap: return "Default Zap"
+        case .walletDefaultZap: return "Default amount"
+        case .walletZapButtons: return "Zap buttons on posts"
         case .walletBitcoin: return "Bitcoin Address"
         case .feedReposts: return "Reposts"
         case .feedReplies: return "Replies"
@@ -131,6 +133,7 @@ enum SettingsHelp: String, CaseIterable {
         case .accountFollowingBackup: return "Saves snapshots of your follow list as it changes, and can restore an older one."
         case .walletNWC: return "Connects an outside wallet so you can send zaps."
         case .walletDefaultZap: return "Sets the sats amount used when you zap with one tap."
+        case .walletZapButtons: return "Shows a zap button under posts, live streams and articles. Turns on by itself when you connect your first wallet."
         case .walletBitcoin: return "Generates a Bitcoin address from your Nostr key."
         case .feedReposts: return "Show reposts in your feed."
         case .feedReplies: return "Show replies in your feed."

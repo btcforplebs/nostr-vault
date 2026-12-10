@@ -116,7 +116,7 @@ final class TutorialCenter: ObservableObject {
     /// wallet, which isn't there then.
     func next(after id: TutorialID) -> TutorialID? {
         guard let next = id.next else { return nil }
-        if next == .walletConnect && !ConfigService.shared.config.nwcURI.isEmpty {
+        if next == .walletConnect && WalletState.shared.hasNWC {
             return self.next(after: next)
         }
         return next

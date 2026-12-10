@@ -6,7 +6,7 @@ import SwiftUI
 @MainActor
 final class ProfileTabRequests: ObservableObject {
     static let shared = ProfileTabRequests()
-    /// Open the Lightning wallet sheet.
+    /// Open the Wallet sheet.
     @Published var openWallet = false
 }
 
@@ -225,24 +225,9 @@ struct MyProfileView: View {
     // MARK: - Sheets
 
     private var lightningSheet: some View {
-        NavigationStack {
-            WalletLightningTab()
-                .environmentObject(nostrService)
-                .environmentObject(configService)
-                .navigationTitle("Lightning")
-                #if os(iOS)
-                .navigationBarTitleDisplayMode(.inline)
-                #endif
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("Close") { showingLightning = false }
-                            .foregroundColor(.accentText)
-                    }
-                }
-        }
-        #if os(macOS)
-        .frame(minWidth: 500, minHeight: 550)
-        #endif
+        WalletSheet { showingLightning = false }
+            .environmentObject(nostrService)
+            .environmentObject(configService)
     }
 
 
@@ -320,7 +305,7 @@ private struct MyProfileToolbar: ViewModifier {
                         ProfileBarIcon(systemName: "bolt.fill", color: .accentText)
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("Lightning")
+                    .accessibilityLabel("Wallet")
                 }
             }
             .hidingSharedToolbarBackground()
@@ -361,7 +346,7 @@ private struct MyProfileToolbar: ViewModifier {
                         Image(systemName: "bolt.fill")
                             .foregroundColor(.accentText)
                     }
-                    .help("Lightning")
+                    .help("Wallet")
                 }
             }
         }

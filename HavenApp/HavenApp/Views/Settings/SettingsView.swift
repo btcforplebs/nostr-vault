@@ -79,6 +79,7 @@ struct SettingsView: View {
 
         var title: String {
             switch self {
+            case .wallet: return "Wallet & Zaps"
             case .desktopVaults:
                 #if os(macOS)
                 return "Public on the web"
@@ -909,7 +910,7 @@ struct SettingsView: View {
             case .proofOfWork: ProofOfWorkSettingsView()
             case .advanced: AdvancedSettingsView()
             case .bitcoin: BitcoinWalletSettingsView()
-            case .wallet: WalletSettingsView()
+            case .wallet: WalletAndZapsPane()
             case .privacy: PrivacySettingsView()
             case .logs: LogsView(logStore: relayManager.logStore)
             case .tutorials:

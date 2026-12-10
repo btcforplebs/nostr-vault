@@ -2,8 +2,10 @@ import Foundation
 import Combine
 
 extension NWCService {
-    static func getBalance() async throws -> Int {
-        let nwcURI = ConfigService.shared.config.nwcURI
+    /// The wallet's balance in msats. `uri` asks a link that isn't saved yet
+    /// (the Wallet screen tests a pasted link before keeping it).
+    static func getBalance(uri: String? = nil) async throws -> Int {
+        let nwcURI = uri ?? ConfigService.shared.config.nwcURI
         guard !nwcURI.isEmpty else { throw NWCError.invalidURI }
         
         let connData = try parseURI(nwcURI)
