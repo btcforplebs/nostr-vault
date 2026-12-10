@@ -11,7 +11,10 @@ struct FollowingPublicRelaysCard: View {
     @State private var count: Int?
 
     var body: some View {
-        Group {
+        // A zero-height anchor so `.task` runs while the card is hidden: on
+        // an empty view it never starts, and the count is what shows it.
+        VStack(spacing: 0) {
+            Color.clear.frame(height: 0)
             if configService.config.followingPublicRelays == nil, let count, count > 0 {
                 VStack(alignment: .leading, spacing: 10) {
                     Text(FollowingPublicRelays.cardText(count: count))
