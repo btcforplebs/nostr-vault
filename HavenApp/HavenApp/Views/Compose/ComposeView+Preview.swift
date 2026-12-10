@@ -76,7 +76,7 @@ extension ComposeView {
 
     /// What changes the preview. Redrawn at most once per PreviewThrottle.window while you type.
     var previewKey: String {
-        let media = attachments.map { "\($0.id)\($0.upload)\($0.altText)" }.joined(separator: ",")
+        let media = attachments.map { "\($0.id)\($0.upload)" }.joined(separator: ",")
         return "\(content)|\(media)|\(effectiveQuoteTo?.id ?? "")"
     }
 
@@ -131,7 +131,7 @@ extension ComposeView.Attachment {
             sha256: sha256,
             pixelWidth: pixelSize.map { Int($0.width.rounded()) },
             pixelHeight: pixelSize.map { Int($0.height.rounded()) },
-            alt: altText,
+            alt: nil,
             byteCount: byteCount
         )
     }

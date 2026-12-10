@@ -12,7 +12,6 @@ extension ComposeView {
                   !attachments.contains(where: { $0.url?.absoluteString == item.url }) else { continue }
             let type = item.mimeType.flatMap { UTType(mimeType: $0) } ?? .image
             var attachment = Attachment(data: nil, fileURL: nil, type: type, url: url, isUploaded: true)
-            attachment.altText = item.alt ?? ""
             // Read for imeta dimensions and size when this device's relay has the blob.
             let blob = configService.relayDataDir
                 .appendingPathComponent(configService.config.blossomPath)

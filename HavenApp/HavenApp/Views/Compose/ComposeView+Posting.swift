@@ -26,12 +26,13 @@ extension ComposeView {
             error = message
             return
         }
-        // A working nsec in the text or a photo's description: nothing is
-        // saved, uploaded or signed, and the text stays to be fixed.
-        if SecretKeyLeak.containsSecretKey(([content] + attachments.map(\.altText)).joined(separator: "\n")) {
+        // A working nsec in the text: nothing is saved, uploaded or signed,
+        // and the text stays to be fixed.
+        if SecretKeyLeak.containsSecretKey(content) {
             error = SecretKeyLeak.blockMessage
             return
         }
+        tilePlayback.stop()
         isPosting = true
         autoSaveTask?.cancel()
         autoSaveTask = nil
@@ -103,7 +104,9 @@ extension ComposeView {
             var queueBody = baseContent
             let unreachableServers = note.unreachableServers
             if attachments.contains(where: { $0.upload == .savedOnDevice }) {
-                for attachment in attachments {
+                // Post order (the strip), so a reordered note queues in the
+                // order the author set.
+                for attachment in note.postOrder {
                     let d = attachment.descriptor
                     let hostedURL = attachment.upload == .hosted ? attachment.url?.absoluteString : nil
                     if let hostedURL { queueBody = ComposerPlacement.remove(hostedURL, from: queueBody) }
