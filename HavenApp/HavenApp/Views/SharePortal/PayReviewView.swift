@@ -7,7 +7,7 @@ struct PayReviewView: View {
     let intent: NVShareIntent
     let close: () -> Void
 
-    @ObservedObject private var config = ConfigService.shared
+    @ObservedObject private var walletState = WalletState.shared
     @State private var resolved: LNURLService.LNURLPayResponse?
     @State private var host = ""
     @State private var resolving = false
@@ -25,7 +25,8 @@ struct PayReviewView: View {
 
     private var target: PayShareTarget? { PayShareHandler.target(of: intent) }
     private var npub: String { PayShareHandler.account(for: intent) }
-    private var hasWallet: Bool { !config.config.nwcURI.isEmpty }
+    /// NWC or the built-in wallet: `ZapPayer` pays from whichever `PayZapsWith` picks.
+    private var hasWallet: Bool { walletState.hasWallet }
     private var attempt: PayShareAttempts.State? { PayShareAttempts.state(intent.id) }
 
     var body: some View {

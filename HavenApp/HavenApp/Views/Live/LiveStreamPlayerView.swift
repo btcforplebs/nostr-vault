@@ -22,7 +22,8 @@ struct LiveStreamPlayerView: View {
     @State private var draft = ""
     @State private var zapSheet: ZapSheetContext?
     @State private var zapFailure: String?
-    @AppStorage(PostButtons.storageKey) private var postButtons = ""
+    /// The bolt shows only when this account can zap (a wallet, the zap switch on, a signer).
+    @ObservedObject private var walletState = WalletState.shared
     @State private var noLightningAddress = false
     @FocusState var composerFocused: Bool
     @State var sheet: LivePlayerSheet?
@@ -336,7 +337,7 @@ struct LiveStreamPlayerView: View {
                 .accessibilityIdentifier("liveReactToggle")
             }
 
-            if PostButtons.showsZap(postButtons) {
+            if walletState.canZap {
                 Button {
                     zapSheet = ZapSheetContext(defaultAmount: configService.config.quickZapSats)
                 } label: {

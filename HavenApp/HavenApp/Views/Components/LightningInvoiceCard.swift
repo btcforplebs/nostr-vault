@@ -8,11 +8,13 @@ struct LightningInvoiceCard: View {
 
     private enum PayState: Equatable { case idle, paying, paid, failed(String) }
     @State private var state: PayState = .idle
+    @ObservedObject private var walletState = WalletState.shared
     @State private var confirming = false
     @State private var copied = false
 
     private var details: Bolt11.Details { match.details }
-    private var hasWallet: Bool { !ConfigService.shared.config.nwcURI.isEmpty }
+    /// NWC or the built-in wallet: `ZapPayer` pays from whichever `PayZapsWith` picks.
+    private var hasWallet: Bool { walletState.hasWallet }
 
     var body: some View {
         // Re-read every 30 s so an invoice that lapses while on screen says so.
