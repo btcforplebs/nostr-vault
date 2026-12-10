@@ -22,9 +22,10 @@ func resetFeedOutboxLists(t *testing.T) {
 	})
 }
 
-// A follow the owner's relays already reach adds nothing; the rest are
+// With coverage 1 (the old rule, still the music and podcast one in the
+// apps): a follow the owner's relays already reach adds nothing; the rest are
 // covered greedily, a follow with no list gets no hidden fallback, private
-// addresses never qualify, and at most feedOutboxMaxExtra relays are picked.
+// addresses never qualify, and at most maxExtra relays are picked.
 func TestFeedOutboxPlanCoversOnlyWhatTheOwnersRelaysMiss(t *testing.T) {
 	write := map[string][]string{
 		"a": {"wss://Own.example/", "wss://x.example"}, // reached by the owner's relay
@@ -34,7 +35,7 @@ func TestFeedOutboxPlanCoversOnlyWhatTheOwnersRelaysMiss(t *testing.T) {
 		"e": {"ws://plain.example", "wss://192.168.1.4", "wss://box.local"},
 		// "f" publishes no relay list.
 	}
-	got := feedOutboxPlan([]string{"a", "b", "c", "d", "e", "f"}, write, []string{"wss://own.example"}, feedOutboxMaxExtra)
+	got := feedOutboxPlan([]string{"a", "b", "c", "d", "e", "f"}, write, []string{"wss://own.example"}, 1, 8)
 	want := map[string][]string{"wss://x.example": {"b", "c"}, "wss://y.example": {"d"}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("plan = %v, want %v", got, want)
@@ -42,13 +43,37 @@ func TestFeedOutboxPlanCoversOnlyWhatTheOwnersRelaysMiss(t *testing.T) {
 
 	many := map[string][]string{}
 	var follows []string
-	for i := range 20 {
+	for i := range 30 {
 		pk := fmt.Sprintf("p%02d", i)
 		follows = append(follows, pk)
 		many[pk] = []string{fmt.Sprintf("wss://r%02d.example", i)}
 	}
-	if n := len(feedOutboxPlan(follows, many, nil, feedOutboxMaxExtra)); n != 8 {
-		t.Fatalf("picked %d extra relays, want the apps' cap of 8", n)
+	if n := len(feedOutboxPlan(follows, many, nil, feedOutboxCoverage, feedOutboxMaxExtra)); n != 20 {
+		t.Fatalf("picked %d extra relays, want the apps' Following cap of 20", n)
+	}
+}
+
+// The 2026-12-10 bug: a follow listing one of the owner's relays counted as
+// reached, though their notes were on their other relay. Each follow is now
+// asked on two of their relays, the owner's counting as one, and index-only
+// relays count for nothing.
+func TestFeedOutboxPlanAsksEachFollowOnTwoOfTheirRelays(t *testing.T) {
+	write := map[string][]string{
+		"a": {"wss://own.example", "wss://x.example", "wss://y.example"}, // own counts as one: needs one more
+		"b": {"wss://x.example", "wss://y.example"},                      // needs both
+		"c": {"wss://own.example", "wss://other-own.example"},            // two of the owner's: nothing extra
+		"d": {"wss://purplepag.es", "wss://z.example"},                   // index-only never counts
+		"e": {"wss://x.example"},                                         // lists one: one is enough
+	}
+	got := feedOutboxPlan([]string{"a", "b", "c", "d", "e"}, write,
+		[]string{"wss://own.example", "wss://other-own.example"}, 2, 20)
+	want := map[string][]string{
+		"wss://x.example": {"a", "b", "e"},
+		"wss://y.example": {"b"},
+		"wss://z.example": {"d"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("plan = %v, want %v", got, want)
 	}
 }
 
@@ -91,7 +116,7 @@ func TestFeedSyncReadsAFollowOnTheirOwnWriteRelay(t *testing.T) {
 	ctx := context.Background()
 	owners := []string{"wss://own.example"}
 	follows := []string{follow.pk, reached.pk}
-	plan := feedOutboxPlan(follows, followWriteRelays(ctx, follows, owners), owners, feedOutboxMaxExtra)
+	plan := feedOutboxPlan(follows, followWriteRelays(ctx, follows, owners), owners, feedOutboxCoverage, feedOutboxMaxExtra)
 	got := map[string]int{}
 	complete := pullFeedOutbox(ctx, plan, nil, 0, func(ev *nostr.Event) { got[ev.PubKey]++ }, map[string]int{})
 	if !complete {
@@ -100,8 +125,9 @@ func TestFeedSyncReadsAFollowOnTheirOwnWriteRelay(t *testing.T) {
 	if got[follow.pk] != 30 {
 		t.Fatalf("got %d of the follow's 30 notes from their write relay", got[follow.pk])
 	}
-	if got[reached.pk] != 0 {
-		t.Fatalf("asked the extra relay for %d notes of a follow the owner's relay already reaches", got[reached.pk])
+	// The owner's relay on their list is only one of the two asked for them.
+	if got[reached.pk] != 30 {
+		t.Fatalf("got %d of 30 notes of a follow listing the owner's relay from their other relay", got[reached.pk])
 	}
 	if inbox.asks != 0 {
 		t.Fatalf("asked the follow's read relay %d times", inbox.asks)
