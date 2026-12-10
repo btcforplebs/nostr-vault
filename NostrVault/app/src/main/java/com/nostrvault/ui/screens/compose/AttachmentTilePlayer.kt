@@ -71,11 +71,13 @@ internal fun AttachmentTilePlayer(
                 imageVector = if (playing) Icons.Default.Pause else Icons.Default.PlayArrow,
                 contentDescription = null,
                 tint = Color.White,
+                // A corner, not the middle: the upload ring's state icon sits there.
                 modifier = Modifier
-                    .align(Alignment.Center)
-                    .size(36.dp)
-                    .background(Color.Black.copy(alpha = if (playing) 0.25f else 0.45f), CircleShape)
-                    .padding(6.dp),
+                    .align(Alignment.BottomEnd)
+                    .padding(6.dp)
+                    .size(30.dp)
+                    .background(Color.Black.copy(alpha = 0.55f), CircleShape)
+                    .padding(5.dp),
             )
         }
     }
@@ -150,8 +152,8 @@ private fun BoxScope.TilePlayback(
             fontSize = 11.sp,
             fontFamily = FontFamily.Monospace,
             modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(bottom = 10.dp, end = 6.dp)
+                .align(Alignment.BottomStart)
+                .padding(bottom = 10.dp, start = 6.dp)
                 .background(Color.Black.copy(alpha = 0.5f), CircleShape)
                 .padding(horizontal = 5.dp, vertical = 1.dp),
         )

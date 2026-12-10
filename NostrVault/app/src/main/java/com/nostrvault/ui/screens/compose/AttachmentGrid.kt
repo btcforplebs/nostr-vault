@@ -25,6 +25,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
@@ -189,13 +190,15 @@ internal fun AttachmentGrid(
 
                 if (playingId != attachment.id) UploadRing(uploads[attachment.id], attachment.hostedUrl != null)
 
-                // Remove button
-                IconButton(
-                    onClick = { onRemove(attachment.id) },
+                // Remove button: a 24 dp dot in a 36 dp touch area (IconButton's own
+                // 48 dp minimum drew its dark circle over a quarter of the tile).
+                Box(
+                    contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(4.dp)
-                        .size(24.dp)
+                        .size(36.dp)
+                        .clickable(role = Role.Button, onClickLabel = "Remove") { onRemove(attachment.id) }
+                        .padding(6.dp)
                         .background(Color.Black.copy(alpha = 0.6f), CircleShape)
                 ) {
                     Icon(
