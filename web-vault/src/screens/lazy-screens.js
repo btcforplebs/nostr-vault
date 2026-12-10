@@ -1,7 +1,7 @@
 // Every screen but the Feed, split out of the boot bundle (lazy.jsx). FeedScreen stays in it: it is the screen nearly
 // every visit opens on, and so does the Guest app: the sign-in screen is what a visitor who isn't signed in lands on.
-// SettingsScreen stays too: resetBrowser (sign-out's question) is a plain call on the click, not a screen, and
-// main.jsx and the Sidebar need it loaded.
+// Settings, the guest app (a signed-in visit only needs it after signing out) and the bring-over step are split out
+// too; sign-out's question on the unlock screen loads Settings' resetBrowser on the click (main.jsx UnlockScreen).
 import { h } from "preact"
 import { lazyScreen } from "./lazy.jsx"
 import { Splash } from "../components/Loading.jsx"
@@ -24,6 +24,9 @@ export const SongPublishScreen = lazyScreen("SongPublishScreen", () => import(".
 export const PodcastShowScreen = lazyScreen("PodcastShowScreen", () => import("./podcasts/PodcastShowScreen.jsx"))
 export const PodcastEpisodeScreen = lazyScreen("PodcastEpisodeScreen", () => import("./podcasts/PodcastEpisodeScreen.jsx"))
 export const EmojiScreen = lazyScreen("EmojiScreen", () => import("./emoji/EmojiScreen.jsx"))
+export const SettingsScreen = lazyScreen("SettingsScreen", () => import("./SettingsScreen.jsx"))
+export const GuestApp = lazyScreen("GuestApp", () => import("../guest/GuestApp.jsx"), { fallback: () => h(Splash, null, "Opening Nostr Vault…") })
+export const SetupBringOver = lazyScreen("SetupBringOver", () => import("./SetupBringOver.jsx"), { fallback: () => h(Splash, null, "Opening Nostr Vault…") })
 // A sheet over the screen, not a screen: nothing in its place while it loads, as before.
 // Compose's "pick from your Vault" sheet (compose/VaultMediaPicker.jsx): Media's grid, loaded when it is opened.
 export const ComposeVaultPicker = lazyScreen("VaultMediaPicker", () => import("./compose/VaultMediaPicker.jsx"), { fallback: () => null, failed: () => null })

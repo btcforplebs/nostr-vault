@@ -139,3 +139,7 @@ export const chatRelays = s => uniq([...s.chatRelays, ...CHAT_RELAYS])
 export const chatFilter = (s, since) => ({ kinds: [CHAT_KIND, 9735], "#a": [s.address], limit: 200, ...(since ? { since } : {}) })
 
 // A chat row is read in live-chat.js (chatRow), which checks each event's signature and its stream.
+
+/** The stream an event is, for an embed (LiveEmbed.jsx), or null when it isn't one. Here, not in LiveEmbed.jsx, so a
+ *  quoted note can ask without loading the Live screen. */
+export const embeddedStream = ev => (ev?.kind === LIVE_KIND ? parseStream(ev) : null)

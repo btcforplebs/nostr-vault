@@ -127,7 +127,7 @@ test("every Sign out button asks before the wipe", () => {
   }
   // The Unlock screen (a locked browser key): both its Sign out buttons ask through resetBrowser.
   const main = readFileSync(new URL("../main.jsx", import.meta.url), "utf8")
-  assert.match(main, /const leave = \(\) => resetBrowser\(\{ session, signOut: onSignOut \}\)/)
+  assert.match(main, /const leave = \(\) => import\("\.\/src\/screens\/SettingsScreen\.jsx"\)\.then\(m => m\.resetBrowser\(\{ session, signOut: onSignOut \}\)\)/)
   assert.equal((main.match(/onClick=\{leave\}>Sign out/g) ?? []).length, 2)
   assert.doesNotMatch(main, /onClick=\{onSignOut\}/)
 })

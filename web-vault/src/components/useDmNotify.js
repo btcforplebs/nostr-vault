@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks"
 import { getMessages, onMessages, loadMessages, loadedRecently, watchMessages } from "../net/dms.js"
-import { inboxRelays } from "../screens/MessagesScreen.jsx"
+import { inboxRelays } from "../net/dm-inbox-relays.js"
 import { getBlocks } from "../net/blocks.js"
 import { getProfile, fetchProfiles } from "../net/profiles.js"
 import { notifyOn, onNotifyPref, permission } from "../net/notify-watch.js"

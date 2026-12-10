@@ -6,6 +6,8 @@ import { parseBackup, restoreBackup } from "../net/settings.js"
 import { withImportLock } from "../net/import-lock.js"
 import { saveFile } from "../net/save-file.js"
 
+if (import.meta.env) import("../styles/accounts.css") // .backup; Settings and Accounts loaded it before they were lazy
+
 const NAMES = { outbox: "your notes", private: "private notes", chat: "messages", inbox: "inbox", feed: "feed cache" }
 const summary = counts => Object.entries(counts).map(([n, c]) => `${NAMES[n] ?? n} ${typeof c === "number" ? c : c.stored}`).join(", ")
 const events = n => n === 1 ? "1 event" : `${n} events`
