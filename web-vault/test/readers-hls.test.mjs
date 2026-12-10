@@ -1,6 +1,7 @@
 // Live video outside Safari: hls.js through Media Source, without a worker (CSP worker-src 'self'), loaded only when
 // a stream opens; Safari keeps its own player; the link out when neither can play or hls.js gives up.
 import test from "node:test"
+import { vaultCsp } from "../src/security/headers.js"
 import assert from "node:assert/strict"
 import { registerHooks } from "node:module"
 import { readFileSync } from "node:fs"
@@ -31,8 +32,8 @@ test("Safari plays it itself; Chrome/Firefox use hls.js; neither means the link 
 
 test("hls.js never starts a worker (the vault's CSP blocks blob workers)", () => {
   assert.equal(HLS_CONFIG.enableWorker, false)
-  const csp = readFileSync(new URL("../../website/nginx.conf", import.meta.url), "utf8")
-  assert.match(csp, /~\^\/\(relay\|vault\)\/[^\n]*worker-src 'self'[;\"]/, "if the CSP ever allows blob: workers this can be revisited")
+  // The vault's one CSP (src/security/headers.js; nginx says the same, test/security-headers.test.mjs).
+  for (const box of [false, true]) assert.match(vaultCsp({ box }), /worker-src 'self';/, "if the CSP ever allows blob: workers this can be revisited")
 })
 
 test("the full hls.js build: zap.stream sends audio as its own rendition, which the light build drops", () => {

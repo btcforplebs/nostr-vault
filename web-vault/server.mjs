@@ -1,9 +1,12 @@
 // Local server for the built app: serves dist/ under /vault/ (the site layout). Open it as http://localhost:PORT/vault/,
 // which is a secure context (service worker, storage.persist, IndexedDB); on a phone, via `adb reverse`.
 import http from "node:http"; import fs from "node:fs"; import path from "node:path"
-import { loaderCsp, LOADER_FILE, nappletOriginFile } from "./src/napplet/csp.js"
+import { nappletOriginFile } from "./src/napplet/csp.js"
+import { HEADERS_FILE } from "./src/security/headers.js"
 import { nappletParentHost } from "./src/napplet/origin.js"
 const root = path.resolve("dist"), port = Number(process.env.PORT || 8799)
+// The headers the build wrote (src/security/headers.js), as haven-go box.WebApp sends them.
+const security = JSON.parse(fs.readFileSync(path.join(root, HEADERS_FILE), "utf8"))
 const types = { ".html": "text/html", ".js": "text/javascript", ".wasm": "application/wasm", ".svg": "image/svg+xml", ".json": "application/json", ".css": "text/css" }
 http.createServer((req, res) => {
   // A napplet's own origin (n-<id>.localhost:PORT, src/napplet/origin.js): its loader and service worker, nothing else.
@@ -24,8 +27,8 @@ http.createServer((req, res) => {
   res.setHeader("Content-Type", types[path.extname(p)] || "application/octet-stream")
   // Vite's assets/ names carry a content hash, so they never change; everything else revalidates (ETag, 304).
   res.setHeader("Cache-Control", /\/assets\//.test(p.slice(root.length)) ? "public, max-age=31536000, immutable" : "no-cache")
-  // The napplet loader's own CSP, as nginx sends it (src/napplet/csp.js).
-  if (p === path.join(root, LOADER_FILE)) res.setHeader("Content-Security-Policy", loaderCsp())
+  // The vault's security headers, and the napplet loader's own CSP on top, as nginx sends them.
+  for (const [k, v] of Object.entries({ ...security.headers, ...security.files[path.relative(root, p)] })) res.setHeader(k, v)
   send(req, res, p)
 }).listen(port, () => console.log(`http://localhost:${port}/vault/`))
 

@@ -75,6 +75,7 @@ stdenvNoCC.mkDerivation {
     # 3. The box build.
     (cd web-vault && npm run build)
     test -s web-vault/dist/index.html
+    test -s web-vault/dist/nv-headers.json # havend won't serve a web app without it (box/web_headers.go)
     runHook postBuild
   '';
 

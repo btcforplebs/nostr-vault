@@ -274,7 +274,7 @@ test("the loader's CSP is one string: csp.js, nginx and the page served beside i
   const line = nginx.split("\n").find(l => l.includes("~^/vault/napplet-frame"))
   assert.ok(line.includes(`"${loaderCsp()}"`), "nginx's loader CSP differs from src/napplet/csp.js")
   // The map takes its first matching regex: the loader's entry must come before /vault/'s.
-  assert.ok(nginx.indexOf("napplet-frame\\.html") < nginx.indexOf("~^/(relay|vault)/  \"default-src 'self'"))
+  assert.ok(nginx.indexOf("napplet-frame\\.html") < nginx.indexOf("~^/vault/          \"default-src 'self'"))
   assert.match(loaderCsp(), /connect-src 'none'/)
   assert.match(loaderCsp(), /frame-ancestors 'self'/)
   assert.match(loaderCsp(), /sandbox allow-scripts$/)

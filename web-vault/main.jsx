@@ -2,6 +2,7 @@
 // owned by that npub -> the app.
 // Every screen reads from Haven; the network only fills Haven. See PLANS/NV_WEB_CLIENT.md.
 import { render } from "preact"
+import { serviceWorkerUrl } from "./src/security/trusted-types.js"
 import "./src/net/clean-words.js"
 import { useEffect, useRef, useState } from "preact/hooks"
 import { loadSession, saveSession } from "./src/session.js"
@@ -472,7 +473,7 @@ let workerAsked = false
 function registerWorker() {
   if (workerAsked || !("serviceWorker" in navigator)) return
   workerAsked = true
-  navigator.serviceWorker.register("./sw.js").then(reg => watchUpdates(reg, navigator.serviceWorker)).catch(e => log("sw-error", { err: String(e) }))
+  navigator.serviceWorker.register(serviceWorkerUrl("./sw.js")).then(reg => watchUpdates(reg, navigator.serviceWorker)).catch(e => log("sw-error", { err: String(e) }))
 }
 if (loadSession()) document.readyState === "complete" ? registerWorker() : addEventListener("load", registerWorker, { once: true })
 if (loadSession()) navigator.storage?.persist?.().then(granted => log("persist", { granted }))

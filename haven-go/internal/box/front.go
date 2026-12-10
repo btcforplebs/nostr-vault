@@ -95,11 +95,28 @@ func EngineProxy(port int) http.Handler {
 }
 
 // WebApp serves dir as a single-page app: a path with no file behind it gets
-// index.html, so the app's own routes load. Dotfiles are never served.
-func WebApp(dir string) http.Handler {
+// index.html, so the app's own routes load. Dotfiles are never served. Every
+// response carries the build's security headers (web_headers.go); a dir without
+// them is an error, never a web app with no CSP.
+func WebApp(dir string) (http.Handler, error) {
+	sec, err := loadWebHeaders(dir)
+	if err != nil {
+		return nil, err
+	}
 	files := http.FileServer(http.Dir(dir))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		clean := path.Clean("/" + r.URL.Path)
+		// A napplet's own origin (web-vault origin.js): its loader and service worker, nothing else.
+		if parent := nappletParent(r.Host); parent != "" {
+			name, ok := sec.nappletFile(w, r.Host, parent, clean)
+			if !ok {
+				http.NotFound(w, r)
+				return
+			}
+			http.ServeFile(w, r, filepath.Join(dir, name))
+			return
+		}
+		sec.set(w, clean)
 		for _, part := range strings.Split(clean, "/") {
 			if strings.HasPrefix(part, ".") {
 				http.NotFound(w, r)
@@ -116,7 +133,7 @@ func WebApp(dir string) http.Handler {
 			return
 		}
 		http.ServeFile(w, r, filepath.Join(dir, "index.html"))
-	})
+	}), nil
 }
 
 func fileExists(p string) bool {

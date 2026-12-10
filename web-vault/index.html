@@ -2,6 +2,9 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<!-- The vault's CSP (src/security/headers.js, filled in by vite.config.js), for any host that sends none of its own.
+     Before every script. nostrvault.app and the box send it as a header too, with frame-ancestors. -->
+<meta http-equiv="Content-Security-Policy" content="%NV_CSP%">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">

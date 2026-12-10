@@ -18,6 +18,9 @@ export function feedPodcaster(feed) {
  * episode and its Nostr twin share one place. A guid-less RSS item uses its audio URL, a guid-less Nostr episode its
  * event id. Neither of those is a NIP-73 ID, so they get no comments (podcastId stays null).
  */
+/** "Show website" for an RSS show: the feed's <channel><link>, only if it is http(s) (a feed can write javascript:). */
+export const feedWebsite = feed => httpUrl(feed?.link)
+
 export function episodeFromFeed(ep, feed, feedUrl) {
   if (!ep || ep.isBlocked) return null
   const audio = episodeAudioUrl(ep)

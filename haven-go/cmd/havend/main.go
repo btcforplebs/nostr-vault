@@ -141,6 +141,14 @@ func run(args []string) error {
 	if err := box.PrepareControlDir(&cfg); err != nil {
 		return fmt.Errorf("engine control dir: %w", err)
 	}
+	// The web app, checked before anything starts: never served without its CSP.
+	var web http.Handler
+	if cfg.WebDir != "" {
+		if web, err = box.WebApp(cfg.WebDir); err != nil {
+			return err
+		}
+	}
+
 	engine := &box.Engine{
 		Bin: cfg.EngineBin,
 		Env: func(dir string) []string {
@@ -249,10 +257,7 @@ func run(args []string) error {
 	go api.Sync.Run(ctx)
 	go accountsWatch.Run(ctx, 5*time.Second)
 
-	front := &box.Front{API: api, Engine: box.EngineProxy(cfg.EnginePort)}
-	if cfg.WebDir != "" {
-		front.Web = box.WebApp(cfg.WebDir)
-	}
+	front := &box.Front{API: api, Engine: box.EngineProxy(cfg.EnginePort), Web: web}
 
 	srv := &http.Server{
 		Addr:              net.JoinHostPort("", strconv.Itoa(cfg.Port)),
