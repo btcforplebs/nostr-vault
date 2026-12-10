@@ -19,18 +19,19 @@ import { allowAuthRetry, forgetAuthRetry, setGroupRelays, SIGN_IN_FAILED } from 
 import { latestList } from "./list-edit.js"
 import { checkSigned } from "./sync.js"
 import {
-  GROUP_KINDS, chatTags, confirmsMember, contentFilter, reactionFilter, groupReaction, groupDeletion, reactionTags, reactionDeleteTags, groupHost, groupRef, groupInfo, groupKey, groupMembers, groupMessage,
+  GROUP_KINDS, chatTags, confirmsMember, groupReaction, groupDeletion, reactionTags, reactionDeleteTags, groupHost, groupRef, groupInfo, groupKey, groupMembers, groupMessage,
   GROUP_REF_ERRORS, insertMessage, isAuthRequired, isDuplicate, joinTags, leaveTags, membershipFilter, metadataFilters, relayReason,
 } from "./group-ref.js"
 import { loadGroupStore, saveGroupStore, tagNames, writeGroupList } from "./groups-list.js"
 import { groupHidden, keepUnopenedPrivate, listEntriesRead } from "./groups-list-private.js"
 import { voiceParticipants, voiceSupport } from "./groups-voice.js"
-import { ADMIN_KINDS, deletedIds, moderationFilter } from "./group-admin.js"
+import { ADMIN_KINDS, deletedIds } from "./group-admin.js"
 import { groupReplyTags } from "./group-reply.js"
 import { cappedJson } from "./capped-body.js"
+import { backgroundFilters, bumpMark, historyFilters, loadSyncMarks, saveSyncMarks } from "./group-sync.js"
 
 /** How long a send or leave (10 s) and a join (20 s: the relay answers, then writes its 9000) wait. Tests shorten them. */
-export const groupTimings = { send: 10_000, join: 20_000, connect: 5_000, backoffMax: 60_000, nip11: 3_000 }
+export const groupTimings = { send: 10_000, join: 20_000, connect: 5_000, backoffMax: 60_000, nip11: 3_000, parkAfter: 5, markSave: 2_000 }
 /** The NIP-11 fetch (tests replace it). */
 export const groupNet = { fetch: (...a) => globalThis.fetch(...a) }
 
@@ -109,6 +110,8 @@ function fresh(me) {
     previews: new Map(), // group key -> { ref, n }: a group page open for a group we're not in (previewGroup)
     requests: new Map(), // group key -> { ref, name, at }: a join the relay took but no admin has approved yet
     hideIntent: new Map(), // group key -> closed/private as a create asked, until its 39000 arrives (hiddenGroup)
+    chats: new Map(), // group key -> { ref, n }: a joined group's chat open on screen: its full history is read (readGroupChat)
+    marks: {}, markTimer: null, // group key -> newest chat time seen here (group-sync.js): where the next visit reads from
   }
 }
 const links = new Map() // relay url -> { url, relay, subs: Map(key -> { filters, role, ref, sub }), attempt, timer, opening, closed }
@@ -180,11 +183,13 @@ function load(pk, ctx) {
   const gen = S.gen + 1
   for (const p of S.pending) p.finish({ state: "failed", reason: ACCOUNT_CHANGED })
   for (const l of [...links.values()]) closeLink(l)
+  flushMarks()
   S = fresh(pk)
   S.gen = gen
   S.ctx = ctx ?? null
   updateRelayKeys()
   if (pk) {
+    S.marks = loadSyncMarks(pk)
     S.store = loadGroupStore(pk, opts())
     S.requests = loadRequests(pk)
     for (const r of S.requests.values()) watchRequest(r)
@@ -267,14 +272,30 @@ function apply(next) {
   emit()
 }
 
-/** The metadata REQ for `ref`, and the content REQ for a group we are in. */
+/** The metadata REQ for `ref`, and for a group we are in the content REQ: only what's new since the last visit
+ *  (group-sync.js), plus the full history while its chat is open (readGroupChat). */
 function watch(ref, content) {
   const l = linkFor(ref.relay), k = groupKey(ref)
   group(ref)
   const has = role => [...l.subs.values()].some(s => s.role === role && groupKey(s.ref) === k)
   if (!has("metadata")) subscribe(l, ref, "metadata", metadataFilters(ref))
-  if (content && !has("content")) subscribe(l, ref, "content", [contentFilter(ref), reactionFilter(ref), moderationFilter(ref)])
+  if (content && !has("content")) subscribe(l, ref, "content", backgroundFilters(ref, S.marks[k]))
+  if (content && S.chats.has(k) && !has("history")) subscribe(l, ref, "history", historyFilters(ref))
   open(l)
+}
+
+/** A chat REQ: the background one or the open chat's history. */
+const chatRole = s => s.role === "content" || s.role === "history"
+
+/** The chat was read up to its newest message: the next visit asks from there (saved a moment later, batched). */
+function markRead(ref) {
+  const k = groupKey(ref), newest = S.groups.get(k)?.messages.at(-1)?.at
+  if (!bumpMark(S.marks, k, newest) || S.markTimer) return
+  S.markTimer = setTimeout(flushMarks, groupTimings.markSave)
+}
+function flushMarks() {
+  if (S.markTimer) { clearTimeout(S.markTimer); S.markTimer = null }
+  if (S.me) saveSyncMarks(S.me, S.marks)
 }
 
 /** After a join: the relay answers REQs it refused before ("not a member"). */
@@ -301,6 +322,9 @@ function openSub(l, key) {
   const s = l.subs.get(key), gen = S.gen
   if (!s || !l.relay) return
   if (s.sub) { ourClose.add(s.sub); try { s.sub.close() } catch {} }
+  // Dialled again: from what has been read since this REQ was first made.
+  if (s.role === "content") s.filters = backgroundFilters(s.ref, S.marks[groupKey(s.ref)])
+  s.eosed = false
   let sub = null
   try {
     sub = l.relay.subscribe(s.filters, {
@@ -308,7 +332,7 @@ function openSub(l, key) {
       oneose: () => {
         if (gen !== S.gen || l.subs.get(key) !== s) return
         afterSignIn(l)
-        if (s.role === "content") group(s.ref).loaded = true
+        if (chatRole(s)) { group(s.ref).loaded = true; s.eosed = true; markRead(s.ref) }
         if (s.role === "metadata") group(s.ref).metadataLoaded = true
         emit()
       },
@@ -366,6 +390,10 @@ const hostOf = url => { try { return new URL(url).host } catch { return url } }
 function scheduleRedial(l) {
   // A hidden tab's sockets are parked by the pool (hidden-sockets.js); the tab coming back dials at once (startGroups).
   if (l.timer || l.closed || !links.has(l.url) || globalThis.document?.visibilityState === "hidden") return
+  // A relay that failed parkAfter dials in a row is left alone (it was redialled every 60 s for good: groups.0xchat.com,
+  // 15 dials and 15 NIP-11 asks in 10 minutes, runtime weight #5) until the tab comes back, the browser is online
+  // again, or its chat is opened (each dials once more).
+  if (l.attempt >= groupTimings.parkAfter) return
   const delay = Math.min(1000 * 2 ** Math.min(l.attempt, 6), groupTimings.backoffMax)
   l.attempt++
   l.timer = setTimeout(() => { l.timer = null; open(l) }, delay)
@@ -471,23 +499,25 @@ function receive(ev, s) {
   if (ev.kind !== GROUP_KINDS.chat && ev.kind !== GROUP_KINDS.reaction && ev.kind !== GROUP_KINDS.deletion && ev.kind !== ADMIN_KINDS.deleteEvent && !fromRelay(ev, ref.relay) && !(ev.kind === GROUP_KINDS.metadata && !relayKnown(ref.relay))) return
   switch (ev.kind) {
     case GROUP_KINDS.chat: {
-      const m = s.role === "content" && groupMessage(ev, ref, S.me)
+      const m = chatRole(s) && groupMessage(ev, ref, S.me)
       if (!m) return
       const next = insertMessage(g.messages, m)
       if (next !== g.messages) { g.messages = next; g.problem = "" }
       S.outgoing.delete(ev.id)
+      // Live, after the stored ones: read up to here. (Before EOSE a gap may still be on its way.)
+      if (s.eosed) markRead(ref)
       break
     }
     // A chip on the message it names (msg-reactions.js), never a message of its own.
     case GROUP_KINDS.reaction: {
-      const r = s.role === "content" && groupReaction(ev, ref)
+      const r = chatRole(s) && groupReaction(ev, ref)
       if (!r || g.reactions.has(r.id)) return
       g.reactions.set(r.id, r)
       break
     }
     // A take-back: kept as it came; only a reaction's own author's counts (msg-reactions.js takenBack).
     case GROUP_KINDS.deletion: {
-      const d = s.role === "content" && groupDeletion(ev, ref)
+      const d = chatRole(s) && groupDeletion(ev, ref)
       if (!d || g.reactionDeletes.has(d.id)) return
       g.reactionDeletes.set(d.id, d)
       break
@@ -511,7 +541,7 @@ function receive(ev, s) {
     case GROUP_KINDS.putUser: confirmJoins(ev, ref); break
     // An admin's (or the relay's) message delete: those messages leave the chat (group-admin.js deletedIds).
     case ADMIN_KINDS.deleteEvent: {
-      const ids = s.role === "content" ? deletedIds(ev, ref, g.admins, S.signers.get(ref.relay)?.pk) : []
+      const ids = chatRole(s) ? deletedIds(ev, ref, g.admins, S.signers.get(ref.relay)?.pk) : []
       if (!dropMessages(g, ids)) return
       break
     }
@@ -819,6 +849,29 @@ export function previewGroup(given) {
     if (--p.n > 0) return
     S.previews.delete(k)
     apply(S.entries) // closes its REQ unless it's a row, a join or a request by now
+  }
+}
+
+/**
+ * A joined group's chat is on screen: its history, reactions and admins' deletes are read while it stays open (a group
+ * not on screen reads only what's new, group-sync.js). A parked relay is dialled again. -> release(), when it closes.
+ */
+export function readGroupChat(given) {
+  const c = groupRef(given?.relay, given?.id, opts())
+  if (!c.ref || !S.me) return () => {}
+  const ref = c.ref, k = groupKey(ref), gen = S.gen
+  const h = S.chats.get(k) ?? { ref, n: 0 }
+  h.n++
+  S.chats.set(k, h)
+  if (S.entries.some(e => groupKey(e.ref) === k)) { watch(ref, true); const l = links.get(ref.relay); if (l) open(l, true) }
+  let done = false
+  return () => {
+    if (done || gen !== S.gen) return
+    done = true
+    if (--h.n > 0) return
+    S.chats.delete(k)
+    const l = links.get(ref.relay)
+    for (const [key, s] of [...(l?.subs ?? [])]) if (s.role === "history" && groupKey(s.ref) === k) unsubscribe(l, key)
   }
 }
 
