@@ -112,6 +112,12 @@ private fun BoxScope.TilePlayback(
                     onChange(false)
                 }
             }
+
+            // Lost audio focus (a call, another app) or headphones pulled: the
+            // player paused itself, so the tile must show it as stopped too.
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if (!playWhenReady && reason != Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST) onChange(false)
+            }
         }
         player.addListener(listener)
         onDispose {
@@ -130,7 +136,12 @@ private fun BoxScope.TilePlayback(
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     DisposableEffect(player, lifecycleOwner) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
-            if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP && player.playWhenReady) onChange(false)
+            // Pause here: Compose stops its frame clock at ON_STOP, so the
+            // LaunchedEffect(playing) below would not run until the app is back.
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP && player.playWhenReady) {
+                player.pause()
+                onChange(false)
+            }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
