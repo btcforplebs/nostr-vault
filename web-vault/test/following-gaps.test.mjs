@@ -8,7 +8,7 @@ import { syncFeed, FEED_AUTHORS_PER_REQ } from "../src/net/sync.js"
 import { askRelay } from "../src/net/relay-ask.js"
 import { relayMarks, relaySince, FEED_OVERLAP_S, FEED_FIRST_WINDOW_S } from "../src/net/feed-marks.js"
 import { AVOID_MS, avoidedRelays, noteRelayFailure, noteRelayOk } from "../src/net/relay-health.js"
-import { fetchOlder, olderPoints, OLDER_PAGE } from "../src/net/feed-older.js"
+import { fetchOlder, olderPoints, OLDER_PAGE, OLDER_WINDOW_DEPTH } from "../src/net/feed-older.js"
 import { publicFallbackAnswered, publicFallbackAsk, publicFallbackOn, setPublicFallback, onPublicFallback } from "../src/net/public-fallback.js"
 import { pool } from "../src/net/pool.js"
 
@@ -186,6 +186,8 @@ test("nos.lol: dialable only once the Following outbox plan picked it; every oth
   fresh.allowOutboxRelays(["wss://nos.lol", "wss://nostr.mom"])
   assert.equal(fresh.refuse("wss://nos.lol"), null)
   assert.match(fresh.refuse("wss://nostr.mom") ?? "", /dead relay skipped/, "only nos.lol is revived")
+  fresh.allowOutboxRelays(["wss://relay.example.com"])
+  assert.match(fresh.refuse("wss://nos.lol") ?? "", /dead relay skipped/, "a later plan without it takes the allow back")
 })
 
 test("a relay cut at the page cap keeps its point; points never pass the newest note sent (a fast clock) (Tron, #3467)", async () => {
@@ -214,4 +216,39 @@ test("a relay cut at the page cap keeps its point; points never pass the newest 
     await syncFeed(held, [pk(1)], ["wss://calm"], { query: async ([u], f) => [note(`f${k++}`, f.authors[0], newest)], reach: async () => {}, marks: m2, sleep: async () => {} })
   } finally { Date.now = realNow }
   assert.equal(relayMarks("me", { storage: s2 }).get("wss://calm"), newest)
+})
+
+test("a point later than now (a clock that ran fast) counts as no point (Tron, #3467)", () => {
+  const now = nowS()
+  assert.equal(relaySince(now + 7200, { top: now - 5, now }), now - FEED_FIRST_WINDOW_S - FEED_OVERLAP_S)
+  assert.equal(relaySince(now, { top: now - 5, now }), now - FEED_OVERLAP_S)
+})
+
+test("Older: a full page out of order isn't stepped past; that stretch is read by time windows (Tron, #3467)", async () => {
+  const author = pk(1)
+  // The relay holds 300 notes, one a second below 10_000. Asked without `since` it sends some other 100, out of order:
+  // the newest 50 and 50 from far down, so stepping past that page's oldest would skip 200.
+  const all = Array.from({ length: 300 }, (_, i) => note(`o${i}`, author, 9_999 - i))
+  const asks = []
+  const query = async (_r, f) => {
+    asks.push({ since: f.since, until: f.until })
+    const in_ = all.filter(e => e.created_at <= f.until && (f.since === undefined || e.created_at >= f.since))
+    if (f.since === undefined) return [...in_.slice(250, 300), ...in_.slice(0, 50)] // out of order
+    return in_.slice(0, f.limit)
+  }
+  const vault = vaultOf(), points = olderPoints()
+  assert.equal(await fetchOlder({ vault, follows: [author], relays: ["wss://snort"], plan: null, until: 10_000, points, query }), 0)
+  assert.equal(vault.stored.size, 300, "every note in the stretch was read")
+  assert.equal(points.get(`wss://snort|${author}`), all[299].created_at - 1)
+  assert.ok(asks.length <= 2 ** (OLDER_WINDOW_DEPTH + 1), `bounded REQs (${asks.length})`)
+  // A stretch still full at the deepest window moves the point only as far as was read through.
+  const dense = Array.from({ length: 5000 }, (_, i) => note(`d${i}`, author, 9_999 - Math.floor(i / 2)))
+  const q2 = async (_r, f) => {
+    const in_ = dense.filter(e => e.created_at <= f.until && (f.since === undefined || e.created_at >= f.since))
+    return f.since === undefined ? [...in_.slice(4950), ...in_.slice(0, 50)] : in_.slice(0, f.limit) // out of order
+  }
+  const p2 = olderPoints()
+  await fetchOlder({ vault: vaultOf(), follows: [author], relays: ["wss://snort"], plan: null, until: 10_000, points: p2, query: q2 })
+  const pt = p2.get(`wss://snort|${author}`)
+  assert.ok(pt > dense.at(-1).created_at && pt < 10_000, `stopped part way (${pt})`)
 })

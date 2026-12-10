@@ -5,6 +5,9 @@
 // in groups of FEED_AUTHORS_PER_REQ, each relay from its own point: how far down that relay has been read for that
 // group. A relay already read below the screen's last note is skipped; one that sent a short page has nothing older
 // and isn't asked again; one that failed keeps its point and is asked again on the next Older.
+// A full page that came out of newest-first order (relay.snort.social: feed-probe.js) isn't the newest notes below the
+// point, so stepping past its oldest would skip the ones in between. That stretch is read again by time windows, each
+// split in two while it comes back full, and the point moves only as far down as was read through (Tron, #3467).
 import { FEED_AUTHORS_PER_REQ, FEED_KINDS } from "./sync.js"
 import { planFor } from "./feed-outbox-plan.js"
 import { askRelay } from "./relay-ask.js"
@@ -12,6 +15,8 @@ import { oneAsk } from "./pool.js"
 
 /** Notes per relay per group on one Older. */
 export const OLDER_PAGE = 100
+/** How many times an out-of-order relay's stretch may be halved on one Older (at most 2^(n+1) - 1 more REQs). */
+export const OLDER_WINDOW_DEPTH = 3
 /** REQs in flight at once on one Older. */
 const AT_ONCE = 6
 
@@ -37,12 +42,30 @@ export async function fetchOlder({ vault, follows, relays, plan, until, points, 
     const point = points.get(key)
     if (point !== undefined && point <= until) return // read below the screen already, or nothing older there
     const from = point === undefined ? until : point
-    let page
-    try { page = await query([url], { kinds: FEED_KINDS, authors, until: from, limit: OLDER_PAGE }, { maxWait: 8000, ask }) } catch { failed++; return }
     // Only the follows asked about and the feed's kinds: a follow's outbox can answer with anyone's (Tron, #2773).
     const want = new Set(authors)
-    for (const ev of page) if (want.has(ev?.pubkey) && FEED_KINDS.includes(ev.kind)) await vault.feed.event(ev).catch(() => {})
-    points.set(key, page.length < OLDER_PAGE ? 0 : Math.max(0, page.reduce((m, e) => Math.min(m, e.created_at), from) - 1))
+    const get = async filter => {
+      const page = await query([url], { kinds: FEED_KINDS, authors, ...filter, limit: OLDER_PAGE }, { maxWait: 8000, ask })
+      for (const ev of page) if (want.has(ev?.pubkey) && FEED_KINDS.includes(ev.kind)) await vault.feed.event(ev).catch(() => {})
+      return page
+    }
+    const oldestOf = (page, top) => page.reduce((m, e) => Math.min(m, e.created_at), top)
+    // [lo, hi] by time, newest half first. -> the next `until` (everything above it was read), or lo - 1 when all was.
+    const windows = async (lo, hi, depth) => {
+      const page = await get({ since: lo, until: hi })
+      if (page.length < OLDER_PAGE || hi - lo < 2) return lo - 1
+      if (depth >= OLDER_WINDOW_DEPTH) return Math.max(lo, oldestOf(page, hi)) - 1 // still full this narrow: step as before
+      const mid = Math.floor((lo + hi) / 2)
+      const top = await windows(mid + 1, hi, depth + 1)
+      return top > mid ? top : windows(lo, mid, depth + 1) // the newer half not read through: stop there
+    }
+    try {
+      const page = await get({ until: from })
+      if (page.length < OLDER_PAGE) { points.set(key, 0); return }
+      const oldest = oldestOf(page, from)
+      const unordered = page.some((e, i) => i > 0 && e.created_at > page[i - 1].created_at)
+      points.set(key, Math.max(0, unordered && from - oldest >= 2 ? await windows(oldest, from, 0) : oldest - 1))
+    } catch { failed++ } // a page failed: what was read is kept and the point stays, so the next Older asks again
   }
   const queue = jobs.values()
   await Promise.all(Array.from({ length: AT_ONCE }, async () => { for (const job of queue) await run(job) }))

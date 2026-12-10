@@ -16,8 +16,9 @@ export const DEAD_RELAY_HOSTS = new Set(["nos.lol", "nostr.mom", "offchain.pub"]
 const hostOf = url => { try { return new URL(url).hostname.toLowerCase() } catch { return "" } }
 export const isDead = url => DEAD_RELAY_HOSTS.has(hostOf(url))
 // The Following feed's outbox plan may still pick these for a follow who writes there (Tod, Following missing-notes
-// fix: "nos.lol is not dead"): it answers again. A pick that fails is left out for a while (relay-health.js). Every
-// other read and write still skips them.
+// fix: "nos.lol is not dead"): it answers again. A pick that fails is left out for a while (relay-health.js). Until
+// the plan picks one, every read and write skips it; once picked, the pool may dial it for any read or write until the
+// next plan leaves it out (allowOutboxRelays replaces the set: Tron, #3467 low).
 export const OUTBOX_REVIVED_HOSTS = new Set(["nos.lol"])
 export const isRevivedOutbox = url => OUTBOX_REVIVED_HOSTS.has(hostOf(url))
 
@@ -198,8 +199,10 @@ export class LivePool extends SimplePool {
     if (!signer && !this.budget.takeMany(url, n)) return `relay skipped, ${where} budget used: ${url}`
     return null
   }
-  /** The Following outbox plan's picks: an OUTBOX_REVIVED_HOSTS relay among them may be dialed (only those). */
+  /** The Following outbox plan's picks: an OUTBOX_REVIVED_HOSTS relay among them may be dialed (only those, and only
+   *  until the next plan; the allow is pool-wide while it lasts). */
   allowOutboxRelays(urls) {
+    this.outboxRelays.clear()
     for (const url of urls) if (isRevivedOutbox(url)) this.outboxRelays.add(normalizeURL(url))
   }
   /**
