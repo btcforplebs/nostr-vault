@@ -2,6 +2,7 @@ import { useState } from "preact/hooks"
 import { useProfile } from "./useProfile.js"
 import { useSmallSrc } from "./small-image.js"
 import { constellationUrl } from "./constellation.js"
+import { hostSmall } from "./grid-thumb.js"
 import { useLiveRing, openLiveOnClick } from "./useLiveRing.js"
 
 /** Round avatar; `ring` draws the accent ring (profile header, active Profile tab). `load` false: the blank disc
@@ -16,13 +17,19 @@ export function Avatar({ pubkey, size = 40, ring = false, load = true, stars = f
   const tap = live && liveTap ? { onClickCapture: openLiveOnClick(live), title: "Live now: opens their stream", role: "button", "aria-label": "Live now, opens their stream" } : {}
   // Remember which URL failed, not just "failed": a newer kind 0 with a working picture must get its chance.
   const [broken, setBroken] = useState("")
+  // The host's own small copy where it makes one (nostr.build /resp/240p/, blossom.band ?w=320: grid-thumb.js), not the
+  // original upload (runtime weight round 2: 26 MB of avatars in a 10-minute visit, one a 5.7 MB PNG drawn at 40 px). A
+  // copy that fails falls back to the original once, then to the constellation.
+  const [copyBroken, setCopyBroken] = useState("")
   const style = { width: size, height: size }
   const cls = (ring ? "avatar ring" : "avatar") + (live ? " live-ring" : "")
   const pic = load && p?.picture && broken !== p.picture ? p.picture : null
+  const copy = pic && copyBroken !== pic ? hostSmall(pic) : undefined
+  const fail = () => (copy ? setCopyBroken(pic) : setBroken(pic))
   // Drawn at its own size, not the original's (a GIF as a still that plays on hover): small-image.js.
-  const small = useSmallSrc(pic, { box: { w: size, h: size }, fit: "cover" })
+  const small = useSmallSrc(copy ?? pic, { box: { w: size, h: size }, fit: "cover" })
   if (pic && !small.ready) return <div ref={small.ref} class={cls} style={style} {...tap} />
-  if (pic) return <img ref={small.ref} class={cls} style={style} src={small.src} alt="" loading="lazy" onError={() => setBroken(pic)} {...small.hover} {...tap} />
+  if (pic) return <img ref={small.ref} class={cls} style={style} src={small.src} alt="" loading="lazy" onError={fail} {...small.hover} {...tap} />
   if ((load || stars) && p && /^[0-9a-f]{64}$/.test(pubkey)) return <img class={cls + " avatar-stars"} style={style} src={constellationUrl(pubkey)} alt="" {...tap} />
   return <div class={cls + " avatar-blank"} style={{ ...style, background: `hsl(${parseInt(pubkey.slice(0, 6), 16) % 360} 45% 35%)` }} {...tap} />
 }

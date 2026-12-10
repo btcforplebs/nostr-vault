@@ -22,7 +22,7 @@ import { GroupVoiceRoom } from "./GroupVoiceRoom.jsx"
 import { leaveVoiceRoomOf } from "../net/groups-voice.js"
 import { takeRoomOpen } from "../net/voice-minimise.js"
 import { openVoiceInBrowser, voiceNeedsBrowser } from "../net/voice-handoff.js"
-import { discardGroupMessage, previewGroup, reactInGroup, removeGroupReaction, retryGroupMessage, sendGroupMessage } from "../net/groups.js"
+import { discardGroupMessage, previewGroup, reactInGroup, readGroupChat, removeGroupReaction, retryGroupMessage, sendGroupMessage } from "../net/groups.js"
 import { groupHost, groupKey } from "../net/group-ref.js"
 import { backToMessages } from "./ConversationScreen.jsx"
 import { markGroupSeen } from "../components/MessagesTabs.jsx"
@@ -131,6 +131,8 @@ export function GroupChatScreen({ ctx, groupKey: key }) {
   const inGroup = !!ref && g.entries.some(e => groupKey(e.ref) === groupKey(ref))
   // Not in it: the group's details are read while this page is open (previewGroup signs and publishes nothing).
   useEffect(() => (ref && !inGroup && g.me ? previewGroup(ref) : undefined), [key, inGroup, g.me])
+  // In it: the chat's history and reactions are read while this page is open (a group off screen reads only what's new).
+  useEffect(() => (ref && inGroup && g.me ? readGroupChat(ref) : undefined), [key, inGroup, g.me])
   if (!ref) return <main class="screen"><p class="status-line error">That isn't a group address.</p></main>
 
   const admin = inGroup && g.canSign && isGroupAdmin(st, ctx.session.pubkey)

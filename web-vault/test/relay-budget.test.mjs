@@ -4,7 +4,7 @@
 import test, { after } from "node:test"
 import assert from "node:assert/strict"
 import { relayBudget, RELAY_BUDGETS } from "../src/net/relay-budget.js"
-import { LivePool, HIDDEN_PING_MS, pool } from "../src/net/pool.js"
+import { LivePool, HIDDEN_PING_MS, PING_QUIET_MS, pool } from "../src/net/pool.js"
 import { pollDelay, pollOnReturn, POLL_MS, HIDDEN_POLL_MS } from "../src/net/notify-watch.js"
 
 after(() => pool.destroy())
@@ -110,6 +110,7 @@ test("the keep-alive ping is skipped on a relay heard from recently, and slowed 
   const p = newPool({})
   try {
     const r = await p.ensureRelay("wss://quiet.example")
+    r.openSubs.set("live", { close() {} }) // a subscription is open on it (one with none isn't pinged: the test below)
     const pings = () => sent.filter(s => s.type === "REQ").length
     const heard = ms => p.heard.set(r.ws, Date.now() - ms)
     heard(1000)
@@ -117,14 +118,27 @@ test("the keep-alive ping is skipped on a relay heard from recently, and slowed 
     assert.equal(pings(), 0, "just heard from: no ping")
     heard(r.pingFrequency + 1)
     await r.pingpong()
-    assert.equal(pings(), 1, "quiet for a ping interval: pinged")
+    assert.equal(pings(), 0, "quiet for one nostr-tools interval (29 s): not yet (runtime weight #6)")
+    heard(PING_QUIET_MS + 1)
+    await r.pingpong()
+    assert.equal(pings(), 1, "quiet for PING_QUIET_MS: pinged")
     p.isHidden = () => true
-    heard(r.pingFrequency + 1)
+    heard(PING_QUIET_MS + 1)
     await r.pingpong()
     assert.equal(pings(), 1, "hidden tab: not until HIDDEN_PING_MS")
     heard(HIDDEN_PING_MS + 1)
     await r.pingpong()
     assert.equal(pings(), 2)
+  } finally { p.destroy() }
+})
+
+test("a socket with nothing open on it is never pinged: the ping's REQ kept it from idling out (runtime weight #6)", async () => {
+  const p = newPool({})
+  try {
+    const r = await p.ensureRelay("wss://idle.example")
+    p.heard.set(r.ws, 0)
+    await r.pingpong()
+    assert.equal(sent.filter(s => s.type === "REQ" && s.url === "wss://idle.example").length, 0)
   } finally { p.destroy() }
 })
 
@@ -142,6 +156,7 @@ test("a ping to a budgeted host spends the budget, and is skipped when it is gon
   const p = newPool({ "budgeted.example": { perMinute: 2, perDay: 100 } })
   try {
     const r = await p.ensureRelay("wss://budgeted.example") // takes 1
+    r.openSubs.set("live", { close() {} })
     p.heard.set(r.ws, 0)
     await r.pingpong() // takes 2
     p.heard.set(r.ws, 0)

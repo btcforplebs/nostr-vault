@@ -95,7 +95,8 @@ test("groups: reactions have their own REQ (never using up the chat's limit) and
   assert.equal(groupReaction({ ...ev, tags: [["h", "other"], ["e", T]] }, ref), null)
   const chips = groupReactionsFor(new Map([[ev.id, groupReaction(ev, ref)]]), { me: pk(B) })(T)
   assert.deepEqual(chips.map(c => [c.emoji, c.mine]), [["🔥", true]])
-  const src = fs.readFileSync(new URL("../src/net/groups.js", import.meta.url), "utf8")
+  // The open chat's REQ (group-sync.js historyFilters, runtime weight round 2).
+  const src = fs.readFileSync(new URL("../src/net/group-sync.js", import.meta.url), "utf8")
   assert.match(src, /\[contentFilter\(ref\), reactionFilter\(ref\), moderationFilter\(ref\)\]/, "the chat's REQ asks for both (and admins' deletes, group-admin.js)")
 })
 

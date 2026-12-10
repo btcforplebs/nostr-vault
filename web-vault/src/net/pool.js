@@ -42,6 +42,10 @@ const SLOT_POLL_MS = 50
 // was half of what an open tab sent damus. A relay heard from within the last ping interval is plainly alive, so it is
 // not pinged; in a hidden tab, not until it has been quiet for HIDDEN_PING_MS.
 export const HIDDEN_PING_MS = 5 * 60_000
+// A socket with nothing open on it isn't pinged at all: the dummy REQ restarted nostr-tools' idle timer, so an idle socket
+// never closed (141-155 pings per 10 minutes across ~20 sockets, runtime weight #6). It idles out at RELAY_IDLE_MS, and
+// the next ask dials it again. A busy one is pinged only once quiet for PING_QUIET_MS (90 s, was every 29 s).
+export const PING_QUIET_MS = 90_000
 // A reconnect the pool makes itself gives up on the handshake after this and tries again, like the callers' opens.
 const RETRY_CONNECT_TIMEOUT_MS = 5000
 // A one-shot ask (querySync, subscribeEose) waits at most this long for a relay that hasn't connected yet, then
@@ -401,7 +405,8 @@ export class LivePool extends SimplePool {
     r.pingpong = () => {
       this.listen(r)
       const quiet = Date.now() - (this.heard.get(r.ws) ?? 0)
-      if (quiet < (this.isHidden() ? HIDDEN_PING_MS : r.pingFrequency)) return
+      if (!busy(r)) return
+      if (quiet < (this.isHidden() ? HIDDEN_PING_MS : Math.max(PING_QUIET_MS, r.pingFrequency))) return
       if (!this.budget.take(r.url)) return
       return ping()
     }

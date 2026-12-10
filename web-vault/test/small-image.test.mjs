@@ -87,3 +87,28 @@ test("a picture whose placeholder node is replaced still loads when the new node
   assert.equal(out.ready, true, "the face leaves the grey placeholder")
   delete globalThis.IntersectionObserver
 })
+
+// Runtime weight round 2 (#4): one picture at two sizes is downloaded once; a failed one isn't asked again.
+test("originalOf: one fetch per url across sizes, failures remembered, a big original not kept", async () => {
+  const { originalOf, resetSmallImages, smallImageNet, ORIGINAL_MAX_BYTES } = await import("../src/components/small-image.js")
+  resetSmallImages()
+  const asked = []
+  smallImageNet.fetch = async url => {
+    asked.push(url)
+    if (url.includes("404")) return { ok: false, status: 404 }
+    const size = url.includes("big") ? ORIGINAL_MAX_BYTES + 1 : 1000
+    return { ok: true, blob: async () => new Blob([new Uint8Array(size)], { type: "image/png" }) }
+  }
+  try {
+    const [a, b] = await Promise.all([originalOf("https://h.example/a.png"), originalOf("https://h.example/a.png")])
+    assert.equal(a, b, "two sizes asked at once share one download")
+    await originalOf("https://h.example/a.png")
+    assert.deepEqual(asked, ["https://h.example/a.png"], "asked again later: from memory")
+    await assert.rejects(originalOf("https://h.example/404.png"))
+    await assert.rejects(originalOf("https://h.example/404.png"))
+    assert.equal(asked.filter(u => u.includes("404")).length, 1, "a failed url isn't asked again")
+    await originalOf("https://h.example/big.png")
+    await originalOf("https://h.example/big.png")
+    assert.equal(asked.filter(u => u.includes("big")).length, 2, "an original over the cap isn't kept")
+  } finally { smallImageNet.fetch = (...a) => globalThis.fetch(...a); resetSmallImages() }
+})

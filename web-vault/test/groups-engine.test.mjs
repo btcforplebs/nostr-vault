@@ -7,7 +7,7 @@ import { pool } from "../src/net/pool.js"
 import { isOwnRelay, resetRelayAuth, setRelayAuth } from "../src/net/relay-auth.js"
 import {
   ACCOUNT_CHANGED, getGroups, groupNet, groupTimings, JOIN_PENDING, JOIN_UNCONFIRMED, NOT_SIGNED, joinGroup, leaveGroup, NOT_CONNECTED, READ_ONLY, resetGroups,
-  retryGroupMessage, sendGroupMessage, setGroupsTestRelay, startGroups, TIMED_OUT,
+  readGroupChat, retryGroupMessage, sendGroupMessage, setGroupsTestRelay, startGroups, TIMED_OUT,
 } from "../src/net/groups.js"
 import { groupKey, groupRef } from "../src/net/group-ref.js"
 import { NOT_IN_GROUP } from "../src/net/groups.js"
@@ -351,6 +351,7 @@ check("a kind 7 in the group is a reaction on the message it names, never a chat
   R.group(URL1, "open1")
   signIn()
   await joinGroup(ref("open1"))
+  const release = readGroupChat(ref("open1")) // reactions are read while the chat is open (group-sync.js)
   await sendGroupMessage("react to me", ref("open1"))
   assert.ok(await until(() => getGroups().outgoing.length === 0))
   const target = R.stateOf(URL1).events.find(e => e.kind === 9).id
@@ -361,6 +362,7 @@ check("a kind 7 in the group is a reaction on the message it names, never a chat
   assert.ok(await until(() => g().reactions.size === 1))
   assert.deepEqual({ ...g().reactions.get(r.id) }, { id: r.id, from: getPublicKey(B), at: r.created_at, target, emoji: "🔥" })
   assert.deepEqual(g().messages.map(m => m.text), ["react to me"])
+  release()
 })
 
 check("a photo in a group: up to Blossom first, then a kind 9 with the link after the words and an imeta tag (Messages step 6)", async () => {

@@ -26,12 +26,58 @@ export function scaleFor(w, h, box, fit) {
   return Math.min(1, s)
 }
 
+// The downloaded originals, per url, so one picture drawn at two sizes (an avatar at 40 px in the feed, 96 on the
+// profile, 28 in reactions) is fetched once (runtime weight #4: 185 urls fetched twice, 8.9 MB of a 10-minute visit;
+// the HTTP cache missed them: nostr.build's `Vary: Origin`, and a still evicted past MAX). Kept up to ORIGINALS_BYTES
+// in all, oldest out first; one over ORIGINAL_MAX_BYTES isn't kept (a feed photo, drawn at one size). A url whose fetch
+// failed (CORS, 404) isn't asked again this session: the caller draws the original itself.
+const originals = new Map() // url -> Blob
+const fetching = new Map() // url -> Promise<Blob>
+const failed = new Set()
+let originalBytes = 0
+export const ORIGINALS_BYTES = 24 * 1024 * 1024
+export const ORIGINAL_MAX_BYTES = 2 * 1024 * 1024
+const FAILED_MAX = 2000
+/** Tests: the fetch, and a clean slate. */
+export const smallImageNet = { fetch: (...a) => globalThis.fetch(...a) }
+export function resetSmallImages() { done.clear(); pending.clear(); originals.clear(); fetching.clear(); failed.clear(); originalBytes = 0 }
+
+function keepOriginal(url, blob) {
+  if (blob.size > ORIGINAL_MAX_BYTES) return
+  originals.set(url, blob)
+  originalBytes += blob.size
+  while (originalBytes > ORIGINALS_BYTES && originals.size) {
+    const [k, b] = originals.entries().next().value
+    originals.delete(k)
+    originalBytes -= b.size
+  }
+}
+
+/** `url`'s bytes, fetched once per session while kept. Rejects for a failed fetch (and again, without asking, after). */
+export function originalOf(url) {
+  const kept = originals.get(url)
+  if (kept) { originals.delete(url); originals.set(url, kept); return Promise.resolve(kept) }
+  if (failed.has(url)) return Promise.reject(new Error("failed before"))
+  if (!fetching.has(url)) {
+    fetching.set(url, (async () => {
+      const res = await smallImageNet.fetch(url, { mode: "cors", credentials: "omit", referrerPolicy: "no-referrer" })
+      if (!res.ok) throw new Error(`HTTP ${res.status}`)
+      const blob = await res.blob()
+      keepOriginal(url, blob)
+      return blob
+    })().catch(err => {
+      if (failed.size >= FAILED_MAX) failed.clear()
+      failed.add(url)
+      throw err
+    }).finally(() => fetching.delete(url)))
+  }
+  return fetching.get(url)
+}
+
 /** -> { src, animated }: src a blob: URL of the small still, or null to draw `url` as it is. */
 async function makeStill(url, box, fit) {
   if (typeof createImageBitmap !== "function" || typeof OffscreenCanvas !== "function") return { src: null, animated: false }
-  const res = await fetch(url, { mode: "cors", credentials: "omit", referrerPolicy: "no-referrer" })
-  if (!res.ok) throw new Error(`HTTP ${res.status}`)
-  const blob = await res.blob()
+  const blob = await originalOf(url)
   const animated = animatedBytes(blob.type, new Uint8Array(await blob.slice(0, 256).arrayBuffer()))
   const bmp = await createImageBitmap(blob)
   try {
