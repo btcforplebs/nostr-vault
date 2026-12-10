@@ -36,7 +36,6 @@ import java.io.File
             url = attachment.hostedUrl,
             pixelWidth = pixelSize?.first,
             pixelHeight = pixelSize?.second,
-            alt = attachment.altText,
             byteCount = attachment.byteCount,
         )
     }
@@ -136,7 +135,6 @@ import java.io.File
                     url = url,
                     pixelWidth = pixelSize?.first,
                     pixelHeight = pixelSize?.second,
-                    alt = attachment.altText,
                     byteCount = byteCount,
                 ),
                 unreachable,

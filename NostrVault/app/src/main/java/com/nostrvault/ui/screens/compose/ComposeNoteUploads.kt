@@ -128,7 +128,7 @@ internal class ComposeNoteUploads(
             when (state) {
                 is ComposeNoteUpload.Done -> {
                     if (state.unreachable.isNotEmpty()) unreachable = state.unreachable
-                    media += state.media.copy(alt = attachment.altText)
+                    media += state.media
                 }
                 is ComposeNoteUpload.Failed -> return ComposeNoteViewModel.AttachmentUploadResult.Failed(state.message)
                 else -> return ComposeNoteViewModel.AttachmentUploadResult.Failed(

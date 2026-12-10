@@ -109,8 +109,6 @@ fun ComposeNoteScreen(
     // Mid-send there is nothing to ask: the post keeps going after the
     // composer closes (ComposeNoteViewModel.publish), as on iPhone.
     BackHandler(onBack = if (isPublishing) onBack else requestClose)
-    // The attachment whose ALT text is being written; null = sheet closed.
-    var altEditorTarget by remember { mutableStateOf<Attachment?>(null) }
     val colors = LocalNostrVaultColors.current
     val context = LocalContext.current
 
@@ -431,7 +429,7 @@ fun ComposeNoteScreen(
                     attachments = attachments,
                     uploads = draft.uploads,
                     onRemove = { viewModel.removeAttachment(it) },
-                    onEditAlt = { altEditorTarget = it },
+                    onMove = { from, to -> viewModel.moveAttachment(from, to) },
                     modifier = Modifier.padding(bottom = 4.dp)
                 )
                 UploadServersLink(uploadServers, onOpenMediaServers, Modifier.padding(bottom = 8.dp))
@@ -617,18 +615,6 @@ fun ComposeNoteScreen(
             }
         }
         }
-    }
-
-    // ALT-text sheet for one attachment
-    altEditorTarget?.let { target ->
-        AltTextSheet(
-            attachment = target,
-            onDismiss = { altEditorTarget = null },
-            onSave = { alt ->
-                viewModel.setAttachmentAlt(target.id, alt)
-                altEditorTarget = null
-            },
-        )
     }
 
     // Blossom media picker sheet
