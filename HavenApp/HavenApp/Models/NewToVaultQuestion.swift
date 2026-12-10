@@ -52,7 +52,7 @@ enum NewToVaultQuestion {
         switch path {
         case .useNostr: return [12, step, 14, 13]
         case .browse: return [2, step, 4, 8]
-        case .full: return isIOS ? [2, 3, step, 4, 5, 6, 7, 8] : [2, 3, step, 4, 5, 6, 8]
+        case .full: return isIOS ? [2, 3, step, 4, 5, 7, 8] : [2, 3, step, 4, 5, 8]
         }
     }
 

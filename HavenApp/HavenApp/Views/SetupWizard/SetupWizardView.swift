@@ -77,8 +77,6 @@ struct SetupWizardView: View {
     @State private var relayURL = ""
     @State private var macRelayURL = ""
 
-    // Wallet state
-    @State private var nwcURI = ""
 
     // New account state: published once setup completes and the key can sign
     @State private var profileName = ""
@@ -249,24 +247,6 @@ struct SetupWizardView: View {
             ImportNotesStep(onContinue: { goForward() }, onSkip: { goForward() })
         case 5:
             MirrorMediaStep(onContinue: { goForward() }, onSkip: { goForward() })
-        case 6:
-            WalletSetupStep(
-                nwcURI: $nwcURI,
-                onContinue: {
-                    if isIOSDevice {
-                        goForward() // Go to notifications
-                    } else {
-                        currentStep = 8 // Complete
-                    }
-                },
-                onSkip: {
-                    if isIOSDevice {
-                        goForward()
-                    } else {
-                        currentStep = 8
-                    }
-                }
-            )
         case 7:
             if isIOSDevice {
                 PushNotificationStep(onContinue: { currentStep = 8 }, onSkip: { currentStep = 8 })
@@ -413,9 +393,10 @@ struct SetupWizardView: View {
             } else if currentStep == 4 && setupPath == .browse {
                 // Browse mode: after import, skip mirror/wallet/notifications — go to complete
                 currentStep = 8
-            } else if currentStep == 6 && !isIOSDevice {
-                // macOS full setup: skip notifications, go to done
-                currentStep = 8
+            } else if currentStep == 5 {
+                // Mirror media → notifications (iOS) or done (Mac). The wallet
+                // step is gone: the Wallet screen's empty state replaces it.
+                currentStep = isIOSDevice ? 7 : 8
             } else {
                 currentStep += 1
             }
@@ -456,10 +437,10 @@ struct SetupWizardView: View {
                 } else if isIOSDevice {
                     currentStep = 7 // iOS full: back to notifications
                 } else {
-                    currentStep = 6 // macOS full: back to the wallet
+                    currentStep = 5 // macOS full: back to mirror media
                 }
             } else if currentStep == 7 && isIOSDevice {
-                currentStep = 6 // iOS full: back to wallet
+                currentStep = 5 // iOS full: back to mirror media
             } else {
                 currentStep -= 1
             }
@@ -527,7 +508,6 @@ struct SetupWizardView: View {
         default: configService.config.setupMode = "full"
         }
         configService.config.macRelayURL = macRelayURL
-        configService.config.nwcURI = nwcURI
 
         if signingMode == "nip46" {
             configService.config.nip46BunkerURI = bunkerURI

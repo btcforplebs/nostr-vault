@@ -10,7 +10,7 @@ final class NewToVaultQuestionTests: XCTestCase {
     func testAskedRightAfterTheKeyOrRelaySetup() {
         XCTAssertEqual(NewToVaultQuestion.steps(path: .useNostr, isIOS: true), [12, q, 14, 13])
         XCTAssertEqual(NewToVaultQuestion.steps(path: .browse, isIOS: false), [2, q, 4, 8])
-        XCTAssertEqual(NewToVaultQuestion.steps(path: .full, isIOS: false), [2, 3, q, 4, 5, 6, 8])
+        XCTAssertEqual(NewToVaultQuestion.steps(path: .full, isIOS: false), [2, 3, q, 4, 5, 8])
         XCTAssertTrue(NewToVaultQuestion.isAskedAfter(step: 12, path: .useNostr))
         XCTAssertTrue(NewToVaultQuestion.isAskedAfter(step: 2, path: .browse))
         XCTAssertTrue(NewToVaultQuestion.isAskedAfter(step: 3, path: .full))
