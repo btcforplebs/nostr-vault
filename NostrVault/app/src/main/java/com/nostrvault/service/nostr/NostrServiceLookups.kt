@@ -99,9 +99,13 @@ internal const val RELAY_LIST_BATCH_MS = 50L
      * Fetch relay list (kinds 10002, 10050) for a specific pubkey.
      */
     fun NostrService.fetchRelayList(pubkey: String) {
-        if (_relayLists.value.containsKey(pubkey) && _dmRelayLists.value.containsKey(pubkey)) {
-            return
-        }
+        // One of this device's accounts also needs its write relays, or each follow has to look them up first
+        // (OwnRelayListRefresh.needsFetch, iOS #3451).
+        val needed = OwnRelayListRefresh.needsFetch(
+            hasInbox = _relayLists.value.containsKey(pubkey), hasDM = _dmRelayLists.value.containsKey(pubkey),
+            hasOutbox = _outboxRelays.value.containsKey(pubkey),
+        ) { configStore.config.value.allAccountNpubs().any { npubToHex(it).equals(pubkey, ignoreCase = true) } }
+        if (!needed) return
 
         val subId = "relays-${UUID.randomUUID().toString().take(8)}"
         val filter = buildMap<String, Any> {

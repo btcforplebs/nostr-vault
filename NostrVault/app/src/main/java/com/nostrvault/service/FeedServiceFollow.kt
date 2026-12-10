@@ -70,9 +70,16 @@ import com.nostrvault.ui.notification.FollowKind
                 contactListPublishMutex.withLock {
                     // Only the account's own relays (its kind 10002) say the list is known, never the app's
                     // defaults (Logen 2026-11-01), so they are asked too.
-                    val own = if (freshKey) emptyList() else runCatching { nostrService.ownListRelays(owner) }
+                    // None known here: the relay list is looked up again, and only a list confirmed missing is
+                    // "no relay list"; no answer is "none of your relays answered" (OwnRelayListRefresh, iOS #3451).
+                    val (own, refreshed) = if (freshKey) emptyList<String>() to null else runCatching { nostrService.ownRelaysForFollow(owner) }
                         .onFailure { if (it is CancellationException) throw it }
-                        .getOrDefault(emptyList())
+                        .getOrDefault(emptyList<String>() to OwnRelayListRefresh.Unknown)
+                    if (refreshed == OwnRelayListRefresh.Unknown) {
+                        refusal = FollowPublishFailure.NoneAnswered
+                        Log.w(TAG, "contact list not signed: own relay list not answered")
+                        return@withLock null
+                    }
                     val lookup = runCatching { nostrService.lookupNewestReplaceable(3, owner, (FollowListKnown.askAlso(own) + alsoAsk).distinct()) }
                         .onFailure { if (it is CancellationException) throw it }
                         .getOrNull()
