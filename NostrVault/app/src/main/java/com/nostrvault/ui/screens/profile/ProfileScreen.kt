@@ -180,7 +180,7 @@ fun ProfileScreen(
         }
     }
     val website = remember(profile) { profile?.website?.takeIf { it.isNotBlank() } }
-    val canZap = viewModel.hasWallet && lightningAddress != null
+    val canZap = viewModel.canZapFromWallet && lightningAddress != null
 
 
     // The Media tab's urls, in grid order; a tap opens the app's full-screen
@@ -252,7 +252,7 @@ fun ProfileScreen(
                     // Solid, not glass: a bright banner sits right behind it.
                     GlassPill(opaque = true) {
                         IconButton(onClick = onOpenLightning, modifier = Modifier.size(40.dp)) {
-                            Icon(NostrVaultIcons.Zap, "Lightning", tint = colors.primary, modifier = Modifier.size(25.dp))
+                            Icon(NostrVaultIcons.Zap, "Wallet", tint = colors.primary, modifier = Modifier.size(25.dp))
                         }
                     }
                 }

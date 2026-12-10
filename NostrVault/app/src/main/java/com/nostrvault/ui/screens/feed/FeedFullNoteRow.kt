@@ -207,7 +207,7 @@ private fun FeedFullNoteRowContent(
     // Zap bolt (iOS FeedView): only with a wallet; tap zaps the default
     // amount, long-press picks one; faint, and an explanation on tap, when
     // the author has no lightning address.
-    val hasWallet by viewModel.hasWallet.collectAsState()
+    val canZap by viewModel.canZap.collectAsState()
     val autoplayVideos by viewModel.autoplayVideos.collectAsState()
     val authorProfile = cardProfiles[note.pubkey]
     val hasLightning = !authorProfile?.lud16.isNullOrBlank() || !authorProfile?.lud06.isNullOrBlank()
@@ -231,10 +231,10 @@ private fun FeedFullNoteRowContent(
         onProfileClick = onProfileClick,
         onLike = viewModel::likeNote,
         onRepost = viewModel::repostNote,
-        onZap = if (hasWallet) {
+        onZap = if (canZap) {
             { id -> if (hasLightning) onZap(id) else onNoLightningAddress() }
         } else null,
-        onLongPressZap = if (hasWallet && hasLightning) onLongPressZap else null,
+        onLongPressZap = if (canZap && hasLightning) onLongPressZap else null,
         zapDimmed = !hasLightning,
         onReply = onReply,
         onQuote = onQuote,

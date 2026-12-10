@@ -78,6 +78,7 @@ class ProfileViewModel @Inject constructor(
     private val mediaSaveService: com.nostrvault.service.MediaSaveService,
     private val notificationManager: com.nostrvault.ui.notification.NotificationManager,
     dmService: com.nostrvault.service.DMService,
+    private val walletStatus: com.nostrvault.service.WalletStatus,
 ) : ViewModel() {
 
     /** Unread messages across your DMs, for the dot on your profile's Messages button. */
@@ -919,8 +920,8 @@ class ProfileViewModel @Inject constructor(
         feedService.blockUser(pubkey)
     }
 
-    /** True when a NWC wallet is configured and the profile has a lightning address. */
-    val hasWallet: Boolean get() = !configStore.config.value.nwcURI.isNullOrBlank()
+    /** A zap can be sent: a wallet (NWC or Cashu), zap buttons on and a signer. */
+    val canZapFromWallet: Boolean get() = walletStatus.current().canZap
 
     /** Resolved lightning address (LUD-16 or LUD-06), or null. Mirrors iOS. */
     val lightningAddress: String?

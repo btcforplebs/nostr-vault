@@ -45,6 +45,7 @@ class PayReviewViewModel @Inject constructor(
     private val nwcService: NWCService,
     private val nostrService: NostrService,
     private val configStore: ConfigStore,
+    private val walletStatus: com.nostrvault.service.WalletStatus,
 ) : ViewModel() {
     private val attempts = PayShareAttempts(context.getSharedPreferences("share_portal_pay", Context.MODE_PRIVATE))
 
@@ -74,7 +75,8 @@ class PayReviewViewModel @Inject constructor(
     private val _attemptTick = MutableStateFlow(0)
     val attemptTick: StateFlow<Int> = _attemptTick.asStateFlow()
 
-    val hasWallet: Boolean get() = !configStore.config.value.nwcURI.isNullOrBlank()
+    /** Pay pays through the NWC link ([NWCService.payInvoice]), so a Cashu-only account can't pay here. */
+    val hasWallet: Boolean get() = walletStatus.current().hasNWC
 
     fun attempt(intent: ShareIntent): PayShareAttempts.State? = attempts.state(intent.id)
 
