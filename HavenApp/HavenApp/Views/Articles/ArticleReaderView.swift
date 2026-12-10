@@ -35,7 +35,8 @@ struct ArticleReaderView: View {
     /// Likes, zaps and comments from the network.
     @State private var tally = ArticleTally()
     @State private var blocked = ConfigService.shared.activeAccountBlockedHexPubkeys
-    @AppStorage(PostButtons.storageKey) private var postButtons = ""
+    /// The bolt shows only when this account can zap (a wallet, the zap switch on, a signer).
+    @ObservedObject private var walletState = WalletState.shared
     @Environment(\.floatingTabBarHeight) private var tabBarHeight
     @ObservedObject private var buttonRow = FloatingButtonRow.shared
 
@@ -219,7 +220,7 @@ struct ArticleReaderView: View {
             actionButton("bubble.left", tint: .secondary, label: "Comment", count: tally.commentCount) {
                 composeContext = ComposeContext(replyTo: note, quoteTo: nil)
             }
-            if PostButtons.showsZap(postButtons) {
+            if walletState.canZap {
                 actionButton(zapped ? "bolt.fill" : "bolt", tint: zapped ? Color.havenZapGold : .secondary, label: "Zap",
                              count: zapSats, countText: zapSats > 0 ? Self.compact(zapSats) : nil) {
                     if lightningAddress != nil {

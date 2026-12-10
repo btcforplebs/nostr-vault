@@ -41,7 +41,9 @@ struct FeedNoteRow: View {
     @State var reactionButtonFrame: CGRect = .zero
     @GestureState var holdingReaction = false
     @State var showLightning = false
-    @AppStorage(PostButtons.storageKey) var postButtons = ""
+    /// Read live, as the old post-buttons @AppStorage was: rows that skip
+    /// unchanged redraws still drop or show the bolt when the zap switch flips.
+    @ObservedObject var walletState = WalletState.shared
     /// Carded / Uncarded (Settings › Appearance › Posts).
     @AppStorage(PostStyle.storageKey) var postStyleSetting = PostStyle.carded.rawValue
     @State var zapBoltAnchor = ZapFlightAnchor()
@@ -135,7 +137,7 @@ struct FeedNoteRow: View {
         // showed Delete, not the amount sheet); Delete stays in the ⋯ menu.
         #if os(macOS)
         .contextMenu {
-            if rowData.hasNWC && PostButtons.showsZap(postButtons),
+            if walletState.canZap,
                actions.getLightningAddress(zapRecipient) != nil {
                 Button {
                     zapSheetContext = ZapSheetContext(defaultAmount: HavenConfig.quickZapSats(msats: rowData.defaultZapAmount))

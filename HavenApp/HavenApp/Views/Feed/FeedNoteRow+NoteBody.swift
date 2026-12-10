@@ -245,7 +245,7 @@ extension FeedNoteRow {
                     #endif
             }
 
-            if rowData.hasNWC && PostButtons.showsZap(postButtons) {
+            if walletState.canZap {
                 let lud16 = actions.getLightningAddress(zapRecipient)
                 let isZapped = rowData.zapAmount != nil
                 let hasLightning = lud16 != nil

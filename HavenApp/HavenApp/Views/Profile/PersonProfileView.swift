@@ -39,6 +39,7 @@ struct PersonProfileView: View, Equatable {
     @State private var confirmingPrivateBlock = false
     @State private var zapSheetContext: ZapSheetContext?
     @State private var zapBurst = false
+    @ObservedObject private var walletState = WalletState.shared
     @State private var showingTrustWeb = false
     @State private var showingShare = false
     @State private var showingReport = false
@@ -212,7 +213,7 @@ struct PersonProfileView: View, Equatable {
                 } else {
                     ProfileActions.pill("Message", icon: "message.fill") { showingMessageComposer = true }
                 }
-                if !configService.config.nwcURI.isEmpty, lightningAddress != nil {
+                if walletState.canZap, lightningAddress != nil {
                     zapPill(showsWord: compact < 2)
                 }
                 ProfileActions.trustWeb(hint: "Shows how you're connected to them") { showingTrustWeb = true }

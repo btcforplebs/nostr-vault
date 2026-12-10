@@ -112,8 +112,11 @@ final class ProfileRowSignals: ObservableObject {
             feed.$parentNotesCache.dropFirst().map { _ in () }.eraseToAnyPublisher(),
             feed.$followedPubkeys.dropFirst().map { _ in () }.eraseToAnyPublisher(),
             ProfileEngagementStore.shared.$ledgers.dropFirst().map { _ in () }.eraseToAnyPublisher(),
-            config.$config.map { [$0.nwcURI.isEmpty ? 0 : 1, $0.defaultZapAmount, $0.zapsOnlyMode ? 1 : 0] }
+            config.$config.map { [$0.defaultZapAmount, $0.zapsOnlyMode ? 1 : 0] }
                 .removeDuplicates().dropFirst().map { _ in () }.eraseToAnyPublisher(),
+            // A wallet connected or removed, the zap switch flipped or the
+            // sign-in changed: rows re-resolve so their bolt follows.
+            WalletState.shared.$canZap.removeDuplicates().dropFirst().map { _ in () }.eraseToAnyPublisher(),
         ]
         // @Published fires before the value is stored; the throttle delivers
         // on the next run loop pass, after it is. The first change in a burst
