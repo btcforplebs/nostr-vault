@@ -77,6 +77,20 @@ func TestFeedOutboxPlanAsksEachFollowOnTwoOfTheirRelays(t *testing.T) {
 	}
 }
 
+// A dead relay (the apps' deadRelayHosts) never takes one of the extra
+// slots: the follow is asked on their next relay instead (Tron, #3466).
+func TestFeedOutboxPlanSkipsDeadRelays(t *testing.T) {
+	write := map[string][]string{
+		"a": {"wss://nos.lol/", "wss://x.example"},
+		"b": {"wss://nos.lol", "wss://nostr.mom", "wss://y.example"},
+	}
+	got := feedOutboxPlan([]string{"a", "b"}, write, nil, 1, 20)
+	want := map[string][]string{"wss://x.example": {"a"}, "wss://y.example": {"b"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("plan = %v, want %v", got, want)
+	}
+}
+
 // NIP-65: unmarked and "write" r tags are where a follow posts; "read" is
 // not. The newest list wins.
 func TestFollowWriteRelaysFromNewestList(t *testing.T) {

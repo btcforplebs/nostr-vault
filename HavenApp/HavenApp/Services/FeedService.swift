@@ -328,8 +328,13 @@ class FeedService: ObservableObject {
     /// stops counting a dead feed relay as reaching anyone.
     var downRelayKeys = Set<String>()
     /// Follows' relays that answered Following's REQ with a CLOSED refusal
-    /// (kind not allowed, restricted, paid): planned around for the session.
-    var refusedRelayKeys = Set<String>()
+    /// (kind not allowed, restricted, paid), and when: planned around for
+    /// `FeedChunkWindows.refusalTTL`, and forgotten on an account switch.
+    var refusedRelays: [String: Date] = [:]
+    var refusedRelayKeys: Set<String> {
+        let now = Date()
+        return Set(refusedRelays.filter { now.timeIntervalSince($0.value) < FeedChunkWindows.refusalTTL }.keys)
+    }
     /// Following's per-relay, per-chunk page cursors and gap rounds.
     let chunkWindows = FeedChunkWindows()
 

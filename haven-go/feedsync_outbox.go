@@ -43,6 +43,16 @@ var feedOutboxIndexOnly = map[string]bool{
 	"wss://indexer.coracle.social": true, "wss://directory.yabu.me": true,
 }
 
+// feedOutboxDead are relays gone for good, the apps' HavenConfig.deadRelayHosts:
+// left out of the plan so they never take one of the extra slots (Tron, #3466).
+var feedOutboxDead = map[string]bool{
+	"wss://nos.lol": true, "wss://nostr.mom": true, "wss://offchain.pub": true,
+}
+
+// feedOutboxPullWorkers: extra relays read at once. One after another, a
+// cap of 20 made a round about 2.5x longer than the old 8 (Tron, #3466).
+const feedOutboxPullWorkers = 4
+
 // feedOutboxListsTTL: how long the follows' relay lists are kept before a
 // round asks for them again. They change rarely; a round runs every 15 min+.
 const feedOutboxListsTTL = 6 * time.Hour
@@ -139,7 +149,7 @@ func feedOutboxPlan(follows []string, writeRelays map[string][]string, feedRelay
 		seen := map[string]bool{}
 		for _, raw := range writeRelays[author] {
 			k, ok := outboxRelayKey(raw)
-			if !ok || feedOutboxIndexOnly[k] || seen[k] {
+			if !ok || feedOutboxIndexOnly[k] || feedOutboxDead[k] || seen[k] || relayBanned(raw) {
 				continue
 			}
 			seen[k] = true
@@ -272,34 +282,52 @@ func pullFeedOutbox(ctx context.Context, plan map[string][]string, rare *feedRar
 			}
 		}
 	})
-	held := false
-	asked := map[string]bool{}
+	var (
+		mu    sync.Mutex
+		held  bool
+		asked = map[string]bool{}
+		wg    sync.WaitGroup
+		slots = make(chan struct{}, feedOutboxPullWorkers)
+	)
 	for _, u := range urls {
 		if ctx.Err() != nil {
-			return false
+			break
 		}
 		if relayBanned(u) {
 			continue
 		}
+		mu.Lock()
 		asked[nostr.NormalizeURL(u)] = true
-		authors := plan[u]
-		// Paged to the end, or a relay with a page of them would never
-		// count as read and its mark would never move.
-		rctx, cancel := context.WithTimeout(ctx, feedRarePullWait)
-		rare.read(feedRareMarkOutbox, u, fetchPaged(rctx, []string{u}, feedRareFilter(authors, rare.since(feedRareMarkOutbox, u)), importMaxPages, publish))
-		cancel()
-		res := fetchPaged(ctx, []string{u}, feedCommonFilter(authors, commonSince), importMaxPages, publish)
-		if ctx.Err() != nil {
-			return false
-		}
-		if slices.Contains(res.Silent, u) {
-			delete(shortRounds, nostr.NormalizeURL(u))
-			log.Println("📚 feed outbox: relay did not answer, skipped this round:", u)
-			continue
-		}
-		if stepShortStreaks([]string{u}, res.Short, shortRounds) {
-			held = true
-		}
+		mu.Unlock()
+		slots <- struct{}{}
+		wg.Add(1)
+		go func(u string, authors []string) {
+			defer func() { <-slots; wg.Done() }()
+			// Paged to the end, or a relay with a page of them would never
+			// count as read and its mark would never move.
+			rctx, cancel := context.WithTimeout(ctx, feedRarePullWait)
+			rareRes := fetchPaged(rctx, []string{u}, feedRareFilter(authors, rare.since(feedRareMarkOutbox, u)), importMaxPages, publish)
+			cancel()
+			res := fetchPaged(ctx, []string{u}, feedCommonFilter(authors, commonSince), importMaxPages, publish)
+			mu.Lock()
+			defer mu.Unlock()
+			rare.read(feedRareMarkOutbox, u, rareRes)
+			if ctx.Err() != nil {
+				return
+			}
+			if slices.Contains(res.Silent, u) {
+				delete(shortRounds, nostr.NormalizeURL(u))
+				log.Println("📚 feed outbox: relay did not answer, skipped this round:", u)
+				return
+			}
+			if stepShortStreaks([]string{u}, res.Short, shortRounds) {
+				held = true
+			}
+		}(u, plan[u])
+	}
+	wg.Wait()
+	if ctx.Err() != nil {
+		return false
 	}
 	for key := range shortRounds {
 		if !asked[key] {

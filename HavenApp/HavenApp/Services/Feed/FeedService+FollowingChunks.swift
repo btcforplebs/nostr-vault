@@ -75,6 +75,9 @@ extension FeedService {
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 if isGap { self.closeSubscription(subId, onRelay: relayKey) }
+                // The feed changed since this window opened: its chunk indices
+                // mean nothing against the new chunk list (Tron, #3466).
+                guard FeedSpeedPolicy.feedSubGeneration(of: subId) == self.feedSubGeneration else { return }
                 self.sendGapRound(gaps, relayKey: relayKey)
             }
         case "CLOSED":
@@ -128,7 +131,8 @@ extension FeedService {
     /// the plan picked; your own relays are yours to fix.
     func followRelayRefused(_ key: String) {
         let url = FeedChunkWindows.relayKey(key)
-        guard outboxPlan[url] != nil, refusedRelayKeys.insert(url).inserted else { return }
+        guard outboxPlan[url] != nil, !refusedRelayKeys.contains(url) else { return }
+        refusedRelays[url] = Date()
         reconcileFeedSubscriptions()
     }
 }

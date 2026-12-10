@@ -111,7 +111,11 @@ final class FeedChunkWindows: @unchecked Sendable {
     private var windows: [String: Window] = [:]
     private var cursors: [String: Cursors] = [:]
 
-    private static func windowKey(_ relay: String, _ subId: String) -> String { relay + "\u{1}" + subId }
+    /// Keyed by the full client key: a page client (`page-<url>`) gets the
+    /// same sub id as the relay's primary REQ, and sharing one key let a page
+    /// replace a resume window in flight and the resume's EOSE close it, so
+    /// every chunk went `.done` (Tron, #3466). Cursors stay per relay.
+    private static func windowKey(_ client: String, _ subId: String) -> String { client + "\u{1}" + subId }
 
     /// Page clients are keyed `page-<url>`; cursors belong to the relay.
     static func relayKey(_ key: String) -> String {
@@ -122,9 +126,9 @@ final class FeedChunkWindows: @unchecked Sendable {
     ///   - chunks: the relay's full chunk list (`FeedAuthorChunks.chunks`).
     ///   - asked: which of them this REQ asks, with each one's `until`
     ///     (nil = none). Nil asks all of them without an `until`.
-    func open(relay: String, subId: String, kind: Kind, chunks: [[String]],
+    func open(relay client: String, subId: String, kind: Kind, chunks: [[String]],
               asked: [Int: Int64?]? = nil, limit: Int, since: Int64) {
-        let relay = Self.relayKey(relay)
+        let relay = Self.relayKey(client)
         let indices = asked.map { Array($0.keys).sorted() } ?? Array(chunks.indices)
         var chunkOf: [String: Int] = [:]
         for i in indices where i < chunks.count {
@@ -134,7 +138,7 @@ final class FeedChunkWindows: @unchecked Sendable {
         for (i, value) in asked ?? [:] { if let value { until[i] = value } }
         lock.lock()
         defer { lock.unlock() }
-        windows[Self.windowKey(relay, subId)] = Window(kind: kind, chunkOf: chunkOf, chunks: indices,
+        windows[Self.windowKey(client, subId)] = Window(kind: kind, chunkOf: chunkOf, chunks: indices,
                                                        limit: limit, since: since, until: until)
         // A first page starts over. An older page with a different follow
         // set splits differently, so the old cursors mean nothing. A resume
@@ -147,7 +151,7 @@ final class FeedChunkWindows: @unchecked Sendable {
     }
 
     func record(relay: String, subId: String, author: String, createdAt: Int64) {
-        let key = Self.windowKey(Self.relayKey(relay), subId)
+        let key = Self.windowKey(relay, subId)
         lock.lock()
         defer { lock.unlock() }
         guard var window = windows[key], let chunk = window.chunkOf[author] else { return }
@@ -161,11 +165,11 @@ final class FeedChunkWindows: @unchecked Sendable {
     /// next gap round. A window closed without its EOSE (CLOSED, a timeout)
     /// passes `answered: false` and moves nothing.
     @discardableResult
-    func close(relay: String, subId: String, answered: Bool = true) -> [GapAsk] {
-        let relay = Self.relayKey(relay)
+    func close(relay client: String, subId: String, answered: Bool = true) -> [GapAsk] {
+        let relay = Self.relayKey(client)
         lock.lock()
         defer { lock.unlock() }
-        guard let window = windows.removeValue(forKey: Self.windowKey(relay, subId)), answered else { return [] }
+        guard let window = windows.removeValue(forKey: Self.windowKey(client, subId)), answered else { return [] }
         var gaps: [GapAsk] = []
         for chunk in window.chunks {
             let next = FeedChunkNext.after(count: window.counts[chunk] ?? 0, limit: window.limit,
@@ -213,14 +217,23 @@ final class FeedChunkWindows: @unchecked Sendable {
         cursors.removeAll()
     }
 
+    /// How long a refusing relay is planned around before it is tried
+    /// again. A Mac runs for days; one reply must not drop a relay that long.
+    static let refusalTTL: TimeInterval = 30 * 60
+
     /// Whether a CLOSED from a follow's relay means it will not serve the
-    /// feed at all (kind not allowed, restricted, paid, auth), rather than
-    /// "not now". A refusing relay is planned around like a dead one; a rate
-    /// limit is not, or one busy minute would drop it for the session.
+    /// feed at all (kind not allowed, restricted, paid, auth, blocked),
+    /// rather than "not now". Only those reasons count: a rate limit, an
+    /// internal error or anything else unknown is not a refusal, or one bad
+    /// reply would drop the relay (Tron, #3466).
     static func isRefusal(_ reason: String) -> Bool {
         let lower = reason.lowercased()
-        let transient = ["rate-limit", "rate limit", "rate-limited", "too fast", "slow down",
+        let transient = ["rate-limit", "rate limit", "too fast", "slow down",
                          "timeout", "timed out", "shutting down", "try again", "busy"]
-        return !transient.contains { lower.contains($0) }
+        guard !transient.contains(where: { lower.contains($0) }) else { return false }
+        let refusals = ["restricted:", "auth-required:", "blocked:", "not allowed", "unsupported",
+                        "paid", "payment", "subscription required", "whitelist", "allowlist",
+                        "members only", "forbidden", "unauthorized"]
+        return refusals.contains { lower.contains($0) }
     }
 }

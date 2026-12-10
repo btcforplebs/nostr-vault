@@ -42,8 +42,11 @@ enum FeedSpeedPolicy {
 
     /// The prefixes the feed's own subscriptions carry before the primary id
     /// (`feed-<generation>-<relay>`): auxiliary mentions, reactions and zaps,
-    /// and Global's trusted-authors REQ.
+    /// Global's trusted-authors REQ, and Following's gap rounds after a capped
+    /// reopen (`gap<n>-`): without them a gap round in flight on a kept socket
+    /// poured follows' notes into the next tab (Tron, #3466).
     static let feedSubPrefixes = ["", "wot-", "m-", "rx-", "zaps-in-", "zaps-out-"]
+        + (1...FeedChunkWindows.maxGapRounds).map { "gap\($0)-" }
 
     /// The feed's primary subscription id on a relay for one tab-switch
     /// generation. A kept socket gets a new id after a switch, so frames still

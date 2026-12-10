@@ -41,6 +41,8 @@ extension FeedService {
         pendingReactionTokens.removeAll()
         // Whether the web is complete is the previous account's answer.
         underratedEmptyReason = nil
+        // So are the relays that refused the previous account's Following.
+        refusedRelays.removeAll()
 
         // 2. Only disconnect feed clients if we need a full refresh (no snapshot available).
         // This prevents unnecessary relay disconnections when switching between accounts

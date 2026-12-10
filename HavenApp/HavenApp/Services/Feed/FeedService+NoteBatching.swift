@@ -38,7 +38,11 @@ extension FeedService {
             let isPrimaryFeed = subId?.hasPrefix("feed-") == true
             DispatchQueue.main.async { [weak self] in
                 guard let self = self else { return }
-                if isPrimaryFeed {
+                // A CLOSED after this relay's EOSE on the same sub has
+                // already been counted (Tron, #3466).
+                let closedAfterEose = closesPrimary && subId.flatMap { self.subIdToRelayKey[$0] }
+                    .map { self.primaryEoseRelays.contains($0) } == true
+                if isPrimaryFeed && !closedAfterEose {
                     self.eoseCount += 1
                     if !self.hasFeedAnswer { self.hasFeedAnswer = true }
 

@@ -167,5 +167,36 @@ final class FollowingChunkPagingTests: XCTestCase {
         XCTAssertFalse(FeedChunkWindows.isRefusal(
             "ERROR: rate-limited: read bandwidth budget exhausted (1048570 bytes/min per IP)"))
         XCTAssertFalse(FeedChunkWindows.isRefusal("error: shutting down"))
+        // Unknown or one-off errors are not refusals (Tron, #3466).
+        XCTAssertFalse(FeedChunkWindows.isRefusal("error: internal"))
+        XCTAssertFalse(FeedChunkWindows.isRefusal("duplicate: already have this subscription"))
+        XCTAssertFalse(FeedChunkWindows.isRefusal(""))
+        XCTAssertTrue(FeedChunkWindows.isRefusal("blocked: you are banned"))
+    }
+
+    // MARK: Page and resume at once (Tron, #3466)
+
+    /// Reopened (resume REQ in flight on the relay's socket) and scrolled
+    /// (page REQ on its `page-` client, same sub id). The two windows stay
+    /// apart: the resume's short EOSE must not close the page window as
+    /// empty, which marked every chunk `.done` and stopped scroll-back.
+    func testAPageDuringAResumeKeepsItsOwnWindow() {
+        let w = FeedChunkWindows()
+        let chunks = [["a"], ["b"]]
+        w.open(relay: "wss://a", subId: "feed-1-a", kind: .first, chunks: chunks, limit: 500, since: 1_000)
+        notes(w, relay: "wss://a", sub: "feed-1-a", author: "a", count: 500, newest: 11_000)
+        notes(w, relay: "wss://a", sub: "feed-1-a", author: "b", count: 500, newest: 11_000)
+        w.close(relay: "wss://a", subId: "feed-1-a")
+
+        w.open(relay: "wss://a", subId: "feed-1-a", kind: .resume, chunks: chunks, limit: 500, since: 50_000)
+        w.open(relay: "page-wss://a", subId: "feed-1-a", kind: .page, chunks: chunks,
+               asked: [0: 10_501, 1: 10_501], limit: 500, since: 0)
+        notes(w, relay: "wss://a", sub: "feed-1-a", author: "a", count: 3, newest: 60_000)
+        XCTAssertEqual(w.close(relay: "wss://a", subId: "feed-1-a"), [])
+        // The page is still open and counts its own notes.
+        notes(w, relay: "page-wss://a", sub: "feed-1-a", author: "a", count: 500, newest: 10_501)
+        notes(w, relay: "page-wss://a", sub: "feed-1-a", author: "b", count: 500, newest: 10_501)
+        w.close(relay: "page-wss://a", subId: "feed-1-a")
+        XCTAssertEqual(w.pageUntils(relay: "wss://a", chunks: chunks, fallback: 1), [10_002, 10_002])
     }
 }
