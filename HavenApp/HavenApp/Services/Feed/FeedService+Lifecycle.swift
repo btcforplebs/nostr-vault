@@ -469,6 +469,7 @@ extension FeedService {
         feedSubGeneration = FeedSpeedPolicy.nextFeedSubGeneration(after: feedSubGeneration)
         let generation = feedSubGeneration
         processingQueue.async { [bgAccumulator] in bgAccumulator.feedSubGeneration = generation }
+        chunkWindows.reset()
     }
 
     /// Sends CLOSE for every subscription the old feed opened on the sockets

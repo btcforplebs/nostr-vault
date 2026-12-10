@@ -141,11 +141,15 @@ extension FeedService {
         if (isFollowSetMode || (feedMode == .media && mediaFeedMode == .following)) && followedPubkeys.isEmpty { return }
         if feedMode == .discovery && extendedNetworkPubkeys.isEmpty { return }
 
+        // Only relays with something older left: each Following relay pages
+        // from its own cursors (FeedChunkWindows), and one that has given
+        // everything is not asked again.
+        let allURLs = feedRelayURLs().filter { hasOlderFollowingPage(url: $0, fallbackUntil: until) }
+        guard !allURLs.isEmpty else { return }
+
         isLoadingFeed = true
         shouldScrollToTopOnLoad = false
         eoseCount = 0
-
-        let allURLs = feedRelayURLs()
 
         let totalRelays = allURLs.count
         for url in allURLs {

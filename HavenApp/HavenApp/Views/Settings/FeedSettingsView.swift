@@ -31,6 +31,7 @@ struct FeedSettingsView: View {
                 Text("Replies, quotes and mentions from people outside your web are folded under one line. Turn it off to hide the line too; they stay in Vault \u{203A} \u{00B7}\u{00B7}\u{00B7} \u{203A} Outside your web.")
             }
 
+            FollowingPublicRelaysSection()
             FeedReachSettingsSection()
             DiscoveryReachSettingsSection()
 
