@@ -392,7 +392,11 @@ struct FeedNoteRowData: Equatable {
     let myReaction: String?
     let isReposted: Bool
     let zapAmount: Int?
-    let hasNWC: Bool
+    /// Zap buttons show on this row: `WalletState.canZap` (a wallet, the
+    /// switch on, a sign-in that can sign).
+    let canZap: Bool
+    /// Old name, kept until the row files read `canZap` (lane A-W2).
+    var hasNWC: Bool { canZap }
     let defaultZapAmount: Int
     let hasLightningAddress: Bool
     let zapsOnlyMode: Bool
@@ -469,7 +473,7 @@ struct FeedNoteRowData: Equatable {
             myReaction: feedService.myReactions[original.id]?.content,
             isReposted: feedService.repostedEventIds.contains(repostCheckId),
             zapAmount: feedService.zappedEventIds[original.id],
-            hasNWC: !ConfigService.shared.config.nwcURI.isEmpty,
+            canZap: WalletState.shared.canZap,
             defaultZapAmount: ConfigService.shared.config.defaultZapAmount,
             hasLightningAddress: hasLightning,
             zapsOnlyMode: ConfigService.shared.config.zapsOnlyMode,
@@ -503,15 +507,15 @@ struct FeedNoteRowData: Equatable {
     }
 }
 
-/// The buttons under a post, as the emoji typed into Settings → Post buttons.
-/// Only ⚡️ is read: on iOS and the Mac the zap button on posts, live streams
-/// and articles shows only once the user adds it, so App Review sees a labeled
-/// opt-in rather than a hidden feature. Profile zaps don't read this.
+/// Where the Wallet screen's "Zap buttons on posts" switch is stored: the old
+/// Settings → Post buttons text, so a ⚡️ typed there before carries over as
+/// on. On iOS and the Mac the switch ships off and turns on once, when the
+/// first wallet connects (a labeled opt-in App Review can find in the Wallet
+/// screen). Read it through `WalletState`, not directly.
 enum PostButtons {
     static let storageKey = "postButtons"
 
     static func showsZap(_ value: String) -> Bool {
-        // The emoji keyboard sends ⚡️ (U+26A1 U+FE0F); a bare ⚡ counts too.
-        value.unicodeScalars.contains("\u{26A1}")
+        WalletRules.zapButtonsOn(storedText: value)
     }
 }

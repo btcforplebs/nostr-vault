@@ -122,7 +122,7 @@ struct HavenConfig: Codable, Equatable {
     
     // NWC (Nostr Wallet Connect)
     var nwcURI: String = ""
-    var defaultZapAmount: Int = 1000 // In millisats (default 1 sat)
+    var defaultZapAmount: Int = WalletRules.newUserDefaultZapMsats // In millisats; 21 sats for new users, saved values kept
 
     // Bitcoin Taproot wallet (derived from Nostr keypair via BIP-341)
     var showBitcoinWallet: Bool = false
