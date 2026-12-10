@@ -56,11 +56,16 @@ data class FollowNotification(
     override val autoDismissMs: Long
         get() = when (kind) {
             FollowKind.FOLLOWED, FollowKind.UNFOLLOWED -> if (undo != null) 5_000L else 3_000L
-            is FollowKind.FAILED -> 5_000L
+            // Long enough to read the whole reason: 5-20 s by length (iOS FollowPill #3448).
+            is FollowKind.FAILED -> failedReadMs(kind.reason)
             // Stays up until the queued tap is applied or dropped.
             is FollowKind.PENDING -> 0L
         }
 }
+
+/** About 12 characters a second, never under 5 s or over 20 s (iOS `FollowPill` #3448). */
+internal fun failedReadMs(reason: String): Long =
+    (reason.length / 12.0).coerceIn(5.0, 20.0).times(1_000).toLong()
 
 sealed class FollowKind {
     data object FOLLOWED : FollowKind()
