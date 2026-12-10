@@ -18,7 +18,11 @@ export const FOLD_SLACK = 300
 /** Wait this long after a change before the live REQ is rebuilt (each group's EOSE comes on its own). */
 export const foldTimings = { debounce: 300 }
 
-const META_KINDS = [GROUP_KINDS.metadata, GROUP_KINDS.admins, GROUP_KINDS.members, GROUP_KINDS.voiceParticipants]
+// relay29/khatru refuses a filter that mixes the voice kind (39004) with 39000-39002 ("blocked: it's not allowed to mix
+// metadata kinds with others", groups.hzrd149.com 2026-12-10), as group-ref.js metadataFilters keeps them apart; separate
+// filters in one REQ are fine there, on pyramid and on chat.wisp.talk.
+const GROUP_META = [GROUP_KINDS.metadata, GROUP_KINDS.admins, GROUP_KINDS.members], VOICE = [GROUP_KINDS.voiceParticipants]
+const META_KINDS = [...GROUP_META, ...VOICE]
 const CHAT_KINDS = [GROUP_KINDS.chat, ADMIN_KINDS.deleteEvent]
 const META = new Set(META_KINDS), CHAT = new Set(CHAT_KINDS)
 const nowS = () => Math.floor(Date.now() / 1000)
@@ -33,7 +37,7 @@ export function liveFilters(list) {
   const ids = role => [...new Set(list.filter(s => s.role === role).map(s => s.ref.id))].sort()
   const meta = ids("metadata"), chat = ids("content")
   return [
-    ...(meta.length ? [{ kinds: META_KINDS, "#d": meta, since }] : []),
+    ...(meta.length ? [{ kinds: GROUP_META, "#d": meta, since }, { kinds: VOICE, "#d": meta, since }] : []),
     ...(chat.length ? [{ kinds: CHAT_KINDS, "#h": chat, since }] : []),
   ]
 }

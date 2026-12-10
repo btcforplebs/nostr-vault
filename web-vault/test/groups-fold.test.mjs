@@ -61,7 +61,8 @@ check("liveFilters: metadata by #d, chat by #h, from the oldest liveFrom less th
   const c = { role: "content", ref: ref("a"), liveFrom: 1500 }
   assert.deepEqual(liveFilters([]), [])
   assert.deepEqual(liveFilters([a, b, c]), [
-    { kinds: [39000, 39001, 39002, 39004], "#d": ["a"], since: 1000 - FOLD_SLACK },
+    { kinds: [39000, 39001, 39002], "#d": ["a"], since: 1000 - FOLD_SLACK },
+    { kinds: [39004], "#d": ["a"], since: 1000 - FOLD_SLACK }, // relay29 refuses 39004 mixed with 39000-39002
     { kinds: [9, 9005], "#h": ["a", "b"], since: 1000 - FOLD_SLACK },
   ])
   assert.equal(routeLive({ kind: 9, tags: [["h", "b"]] }, [a, b, c]), b)

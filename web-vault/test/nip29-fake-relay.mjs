@@ -49,6 +49,8 @@ export function nip29Relays({ log, down = new Set(), relaySk }) {
         // admins and members, and no CLOSED.
         const g = this.groupOf(id), readsLocked = g?.readAuth && !this.authed
         if (readsLocked && rest[0]?.["#h"]) return this.reply(["CLOSED", a, "auth-required: trying to read from a private group"])
+        // relay29/khatru: the voice kind mixed with 39000-39002 in one filter is refused.
+        if (rest.some(f => f.kinds?.includes(39004) && f.kinds.some(k => k >= 39000 && k <= 39002))) return this.reply(["CLOSED", a, "blocked: it's not allowed to mix metadata kinds with others"])
         this.subs.set(a, rest)
         for (const ev of this.st.events) if (rest.some(f => matches(f, ev)) && !(readsLocked && (ev.kind === 39001 || ev.kind === 39002))) this.reply(["EVENT", a, ev])
         return this.reply(["EOSE", a])
