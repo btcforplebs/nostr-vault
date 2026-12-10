@@ -17,8 +17,8 @@ final class BoltGateWiringTests: XCTestCase {
 
     /// The bolt gates: each must ask `canZap` (wallet + switch + signer).
     private static let zapGates: [String: String] = [
-        "Views/Feed/FeedNoteRow.swift": "if rowData.canZap,",
-        "Views/Feed/FeedNoteRow+NoteBody.swift": "if rowData.canZap {",
+        "Views/Feed/FeedNoteRow.swift": "if walletState.canZap,",
+        "Views/Feed/FeedNoteRow+NoteBody.swift": "if walletState.canZap {",
         "Views/Articles/ArticleReaderView.swift": "if walletState.canZap {",
         "Views/Live/LiveStreamPlayerView.swift": "if walletState.canZap {",
         "Views/Profile/PersonProfileView.swift": "if walletState.canZap, lightningAddress != nil {",
@@ -60,5 +60,14 @@ final class BoltGateWiringTests: XCTestCase {
     /// the zap answer changes (wallet added or removed, switch flipped).
     func testProfileRowsFollowCanZap() throws {
         XCTAssertTrue(try source("Views/Profile/ProfileNoteRowHost.swift").contains("WalletState.shared.$canZap"))
+    }
+}
+
+extension BoltGateWiringTests {
+    /// Feed rows skip redraws while their data is unchanged, and flipping the
+    /// zap switch changes no row data, so the row observes WalletState itself.
+    func testFeedRowsObserveWalletStateLive() throws {
+        XCTAssertTrue(try source("Views/Feed/FeedNoteRow.swift")
+            .contains("@ObservedObject var walletState = WalletState.shared"))
     }
 }
