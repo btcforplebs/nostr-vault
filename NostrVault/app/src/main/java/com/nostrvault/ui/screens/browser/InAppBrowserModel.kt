@@ -55,6 +55,9 @@ class InAppBrowserModel(context: Context, door: (String) -> MeshSiteIngress) {
     /** An internet page the reader tapped from a mesh page, waiting on their yes. */
     var leavingMesh by mutableStateOf<String?>(null)
 
+    /** A link for another app (`lightning:`, an unknown scheme…), waiting on the reader's yes ([ExternalLink]). */
+    var confirmingExternal by mutableStateOf<String?>(null)
+
     /** Links the browser does not open (`nostr:`, `mailto:`…), handed back to the app. */
     var onExternal: (String) -> Unit = {}
 
@@ -116,7 +119,7 @@ class InAppBrowserModel(context: Context, door: (String) -> MeshSiteIngress) {
 
     init {
         com.nostrvault.data.remote.AppOnScreen.addListener(onScreenListener)
-        client.onExternal = { onExternal(it) }
+        client.onExternal = { handOff(it) }
         client.onLeaveMesh = { leavingMesh = it }
         client.onPage = { url -> pageChanged(url) }
         client.onFinished = { isLoading = false; refreshNav() }
@@ -154,7 +157,7 @@ class InAppBrowserModel(context: Context, door: (String) -> MeshSiteIngress) {
                 kind = Kind.Mesh; address = url
                 webView.loadDataWithBaseURL(null, MeshPage.html(MeshPage.Refused, url), "text/html", "utf-8", null)
             }
-            FipsUrl.Route.System -> onExternal(url)
+            FipsUrl.Route.System -> handOff(url)
         }
     }
 
@@ -163,6 +166,18 @@ class InAppBrowserModel(context: Context, door: (String) -> MeshSiteIngress) {
         val url = FipsUrl.typedUrl(text) ?: return false
         open(url)
         return true
+    }
+
+    /** `mailto:`, `tel:`, `nostr:` go straight to their app; any other scheme asks first. */
+    private fun handOff(url: String) {
+        if (ExternalLink.opensDirectly(url)) onExternal(url) else confirmingExternal = url
+    }
+
+    /** The reader said yes to opening [confirmingExternal] in another app. */
+    fun openExternal() {
+        val url = confirmingExternal ?: return
+        confirmingExternal = null
+        onExternal(url)
     }
 
     /** The reader said yes to leaving the mesh for [leavingMesh]. */

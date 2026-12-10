@@ -113,6 +113,15 @@ fun InAppBrowserScreen(
             dismissButton = { TextButton(onClick = { model.leavingMesh = null }) { Text("Stay on the mesh") } },
         )
     }
+    model.confirmingExternal?.let { url ->
+        AlertDialog(
+            onDismissRequest = { model.confirmingExternal = null },
+            title = { Text("Open in another app?") },
+            text = { Text("This link opens in another app:\n\n${ExternalLink.shown(url)}") },
+            confirmButton = { TextButton(onClick = model::openExternal) { Text("Open") } },
+            dismissButton = { TextButton(onClick = { model.confirmingExternal = null }) { Text("Cancel") } },
+        )
+    }
     if (badgeInfo) {
         val mesh = model.kind == InAppBrowserModel.Kind.Mesh
         AlertDialog(

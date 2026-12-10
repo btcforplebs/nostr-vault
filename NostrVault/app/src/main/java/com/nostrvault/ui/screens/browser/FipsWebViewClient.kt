@@ -18,7 +18,8 @@ import java.io.ByteArrayInputStream
  * - A mesh page reaches no internet host by itself: its subresources to any other host are answered empty here
  *   (and refused before that by the page's policy, [FipsUrl.meshPolicy]); a top-level load off the mesh is asked
  *   about natively first, and one the app did not ask for (a script, a form, a refresh) is dropped.
- * - Any other scheme (`nostr:`, `lightning:`, `mailto:`…) goes back to the app, only when the reader tapped it.
+ * - Any other scheme (`nostr:`, `lightning:`, `mailto:`…) goes back to the app, only when the reader tapped it;
+ *   all but `mailto:`, `tel:` and `nostr:` ask the reader first ([ExternalLink]).
  */
 internal class FipsWebViewClient(
     private val fetcher: MeshSiteFetcher,

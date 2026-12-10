@@ -179,11 +179,7 @@ object RelayConfiguration {
             // Backup
             "BACKUP_PROVIDER" to config.backupProvider,
             "BACKUP_INTERVAL_HOURS" to config.backupIntervalHours.toString(),
-            "S3_ACCESS_KEY_ID" to config.s3AccessKeyId,
-            "S3_SECRET_KEY" to config.s3SecretKey,
-            "S3_ENDPOINT" to config.s3Endpoint,
-            "S3_REGION" to config.s3Region,
-            "S3_BUCKET_NAME" to config.s3BucketName,
+            // No S3_* keys: the engine reads them only when BACKUP_PROVIDER is "s3", which Android never sets.
 
             // Blastr
             "BLASTR_RELAYS_FILE" to config.blastrRelaysFile,

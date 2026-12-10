@@ -98,11 +98,8 @@ data class HavenConfig(
     // Backup
     val backupProvider: String = "",
     val backupIntervalHours: Int = 24,
-    val s3AccessKeyId: String = "",
-    val s3SecretKey: String = "",
-    val s3Endpoint: String = "",
-    val s3Region: String = "",
-    val s3BucketName: String = "",
+    // No S3 fields: nothing on Android set them, and plaintext keys don't belong in this file. An old file's
+    // s3* keys are ignored on read and gone from the next save (iOS keeps them in the Keychain).
 
     // Blastr
     val blastrRelaysFile: String = "relays_blastr.json",

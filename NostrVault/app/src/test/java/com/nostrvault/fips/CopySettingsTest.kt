@@ -60,7 +60,6 @@ class CopySettingsTest {
             ownerHexKey = rawKey,
             ownerNcryptsec = ncryptsec,
             nwcURI = nwc,
-            s3SecretKey = nsec,
             accountBunkerConfigs = mapOf("npub1a" to AccountBunkerConfig(bunkerURI = bunker, secret = nsec, clientSecretKey = rawKey)),
             homeVaultNpub = "npub1homevault",
         )
