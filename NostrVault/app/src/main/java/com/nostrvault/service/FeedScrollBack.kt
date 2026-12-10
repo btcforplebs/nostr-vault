@@ -91,6 +91,23 @@ internal object FeedScrollBack {
         fun total(): Int = counts.sum()
     }
 
+    private val SINCE = Regex("\"since\":\\d+")
+
+    /**
+     * What a primary REQ asks for with every `since` taken out: two REQs with
+     * the same key differ only in where they start.
+     */
+    fun scopeKey(subId: String, filters: List<String>): String =
+        subId + "|" + filters.joinToString("|") { SINCE.replace(it, "") }
+
+    /**
+     * How far down every lane in [open] has been asked: everything above the
+     * highest open lane's next start has been asked for every lane. [target]
+     * when none is open.
+     */
+    fun reached(open: List<Lane>, target: Long): Long =
+        open.mapNotNull { it.until }.maxOrNull()?.coerceAtLeast(target) ?: target
+
     /** The lanes after a page: each one's next start, from what [tally] counted. */
     fun advance(lanes: List<Lane>, tally: Tally, limit: Int, target: Long): List<Lane> =
         lanes.mapIndexed { i, lane ->

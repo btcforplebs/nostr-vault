@@ -48,6 +48,9 @@ internal class FeedScrollBackState {
     /** Relay → its fill running now; a new primary REQ on the relay cancels it. */
     val fills = ConcurrentHashMap<String, Job>()
 
+    /** Relay → [FeedScrollBack.scopeKey] of the primary REQ it was last sent. */
+    val sentScope = ConcurrentHashMap<String, String>()
+
     /** Where Following's older pages have reached, for the feed epoch it was set in. */
     @Volatile var windowBottom: Pair<Int, Long>? = null
 
@@ -72,8 +75,21 @@ internal class FeedScrollBackState {
  * [since]. In a follow-set feed each of its filters becomes a lane, counted
  * until the relay's EOSE ([observeScrollBackMessage]). Any fill still running
  * on the relay stops: the new REQ starts over.
+ *
+ * [fill] false (a follow-set re-send) changes nothing here: a fill already
+ * running keeps going and an open page keeps counting. The re-send reuses the
+ * subId and asks from further back, so the page's count can only grow; the
+ * old code here cancelled the resume fill whenever contacts landed after the
+ * relay connected (Tron, #3465 M1).
  */
-internal fun FeedService.startPrimaryScrollBack(relayUrl: String, subId: String, filters: List<String>, since: Long?) {
+internal fun FeedService.startPrimaryScrollBack(
+    relayUrl: String,
+    subId: String,
+    filters: List<String>,
+    since: Long?,
+    fill: Boolean = true,
+) {
+    if (!fill) return
     scrollBack.fills.remove(relayUrl)?.cancel()
     if (!isFollowSetMode() || since == null) {
         scrollBack.primaryPages.remove(relayUrl)
@@ -131,7 +147,9 @@ private fun FeedService.tallyEvent(msg: String, tally: FeedScrollBack.Tally) {
  * Pages [lanes] on [relayUrl] from each one's own point down to [target],
  * one REQ per page carrying every open lane, until none is cut, the pages run
  * out, a page doesn't finish, or the feed changed. Notes go to the feed as any
- * other; returns how many came (dupes included).
+ * other; returns how many came (dupes included). After each page that
+ * finished, [onReached] gets the point every lane has been asked down to
+ * ([FeedScrollBack.reached]).
  */
 internal suspend fun FeedService.fillRelay(
     relayUrl: String,
@@ -140,6 +158,7 @@ internal suspend fun FeedService.fillRelay(
     kinds: String,
     epoch: Int,
     mode: FeedMode,
+    onReached: (Long) -> Unit = {},
 ): Int {
     var open = lanes.filter { it.until != null }
     var total = 0
@@ -158,6 +177,7 @@ internal suspend fun FeedService.fillRelay(
             return total
         }
         open = FeedScrollBack.advance(open, tally, FeedScrollBack.PAGE_LIMIT, target).filter { it.until != null }
+        onReached(FeedScrollBack.reached(open, target))
     }
     if (open.isNotEmpty()) Log.i(TAG, "Feed fill $relayUrl: page cap hit, ${open.size} lanes left")
     return total
@@ -214,27 +234,37 @@ internal suspend fun FeedService.loadOlderFollowing(oldestOnScreenSec: Long, epo
     // The relays the live feed holds sockets to, as they are: rebuilding the
     // plan here would change which follows a relay is asked for under its live REQ.
     val relays = (feedClients.keys + outboxPlan.keys).distinct().ifEmpty { feedRelayUrlsWithOutbox() }
+    // Relay → how far down every slice on it has been asked. A relay that
+    // finished no page (down, slow, timed out) isn't here: asking it again
+    // next page would not help, and waiting on it would stall the window.
+    val reached = ConcurrentHashMap<String, Long>()
     withTimeoutOrNull(FeedScrollBackState.OLDER_PAGE_TIMEOUT_MS) {
         coroutineScope {
             relays.map { relayUrl ->
                 async(Dispatchers.IO) {
                     val lanes = followAuthors(relayUrl).chunked(FeedAuthorChunks.MAX_AUTHORS)
                         .map { FeedScrollBack.Lane(it, bottom) }
-                    if (lanes.isNotEmpty()) fillRelay(relayUrl, lanes, target, kinds, epoch, mode)
+                    if (lanes.isNotEmpty()) {
+                        fillRelay(relayUrl, lanes, target, kinds, epoch, mode) { reached[relayUrl] = it }
+                    }
                 }
             }.awaitAll()
         }
     }
     if (epoch != feedEpoch || _feedMode.value != mode) return
-    state.windowBottom = epoch to target
+    // The window moves only as far as every relay that answered got: a relay
+    // cut off by the timeout or the page cap starts the next page where it
+    // stopped, so no span is skipped (Tron, #3465 M2).
+    val newBottom = reached.values.maxOrNull()?.coerceIn(target, bottom) ?: bottom
+    state.windowBottom = epoch to newBottom
     flushAccumulator()
     // The merge runs on its own worker; give it a moment before counting.
     delay(500)
-    val got = _notes.value.count { it.createdAt.time / 1000 in target until bottom }
+    val got = _notes.value.count { it.createdAt.time / 1000 in newBottom until bottom }
     state.stepSec = when {
         got < FeedScrollBackState.STEP_FEW_NOTES -> minOf(state.stepSec * 2, FeedScrollBackState.STEP_MAX_SEC)
         got > FeedScrollBackState.STEP_MANY_NOTES -> maxOf(state.stepSec / 2, FeedScrollBackState.STEP_MIN_SEC)
         else -> state.stepSec
     }
-    Log.i(TAG, "Feed older page: ${relays.size} relays, $got notes from ${bottom - target}s back")
+    Log.i(TAG, "Feed older page: ${relays.size} relays (${reached.size} answered), $got notes from ${bottom - newBottom}s back")
 }

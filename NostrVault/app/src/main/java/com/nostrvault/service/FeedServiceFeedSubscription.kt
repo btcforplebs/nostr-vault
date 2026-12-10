@@ -293,7 +293,9 @@ import com.nostrvault.service.FeedService.Companion.STAGGER_RELAY_MS
         for ((relayUrl, client) in feedClients) {
             if (client.connectionState.value == WebSocketClient.ConnectionState.CONNECTED) {
                 // A changed follow set: the new follows' older notes are wanted too.
-                sendPrimaryFeedSubscription(relayUrl, "feed-$label", resume = false, fill = false)
+                // A relay whose REQ would come out the same is left alone: its
+                // running fill and open page stay (contacts landing on resume).
+                sendPrimaryFeedSubscription(relayUrl, "feed-$label", resume = false, fill = false, onlyIfChanged = true)
             }
         }
     }
@@ -378,6 +380,9 @@ import com.nostrvault.service.FeedService.Companion.STAGGER_RELAY_MS
      * [fill] false skips paging the slices this relay cut (FeedServiceScrollBack.kt):
      * a follow-set change re-sends to every relay, and paging the whole week
      * again on each follow would refetch everything the feed already holds.
+     * A fill already running and the relay's open first page are left alone.
+     * [onlyIfChanged] sends nothing when the REQ, `since` aside, is the one
+     * this relay was last sent.
      */
     internal fun FeedService.sendPrimaryFeedSubscription(
         relayUrl: String,
@@ -385,6 +390,7 @@ import com.nostrvault.service.FeedService.Companion.STAGGER_RELAY_MS
         resume: Boolean = true,
         withDeletes: Boolean = true,
         fill: Boolean = true,
+        onlyIfChanged: Boolean = false,
     ) {
         // Reels, Live, Marketplace, Music and Hashtags run their own queries.
         // The feed connections stay up for mentions, but the note timeline
@@ -447,9 +453,11 @@ import com.nostrvault.service.FeedService.Companion.STAGGER_RELAY_MS
         } else {
             listOfNotNull(filter, distantPostsFilter(filter, relayUrl))
         }.let(FeedAuthorChunks::splitAll)
+        val scope = FeedScrollBack.scopeKey(subId, filters)
+        if (scrollBack.sentScope.put(relayUrl, scope) == scope && onlyIfChanged) return
         // Each slice of the follow list on this relay keeps its own
         // scroll-back point; a slice the relay cut is paged down to sinceSec.
-        startPrimaryScrollBack(relayUrl, subId, filters, sinceSec.takeIf { fill })
+        startPrimaryScrollBack(relayUrl, subId, filters, sinceSec, fill)
 
         if (BuildConfig.DEBUG) Log.d(TAG, "sendPrimaryFeedSubscription: $relayUrl subId=$subId followedPubkeys=${_followedPubkeys.value.size}")
         client.send("[\"REQ\",\"$subId\",${filters.joinToString(",")}]")

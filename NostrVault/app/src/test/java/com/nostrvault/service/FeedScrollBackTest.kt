@@ -92,4 +92,23 @@ class FeedScrollBackTest {
         }
         assertEquals(busy.count { it >= week }, got.size)
     }
+
+    @Test
+    fun scopeKeyIgnoresOnlySince() {
+        val a = listOf("{\"kinds\":[1],\"authors\":[\"aa\"],\"since\":100,\"limit\":500}")
+        val b = listOf("{\"kinds\":[1],\"authors\":[\"aa\"],\"since\":90,\"limit\":500}")
+        val c = listOf("{\"kinds\":[1],\"authors\":[\"aa\",\"bb\"],\"since\":100,\"limit\":500}")
+        assertEquals(FeedScrollBack.scopeKey("feed-following", a), FeedScrollBack.scopeKey("feed-following", b))
+        assertTrue(FeedScrollBack.scopeKey("feed-following", a) != FeedScrollBack.scopeKey("feed-following", c))
+        assertTrue(FeedScrollBack.scopeKey("feed-following", a) != FeedScrollBack.scopeKey("feed-global", a))
+    }
+
+    @Test
+    fun reachedIsTheHighestOpenLane() {
+        val target = 1_000L
+        assertEquals(target, FeedScrollBack.reached(emptyList(), target))
+        val open = listOf(FeedScrollBack.Lane(listOf("a"), 5_000), FeedScrollBack.Lane(listOf("b"), 3_000))
+        // Lane a still has 1,000..5,000 to ask: the window can only move to 5,000.
+        assertEquals(5_000L, FeedScrollBack.reached(open, target))
+    }
 }

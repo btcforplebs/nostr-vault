@@ -45,7 +45,7 @@ class WebSocketClient(
      */
     private val autoReconnect: Boolean = true,
     /** Frames held for a slow collector before new ones are dropped. */
-    messageBuffer: Int = 256,
+    private val messageBuffer: Int = 256,
     /**
      * Other features may borrow this socket while it is open ([lend]): the
      * feed's, which already holds one to each read relay.
@@ -219,6 +219,19 @@ class WebSocketClient(
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = messageBuffer)
     override val messages: SharedFlow<String> = _messages.asSharedFlow()
 
+    /**
+     * Frames lost because a collector fell [messageBuffer] behind. A lost
+     * EVENT undercounts a feed slice and a lost EOSE leaves its page open
+     * (#3465 L2), so the count is logged: the first drop, then every 100th.
+     */
+    private val droppedFrames = java.util.concurrent.atomic.AtomicLong()
+
+    private fun emitFrame(text: String) {
+        if (_messages.tryEmit(text)) return
+        val n = droppedFrames.incrementAndGet()
+        if (n == 1L || n % 100 == 0L) Log.w(TAG, "Dropped frames on $url: $n (buffer $messageBuffer)")
+    }
+
     private val _connectionState = MutableStateFlow(ConnectionState.DISCONNECTED)
     override val connectionState: StateFlow<ConnectionState> = _connectionState.asStateFlow()
 
@@ -263,7 +276,7 @@ class WebSocketClient(
         auth?.onSettled = { resent ->
             val release = synchronized(heldClosed) { heldClosed.values.toList().also { heldClosed.clear() } }
             // Resent: the REQs' new answers come from the relay. Gave up: the readers get the refusal.
-            if (!resent) release.forEach { _messages.tryEmit(it) }
+            if (!resent) release.forEach { emitFrame(it) }
         }
     }
 
@@ -491,7 +504,7 @@ class WebSocketClient(
                 // Before the collectors: the pool asks [awaitsAuthRetry] when it reads this frame.
                 auth?.receive(text)
                 if (holdsClosed(text)) return
-                _messages.tryEmit(text)
+                emitFrame(text)
             }
 
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
