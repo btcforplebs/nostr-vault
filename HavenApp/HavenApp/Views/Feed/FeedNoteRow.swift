@@ -33,6 +33,8 @@ struct FeedNoteRow: View {
     /// its own subtree, and hands hashtag links back up to it.
     @Environment(\.openURL) private var inheritedOpenURL
     @Environment(\.pushNoteID) private var pushNoteID
+    /// Set by the composer's preview: every photo at once instead of a carousel.
+    @Environment(\.feedRowShowsAllMedia) var showsAllMedia
 
     @State var showingEmojiPicker = false
     @State var showingTapbackPopover = false

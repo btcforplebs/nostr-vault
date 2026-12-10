@@ -117,4 +117,29 @@ final class ComposerPlacementTests: XCTestCase {
         XCTAssertEqual(landed, "Lovely. Morning walk\n\(link)\n#sunrise")
         XCTAssertFalse(landed.hasSuffix(link), "the link must not drift to the end, after the hashtags")
     }
+
+    /// Several photos picked together post in the order they were picked,
+    /// even when a later one loads first (Logen 12-10: they came out reversed).
+    @MainActor
+    func testPickedPhotosKeepTheirOrderEvenWhenLaterOnesLoadFirst() async {
+        let picked = ["https://x/1.jpg", "https://x/2.jpg", "https://x/3.jpg", "https://x/4.jpg"]
+        // The first photo picked is the slowest to load, the last the fastest.
+        let loads: [() async -> String] = picked.enumerated().map { i, link in
+            { try? await Task.sleep(nanoseconds: UInt64(picked.count - i) * 40_000_000); return link }
+        }
+        var attached: [String] = []
+        await ComposerPlacement.deliverInPickedOrder(loads) { attached.append($0) }
+        XCTAssertEqual(attached, picked)
+
+        // Each link then lands at the shared caret after the one before it,
+        // and the imeta tags follow the text.
+        var text = "Four photos", anchor = text.utf16.count
+        for link in attached {
+            let out = ComposerPlacement.insert(link, at: anchor, in: text)
+            text = out.text
+            anchor = out.end
+        }
+        XCTAssertEqual(text, "Four photos\n" + picked.joined(separator: "\n"))
+        XCTAssertEqual(ComposerPlacement.contentOrder(attached.reversed(), link: { $0 }, in: text), picked)
+    }
 }

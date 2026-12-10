@@ -69,7 +69,7 @@ extension ComposeView {
                 footerStatus(text: "Posting note...")
             } else {
                 HStack(spacing: 12) {
-                    PhotosPicker(selection: $selectedItems, maxSelectionCount: remainingAttachmentSlots, matching: .images) {
+                    PhotosPicker(selection: $selectedItems, maxSelectionCount: remainingAttachmentSlots, selectionBehavior: .ordered, matching: .images) {
                         Image(systemName: "photo.on.rectangle.angled")
                             .font(title3)
                             .foregroundColor(isAttachmentLimitReached ? purple.opacity(0.3) : purple)
@@ -81,7 +81,7 @@ extension ComposeView {
                     .disabled(isAttachmentLimitReached)
                     .help("Add photos")
 
-                    PhotosPicker(selection: $selectedItems, maxSelectionCount: remainingAttachmentSlots, matching: .videos) {
+                    PhotosPicker(selection: $selectedItems, maxSelectionCount: remainingAttachmentSlots, selectionBehavior: .ordered, matching: .videos) {
                         Image(systemName: "video.fill")
                             .font(title3)
                             .foregroundColor(isAttachmentLimitReached ? purple.opacity(0.3) : purple)

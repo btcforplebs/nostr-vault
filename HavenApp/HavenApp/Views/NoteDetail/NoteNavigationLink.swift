@@ -80,6 +80,9 @@ struct OpenNoteAction: Equatable {
 extension EnvironmentValues {
     @Entry var openNote: OpenNoteAction? = nil
     @Entry var pushNoteID: PushNoteAction? = nil
+    /// A feed row draws a several-photo note as a grid rather than a
+    /// carousel (the composer's preview, which takes no taps).
+    @Entry var feedRowShowsAllMedia: Bool = false
 }
 
 /// One push per tap: a double tap, or a link and its row both answering,
