@@ -21,7 +21,12 @@ func TestFrontRouting(t *testing.T) {
 	os.WriteFile(filepath.Join(web, "index.html"), []byte("app"), 0o644)
 	os.WriteFile(filepath.Join(web, "app.js"), []byte("js"), 0o644)
 	os.WriteFile(filepath.Join(web, ".env"), []byte("secret"), 0o644)
-	f := &Front{API: named("api"), Engine: named("engine"), Web: WebApp(web)}
+	writeWebHeaders(t, web)
+	webApp, err := WebApp(web)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := &Front{API: named("api"), Engine: named("engine"), Web: webApp}
 	blob := strings.Repeat("ab", 32)
 
 	cases := []struct {

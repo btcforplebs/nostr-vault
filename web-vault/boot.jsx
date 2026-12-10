@@ -3,6 +3,8 @@
 // JS files, 547 KB gzipped, before Welcome could draw. Signing in there hands over to main.jsx with the signer it
 // made, in the same page.
 // The boot stylesheet is the app's (main.jsx imports the same sheets, in the same order), so Welcome looks as it did.
+// First, before anything draws: no link may carry a javascript: URL (src/security/href-guard.js).
+import "./src/security/href-guard.js"
 import "./src/styles/app.css"
 import "./src/styles/quotes.css"
 import "./src/styles/dms.css"

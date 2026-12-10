@@ -6,6 +6,7 @@
 import { preludeFor } from "./prelude.js"
 import { frameCsp, LOADER_FILE, STREAM_PATH } from "./csp.js"
 import { artifactHash, buildSrcdoc } from "./srcdoc.js"
+import { nappletSrcdoc } from "../security/trusted-types.js"
 
 export { artifactHash }
 
@@ -97,7 +98,7 @@ export async function mountNapplet({ html, dTag, domains, handlers, container, e
   window.addEventListener("message", onWindow)
   frame.addEventListener("load", () => { if (++loads > maxLoads) return revoke("document replaced"); if (loader) write() })
   if (loader) frame.src = origin ? new URL(new URL(loader).pathname, origin).href : loader
-  else frame.srcdoc = srcdoc
+  else frame.srcdoc = nappletSrcdoc(html, preludeFor(domains), frameCsp({ stream }), head) // TrustedHTML (CSP trusted-types)
   container.appendChild(frame)
   return { frame, hash, napplet, send: napplet.send, close: () => revoke("closed by shell") }
 }

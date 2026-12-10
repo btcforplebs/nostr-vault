@@ -108,6 +108,7 @@ func TestBoxEndToEnd(t *testing.T) {
 	os.MkdirAll(filepath.Join(mnt, "usb"), 0o755)
 	os.MkdirAll(web, 0o755)
 	os.WriteFile(filepath.Join(web, "index.html"), []byte("<title>NV web</title>"), 0o644)
+	os.WriteFile(filepath.Join(web, "nv-headers.json"), []byte(`{"headers":{"Content-Security-Policy":"default-src 'self'"}}`), 0o644)
 	// No outside relays: nothing this test writes leaves the machine.
 	os.MkdirAll(vault, 0o700)
 	for _, f := range []string{"relays_import.json", "relays_blastr.json", "relays_dm.json"} {
@@ -173,6 +174,9 @@ func TestBoxEndToEnd(t *testing.T) {
 	resp.Body.Close()
 	if !strings.Contains(string(b), "NV web") {
 		t.Fatalf("GET / = %q", b)
+	}
+	if got := resp.Header.Get("Content-Security-Policy"); got != "default-src 'self'" {
+		t.Fatalf("GET / CSP = %q, want the web app's nv-headers.json", got)
 	}
 
 	// One box npub: `havend device` prints the mesh's, and havend made no

@@ -6,6 +6,7 @@ import { preloadHaven, appModules } from "./nv-preload.js"
 import { readFileSync } from "node:fs"
 import { loaderCsp, LOADER_FILE, nappletOriginFile } from "./src/napplet/csp.js"
 import { nappletParentHost } from "./src/napplet/origin.js"
+import { vaultCsp, hostHeaders, HEADERS_FILE } from "./src/security/headers.js"
 
 // The commit About shows: NV_COMMIT from the site build (website/Dockerfile, set by deploy.sh; the image has no .git),
 // else this checkout's own, else none.
@@ -44,6 +45,28 @@ const nappletLoaderCsp = () => ({
   },
 })
 
+// The vault's CSP from its one source (src/security/headers.js): index.html's <meta> (%NV_CSP%), and in a build the
+// nv-headers.json that haven-go box.WebApp and server.mjs send as headers. Dev leaves Trusted Types out: vite's error
+// overlay writes innerHTML.
+const vaultHeaders = ({ box }) => {
+  const nappletHost = process.env.NV_NAPPLET_HOST || ""
+  let dev = false
+  return {
+    name: "nv-security-headers",
+    configResolved: c => { dev = c.command === "serve" },
+    transformIndexHtml: {
+      order: "pre",
+      handler(html) {
+        if (!html.includes("%NV_CSP%")) throw new Error("nv-security-headers: index.html has no %NV_CSP% <meta>")
+        return html.replace("%NV_CSP%", vaultCsp({ box, nappletHost, meta: true, trusted: !dev }))
+      },
+    },
+    generateBundle() {
+      this.emitFile({ type: "asset", fileName: HEADERS_FILE, source: JSON.stringify(hostHeaders({ box, nappletHost }), null, 2) + "\n" })
+    },
+  }
+}
+
 // The vault origins that may frame a napplet origin's loader: its parent host, and on this machine 127.0.0.1 too.
 export const vaultHostsFor = (parentHost) => parentHost.startsWith("localhost") ? [parentHost, parentHost.replace(/^localhost/, "127.0.0.1")] : [parentHost]
 
@@ -54,5 +77,5 @@ export default {
   resolve: { dedupe: ["nostr-tools", "preact"] },
   define: { __NV_COMMIT__: JSON.stringify(commit), __NV_BOX__: JSON.stringify(box), __NV_DESK_NAPPLETS__: JSON.stringify(deskNapplets), __NV_RANK_FIXTURES__: JSON.stringify(rankFixtures), __NV_NAPPLET_HOST__: JSON.stringify(process.env.NV_NAPPLET_HOST || "") },
   server: { fs: { allow: [".."] } },
-  plugins: [precompress(), nappletLoaderCsp(), appModules({ box }), ...(box ? [] : [preloadHaven()])], // haven.wasm's preload: index.html, for someone signed in
+  plugins: [precompress(), nappletLoaderCsp(), vaultHeaders({ box }), appModules({ box }), ...(box ? [] : [preloadHaven()])], // haven.wasm's preload: index.html, for someone signed in
 }
