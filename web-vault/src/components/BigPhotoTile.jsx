@@ -1,7 +1,7 @@
 // A feed photo over the cap (small-image.js PHOTO_CAP_BYTES, Logen ec8e012e): its size and one tap to load it, in
 // place of a download nobody asked for. The tile keeps the photo's shape when the note says it (imeta dim), so the
 // card doesn't jump when it loads. One tap loads that photo only; nothing is remembered past the screen.
-if (import.meta.env) import("../styles/big-photo-tile.css")
+// Its look is in media.css (.big-photo-tile), which every photo path already loads (boot-sheets.js pins it).
 
 /** Bytes as the tile says them: "9.8 MB"; -1 (the server didn't say) is "over 1 MB". */
 export function photoSize(bytes, cap = 1_000_000) {
