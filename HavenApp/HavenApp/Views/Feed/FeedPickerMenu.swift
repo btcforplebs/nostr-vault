@@ -7,11 +7,12 @@ struct FeedPickerMenu: View, Equatable {
     let mode: FeedMode
     let connectionStatus: String
     let isCompactWidth: Bool
-    /// The starred feeds to list (at most six), in the reader's order.
-    let modes: [FeedMode]
-    /// Every feed, in the reader's order, for the "More feeds" sheet.
-    let allModes: [FeedMode]
-    /// Following grouped by author (By person), listed right after Following.
+    /// The starred feeds to list (at most `FeedMenuOrder.starredCap`), in
+    /// the reader's order. By person is one of them when starred.
+    let modes: [FeedMenuEntry]
+    /// Every feed and By person, in the reader's order, for the "More feeds" sheet.
+    let allModes: [FeedMenuEntry]
+    /// Following grouped by author (By person) is showing.
     let byPerson: Bool
     let onSelect: (FeedMode) -> Void
     let onByPerson: () -> Void
@@ -29,25 +30,26 @@ struct FeedPickerMenu: View, Equatable {
     }
 
     private var showsByPerson: Bool { byPerson && mode == .following }
-    private var shownName: String { showsByPerson ? ByPersonChoice.title : mode.displayName }
-    private var shownSymbol: String { showsByPerson ? ByPersonChoice.symbolName : mode.symbolName }
+    private var current: FeedMenuEntry { showsByPerson ? .byPerson : .feed(mode) }
+    private var shownName: String { current.displayName }
+    private var shownSymbol: String { current.symbolName }
+
+    private func pick(_ entry: FeedMenuEntry) {
+        switch entry {
+        case .byPerson: onByPerson()
+        case .feed(let picked): onSelect(picked)
+        }
+    }
 
     var body: some View {
         Menu {
             Picker(selection: Binding(
-                get: { showsByPerson ? ByPersonChoice.tag : mode.rawValue },
-                set: { tag in
-                    if tag == ByPersonChoice.tag { onByPerson() }
-                    else if let picked = FeedMode(rawValue: tag) { onSelect(picked) }
-                }
+                get: { current.rawValue },
+                set: { tag in FeedMenuEntry(rawValue: tag).map(pick) }
             )) {
-                ForEach(modes, id: \.self) { mode in
-                    Label(mode.displayName, systemImage: mode.symbolName)
-                        .tag(mode.rawValue)
-                    if mode == .following {
-                        Label(ByPersonChoice.title, systemImage: ByPersonChoice.symbolName)
-                            .tag(ByPersonChoice.tag)
-                    }
+                ForEach(modes, id: \.self) { entry in
+                    Label(entry.displayName, systemImage: entry.symbolName)
+                        .tag(entry.rawValue)
                 }
             } label: {
                 EmptyView()
@@ -108,8 +110,8 @@ struct FeedPickerMenu: View, Equatable {
         .accessibilityValue(connectionStatus)
         .accessibilityHint("Switch feeds or open the feed dashboard")
         .sheet(isPresented: $showingMore) {
-            MoreFeedsSheet(current: mode, modes: allModes, starred: Set(modes),
-                           onSelect: onSelect, onEdit: onEdit,
+            MoreFeedsSheet(current: current, modes: allModes, starred: Set(modes),
+                           onSelect: pick, onEdit: onEdit,
                            onDismiss: { showingMore = false })
         }
     }

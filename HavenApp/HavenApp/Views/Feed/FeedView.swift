@@ -31,11 +31,15 @@ struct FeedView: View {
     @State var showingDashboard = false
     @AppStorage(FeedMode.menuOrderKey) private var feedMenuOrder = ""
     @AppStorage(FeedMode.menuHiddenKey) private var feedMenuHidden = ""
-    @AppStorage(FeedMode.menuStarredKey) private var feedMenuStarred: String?
-    /// The starred feeds the picker lists; the rest are under "More feeds".
-    var menuModes: [FeedMode] { FeedMode.menuModes(order: feedMenuOrder, hidden: feedMenuHidden, starred: feedMenuStarred) }
-    /// Every feed, in the reader's order: the "More feeds" list.
-    var allMenuModes: [FeedMode] { FeedMode.menuOrder(feedMenuOrder) }
+    @AppStorage(FeedMenuEntry.starredKey) private var feedMenuStarred: String?
+    @AppStorage(FeedMode.menuStarredKey) private var feedMenuLegacyStarred: String?
+    /// The starred feeds (and By person) the picker lists; the rest are under "More feeds".
+    var menuModes: [FeedMenuEntry] {
+        FeedMenuEntry.starred(order: feedMenuOrder, hidden: feedMenuHidden, starred: feedMenuStarred,
+                              legacyStarred: feedMenuLegacyStarred)
+    }
+    /// Every feed and By person, in the reader's order: the "More feeds" list.
+    var allMenuModes: [FeedMenuEntry] { FeedMenuEntry.menuOrder(feedMenuOrder) }
     /// The picker's By person choice (Following grouped by author).
     @AppStorage(ByPersonStore.onKey) var byPersonOn = false
     @State var showingNoteId: String?

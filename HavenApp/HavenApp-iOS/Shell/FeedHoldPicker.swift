@@ -36,32 +36,29 @@ struct FeedTabHoldItem: View {
         .accessibilityHint("Hold to pick a feed")
         .accessibilityAction { onTap() }
         .accessibilityActions {
-            ForEach(FeedMode.menuModes, id: \.self) { mode in
-                Button(mode.displayName) { select(mode) }
-                if mode == .following {
-                    Button(ByPersonChoice.title) { selectByPerson() }
-                }
+            ForEach(FeedMenuEntry.starredFromSettings, id: \.self) { entry in
+                Button(entry.displayName) { pick(entry.rawValue) }
             }
         }
     }
 
-    /// By person sits right after Following, as in the feed picker, web
-    /// and Android.
+    /// The starred feeds and By person (when starred), in the reader's
+    /// order, as in the feed picker.
     private func entries() -> [DockHoldEntry] {
         let byPerson = ByPersonStore.isOn && feedService.feedMode == .following
-        return FeedMode.menuModes.flatMap { mode -> [DockHoldEntry] in
-            let entry = DockHoldEntry(id: mode.rawValue, title: mode.displayName, symbol: mode.symbolName,
-                                      isCurrent: mode == feedService.feedMode && !(mode == .following && byPerson))
-            guard mode == .following else { return [entry] }
-            return [entry, DockHoldEntry(id: ByPersonChoice.tag, title: ByPersonChoice.title,
-                                         symbol: ByPersonChoice.symbolName, isCurrent: byPerson)]
+        let current: FeedMenuEntry = byPerson ? .byPerson : .feed(feedService.feedMode)
+        return FeedMenuEntry.starredFromSettings.map { entry in
+            DockHoldEntry(id: entry.rawValue, title: entry.displayName, symbol: entry.symbolName,
+                          isCurrent: entry == current)
         }
     }
 
     private func pick(_ id: String) {
-        if id == ByPersonChoice.tag { selectByPerson(); return }
-        guard let mode = FeedMode.menuModes.first(where: { $0.rawValue == id }) else { return }
-        select(mode)
+        switch FeedMenuEntry(rawValue: id) {
+        case .byPerson: selectByPerson()
+        case .feed(let mode): select(mode)
+        case nil: return
+        }
     }
 
     private func select(_ mode: FeedMode) {

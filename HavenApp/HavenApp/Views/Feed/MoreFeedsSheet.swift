@@ -2,14 +2,14 @@ import SwiftUI
 
 #if os(iOS)
 /// Every feed, opened from the feed picker's last row. The picker lists only
-/// the starred feeds (at most six) so it never runs off the top of the
+/// the starred feeds (at most `FeedMenuOrder.starredCap`) so it never runs off the top of the
 /// screen; this is the way to the rest.
 struct MoreFeedsSheet: View {
-    let current: FeedMode
-    /// Every feed, in the reader's order.
-    let modes: [FeedMode]
-    let starred: Set<FeedMode>
-    let onSelect: (FeedMode) -> Void
+    let current: FeedMenuEntry
+    /// Every feed and By person, in the reader's order.
+    let modes: [FeedMenuEntry]
+    let starred: Set<FeedMenuEntry>
+    let onSelect: (FeedMenuEntry) -> Void
     let onEdit: () -> Void
     let onDismiss: () -> Void
 

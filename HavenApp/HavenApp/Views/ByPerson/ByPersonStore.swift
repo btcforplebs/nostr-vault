@@ -88,8 +88,9 @@ final class ByPersonStore: ObservableObject {
 
 /// How By person appears in the feed pickers.
 enum ByPersonChoice {
-    static let title = "By person"
-    static let symbolName = "person.crop.rectangle.stack"
-    /// Picker tag; not a FeedMode raw value, so it can't collide with one.
-    static let tag = "byPerson"
+    static let title = FeedMenuEntry.byPersonTitle
+    static let symbolName = FeedMenuEntry.byPersonSymbol
+    /// Picker tag and stored raw value; not a FeedMode raw value, so it
+    /// can't collide with one.
+    static let tag = FeedMenuEntry.byPersonRaw
 }

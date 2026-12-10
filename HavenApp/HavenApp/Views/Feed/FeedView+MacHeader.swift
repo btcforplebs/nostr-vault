@@ -6,38 +6,16 @@ extension FeedView {
         HStack(spacing: 12) {
             // Feed mode picker
             Menu {
-                ForEach(menuModes, id: \.self) { mode in
-                    Button(action: { selectFeed(mode) }) {
-                        let displayName = mode.displayName
-                        if feedService.feedMode == mode && !showsByPerson {
-                            Label(displayName, systemImage: "checkmark")
-                        } else {
-                            Text(displayName)
-                        }
-                    }
-                    if mode == .following {
-                        Button(action: { selectByPerson() }) {
-                            if showsByPerson {
-                                Label(ByPersonChoice.title, systemImage: "checkmark")
-                            } else {
-                                Text(ByPersonChoice.title)
-                            }
-                        }
-                    }
+                ForEach(menuModes, id: \.self) { entry in
+                    macFeedMenuButton(entry)
                 }
                 // Feeds that are not starred, as on iOS's "More feeds" row.
                 let starred = Set(menuModes)
                 let more = allMenuModes.filter { !starred.contains($0) }
                 if !more.isEmpty {
                     Menu("More Feeds") {
-                        ForEach(more, id: \.self) { mode in
-                            Button(action: { selectFeed(mode) }) {
-                                if feedService.feedMode == mode {
-                                    Label(mode.displayName, systemImage: "checkmark")
-                                } else {
-                                    Text(mode.displayName)
-                                }
-                            }
+                        ForEach(more, id: \.self) { entry in
+                            macFeedMenuButton(entry)
                         }
                     }
                 }

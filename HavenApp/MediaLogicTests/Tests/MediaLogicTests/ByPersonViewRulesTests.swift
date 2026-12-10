@@ -46,4 +46,44 @@ final class ByPersonViewRulesTests: XCTestCase {
         XCTAssertFalse(ByPersonSeenGate.marksSeen(personOpen: true, onScreen: false))
         XCTAssertFalse(ByPersonSeenGate.marksSeen(personOpen: false, onScreen: true))
     }
+
+    // MARK: Threaded person view
+
+    private func reply(_ id: String, _ author: String, _ at: TimeInterval, to parent: String) -> FeedNote {
+        FeedNote(id: id, pubkey: author, content: "re", createdAt: Date(timeIntervalSince1970: at),
+                 tags: [["e", parent, "", "reply"]], kind: 1, repostedBy: nil)
+    }
+
+    /// Following's threads, built exactly as the threaded timeline builds them.
+    private func followingThreads(_ notes: [FeedNote]) -> [FeedThread<FeedNote>] {
+        let index = Dictionary(notes.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        return FeedThreadGrouping.groupFeed(notes: notes, keepFeedOrder: false, blocked: []) { index[$0] }
+    }
+
+    func testPersonGetsFollowingsOwnThreadCards() {
+        // Bob posts, Alice replies to him; Alice also posts alone; Bob posts alone.
+        let notes = [note("b1", bob, 10), reply("a1", alice, 20, to: "b1"),
+                     note("a2", alice, 30), note("b2", bob, 40)]
+        let following = followingThreads(notes)
+        let aliceIds = Set(ByPersonFeed.notes(of: alice, in: notes).map(\.id))
+        let out = ByPersonThreads.threads(holding: aliceIds, in: following)
+        // Her reply comes inside Bob's conversation, not as a loose row, and
+        // the cards keep Following's order and shape.
+        XCTAssertEqual(out.map(\.rootId), following.map(\.rootId).filter { ["b1", "a2"].contains($0) })
+        let bobThread = out.first { $0.rootId == "b1" }
+        XCTAssertEqual(bobThread?.entries.map(\.note.id), ["b1", "a1"])
+        XCTAssertEqual(bobThread?.entries.map(\.depth), [0, 1])
+    }
+
+    func testPersonsRepostDoesNotPullAThreadIn() {
+        let repost = FeedNote(id: "b1", pubkey: bob, content: "hi", createdAt: Date(timeIntervalSince1970: 50),
+                              tags: [], kind: 1, repostedBy: alice)
+        let notes = [repost, note("a2", alice, 30)]
+        let aliceIds = Set(ByPersonFeed.notes(of: alice, in: notes).map(\.id))
+        XCTAssertEqual(ByPersonThreads.threads(holding: aliceIds, in: followingThreads(notes)).map(\.rootId), ["a2"])
+    }
+
+    func testNoNotesNoThreads() {
+        XCTAssertTrue(ByPersonThreads.threads(holding: [], in: followingThreads([note("b1", bob, 10)])).isEmpty)
+    }
 }
