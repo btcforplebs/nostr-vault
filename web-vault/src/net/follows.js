@@ -8,6 +8,7 @@ import { pool, publishRelays, PROFILE_RELAYS, uniq, socketFailure } from "./pool
 import { checkSigned } from "./sync.js"
 import { firstTaken } from "./actions.js"
 import { followError } from "./follow-failure.js"
+import { refreshOwnRelays } from "./own-relay-refresh.js"
 
 /** The one index relay that may stand in as a one-relay account's second answer (followListKnown). */
 export const INDEX_RELAY = "wss://purplepag.es"
@@ -206,13 +207,23 @@ export function guardRefusal({ base, tags, target, follow, seen = [], appCount =
 /**
  * Follow or unfollow `target`: find the newest list, edit it, guard it, sign it, send it to the write relays, then
  * store it in Haven's outbox. Throws (and publishes nothing) when the guard refuses. `ownRelays`: the relays the
- * user's 10002 names (account.relays.listed), the only ones that decide whether the list is known; none (no 10002
- * yet) and the follow is refused, never decided by the defaults that `readRelays`/`writeRelays` fall back to.
+ * user's 10002 names (account.relays.listed), the only ones that decide whether the list is known, never the defaults
+ * that `readRelays`/`writeRelays` fall back to. None known here and the 10002 is looked up first (`refreshRelays`,
+ * own-relay-refresh.js); the follow is refused only when that finds no list, or its relays don't answer.
  * -> { event, follows, taken: the first network relay's URL, settled: Promise<[{url, ok, message, local}]> }
  */
-export async function setFollow({ vault, signer, pubkey, target, follow, readRelays, writeRelays, ownRelays = [], known, appCount = 0, ask, publish = (urls, ev) => pool.publish(urls, ev) }) {
+export async function setFollow({ vault, signer, pubkey, target, follow, readRelays, writeRelays, ownRelays = [], known, appCount = 0, ask, publish = (urls, ev) => pool.publish(urls, ev), refreshRelays = refreshOwnRelays }) {
   if (!HEX.test(target ?? "")) throw new Error("That isn't a profile that can be followed.")
   if (target === pubkey) throw new Error("You can't follow or unfollow yourself.")
+  // No own write relays known on this page: look the relay list up (and save it) before deciding anything. Only a list
+  // confirmed missing says "no relay list"; relays that never answered say so (own-relay-refresh.js, iOS #3451).
+  if (!ownRelays?.length) {
+    const got = await refreshRelays({ vault, pubkey, relays: writeRelays ?? [], ask: ask ?? askRelay })
+    if (got.outcome === "none") throw followError("noRelayList", { follow })
+    if (got.outcome !== "found") throw followError("relayListUnknown", { follow })
+    ownRelays = got.relays.listed
+    writeRelays = got.relays.write
+  }
   const { base, seen, asked, reached, answered, indexAnswered, netFound, ahead } = await findLatestList({ vault, pubkey, relays: ownRelays, known, ask })
   const tags = editedTags(base, target, follow)
   const refused = guardRefusal({ base, tags, target, follow, seen, appCount, asked, reached, answered, indexAnswered, netFound, ahead })

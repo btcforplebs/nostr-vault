@@ -65,7 +65,8 @@ test("follow failure: the shrink guard and the other exits say Couldn't follow a
   const many = Array.from({ length: 30 }, pk)
   await assert.rejects(run({ appCount: many.length }),
     { code: "shrink", message: "Couldn't follow: the new list would have less than half the people of your last one, so it was stopped to protect your follows. Nothing changed." })
-  await assert.rejects(run({ ownRelays: [] }), { code: "noOwnRelays", message: /^Couldn't follow\. Your own relays aren't known/ })
+  await assert.rejects(run({ ownRelays: [], refreshRelays: async () => ({ outcome: "none" }) }),
+    { code: "noRelayList", message: "Couldn't follow: your account has no relay list yet, so your follow list has nowhere to go. Nothing changed. Add a relay in Settings › Relays, then try again." })
   assert.match(followFailure("other", { follow: false }), /^Couldn't unfollow\. Nothing changed\. Try again\.$/)
 })
 
