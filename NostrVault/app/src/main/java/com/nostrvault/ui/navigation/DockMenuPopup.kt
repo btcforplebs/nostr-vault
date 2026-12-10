@@ -9,6 +9,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.runtime.Composable
@@ -48,6 +51,7 @@ internal fun DockMenuPopup(
     if (!shown.currentState && !shown.targetState) return
 
     var anchor by remember { mutableStateOf(IntRect.Zero) }
+    var window by remember { mutableStateOf(IntSize.Zero) }
     val gapPx = with(LocalDensity.current) { 8.dp.roundToPx() }
     // The popup covers the window from its corner, so the dim reaches every
     // edge; the pill's bounds come in the popup's own coordinates.
@@ -57,6 +61,7 @@ internal fun DockMenuPopup(
                 anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize,
             ): IntOffset {
                 anchor = anchorBounds
+                window = windowSize
                 return IntOffset.Zero
             }
         }
@@ -87,7 +92,15 @@ internal fun DockMenuPopup(
                 exit = dockMenuExit(origin),
                 modifier = Modifier.offset { IntOffset(anchor.left, anchor.bottom + gapPx) },
             ) {
-                DockMenuPanel { content() }
+                // Room under the pill, above the navigation bar: past it the
+                // rows scroll (ten starred feeds on a 640 dp phone; DockMenuScroll).
+                val density = LocalDensity.current
+                val roomPx = window.height - anchor.bottom - gapPx -
+                    with(density) { 12.dp.roundToPx() } - WindowInsets.navigationBars.getBottom(density)
+                val scroll = rememberScrollState()
+                // Not placed yet (window unknown): no cap, rather than a squeezed first frame.
+                val room = if (window.height == 0) androidx.compose.ui.unit.Dp.Infinity else with(density) { roomPx.coerceAtLeast(0).toDp() }
+                ScrollingDockMenuPanel(maxHeight = room, scroll = scroll) { content() }
             }
         }
     }
