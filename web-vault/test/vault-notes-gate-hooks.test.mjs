@@ -83,7 +83,7 @@ test("Reposts in the Vault Notes list are gated on the reposted author, not the 
 
 test("A stranger's live stream quoted in a Vault note draws its tile without the picture; a follow's or a feed's has it", () => {
   const q = { type: "addr", kind: 30311, pubkey: STRANGER, d: "s1", relays: [] }
-  const imgs = t => { const e = QuotedNote({ q, short: "naddr1…", trusted: t }); assert.equal(e.type, LiveEmbed)
+  const imgs = t => { const e = QuotedNote({ q, short: "naddr1…", trusted: t }); assert.equal(e.type.displayName, "Lazy(LiveEmbed)") // its own chunk
     const tile = find(LiveEmbed(e.props), LiveTile)[0]; return find(LiveTile(tile.props), "img").length }
   assert.equal(imgs(trusted), 0, "no <img> for a stranger's stream")
   assert.equal(imgs(pk => pk === STRANGER), 1)

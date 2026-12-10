@@ -6,8 +6,8 @@ import { AuthorName } from "./NoteCard.jsx"
 import { NoteText } from "./NoteText.jsx"
 import { SnoCard } from "./SnoObject.jsx"
 import { SNO_KIND } from "../readers/sno.js"
-import { LiveEmbed } from "../readers/LiveEmbed.jsx"
 import { embeddedStream } from "../readers/live.js"
+import { lazyScreen } from "../screens/lazy.jsx"
 import { SongQuoteCard } from "../readers/SongQuoteCard.jsx"
 import { SONG_KINDS, parseSong } from "../readers/nostr-music.js"
 import { ago } from "./time.js"
@@ -17,6 +17,9 @@ import { HiddenPost, useHidden } from "./HiddenPost.jsx"
 import { fetchQuote, getQuote, hasQuote, onQuotes, quoteHash, quoteKey, quoteSource } from "../net/quotes.js"
 import { OUTSIDE_TEXT, useOutside } from "./outside-web.js"
 import { rememberNoteRef } from "../net/note-lookup.js"
+
+// A quoted live stream's tile and player: their own chunk (the Live screen's), fetched when a quote of one is drawn.
+const LiveEmbed = lazyScreen("LiveEmbed", () => import("../readers/LiveEmbed.jsx"), { fallback: () => null, failed: () => null })
 
 /** The cached event for a parsed reference (undefined while loading, null when not found), fetching it once.
  *  `memoryOnly`: the card is a stranger's, so what the relays return isn't written to Haven /feed. */

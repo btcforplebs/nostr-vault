@@ -25,7 +25,6 @@ import { setRelayAuth } from "./src/net/relay-auth.js"
 import { startGroups } from "./src/net/groups.js"
 import { setQuoteSource } from "./src/net/quotes.js"
 import { setMeshPeople } from "./src/net/fips-media.js"
-import { SetupBringOver } from "./src/screens/SetupBringOver.jsx"
 import { WelcomeTour } from "./src/components/WelcomeTour.jsx"
 import { NotifyAsk } from "./src/components/NotifyAsk.jsx"
 import { markTourDone, tourDone } from "./src/net/first-run.js"
@@ -41,11 +40,9 @@ import { startAppearance } from "./src/net/appearance.js"
 import { startAccent } from "./src/net/accent.js"
 import { startAccentIcon } from "./src/net/accent-icon.js"
 import { startPostStyle } from "./src/net/post-style.js"
-import { ComposeScreen, ProfileScreen, PersonScreen, NotificationsScreen, ThreadScreen, MessagesScreen, ConversationScreen, GroupChatScreen, VaultScreen, AccountsScreen, WalletScreen, WotScreen, BookmarksScreen, EmojiScreen, RelayScreen, DesktopShell, VaultDashboard, SongPublishScreen, PodcastShowScreen, PodcastEpisodeScreen } from "./src/screens/lazy-screens.js"
+import { ComposeScreen, ProfileScreen, PersonScreen, NotificationsScreen, ThreadScreen, MessagesScreen, ConversationScreen, GroupChatScreen, VaultScreen, AccountsScreen, WalletScreen, WotScreen, BookmarksScreen, EmojiScreen, RelayScreen, DesktopShell, VaultDashboard, SongPublishScreen, PodcastShowScreen, PodcastEpisodeScreen, SettingsScreen, GuestApp, SetupBringOver } from "./src/screens/lazy-screens.js"
 import { setDeskLayout, forgetOldSwitch, DESK_NAPPLETS } from "./src/napplet/flag.js"
 import { warmScreens } from "./src/screens/warm-screens.js"
-import { GuestApp } from "./src/guest/GuestApp.jsx"
-import { SettingsScreen, resetBrowser } from "./src/screens/SettingsScreen.jsx"
 import { TabBar, PostButton } from "./src/components/TabBar.jsx"
 import { tabOf } from "./src/components/tabs.js"
 import { startChromeFold } from "./src/components/chrome-fold.js"
@@ -408,7 +405,7 @@ function UnlockScreen({ session, onUnlocked, onSignOut }) {
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState("")
   // Signing out here deletes the only copy of this key: ask first, in the Settings wipe's words.
-  const leave = () => resetBrowser({ session, signOut: onSignOut })
+  const leave = () => import("./src/screens/SettingsScreen.jsx").then(m => m.resetBrowser({ session, signOut: onSignOut }))
   // No password opens a missing or damaged key: say so once, and leave only Sign out.
   const [damaged, setDamaged] = useState(() => !wellFormed(session?.ncryptsec))
   const submit = async e => {

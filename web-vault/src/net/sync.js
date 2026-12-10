@@ -2,7 +2,6 @@
 // outbox route, follows' notes to /feed); the screens read only from Haven.
 import { recordOwnList } from "./list-wipe-alarm.js"
 import { verifyEvent } from "nostr-tools/pure"
-import { nip77 } from "nostr-tools"
 import { normalizeURL } from "nostr-tools/utils"
 import { pool, publishRelays, relayLists, oneAsk, uniq } from "./pool.js"
 import { appendClientTag } from "./client-tag.js"
@@ -327,7 +326,8 @@ const UNSUPPORTED_NOTICE = /negentropy|NEG-OPEN|could not parse|unknown message|
  * just didn't answer in time), { refused } on NEG-ERR.
  */
 async function negentropyNeeds(url, filter, have, { openMs = IMPORT_NEG_OPEN_MS, timeoutMs = IMPORT_NEG_TIMEOUT_MS } = {}) {
-  const relay = await pool.ensureRelay(url, { connectionTimeout: 5000 })
+  // nostr-tools has no nip77 entry of its own: its root, loaded only when a Vault fill reconciles (not on every visit).
+  const [{ nip77 }, relay] = await Promise.all([import("nostr-tools"), pool.ensureRelay(url, { connectionTimeout: 5000 })])
   const storage = new nip77.NegentropyStorageVector()
   for (const e of have) storage.insert(e.created_at, e.id)
   storage.seal()
