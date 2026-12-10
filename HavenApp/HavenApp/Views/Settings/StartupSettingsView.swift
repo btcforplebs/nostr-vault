@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// Mac only in the sidebar: two switches about when the relay comes up.
+/// Mac only in the sidebar: when the relay comes up, and whether the app
+/// shows in the Dock.
 /// iPhone shows auto-start inline in the Settings list instead.
 struct StartupSettingsView: View {
     @EnvironmentObject var configService: ConfigService
@@ -16,6 +17,7 @@ struct StartupSettingsView: View {
                 }
                 #if os(macOS)
                 RunInBackgroundToggle()
+                ShowInDockToggle()
                 #endif
             }
         }

@@ -111,7 +111,6 @@ targets:
         GENERATE_INFOPLIST_FILE: true
         HEADER_SEARCH_PATHS: ["$(inherited)", "$(PROJECT_DIR)/build"]
         INFOPLIST_KEY_LSApplicationCategoryType: "public.app-category.utilities"
-        INFOPLIST_KEY_LSUIElement: true
         INFOPLIST_KEY_NSHumanReadableCopyright: ""
         INFOPLIST_KEY_NSPrincipalClass: NSApplication
         INFOPLIST_KEY_NSCameraUsageDescription: "Nostr Vault uses the camera to scan the code on your other device when you link it."
