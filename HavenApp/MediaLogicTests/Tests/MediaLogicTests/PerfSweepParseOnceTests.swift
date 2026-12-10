@@ -48,7 +48,7 @@ final class PerfSweepParseOnceTests: XCTestCase {
         func src(_ path: String) throws -> String { try String(contentsOf: root.appendingPathComponent(path), encoding: .utf8) }
         let sub = try src("Services/Feed/FeedService+FeedSubscription.swift")
         XCTAssertFalse(sub.contains("handleExternalEventInjection"))
-        XCTAssertEqual(sub.components(separatedBy: "handleFeedRelayMessage(msg, totalRelays: totalRelays, inject: !isLocalRelay)").count - 1, 3)
+        XCTAssertEqual(sub.components(separatedBy: "handleFeedRelayMessage(msg, totalRelays: totalRelays, inject: !isLocalRelay, relayKey: key)").count - 1, 3)
         let batching = try src("Services/Feed/FeedService+NoteBatching.swift")
         XCTAssertFalse(batching.contains("GlobeArcs.isGlobeMessage(msg)"))
         XCTAssertFalse(batching.contains("verifiedParentEvent(msg)"))
