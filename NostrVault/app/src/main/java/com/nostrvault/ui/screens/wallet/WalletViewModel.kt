@@ -257,6 +257,9 @@ class WalletViewModel @Inject constructor(
         }
     }
 
+    /** The field changed: an old "didn't answer" no longer describes it. */
+    fun clearConnectError() { _connectError.value = null }
+
     /** Saves the link; the first wallet turns zap buttons on once, and the newest wallet pays. */
     private fun keepNwcLink(uri: String) {
         val first = !walletStatus.current().hasWallet

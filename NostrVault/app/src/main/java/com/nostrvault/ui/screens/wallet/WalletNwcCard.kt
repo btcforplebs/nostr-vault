@@ -87,7 +87,7 @@ private fun ConnectWallet(viewModel: WalletViewModel) {
     val backup by viewModel.backupStatus.collectAsState()
     var link by remember { mutableStateOf("") }
     val scanner = rememberLauncherForActivityResult(ScanContract()) { result ->
-        result.contents?.trim()?.takeIf { it.isNotEmpty() }?.let { link = it }
+        result.contents?.trim()?.takeIf { it.isNotEmpty() }?.let { link = it; viewModel.clearConnectError() }
     }
 
     // The Wallet Connect tutorial starts the first time the wallet opens with
@@ -105,7 +105,7 @@ private fun ConnectWallet(viewModel: WalletViewModel) {
     Spacer(Modifier.height(12.dp))
     OutlinedTextField(
         value = link,
-        onValueChange = { link = it },
+        onValueChange = { link = it; viewModel.clearConnectError() },
         placeholder = { Text("nostr+walletconnect://…") },
         modifier = Modifier.fillMaxWidth(),
         minLines = 2,
@@ -121,7 +121,7 @@ private fun ConnectWallet(viewModel: WalletViewModel) {
     Spacer(Modifier.height(8.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedButton(
-            onClick = { clipboard.getText()?.text?.trim()?.let { link = it } },
+            onClick = { clipboard.getText()?.text?.trim()?.let { link = it; viewModel.clearConnectError() } },
             enabled = !connecting,
             modifier = Modifier.tutorialAnchor(TutorialContent.WALLET_CONNECT_BUTTON),
         ) { Text("Paste") }
