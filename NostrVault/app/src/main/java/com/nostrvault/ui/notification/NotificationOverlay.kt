@@ -89,10 +89,14 @@ fun NotificationOverlay(
 private fun NotificationPill(notification: AppNotification, notificationManager: NotificationManager) {
     when (notification) {
         is ZapNotification -> ZapPill(notification) { notificationManager.dismiss(notification.id) }
-        is FollowNotification -> FollowPill(notification) {
-            notificationManager.dismiss(notification.id)
-            notification.undo?.invoke()
-        }
+        is FollowNotification -> FollowPill(
+            notification,
+            onUndo = {
+                notificationManager.dismiss(notification.id)
+                notification.undo?.invoke()
+            },
+            onDismiss = { notificationManager.dismiss(notification.id) },
+        )
         is ErrorNotification -> ErrorPill(notification) { notificationManager.dismiss(notification.id) }
         is ActionToast -> ActionToastPill(notification)
         is FeedbackNotification -> FeedbackPill(notification)

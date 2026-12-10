@@ -19,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -82,6 +83,8 @@ object PillStyle {
     /** The lane's top edge below the status bar: under the 8 + 48 + 8 dp top-bar row (iOS parity: #113). */
     val laneTop = 64.dp
     val shape = RoundedCornerShape(50)
+    /** A pill whose text wraps: a capsule would pinch the lines, so a rounded rectangle (iOS r18). */
+    val wrapShape = RoundedCornerShape(18.dp)
     /** The spacing between an icon and its text inside a pill. */
     val innerGap = 6.dp
     /** Text inside every pill. */
@@ -100,7 +103,8 @@ fun Modifier.pillCapsule(
     size: PillSize = PillSize.REGULAR,
     vertical: Dp? = null,
     onClick: (() -> Unit)? = null,
-): Modifier = pillCapsule(tone.color(), size, vertical, onClick)
+    shape: Shape = PillStyle.shape,
+): Modifier = pillCapsule(tone.color(), size, vertical, onClick, shape)
 
 /** [pillCapsule] with the colour already resolved, for a modifier chain built outside composition. */
 fun Modifier.pillCapsule(
@@ -108,15 +112,16 @@ fun Modifier.pillCapsule(
     size: PillSize = PillSize.REGULAR,
     vertical: Dp? = null,
     onClick: (() -> Unit)? = null,
+    shape: Shape = PillStyle.shape,
 ): Modifier = this
     .shadow(
         elevation = 8.dp,
-        shape = PillStyle.shape,
+        shape = shape,
         ambientColor = Shade.copy(alpha = 0.4f),
         spotColor = Shade.copy(alpha = 0.4f),
     )
-    .background(color, PillStyle.shape)
-    .clip(PillStyle.shape)
+    .background(color, shape)
+    .clip(shape)
     .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
     .padding(vertical = vertical ?: size.vertical, horizontal = size.horizontal)
 

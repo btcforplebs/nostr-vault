@@ -18,6 +18,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -68,8 +69,12 @@ fun ZapPill(notification: ZapNotification, onTap: () -> Unit = {}) {
 // ── Follow ───────────────────────────────────────────────────────
 
 @Composable
-fun FollowPill(notification: FollowNotification, onUndo: () -> Unit = {}) {
+fun FollowPill(notification: FollowNotification, onUndo: () -> Unit = {}, onDismiss: () -> Unit = {}) {
     val kind = notification.kind
+    if (kind is FollowKind.FAILED) {
+        FailedFollowPill(kind.reason, onDismiss)
+        return
+    }
     if (kind is FollowKind.PENDING) {
         PendingPill(label = (if (kind.follow) "Following " else "Unfollowing ") + notification.recipientName + "…")
         return
@@ -106,6 +111,30 @@ fun FollowPill(notification: FollowNotification, onUndo: () -> Unit = {}) {
         PillIcon(icon)
         PillText(label)
         PillButton("Undo", onClick = onUndo)
+    }
+}
+
+/**
+ * A follow that failed: the whole reason, wrapped over as many lines as it
+ * needs, on a rounded rectangle; a tap takes it down and TalkBack reads it
+ * all at once. iOS `FollowPill` `.failed` (#3448).
+ */
+@Composable
+private fun FailedFollowPill(reason: String, onDismiss: () -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(PillStyle.innerGap),
+        modifier = Modifier
+            .pillCapsule(PillTone.ERROR, onClick = onDismiss, shape = PillStyle.wrapShape)
+            .clearAndSetSemantics {
+                contentDescription = reason
+                liveRegion = LiveRegionMode.Assertive
+                role = Role.Button
+                onClick(label = "Dismiss") { onDismiss(); true }
+            },
+    ) {
+        PillIcon(NostrVaultIcons.Dismiss)
+        PillText(reason, maxLines = Int.MAX_VALUE)
     }
 }
 
