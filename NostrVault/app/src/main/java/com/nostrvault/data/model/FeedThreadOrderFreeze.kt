@@ -20,14 +20,34 @@ class FeedThreadOrderFreeze {
     private val lock = Any()
     private var keys: Map<String, Date> = emptyMap()
 
-    /** Sort keys are dropped; the next [apply] takes the order as built. */
-    fun resort() = synchronized(lock) { keys = emptyMap() }
+    /** Bumped by every [resort], so an [apply] that started before one doesn't bring the old keys back. */
+    private var generation = 0L
+
+    /** Tests only: runs between the sort and the write-back, where a [resort] can land. */
+    internal var afterSort: (() -> Unit)? = null
+
+    /**
+     * Sort keys are dropped; the next [apply] takes the order as built.
+     * Called on main (every return to the app): it never waits for an
+     * [apply] sorting on another thread, because the sort runs outside the lock.
+     */
+    fun resort() = synchronized(lock) {
+        keys = emptyMap()
+        generation++
+    }
 
     /** [threads] as built (newest activity first), held in the order already on screen. */
-    fun apply(threads: List<FeedThread>): List<FeedThread> = synchronized(lock) {
-        val ordered = order(threads, keys)
-        keys = ordered.associate { it.rootId to (keys[it.rootId] ?: it.latestActivity) }
-        ordered
+    fun apply(threads: List<FeedThread>): List<FeedThread> {
+        val (held, startedAt) = synchronized(lock) { keys to generation }
+        val ordered = order(threads, held)
+        val next = ordered.associate { it.rootId to (held[it.rootId] ?: it.latestActivity) }
+        afterSort?.invoke()
+        synchronized(lock) {
+            // A resort came in while this sorted: keep its empty keys, so the
+            // pass it triggers sorts for real.
+            if (generation == startedAt) keys = next
+        }
+        return ordered
     }
 
     companion object {

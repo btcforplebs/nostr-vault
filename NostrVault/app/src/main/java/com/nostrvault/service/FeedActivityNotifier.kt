@@ -114,7 +114,7 @@ class FeedActivityNotifier @Inject constructor(
 
     fun recordForeground() {
         store(KEY_FOREGROUND, System.currentTimeMillis() / 1000)
-        feedService.get().notes.value.maxOfOrNull { it.createdAt.time / 1000 }?.let(::recordAnnouncedFeedNote)
+        NewestNoteTime.ms(feedService.get().notes.value)?.div(1000)?.let(::recordAnnouncedFeedNote)
     }
 
     /** Monotonic: a late older note must not drag the watermark back. */

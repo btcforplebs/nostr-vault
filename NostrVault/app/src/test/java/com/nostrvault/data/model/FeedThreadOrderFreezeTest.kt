@@ -82,4 +82,35 @@ class FeedThreadOrderFreezeTest {
         val after = freeze.apply(threads(base + note("r", 400, parent = "c")))
         assertEquals(listOf("c", "a", "b"), roots(after))
     }
+
+    @Test
+    fun aResortDuringASortIsNotUndone() {
+        val freeze = FeedThreadOrderFreeze()
+        freeze.apply(threads(base))
+        val replied = threads(base + note("r", 400, parent = "c"))
+        // The return to the app lands while the feed regroups on Default.
+        freeze.afterSort = { freeze.resort() }
+        assertEquals(listOf("a", "b", "c"), roots(freeze.apply(replied)))
+        freeze.afterSort = null
+        // The pass the resort triggered sorts for real.
+        assertEquals(listOf("c", "a", "b"), roots(freeze.apply(replied)))
+    }
+
+    @Test
+    fun resortDoesNotWaitForASortInProgress() {
+        val freeze = FeedThreadOrderFreeze()
+        freeze.apply(threads(base))
+        val sorting = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        freeze.afterSort = { sorting.countDown(); release.await() }
+        val worker = Thread { freeze.apply(threads(base)) }.apply { start() }
+        sorting.await()
+        // Main's resort returns while the other thread is still mid-apply.
+        val done = java.util.concurrent.CountDownLatch(1)
+        Thread { freeze.resort(); done.countDown() }.start()
+        val returned = done.await(2, java.util.concurrent.TimeUnit.SECONDS)
+        release.countDown()
+        worker.join()
+        org.junit.Assert.assertTrue("resort blocked behind apply", returned)
+    }
 }

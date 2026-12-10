@@ -67,7 +67,7 @@ internal fun FeedService.resumeSinceForRound(): Long? {
     val newest = if (mode == FeedMode.POLLS) {
         notes.filter { it.kind == NIP88Poll.KIND }.maxOfOrNull { it.createdAt.time }
     } else {
-        notes.maxOfOrNull { it.createdAt.time }
+        NewestNoteTime.ms(notes)
     }
     return FeedResumeSince.from(newest?.div(1000))
 }
