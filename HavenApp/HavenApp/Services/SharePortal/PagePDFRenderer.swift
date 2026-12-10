@@ -3,7 +3,9 @@ import WebKit
 /// A web page as a PDF, for a private copy of a shared link. Loads the page
 /// in an off-screen web view with no website data kept (no cookies from the
 /// person's browsing, nothing left behind), waits for it to finish, and
-/// prints it. Android twin: shareportal/PagePdfRenderer.kt.
+/// prints it. Page JavaScript is off (as on Android) and only http(s)
+/// navigations load: no app link, `file:` or `data:` page from a shared
+/// site. Android twin: shareportal/PagePdfRenderer.kt.
 @MainActor
 final class PagePDFRenderer: NSObject, WKNavigationDelegate {
     static let timeout: TimeInterval = 30
@@ -16,6 +18,7 @@ final class PagePDFRenderer: NSObject, WKNavigationDelegate {
     private override init() {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
+        config.defaultWebpagePreferences.allowsContentJavaScript = false
         webView = WKWebView(frame: CGRect(x: 0, y: 0, width: Self.width, height: 1200), configuration: config)
         super.init()
         webView.navigationDelegate = self
@@ -42,6 +45,18 @@ final class PagePDFRenderer: NSObject, WKNavigationDelegate {
     private func finish(_ ok: Bool) {
         continuation?.resume(returning: ok)
         continuation = nil
+    }
+
+    /// Only http(s) loads, in any frame. Scripts are off, but a meta refresh
+    /// or a frame can still point elsewhere.
+    nonisolated static func allowsNavigation(to url: URL?) -> Bool {
+        let scheme = url?.scheme?.lowercased()
+        return scheme == "http" || scheme == "https"
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        decisionHandler(Self.allowsNavigation(to: action.request.url) ? .allow : .cancel)
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { finish(true) }

@@ -206,3 +206,33 @@ final class MeshSiteIngressTests: XCTestCase {
     }
 
 }
+
+/// A1 (NV_XSS_CHECK_2026_12_10): what another app gets without asking.
+final class FipsURLHandoffTests: XCTestCase {
+
+    func testHandoffOpensOnlySafeSchemesDirectly() {
+        for link in ["mailto:a@example.com", "tel:+15551234567", "nostr:npub1abc",
+                     "https://example.com/x", "http://example.com", "MAILTO:A@B.C", "Nostr:note1x"] {
+            XCTAssertEqual(FipsURL.handoff(for: URL(string: link)!), .direct, link)
+        }
+    }
+
+    func testHandoffAsksForWalletSignerIntentAndUnknownSchemes() {
+        for link in ["lightning:lnbc10n1pexample", "LIGHTNING:LNBC1", "bitcoin:bc1qexample?amount=1",
+                     "nostr+walletconnect://abc?relay=wss://r.example&secret=s",
+                     "nostrconnect://abc?relay=wss://r.example", "intent://pay#Intent;scheme=x;end",
+                     "cashu:cashuAexample", "nostrvault:p/npub1", "javascript:alert(1)",
+                     "file:///etc/passwd", "data:text/html,hi", "someapp://do?x=1"] {
+            XCTAssertEqual(FipsURL.handoff(for: URL(string: link)!), .ask, link)
+        }
+    }
+
+    /// The browser hands back every non-web scheme; none of the dangerous
+    /// ones may then go straight through.
+    func testEveryExternalNavigationOfAWalletLinkAsks() {
+        let wallet = URL(string: "lightning:lnbc10n1pexample")!
+        XCTAssertEqual(FipsURL.navigation(to: wallet, isMainFrame: true, fromMesh: false), .external)
+        XCTAssertEqual(FipsURL.route(wallet, inApp: true), .system)
+        XCTAssertEqual(FipsURL.handoff(for: wallet), .ask)
+    }
+}

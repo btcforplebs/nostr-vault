@@ -278,11 +278,13 @@ struct PlatformURL {
     /// A link someone wrote or shared (a preview card, "Open in …", a shop
     /// button): the in-app browser, by the same rules as a link in a note
     /// (`InAppBrowser.route`). Anything the browser does not take (mailto:,
-    /// lightning:, or "Open Links in Nostr Vault" off) goes to the system.
+    /// lightning:, or "Open Links in Nostr Vault" off) goes to another app
+    /// through `InAppBrowser.handOff`, which asks first for a wallet,
+    /// signer, `intent:` or unknown link.
     @MainActor
     static func openLink(_ url: URL) {
         if FipsURL.route(url, inApp: InAppBrowser.opensLinksInApp) == .system {
-            open(url)
+            InAppBrowser.handOff(url)
         } else {
             _ = InAppBrowser.route(url)
         }

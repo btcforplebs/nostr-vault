@@ -11,7 +11,8 @@ import AppKit
 /// `route(_:)`: a `.fips` site always opens here over the mesh (never in
 /// the system browser, which would send its npub to DNS); an http(s) page
 /// opens here while "Open Links in Nostr Vault" is on (the default); any
-/// other scheme goes to the system as before.
+/// other scheme goes to another app through `handOff(_:)`, which asks the
+/// reader first unless it is mail, a call, a `nostr:` link or a web page.
 ///
 /// The browser is presented over whatever is on top (a note or profile
 /// sheet included): full screen on iPhone and iPad, its own window on the Mac.
@@ -31,9 +32,57 @@ enum InAppBrowser {
         case .web(let page): open(page)
         // Shown as the browser's "can't open here" page, not handed on.
         case .refusedFips: open(url)
-        case .system: return .systemAction
+        case .system: handOff(url)
         }
         return .handled
+    }
+
+    // MARK: - Handing off to another app
+
+    /// Opens `url` in another app. Web pages, `mailto:`, `tel:` and `nostr:`
+    /// go straight through (`FipsURL.directHandoffSchemes`); anything else
+    /// (`lightning:`, `bitcoin:`, a wallet or signer connect link, `intent:`,
+    /// an unknown scheme) waits for the reader's yes, with the link shown,
+    /// because a page or note can fake the tap. `before` runs only if it opens.
+    static func handOff(_ url: URL, before: (() -> Void)? = nil) {
+        let open = {
+            before?()
+            let scheme = url.scheme?.lowercased()
+            if scheme == "http" || scheme == "https" { openInSystemBrowser(url) } else { PlatformURL.open(url) }
+        }
+        switch FipsURL.handoff(for: url) {
+        case .direct: open()
+        case .ask: confirmHandOff(url, open: open)
+        }
+    }
+
+    /// The link as the reader sees it in the question: whole, up to a length.
+    nonisolated static func handOffText(_ url: URL) -> String {
+        let text = url.absoluteString
+        return text.count > 600 ? String(text.prefix(600)) + "…" : text
+    }
+
+    private static func confirmHandOff(_ url: URL, open: @escaping () -> Void) {
+        let title = "Open in another app?"
+        #if os(iOS)
+        guard let top = topViewController() else { return }
+        let alert = UIAlertController(title: title, message: handOffText(url), preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        alert.addAction(UIAlertAction(title: "Open", style: .default) { _ in open() })
+        top.present(alert, animated: true)
+        #else
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = handOffText(url)
+        // Cancel first: Return keeps the reader where they are.
+        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: "Open")
+        if let window = NSApp.keyWindow {
+            alert.beginSheetModal(for: window) { if $0 == .alertSecondButtonReturn { open() } }
+        } else if alert.runModal() == .alertSecondButtonReturn {
+            open()
+        }
+        #endif
     }
 
     static func openInSystemBrowser(_ url: URL) {
@@ -69,9 +118,9 @@ enum InAppBrowser {
             host?.dismiss(animated: true)
         }
         model.onExternal = { link in
-            close()
-            // nostr: comes back into the app through its URL scheme.
-            UIApplication.shared.open(link)
+            // nostr: comes back into the app through its URL scheme; a
+            // wallet or unknown link asks over the page, which stays on No.
+            handOff(link, before: close)
         }
         // Minimize keeps a page that plays (WebAudioSession); one that
         // never played closes as Done does.
@@ -118,8 +167,7 @@ enum InAppBrowser {
         window.title = "Nostr Vault Browser"
         window.tabbingMode = .preferred
         model.onExternal = { [weak window] link in
-            window?.close()
-            NSWorkspace.shared.open(link)
+            handOff(link) { window?.close() }
         }
         window.contentView = NSHostingView(rootView: InAppBrowserView(model: model) { [weak window] in window?.close() }
             .padding(.top, 22))
