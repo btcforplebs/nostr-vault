@@ -90,7 +90,8 @@ test("syncFeed: at most 100 authors per REQ; each relay from its own point; a re
   assert.ok(asks.filter(a => a.url === "wss://a").every(a => a.since <= before - FEED_FIRST_WINDOW_S - FEED_OVERLAP_S + 1), "no point: two days and the overlap")
   assert.ok(asks.filter(a => a.url === "wss://b").every(a => a.since === before - 600 - FEED_OVERLAP_S), "b from its own point")
   const after = relayMarks("me", { storage })
-  assert.ok(after.get("wss://a") >= before && after.get("wss://b") >= before, "both answered: both points moved")
+  // Nothing sent: the points move only as far as the newest note Haven holds (never past a note anyone sent).
+  assert.ok(after.get("wss://a") === before - 30 && after.get("wss://b") === before - 30, "both answered: both points moved")
 })
 
 test("syncFeed: a relay saying \"slow down\" is asked once more, then counted failed; its point stays and it isn't asked again this sync", async () => {
@@ -185,4 +186,32 @@ test("nos.lol: dialable only once the Following outbox plan picked it; every oth
   fresh.allowOutboxRelays(["wss://nos.lol", "wss://nostr.mom"])
   assert.equal(fresh.refuse("wss://nos.lol"), null)
   assert.match(fresh.refuse("wss://nostr.mom") ?? "", /dead relay skipped/, "only nos.lol is revived")
+})
+
+test("a relay cut at the page cap keeps its point; points never pass the newest note sent (a fast clock) (Tron, #3467)", async () => {
+  const storage = memStorage(), marks = relayMarks("me", { storage })
+  const was = nowS() - 3000
+  marks.set(["wss://busy", "wss://calm"], was)
+  let k = 0
+  const query = async ([url], f) => url === "wss://busy"
+    ? Array.from({ length: f.limit }, () => note(`b${k++}`, f.authors[0], (f.until ?? nowS()) - 1 - (k % 3)))
+    : [note(`c${k++}`, f.authors[0], nowS() - 4000)] // its newest note is older than the sync's start
+  const held = vaultOf()
+  held.feed.query = async () => [note("h", pk(1), was - 10)]
+  const tally = {}
+  await syncFeed(held, [pk(1)], ["wss://busy", "wss://calm"], { query, reach: async () => {}, marks, tally, sleep: async () => {} })
+  assert.ok(tally.capped >= 1)
+  const after = relayMarks("me", { storage })
+  assert.equal(after.get("wss://busy"), was, "cut at the cap: its point stays")
+  assert.ok(after.get("wss://calm") <= nowS() && after.get("wss://calm") >= was, "moved, but not past now")
+  // A browser clock an hour fast: the point is the newest note sent, not the clock.
+  const s2 = memStorage(), m2 = relayMarks("me", { storage: s2 })
+  m2.set(["wss://calm"], was)
+  const real = nowS(), newest = real - 100
+  const realNow = Date.now
+  Date.now = () => realNow() + 3600_000
+  try {
+    await syncFeed(held, [pk(1)], ["wss://calm"], { query: async ([u], f) => [note(`f${k++}`, f.authors[0], newest)], reach: async () => {}, marks: m2, sleep: async () => {} })
+  } finally { Date.now = realNow }
+  assert.equal(relayMarks("me", { storage: s2 }).get("wss://calm"), newest)
 })

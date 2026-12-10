@@ -26,7 +26,7 @@ export const WINDOW_DEPTH = 5
  * page, oldest: the page's oldest created_at, failed: true when the relay didn't answer, unordered: true when it sent
  * them out of newest-first order } (never throws; `since` is given only for a window, else the relay's own start). `since`: the
  * window's start, or a function url -> that relay's start; `pageSize`: every page after the first; `probe`: the first
- * page (pageSize for one relay alone); `maxPages` per relay, then `onCapped()`; `onFailed(url)` for a failed page.
+ * page (pageSize for one relay alone); `maxPages` per relay, then `onCapped(url)`; `onFailed(url)` for a failed page.
  * -> once every relay is done
  */
 export async function pageRelays(urls, ask, { pageSize, probe = FEED_PROBE, maxPages, since = 0, onCapped = () => {}, onFailed = () => {} }) {
@@ -44,7 +44,7 @@ export async function pageRelays(urls, ask, { pageSize, probe = FEED_PROBE, maxP
       // A full page out of order isn't its newest: read what is left of the window by time instead.
       if (r.unordered) return windows(url, sinceOf(url), until ?? Math.floor(Date.now() / 1000) + 600, 0, pages)
       if (onlyNew && !fresh.length) return // a full page, all of it in hand: what's left there is too
-      if (pages.n >= maxPages) { onCapped(); return }
+      if (pages.n >= maxPages) { onCapped(url); return }
       const next = fresh.length ? r.oldest : r.oldest - 1 // a page of nothing new is one second: step past it
       if (next < sinceOf(url) || next === until) return
       until = next
@@ -54,12 +54,12 @@ export async function pageRelays(urls, ask, { pageSize, probe = FEED_PROBE, maxP
   }
   // [lo, hi] from one relay, halved while it comes back full. Newest half first, so the feed fills from the top.
   const windows = async (url, lo, hi, depth, pages) => {
-    if (pages.n >= maxPages) { onCapped(); return }
+    if (pages.n >= maxPages) { onCapped(url); return }
     pages.n++
     const r = await ask(url, { since: lo, until: hi, limit: pageSize })
     for (const id of r.ids) have.add(id)
     if (r.failed) { onFailed(url); return }
-    if (r.n < pageSize || hi - lo < 2 || depth >= WINDOW_DEPTH) { if (r.n >= pageSize && depth >= WINDOW_DEPTH) onCapped(); return }
+    if (r.n < pageSize || hi - lo < 2 || depth >= WINDOW_DEPTH) { if (r.n >= pageSize && depth >= WINDOW_DEPTH) onCapped(url); return }
     const mid = Math.floor((lo + hi) / 2)
     await windows(url, mid + 1, hi, depth + 1, pages)
     await windows(url, lo, mid, depth + 1, pages)

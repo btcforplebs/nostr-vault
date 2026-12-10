@@ -187,6 +187,7 @@ export async function syncFeed(vault, follows, relays, { onProgress = () => {}, 
   relays = await reachableRead(relays, reach)
   const top = (await readFeed(vault, follows, { limit: 1 }))[0]
   const started = now()
+  let newestSeen = null // the newest note any relay sent this sync (bounds the points, below)
   const sinceOf = url => relaySince(marks.get(url), { top: top?.created_at ?? null, now: started })
   let stored = 0, done = 0
   const sent = new Set(), ask = oneAsk() // every relay's read is one ask for the quick cap (pool.js QUICK_CONNECT_MS)
@@ -205,7 +206,9 @@ export async function syncFeed(vault, follows, relays, { onProgress = () => {}, 
     done = Math.min(done + FEED_AUTHORS_PER_REQ, follows.length)
     onProgress({ done, of: follows.length, stored })
   }
-  const onCapped = () => { tally.capped++ }
+  // A relay cut at FEED_MAX_PAGES wasn't read to its point: like a failed one, its point stays (Tron, #3467).
+  const capped = new Set()
+  const onCapped = url => { tally.capped++; if (url) capped.add(url) }
   // One page of `filter` from `url` (from that relay's own start), stored as it lands. A page that fails (closed,
   // "slow down", no EOSE, no connection) is asked once more after FEED_RETRY_MS; failing again, it is `failed` and the
   // relay's point stays where it was. What came before a failure is still stored. A relay that already failed this sync
@@ -228,6 +231,7 @@ export async function syncFeed(vault, follows, relays, { onProgress = () => {}, 
     const want = new Set(filter.authors)
     const wanted = page.filter(e => want.has(e?.pubkey) && FEED_KINDS.includes(e.kind))
     const evs = wanted.filter(e => !sent.has(e.id) && sent.add(e.id))
+    for (const e of wanted) if (e.created_at <= started + 600) newestSeen = Math.max(newestSeen ?? 0, e.created_at) // not a note dated ahead
     // A store Haven doesn't answer is counted, not thrown: one timeout no longer fails the whole sync (Tidy 6).
     const k = await storeAll(vault.feed, evs, { tally })
     if (k) onProgress({ done, of: follows.length, stored: (stored += k) })
@@ -269,7 +273,9 @@ export async function syncFeed(vault, follows, relays, { onProgress = () => {}, 
   await extra
   // Every relay that answered every page moves its point to when this sync began; one that failed keeps its old one.
   const answered = [...asked].filter(url => !failed.has(url))
-  marks.set(answered, started)
+  // Never past the newest note any relay sent (or Haven held): a browser clock running fast would otherwise put the
+  // points in the future, and every later sync would start after notes it never asked for (Tron, #3467).
+  marks.set(answered.filter(url => !capped.has(url)), Math.min(started, newestSeen ?? top?.created_at ?? started))
   for (const url of answered) noteRelayOk(url)
   const bad = errors.find(r => r.status === "rejected")
   if (bad) throw bad.reason
