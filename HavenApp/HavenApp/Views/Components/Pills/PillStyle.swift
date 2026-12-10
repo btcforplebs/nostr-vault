@@ -42,19 +42,26 @@ enum PillStyle {
     static let gap: CGFloat = 6
     /// The lane never runs closer than this to the screen's sides.
     static let sideMargin: CGFloat = 16
+    /// Corner of a pill whose text wraps: half a one-line regular pill's
+    /// height, so a one-line one looks the same as a capsule.
+    static let wrappedRadius: CGFloat = 18
 }
 
 extension View {
     /// The lane's capsule: solid `tone`, white text, the shared shadow and
     /// padding for `size`. Pass `vertical` to override the padding when a
-    /// 44 pt button inside sets the height.
-    func pillCapsule(_ tone: PillTone, size: PillSize = .regular, vertical: CGFloat? = nil) -> some View {
+    /// 44 pt button inside sets the height. `wraps`: the text may run to
+    /// several lines (a long error), so the ends round like a one-line
+    /// capsule instead of turning into half-circles.
+    func pillCapsule(_ tone: PillTone, size: PillSize = .regular, vertical: CGFloat? = nil,
+                     wraps: Bool = false) -> some View {
         font(size.font)
             .foregroundColor(.white)
             .padding(.vertical, vertical ?? size.vertical)
             .padding(.horizontal, size.horizontal)
             .background(
-                Capsule()
+                (wraps ? AnyShape(RoundedRectangle(cornerRadius: PillStyle.wrappedRadius, style: .continuous))
+                       : AnyShape(Capsule()))
                     .fill(tone.color)
                     .shadow(color: Color.shade.opacity(0.4), radius: 8, x: 0, y: 4)
             )
