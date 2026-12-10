@@ -42,7 +42,7 @@ export function nip29Relays({ log, down = new Set(), relaySk }) {
       }
       if (type === "CLOSE") { this.subs.delete(a); log.push(["CLOSE", this.url, a]); return }
       if (type === "REQ") {
-        log.push(["REQ", this.url, a])
+        log.push(["REQ", this.url, a, rest])
         const id = rest[0]?.["#h"]?.[0] ?? rest[0]?.["#d"]?.[0]
         if (id && this.needsAuth(id)) return this.reply(["CLOSED", a, "auth-required: this group is private"])
         // relay29: a private group's content REQ is closed until AUTH, but its metadata REQ is answered without the

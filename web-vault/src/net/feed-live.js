@@ -9,18 +9,30 @@ import { FEED_KINDS, FEED_AUTHORS_PER_REQ, storeAll } from "./sync.js"
 
 export const LIVE_BATCH_MS = 1500
 export const LIVE_RETRY_MS = 30_000
+/** Filters carried by one REQ (runtime weight round 3: Following held one REQ per 100 follows on every relay, 12 of the
+ *  68 REQs open at the end of a 10-minute visit; 10 filters is 1,000 follows, well under relays' filter caps). */
+export const LIVE_FILTERS_PER_REQ = 10
+// A close that is the connection going (or us), not the relay refusing what was asked.
+const GONE = /relay connection|connection (failed|closed|timed out|skipped)|relay skipped|slow to connect|websocket|closed by (caller|us)|closed automatically|timed? ?out|abort|^$/i
+const refused = reasons => (Array.isArray(reasons) ? reasons : [reasons]).some(r => !GONE.test(String(r?.reason ?? r ?? "")))
 const AUTHORS_PER_REQ = FEED_AUTHORS_PER_REQ // 100: big REQs are the ones relays cut or refuse
 
 /**
- * Keeps `filters` open on `relays` (one REQ each), each from `since`. Each event `keep` accepts, once, joins a batch;
+ * Keeps `filters` open on `relays`, each from `since`: one REQ per relay for up to LIVE_FILTERS_PER_REQ of them (a relay
+ * that refuses one with several filters gets one REQ per filter from then on). Each event `keep` accepts, once, joins a batch;
  * `save(evs)` (optional) stores a batch and says how many were new; `onNotes(evs)` gets each batch with something new;
  * a batch `save` threw on comes as `onNotes(evs, { unsaved: true })`.
  * `onReopen()`: every REQ dropped and has been opened again from about now, so whatever came in between needs fetching.
  * -> close()
  */
 export function watchLive({ filters, relays, keep = () => true, save = null, onNotes, onReopen = () => {}, since = Math.floor(Date.now() / 1000),
-  subscribe = (urls, filter, params) => pool.subscribeMany(urls, filter, params), batchMs = LIVE_BATCH_MS, retryMs = LIVE_RETRY_MS,
+  subscribe = null, subscribeAll = null, batchMs = LIVE_BATCH_MS, retryMs = LIVE_RETRY_MS,
   setTimer = setTimeout, clearTimer = clearTimeout }) {
+  // `subscribe(urls, filter, params)`: one filter per REQ; `subscribeAll(urls, filters, params)`: several in one REQ per
+  // relay. A caller (a test) that passes only `subscribe` gets one REQ per filter, as before.
+  const one = subscribe ?? ((urls, filter, params) => pool.subscribeMany(urls, filter, params))
+  const many = subscribeAll ?? (subscribe ? null : (urls, fs, params) => pool.subscribeMap(urls.flatMap(url => fs.map(filter => ({ url, filter }))), params))
+  let split = !many
   const seen = new Set()
   let batch = [], flushAt = null, retry = null, subs = [], stopped = false
   const flush = async () => {
@@ -47,15 +59,19 @@ export function watchLive({ filters, relays, keep = () => true, save = null, onN
   }
   const open = from => {
     let closed = 0
-    subs = filters.map(f => subscribe(relays, { ...f, since: from }, {
+    const reqs = []
+    for (let i = 0; i < filters.length; i += split ? 1 : LIVE_FILTERS_PER_REQ) reqs.push(filters.slice(i, i + (split ? 1 : LIVE_FILTERS_PER_REQ)).map(f => ({ ...f, since: from })))
+    subs = reqs.map(fs => (fs.length === 1 ? one(relays, fs[0], params(fs)) : many(relays, fs, params(fs))))
+    function params(fs) { return {
       onevent: take,
       // Every relay closed this one. Once all have closed, open again later and let the caller catch up.
-      onclose: () => {
-        if (stopped || ++closed < filters.length || retry) return
+      onclose: reasons => {
+        if (fs.length > 1 && refused(reasons)) split = true
+        if (stopped || ++closed < reqs.length || retry) return
         retry = setTimer(() => { retry = null; if (stopped) return; open(Math.floor(Date.now() / 1000) - 60); onReopen() }, retryMs)
         retry?.unref?.()
       },
-    }))
+    } }
   }
   if (filters.length) open(since)
   return () => {

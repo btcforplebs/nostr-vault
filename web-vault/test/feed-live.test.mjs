@@ -2,7 +2,7 @@
 // every relay has closed it. A fake subscribe and fake timers: no relay is opened, nothing is published.
 import test from "node:test"
 import assert from "node:assert/strict"
-import { watchFollowing } from "../src/net/feed-live.js"
+import { LIVE_FILTERS_PER_REQ, watchFollowing } from "../src/net/feed-live.js"
 
 const hex = n => n.toString(16).padStart(64, "0")
 const follows = Array.from({ length: 150 }, (_, i) => hex(i + 1))
@@ -110,4 +110,25 @@ test("an onNotes that throws doesn't stop the next batch", async () => {
   r.subs[0].params.onevent({ id: "2", pubkey: follows[0], kind: 1, created_at: 6 })
   await r.run()
   assert.deepEqual(got, ["1", "2"])
+})
+
+test("with subscribeAll: one REQ per relay carries up to LIVE_FILTERS_PER_REQ filters; a refusal splits them from then on", async () => {
+  const r = rig(), all = []
+  const subscribeAll = (urls, filters, params) => { const s = { urls, filters, params, closed: false, close() { s.closed = true } }; all.push(s); return s }
+  const many = Array.from({ length: 1150 }, (_, i) => hex(i + 1))
+  const close = watchFollowing({ vault: r.vault, follows: many, relays: ["wss://a"], since: 1000, onNotes() {}, subscribe: r.subscribe, subscribeAll, setTimer: r.setTimer, clearTimer: r.clearTimer })
+  assert.deepEqual(all.map(s => s.filters.length), [LIVE_FILTERS_PER_REQ, 2], "1,150 follows in two REQs")
+  assert.equal(r.subs.length, 0)
+  assert.ok(all[0].filters.every(f => f.since === 1000 && f.authors.length === 100))
+  const gone = [{ url: "wss://a", reason: "relay connection closed" }]
+  // Only the connection going: still folded when it opens again.
+  all.forEach(s => s.params.onclose(gone))
+  await r.run()
+  assert.deepEqual(all.slice(2).map(s => s.filters.length), [LIVE_FILTERS_PER_REQ, 2], "opened again folded")
+  // The relay refuses a folded REQ: from then on one REQ per filter.
+  all[2].params.onclose([{ url: "wss://a", reason: "error: too many filters" }]); all[3].params.onclose(gone)
+  await r.run()
+  assert.equal(all.length, 4, "no folded REQ again")
+  assert.equal(r.subs.length, 12, "12 single-filter REQs")
+  close()
 })
