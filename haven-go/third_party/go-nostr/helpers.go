@@ -5,11 +5,8 @@ import (
 	"strings"
 	"sync"
 
-	jsoniter "github.com/json-iterator/go"
 	"golang.org/x/exp/constraints"
 )
-
-var json = jsoniter.ConfigFastest
 
 // HAVEN PATCH: namedLock used to hash names into 50 shared mutexes, and
 // EnsureRelay holds its lock across the whole dial (up to 15 s). A relay
