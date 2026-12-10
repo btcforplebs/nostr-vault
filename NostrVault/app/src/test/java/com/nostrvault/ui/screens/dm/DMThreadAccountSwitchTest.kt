@@ -45,6 +45,7 @@ class DMThreadAccountSwitchTest {
             savedStateHandle = SavedStateHandle(mapOf("pubkey" to them)),
             context = mockk(relaxed = true),
             vaultMedia = mockk(relaxed = true),
+            nip04Banner = com.nostrvault.data.local.Nip04BannerStore(mockk<android.content.SharedPreferences>(relaxed = true)),
             dmService = dmService,
             nostrService = nostrService,
             configStore = configStore,
@@ -87,6 +88,7 @@ class DMThreadAccountSwitchTest {
             savedStateHandle = SavedStateHandle(mapOf("pubkey" to them)),
             context = mockk(relaxed = true),
             vaultMedia = mockk(relaxed = true),
+            nip04Banner = com.nostrvault.data.local.Nip04BannerStore(mockk<android.content.SharedPreferences>(relaxed = true)),
             dmService = dmService,
             nostrService = mockk<NostrService>(relaxed = true).also {
                 every { it.profiles } returns MutableStateFlow(emptyMap())

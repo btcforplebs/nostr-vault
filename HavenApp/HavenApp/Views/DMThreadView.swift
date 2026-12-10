@@ -28,6 +28,8 @@ struct DMThreadView: View {
     /// scroll frame, and that must not re-render the whole list.
     @State private var followTracker = FollowTracker()
     @State private var useNIP04: Bool = false
+    /// The NIP-04 banner's ✕, tapped once on this device: hidden in every chat (NIP04Banner).
+    @AppStorage(NIP04Banner.storageKey) private var nip04BannerDismissed = false
     /// The message the next one answers (DMReply): long-press Reply or a swipe left.
     @State private var replyingTo: DMMessage?
     /// The account this chat was opened as. A switch closes the chat and
@@ -109,13 +111,23 @@ struct DMThreadView: View {
         NavigationStack {
             VStack(spacing: 0) {
                 // NIP-04 warning banner
-                if hasNIP04Messages {
+                if NIP04Banner.shows(hasNIP04Messages: hasNIP04Messages, dismissed: nip04BannerDismissed) {
                     HStack(spacing: 8) {
                         Image(systemName: "exclamationmark.shield")
                             .font(.appSystem(size: 11, weight: .semibold))
                         Text("Some messages use NIP-04 (legacy encryption). New messages default to NIP-17.")
                             .font(.appSystem(size: 11, weight: .medium))
                         Spacer()
+                        Button {
+                            withAnimation(Motion.toggle) { nip04BannerDismissed = true }
+                        } label: {
+                            Image(systemName: "xmark")
+                                .font(.appSystem(size: 10, weight: .semibold))
+                                .frame(width: 24, height: 24)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Dismiss")
                     }
                     .foregroundColor(.orange.opacity(0.9))
                     .padding(.horizontal, 14)
