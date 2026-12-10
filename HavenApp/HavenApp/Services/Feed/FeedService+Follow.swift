@@ -146,6 +146,15 @@ extension FeedService {
                 }
                 attempt += 1
                 guard owner == ConfigService.shared.activeAccountHexPubkey else { fail(.accountSwitched, nil); return }
+                // No own write relays known here: look the relay list up
+                // first. Only a list confirmed missing (or with no write
+                // relays) is "no relay list"; no answer waits like any other
+                // relay that didn't answer (Logen 2026-12-10, beaaaac2).
+                if NostrService.ownListRelays(for: owner).isEmpty {
+                    let refreshed = await NostrService.shared.refreshOwnRelayList(for: owner)
+                    guard owner == ConfigService.shared.activeAccountHexPubkey else { fail(.accountSwitched, nil); return }
+                    if refreshed == .unknown { continue }
+                }
                 let config = ConfigService.shared.config
                 let lookup = await NostrService.shared.lookupNewestReplaceable(
                     kind: 3, for: owner, alsoAsk: ListMerge.editLookupAsk(readRelays: config.readRelays), skipAhead: true)

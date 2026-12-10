@@ -12,7 +12,8 @@ enum FollowPublishFailure: Equatable {
     case noBefore
     /// The active account changed while the list was being made.
     case accountSwitched
-    /// The account has no kind 10002 of its own (ListMerge.EditBase.noRelayList).
+    /// The account has no kind 10002 of its own, checked on the relays just
+    /// now (ListMerge.EditBase.noRelayList, OwnRelayListRefresh.none).
     case noRelayList
     /// Not enough relays answered the fresh lookup (ListMerge.EditBase.unknown).
     /// `ownAnswered` of the account's `own` write relays answered.
@@ -42,7 +43,9 @@ enum FollowPublishFailure: Equatable {
         case .readOnly:
             return "This account is read-only. Add its key to \(verb)."
         case .noRelayList:
-            return "Couldn't \(verb). " + ListMerge.noRelayListMessage
+            // Only after a fresh lookup found no list (OwnRelayListRefresh):
+            // the account really has no relays of its own.
+            return lead + "your account has no relay list yet, so your follow list has nowhere to go. Nothing changed. Add a relay in Settings › Relays, then try again."
         case .relaysDidNotAnswer(let ownAnswered, let own) where ownAnswered < own:
             return lead + "only \(ownAnswered) of your \(own) relays answered, so your newest follow list can't be checked. Nothing changed. Remove dead relays in Settings › Relays, then try again."
         case .oneRelayList:

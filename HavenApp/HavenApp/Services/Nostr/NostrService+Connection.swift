@@ -13,7 +13,13 @@ extension NostrService {
     }
 
     func fetchRelayList(for pubkey: String) {
-        guard (relayLists[pubkey] == nil || dmRelayLists[pubkey] == nil) && !relaysInFlight.contains(pubkey) else { return }
+        // One of this device's accounts also needs its write relays, or its
+        // follows are refused (OwnRelayListRefresh.needsFetch).
+        let needed = OwnRelayListRefresh.needsFetch(
+            hasInbox: relayLists[pubkey] != nil, hasDM: dmRelayLists[pubkey] != nil,
+            hasOutbox: outboxRelays[pubkey] != nil,
+            ownAccount: ConfigService.shared.allAccountHexes.contains(pubkey.lowercased()))
+        guard needed && !relaysInFlight.contains(pubkey) else { return }
         relaysInFlight.insert(pubkey)
 
         // Looking things up is reading: the Read relays, and the profile

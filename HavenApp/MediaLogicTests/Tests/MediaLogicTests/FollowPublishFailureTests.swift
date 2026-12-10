@@ -40,6 +40,15 @@ final class FollowPublishFailureTests: XCTestCase {
         XCTAssertEqual(FollowPublishFailure.readOnly.message(follow: true),
                        ContactManager.publishFailedMessage(follow: true, readOnly: true))
         XCTAssertEqual(FollowPublishFailure.noRelayList.message(follow: false),
-                       "Couldn't unfollow. " + ListMerge.noRelayListMessage)
+                       "Couldn't unfollow: your account has no relay list yet, so your follow list has nowhere to go. Nothing changed. Add a relay in Settings › Relays, then try again.")
+    }
+
+    /// Only said after a lookup found no list, so it no longer says the
+    /// relays may be unreachable or asks to "fix" them (Logen 2026-12-10).
+    func testNoRelayListSaysThereIsNone() {
+        let text = FollowPublishFailure.noRelayList.message(follow: true)
+        XCTAssertTrue(text.hasPrefix("Couldn't follow: your account has no relay list yet"))
+        XCTAssertFalse(text.contains("unreachable"))
+        XCTAssertFalse(text.lowercased().contains("fix your relays"))
     }
 }
