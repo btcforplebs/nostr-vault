@@ -5,7 +5,8 @@ import { useEffect, useRef, useState } from "preact/hooks"
 import { npubEncode } from "nostr-tools/nip19"
 import { Dialog, BlockDialog, UnblockDialog, ReportDialog, DeleteDialog } from "../components/Moderation.jsx"
 import { BookmarkMenuItem } from "../components/BookmarkMenuItem.jsx"
-import { AmountPicker, useWallet, zapWithFeedback } from "../components/ZapButton.jsx"
+import { AmountPicker, useWallet, useZapButtonOn, zapWithFeedback } from "../components/ZapButton.jsx"
+import { canZap } from "../net/post-buttons.js"
 import { useProfile } from "../components/useProfile.js"
 import { zapDefault } from "../net/wallet.js"
 import { useBlocks } from "../components/useBlocks.js"
@@ -28,10 +29,11 @@ const nameOf = (p, pk) => p?.display_name || p?.name || npubEncode(pk).slice(0, 
  *  author's lightning address is known) and the sheet closes; only a hold opens the picker. */
 export function ZapSheet({ ctx, note, onClose, quick = false }) {
   const wallet = useWallet()
+  const on = useZapButtonOn()
   const p = useAuthor(ctx, note.pubkey)
   const name = nameOf(p, note.pubkey)
   const fired = useRef(false)
-  const ready = wallet.status === "ready" && !ctx.signer?.readOnly && !!p && !!(p.lud16 || p.lud06)
+  const ready = canZap({ wallet, readOnly: ctx.signer?.readOnly, on }) && !!p && !!(p.lud16 || p.lud06)
   useEffect(() => {
     if (!quick || fired.current || !ready) return
     fired.current = true
@@ -39,13 +41,14 @@ export function ZapSheet({ ctx, note, onClose, quick = false }) {
     zapWithFeedback(ctx, { recipient: note.pubkey, note, sats: zapDefault(wallet.defaultSats), name }).catch(() => {})
   }, [quick, ready])
   const why = ctx.signer?.readOnly ? "This sign-in can't sign a zap request."
-    : wallet.status !== "ready" ? "Connect a wallet in Settings › Wallet to zap."
+    : wallet.status !== "ready" ? "Connect a wallet in Wallet & Zaps to zap."
+    : !on ? "Zap buttons are off. Turn them on in Wallet & Zaps."
     : p && !p.lud16 && !p.lud06 ? `${name} has no lightning address, so they can't receive zaps.` : ""
   if (why) return (
     <Dialog label={`Zap ${name}`} onClose={onClose}>
       <h3>Zap {name}</h3>
       <p class="muted">{why}</p>
-      <div class="mod-row">{wallet.status !== "ready" && !ctx.signer?.readOnly && <a class="button" href="#/wallet" onClick={onClose}>Wallet</a>}<button type="button" onClick={onClose}>Close</button></div>
+      <div class="mod-row">{(wallet.status !== "ready" || !on) && !ctx.signer?.readOnly && <a class="button" href="#/wallet" onClick={onClose}>Wallet & Zaps</a>}<button type="button" onClick={onClose}>Close</button></div>
     </Dialog>
   )
   if (quick) return ( // the lightning address is still on its way; the zap goes once it lands

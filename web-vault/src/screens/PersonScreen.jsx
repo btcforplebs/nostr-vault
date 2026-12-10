@@ -7,7 +7,8 @@ import { webKeysOf } from "../net/followers.js"
 import { OutsideWeb, profileOutside, profileVeil } from "../components/outside-web.js"
 import { OutsideWebBanner } from "../components/OutsideWebBanner.jsx"
 import { ProfileTabs, useNoteStream } from "./ProfileTabs.jsx"
-import { ZapButton, useWallet } from "../components/ZapButton.jsx"
+import { ZapButton, useWallet, useZapButtonOn } from "../components/ZapButton.jsx"
+import { canZap } from "../net/post-buttons.js"
 import { MoreMenu, UnblockDialog } from "../components/Moderation.jsx"
 import { ShareProfileButton } from "../components/ShareProfile.jsx"
 import { useBlocks } from "../components/useBlocks.js"
@@ -57,6 +58,7 @@ export function PersonScreen({ ctx, pubkey }) {
   const veil = profileVeil({ blocked: isBlocked, inside: web.inside(pubkey), ready: !!web.gate.ready, shown: shownFor === pubkey })
   const p = useProfile(pubkey)
   const wallet = useWallet()
+  const zapOn = useZapButtonOn()
   const name = p?.display_name || p?.name || npubEncode(pubkey).slice(0, 12) + "…"
   const hints = uniq([...account.relays.read, ...DEFAULT_RELAYS])
   // Their relay list and follow list, asked for once; the notes, Tagged and Articles all wait on it.
@@ -180,8 +182,8 @@ export function PersonScreen({ ctx, pubkey }) {
             <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" aria-hidden="true"><path d={MESSAGE} /></svg>
             Message
           </a>
-          {/* Only with a wallet to pay from and an address to pay to (PersonProfileView.actionButtons). */}
-          {wallet.status === "ready" && !ctx.signer?.readOnly && !!(p?.lud16 || p?.lud06) && <ZapButton pubkey={pubkey} />}
+          {/* Only when you can zap (a wallet, zap buttons on, a sign-in that signs) and they have an address to pay to. */}
+          {canZap({ wallet, readOnly: ctx.signer?.readOnly, on: zapOn }) && !!(p?.lud16 || p?.lud06) && <ZapButton pubkey={pubkey} />}
           <WotButton pubkey={pubkey} hint="Shows how you're connected to them" />
           <ShareProfileButton pubkey={pubkey} />
           <MoreMenu pubkey={pubkey} className="more-btn" />

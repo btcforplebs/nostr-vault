@@ -1,12 +1,16 @@
-// The wallet, as on the iPhone (WalletSettingsView): paste a Nostr Wallet Connect link, see the balance, set the
-// amount a tap on a zap button sends. The link is a key to the wallet's money: once saved it is never shown again,
+// Wallet & Zaps: the one place for the wallet and zaps (plan W-W1, RESEARCH/NV_WALLET_ZAP_SETUP_PLAN_2026_12_10.md §2).
+// The Profile bolt, the desktop sidebar and Settings › "Wallet & Zaps" all open this page. Blocks in Logen's order:
+// the wallet (Nostr Wallet Connect; the web has no built-in Cashu wallet), then Zaps: the zap-buttons switch, the
+// default amount and which wallet pays. The link is a key to the wallet's money: once saved it is never shown again,
 // only which relay it uses and the key the wallet knows this app by (net/wallet.js says how it is kept).
 import { useEffect, useState } from "preact/hooks"
 import { useAutoLook } from "../components/auto-look.js"
 import { npubEncode } from "nostr-tools/nip19"
 import { useWallet } from "../components/ZapButton.jsx"
-import { appKeyOf, connectWallet, disconnectWallet, getBalance, onPaid, setDefaultZap } from "../net/wallet.js"
+import { WalletError, appKeyOf, connectWallet, disconnectWallet, getBalance, onPaid, parseWalletUri, setDefaultZap, zapDefault } from "../net/wallet.js"
 import { MAX_ZAP_SATS } from "../net/zaps.js"
+import { autoOnZapButtons } from "../net/post-buttons.js"
+import { PostButtonsSwitch } from "../components/PostButtonsSwitch.jsx"
 import { actionContext } from "../net/actions.js"
 import { WalletReceive } from "./WalletReceive.jsx"
 import { WalletHistory } from "./WalletHistory.jsx"
@@ -17,8 +21,21 @@ import { Spinner, Waiting } from "../components/Loading.jsx"
 // Vite only: the node tests load this file without a CSS loader, and there import.meta.env is undefined.
 if (import.meta.env) import("../styles/wallet.css")
 
+/** Before a link is kept, ask the wallet for its balance (plan §2b): a typo'd or revoked link fails here, not on the
+ *  first zap. A wallet that answers with an error (one that doesn't share its balance, say) still proves the link
+ *  works. `balanceOf`: a fake in tests. Throws a message that never repeats the link. */
+export async function testWalletUri(uri, balanceOf = getBalance) {
+  const conn = parseWalletUri(uri)
+  try { await balanceOf(conn) } catch (e) {
+    if (e instanceof WalletError) return
+    throw new Error(`Couldn't reach that wallet: ${String(e?.message ?? e)} Check the link and try again.`)
+  }
+}
+
 export function WalletScreen() {
   const wallet = useWallet()
+  // The first wallet turns zap buttons on, once (plan §2b); after that the switch below is the user's.
+  useEffect(() => { if (wallet.status === "ready") autoOnZapButtons() }, [wallet.status])
   return (
     <main class="screen wallet">
       <header class="screen-head"><h2>Wallet</h2></header>
@@ -28,7 +45,7 @@ export function WalletScreen() {
         : wallet.status === "ready" ? <><Connected wallet={wallet} /><WalletReceive wallet={wallet} pubkey={actionContext()?.session.pubkey} /><WalletSend wallet={wallet} /><WalletHistory wallet={wallet} /><Linked wallet={wallet} /></> : <Connect />}
       {/* The wallet saved on the user's Nostr account (WalletBackup.jsx): save this one there, or use the one saved. */}
       {wallet.status !== "loading" && <WalletBackup wallet={wallet} />}
-      {wallet.status !== "loading" && <DefaultZap sats={wallet.defaultSats} />}
+      {wallet.status !== "loading" && <ZapsCard wallet={wallet} />}
     </main>
   )
 }
@@ -42,7 +59,7 @@ function Connect() {
   const save = async e => {
     e.preventDefault()
     setBusy(true); setErr("")
-    try { await connectWallet(uri); setUri("") } catch (x) { setErr(String(x?.message ?? x)) } finally { setBusy(false) }
+    try { await testWalletUri(uri); await connectWallet(uri); setUri("") } catch (x) { setErr(String(x?.message ?? x)) } finally { setBusy(false) }
   }
   if (!open) return (
     <section class="card wallet-card wallet-empty">
@@ -60,7 +77,7 @@ function Connect() {
       <input class="wallet-uri" type="password" autofocus autocomplete="off" autocapitalize="off" spellcheck={false}
         placeholder="nostr+walletconnect://…" value={uri} onInput={e => setUri(e.currentTarget.value)} aria-label="Wallet connection link" />
       {err && <p class="error" role="alert">{err}</p>}
-      <button class="primary" disabled={busy || !uri.trim()} aria-busy={busy || undefined}>{busy ? "Connecting…" : "Connect wallet"}</button>
+      <button class="primary" disabled={busy || !uri.trim()} aria-busy={busy || undefined}>{busy ? "Checking the wallet…" : "Connect wallet"}</button>
       <p class="muted small">The link stays in this browser and is deleted when you sign out. Its encryption only keeps it out of plain sight on this device: script on this page, or anyone who copies this browser's profile, can still read it. Anyone with the link can spend from the wallet, so give this app a connection with a spending limit.</p>
     </form>
   )
@@ -112,23 +129,52 @@ function Linked({ wallet }) {
   )
 }
 
-function DefaultZap({ sats }) {
+/** The amounts one tap can be set to (plan §2b): the picker's first four, then any amount typed in. */
+export const DEFAULT_ZAP_CHOICES = [21, 100, 500, 1_000]
+
+/**
+ * Zaps (plan §2b block 3): "Zap buttons on posts", the default amount, and which wallet pays. With no wallet it stays
+ * on the page greyed out, with "Connect a wallet to zap", so people learn where zaps live.
+ */
+export function ZapsCard({ wallet }) {
+  const none = wallet.status !== "ready"
+  const host = none ? "" : (() => { try { return new URL(wallet.conn.relay).host } catch { return wallet.conn.relay } })()
+  return (
+    <section class="card wallet-card wallet-zaps" aria-labelledby="wallet-zaps-head" aria-disabled={none || undefined}
+      style={none ? { opacity: 0.6 } : undefined}>
+      <h3 id="wallet-zaps-head">Zaps</h3>
+      {none && <p class="small">Connect a wallet to zap.</p>}
+      <PostButtonsSwitch disabled={none} />
+      <p id="zap-buttons-note" class="muted small">Shows ⚡ on posts, articles, audio and profiles. Zaps go straight from your wallet to the person.</p>
+      <DefaultZap sats={wallet.defaultSats} disabled={none} />
+      <div class="wallet-row"><span>Pays from</span><span class="muted">{none ? "No wallet yet" : `Your wallet (${host})`}</span></div>
+    </section>
+  )
+}
+
+function DefaultZap({ sats, disabled }) {
   const [value, setValue] = useState(String(sats))
   const [err, setErr] = useState("")
   useEffect(() => setValue(String(sats)), [sats])
-  const save = async () => {
+  const save = async v => {
     setErr("")
-    try { await setDefaultZap(value) } catch (e) { setErr(String(e?.message ?? e)); setValue(String(sats)) }
+    try { await setDefaultZap(v) } catch (e) { setErr(String(e?.message ?? e)); setValue(String(sats)) }
   }
+  const current = zapDefault(sats)
   return (
-    <section class="card wallet-card">
-      <h3>Zaps</h3>
-      <label class="wallet-row"><span>Default zap</span>
-        <input class="wallet-sats" type="number" inputmode="numeric" min="1" max={MAX_ZAP_SATS} value={value}
-          onInput={e => setValue(e.currentTarget.value)} onBlur={save} onKeyDown={e => e.key === "Enter" && e.currentTarget.blur()} />
+    <div class="wallet-default-zap" role="group" aria-labelledby="default-zap-label" style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+      <span id="default-zap-label">Default amount</span>
+      <div class="zap-presets">
+        {DEFAULT_ZAP_CHOICES.map(n => <button type="button" class={current === n ? "on" : ""} aria-pressed={current === n}
+          disabled={disabled} onClick={() => save(n)}>{n.toLocaleString()}</button>)}
+      </div>
+      <label class="wallet-row"><span>Custom</span>
+        <input class="wallet-sats" type="number" inputmode="numeric" min="1" max={MAX_ZAP_SATS} value={value} disabled={disabled}
+          aria-label="Default zap in sats" onInput={e => setValue(e.currentTarget.value)} onBlur={() => save(value)}
+          onKeyDown={e => e.key === "Enter" && e.currentTarget.blur()} />
         <span class="muted">sats</span></label>
       {err && <p class="error" role="alert">{err}</p>}
       <p class="muted small">A tap on ⚡ sends this much. Hold it to choose another amount.</p>
-    </section>
+    </div>
   )
 }

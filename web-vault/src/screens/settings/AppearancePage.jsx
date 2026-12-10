@@ -1,11 +1,11 @@
 // Settings › Appearance (iPhone AppearanceSettingsView): Mode (dark, light or auto), Accent colour, Feed Text, Tab Bar,
-// Translation, Posts (Carded or Uncarded, and the logo), Post buttons and Reactions, with the phone's headers and footers.
+// Translation, Posts (Carded or Uncarded, and the logo) and Reactions, with the phone's headers and footers.
 // Then Profiles: Follower Counts from Vertex (Logen 2026-12-02, moved here from Privacy with the same words; net/vertex.js,
 // this device only, off by default), which asks Vertex only with a key kept in this browser.
+// Post buttons (the zap switch) moved to the Wallet screen's Zaps card (plan W-W1).
 // Text size is the browser's own zoom on the web; the iPhone's New Posts Pill and Zaps Only aren't settings here.
 import { LineLimitSteppers } from "../../components/LineLimitSteppers.jsx"
 import { NostrVaultLogoSwitch } from "../../components/NostrVaultLogoSwitch.jsx"
-import { PostButtonsSwitch } from "../../components/PostButtonsSwitch.jsx"
 import { DefaultReactionRow } from "../../components/DefaultReactionRow.jsx"
 import { CollapseMenuSwitch } from "../../components/CollapseMenuSwitch.jsx"
 import { AppearanceModePicker } from "../../components/AppearanceModePicker.jsx"
@@ -39,7 +39,6 @@ export function AppearancePage({ ctx }) {
       <Section label="Tab Bar" note="On a phone-size window."><CollapseMenuSwitch /></Section>
       <Section label="Translation"><TranslationSettings /></Section>
       <Section label="Posts"><PostStylePicker /><NostrVaultLogoSwitch /></Section>
-      <Section label="Post buttons"><PostButtonsSwitch /></Section>
       <Section label="Reactions"><DefaultReactionRow /></Section>
       <VertexSection ctx={ctx} />
       <p class="settings-note muted small">Text size follows your browser's zoom (⌘ + and ⌘ − on a Mac, Ctrl + and Ctrl − elsewhere).</p>

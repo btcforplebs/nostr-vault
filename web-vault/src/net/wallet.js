@@ -17,8 +17,11 @@ const HEX64 = /^[0-9a-f]{64}$/
 const SCHEME = "nostr+walletconnect:"
 /** The iPhone's NWC timeout (NWCService.call). */
 export const WALLET_TIMEOUT_MS = 15_000
-/** The iPhone's default zap (HavenConfig.defaultZapAmount, 1,000 msat). */
-export const DEFAULT_ZAP_SATS = 1
+/** A new user's default zap: 21 sats on every platform (plan W-W1, §4 Q5). */
+export const DEFAULT_ZAP_SATS = 21
+/** The default before that (the iPhone's 1,000 msat). Anyone who already has a wallet record and never set an amount
+ *  keeps it, so a tap doesn't silently start sending 21 times as much. */
+export const OLD_DEFAULT_ZAP_SATS = 1
 
 const loopback = host => host === "localhost" || host === "[::1]" || /^127\./.test(host)
 
@@ -164,9 +167,9 @@ export async function openUri(sealed, subtle = crypto.subtle) {
 
 /** A saved default as a tap may send it: whole sats, never under 1 (an old or hand-edited record of 0, a fraction or
  *  junk would send a 0-sat zap the wallet refuses) and never over the 10,000,000 cap. */
-export function zapDefault(v) {
+export function zapDefault(v, fallback = DEFAULT_ZAP_SATS) {
   const n = Math.floor(Number(v))
-  return Number.isFinite(n) && n >= 1 ? Math.min(n, 10_000_000) : DEFAULT_ZAP_SATS
+  return Number.isFinite(n) && n >= 1 ? Math.min(n, 10_000_000) : fallback
 }
 
 /** The account's wallet store: one record, { sealed?, defaultSats? }. Named so sign-out's store wipe takes it. */
@@ -211,7 +214,8 @@ export function ensureWallet(pubkey) {
 export async function loadWallet(pubkey, s = idbStore(pubkey)) {
   store = s
   const rec = await s.get().catch(() => null)
-  const defaultSats = zapDefault(rec?.defaultSats)
+  // No record yet: a new user, 21. A record without an amount (or a junk one): kept on the old 1 sat.
+  const defaultSats = rec ? zapDefault(rec.defaultSats, OLD_DEFAULT_ZAP_SATS) : DEFAULT_ZAP_SATS
   let conn = null
   if (rec?.sealed) try { conn = parseWalletUri(await openUri(rec.sealed)) } catch {}
   set(conn ? { status: "ready", conn, defaultSats } : { status: "none", defaultSats })
@@ -221,7 +225,8 @@ export async function loadWallet(pubkey, s = idbStore(pubkey)) {
 export async function connectWallet(uri) {
   const conn = parseWalletUri(uri)
   const rec = (await store.get().catch(() => null)) ?? {}
-  await store.put({ ...rec, sealed: await sealUri(uri.trim()) })
+  // The amount shown is written with the first link, so it reads back the same (a record without one reads as 1).
+  await store.put({ defaultSats: current.defaultSats, ...rec, sealed: await sealUri(uri.trim()) })
   set({ ...current, status: "ready", conn })
 }
 
