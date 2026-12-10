@@ -11,6 +11,7 @@ import { decode, npubEncode } from "nostr-tools/nip19"
 import { putProfile } from "../src/net/profiles.js"
 import { DEFAULT_MEDIA_SERVERS, imetaTag, mediaServers, megabytes, refusal, serverList, sha256Hex, uploadAuthTemplate, uploadPhoto } from "../src/net/upload.js"
 import { storeNames } from "../src/haven/vault.js"
+import { EMPTY_DRAFT, addPhotos, movePhoto, photoToken, removePhoto, slotOrder, updatePhoto } from "../src/screens/compose/draft-model.js"
 
 registerHooks({
   load(url, context, next) {
@@ -22,7 +23,7 @@ registerHooks({
   },
 })
 const { mentionAt, mentionedPubkeys, rankPeople, resolveMentions, toNostr, uniqueToken } = await import("../src/components/MentionPicker.jsx")
-const { buildPost, draftKey, draftOf, isMedia, isVideo, keyboardFrame } = await import("../src/screens/ComposeScreen.jsx")
+const { buildPost, draftKey, draftOf, isAudio, isMedia, isVideo, keyboardFrame } = await import("../src/screens/ComposeScreen.jsx")
 
 const me = generateSecretKey(), other = generateSecretKey()
 const pk = sk => getPublicKey(sk)
@@ -264,24 +265,32 @@ test("sign-out deletes the drafts database on browsers without indexedDB.databas
   assert.ok(names.includes(`haven:${pubkey}:drafts`))
 })
 
-test("photos and videos can be attached, nothing else; a tile knows a video by its mime or its file", () => {
+test("photos, videos and audio can be attached, nothing else; a tile knows a video or audio by its mime or its file", () => {
   assert.ok(isMedia({ type: "image/heic" }) && isMedia({ type: "video/mp4" }) && isMedia({ type: "video/quicktime" }))
+  assert.ok(isMedia({ type: "audio/mpeg" }) && isMedia({ type: "audio/mp4" }) && isMedia({ type: "audio/ogg" }))
   assert.ok(!isMedia({ type: "application/pdf" }) && !isMedia({ type: "" }) && !isMedia(null))
   assert.ok(isVideo({ mime: "video/mp4" }) && isVideo({ file: { type: "video/webm" } }))
-  assert.ok(!isVideo({ mime: "image/png" }) && !isVideo({}))
+  assert.ok(!isVideo({ mime: "image/png" }) && !isVideo({}) && !isVideo({ mime: "audio/mpeg" }))
+  assert.ok(isAudio({ mime: "audio/mpeg" }) && isAudio({ file: { type: "audio/wav" } }) && !isAudio({ mime: "video/mp4" }))
 })
 
-test("a draft keeps each attachment's ALT, and a blank one not at all", () => {
-  const d = draftOf("", {}, [{ id: 1, url: "https://m/v.mp4", mime: "video/mp4", alt: "A dog on a beach", status: "done" }, { id: 2, url: "https://m/p.png", alt: "  ", status: "done" }])
-  assert.equal(d.photos[0].alt, "A dog on a beach")
-  assert.ok(!("alt" in d.photos[1]))
+test("the composer writes no ALT: a draft drops it, even one an older draft carried, and keeps post order", () => {
+  const d = draftOf("x\nhttps://m/p.png", {}, [{ id: 1, url: "https://m/v.mp4", mime: "video/mp4", alt: "A dog on a beach", status: "done" }, { id: 2, url: "https://m/p.png", alt: "a", status: "done" }])
+  assert.deepEqual(d.photos.map(p => p.url), ["https://m/p.png", "https://m/v.mp4"])
+  assert.ok(d.photos.every(p => !("alt" in p)))
 })
 
-test("a video goes in the note as a link with its own imeta, ALT included", () => {
+test("a video goes in the note as a link with its own imeta", () => {
   const { content, tags } = buildPost({ text: "look", mentions: {}, target: null, parent: null,
-    photos: [{ url: "https://m/v.mp4", mime: "video/mp4", sha256: "ab", width: 1920, height: 1080, size: 5e6, alt: "Waves\nat dusk" }] })
+    photos: [{ url: "https://m/v.mp4", mime: "video/mp4", sha256: "ab", width: 1920, height: 1080, size: 5e6 }] })
   assert.equal(content, "look\nhttps://m/v.mp4")
-  assert.deepEqual(tags.find(t => t[0] === "imeta"), ["imeta", "url https://m/v.mp4", "m video/mp4", "x ab", "dim 1920x1080", "size 5000000", "alt Waves at dusk"])
+  assert.deepEqual(tags.find(t => t[0] === "imeta"), ["imeta", "url https://m/v.mp4", "m video/mp4", "x ab", "dim 1920x1080", "size 5000000"])
+})
+
+test("an audio file goes in the note as a link with its own imeta", () => {
+  const { content, tags } = buildPost({ text: "", mentions: {}, target: null, parent: null, photos: [{ url: "https://m/s.mp3", mime: "audio/mpeg", sha256: "cd", size: 4e6 }] })
+  assert.equal(content, "https://m/s.mp3")
+  assert.deepEqual(tags.find(t => t[0] === "imeta"), ["imeta", "url https://m/s.mp3", "m audio/mpeg", "x cd", "size 4000000"])
 })
 
 test("a size refusal says so, with the file's size and the server's reason", async () => {
@@ -305,4 +314,118 @@ test("the sheet is pinned to the visible area only while a keyboard is up, not w
   // Zoomed and typing: what's left after cancelling the zoom is the keyboard.
   assert.deepEqual(keyboardFrame({ height: 190, scale: 2, offsetTop: 30 }, 714), { top: 30, height: 190 })
   assert.equal(keyboardFrame(undefined, 714), null)
+})
+
+// The media organizer (plan NV_MEDIA_UPLOADER_PLAN_2026_12_10 §2): the strip shows the post order, and the post order is
+// the strip. Vectors 1-6 are the plan's, copied here as every lane copies them.
+const pic = id => ({ id, status: "uploading", preview: `blob:${id}` })
+const up = id => ({ url: `https://m/${id}.png`, status: "done", sha256: `${id}${id}` })
+const ids = d => slotOrder(d.text, d.photos).map(p => p.id)
+const imetaUrls = tags => tags.filter(t => t[0] === "imeta").map(t => t[1].slice(4))
+const posted = d => buildPost({ text: d.text, mentions: {}, photos: slotOrder(d.text, d.photos).filter(p => p.url), target: null, parent: null })
+
+test("pick 3: the strip reads 1-2-3 and the note posts 1-2-3, even when the uploads land 3-2-1", () => {
+  for (const text of ["", "hi"]) {
+    let d = addPhotos({ ...EMPTY_DRAFT, text }, [pic(1), pic(2), pic(3)], text.length)
+    assert.deepEqual(ids(d), [1, 2, 3])
+    for (const id of [3, 2, 1]) d = updatePhoto(d, id, up(id))
+    assert.deepEqual(ids(d), [1, 2, 3])
+    const { content, tags } = posted(d)
+    assert.equal(content, `${text ? "hi\n" : ""}https://m/1.png\nhttps://m/2.png\nhttps://m/3.png`)
+    assert.deepEqual(imetaUrls(tags), [1, 2, 3].map(i => `https://m/${i}.png`))
+  }
+})
+
+test("organizer 1: three picked into an empty box, 3 dragged to the front: the note ends 3,1,2 and imeta reads 3,1,2", () => {
+  let d = addPhotos(EMPTY_DRAFT, [pic(1), pic(2), pic(3)])
+  for (const id of [1, 2, 3]) d = updatePhoto(d, id, up(id))
+  d = movePhoto(d, 3, 0)
+  assert.deepEqual(ids(d), [3, 1, 2])
+  const { content, tags } = posted(d)
+  assert.equal(content, "https://m/3.png\nhttps://m/1.png\nhttps://m/2.png")
+  assert.deepEqual(imetaUrls(tags), [3, 1, 2].map(i => `https://m/${i}.png`))
+})
+
+test("organizer 2: swapping two placed links moves only the links; the words stay", () => {
+  const d = { ...EMPTY_DRAFT, text: "Hello\nhttps://m/1.png\nworld\nhttps://m/2.png", photos: [{ id: 1, ...up(1) }, { id: 2, ...up(2) }] }
+  const e = movePhoto(d, 2, 0)
+  assert.equal(e.text, "Hello\nhttps://m/2.png\nworld\nhttps://m/1.png")
+  assert.deepEqual(ids(e), [2, 1])
+  assert.deepEqual(imetaUrls(posted(e).tags), ["https://m/2.png", "https://m/1.png"])
+})
+
+test("organizer 3: a trailing one dragged before a placed one takes its slot; the placed one becomes trailing", () => {
+  const d = { ...EMPTY_DRAFT, text: "a\nhttps://m/1.png\nb", photos: [{ id: 1, ...up(1) }, { id: 2, ...up(2) }] }
+  const e = movePhoto(d, 2, 0)
+  assert.equal(e.text, "a\nhttps://m/2.png\nb")
+  assert.deepEqual(ids(e), [2, 1])
+  assert.equal(posted(e).content, "a\nhttps://m/2.png\nb\nhttps://m/1.png")
+})
+
+test("organizer 4: moved while still uploading, its placeholder moves, and its link lands in the new slot", () => {
+  let d = addPhotos({ ...EMPTY_DRAFT, text: "x" }, [pic(1), pic(2)], 1)
+  d = updatePhoto(d, 1, up(1))
+  assert.equal(d.text, `x\nhttps://m/1.png\n${photoToken(2)}\n`)
+  d = movePhoto(d, 2, 0)
+  assert.equal(d.text, `x\n${photoToken(2)}\nhttps://m/1.png\n`)
+  d = updatePhoto(d, 2, up(2))
+  assert.equal(posted(d).content, "x\nhttps://m/2.png\nhttps://m/1.png")
+  // Trailing while uploading: no placeholder, its place in the order is kept for when it lands.
+  let t = addPhotos(EMPTY_DRAFT, [pic(1), pic(2)])
+  t = updatePhoto(movePhoto(t, 2, 0), 1, up(1))
+  t = updatePhoto(t, 2, up(2))
+  assert.equal(posted(t).content, "https://m/2.png\nhttps://m/1.png")
+})
+
+test("organizer 5: links reordered by editing the text re-sort the strip to match", () => {
+  const d = { ...EMPTY_DRAFT, text: "https://m/2.png\nmid\nhttps://m/1.png", photos: [{ id: 1, ...up(1) }, { id: 2, ...up(2) }, { id: 3, ...up(3) }] }
+  assert.deepEqual(ids(d), [2, 1, 3])
+  assert.deepEqual(imetaUrls(posted(d).tags), [2, 1, 3].map(i => `https://m/${i}.png`))
+  // buildPost itself writes imeta in the note's order, whatever order the photos come in (was photos order).
+  const { content, tags } = buildPost({ text: d.text, mentions: {}, photos: d.photos, target: null, parent: null })
+  assert.equal(content, "https://m/2.png\nmid\nhttps://m/1.png\nhttps://m/3.png")
+  assert.deepEqual(imetaUrls(tags), [2, 1, 3].map(i => `https://m/${i}.png`))
+})
+
+test("organizer 6: removing the middle one keeps the others' order, its link and line break go", () => {
+  const d = { ...EMPTY_DRAFT, text: "a\nhttps://m/1.png\nhttps://m/2.png\nhttps://m/3.png", photos: [1, 2, 3].map(i => ({ id: i, ...up(i) })) }
+  const e = removePhoto(d, 2)
+  assert.equal(e.text, "a\nhttps://m/1.png\nhttps://m/3.png")
+  assert.deepEqual(ids(e), [1, 3])
+})
+
+test("organizer: a link that is the start of another link never claims the longer one's slot (Tron #3476)", () => {
+  const P = "https://b/abc", Q = "https://b/abc.mp4"
+  const d = { ...EMPTY_DRAFT, text: `t\n${Q}\n${P}`, photos: [{ id: 1, url: P, status: "done" }, { id: 2, url: Q, status: "done" }] }
+  assert.deepEqual(ids(d), [2, 1])
+  const e = movePhoto(d, 1, 0)
+  assert.equal(e.text, `t\n${P}\n${Q}`)
+  assert.deepEqual(ids(e), [1, 2])
+  assert.ok(!e.text.includes(".mp4.mp4"))
+  // Words after a link on its line still count as its end; a link inside a longer word does not.
+  assert.deepEqual(ids({ ...d, text: `${P} nice\n${Q}` }), [1, 2])
+})
+
+test("organizer: once uploaded, a photo's slot is its link, not a pasted copy of its old placeholder (Tron #3476)", () => {
+  const A = "https://m/1.png", B = "https://m/2.png"
+  const d = { ...EMPTY_DRAFT, text: `hi\n${A}\n\n${photoToken(1)}\n${B}`, photos: [{ id: 1, ...up(1) }, { id: 2, ...up(2) }] }
+  assert.deepEqual(ids(d), [1, 2])
+  const e = movePhoto(d, 2, 0)
+  assert.equal(e.text, `hi\n${B}\n\n${photoToken(1)}\n${A}`)
+  assert.deepEqual(ids(e), [2, 1])
+})
+
+test("a move past either end or of an unknown id changes nothing", () => {
+  const d = addPhotos(EMPTY_DRAFT, [pic(1), pic(2)])
+  assert.deepEqual(ids(movePhoto(d, 1, -1)), [1, 2])
+  assert.deepEqual(ids(movePhoto(d, 2, 9)), [1, 2])
+  assert.equal(movePhoto(d, 7, 0), d)
+})
+
+test("organizer tiles: a kind per mime, a clock for audio, and the drag preview's order", async () => {
+  const { clock, kindOf, moved } = await import("../src/screens/compose/ComposeAttachments.jsx")
+  assert.deepEqual(["image/png", "video/mp4", "audio/mpeg"].map(mime => kindOf({ mime })), ["Photo", "Video", "Audio"])
+  assert.deepEqual([0, 7.9, 62, 3723, NaN].map(clock), ["0:00", "0:07", "1:02", "1:02:03", "0:00"])
+  assert.deepEqual(moved([1, 2, 3], 2, 0), [3, 1, 2])
+  assert.deepEqual(moved([1, 2, 3], 0, 2), [2, 3, 1])
 })
