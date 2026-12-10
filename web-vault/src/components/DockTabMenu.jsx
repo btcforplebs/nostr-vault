@@ -65,7 +65,7 @@ const VAULT_ICON_OF = { bookmarks: "bookmarks", emoji: "emoji", notifications: "
  */
 export function dockRows(tab, s = {}) {
   if (tab === "feed") {
-    // The starred feeds (six at most, net/feed-stars.js), then More feeds, which opens every feed (it ran off the top).
+    // The starred feeds (ten at most, net/feed-stars.js), then More feeds, which opens every feed (it ran off the top).
     const feeds = s.feeds ?? []
     const rows = feeds.map(f => ({ id: f.id, title: f.label, icon: FEED_ICON[f.id] ?? LIST_ICON, href: `#/feed?feed=${encodeURIComponent(f.id)}`, current: f.id === s.feedNow }))
     rows.push({ id: MORE_FEEDS_ID, title: MORE_FEEDS, icon: MORE_ICON, href: MORE_FEEDS_HREF, current: !!s.feedNow && !feeds.some(f => f.id === s.feedNow) })

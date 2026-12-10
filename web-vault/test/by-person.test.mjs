@@ -63,9 +63,12 @@ test("reads: Haven /feed only, one query for the list, one per person page", asy
   const one = await readPerson(vault, ANN, { until: 99 })
   assert.deepEqual(asked[1], { kinds: KINDS, authors: [ANN], limit: 100, until: 99 })
   assert.equal(one.length, 1, "replies left out")
+  // Threaded View draws their replies too (under the start of each thread), newest first.
+  const threaded = await readPerson(vault, ANN, { replies: true })
+  assert.deepEqual(threaded.map(ev => ev.created_at), [NOW - 1, NOW - 5])
   assert.deepEqual(await readByPerson(vault, [], NOW), [])
   assert.deepEqual(await readPerson(vault, "junk"), [])
-  assert.equal(asked.length, 2)
+  assert.equal(asked.length, 3)
 })
 
 test("freshen: the Following sync, only when none ran lately, one at a time", async () => {

@@ -31,8 +31,8 @@ export function feedList(readers = []) {
   return all.sort((a, b) => at(a.id) - at(b.id))
 }
 // Edit Feeds (iPhone FeedMenuEditor, Models/FeedLayoutMode.swift FeedMenuOrder): the picker's order and its starred
-// feeds (net/feed-stars.js, at most six; the rest are under More feeds), saved on this browser. `hidden` is the
-// pre-star menu's, read only to keep such a user's first six. Following is the home feed, so it is always starred.
+// feeds (net/feed-stars.js, at most ten; the rest are under More feeds), saved on this browser. `hidden` is the
+// pre-star menu's, read only to keep such a user's first ten. Following is the home feed, so it is always starred.
 const MENU_KEY = "nv-feed-menu"
 export const PINNED_FEED = "following"
 
@@ -84,7 +84,7 @@ export const moveItem = (list, from, to) => {
   return out
 }
 
-/** The feeds the picker lists: the starred ones (six at most), in the menu's order. */
+/** The feeds the picker lists: the starred ones (ten at most), in the menu's order. */
 export const visibleFeeds = (feeds, menu) => menuFeeds(feeds, menu).filter(f => f.shown).map(({ shown, ...f }) => f)
 
 /** Following and Media are read from Haven /feed; the others are held in memory (Catch Up's are follows' notes, but

@@ -63,7 +63,7 @@ export function useDismiss(open, setOpen, ref) {
 }
 
 /** The left pill: icon + name + chevron; it opens the feeds. `feeds`: the starred [{ id, label }] in the picker's order
- *  (six at most, net/feed-stars.js); `all`: every feed, for the name of one picked from More feeds. `onEdit` opens More
+ *  (ten at most, net/feed-stars.js); `all`: every feed, for the name of one picked from More feeds. `onEdit` opens More
  *  feeds, the list's last item; `onDashboard` the Feed Dashboard, just above it. */
 export function FeedModeMenu({ feeds, all = feeds, choice, onPick, onEdit, onDashboard }) {
   const [open, setOpen] = useState(false)

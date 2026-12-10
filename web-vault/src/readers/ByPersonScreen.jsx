@@ -1,9 +1,9 @@
 // The By person feed (net/by-person.js): the people you follow who have new posts, newest activity first; a tap shows
 // only that person's notes and marks them seen. Everything is read from Haven /feed, the Following feed's store, kept
 // fresh the way Following keeps it: the same sync when it hasn't run lately, and the same live watch while shown.
-import { useEffect, useRef, useState } from "preact/hooks"
+import { useEffect, useMemo, useRef, useState } from "preact/hooks"
 import { Avatar } from "../components/Avatar.jsx"
-import { NoteCard } from "../components/NoteCard.jsx"
+import { FeedRows, rootFetcher } from "../components/FeedRows.jsx"
 import { SkeletonRows } from "../components/FeedExtras.jsx"
 import { EmptyState } from "./EmptyState.jsx"
 import { useProfile } from "../components/useProfile.js"
@@ -14,6 +14,7 @@ import { fetchProfiles } from "../net/profiles.js"
 import { DEFAULT_RELAYS, uniq } from "../net/pool.js"
 import { followingRelays, sharedFollowingPlan } from "../net/feed-outbox-plan.js"
 import { syncedRecently } from "../net/feed-synced.js"
+import { loadLayout } from "../net/feed-layout.js"
 import { freshenFeed } from "../net/by-person-sync.js"
 import { watchFollowing } from "../net/feed-live.js"
 import { PERSON_PAGE, loadSeen, markSeen, personRows, preview, readByPerson, readPerson } from "../net/by-person.js"
@@ -89,13 +90,17 @@ function PersonRow({ row, onOpen }) {
   )
 }
 
-/** One person's notes from /feed, with Older from /feed too. */
+/** One person's notes from /feed, with Older from /feed too. In Following's layout (Logen 2026-12-10, fa5006a0): with
+ *  Threaded View on, their replies too, each under the start of its thread (fetched as Following fetches it). */
 function PersonNotes({ ctx, pubkey, onBack }) {
   const p = useProfile(pubkey)
   const [notes, setNotes] = useState(null)
   const [more, setMore] = useState(false)
+  const [layout] = useState(() => loadLayout("following"))
+  const threaded = layout === "threaded"
+  const fetchRoots = useMemo(() => rootFetcher(ctx.vault, uniq([...ctx.account.relays.read, ...DEFAULT_RELAYS])), [ctx.vault])
   const load = async until => {
-    const got = await readPerson(ctx.vault, pubkey, { until }).catch(() => [])
+    const got = await readPerson(ctx.vault, pubkey, { until, replies: threaded }).catch(() => [])
     setNotes(have => (until ? [...(have ?? []), ...got.filter(g => !have?.some(h => h.id === g.id))] : got))
     setMore(got.length >= PERSON_PAGE / 2)
   }
@@ -109,7 +114,7 @@ function PersonNotes({ ctx, pubkey, onBack }) {
       {notes === null ? <SkeletonRows count={3} />
         : !notes.length ? <p class="empty">No notes from them saved yet.</p>
         : <>
-          {notes.map(ev => <NoteCard key={ev.id} event={ev} />)}
+          <FeedRows notes={notes} layout={layout} fetchRoots={fetchRoots} />
           {more && <button class="more" onClick={() => load(notes.at(-1).created_at - 1)}>Older notes</button>}
         </>}
     </div>
