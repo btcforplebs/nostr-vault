@@ -121,8 +121,8 @@ targets:
         CODE_SIGN_STYLE: Automatic
         "CODE_SIGN_IDENTITY[sdk=macosx*]": "Apple Development"
         ENABLE_USER_SCRIPT_SANDBOXING: NO
-        CURRENT_PROJECT_VERSION: "105"
-        MARKETING_VERSION: "3.3.4"
+        CURRENT_PROJECT_VERSION: "106"
+        MARKETING_VERSION: "3.3.5"
 
     preBuildScripts:
       - name: Check GIF Key
@@ -233,8 +233,8 @@ targets:
         ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES: "AppIcon-Orange AppIcon-Gold AppIcon-Green AppIcon-Teal AppIcon-Blue AppIcon-Purple AppIcon-Pink AppIcon-Red"
         HEADER_SEARCH_PATHS: ["$(inherited)", "$(SRCROOT)/build", "$(SRCROOT)/build/ios"]
         TARGETED_DEVICE_FAMILY: "1,2"
-        CURRENT_PROJECT_VERSION: "105"
-        MARKETING_VERSION: "3.3.4"
+        CURRENT_PROJECT_VERSION: "106"
+        MARKETING_VERSION: "3.3.5"
 
     preBuildScripts:
       - name: Check GIF Key
@@ -307,8 +307,8 @@ targets:
         GENERATE_INFOPLIST_FILE: false
         CODE_SIGN_ENTITLEMENTS: NostrVaultWidgets/NostrVaultWidgets.entitlements
         TARGETED_DEVICE_FAMILY: "1,2"
-        CURRENT_PROJECT_VERSION: "105"
-        MARKETING_VERSION: "3.3.4"
+        CURRENT_PROJECT_VERSION: "106"
+        MARKETING_VERSION: "3.3.5"
         SKIP_INSTALL: YES
 
   # ── Share Extension (iOS / iPadOS) ────────────────────────
@@ -338,8 +338,8 @@ targets:
         GENERATE_INFOPLIST_FILE: false
         CODE_SIGN_ENTITLEMENTS: NostrVaultShare/NostrVaultShare.entitlements
         TARGETED_DEVICE_FAMILY: "1,2"
-        CURRENT_PROJECT_VERSION: "105"
-        MARKETING_VERSION: "3.3.4"
+        CURRENT_PROJECT_VERSION: "106"
+        MARKETING_VERSION: "3.3.5"
         SKIP_INSTALL: YES
 
 schemes:
