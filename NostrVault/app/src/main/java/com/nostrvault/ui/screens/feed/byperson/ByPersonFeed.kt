@@ -30,7 +30,10 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.material.icons.filled.RecentActors
@@ -55,7 +58,8 @@ import com.nostrvault.ui.theme.SecondaryText
 /**
  * The By person feed: one row per person you follow with new notes (avatar,
  * name, new count, a line of their latest), newest activity first. Tap a
- * row for just their notes; Back returns to the list. iOS `ByPersonView`.
+ * row for just their notes (threaded when Following is, ByPersonThreads);
+ * Back returns to the list. iOS `ByPersonView`.
  */
 @Composable
 internal fun ByPersonFeed(
@@ -186,6 +190,11 @@ private fun PersonNotes(
     onQuote: (String) -> Unit,
 ) {
     val notes by viewModel.personNotes.collectAsState()
+    val threaded by viewModel.threaded.collectAsState()
+    val threads = rememberPersonThreads(viewModel, notes, threaded)
+    // Thread card lines open in place first, as in Following.
+    var openNoteId by remember(pubkey) { mutableStateOf<String?>(null) }
+    val threadFolds = remember(pubkey) { mutableStateMapOf<String, Boolean>() }
     val likedIds by viewModel.likedEventIds.collectAsState()
     val repostedIds by viewModel.repostedEventIds.collectAsState()
     val colors = LocalNostrVaultColors.current
@@ -236,9 +245,26 @@ private fun PersonNotes(
                 modifier = Modifier.fillMaxWidth().padding(top = 40.dp, start = 32.dp, end = 32.dp),
             )
         }
-        items(notes, key = { it.id }) { note ->
-            HashtagNote(note, emptyMap(), profiles, likedIds, repostedIds, viewModel,
-                openNote, onArticleClick, onProfileClick, reply, quote)
+        if (threads != null) {
+            items(threads, key = { "thread-${it.rootId}" }) { thread ->
+                PersonThreadCard(
+                    thread, viewModel, profiles, likedIds, repostedIds,
+                    openNoteId = openNoteId,
+                    onOpenNoteChange = { openNoteId = it },
+                    isExpanded = threadFolds[thread.rootId] ?: false,
+                    onExpandedChange = { threadFolds[thread.rootId] = it },
+                    onNoteClick = onNoteClick,
+                    onArticleClick = onArticleClick,
+                    onProfileClick = onProfileClick,
+                    onReply = onReply,
+                    onQuote = onQuote,
+                )
+            }
+        } else {
+            items(notes, key = { it.id }) { note ->
+                HashtagNote(note, emptyMap(), profiles, likedIds, repostedIds, viewModel,
+                    openNote, onArticleClick, onProfileClick, reply, quote)
+            }
         }
     }
 }

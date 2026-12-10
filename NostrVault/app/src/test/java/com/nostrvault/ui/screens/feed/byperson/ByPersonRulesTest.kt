@@ -52,6 +52,36 @@ class ByPersonRulesTest {
         assertEquals(listOf(300L, 100L), ByPersonRules.notesOf(alice, notes).map(ByPersonRules::createdSec))
     }
 
+    @Test fun threadedViewTakesTheirRepliesButNeverReposts() {
+        val root = note(bob, 50, content = "bob's post")
+        val reply = note(alice, 200, tags = listOf(listOf("e", root.id, "", "reply")))
+        val post = note(alice, 100)
+        val repost = note(alice, 300, content = "", kind = 6)
+        val notes = listOf(root, reply, post, repost)
+        // Expanded: top-level only, as before.
+        assertEquals(listOf(post.id), ByPersonRules.notesOf(alice, notes).map { it.id })
+        // Threaded: the reply too, newest first; the repost and bob's post stay out.
+        assertEquals(listOf(reply.id, post.id), ByPersonRules.notesOf(alice, notes, withReplies = true).map { it.id })
+        assertTrue(ByPersonRules.kept(reply))
+        assertEquals(false, ByPersonRules.kept(repost))
+        // A reply never counts as new, and opening still marks seen at the newest top-level note.
+        assertEquals(1, ByPersonRules.rows(notes, setOf(alice), emptyMap()).single().newCount)
+        assertEquals(100L, ByPersonRules.seenAfterOpening(alice, notes, previous = null))
+    }
+
+    @Test fun threadedPersonNotesGroupUnderTheConversationStart() {
+        // Following's grouping (FeedThreadGrouping) over the person's notes: their
+        // reply sits under bob's post, resolved from the feed, as in Following.
+        val root = note(bob, 50, content = "bob's post")
+        val reply = note(alice, 200, tags = listOf(listOf("e", root.id, "", "root")))
+        val post = note(alice, 100)
+        val mine = ByPersonRules.notesOf(alice, listOf(reply, post), withReplies = true)
+        val threads = com.nostrvault.data.model.FeedThreadGrouping.build(mine) { id -> root.takeIf { it.id == id } }
+        assertEquals(listOf(root.id, post.id), threads.map { it.rootId })
+        assertEquals(listOf(root.id, reply.id), threads[0].entries.map { it.note.id })
+        assertEquals(1, threads[0].entries[1].depth)
+    }
+
     @Test fun labels() {
         assertEquals("7", ByPersonRules.countLabel(7))
         assertEquals("99+", ByPersonRules.countLabel(140))
