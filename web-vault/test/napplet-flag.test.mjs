@@ -36,10 +36,22 @@ test("a build with the desktop napplets off (NV for Linux) keeps them off on the
   setDeskLayout(false)
 })
 
-test("vite: NV_BOX=1 builds with the desktop napplets off, the site with them on; NV_DESK_NAPPLETS overrides", async () => {
+test("vite: every build has the desktop napplets off (site and NV_BOX=1, Logen 2026-12-10); only NV_DESK_NAPPLETS=1 turns them on", async () => {
   const { readFileSync } = await import("node:fs")
   const cfg = readFileSync(new URL("../vite.config.js", import.meta.url), "utf8")
-  assert.match(cfg, /const deskNapplets = process\.env\.NV_DESK_NAPPLETS \? process\.env\.NV_DESK_NAPPLETS === "1" : !box/)
+  assert.match(cfg, /const deskNapplets = process\.env\.NV_DESK_NAPPLETS === "1"\n/)
   assert.match(cfg, /__NV_DESK_NAPPLETS__: JSON\.stringify\(deskNapplets\)/)
   assert.match(readFileSync(new URL("../src/napplet/flag.js", import.meta.url), "utf8"), /export const DESK_NAPPLETS = typeof __NV_DESK_NAPPLETS__ === "undefined" \|\| __NV_DESK_NAPPLETS__ !== false/)
+})
+
+test("no way in from the UI with the napplets off (Logen 2026-12-10): + Add offers only our cards, no app card is drawn", async () => {
+  const { readFileSync } = await import("node:fs")
+  const add = readFileSync(new URL("../src/desktop/space/AddSheet.jsx", import.meta.url), "utf8")
+  assert.match(add, /apps: withApps = DESK_NAPPLETS/)
+  assert.match(add, /const look = \(\) => \{ if \(!withApps\) return;/, "no catalog read on the relays")
+  assert.match(add, /installed: withApps \? apps\.list\(\) : \[\]/)
+  assert.match(add, /\{withApps && <section aria-label="Other people's">/)
+  const col = readFileSync(new URL("../src/desktop/space/CardColumn.jsx", import.meta.url), "utf8")
+  assert.match(col, /export function drawableFor\(me, apps = DESK_NAPPLETS\)/)
+  assert.match(col, /new Set\(apps \? appStore\(localStorage, me\)\.list\(\)\.map\(a => a\.line\) : \[\]\)/)
 })

@@ -4,9 +4,10 @@
 const OLD_KEY = "nv-napplets" // the old preview tick, cleared
 let desk = false
 
-/** Built with the desktop napplets on? Off in NV for Linux's build (NV_BOX=1), Logen 2026-11-20: its desktop layout keeps
- *  the phone's own screens, as the site did before step 11 ("minus step 11"). vite.config.js defines __NV_DESK_NAPPLETS__;
- *  NV_DESK_NAPPLETS=1 / =0 at build time overrides the default. Undefined (tests, no vite) is on, as on master. */
+/** Built with the desktop napplets on? Off in every vite build, the site's and NV for Linux's (Logen 2026-12-10: dropped
+ *  for now, revisited later): the desktop layout keeps the phone's own screens, as before step 11. vite.config.js defines
+ *  __NV_DESK_NAPPLETS__; only NV_DESK_NAPPLETS=1 at build time turns them on. Undefined (unit tests, no vite) is on, so the
+ *  kept napplet code stays tested. */
 export const DESK_NAPPLETS = typeof __NV_DESK_NAPPLETS__ === "undefined" || __NV_DESK_NAPPLETS__ !== false
 
 /** Whether the screens are the napplets: true while the desktop layout is showing, in a build with them on. */
