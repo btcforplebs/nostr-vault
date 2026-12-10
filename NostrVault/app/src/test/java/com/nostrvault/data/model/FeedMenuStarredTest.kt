@@ -6,8 +6,9 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 /**
- * The feed picker lists at most six starred feeds, then More feeds (Logen
- * 2026-12-09). Same defaults and wording as the iOS and web twins.
+ * The feed picker lists at most ten starred feeds (six until Logen
+ * 2026-12-10, fa5006a0), then More feeds (Logen 2026-12-09). Same defaults
+ * and wording as the iOS and web twins.
  */
 class FeedMenuStarredTest {
     private fun modes(stored: FeedMenuSettings.Stored) = FeedMenuSettings.menuModes(stored)
@@ -32,27 +33,33 @@ class FeedMenuStarredTest {
     }
 
     @Test
-    fun aReaderWhoHidFeedsKeepsTheFirstSixTheyShowed() {
+    fun aReaderWhoHidFeedsKeepsTheFirstTenTheyShowed() {
         // The old editor: everything shown except Global, Hashtags and Popular.
         val stored = FeedMenuSettings.Stored(hidden = "GLOBAL,HASHTAGS,POPULAR")
         assertEquals(
-            listOf(FeedMode.FOLLOWING, FeedMode.BY_PERSON, FeedMode.DISCOVERY, FeedMode.CATCH_UP, FeedMode.UNDERRATED, FeedMode.MEDIA),
+            listOf(
+                FeedMode.FOLLOWING, FeedMode.BY_PERSON, FeedMode.DISCOVERY, FeedMode.CATCH_UP, FeedMode.UNDERRATED,
+                FeedMode.MEDIA, FeedMode.RELAYS, FeedMode.REELS, FeedMode.ARTICLES, FeedMode.RECIPES,
+            ),
             modes(stored),
         )
     }
 
     @Test
-    fun aReaderWhoReorderedKeepsTheirFirstSix() {
+    fun aReaderWhoReorderedKeepsTheirFirstTen() {
         val stored = FeedMenuSettings.Stored(order = "MUSIC,LIVE,FOLLOWING,RECIPES")
         assertEquals(
             // Polls is new to this saved order: it slots in after Live, its default neighbour.
-            listOf(FeedMode.MUSIC, FeedMode.LIVE, FeedMode.POLLS, FeedMode.FOLLOWING, FeedMode.BY_PERSON, FeedMode.DISCOVERY),
+            listOf(
+                FeedMode.MUSIC, FeedMode.LIVE, FeedMode.POLLS, FeedMode.FOLLOWING, FeedMode.BY_PERSON,
+                FeedMode.DISCOVERY, FeedMode.GLOBAL, FeedMode.HASHTAGS, FeedMode.POPULAR, FeedMode.CATCH_UP,
+            ),
             modes(stored),
         )
     }
 
     @Test
-    fun aReaderWithFewerThanSixShownKeepsThemAll() {
+    fun aReaderWithFewerThanTenShownKeepsThemAll() {
         val hidden = FeedMode.entries.filter { it !in setOf(FeedMode.FOLLOWING, FeedMode.MUSIC) }.joinToString(",") { it.name }
         assertEquals(listOf(FeedMode.FOLLOWING, FeedMode.MUSIC), modes(FeedMenuSettings.Stored(hidden = hidden)))
     }
@@ -70,26 +77,38 @@ class FeedMenuStarredTest {
     }
 
     @Test
-    fun followingIsAlwaysStarredAndCountsTowardTheSix() {
+    fun followingIsAlwaysStarredAndCountsTowardTheCap() {
         // Saved lists without Following get it back, in the reader's order.
         assertEquals(listOf(FeedMode.FOLLOWING), modes(FeedMenuSettings.Stored(starred = "")))
         assertEquals(listOf(FeedMode.FOLLOWING, FeedMode.DISCOVERY), modes(FeedMenuSettings.Stored(starred = "DISCOVERY")))
-        // A full list of six others: Following takes the last one's place.
-        val six = "DISCOVERY,GLOBAL,POPULAR,CATCH_UP,MEDIA,LIVE"
+        // A full list of ten others: Following takes the last one's place.
+        val ten = "BY_PERSON,DISCOVERY,GLOBAL,HASHTAGS,POPULAR,CATCH_UP,UNDERRATED,MEDIA,RELAYS,LIVE"
         assertEquals(
-            listOf(FeedMode.FOLLOWING, FeedMode.DISCOVERY, FeedMode.GLOBAL, FeedMode.POPULAR, FeedMode.CATCH_UP, FeedMode.MEDIA),
-            modes(FeedMenuSettings.Stored(starred = six)),
+            listOf(
+                FeedMode.FOLLOWING, FeedMode.BY_PERSON, FeedMode.DISCOVERY, FeedMode.GLOBAL, FeedMode.HASHTAGS,
+                FeedMode.POPULAR, FeedMode.CATCH_UP, FeedMode.UNDERRATED, FeedMode.MEDIA, FeedMode.RELAYS,
+            ),
+            modes(FeedMenuSettings.Stored(starred = ten)),
         )
         // Moved down the order, it keeps its place there and still counts.
-        val moved = modes(FeedMenuSettings.Stored(order = "MUSIC,LIVE,POLLS,MEDIA,REELS,ARTICLES,FOLLOWING", starred = "MUSIC,LIVE,POLLS,MEDIA,REELS,ARTICLES"))
-        assertEquals(listOf(FeedMode.MUSIC, FeedMode.LIVE, FeedMode.POLLS, FeedMode.MEDIA, FeedMode.REELS, FeedMode.FOLLOWING), moved)
+        val moved = modes(FeedMenuSettings.Stored(
+            order = "MUSIC,LIVE,POLLS,MEDIA,REELS,ARTICLES,RECIPES,MARKETPLACE,RELAYS,GLOBAL,FOLLOWING",
+            starred = "MUSIC,LIVE,POLLS,MEDIA,REELS,ARTICLES,RECIPES,MARKETPLACE,RELAYS,GLOBAL",
+        ))
+        assertEquals(
+            listOf(
+                FeedMode.MUSIC, FeedMode.LIVE, FeedMode.POLLS, FeedMode.MEDIA, FeedMode.REELS,
+                FeedMode.ARTICLES, FeedMode.RECIPES, FeedMode.MARKETPLACE, FeedMode.RELAYS, FeedMode.FOLLOWING,
+            ),
+            moved,
+        )
     }
 
     @Test
     fun anOldPickerWithFollowingMovedDownKeepsIt() {
-        val stored = FeedMenuSettings.Stored(order = "MUSIC,LIVE,POLLS,MEDIA,REELS,ARTICLES,RECIPES,FOLLOWING")
+        val stored = FeedMenuSettings.Stored(order = "MUSIC,LIVE,POLLS,MEDIA,REELS,ARTICLES,RECIPES,MARKETPLACE,RELAYS,GLOBAL,FOLLOWING")
         val shown = modes(stored)
-        assertEquals(6, shown.size)
+        assertEquals(10, shown.size)
         assertEquals(FeedMode.FOLLOWING, shown.last())
     }
 
@@ -101,9 +120,10 @@ class FeedMenuStarredTest {
     }
 
     @Test
-    fun aStoredListOverTheCapShowsOnlySix() {
+    fun aStoredListOverTheCapShowsOnlyTen() {
+        assertEquals(10, FeedMenuSettings.MAX_STARRED)
         val stored = FeedMenuSettings.Stored(starred = FeedMode.entries.joinToString(",") { it.name })
-        assertEquals(FeedMode.entries.take(6), modes(stored))
+        assertEquals(FeedMode.entries.take(10), modes(stored))
         assertEquals(FeedMode.FOLLOWING, FeedMode.entries.first())
     }
 
@@ -113,11 +133,32 @@ class FeedMenuStarredTest {
     }
 
     @Test
-    fun aSeventhStarIsRefused() {
-        val six = FeedMenuSettings.DEFAULT_STARRED.toSet()
-        assertNull(FeedMenuStars.toggle(six, FeedMode.CATCH_UP))
-        assertEquals(six - FeedMode.LIVE, FeedMenuStars.toggle(six, FeedMode.LIVE))
-        assertEquals(six - FeedMode.LIVE + FeedMode.CATCH_UP, FeedMenuStars.toggle(six - FeedMode.LIVE, FeedMode.CATCH_UP))
+    fun anEleventhStarIsRefused() {
+        val ten = FeedMode.entries.take(10).toSet()
+        assertNull(FeedMenuStars.toggle(ten, FeedMode.LIVE))
+        assertEquals(ten - FeedMode.MEDIA, FeedMenuStars.toggle(ten, FeedMode.MEDIA))
+        assertEquals(ten - FeedMode.MEDIA + FeedMode.LIVE, FeedMenuStars.toggle(ten - FeedMode.MEDIA, FeedMode.LIVE))
+        // Seven to ten now fit: the six defaults take four more.
+        var stars = FeedMenuSettings.DEFAULT_STARRED.toSet()
+        for (mode in listOf(FeedMode.CATCH_UP, FeedMode.GLOBAL, FeedMode.HASHTAGS, FeedMode.POLLS)) {
+            stars = FeedMenuStars.toggle(stars, mode) ?: error("$mode refused at ${stars.size}")
+        }
+        assertEquals(10, stars.size)
+        assertNull(FeedMenuStars.toggle(stars, FeedMode.MUSIC))
+    }
+
+    @Test
+    fun byPersonStarsAndUnstarsLikeAnyFeed() {
+        // Under More feeds by default, starrable there, and the pickers list it once starred.
+        val defaults = FeedMenuSettings.DEFAULT_STARRED.toSet()
+        val withIt = FeedMenuStars.toggle(defaults, FeedMode.BY_PERSON)
+        assertEquals(defaults + FeedMode.BY_PERSON, withIt)
+        assertEquals(defaults, FeedMenuStars.toggle(withIt!!, FeedMode.BY_PERSON))
+        assertEquals(
+            listOf(FeedMode.FOLLOWING, FeedMode.BY_PERSON, FeedMode.LIVE),
+            modes(FeedMenuSettings.Stored(starred = "LIVE,BY_PERSON")),
+        )
+        assertEquals(listOf(FeedMode.FOLLOWING, FeedMode.LIVE), modes(FeedMenuSettings.Stored(starred = "LIVE")))
     }
 
     @Test

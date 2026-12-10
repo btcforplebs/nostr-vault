@@ -72,8 +72,11 @@ object FeedMenuOrder {
         return ordered.filter { it == pinned || it in others }
     }
 
-    /** The feed picker's cap: six feeds plus "More feeds" fit on the smallest phone. */
-    const val MAX_STARRED = 6
+    /**
+     * The feed picker's cap: ten feeds plus "More feeds" (six until Logen
+     * 2026-12-10, fa5006a0; same on iOS and web).
+     */
+    const val MAX_STARRED = 10
 
     fun decode(string: String): List<String> = string.split(",").filter { it.isNotEmpty() }
 
@@ -82,7 +85,7 @@ object FeedMenuOrder {
 
 /**
  * The reader's feed picker settings: order and starred feeds. The picker
- * lists the starred feeds (at most six) and a last "More feeds" row that
+ * lists the starred feeds (at most ten) and a last "More feeds" row that
  * opens the full list, where any feed can be opened, starred or unstarred.
  * Read by the feed's own picker, the hold Feed tab picker and its
  * accessibility actions, so all three list the same feeds in the same order.
@@ -95,7 +98,7 @@ object FeedMenuSettings {
     private const val HIDDEN_KEY = "hidden"
     private const val STARRED_KEY = "starred"
 
-    /** The home feed: always starred (one of the six); the old editor never let you hide it either. */
+    /** The home feed: always starred (one of the ten); the old editor never let you hide it either. */
     val PINNED = FeedMode.FOLLOWING
     const val MAX_STARRED = FeedMenuOrder.MAX_STARRED
 
@@ -145,7 +148,7 @@ object FeedMenuSettings {
     /**
      * The default order and stars are stored as unset, so later versions'
      * defaults still apply. More than [MAX_STARRED] starred keeps the first
-     * ones in [order]; the editor refuses a seventh before it gets here.
+     * ones in [order]; the editor refuses an eleventh before it gets here.
      */
     fun save(order: List<FeedMode>, starred: Set<FeedMode>) {
         val kept = FeedMenuOrder.capped(order.map { it.name }, starred.map { it.name }.toSet(), PINNED.name)

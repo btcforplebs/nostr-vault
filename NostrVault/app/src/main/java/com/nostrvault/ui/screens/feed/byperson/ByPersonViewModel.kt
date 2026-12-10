@@ -5,6 +5,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nostrvault.data.local.ByPersonSeenPrefs
 import com.nostrvault.data.local.ConfigStore
+import com.nostrvault.data.model.FeedLayoutMode
+import com.nostrvault.data.model.FeedMode
 import com.nostrvault.data.model.FeedNote
 import com.nostrvault.data.model.muteRulesForActiveAccount
 import com.nostrvault.service.FeedFilterEngine
@@ -19,10 +21,13 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
@@ -75,8 +80,25 @@ class ByPersonViewModel @Inject constructor(
     private val _person = MutableStateFlow<String?>(null)
     val person: StateFlow<String?> = _person.asStateFlow()
 
+    /** The open person's notes, their replies too; [personNotes] leaves those out unless [threaded]. */
     private val _personNotes = MutableStateFlow<List<FeedNote>>(emptyList())
-    val personNotes: StateFlow<List<FeedNote>> = _personNotes.asStateFlow()
+
+    /**
+     * Following's layout: with Threaded View on there, a person's notes show
+     * threaded here too, replies under the start of each conversation (Logen
+     * 2026-12-10, fa5006a0). By person has no layout button of its own.
+     */
+    val threaded: StateFlow<Boolean> = configStore.config
+        .map(::followingThreaded)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, followingThreaded(configStore.config.value))
+
+    /** Newest first: top-level notes, plus their replies when [threaded]. */
+    val personNotes: StateFlow<List<FeedNote>> = combine(_personNotes, threaded) { all, on ->
+        if (on) all else all.filter(ByPersonRules::counts)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    /** Thread roots the cards fetched land here; the person view regroups when it changes. */
+    val parentNotesCache = feedService.parentNotesCache
 
     val profiles = nostrService.profiles
     val likedEventIds = feedService.likedEventIds
@@ -147,7 +169,7 @@ class ByPersonViewModel @Inject constructor(
             // A different account by now: its own read is on the way.
             if (account != configStore.activeAccountHexPubkey.value) return@launch
             _notes.value = notes
-            _person.value?.let { _personNotes.value = ByPersonRules.notesOf(it, allNotes) }
+            _person.value?.let { _personNotes.value = ByPersonRules.notesOf(it, allNotes, withReplies = true) }
             _isLoading.value = false
             Log.i(TAG, "read ${raw.size} events, ${notes.size} notes, ${_rows.value.size} people with new notes")
             nostrService.fetchMissingProfiles(notes.map { it.pubkey }.distinct())
@@ -157,7 +179,7 @@ class ByPersonViewModel @Inject constructor(
     /** Tap a row: their notes, and they count as seen up to the newest. */
     fun open(pubkey: String) {
         val notes = allNotes
-        _personNotes.value = ByPersonRules.notesOf(pubkey, notes)
+        _personNotes.value = ByPersonRules.notesOf(pubkey, notes, withReplies = true)
         _person.value = pubkey
         val account = configStore.activeAccountHexPubkey.value
         val next = ByPersonRules.seenAfterOpening(pubkey, notes, _seen.value[pubkey]) ?: return
@@ -185,13 +207,30 @@ class ByPersonViewModel @Inject constructor(
         null
     }
 
-    /** Counts for By person and is not hidden by a block or a muted word, wherever it came from. */
+    /**
+     * Kept for By person (replies too, for Threaded View; rows and counts
+     * still take top-level notes only) and not hidden by a block or a muted
+     * word, wherever it came from.
+     */
     private fun shows(note: FeedNote): Boolean {
         val blocked = feedService.blockedHexForActiveAccount()
-        return ByPersonRules.counts(note) &&
+        return ByPersonRules.kept(note) &&
             !FeedFilterEngine.involvesBlocked(note, blocked) { ref -> feedService.findNote(ref)?.pubkey } &&
             !FeedFilterEngine.mutedFor(note, configStore.config.value.muteRulesForActiveAccount(), setOf(nostrService.activeHexPubkey))
     }
+
+    private fun followingThreaded(config: com.nostrvault.relay.HavenConfig): Boolean =
+        FeedLayoutMode.resolve(config.feedLayoutModes[FeedMode.FOLLOWING.name]) == FeedLayoutMode.THREADED
+
+    // ── Threaded View: the same grouping and cards as Following ────
+
+    /** A note the feed already holds (a conversation's start), for grouping. */
+    fun findNote(id: String): FeedNote? = feedService.findNote(id)
+
+    fun blockedPubkeys(): Set<String> = feedService.blockedHexForActiveAccount()
+
+    /** A thread whose start isn't loaded asks for it, as Following's cards do. */
+    fun fetchMissingNote(id: String) = feedService.fetchMissingNote(id)
 
     // ── Row actions (same services as the hashtag and Relays feeds) ────
 

@@ -85,7 +85,7 @@ fun FeedMenuEditor(
     val colors = LocalNostrVaultColors.current
     val order = remember { mutableStateListOf<FeedMode>().apply { addAll(FeedMenuSettings.menuOrder()) } }
     var starred by remember { mutableStateOf(FeedMenuSettings.starred()) }
-    // A seventh star was refused: the note under the list says why.
+    // A star past the cap was refused: the note under the list says why.
     var refused by remember { mutableStateOf(false) }
     var dragging by remember { mutableStateOf<FeedMode?>(null) }
     var dragOffset by remember { mutableFloatStateOf(0f) }
