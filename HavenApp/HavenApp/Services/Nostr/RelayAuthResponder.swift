@@ -61,7 +61,20 @@ final class RelayAuthResponder: @unchecked Sendable {
     /// Signs the DM read in now, or starts one that will (DMService installs it).
     private var dmSignIn: (@Sendable (_ url: String, _ account: String) -> Void)?
 
-    private struct Weak { weak var link: RelayAuthLink? }
+    private struct Weak {
+        weak var link: RelayAuthLink?
+        /// Compared without reading `link`, which would hold the link.
+        let id: ObjectIdentifier
+        init(_ link: RelayAuthLink) { self.link = link; id = ObjectIdentifier(link) }
+
+        /// Still alive: keeps it in `alive` (freed by the caller after the
+        /// unlock) and answers true. Freed: false.
+        func take(into alive: inout [RelayAuthLink]) -> Bool {
+            guard let link else { return false }
+            alive.append(link)
+            return true
+        }
+    }
 
     init() {}
 
@@ -166,20 +179,40 @@ final class RelayAuthResponder: @unchecked Sendable {
 
     func register(_ link: RelayAuthLink, url: String) {
         let key = RelayStatusBook.key(url)
+        let id = ObjectIdentifier(link)
+        // Reading a weak link holds it; if that read is its last owner, it
+        // is freed when `alive` goes, after the unlock (see `release`).
+        var alive: [RelayAuthLink] = []
         lock.lock()
-        var list = (links[key] ?? []).filter { $0.link != nil && $0.link !== link }
-        list.append(Weak(link: link))
+        var list = (links[key] ?? []).filter { $0.id != id && $0.take(into: &alive) }
+        list.append(Weak(link))
         links[key] = list
         lock.unlock()
+        withExtendedLifetime(alive) {}
     }
 
+    /// Called from `RelayAuthLink.deinit`. Matches by identity and never
+    /// frees a link inside the lock: a link freed there ran its deinit, which
+    /// called this again and waited on the lock its own thread held. Every
+    /// thread after it waited too, the main thread included (LogePhone
+    /// 0x8BADF00D "stuck (deadlock)" on return, 12-07 and 12-09).
     func release(_ link: RelayAuthLink) {
+        let id = ObjectIdentifier(link)
+        var alive: [RelayAuthLink] = []
         lock.lock()
         for (key, list) in links {
-            let kept = list.filter { $0.link != nil && $0.link !== link }
+            let kept = list.filter { $0.id != id && $0.take(into: &alive) }
             links[key] = kept.isEmpty ? nil : kept
         }
         lock.unlock()
+        withExtendedLifetime(alive) {}
+    }
+
+    /// Tests only: entries held for `url`, freed links included.
+    func linkCount(_ url: String) -> Int {
+        let key = RelayStatusBook.key(url)
+        lock.lock(); defer { lock.unlock() }
+        return links[key]?.count ?? 0
     }
 
     /// Tests only.
