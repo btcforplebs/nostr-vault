@@ -100,17 +100,35 @@ data class ComposeNoteDraft(
      * goes at the end). The same link picked twice takes its occurrences in turn.
      */
     private fun slotPositions(): List<Slot?> {
-        val searchFrom = mutableMapOf<String, Int>()
-        return attachments.map { a ->
-            val url = hostedUrl(a)
-            val linkAt = url?.let { u ->
-                text.indexOf(u, searchFrom[u] ?: 0).takeIf { it >= 0 }?.also { searchFrom[u] = it + u.length }
-            }
+        // Longest links first, each match whole (ending at a space or the end)
+        // and never inside one already taken: a link that is the start of
+        // another (a vault blob's bare link and the same blob's ".mp4" upload)
+        // must not claim the other's spot (Tron, web #3476).
+        val taken = mutableListOf<IntRange>()
+        val linkAt = arrayOfNulls<Int>(attachments.size)
+        attachments.indices.sortedByDescending { hostedUrl(attachments[it])?.length ?: -1 }.forEach { i ->
+            val url = hostedUrl(attachments[i]) ?: return@forEach
+            linkAt[i] = wholeLinkAt(url, taken)?.also { taken += it until it + url.length }
+        }
+        return attachments.mapIndexed { i, a ->
             when {
-                linkAt != null -> Slot(linkAt, isLink = true)
+                linkAt[i] != null -> Slot(linkAt[i]!!, isLink = true)
                 anchors[a.id] != null -> Slot(anchors.getValue(a.id), isLink = false)
                 else -> null
             }
+        }
+    }
+
+    /** The first place [url] stands whole in the text, outside [taken]; null when nowhere. */
+    private fun wholeLinkAt(url: String, taken: List<IntRange>): Int? {
+        var from = 0
+        while (true) {
+            val at = text.indexOf(url, from)
+            if (at < 0) return null
+            val end = at + url.length
+            val whole = end == text.length || text[end].isWhitespace()
+            if (whole && taken.none { at in it || (end - 1) in it }) return at
+            from = at + 1
         }
     }
 

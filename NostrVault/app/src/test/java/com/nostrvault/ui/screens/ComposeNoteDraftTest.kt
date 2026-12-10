@@ -299,4 +299,19 @@ class ComposeNoteDraftTest {
         assertEquals("hi", m.text)
         assertEquals(listOf("1", "2"), m.attachments.map { it.id })
     }
+
+    /** A link that is the start of another never claims the other's spot (Tron's web #3476 vector). */
+    @Test fun aLinkThatPrefixesAnotherKeepsItsOwnSpot() {
+        val p = "https://b/abc"
+        val q = "https://b/abc.mp4"
+        val draft = ComposeNoteDraft(
+            text = "t\n$q\n$p",
+            attachments = listOf(photo("P"), photo("Q")),
+            uploads = mapOf("P" to done(p), "Q" to done(q)),
+        )
+        assertEquals(listOf("Q", "P"), draft.ids())
+        val m = draft.move(1, 0)
+        assertEquals("t\n$p\n$q", m.text)
+        assertEquals(listOf("P", "Q"), m.attachments.map { it.id })
+    }
 }
