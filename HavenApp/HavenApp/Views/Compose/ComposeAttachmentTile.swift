@@ -58,6 +58,11 @@ struct ComposeAttachmentTile: View {
         .overlay(alignment: .bottom) {
             if isCurrent, playback.duration > 0 { progressBar }
         }
+        // Drag and the context menu on the same view, so a long press that
+        // moves lifts the tile and one that holds still opens the menu.
+        .draggable(ComposeAttachmentDrag(id: attachment.id)) {
+            ComposeAttachmentDragPreview(attachment: attachment, side: side * 0.75)
+        }
         .contextMenu { menu }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(kindName) \(position) of \(count)")

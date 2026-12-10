@@ -270,9 +270,6 @@ extension ComposeView {
                     .overlay(alignment: .leading) {
                         if stripDropSlot == index { insertionMarker(height: side).offset(x: -5) }
                     }
-                    .draggable(ComposeAttachmentDrag(id: attachment.id)) {
-                        ComposeAttachmentDragPreview(attachment: attachment, side: side * 0.75)
-                    }
                     .dropDestination(for: ComposeAttachmentDrag.self) { items, _ in
                         dropAttachment(items.first, at: index, in: ordered)
                     } isTargeted: { targeted in
