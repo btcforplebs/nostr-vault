@@ -106,6 +106,16 @@ func WebApp(dir string) (http.Handler, error) {
 	files := http.FileServer(http.Dir(dir))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		clean := path.Clean("/" + r.URL.Path)
+		// A napplet's own origin (web-vault origin.js): its loader and service worker, nothing else.
+		if parent := nappletParent(r.Host); parent != "" {
+			name, ok := sec.nappletFile(w, r.Host, parent, clean)
+			if !ok {
+				http.NotFound(w, r)
+				return
+			}
+			http.ServeFile(w, r, filepath.Join(dir, name))
+			return
+		}
 		sec.set(w, clean)
 		for _, part := range strings.Split(clean, "/") {
 			if strings.HasPrefix(part, ".") {

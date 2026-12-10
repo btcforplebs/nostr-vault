@@ -38,11 +38,12 @@ rm -rf "$work"; mkdir -p "$work" "$out"
 
 # 1. The web app, once (the same for every arch): the box build, as the image's.
 # NV_SKIP_WEB=1 reuses the last web build (linux/native/.web), for quick rebuilds of the rest.
-if [ "${NV_SKIP_WEB:-0}" != 1 ] || [ ! -s "$here/.web/index.html" ]; then
+if [ "${NV_SKIP_WEB:-0}" != 1 ] || [ ! -s "$here/.web/index.html" ] || [ ! -s "$here/.web/nv-headers.json" ]; then
   (cd "$root" && web-relay/tools/build-haven-wasm.sh)
   (cd "$root/web-relay" && npm ci --ignore-scripts --no-audit --no-fund)
   (cd "$root/web-vault" && npm ci --ignore-scripts --no-audit --no-fund && NV_BOX=1 NV_COMMIT=$commit npm run build)
   test -s "$root/web-vault/dist/index.html" || die "the web app didn't build"
+  test -s "$root/web-vault/dist/nv-headers.json" || die "the web app has no nv-headers.json (havend won't serve it)"
   rm -rf "$here/.web"; cp -R "$root/web-vault/dist" "$here/.web"
 fi
 

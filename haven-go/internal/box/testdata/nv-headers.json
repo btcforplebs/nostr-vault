@@ -1,0 +1,29 @@
+{
+  "headers": {
+    "Content-Security-Policy": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: blob: http:; media-src 'self' https: blob: http:; connect-src 'self' https: wss: http://*.onion http: ws:; frame-src 'self' http://*.localhost:*; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'; require-trusted-types-for 'script'; trusted-types nv-napplet nv-sw",
+    "X-Frame-Options": "SAMEORIGIN",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer"
+  },
+  "files": {
+    "napplet-frame.html": {
+      "Content-Security-Policy": "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob:; style-src 'unsafe-inline'; img-src blob: data:; media-src blob: data:; font-src data:; worker-src blob:; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'; sandbox allow-scripts"
+    }
+  },
+  "napplet": {
+    "base": "/",
+    "files": {
+      "napplet-frame.html": {
+        "Content-Security-Policy": "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob:; style-src 'unsafe-inline'; img-src blob: data:; media-src blob: data: {{self}}/nv-stream/; font-src data:; worker-src blob: {{self}}/napplet-sw.js; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors {{vault}}; sandbox allow-scripts allow-same-origin",
+        "X-DNS-Prefetch-Control": "off",
+        "Referrer-Policy": "no-referrer",
+        "Permissions-Policy": "camera=(), microphone=(), geolocation=(), display-capture=(), usb=(), serial=(), hid=(), bluetooth=(), payment=(), publickey-credentials-get=(), clipboard-read=()",
+        "Cache-Control": "no-cache"
+      },
+      "napplet-sw.js": {
+        "Cache-Control": "no-cache",
+        "Service-Worker-Allowed": "/"
+      }
+    }
+  }
+}

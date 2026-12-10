@@ -71,3 +71,23 @@ test("nv-headers.json: the four headers nginx sends, and the loader's own CSP on
   for (const l of ["add_header X-Content-Type-Options nosniff always;", "add_header Referrer-Policy no-referrer always;"]) assert.ok(nginx.includes(l))
   assert.match(mapLine("~^/(relay|vault)/  SAMEORIGIN") ?? "", /SAMEORIGIN/)
 })
+
+// Tron's #3445 review (M1): the box opened at localhost puts outside napplets on n-<id>.localhost:PORT, and havend
+// answers those from nv-headers.json's napplet part. Filled in, it must be exactly what server.mjs and vite dev send.
+test("the build's napplet-origin template, filled in, is nappletOriginFile's headers; havend's fixture is current", async () => {
+  const { nappletOriginFile, NAPPLET_SELF, NAPPLET_VAULT, SW_FILE } = await import("../src/napplet/csp.js")
+  const host = "n-0123456789abcdef0123456789abcdef.localhost:8080"
+  const vaultHosts = ["localhost:8080", "127.0.0.1:8080"]
+  for (const box of [false, true]) {
+    const { napplet } = hostHeaders({ box })
+    assert.equal(napplet.base, box ? "/" : "/vault/")
+    for (const file of [LOADER_FILE, SW_FILE]) {
+      const filled = JSON.parse(JSON.stringify(napplet.files[file]).replaceAll(NAPPLET_SELF, `http://${host}`).replaceAll(NAPPLET_VAULT, vaultHosts.map(h => `http://${h}`).join(" ")))
+      assert.deepEqual(filled, nappletOriginFile(`${napplet.base}${file}`, { host, vaultHosts, base: napplet.base }).headers, `${file} box=${box}`)
+    }
+    assert.match(napplet.files[LOADER_FILE]["Content-Security-Policy"], /frame-ancestors \{\{vault\}\}; sandbox allow-scripts allow-same-origin$/)
+  }
+  // haven-go's web_headers_test.go reads this copy of the box build's file; regenerate it when headers.js changes.
+  assert.deepEqual(JSON.parse(read("../../haven-go/internal/box/testdata/nv-headers.json")), hostHeaders({ box: true }),
+    "haven-go/internal/box/testdata/nv-headers.json is stale: rewrite it from hostHeaders({ box: true })")
+})

@@ -42,12 +42,24 @@ export const isolatedLoaderHeaders = ({ self, vault, base }) => ({
   "Cache-Control": "no-cache",
 })
 
+/** The headers of the two files a napplet origin serves, by file name. */
+export const nappletOriginHeaders = ({ self, vault, base = "/vault/" }) => ({
+  [LOADER_FILE]: isolatedLoaderHeaders({ self, vault, base }),
+  [SW_FILE]: { "Cache-Control": "no-cache", "Service-Worker-Allowed": base },
+})
+
+// For haven-go box.WebApp, which can't run this file: the same headers with the request's values left as these
+// placeholders, written into nv-headers.json (security/headers.js hostHeaders). havend fills them in per request.
+export const NAPPLET_SELF = "{{self}}"
+export const NAPPLET_VAULT = "{{vault}}"
+
 /** For vite dev and server.mjs: a request on a napplet origin -> { file, headers } for the two files it may have,
  *  or null (404: a napplet origin serves nothing else, never the app). `host` is the request's Host. */
 export function nappletOriginFile(pathname, { host, proto = "http", base = "/vault/", vaultHosts }) {
   const self = `${proto}://${host}`
   const vault = vaultHosts.map(h => `${proto}://${h}`).join(" ")
-  if (pathname === `${base}${LOADER_FILE}`) return { file: LOADER_FILE, type: "text/html", headers: isolatedLoaderHeaders({ self, vault, base }) }
-  if (pathname === `${base}${SW_FILE}`) return { file: SW_FILE, type: "text/javascript", headers: { "Cache-Control": "no-cache", "Service-Worker-Allowed": base } }
+  const headers = nappletOriginHeaders({ self, vault, base })
+  if (pathname === `${base}${LOADER_FILE}`) return { file: LOADER_FILE, type: "text/html", headers: headers[LOADER_FILE] }
+  if (pathname === `${base}${SW_FILE}`) return { file: SW_FILE, type: "text/javascript", headers: headers[SW_FILE] }
   return null
 }
