@@ -121,4 +121,74 @@ enum ComposerPlacement {
             .sorted { (positions[$0], $0) < (positions[$1], $1) }
             .map { items[$0] }
     }
+
+    // MARK: Reordering
+
+    /// Where one attachment sits in the note, for ordering and reordering.
+    /// `link` is its hosted link (nil while uploading). `position` is the
+    /// UTF-16 offset of that link in the text or, while uploading, of its
+    /// anchor; nil when it has neither (a link the author deleted, or one
+    /// never placed), which posts at the end.
+    struct Slot: Equatable {
+        var link: String?
+        var position: Int?
+    }
+
+    /// The slot of an attachment with this link and anchor in `text`: the
+    /// link where it is written in, else the anchor, else trailing (nil).
+    static func slot(link: String?, anchor: Int?, in text: String) -> Slot {
+        if let link, !link.isEmpty, let r = text.range(of: link) {
+            return Slot(link: link, position: text.utf16.distance(from: text.startIndex, to: r.lowerBound))
+        }
+        return Slot(link: link, position: anchor)
+    }
+
+    /// Indices of `slots` in post order: by position, ties (photos picked
+    /// together share one anchor) and trailing slots in their given order,
+    /// trailing last. This is the order the strip shows and the note posts.
+    static func slotOrder(_ slots: [Slot]) -> [Int] {
+        slots.indices.sorted {
+            (slots[$0].position ?? Int.max, $0) < (slots[$1].position ?? Int.max, $1)
+        }
+    }
+
+    /// Puts attachments into each other's places. `slots` are in post order;
+    /// `newOrder[k]` is the index (into `slots`) of the attachment that takes
+    /// place `k`. The words around the places do not move: every placed link
+    /// comes out, each attachment takes over the k-th position, and hosted
+    /// links go back in there. An attachment moved into a trailing place
+    /// stays out of the text and posts at the end.
+    ///
+    /// Returns the new text and, per place `k`, the anchor for an attachment
+    /// still uploading (nil for one whose link was written in, or trailing).
+    static func reassign(_ slots: [Slot], to newOrder: [Int], in text: String) -> (text: String, anchors: [Int?]) {
+        precondition(newOrder.sorted() == Array(slots.indices), "newOrder must be a permutation of slots")
+        var text = text
+        var positions = slots.map(\.position)
+
+        // Take every placed link out, carrying every position through each edit.
+        for slot in slots {
+            guard let link = slot.link, !link.isEmpty, text.contains(link) else { continue }
+            let old = text
+            text = remove(link, from: old)
+            positions = positions.map { $0.map { shiftAnchor($0, old: old, new: text) } }
+        }
+
+        // Place k now belongs to newOrder[k]. Write hosted links back in, front
+        // to back; one that lands on a shared position pushes the rest after it.
+        var anchors = positions
+        let moved = newOrder.map { slots[$0] }
+        for k in anchors.indices.sorted(by: { (anchors[$0] ?? Int.max, $0) < (anchors[$1] ?? Int.max, $1) }) {
+            guard let at = anchors[k], let link = moved[k].link, !link.isEmpty else { continue }
+            let old = text
+            let out = insert(link, at: at, in: old)
+            text = out.text
+            anchors[k] = nil
+            for j in anchors.indices where j != k {
+                guard let a = anchors[j] else { continue }
+                anchors[j] = (a == at && j > k) ? out.end : shiftAnchor(a, old: old, new: text)
+            }
+        }
+        return (text, anchors)
+    }
 }
