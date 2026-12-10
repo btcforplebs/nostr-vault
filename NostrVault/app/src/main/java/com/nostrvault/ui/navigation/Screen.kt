@@ -111,7 +111,8 @@ sealed class Screen(val route: String) {
 
     // Wallet
     data object Wallet : Screen("wallet")
-    data object WalletSettings : Screen("settings/wallet")
+    /** One tap deeper from the Wallet screen: the NWC wallet's send, receive, history and connection. */
+    data object WalletNwc : Screen("wallet/nwc")
     data object BitcoinSweep : Screen("bitcoin_sweep")
     data object BitcoinWallet : Screen("settings/bitcoin")
 

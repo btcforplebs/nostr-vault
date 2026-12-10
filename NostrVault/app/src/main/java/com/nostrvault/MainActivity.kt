@@ -81,6 +81,7 @@ import javax.inject.Inject
 class MainActivity : FragmentActivity() {
 
     @Inject lateinit var configStore: ConfigStore
+    @Inject lateinit var walletStatus: com.nostrvault.service.WalletStatus
     @Inject lateinit var dmService: DMService
     @Inject lateinit var groupService: com.nostrvault.service.groups.GroupService
     @Inject lateinit var groupUnread: com.nostrvault.service.groups.GroupUnread
@@ -170,6 +171,7 @@ class MainActivity : FragmentActivity() {
 
         setContent {
             val config by configStore.config.collectAsState()
+            val walletState by walletStatus.state.collectAsState()
             // The saved keys' store would not open: ask, never carry on as if none were saved.
             val credentialsUnreadable by com.nostrvault.data.local.CredentialStore.unreadable.collectAsState()
             var continueWithoutCredentials by remember { mutableStateOf(false) }
@@ -282,7 +284,7 @@ class MainActivity : FragmentActivity() {
                     LocalNoteTranslation provides noteTranslation,
                     com.nostrvault.ui.components.LocalReactionActions provides reactionActions,
                     LocalNotificationManager provides notificationManager,
-                    com.nostrvault.ui.components.LocalShowZapButton provides com.nostrvault.relay.HavenConfig.postButtonsShowZap(config.postButtons),
+                    com.nostrvault.ui.components.LocalShowZapButton provides walletState.canZap,
                     com.nostrvault.ui.components.LocalHideNostrVaultBadge provides config.hideNostrVaultBadge,
                     com.nostrvault.ui.components.LocalPostStyle provides com.nostrvault.ui.components.PostStyle.from(config.postStyle),
                 ) {

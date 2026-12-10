@@ -61,7 +61,7 @@ internal const val IMPORT_TOUR_START_DATE = "2023-01-01"
 
 enum class WizardStep {
     WELCOME, RELAY_CHOICE, NOSTR_INTRO, KEY_SPARE, KEY_PASSWORD, PROFILE, USE_NOSTR_KEY, REFERRER, NEW_TO_VAULT, RELAY_CHECK, IMPORT_TOUR,
-    ACCOUNT, RELAYS, IMPORT_NOTES, MIRROR_MEDIA, WALLET, COMPLETE
+    ACCOUNT, RELAYS, IMPORT_NOTES, MIRROR_MEDIA, COMPLETE
 }
 
 enum class AccountMode { GENERATE, IMPORT, AMBER, REMOTE_SIGNER }
@@ -184,8 +184,6 @@ class SetupWizardViewModel @Inject constructor(
     val mirrorCompleted = _mirrorCompleted.asStateFlow()
 
     // Wallet
-    internal val _nwcInput = MutableStateFlow("")
-    val nwcInput = _nwcInput.asStateFlow()
 
 
     // New account: published once setup completes (see publishNewAccount)
@@ -301,7 +299,6 @@ class SetupWizardViewModel @Inject constructor(
     fun setMacRelayInput(value: String) { _macRelayInput.value = value }
     fun setImportStartDate(value: String) { _importStartDate.value = value }
     fun setBlossomURL(value: String) { _blossomURL.value = value }
-    fun setNwcInput(value: String) { _nwcInput.value = value }
 
     // ── Navigation ───────────────────────────────────────────────
 
@@ -309,7 +306,7 @@ class SetupWizardViewModel @Inject constructor(
     private val fullSteps = listOf(
         WizardStep.WELCOME, WizardStep.RELAY_CHOICE, WizardStep.ACCOUNT,
         WizardStep.RELAYS, WizardStep.IMPORT_NOTES, WizardStep.MIRROR_MEDIA,
-        WizardStep.WALLET, WizardStep.COMPLETE,
+        WizardStep.COMPLETE,
     )
 
     /** Steps for browse mode. */

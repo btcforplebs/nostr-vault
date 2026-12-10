@@ -31,6 +31,11 @@ import com.nostrvault.service.NostrService
 import com.nostrvault.service.NwcBackupService
 import com.nostrvault.data.model.NwcBackup
 import com.nostrvault.service.ZapHistoryService
+import com.nostrvault.service.WalletState
+import com.nostrvault.service.WalletStatus
+import com.nostrvault.service.cashu.CashuWallets
+import com.nostrvault.service.cashu.PayZapsWith
+import com.nostrvault.service.cashu.ZapWallet
 import com.nostrvault.data.model.FeedNote
 import com.nostrvault.data.model.FeedProfile
 import com.nostrvault.util.ZapDetail
@@ -52,7 +57,8 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 /**
-doc
+ * The one Wallet screen (wallet plan §2): the built-in Cashu wallet's slot,
+ * the NWC wallet with its send / receive / history page, and the Zaps card.
  */
 @HiltViewModel
 class WalletViewModel @Inject constructor(
@@ -61,8 +67,23 @@ class WalletViewModel @Inject constructor(
     private val nostrService: NostrService,
     private val zapHistoryService: ZapHistoryService,
     private val nwcBackupService: NwcBackupService,
+    private val walletStatus: WalletStatus,
+    private val payZapsWith: PayZapsWith,
+    private val cashuWallets: CashuWallets,
 ) : ViewModel() {
     val config: StateFlow<HavenConfig> = configStore.config
+    val walletState: StateFlow<WalletState> = walletStatus.state
+
+    /** The pasted NWC link being tested before it is kept. */
+    private val _connecting = MutableStateFlow(false)
+    val connecting = _connecting.asStateFlow()
+
+    private val _connectError = MutableStateFlow<String?>(null)
+    val connectError = _connectError.asStateFlow()
+
+    /** The built-in wallet's balance in sats, null until read (or unreadable). */
+    private val _cashuBalance = MutableStateFlow<Long?>(null)
+    val cashuBalance = _cashuBalance.asStateFlow()
     /** Whose tutorials the wallet's cards count against. */
     val activeHexPubkey: String get() = nostrService.activeHexPubkey
     private val _lightningBalance = MutableStateFlow<Long?>(null)
@@ -131,11 +152,14 @@ class WalletViewModel @Inject constructor(
     val backupError = _backupError.asStateFlow()
 
     init {
+        walletStatus.refresh()
         refreshBalance()
+        refreshCashuBalance()
         // Re-read on every account switch, as iOS keys on the active pubkey.
         viewModelScope.launch {
             configStore.config.map { it.activeOrOwnerNpub() }.distinctUntilChanged().collect {
                 refreshBackupStatus(askSigner = false)
+                refreshCashuBalance()
             }
         }
     }
@@ -160,10 +184,10 @@ class WalletViewModel @Inject constructor(
         }
     }
 
-    /** Puts the wallet saved on this account into use. */
+    /** Puts the wallet saved on this account into use. It was tested when it was saved. */
     fun useSavedWallet() {
         val saved = _backupStatus.value as? NwcBackup.Status.Saved ?: return
-        setNwcUri(saved.uri)
+        keepNwcLink(saved.uri)
     }
 
     /**
@@ -199,13 +223,88 @@ class WalletViewModel @Inject constructor(
         }
     }
 
-    // ── Config setters (Settings tab) ─────────────────────────────
-    fun setNwcUri(uri: String) = configStore.update { it.copy(nwcURI = uri.ifBlank { null }) }
+    // ── Connecting and disconnecting the NWC wallet ──────────────
+
+    /**
+     * Connect: the link is kept only once the wallet answered get_balance, so
+     * a typo or a dead relay never gets saved (the old field saved every
+     * keystroke). [onConnected] clears the field.
+     */
+    fun connectNwc(input: String, onConnected: () -> Unit = {}) {
+        val uri = input.trim()
+        if (_connecting.value) return
+        _connectError.value = null
+        if (nwcService.parseURI(uri) == null || !uri.startsWith("nostr+walletconnect:")) {
+            _connectError.value = "That isn't a Nostr Wallet Connect link. It starts with nostr+walletconnect://"
+            return
+        }
+        viewModelScope.launch {
+            _connecting.value = true
+            try {
+                val msat = nwcService.getBalance(uri)
+                keepNwcLink(uri)
+                _lightningBalance.value = msat / 1000
+                _message.value = "Wallet connected"
+                onConnected()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _connectError.value = "Your wallet didn't answer, so the link wasn't saved. " +
+                    "Check it's switched on and try again. (${e.message ?: "no reply"})"
+            } finally {
+                _connecting.value = false
+            }
+        }
+    }
+
+    /** Saves the link; the first wallet turns zap buttons on once, and the newest wallet pays. */
+    private fun keepNwcLink(uri: String) {
+        val first = !walletStatus.current().hasWallet
+        configStore.update { c -> c.copy(nwcURI = uri).let { if (first) it.withWalletConnected() else it } }
+        payZapsWith.walletAdded(ZapWallet.NWC, nostrService.activeHexPubkey)
+        walletStatus.refresh()
+        refreshBalance()
+    }
+
+    /** Where the linked wallet talks: its relay's host, for the card's title line. */
+    fun nwcRelayHost(): String? = config.value.nwcURI?.let(nwcService::parseURI)?.relayURL
+        ?.let { runCatching { java.net.URI(it).host }.getOrNull() ?: it }
+
+    /** Disconnect: forgets the link on this device. A copy saved on the account stays. */
+    fun disconnectNwc() {
+        configStore.update { it.copy(nwcURI = null) }
+        _lightningBalance.value = null
+        _transactions.value = emptyList()
+        walletStatus.refresh()
+    }
+
+    // ── Zaps card ─────────────────────────────────────────────────
+    fun setZapButtons(on: Boolean) = configStore.update { it.withZapButtons(on) }
     fun setDefaultZap(sats: Int) = configStore.update { it.copy(defaultZapAmount = sats.coerceAtLeast(1)) }
+    fun setPayer(wallet: ZapWallet) {
+        payZapsWith.set(wallet, nostrService.activeHexPubkey)
+        walletStatus.refresh()
+    }
+
+    /** Reads the built-in wallet's balance, when this account has one here. */
+    fun refreshCashuBalance() {
+        val hex = nostrService.activeHexPubkey
+        if (!cashuWallets.exists(hex)) { _cashuBalance.value = null; return }
+        viewModelScope.launch {
+            _cashuBalance.value = try {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { cashuWallets.wallet(hex).balance().total }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+        }
+    }
 
     fun refreshBalance() {
         viewModelScope.launch {
             // NWC get_balance returns millisats (NIP-47); display as sats like iOS.
+            if (config.value.nwcURI.isNullOrBlank()) { _lightningBalance.value = null; return@launch }
             _lightningBalance.value = try { nwcService.getBalance() / 1000 } catch (_: Exception) { null }
         }
     }

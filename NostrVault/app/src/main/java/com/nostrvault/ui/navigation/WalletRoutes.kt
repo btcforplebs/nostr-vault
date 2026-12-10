@@ -13,17 +13,21 @@ internal fun NavGraphBuilder.walletRoutes(
     navController: NavHostController,
 ) {
     // ── Wallet ────────────────────────────────────────────
+    // One screen for the Profile pill and Settings › "Wallet & Zaps" alike.
     composable(Screen.Wallet.route) {
         WalletScreen(
+            onBack = { navController.popBackStack() },
+            onOpenNwc = { navController.navigate(Screen.WalletNwc.route) { launchSingleTop = true } },
+        )
+    }
+
+    composable(Screen.WalletNwc.route) {
+        com.nostrvault.ui.screens.wallet.WalletNwcScreen(
             onBack = { navController.popBackStack() },
             onNoteClick = { noteId ->
                 navController.navigate(Screen.NoteDetail.createRoute(noteId))
             },
         )
-    }
-
-    composable(Screen.WalletSettings.route) {
-        WalletScreen(onBack = { navController.popBackStack() }, settingsOnly = true)
     }
 
     composable(Screen.BitcoinWallet.route) {

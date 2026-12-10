@@ -291,13 +291,23 @@ data class HavenConfig(
      */
     val hideNostrVaultBadge: Boolean = false,
     /**
-     * Appearance → Post buttons: the emoji the action bar under a post shows.
-     * Only ⚡️ is read: with it, posts get a zap button. Mirrors iOS
-     * `postButtons`, except the default: iOS ships it empty (zaps off, for App
-     * Review), but Android has always shown the zap button, so the default
-     * keeps it and existing installs look the same.
+     * Before 3.5, Appearance → Post buttons: an emoji text field where ⚡️ put
+     * a zap button on posts (default ⚡️ on Android). Kept only so an older
+     * config seeds [zapButtons] once ([zapButtonsOn]); nothing writes it now.
      */
     val postButtons: String = DEFAULT_POST_BUTTONS,
+    /**
+     * Wallet › Zaps › "Zap buttons on posts". Null in a config from before
+     * 3.5: read the old [postButtons] instead ([zapButtonsOn]). Bolts show only
+     * when this is on and a wallet can pay ([com.nostrvault.service.WalletStatus]).
+     */
+    val zapButtons: Boolean? = null,
+    /**
+     * The one-time turn-on when the first wallet connects is used up: it
+     * happened, or the user set the switch. Null in an older config
+     * ([zapButtonsAutoOnSettled]).
+     */
+    val zapButtonsAutoOnDone: Boolean? = null,
     /**
      * Appearance → Posts: "carded" (each post on its own card, the default) or
      * "uncarded" (posts flat, edge to edge, a glowing accent line between).
@@ -470,6 +480,9 @@ data class HavenConfig(
             feedRelays = RelayMatrix.recommendedRelays,
             blastrRelays = RelayMatrix.recommendedRelays,
             dmRelays = RelayMatrix.recommendedRelays,
+            // Off until the first wallet connects, which turns it on once.
+            zapButtons = false,
+            zapButtonsAutoOnDone = false,
         )
 
         /**
@@ -719,6 +732,24 @@ data class HavenConfig(
         if (npub == ownerNpub) return signingMode
         return "local"
     }
+
+    /** The "Zap buttons on posts" switch; an older config reads ⚡ in [postButtons]. */
+    fun zapButtonsOn(): Boolean = zapButtons ?: postButtonsShowZap(postButtons)
+
+    /**
+     * Whether the one-time turn-on is used up. An older config counts it used
+     * when the user had already edited Post buttons away from the default, so
+     * someone who removed ⚡️ never gets it back by connecting a wallet.
+     */
+    fun zapButtonsAutoOnSettled(): Boolean =
+        zapButtonsAutoOnDone ?: (zapButtons != null || postButtons != DEFAULT_POST_BUTTONS)
+
+    /** The user set the switch: that choice stands, and auto-on never overrides it. */
+    fun withZapButtons(on: Boolean): HavenConfig = copy(zapButtons = on, zapButtonsAutoOnDone = true)
+
+    /** A wallet was just connected: turn zap buttons on, once ever. */
+    fun withWalletConnected(): HavenConfig =
+        if (zapButtonsAutoOnSettled()) this else copy(zapButtons = true, zapButtonsAutoOnDone = true)
 
     /** The npub of the currently-active account, falling back to the owner. */
     fun activeOrOwnerNpub(): String {
