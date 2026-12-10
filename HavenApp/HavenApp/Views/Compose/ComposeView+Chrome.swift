@@ -264,21 +264,21 @@ extension ComposeView {
                             withdraw(attachment.id)
                         },
                         onRetry: { startUpload(for: attachment.id) },
-                        onMove: { delta in moveAttachment(at: index, by: delta, count: ordered.count) },
+                        onMove: { delta in moveAttachment(attachment.id, by: delta) },
                         onMoveToCaret: attachment.upload == .hosted ? { note.moveToCaret(attachment.id) } : nil
                     )
                     .overlay(alignment: .leading) {
                         if stripDropSlot == index { insertionMarker(height: side).offset(x: -5) }
                     }
                     .dropDestination(for: ComposeAttachmentDrag.self) { items, _ in
-                        dropAttachment(items.first, at: index, in: ordered)
+                        dropAttachment(items.first, at: index)
                     } isTargeted: { targeted in
                         trackDropSlot(index, targeted: targeted)
                     }
                     .focusable()
                     .onKeyPress(keys: [.leftArrow, .rightArrow]) { press in
                         guard press.modifiers.contains(.option) else { return .ignored }
-                        moveAttachment(at: index, by: press.key == .leftArrow ? -1 : 1, count: ordered.count)
+                        moveAttachment(attachment.id, by: press.key == .leftArrow ? -1 : 1)
                         return .handled
                     }
                 }
@@ -290,7 +290,7 @@ extension ComposeView {
                         if stripDropSlot == ordered.count { insertionMarker(height: side) }
                     }
                     .dropDestination(for: ComposeAttachmentDrag.self) { items, _ in
-                        dropAttachment(items.first, at: ordered.count, in: ordered)
+                        dropAttachment(items.first, at: ordered.count)
                     } isTargeted: { targeted in
                         trackDropSlot(ordered.count, targeted: targeted)
                     }
@@ -318,28 +318,30 @@ extension ComposeView {
     }
 
     /// Moves the dragged attachment into the gap before `slot` (0...count).
-    private func dropAttachment(_ item: ComposeAttachmentDrag?, at slot: Int, in ordered: [Attachment]) -> Bool {
+    /// `slot` is the gap the marker showed. Where the tile is now is read from
+    /// the live order, not the one captured when the strip was drawn.
+    private func dropAttachment(_ item: ComposeAttachmentDrag?, at slot: Int) -> Bool {
         stripDropSlot = nil
+        let ordered = note.postOrder
         guard let item, let from = ordered.firstIndex(where: { $0.id == item.id }) else { return false }
         // Dropped back where it was.
         if slot == from || slot == from + 1 { return true }
         tilePlayback.stop()
-        note.move(fromOffsets: IndexSet(integer: from), toOffset: slot)
+        note.move(fromOffsets: IndexSet(integer: from), toOffset: min(slot, ordered.count))
         AccessibilityNotification.Announcement("\(attachmentKind(ordered[from])) moved to position \(slot > from ? slot : slot + 1)").post()
         return true
     }
 
     /// Move left (-1) or right (+1) by one place.
-    private func moveAttachment(at index: Int, by delta: Int, count: Int) {
-        let target = index + delta
-        guard target >= 0, target < count else { return }
+    private func moveAttachment(_ id: UUID, by delta: Int) {
         let ordered = note.postOrder
+        guard let index = ordered.firstIndex(where: { $0.id == id }) else { return }
+        let target = index + delta
+        guard target >= 0, target < ordered.count else { return }
         tilePlayback.stop()
         // Array.move semantics: the offset is the gap before which it lands.
         note.move(fromOffsets: IndexSet(integer: index), toOffset: delta < 0 ? target : target + 1)
-        if ordered.indices.contains(index) {
-            AccessibilityNotification.Announcement("\(attachmentKind(ordered[index])) moved to position \(target + 1)").post()
-        }
+        AccessibilityNotification.Announcement("\(attachmentKind(ordered[index])) moved to position \(target + 1)").post()
     }
 
     private func attachmentKind(_ attachment: Attachment) -> String {

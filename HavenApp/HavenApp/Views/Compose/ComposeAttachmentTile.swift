@@ -317,6 +317,8 @@ final class ComposeTilePlayback: ObservableObject {
         player?.seek(to: .zero)
         isPlaying = false
         elapsed = 0
+        // Let music the clip paused come back; Play asks for playback again.
+        AudioSessionManager.shared.enableMixingWithOthers()
     }
 
     /// A `.fips` vault is reachable only over the mesh: a cached copy or nothing.
