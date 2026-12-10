@@ -77,9 +77,13 @@ final class ComposerNote: ObservableObject {
         let out = ComposerPlacement.insert(link, at: anchor, in: text)
         appEdited = true
         text = out.text
-        // Photos picked together share one anchor: each next one goes after
-        // this link, so they read in the order they were picked.
-        for (other, a) in anchors where a == anchor { anchors[other] = out.end }
+        // Photos picked together share one anchor: the ones after this one in
+        // `attachments` (pick order, or the order they were dragged into) go
+        // after this link; the ones before it stay in front of it.
+        let mine = attachments.firstIndex { $0.id == id } ?? -1
+        for (other, a) in anchors where a == anchor {
+            if (attachments.firstIndex { $0.id == other } ?? Int.max) > mine { anchors[other] = out.end }
+        }
     }
 
     /// Moves a hosted attachment's link to the caret.
@@ -106,6 +110,43 @@ final class ComposerNote: ObservableObject {
         anchors[id] = text.utf16.distance(from: text.startIndex, to: range.lowerBound)
         appEdited = true
         text = ComposerPlacement.remove(link, from: text)
+    }
+
+    /// Each attachment's place in the note (`ComposerPlacement.Slot`).
+    private func slots(_ list: [ComposeView.Attachment]) -> [ComposerPlacement.Slot] {
+        list.map { ComposerPlacement.slot(link: $0.url?.absoluteString, anchor: anchors[$0.id], in: text) }
+    }
+
+    /// The attachments in the order they post: by where each one's link (or,
+    /// while it uploads, its anchor) sits in the text, never-placed ones last.
+    /// The strip shows this order, so it re-sorts when the author moves links
+    /// around in the text and never shows an order that won't post.
+    var postOrder: [ComposeView.Attachment] {
+        ComposerPlacement.slotOrder(slots(attachments)).map { attachments[$0] }
+    }
+
+    /// Reorders the attachments, with SwiftUI's `move(fromOffsets:toOffset:)`
+    /// semantics and offsets into `postOrder`. Each attachment takes over
+    /// another's place in the note; the words around them stay put. An
+    /// attachment still uploading moves its anchor, so its link lands in the
+    /// new place.
+    func move(fromOffsets source: IndexSet, toOffset destination: Int) {
+        let current = postOrder
+        var reordered = current
+        reordered.move(fromOffsets: source, toOffset: destination)
+        let newOrder = reordered.compactMap { a in current.firstIndex { $0.id == a.id } }
+        guard newOrder != Array(current.indices) else { return }
+        let out = ComposerPlacement.reassign(slots(current), to: newOrder, in: text)
+        if out.text != text {
+            appEdited = true
+            text = out.text
+        }
+        // After the text: its didSet shifts the old anchors, these replace them.
+        for (k, a) in reordered.enumerated() {
+            anchors[a.id] = out.anchors[k]
+        }
+        // Trailing links post in `attachments` order (`withUnplacedLinks`).
+        attachments = reordered
     }
 
     /// Takes an attachment out: stops its upload and removes its link.
