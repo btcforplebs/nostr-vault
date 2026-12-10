@@ -133,6 +133,28 @@ enum FipsURL {
         return inApp ? .web(url) : .system
     }
 
+    // MARK: - Handing a link to another app
+
+    enum Handoff: Equatable {
+        /// Opened straight away: a web page, mail, a call, or a `nostr:` link
+        /// (which comes back into this app).
+        case direct
+        /// Shown to the reader first ("Open in another app?"): a wallet or
+        /// signer link (`lightning:`, `bitcoin:`, `nostr+walletconnect:`,
+        /// `nostrconnect:`), `intent:`, or any scheme not listed.
+        case ask
+    }
+
+    /// The only schemes handed to the system without asking. A page or a
+    /// note can fake a tap, so a link that makes another app act (pay,
+    /// connect a wallet or signer) is always shown to the reader first.
+    static let directHandoffSchemes: Set<String> = ["http", "https", "mailto", "tel", "nostr"]
+
+    static func handoff(for url: URL) -> Handoff {
+        let scheme = url.scheme?.lowercased() ?? ""
+        return directHandoffSchemes.contains(scheme) ? .direct : .ask
+    }
+
     // MARK: - Inside the browser
 
     enum Navigation: Equatable {

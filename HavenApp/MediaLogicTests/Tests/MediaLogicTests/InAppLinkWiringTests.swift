@@ -80,5 +80,33 @@ final class InAppLinkWiringTests: XCTestCase {
         let body = src[start.upperBound...].prefix(400)
         XCTAssertTrue(body.contains("FipsURL.route(url, inApp: InAppBrowser.opensLinksInApp) == .system"))
         XCTAssertTrue(body.contains("InAppBrowser.route(url)"))
+        // A non-web link from a note asks first for a wallet or unknown scheme (A1).
+        XCTAssertTrue(body.contains("InAppBrowser.handOff(url)"))
+        XCTAssertFalse(body.contains("open(url)\n        } else"), "no straight system open for .system links")
+    }
+
+    /// A1 (NV_XSS_CHECK_2026_12_10): the browser's hand-off and a note's
+    /// non-web link both go through `handOff`, which asks unless direct.
+    func testBrowserHandOffAsksForNonDirectSchemes() throws {
+        let src = try source("Views/WebViewer/InAppBrowser.swift")
+        XCTAssertTrue(src.contains("case .system: handOff(url)"), "route never returns .systemAction")
+        XCTAssertFalse(src.contains("return .systemAction"))
+        XCTAssertTrue(src.contains("switch FipsURL.handoff(for: url)"))
+        XCTAssertTrue(src.contains("case .ask: confirmHandOff(url, open: open)"))
+        XCTAssertTrue(src.contains("Open in another app?"))
+        // Both platforms' browsers: no direct open in onExternal.
+        XCTAssertEqual(src.components(separatedBy: "model.onExternal = {").count - 1, 2)
+        XCTAssertTrue(src.contains("handOff(link, before: close)"))
+        XCTAssertTrue(src.contains("handOff(link) { window?.close() }"))
+        XCTAssertFalse(src.contains("UIApplication.shared.open(link)"))
+        XCTAssertFalse(src.contains("NSWorkspace.shared.open(link)"))
+    }
+
+    /// A2: the share-to-PDF web view runs no page script and loads only http(s).
+    func testPagePDFRendererHasNoScriptsAndOnlyWebLoads() throws {
+        let src = try source("Services/SharePortal/PagePDFRenderer.swift")
+        XCTAssertTrue(src.contains("config.defaultWebpagePreferences.allowsContentJavaScript = false"))
+        XCTAssertTrue(src.contains("decisionHandler(Self.allowsNavigation(to: action.request.url) ? .allow : .cancel)"))
+        XCTAssertTrue(src.contains("return scheme == \"http\" || scheme == \"https\""))
     }
 }
