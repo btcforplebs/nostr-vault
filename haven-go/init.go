@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"fmt"
-	"html/template"
 	"log/slog"
 	"net/http"
 	"regexp"
@@ -466,7 +465,7 @@ func initRelays(ctx context.Context) error {
 	mux := privateRelay.Router()
 
 	mux.HandleFunc("GET /private", func(w http.ResponseWriter, r *http.Request) {
-		tmpl, err := template.ParseFiles("templates/index.html")
+		tmpl, err := loadPageTemplate("templates/index.html")
 		if err != nil {
 			renderFallbackPage(w, config.PrivateRelayName, config.PrivateRelayDescription, getWSScheme(config.RelayURL)+config.RelayURL+"/private")
 			return
@@ -553,7 +552,7 @@ func initRelays(ctx context.Context) error {
 	mux = chatRelay.Router()
 
 	mux.HandleFunc("GET /chat", func(w http.ResponseWriter, r *http.Request) {
-		tmpl, err := template.ParseFiles("templates/index.html")
+		tmpl, err := loadPageTemplate("templates/index.html")
 		if err != nil {
 			renderFallbackPage(w, config.ChatRelayName, config.ChatRelayDescription, getWSScheme(config.RelayURL)+config.RelayURL+"/chat")
 			return
@@ -626,7 +625,7 @@ func initRelays(ctx context.Context) error {
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Access-Control-Allow-Origin", "*")
 
-		tmpl, err := template.ParseFiles("templates/feed.html")
+		tmpl, err := loadPageTemplate("templates/feed.html")
 		if err != nil {
 			renderFallbackPage(w, config.OutboxRelayName, config.OutboxRelayDescription, getWSScheme(config.RelayURL)+config.RelayURL)
 			return
@@ -773,7 +772,7 @@ func initRelays(ctx context.Context) error {
 	mux = inboxRelay.Router()
 
 	mux.HandleFunc("GET /inbox", func(w http.ResponseWriter, r *http.Request) {
-		tmpl, err := template.ParseFiles("templates/index.html")
+		tmpl, err := loadPageTemplate("templates/index.html")
 		if err != nil {
 			renderFallbackPage(w, config.InboxRelayName, config.InboxRelayDescription, getWSScheme(config.RelayURL)+config.RelayURL+"/inbox")
 			return

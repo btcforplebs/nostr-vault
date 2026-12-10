@@ -1,11 +1,5 @@
 package main
 
-import (
-	"fmt"
-	"html/template"
-	"net/http"
-)
-
 // Branded fallback page rendered when template files are missing from disk.
 // Self-contained HTML with inline styles — no external CDN dependencies.
 const fallbackPageHTML = `<!DOCTYPE html>
@@ -61,23 +55,3 @@ footer a:hover{text-decoration:underline}
 <footer>Powered by <a href="https://github.com/bitvora/haven" target="_blank">Haven Relay</a> &middot; Built with <a href="https://khatru.nostr.technology/" target="_blank">Khatru</a></footer>
 </body>
 </html>`
-
-var fallbackTemplate = template.Must(template.New("fallback").Parse(fallbackPageHTML))
-
-func renderFallbackPage(w http.ResponseWriter, relayName, relayDescription, relayURL string) {
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	data := struct {
-		RelayName        string
-		RelayDescription string
-		RelayURL         string
-	}{
-		RelayName:        relayName,
-		RelayDescription: relayDescription,
-		RelayURL:         relayURL,
-	}
-	if err := fallbackTemplate.Execute(w, data); err != nil {
-		// Last resort: plain text
-		w.Header().Set("Content-Type", "text/plain")
-		fmt.Fprintf(w, "%s — %s\n%s\n", relayName, relayDescription, relayURL)
-	}
-}
