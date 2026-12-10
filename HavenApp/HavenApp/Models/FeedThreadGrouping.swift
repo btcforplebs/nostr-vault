@@ -261,6 +261,31 @@ enum FeedThreadGrouping {
         return (ordered, keys)
     }
 
+    /// Whether the threaded feed keeps the flat feed's own order instead of
+    /// sorting threads by their latest activity. Global and the local DVM
+    /// feeds always do (their replies are fetched after the posts). With
+    /// Show replies off it is plain chronological by each post's own time,
+    /// as the flat feed is: a reply the reader asked not to see must not
+    /// lift its parent above newer posts (Logen 12-10).
+    static func keepsFeedOrder(fetchesReplies: Bool, showReplies: Bool) -> Bool {
+        fetchesReplies || !showReplies
+    }
+
+    /// The threads to show and the frozen sort keys to keep. A feed in its
+    /// own order, or one still loading, is shown as built and drops its
+    /// keys: keys frozen while replies were on hold reply times, and kept
+    /// they would go on lifting parents after Replies is switched off.
+    /// Otherwise the activity order is frozen (`applyFrozenOrder`).
+    static func placeThreads<Note: ThreadGroupable>(
+        _ built: [FeedThread<Note>],
+        frozenKeys: [String: Date],
+        keepsFeedOrder: Bool,
+        isLoading: Bool
+    ) -> (threads: [FeedThread<Note>], keys: [String: Date]) {
+        if keepsFeedOrder || isLoading { return (built, [:]) }
+        return applyFrozenOrder(built, frozenKeys: frozenKeys)
+    }
+
     /// Depth-first walk from the root, oldest sibling first, so a thread reads
     /// top to bottom the way it was written.
     private static func flatten<Note: ThreadGroupable>(members: [Note], rootId: String) -> [FeedThreadEntry<Note>] {

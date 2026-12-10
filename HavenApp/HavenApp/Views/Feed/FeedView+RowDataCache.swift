@@ -40,6 +40,9 @@ extension FeedView {
                 feedService.loadFeedThreadReplies(rootIds: feedService.filteredNotes.map(\.id))
             }
             let notes = fetchesReplies ? feedService.filteredNotes + feedService.feedThreadReplies : feedService.filteredNotes
+            // Replies off: the feed's own (chronological) order, not activity.
+            let keepFeedOrder = FeedThreadGrouping.keepsFeedOrder(
+                fetchesReplies: fetchesReplies, showReplies: ConfigService.shared.config.showReplies)
             // What findNote reads for an event id, taken now (copy-on-write,
             // so free) so the grouping can run off the main thread.
             let parents = feedService.parentNotesCache
@@ -48,15 +51,15 @@ extension FeedView {
             let generation = rowStore.threadGeneration
             if immediate {
                 rowStore.appliedThreadGeneration = generation
-                applyThreads(Self.groupThreads(notes: notes, keepFeedOrder: fetchesReplies, blocked: blocked,
+                applyThreads(Self.groupThreads(notes: notes, keepFeedOrder: keepFeedOrder, blocked: blocked,
                                                mutes: mutes, parents: parents, index: index),
-                             fetchesReplies: fetchesReplies)
+                             keepFeedOrder: keepFeedOrder)
                 return
             }
             // Grouping the whole feed was the biggest main-thread cost while
             // a feed streamed in (Tom's sweep 11-01 #5).
             FeedThreadRegroup.offMain({
-                Self.groupThreads(notes: notes, keepFeedOrder: fetchesReplies, blocked: blocked,
+                Self.groupThreads(notes: notes, keepFeedOrder: keepFeedOrder, blocked: blocked,
                                   mutes: mutes, parents: parents, index: index)
             }, isCurrent: {
                 FeedThreadRegroup.shouldApply(generation: generation, current: rowStore.threadGeneration,
@@ -65,7 +68,7 @@ extension FeedView {
                                               showingNothing: feedThreads.isEmpty)
             }, apply: {
                 rowStore.appliedThreadGeneration = generation
-                applyThreads($0, fetchesReplies: fetchesReplies)
+                applyThreads($0, keepFeedOrder: keepFeedOrder)
             })
         }
         threadRebuildWork = work
@@ -105,14 +108,12 @@ extension FeedView {
 
     /// Shows a grouping: ordered by activity, but frozen while the feed is
     /// on screen. A loading feed sorts freely: it is being refilled anyway.
-    private func applyThreads(_ built: [FeedThread<FeedNote>], fetchesReplies: Bool) {
+    /// A feed kept in its own order (Global, DVM feeds, replies off) is shown as built.
+    private func applyThreads(_ built: [FeedThread<FeedNote>], keepFeedOrder: Bool) {
         let place = {
-            if fetchesReplies || feedService.isLoadingFeed {
-                feedThreads = built
-                frozenThreadKeys = [:]
-            } else {
-                (feedThreads, frozenThreadKeys) = FeedThreadGrouping.applyFrozenOrder(built, frozenKeys: frozenThreadKeys)
-            }
+            (feedThreads, frozenThreadKeys) = FeedThreadGrouping.placeThreads(
+                built, frozenKeys: frozenThreadKeys,
+                keepsFeedOrder: keepFeedOrder, isLoading: feedService.isLoadingFeed)
         }
         // New posts dropping in at the top: the new cards come down with them.
         if newPostsDropping { withAnimation(Motion.dropIn, place) } else { place() }

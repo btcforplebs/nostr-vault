@@ -50,6 +50,62 @@ final class FeedThreadGroupingTests: XCTestCase {
         XCTAssertEqual(FeedThreadGrouping.build(notes: notes).map(\.rootId), ["second", "top"])
     }
 
+    /// Following, threaded, Replies switched off (Logen 12-10). Shown with
+    /// replies on, "old" froze at its reply's time. Switching replies off
+    /// drops the reply from the feed, but the frozen key used to keep "old"
+    /// above the newer post. With replies off the feed is plain chronological
+    /// by each post's own time; the parent is still shown, in its place.
+    func testRepliesOffIsChronologicalByPostTimeNotByReplyTime() {
+        let old = TestNote("old", at: 100)
+        let newer = TestNote("newer", at: 500)
+        let reply = TestNote("reply", at: 900, parent: "old", root: "old", author: "bob")
+
+        // Replies on: activity order, and the keys freeze there.
+        let on = FeedThreadGrouping.build(notes: [reply, newer, old],
+            keepFeedOrder: FeedThreadGrouping.keepsFeedOrder(fetchesReplies: false, showReplies: true))
+        let shownOn = FeedThreadGrouping.placeThreads(on, frozenKeys: [:], keepsFeedOrder: false, isLoading: false)
+        XCTAssertEqual(shownOn.threads.map(\.rootId), ["old", "newer"], "replies on: a reply still lifts its parent")
+
+        // Replies off: the feed as filtered (newest first, no replies).
+        let keep = FeedThreadGrouping.keepsFeedOrder(fetchesReplies: false, showReplies: false)
+        XCTAssertTrue(keep)
+        let off = FeedThreadGrouping.build(notes: [newer, old], keepFeedOrder: keep)
+        let shownOff = FeedThreadGrouping.placeThreads(off, frozenKeys: shownOn.keys, keepsFeedOrder: keep, isLoading: false)
+        XCTAssertEqual(shownOff.threads.map(\.rootId), ["newer", "old"])
+        XCTAssertTrue(shownOff.keys.isEmpty, "stale reply-time keys must not survive")
+
+        // The old path: frozen keys put the parent back on top.
+        XCTAssertEqual(FeedThreadGrouping.applyFrozenOrder(off, frozenKeys: shownOn.keys).threads.map(\.rootId),
+                       ["old", "newer"])
+    }
+
+    /// With replies off, anything else grouped under an older post (a
+    /// follow's repost names it as its parent) must not lift it either: the
+    /// thread sits where the feed put its first note.
+    func testRepliesOffKeepsFeedOrderForAnythingGroupedUnderAPost() {
+        let repost = TestNote("repost", at: 800, parent: "old")
+        let notes = [repost, TestNote("newer", at: 500), TestNote("old", at: 100)]
+        let keep = FeedThreadGrouping.keepsFeedOrder(fetchesReplies: false, showReplies: false)
+        XCTAssertEqual(FeedThreadGrouping.build(notes: notes, keepFeedOrder: keep).map(\.rootId), ["old", "newer"])
+        XCTAssertEqual(FeedThreadGrouping.build(notes: [TestNote("newer", at: 500), TestNote("old", at: 100)],
+                                                keepFeedOrder: keep).map(\.rootId), ["newer", "old"])
+    }
+
+    func testFeedOrderRule() {
+        XCTAssertFalse(FeedThreadGrouping.keepsFeedOrder(fetchesReplies: false, showReplies: true))
+        XCTAssertTrue(FeedThreadGrouping.keepsFeedOrder(fetchesReplies: false, showReplies: false))
+        XCTAssertTrue(FeedThreadGrouping.keepsFeedOrder(fetchesReplies: true, showReplies: true))
+    }
+
+    /// Replies on, not loading: the frozen order is untouched.
+    func testRepliesOnStillFreezesTheActivityOrder() {
+        let threads = FeedThreadGrouping.build(notes: [TestNote("b", at: 200), TestNote("a", at: 100)])
+        let frozen = ["a": Date(timeIntervalSince1970: 999), "b": Date(timeIntervalSince1970: 200)]
+        let shown = FeedThreadGrouping.placeThreads(threads, frozenKeys: frozen, keepsFeedOrder: false, isLoading: false)
+        XCTAssertEqual(shown.threads.map(\.rootId), ["a", "b"])
+        XCTAssertEqual(shown.keys, frozen)
+    }
+
     func testStandaloneNotesEachBecomeTheirOwnThread() {
         let notes = [TestNote("b", at: 200), TestNote("a", at: 100)]
         let threads = FeedThreadGrouping.build(notes: notes)
