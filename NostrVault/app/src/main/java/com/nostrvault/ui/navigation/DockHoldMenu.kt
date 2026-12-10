@@ -11,12 +11,15 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -116,6 +119,9 @@ class DockHoldMenu<T> {
     /** Where the finger is (root coordinates) while the menu is open, and the row slack in px. */
     private var finger: Offset? = null
     private var slack = Offset.Zero
+
+    /** The finger (root coordinates) while the menu is open; the overlay scrolls rows under it (DockHoldAutoScroll). */
+    internal val fingerAt: Offset? get() = finger
 
     fun itemAt(point: Offset, slackXPx: Float, slackYPx: Float): T? {
         val shown = listed.toSet()
@@ -367,6 +373,12 @@ fun <T> DockHoldMenuOverlay(
         val heightPx = with(density) { maxHeight.toPx() }
         val marginPx = with(density) { 12.dp.toPx() }
         val bottomPx = maxOf(marginPx, heightPx - (anchor.top - rootOrigin.y) + with(density) { 10.dp.toPx() })
+        // Room above the tab, under the status bar: past it the rows scroll (DockMenuScroll).
+        val topPx = marginPx + WindowInsets.statusBars.getTop(density)
+        val maxPanel = with(density) { (heightPx - bottomPx - topPx).coerceAtLeast(0f).toDp() }
+        val scroll = remember(open) { ScrollState(0) }
+        var panelBounds by remember { mutableStateOf(Rect.Zero) }
+        DockHoldAutoScroll(open, scroll, fingerAt = { menu.fingerAt }, panel = { panelBounds })
         // The side of the screen the button is on (iOS: anchor.midX > midX).
         val trailing = anchor.center.x - rootOrigin.x > widthPx / 2
         val sidePx = if (trailing) {
@@ -402,7 +414,7 @@ fun <T> DockHoldMenuOverlay(
                     .offset { IntOffset(xPx, -bottomPx.roundToInt()) }
                     .then(if (thumbX != null) Modifier.underThumb(thumbX, widthPx, marginPx) else Modifier),
             ) {
-                DockMenuPanel {
+                ScrollingDockMenuPanel(maxPanel, scroll, reverse = true, onPanelPlaced = { panelBounds = it }) {
                     for (item in items.reversed()) {
                         val spec = row(item)
                         DockHoldMenuRow(

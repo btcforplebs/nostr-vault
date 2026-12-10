@@ -36,7 +36,7 @@ internal fun FeedPickerMenu(
             )
         }
         // Last of the feeds, as in the dock hold menu: every feed, to open or
-        // star (at most six are listed above).
+        // star (at most ten are listed above; the card scrolls when they don't fit).
         DockHoldMenuRow(
             spec = DockHoldRow(NostrVaultIcons.MoreFeeds, FeedTabPicker.MORE_LABEL, current = false),
             hovered = false,
