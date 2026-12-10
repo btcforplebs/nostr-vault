@@ -1,8 +1,9 @@
 // Post a note: signed by the user's signer, stored in the in-page Haven first, then sent to the relays
 // publishRelays picks (the user's own write list). "#/compose?reply=<id>" and "?quote=<id>"
 // (a note card's Reply and Quote) post a reply with NIP-10 tags, or a quote with a q tag and the nevent.
-// As on the iPhone: photos and videos (picked, dropped or pasted) go up to the account's media servers as they're added
-// and into the note as links with imeta tags, each with its own ALT description; "@" suggests people and tags them;
+// As on the iPhone: photos, videos and audio (picked, dropped or pasted) go up to the account's media servers as they're
+// added and into the note as links with imeta tags, in the order the strip shows (compose/ComposeAttachments.jsx, drag
+// or Alt+arrows to reorder); "@" suggests people and tags them;
 // what isn't posted yet is kept as a draft. A photo picked while there's text goes in at the cursor
 // (compose/draft-model.js), and a live preview draws the note as the feed will (side by side on a wide screen, a
 // Write / Preview switch on a phone, where the keyboard owns the bottom half).
@@ -43,11 +44,11 @@ import { emojiTags } from "../napplet/emoji-intent.js"
 import { HighlightCompose } from "./compose/HighlightCompose.jsx"
 import { ListingCompose } from "./compose/ListingCompose.jsx"
 import { SEND_ACTIONS, countdownText, sendAction, sendDelaySeconds, startCountdown } from "../net/send-delay.js"
-import { EMPTY_DRAFT, addPhotos, hasSomethingToPost, photoToken, placeBody, removePhoto as dropPhoto, updatePhoto, withoutTokens } from "./compose/draft-model.js"
+import { EMPTY_DRAFT, addPhotos, hasSomethingToPost, movePhoto, photoToken, placeBody, removePhoto as dropPhoto, slotOrder, updatePhoto, withoutTokens } from "./compose/draft-model.js"
 import { ComposeAttachments } from "./compose/ComposeAttachments.jsx"
 import { attachmentOf } from "./compose/vault-attachment.js"
 import { ComposePreview } from "./compose/ComposePreview.jsx"
-import { isMedia, isVideo } from "./compose/media-kind.js"
+import { isMedia } from "./compose/media-kind.js"
 import { useKeyboardFrame } from "../components/keyboard-frame.js"
 import { SECRET_KEY_BLOCKED, eventHasSecretKey } from "../net/secret-key-leak.js"
 
@@ -99,20 +100,22 @@ export { draftKey, idbDrafts } from "./compose/drafts.js"
 
 // Custom emoji still in the text ride along with the draft (only when there are some, so plain drafts stay as they were).
 const keptEmojis = (text, emojis, d) => { const t = emojiTags(text, emojis); return t.length ? { ...d, emojis: Object.fromEntries(t.map(([, c, u]) => [c, u])) } : d }
-/** What a draft keeps: the text as shown (with @Name tokens), whose each token is, and the media already uploaded, and its custom emoji. */
+/** What a draft keeps: the text as shown (with @Name tokens), whose each token is, the media already uploaded (in
+ *  post order, no ALT: the composer no longer writes it), and its custom emoji. */
 export const draftOf = (text, mentions, photos, emojis = {}) => keptEmojis(text, emojis, {
   // Placeholders of photos still going up aren't kept: read back, they'd have nothing behind them.
   text: withoutTokens(text, photos.filter(p => !p.url).map(p => p.id)), mentions: Object.fromEntries(Object.entries(mentions).filter(([t]) => text.includes(t))),
-  photos: photos.filter(p => p.url).map(({ url, sha256, mime, size, width, height, alt, thumb, image }) => ({ url, sha256, mime, size, width, height, ...(thumb ? { thumb } : {}), ...(image ? { image } : {}), ...(alt?.trim() ? { alt } : {}) })),
+  photos: slotOrder(text, photos).filter(p => p.url).map(({ url, sha256, mime, size, width, height, thumb, image }) => ({ url, sha256, mime, size, width, height, ...(thumb ? { thumb } : {}), ...(image ? { image } : {}) })),
 })
 
-export { isMedia, isVideo } from "./compose/media-kind.js"
+export { isAudio, isMedia, isVideo } from "./compose/media-kind.js"
 const emptyDraft = d => !d.text.trim() && !d.photos.length
 
 /** Content and tags for a post: tokens -> nostr:npub, photo links where they were placed and the rest appended (as
  *  the iPhone does; draft-model.js placeBody), then the reply or quote's tags, a p tag per mention still in the text,
- *  one imeta per photo. `photos`: the uploaded ones. */
-export function buildPost({ text, mentions, photos, target, parent, drop = [], emojis = {} }) {
+ *  one imeta per photo in post order, the order the links are in the note. `photos`: the uploaded ones. */
+export function buildPost({ text, mentions, photos: picked, target, parent, drop = [], emojis = {} }) {
+  const photos = slotOrder(text, picked)
   const body = toNostr(placeBody(text, photos, drop), mentions)
   const base = !parent ? { content: body, tags: [] } : target.mode === "reply" ? { content: body, tags: replyTags(parent) } : quoteOf(parent, body)
   const tags = [...base.tags]
@@ -130,6 +133,7 @@ export function buildPost({ text, mentions, photos, target, parent, drop = [], e
 // Pixel size, so readers can reserve the box before the photo or video loads.
 async function pixelSize(file) {
   if (/^video\//.test(file.type)) return videoSize(file)
+  if (/^audio\//.test(file.type)) return {}
   try { const b = await createImageBitmap(file); const s = { width: b.width, height: b.height }; b.close?.(); return s } catch { return {} }
 }
 
@@ -176,7 +180,6 @@ function NoteCompose({ ctx, fixed = null, inline = false }) {
   const clearSent = () => setDraft(d => { for (const p of d.photos) if (p.preview?.startsWith("blob:")) URL.revokeObjectURL(p.preview); return EMPTY_DRAFT })
   const [view, setView] = useState("write") // phone: "write" | "preview"; wide screens show both
   const [waitPost, setWaitPost] = useState(false) // Post tapped while photos are still going up
-  const [altFor, setAltFor] = useState(null) // the id whose ALT is being written
   const [mention, setMention] = useState(null) // the "@query" at the caret
   const [dragging, setDragging] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -223,7 +226,7 @@ function NoteCompose({ ctx, fixed = null, inline = false }) {
     const seed = target ? null : takeSeed()
     drafts.current.get(key).catch(() => null).then(d => {
       if (!live) return
-      if (d || seed) setDraft({ text: seeded(d?.text, seed), mentions: d?.mentions ?? {}, emojis: d?.emojis ?? {}, photos: (d?.photos ?? []).map(p => ({ ...p, id: ++nextPhoto, status: "done", preview: p.url })) })
+      if (d || seed) setDraft({ text: seeded(d?.text, seed), mentions: d?.mentions ?? {}, emojis: d?.emojis ?? {}, photos: (d?.photos ?? []).map(({ alt, ...p }) => ({ ...p, id: ++nextPhoto, status: "done", preview: p.url })) })
       setLoaded(key)
     })
     return () => { live = false }
@@ -325,6 +328,8 @@ function NoteCompose({ ctx, fixed = null, inline = false }) {
       return next
     })
   }
+  // The organizer's drag or Alt+arrow: photo `id` to position `to` of the post order (compose/draft-model.js movePhoto).
+  const movePhotoTo = (id, to) => setDraft(d => movePhoto(d, id, to))
   const removePhoto = id => {
     stops.current.get(id)?.abort(); stops.current.delete(id)
     const p = photos.find(x => x.id === id)
@@ -434,7 +439,7 @@ function NoteCompose({ ctx, fixed = null, inline = false }) {
   const postLabel = busy ? (ctx.signer.method === "nip46" ? "Waiting for your signer…" : `${SEND_ACTIONS[sendAction(target)].label}…`) : waitPost ? "Waiting for uploads…" : target?.mode === "reply" ? "Reply" : "Post"
   const keyboard = useKeyboardFrame(!inline)
   const postButton = cls => <button class={cls} disabled={!canPost} onClick={post} aria-busy={busy || waitPost || undefined}>{postLabel}</button>
-  const preview = !inline && <ComposePreview pubkey={ctx.session.pubkey} uploading={goingUp} deps={[text, mentions, emojis, ready.length, ready.map(p => p.alt).join("\u0000"), parent?.id]}
+  const preview = !inline && <ComposePreview pubkey={ctx.session.pubkey} uploading={goingUp} deps={[text, mentions, emojis, ready.map(p => p.url).join("\u0000"), parent?.id]}
     build={() => buildPost({ text, mentions, photos: ready, target, parent, drop: notReady, emojis })} />
   return (
     <main class={`screen ${inline ? "compose-inline" : `compose-sheet${keyboard ? " keyboard" : ""} view-${view}`}`}
@@ -470,11 +475,7 @@ function NoteCompose({ ctx, fixed = null, inline = false }) {
           onKeyUp={e => { if (e.key.startsWith("Arrow") && !mention) track(e.currentTarget) }} onClick={e => track(e.currentTarget)}
           onPaste={e => { const files = [...(e.clipboardData?.files ?? [])]; if (files.some(isMedia)) { e.preventDefault(); addFiles(files) } }} />
         {mention && <MentionPicker ctx={ctx} query={mention.query} onPick={pick} onClose={closePicker} input={box} thread={threadPeople(parent)} />}
-        <ComposeAttachments photos={photos} onAlt={setAltFor} onRetry={id => { const p = photos.find(x => x.id === id); if (p?.file) upload(id, p.file) }} onRemove={removePhoto} />
-        {altFor != null && photos.some(p => p.id === altFor) && (
-          <AltDialog value={photos.find(p => p.id === altFor).alt ?? ""} video={isVideo(photos.find(p => p.id === altFor))}
-            onSave={alt => { update(altFor, { alt }); setAltFor(null) }} onClose={() => setAltFor(null)} />
-        )}
+        <ComposeAttachments photos={slotOrder(text, photos)} onMove={movePhotoTo} onRetry={id => { const p = photos.find(x => x.id === id); if (p?.file) upload(id, p.file) }} onRemove={removePhoto} />
         {photos.filter(p => p.status === "failed").map(p => <p key={p.id} class="error small compose-photo-error">{p.error}</p>)}
         <div class="compose-tools">
           <button type="button" class="small compose-add-photo" disabled={photos.length >= MAX_PHOTOS || !!pending || busy} onClick={() => setVaultOpen(true)}
@@ -484,7 +485,7 @@ function NoteCompose({ ctx, fixed = null, inline = false }) {
           </button>
           {vaultOpen && <ComposeVaultPicker ctx={ctx} room={MAX_PHOTOS - photos.length} onPick={addFromVault}
             onDevice={() => { setVaultOpen(false); picker.current.click() }} onClose={() => { setVaultOpen(false); box.current?.focus() }} />}
-          <input ref={picker} type="file" accept="image/*,video/*" multiple hidden onChange={e => { addFiles(e.currentTarget.files); e.currentTarget.value = "" }} />
+          <input ref={picker} type="file" accept="image/*,video/*,audio/*" multiple hidden onChange={e => { addFiles(e.currentTarget.files); e.currentTarget.value = "" }} />
           <button type="button" class="small compose-add-emoji" disabled={!!pending || busy} onClick={() => setEmojiOpen(true)} aria-label="Emoji" title="Emoji">
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M8.5 14.5a4.5 4.5 0 0 0 7 0" /><path d="M9 9.5h.01M15 9.5h.01" /></svg>
           </button>
@@ -519,22 +520,3 @@ function NoteCompose({ ctx, fixed = null, inline = false }) {
 export { reachedRelay } from "./compose/drafts.js"
 /** Under a note no relay took: it's all still in the box. */
 export const NOT_SENT = "Not sent to any relay. Your text and attachments are still here: try again."
-
-/** Writing one attachment's NIP-92 alt (ComposeView+Chrome altEditorSheet). */
-function AltDialog({ value, video, onSave, onClose }) {
-  const [text, setText] = useState(value)
-  const box = useRef(null)
-  useEffect(() => { box.current?.focus() }, [])
-  return (
-    <Dialog label="Describe this media" onClose={onClose}>
-      <h3>Describe this {video ? "video" : "photo"}</h3>
-      <p class="muted small">Published as its ALT text. Screen readers read this instead of the {video ? "video" : "picture"}.</p>
-      <textarea ref={box} class="compose-alt-text" rows={4} value={text} aria-label="Media description"
-        onInput={e => setText(e.currentTarget.value)} onKeyDown={e => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); onSave(text.trim()) } }} />
-      <div class="mod-row">
-        <button type="button" onClick={onClose}>Cancel</button>
-        <button type="button" class="primary" onClick={() => onSave(text.trim())}>Save</button>
-      </div>
-    </Dialog>
-  )
-}
