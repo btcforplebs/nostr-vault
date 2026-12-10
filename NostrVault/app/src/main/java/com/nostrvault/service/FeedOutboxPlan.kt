@@ -16,27 +16,40 @@ import java.net.URI
  * greedy cover picks the few relays that reach the most uncovered follows,
  * and each is asked only for the follows it was picked for.
  *
- * Most follows publish no relay list at all (581 of those 992). They are
- * reached only through the owner's own read relays: the hidden fallback relay
- * (relay.ditto.pub) is gone, so the feed asks no relay the owner did not pick
- * or a follow did not list (Logen 2026-11-08). [plan]'s `fallbackRelay` stays
- * for tests of the mechanism. Same as iOS.
+ * Most follows publish no relay list at all (581 of those 992). By default
+ * they are reached only through the owner's own read relays: the hidden
+ * fallback relay (relay.ditto.pub) is gone (Logen 2026-11-08). Since
+ * 2026-12-10 the user can choose to also ask [PUBLIC_FALLBACK_RELAYS] for
+ * them. Same as iOS and web.
  */
 object FeedOutboxPlan {
-    /** Extra sockets the feed may open on top of the feed relays. */
-    const val MAX_EXTRA_RELAYS = 8
+    /**
+     * Extra sockets the feed may open on top of the feed relays. Was 8: for
+     * an account following 1,066 people, 24 follows with a relay list fell
+     * outside 8 (Tara 2026-12-10, RESEARCH/NV_FOLLOWING_GAPS_ANDROID_2026_12_10.md).
+     */
+    const val MAX_EXTRA_RELAYS = 20
 
     /**
-     * @param follows the authors the feed shows.
-     * @param writeRelays each author's NIP-65 write relays, where known.
-     * @param feedRelays the relays the feed already asks for everyone.
-     * @param unreachableRelays relays failing right now. A follow whose only
-     *   feed relay is down is not reached by it, and a down relay is never picked.
-     * @param fallbackRelay asked for the follows with no usable relay list;
-     *   null (the default) skips them.
-     * @return extra relay URL → the follows to ask it for (sorted). Each follow
-     *   appears under one relay only: the first pick that reached them.
+     * How many of a follow's own write relays the feed asks. One was not
+     * enough: a follow's notes are often missing from one of their relays
+     * (BitcoinNews had 0 of 12 notes on the two relays its list names first).
+     * A feed relay the follow writes to counts as one of them.
      */
+    const val RELAYS_PER_FOLLOW = 2
+
+    /**
+     * Asked for follows with no usable relay list, only when the user turns
+     * it on (Settings › Feed, or the one-time Following card). Off by default:
+     * Logen took the hidden fallback out on 2026-11-08 and made it a choice
+     * on 2026-12-10. Same three as iOS and web.
+     */
+    val PUBLIC_FALLBACK_RELAYS = listOf(
+        "wss://relay.primal.net",
+        "wss://relay.snort.social",
+        "wss://relay.btcforplebs.com",
+    )
+
     /**
      * What a plan is built from. Equal inputs give the same plan, so a caller
      * can keep the last plan instead of rebuilding it. iOS `FeedOutboxPlan.Inputs`.
@@ -46,6 +59,7 @@ object FeedOutboxPlan {
         val writeRelays: Map<String, List<String>>,
         val feedRelays: List<String>,
         val unreachableRelays: Set<String>,
+        val fallbackRelays: List<String> = emptyList(),
     )
 
     fun plan(inputs: Inputs): Map<String, List<String>> = plan(
@@ -53,57 +67,81 @@ object FeedOutboxPlan {
         writeRelays = inputs.writeRelays,
         feedRelays = inputs.feedRelays,
         unreachableRelays = inputs.unreachableRelays,
+        fallbackRelays = inputs.fallbackRelays,
     )
 
+    /** Follows with no usable write relay (none listed, or only private ones). */
+    fun unlisted(follows: Collection<String>, writeRelays: Map<String, List<String>>): List<String> =
+        follows.filter { author -> (writeRelays[author] ?: emptyList()).none { normalizedKey(it) != null } }
+
+    /**
+     * @param follows the authors the feed shows.
+     * @param writeRelays each author's NIP-65 write relays, where known.
+     * @param feedRelays the relays the feed already asks for everyone.
+     * @param unreachableRelays relays failing right now. A follow whose only
+     *   feed relay is down is not reached by it, and a down relay is never picked.
+     * @param fallbackRelays asked for the follows with no usable relay list
+     *   (the public relays, when the user turned them on); empty skips them.
+     * @return extra relay URL → the follows to ask it for (sorted). Each follow
+     *   appears under up to [perFollow] relays, fewer when feed relays they
+     *   write to already make up the count.
+     */
     fun plan(
         follows: Collection<String>,
         writeRelays: Map<String, List<String>>,
         feedRelays: Collection<String>,
         unreachableRelays: Collection<String> = emptyList(),
-        fallbackRelay: String? = null,
+        fallbackRelays: List<String> = emptyList(),
         maxExtraRelays: Int = MAX_EXTRA_RELAYS,
+        perFollow: Int = RELAYS_PER_FOLLOW,
     ): Map<String, List<String>> {
         val down = unreachableRelays.mapNotNull(::normalizedKey).toSet()
         val asked = feedRelays.mapNotNull(::normalizedKey).toSet() - down
-        // Follows none of whose write relays the feed already asks, with the
-        // relays that would reach them.
-        val candidates = HashMap<String, MutableSet<String>>()   // relay key → follows
+        // Relay key → the follows it would reach that still need one more relay.
+        val candidates = HashMap<String, MutableSet<String>>()
         val urlForKey = HashMap<String, String>()
+        val need = HashMap<String, Int>()
         val unlisted = HashSet<String>()
         for (author in follows.toSet()) {
             val usable = (writeRelays[author] ?: emptyList()).mapNotNull { raw ->
                 val key = normalizedKey(raw)?.takeIf { it !in down } ?: return@mapNotNull null
                 urlForKey.getOrPut(key) { raw.trim() }
                 key
-            }
+            }.distinct()
             if (usable.isEmpty()) {
                 unlisted.add(author)
                 continue
             }
-            if (usable.any { it in asked }) continue
-            for (key in usable) candidates.getOrPut(key) { HashSet() }.add(author)
+            val missing = perFollow - usable.count { it in asked }
+            if (missing <= 0) continue
+            need[author] = missing
+            for (key in usable) if (key !in asked) candidates.getOrPut(key) { HashSet() }.add(author)
         }
 
         val plan = LinkedHashMap<String, List<String>>()
-        val covered = HashSet<String>()
-        // The fallback first: it takes a slot only when someone needs it.
-        val fallbackKey = fallbackRelay?.let(::normalizedKey)
-        if (unlisted.isNotEmpty() && fallbackRelay != null && fallbackKey != null &&
-            fallbackKey !in asked && fallbackKey !in down && maxExtraRelays > 0
-        ) {
-            urlForKey[fallbackKey] = fallbackRelay
-            // Listed follows the fallback relay reaches are taken there too.
-            val reached = candidates.remove(fallbackKey) ?: emptySet()
-            covered.addAll(reached)
-            plan[fallbackRelay] = (unlisted + reached).sorted()
+        fun take(key: String, url: String, extra: Collection<String> = emptyList()) {
+            val reached = (candidates.remove(key) ?: emptySet()).filter { (need[it] ?: 0) > 0 }
+            reached.forEach { need[it] = (need[it] ?: 1) - 1 }
+            plan[url] = (extra + reached).distinct().sorted()
+        }
+        // The fallbacks first: they take slots only when someone needs them.
+        if (unlisted.isNotEmpty()) {
+            for (raw in fallbackRelays) {
+                if (plan.size >= maxExtraRelays) break
+                val key = normalizedKey(raw) ?: continue
+                if (key in asked || key in down || plan.containsKey(urlForKey[key] ?: raw)) continue
+                urlForKey[key] = raw
+                // Listed follows the fallback reaches are counted there too.
+                take(key, raw, unlisted)
+            }
         }
         while (plan.size < maxExtraRelays) {
-            // Most still-uncovered follows wins; ties go to the smaller key so
-            // the same inputs always pick the same relays.
+            // Most follows still short of their count wins; ties go to the
+            // smaller key so the same inputs always pick the same relays.
             var bestKey: String? = null
             var bestGain = 0
             for ((key, authors) in candidates) {
-                val gain = authors.count { it !in covered }
+                val gain = authors.count { (need[it] ?: 0) > 0 }
                 if (gain == 0) continue
                 if (bestKey == null || gain > bestGain || (gain == bestGain && key < bestKey)) {
                     bestKey = key
@@ -111,10 +149,7 @@ object FeedOutboxPlan {
                 }
             }
             val pick = bestKey ?: break
-            val url = urlForKey[pick] ?: break
-            val newlyCovered = (candidates.remove(pick) ?: emptySet()).filter { it !in covered }
-            covered.addAll(newlyCovered)
-            plan[url] = newlyCovered.sorted()
+            take(pick, urlForKey[pick] ?: break)
         }
         return plan
     }

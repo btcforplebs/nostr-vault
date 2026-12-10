@@ -37,6 +37,8 @@ import com.nostrvault.service.FeedService.Companion.MAX_SEEN_IDS
             if (subId != null && GlobeStorm.isGlobeSubscription(type, subId)) return
             // Nor do the lookups that borrow them (LookupSocketPool.LENT_PREFIX).
             if (subId != null && LookupSocketPool.isLentSubscription(type, subId)) return
+            // A fill page that outlived its fill (mode switch, reload): not this feed's.
+            if (type == "EVENT" && subId != null && !isLiveFillSubscription(subId)) return
 
             when (type) {
                 "EVENT" -> {
@@ -73,7 +75,20 @@ import com.nostrvault.service.FeedService.Companion.MAX_SEEN_IDS
                 "EOSE" -> {
                     if (parsed.size >= 2) {
                         val subId = parsed[1].jsonPrimitive.contentOrNull ?: ""
+                        endFillSubscription(subId)
                         handleFeedEOSE(subId, relayUrl)
+                    }
+                }
+                "CLOSED" -> {
+                    subId?.let { endFillSubscription(it) }
+                    // A follow's own relay that refuses the feed (relay.eu.whitenoise.chat:
+                    // "kind not allowed: 1") reaches nobody: the plan asks elsewhere.
+                    // Only refusals: sign-in requests, rate limits and errors pass (FeedClosedReason).
+                    val reason = (parsed.getOrNull(2) as? JsonPrimitive)?.contentOrNull ?: ""
+                    if (subId == primaryFeedSubId() && relayUrl in outboxPlan &&
+                        FeedClosedReason.isRefusal(reason) && downRelayUrls.add(relayUrl)
+                    ) {
+                        scope.launch { reconcileOutboxRelays() }
                     }
                 }
                 else -> {}

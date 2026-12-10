@@ -18,6 +18,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -45,7 +47,7 @@ class WebSocketClient(
      */
     private val autoReconnect: Boolean = true,
     /** Frames held for a slow collector before new ones are dropped. */
-    messageBuffer: Int = 256,
+    private val messageBuffer: Int = 256,
     /**
      * Other features may borrow this socket while it is open ([lend]): the
      * feed's, which already holds one to each read relay.
@@ -73,6 +75,8 @@ class WebSocketClient(
 ) : RelayConnection {
     companion object {
         private const val TAG = "WebSocketClient"
+        /** Longest the reader waits for a slow collector before dropping frames again. */
+        private const val FRAME_WAIT_MS = 5_000L
 
         /** What relays see as the connecting app (okhttp's default is "okhttp/4.12.0"). */
         internal val RELAY_USER_AGENT = "NostrVault/${BuildConfig.VERSION_NAME} (Android)"
@@ -219,6 +223,40 @@ class WebSocketClient(
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = messageBuffer)
     override val messages: SharedFlow<String> = _messages.asSharedFlow()
 
+    /**
+     * Frames lost because a collector fell [messageBuffer] behind. A lost
+     * EVENT undercounts a feed slice and a lost EOSE leaves its page open
+     * (#3465 L2), so the count is logged: the first drop, then every 100th.
+     */
+    private val droppedFrames = java.util.concurrent.atomic.AtomicLong()
+
+    /** Set when a collector didn't catch up within [FRAME_WAIT_MS]; cleared when one frame fits again. */
+    @Volatile private var collectorStalled = false
+
+    /**
+     * Hands [text] to the collectors. With [wait] (the socket's own reader
+     * thread), a full buffer makes the reader wait for the slowest collector
+     * instead of dropping the frame, so the relay is read only as fast as it
+     * is handled (TCP holds the rest). On a 1,066-follow cold start the old
+     * drop-when-full lost thousands of frames per relay, EOSEs included
+     * (emulator, 2026-12-10). A collector stuck past [FRAME_WAIT_MS] gets the
+     * old dropping until it catches up, so one stuck reader can't freeze the socket.
+     */
+    private fun emitFrame(text: String, wait: Boolean = false) {
+        if (_messages.tryEmit(text)) {
+            collectorStalled = false
+            return
+        }
+        if (wait && !collectorStalled) {
+            val sent = runBlocking { withTimeoutOrNull(FRAME_WAIT_MS) { _messages.emit(text) } } != null
+            if (sent) return
+            collectorStalled = true
+            Log.w(TAG, "A collector on $url is ${FRAME_WAIT_MS / 1000}s behind: dropping frames until it catches up")
+        }
+        val n = droppedFrames.incrementAndGet()
+        if (n == 1L || n % 100 == 0L) Log.w(TAG, "Dropped frames on $url: $n (buffer $messageBuffer)")
+    }
+
     private val _connectionState = MutableStateFlow(ConnectionState.DISCONNECTED)
     override val connectionState: StateFlow<ConnectionState> = _connectionState.asStateFlow()
 
@@ -263,7 +301,7 @@ class WebSocketClient(
         auth?.onSettled = { resent ->
             val release = synchronized(heldClosed) { heldClosed.values.toList().also { heldClosed.clear() } }
             // Resent: the REQs' new answers come from the relay. Gave up: the readers get the refusal.
-            if (!resent) release.forEach { _messages.tryEmit(it) }
+            if (!resent) release.forEach { emitFrame(it) }
         }
     }
 
@@ -491,7 +529,7 @@ class WebSocketClient(
                 // Before the collectors: the pool asks [awaitsAuthRetry] when it reads this frame.
                 auth?.receive(text)
                 if (holdsClosed(text)) return
-                _messages.tryEmit(text)
+                emitFrame(text, wait = true)
             }
 
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {

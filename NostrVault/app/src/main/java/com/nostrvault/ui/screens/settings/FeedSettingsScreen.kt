@@ -19,6 +19,7 @@ import androidx.lifecycle.viewModelScope
 import com.nostrvault.data.local.ConfigStore
 import com.nostrvault.service.FeedService
 import com.nostrvault.service.setFeedReach
+import com.nostrvault.service.setFollowingPublicFallback
 import com.nostrvault.ui.theme.*
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
@@ -50,6 +51,12 @@ class FeedSettingsViewModel @Inject constructor(
     fun setShowReplies(on: Boolean) = feedService.setShowReplies(on)
     fun setAutoLoadNewPosts(on: Boolean) = configStore.update { it.copy(autoLoadNewPosts = on) }
 
+    val publicFallback: StateFlow<Boolean> = configStore.config
+        .map { it.followingPublicFallback }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), configStore.config.value.followingPublicFallback)
+
+    fun setPublicFallback(on: Boolean) = feedService.setFollowingPublicFallback(on)
+
     val feedReach: StateFlow<Map<String, String>> = configStore.config
         .map { it.feedReach }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), configStore.config.value.feedReach)
@@ -73,6 +80,7 @@ fun FeedSettingsScreen(
     val autoLoadNewPosts by viewModel.autoLoadNewPosts.collectAsState()
     val isLoadingFeed by viewModel.isLoadingFeed.collectAsState()
     val feedReach by viewModel.feedReach.collectAsState()
+    val publicFallback by viewModel.publicFallback.collectAsState()
 
     Scaffold(
         topBar = {
@@ -137,6 +145,19 @@ fun FeedSettingsScreen(
 
             Spacer(Modifier.height(24.dp))
 
+            // ── Follows with no relay list ───────────────────────
+            Surface(shape = RoundedCornerShape(12.dp), color = SecondaryGroupedBg, modifier = Modifier.fillMaxWidth()) {
+                FeedToggle(
+                    "Also look on public relays (Primal, Snort, btcforplebs)",
+                    SettingsHelp.FEED_PUBLIC_FALLBACK,
+                    publicFallback,
+                    viewModel::setPublicFallback,
+                )
+            }
+            GroupFooter("For people you follow who have no relay list. Off by default.")
+
+            Spacer(Modifier.height(24.dp))
+
             // ── Troubleshooting ──────────────────────────────────
             GroupHeader("Troubleshooting")
             Surface(shape = RoundedCornerShape(12.dp), color = SecondaryGroupedBg, modifier = Modifier.fillMaxWidth()) {
@@ -198,9 +219,11 @@ private fun FeedToggle(
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 6.dp),
     ) {
-        Text(title, color = PrimaryText, fontSize = 15.sp)
-        InfoButton(help)
-        Spacer(Modifier.weight(1f))
+        // A long title wraps beside its info button instead of pushing the switch off.
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+            Text(title, color = PrimaryText, fontSize = 15.sp, modifier = Modifier.weight(1f, fill = false))
+            InfoButton(help)
+        }
         Switch(
             checked = checked,
             onCheckedChange = onToggle,

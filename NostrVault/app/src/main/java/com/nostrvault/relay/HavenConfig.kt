@@ -261,6 +261,14 @@ data class HavenConfig(
      * HavenConfig.autoLoadNewPosts.
      */
     val autoLoadNewPosts: Boolean = false,
+    /**
+     * Following also asks the public relays (FeedOutboxPlan.PUBLIC_FALLBACK_RELAYS)
+     * for follows with no relay list. Off by default: the user's choice
+     * (Logen 2026-12-10). Mirrors iOS and web.
+     */
+    val followingPublicFallback: Boolean = false,
+    /** The one-time Following card asking about [followingPublicFallback] was answered. */
+    val followingPublicFallbackAsked: Boolean = false,
     /** Reposts in the feed. Mirrors iOS HavenConfig.showReposts. */
     val showReposts: Boolean = true,
     /** Replies in the feed. Mirrors iOS HavenConfig.showReplies. */

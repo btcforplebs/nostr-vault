@@ -42,6 +42,7 @@ import kotlinx.serialization.json.*
             writeRelays = nostrService.outboxRelays.value,
             feedRelays = feedRelays,
             unreachableRelays = downRelayUrls.toSet(),
+            fallbackRelays = publicFallbackRelays(),
         )
         // Every reconcile lands here (each load round, older page and relay
         // drop), mostly with nothing changed. As on iOS, keep the last plan.
@@ -49,6 +50,8 @@ import kotlinx.serialization.json.*
         outboxPlanInputs = inputs
         requestRelayListsForAuthors(follows)
         outboxPlan = FeedOutboxPlan.plan(inputs)
+        // The plan changes as relay lists arrive; the count waits for the last.
+        scheduleUnlistedCount(follows)
     }
 
     /** Every relay the feed subscribes to: [baseFeedRelayUrls], then the follows' own relays. */

@@ -788,6 +788,8 @@ fun FeedScreen(
                 loadProfileCard = { viewModel.loadProfileCard(it) },
                 onOpenFullProfile = onProfileClick,
             )
+            // Follows with no relay list: ask once about the public relays.
+            PublicFallbackCard(viewModel.feedServiceRef, Modifier.align(Alignment.BottomCenter).zIndex(1f))
         }
     }
 

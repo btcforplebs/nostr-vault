@@ -110,6 +110,8 @@ import com.nostrvault.service.FeedService.Companion.OUTBOX_RELAY_LIST_SETTLE_MS
         if (mode == _feedMode.value) return
         val previousSubId = primaryFeedSubId()
         captureModeCache(_feedMode.value)
+        // The previous mode's fills and pages: their notes aren't this feed's.
+        scrollBack.stopAll()
         _feedMode.value = mode
         dvmRevealed = 0
 

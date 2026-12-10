@@ -40,6 +40,20 @@ import com.nostrvault.service.FeedService.Companion.NOTE_FETCH_TIMEOUT_MS
             return
         }
         _loadingOlder.value = true
+        // Following pages a time window at a time, each relay and each slice
+        // of the follow list from its own point (FeedServiceScrollBack.kt).
+        if (mode == FeedMode.FOLLOWING) {
+            val epoch = feedEpoch
+            scope.launch(Dispatchers.IO) {
+                try {
+                    loadOlderFollowing(oldest.time / 1000, epoch)
+                } finally {
+                    _loadingOlder.value = false
+                    isLoadingMore.set(false)
+                }
+            }
+            return
+        }
         val config = configStore.config.value
         val relayUrls = buildList {
             config.nostrURL?.let { add(it) }
@@ -88,7 +102,7 @@ import com.nostrvault.service.FeedService.Companion.NOTE_FETCH_TIMEOUT_MS
                         append(",\"limit\":100}")
                     }
 
-                    val filters = listOfNotNull(filter, distantPostsFilter(filter, relayUrl))
+                    val filters = FeedAuthorChunks.splitAll(listOfNotNull(filter, distantPostsFilter(filter, relayUrl)))
                     client.send("[\"REQ\",\"$subId\",${filters.joinToString(",")}]")
                 }
 
@@ -111,9 +125,9 @@ import com.nostrvault.service.FeedService.Companion.NOTE_FETCH_TIMEOUT_MS
                     collectors.add(scope.launch(Dispatchers.IO) {
                         if (feedClient != null) {
                             // Its own collector already hands every message to the accumulator.
-                            askOnFeedClient(feedClient, subId, listOf(filter)) {}
+                            askOnFeedClient(feedClient, subId, FeedAuthorChunks.split(filter)) {}
                         } else {
-                            lookupPool.query(relayUrl, subId, listOf(filter), NOTE_FETCH_TIMEOUT_MS) { msg ->
+                            lookupPool.query(relayUrl, subId, FeedAuthorChunks.split(filter), NOTE_FETCH_TIMEOUT_MS) { msg ->
                                 processAccumulatorMessage(msg, relayUrl, epoch)
                             }
                         }
