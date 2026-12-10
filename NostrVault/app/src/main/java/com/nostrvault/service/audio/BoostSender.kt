@@ -11,6 +11,7 @@ import com.nostrvault.service.NWCNotSentException
 import com.nostrvault.service.NWCTimeoutException
 import com.nostrvault.service.NWCWalletException
 import com.nostrvault.service.NostrService
+import com.nostrvault.service.WalletStatus
 import com.nostrvault.service.cashu.CashuException
 import com.nostrvault.service.cashu.CashuWalletService
 import com.nostrvault.service.cashu.ZapPayer
@@ -22,8 +23,9 @@ import javax.inject.Singleton
 /**
  * Sends a boost (F4 design §4e), one payment per recipient from [BoostPlan.payments]. Each is a zap (signed 9734
  * naming the episode or song) when the recipient's LNURL takes zaps and we know their key, else an LNURL-pay with the
- * `"Boost @mm:ss · …"` comment. The invoice is checked for the exact amount and paid through [ZapPayer] (NWC or the
- * built-in wallet, "Pay zaps with"), refusing a melt fee over 10%. One recipient failing never stops the others.
+ * `"Boost @mm:ss · …"` comment. The invoice is checked for the exact amount and paid through [ZapPayer] from the
+ * wallet [WalletStatus] names (NWC or the built-in wallet, Wallet › Zaps › "Pay zaps from"), refusing a melt fee
+ * over 10%. With no wallet, nothing is sent and no network call is made. One recipient failing never stops the others.
  * Apple twin `Services/Audio/BoostSender.swift`.
  */
 @Singleton
@@ -31,6 +33,7 @@ class BoostSender @Inject constructor(
     private val nostrService: NostrService,
     private val configStore: ConfigStore,
     private val zapPayer: ZapPayer,
+    private val walletStatus: WalletStatus,
 ) {
     sealed interface Result {
         data object Paid : Result
@@ -42,9 +45,8 @@ class BoostSender @Inject constructor(
 
     data class Context(val episode: String, val seconds: Double, val message: String, val item: AudioZapItem)
 
-    /** True when "Pay zaps with" is the built-in wallet for the active account. */
-    fun paysWithCashu(): Boolean =
-        zapPayer.choice.choice(nostrService.activeHexPubkey) == com.nostrvault.service.cashu.ZapWallet.CASHU
+    /** True when the built-in wallet pays the active account's zaps ([WalletStatus] payer). */
+    fun paysWithCashu(): Boolean = walletStatus.current().payer == com.nostrvault.service.cashu.ZapWallet.CASHU
 
     suspend fun send(payments: List<BoostPlan.Payment>, context: Context): Map<String, Result> {
         val out = LinkedHashMap<String, Result>()
@@ -55,6 +57,9 @@ class BoostSender @Inject constructor(
     private suspend fun send(p: BoostPlan.Payment, context: Context): Result {
         val msat = p.sats * 1000
         val account = nostrService.activeHexPubkey
+        // The wallet that exists pays; never PayZapsWith's NWC fallback (a Cashu-only
+        // account would fail). No wallet: refuse before any lookup, as ZapSendService does.
+        val payer = walletStatus.current().payer ?: return Result.Failed(NO_WALLET)
         val pay = try {
             LNURLService.resolveAddress(p.recipient.address)
         } catch (e: Exception) {
@@ -101,7 +106,7 @@ class BoostSender @Inject constructor(
         // Never pay more than was asked.
         if (!ValueStreamPayer.invoiceMatches(invoice, msat)) return Result.Failed("their invoice didn't match")
         return try {
-            zapPayer.pay(invoice, account, maxFeeShare = ValueStreamLedger.MAX_FEE_SHARE)
+            zapPayer.pay(invoice, account, pinned = payer, maxFeeShare = ValueStreamLedger.MAX_FEE_SHARE)
             Result.Paid
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
@@ -110,6 +115,9 @@ class BoostSender @Inject constructor(
     }
 
     companion object {
+        /** Why a boost was refused with no wallet to pay from. */
+        const val NO_WALLET = "no wallet connected"
+
         /** A wallet error: refused before paying is "not paid"; anything else may still settle and is never resent. */
         fun outcome(e: Exception): Result = when {
             e is CashuException && e.code == CashuWalletService.FEE_TOO_HIGH -> Result.Failed("fee over 10%")
