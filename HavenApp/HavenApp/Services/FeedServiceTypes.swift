@@ -544,50 +544,15 @@ extension FeedMode {
 }
 
 extension FeedMode {
-    /// The reader's feed picker: order of every feed, and which ones are
-    /// starred (listed in the picker; the rest are under "More feeds"), as
-    /// comma-separated raw values (see `FeedMenuOrder`). Following is the
-    /// home feed and is always starred. `menuHiddenKey` is the old show/hide
-    /// list, read only to carry a reader's edited picker over once.
+    /// The reader's feed picker: order of every entry (feeds and By person,
+    /// see `FeedMenuEntry`), as comma-separated raw values (`FeedMenuOrder`).
+    /// The starred entries are under `FeedMenuEntry.starredKey`;
+    /// `menuStarredKey` is the starred list saved before By person could be
+    /// starred, and `menuHiddenKey` the older show/hide list. Both are read
+    /// only to carry a reader's edited picker over once.
     static let menuOrderKey = "feedMenu.order"
     static let menuHiddenKey = "feedMenu.hidden"
     static let menuStarredKey = "feedMenu.starred"
-
-    /// Starred out of the box. Same six, same order, on web and Android.
-    static let defaultStarred: [FeedMode] = [.following, .discovery, .popular, .media, .reels, .live]
-
-    /// Every feed, in the reader's order: the editor's list and "More feeds".
-    static func menuOrder(_ orderRaw: String) -> [FeedMode] {
-        FeedMenuOrder.ordered(stored: FeedMenuOrder.decode(orderRaw), defaults: allCases.map(\.rawValue))
-            .compactMap(FeedMode.init(rawValue:))
-    }
-
-    /// The feeds the picker lists (the starred ones, at most six), in the
-    /// reader's order. `starredRaw` nil means never saved.
-    static func menuModes(order orderRaw: String, hidden hiddenRaw: String, starred starredRaw: String?) -> [FeedMode] {
-        FeedMenuOrder.starred(stored: starredRaw.map(FeedMenuOrder.decode),
-                              order: FeedMenuOrder.decode(orderRaw),
-                              legacyHidden: FeedMenuOrder.decode(hiddenRaw),
-                              defaults: allCases.map(\.rawValue),
-                              defaultStarred: defaultStarred.map(\.rawValue),
-                              pinned: FeedMode.following.rawValue)
-            .compactMap(FeedMode.init(rawValue:))
-    }
-
-    /// The same, read straight from settings, for menus built on demand.
-    static var menuModes: [FeedMode] {
-        let defaults = UserDefaults.standard
-        return menuModes(order: defaults.string(forKey: menuOrderKey) ?? "",
-                         hidden: defaults.string(forKey: menuHiddenKey) ?? "",
-                         starred: defaults.string(forKey: menuStarredKey))
-    }
-
-    /// The feeds that are not starred, in the reader's order: the Mac
-    /// header's "More Feeds" submenu.
-    static var moreModes: [FeedMode] {
-        let starred = Set(menuModes)
-        return menuOrder(UserDefaults.standard.string(forKey: menuOrderKey) ?? "").filter { !starred.contains($0) }
-    }
 }
 
 /// Per-account, in-memory snapshot of the feed state. Captured before switching

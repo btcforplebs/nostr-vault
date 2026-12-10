@@ -11,6 +11,6 @@ final class AudioFeedNameTests: XCTestCase {
     func testSavedMusicChoiceStillLoads() {
         XCTAssertEqual(FeedMode.music.rawValue, "Music")
         XCTAssertEqual(FeedMode(rawValue: "Music"), .music)
-        XCTAssertEqual(FeedMode.menuOrder("Music,Following").first, .music)
+        XCTAssertEqual(FeedMenuEntry.menuOrder("Music,Following").first, .feed(.music))
     }
 }

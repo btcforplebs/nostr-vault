@@ -4,7 +4,10 @@ extension FeedView {
     /// By person: the Following feed grouped by author (ByPersonView). Rows
     /// inside a person open and act like the main timeline's.
     func byPersonFeedView(_ proxy: ScrollViewProxy) -> some View {
+        // Threaded view on: a person's notes come in Following's own
+        // conversation cards (same grouping, same card), not loose rows.
         ByPersonView(onScreen: byPersonOnScreen,
+                     threads: isThreadedModeActive ? feedThreads : nil,
                      onProfile: { showingProfileKey = IdentifiableString(id: $0) },
                      scrollTo: { scrollByPerson(proxy, to: $0) }) { note in
             let row = feedNoteRowContent(
@@ -21,6 +24,8 @@ extension FeedView {
             #else
             row.onTapGesture { showingNoteId = note.id }
             #endif
+        } card: { thread in
+            feedThreadCard(thread, proxy: proxy)
         }
     }
 
@@ -67,4 +72,32 @@ extension FeedView {
         byPersonOn = true
         if feedService.feedMode != .following { feedService.switchMode(.following) }
     }
+}
+
+extension FeedView {
+    /// The feed or By person the picker shows as current.
+    var currentMenuEntry: FeedMenuEntry {
+        showsByPerson ? .byPerson : .feed(feedService.feedMode)
+    }
+
+    /// A picker row picked: a feed, or By person.
+    func selectMenuEntry(_ entry: FeedMenuEntry) {
+        switch entry {
+        case .byPerson: selectByPerson()
+        case .feed(let mode): selectFeed(mode)
+        }
+    }
+
+    #if os(macOS)
+    /// One row of the Mac header's feed menu, checked when current.
+    func macFeedMenuButton(_ entry: FeedMenuEntry) -> some View {
+        Button(action: { selectMenuEntry(entry) }) {
+            if currentMenuEntry == entry {
+                Label(entry.displayName, systemImage: "checkmark")
+            } else {
+                Text(entry.displayName)
+            }
+        }
+    }
+    #endif
 }

@@ -210,30 +210,24 @@ extension MenuBarView {
                                     selectedTab = .feed
                                 }
                                 .contextMenu {
-                                    ForEach(FeedMode.menuModes, id: \.self) { mode in
+                                    ForEach(FeedMenuEntry.starredFromSettings, id: \.self) { entry in
                                         Button(action: {
                                             selectedTab = .feed
-                                            // Any pick here, Following included, leaves By person.
-                                            ByPersonStore.leave()
-                                            feedService.switchMode(mode)
-                                        }) {
-                                            if feedService.feedMode == mode && !(mode == .following && ByPersonStore.isOn) {
-                                                Label(mode.displayName, systemImage: "checkmark")
-                                            } else {
-                                                Text(mode.displayName)
-                                            }
-                                        }
-                                        if mode == .following {
-                                            Button(action: {
-                                                selectedTab = .feed
+                                            switch entry {
+                                            case .byPerson:
                                                 ByPersonStore.enter()
                                                 if feedService.feedMode != .following { feedService.switchMode(.following) }
-                                            }) {
-                                                if feedService.feedMode == .following && ByPersonStore.isOn {
-                                                    Label(ByPersonChoice.title, systemImage: "checkmark")
-                                                } else {
-                                                    Text(ByPersonChoice.title)
-                                                }
+                                            case .feed(let mode):
+                                                // Any pick here, Following included, leaves By person.
+                                                ByPersonStore.leave()
+                                                feedService.switchMode(mode)
+                                            }
+                                        }) {
+                                            let byPerson = feedService.feedMode == .following && ByPersonStore.isOn
+                                            if entry == (byPerson ? .byPerson : .feed(feedService.feedMode)) {
+                                                Label(entry.displayName, systemImage: "checkmark")
+                                            } else {
+                                                Text(entry.displayName)
                                             }
                                         }
                                     }

@@ -4,9 +4,13 @@ import SwiftUI
 /// with how many notes are new since you last opened them. Tap a person to
 /// read just their notes from the same data, which marks them seen.
 /// Rules: Models/ByPersonFeed.swift. Android twin: ByPersonFeed.kt.
-struct ByPersonView<Row: View>: View {
+struct ByPersonView<Row: View, Card: View>: View {
     /// Draws one post the way the main feed does (navigation, actions).
     let row: (FeedNote) -> Row
+    /// Following's conversation cards when its threaded view is on, else nil.
+    let threads: [FeedThread<FeedNote>]?
+    /// Draws one conversation card the way the threaded timeline does.
+    let card: (FeedThread<FeedNote>) -> Card
     let onProfile: (String) -> Void
     /// False while something covers the view (a note pushed on top).
     let onScreen: Bool
@@ -18,13 +22,16 @@ struct ByPersonView<Row: View>: View {
     @ObservedObject private var nostrService = NostrService.shared
     @ObservedObject private var configService = ConfigService.shared
 
-    init(onScreen: Bool, onProfile: @escaping (String) -> Void,
+    init(onScreen: Bool, threads: [FeedThread<FeedNote>]?, onProfile: @escaping (String) -> Void,
          scrollTo: @escaping (ByPersonScroll) -> Void,
-         @ViewBuilder row: @escaping (FeedNote) -> Row) {
+         @ViewBuilder row: @escaping (FeedNote) -> Row,
+         @ViewBuilder card: @escaping (FeedThread<FeedNote>) -> Card) {
         self.onScreen = onScreen
+        self.threads = threads
         self.onProfile = onProfile
         self.scrollTo = scrollTo
         self.row = row
+        self.card = card
     }
 
     private var notes: [FeedNote] { feedService.filteredNotes }
@@ -37,8 +44,10 @@ struct ByPersonView<Row: View>: View {
     var body: some View {
         Group {
             if let pubkey = store.openPubkey {
-                ByPersonNotesView(pubkey: pubkey, notes: ByPersonFeed.notes(of: pubkey, in: notes),
-                                  profile: nostrService.profiles[pubkey], row: row,
+                let personNotes = ByPersonFeed.notes(of: pubkey, in: notes)
+                ByPersonNotesView(pubkey: pubkey, notes: personNotes,
+                                  threads: threads.map { ByPersonThreads.threads(holding: Set(personNotes.map(\.id)), in: $0) },
+                                  profile: nostrService.profiles[pubkey], row: row, card: card,
                                   onBack: { store.openPubkey = nil },
                                   onProfile: { onProfile(pubkey) },
                                   onNotesChanged: { markSeenIfShown(pubkey) })

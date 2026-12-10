@@ -108,9 +108,9 @@ enum FeedMenuOrder {
         return ordered(stored: stored, defaults: defaults).filter { !hiddenSet.contains($0) }
     }
 
-    /// How many feeds the picker lists before its "More feeds" row. Same
-    /// number on web and Android.
-    static let starredCap = 6
+    /// How many feeds the picker lists before its "More feeds" row
+    /// (Logen fa5006a0: 10, was 6). By person counts as one.
+    static let starredCap = 10
 
     /// The starred feeds: the ones the picker lists, in the reader's order,
     /// at most `cap`, `pinned` always first among them. `stored` is the
