@@ -16,7 +16,7 @@ class WalletGateGuardTest {
         "data/local/",
         "service/WalletStatus.kt",
         "service/NWCService.kt",
-        "service/ZapSendService.kt", // payerFor: the no-status fallback for tests
+        "service/ZapSendService.kt", // zapPayerFor: the no-status fallback for tests
         "service/cashu/",
         "ui/screens/WalletScreen.kt",
         "ui/screens/wallet/",

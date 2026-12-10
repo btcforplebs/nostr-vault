@@ -112,7 +112,7 @@ class ZapSendService @Inject constructor(
         // The wallet that pays: WalletStatus's payer, which never names a
         // missing wallet (a Cashu-only account zaps from Cashu, not the NWC link).
         val config = configStore.config.value
-        val payer = payerFor(walletStatus?.current(), config.nwcURI)
+        val payer = zapPayerFor(walletStatus?.current(), config.nwcURI)
             ?: return Result.failure(ZapError.NoWallet())
         val pendingKey = com.nostrvault.data.audio.ZapRequestTags.pendingKey(noteId, item?.pendingItem, notePubkey)
         if (!pendingZaps.mayZap(pendingKey)) {
@@ -327,5 +327,5 @@ class ZapSendService @Inject constructor(
  * The wallet a zap pays from: [state]'s payer, or with no status (tests) the
  * NWC link when one is saved. Null means no wallet: the zap is refused.
  */
-internal fun payerFor(state: WalletState?, nwcURI: String?): ZapWallet? =
+internal fun zapPayerFor(state: WalletState?, nwcURI: String?): ZapWallet? =
     if (state != null) state.payer else ZapWallet.NWC.takeIf { !nwcURI.isNullOrBlank() }

@@ -83,11 +83,11 @@ class ZapSendServicePayerTest {
         coVerify(exactly = 0) { payer.pay(any(), any(), any(), any()) }
     }
 
-    @Test fun payerForFallsBackToTheNwcLinkOnlyWithoutStatus() {
-        assertEquals(ZapWallet.NWC, payerFor(null, "nostr+walletconnect://x"))
-        assertNull(payerFor(null, " "))
-        assertNull(payerFor(WalletState(hasNWC = false), "nostr+walletconnect://x"))
-        assertEquals(ZapWallet.CASHU, payerFor(WalletState(hasCashu = true, payer = ZapWallet.CASHU), null))
+    @Test fun zapPayerForFallsBackToTheNwcLinkOnlyWithoutStatus() {
+        assertEquals(ZapWallet.NWC, zapPayerFor(null, "nostr+walletconnect://x"))
+        assertNull(zapPayerFor(null, " "))
+        assertNull(zapPayerFor(WalletState(hasNWC = false), "nostr+walletconnect://x"))
+        assertEquals(ZapWallet.CASHU, zapPayerFor(WalletState(hasCashu = true, payer = ZapWallet.CASHU), null))
     }
 
     private companion object {
