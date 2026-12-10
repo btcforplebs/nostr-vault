@@ -36,8 +36,12 @@ function signIn() {
 }
 /** Our REQs on the relay's one live socket, by what they ask: content (kind 9 + 9005), history (with kind 7). */
 const reqs = () => [...[...R.stateOf(URL1).sockets].flatMap(s => [...s.subs.values()])]
+/** Every REQ the relay was sent, open or not (a group's own REQ is closed once it folds into the live one). */
+const sent = () => log.filter(e => e[0] === "REQ").map(e => e[3])
+/** The relay's one live REQ: everything new for every folded group (group-fold.js). */
+const isLive = fs => fs.some(f => f.since && (f["#h"] || f["#d"]) && !f.limit)
 const isHistory = fs => fs.some(f => f.kinds?.includes(7))
-const isContent = fs => !isHistory(fs) && fs.some(f => f.kinds?.includes(9))
+const isContent = fs => !isHistory(fs) && !isLive(fs) && fs.some(f => f.kinds?.includes(9))
 const say = (text, at) => R.inject(URL1, finalizeEvent({ kind: 9, created_at: at, content: text, tags: [["h", "g1"]] }, B))
 
 beforeEach(() => {
@@ -61,7 +65,7 @@ check("off screen: the newest message and a small first window, no reactions; th
   await joinGroup(ref("g1"))
   const g = () => getGroups().groups.get(groupKey(ref("g1")))
   assert.ok(await until(() => g()?.loaded && g().messages.length === 2))
-  const content = reqs().find(isContent)
+  const content = sent().find(isContent)
   assert.deepEqual(content, [{ kinds: [9], "#h": ["g1"], limit: FIRST_WINDOW }, { kinds: [9005], "#h": ["g1"], limit: FIRST_WINDOW }])
   assert.ok(!reqs().some(isHistory), "no history REQ while the chat is closed")
   assert.ok(await until(() => loadSyncMarks(me)[groupKey(ref("g1"))] === t + 10), "the newest message read is saved")
@@ -71,9 +75,10 @@ check("off screen: the newest message and a small first window, no reactions; th
 
   // Second visit: same rows from storage, the REQ starts at the mark.
   resetGroups(); for (const r of [...pool.relays.values()]) r.close(); pool.relays.clear()
+  log.length = 0
   signIn()
-  assert.ok(await until(() => reqs().some(isContent)))
-  const next = reqs().find(isContent)
+  assert.ok(await until(() => sent().some(isContent)))
+  const next = sent().find(isContent)
   assert.deepEqual(next[0], { kinds: [9], "#h": ["g1"], limit: FIRST_WINDOW }, "the last 20 always: unread dot + notify base")
   assert.deepEqual(next[1], { kinds: [9], "#h": ["g1"], limit: 200, since: t + 20 })
   assert.deepEqual(next[2], { kinds: [9005], "#h": ["g1"], limit: 200, since: t + 20 })
@@ -91,7 +96,7 @@ check("the chat open: its history and reactions are read; closed: that REQ is cl
   R.group(URL1, "g1")
   signIn()
   await joinGroup(ref("g1"))
-  assert.ok(await until(() => reqs().some(isContent)))
+  assert.ok(await until(() => sent().some(isContent)))
   const release = readGroupChat(ref("g1"))
   assert.ok(await until(() => reqs().some(isHistory)), "history REQ while open")
   const again = readGroupChat(ref("g1")) // two screens on the same chat
@@ -100,7 +105,7 @@ check("the chat open: its history and reactions are read; closed: that REQ is cl
   assert.ok(reqs().some(isHistory), "still open for the other screen")
   again()
   assert.ok(await until(() => !reqs().some(isHistory)), "closed with the last screen")
-  assert.ok(reqs().some(isContent), "the background REQ stays")
+  assert.ok(await until(() => reqs().some(isLive)), "the background chat stays live (in the relay's one live REQ)")
 })
 
 check("a dead group relay is parked after parkAfter dials, and the tab coming back dials it once more", async () => {

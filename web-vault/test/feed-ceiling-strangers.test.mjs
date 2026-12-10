@@ -68,6 +68,8 @@ function mount(choice) {
   olderAsks = 0
   pool.ensureRelay = async () => ({})
   pool.subscribeMany = () => ({ close() {}, params: { onevent() {} } })
+  // Following's live REQ carries several filters per relay (feed-live.js subscribeAll): one fake sub per filter here.
+  pool.subscribeMap = (reqs, params) => { const subs = [...new Set(reqs.map(r => r.filter))].map(f => pool.subscribeMany([...new Set(reqs.map(r => r.url))], f, params)); return { close() { subs.forEach(s => s.close()) } } }
   pool.querySync = async (_relays, f) => {
     if (!f.kinds?.includes(1)) return []
     if (f.until) olderAsks++

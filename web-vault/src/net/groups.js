@@ -29,6 +29,7 @@ import { ADMIN_KINDS, deletedIds } from "./group-admin.js"
 import { groupReplyTags } from "./group-reply.js"
 import { cappedJson } from "./capped-body.js"
 import { backgroundFilters, bumpMark, historyFilters, loadSyncMarks, saveSyncMarks } from "./group-sync.js"
+import { fold, schedule, stopLive } from "./group-fold.js"
 
 /** How long a send or leave (10 s) and a join (20 s: the relay answers, then writes its 9000) wait. Tests shorten them. */
 export const groupTimings = { send: 10_000, join: 20_000, connect: 5_000, backoffMax: 60_000, nip11: 3_000, parkAfter: 5, markSave: 2_000 }
@@ -107,6 +108,7 @@ function fresh(me) {
     me, ctx: null, gen: 0, entries: [], groups: new Map(), outgoing: new Map(), relayErrors: new Map(), listLoaded: false,
     published: null, listChecked: false, reading: null, joining: new Map(), pending: new Set(), store: null,
     signers: new Map(), // relay url -> the pubkey its group events must be signed with (relaySigner)
+    infoFailed: new Set(), // relay urls whose NIP-11 couldn't be fetched: asked again only once the relay is reached
     previews: new Map(), // group key -> { ref, n }: a group page open for a group we're not in (previewGroup)
     requests: new Map(), // group key -> { ref, name, at }: a join the relay took but no admin has approved yet
     hideIntent: new Map(), // group key -> closed/private as a create asked, until its 39000 arrives (hiddenGroup)
@@ -322,6 +324,7 @@ function openSub(l, key) {
   const s = l.subs.get(key), gen = S.gen
   if (!s || !l.relay) return
   if (s.sub) { ourClose.add(s.sub); try { s.sub.close() } catch {} }
+  if (s.folded) { s.folded = false; schedule(l, foldHooks(l)) } // asks on its own again; the live REQ drops it
   // Dialled again: from what has been read since this REQ was first made.
   if (s.role === "content") s.filters = backgroundFilters(s.ref, S.marks[groupKey(s.ref)])
   s.eosed = false
@@ -334,6 +337,7 @@ function openSub(l, key) {
         afterSignIn(l)
         if (chatRole(s)) { group(s.ref).loaded = true; s.eosed = true; markRead(s.ref) }
         if (s.role === "metadata") group(s.ref).metadataLoaded = true
+        fold(l, key, s, foldHooks(l)) // what comes next arrives on the relay's one live REQ (group-fold.js)
         emit()
       },
       onclose: reason => { if (sub && !ourClose.has(sub) && gen === S.gen) subClosed(l, key, sub, reason) },
@@ -364,6 +368,16 @@ function unsubscribe(l, key) {
   if (!s) return
   l.subs.delete(key)
   if (s.sub) { ourClose.add(s.sub); try { s.sub.close() } catch {} }
+  if (s.folded) schedule(l, foldHooks(l))
+}
+
+/** What group-fold.js needs from this link, for the account now signed in. */
+function foldHooks(l) {
+  const gen = S.gen
+  return {
+    ourClose, live: () => gen === S.gen && !l.closed && links.get(l.url) === l, receive, isConnection: why => CONNECTION.test(why),
+    dropped: why => dropped(l, why), reopen: key => openSub(l, key),
+  }
 }
 
 const CONNECTION = /relay connection|websocket|connection (failed|closed|timed out)|closed by us/i
@@ -405,19 +419,24 @@ function scheduleRedial(l) {
  */
 function open(l, now = false) {
   if (l.closed || l.opening) return l.opening
-  const live = l.relay?.connected && [...l.subs.values()].every(s => s.sub)
+  const live = l.relay?.connected && [...l.subs.values()].every(s => s.sub || (s.folded && (l.live || l.foldTimer)))
   if (live) return null
   if (l.timer) { if (!now) return null; clearTimeout(l.timer); l.timer = null }
   const gen = S.gen
   l.opening = (async () => {
-    for (const s of l.subs.values()) { if (s.sub) { ourClose.add(s.sub); try { s.sub.close() } catch {} } s.sub = null }
+    stopLive(l, ourClose)
+    for (const s of l.subs.values()) { if (s.sub) { ourClose.add(s.sub); try { s.sub.close() } catch {} } s.sub = null; s.folded = false }
     let relay
-    try { [relay] = await Promise.all([connect(l.url), relaySigner(l.url)]) } catch (err) {
+    // A relay whose NIP-11 fetch failed is asked again only after a dial gets through: a dead one was asked on every
+    // redial (runtime weight #5), and one that came back still names its key.
+    const ask = !S.infoFailed.has(l.url)
+    try { [relay] = await Promise.all([connect(l.url), ask && relaySigner(l.url)]); if (!ask) await relaySigner(l.url) } catch (err) {
       if (gen === S.gen && !l.closed) dropped(l, String(err?.message ?? err))
       return
     }
     if (gen !== S.gen || l.closed) return
     l.relay = relay
+    l.noFold = false
     l.attempt = 0
     S.relayErrors.delete(l.url)
     for (const key of l.subs.keys()) openSub(l, key)
@@ -439,6 +458,7 @@ function closeLink(l) {
   if (l.timer) clearTimeout(l.timer)
   l.timer = null
   for (const key of [...l.subs.keys()]) unsubscribe(l, key)
+  stopLive(l, ourClose)
   links.delete(l.url)
   S.relayErrors.delete(l.url)
 }
@@ -481,7 +501,8 @@ function relaySigner(url) {
       const hex = v => { const k = String(v ?? "").toLowerCase(); return /^[0-9a-f]{64}$/.test(k) ? k : "" }
       const pk = hex(info?.self) || hex(info?.pubkey)
       if (pk && !entry.pk) entry.pk = pk
-    } catch {} finally { clearTimeout(t) }
+      S.infoFailed.delete(url)
+    } catch { S.infoFailed.add(url) } finally { clearTimeout(t) }
     // A slow or failed answer isn't kept: the relay is asked again next time (Tron #2947 LOW).
     if (!entry.pk && S.signers.get(url) === entry) S.signers.delete(url)
   })()

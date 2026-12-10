@@ -176,7 +176,8 @@ check("Tron #2940 SHOULD 1: redials don't pile up REQs; each live socket holds e
   await sleep(200)
   const live = [...R.stateOf(URL1).sockets]
   assert.equal(live.length, 1, "one socket")
-  assert.equal(live[0].subs.size, 2, "content + metadata, once each")
+  // Each group's own REQs read what's stored, then fold into the relay's one live REQ (group-fold.js).
+  assert.ok(await until(() => live[0].subs.size === 1), "one live REQ for its metadata and chat")
 })
 
 check("account switch mid-join: the join ends as switched; the new account starts with no rows", async () => {
