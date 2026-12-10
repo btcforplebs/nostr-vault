@@ -394,6 +394,27 @@ test("organizer 6: removing the middle one keeps the others' order, its link and
   assert.deepEqual(ids(e), [1, 3])
 })
 
+test("organizer: a link that is the start of another link never claims the longer one's slot (Tron #3476)", () => {
+  const P = "https://b/abc", Q = "https://b/abc.mp4"
+  const d = { ...EMPTY_DRAFT, text: `t\n${Q}\n${P}`, photos: [{ id: 1, url: P, status: "done" }, { id: 2, url: Q, status: "done" }] }
+  assert.deepEqual(ids(d), [2, 1])
+  const e = movePhoto(d, 1, 0)
+  assert.equal(e.text, `t\n${P}\n${Q}`)
+  assert.deepEqual(ids(e), [1, 2])
+  assert.ok(!e.text.includes(".mp4.mp4"))
+  // Words after a link on its line still count as its end; a link inside a longer word does not.
+  assert.deepEqual(ids({ ...d, text: `${P} nice\n${Q}` }), [1, 2])
+})
+
+test("organizer: once uploaded, a photo's slot is its link, not a pasted copy of its old placeholder (Tron #3476)", () => {
+  const A = "https://m/1.png", B = "https://m/2.png"
+  const d = { ...EMPTY_DRAFT, text: `hi\n${A}\n\n${photoToken(1)}\n${B}`, photos: [{ id: 1, ...up(1) }, { id: 2, ...up(2) }] }
+  assert.deepEqual(ids(d), [1, 2])
+  const e = movePhoto(d, 2, 0)
+  assert.equal(e.text, `hi\n${B}\n\n${photoToken(1)}\n${A}`)
+  assert.deepEqual(ids(e), [2, 1])
+})
+
 test("a move past either end or of an unknown id changes nothing", () => {
   const d = addPhotos(EMPTY_DRAFT, [pic(1), pic(2)])
   assert.deepEqual(ids(movePhoto(d, 1, -1)), [1, 2])

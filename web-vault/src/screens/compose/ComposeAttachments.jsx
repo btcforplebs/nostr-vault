@@ -56,18 +56,20 @@ export function ComposeAttachments({ photos, onMove, onRetry, onRemove }) {
   }, [photos])
 
   // The others slide aside as a tile is dragged past them (FLIP: where each was, animated to where it is now).
+  // Measured only while a tile is lifted and its spot changes, not on every keystroke's render (Tron #3476).
   const lefts = useRef(new Map())
   useLayoutEffect(() => {
+    if (!drag) { lefts.current = new Map(); return }
     const now = new Map()
     for (const el of list.current?.children ?? []) now.set(el.dataset.id, el.offsetLeft)
-    if (drag && !reducedMotion()) {
+    if (!reducedMotion()) {
       for (const el of list.current.children) {
         const was = lefts.current.get(el.dataset.id), is = now.get(el.dataset.id)
         if (el.dataset.id !== String(drag.id) && was != null && was !== is) el.animate?.([{ transform: `translateX(${was - is}px)` }, { transform: "none" }], { duration: 160, easing: "ease-out" })
       }
     }
     lefts.current = now
-  })
+  }, [drag?.id, drag?.to])
 
   // Dragging: pointer events, so a mouse, a pen and a finger take one path. A finger has to hold still for a moment
   // first, so a sideways swipe still scrolls the row.
@@ -112,10 +114,12 @@ export function ComposeAttachments({ photos, onMove, onRetry, onRemove }) {
       }
     }
     const drop = ev => { if (ev.pointerId === p.pointer) end(ev) }
+    p.end = end
     addEventListener("pointermove", moveTo); addEventListener("pointerup", drop); addEventListener("pointercancel", end)
     ul.addEventListener("touchmove", hold, { passive: false })
   }
-  useEffect(() => () => { const p = press.current; if (p) clearTimeout(p.timer) }, [])
+  // The composer closed mid-press or mid-drag: every listener goes, and nothing moves on a gone composer (Tron #3476).
+  useEffect(() => () => { const p = press.current; if (p) { p.live = false; p.end() } }, [])
 
   if (!photos.length) return null
   return (

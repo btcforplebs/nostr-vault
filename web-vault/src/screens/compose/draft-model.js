@@ -89,18 +89,26 @@ export const hasSomethingToPost = (text, photos) => !!text.trim() || photos.some
 // trailing slot at the end when it was never placed. Placed slots go by position, trailing ones after, in `photos`
 // order (the order placeBody appends them in).
 
-/** Where each photo's mark is in `text`: { p, at, mark } with at -1 for a trailing one. Two copies of one link each
- *  claim their own occurrence, so one slot is never owned twice. */
+/** Where each photo's mark is in `text`: { p, at, mark } with at -1 for a trailing one. A photo with its link is found
+ *  by the link only (a pasted copy of its old "[photo N]" isn't its slot, Tron #3476); one still uploading by its
+ *  placeholder. A link only counts where it ends (whitespace or the end of the text follows), so `…/abc` never matches
+ *  inside `…/abc.mp4`; longer marks claim first, and no two slots overlap, so two copies of one link each claim their own
+ *  occurrence and one slot is never owned twice. */
 function slotsOf(text, photos) {
-  const taken = new Set()
-  return photos.map(p => {
-    for (const mark of [photoToken(p.id), p.url].filter(Boolean)) {
-      for (let at = text.indexOf(mark); at >= 0; at = text.indexOf(mark, at + 1)) {
-        if (!taken.has(at)) { taken.add(at); return { p, at, mark } }
-      }
+  const claimed = []
+  const free = (a, b) => claimed.every(([x, y]) => b <= x || a >= y)
+  const marks = photos.map(p => p.url || photoToken(p.id))
+  const ends = (at, mark) => at + mark.length >= text.length || /\s/.test(text[at + mark.length])
+  const turn = photos.map((_, i) => i).sort((a, b) => marks[b].length - marks[a].length || a - b)
+  const slots = new Array(photos.length)
+  for (const i of turn) {
+    const p = photos[i], mark = marks[i], link = !!p.url
+    slots[i] = { p, at: -1, mark: null }
+    for (let at = text.indexOf(mark); at >= 0; at = text.indexOf(mark, at + 1)) {
+      if ((!link || ends(at, mark)) && free(at, at + mark.length)) { claimed.push([at, at + mark.length]); slots[i] = { p, at, mark }; break }
     }
-    return { p, at: -1, mark: null }
-  })
+  }
+  return slots
 }
 
 const bySlot = (a, b) => (a.at < 0) - (b.at < 0) || (a.at >= 0 && b.at >= 0 ? a.at - b.at : 0)
