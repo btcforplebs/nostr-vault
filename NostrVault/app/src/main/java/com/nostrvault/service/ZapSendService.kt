@@ -4,6 +4,7 @@ import android.util.Log
 import com.nostrvault.data.local.ConfigStore
 import com.nostrvault.service.cashu.CashuException
 import com.nostrvault.service.cashu.ZapPayer
+import com.nostrvault.service.cashu.ZapWallet
 import com.nostrvault.util.Bolt11
 import com.nostrvault.util.RelayGiven
 import com.nostrvault.ui.notification.NotificationManager
@@ -37,6 +38,8 @@ class ZapSendService @Inject constructor(
     private val notificationManager: NotificationManager,
     /** The "Pay zaps with" seam (service/cashu). Null (tests) pays by NWC as before. */
     private val zapPayer: ZapPayer? = null,
+    /** Which wallet exists and pays (D-W1). Null (tests) falls back to the NWC link. */
+    private val walletStatus: WalletStatus? = null,
 ) {
     /** Zaps waiting on their wallet or receipt ([PendingZaps]). */
     internal val pendingZaps = PendingZaps()
@@ -49,7 +52,7 @@ class ZapSendService @Inject constructor(
 
     sealed class ZapError(message: String) : Exception(message) {
         class NoLightningAddress : ZapError("Author has no lightning address")
-        class NoWallet : ZapError("No wallet connected. Add an NWC connection on the Wallet screen.")
+        class NoWallet : ZapError("No wallet connected. Connect one on the Wallet screen.")
         class LnurlFailed : ZapError("Failed to resolve lightning address")
         class SignFailed : ZapError("Failed to sign zap request")
         class InvoiceFailed : ZapError("Failed to fetch invoice from provider")
@@ -106,10 +109,11 @@ class ZapSendService @Inject constructor(
         if (amountSats > MAX_ZAP_SATS) {
             return Result.failure(ZapError.PaymentFailed("Zap amount exceeds safety limit", notPaid = true))
         }
+        // The wallet that pays: WalletStatus's payer, which never names a
+        // missing wallet (a Cashu-only account zaps from Cashu, not the NWC link).
         val config = configStore.config.value
-        if (config.nwcURI.isNullOrBlank()) {
-            return Result.failure(ZapError.NoWallet())
-        }
+        val payer = payerFor(walletStatus?.current(), config.nwcURI)
+            ?: return Result.failure(ZapError.NoWallet())
         val pendingKey = com.nostrvault.data.audio.ZapRequestTags.pendingKey(noteId, item?.pendingItem, notePubkey)
         if (!pendingZaps.mayZap(pendingKey)) {
             return Result.failure(ZapError.StillPending())
@@ -208,7 +212,7 @@ class ZapSendService @Inject constructor(
         val receipt = receiptRelays.takeIf { zapRequestJson != null && it.isNotEmpty() }
             ?.let { relays -> ReceiptWatch(invoice, ZapConfirm.receiptFilter(notePubkey, noteId, requestedAt), relays) }
         val payment = try {
-            pay(invoice, payingAccount, receipt)
+            pay(invoice, payingAccount, payer, receipt)
         } finally {
             pendingZaps.answered(pendingKey)
         }
@@ -245,10 +249,10 @@ class ZapSendService @Inject constructor(
      * The wallet's answer, or the receipt if it comes first. No answer within
      * the wallet wait, or one without a preimage, is [Payment.Unconfirmed].
      */
-    private suspend fun pay(invoice: String, account: String, receipt: ReceiptWatch?): Payment = coroutineScope {
+    private suspend fun pay(invoice: String, account: String, payer: ZapWallet, receipt: ReceiptWatch?): Payment = coroutineScope {
         val wallet = async {
             try {
-                if (zapPayer != null) zapPayer.pay(invoice, account) else nwcService.payInvoice(invoice)
+                if (zapPayer != null) zapPayer.pay(invoice, account, pinned = payer) else nwcService.payInvoice(invoice)
                 Payment.Paid
             } catch (e: NWCTimeoutException) {
                 Payment.Unconfirmed
@@ -318,3 +322,10 @@ class ZapSendService @Inject constructor(
         put("sig", event.sig)
     }.toString()
 }
+
+/**
+ * The wallet a zap pays from: [state]'s payer, or with no status (tests) the
+ * NWC link when one is saved. Null means no wallet: the zap is refused.
+ */
+internal fun payerFor(state: WalletState?, nwcURI: String?): ZapWallet? =
+    if (state != null) state.payer else ZapWallet.NWC.takeIf { !nwcURI.isNullOrBlank() }

@@ -41,6 +41,10 @@ class NostrVaultApp : Application(), ImageLoaderFactory {
     @Inject
     lateinit var configStore: com.nostrvault.data.local.ConfigStore
 
+    /** Lazy: read only when the tutorial asks whether a wallet (NWC or Cashu) is linked. */
+    @Inject
+    lateinit var walletStatus: dagger.Lazy<com.nostrvault.service.WalletStatus>
+
     @Inject
     lateinit var shareAccountsPublisher: com.nostrvault.service.shareportal.ShareAccountsPublisher
 
@@ -87,7 +91,7 @@ class NostrVaultApp : Application(), ImageLoaderFactory {
         com.nostrvault.ui.screens.audio.AudioTabState.init(this)
         com.nostrvault.data.model.FeedMenuSettings.init(this)
         com.nostrvault.tutorials.TutorialCenter.init(this)
-        com.nostrvault.tutorials.TutorialCenter.walletLinked = { !configStore.config.value.nwcURI.isNullOrBlank() }
+        com.nostrvault.tutorials.TutorialCenter.walletLinked = { walletStatus.get().current().hasWallet }
         com.nostrvault.vaultguide.FillYourVaultCoordinator.init(this)
         Motion.install(this)
         createNotificationChannels()

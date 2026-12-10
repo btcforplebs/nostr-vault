@@ -41,7 +41,6 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.nostrvault.data.local.ConfigStore
 import com.nostrvault.service.NostrService
 import com.nostrvault.service.cashu.CashuException
 import com.nostrvault.service.cashu.ZapPayer
@@ -67,7 +66,7 @@ import java.text.NumberFormat
 interface InvoiceCardEntryPoint {
     fun zapPayer(): ZapPayer
     fun nostrService(): NostrService
-    fun configStore(): ConfigStore
+    fun walletStatus(): com.nostrvault.service.WalletStatus
 }
 
 private sealed interface PayState {
@@ -89,8 +88,9 @@ fun LightningInvoiceCard(match: NoteInvoices.Match, modifier: Modifier = Modifie
     val services = remember(context) {
         EntryPointAccessors.fromApplication(context.applicationContext, InvoiceCardEntryPoint::class.java)
     }
-    val config by services.configStore().config.collectAsState()
-    val hasWallet = !config.nwcURI.isNullOrBlank()
+    // Pays from WalletStatus's payer: NWC or the built-in Cashu wallet, never a missing one.
+    val wallet by services.walletStatus().state.collectAsState()
+    val hasWallet = wallet.payer != null
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
 
@@ -230,9 +230,11 @@ fun LightningInvoiceCard(match: NoteInvoices.Match, modifier: Modifier = Modifie
                 // The account that tapped Pay: its "Pay zaps with" wallet pays,
                 // even if the account switches before the wallet answers.
                 val account = services.nostrService().activeHexPubkey
+                val payer = services.walletStatus().current().payer
                 scope.launch {
                     state = try {
-                        services.zapPayer().pay(match.invoice, account)
+                        if (payer == null) error("Connect a wallet in the Wallet tab to pay invoices here.")
+                        services.zapPayer().pay(match.invoice, account, pinned = payer)
                         PayState.Paid
                     } catch (e: Exception) {
                         if (e is kotlinx.coroutines.CancellationException) throw e

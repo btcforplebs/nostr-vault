@@ -68,6 +68,7 @@ class FeedViewModel @Inject constructor(
     relayImportService: com.nostrvault.service.RelayImportService,
     logStore: com.nostrvault.relay.LogStore,
     private val importJobService: com.nostrvault.service.ImportJobService,
+    walletStatus: com.nostrvault.service.WalletStatus,
 ) : ViewModel() {
 
     /** Why Underrated came back empty: a follows-only web offers Build your wider network. */
@@ -771,10 +772,10 @@ class FeedViewModel @Inject constructor(
         .map { it.autoplayVideos }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), configStore.config.value.autoplayVideos)
 
-    /** The bolt only shows with a wallet to pay from (iOS rowData.hasNWC). */
-    val hasWallet: StateFlow<Boolean> = configStore.config
-        .map { !it.nwcURI.isNullOrBlank() }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), !configStore.config.value.nwcURI.isNullOrBlank())
+    /** The bolt only shows when a zap can be sent: a wallet (NWC or Cashu), zap buttons on, a signer. */
+    val canZap: StateFlow<Boolean> = walletStatus.state
+        .map { it.canZap }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), walletStatus.current().canZap)
 
     /** One tap on the bolt: the default amount from Wallet settings (never under 1 sat), no sheet. */
     fun quickZap(noteId: String) = zapNote(noteId, com.nostrvault.ui.components.quickZapSats(configStore.config.value.defaultZapAmount))

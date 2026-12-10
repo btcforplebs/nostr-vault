@@ -180,7 +180,7 @@ fun ProfileScreen(
         }
     }
     val website = remember(profile) { profile?.website?.takeIf { it.isNotBlank() } }
-    val canZap = viewModel.hasWallet && lightningAddress != null
+    val canZap = viewModel.canZapFromWallet && lightningAddress != null
 
 
     // The Media tab's urls, in grid order; a tap opens the app's full-screen
