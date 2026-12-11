@@ -8,7 +8,7 @@ export function SettingsSection({ relays, mediaServers }) {
   return (
     <Section title="Vault settings">
       <SettingRow icon="antenna" title="Relays" value={relays != null ? String(relays) : null} href="#/settings/relays" />
-      <SettingRow icon="shield" title="Who Can Reach You" value={`${WEB_HOPS} hops`} href="#/relay" />
+      <SettingRow icon="shield" title="Who Can Reach You" value={`${WEB_HOPS} hops`} href="#/settings/relay-access" />
       <SettingRow icon="server" title="Media Servers" value={mediaServers != null ? String(mediaServers) : null} href="#/settings/media-servers" />
     </Section>
   )

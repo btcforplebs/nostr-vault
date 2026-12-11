@@ -89,10 +89,10 @@ async function mount(fetchImpl = mockBox()) {
   return el
 }
 
-test("status, storage, mesh, My Devices and Update all show from the box", async () => {
+test("status, storage, Your devices and Update all show from the box", async () => {
   const el = await mount()
   const t = el.textContent
-  for (const s of ["Status", "Storage", "Mesh", "My Devices", "Update"]) assert.ok(t.includes(s), s)
+  for (const s of ["Status", "Storage", "Your devices", "Update"]) assert.ok(t.includes(s), s)
   assert.match(t, /Your box is running/)
   assert.match(t, /Up 3d 4h · version 1\.0\.0 · 2 connections/)
   assert.ok(!/Closing the tab stops it/.test(t), "no browser-tab wording on a box")
@@ -110,12 +110,12 @@ test("status, storage, mesh, My Devices and Update all show from the box", async
   assert.match(t, /Took it 3 h ago/)
   assert.match(t, /18\.4 GB of 512 GB/)
   assert.match(t, /\/data/)
-  assert.match(t, /Connected/)
-  assert.match(t, /Approved/)
-  // The box's own paired set decides (P9b): Remove on each device, Add a device below the list.
-  assert.match(t, /Devices you pair here reach the box over the mesh/)
-  assert.ok(button(el, "Remove"))
-  assert.ok(button(el, "Add a device"))
+  // Your devices is one link to the page (#/devices), counting the box's devices; the list, Remove and Add a device are there.
+  const link = all(el).find(n => n.localName === "a" && n.attributes.href === "#/devices")
+  assert.ok(link, "a link to Your devices")
+  assert.match(link.textContent, /\d+ devices?|Add a device/)
+  assert.ok(!button(el, "Remove") && !button(el, "Add a device"), "no device controls on the dashboard")
+  assert.doesNotMatch(link.textContent, /\bmesh\b|Approved/i)
   assert.ok(button(el, "Move vault to…"))
   render(null, el)
 })
@@ -197,9 +197,9 @@ test("box log lines become activity items: problems and heads-ups by their words
   assert.equal(boxActivityItems([{ seq: 3, at: 1, source: "engine", text: "\u001b[0m\t" }]).length, 0, "a colour-only line is left out")
 })
 
-test("on a box, #/relay and #/box open the Vault Dashboard; other addresses stay", () => {
-  for (const h of ["#/relay", "#/box", "#/relay?x=1", "#/box/"]) assert.equal(boxDashboardRedirect(h), "#/vault?sheet=dashboard", h)
-  for (const h of ["#/vault", "#/feed", "", "#/relayx", "#/settings/relays"]) assert.equal(boxDashboardRedirect(h), null, h)
+test("on a box, #/box opens the Vault Dashboard; #/relay is Your devices everywhere; other addresses stay", () => {
+  for (const h of ["#/box", "#/box/"]) assert.equal(boxDashboardRedirect(h), "#/vault?sheet=dashboard", h)
+  for (const h of ["#/vault", "#/feed", "", "#/relayx", "#/settings/relays", "#/relay", "#/devices"]) assert.equal(boxDashboardRedirect(h), null, h)
 })
 
 test("Advanced in box mode: the box's uptime and version, and it runs on the box, not in this tab", () => {

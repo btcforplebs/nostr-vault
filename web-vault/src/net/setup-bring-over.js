@@ -44,10 +44,10 @@ export function setupOutcome(view, since, now) {
 /** When the other device's 3 minutes start: the moment this browser scanned it or put its own code up. */
 export const waitingSince = (view, prev, now) => (prev == null && (view?.step === "showBack" || view?.step === "showing") ? now : prev)
 
-/** A pair-flow notice in these screens' words: the one refusal that names Mesh settings (a device already added as
- *  something else) is said without it. */
+/** A pair-flow notice in these screens' words: the one refusal that sends you to Your devices (a device already added
+ *  as something else) is said without it. */
 export const OTHER_KIND = "That device is already added here in another way. Import from relays, and link it later from Your devices."
-export const setupNotice = text => (text && /mesh/i.test(text) ? OTHER_KIND : text ?? null)
+export const setupNotice = text => (text && /under Your devices first|mesh/i.test(text) ? OTHER_KIND : text ?? null)
 
 const isZip = b => b.length >= 4 && b[0] === 0x50 && b[1] === 0x4b && b[2] === 3 && b[3] === 4
 const plural = (n, one) => `${n.toLocaleString()} ${one}${n === 1 ? "" : "s"}`

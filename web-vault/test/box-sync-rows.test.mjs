@@ -1,6 +1,6 @@
 // Your devices › sync rows on a box (src/box/sections/SyncRows.jsx, One Vault W3) over a pretend sync API: the first
-// account sees each device with its copy state, Sync now and Copy from this vault; another signed-in account sees one
-// Sync now for all; a 429 says how long to wait. Nothing is sent anywhere.
+// account sees each device with its copy state, Copy now and Copy everything from it; another signed-in account sees one
+// Copy now for all; a 429 says how long to wait. Nothing is sent anywhere.
 import test from "node:test"
 import assert from "node:assert/strict"
 import { fileURLToPath } from "node:url"
@@ -40,7 +40,7 @@ async function mount(api, who) {
   return el
 }
 
-test("the first account sees each device: caught-up one gets Sync now, never-copied one gets Copy from this vault", async () => {
+test("the first account sees each device: caught-up one gets Copy now, never-copied one gets Copy everything from it", async () => {
   const api = fakeApi({ busy: false, round: false, lastRound: now - 120, everySeconds: 900, devices: [
     { peer: mac.npub, token: true, syncedAt: now - 300, last: { kind: "sync", started: now - 300, finished: now - 290, files: 2 } },
     { peer: phone.npub, token: false, needs: "first_copy" },
@@ -48,22 +48,22 @@ test("the first account sees each device: caught-up one gets Sync now, never-cop
   const el = await mount(api, "first")
   const t = el.textContent
   assert.match(t, /Logen's Mac/)
-  assert.match(t, /Caught up 5 min ago · 2 new files/)
+  assert.match(t, /Copied 5 min ago · 2 new files/)
   assert.match(t, /Not copied to this box yet/)
-  fire(button(el, "Copy from this vault"), "click"); await tick(20)
+  fire(button(el, "Copy everything from it"), "click"); await tick(20)
   assert.deepEqual(api.calls.find(c => c[0] === "first"), ["first", phone.npub])
-  assert.match(el.textContent, /That vault builds its copy first/)
-  fire(button(el, "Sync now"), "click"); await tick(20)
+  assert.match(el.textContent, /That device gets its copy ready first/)
+  fire(button(el, "Copy now"), "click"); await tick(20)
   assert.deepEqual(api.calls.find(c => c[0] === "now"), ["now", mac.npub])
   render(null, el)
 })
 
-test("a joined account sees no devices, one Sync now for all, and the wait when throttled", async () => {
+test("a joined account sees no devices, one Copy now for all, and the wait when throttled", async () => {
   const api = fakeApi({ busy: false, round: false, everySeconds: 900, devices: [] }, { nowStatus: 429 })
   const el = await mount(api, "signedIn")
   assert.equal(all(el).filter(n => n.localName === "button").length, 1)
-  assert.doesNotMatch(el.textContent, /Copy from this vault/)
-  fire(button(el, "Sync now"), "click"); await tick(20)
+  assert.doesNotMatch(el.textContent, /Copy everything from it/)
+  fire(button(el, "Copy now"), "click"); await tick(20)
   assert.deepEqual(api.calls.find(c => c[0] === "now"), ["now", ""])
   assert.match(el.textContent, /Try again in 42 s/)
   render(null, el)
@@ -77,7 +77,7 @@ test("an account the box doesn't hold sees nothing and asks nothing", async () =
 })
 
 test("row wording: running, unreachable, refused token", () => {
-  assert.equal(syncLine({ peer: "p", token: true, last: { kind: "sync" } }, { running: "p" }), "Catching up now…")
+  assert.equal(syncLine({ peer: "p", token: true, last: { kind: "sync" } }, { running: "p" }), "Copying now…")
   assert.match(syncLine({ peer: "p", token: true, reach: "nv-mesh: x" }), /Can't reach it right now/)
   assert.match(syncLine({ peer: "p", token: true, last: { error: "auth_refused" } }), /no longer accepts this box/)
 })

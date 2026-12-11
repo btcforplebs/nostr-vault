@@ -12,7 +12,7 @@ export const PANELS = [
   { id: "live-vault", name: "Live Vault", Panel: LiveVault },
   { id: "wot-mini", name: "Web of Trust", Panel: WotMini },
   { id: "messages", name: "Messages", Panel: MessagesPeek },
-  { id: "my-devices", name: "My devices", Panel: MyDevices },
+  { id: "my-devices", name: "Your devices", Panel: MyDevices },
   { id: "on-this-day", name: "On this day", Panel: OnThisDay },
 ]
 export { PANEL_IDS } from "./panel-ids.js"

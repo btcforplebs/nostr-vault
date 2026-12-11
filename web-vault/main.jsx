@@ -12,6 +12,7 @@ import { clearAuthUrl } from "./src/signer/nip46.js"
 import { painted } from "./src/components/painted.js"
 import { startVault, forgetThisBrowser, onSignedOutElsewhere, preloadHaven, routeClient, deviceKey } from "./src/haven/vault.js"
 import { BOX, boxDashboardRedirect } from "./src/box/mode.js"
+import { devicesRedirect, DEVICE_DEFAULTS } from "./src/screens/devices/device-words.js"
 import { startBoxVault } from "./src/box/box-vault.js"
 import { readAccount, refreshAccount, fetchAccount } from "./src/net/sync.js"
 import { pool, DEFAULT_RELAYS, PROFILE_RELAYS, uniq } from "./src/net/pool.js"
@@ -40,7 +41,7 @@ import { startAppearance } from "./src/net/appearance.js"
 import { startAccent } from "./src/net/accent.js"
 import { startAccentIcon } from "./src/net/accent-icon.js"
 import { startPostStyle } from "./src/net/post-style.js"
-import { ComposeScreen, ProfileScreen, PersonScreen, NotificationsScreen, ThreadScreen, MessagesScreen, ConversationScreen, GroupChatScreen, VaultScreen, AccountsScreen, WalletScreen, WotScreen, BookmarksScreen, EmojiScreen, RelayScreen, DesktopShell, VaultDashboard, SongPublishScreen, PodcastShowScreen, PodcastEpisodeScreen, SettingsScreen, GuestApp, SetupBringOver } from "./src/screens/lazy-screens.js"
+import { ComposeScreen, ProfileScreen, PersonScreen, NotificationsScreen, ThreadScreen, MessagesScreen, ConversationScreen, GroupChatScreen, VaultScreen, AccountsScreen, WalletScreen, WotScreen, BookmarksScreen, EmojiScreen, DevicesPage, BoxDevicesPage, DesktopShell, VaultDashboard, SongPublishScreen, PodcastShowScreen, PodcastEpisodeScreen, SettingsScreen, GuestApp, SetupBringOver } from "./src/screens/lazy-screens.js"
 import { setDeskLayout, forgetOldSwitch, DESK_NAPPLETS } from "./src/napplet/flag.js"
 import { warmScreens } from "./src/screens/warm-screens.js"
 import { TabBar, PostButton } from "./src/components/TabBar.jsx"
@@ -71,9 +72,15 @@ import { isPeerId } from "./src/net/dm-room.js"
 
 // The old napplet preview switch (?napplets=1 in a bookmark, the stored tick) is gone: the layout decides (plan step 11).
 forgetOldSwitch()
-const ROUTES = ["feed", "wot", "notifications", "compose", "profile", "relay", "thread", "messages", "dm", "group", "vault", "bookmarks", "emoji", "settings", "accounts", "wallet", "song", "show", "episode", ...(BOX ? ["box"] : [])]
+const ROUTES = ["feed", "wot", "notifications", "compose", "profile", "devices", "thread", "messages", "dm", "group", "vault", "bookmarks", "emoji", "settings", "accounts", "wallet", "song", "show", "episode", ...(BOX ? ["box"] : [])]
 // "#/thread/<id>" -> { route: "thread", arg: "<id>" }; "#/profile/<pubkey>" is someone else's profile.
-// One Vault W1: on a box, #/relay and #/box are the Vault Dashboard (src/box/mode.js boxDashboardRedirect).
+// #/relay (Who Can Reach You, Mesh settings) is Your devices now (screens/devices/device-words.js devicesRedirect).
+if (globalThis.location) {
+  const oldDevices = () => { const to = devicesRedirect(location.hash); if (to) location.replace(to) }
+  oldDevices()
+  addEventListener("hashchange", oldDevices)
+}
+// One Vault W1: on a box, #/box is the Vault Dashboard (src/box/mode.js boxDashboardRedirect).
 if (BOX && globalThis.location) {
   const boxRedirect = () => { const to = boxDashboardRedirect(location.hash); if (to) location.replace(to) }
   boxRedirect()
@@ -189,10 +196,12 @@ function App() {
   useEffect(() => { setRoute(settle(mode)) }, [mode === "phone"])
   // The phone's bars fold as you scroll, as on the iPhone (chrome-fold.js); the desktop layout has none.
   useEffect(() => mode === "phone" && session ? startChromeFold() : undefined, [mode === "phone", !!session])
-  // Who Can Reach You (the FIPS panel) is fetched, and mounted, the first time it is opened, then stays mounted: its
-  // panel finds its elements once, by id, and the mesh keeps running while the user is elsewhere in the app.
-  const [relayShown, setRelayShown] = useState(route === "relay")
-  useEffect(() => { if (route === "relay") setRelayShown(true) }, [route])
+  // Your devices (the FIPS panel) is fetched, and mounted, the first time it is opened, then stays mounted: its panel
+  // finds its elements once, by id, and the link keeps running while the user is elsewhere in the app. With a device
+  // already added it mounts at start, so the link turns itself on (DEVICE_DEFAULTS.autoConnect, plan Q2).
+  const [devicesShown, setDevicesShown] = useState(route === "devices")
+  useEffect(() => { if (route === "devices") setDevicesShown(true) }, [route])
+  useEffect(() => { if (!BOX && DEVICE_DEFAULTS.autoConnect && vault?.owners?.size > 0) setDevicesShown(true) }, [vault])
 
   useEffect(() => {
     if (!session) return
@@ -351,14 +360,15 @@ function App() {
   setMeshPeople(session.pubkey, account.follows) // whose note photos may load over FIPS (MediaImage)
   const other = route === "profile" && arg && arg !== session.pubkey // someone else's profile: lights WoT
   const desk = mode !== "phone"
-  // The relay screen stays mounted (its FIPS panel finds its elements once, by id), in the same place in both layouts.
+  // Your devices stays mounted (its FIPS panel finds its elements once, by id), in the same place in both layouts.
   return (
     <div class={desk ? "app desk-app" : "app"}>
       <NotifyWatch ctx={ctx} />
       <LiveRingHost ctx={ctx} />
       {desk ? <DesktopShell ctx={ctx} mode={mode} hash={location.hash} lastList={lastList} /> : <PhoneScreens ctx={ctx} route={route} arg={arg} other={other} />}
-      {/* A box has its own mesh and no in-page relay: #/relay and #/box open the Vault Dashboard instead (boxRedirect). */}
-      {!BOX && <div class="relay-host" hidden={route !== "relay"}>{relayShown && <RelayScreen ctx={ctx} log={log} />}</div>}
+      {/* A box links with its own key and has no in-page relay: its Your devices is the box's (BoxDevicesPage.jsx). */}
+      {!BOX && <div class="relay-host" hidden={route !== "devices"}>{devicesShown && <DevicesPage ctx={ctx} log={log} arg={route === "devices" ? arg : ""} />}</div>}
+      {BOX && route === "devices" && <div class="relay-host"><BoxDevicesPage ctx={ctx} /></div>}
       {!desk && (route === "feed" || route === "profile" && !other) && !signer?.readOnly && <PostButton />}
       {!desk && <TabBar ctx={ctx} route={tabOf(route, other)} pubkey={session.pubkey} />}
       <FloatingPlayer />

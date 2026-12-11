@@ -37,7 +37,7 @@ import "../styles/desktop.css"
 import "../styles/vault-light.css"
 
 const HEX = /^[0-9a-f]{64}$/
-const LABEL = { feed: "Feed", profile: "Profile", vault: "Vault", messages: "Messages", notifications: "Notifications", settings: "Settings", wot: "WoT", relay: "Who Can Reach You" }
+const LABEL = { feed: "Feed", profile: "Profile", vault: "Vault", messages: "Messages", notifications: "Notifications", settings: "Settings", wot: "WoT", relay: "Your devices", devices: "Your devices" }
 const ROW = ".note, .dm-row, .person-row, .settings-row, .media-tile, .vault-thumb"
 const OVERLAY = "dialog[open], .dash-sheet, .ctx-menu, .side-pop, .vault-menu-list, .more-menu, .zap-picker, #mention-picker"
 
@@ -145,7 +145,7 @@ export function DesktopShell({ ctx, mode, hash, lastList }) {
     : group ? <div class="desk-pane"><GroupChatScreen key={group} ctx={ctx} groupKey={group} /></div> : null)
     : note ? <ThreadPane key={napplets ? "reader" : note} ctx={ctx} id={note} onClose={closeDetail} reader={napplets} /> : null
 
-  const full = view.route === "wot" || view.route === "relay"
+  const full = view.route === "wot" || view.route === "relay" || view.route === "devices"
   // Settings, Accounts and Wallet: one page across the main area, the phone's own screen with its ‹ Settings button.
   // The Settings list and its plain preference pages are the Settings napplet (plan step 10a).
   const page = view.route === "settings" && napplets && settingsInNapplet(view.arg) ? <SettingsPane key="settings-napplet" ctx={ctx} page={view.arg ?? ""} />
@@ -165,7 +165,7 @@ export function DesktopShell({ ctx, mode, hash, lastList }) {
         {view.route === "wot" ? <div class="desk-full">{napplets ? <WotPane ctx={ctx} nuke={/^#\/wot\/[0-9a-f]{64}\/nuke/.test(location.hash) ? view.arg : null} open={/^#\/wot\/[0-9a-f]{64}\/(web|nuke)/.test(location.hash) ? null : /^[0-9a-f]{64}$/.test(view.arg) ? view.arg : null} root={/^#\/wot\/[0-9a-f]{64}\/web/.test(location.hash) ? view.arg : null} /> : <WotScreen ctx={ctx} pubkey={/^[0-9a-f]{64}$/.test(view.arg) ? view.arg : undefined} />}</div>
           // The Settings napplet stays up from page to page (it draws the page in the address); other pages start fresh.
           : page ? <div class="desk-page" key={page.type === SettingsPane ? "settings-napplet" : view.path}>{page}</div>
-          : full ? null /* the Dashboard: main.jsx keeps the relay screen mounted and lays it over this area */
+          : full ? null /* Your devices: main.jsx keeps the devices page mounted and lays it over this area */
           : <SplitPane list={list} detail={detail} onBack={closeDetail} beside={napplets && view.route === "feed"} />}
         <Current note={note} dm={dm} />
       </section>

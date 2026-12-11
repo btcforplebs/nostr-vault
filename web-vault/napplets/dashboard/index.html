@@ -21,7 +21,6 @@
   .dash-row.link { color: inherit; }
   .md-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--text-3); }
   .md-dot.online, .md-dot.connected { background: #34c759; } .md-dot.offline { background: #ff9f0a; }
-  .pair-actions { display: flex; gap: 10px; padding: 12px 14px; }
   .list-wipe-actions .primary { background: var(--accent); color: var(--on-accent, #fff); border-color: var(--accent); }
   .list-wipe-actions button { border-radius: 999px; padding: 6px 14px; border: 1px solid var(--hair); background: var(--s2); color: var(--text); cursor: pointer; }
   .storage-kept.on { color: #30d158; }
@@ -222,15 +221,9 @@
     if (menu) { const l = el("div", "dash-menu-list"); l.setAttribute("role", "menu"); const r = el("button", "", "Restart"); r.setAttribute("role", "menuitem"); r.onclick = () => ask("run", { job: "restart" }); l.append(r); m.append(l) }
     c.append(dot, t, m); return c
   }
+  // One link to Your devices, as the shell's own dashboard: the list and Add a device are on that page.
   function devices(d) {
-    const kids = []
-    if (!d.rows) { const r = el("div", "dash-row"); r.append(el("span", "dash-sub", "Checking the mesh…")); kids.push(r) }
-    else if (!d.rows.length) { const r = el("div", "dash-row"); r.append(el("span", "dash-sub", "No devices linked yet. Link your phone, or your mobile or desktop vault, to this browser vault.")); kids.push(r) }
-    else for (const x of d.rows) { const r = el("div", "dash-row"), dot = el("span", `md-dot ${x.state}`); dot.setAttribute("role", "img"); dot.setAttribute("aria-label", x.state); r.append(dot, text(x.title, x.line)); kids.push(r) }
-    const acts = el("div", "pair-actions")
-    acts.append(btn("Show my code", { cls: "dash-button", onClick: () => ask("pair", { mode: "show" }) }), btn("Scan a code", { cls: "dash-button", onClick: () => ask("pair", { mode: "scan" }) }))
-    kids.push(acts)
-    return section("Your devices", d.detail, kids)
+    return section("Your devices", "", [setting("antenna", "Your devices", d.value, "devices")])
   }
   function wipes(list) {
     if (!list.length) return null
@@ -319,10 +312,10 @@
       section("Is it safe?", d.safety.detail, d.safety.rows.map(r => row({ ...r, end: r.button ? btn(r.button.title, { busy: r.button.busy, onClick: () => ask("run", { job: r.button.job }) }) : null }))),
       section("Who can reach you", "", d.reach.map(r => row(r))),
       contents(d.contents), still(d.still), keep(d.keep),
-      section("Vault settings", "", [setting("antenna", "Relays", d.settings.relays, "relays"), setting("shield", "Who Can Reach You", d.settings.hops, "mesh"), setting("server", "Media Servers", d.settings.servers, "media-servers")]),
+      section("Vault settings", "", [setting("antenna", "Relays", d.settings.relays, "relays"), setting("shield", "Who Can Reach You", d.settings.hops, "relay-access"), setting("server", "Media Servers", d.settings.servers, "media-servers")]),
       activity(d.activity),
       section("Advanced", "", [expanding("relay", { icon: "server", title: "Relay details", value: "", lines: [{ title: "Running for", value: d.advanced.running }, ...(d.advanced.startedIn ? [{ title: "Started in", value: d.advanced.startedIn }] : []), { title: "Runs in", value: "This browser tab" }] }),
-        setting("antenna", "Mesh settings", null, "mesh"), setting("photo", "Media servers", null, "media-servers")]),
+        setting("photo", "Media servers", null, "media-servers")]),
     ]
     root.replaceChildren(...parts.filter(Boolean))
   }
