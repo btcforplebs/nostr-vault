@@ -36,6 +36,8 @@ class ProfileRelayCursorsTest {
                 cursors.release().forEach { shown.add(it.createdAt.time / 1000) }
             }
             cursors.answered(relay.url)
+            // An answer re-holds shown notes below the frontier, then releases (releaseHeld(clip = true)).
+            cursors.clip(shown.map(::note))?.let { kept -> shown.clear(); kept.forEach { shown.add(it.createdAt.time / 1000) } }
             cursors.release().forEach { shown.add(it.createdAt.time / 1000) }
         }
 
@@ -71,6 +73,21 @@ class ProfileRelayCursorsTest {
         }
         val window = everything.filter { it in day(11, 5)..day(12, 3) }
         assertEquals(window.toSet(), screen.shown.filter { it in day(11, 5)..day(12, 3) }.toSet())
+    }
+
+    // On the emulator (2026-12-11) the sparse relay answered first: its notes back to
+    // July were admitted before the dense relay had sent anything, so nothing held them.
+    @Test fun aSparseRelayAnsweringFirstStillLeavesNoGap() {
+        val screen = Screen(listOf(sparse, dense))
+        screen.open()
+        assertTrue(screen.shown.last() >= day(12, 3))
+        assertNoHole(screen.shown)
+        while (screen.shown.last() > day(11, 5)) {
+            val before = screen.shown.size
+            screen.pageOlder { r, fallback -> screen.cursors.untilFor(r.url, fallback) }
+            assertTrue("paging stalled", screen.shown.size > before)
+            assertNoHole(screen.shown)
+        }
     }
 
     @Test fun theSparseRelaysOlderNotesWaitUntilTheDenseRelayCatchesUp() {

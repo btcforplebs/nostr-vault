@@ -103,6 +103,21 @@ class ProfileRelayCursors(private val pageLimit: Int = PAGE_LIMIT) {
         return out
     }
 
+    /**
+     * [shown] without the notes below the frontier, which go back on hold
+     * (web's clip). A note admitted before a denser relay sent anything (a
+     * fast sparse relay's October notes, or the cached first page) would
+     * otherwise stay with a gap above it that paging never reaches; null
+     * when nothing moved.
+     */
+    @Synchronized fun clip(shown: List<FeedNote>): List<FeedNote>? {
+        val f = frontier() ?: return null
+        val below = shown.filter { seconds(it) < f }
+        if (below.isEmpty()) return null
+        held.addAll(below)
+        return shown - below.toSet()
+    }
+
     /** Every held note, for a stream that is closing. */
     @Synchronized fun flush(): List<FeedNote> = held.toList().also { held.clear() }
 

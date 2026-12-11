@@ -306,6 +306,13 @@ class ProfileViewModel @Inject constructor(
     /** This profile marked open, so its header skips the emit debounce (fix 7); first pages on disk (fix 2). */
     private val openMark = nostrService.openProfiles.Mark()
     private val pageCache = com.nostrvault.data.local.ProfilePageCache.shared
+    /**
+     * Each relay's paging cursor, and notes held back below the slowest (see
+     * [ProfileRelayCursors]). Above init: declared below it, its initializer
+     * ran after init's startStream() and replaced the stream's cursors, so
+     * nothing was ever held and the skip stayed.
+     */
+    @Volatile private var cursors = ProfileStreamCursors()
     // Declared before init: loadProfile() can reach startStream() before its
     // first suspension, while the constructor is still running.
 
@@ -572,7 +579,7 @@ class ProfileViewModel @Inject constructor(
             // The first page is over once their own relays answered, not on
             // the vault's instant empty EOSE (see ProfileFirstLoad). An
             // older page's EOSE ends that page (see loadOlder).
-            c.onEose(subId, relayUrl); releaseHeld()
+            c.onEose(subId, relayUrl); releaseHeld(clip = true)
             if (subId.startsWith("profile-")) settleFirstLoad(pk, load) { it.onEose(relayUrl) }
             olderPage?.onEose(subId)
         }
@@ -689,13 +696,11 @@ class ProfileViewModel @Inject constructor(
         olderPage?.onArrival()
     }
 
-    /** Each relay's paging cursor, and notes held back below the slowest (see [ProfileRelayCursors]). */
-    @Volatile private var cursors = ProfileStreamCursors()
-
-    /** Shows held notes no relay can leave a gap above; [all] for a stream that is closing. */
+    /** Shows held notes no relay can leave a gap above; [all] for a stream that is closing; [clip] on an answer re-holds shown notes below the frontier. */
     @Synchronized
-    private fun releaseHeld(all: Boolean = false) {
+    private fun releaseHeld(all: Boolean = false, clip: Boolean = false) {
         val c = cursors
+        if (clip && !all) { c.notes.clip(_profileNotes.value)?.let { _profileNotes.value = it }; c.tagged.clip(_taggedNotes.value)?.let { _taggedNotes.value = it } }
         for (n in if (all) c.notes.flush() else c.notes.release()) _profileNotes.value = ProfileNoteOrder.inserted(_profileNotes.value, n)
         for (n in if (all) c.tagged.flush() else c.tagged.release()) _taggedNotes.value = ProfileNoteOrder.inserted(_taggedNotes.value, n)
     }
