@@ -205,6 +205,59 @@ final class CashuVaultSyncTests: XCTestCase {
         XCTAssertFalse(CashuWalletService.exists(accountHex: account.pk, base: base))
     }
 
+    /// Tron L1 on #3531: Create adds the mints (saving wallet.json) before
+    /// the key, then checks the Vault once more. That check must ask the
+    /// Vault, not `restore`, which never says `.noWallet` once a local file
+    /// exists, so Create could never finish.
+    func testCreateReachesTheKeyAfterTheMintsAreAdded() async throws {
+        let account = try await newAccount()
+        let base = newDevice()
+        let vault = FakeVault()
+        let w = try CashuWalletService.wallet(accountHex: account.pk, create: true, base: base)
+        _ = try await w.addMint(harness.mint)
+        XCTAssertTrue(CashuWalletService.exists(accountHex: account.pk, base: base))
+
+        // The trap: with wallet.json there, `restore` never says `.noWallet`.
+        let viaRestore = await CashuVaultSync.restore(accountHex: account.pk, base: base, io: io(account, vault))
+        XCTAssertNotEqual(viaRestore, .noWallet)
+
+        let step = await CashuVaultSync.beforeWalletKey(accountHex: account.pk, io: io(account, vault))
+        XCTAssertEqual(step, .makeKey)
+        try await w.run("create_wallet_key")
+        _ = try await walletKey(w)
+    }
+
+    func testAWalletLandingWhileMintsAreAddedIsRestoredNotReplaced() async throws {
+        let account = try await newAccount()
+        let vault = FakeVault()
+        let other = try await funded(account, 20, base: newDevice())
+        let base = newDevice()
+        let w = try CashuWalletService.wallet(accountHex: account.pk, create: true, base: base)
+        _ = try await w.addMint(harness.mint)
+        // The other device's wallet lands on the Vault in the gap.
+        let pub = await CashuVaultSync.publish(other, io: io(account, vault))
+        XCTAssertTrue(pub.ok, "\(pub)")
+
+        let step = await CashuVaultSync.beforeWalletKey(accountHex: account.pk, io: io(account, vault))
+        XCTAssertEqual(step, .walletOnVault)
+        let discarded = await CashuWalletService.discardUnfinished(accountHex: account.pk, base: base)
+        XCTAssertTrue(discarded)
+        let outcome = await CashuVaultSync.restore(accountHex: account.pk, base: base, io: io(account, vault))
+        guard case .restored = outcome else { return XCTFail("\(outcome)") }
+        let back = try CashuWalletService.wallet(accountHex: account.pk, base: base)
+        let backKey = try await walletKey(back)
+        let otherKey = try await walletKey(other)
+        XCTAssertEqual(backKey, otherKey)
+    }
+
+    func testTheKeyStepStopsWhenTheVaultDoesntAnswer() async throws {
+        let account = try await newAccount()
+        let vault = FakeVault()
+        await vault.setReachable(false)
+        let step = await CashuVaultSync.beforeWalletKey(accountHex: account.pk, io: io(account, vault))
+        XCTAssertEqual(step, .cantReachVault)
+    }
+
     /// Tron #2667: a new phone's own Vault answers empty before the desktop's
     /// copy lands. That read settles nothing; once the copy is in, reading
     /// again brings the same wallet back, and no second wallet key is made.
