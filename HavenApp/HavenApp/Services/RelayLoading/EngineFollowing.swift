@@ -66,9 +66,13 @@ extension FeedService {
         return { await EngineLoads.loadPosts(authors: authors, kinds: kinds, until: until, scroll: scroll) }
     }
 
-    /// The older pages' scroll name: one per account and feed.
+    /// The older pages' scroll name: one per account, feed and feed load.
+    /// The generation starts a new book on reload: the engine only resets a
+    /// book when a page starts newer than its anchor, and a sparse feed
+    /// reopened with nothing new would carry on from the old deep cursors
+    /// (Tron #3555 low).
     var engineOlderScroll: String {
-        "older:\(NostrService.shared.activeHexPubkey.lowercased()):\(feedMode.rawValue):\(mediaFeedMode)"
+        "older:\(NostrService.shared.activeHexPubkey.lowercased()):\(feedMode.rawValue):\(mediaFeedMode):\(feedSubGeneration)"
     }
 
     /// The notes an engine page brought that it didn't keep in /feed, into

@@ -87,5 +87,8 @@ final class EngineFallbackRuleTests: XCTestCase {
         XCTAssertTrue(following.contains("enginePage(until: until, older: true)"))
         XCTAssertTrue(following.contains("let scroll = older ? engineOlderScroll : nil"))
         XCTAssertTrue(following.contains("until: until, scroll: scroll)"))
+        // A new book per feed load, not one that outlives a reload.
+        let name = try body(of: "var engineOlderScroll: String {", in: following, length: 160)
+        XCTAssertTrue(name.contains("feedSubGeneration"), name)
     }
 }
