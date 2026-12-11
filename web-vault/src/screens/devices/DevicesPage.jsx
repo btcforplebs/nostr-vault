@@ -29,7 +29,7 @@ export function DevicesPage({ ctx, log, arg = "", load }) {
   const [tick, setTick] = useState(0) // a rename or a new device: read the paired list again
   const [adding, setAdding] = useState(null) // null | "show" | "scan"
   const [id, setId] = useState("")
-  const panel = useRef(null) // the panel's owner list and Save, to take a device out
+  const panel = useRef(null) // { edit }: changes the panel's owner list (read fresh from storage) and saves it
   // The panel rejoins on "pageshow" (autoStart): a stand-in window lets a new device wake the link too.
   const wake = useMemo(() => new EventTarget(), [])
 
@@ -55,12 +55,7 @@ export function DevicesPage({ ctx, log, arg = "", load }) {
 
   const added = () => { setAdding(null); setTick(n => n + 1); wake.dispatchEvent(new Event("pageshow")) }
   // Taking a device out is a change to the owner list: the panel saves it, and the page reloads to restart the vault.
-  const remove = hex => {
-    const { owners, save } = panel.current ?? {}
-    if (!owners || !save) return
-    owners.value = owners.value.split(/\s+/).filter(k => k && k !== hex).join("\n")
-    save.click()
-  }
+  const remove = hex => panel.current?.edit(list => list.filter(k => k !== hex))
 
   return (
     <main class="screen settings devices-page">

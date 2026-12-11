@@ -65,6 +65,11 @@ export function pairedDevices(storage, pubkey = activeOf(storage)) {
   return [...owners].map(hex => ({ hex, npub: npubEncode(hex), name: meta[hex]?.name ?? "", role: meta[hex]?.role ?? null }))
 }
 
+/** What the owner box (#fipsOwners) should hold for account `pubkey` right now: its devices' IDs, one per line, read
+ *  fresh from storage. The panel fills the box once, at mount, so pairing on the page or in another tab leaves it old;
+ *  every edit starts from this, or a save through ownerBoxStorage would unlink what was paired since (Tron #3545 M1). */
+export const ownerBoxText = (pubkey, { storage } = {}) => pairedDevices(storage, pubkey).map(d => d.hex).join("\n")
+
 /** The `existing` list for roleCheck. A device paired by link has no role on record: on the web every role is the same
  *  access, so it reads as the role being checked (alreadyLinked), never as a move to another role. */
 export const roleCheckList = (devices, role) => devices.map(d => ({ npub: d.npub, role: d.role ?? role }))

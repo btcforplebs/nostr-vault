@@ -249,3 +249,21 @@ test("An unreadable owner set is never overwritten by Save vaults or by removing
   assert.equal(s.getItem("nv-vault:fips-owners"), "not-an-address")
   assert.ok(x in JSON.parse(s.getItem(`nv-vault:fips-paired:${B}`)), "B's record kept")
 })
+
+test("Your devices: pair, then remove another; the device paired since the page opened stays (Tron #3545 M1)", async () => {
+  const { ownerBoxStorage, ownerBoxText } = await import("../src/net/pair-devices.js")
+  const { s, A } = twoAccounts()
+  const phone = keypair().hex, mac = keypair().hex
+  s.setItem("nv-vault:fips-owners", "")
+  addPaired({ npub: npubEncode(phone), name: "Phone", role: "phone" }, { storage: s, pubkey: A })
+  const atMount = ownerBoxText(A, { storage: s }) // what the panel put in the hidden box
+  addPaired({ npub: npubEncode(mac), name: "Mac", role: "mac" }, { storage: s, pubkey: A }) // paired on the same page
+  // The old way: edit what the box held since mount, and the Mac is unlinked.
+  const stale = memStorage(); for (const [k, v] of s.map) stale.setItem(k, v)
+  ownerBoxStorage(A, { storage: stale }).setItem("fips-owners", atMount.split("\n").filter(k => k !== phone).join("\n"))
+  assert.deepEqual(pairedDevices(stale, A), [], "the bug: the Mac went too")
+  // The fix: every edit starts from storage.
+  const fresh = ownerBoxText(A, { storage: s }).split("\n").filter(k => k !== phone).join("\n")
+  ownerBoxStorage(A, { storage: s }).setItem("fips-owners", fresh)
+  assert.deepEqual(pairedDevices(s, A).map(d => [d.hex, d.name]), [[mac, "Mac"]])
+})
