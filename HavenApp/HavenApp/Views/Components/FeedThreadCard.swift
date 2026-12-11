@@ -20,10 +20,18 @@ struct FeedThreadCard: View {
     /// opened — it is one gesture, so it is one selection — and a card
     /// scrolled out of a LazyVStack loses its own `@State`, which would
     /// silently collapse an open note while you were away.
-    @Binding var openNoteId: String?
+    ///
+    /// Plain values and setters, not Bindings: the fold's Binding was built
+    /// from closures on every feed pass, so SwiftUI saw it as changed and
+    /// re-ran every card, past `EquatableFeedThreadCard`, which already
+    /// compares both values (78-104 hidden cards redrawn while a thread page
+    /// was open).
+    let openNoteId: String?
+    var setOpenNoteId: (String?) -> Void = { _ in }
     /// Whether this thread's fold is open. Held by the feed for the same
     /// recycling reason.
-    @Binding var isExpanded: Bool
+    let isExpanded: Bool
+    var setExpanded: (Bool) -> Void = { _ in }
     let profileFor: (String) -> FeedProfile?
     /// Resolves the row data a full note needs. Required for the expanded row;
     /// without it a line has nothing to expand into and stays condensed.
@@ -214,7 +222,7 @@ struct FeedThreadCard: View {
             t.disablesAnimations = true
             if let y { onOpenedInPlace?(note.id, y) }
             lineTops?.justOpened = note.id
-            withTransaction(t) { openNoteId = note.id }
+            withTransaction(t) { setOpenNoteId(note.id) }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [lineTops] in
                 if lineTops?.justOpened == note.id { lineTops?.justOpened = nil }
             }
@@ -282,13 +290,13 @@ struct FeedThreadCard: View {
             icon: "arrow.turn.down.right",
             title: "Show \(hiddenReplyCount) earlier \(hiddenReplyCount == 1 ? "reply" : "replies")"
         ) {
-            isExpanded = true
+            setExpanded(true)
         }
     }
 
     private var collapseButton: some View {
         threadButton(icon: "chevron.up", title: "Show fewer replies") {
-            isExpanded = false
+            setExpanded(false)
         }
     }
 
