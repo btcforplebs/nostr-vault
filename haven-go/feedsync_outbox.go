@@ -145,27 +145,29 @@ func publicRelayHost(host string) bool {
 // window from every relay (#1843 regression, health audit B1 2026-11-08).
 func pullFeedOutbox(ctx context.Context, plan map[string][]string, rare *feedRareRound, commonSince nostr.Timestamp, publish func(*nostr.Event), shortRounds map[string]int) bool {
 	asked := map[string]bool{}
-	held, failed := pullFeedOutboxPass(ctx, plan, rare, commonSince, publish, shortRounds, asked)
-	// The Router re-plans the follows a held or silent relay carried
-	// (vectors "planner.replan"), once a round, on relays not asked yet.
+	authorsAsked := map[string]map[string]bool{}
+	held, failed := pullFeedOutboxPass(ctx, plan, rare, true, commonSince, publish, shortRounds, asked, authorsAsked)
+	// The Router re-plans the follows held or silent relays carried
+	// (vectors "planner.replan"), once a round: every failed relay left
+	// out, and a relay already asked is asked again only for follows it
+	// wasn't asked for (replanFailed).
 	if env := feedOutboxLastEnv.Load(); env != nil && len(failed) > 0 && ctx.Err() == nil {
-		again := map[string][]string{}
-		for relay, carried := range failed {
-			extra, unreached := routeReplan(*env, carried, relay, postsOptions{Coverage: feedOutboxCoverage, MaxExtra: feedOutboxMaxExtra})
-			for k, as := range extra {
-				if !asked[k] {
-					again[k] = sortedUnique(append(again[k], as...))
-				}
-			}
-			if len(unreached) > 0 {
-				log.Printf("📚 feed outbox: %d follows unreached this round (%s failed, no other relay)", len(unreached), relay)
-			}
-		}
+		again, unreached := replanFailed(*env, failed, authorsAsked, postsOptions{Coverage: feedOutboxCoverage, MaxExtra: feedOutboxMaxExtra})
 		if len(again) > 0 {
 			log.Println("📚 feed outbox: re-planned onto", len(again), "relays")
-			if h, _ := pullFeedOutboxPass(ctx, again, rare, commonSince, publish, shortRounds, asked); h {
+			// The re-plan pass asks only the carried follows, so it reads
+			// rare kinds from each relay's mark but never moves it (Tron,
+			// #3516 should-fix 8).
+			h, failed2 := pullFeedOutboxPass(ctx, again, rare, false, commonSince, publish, shortRounds, asked, authorsAsked)
+			if h {
 				held = true
 			}
+			for _, as := range failed2 {
+				unreached = append(unreached, as...)
+			}
+		}
+		if unreached = sortedUnique(unreached); len(unreached) > 0 {
+			log.Printf("📚 feed outbox: %d follows unreached this round (%d relays failed)", len(unreached), len(failed))
 		}
 	}
 	if ctx.Err() != nil {
@@ -185,7 +187,7 @@ var feedOutboxLastEnv atomic.Pointer[routeEnv]
 // pullFeedOutboxPass pulls one plan. It reports whether a relay stopped
 // partway (held), and the relays that were held by the status book or did
 // not answer, with the follows they carried.
-func pullFeedOutboxPass(ctx context.Context, plan map[string][]string, rare *feedRareRound, commonSince nostr.Timestamp, publish func(*nostr.Event), shortRounds map[string]int, asked map[string]bool) (bool, map[string][]string) {
+func pullFeedOutboxPass(ctx context.Context, plan map[string][]string, rare *feedRareRound, moveRare bool, commonSince nostr.Timestamp, publish func(*nostr.Event), shortRounds map[string]int, asked map[string]bool, authorsAsked map[string]map[string]bool) (bool, map[string][]string) {
 	urls := slices.Sorted(func(yield func(string) bool) {
 		for u := range plan {
 			if !yield(u) {
@@ -211,6 +213,7 @@ func pullFeedOutboxPass(ctx context.Context, plan map[string][]string, rare *fee
 		mu.Lock()
 		asked[nostr.NormalizeURL(u)] = true
 		asked[u] = true
+		noteAsked(authorsAsked, u, plan[u])
 		mu.Unlock()
 		slots <- struct{}{}
 		wg.Add(1)
@@ -224,7 +227,9 @@ func pullFeedOutboxPass(ctx context.Context, plan map[string][]string, rare *fee
 			res := fetchPaged(ctx, []string{u}, feedCommonFilter(authors, commonSince), importMaxPages, publish)
 			mu.Lock()
 			defer mu.Unlock()
-			rare.read(feedRareMarkOutbox, u, rareRes)
+			if moveRare {
+				rare.read(feedRareMarkOutbox, u, rareRes)
+			}
 			if ctx.Err() != nil {
 				return
 			}

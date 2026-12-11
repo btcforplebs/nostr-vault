@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	"github.com/fiatjaf/eventstore"
+	"github.com/fiatjaf/khatru/policies"
 	"github.com/nbd-wtf/go-nostr"
 )
 
@@ -44,12 +45,14 @@ var errUnknownFeed = errors.New("unknown feed")
 // when a load starts newer than the scroll's first until (back at the top).
 var loadBooks struct {
 	sync.Mutex
-	m map[string]*loadBook
+	m   map[string]*loadBook
+	seq uint64
 }
 
 type loadBook struct {
 	book   *cursorBook
 	anchor nostr.Timestamp
+	used   uint64
 }
 
 func bookFor(name string, until nostr.Timestamp) *cursorBook {
@@ -63,8 +66,24 @@ func bookFor(name string, until nostr.Timestamp) *cursorBook {
 		b = &loadBook{book: newCursorBook(), anchor: until}
 		loadBooks.m[name] = b
 	}
+	loadBooks.seq++
+	b.used = loadBooks.seq
+	// Bounded (Tron, #3516 should-fix 6): past loadBooksMax scrolls, the
+	// least recently used one is forgotten; scrolling it again starts from
+	// its until, as a new scroll would.
+	if len(loadBooks.m) > loadBooksMax {
+		oldest := ""
+		for k, v := range loadBooks.m {
+			if oldest == "" || v.used < loadBooks.m[oldest].used {
+				oldest = k
+			}
+		}
+		delete(loadBooks.m, oldest)
+	}
 	return b.book
 }
+
+const loadBooksMax = 64
 
 // routeEnvFor is the Router's input now: the owner's relays, the status
 // book's holds, and the directory's lists for pks (fetched when missing,
@@ -124,20 +143,16 @@ func loadPosts(ctx context.Context, env routeEnv, authors []string, until nostr.
 		byRelay[k] = sortedUnique(append(byRelay[k], as...))
 	}
 	res := loadResult{Done: true}
-	failed := askPostsPage(ctx, byRelay, until, book, keep, &res)
+	asked := map[string]map[string]bool{}
+	failed := askPostsPage(ctx, byRelay, until, book, keep, &res, asked)
 	if len(failed) > 0 && ctx.Err() == nil {
-		again := map[string][]string{}
-		for relay, carried := range failed {
-			extra, unreached := routeReplan(env, carried, relay, postsOptions{})
-			for k, as := range extra {
-				if _, asked := byRelay[k]; !asked {
-					again[k] = sortedUnique(append(again[k], as...))
-				}
-			}
-			res.Unreached = append(res.Unreached, unreached...)
-		}
+		again, unreached := replanFailed(env, failed, asked, postsOptions{})
+		res.Unreached = append(res.Unreached, unreached...)
 		if len(again) > 0 {
-			askPostsPage(ctx, again, until, book, keep, &res)
+			// No third pass: what fails now is unreached this time.
+			for _, as := range askPostsPage(ctx, again, until, book, keep, &res, asked) {
+				res.Unreached = append(res.Unreached, as...)
+			}
 		}
 	}
 	res.Unreached = sortedUnique(res.Unreached)
@@ -146,13 +161,13 @@ func loadPosts(ctx context.Context, env routeEnv, authors []string, until nostr.
 
 // askPostsPage sends one page per (relay, chunk) and moves their cursors.
 // Returns the relays that didn't answer, with the authors they carried.
-func askPostsPage(ctx context.Context, byRelay map[string][]string, until nostr.Timestamp, book *cursorBook, keep func(*nostr.Event) bool, res *loadResult) map[string][]string {
-	type asked struct {
+func askPostsPage(ctx context.Context, byRelay map[string][]string, until nostr.Timestamp, book *cursorBook, keep func(*nostr.Event) bool, res *loadResult, asked map[string]map[string]bool) map[string][]string {
+	type askMeta struct {
 		relay, key string
 		authors    []string
 	}
 	var asks []planAsk
-	var meta []asked
+	var meta []askMeta
 	for _, relay := range slices.Sorted(mapKeys(byRelay)) {
 		for chunk := range slices.Chunk(byRelay[relay], plannerAuthorsPerFilter) {
 			f := nostr.Filter{Kinds: slices.Clone(feedKinds), Authors: chunk, Limit: loadPageLimit}
@@ -170,7 +185,8 @@ func askPostsPage(ctx context.Context, byRelay map[string][]string, until nostr.
 				book.set(key, &next)
 			}
 			asks = append(asks, planAsk{Relay: relay, Filter: f})
-			meta = append(meta, asked{relay: relay, key: key, authors: chunk})
+			meta = append(meta, askMeta{relay: relay, key: key, authors: chunk})
+			noteAsked(asked, relay, chunk)
 		}
 	}
 	relays := map[string]bool{}
@@ -185,13 +201,19 @@ func askPostsPage(ctx context.Context, byRelay map[string][]string, until nostr.
 			res.Done = false
 			continue
 		}
+		// The planner checked ids and signatures and worked out the page
+		// (a merged filter that came back full keeps this key going).
 		var mine []*nostr.Event
 		for _, ev := range ans.Events {
-			if verifiedRelayEvent(ev) && keep(ev) {
+			if keep(ev) {
 				mine = append(mine, ev)
 			}
 		}
-		if done, _ := book.apply(m.key, loadPageLimit, pageOf(ans.Events)); !done {
+		page := pageOf(ans.Events)
+		if ans.Page != nil {
+			page = *ans.Page
+		}
+		if done, _ := book.apply(m.key, loadPageLimit, page); !done {
 			res.Done = false
 		}
 		evs = append(evs, mine...)
@@ -222,8 +244,8 @@ func loadThread(ctx context.Context, id, author, hint string) loadResult {
 	res := loadResult{Relays: len(relays), Done: true}
 	seen := map[string]bool{}
 	haveNote := storedEventByID(id) != nil
-	add := func(ev *nostr.Event) {
-		if ev == nil || seen[ev.ID] || !verifiedRelayEvent(ev) {
+	add := func(ev *nostr.Event) { // checked by the planner
+		if ev == nil || seen[ev.ID] {
 			return
 		}
 		seen[ev.ID] = true
@@ -254,7 +276,20 @@ func loadThread(ctx context.Context, id, author, hint string) loadResult {
 			}
 		}
 	}
-	res.Stored = storeLoaded(ctx, res.Events)
+	// Only the owner's and the follows' notes go to /feed, the follows'
+	// cache; strangers' replies come back in Events only (Tron, #3516
+	// must-fix 2).
+	keep := ownerFollowSet(ctx)
+	owners := whitelist()
+	var mine []*nostr.Event
+	for _, ev := range res.Events {
+		_, follow := keep[ev.PubKey]
+		_, owner := owners[ev.PubKey]
+		if follow || owner || ev.PubKey == config.OwnerPubKey {
+			mine = append(mine, ev)
+		}
+	}
+	res.Stored = storeLoaded(ctx, mine)
 	return res
 }
 
@@ -273,8 +308,22 @@ func relayListsFor(ctx context.Context, pks []string) map[string]relayListsJSON 
 	return out
 }
 
-// storeLoaded is the Loader: feed-kind notes go to /feed (a deleted one is
-// refused), and live /feed readers are told. Returns how many were new.
+// loaderWriteRules are /feed's write rules (feedWriteRules) for what the
+// engine itself fetched (Tron, #3516 must-fix 2): no future timestamps, no
+// base64 media, feed kinds only, nothing with a signed delete held. The
+// per-IP rate limit is left out: it meters writers connecting to /feed,
+// and the engine's own feed sync stores without it too.
+func loaderWriteRules(db DBBackend) []func(context.Context, *nostr.Event) (bool, string) {
+	return []func(context.Context, *nostr.Event) (bool, string){
+		policies.PreventTimestampsInTheFuture(maxFutureSkew),
+		policies.RejectEventsWithBase64Media,
+		OnlyFeedKinds,
+		MustNotBeDeleted(db),
+	}
+}
+
+// storeLoaded is the Loader: what passes /feed's write rules goes to /feed,
+// and live /feed readers are told. Returns how many were new.
 func storeLoaded(ctx context.Context, evs []*nostr.Event) int {
 	if feedDB == nil {
 		return 0
@@ -294,10 +343,17 @@ func storeLoaded(ctx context.Context, evs []*nostr.Event) int {
 			}
 		}
 	}
+	rules := loaderWriteRules(feedDB)
 	n := 0
+next:
 	for _, ev := range evs {
-		if have[ev.ID] || !slices.Contains(feedKinds, ev.Kind) || isDeleted(ctx, feedDB, ev) {
+		if have[ev.ID] {
 			continue
+		}
+		for _, reject := range rules {
+			if no, _ := reject(ctx, ev); no {
+				continue next
+			}
 		}
 		have[ev.ID] = true
 		if err := wdb.Publish(ctx, *ev); err != nil {

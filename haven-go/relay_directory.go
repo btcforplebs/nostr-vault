@@ -433,10 +433,10 @@ func (d *relayDirectory) run(b *dirBatch, relays []string) {
 		}
 	}
 	now := d.now()
-	// "No list" is recorded only when a relay said it sent everything (EOSE)
-	// without hitting its own cap (Tron, PR 3512): offline, every relay
-	// failing, a CLOSED or a partial outage proves nothing about the
-	// pubkeys nothing came for. Those are only held back for dirEmptyRetry
+	// "No list" is recorded only when every relay asked said it sent
+	// everything (EOSE) without hitting its own cap (Tron, PR 3512 and
+	// #3516): offline, a relay failing, a CLOSED or a partial outage proves
+	// nothing about the pubkeys nothing came for. Those are only held back for dirEmptyRetry
 	// so a dead network isn't asked on every read.
 	for _, pk := range b.pks {
 		if d.inflight[pk] == b {

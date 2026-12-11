@@ -162,8 +162,8 @@ func TestLoadThreadFindsTheNoteTierByTier(t *testing.T) {
 	if !ids[root.ID] || !ids[reply.ID] {
 		t.Fatalf("events %v: want the note and its reply", ids)
 	}
-	if res.Stored != 2 {
-		t.Fatalf("stored %d", res.Stored)
+	if res.Stored != 0 {
+		t.Fatalf("stored %d, want 0: neither is the owner or a follow", res.Stored)
 	}
 }
 

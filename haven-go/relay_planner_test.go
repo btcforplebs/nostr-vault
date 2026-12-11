@@ -229,8 +229,10 @@ func TestPlannerVectorsMerge(t *testing.T) {
 func TestPlannerAnswersCarryOnlyTheirOwnEvents(t *testing.T) {
 	p := newRelayPlanner()
 	p.after = func(_ time.Duration, f func()) { go f() }
-	a := &nostr.Event{ID: "1", PubKey: "a", Kind: 1}
-	b := &nostr.Event{ID: "2", PubKey: "b", Kind: 1}
+	ka, kb := newTestKey(t), newTestKey(t)
+	ea := ka.sign(t, nostr.Event{Kind: 1, CreatedAt: 1000})
+	eb := kb.sign(t, nostr.Event{Kind: 1, CreatedAt: 1000})
+	a, b := &ea, &eb
 	calls := 0
 	var mu sync.Mutex
 	p.exec = func(_ context.Context, _ string, fs nostr.Filters) relayAnswer {
@@ -243,8 +245,8 @@ func TestPlannerAnswersCarryOnlyTheirOwnEvents(t *testing.T) {
 	// so ask under the planner's lock order: first ask opens it).
 	p.after = func(_ time.Duration, f func()) { time.AfterFunc(20*time.Millisecond, f) }
 	got := p.AskAll(context.Background(), []planAsk{
-		{Relay: "wss://x.example", Filter: nostr.Filter{Kinds: []int{1}, Authors: []string{"a"}}},
-		{Relay: "wss://x.example", Filter: nostr.Filter{Kinds: []int{1}, Authors: []string{"b"}}},
+		{Relay: "wss://x.example", Filter: nostr.Filter{Kinds: []int{1}, Authors: []string{ka.pk}}},
+		{Relay: "wss://x.example", Filter: nostr.Filter{Kinds: []int{1}, Authors: []string{kb.pk}}},
 	})
 	if calls != 1 {
 		t.Fatalf("%d REQs, want 1 merged", calls)

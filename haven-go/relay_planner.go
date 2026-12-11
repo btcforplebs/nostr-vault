@@ -38,6 +38,8 @@ type relayAnswer struct {
 	EOSE   bool   // the relay said it sent everything it has
 	Closed string // CLOSED reason, if it closed the REQ
 	Err    error  // could not dial or subscribe
+	// Page is this ask's cursor page (askPage); set by the planner.
+	Page *cursorPage
 }
 
 // failed: the relay did not answer this REQ (no EOSE).
@@ -189,22 +191,85 @@ func (p *relayPlanner) flush() {
 	}
 }
 
-// send runs one REQ and hands each ask its share.
+// send runs one REQ and hands each ask its share: the checked events (id and
+// signature, verifiedRelayEvent) that match its own filter, and its page.
 func (p *relayPlanner) send(req planReq, mine []*pendingAsk) {
-	{
-		ctx, cancel := context.WithTimeout(context.Background(), plannerReqTimeout)
-		defer cancel()
-		ans := p.exec(ctx, req.Relay, req.Filters)
-		for _, pa := range mine {
-			one := relayAnswer{EOSE: ans.EOSE, Closed: ans.Closed, Err: ans.Err}
-			for _, ev := range ans.Events {
-				if pa.ask.Filter.Matches(ev) {
-					one.Events = append(one.Events, ev)
-				}
-			}
-			pa.done <- one
+	ctx, cancel := context.WithTimeout(context.Background(), plannerReqTimeout)
+	defer cancel()
+	ans := p.exec(ctx, req.Relay, req.Filters)
+	evs := ans.Events[:0:0]
+	for _, ev := range ans.Events {
+		if verifiedRelayEvent(ev) {
+			evs = append(evs, ev)
 		}
 	}
+	for _, pa := range mine {
+		one := relayAnswer{EOSE: ans.EOSE, Closed: ans.Closed, Err: ans.Err}
+		for _, ev := range evs {
+			if pa.ask.Filter.Matches(ev) {
+				one.Events = append(one.Events, ev)
+			}
+		}
+		page := askPage(pa.ask.Filter, req.Filters, evs, one.Events)
+		one.Page = &page
+		pa.done <- one
+	}
+}
+
+// askPage is one ask's page in a merged REQ. Its own events alone can look
+// short when the merged filter that carried it came back full (the relay's
+// one capped page shared out between asks): then the ask is not done, and
+// its next until is where that full filter stopped (Tron, #3516 must-fix 1).
+// Of several full filters, the newest stop wins, so nothing is skipped.
+func askPage(ask nostr.Filter, sent nostr.Filters, all, own []*nostr.Event) cursorPage {
+	page := pageOf(own)
+	var stop *nostr.Timestamp
+	note := func(pg cursorPage) {
+		u := pg.Oldest
+		if pg.AllSameSecond {
+			u--
+		}
+		if stop == nil || u > *stop {
+			stop = &u
+		}
+	}
+	if ask.Limit > 0 && page.Count >= ask.Limit {
+		note(page)
+	}
+	shape := filterShape(ask)
+	for _, f := range sent {
+		if f.Limit <= 0 || filterShape(f) != shape || !sharesAuthor(f.Authors, ask.Authors) {
+			continue
+		}
+		var got []*nostr.Event
+		for _, ev := range all {
+			if f.Matches(ev) {
+				got = append(got, ev)
+			}
+		}
+		if pg := pageOf(got); pg.Count >= f.Limit {
+			note(pg)
+		}
+	}
+	if stop == nil {
+		return page
+	}
+	// A full page whose oldest is the stop (already stepped back): nextCursor
+	// moves until there.
+	return cursorPage{Count: max(ask.Limit, page.Count, 1), Oldest: *stop}
+}
+
+// sharesAuthor: a and b name one author in common, or both name none.
+func sharesAuthor(a, b []string) bool {
+	if len(a) == 0 || len(b) == 0 {
+		return len(a) == 0 && len(b) == 0
+	}
+	for _, x := range b {
+		if slices.Contains(a, x) {
+			return true
+		}
+	}
+	return false
 }
 
 var errNoPool = errors.New("relay pool not running")
@@ -264,8 +329,10 @@ func subscribeOnce(ctx context.Context, url string, filters nostr.Filters) relay
 // relaysFetch is one filter asked of several relays at once.
 type relaysFetch struct {
 	Events []*nostr.Event // deduped by id
-	// Answered: at least one relay sent EOSE. Complete: one did without
-	// reaching its own cap, so what it didn't send it doesn't have.
+	// Answered: at least one relay sent EOSE. Complete: every relay asked
+	// sent EOSE without reaching its own cap, so what none of them sent they
+	// don't have (Tron, #3516 should-fix 4: one short answer while another
+	// relay is down or capped proves nothing about the rest).
 	Answered bool
 	Complete bool
 }
@@ -278,11 +345,12 @@ const relayDefaultCap = 500
 func fetchFromRelays(ctx context.Context, relays []string, f nostr.Filter) relaysFetch {
 	var (
 		mu  sync.Mutex
-		out relaysFetch
+		out = relaysFetch{Complete: len(relays) > 0}
 		wg  sync.WaitGroup
 	)
 	seen := map[string]bool{}
 	for _, url := range relays {
+		warmRelayInfo(url)
 		wg.Add(1)
 		go func(url string) {
 			defer wg.Done()
@@ -297,14 +365,26 @@ func fetchFromRelays(ctx context.Context, relays []string, f nostr.Filter) relay
 			}
 			if eose {
 				out.Answered = true
-				if len(evs) < relayCapFor(url, f.Limit) {
-					out.Complete = true
-				}
+			}
+			if !eose || len(evs) >= relayCapFor(url, f.Limit) {
+				out.Complete = false
 			}
 		}(url)
 	}
 	wg.Wait()
 	return out
+}
+
+// warmRelayInfo starts url's NIP-11 fetch when the cache has none, without
+// waiting for it, so relayCapFor knows the relay's own cap next time (Tron,
+// #3516 should-fix 5). The cache shares fetches and skips held relays.
+var warmRelayInfo = func(url string) {
+	if _, ok := relayInfos.peek(url); ok {
+		return
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel() // get starts the shared fetch and returns at once
+	relayInfos.get(ctx, url)
 }
 
 // relayCapFor: the most events url sends for one filter asking limit: its
