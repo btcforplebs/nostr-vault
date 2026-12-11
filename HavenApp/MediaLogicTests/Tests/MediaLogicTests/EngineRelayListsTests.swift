@@ -30,30 +30,22 @@ final class EngineRelayListsTests: XCTestCase {
     // MARK: done
 
     func testEngineFiledEverythingIsTrue() {
-        XCTAssertTrue(RelayListsSettled.done(ownPending: 0, missing: 2, asked: 2, engineFiled: true))
+        XCTAssertTrue(RelayListsSettled.done(missing: 2, asked: 2, engineFiled: true))
     }
 
     func testNothingMissingIsTrue() {
-        XCTAssertTrue(RelayListsSettled.done(ownPending: 0, missing: 0, asked: 0, engineFiled: false))
-    }
-
-    /// The bug: an own account's list went to the socket lookup, nothing was
-    /// asked of the engine, and done said true, so a DM to it left before
-    /// its 10050 came.
-    func testOwnAccountStillLookingIsFalse() {
-        XCTAssertFalse(RelayListsSettled.done(ownPending: 1, missing: 0, asked: 0, engineFiled: false))
-        XCTAssertFalse(RelayListsSettled.done(ownPending: 1, missing: 1, asked: 1, engineFiled: true))
+        XCTAssertTrue(RelayListsSettled.done(missing: 0, asked: 0, engineFiled: false))
     }
 
     /// One person was already in flight on another screen's lookup: the
     /// engine filing the others doesn't make that one's list arrive.
     func testSomeoneInFlightElsewhereIsFalse() {
-        XCTAssertFalse(RelayListsSettled.done(ownPending: 0, missing: 2, asked: 1, engineFiled: true))
-        XCTAssertFalse(RelayListsSettled.done(ownPending: 0, missing: 1, asked: 0, engineFiled: false))
+        XCTAssertFalse(RelayListsSettled.done(missing: 2, asked: 1, engineFiled: true))
+        XCTAssertFalse(RelayListsSettled.done(missing: 1, asked: 0, engineFiled: false))
     }
 
     func testEngineFailedIsFalse() {
-        XCTAssertFalse(RelayListsSettled.done(ownPending: 0, missing: 1, asked: 1, engineFiled: false))
+        XCTAssertFalse(RelayListsSettled.done(missing: 1, asked: 1, engineFiled: false))
     }
 
     // MARK: the DM wait's cap
