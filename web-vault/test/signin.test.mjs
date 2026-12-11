@@ -94,9 +94,9 @@ test("a store the browser lists is deleted even if the route list doesn't know i
   assert.deepEqual(idb.deleted.filter(n => n.includes(other) || n === "someone-else"), [])
   // Without indexedDB.databases() (older Firefox) the known route list is still used.
   const fallback = await storeNames(pk, fakeIdb())
-  assert.equal(fallback.length, 24) // 9 stores (8 routes and the list import store), with and without the pubkey, + its drafts, wallet, deleted-post copies, follow backups, web of trust lists and opened profiles
+  assert.equal(fallback.length, 25) // 9 stores (8 routes and the list import store), with and without the pubkey, + its drafts, wallet, built-in wallet (cashu), deleted-post copies, follow backups, web of trust lists and opened profiles
   // The page's own stores (drafts, the NWC wallet, Recently Deleted's and Following Backup's copies, the follows' contact lists) are wiped with the account whether or not the browser lists them.
-  for (const s of ["drafts", "wallet", "deleted", "followbackup", "wotlists", "people"]) {
+  for (const s of ["drafts", "wallet", "cashu", "deleted", "followbackup", "wotlists", "people"]) {
     assert.ok(fallback.includes(`haven:${pk}:${s}`), `${s} on the fallback list`)
     assert.ok(idb.deleted.includes(`haven:${pk}:${s}`), `${s} on the databases() path`)
     assert.ok(!fallback.includes(`haven:${s}`), `no unprefixed ${s}: there never was one`)
