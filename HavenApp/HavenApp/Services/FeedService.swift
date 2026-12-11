@@ -387,6 +387,9 @@ class FeedService: ObservableObject {
     // Batched note buffer — avoids per-event @Published mutations
     var noteBuffer: [FeedNote] = []
     var noteFlushTimer: Timer?
+    /// A fetched parent turned out muted or by a blocked author, so the feed
+    /// must be filtered again: once, on the next note flush, not per arrival.
+    var refilterOnNextFlush = false
 
     // Batched profile fetching — avoids per-pubkey WebSocket creation
     private var profileFetchQueue = Set<String>()
