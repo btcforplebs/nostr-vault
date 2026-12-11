@@ -11,6 +11,7 @@ import { AVOID_MS, avoidedRelays, noteRelayFailure, noteRelayOk } from "../src/n
 import { fetchOlder, olderPoints, OLDER_PAGE, OLDER_WINDOW_DEPTH } from "../src/net/feed-older.js"
 import { publicFallbackAnswered, publicFallbackAsk, publicFallbackOn, setPublicFallback, onPublicFallback } from "../src/net/public-fallback.js"
 import { pool } from "../src/net/pool.js"
+import { outboxPlan } from "../src/net/feed-outbox-plan.js"
 
 const pk = n => String(n).padStart(64, "0")
 const memStorage = () => { const m = new Map(); return { getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), removeItem: k => m.delete(k), m } }
@@ -180,14 +181,13 @@ test("the public-relays choice: off and unasked by default; the card's answer is
   assert.equal(publicFallbackAsk(1), "1 person you follow has no relay list. Look for their notes on public relays?")
 })
 
-test("nos.lol: dialable only once the Following outbox plan picked it; every other ask still skips it", () => {
+test("nos.lol is dead everywhere: never dialled, never an outbox pick (Logen 2026-11-29)", () => {
   const fresh = new pool.constructor()
   assert.match(fresh.refuse("wss://nos.lol") ?? "", /dead relay skipped/)
-  fresh.allowOutboxRelays(["wss://nos.lol", "wss://nostr.mom"])
-  assert.equal(fresh.refuse("wss://nos.lol"), null)
-  assert.match(fresh.refuse("wss://nostr.mom") ?? "", /dead relay skipped/, "only nos.lol is revived")
-  fresh.allowOutboxRelays(["wss://relay.example.com"])
-  assert.match(fresh.refuse("wss://nos.lol") ?? "", /dead relay skipped/, "a later plan without it takes the allow back")
+  assert.equal(fresh.allowOutboxRelays, undefined, "no way back in through the outbox plan")
+  const plan = outboxPlan(["a", "b"], new Map([["a", ["wss://nos.lol", "wss://x.example.com"]], ["b", ["wss://nos.lol"]]]), [])
+  assert.deepEqual([...plan], [["wss://x.example.com", ["a"]]])
+  assert.deepEqual(plan.noList, ["b"], "a list naming only nos.lol is no usable list")
 })
 
 test("a relay cut at the page cap keeps its point; points never pass the newest note sent (a fast clock) (Tron, #3467)", async () => {

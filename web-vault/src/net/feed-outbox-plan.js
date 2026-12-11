@@ -7,7 +7,7 @@
 // and its follows go to their next relay. A follow with no relay list is read from your relays alone, unless the user
 // turned on "Also look on public relays" (public-fallback.js): then from DEFAULT_RELAYS too.
 // The follows' write relays come from the one relay directory (relay-directory.js, lane W-L): no list cache of its own.
-import { isDead, isRevivedOutbox, pool, DEFAULT_RELAYS, uniq } from "./pool.js"
+import { isDead, DEFAULT_RELAYS, uniq } from "./pool.js"
 import { avoidedRelays } from "./relay-health.js"
 import { publicFallbackOn } from "./public-fallback.js"
 import { relayDirectory, relayKey, setDirectoryReadRelays } from "./relay-directory.js"
@@ -19,11 +19,11 @@ export const OUTBOX_PER_FOLLOW = 2
 /** How often a tab left open plans again (a follow with no list is asked again after the directory's hour). */
 export const OUTBOX_NONE_KEEP_MS = 3600_000
 
-/** Dead here: DEAD_RELAY_HOSTS less the ones the outbox plan may still pick (nos.lol: pool.js OUTBOX_REVIVED_HOSTS). */
-const outboxDead = key => isDead(key) && !isRevivedOutbox(key)
+/** Dead here as everywhere: pool.js DEAD_RELAY_HOSTS, the engine's and the R0 vectors' set (nos.lol included). */
+const outboxDead = key => isDead(key)
 
 /** One relay however it is spelled, or null for a relay a follow's list must not make this page dial
- *  (relay-directory.js relayKey: only public wss by hostname), never a dead host (nos.lol is not one here).
+ *  (relay-directory.js relayKey: only public wss by hostname), never a dead host (nos.lol is one).
  *  -> "wss://host[:port][/path]" or null */
 export function outboxKey(raw) {
   const key = relayKey(raw)
@@ -74,7 +74,6 @@ export async function followingPlan({ me, follows, relays, directory = relayDire
   // A "miss" (an ask that brought nothing back) isn't "no list": left out, asked again next load (#2773).
   const lists = new Map([...held].filter(([, e]) => e.status !== "miss").map(([pk, e]) => [pk, e.status === "list" ? (e.write ?? []) : []]))
   const plan = outboxPlan(follows, lists, relays, maxExtra, { avoid, publicRelays: publicFallback ? DEFAULT_RELAYS : null })
-  pool.allowOutboxRelays?.(plan.keys())
   return plan
 }
 
