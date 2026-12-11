@@ -23,6 +23,7 @@ final class ProfileFeedLoader: ObservableObject {
             .sink { [weak self] note in
                 guard let self, let ids = note.object as? Set<String> else { return }
                 self.profileNotes.removeAll { ids.contains($0.id) }
+                self.heldNotes.removeAll { ids.contains($0.id) }
                 self.rebucket()
             }
     }
@@ -41,6 +42,10 @@ final class ProfileFeedLoader: ObservableObject {
     // Not published: views read `buckets`, which every change to these
     // rebuilds, so publishing them too only sent extra change notices.
     private(set) var profileNotes: [FeedNote] = []
+    /// This person's posts below the paging floor, newest first: a relay
+    /// that may still hold newer posts has not paged down to them yet, so
+    /// showing them would put them under a gap (`ProfilePagingCursors`).
+    private(set) var heldNotes: [FeedNote] = []
     private(set) var taggedNotes: [FeedNote] = []
     /// The lists the tabs and counts read, worked out once per change to the
     /// notes rather than many times on every redraw.
@@ -117,8 +122,15 @@ final class ProfileFeedLoader: ObservableObject {
     /// many each relay sent (one at its `limit` may have more).
     var snapshotNotes: [FeedNote] = []
     var openingFetchedIds = Set<String>()
-    var openingOldestFetched: Date?
-    var openingNotesPerRelay: [Int: Int] = [:]
+    /// Each relay's place in paging back through this person's posts, by
+    /// `relayKey`. Kept across a refresh and a return to the page.
+    var cursors = ProfilePagingCursors(limit: ProfileFeedLoader.openingNotesLimit)
+    /// The opening load's answers set the cursors: true on a first load,
+    /// false on a refresh or a return, where pages have already gone
+    /// further back than the opening's `limit` reaches.
+    var openingFeedsCursors = true
+    /// Relays asked by the page of older posts in flight, by `relayKey`.
+    var olderPageRelays = Set<String>()
     /// The opening load came back empty once and was tried again. Cleared
     /// when the page goes away or is refreshed.
     var retriedEmptyLoad = false
@@ -152,10 +164,8 @@ final class ProfileFeedLoader: ObservableObject {
     var olderPageSubId: String?
     var olderPageAnswers = 0
     var olderPageExpected = 0
-    var olderPageCountBefore = 0
     var olderPageVisibleBefore = 0
     var olderPageSection: ProfileSection = .notes
-    var quietOlderPages = 0
     var autoPagedInARow = 0
 
     // Tagged notes (notes by others that tag/mention/repost/quote this user)
@@ -217,11 +227,20 @@ final class ProfileFeedLoader: ObservableObject {
     /// open fold needs no hash of its own.
     func idsHash(for section: ProfileSection) -> Int { idsHashes[section] ?? 0 }
 
-    /// Takes posts off the page and lets a later page bring them back.
-    func takeBackNotes(_ ids: Set<String>) {
-        profileNotes.removeAll { ids.contains($0.id) }
-        seenNoteIds.subtract(ids)
-        rebucket()
+    /// The floor moved: posts on the page that are now below it wait, and
+    /// waiting posts it has passed come on. Also settles whether there is
+    /// more to page for.
+    func applyFloor() {
+        let atSecond: (FeedNote) -> Int64 = { Int64($0.createdAt.timeIntervalSince1970) }
+        let page = cursors.split(profileNotes, createdAt: atSecond)
+        let waiting = cursors.split(heldNotes, createdAt: atSecond)
+        if !page.held.isEmpty || !waiting.shown.isEmpty {
+            profileNotes = (page.shown + waiting.shown).sorted(by: Self.newestFirst)
+            heldNotes = (waiting.held + page.held).sorted(by: Self.newestFirst)
+            rebucket()
+        }
+        let more = cursors.hasMore || !heldNotes.isEmpty
+        if hasMoreNotes != more { hasMoreNotes = more }
     }
 
     func scheduleFlush() {
@@ -237,8 +256,14 @@ final class ProfileFeedLoader: ObservableObject {
         flushPendingFollowers()
         guard !pending.notes.isEmpty || !pending.tagged.isEmpty else { return }
         if !pending.notes.isEmpty {
-            profileNotes.append(contentsOf: pending.notes)
+            // Posts under the floor wait for the relays to page down to them.
+            let split = cursors.split(pending.notes) { Int64($0.createdAt.timeIntervalSince1970) }
+            profileNotes.append(contentsOf: split.shown)
             profileNotes.sort(by: Self.newestFirst)
+            if !split.held.isEmpty {
+                heldNotes.append(contentsOf: split.held)
+                heldNotes.sort(by: Self.newestFirst)
+            }
             pending.notes.removeAll()
         }
         if !pending.tagged.isEmpty {

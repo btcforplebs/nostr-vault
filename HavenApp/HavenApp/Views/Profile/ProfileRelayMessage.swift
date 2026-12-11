@@ -2,7 +2,9 @@ import Foundation
 
 /// A relay message the profile acts on, parsed off the main thread.
 enum ProfileRelayMessage {
-    case event(NostrEvent)
+    /// `subId`: which REQ it answers, so a page can tell its own posts
+    /// from the opening subscription's.
+    case event(NostrEvent, subId: String)
     /// EOSE or CLOSED. CLOSED counts the same as EOSE: the relay is saying it
     /// will send nothing more under this subscription. A refusal (sub cap,
     /// rate limit) reads identically to an exhausted history from here, and
@@ -27,8 +29,8 @@ enum ProfileRelayMessage {
             var items = try decoder.unkeyedContainer()
             switch try items.decode(String.self) {
             case "EVENT":
-                _ = try items.decode(String.self)
-                message = .event(try items.decode(NostrEvent.self))
+                let subId = try items.decode(String.self)
+                message = .event(try items.decode(NostrEvent.self), subId: subId)
             case let kind where kind == "EOSE" || kind == "CLOSED":
                 message = .done(subId: items.isAtEnd ? "" : (try? items.decode(String.self)) ?? "",
                                 refused: kind == "CLOSED")

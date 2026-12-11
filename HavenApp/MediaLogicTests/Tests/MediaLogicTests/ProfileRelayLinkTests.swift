@@ -60,7 +60,7 @@ final class ProfileRelayLinkTests: XCTestCase {
         var got: [String] = []
         let link = ProfileRelayLink(url: relay, pool: pool, parseQueue: parseQueue, onMessage: { message in
             switch message {
-            case .event(let e): got.append(e.id)
+            case .event(let e, _): got.append(e.id)
             case .done(let subId, _): got.append("done:\(subId)")
             }
         }, onUnanswered: { _ in XCTFail("answered") })

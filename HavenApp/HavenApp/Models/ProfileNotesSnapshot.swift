@@ -20,18 +20,6 @@ enum ProfileNotesSnapshot {
             .prefix(keep))
     }
 
-    /// Kept posts to take back off the page once the relays have answered.
-    /// Paging asks for posts older than the oldest one on the page, so a
-    /// kept post older than everything the relays sent would skip the posts
-    /// in between, when a relay stopped at its `limit` (`relayHitLimit`)
-    /// and there may be more. Those posts come back with the pages. With no
-    /// answer at all (offline) the kept posts stay.
-    static func idsToDrop(snapshot: [FeedNote], oldestFetched: Date?, fetchedIds: Set<String>,
-                          relayHitLimit: Bool) -> Set<String> {
-        guard relayHitLimit, let oldestFetched else { return [] }
-        return Set(snapshot.filter { $0.createdAt < oldestFetched && !fetchedIds.contains($0.id) }.map(\.id))
-    }
-
     /// Profile files kept on disk per account; the least recently saved
     /// or opened go first.
     static let diskLimit = 100

@@ -36,6 +36,7 @@ extension ProfileFeedLoader {
         retriedEmptyLoad = false
         if isLoadingOlderNotes { isLoadingOlderNotes = false }
         olderPageSubId = nil
+        olderPageRelays.removeAll()
         if isLoadingOlderTaggedNotes { isLoadingOlderTaggedNotes = false }
         olderTaggedSubId = nil
     }
@@ -145,6 +146,9 @@ extension ProfileFeedLoader {
         guard !isLoadingNotes else { return }
         isLoadingNotes = true
         notesLoadStarted = true
+        // Only a first load starts the cursors; the retry of an empty first
+        // load is still one.
+        if !retriedEmptyLoad { openingFeedsCursors = profileNotes.isEmpty && heldNotes.isEmpty }
 
         // A repost is the reposter's (`repostedBy`): a stranger's repost of
         // this person's post carries their name as `pubkey`.
@@ -164,8 +168,6 @@ extension ProfileFeedLoader {
             pending.notes.append(note)
         }
         openingFetchedIds.removeAll()
-        openingOldestFetched = nil
-        openingNotesPerRelay.removeAll()
         flushPendingNotes()
 
         let relayURLs = profileRelayURLs
@@ -224,6 +226,7 @@ extension ProfileFeedLoader {
             })
         profileLinks.append(link)
         askedRelays.insert(Self.relayKey(url.absoluteString))
+        beginOpeningCursor(relay: relay)
         link.request(subId: "profile-\(UUID().uuidString.prefix(6))", filters: filters, keepOpen: true)
 
         // A relay that connects and never answers counts as answered.
@@ -312,6 +315,7 @@ extension ProfileFeedLoader {
     /// subscription stays open, so what the rest send still comes in.
     private func openingRelayAnswered(_ relay: Int, finished: Bool) {
         guard openingPending.remove(relay) != nil else { return }
+        openingCursorAnswered(relay: relay, finished: finished)
         if !finished { openingIncomplete = true }
         if finished && openingWriteRelays.contains(relay) { openingWriteFinished += 1 }
         guard isLoadingNotes else { return }
@@ -351,14 +355,11 @@ extension ProfileFeedLoader {
         settleSnapshot()
     }
 
-    /// The relays have answered: take back kept posts that would hide a gap
-    /// from paging, and keep the newest posts for the next visit.
+    /// The relays have answered: keep the newest posts for the next visit.
+    /// Kept posts below the paging floor are already waiting in `heldNotes`
+    /// (`applyFloor`), so none hides a gap.
     private func settleSnapshot() {
-        let drop = ProfileNotesSnapshot.idsToDrop(
-            snapshot: snapshotNotes, oldestFetched: openingOldestFetched, fetchedIds: openingFetchedIds,
-            relayHitLimit: openingNotesPerRelay.values.contains { $0 >= Self.openingNotesLimit })
         snapshotNotes = []
-        if !drop.isEmpty { takeBackNotes(drop) }
         ProfileNotesSnapshot.Store.shared.save(profileNotes, for: pubkey)
     }
 
@@ -367,7 +368,7 @@ extension ProfileFeedLoader {
 
     func handleProfileNoteMessage(_ message: ProfileRelayMessage, relay: Int) {
         switch message {
-        case .event(let event):
+        case .event(let event, let subId):
 
             // Handle kind 0 (profile metadata) from the target user
             if event.kind == 0, event.pubkey == pubkey {
@@ -448,12 +449,9 @@ extension ProfileFeedLoader {
             // For notes (kind 1, 6, 30023), only show from the target user
             guard event.pubkey == pubkey else { return }
 
-            if isLoadingNotes {
-                openingFetchedIds.insert(event.id)
-                openingNotesPerRelay[relay, default: 0] += 1
-                let at = Date(timeIntervalSince1970: TimeInterval(event.created_at))
-                if openingOldestFetched.map({ at < $0 }) ?? true { openingOldestFetched = at }
-            }
+            if isLoadingNotes { openingFetchedIds.insert(event.id) }
+            // Every post a relay sends counts toward its page, seen or not.
+            cursorReceived(relay: relay, subId: subId, at: event.created_at)
 
             guard !seenNoteIds.contains(event.id) else { return }
             seenNoteIds.insert(event.id)
@@ -491,6 +489,7 @@ extension ProfileFeedLoader {
                 }
             } else if subId.hasPrefix("older-") {
                 guard subId == olderPageSubId else { return }
+                if let key = cursorKey(relay) { cursors.answered(key, finished: !refused) }
                 olderPageAnswers += 1
                 if olderPageAnswers >= olderPageExpected {
                     finishOlderPage(token: olderPageToken)
