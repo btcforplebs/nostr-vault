@@ -30,6 +30,8 @@ final class WalletHomeTests: XCTestCase {
         shot("1-empty")
 
         // 2. A link that isn't NWC is refused before any network call.
+        // Any wallet but Minibits sits under "Other wallet".
+        app.buttons["Other wallet"].firstMatch.tap(); sleep(1)
         let field = app.textFields["Wallet Connect link"].firstMatch
         field.tap(); field.typeText("lnbc1notawallet")
         app.buttons["Connect"].firstMatch.tap(); sleep(1)
@@ -96,6 +98,50 @@ final class WalletHomeTests: XCTestCase {
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Connected through'")).firstMatch
             .waitForExistence(timeout: 15), "the link pasted on the Profile path survives quitting")
         shot("9-after-relaunch")
+    }
+
+    /// NWC only (Logen 2026-12-11): Minibits first with Get + Connect,
+    /// other wallets folded below, no built-in wallet set-up anywhere.
+    func testMinibitsFirstNoBuiltInSetUp() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.havenapp.relay")
+        app.launch()
+        finishSetup(app)
+        openWallet(app)
+        XCTAssertTrue(app.staticTexts["Minibits"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["RECOMMENDED"].exists)
+        XCTAssertTrue(app.buttons["Get Minibits"].exists || app.links["Get Minibits"].exists)
+        XCTAssertTrue(app.buttons["Paste & connect"].exists)
+        XCTAssertTrue(app.buttons["Other wallet"].exists)
+        XCTAssertFalse(app.textFields["Wallet Connect link"].exists, "other wallets start folded")
+        XCTAssertFalse(app.staticTexts["BUILT-IN WALLET"].exists, "no built-in wallet card or Set up")
+        XCTAssertFalse(app.buttons["Set up"].exists)
+        shot("minibits-1-wallet")
+        app.buttons["Other wallet"].firstMatch.tap(); sleep(1)
+        XCTAssertTrue(app.textFields["Wallet Connect link"].waitForExistence(timeout: 5))
+        shot("minibits-2-other-open")
+        app.buttons["Paste & connect"].firstMatch.tap(); sleep(1)
+        shot("minibits-3-paste-empty")
+    }
+
+    /// A built-in wallet made before NWC-only keeps a drain-only card.
+    /// Needs a wallet.json with sats seeded into the sim's container for the
+    /// test npub (TEST_RUNNER_TOPBAR_CASHU_SEEDED=1); never a real wallet.
+    func testDrainOnlyBuiltInWallet() throws {
+        try XCTSkipIf(env["TOPBAR_CASHU_SEEDED"] == nil, "seed a built-in wallet first")
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.havenapp.relay")
+        app.launch()
+        finishSetup(app)
+        openWallet(app)
+        XCTAssertTrue(app.staticTexts["BUILT-IN WALLET"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["Set up"].exists)
+        let out = app.buttons["Move your sats out"].firstMatch
+        XCTAssertTrue(out.exists)
+        shot("drain-1-card")
+        out.tap(); sleep(2)
+        XCTAssertTrue(app.buttons["Send to my wallet"].waitForExistence(timeout: 5))
+        shot("drain-2-move-out")
     }
 
     // MARK: - Driving

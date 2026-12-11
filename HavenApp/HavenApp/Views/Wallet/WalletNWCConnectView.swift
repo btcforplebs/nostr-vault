@@ -1,7 +1,9 @@
 import SwiftUI
 
-/// The Wallet screen's NWC card with no link yet: paste or scan one, and
-/// Connect tests it (`get_balance`) before keeping it. `WalletNWCCard` shows
+/// The Wallet screen's NWC card with no link yet. NWC is the only way to add
+/// a wallet (Logen 2026-12-11): Minibits first and recommended (Get it, then
+/// Connect it), any other NWC wallet under "Other wallet". Connect tests the
+/// link (`get_balance`) before keeping it. `WalletNWCCard` shows
 /// it until a link is kept.
 struct WalletNWCConnectView: View {
     @EnvironmentObject var configService: ConfigService
@@ -14,11 +16,59 @@ struct WalletNWCConnectView: View {
     @State private var testing = false
     @State private var connectError: String?
     @State private var showingScanner = false
+    @State private var showingOther = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 14) {
             WalletCardHeader(title: "YOUR OWN WALLET", systemImage: "bolt.fill", tint: .havenZapGold)
-            Text("Link a wallet you already use, such as Alby Hub, Primal or Coinos, with its Nostr Wallet Connect link.")
+            minibits
+            Divider()
+            DisclosureGroup(isExpanded: $showingOther) {
+                otherWallet.padding(.top, 8)
+            } label: {
+                Text("Other wallet")
+                    .font(.appSystem(size: 15, weight: .semibold))
+                    .foregroundColor(.primary)
+            }
+            .tint(.secondary)
+            // A wallet saved on the account (another device, Wisp) comes
+            // back from the same page that saves one.
+            NavigationLink {
+                WalletSettingsView()
+                    .environmentObject(configService)
+                    .navigationTitle("Saved wallet")
+            } label: {
+                Text("Use a wallet saved on your Nostr account")
+                    .font(.appSystem(size: 13, weight: .medium))
+                    .foregroundColor(.accentText)
+            }
+            .buttonStyle(.plain)
+        }
+        .walletCard()
+        .tutorialAnchor(TutorialContent.walletEmpty)
+        // The Wallet Connect tutorial starts the first time the wallet opens
+        // with nothing linked.
+        .task(id: TutorialCenter.shared.revision) {
+            TutorialCenter.shared.startIfEligible(.walletConnect, account: NostrService.shared.activeHexPubkey)
+        }
+        #if os(iOS)
+        .sheet(isPresented: $showingScanner) {
+            QRScannerView(title: "Scan a Wallet Connect QR",
+                          validate: { WalletRules.looksLikeNWC($0) ? nil : "That isn't a Wallet Connect link." }) { code in
+                showingScanner = false
+                input = code
+                connectTapped()
+            }
+        }
+        #endif
+    }
+
+    // MARK: - Any other NWC wallet
+
+    /// Alby Hub, Primal, Coinos…: paste or scan its link, Connect tests it.
+    private var otherWallet: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Any wallet with Nostr Wallet Connect works, such as Alby Hub, Primal or Coinos. Paste its connection link.")
                 .font(.appSystem(size: 13))
                 .foregroundColor(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -63,7 +113,6 @@ struct WalletNWCConnectView: View {
                 .buttonStyle(.borderedProminent)
                 .tint(.havenPurple)
                 .disabled(input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || testing)
-                .tutorialAnchor(TutorialContent.walletConnectButton)
             }
             if let connectError {
                 Text(connectError)
@@ -71,36 +120,119 @@ struct WalletNWCConnectView: View {
                     .foregroundColor(.red)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            // A wallet saved on the account (another device, Wisp) comes
-            // back from the same page that saves one.
-            NavigationLink {
-                WalletSettingsView()
-                    .environmentObject(configService)
-                    .navigationTitle("Saved wallet")
-            } label: {
-                Text("Use a wallet saved on your Nostr account")
-                    .font(.appSystem(size: 13, weight: .medium))
-                    .foregroundColor(.accentText)
+        }
+    }
+
+    // MARK: - Minibits first (Logen 2026-12-11)
+
+    /// Minibits, recommended: Get it, then Connect it. Minibits has no link
+    /// that makes a connection for another app (its own source, 2026-12-11),
+    /// so Connect is: make one in Minibits, copy it, come back, one tap.
+    private var minibits: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .center, spacing: 12) {
+                Image(systemName: "bolt.circle.fill")
+                    .font(.appSystem(size: 34))
+                    .foregroundColor(.havenZapGold)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Text("Minibits")
+                            .font(.appSystem(size: 17, weight: .semibold))
+                        Text("RECOMMENDED")
+                            .font(.appSystem(size: 10, weight: .bold))
+                            .foregroundColor(.onAccent)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Capsule().fill(Color.havenPurple))
+                    }
+                    Text("A free bitcoin wallet for your phone. Your zaps are paid from it.")
+                        .font(.appSystem(size: 13))
+                        .foregroundColor(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
-            .buttonStyle(.plain)
-        }
-        .walletCard()
-        .tutorialAnchor(TutorialContent.walletEmpty)
-        // The Wallet Connect tutorial starts the first time the wallet opens
-        // with nothing linked.
-        .task(id: TutorialCenter.shared.revision) {
-            TutorialCenter.shared.startIfEligible(.walletConnect, account: NostrService.shared.activeHexPubkey)
-        }
-        #if os(iOS)
-        .sheet(isPresented: $showingScanner) {
-            QRScannerView(title: "Scan a Wallet Connect QR",
-                          validate: { WalletRules.looksLikeNWC($0) ? nil : "That isn't a Wallet Connect link." }) { code in
-                showingScanner = false
-                input = code
-                connectTapped()
+            .accessibilityElement(children: .combine)
+
+            stepRow(1, "Get Minibits") {
+                Link(destination: WalletRules.minibitsAppStoreURL) {
+                    Label("Get Minibits", systemImage: "arrow.down.app.fill")
+                        .font(.appSystem(size: 15, weight: .semibold))
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .buttonStyle(.bordered)
+                .tint(.havenPurple)
+                .accessibilityHint("Opens Minibits on the App Store")
+                #if os(macOS)
+                Text("Minibits runs on your iPhone. Connect it there, or copy its link to this Mac.")
+                    .font(.appSystem(size: 12))
+                    .foregroundColor(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                #endif
+            }
+
+            stepRow(2, "Connect Minibits") {
+                Text("In Minibits, open Settings › Nostr Wallet Connect › Add connection. Name it Nostr Vault, set a daily limit, then copy the connection link and come back.")
+                    .font(.appSystem(size: 13))
+                    .foregroundColor(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 8) {
+                    Button(action: pasteAndConnect) {
+                        HStack(spacing: 6) {
+                            if testing { ProgressView().controlSize(.small) }
+                            Label(testing ? "Checking…" : "Paste & connect", systemImage: "doc.on.clipboard")
+                                .font(.appSystem(size: 15, weight: .semibold))
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(.havenPurple)
+                    .disabled(testing)
+                    .tutorialAnchor(TutorialContent.walletConnectButton)
+                    #if os(iOS)
+                    Button { showingScanner = true } label: {
+                        Image(systemName: "qrcode.viewfinder")
+                            .font(.appSystem(size: 17, weight: .semibold))
+                            .frame(width: 44, height: 44)
+                    }
+                    .buttonStyle(.bordered)
+                    .accessibilityLabel("Scan QR code")
+                    #endif
+                }
+                if !showingOther, let connectError {
+                    Text(connectError)
+                        .font(.appCaption)
+                        .foregroundColor(.red)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
         }
-        #endif
+    }
+
+    private func stepRow<Content: View>(_ n: Int, _ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Text("\(n)")
+                    .font(.appSystem(size: 12, weight: .bold, design: .rounded))
+                    .foregroundColor(.onAccent)
+                    .frame(width: 20, height: 20)
+                    .background(Circle().fill(Color.havenPurple))
+                Text(title)
+                    .font(.appSystem(size: 14, weight: .semibold))
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+            content()
+        }
+    }
+
+    private func pasteAndConnect() {
+        guard let text = PlatformClipboard.getString()?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else {
+            connectError = "Nothing copied yet. In Minibits, copy the connection link, then tap Paste & connect."
+            return
+        }
+        input = text
+        connectTapped()
     }
 
     private func connectTapped() {
