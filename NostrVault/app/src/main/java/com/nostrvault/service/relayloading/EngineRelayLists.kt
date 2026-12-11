@@ -42,13 +42,20 @@ internal object EngineRelayLists {
      * by an answer without one.
      */
     fun apply(service: NostrService, lists: Map<String, RelayLists>) {
-        fun pick(sel: (RelayLists) -> List<String>?) =
-            lists.mapNotNull { (pk, l) -> sel(l)?.takeIf { it.isNotEmpty() }?.let { pk to it } }.toMap()
-        val read = pick { it.read }
-        val write = pick { it.write }
-        val dm = pick { it.dm }
-        if (read.isNotEmpty()) service._relayLists.update { held -> read.filterKeys { it !in held } + held }
-        if (write.isNotEmpty()) service._outboxRelays.update { held -> write.filterKeys { it !in held } + held }
-        if (dm.isNotEmpty()) service._dmRelayLists.update { held -> dm.filterKeys { it !in held } + held }
+        service._relayLists.update { fillMissing(it, lists) { l -> l.read } }
+        service._outboxRelays.update { fillMissing(it, lists) { l -> l.write } }
+        service._dmRelayLists.update { fillMissing(it, lists) { l -> l.dm } }
+    }
+
+    /** [held] plus [lists]' non-empty [sel] lists for pubkeys [held] lacks; [held] itself when nothing is new. */
+    internal fun fillMissing(
+        held: Map<String, List<String>>,
+        lists: Map<String, RelayLists>,
+        sel: (RelayLists) -> List<String>?,
+    ): Map<String, List<String>> {
+        val add = lists.mapNotNull { (pk, l) ->
+            if (pk in held) null else sel(l)?.takeIf { it.isNotEmpty() }?.let { pk to it }
+        }
+        return if (add.isEmpty()) held else held + add
     }
 }

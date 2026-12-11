@@ -7,6 +7,7 @@ import com.nostrvault.service.FeedService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Following through the engine (lane D-L). The engine's feed sync already
@@ -28,10 +29,19 @@ private const val TAG = "EngineFollowing"
 /** How long a scroll waits for the engine's older page before reading the Vault anyway. */
 internal const val ENGINE_OLDER_WAIT_MS = 8_000L
 
-/** Whether the engine fetches this feed's follows from their own relays. */
+/**
+ * Whether the engine fetches this feed's follows from their own relays. Only
+ * for the owner: the engine's follow set (and its feed sync) is the owner's,
+ * so a second account keeps the app's own outbox plan.
+ */
 internal fun FeedService.engineOwnsFollowing(): Boolean =
     _feedMode.value == FeedMode.FOLLOWING && engineRunning() &&
-        configStore.config.value.localRelayURL("feed") != null
+        configStore.config.value.localRelayURL("feed") != null &&
+        nostrService.activeHexPubkey.isNotEmpty() &&
+        nostrService.activeHexPubkey.equals(nostrService.ownerHexPubkey, ignoreCase = true)
+
+/** One newest-page ask at a time: open, refresh and resume often come together. */
+private val refreshing = AtomicBoolean(false)
 
 internal fun engineRunning(): Boolean =
     EngineLoads.available && RelayForegroundService.launchedInputs != null
@@ -39,9 +49,14 @@ internal fun engineRunning(): Boolean =
 /** Asks the engine for the follows' newest notes; they land in /feed and on screen. */
 internal fun FeedService.refreshFollowingFromEngine() {
     if (!engineOwnsFollowing() || _followedPubkeys.value.isEmpty()) return
+    if (!refreshing.compareAndSet(false, true)) return
     scope.launch(Dispatchers.IO) {
         val started = System.currentTimeMillis()
-        val res = EngineLoads.loadOlder("following", System.currentTimeMillis() / 1000) ?: return@launch
+        val res = try {
+            EngineLoads.loadOlder("following", System.currentTimeMillis() / 1000)
+        } finally {
+            refreshing.set(false)
+        } ?: return@launch
         Log.i(TAG, "Following newest page: stored=${res.stored} relays=${res.relays} unreached=${res.unreached.size} in ${System.currentTimeMillis() - started} ms")
     }
 }
