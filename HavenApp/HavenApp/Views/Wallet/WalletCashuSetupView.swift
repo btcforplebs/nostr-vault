@@ -98,10 +98,18 @@ struct WalletCashuSetupView: View {
         }
     }
 
-    /// G2: a Mac can't tell whether a phone that copies into it holds a wallet.
+    #if os(macOS)
+    private static let othersIntro = "Your other devices copy into this Mac:"
+    #else
+    private static let othersIntro = "Your other phones and iPads:"
+    #endif
+
+    /// G2/G3: this device can't tell whether another of yours holds a
+    /// wallet its Vault hasn't got yet. Opening the app there isn't enough:
+    /// a catch-up only runs when one is due (Tron M1), so Sync now it is.
     private var othersBlock: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Your other devices copy into this Mac: \(others.map(\.displayName).joined(separator: ", ")). If one of them already has a built-in wallet, open Nostr Vault there first and let it check in, so this Mac picks that wallet up instead of making a second one.")
+            Text("\(Self.othersIntro) \(others.map(\.displayName).joined(separator: ", ")). If one of them already has a built-in wallet, open Nostr Vault there and tap Sync now (Settings › Your Devices) first, so this device picks that wallet up instead of making a second one.")
                 .font(.appSystem(size: 13))
                 .foregroundColor(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

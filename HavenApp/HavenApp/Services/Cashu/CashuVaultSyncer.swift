@@ -178,16 +178,22 @@ final class CashuVaultSyncer: ObservableObject {
         return outcome
     }
 
-    /// On a Mac: the other own devices paired with it (phones, iPads, other
-    /// Macs, home Vaults). Their catch-ups push `/private` into this Vault,
-    /// and the Mac keeps no stamp of them (G2), so the user is asked about
-    /// them. Empty on iPhone/iPad, which pull from their desktops instead.
+    /// The own devices whose wallet this device can't see from its Vault
+    /// read, so the user is asked about them (G2, G3):
+    /// - On a Mac: every other paired device (phones, iPads, other Macs, home
+    ///   Vaults). Their catch-ups push `/private` into this Vault, and the
+    ///   Mac keeps no stamp of them (G2).
+    /// - On an iPhone/iPad: the sibling phones and iPads. A wallet made on
+    ///   one reaches the desktop Vault only on its next catch-up, so this
+    ///   device's fresh catch-up can still read empty (Tron G3).
+    /// Both go once the engine stamps inbound catch-ups (owed before public).
     static func pushInDevices() -> [MeshDevice] {
         #if os(macOS)
         let own = MacFipsMeshService.shared.ownNpub
         return ConfigService.shared.config.meshDevices.filter { $0.npub != own && $0.role != .browser }
         #else
-        return []
+        let own = FipsMeshService.shared.ownMeshNpub ?? FipsMeshService.meshNpubFromKey()
+        return FipsMeshDevices.current(ConfigService.shared.config).filter { $0.npub != own && $0.role == .phone }
         #endif
     }
 

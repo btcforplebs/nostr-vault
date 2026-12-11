@@ -18,8 +18,13 @@ import Foundation
 /// - G2: a Mac copies in from nobody, but its phones push `/private` to it in
 ///   their catch-ups, and the Mac keeps no stamp of those. So on a Mac with a
 ///   paired phone or iPad the read alone can't be trusted: the user must say
-///   none of them has a wallet (`phonesCleared`), after being told to open
-///   each one first.
+///   none of them has a wallet (`phonesCleared`), after being told to tap
+///   Sync now on each one first (opening the app only syncs when one is due,
+///   Tron M1).
+/// - G3: the same holds on an iPhone/iPad for its sibling phones and iPads:
+///   a wallet made on one reaches the desktop only on its next catch-up, so
+///   they are asked about too (`phones`). The real fix for G2/G3 is an
+///   engine stamp of inbound catch-ups; owed before a public release.
 /// Pure, so CashuWalletTests checks it.
 enum CashuNewWalletGate {
     /// One finished catch-up (MeshCopyV2.Record.CaughtUp, kept separate so
@@ -34,7 +39,8 @@ enum CashuNewWalletGate {
     /// - askedAt: when the user asked to make a wallet (Unix s).
     /// - desktops: npubs of the paired desktop Vaults this device copies from.
     /// - caughtUp: each device's last catch-up that ended `done`.
-    /// - phones: on a Mac, the paired phones/iPads that push into it ([] elsewhere).
+    /// - phones: the own devices the Vault read can't vouch for (on a Mac every
+    ///   other paired device, on an iPhone/iPad the sibling phones and iPads).
     /// - phonesCleared: the user said none of `phones` holds a wallet.
     static func allows(_ outcome: CashuRestoreOutcome?, readAt: Int?, askedAt: Int?,
                        desktops: [String], caughtUp: [String: CatchUp],

@@ -438,7 +438,11 @@ final class MeshCopyV2Service: ObservableObject {
             try? await Task.sleep(nanoseconds: UInt64(MeshCopyV2.retryEvery) * 1_000_000_000)
         }
         if result.isRunning {
+            let seenBefore = current == peer
             current = peer
+            // `.busy`: the engine run began before this call, so its start
+            // is unknown here and earns no G1 stamp (Tron L2).
+            if result != .started, !seenBefore { currentStartedAt = nil }
             // The engine holds the token now: a cut copy resumes without a new proof.
             if record.pending?.peer == peer { record.pending?.freshStart = false }
         } else if !dialled {

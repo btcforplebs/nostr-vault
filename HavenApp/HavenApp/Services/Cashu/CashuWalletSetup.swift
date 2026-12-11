@@ -94,6 +94,21 @@ final class CashuWalletSetup: ObservableObject {
                 stage = .stopped("None of the mints you picked answered, so no wallet was made. \(why)")
                 return
             }
+            // Read once more right before the key (Tron L1): adding mints
+            // takes seconds, and a catch-up can land a wallet in that gap.
+            let again = await CashuVaultSyncer.shared.readNow(accountHex: me)
+            guard again == .noWallet, ZapPayer.activeAccountHex() == me else {
+                await CashuWalletService.discardUnfinished(accountHex: me)
+                if case .restored = again {
+                    WalletState.shared.refresh()
+                    stage = .foundExisting
+                } else if again == .noWallet {
+                    stage = .idle  // the account changed under us
+                } else {
+                    stage = .stopped(Self.line(again))
+                }
+                return
+            }
             try await wallet.run("create_wallet_key")
             CashuVaultSyncer.shared.walletChanged(accountHex: me)
             WalletState.shared.refresh()
