@@ -13,11 +13,17 @@ extension DMService {
         let known = DMSendRelays.theirs(nostr.dmRelayLists[pubkey] ?? [])
         if !known.isEmpty { return known }
 
-        nostr.fetchRelayList(for: pubkey)
-        // Wait up to 4 seconds for the DM relay list to arrive
-        for _ in 0..<8 {
-            try? await Task.sleep(nanoseconds: 500_000_000) // 0.5s
-            if !DMSendRelays.theirs(nostr.dmRelayLists[pubkey] ?? []).isEmpty { break }
+        // The engine's directory answers once, batched and stored (lane
+        // A-L); only when it can't does the old lookup run, with its wait of
+        // up to 4 seconds for the DM relay list to arrive.
+        let answered = await withCheckedContinuation { (cont: CheckedContinuation<Bool, Never>) in
+            nostr.relayListsFor([pubkey]) { cont.resume(returning: $0) }
+        }
+        if !answered {
+            for _ in 0..<8 {
+                try? await Task.sleep(nanoseconds: 500_000_000) // 0.5s
+                if !DMSendRelays.theirs(nostr.dmRelayLists[pubkey] ?? []).isEmpty { break }
+            }
         }
 
         let picked = DMSendRelays.pick(dmInbox: nostr.dmRelayLists[pubkey], inbox: nostr.relayLists[pubkey],

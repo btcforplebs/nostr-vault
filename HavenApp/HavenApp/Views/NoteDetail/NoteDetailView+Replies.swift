@@ -12,11 +12,13 @@ extension NoteDetailView {
 
     /// This device's relay, your read relays, and `author`'s first inbox
     /// relays, where replies and reactions to them are sent (NIP-65). An
-    /// unknown list is fetched for the next look.
+    /// unknown list is asked of the directory for the next look. While the
+    /// engine runs it asks the author's relays itself (`askEngineForThread`),
+    /// so the sockets here are this device's and yours only (lane A-L).
     func threadReadURLs(author: String?) -> [URL] {
         var inbox: [String] = []
-        if let author {
-            if let known = nostrService.relayLists[author] { inbox = known } else { nostrService.fetchRelayList(for: author) }
+        if let author, !EngineLoads.running {
+            if let known = nostrService.relayLists[author] { inbox = known } else { nostrService.relayListsFor([author]) }
         }
         return ThreadReadRelays.urls(local: configService.config.nostrURL, read: configService.config.readRelays,
                                      authorInbox: inbox).compactMap { URL(string: $0) }
@@ -87,6 +89,7 @@ extension NoteDetailView {
             client.connect(url: url)
         }
         replyClients = activeClients
+        askEngineForThread()
 
         // Reveal whatever has arrived after 6 seconds even if no relay has
         // finished. The subscriptions stay open: later replies stream in.
@@ -94,6 +97,26 @@ extension NoteDetailView {
             if self.isLoadingReplies {
                 self.flushPendingReplies()
             }
+        }
+    }
+
+    /// The engine's answer for the root and the opened note (lane A-L): their
+    /// replies, reactions and zaps from the authors' own relays, and the
+    /// notes themselves when nothing here has them. Read like any relay's.
+    private func askEngineForThread() {
+        guard EngineLoads.running else { return }
+        let rootId = threadRootId
+        let focusId = focusedNoteId.isEmpty ? note.id : focusedNoteId
+        let hint = ParentLookupRelays.hints(note.tags).first { $0.id == rootId }
+        let asks = [EngineThread.Ask(id: rootId, author: threadRootAuthor, hint: hint?.relay),
+                    EngineThread.Ask(id: focusId, author: focusId == note.id ? note.pubkey : nil, hint: nil)]
+        Task {
+            guard let frames = await EngineThread.frames(asks, subId: "engine-thread") else { return }
+            // The asked notes come back too; this page already has them.
+            for item in frames where item.id != rootId && item.id != focusId {
+                handleReplyMessage(item.frame, client: nil)
+            }
+            LoadTiming.threadReplies(rootId, replies: frames.count, via: "engine")
         }
     }
 
@@ -113,7 +136,7 @@ extension NoteDetailView {
         return true
     }
 
-    private func handleReplyMessage(_ msg: String, client: WebSocketClient) {
+    private func handleReplyMessage(_ msg: String, client: WebSocketClient?) {
         guard let frame = RelayFrame.parse(msg) else { return }
         let type = frame.type, json = frame.json
 

@@ -59,8 +59,10 @@ extension FeedService {
     /// so far, and asks for the lists still missing — the plan grows as they
     /// arrive, through the next reconcile.
     func refreshOutboxPlan() {
+        // Following's follows are fetched from their own relays by the
+        // engine (RelayLoading/EngineFollowing.swift): no app outbox sockets.
         guard isFollowSetMode || (feedMode == .media && mediaFeedMode == .following),
-              !followedPubkeys.isEmpty else {
+              !followedPubkeys.isEmpty, !engineOwnsFollowing else {
             outboxPlan = [:]
             outboxPlanInputs = nil
             return
