@@ -79,3 +79,29 @@ test("payZap: the chosen wallet pays; a chosen built-in wallet never falls back 
   assert.equal(pend.mayStillSettle, true)
   await assert.rejects(payZap({ status: "none", payer: null }, "lnbc", { nwc, cashu: async () => engine() }), /Connect a wallet first/)
 })
+
+import { oneAtATime } from "../src/net/cashu/one-at-a-time.js"
+import { holdCashuLock, OTHER_TAB } from "../src/net/cashu/engine.js"
+
+test("Vault syncs run one at a time per account, with one more pass for changes meanwhile (Tron M1)", async () => {
+  let live = 0, most = 0, passes = 0, release
+  const pass = async () => { live++; most = Math.max(most, live); passes++; await new Promise(r => (release = r)); live--; return passes }
+  const a = oneAtATime("me", pass), b = oneAtATime("me", pass), c = oneAtATime("me", pass)
+  await new Promise(r => setTimeout(r, 0)); release()
+  await new Promise(r => setTimeout(r, 0)); release()
+  assert.deepEqual(await Promise.all([a, b, c]), [2, 2, 2])
+  assert.equal(most, 1, "never two passes at once")
+  assert.equal(passes, 2, "the calls during the first share one more pass")
+  const other = oneAtATime("you", async () => "x")
+  assert.equal(await other, "x")
+})
+
+test("one tab owns the engine: a second is refused, and no Web Locks means no wallet (Tron M2)", async () => {
+  const held = new Set()
+  const locks = { request: async (name, opts, cb) => { if (held.has(name)) return cb(null); held.add(name); return cb({ name }) } }
+  await holdCashuLock("a", { locks })
+  await assert.rejects(holdCashuLock("a", { locks }), e => e.code === "other_tab" && e.message === OTHER_TAB)
+  await holdCashuLock("b", { locks })
+  await assert.rejects(holdCashuLock("a", { locks: null }), { code: "no_locks" })
+})
+

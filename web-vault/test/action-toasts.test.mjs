@@ -19,7 +19,7 @@ registerHooks({ load(url, context, next) {
 } })
 const { showToast, hideToast, currentToasts } = await import("../src/components/Toast.jsx")
 const { likeFeedback, likeWithFeedback } = await import("../src/components/ReactionButton.jsx")
-const { zapFeedback, zapWithFeedback } = await import("../src/components/ZapButton.jsx")
+const { zapFeedback, zapWithFeedback, zapMayStillPay } = await import("../src/components/ZapButton.jsx")
 
 const me = generateSecretKey(), author = generateSecretKey()
 let n0 = 0
@@ -149,4 +149,15 @@ test("two zaps in a row each keep their own pill", async t => {
   zapWithFeedback(ctxFor(), { recipient, sats: 100, name: "B" }, () => new Promise(() => {}))
   assert.deepEqual(currentToasts().map(x => x.message), ["Zapping A · 21 sats", "Zapping B · 100 sats"])
   clear()
+})
+
+// W1, Tron S1 on #3550.
+test("a zap that may still pay never reads as failed; a built-in refusal says why", () => {
+  assert.equal(zapMayStillPay(Object.assign(new Error("x"), { mayStillSettle: true })), true)
+  assert.equal(zapMayStillPay(new Error("x")), false)
+  const p = zapFeedback("pending", "Alice", 21)
+  assert.equal(p.message, "Sent to Alice, may still pay · 21 sats")
+  assert.equal(p.tone, "accent")
+  const f = zapFeedback("failed", "Alice", 21, "Your built-in wallet doesn't have enough sats for this and the mint's fee.")
+  assert.match(f.message, /^Zap failed · 21 sats Your built-in wallet doesn't have enough/)
 })

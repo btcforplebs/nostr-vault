@@ -4,6 +4,7 @@ import { routeClient, deviceKey } from "../../haven/vault.js"
 import { actionContext } from "../actions.js"
 import { cashuEngine } from "./engine.js"
 import { publishWallet } from "./setup.js"
+import { oneAtATime } from "./one-at-a-time.js"
 
 const routes = new WeakMap() // vault -> its /private client
 export function privateRoute(vault) {
@@ -11,12 +12,14 @@ export function privateRoute(vault) {
   return routes.get(vault)
 }
 
-/** Send what the engine plans to the Vault for the signed-in account. -> publishWallet's result, or null when it
- *  can't run here (no in-page Vault, no signer). */
-export async function walletChanged(ctx = actionContext()) {
+/** Send what the engine plans to the Vault for the signed-in account, one pass at a time per account.
+ *  -> publishWallet's result, or null when it can't run here (no in-page Vault, no signer). */
+export function walletChanged(ctx = actionContext()) {
   const me = ctx?.session?.pubkey
-  if (!me || !ctx?.vault?.haven || !ctx.signer) return null
-  const engine = await cashuEngine(me)
-  return publishWallet({ engine, vault: privateRoute(ctx.vault), signer: ctx.signer, me,
-    held: () => actionContext()?.session?.pubkey === me })
+  if (!me || !ctx?.vault?.haven || !ctx.signer) return Promise.resolve(null)
+  return oneAtATime(me, async () => {
+    const engine = await cashuEngine(me)
+    return publishWallet({ engine, vault: privateRoute(ctx.vault), signer: ctx.signer, me,
+      held: () => actionContext()?.session?.pubkey === me })
+  })
 }
