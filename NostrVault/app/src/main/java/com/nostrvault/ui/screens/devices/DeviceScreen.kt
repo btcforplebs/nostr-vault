@@ -72,19 +72,27 @@ fun DeviceScreen(
     // Leaving once: Remove goes back itself, so the "it is gone" effect below must not pop a second page.
     var leaving by remember { mutableStateOf(false) }
     val leave = { if (!leaving) { leaving = true; onBack() } }
-    // Gone (removed elsewhere): back to the list, once the lists have arrived.
-    LaunchedEffect(entry == null) { if (entry == null && (devices.isNotEmpty() || vaults.isNotEmpty())) leave() }
+    // Gone (removed elsewhere): back to the list, once the list this page goes by has arrived. The Vaults fill from
+    // config at once but the devices start empty, so a page opened by device ID waits for the devices (Tron low 2).
+    LaunchedEffect(entry == null) {
+        val arrived = if (npub != null) devices.isNotEmpty() else vaults.isNotEmpty()
+        if (entry == null && arrived) leave()
+    }
 
     // The name, kept however the page is left (back arrow, system back); Remove leaves nothing to keep.
     val key = npub ?: vaultId.orEmpty()
     var name by rememberSaveable(key) { mutableStateOf(entry?.name.orEmpty()) }
     var nameLoaded by rememberSaveable(key) { mutableStateOf(entry != null) }
+    // Only a name the person typed is saved: the page shows the device's name over the Vault's, so saving what it
+    // merely showed would rename one after the other on Back (Tron low 1).
+    var edited by rememberSaveable(key) { mutableStateOf(false) }
     LaunchedEffect(entry != null) { if (entry != null && !nameLoaded) { name = entry.name; nameLoaded = true } }
     val latestName by rememberUpdatedState(name)
     val latestLoaded by rememberUpdatedState(nameLoaded)
+    val latestEdited by rememberUpdatedState(edited)
     DisposableEffect(key) {
         onDispose {
-            if (!latestLoaded) return@onDispose
+            if (!latestLoaded || !latestEdited) return@onDispose
             val typed = latestName.trim()
             npub?.let { n ->
                 val saved = viewModel.devices.value.firstOrNull { it.npub == n }
@@ -124,7 +132,7 @@ fun DeviceScreen(
                 Text(e.kind.blurb, color = SecondaryText, fontSize = 13.sp, modifier = Modifier.padding(vertical = 12.dp))
             }
             OutlinedTextField(
-                value = name, onValueChange = { name = it; nameLoaded = true }, singleLine = true, label = { Text("Name") },
+                value = name, onValueChange = { name = it; nameLoaded = true; edited = true }, singleLine = true, label = { Text("Name") },
                 modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
             )
 
