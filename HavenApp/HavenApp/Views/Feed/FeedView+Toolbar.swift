@@ -56,10 +56,11 @@ extension FeedView {
 
     #if os(iOS)
     /// Folded, the "New Posts" button becomes a small arrow-and-count pill
-    /// centred in the top bar's row, between its two circles.
+    /// centred in the top bar's row, between its two circles. Hidden under
+    /// a pushed page by `FeedNavStack`, which alone watches the path.
     @ViewBuilder
     var foldedNewPostsPill: some View {
-        if isCompactWidth && navigationPath.isEmpty && showsNewPostsButton {
+        if isCompactWidth && showsNewPostsButton {
             ChromeFold(inverted: true) {
                 newPostsButton(compact: true) {
                     NotificationCenter.default.post(name: NSNotification.Name("ScrollToTop"), object: nil)

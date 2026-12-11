@@ -49,7 +49,7 @@ extension NoteDetailView {
                 suppressCardStyling: true
             )
 
-            if hasEngagement {
+            if hasEngagement && revealsBelow {
                 engagementDetailSection
                     .transition(.opacity)
             }
