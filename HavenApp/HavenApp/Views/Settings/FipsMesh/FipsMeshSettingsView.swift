@@ -19,6 +19,7 @@ struct FipsMeshSettingsView: View {
             meshSection
             FipsMeshThisDeviceSection(showPair: $showPair)
             FipsMeshMyDevicesSection(devices: devices, showPair: $showPair)
+            NearbySection(devices: devices)
             syncSection
             FipsMeshShareSection()
             advancedSection
