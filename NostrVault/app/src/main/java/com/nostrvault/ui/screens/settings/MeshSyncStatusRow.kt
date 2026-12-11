@@ -1,5 +1,6 @@
 package com.nostrvault.ui.screens.settings
 
+import com.nostrvault.ui.screens.devices.YourDevicesRules
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -23,9 +24,9 @@ import com.nostrvault.fips.MeshCopyV2
 import com.nostrvault.fips.MeshSyncState
 import com.nostrvault.fips.MyDevice
 import com.nostrvault.fips.MyDevicesRules
-import com.nostrvault.ui.screens.settings.fipsmesh.MeshDivider
-import com.nostrvault.ui.screens.settings.fipsmesh.MeshSection
-import com.nostrvault.ui.screens.settings.fipsmesh.StatusDot
+import com.nostrvault.ui.screens.devices.MeshDivider
+import com.nostrvault.ui.screens.devices.MeshSection
+import com.nostrvault.ui.screens.devices.StatusDot
 import com.nostrvault.ui.theme.LocalNostrVaultColors
 import com.nostrvault.ui.theme.PrimaryText
 import com.nostrvault.ui.theme.SecondaryText

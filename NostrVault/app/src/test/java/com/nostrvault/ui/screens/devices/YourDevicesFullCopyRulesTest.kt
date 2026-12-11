@@ -1,4 +1,4 @@
-package com.nostrvault.ui.screens.settings
+package com.nostrvault.ui.screens.devices
 
 import com.nostrvault.relay.HavenConfig
 import org.junit.Assert.assertEquals

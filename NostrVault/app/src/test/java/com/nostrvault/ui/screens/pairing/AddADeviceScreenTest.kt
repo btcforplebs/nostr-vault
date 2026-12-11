@@ -29,9 +29,10 @@ class AddADeviceScreenTest {
         assertEquals("Add a device", com.nostrvault.ui.screens.settings.fipsmesh.ADD_A_DEVICE)
         assertFalse(screen.contains("AddDeviceSheet"))
         assertFalse("the by-address sheet is back", main("ui/screens/settings/fipsmesh/FipsMeshAddSheet.kt").exists())
-        val all = main("ui/screens/settings/fipsmesh/FipsMeshScreen.kt").parentFile.listFiles()!!.joinToString("\n") { it.readText() }
+        val all = listOf("ui/screens/settings/fipsmesh/FipsMeshScreen.kt", "ui/screens/devices/FipsMeshViewModel.kt")
+            .flatMap { main(it).parentFile.listFiles()!!.toList() }.joinToString("\n") { it.readText() }
         assertFalse(all.contains("\"Add a device by address\""))
-        val vm = source("ui/screens/settings/fipsmesh/FipsMeshViewModel.kt")
+        val vm = source("ui/screens/devices/FipsMeshViewModel.kt")
         assertFalse(vm.contains("val suggestions") || vm.contains("fun addDevice("))
     }
 

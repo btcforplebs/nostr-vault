@@ -1,9 +1,9 @@
-package com.nostrvault.ui.screens.settings
+package com.nostrvault.ui.screens.devices
 
 import com.nostrvault.fips.DeviceRole
 import com.nostrvault.fips.HomeVaultSender
 import com.nostrvault.fips.MyDevice
-import com.nostrvault.ui.screens.settings.YourDevicesRules.SyncAction
+import com.nostrvault.ui.screens.devices.YourDevicesRules.SyncAction
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull

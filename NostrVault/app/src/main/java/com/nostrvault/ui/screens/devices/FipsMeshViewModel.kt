@@ -1,4 +1,4 @@
-package com.nostrvault.ui.screens.settings.fipsmesh
+package com.nostrvault.ui.screens.devices
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -11,7 +11,6 @@ import com.nostrvault.fips.HomeVaultSender
 import com.nostrvault.fips.MeshReach
 import com.nostrvault.fips.MyDevicesRules
 import com.nostrvault.service.NostrService
-import com.nostrvault.ui.screens.settings.YourDevicesRules
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted

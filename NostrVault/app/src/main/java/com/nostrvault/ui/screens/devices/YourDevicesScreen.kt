@@ -1,5 +1,7 @@
-package com.nostrvault.ui.screens.settings
+package com.nostrvault.ui.screens.devices
 
+import com.nostrvault.ui.screens.settings.HavenRelaySettingsViewModel
+import com.nostrvault.ui.screens.settings.MeshSyncStatusSection
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -38,15 +40,7 @@ import com.nostrvault.fips.MyDevice
 import com.nostrvault.fips.MyDevicesRules
 import com.nostrvault.relay.MacSync
 import com.nostrvault.relay.RelayForegroundService
-import com.nostrvault.ui.screens.settings.YourDevicesRules.SyncAction
-import com.nostrvault.ui.screens.settings.fipsmesh.FipsMeshViewModel
-import com.nostrvault.ui.screens.settings.fipsmesh.MeshDivider
-import com.nostrvault.ui.screens.settings.fipsmesh.MeshFooter
-import com.nostrvault.ui.screens.settings.fipsmesh.MeshSection
-import com.nostrvault.ui.screens.settings.fipsmesh.MeshSwitchRow
-import com.nostrvault.ui.screens.settings.fipsmesh.MeshValueRow
-import com.nostrvault.ui.screens.settings.fipsmesh.RoleTile
-import com.nostrvault.ui.screens.settings.fipsmesh.StatusDot
+import com.nostrvault.ui.screens.devices.YourDevicesRules.SyncAction
 import com.nostrvault.ui.screens.settings.fipsmesh.homeVaultLine
 import com.nostrvault.ui.screens.settings.fipsmesh.pausedLine
 import com.nostrvault.ui.screens.settings.fipsmesh.sharingLine
