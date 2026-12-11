@@ -107,9 +107,10 @@ final class GlobeRelayLink {
             later(GlobeOwnSockets.retry(url, now: now) ?? Self.feedLook)
         }
         guard let client else { return }
-        // WebSocketClient delivers on the main thread. The feed's own
-        // messages go past here too: only this link's are read.
+        // The feed's own messages go past here too: only this link's are
+        // read. WebSocketClient delivers off main; this link is MainActor.
         client.messageSubject
+            .receive(on: DispatchQueue.main)
             .sink { [weak self] message in
                 guard let self, let event = GlobeArcs.event(in: message, ids: self.ids) else { return }
                 self.onEvent(event)
