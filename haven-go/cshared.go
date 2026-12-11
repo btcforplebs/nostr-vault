@@ -386,6 +386,7 @@ func StartRelayC(importMode bool) {
 		if meshWanted.Load() {
 			cycle.startMeshServer()
 		}
+		cycle.startFdServer() // FIPS Node was up before this start
 
 		protocol := "http"
 		if certPath != "" {
@@ -681,9 +682,7 @@ func StopRelayC() {
 			// Blob reads only, nothing to drain carefully; close outright.
 			c.meshServer.Close()
 		}
-		if c.ownServer != nil {
-			c.ownServer.Close()
-		}
+		c.closeOwnDeviceServers()
 		// Shutdown leaves WebSockets alone; close them so khatru's
 		// connection goroutines end instead of outliving the cycle.
 		if n := c.closeHijacked(); n > 0 {
