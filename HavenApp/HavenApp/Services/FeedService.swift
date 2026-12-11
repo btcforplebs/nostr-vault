@@ -327,6 +327,16 @@ class FeedService: ObservableObject {
     /// since. Kept across load rounds, unlike `relayErrorCounts`, so the plan
     /// stops counting a dead feed relay as reaching anyone.
     var downRelayKeys = Set<String>()
+    /// Follows' relays that answered Following's REQ with a CLOSED refusal
+    /// (kind not allowed, restricted, paid), and when: planned around for
+    /// `FeedChunkWindows.refusalTTL`, and forgotten on an account switch.
+    var refusedRelays: [String: Date] = [:]
+    var refusedRelayKeys: Set<String> {
+        let now = Date()
+        return Set(refusedRelays.filter { now.timeIntervalSince($0.value) < FeedChunkWindows.refusalTTL }.keys)
+    }
+    /// Following's per-relay, per-chunk page cursors and gap rounds.
+    let chunkWindows = FeedChunkWindows()
 
     /// Authors per trusted-author REQ; relays reject very large filters.
     static let trustedAuthorsCap = 500
@@ -504,6 +514,16 @@ class FeedService: ObservableObject {
             .removeDuplicates()
             .dropFirst()
             .debounce(for: .seconds(5), scheduler: DispatchQueue.main)
+            .sink { [weak self] _ in self?.reconcileFeedSubscriptions() }
+            .store(in: &configCancellables)
+
+        // Following's public-relays choice (card or Settings): replan. Hopped
+        // to the next main turn, since `$config` fires before the value lands.
+        ConfigService.shared.$config
+            .map(\.followingPublicRelays)
+            .removeDuplicates()
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.reconcileFeedSubscriptions() }
             .store(in: &configCancellables)
 

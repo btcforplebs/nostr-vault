@@ -7,7 +7,7 @@ extension FeedService {
     /// Parses it once, for the feed and for the copy kept on your relay
     /// (`inject`, external relays only). It was parsed four times (Tom's perf
     /// sweep 11-01 #4).
-    nonisolated func handleFeedRelayMessage(_ msg: String, totalRelays: Int, inject: Bool) {
+    nonisolated func handleFeedRelayMessage(_ msg: String, totalRelays: Int, inject: Bool, relayKey: String = "") {
         guard let frame = RelayFrame.parse(msg) else { return }
         // The WOT globe's live arrivals share this connection: they're its own,
         // and never go in your relay.
@@ -18,6 +18,7 @@ extension FeedService {
             if inject { injectExternalFrame(type: frame.type, json: frame.json) }
             return
         }
+        if !relayKey.isEmpty { trackChunkFrame(type: frame.type, json: frame.json, relayKey: relayKey) }
         handleFeedFrame(type: frame.type, json: frame.json, totalRelays: totalRelays)
         if inject { injectExternalFrame(type: frame.type, json: frame.json) }
     }
@@ -26,7 +27,10 @@ extension FeedService {
     /// flush delivers batched results to the main thread.
     private nonisolated func handleFeedFrame(type: String, json: [Any], totalRelays: Int) {
 
-        if type == "EOSE" {
+        // A relay that CLOSEs the primary REQ has answered all it will: count
+        // it, or the load waits out its 20 s timeout for an EOSE never sent.
+        let closesPrimary = type == "CLOSED" && (json.count >= 2 ? json[1] as? String : nil)?.hasPrefix("feed-") == true
+        if type == "EOSE" || closesPrimary {
             // Only count EOSE from the primary feed subscription (prefix "feed-"),
             // not auxiliary subs (mentions "m-", reactions "rx-", zaps "zaps-")
             // which would inflate the count and end loading prematurely.
@@ -34,7 +38,11 @@ extension FeedService {
             let isPrimaryFeed = subId?.hasPrefix("feed-") == true
             DispatchQueue.main.async { [weak self] in
                 guard let self = self else { return }
-                if isPrimaryFeed {
+                // A CLOSED after this relay's EOSE on the same sub has
+                // already been counted (Tron, #3466).
+                let closedAfterEose = closesPrimary && subId.flatMap { self.subIdToRelayKey[$0] }
+                    .map { self.primaryEoseRelays.contains($0) } == true
+                if isPrimaryFeed && !closedAfterEose {
                     self.eoseCount += 1
                     if !self.hasFeedAnswer { self.hasFeedAnswer = true }
 

@@ -159,6 +159,10 @@ extension FeedView {
                                 .padding(.bottom, 8)
                         }
 
+                        if feedService.feedMode == .following && !showsByPerson {
+                            FollowingPublicRelaysCard()
+                        }
+
                         if showsByPerson {
                             byPersonFeedView(proxy)
                         } else if feedService.feedMode == .media {

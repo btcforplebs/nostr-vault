@@ -92,7 +92,7 @@ extension FeedService {
                     existing.messageSubject
                         .receive(on: processingQueue)
                         .sink { [weak self] msg in
-                            self?.handleFeedRelayMessage(msg, totalRelays: totalRelays, inject: !isLocalRelay)
+                            self?.handleFeedRelayMessage(msg, totalRelays: totalRelays, inject: !isLocalRelay, relayKey: key)
                         }
                         .store(in: &cancellables)
                     // Kept across a tab switch or a warm account switch: its
@@ -143,7 +143,7 @@ extension FeedService {
         c.messageSubject
             .receive(on: processingQueue)
             .sink { [weak self] msg in
-                self?.handleFeedRelayMessage(msg, totalRelays: totalRelays, inject: !isLocalRelay)
+                self?.handleFeedRelayMessage(msg, totalRelays: totalRelays, inject: !isLocalRelay, relayKey: key)
             }
             .store(in: &cancellables)
 
@@ -227,7 +227,7 @@ extension FeedService {
         c.messageSubject
             .receive(on: processingQueue)
             .sink { [weak self] msg in
-                self?.handleFeedRelayMessage(msg, totalRelays: totalRelays, inject: !isLocalRelay)
+                self?.handleFeedRelayMessage(msg, totalRelays: totalRelays, inject: !isLocalRelay, relayKey: key)
             }
             .store(in: &cancellables)
 
@@ -328,6 +328,10 @@ extension FeedService {
         var req: [Any] = ["REQ", subId]
         if isGlobalLikeMode && !isInbox {
             req.append(contentsOf: Self.trustScopedFilters(filter, trust: globalTrustSet()) as [Any])
+        } else if !isInbox && isFollowingLike {
+            // 100 authors per filter, each with its own limit (FeedAuthorChunks).
+            req.append(contentsOf: followingPrimaryFilters(base: filter, label: label, subId: subId,
+                                                           since: since, limit: limitVal) as [Any])
         } else {
             req.append(filter)
             if let distant = distantPostsFilter(filter, label: label) { req.append(distant) }
@@ -459,8 +463,22 @@ extension FeedService {
         filter["until"] = until
         let subId = feedSubId(for: label)
 
-        var req = ["REQ", subId, filter] as [Any]
-        if let distant = distantPostsFilter(filter, label: label) { req.append(distant) }
+        var req = ["REQ", subId] as [Any]
+        if isChunkedFollowingRelay(label) {
+            // Each chunk from this relay's own cursor (FeedChunkWindows).
+            var base = filter
+            base["authors"] = nil
+            base["until"] = nil
+            let chunked = followingPageFilters(base: base, label: label, subId: subId,
+                                               fallbackUntil: until, since: since, limit: limitVal)
+            // Nothing older here: an empty filter answers EOSE at once, so
+            // the page's count still ends.
+            let empty: [String: Any] = ["ids": [String](), "limit": 0]
+            req.append(contentsOf: (chunked.isEmpty ? [empty] : chunked) as [Any])
+        } else {
+            req.append(filter)
+            if let distant = distantPostsFilter(filter, label: label) { req.append(distant) }
+        }
         if let data = try? JSONSerialization.data(withJSONObject: req),
            let str = String(data: data, encoding: .utf8) {
             client.send(text: str)

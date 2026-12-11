@@ -57,7 +57,20 @@ final class FeedSpeedPolicyTests: XCTestCase {
         }
         XCTAssertEqual(FeedSpeedPolicy.feedSubIds(generation: 3, relaySuffix: "damusio"),
                        ["feed-3-damusio", "wot-feed-3-damusio", "m-feed-3-damusio", "rx-feed-3-damusio",
-                        "zaps-in-feed-3-damusio", "zaps-out-feed-3-damusio"])
+                        "zaps-in-feed-3-damusio", "zaps-out-feed-3-damusio",
+                        "gap1-feed-3-damusio", "gap2-feed-3-damusio", "gap3-feed-3-damusio",
+                        "gap4-feed-3-damusio"])
+    }
+
+    /// Following's gap rounds carry the generation too: a round still in
+    /// flight when you switch to Global is dropped and CLOSEd (Tron, #3466).
+    func testGapRoundsAreDroppedAfterASwitch() {
+        for round in 1...FeedChunkWindows.maxGapRounds {
+            let id = "gap\(round)-feed-3-x"
+            XCTAssertEqual(FeedSpeedPolicy.feedSubGeneration(of: id), 3, id)
+            XCTAssertTrue(FeedSpeedPolicy.isStaleFeedSub(id, current: 4), id)
+            XCTAssertTrue(FeedSpeedPolicy.feedSubIds(generation: 3, relaySuffix: "x").contains(id), id)
+        }
     }
 
     /// A warm account switch keeps the sockets too: account A's late frames

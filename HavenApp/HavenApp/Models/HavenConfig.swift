@@ -41,6 +41,10 @@ struct HavenConfig: Codable, Equatable {
     var themeColor: String = "orange"
     var autoLoadNewPosts: Bool = false
     var showReposts: Bool = true
+    /// Following also asks Primal, Snort and btcforplebs for the follows with
+    /// no relay list. The user's choice, off by default (Logen 2026-12-10).
+    /// Nil = not asked yet: Following shows its one-time card.
+    var followingPublicRelays: Bool? = nil
     /// OLED black is the only appearance now — the Appearance toggle that drove
     /// this is gone. Kept as a stored property so existing configs still decode;
     /// the decoder forces it true regardless of what was saved.
@@ -356,7 +360,7 @@ struct HavenConfig: Codable, Equatable {
 
     enum CodingKeys: String, CodingKey {
         case ownerNpub, relayURL, relayPort, dbEngine, blossomPath, logLevel
-        case launchAtLogin, autoStartRelay, hasCompletedSetup, hasSeenWelcome, hasAcceptedToS, setupMode, hasCompletedInitialImport, autoplayVideos, vertexLookups, fanfaresAutoCheck, ownerNcryptsec, ownerNsec, showReplies, repliesBackOnV1, nwcURI, defaultZapAmount, themeColor, autoLoadNewPosts, showReposts, showBitcoinWallet
+        case launchAtLogin, autoStartRelay, hasCompletedSetup, hasSeenWelcome, hasAcceptedToS, setupMode, hasCompletedInitialImport, autoplayVideos, vertexLookups, fanfaresAutoCheck, ownerNcryptsec, ownerNsec, showReplies, repliesBackOnV1, nwcURI, defaultZapAmount, themeColor, autoLoadNewPosts, showReposts, showBitcoinWallet, followingPublicRelays
         case useOLED, textSizeScale, appearanceMode, feedLayoutModes, defaultReactionEmoji, appIcon, zapsOnlyMode, disableTabBarAnimation, showNewPostsPill, threadedLineLimit, globalFeedLanguages, globalShowsEveryone, showTranslateButton, translateTargetLanguage, hideNostrVaultBadge, feedReach, showsOutsideUnderPosts, discoveryBar, uploadQuality
         case signingMode, nip46BunkerURI, nip46SignerPubkey, nip46RelayURL, nip46Secret, nip46ClientSecretKey, nip46ClientPubkey
         case enableRemotePushServer, enablePushNotifications, notificationPrefsPerAccount, notificationSoundName, enableFeedNotifications, notifyOwnAccountTags, showDMTextInNotifications
@@ -411,6 +415,7 @@ struct HavenConfig: Codable, Equatable {
         ownerNcryptsec = try container.decodeIfPresent(String.self, forKey: .ownerNcryptsec) ?? defaults.ownerNcryptsec
         ownerNsec = try container.decodeIfPresent(String.self, forKey: .ownerNsec) ?? defaults.ownerNsec
         showReplies = try container.decodeIfPresent(Bool.self, forKey: .showReplies) ?? defaults.showReplies
+        followingPublicRelays = try container.decodeIfPresent(Bool.self, forKey: .followingPublicRelays)
         nwcURI = try container.decodeIfPresent(String.self, forKey: .nwcURI) ?? defaults.nwcURI
         macRelayURL = try container.decodeIfPresent(String.self, forKey: .macRelayURL) ?? defaults.macRelayURL
         // One Vault a newer app wrote that this one can't read is skipped on its own.

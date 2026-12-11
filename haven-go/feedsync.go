@@ -496,9 +496,10 @@ func syncFeed(ctx context.Context) {
 		}
 		commonFilter := feedCommonFilter(authors, fsince)
 		// The follows the owner's relays don't reach, where they post
-		// (feedsync_outbox.go): at most feedOutboxMaxExtra extra relays.
+		// (feedsync_outbox.go): each on feedOutboxCoverage of their relays, at
+		// most feedOutboxMaxExtra extra relays.
 		plan := func() map[string][]string {
-			return feedOutboxPlan(authors, followWriteRelays(ctx, authors, relays), relays, feedOutboxMaxExtra)
+			return feedOutboxPlan(authors, followWriteRelays(ctx, authors, relays), relays, feedOutboxCoverage, feedOutboxMaxExtra)
 		}
 		complete := feedCatchupPulls(ctx, fallback, commonFilter, plan, rare, fsince,
 			func(ev *nostr.Event) { store.Publish(ctx, *ev) }, streaks)

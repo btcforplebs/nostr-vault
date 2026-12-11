@@ -19,9 +19,31 @@ import Foundation
 /// relay (relay.ditto.pub) is gone, so the feed asks no relay the owner did
 /// not pick or a follow did not list (Logen 2026-11-08). `fallbackRelay`
 /// stays as a parameter for tests of the mechanism.
+///
+/// Following asks more than that (Logen 2026-12-10): each follow on **two** of
+/// their own relays, at most `followingMaxExtraRelays` extra sockets. One was
+/// not enough. A follow counted as reached when any one relay of their list
+/// was a feed relay, though their notes lived elsewhere: 334 of 709 listed
+/// follows of one account were never asked where they post, and a paid relay
+/// they listed held none of their notes. Music and podcasts keep one.
 enum FeedOutboxPlan {
     /// Extra sockets the feed may open on top of the feed relays.
     static let maxExtraRelays = 8
+    /// Following's cap: each follow on two of their relays needs more.
+    static let followingMaxExtraRelays = 20
+    /// How many of a follow's own relays Following asks for them.
+    static let followingCoverage = 2
+
+    /// Where Following looks for the follows with no relay list when the user
+    /// turns it on (`HavenConfig.followingPublicRelays`). The order and the
+    /// names match the setting's label: Primal, Snort, btcforplebs.
+    static let publicFallbackRelays = ["wss://relay.primal.net", "wss://relay.snort.social", "wss://relay.btcforplebs.com"]
+
+    /// Relays that only keep profiles and relay lists: listing one as a
+    /// write relay reaches nobody's notes, so it never counts and is never
+    /// picked.
+    static let indexOnlyRelays = ["wss://purplepag.es", "wss://user.kindpag.es", "wss://profiles.nostrver.se",
+                                  "wss://indexer.coracle.social", "wss://directory.yabu.me"]
 
     /// What a plan is built from. Equal inputs give the same plan, so a
     /// caller can keep the last plan instead of rebuilding it.
@@ -30,42 +52,78 @@ enum FeedOutboxPlan {
         var writeRelays: [String: [String]]
         var feedRelays: [String]
         var unreachableRelays: Set<String>
+        /// Asked for the follows with no relay list (the user's choice, off
+        /// by default). Empty skips them.
+        var fallbackRelays: [String] = []
+        var coverage: Int = 1
+        var maxExtraRelays: Int = FeedOutboxPlan.maxExtraRelays
     }
 
     static func plan(_ inputs: Inputs) -> [String: [String]] {
         plan(follows: inputs.follows,
              writeRelays: inputs.writeRelays,
              feedRelays: inputs.feedRelays,
-             unreachableRelays: Array(inputs.unreachableRelays))
+             unreachableRelays: Array(inputs.unreachableRelays),
+             fallbackRelays: inputs.fallbackRelays,
+             coverage: inputs.coverage,
+             maxExtraRelays: inputs.maxExtraRelays)
+    }
+
+    /// The follows none of whose write relays is usable: no relay list, or
+    /// only private, dead or index-only relays. The feed relays are all that
+    /// reach them unless the user turns on the public relays.
+    static func unlisted(follows: [String], writeRelays: [String: [String]],
+                         unreachableRelays: [String] = []) -> [String] {
+        let down = Set((unreachableRelays + indexOnlyRelays).compactMap(normalizedKey))
+        return follows.filter { author in
+            !(writeRelays[author] ?? []).contains { normalizedKey($0).map { !down.contains($0) } ?? false }
+        }
+    }
+
+    /// One fallback relay, as music and the tests use it.
+    static func plan(follows: [String],
+                     writeRelays: [String: [String]],
+                     feedRelays: [String],
+                     unreachableRelays: [String] = [],
+                     fallbackRelay: String?,
+                     maxExtraRelays: Int = maxExtraRelays) -> [String: [String]] {
+        plan(follows: follows, writeRelays: writeRelays, feedRelays: feedRelays,
+             unreachableRelays: unreachableRelays, fallbackRelays: fallbackRelay.map { [$0] } ?? [],
+             maxExtraRelays: maxExtraRelays)
     }
 
     /// - Parameters:
     ///   - follows: the authors the feed shows.
     ///   - writeRelays: each author's NIP-65 write relays, where known.
     ///   - feedRelays: the relays the feed already asks for everyone.
-    ///   - unreachableRelays: relays failing right now. A follow whose only
-    ///     feed relay is down is not reached by it, and a down relay is never
-    ///     picked.
-    ///   - fallbackRelay: asked for the follows with no usable relay list;
-    ///     nil (the default) skips them.
-    /// - Returns: extra relay URL → the follows to ask it for (sorted). Each
-    ///   follow appears under one relay only: the first pick that reached them.
+    ///   - unreachableRelays: relays failing or refusing right now. A follow
+    ///     whose feed relay is down is not reached by it, and a down relay is
+    ///     never picked. `indexOnlyRelays` are always treated as down.
+    ///   - fallbackRelays: asked for the follows with no usable relay list;
+    ///     empty (the default) skips them. Each takes a slot first.
+    ///   - coverage: how many of a follow's relays must be asked for them. A
+    ///     feed relay on their list counts as one. With 1, a follow any feed
+    ///     relay reaches is skipped.
+    /// - Returns: extra relay URL → the follows to ask it for (sorted). With
+    ///   coverage 1 each follow appears under one relay only.
     static func plan(follows: [String],
                      writeRelays: [String: [String]],
                      feedRelays: [String],
                      unreachableRelays: [String] = [],
-                     fallbackRelay: String? = nil,
+                     fallbackRelays: [String] = [],
+                     coverage: Int = 1,
                      maxExtraRelays: Int = maxExtraRelays) -> [String: [String]] {
-        let down = Set(unreachableRelays.compactMap(normalizedKey))
+        let down = Set((unreachableRelays + indexOnlyRelays).compactMap(normalizedKey))
         let asked = Set(feedRelays.compactMap(normalizedKey)).subtracting(down)
-        // Follows none of whose write relays the feed already asks, with the
-        // relays that would reach them.
+        // Follows still short of `coverage`, with the relays that would reach them.
         var candidates: [String: Set<String>] = [:]   // relay key → follows
         var urlForKey: [String: String] = [:]
         var unlisted = Set<String>()
+        var needFor: [String: Int] = [:]
         // The same few hundred relay URLs recur across the follows; parse each once.
         var keyForRaw: [String: String?] = [:]
         for author in Set(follows) {
+            var seen = Set<String>()
             let usable = (writeRelays[author] ?? []).compactMap { raw -> String? in
                 let parsed: String?
                 if let known = keyForRaw[raw] {
@@ -74,7 +132,7 @@ enum FeedOutboxPlan {
                     parsed = normalizedKey(raw)
                     keyForRaw[raw] = parsed
                 }
-                guard let key = parsed, !down.contains(key) else { return nil }
+                guard let key = parsed, !down.contains(key), seen.insert(key).inserted else { return nil }
                 urlForKey[key] = urlForKey[key] ?? raw.trimmingCharacters(in: .whitespacesAndNewlines)
                 return key
             }
@@ -82,8 +140,10 @@ enum FeedOutboxPlan {
                 unlisted.insert(author)
                 continue
             }
-            if usable.contains(where: asked.contains) { continue }
-            for key in usable { candidates[key, default: []].insert(author) }
+            let need = min(coverage, usable.count) - usable.filter(asked.contains).count
+            guard need > 0 else { continue }
+            needFor[author] = need
+            for key in usable where !asked.contains(key) { candidates[key, default: []].insert(author) }
         }
 
         // Follows become small ints so a round counts each relay's gain over
@@ -93,39 +153,43 @@ enum FeedOutboxPlan {
         // follow's relay list arrives.
         var index: [String: Int] = [:]
         var names: [String] = []
+        var need: [Int] = []
         var members: [String: [Int]] = candidates.mapValues { authors in
             authors.map { author in
                 if let i = index[author] { return i }
                 index[author] = names.count
                 names.append(author)
+                need.append(needFor[author] ?? 0)
                 return names.count - 1
             }
         }
-        var covered = [Bool](repeating: false, count: names.count)
 
         var plan: [String: [String]] = [:]
-        // The fallback first: it takes a slot only when someone needs it.
-        if !unlisted.isEmpty, let fallbackRelay, let key = normalizedKey(fallbackRelay),
-           !asked.contains(key), !down.contains(key), maxExtraRelays > 0 {
-            urlForKey[key] = fallbackRelay
-            var taken = unlisted
-            // Listed follows the fallback relay reaches are taken there too.
-            if let reached = members.removeValue(forKey: key) {
-                for i in reached {
-                    covered[i] = true
-                    taken.insert(names[i])
+        // The fallbacks first: they take a slot only when someone needs them.
+        if !unlisted.isEmpty {
+            for fallback in fallbackRelays where plan.count < maxExtraRelays {
+                guard let key = normalizedKey(fallback), !asked.contains(key), !down.contains(key),
+                      !plan.keys.contains(where: { normalizedKey($0) == key }) else { continue }
+                urlForKey[key] = fallback
+                var taken = unlisted
+                // Listed follows the fallback relay reaches are taken there too.
+                if let reached = members.removeValue(forKey: key) {
+                    for i in reached where need[i] > 0 {
+                        need[i] -= 1
+                        taken.insert(names[i])
+                    }
                 }
+                plan[fallback] = taken.sorted()
             }
-            plan[fallbackRelay] = taken.sorted()
         }
         while plan.count < maxExtraRelays {
-            // Most still-uncovered follows wins; ties go to the smaller key so
+            // Most follows still short wins; ties go to the smaller key so
             // the same inputs always pick the same relays.
             var best: (key: String, gain: Int)?
             var spent: [String] = []
             for (key, authors) in members {
                 var gain = 0
-                for i in authors where !covered[i] { gain += 1 }
+                for i in authors where need[i] > 0 { gain += 1 }
                 guard gain > 0 else {
                     spent.append(key)   // can only shrink, so never again
                     continue
@@ -137,12 +201,12 @@ enum FeedOutboxPlan {
             for key in spent { members.removeValue(forKey: key) }
             guard let pick = best, let url = urlForKey[pick.key] else { break }
             let authors = members.removeValue(forKey: pick.key) ?? []
-            var newlyCovered: [String] = []
-            for i in authors where !covered[i] {
-                covered[i] = true
-                newlyCovered.append(names[i])
+            var reached: [String] = []
+            for i in authors where need[i] > 0 {
+                need[i] -= 1
+                reached.append(names[i])
             }
-            plan[url] = newlyCovered.sorted()
+            plan[url] = reached.sorted()
         }
         return plan
     }

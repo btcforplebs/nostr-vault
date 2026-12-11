@@ -69,7 +69,11 @@ extension FeedService {
             follows: followedPubkeys,
             writeRelays: NostrService.shared.outboxRelays,
             feedRelays: externalRelayURLs.map(\.absoluteString),
-            unreachableRelays: downRelayKeys
+            unreachableRelays: unservingRelayKeys,
+            fallbackRelays: ConfigService.shared.config.followingPublicRelays == true
+                ? FeedOutboxPlan.publicFallbackRelays : [],
+            coverage: FeedOutboxPlan.followingCoverage,
+            maxExtraRelays: FeedOutboxPlan.followingMaxExtraRelays
         )
         // Every reconcile lands here (each load round, older page and relay
         // drop), mostly with nothing changed, and the plan is built on the
@@ -78,6 +82,14 @@ extension FeedService {
         outboxPlanInputs = inputs
         requestRelayLists(for: Set(followedPubkeys))
         outboxPlan = FeedOutboxPlan.plan(inputs)
+    }
+
+    /// Relays the plan must not count on: down (three failed connects),
+    /// refusing Following's REQ, or known dead (`HavenConfig.deadRelayHosts`).
+    /// nos.lol was picked for 86 follows of one account while dead.
+    var unservingRelayKeys: Set<String> {
+        downRelayKeys.union(refusedRelayKeys)
+            .union(HavenConfig.deadRelayHosts.map { "wss://\($0)" })
     }
 
     /// Every relay the feed subscribes to: the local relay, its inbox and feed
