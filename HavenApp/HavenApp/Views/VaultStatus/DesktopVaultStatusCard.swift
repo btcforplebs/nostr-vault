@@ -26,9 +26,8 @@ struct DesktopVaultStatusCard: View {
             }
             .task(id: desktop.npub) {
                 // On screen: read now, then every minute.
-                store.show(peer: desktop.npub)
                 while !Task.isCancelled {
-                    await store.refresh()
+                    await store.refresh(desktop.npub)
                     try? await Task.sleep(for: .seconds(DesktopVaultStatusStore.every))
                 }
             }
@@ -38,10 +37,11 @@ struct DesktopVaultStatusCard: View {
     private func content(_ desktop: MeshDevice, now: Date) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             if peer == nil {
-                header
+                header(checking: store.reading(desktop.npub).checking)
             }
-            line(peer == nil ? desktop.displayName + " · " + age(now: now) : age(now: now))
-            if let status = store.status {
+            let reading = store.reading(desktop.npub)
+            line(peer == nil ? desktop.displayName + " · " + age(reading, now: now) : age(reading, now: now))
+            if let status = reading.status {
                 Text(VaultStatusText.headline(status))
                     .font(.appSystem(size: 13, weight: .semibold))
                     .padding(.top, 2)
@@ -76,7 +76,7 @@ struct DesktopVaultStatusCard: View {
         .accessibilityElement(children: .combine)
     }
 
-    private var header: some View {
+    private func header(checking: Bool) -> some View {
         HStack(spacing: 8) {
             Image(systemName: "desktopcomputer")
                 .font(.appSystem(size: 13, weight: .semibold))
@@ -84,20 +84,20 @@ struct DesktopVaultStatusCard: View {
             Text("Your desktop Vault")
                 .font(.appSystem(size: 14, weight: .bold))
             Spacer(minLength: 0)
-            if store.checking { ProgressView().controlSize(.small) }
+            if checking { ProgressView().controlSize(.small) }
         }
     }
 
     /// "Updated 3 min ago", or why there is nothing newer.
-    private func age(now: Date) -> String {
-        let reach: String? = switch store.lastError {
+    private func age(_ reading: DesktopVaultStatusStore.Reading, now: Date) -> String {
+        let reach: String? = switch reading.lastError {
         case nil: nil
         case "not_paired": "not caught up with yet"
         case "not_found": "update it to see this"
         default: "out of reach"
         }
-        guard store.fetchedAt > 0 else { return reach.map { $0.prefix(1).uppercased() + $0.dropFirst() } ?? "Checking…" }
-        let updated = DesktopVaultPick.updated(store.fetchedAt, now: now)
+        guard reading.fetchedAt > 0 else { return reach.map { $0.prefix(1).uppercased() + $0.dropFirst() } ?? "Checking…" }
+        let updated = DesktopVaultPick.updated(reading.fetchedAt, now: now)
         return reach.map { "\(updated), \($0) now" } ?? updated
     }
 

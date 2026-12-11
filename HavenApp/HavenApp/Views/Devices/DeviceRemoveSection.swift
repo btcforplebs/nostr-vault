@@ -7,6 +7,9 @@ import SwiftUI
 struct DeviceRemoveSection: View {
     let entry: DevicesPageLogic.Entry
     let onRemoved: () -> Void
+    /// The unlist stopped part way: some lists already went out without the
+    /// Vault, so the page re-reads them (its switches would show it listed).
+    var onListsChanged: () -> Void = {}
     @EnvironmentObject var configService: ConfigService
     @State private var askRemove = false
     @State private var askLists = false
@@ -79,7 +82,8 @@ struct DeviceRemoveSection: View {
             case .published, .unchanged:
                 dropVault(vault, unlisted: true)
             default:
-                failLine = (outcome.message ?? DesktopVaultListEdit.notLoadedMessage) + " Nothing was removed."
+                failLine = (outcome.message ?? DesktopVaultListEdit.notLoadedMessage) + " This device wasn't removed."
+                if case .partlyPublished = outcome { onListsChanged() }
             }
         }
     }

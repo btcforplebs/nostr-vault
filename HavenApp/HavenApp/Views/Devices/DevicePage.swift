@@ -12,6 +12,9 @@ struct DevicePage: View {
     @EnvironmentObject var configService: ConfigService
     @Environment(\.dismiss) private var dismiss
     @State private var name = ""
+    /// What the name field was filled with: closing the page renames only
+    /// when the field changed (Tron should-fix 2 on #3546).
+    @State private var filledName = ""
     /// The newest published lists, read when the page opens. A list missing
     /// here didn't load: its switches stay off limits.
     @State private var lists: [DesktopVaultList: [[String]]] = [:]
@@ -34,7 +37,10 @@ struct DevicePage: View {
 
     var body: some View {
         page
-            .onAppear { name = entry?.device?.name ?? entry?.vault?.name ?? "" }
+            .onAppear {
+                name = entry?.name ?? ""
+                filledName = name
+            }
             .onDisappear { rename() }
             .task(id: entry?.vault?.id) { await loadLists() }
     }
@@ -80,7 +86,8 @@ struct DevicePage: View {
                 DesktopVaultListedSection(vault: vault, lists: $lists, loading: loading)
             }
             #endif
-            DeviceRemoveSection(entry: entry, onRemoved: { dismiss() })
+            DeviceRemoveSection(entry: entry, onRemoved: { dismiss() },
+                                onListsChanged: { Task { await loadLists() } })
             if let npub = entry.meshNpub {
                 DeviceIDSection(npub: npub, title: "This device's ID")
             }
@@ -106,9 +113,12 @@ struct DevicePage: View {
     #endif
 
     /// Blank goes back to the kind; a computer's Vault takes the name too.
+    /// Nothing happens unless the field was changed.
     private func rename() {
         guard let entry else { return }
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed != filledName.trimmingCharacters(in: .whitespacesAndNewlines) else { return }
+        filledName = trimmed
         if let device = entry.device, trimmed != device.name {
             #if os(iOS)
             FipsMeshDevices.rename(device, to: trimmed, config: configService)
