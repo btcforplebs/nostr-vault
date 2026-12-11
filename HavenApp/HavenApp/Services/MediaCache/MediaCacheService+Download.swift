@@ -70,7 +70,11 @@ extension MediaCacheService {
                     guard let self = self else { return }
                     let semaphore = DispatchSemaphore(value: 0)
                     var result: Data?
-                    let task = URLSession.shared.downloadTask(with: url) { [weak self] tempURL, response, _ in
+                    // Gives up when the server sends nothing for 20 s, not the system's 60:
+                    // a silent host held its spinner and a download slot that long.
+                    var request = URLRequest(url: url)
+                    request.timeoutInterval = MediaLoadRetry.downloadTimeout
+                    let task = URLSession.shared.downloadTask(with: request) { [weak self] tempURL, response, _ in
                         defer { semaphore.signal() }
                         guard let self = self, let tempURL = tempURL,
                               let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode == 200 else {
