@@ -20,6 +20,25 @@ extension FeedService {
         }
     }
 
+    /// `addNote` for a batch: one insert and one re-filter. A thread page
+    /// added its stored replies one at a time, and each re-filtered the whole
+    /// feed and published it, a burst of 20 publishes under the page's slide
+    /// (RESEARCH NV_THREADED_TAP_ANIMATION 2026-12-11).
+    func addNotes(_ batch: [FeedNote]) {
+        var have = Set(notes.map(\.id))
+        let fresh = batch.filter { have.insert($0.id).inserted }
+        guard !fresh.isEmpty else { return }
+        var updated = notes
+        updated.insert(contentsOf: fresh.reversed(), at: 0)
+        if updated.count > Self.maxNotes {
+            updated.removeLast(updated.count - Self.maxNotes)
+        }
+        notes = updated
+        seenIds.formUnion(fresh.map(\.id))
+        trimSeenIdsIfNeeded()
+        recomputeFilteredNotes()
+    }
+
     func removeNote(id: String) {
         notes.removeAll { $0.id == id }
         pendingNotes.removeAll { $0.id == id }

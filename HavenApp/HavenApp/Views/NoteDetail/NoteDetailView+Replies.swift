@@ -211,8 +211,8 @@ extension NoteDetailView {
                         }
                     } else {
                         // Already revealed — late arrivals added directly
-                        if feedService.findNote(id: id) == nil {
-                            feedService.addNote(reply)
+                        if !feedService.hasNoteOrPending(id: id) {
+                            feedService.addNoteSoon(reply)
                         }
                     }
 
@@ -267,12 +267,8 @@ extension NoteDetailView {
 
     private func flushPendingReplies() {
         LoadTiming.threadReplies(threadRootId, replies: pendingReplies.count, via: "flush")
-        // Add all buffered replies to feedService at once
-        for reply in pendingReplies {
-            if feedService.findNote(id: reply.id) == nil {
-                feedService.addNote(reply)
-            }
-        }
+        // Add all buffered replies to feedService at once: one publish
+        feedService.addNotes(pendingReplies.filter { feedService.findNote(id: $0.id) == nil })
         pendingReplies.removeAll()
 
         withAnimation(Motion.fade) {
@@ -322,8 +318,8 @@ extension NoteDetailView {
                         )
 
                         if !FeedNote.isNoiseOrSpam(content: content, tags: tags),
-                           self.feedService.findNote(id: id) == nil {
-                            self.feedService.addNote(reply)
+                           !self.feedService.hasNoteOrPending(id: id) {
+                            self.feedService.addNoteSoon(reply)
                         }
 
                         if self.nostrService.profiles[pubkey] == nil {
