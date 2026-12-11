@@ -32,13 +32,38 @@ sealed interface FipsNodeState {
 object FipsNodeProbeLogic {
     const val PERMISSION = "org.fips.permission.USE_NODE"
 
+    /** Upstream's applicationId (fips-android app/build.gradle.kts). Only this package is asked. */
+    const val NODE_PACKAGE = "org.fips.node"
+
     /**
-     * The FIPS service is believed only if it is guarded by USE_NODE and its own package is the one that defines
-     * USE_NODE, so another app that merely declares the `org.fips.NODE` action can't pose as the node and get this
-     * device's binding signed for its key. Android's equivalent of Apple's "the fd address must be on a utun" (#3501).
+     * SHA-256 of the signing certificates the FIPS app may carry. Empty until upstream ships a signed release:
+     * then [certAccepted] passes on the other checks alone. Add upstream's release cert here as soon as it exists.
      */
-    fun trustedService(servicePackage: String?, servicePermission: String?, permissionOwner: String?): Boolean =
-        servicePackage != null && servicePermission == PERMISSION && permissionOwner == servicePackage
+    val NODE_CERT_SHA256: List<String> = emptyList()
+
+    /**
+     * The FIPS service is believed only if it lives in [NODE_PACKAGE], is guarded by USE_NODE, that package is the
+     * one that defines USE_NODE, and USE_NODE is a dangerous (user-granted) permission. A squatter that defines
+     * USE_NODE first with protection normal, in its own package, fails every one of the last three; one that takes
+     * the package name too still makes the user grant it, and is stopped outright once [NODE_CERT_SHA256] is set.
+     * `addr == fd(npub)` in [state] is self-consistency, not trust. Android's twin of Apple's utun check (#3501).
+     */
+    fun trustedService(servicePackage: String?, servicePermission: String?, permissionOwner: String?, protectionBase: Int?): Boolean =
+        servicePackage == NODE_PACKAGE && servicePermission == PERMISSION && permissionOwner == servicePackage &&
+            protectionBase == PROTECTION_DANGEROUS
+
+    /** True when no cert is pinned yet, or [signedWith] holds for one pinned cert (`pm.hasSigningCertificate`). */
+    fun certAccepted(pins: List<String>, signedWith: (ByteArray) -> Boolean): Boolean =
+        pins.isEmpty() || pins.any { pin -> hexBytes(pin)?.let(signedWith) == true }
+
+    /** android.content.pm.PermissionInfo.PROTECTION_DANGEROUS, here so the JVM tests need no framework. */
+    const val PROTECTION_DANGEROUS = 1
+
+    private fun hexBytes(hex: String): ByteArray? {
+        val h = hex.replace(":", "").lowercase()
+        if (h.isEmpty() || h.length % 2 != 0) return null
+        return runCatching { ByteArray(h.length / 2) { h.substring(it * 2, it * 2 + 2).toInt(16).toByte() } }.getOrNull()
+    }
 
     /**
      * Reads the attach grant and a `status` reply. [npubHex] is the grant npub decoded to hex (the caller decodes).

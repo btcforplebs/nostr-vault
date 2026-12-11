@@ -53,13 +53,28 @@ class FipsNodeProbeLogicTest {
         assertFalse(FipsNodeProbeLogic.sameAddress("1::2::3", "1::2::3"))
     }
 
-    @Test fun onlyTheAppThatGuardsTheServiceWithUseNodeIsTrusted() {
+    @Test fun onlyTheFipsPackageGuardingTheServiceWithADangerousUseNodeIsTrusted() {
         val p = FipsNodeProbeLogic.PERMISSION
-        assertTrue(FipsNodeProbeLogic.trustedService("org.fips.node", p, "org.fips.node"))
-        assertFalse(FipsNodeProbeLogic.trustedService("evil.app", p, "org.fips.node"))
-        assertFalse(FipsNodeProbeLogic.trustedService("org.fips.node", null, "org.fips.node"))
-        assertFalse(FipsNodeProbeLogic.trustedService("org.fips.node", p, null))
-        assertFalse(FipsNodeProbeLogic.trustedService(null, p, null))
+        val node = "org.fips.node"
+        val dangerous = FipsNodeProbeLogic.PROTECTION_DANGEROUS
+        assertTrue(FipsNodeProbeLogic.trustedService(node, p, node, dangerous))
+        assertFalse(FipsNodeProbeLogic.trustedService("evil.app", p, node, dangerous))
+        assertFalse(FipsNodeProbeLogic.trustedService(node, null, node, dangerous))
+        assertFalse(FipsNodeProbeLogic.trustedService(node, p, null, dangerous))
+        assertFalse(FipsNodeProbeLogic.trustedService(null, p, null, dangerous))
+        // Tron M2: a squatter that defines USE_NODE first in its own package and guards its own service with it.
+        assertFalse(FipsNodeProbeLogic.trustedService("evil.app", p, "evil.app", dangerous))
+        // ...or defines it with protection normal (0) so nobody is prompted.
+        assertFalse(FipsNodeProbeLogic.trustedService(node, p, node, 0))
+        assertFalse(FipsNodeProbeLogic.trustedService(node, p, node, null))
+    }
+
+    @Test fun aPinnedCertMustMatch() {
+        val pin = "ab".repeat(32)
+        assertTrue(FipsNodeProbeLogic.certAccepted(emptyList()) { false })
+        assertTrue(FipsNodeProbeLogic.certAccepted(listOf(pin)) { it.size == 32 && it.all { b -> b == 0xab.toByte() } })
+        assertFalse(FipsNodeProbeLogic.certAccepted(listOf(pin)) { false })
+        assertFalse(FipsNodeProbeLogic.certAccepted(listOf("zz")) { true })
     }
 
     @Test fun statusLineSaysNothingWhenAbsent() {
