@@ -118,7 +118,7 @@ const memStore = () => { let v; return { get: async () => v, put: async x => { v
 test("connect, reload, change the default zap, disconnect: the record is the only place it lives", async () => {
   const s = memStore()
   await loadWallet("a".repeat(64), s)
-  assert.deepEqual(walletState(), { status: "none", defaultSats: DEFAULT_ZAP_SATS, cashu: false, payer: null })
+  assert.deepEqual(walletState(), { status: "none", defaultSats: DEFAULT_ZAP_SATS })
   await connectWallet(uri())
   assert.equal(walletState().status, "ready")
   assert.deepEqual(walletState().conn, conn)
@@ -131,7 +131,7 @@ test("connect, reload, change the default zap, disconnect: the record is the onl
   await assert.rejects(setDefaultZap("10000001"))
   await disconnectWallet()
   assert.deepEqual(s.peek(), { defaultSats: 21 })
-  assert.deepEqual(walletState(), { status: "none", defaultSats: 21, cashu: false, payer: null })
+  assert.deepEqual(walletState(), { status: "none", defaultSats: 21 })
 })
 
 test("a bad link isn't saved", async () => {

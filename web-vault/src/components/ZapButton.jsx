@@ -15,21 +15,21 @@ const BOLT = "M13 2 4.5 13.5H11L10 22l8.5-11.5H12z"
 const HOLD_MS = 500
 
 /** A zap's pill (ZapNotificationBanner ZapPill): "Zapping Name" with the sats while it goes, "Zapped Name" for 3 s once
- *  paid, "Zap failed" for 5 s. `name` is the profile's name, else the first 8 of the pubkey (ZapService). */
-export function zapFeedback(status, name, sats, detail = "") {
+ *  paid, "Zap failed" for 5 s, and "Sent to Name, may still pay" when the wallet didn't answer in time. `name` is the
+ *  profile's name, else the first 8 of the pubkey (ZapService). */
+export function zapFeedback(status, name, sats) {
   const amount = `${Number(sats).toLocaleString("en-US")} sats`
   const label = status === "sending" ? `Zapping ${name}` : status === "sent" ? `Zapped ${name}` : status === "pending" ? `Sent to ${name}, may still pay` : "Zap failed"
-  const more = detail ? ` ${detail}` : ""
   return {
-    message: `${label} · ${amount}${more}`, label: `${label}, ${amount}${more}`, icon: status === "failed" ? "warn" : "bolt",
+    message: `${label} · ${amount}`, label: `${label}, ${amount}`, icon: status === "failed" ? "warn" : "bolt",
     tone: status === "sending" || status === "pending" ? "accent" : status === "sent" ? "success" : "error",
-    seconds: status === "sending" ? 0 : status === "sent" ? 3 : detail ? 8 : 5,
+    seconds: status === "sending" ? 0 : status === "sent" ? 3 : 5,
   }
 }
 
-/** A zap that went out and may still be paid (the built-in wallet's pending, an NWC wallet that didn't answer in
- *  time): never "failed", which invites a second zap of the same amount. */
-export const zapMayStillPay = e => !!e?.mayStillSettle || e instanceof WalletTimeout
+/** A zap the wallet didn't answer in time may still be paid: never "failed", which invites a second zap of the same
+ *  amount (Tron S1 on #3550, kept when the built-in wallet went). */
+export const zapMayStillPay = e => e instanceof WalletTimeout
 let zapsShown = 0
 
 /** zap(), with its pill from "Zapping" to "Zapped" or "Zap failed". Each zap keeps its own pill, as two zaps in a row
@@ -43,9 +43,7 @@ export async function zapWithFeedback(ctx, { recipient, note, sats, name, commen
     await pay(ctx, { recipient, note, sats, ...(comment ? { comment } : {}), ...(address ? { address } : {}), ...(item ? { item } : {}) })
     showToast({ key, ...zapFeedback("sent", who, sats) })
   } catch (e) {
-    // The built-in wallet's refusals carry a code and say what happened in the iPhone's words (net/cashu/payer.js).
-    if (zapMayStillPay(e)) showToast({ key, ...zapFeedback("pending", who, sats) })
-    else showToast({ key, ...zapFeedback("failed", who, sats, e?.code ? String(e.message ?? "") : "") })
+    showToast({ key, ...zapFeedback(zapMayStillPay(e) ? "pending" : "failed", who, sats) })
     throw e
   }
 }

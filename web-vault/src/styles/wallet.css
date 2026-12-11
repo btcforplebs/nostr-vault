@@ -80,27 +80,23 @@ button.danger { color: var(--danger); }
 .wallet-sent { color: #30d158; margin: 8px 0 0; }
 textarea.wallet-uri { width: 100%; resize: vertical; font: 13px var(--mono); }
 .note-actions .note-action.zap-button.no-lightning { opacity: .35; }
-/* The built-in wallet (WalletCashu.jsx, W3). */
-.cashu-icon { color: #30d158; font-size: 12px; }
-.cashu-setup { min-height: 44px; font-weight: 600; background: rgb(48 209 88 / .18); border-color: transparent; }
-.cashu-setup-top { display: flex; align-items: center; gap: 10px; }
-.cashu-setup-top h3 { flex: 1; }
-.cashu-looking { display: flex; align-items: center; gap: 8px; }
-.cashu-choices, .cashu-mints { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
-.cashu-choice { display: flex; align-items: flex-start; gap: 12px; padding: 12px; border: 1px solid var(--hair); border-radius: 10px; cursor: pointer; min-height: 44px; }
-.cashu-choice.on { border-color: #30d158; background: rgb(48 209 88 / .08); }
-.cashu-choice input { margin-top: 3px; width: 18px; height: 18px; accent-color: #30d158; flex: none; }
-.cashu-choice input:focus-visible { outline: 2px solid var(--strong); outline-offset: 2px; }
-.cashu-choice-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
-.cashu-choice-main .mono { overflow-wrap: anywhere; }
-.cashu-choice-name { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-weight: 600; }
-.cashu-badge { font: 600 11px var(--font-round); color: #30d158; background: rgb(48 209 88 / .15); border-radius: 6px; padding: 2px 6px; }
-.cashu-trust { color: var(--text-2); }
-.cashu-paste { display: flex; gap: 8px; }
-.cashu-paste input { flex: 1; min-width: 0; }
-.cashu-paste button { min-height: 40px; min-width: 72px; }
-.cashu-mints li { display: flex; justify-content: space-between; gap: 10px; }
-.cashu-done { color: #30d158; font-weight: 600; }
-.wallet-pays-from { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
-.wallet-pays-from legend { padding: 0; margin-bottom: 4px; }
-.wallet-pays-from input { width: 18px; height: 18px; accent-color: var(--accent); }
+/* Adding a wallet (WalletConnect.jsx): Minibits first, Recommended, then Other wallet. */
+.wallet-connect { gap: 16px; }
+.wallet-connect .wallet-empty { padding: 8px 0 0; }
+.wallet-connect h4 { margin: 0; font: 600 15px var(--font-round); }
+.minibits { display: flex; flex-direction: column; gap: 10px; padding: 14px; border: 1px solid var(--accent-line); border-radius: 12px; background: var(--accent-pale); }
+.minibits-top { display: flex; align-items: center; gap: 8px; }
+.minibits-icon { color: #ff9f0a; font-size: 16px; }
+.wallet-badge { margin-left: auto; font: 600 11px var(--font-round); color: var(--accent-text); background: var(--accent-pale); border: 1px solid var(--accent-line); border-radius: 6px; padding: 3px 8px; }
+.minibits-steps { list-style: none; counter-reset: step; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 14px; }
+.minibits-steps > li { counter-increment: step; display: flex; flex-direction: column; gap: 8px; padding-left: 30px; position: relative; }
+.minibits-steps > li::before { content: counter(step); position: absolute; left: 0; top: 0; width: 22px; height: 22px; border-radius: 50%;
+  display: grid; place-items: center; font: 700 12px var(--font-round); color: var(--text); background: var(--s3); }
+.minibits-step { font-weight: 600; line-height: 22px; }
+.minibits-stores { display: flex; flex-wrap: wrap; gap: 8px; }
+.minibits-stores .button { min-height: 40px; padding: 0 14px; }
+.wallet-other { display: flex; flex-direction: column; gap: 8px; padding-top: 14px; border-top: 1px solid var(--hair); }
+.wallet-other button { align-self: flex-start; }
+.wallet-form-top { display: flex; align-items: center; gap: 10px; }
+.wallet-form-top h3 { flex: 1; }
+@media (min-width: 700px) { .minibits-steps .primary { align-self: flex-start; padding: 0 28px; } }

@@ -29,7 +29,6 @@ import { openChatFeed } from "./live-chat-feed.js"
 import { chatRows, chatTemplate, rowOffers, splitMedia } from "./live-chat.js"
 import { Spinner } from "../components/Loading.jsx"
 import { ReactionBar } from "../components/ReactionOverlay.jsx"
-import { canPay } from "../net/wallet.js"
 
 if (import.meta.env) import("./live.css")
 
@@ -212,7 +211,7 @@ function Composer({ ctx, stream: s, onSent, reactions }) {
           {reacting && <span class="live-menu up live-react-menu"><ReactionBar onPick={e => reactions.send(e).catch(err => setNote(String(err?.message ?? err)))} label="React to this stream" /></span>}
         </span>
       )}
-      {canPay(wallet) && (
+      {wallet.status === "ready" && (
         <span class="live-zap">
           <button type="button" class="live-zap-btn" aria-label="Zap this stream" aria-haspopup="menu" aria-expanded={zapping} disabled={!!busy} onClick={() => setZapping(z => !z)}>⚡</button>
           {zapping && <span class="live-menu up" role="menu">{PRESET_SATS.slice(0, 5).map(n => <button key={n} role="menuitem" onClick={() => sendZap(n)}>⚡ {formatSats(n)}</button>)}</span>}

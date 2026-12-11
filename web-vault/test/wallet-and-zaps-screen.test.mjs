@@ -26,7 +26,7 @@ test("a new user starts at 21 sats, kept with the first link; an old record with
   assert.equal(OLD_DEFAULT_ZAP_SATS, 1)
   const fresh = memStore(undefined)
   await loadWallet("a".repeat(64), fresh)
-  assert.deepEqual(walletState(), { status: "none", defaultSats: 21, cashu: false, payer: null })
+  assert.deepEqual(walletState(), { status: "none", defaultSats: 21 })
   await connectWallet(uri)
   assert.equal(fresh.peek().defaultSats, 21, "written with the link, so a reload reads 21 too")
   await loadWallet("a".repeat(64), fresh)
@@ -52,7 +52,7 @@ test("Connect tests the link first: a wallet that answers (even with an error) p
   await assert.rejects(testWalletUri(uri, async () => { throw new WalletTimeout("Your wallet didn't answer in time.") }),
     e => /^Couldn't reach that wallet: Your wallet didn't answer in time\./.test(e.message) && !e.message.includes(secret))
   await assert.rejects(testWalletUri("nostr+walletconnect://nope", async () => assert.fail("not asked")), /missing the wallet's key/)
-  const s = src("screens/WalletScreen.jsx")
+  const s = src("screens/WalletConnect.jsx")
   assert.match(s, /try \{ await testWalletUri\(uri\); await connectWallet\(uri\); setUri\(""\) \}/)
 })
 
@@ -63,12 +63,27 @@ test("the Zaps card comes last: the switch, 21 / 100 / 500 / 1K and a custom amo
   assert.ok(s.indexOf("<WalletBackup ") < s.indexOf("<ZapsCard "), "after the wallet's own cards")
   assert.match(s, /\{none && <p class="small">Connect a wallet to zap\.<\/p>\}/)
   assert.match(s, /aria-pressed=\{current === n\}/)
-  assert.match(s, /<span class="muted">No wallet yet<\/span>/)
-  assert.match(s, /wallet\.payer === "cashu" \? "Built-in wallet" : yours/, "Pays from names the payer (W1)")
-  assert.match(s, /if \(canPay\(wallet\)\) autoOnZapButtons\(\)/, "the first wallet turns zap buttons on")
-  // The built-in wallet (W3) comes first, in its own file, never inside the NWC or Zaps cards.
-  assert.ok(s.indexOf("<BuiltInWallet />") < s.indexOf("<Connect />") && s.indexOf("<BuiltInWallet />") > 0, "built-in wallet first")
-  assert.match(s, /import \{ BuiltInWallet \} from "\.\/WalletCashu\.jsx"/)
+  assert.match(s, /none \? "No wallet yet" : `Your wallet \(\$\{host\}\)`/)
+  assert.match(s, /if \(wallet\.status === "ready"\) autoOnZapButtons\(\)/, "the first wallet turns zap buttons on")
+  assert.doesNotMatch(s, /from "[^"]*cashu/i, "no Cashu on the web")
+})
+
+// Logen 2026-12-11 (Tod 9d21b53c, aaf5e5c6): NWC only, Minibits first and recommended, other wallets below.
+test("adding a wallet: Minibits first, Recommended, Get Minibits from three stores, Connect Minibits; Other wallet below", async () => {
+  const { MINIBITS_STORES } = await vite.ssrLoadModule("/src/screens/WalletConnect.jsx")
+  assert.deepEqual(MINIBITS_STORES.map(s => [s.label, s.href]), [
+    ["App Store", "https://apps.apple.com/us/app/minibits/id6744454479"],
+    ["Google Play", "https://play.google.com/store/apps/details?id=com.minibits_wallet"],
+    ["Zapstore", "https://zapstore.dev/apps/com.minibits_wallet"],
+  ])
+  const s = src("screens/WalletConnect.jsx")
+  assert.ok(s.indexOf("<Minibits ") > 0 && s.indexOf("<Minibits ") < s.indexOf("Other wallet</h4>"), "Minibits comes before other wallets")
+  assert.match(s, /<span class="wallet-badge">Recommended<\/span>/)
+  assert.match(s, />Get Minibits</)
+  assert.match(s, /onClick=\{onConnect\}>Connect Minibits<\/button>/)
+  assert.match(s, /target="_blank" rel="noopener noreferrer"/, "store links open in a new tab without an opener")
+  assert.match(src("screens/WalletScreen.jsx"), /: <Connect \/>\}/)
+  assert.doesNotMatch(s + src("screens/WalletScreen.jsx"), /[Bb]uilt-in|[Cc]ashu|mint/, "no built-in wallet anywhere on the page")
 })
 
 test("Settings keeps one row, Wallet & Zaps, opening the same page as the Profile bolt", () => {
