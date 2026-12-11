@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -17,8 +16,8 @@ import (
 // ─── Refused-relay cache ────────────────────────────────────────────────────
 //
 // relay.damus.io bans, and lists in public, IPs that send it too many
-// requests in 24 h. Once a relay has refused us (HTTP 403/429/503 on the
-// websocket upgrade, or a rate-limited/banned reason), every further
+// requests in 24 h. Once a relay has refused us (HTTP 403/503 on the
+// websocket upgrade, or a "banned" reason), every further
 // dial only deepens the ban, so the relay is skipped for relayBanTTL by the
 // pool (EnsureRelay) and by the negentropy loops, which dial on their own.
 //
@@ -63,7 +62,7 @@ func isRelayRefusal(err error) bool {
 	var hs *nostr.HandshakeStatusError
 	if errors.As(err, &hs) {
 		switch hs.StatusCode {
-		case http.StatusForbidden, http.StatusTooManyRequests, http.StatusServiceUnavailable:
+		case http.StatusForbidden, http.StatusServiceUnavailable:
 			return true
 		}
 		return false
@@ -71,39 +70,39 @@ func isRelayRefusal(err error) bool {
 	msg := strings.ToLower(err.Error())
 	// Not every "blocked:": damus answers a too-broad negentropy filter with
 	// "blocked: too many query results", which is about that filter, not us.
-	for _, s := range []string{"rate-limited", "banned", "too many requests"} {
-		if strings.Contains(msg, s) {
-			return true
-		}
-	}
-	return false
+	// A 429 or "rate-limited:" is not a refusal: it is "slow down", held on
+	// the status book's rate ladder (15 min doubling), not banned for 24 h.
+	return strings.Contains(msg, "banned")
 }
 
-// poolDialGate is the pool's WithDialGate option for the refused-relay cache
-// and the unreachable-relay holds (relay_unreachable.go).
+// noteRelayAnswer sorts an error a relay sent us outside a pool dial (a
+// negentropy NEG-ERR or CLOSED, a REQ's CLOSED): a rate-limit answer goes on
+// the status book's rate ladder, a refusal is banned for 24 h, anything else
+// is ignored.
+func noteRelayAnswer(url string, err error) {
+	if isRateLimitAnswer(err) {
+		relayStatuses.noteRateLimit(url, err)
+		return
+	}
+	noteRelayRefusal(url, err)
+}
+
+// poolDialGate is the WithDialGate option for the pools outside the relay
+// cycle (main, WoT, external): the same status book as the engine pool
+// (refused, rate-limited, unreachable), without its cap.
 func poolDialGate() nostr.PoolOption {
-	return nostr.WithDialGate(func(url string) error {
-		if relayBanned(url) {
-			return fmt.Errorf("%s refused us, skipped for 24 h", url)
-		}
-		return unreachableGateErr(url)
-	}, noteDialFailure)
+	return nostr.WithDialGate(relayStatuses.blocked, noteDialFailure)
 }
 
 // poolDialSucceeded clears an unreachable hold once a pool dial gets through.
 func poolDialSucceeded() nostr.PoolOption {
-	return nostr.WithDialSucceeded(relayUnreachable.reached)
+	return nostr.WithDialSucceeded(relayStatuses.dialOK)
 }
 
-// noteDialFailure sorts a failed pool dial: a refusal is banned, anything
-// else (no route, DNS, timeout) holds the relay on the unreachable ladder.
-func noteDialFailure(url string, err error) {
-	if isRelayRefusal(err) {
-		noteRelayRefusal(url, err)
-		return
-	}
-	relayUnreachable.failed(url)
-}
+// noteDialFailure sorts a failed pool dial: a 429 goes on the rate ladder, a
+// refusal is banned, anything else (no route, DNS, timeout) holds the relay
+// on the unreachable ladder.
+func noteDialFailure(url string, err error) { relayStatuses.dialFailed(url, err) }
 
 // ─── One retry inside an import ─────────────────────────────────────────────
 //
@@ -147,30 +146,36 @@ func beginImportRefusalRetries() {
 	}
 }
 
-// importRetryAfterRefusal: when url is banned by a refusal it gave during the
-// current import and its retry isn't spent, wait importRefusalBackoff, lift
-// the ban and report true (ask it again). False otherwise, or if ctx ends.
+// importRetryAfterRefusal: when url is held by a refusal (24 h ban) or a
+// rate limit it gave during the current import and its retry isn't spent,
+// wait importRefusalBackoff, lift the hold and report true (ask it again).
+// False otherwise, or if ctx ends. A lifted rate hold keeps its strikes, so a
+// second 429 climbs the ladder.
 func importRetryAfterRefusal(ctx context.Context, url string) bool {
 	key := nostr.NormalizeURL(url)
-	v, ok := relayBans.Load(key)
-	if !ok {
+	var at time.Time
+	if v, ok := relayBans.Load(key); ok && relayBanned(key) {
+		at = v.(time.Time)
+	} else if rateAt, ok := relayStatuses.rateLimitedSince(key); ok {
+		at = rateAt
+	} else {
 		return false
 	}
 	importRetryMu.Lock()
-	at := v.(time.Time)
 	if spent, ok := importRetried[key]; importRetryStarted.IsZero() || at.Before(importRetryStarted) || (ok && time.Since(spent) < importRetryWindow) {
 		importRetryMu.Unlock()
 		return false
 	}
 	importRetried[key] = time.Now()
 	importRetryMu.Unlock()
-	slog.Warn("relay refused us during the import; trying it once more after a pause", "relay", seedHost(key), "wait", importRefusalBackoff)
+	slog.Warn("relay refused or rate-limited us during the import; trying it once more after a pause", "relay", seedHost(key), "wait", importRefusalBackoff)
 	select {
 	case <-time.After(importRefusalBackoff):
 	case <-ctx.Done():
 		return false
 	}
 	relayBans.Delete(key)
+	relayStatuses.liftRateLimit(key)
 	return true
 }
 

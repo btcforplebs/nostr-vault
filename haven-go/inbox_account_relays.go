@@ -102,7 +102,7 @@ func pickAccountInboxRelays(accounts []string, lists map[string]map[int]*nostr.E
 				break
 			}
 			url := nostr.NormalizeURL(r)
-			if _, dup := seen[url]; dup || !accountRelayAllowed(url) || relayBanned(url) {
+			if _, dup := seen[url]; dup || !accountRelayAllowed(url) || relayHeld(url) {
 				continue
 			}
 			seen[url] = struct{}{}

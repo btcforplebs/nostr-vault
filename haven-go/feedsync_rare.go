@@ -108,7 +108,7 @@ func pullFeedRare(ctx context.Context, relays []string, authors []string, rare *
 	asked := map[string]bool{}
 	for _, url := range relays {
 		key := nostr.NormalizeURL(url)
-		if asked[key] || relayBanned(url) {
+		if asked[key] || relayHeld(url) {
 			continue
 		}
 		asked[key] = true

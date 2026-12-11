@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"testing"
@@ -122,5 +123,74 @@ func TestStatusBookStaysBounded(t *testing.T) {
 	}
 	if _, ok := b.seen["wss://last.example"]; !ok {
 		t.Fatal("newest entry trimmed")
+	}
+}
+
+// resetForTest forgets every rate hold and seen line (tests share the global book).
+func (b *relayStatusBook) resetForTest() {
+	b.mu.Lock()
+	b.rate = map[string]rateLimitHold{}
+	b.seen = map[string]statusSeen{}
+	b.mu.Unlock()
+}
+
+// A 429 on a pool dial during an import still gets the import's one retry
+// (Tidy item 7), the retry lifts the hold, and a second 429 stands and climbs
+// the ladder (Tron, #3507 must-fix 1).
+func TestImportRetriesARelayRateLimitedOnAPoolDial(t *testing.T) {
+	resetImportRetries(t)
+	resetRelayBans(t)
+	prevBackoff := importRefusalBackoff
+	importRefusalBackoff = 10 * time.Millisecond
+	t.Cleanup(func() { importRefusalBackoff = prevBackoff })
+	const u = "wss://slow.example"
+	err429 := &nostr.HandshakeStatusError{StatusCode: http.StatusTooManyRequests, Err: errors.New("429")}
+
+	beginImportRefusalRetries()
+	relayStatuses.dialFailed(u, err429)
+	if relayBanned(u) || !relayHeld(u) {
+		t.Fatalf("after a 429: banned=%v held=%v, want held on the ladder only", relayBanned(u), relayHeld(u))
+	}
+	if !importRetryAfterRefusal(context.Background(), u) {
+		t.Fatal("a 429 during the import got no retry")
+	}
+	if relayHeld(u) || relayStatuses.blocked(u) != nil {
+		t.Fatalf("the retry did not lift the rate hold: %v", relayStatuses.blocked(u))
+	}
+	relayStatuses.dialFailed(u, err429)
+	if importRetryAfterRefusal(context.Background(), u) {
+		t.Fatal("a second 429 got a second retry")
+	}
+	if left := relayStatuses.rateLimitLeft(nostr.NormalizeURL(u)); left <= rateLimitFirstHold {
+		t.Fatalf("second 429 held %s, want the ladder's second step (strikes kept through the lift)", left)
+	}
+}
+
+// A rate-limit answer outside a pool dial (negentropy NEG-ERR, CLOSED) goes on
+// the ladder too, never the 24 h ban (Tron, #3507 must-fix 2).
+func TestRateLimitAnswersOutsideTheDialAreNotADayBan(t *testing.T) {
+	resetRelayBans(t)
+	for _, err := range []error{
+		errors.New("rate-limited: slow down"),
+		errors.New("negentropy refused: rate-limited: slow down"),
+		errors.New("CLOSED: too many requests"),
+	} {
+		const u = "wss://neg.example"
+		relayStatuses.resetForTest()
+		noteRelayAnswer(u, err)
+		if relayBanned(u) {
+			t.Fatalf("%v banned the relay for 24 h", err)
+		}
+		if left := relayStatuses.rateLimitLeft(nostr.NormalizeURL(u)); left <= rateLimitFirstHold-time.Minute || left > rateLimitFirstHold {
+			t.Fatalf("%v: held %s, want %s", err, left, rateLimitFirstHold)
+		}
+	}
+	noteRelayAnswer("wss://ban.example", errors.New("closed: you are banned"))
+	if !relayBanned("wss://ban.example") {
+		t.Fatal("a banned answer must still ban")
+	}
+	noteRelayAnswer("wss://filter.example", errors.New("blocked: too many query results"))
+	if relayHeld("wss://filter.example") {
+		t.Fatal("a filter-level answer held the relay")
 	}
 }

@@ -63,6 +63,7 @@ type relayStatus struct {
 type rateLimitHold struct {
 	at      time.Time
 	strikes int
+	lifted  bool // an import's one retry lifted the hold; strikes stay
 }
 
 type statusSeen struct {
@@ -94,10 +95,40 @@ func (b *relayStatusBook) rateLimitLeft(key string) time.Duration {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	h, ok := b.rate[key]
-	if !ok {
+	if !ok || h.lifted {
 		return 0
 	}
 	return max(h.at.Add(rateLimitHoldFor(h.strikes)).Sub(b.now()), 0)
+}
+
+// rateLimitedSince: when url's current rate hold began, if it is held now.
+func (b *relayStatusBook) rateLimitedSince(rawURL string) (time.Time, bool) {
+	key := nostr.NormalizeURL(rawURL)
+	if b.rateLimitLeft(key) <= 0 {
+		return time.Time{}, false
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.rate[key].at, true
+}
+
+// liftRateLimit ends url's rate hold now and keeps its strikes, so the next
+// 429 holds it longer (importRetryAfterRefusal).
+func (b *relayStatusBook) liftRateLimit(rawURL string) {
+	key := nostr.NormalizeURL(rawURL)
+	b.mu.Lock()
+	if h, ok := b.rate[key]; ok {
+		h.lifted = true
+		b.rate[key] = h
+	}
+	b.mu.Unlock()
+}
+
+// relayHeld: url is refused (24 h) or rate-limited now. The skip check for
+// code that dials a relay outside a gated pool (negentropy, import lanes,
+// outbox picks); a plain unreachable hold is left to the pool gate.
+func relayHeld(rawURL string) bool {
+	return relayBanned(rawURL) || relayStatuses.rateLimitLeft(nostr.NormalizeURL(rawURL)) > 0
 }
 
 // blocked: nil when url may be dialled now, else why not. Checked by every
@@ -149,10 +180,16 @@ func (b *relayStatusBook) noteClosed(rawURL, reason string) bool {
 	if !isRateLimitReason(reason) {
 		return false
 	}
-	key := nostr.NormalizeURL(rawURL)
-	b.noteError(key, errors.New(reason))
-	b.rateLimited(key)
+	b.noteRateLimit(rawURL, errors.New(reason))
 	return true
+}
+
+// noteRateLimit holds url for a rate-limit answer it sent outside a pool
+// dial (noteRelayAnswer).
+func (b *relayStatusBook) noteRateLimit(rawURL string, err error) {
+	key := nostr.NormalizeURL(rawURL)
+	b.noteError(key, err)
+	b.rateLimited(key)
 }
 
 func (b *relayStatusBook) rateLimited(key string) {
@@ -164,6 +201,7 @@ func (b *relayStatusBook) rateLimited(key string) {
 	}
 	h.strikes++
 	h.at = now
+	h.lifted = false
 	b.rate[key] = h
 	hold := rateLimitHoldFor(h.strikes)
 	b.mu.Unlock()

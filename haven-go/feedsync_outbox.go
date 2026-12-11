@@ -149,7 +149,7 @@ func feedOutboxPlan(follows []string, writeRelays map[string][]string, feedRelay
 		seen := map[string]bool{}
 		for _, raw := range writeRelays[author] {
 			k, ok := outboxRelayKey(raw)
-			if !ok || feedOutboxIndexOnly[k] || feedOutboxDead[k] || seen[k] || relayBanned(raw) {
+			if !ok || feedOutboxIndexOnly[k] || feedOutboxDead[k] || seen[k] || relayHeld(raw) {
 				continue
 			}
 			seen[k] = true
@@ -293,7 +293,7 @@ func pullFeedOutbox(ctx context.Context, plan map[string][]string, rare *feedRar
 		if ctx.Err() != nil {
 			break
 		}
-		if relayBanned(u) {
+		if relayHeld(u) {
 			continue
 		}
 		mu.Lock()

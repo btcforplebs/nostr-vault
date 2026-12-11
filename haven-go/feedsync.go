@@ -455,7 +455,7 @@ func syncFeed(ctx context.Context) {
 					if ctx.Err() != nil {
 						return
 					}
-					if relayBanned(url) {
+					if relayHeld(url) {
 						continue
 					}
 					if !relaySupportsNegentropy(ctx, url) {
@@ -477,10 +477,10 @@ func syncFeed(ctx context.Context) {
 						// unsupported instead of re-probing every round.
 						slog.Warn("negentropy feed sync refused, plain catch-up until retry TTL", "relay", url, "err", err)
 						markNegentropyUnsupported(url)
-						noteRelayRefusal(url, err)
+						noteRelayAnswer(url, err)
 						fallback = append(fallback, url)
 					default:
-						noteRelayRefusal(url, err)
+						noteRelayAnswer(url, err)
 						slog.Warn("negentropy feed sync failed, plain catch-up this round", "relay", url, "err", err)
 						fallback = append(fallback, url)
 					}

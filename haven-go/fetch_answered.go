@@ -38,7 +38,8 @@ func fetchAnswered(ctx context.Context, urls []string, filter nostr.Filter, fn f
 				case <-sub.EndOfStoredEvents:
 					answered.Add(1)
 					return
-				case <-sub.ClosedReason:
+				case reason := <-sub.ClosedReason:
+					relayStatuses.noteClosed(url, reason)
 					return
 				case ev, ok := <-sub.Events:
 					if !ok {
