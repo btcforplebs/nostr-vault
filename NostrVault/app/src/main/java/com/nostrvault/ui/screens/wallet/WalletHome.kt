@@ -26,9 +26,8 @@ fun WalletHome(viewModel: WalletViewModel, onOpenNwc: () -> Unit, modifier: Modi
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        // Shown only when a Cashu wallet already exists; "Set up" comes with
-        // step D3 (§4 Q4).
-        if (state.hasCashu) WalletCashuSlot(viewModel)
+        // The built-in wallet, or its Set up card until this account has one (D3).
+        if (state.hasCashu) WalletCashuSlot(viewModel) else WalletCashuSetupCard(viewModel)
         WalletNwcCard(viewModel, onOpenNwc)
         WalletZapsCard(viewModel)
         Spacer(Modifier.height(16.dp))

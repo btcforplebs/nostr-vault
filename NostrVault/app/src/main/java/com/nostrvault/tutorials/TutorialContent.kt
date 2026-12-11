@@ -13,6 +13,7 @@ val TutorialID.title: String
         TutorialID.WOT -> "Your Web of Trust"
         TutorialID.VAULT -> "Your Vault"
         TutorialID.WALLET_CONNECT -> "Wallet Connect"
+        TutorialID.BUILT_IN_WALLET -> "Built-in Wallet"
         TutorialID.POCKET_RELAY -> "Your Vault at Work"
         TutorialID.IMPORT_TOUR -> "How Your Vault Works"
     }
@@ -24,6 +25,7 @@ val TutorialID.summary: String
         TutorialID.WOT -> "The people you follow, how anyone reaches you, and keeping it fresh."
         TutorialID.VAULT -> "Everything you've posted, kept on this device."
         TutorialID.WALLET_CONNECT -> "Link a wallet so you can send zaps."
+        TutorialID.BUILT_IN_WALLET -> "Set up a wallet in the app and pick your mints."
         TutorialID.POCKET_RELAY -> "What your vault keeps, and how it differs from public relays."
         TutorialID.IMPORT_TOUR -> "Your own copy, your vault, and public relays."
     }
@@ -35,6 +37,7 @@ val TutorialID.steps: List<TutorialStep>
         TutorialID.WOT -> TutorialContent.wot
         TutorialID.VAULT -> TutorialContent.vault
         TutorialID.WALLET_CONNECT -> TutorialContent.walletConnect
+        TutorialID.BUILT_IN_WALLET -> TutorialContent.builtInWallet
         TutorialID.POCKET_RELAY -> TutorialContent.pocketRelay
         TutorialID.IMPORT_TOUR -> TutorialContent.importTour
         TutorialID.FILL_YOUR_VAULT -> emptyList()
@@ -71,6 +74,7 @@ object TutorialContent {
         TutorialID.VAULT,
         TutorialID.POCKET_RELAY,
         TutorialID.WALLET_CONNECT,
+        TutorialID.BUILT_IN_WALLET,
     )
 
     const val FEED_PICKER = "feeds.picker"
@@ -149,11 +153,30 @@ object TutorialContent {
         ),
         TutorialStep(
             WALLET_EMPTY, "Your money stays in your wallet",
-            "Nostr Vault never holds your bitcoin. It connects to a wallet app you already use.",
+            "With your own wallet, Nostr Vault never holds the money. It connects to a wallet app you already use.",
         ),
         TutorialStep(
             WALLET_CONNECT_BUTTON, "Link your wallet",
             "In your wallet app, look for Nostr Wallet Connect (NWC) and copy the connection link. Then tap here and paste it.",
+        ),
+    )
+
+    /** The built-in wallet's Set up card (D3; onboarding doc Option C). Only
+     *  shown while the account has no built-in wallet. */
+    const val WALLET_CASHU_SETUP = "wallet.cashu-setup"
+
+    val builtInWallet = listOf(
+        TutorialStep(
+            WALLET_CASHU_SETUP, "Your built-in wallet",
+            "Small amounts live in the app, held by a mint you pick.",
+        ),
+        TutorialStep(
+            WALLET_CASHU_SETUP, "Pick a mint",
+            "A mint is like a bank for ecash. Pick one or two that people you follow trust.",
+        ),
+        TutorialStep(
+            WALLET_CASHU_SETUP, "Stay small",
+            "Above 100k sats we'll help you move up.",
         ),
     )
 

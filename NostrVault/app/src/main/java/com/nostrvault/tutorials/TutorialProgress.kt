@@ -12,6 +12,8 @@ enum class TutorialID(val key: String) {
     VAULT("vault"),
     WALLET_CONNECT("wallet-connect"),
     POCKET_RELAY("pocket-relay"),
+    /** The built-in Cashu wallet's Set up card (D3). */
+    BUILT_IN_WALLET("built-in-wallet"),
     /** The cards shown while "I already use Nostr" imports your notes. They
      *  teach what Vault and Pocket relay would, so finishing them covers those. */
     IMPORT_TOUR("import-tour");

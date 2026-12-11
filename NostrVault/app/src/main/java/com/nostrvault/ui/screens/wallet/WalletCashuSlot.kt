@@ -16,8 +16,8 @@ import com.nostrvault.ui.theme.PrimaryText
 /**
  * The built-in (Cashu) wallet's place on the Wallet screen. For now it shows
  * only the balance of a wallet that already exists on this device, plus
- * "Stream sats while listening", which pays from it. Send, Receive, mints and
- * Set up come with step D3, which fills this slot. Apple twin:
+ * "Stream sats while listening", which pays from it. Until the account has
+ * one, [WalletCashuSetupCard] takes this place (D3). Apple twin:
  * `WalletCashuSlot.swift`.
  */
 @Composable

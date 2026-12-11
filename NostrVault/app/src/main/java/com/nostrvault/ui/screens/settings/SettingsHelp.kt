@@ -43,6 +43,16 @@ enum class SettingsHelp(val key: String, val title: String, val text: String) {
         "Wallet Connect",
         "Connects an outside wallet so you can send zaps.",
     ),
+    WALLET_BUILT_IN(
+        "wallet.builtIn",
+        "Built-in Wallet",
+        "Keeps small amounts in the app, held by mints you pick.",
+    ),
+    WALLET_MINTS(
+        "wallet.mints",
+        "Mints",
+        "A mint holds the sats in your built-in wallet. Spread them across more than one you trust.",
+    ),
     WALLET_DEFAULT_ZAP(
         "wallet.defaultZap",
         "Default Zap",

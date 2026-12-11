@@ -146,7 +146,7 @@ private fun ConnectWallet(viewModel: WalletViewModel) {
         ) { Text(if (connecting) "Connecting…" else "Connect") }
     }
     error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp)) }
-    WalletCaption("Nostr Vault never holds this money. It asks your wallet to pay, and your wallet does.")
+    WalletCaption("With your own wallet, Nostr Vault never holds the money. It asks your wallet to pay, and your wallet does.")
 
     // A wallet saved on this Nostr account (from another device or Wisp).
     if (backup is NwcBackup.Status.Saved) {
