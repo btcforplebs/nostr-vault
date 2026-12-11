@@ -13,8 +13,13 @@ import { checkMint, NO_SATS, PROBE_LINES } from "../net/cashu/mint-probe.js"
 import { createWallet, SETUP_LINES } from "../net/cashu/setup.js"
 import { privateRoute, walletChanged } from "../net/cashu/vault-route.js"
 import { setCashuPresent } from "../net/wallet.js"
+import { canOpen, holdsWallet, readVaultWallet, restoreWallet, RESTORE_LINES } from "../net/cashu/restore.js"
+import { asksOnTap } from "../net/nwc-backup.js"
 import { Spinner } from "../components/Loading.jsx"
 
+
+// This browser can't see a wallet on the phone's Vault (W2): say how to bring it here rather than make a second one.
+export const ELSEWHERE = "Already made a built-in wallet in the Nostr Vault app? Don't make another here: import that device's backup instead, and it opens here."
 
 /** Whether this signed-in page can have a built-in wallet. */
 export const builtInOffered = ctx => cashuAvailable() && !!ctx?.vault?.haven && !!ctx?.session?.pubkey
@@ -24,10 +29,27 @@ export function BuiltInWallet() {
   const me = ctx?.session?.pubkey
   const [state, setState] = useState({ status: "loading" })
   const [setup, setSetup] = useState(false)
-  const refresh = async () => {
+  // `open`: the user tapped Open (a signer that asks on each use is never asked without a tap).
+  const refresh = async ({ open = false } = {}) => {
     try {
       const engine = await cashuEngine(me)
-      const key = await engine.call("wallet_pubkey")
+      let key = await engine.call("wallet_pubkey")
+      if (!key?.has_key) {
+        // A wallet made on another device, on this browser's Vault (W2): open it, never make a second one.
+        const vault = privateRoute(ctx.vault)
+        if (holdsWallet(await readVaultWallet(vault, me))) {
+          if (!canOpen(ctx.signer)) return setState({ status: "found", line: RESTORE_LINES.signerCant, cant: true })
+          if (asksOnTap(ctx.session) && !open) return setState({ status: "found" })
+          setState({ status: "found", opening: true })
+          const held = () => actionContext()?.session?.pubkey === me
+          const r = await restoreWallet({ me, engine, vault, signer: ctx.signer, held })
+          if (r.outcome === "idle") return
+          // Open stays for what a retry can fix (the Vault, a refused prompt); not for a wallet that can't be read here.
+          if (r.outcome !== "restored") return setState({ status: "found", line: r.line ?? SETUP_LINES.cantReachVault,
+            cant: r.outcome === "keyConflict" || r.line === RESTORE_LINES.badEvent })
+          key = await engine.call("wallet_pubkey")
+        }
+      }
       setCashuPresent(me, !!key?.has_key)
       if (!key?.has_key) return setState({ status: "none" })
       setState({ status: "ready", balance: await engine.call("balance"), mints: (await engine.call("mints")) ?? [] })
@@ -37,6 +59,7 @@ export function BuiltInWallet() {
   if (!builtInOffered(ctx) || state.status === "loading") return null
   if (state.status === "error") return <section class="card wallet-card"><h3>Built-in wallet</h3><p class="error" role="alert">{state.line}</p></section>
   if (state.status === "ready") return <BuiltInCard ctx={ctx} state={state} />
+  if (state.status === "found") return <FoundCard state={state} onOpen={() => refresh({ open: true })} />
   if (setup) return <SetupView ctx={ctx} onClose={() => setSetup(false)} onDone={() => { setSetup(false); refresh() }} />
   return (
     <section class="card wallet-card cashu-card" aria-labelledby="cashu-head">
@@ -44,6 +67,20 @@ export function BuiltInWallet() {
       <h3 id="cashu-head">Built-in wallet</h3>
       <p class="muted small">Keep small amounts of bitcoin in the app, held by a mint you pick.</p>
       <button type="button" class="cashu-setup" onClick={() => setSetup(true)} aria-describedby="cashu-head">Set up</button>
+    </section>
+  )
+}
+
+/** A wallet on this browser's Vault that isn't open here yet: Open (asks the signer), or why it can't be. */
+function FoundCard({ state, onOpen }) {
+  return (
+    <section class="card wallet-card cashu-card" aria-labelledby="cashu-found-head">
+      <div class="wallet-hero-head"><span class="cashu-icon" aria-hidden="true">●</span><span class="wallet-hero-label">BUILT-IN WALLET</span></div>
+      <h3 id="cashu-found-head">Your built-in wallet</h3>
+      <p class="muted small">Your Vault holds the built-in wallet you made on another device. Open it to use it here.</p>
+      {!state.cant && <button type="button" class="cashu-setup" onClick={onOpen} disabled={state.opening} aria-busy={state.opening || undefined}
+        aria-describedby="cashu-found-head">{state.opening ? <Spinner label="Opening" /> : "Open wallet"}</button>}
+      {state.line && <p class="error" role="alert">{state.line}</p>}
     </section>
   )
 }
@@ -112,6 +149,7 @@ function SetupView({ ctx, onClose, onDone }) {
       paired: pairedDevices(localStorage, me), held, onStage: s => setStage({ stage: s }) })
     // The wallet added last pays (WalletState.walletAdded), and zap buttons turn on with the first wallet.
     if (done.stage === "created") setCashuPresent(me, true, { added: true })
+    if (done.stage === "found") return onDone() // a wallet is on the Vault: open that one instead
     setStage(done)
   }
 
@@ -136,6 +174,7 @@ function SetupView({ ctx, onClose, onDone }) {
       <div class="cashu-setup-top"><h3 id="cashu-setup-head">Set up your built-in wallet</h3>
         <button type="button" class="small" onClick={onClose} disabled={busy}>Cancel</button></div>
       <p class="muted small">A mint holds your sats. Pick one or two you trust. You can add or move mints later.</p>
+      <p class="muted small">{ELSEWHERE} <a href="#/settings/backup">Backup &amp; Restore</a></p>
       {loading && <p class="muted small cashu-looking"><Spinner label="Loading" /> Looking for mints people you follow recommend…</p>}
       <ul class="cashu-choices" role="group" aria-label="Mints">
         {rows.map(row => <MintChoice key={row.url} row={row} ticked={chosen.has(row.url)} disabled={busy} toggle={() => toggle(row.url)} />)}

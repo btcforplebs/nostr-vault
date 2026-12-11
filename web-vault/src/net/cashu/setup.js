@@ -1,9 +1,10 @@
 // Makes a new built-in wallet in this browser (W3), with the iPhone's rules (Services/Cashu/CashuWalletSetup.swift,
 // A3 #3531) so no account ever gets a second wallet:
 // 1. Only a sign-in that can NIP-44 encrypt can keep a wallet: its Vault copy is sealed to the account.
-// 2. A browser paired with other devices can't check their Vaults yet, so it stops and points at the app there.
-// 3. The Vault (/private) is read: a 17375 there means a wallet already exists, and nothing is made (opening it on the
-//    web is W2). No answer stops too: never "no wallet" from silence.
+// 2. The Vault (/private) is read: a 17375 there means a wallet already exists, and nothing is made: it is opened
+//    instead (stage "found", restore.js, W2). No answer stops too: never "no wallet" from silence.
+// 3. A browser paired with other devices that found no wallet here can't check their Vaults yet, so it stops and
+//    points at the app there.
 // 4. The chosen mints are added first, then the Vault is read once more, then the wallet key is made, then the
 //    Vault copy is sent (engine rollover). A set-up that stops before the key takes its mints back out.
 // Pure over its inputs, so the tests drive it with fakes.
@@ -14,7 +15,7 @@ export const SETUP_LINES = {
   pick: "Pick at least one mint to create your wallet.",
   readOnly: "This sign-in can't encrypt, so it can't keep a wallet. Sign in with your key, an extension or a bunker.",
   cantReachVault: "Can't reach your Vault yet, so we can't check for a wallet. Try again in a moment.",
-  onVault: "Your Vault already holds a built-in wallet, so no new one was made. Opening it here comes in a later update.",
+  onVault: "Your Vault already holds a built-in wallet, so no new one was made.",
   noMint: "None of the mints you picked answered, so no wallet was made.",
   copyLater: "Your wallet is made, but its copy on your Vault didn't save yet. It tries again the next time you open Wallet.",
 }
@@ -70,20 +71,22 @@ export async function publishWallet({ engine, vault, signer, me, held = () => tr
 }
 
 /**
- * -> { stage: "created", mints, copyFailed? } | { stage: "stopped", line } | { stage: "idle" } (the account changed).
+ * -> { stage: "created", mints, copyFailed? } | { stage: "found" } (open the Vault's wallet instead, restore.js)
+ *  | { stage: "stopped", line } | { stage: "idle" } (the account changed).
  * `onStage(stage)`: "reading" | "creating" as it goes. `held()`: the signed-in account is still `me`.
  */
 export async function createWallet({ me, mints, engine, vault, signer, paired = [], held = () => true, onStage = () => {} }) {
   if (!mints?.length) return { stage: "stopped", line: SETUP_LINES.pick }
   if (signer?.readOnly || typeof signer?.crypto?.encrypt !== "function") return { stage: "stopped", line: SETUP_LINES.readOnly }
-  const why = pairedLine(paired)
-  if (why) return { stage: "stopped", line: why }
 
   onStage("reading")
   const there = await vaultHoldsWallet(vault, me)
   if (there === null) return { stage: "stopped", line: SETUP_LINES.cantReachVault }
-  if (there) return { stage: "stopped", line: SETUP_LINES.onVault }
   if (!held()) return { stage: "idle" }
+  if (there) return { stage: "found" }
+  // Only with no wallet here: the paired devices' Vaults could still hold one.
+  const why = pairedLine(paired)
+  if (why) return { stage: "stopped", line: why }
   const key = await engine.call("wallet_pubkey")
   if (key?.has_key) return { stage: "stopped", line: SETUP_LINES.onVault }
 
@@ -108,7 +111,7 @@ export async function createWallet({ me, mints, engine, vault, signer, paired = 
   if (again !== false || !held()) {
     await takeBack([])
     if (!held()) return { stage: "idle" }
-    return { stage: "stopped", line: again ? SETUP_LINES.onVault : SETUP_LINES.cantReachVault }
+    return again ? { stage: "found" } : { stage: "stopped", line: SETUP_LINES.cantReachVault }
   }
   await engine.call("create_wallet_key")
   const sent = await publishWallet({ engine, vault, signer, me, held })
