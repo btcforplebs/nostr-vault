@@ -279,7 +279,9 @@ class NoteDetailViewModel @Inject constructor(
         // Replies to the thread's starter land in their inbox (NIP-65), which
         // may be none of this account's relays.
         val rootAuthor = if (rootId == effectiveId) foundNote.effectiveAuthor else NIP10Thread.rootAuthor(foundNote.kind, foundNote.tags)
+        val openedAt = System.currentTimeMillis()
         nostrService.fetchThread(rootId, effectiveId, ancestorIds, rootCoordinate, onRawEvent = feedService::cacheRawEvent, rootAuthor = rootAuthor) { threadNotes ->
+            com.nostrvault.service.relayloading.LoadTiming.threadAnswer(rootId, threadNotes.size, System.currentTimeMillis() - openedAt)
             mergeReplies(threadNotes)
             // Rebuild the chain now that fetched notes may fill gaps.
             _parentNotes.value = buildAncestorChain(foundNote, _allReplies.value)
