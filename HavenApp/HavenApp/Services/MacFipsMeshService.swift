@@ -89,6 +89,7 @@ final class MacFipsMeshService: ObservableObject {
         enabled = on
         UserDefaults.standard.set(on, forKey: Self.enabledKey)
         sync()
+        FipsNodeSwitch.shared.meshSwitchChanged()
         // Nothing is listed: this Mac's mesh address goes in the media
         // servers only with its "Media over the Mesh" switch (MacMeshMediaSwitch,
         // Desktop Vaults P8, Beta, off by default).
@@ -152,6 +153,7 @@ final class MacFipsMeshService: ObservableObject {
         stopEngine()
         enabled = false
         storedNpub = nil
+        FipsNodeSwitch.shared.meshSwitchChanged()
     }
 
     private func stopEngine() {

@@ -94,6 +94,19 @@ final class FipsNodeSwitch: FipsNodeSwitchEffects {
         #endif
     }
 
+    func meshOn() -> Bool {
+        #if os(iOS)
+        FipsMeshSettings.enabled
+        #else
+        MacFipsMeshService.shared.enabled
+        #endif
+    }
+
+    /// The Mesh switch moved (FipsMeshService / MacFipsMeshService).
+    func meshSwitchChanged() {
+        switcher.meshSwitchChanged()
+    }
+
     func stopEngine() {
         #if os(iOS)
         FipsMeshService.shared.fipsNodeTookOver()

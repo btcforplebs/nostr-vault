@@ -84,10 +84,12 @@ final class FipsNodeRouteLogicTests: XCTestCase {
 
     private final class Recorder: FipsNodeSwitchEffects {
         var isBusy = false
+        var mesh = true
         var calls: [String] = []
         /// FipsNodePath as each effect saw it.
         var pathAtStop: FipsNodeRoute?
         func busy() -> Bool { isBusy }
+        func meshOn() -> Bool { mesh }
         func stopEngine() { calls.append("stopEngine"); pathAtStop = FipsNodePath.current }
         func resumeEngine() { calls.append("resumeEngine") }
         func listenFd(address: String?) { calls.append("listenFd(\(address ?? "off"))") }
@@ -141,6 +143,40 @@ final class FipsNodeRouteLogicTests: XCTestCase {
         XCTAssertNil(sw.waiting)
         fx.isBusy = false
         XCTAssertNil(sw.retryIfWaiting())
+        XCTAssertEqual(fx.calls, [])
+    }
+
+    func testMeshOffKeepsFdClosedAndClosesAnOpenOne() {
+        let fx = Recorder()
+        fx.mesh = false
+        let sw = FipsNodeSwitcher(effects: fx)
+        // Off before FIPS Node comes: the hand over still moves the path,
+        // but the fd listener does not open.
+        sw.settled(.running(npub: gNpub, address: gAddr))
+        XCTAssertEqual(fx.calls, ["stopEngine", "listenFd(off)", "restartRelay"])
+        // Already open, then turned off: it closes.
+        let fx2 = Recorder()
+        let sw2 = FipsNodeSwitcher(effects: fx2)
+        sw2.settled(.running(npub: gNpub, address: gAddr))
+        fx2.calls = []
+        fx2.mesh = false
+        sw2.meshSwitchChanged()
+        XCTAssertEqual(fx2.calls, ["listenFd(off)"])
+    }
+
+    func testMeshOnAgainReopensFdWhileFipsNodeRuns() {
+        let fx = Recorder()
+        fx.mesh = false
+        let sw = FipsNodeSwitcher(effects: fx)
+        sw.settled(.running(npub: gNpub, address: gAddr))
+        fx.calls = []
+        fx.mesh = true
+        sw.meshSwitchChanged()
+        XCTAssertEqual(fx.calls, ["listenFd(\(gAddr))"])
+        // On the engine path the switch has nothing to open.
+        sw.settled(.absent)
+        fx.calls = []
+        sw.meshSwitchChanged()
         XCTAssertEqual(fx.calls, [])
     }
 
