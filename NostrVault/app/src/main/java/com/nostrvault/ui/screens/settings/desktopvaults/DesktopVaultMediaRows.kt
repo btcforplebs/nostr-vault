@@ -50,13 +50,13 @@ internal fun DesktopVaultMediaRows(vaults: List<DesktopVault>, onOpen: (String) 
                     Icon(NostrVaultIcons.Check, contentDescription = null, tint = SuccessGreen, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(8.dp))
                     Column {
-                        Text("Your Vault ${vault.displayName}", color = PrimaryText, fontSize = 13.sp)
+                        Text("From ${vault.displayName}", color = PrimaryText, fontSize = 13.sp)
                         Text(url, color = SecondaryText, fontSize = 12.sp)
                     }
                 }
                 health(url)
             }
-            DesktopVaultNote("Uploads also go to each of these. Whether others see one is its Vault's Media servers switch.")
+            DesktopVaultNote("Uploads also go to each of these. Whether others see one is the Photo storage switch on its page under Your devices.")
         }
     }
 }

@@ -198,7 +198,7 @@ fun NostrVaultNavHost(
     fun pickFromAccountMenu(id: String) {
         when (id) {
             AccountTabPicker.APP_SETTINGS -> navController.navigate(Screen.Settings.route) { launchSingleTop = true }
-            AccountTabPicker.MESH_SETTINGS -> navController.navigate(Screen.MeshSettings.route) { launchSingleTop = true }
+            AccountTabPicker.MESH_SETTINGS -> navController.navigate(Screen.Devices.route) { launchSingleTop = true }
             AccountTabPicker.RELAY_SETTINGS -> navController.navigate(Screen.Relays.route) { launchSingleTop = true }
             else -> selectAccount(id)
         }

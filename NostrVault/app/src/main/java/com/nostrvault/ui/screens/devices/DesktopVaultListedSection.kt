@@ -69,16 +69,15 @@ internal fun DesktopVaultListedSection(vault: DesktopVault, viewModel: DesktopVa
         }
     }
 
-    SectionLabel("Listed publicly")
-    if (vault.httpsURL != null) {
-        switch(DesktopVaultPath.WEB, DesktopVaultList.RELAYS, "Your relays", "Others read your posts here", !ipHost)
-        switch(DesktopVaultPath.WEB, DesktopVaultList.INBOX, "DM inbox", "Others send you messages here", !ipHost)
-        switch(DesktopVaultPath.WEB, DesktopVaultList.MEDIA, "Media servers", "Others load and upload your media here", !ipHost)
-    }
-    if (vault.meshNpub != null) {
-        switch(DesktopVaultPath.MESH, DesktopVaultList.MEDIA, "Media over the Mesh", DesktopVaultText.MESH_MEDIA_DETAIL, true, beta = true)
-        val uri = LocalUriHandler.current
-        TextButton(onClick = { uri.openUri(DesktopVaultText.NIP_F1_URL) }) { Text("What is this? (NIP-F1)", fontSize = 12.sp) }
+        MeshSection(DevicesRules.PUBLIC_LISTS) {
+        if (vault.httpsURL != null) {
+            switch(DesktopVaultPath.WEB, DesktopVaultList.RELAYS, "Your relays", "Others read your posts here", !ipHost)
+            switch(DesktopVaultPath.WEB, DesktopVaultList.INBOX, "Message inbox", "Others send you messages here", !ipHost)
+            switch(DesktopVaultPath.WEB, DesktopVaultList.MEDIA, DevicesRules.PHOTO_STORAGE, "Others load and upload your photos here", !ipHost)
+        }
+        if (vault.meshNpub != null) {
+            switch(DesktopVaultPath.MESH, DesktopVaultList.MEDIA, DIRECT_PHOTOS, DIRECT_PHOTOS_DETAIL, true, beta = true)
+        }
     }
     if (loading) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 6.dp)) {
@@ -94,9 +93,13 @@ internal fun DesktopVaultListedSection(vault: DesktopVault, viewModel: DesktopVa
         !loading && DesktopVaultList.entries.any { it !in lists } -> DesktopVaultNote(DesktopVaultListEdit.NOT_LOADED_MESSAGE)
         DesktopVaultList.entries.any { l -> lists[l]?.let { DesktopVaultsLists.overGuidance(it, l) } == true } ->
             DesktopVaultNote(DesktopVaultsLists.OVER_GUIDANCE_NOTE)
-        else -> DesktopVaultNote(DesktopVaultText.LISTED_NOTE)
+        else -> DesktopVaultNote(LISTED_NOTE)
     }
 }
+
+internal const val DIRECT_PHOTOS = "Photo storage, straight from it"
+internal const val DIRECT_PHOTOS_DETAIL = "Apps that can reach it directly load your photos from it, after your web ones."
+internal const val LISTED_NOTE = "These lists are public. Turning a switch on puts this computer after your other computers and before your own entries."
 
 @Composable
 private fun ListedSwitch(title: String, detail: String, beta: Boolean, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
