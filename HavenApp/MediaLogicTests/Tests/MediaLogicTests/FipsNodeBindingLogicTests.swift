@@ -71,4 +71,16 @@ final class FipsNodeBindingLogicTests: XCTestCase {
         XCTAssertFalse(json.contains("node") || json.contains("binding"))
         XCTAssertEqual(try JSONDecoder().decode(MeshDevice.self, from: Data(json.utf8)).npub, phone)
     }
+
+    /// Tron, #3498: the CodingKeys that leave the binding out must keep every saved field.
+    func testEverySavedFieldStillRoundTrips() throws {
+        var device = MeshDevice(npub: mac, name: "Studio", role: .mac)
+        device.domain = "vault.example.com"
+        device.node = nodeA
+        let back = try JSONDecoder().decode(MeshDevice.self, from: JSONEncoder().encode(device))
+        XCTAssertEqual(back.domain, "vault.example.com")
+        XCTAssertEqual(back.name, "Studio")
+        XCTAssertEqual(back.role, .mac)
+        XCTAssertNil(back.node)
+    }
 }

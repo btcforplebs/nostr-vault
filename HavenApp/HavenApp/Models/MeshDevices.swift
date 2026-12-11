@@ -49,13 +49,15 @@ struct MeshDevice: Codable, Hashable, Identifiable {
     /// store when the list is read, never saved with My Devices.
     var node: String? = nil
     var binding: String? = nil
-
-    private enum CodingKeys: String, CodingKey { case npub, name, role }
     /// A Mac's or box's own web domain (`host`, no scheme), when it has one.
     /// Tells this device which https entry in the owner's lists is one of
     /// theirs, so it can tell which device is public on the web (multi-Mac
     /// rules §3.3). nil for phones and for entries saved before it.
     var domain: String? = nil
+
+    /// Every saved field. `node` and `binding` are left out on purpose; a new
+    /// saved field must be added here too (MeshDevicesTests checks `domain`).
+    private enum CodingKeys: String, CodingKey { case npub, name, role, domain }
 
     var id: String { npub }
 
