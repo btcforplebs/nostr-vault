@@ -2,7 +2,6 @@
 // first, the field to send one, and its info. Each message of yours shows Sending…, then sits in the chat once the
 // relay took it, or says Not sent with the relay's reason, Try again and Remove (net/groups.js). Nothing is silent.
 import { useCallback, useEffect, useRef, useState } from "preact/hooks"
-import { Avatar } from "../components/Avatar.jsx"
 import { AuthorName } from "../components/NoteCard.jsx"
 import { ago } from "../components/time.js"
 import { GroupFace, rowLine, useGroups } from "../components/GroupsSection.jsx"
@@ -38,6 +37,7 @@ import { GroupFoldedRow } from "../components/GroupFoldedRow.jsx"
 import { GroupReplyBar, GroupReplyQuote } from "../components/GroupReply.jsx"
 import { groupReplyOf } from "../net/group-reply.js"
 import { DEFAULT_RELAYS, PROFILE_RELAYS, uniq } from "../net/pool.js"
+import { ChatFace } from "../components/ChatFace.jsx"
 
 /** At most this many members' names are loaded for a chat (a big group's 39002 can list thousands). */
 export const MEMBER_NAMES_MAX = 300
@@ -220,7 +220,7 @@ export function GroupChatScreen({ ctx, groupKey: key }) {
               </ReactBubble>
             )
             return m.mine ? bubble : (
-              <div key={m.id} class="dm-line"><span class="dm-face"><Avatar pubkey={m.from} size={28} load={follows.has(m.from)} /></span>{bubble}</div>
+              <div key={m.id} class="dm-line"><ChatFace pubkey={m.from} load={follows.has(m.from)} />{bubble}</div>
             )
           })}
           <div ref={end} class="dm-end" />

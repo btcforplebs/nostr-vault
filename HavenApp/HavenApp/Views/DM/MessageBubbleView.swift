@@ -68,16 +68,20 @@ struct MessageBubbleView: View {
             if message.isFromMe {
                 Spacer(minLength: 60)
             } else {
-                if let profile = profile {
-                    AvatarView(url: profile.pictureURL, pubkey: message.senderPubkey, size: 28)
-                        .clipShape(Circle())
-                        .padding(.trailing, 8)
-                } else {
-                    Circle()
-                        .fill(Color.secondary.opacity(0.2))
-                        .frame(width: 28, height: 28)
-                        .padding(.trailing, 8)
+                Button { onProfile?(message.senderPubkey) } label: {
+                    if let profile = profile {
+                        AvatarView(url: profile.pictureURL, pubkey: message.senderPubkey, size: 28)
+                            .clipShape(Circle())
+                    } else {
+                        Circle()
+                            .fill(Color.secondary.opacity(0.2))
+                            .frame(width: 28, height: 28)
+                    }
                 }
+                .buttonStyle(.plain)
+                .disabled(onProfile == nil)
+                .accessibilityLabel("Open \(senderName ?? profile?.shownName ?? "sender")'s profile")
+                .padding(.trailing, 8)
             }
 
             VStack(alignment: message.isFromMe ? .trailing : .leading, spacing: 3) {
