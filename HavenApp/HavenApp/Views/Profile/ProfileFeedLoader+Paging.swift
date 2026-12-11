@@ -91,16 +91,14 @@ extension ProfileFeedLoader {
     func loadOlderProfileNotes() {
         guard !isLoadingOlderNotes, hasMoreNotes else { return }
         flushPendingNotes()
-        guard let oldest = heldNotes.last ?? profileNotes.last else { return }
+        // A relay that never answered is asked from the newest post known
+        // (`ProfilePagingCursors.nextPage`), not the oldest.
+        guard let newest = profileNotes.first ?? heldNotes.first else { return }
         guard !profileLinks.isEmpty else { return }
-        let fallback = Int64(oldest.createdAt.timeIntervalSince1970)
-        var asks: [(link: ProfileRelayLink, key: String, until: Int64)] = []
-        var keys = Set<String>()
-        for link in profileLinks {
-            let key = Self.relayKey(link.url.absoluteString)
-            guard keys.insert(key).inserted,
-                  let until = cursors.until(for: key, fallback: fallback) else { continue }
-            asks.append((link, key, until))
+        let keys = profileLinks.map { Self.relayKey($0.url.absoluteString) }
+        let page = cursors.nextPage(keys, newestKnown: Int64(newest.createdAt.timeIntervalSince1970))
+        let asks: [(link: ProfileRelayLink, key: String, until: Int64)] = page.compactMap { ask in
+            keys.firstIndex(of: ask.key).map { (profileLinks[$0], ask.key, ask.until) }
         }
         // No relay has anything older: whatever waits comes on now.
         guard !asks.isEmpty else {

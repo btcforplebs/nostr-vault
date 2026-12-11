@@ -43,13 +43,18 @@ final class ProfilePagingCursorsTests: XCTestCase {
     /// Runs the new paging: opening load, then pages until no relay has more.
     /// Checks for a gap after every round. Returns the pages it took.
     @discardableResult
-    private func runCursorPaging(_ stores: [String: [Post]], pages maxPages: Int = 200) -> (shown: [String: Int64], pages: Int) {
+    private func runCursorPaging(_ stores: [String: [Post]], pages maxPages: Int = 200,
+                                 slowOnce: Set<String> = []) -> (shown: [String: Int64], pages: Int) {
         let all = union(stores)
         var cursors = ProfilePagingCursors(limit: limit)
         var received: [String: Int64] = [:]
+        var slow = slowOnce
         func round(_ asks: [(String, Int64?)]) {
             for (relay, _) in asks { cursors.beginRound(relay) }
             for (relay, until) in asks {
+                // Misses the answer timeout this once: the page's timer ends
+                // its round with nothing, and it stays `.unknown`.
+                if slow.remove(relay) != nil { cursors.endRounds([relay]); continue }
                 for post in answer(stores[relay] ?? [], until: until) {
                     received[post.id] = post.at
                     cursors.received(relay, at: post.at)
@@ -60,13 +65,14 @@ final class ProfilePagingCursorsTests: XCTestCase {
         func shown() -> [String: Int64] { received.filter { cursors.shows($0.value) } }
 
         round(stores.keys.map { ($0, nil) })
-        assertNoGap(shown: shown(), all: all, "opening")
+        // A relay slow on purpose has not answered yet: its posts are late, not skipped.
+        if slowOnce.isEmpty { assertNoGap(shown: shown(), all: all, "opening") }
         var pages = 0
         while cursors.hasMore, pages < maxPages {
             pages += 1
-            let fallback = received.values.min()
-            let asks = stores.keys.compactMap { relay in cursors.until(for: relay, fallback: fallback).map { (relay, Optional($0)) } }
-            round(asks)
+            // As the loader asks: the newest post shown or waiting.
+            let asks = cursors.nextPage(Array(stores.keys).sorted(), newestKnown: received.values.max())
+            round(asks.map { ($0.key, Optional($0.until)) })
             assertNoGap(shown: shown(), all: all, "page \(pages)")
         }
         return (shown(), pages)
@@ -112,6 +118,34 @@ final class ProfilePagingCursorsTests: XCTestCase {
         let (shown, pages) = runCursorPaging(stores)
         XCTAssertEqual(Set(shown.keys), Set(union(stores).keys), "every post reaches the page in the end")
         XCTAssertLessThan(pages, 40)
+    }
+
+    /// Tron 12-11: a relay still `.unknown` after the 8 s answer timeout was
+    /// asked from the oldest post shown, so the days only it held, between
+    /// that post and the top, never came (Dec 3 to Nov 5). Here a sparse
+    /// relay reaches back weeks, a busy one hours, and the slow one holds
+    /// the last two days nobody else has.
+    func testARelayThatMissesTheTimeoutIsAskedFromTheNewestPost() {
+        let now: Int64 = 1_796_000_000
+        let stores: [String: [Post]] = [
+            "sparse": (0..<60).map { (id: "s\($0)", at: now - Int64($0) * 86_400) },
+            "busy": (0..<60).map { (id: "b\($0)", at: now - Int64($0) * 600) },
+            "slow": (0..<20).map { (id: "o\($0)", at: now - 3_000 - Int64($0) * 7_200) },
+        ]
+        let (shown, _) = runCursorPaging(stores, slowOnce: ["slow"])
+        XCTAssertEqual(Set(shown.keys), Set(union(stores).keys), "the slow relay's posts all come")
+    }
+
+    func testNextPageAsksAnUnheardRelayFromTheNewestPost() {
+        var cursors = ProfilePagingCursors(limit: 2)
+        cursors.beginRound("fast"); cursors.beginRound("slow"); cursors.beginRound("done")
+        cursors.received("fast", at: 900); cursors.received("fast", at: 800)
+        cursors.answered("fast", finished: true)
+        cursors.answered("done", finished: true)
+        cursors.endRounds(["slow"])   // missed the timeout
+        let page = cursors.nextPage(["fast", "slow", "slow", "done"], newestKnown: 900)
+        XCTAssertEqual(page.map(\.key), ["fast", "slow"])
+        XCTAssertEqual(page.map(\.until), [800, 900], "slow is asked from the top, not from 800")
     }
 
     /// primal holds a 2025-04-29 post right after its November posts. Once
