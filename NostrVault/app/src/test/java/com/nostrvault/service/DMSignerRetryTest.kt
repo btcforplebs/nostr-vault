@@ -36,7 +36,10 @@ class DMSignerRetryTest {
 
     @Before
     fun setUp() {
-        Dispatchers.setMain(UnconfinedTestDispatcher())
+        val testMain = UnconfinedTestDispatcher()
+        Dispatchers.setMain(testMain)
+        // The services run on the test dispatcher itself: a resume after resetMain lands there, not on an unset Main.
+        ServiceDispatchers.testWork = testMain
         mockkObject(CredentialStore)
         every { CredentialStore.getKeychainPassword(any()) } returns null
         every { CredentialStore.getNsec(any()) } returns null
@@ -56,6 +59,7 @@ class DMSignerRetryTest {
     @After
     fun tearDown() {
         unmockkObject(CredentialStore)
+        ServiceDispatchers.reset()
         Dispatchers.resetMain()
     }
 

@@ -303,7 +303,7 @@ import com.nostrvault.service.FeedService.Companion.MAX_SEEN_IDS
 
     private fun FeedService.startMergeWorker() {
         if (mergeJob?.isActive == true) return
-        mergeJob = scope.launch {
+        mergeJob = mainScope.launch {
             while (pendingInserts.isNotEmpty() || pendingEngagement.isNotEmpty()) {
                 if (pendingInserts.isNotEmpty()) {
                     val newNotes = pendingInserts.toList()
@@ -336,7 +336,7 @@ import com.nostrvault.service.FeedService.Companion.MAX_SEEN_IDS
     }
 
     /** Drop queued merges, e.g. when the feed is cleared for another account. */
-    internal fun FeedService.cancelMergeWorker() {
+    internal fun FeedService.cancelMergeWorker() = onMain {
         mergeJob?.cancel()
         mergeJob = null
         pendingInserts.clear()

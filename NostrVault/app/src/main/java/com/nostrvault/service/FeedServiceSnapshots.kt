@@ -178,6 +178,7 @@ import com.nostrvault.service.FeedService.Companion.AVATAR_PREWARM_COUNT
     }
 
     internal fun FeedService.clearInMemoryFeedState() {
+        if (!ServiceDispatchers.onMainThread()) { mainScope.launch { clearInMemoryFeedState() }; return } // the note list is Main-confined
         // A merge still running would publish the old account's notes and
         // counts into the cleared feed.
         cancelMergeWorker()

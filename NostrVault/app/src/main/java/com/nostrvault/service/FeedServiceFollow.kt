@@ -325,6 +325,7 @@ import com.nostrvault.ui.notification.FollowKind
      * blocked from Settings and, on a second account, signing as the owner.
      */
     internal fun FeedService.blockUserImpl(hexPubkey: String) {
+        if (!ServiceDispatchers.onMainThread()) { mainScope.launch { blockUserImpl(hexPubkey) }; return } // the note list is Main-confined
         val npub = nostrService.hexToNpub(hexPubkey) ?: return
         if (npub in configStore.config.value.blockedForActiveAccount()) return
         configStore.blockProfile(npub)

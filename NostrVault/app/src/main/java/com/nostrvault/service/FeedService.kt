@@ -149,7 +149,11 @@ class FeedService @Inject constructor(
         internal const val AVATAR_PREWARM_COUNT = 80 // Warm cache for ~4 screens of visible notes
     }
 
-    internal val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    /** Off Main on its own thread, one at a time ([ServiceDispatchers]); state the UI also writes goes through [mainScope]. */
+    internal val workGate = ServiceDispatchers.gated("feed-service")
+    internal val scope = CoroutineScope(SupervisorJob() + workGate)
+    /** Same job as [scope], on Main: the Main-confined fields below. */
+    internal val mainScope = CoroutineScope(scope.coroutineContext + Dispatchers.Main.immediate)
     internal val processingDispatcher = Dispatchers.Default
     internal val json = Json { ignoreUnknownKeys = true }
 
@@ -986,6 +990,10 @@ class FeedService @Inject constructor(
     // install, so the observer went on to read `_myReactions` while it was
     // still null and the app crashed at launch. Every field must exist first.
     init { startObservers() }
+
+    // Last in the class: everything above is assigned, so the work launched
+    // during construction can start now (ServiceDispatchers.ConstructionGate).
+    init { workGate.open() }
 }
 
 // AccumulatorBatch replaced by BackgroundAccumulator.Snapshot in FeedServiceTypes.kt

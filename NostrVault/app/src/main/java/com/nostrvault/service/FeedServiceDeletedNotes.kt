@@ -155,6 +155,7 @@ internal class DeleteRequestBatcher(
  * reposts of them, off every list and cache this service holds. Main thread.
  */
 fun FeedService.purgeDeletedNotes(ids: Set<String>) {
+        if (!ServiceDispatchers.onMainThread()) { mainScope.launch { purgeDeletedNotes(ids) }; return } // the note list is Main-confined
     if (ids.isEmpty()) return
     DeletedNotesStore.shared.markDeleted(ids, deletedNotesAccount)
     _notes.value = DeletedNotes.visible(_notes.value, ids)

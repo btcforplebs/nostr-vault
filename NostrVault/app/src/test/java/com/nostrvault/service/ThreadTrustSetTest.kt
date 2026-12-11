@@ -41,7 +41,10 @@ class ThreadTrustSetTest {
 
     @Before
     fun setUp() {
-        Dispatchers.setMain(StandardTestDispatcher())
+        val testMain = StandardTestDispatcher()
+        Dispatchers.setMain(testMain)
+        // The services run on the test dispatcher itself: a resume after resetMain lands there, not on an unset Main.
+        ServiceDispatchers.testWork = testMain
         feed = FeedService(
             appContext = mockk(relaxed = true),
             configStore = mockk<ConfigStore>(relaxed = true) { every { config } returns this@ThreadTrustSetTest.config },
@@ -64,7 +67,7 @@ class ThreadTrustSetTest {
     }
 
     @After
-    fun tearDown() = Dispatchers.resetMain()
+    fun tearDown() { ServiceDispatchers.reset(); Dispatchers.resetMain() }
 
     private fun reply(id: String, pubkey: String, content: String = "") = FeedNote(
         id = id, pubkey = pubkey, content = content, createdAt = Date(0),

@@ -148,7 +148,9 @@ class NostrService @Inject constructor(
         internal const val RELAY_LIST_TIMEOUT_MS = 8_000L
     }
 
-    internal val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    /** Off Main on its own thread, one at a time ([ServiceDispatchers]); Main only where a block asks for it. */
+    internal val workGate = ServiceDispatchers.gated("nostr-service")
+    internal val scope = CoroutineScope(SupervisorJob() + workGate)
     internal val json = Json { ignoreUnknownKeys = true }
 
     // ── Observable state ──────────────────────────────────────────────
@@ -809,4 +811,8 @@ class NostrService @Inject constructor(
             null
         }
     }
+
+    // Last in the class: everything above is assigned, so the work launched
+    // during construction can start now (ServiceDispatchers.ConstructionGate).
+    init { workGate.open() }
 }

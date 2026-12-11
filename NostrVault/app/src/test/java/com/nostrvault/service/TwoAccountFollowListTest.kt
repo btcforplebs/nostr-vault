@@ -53,7 +53,10 @@ class TwoAccountFollowListTest {
 
     @Before
     fun setUp() {
-        Dispatchers.setMain(StandardTestDispatcher())
+        val testMain = StandardTestDispatcher()
+        Dispatchers.setMain(testMain)
+        // The services run on the test dispatcher itself: a resume after resetMain lands there, not on an unset Main.
+        ServiceDispatchers.testWork = testMain
         val deleted = DeletedNotesStore(tmp.root)
         mockkObject(DeletedNotesStore.Companion)
         every { DeletedNotesStore.shared } returns deleted
@@ -105,6 +108,7 @@ class TwoAccountFollowListTest {
     @After
     fun tearDown() {
         unmockkObject(DeletedNotesStore.Companion)
+        ServiceDispatchers.reset()
         Dispatchers.resetMain()
     }
 

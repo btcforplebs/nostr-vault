@@ -36,6 +36,7 @@ internal fun feedNoteWithOwnId(index: Map<String, FeedNote>, @Suppress("UNUSED_P
  * so nothing puts a deleted post back. iOS twin: `FeedService+NoteOperations.swift`.
  */
 fun FeedService.removeNote(id: String) {
+        if (!ServiceDispatchers.onMainThread()) { mainScope.launch { removeNote(id) }; return } // the note list is Main-confined
     _notes.value = FeedNoteRemoval.without(_notes.value, id)
     _pendingNotes.value = FeedNoteRemoval.without(_pendingNotes.value, id)
     _parentNotesCache.value = FeedNoteRemoval.without(_parentNotesCache.value, id)
@@ -69,6 +70,7 @@ fun FeedService.removeNote(id: String) {
     }
 
     internal fun FeedService.applyPendingNotesImpl() {
+        if (!ServiceDispatchers.onMainThread()) { mainScope.launch { applyPendingNotesImpl() }; return } // the note list is Main-confined
         val pending = _pendingNotes.value
         if (pending.isEmpty()) return
 

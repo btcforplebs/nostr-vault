@@ -36,7 +36,7 @@ import com.nostrvault.ui.components.ReactionChoice
         if (!wasLiked) bumpReactionCount(noteId, +1)
         saveInteractionState()
 
-        scope.launch {
+        mainScope.launch { // pendingReactionTokens is Main-confined
             // iOS tags the author (p) and kind (k) too; without p the liked
             // post's author is unknown and Relay > Likes > Given cannot ask
             // that author's relays for it.
@@ -132,7 +132,7 @@ import com.nostrvault.ui.components.ReactionChoice
      * except one made since (the note's current reaction).
      */
     private fun FeedService.retractUnknown(noteId: String) {
-        scope.launch {
+        mainScope.launch { // retractedReactionIds is Main-confined
             val ids = fetchOwnReactionIds(noteId)
             val current = _myReactions.value[noteId]?.eventId
             for (id in ids) {

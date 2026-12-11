@@ -53,7 +53,10 @@ class FollowFailureReasonTest {
 
     @Before
     fun setUp() {
-        Dispatchers.setMain(UnconfinedTestDispatcher())
+        val testMain = UnconfinedTestDispatcher()
+        Dispatchers.setMain(testMain)
+        // The services run on the test dispatcher itself: a resume after resetMain lands there, not on an unset Main.
+        ServiceDispatchers.testWork = testMain
         val deleted = DeletedNotesStore(tmp.root)
         mockkObject(DeletedNotesStore.Companion)
         every { DeletedNotesStore.shared } returns deleted
@@ -97,6 +100,7 @@ class FollowFailureReasonTest {
         // throws on the real Main and fails a later runTest test.
         runBlocking { withTimeout(5_000) { feed.scope.coroutineContext.job.cancelAndJoin() } }
         unmockkObject(DeletedNotesStore.Companion)
+        ServiceDispatchers.reset()
         Dispatchers.resetMain()
     }
 

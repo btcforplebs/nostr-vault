@@ -56,7 +56,10 @@ class DMDeliveryTest {
 
     @Before
     fun setUp() {
-        Dispatchers.setMain(dispatcher)
+        val testMain = dispatcher
+        Dispatchers.setMain(testMain)
+        // The services run on the test dispatcher itself: a resume after resetMain lands there, not on an unset Main.
+        ServiceDispatchers.testWork = testMain
         mockkObject(CredentialStore)
         every { CredentialStore.getKeychainPassword(any()) } returns null
         every { CredentialStore.getNsec(any()) } returns null
@@ -87,6 +90,7 @@ class DMDeliveryTest {
         // Nothing of this service may resume on Main after resetMain (it would fail a later test).
         service.scope.cancel()
         unmockkObject(CredentialStore)
+        ServiceDispatchers.reset()
         Dispatchers.resetMain()
     }
 

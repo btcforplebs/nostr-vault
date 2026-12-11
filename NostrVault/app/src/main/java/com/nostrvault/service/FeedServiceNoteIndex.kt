@@ -12,6 +12,7 @@ import kotlin.concurrent.withLock
     // ══════════════════════════════════════════════════════════════════
 
     fun FeedService.addNote(note: FeedNote) {
+        if (!ServiceDispatchers.onMainThread()) { mainScope.launch { addNote(note) }; return } // the note list is Main-confined
         // Register the id so the relay echo of this note is deduped — without
         // this the optimistic insert + the echo produce a duplicate id, which
         // crashes the LazyColumn (duplicate key) and, once snapshotted,

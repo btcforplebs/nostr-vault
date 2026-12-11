@@ -378,7 +378,8 @@ import com.nostrvault.service.FeedService.Companion.OUTBOX_RELAY_LIST_SETTLE_MS
                 if (notesAccount == null) notesAccount = nostrService.activeHexPubkey.ifEmpty { null }
             }
         }
-        scope.launch {
+        // On Main: it resets the note list, reactions and their Main-confined fields.
+        mainScope.launch {
             configStore.accountSwitches
                 .collect {
                     // The new account's list is unknown until its own load

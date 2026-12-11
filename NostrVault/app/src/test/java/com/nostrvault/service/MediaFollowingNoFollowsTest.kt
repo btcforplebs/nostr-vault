@@ -38,7 +38,10 @@ class MediaFollowingNoFollowsTest {
 
     @Before
     fun setUp() {
-        Dispatchers.setMain(StandardTestDispatcher())
+        val testMain = StandardTestDispatcher()
+        Dispatchers.setMain(testMain)
+        // The services run on the test dispatcher itself: a resume after resetMain lands there, not on an unset Main.
+        ServiceDispatchers.testWork = testMain
         feed = FeedService(
             appContext = mockk(relaxed = true),
             configStore = mockk<ConfigStore>(relaxed = true) { every { config } returns this@MediaFollowingNoFollowsTest.config },
@@ -61,7 +64,7 @@ class MediaFollowingNoFollowsTest {
     }
 
     @After
-    fun tearDown() = Dispatchers.resetMain()
+    fun tearDown() { ServiceDispatchers.reset(); Dispatchers.resetMain() }
 
     private fun mediaReqs(): List<String> {
         feed.sendPrimaryFeedSubscription("wss://relay.example", "feed-media")

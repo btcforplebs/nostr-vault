@@ -39,7 +39,10 @@ class DistantPostsResendTest {
 
     @Before
     fun setUp() {
-        Dispatchers.setMain(StandardTestDispatcher())
+        val testMain = StandardTestDispatcher()
+        Dispatchers.setMain(testMain)
+        // The services run on the test dispatcher itself: a resume after resetMain lands there, not on an unset Main.
+        ServiceDispatchers.testWork = testMain
         local = config.value.localRelayURL("feed")!!
         feed = FeedService(
             appContext = mockk(relaxed = true),
@@ -67,7 +70,7 @@ class DistantPostsResendTest {
     }
 
     @After
-    fun tearDown() = Dispatchers.resetMain()
+    fun tearDown() { ServiceDispatchers.reset(); Dispatchers.resetMain() }
 
     private fun subIds() = sent.map { Json.parseToJsonElement(it).jsonArray[1].jsonPrimitive.content }
 
