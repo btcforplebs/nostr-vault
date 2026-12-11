@@ -186,7 +186,9 @@ function DefaultZap({ sats, disabled }) {
 function PaysFrom({ wallet, host, none }) {
   const yours = `Your wallet (${host})`
   if (none) return <div class="wallet-row"><span>Pays from</span><span class="muted">No wallet yet</span></div>
-  if (!(wallet.cashu && wallet.status === "ready"))
+  // A stored built-in choice can stand without the wallet found here (other tab, still loading): keep the choice
+  // in reach, so NWC can be picked back instead of every zap being refused.
+  if (!((wallet.cashu || wallet.payer === "cashu") && wallet.status === "ready"))
     return <div class="wallet-row"><span>Pays from</span><span class="muted">{wallet.payer === "cashu" ? "Built-in wallet" : yours}</span></div>
   return (
     <fieldset class="wallet-pays-from">

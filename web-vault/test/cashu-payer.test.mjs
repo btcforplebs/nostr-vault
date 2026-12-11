@@ -9,7 +9,9 @@ import { CashuError } from "../src/net/cashu/engine.js"
 
 test("which wallet pays: none, the only one, else the choice, NWC until one is made", () => {
   assert.equal(payerOf({ nwc: false, cashu: false }), null)
-  assert.equal(payerOf({ nwc: true, cashu: false, stored: "cashu" }), "nwc")
+  assert.equal(payerOf({ nwc: true, cashu: false, stored: "cashu" }), "cashu")
+  assert.equal(payerOf({ nwc: false, cashu: false, stored: "cashu" }), "cashu")
+  assert.equal(payerOf({ nwc: true, cashu: false, stored: "nwc" }), "nwc")
   assert.equal(payerOf({ nwc: false, cashu: true, stored: "nwc" }), "cashu")
   assert.equal(payerOf({ nwc: true, cashu: true }), "nwc")
   assert.equal(payerOf({ nwc: true, cashu: true, stored: "cashu" }), "cashu")
@@ -105,3 +107,15 @@ test("one tab owns the engine: a second is refused, and no Web Locks means no wa
   await assert.rejects(holdCashuLock("a", { locks: null }), { code: "no_locks" })
 })
 
+
+test("a stored built-in choice pays from the built-in wallet even before it is found or in another tab; NWC is never used (Tron)", async () => {
+  const payer = payerOf({ nwc: true, cashu: false, stored: "cashu" })
+  const wallet = { status: "ready", conn: {}, cashu: false, payer }
+  assert.equal(canPay(wallet), true)
+  let nwcCalls = 0
+  const nwc = async () => { nwcCalls++; return "pre" }
+  await assert.rejects(payZap(wallet, "lnbc1", { nwc, cashu: async () => { throw new CashuError(OTHER_TAB, "other_tab") } }),
+    e => e.code === "other_tab" && e.message === OTHER_TAB)
+  await assert.rejects(payZap(wallet, "lnbc1", { nwc, cashu: async () => { throw new Error("not found") } }), e => e.code === "no_wallet")
+  assert.equal(nwcCalls, 0)
+})

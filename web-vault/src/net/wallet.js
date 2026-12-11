@@ -215,8 +215,10 @@ export const canPay = w => !!payerNow(w)
 /** `w.payer`, or for a state made before W1 (tests, a caller's own copy), the NWC link when it is ready. */
 export const payerNow = w => w?.payer !== undefined ? w.payer : w?.status === "ready" ? "nwc" : null
 
-/** Which wallet pays (WalletRules.payer): null with none, the only one, else the stored choice, NWC by default. */
+/** Which wallet pays (WalletRules.payer): a stored built-in choice always (fails closed, like the iPhone's ZapPayer,
+ * even before the wallet is found or while another tab owns it), else null with none, the only one, NWC by default. */
 export function payerOf({ nwc, cashu, stored }) {
+  if (stored === "cashu") return "cashu"
   if (!nwc && !cashu) return null
   if (nwc !== cashu) return nwc ? "nwc" : "cashu"
   return stored === "cashu" ? "cashu" : "nwc"

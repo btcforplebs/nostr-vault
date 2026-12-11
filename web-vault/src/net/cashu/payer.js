@@ -75,7 +75,9 @@ export async function payZap(wallet, pr, { nwc, cashu, changed = () => {} }) {
   if (payer === "nwc") return nwc(wallet.conn, pr)
   if (payer !== "cashu") throw new Error("Connect a wallet first.")
   let engine
-  try { engine = await cashu() } catch { throw Object.assign(new Error(cashuLine({ code: "no_wallet" })), { code: "no_wallet" }) }
+  try { engine = await cashu() } catch (e) {
+    if (e?.code === "other_tab" || e?.code === "no_locks") throw e
+    throw Object.assign(new Error(cashuLine({ code: "no_wallet" })), { code: "no_wallet" }) }
   try {
     const r = await payFromCashu(engine, pr)
     return typeof r?.preimage === "string" ? r.preimage : ""
