@@ -529,6 +529,15 @@ object HavenBridge {
      */
     external fun setMeshDevices(devicesJson: String): Int
 
+    private external fun nodeBindingNodeNative(eventJson: String, meshNpub: String): String?
+
+    /**
+     * The FIPS Node npub a binding (haven-go mesh_node_binding.go) binds to [meshNpub], or null when it is not a good
+     * binding. Null (fail closed) without the native library.
+     */
+    fun nodeBindingNode(eventJson: String, meshNpub: String): String? =
+        if (!isLoaded) null else runCatching { nodeBindingNodeNative(eventJson, meshNpub) }.getOrNull()?.takeIf { it.isNotEmpty() }
+
     /**
      * Moving in's Skip: stops the list history scan; what it found so far is
      * kept and the import carries on. True when a scan was running.

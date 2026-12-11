@@ -117,6 +117,8 @@ class FipsMeshManager @Inject constructor(
 
     init {
         watchBluetooth()
+        // My Devices' FIPS Node bindings (P2): a device on FIPS Node is let in by its node key too.
+        FipsNodeBindingSync.start(appScope, configStore)
         // The relay's paired set first: a removed device's mesh key and copy tokens stop working at once, whatever
         // the mesh engine does next. Again once the engine knows this device's npub.
         // On IO throughout (it reads the mesh key): no hop back to the caller's dispatcher.
