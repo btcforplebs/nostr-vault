@@ -7,7 +7,7 @@ import { useEffect, useState } from "preact/hooks"
 import { useAutoLook } from "../components/auto-look.js"
 import { npubEncode } from "nostr-tools/nip19"
 import { useWallet } from "../components/ZapButton.jsx"
-import { WalletError, appKeyOf, connectWallet, disconnectWallet, getBalance, onPaid, parseWalletUri, setDefaultZap, zapDefault } from "../net/wallet.js"
+import { WalletError, appKeyOf, canPay, choosePayer, connectWallet, disconnectWallet, getBalance, onPaid, parseWalletUri, setDefaultZap, zapDefault } from "../net/wallet.js"
 import { MAX_ZAP_SATS } from "../net/zaps.js"
 import { autoOnZapButtons } from "../net/post-buttons.js"
 import { PostButtonsSwitch } from "../components/PostButtonsSwitch.jsx"
@@ -36,7 +36,7 @@ export async function testWalletUri(uri, balanceOf = getBalance) {
 export function WalletScreen() {
   const wallet = useWallet()
   // The first wallet turns zap buttons on, once (plan §2b); after that the switch below is the user's.
-  useEffect(() => { if (wallet.status === "ready") autoOnZapButtons() }, [wallet.status])
+  useEffect(() => { if (canPay(wallet)) autoOnZapButtons() }, [wallet.payer])
   return (
     <main class="screen wallet">
       <header class="screen-head"><h2>Wallet</h2></header>
@@ -139,8 +139,9 @@ export const DEFAULT_ZAP_CHOICES = [21, 100, 500, 1_000]
  * on the page greyed out, with "Connect a wallet to zap", so people learn where zaps live.
  */
 export function ZapsCard({ wallet }) {
-  const none = wallet.status !== "ready"
-  const host = none ? "" : (() => { try { return new URL(wallet.conn.relay).host } catch { return wallet.conn.relay } })()
+  const none = !canPay(wallet)
+  const nwc = wallet.status === "ready"
+  const host = !nwc ? "" : (() => { try { return new URL(wallet.conn.relay).host } catch { return wallet.conn.relay } })()
   return (
     <section class="card wallet-card wallet-zaps" aria-labelledby="wallet-zaps-head" aria-disabled={none || undefined}
       style={none ? { opacity: 0.6 } : undefined}>
@@ -149,7 +150,7 @@ export function ZapsCard({ wallet }) {
       <PostButtonsSwitch disabled={none} />
       <p id="zap-buttons-note" class="muted small">Shows ⚡ on posts, articles, audio and profiles. Zaps go straight from your wallet to the person.</p>
       <DefaultZap sats={wallet.defaultSats} disabled={none} />
-      <div class="wallet-row"><span>Pays from</span><span class="muted">{none ? "No wallet yet" : `Your wallet (${host})`}</span></div>
+      <PaysFrom wallet={wallet} host={host} none={none} />
     </section>
   )
 }
@@ -178,5 +179,22 @@ function DefaultZap({ sats, disabled }) {
       {err && <p class="error" role="alert">{err}</p>}
       <p class="muted small">A tap on ⚡ sends this much. Hold it to choose another amount.</p>
     </div>
+  )
+}
+
+/** Which wallet pays zaps (WalletRules.payer): the only one, or with both a choice (the iPhone's "Pay zaps from"). */
+function PaysFrom({ wallet, host, none }) {
+  const yours = `Your wallet (${host})`
+  if (none) return <div class="wallet-row"><span>Pays from</span><span class="muted">No wallet yet</span></div>
+  // A stored built-in choice can stand without the wallet found here (other tab, still loading): keep the choice
+  // in reach, so NWC can be picked back instead of every zap being refused.
+  if (!((wallet.cashu || wallet.payer === "cashu") && wallet.status === "ready"))
+    return <div class="wallet-row"><span>Pays from</span><span class="muted">{wallet.payer === "cashu" ? "Built-in wallet" : yours}</span></div>
+  return (
+    <fieldset class="wallet-pays-from">
+      <legend>Pays from</legend>
+      {[["cashu", "Built-in wallet"], ["nwc", yours]].map(([v, label]) => (
+        <label class="wallet-row"><input type="radio" name="pays-from" value={v} checked={wallet.payer === v} onChange={() => choosePayer(v)} /><span>{label}</span></label>))}
+    </fieldset>
   )
 }

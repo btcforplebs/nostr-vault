@@ -12,7 +12,7 @@ import { actionContext } from "../net/actions.js"
 import { fetchProfiles, getProfile, onProfiles } from "../net/profiles.js"
 import { lightningOf } from "../net/zaps.js"
 import { formatSats } from "../net/notifications.js"
-import { zapDefault } from "../net/wallet.js"
+import { canPay, zapDefault } from "../net/wallet.js"
 import { MAX_ZAP_SATS } from "../net/zaps.js"
 
 const nameOf = pk => getProfile(pk)?.name || `${pk.slice(0, 8)}…`
@@ -56,7 +56,7 @@ export function SongZapSplit({ splits, address, artist }) {
   const ctx = actionContext()
   const payable = splits.filter(s => payees.takes(s.pubkey))
   if (!payable.length) return payees.asked ? <NoZapNote name={artist} /> : null
-  if (!ctx || ctx.signer?.readOnly || wallet.status !== "ready") return null
+  if (!ctx || ctx.signer?.readOnly || !canPay(wallet)) return null
   const quick = zapDefault(wallet.defaultSats)
   const n = amount === "" ? quick : Math.floor(Number(amount))
   const ok = Number.isFinite(n) && n >= 1 && n <= MAX_ZAP_SATS

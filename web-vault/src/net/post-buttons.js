@@ -40,5 +40,5 @@ export function autoOnZapButtons(storage = globalThis.localStorage) {
 }
 
 /** One answer for every bolt (plan §2d): a wallet to pay from, the switch on, and a sign-in that can sign the zap
- *  request. `wallet` is net/wallet.js walletState(). */
-export const canZap = ({ wallet, readOnly = false, on = zapButtonOn() }) => wallet?.status === "ready" && !readOnly && !!on
+ *  request. `wallet` is net/wallet.js walletState(); its `payer` is the NWC link or the built-in wallet (W1). */
+export const canZap = ({ wallet, readOnly = false, on = zapButtonOn() }) => (wallet?.payer !== undefined ? !!wallet.payer : wallet?.status === "ready") && !readOnly && !!on
