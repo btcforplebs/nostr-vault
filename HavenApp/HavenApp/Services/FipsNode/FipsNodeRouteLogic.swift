@@ -249,3 +249,39 @@ final class FipsNodeSwitcher {
         return settled(waiting)
     }
 }
+
+extension FipsNodeRelayPush {
+    /// Sends `frames` on a websocket to `url` and collects their OKs until
+    /// all are in or `timeout` passes. The deadline cancels the socket
+    /// itself: `receive()` ignores Swift task cancellation, so a page that
+    /// never answers would otherwise hold the push for good (Tron, #3501).
+    static func exchange(url: URL, frames: [(id: String, frame: String)], timeout: TimeInterval)
+        async -> (acks: [(id: String, accepted: Bool, message: String)], error: String?) {
+        let ids = frames.map(\.id)
+        let session = URLSession(configuration: .ephemeral)
+        defer { session.invalidateAndCancel() }
+        let task = session.webSocketTask(with: url)
+        let deadline = DispatchWorkItem { task.cancel(with: .goingAway, reason: nil) }
+        DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: deadline)
+        defer {
+            deadline.cancel()
+            task.cancel(with: .normalClosure, reason: nil)
+        }
+        task.resume()
+        var acks: [(id: String, accepted: Bool, message: String)] = []
+        do {
+            for frame in frames { try await task.send(.string(frame.frame)) }
+            while acks.count < ids.count {
+                let message = try await task.receive()
+                if case let .string(text) = message, let ack = ack(text), ids.contains(ack.id),
+                   !acks.contains(where: { $0.id == ack.id }) {
+                    acks.append(ack)
+                }
+            }
+        } catch {
+            let late = acks.count < ids.count ? "the browser vault did not answer every note in time" : nil
+            return (acks, late ?? "over FIPS Node: \(error.localizedDescription)")
+        }
+        return (acks, nil)
+    }
+}

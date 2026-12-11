@@ -182,3 +182,25 @@ final class FipsNodeRouteLogicTests: XCTestCase {
         XCTAssertEqual(FipsNodeRelayPush.pageURL(pageNpub: gNpub, useDNS: true)?.absoluteString, "ws://\(gNpub).fips/")
     }
 }
+
+/// The probe believes a bridge "running" only with its address on a local
+/// utun (Tron, #3501 should-fix: the bridge is unauthenticated loopback UDP).
+final class FipsNodeProbeCheckTests: XCTestCase {
+    private let addr = "fd13:2f39:a98c:31ba:addb:a652:5f5d:43f2"
+    private let npub = "npub10xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqpkge6d"
+
+    func testRunningNeedsItsAddressOnALocalTunnel() {
+        let running = FipsNodeState.running(npub: npub, address: addr)
+        let onUtun = [("en0", "fe80::1%en0"), ("utun4", "fd13:2f39:a98c:31ba:addb:a652:5f5d:43f2")]
+        XCTAssertEqual(FipsNodeProbeLogic.checked(running, interfaces: onUtun), running)
+        // Same bytes spelled differently, with a zone.
+        let spelled = [("utun2", "FD13:2F39:A98C:31BA:ADDB:A652:5F5D:43F2%utun2")]
+        XCTAssertEqual(FipsNodeProbeLogic.checked(running, interfaces: spelled), running)
+        // A fake bridge answer: no such tunnel, or the address on a non-tunnel.
+        XCTAssertEqual(FipsNodeProbeLogic.checked(running, interfaces: [("utun4", "fd00::9")]), .absent)
+        XCTAssertEqual(FipsNodeProbeLogic.checked(running, interfaces: [("en0", addr)]), .absent)
+        XCTAssertEqual(FipsNodeProbeLogic.checked(running, interfaces: []), .absent)
+        // Other answers pass as they are.
+        XCTAssertEqual(FipsNodeProbeLogic.checked(.installedIdle, interfaces: []), .installedIdle)
+    }
+}

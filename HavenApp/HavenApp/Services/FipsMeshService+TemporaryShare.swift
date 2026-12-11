@@ -16,6 +16,8 @@ extension FipsMeshService {
     /// Returns whether it is sharing for the copy.
     @discardableResult
     func shareForCopy() -> Bool {
+        // FIPS Node runs: haven-go's fd listener already serves the device.
+        if FipsNodePath.isActive { return true }
         // Already sharing while the app is open: that covers the copy.
         if sharingWhileOpen, kioskActive || starting { return true }
         guard OtherVaultCopy.sharesAfterLink(wasA: true, meshOn: FipsMeshSettings.enabled,
