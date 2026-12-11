@@ -19,6 +19,7 @@ extension TutorialID {
         case .wot: return "Your Web of Trust"
         case .vault: return "Your Vault"
         case .walletConnect: return "Wallet Connect"
+        case .builtInWallet: return "Built-in Wallet"
         case .pocketRelay: return "Your Vault at Work"
         case .importTour: return "How Your Vault Works"
         }
@@ -31,6 +32,7 @@ extension TutorialID {
         case .wot: return "The people you follow, how anyone reaches you, and keeping it fresh."
         case .vault: return "Everything you've posted, kept on this device."
         case .walletConnect: return "Link a wallet so you can send zaps."
+        case .builtInWallet: return "Set up a wallet in the app and pick your mints."
         case .pocketRelay: return "What your vault keeps, and how it differs from public relays."
         case .importTour: return "Your own copy, your vault, and public relays."
         }
@@ -43,6 +45,7 @@ extension TutorialID {
         case .wot: return "globe"
         case .vault: return "lock.shield"
         case .walletConnect: return "bolt.fill"
+        case .builtInWallet: return "banknote.fill"
         case .pocketRelay: return "antenna.radiowaves.left.and.right"
         case .importTour: return "tray.and.arrow.down"
         }
@@ -80,6 +83,13 @@ extension TutorialID {
             #else
             return []
             #endif
+        case .builtInWallet:
+            // Its anchor is the Set up card on the iPhone/iPad wallet sheet.
+            #if os(iOS)
+            return TutorialContent.builtInWallet
+            #else
+            return []
+            #endif
         case .pocketRelay:
             // Its anchors are on the iPhone/iPad Vault Dashboard sheet.
             #if os(iOS)
@@ -106,7 +116,7 @@ extension TutorialID {
     /// over to Feeds, and Your Vault's to Vault in Your Pocket: its last
     /// card points at the Vault button that opens the dashboard.
     var next: TutorialID? {
-        let order: [TutorialID] = [.fillYourVault, .feeds, .wot, .vault, .pocketRelay, .walletConnect]
+        let order: [TutorialID] = [.fillYourVault, .feeds, .wot, .vault, .pocketRelay, .walletConnect, .builtInWallet]
         guard let index = order.firstIndex(of: self) else { return nil }
         return order[(index + 1)...].first { $0.isAvailable }
     }
@@ -206,12 +216,36 @@ enum TutorialContent {
         TutorialStep(
             anchor: walletEmpty,
             title: "Your money stays in your wallet",
-            body: "Nostr Vault never holds your bitcoin. It connects to a wallet app you already use."
+            body: "With your own wallet, Nostr Vault never holds the money. It connects to a wallet app you already use."
         ),
         TutorialStep(
             anchor: walletConnectButton,
             title: "Link your wallet",
             body: "In your wallet app, look for Nostr Wallet Connect (NWC) and copy the connection link. Then tap here and paste it."
+        ),
+    ]
+
+    /// The built-in wallet's Set up card (shown while the account has none).
+    static let walletCashuSetup = "wallet.cashu-setup"
+
+    /// RESEARCH/NV_WALLET_MINT_ONBOARDING_2026_12_11.md Option C. Words
+    /// shared with Android's TutorialContent.kt (Tom, D3): keep them equal,
+    /// TutorialWordingParityTest compares them.
+    static let builtInWallet: [TutorialStep] = [
+        TutorialStep(
+            anchor: walletCashuSetup,
+            title: "Your built-in wallet",
+            body: "Small amounts live in the app, held by a mint you pick."
+        ),
+        TutorialStep(
+            anchor: walletCashuSetup,
+            title: "Pick a mint",
+            body: "A mint is like a bank for ecash. Pick one or two that people you follow trust."
+        ),
+        TutorialStep(
+            anchor: walletCashuSetup,
+            title: "Stay small",
+            body: "Above 100k sats we'll help you move up."
         ),
     ]
 

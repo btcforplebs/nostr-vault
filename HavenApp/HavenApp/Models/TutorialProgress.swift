@@ -8,6 +8,8 @@ enum TutorialID: String, CaseIterable, Codable {
     case wot
     case vault
     case walletConnect = "wallet-connect"
+    /// Setting up the built-in Cashu wallet and picking its mints (A3).
+    case builtInWallet = "built-in-wallet"
     case pocketRelay = "pocket-relay"
     /// The cards shown while "I use Nostr" imports your notes. They teach
     /// what Vault and Pocket relay would, so finishing them covers those.

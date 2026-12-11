@@ -201,7 +201,7 @@ final class CashuVaultSyncTests: XCTestCase {
         let outcome = await CashuVaultSync.restore(accountHex: account.pk, base: base, io: io(account, FakeVault()))
         XCTAssertEqual(outcome, .noWallet)
         XCTAssertTrue(outcome.readAgain, "an empty Vault may still get the copy: read again")
-        XCTAssertTrue(CashuNewWalletGate.allows(outcome, readAt: 100, desktops: [], copiedAt: [:]))
+        XCTAssertTrue(CashuNewWalletGate.allows(outcome, readAt: 100, askedAt: 100, desktops: [], caughtUp: [:]))
         XCTAssertFalse(CashuWalletService.exists(accountHex: account.pk, base: base))
     }
 
@@ -222,7 +222,7 @@ final class CashuVaultSyncTests: XCTestCase {
         XCTAssertEqual(early, .noWallet)
         XCTAssertTrue(early.readAgain, "not kept for the launch")
         // A desktop is paired and hasn't copied in before the read: no new wallet.
-        XCTAssertFalse(CashuNewWalletGate.allows(early, readAt: 100, desktops: ["npub1desk"], copiedAt: [:]))
+        XCTAssertFalse(CashuNewWalletGate.allows(early, readAt: 100, askedAt: 90, desktops: ["npub1desk"], caughtUp: [:]))
         XCTAssertFalse(CashuWalletService.exists(accountHex: account.pk, base: phone))
 
         // The mesh copy lands: the desktop's /private events reach the phone's Vault.
@@ -231,7 +231,8 @@ final class CashuVaultSyncTests: XCTestCase {
         guard case .restored(let report) = later else { return XCTFail("\(later)") }
         XCTAssertTrue(report.walletFound)
         XCTAssertFalse(later.readAgain)
-        XCTAssertFalse(CashuNewWalletGate.allows(later, readAt: 200, desktops: ["npub1desk"], copiedAt: ["npub1desk": 150]))
+        XCTAssertFalse(CashuNewWalletGate.allows(later, readAt: 200, askedAt: 90, desktops: ["npub1desk"],
+                                                 caughtUp: ["npub1desk": .init(from: 100, at: 150)]))
         let back = try CashuWalletService.wallet(accountHex: account.pk, base: phone)
         let backKey = try await walletKey(back)
         XCTAssertEqual(backKey, key, "the same wallet key, not a second one")
@@ -278,7 +279,7 @@ final class CashuVaultSyncTests: XCTestCase {
         let outcome = await CashuVaultSync.restore(accountHex: account.pk, base: base, io: io(account, vault))
         XCTAssertEqual(outcome, .cantReachVault)
         XCTAssertTrue(outcome.readAgain)
-        XCTAssertFalse(CashuNewWalletGate.allows(outcome, readAt: 100, desktops: [], copiedAt: [:]))
+        XCTAssertFalse(CashuNewWalletGate.allows(outcome, readAt: 100, askedAt: 100, desktops: [], caughtUp: [:]))
         XCTAssertFalse(CashuWalletService.exists(accountHex: account.pk, base: base))
     }
 
@@ -294,7 +295,7 @@ final class CashuVaultSyncTests: XCTestCase {
         let base = newDevice()
         let outcome = await CashuVaultSync.restore(accountHex: account.pk, base: base, io: broken)
         guard case .cantOpen = outcome else { return XCTFail("\(outcome)") }
-        XCTAssertFalse(CashuNewWalletGate.allows(outcome, readAt: 100, desktops: [], copiedAt: [:]))
+        XCTAssertFalse(CashuNewWalletGate.allows(outcome, readAt: 100, askedAt: 100, desktops: [], caughtUp: [:]))
         XCTAssertFalse(CashuWalletService.exists(accountHex: account.pk, base: base), "nothing written")
     }
 
