@@ -123,6 +123,7 @@
 		089A9FE287A4C21EAA0C29D8 /* RelayStatusPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5B3A3E60065A8A328034D2E6 /* RelayStatusPage.swift */; };
 		08A0A3BF78E5D3B4AED5EF6F /* LinkPreviewSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 565D0D40F7F97AB4F5741DCC /* LinkPreviewSettings.swift */; };
 		08AAD167FF6BE1F93525E147 /* GuideFollowPillRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A033ADC9CC503007B4F10AE /* GuideFollowPillRow.swift */; };
+		08C10B6882AFDEB42A66B434 /* RelayTag.swift in Sources */ = {isa = PBXBuildFile; fileRef = AEB94DC2BA0FA96129F58105 /* RelayTag.swift */; };
 		08C9F56AA4BB111B5D79DE34 /* DMTrust.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1682A24F97C40C3570CB32C1 /* DMTrust.swift */; };
 		08D829326282C7FA1A602BF0 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = C0E613F40504E1442770B4AB /* PrivacyInfo.xcprivacy */; };
 		08D9A388C6C2B4D4591E8ADB /* FeedService+NoteFetching.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9852A8A522D03AE3C54D2C57 /* FeedService+NoteFetching.swift */; };
@@ -791,6 +792,7 @@
 		3C92F74F6D8341C0B3C6101F /* DMService+Reconnect.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5AF9325362206BD88D81991 /* DMService+Reconnect.swift */; };
 		3CA20AB085C908E11F3A1007 /* RelayHints.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D7D0196429895199D1F69D2 /* RelayHints.swift */; };
 		3CA6B95D5AB3AE67033E63D1 /* AppTypeScale.swift in Sources */ = {isa = PBXBuildFile; fileRef = 299FAAEDC2A8F8F9CEBC02E1 /* AppTypeScale.swift */; };
+		3CB0A25C4B70408AF6D0743B /* RelaysPageLogic.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D120F471E9D9C423AE938C7 /* RelaysPageLogic.swift */; };
 		3CB5ABE09AC1926D4DF84B2F /* BoostSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 87E40B8E4FFD41DC0C96844A /* BoostSheet.swift */; };
 		3CBF23ED08E85829564B92D8 /* ProfileFeedLoader+Cursors.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14F0E9B5E72748D98A9A45E6 /* ProfileFeedLoader+Cursors.swift */; };
 		3CC354002CB66D6DB8F25448 /* ImportJobs.swift in Sources */ = {isa = PBXBuildFile; fileRef = B36F8C4ED01D03686DC74BB4 /* ImportJobs.swift */; };
@@ -1795,6 +1797,7 @@
 		876A3213A547A96B0D26E7A9 /* ZapBurstView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C24FF7AFE3FFD1EBFFD119FA /* ZapBurstView.swift */; };
 		877A4D383E8C194407386DBC /* VaultTabHoldItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6EBFF34B8DB3F06E41013B6 /* VaultTabHoldItem.swift */; };
 		8785BC42ECD7F1C9EE30D80D /* NotificationReadiness.swift in Sources */ = {isa = PBXBuildFile; fileRef = 075378186B28AF0EF05CE1AB /* NotificationReadiness.swift */; };
+		879F96AD9303BCAE6C9A73C3 /* RelayTag.swift in Sources */ = {isa = PBXBuildFile; fileRef = AEB94DC2BA0FA96129F58105 /* RelayTag.swift */; };
 		87AC11BC4D44BBEE0A89108D /* FeedService+FollowingChunks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B2EF356FEA4395E0818CB57 /* FeedService+FollowingChunks.swift */; };
 		87C1EBCA697D7114F4B592A2 /* InAppBrowserModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B42CC290A5A895907ABCD84 /* InAppBrowserModel.swift */; };
 		87D56536906D88D1C28BD2E2 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = D402A79FB4D7F03B9F67E1D2 /* PrivacyInfo.xcprivacy */; };
@@ -1986,6 +1989,7 @@
 		9520CE5086B9A54699ECA982 /* TempFileSweep.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA6A1275650D31DAE280CEBB /* TempFileSweep.swift */; };
 		952B3B5AF968D120A42C007D /* CustomEmojiText.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0842F86AEFC979CFBDF29054 /* CustomEmojiText.swift */; };
 		955A376EBAE96D11F97B1C43 /* UploadServersLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F5DE617DD05A43CC7A57DCE /* UploadServersLink.swift */; };
+		95945B4FCFAFD7D9F976DFC5 /* RelaysPageLogic.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D120F471E9D9C423AE938C7 /* RelaysPageLogic.swift */; };
 		95C95D8823D1A58EBCA9E5CF /* VaultOlderPages.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5430BCC187976082EC705FBE /* VaultOlderPages.swift */; };
 		95EEE971B481B48E57C5D860 /* RelayCountSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = E80C9464564EDE937ADDFDDC /* RelayCountSession.swift */; };
 		95FCCF321AC349E725A323AC /* AccountUnreadStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2C295EC834C1EFDC6B042DC /* AccountUnreadStore.swift */; };
@@ -4417,6 +4421,7 @@
 		8CCBDC2A4AF4AEB828097AEC /* MacSyncSettingsPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacSyncSettingsPage.swift; sourceTree = "<group>"; };
 		8CDB411EDEC8B94DEBB90D31 /* NostrSongZapTags.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NostrSongZapTags.swift; sourceTree = "<group>"; };
 		8CDD724C1F182CA65D85B87C /* LightningInvoiceCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LightningInvoiceCard.swift; sourceTree = "<group>"; };
+		8D120F471E9D9C423AE938C7 /* RelaysPageLogic.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelaysPageLogic.swift; sourceTree = "<group>"; };
 		8D193D037DA97BC9EE07026C /* FeedService+FeedSubscription.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "FeedService+FeedSubscription.swift"; sourceTree = "<group>"; };
 		8D2901CEE1478D0AE933B4BC /* FeedView+ToolbarMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "FeedView+ToolbarMenu.swift"; sourceTree = "<group>"; };
 		8D3B88000D02E0ECD5581E36 /* PodcastDiscovery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PodcastDiscovery.swift; sourceTree = "<group>"; };
@@ -4671,6 +4676,7 @@
 		AE6A52B65A1360C6BB1AFD4E /* SearchView+Instant.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SearchView+Instant.swift"; sourceTree = "<group>"; };
 		AE90DEB009D5712F5E377FEE /* ProfileFeedLoader+Loading.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ProfileFeedLoader+Loading.swift"; sourceTree = "<group>"; };
 		AEA9457F33DB60F95CB13102 /* VaultPublishHandoff.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VaultPublishHandoff.swift; sourceTree = "<group>"; };
+		AEB94DC2BA0FA96129F58105 /* RelayTag.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayTag.swift; sourceTree = "<group>"; };
 		AECAA69E57DB3F7947D9032C /* MarketplaceFeedService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarketplaceFeedService.swift; sourceTree = "<group>"; };
 		AECCABC32A83B0C40919AAF8 /* YourDevicesSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YourDevicesSection.swift; sourceTree = "<group>"; };
 		AECE3C16F322D12D0CC02FC1 /* SceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneDelegate.swift; sourceTree = "<group>"; };
@@ -6090,6 +6096,7 @@
 				DDE88654EB895FAB96C3D608 /* RelaysSimpleView.swift */,
 				DC6553829D621A65D21C14F7 /* RelayStatusCard.swift */,
 				5B3A3E60065A8A328034D2E6 /* RelayStatusPage.swift */,
+				AEB94DC2BA0FA96129F58105 /* RelayTag.swift */,
 				37AF46E9A3FA8D16190AD62B /* RevealKeySheetView.swift */,
 				D9246F5D41787687F53D8D1D /* RunInBackgroundToggle.swift */,
 				716EDC59763B44048B40E416 /* SettingsView.swift */,
@@ -6868,6 +6875,7 @@
 				7E9E5172FB10D6FD12D46EBA /* RelayMatrix.swift */,
 				7E944BA26FF2F1C88F23319A /* RelayRequestBudget.swift */,
 				FA86D7A550C1DA65E4C70CAE /* RelaysFeedSelection.swift */,
+				8D120F471E9D9C423AE938C7 /* RelaysPageLogic.swift */,
 				A16CF3E05F48339B0A18C305 /* RelayStatusBook.swift */,
 				7B9E1C6D0AD53A5D012CE5DE /* RelayStatusLine.swift */,
 				B3E515E8903F7F9203E3768A /* ReportTags.swift */,
@@ -9310,11 +9318,13 @@
 				905292C9C1E50028B63B21B7 /* RelayStatusLine.swift in Sources */,
 				089A9FE287A4C21EAA0C29D8 /* RelayStatusPage.swift in Sources */,
 				10C7C92131713FCAC7998CE9 /* RelayStatusRecorder.swift in Sources */,
+				08C10B6882AFDEB42A66B434 /* RelayTag.swift in Sources */,
 				3D8381A6DCD510DD01DD0D3B /* RelaysFeedChip.swift in Sources */,
 				2FEEC69D5E237832378E9186 /* RelaysFeedModel.swift in Sources */,
 				74786557E9D5D53C77950550 /* RelaysFeedSelection.swift in Sources */,
 				22624624B8C3C8BC41CC4AC3 /* RelaysFeedStore.swift in Sources */,
 				872A6E4FA30DDF519C864440 /* RelaysFeedView.swift in Sources */,
+				95945B4FCFAFD7D9F976DFC5 /* RelaysPageLogic.swift in Sources */,
 				0DDF794A74AB58B552FBF70F /* RelaysSheet.swift in Sources */,
 				BD8E845120B9D266B7C81475 /* RelaysSimpleView.swift in Sources */,
 				449E9FF1956911D3B92B42A5 /* ReportTags.swift in Sources */,
@@ -10991,11 +11001,13 @@
 				FBE0E8EC19CCBEF28C57764E /* RelayStatusLine.swift in Sources */,
 				4D4A8929309F4716460A81B8 /* RelayStatusPage.swift in Sources */,
 				A7087D95D9EBFCE740A0C799 /* RelayStatusRecorder.swift in Sources */,
+				879F96AD9303BCAE6C9A73C3 /* RelayTag.swift in Sources */,
 				9634ED9ADB890880A7AC6DBE /* RelaysFeedChip.swift in Sources */,
 				B35059852C43B7055F0BC6C3 /* RelaysFeedModel.swift in Sources */,
 				1B3A0BA1BAA9D61B8BE529D2 /* RelaysFeedSelection.swift in Sources */,
 				11D38B15279CC664B5339EE1 /* RelaysFeedStore.swift in Sources */,
 				4E0321760CD6773F5D731E3B /* RelaysFeedView.swift in Sources */,
+				3CB0A25C4B70408AF6D0743B /* RelaysPageLogic.swift in Sources */,
 				D4633A2CAC733D4DFD0E69F1 /* RelaysSheet.swift in Sources */,
 				6DD1F7C4AE25A8D7151A6F84 /* RelaysSimpleView.swift in Sources */,
 				22EB06290C76FCB57D247FED /* ReportTags.swift in Sources */,
