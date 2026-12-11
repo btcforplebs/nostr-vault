@@ -95,9 +95,12 @@ struct DeviceWebSyncSection: View {
         guard let https = vault.httpsURL else { return nil }
         let url = "wss://" + DesktopVaultsLogic.base(https)
         let status = RelayConfiguration.macSyncStatus(under: configService.relayDataDir, vaultURL: url)
+        // The shared sync line, in the page's words (copy, not sync).
         return RelayConfiguration.macSyncRowDetail(status, macURL: url) {
             $0.formatted(.relative(presentation: .named))
         }
+        .replacingOccurrences(of: "synced", with: "copied")
+        .replacingOccurrences(of: "Synced", with: "Copied")
     }
 }
 #endif
