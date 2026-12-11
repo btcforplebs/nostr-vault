@@ -227,16 +227,15 @@ final class ProfileFeedLoader: ObservableObject {
     /// open fold needs no hash of its own.
     func idsHash(for section: ProfileSection) -> Int { idsHashes[section] ?? 0 }
 
-    /// The floor moved: posts on the page that are now below it wait, and
-    /// waiting posts it has passed come on. Also settles whether there is
-    /// more to page for.
+    /// The floor moved: waiting posts it has passed come on. Posts already
+    /// on the page stay, even when a late relay raises the floor
+    /// (`ProfileFloorMove`). Also settles whether there is more to page for.
     func applyFloor() {
-        let atSecond: (FeedNote) -> Int64 = { Int64($0.createdAt.timeIntervalSince1970) }
-        let page = cursors.split(profileNotes, createdAt: atSecond)
-        let waiting = cursors.split(heldNotes, createdAt: atSecond)
-        if !page.held.isEmpty || !waiting.shown.isEmpty {
-            profileNotes = (page.shown + waiting.shown).sorted(by: Self.newestFirst)
-            heldNotes = (waiting.held + page.held).sorted(by: Self.newestFirst)
+        if let moved = ProfileFloorMove.apply(shown: profileNotes, held: heldNotes, cursors: cursors,
+                                              createdAt: { Int64($0.createdAt.timeIntervalSince1970) },
+                                              by: Self.newestFirst) {
+            profileNotes = moved.shown
+            heldNotes = moved.held
             rebucket()
         }
         let more = cursors.hasMore || !heldNotes.isEmpty
