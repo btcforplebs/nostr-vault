@@ -53,6 +53,11 @@ func (a relayAnswer) failed() bool { return !a.EOSE }
 type planAsk struct {
 	Relay  string
 	Filter nostr.Filter
+	// By, when set, is when the asker stops waiting for this relay: its REQ
+	// ends then with what came so far (EOSE false), so one slow relay can't
+	// hold a page the app waits on. A merged REQ ends at the latest By of
+	// its asks, and never earlier than one without a By would.
+	By time.Time
 }
 
 // planReq is one REQ: a relay and its filters.
@@ -144,11 +149,11 @@ var relayPlan = newRelayPlanner()
 // Ask queues f for relay in the open window. The answer carries only the
 // events that match f.
 func (p *relayPlanner) Ask(relay string, f nostr.Filter) <-chan relayAnswer {
-	return p.ask(context.Background(), relay, f)
+	return p.ask(context.Background(), planAsk{Relay: relay, Filter: f})
 }
 
-func (p *relayPlanner) ask(ctx context.Context, relay string, f nostr.Filter) <-chan relayAnswer {
-	pa := &pendingAsk{ask: planAsk{Relay: relay, Filter: f}, done: make(chan relayAnswer, 1), ctx: ctx}
+func (p *relayPlanner) ask(ctx context.Context, a planAsk) <-chan relayAnswer {
+	pa := &pendingAsk{ask: a, done: make(chan relayAnswer, 1), ctx: ctx}
 	p.mu.Lock()
 	if p.open == nil {
 		p.after(plannerMergeWindow, p.flush)
@@ -163,7 +168,7 @@ func (p *relayPlanner) ask(ctx context.Context, relay string, f nostr.Filter) <-
 func (p *relayPlanner) AskAll(ctx context.Context, asks []planAsk) []relayAnswer {
 	chans := make([]<-chan relayAnswer, len(asks))
 	for i, a := range asks {
-		chans[i] = p.ask(ctx, a.Relay, a.Filter)
+		chans[i] = p.ask(ctx, a)
 	}
 	out := make([]relayAnswer, len(asks))
 	for i, ch := range chans {
@@ -211,18 +216,31 @@ func (p *relayPlanner) dispatch(window []*pendingAsk) {
 	if len(window) == 0 {
 		return
 	}
-	asks := make([]planAsk, len(window))
-	for i, pa := range window {
-		asks[i] = pa.ask
-	}
-	for _, req := range mergeAsks(asks) {
-		var mine []*pendingAsk
-		for _, pa := range window {
-			if pa.ask.Relay == req.Relay {
-				mine = append(mine, pa)
-			}
+	// Asks with a By and asks without one never share a REQ: a merged REQ
+	// with a no-By ask would run past every By in it (Tron, #3525: a
+	// loadThread ask in the same window held a page load to the idle wait).
+	var withBy, noBy []*pendingAsk
+	for _, pa := range window {
+		if pa.ask.By.IsZero() {
+			noBy = append(noBy, pa)
+		} else {
+			withBy = append(withBy, pa)
 		}
-		p.spawn(func() { p.send(req, mine) })
+	}
+	for _, group := range [][]*pendingAsk{withBy, noBy} {
+		asks := make([]planAsk, len(group))
+		for i, pa := range group {
+			asks[i] = pa.ask
+		}
+		for _, req := range mergeAsks(asks) {
+			var mine []*pendingAsk
+			for _, pa := range group {
+				if pa.ask.Relay == req.Relay {
+					mine = append(mine, pa)
+				}
+			}
+			p.spawn(func() { p.send(req, mine) })
+		}
 	}
 }
 
@@ -234,7 +252,11 @@ func (p *relayPlanner) send(req planReq, mine []*pendingAsk) {
 	// idle wait (plannerReqTimeout, subscribeOnce) ends a quiet one. It is
 	// closed early once every ask in it has stopped waiting (the caller's
 	// ctx ended: Tron, #3522 should-fix 4).
-	ctx, cancel := context.WithTimeout(context.Background(), importPageMax)
+	deadline := time.Now().Add(importPageMax)
+	if by := reqBy(mine); !by.IsZero() && by.Before(deadline) {
+		deadline = by
+	}
+	ctx, cancel := context.WithDeadline(context.Background(), deadline)
 	defer cancel()
 	var waiting atomic.Int64
 	waiting.Store(int64(len(mine)))
@@ -271,6 +293,21 @@ func (p *relayPlanner) send(req planReq, mine []*pendingAsk) {
 		one.Page = &page
 		pa.done <- one
 	}
+}
+
+// reqBy is when a REQ for asks ends: the latest By among them, or zero
+// (no deadline of its own) when any ask has none.
+func reqBy(asks []*pendingAsk) time.Time {
+	var by time.Time
+	for _, pa := range asks {
+		if pa.ask.By.IsZero() {
+			return time.Time{}
+		}
+		if pa.ask.By.After(by) {
+			by = pa.ask.By
+		}
+	}
+	return by
 }
 
 // reqPart is one REQ of a split send and how it ended.
