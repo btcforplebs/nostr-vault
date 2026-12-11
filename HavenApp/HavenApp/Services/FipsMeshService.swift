@@ -414,6 +414,7 @@ final class FipsMeshService: ObservableObject {
         FipsMeshSettings.enabled = on
         lastError = nil
         if !on { stopAll() }
+        FipsNodeSwitch.shared.meshSwitchChanged()
         // The relay dials the mesh desktop Vaults once per start:
         // restart it so it drops that link, or makes it again.
         if RelayConfiguration.macMeshRelay != nil || !ConfigService.shared.config.desktopVaultMeshNpubs.isEmpty {

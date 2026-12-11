@@ -186,6 +186,8 @@ enum FipsNodeRelayPush {
 protocol FipsNodeSwitchEffects: AnyObject {
     /// A copy or the Mac's full-history sync is running now.
     func busy() -> Bool
+    /// The app's Mesh switch is on. Off, the fd listener stays closed.
+    func meshOn() -> Bool
     /// Moving to FIPS Node: stop NV's engine (iOS, unless the owner's kiosk
     /// holds it; the Mac keeps its engine as the strangers' door) and close
     /// the relay's mesh door with it (SetMeshServingC(0)).
@@ -225,12 +227,12 @@ final class FipsNodeSwitcher {
             route = .fipsNode(address: address)
             FipsNodePath.set(route)
             effects.stopEngine()
-            effects.listenFd(address: address)
+            effects.listenFd(address: effects.meshOn() ? address : nil)
             effects.restartRelay()
         case let .readdress(address):
             route = .fipsNode(address: address)
             FipsNodePath.set(route)
-            effects.listenFd(address: address)
+            effects.listenFd(address: effects.meshOn() ? address : nil)
             effects.restartRelay()
         case .handBack:
             route = .engine
@@ -240,6 +242,13 @@ final class FipsNodeSwitcher {
             effects.restartRelay()
         }
         return step
+    }
+
+    /// The Mesh switch moved: with FIPS Node running, the fd listener
+    /// opens with it on and closes with it off. Nothing to do on the engine.
+    func meshSwitchChanged() {
+        guard case let .fipsNode(address) = route else { return }
+        effects.listenFd(address: effects.meshOn() ? address : nil)
     }
 
     /// Asked again while a switch waits for a copy to end.
