@@ -110,13 +110,26 @@ struct ProfilePagingCursors: Equatable {
     }
 
     /// The `until` for this relay's next page: its own cursor, `fallback`
-    /// (the oldest post known) for a relay never heard from, nil for one
-    /// with nothing older.
+    /// for a relay never heard from, nil for one with nothing older.
     func until(for relay: String, fallback: Int64?) -> Int64? {
         switch relays[relay]?.state ?? .unknown {
         case .exhausted: return nil
         case .unknown: return fallback
         case .open(let until): return until
+        }
+    }
+
+    /// The next page of older posts: each relay's `until`, once per key, in
+    /// order, leaving out relays with nothing older. A relay never heard
+    /// from (still `.unknown`, say after missing the answer timeout) is
+    /// asked from `newestKnown`, the newest post known. Asking it from the
+    /// oldest post skipped everything it held in between (Tron 12-11: a
+    /// Dec 3 to Nov 5 gap); the repeats it sends back are dropped.
+    func nextPage(_ keys: [String], newestKnown: Int64?) -> [(key: String, until: Int64)] {
+        var seen = Set<String>()
+        return keys.compactMap { key in
+            guard seen.insert(key).inserted, let until = until(for: key, fallback: newestKnown) else { return nil }
+            return (key, until)
         }
     }
 
