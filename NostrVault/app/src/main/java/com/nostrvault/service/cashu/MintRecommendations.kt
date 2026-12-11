@@ -78,19 +78,28 @@ class MintRecommendations @Inject constructor(
             .take(8)
     }
 
-    /** NUT-06 `GET /v1/info` for a pasted URL. Null when it isn't a mint we can reach. */
+    /**
+     * A pasted URL's NUT-06 name (`GET /v1/info`) and whether it takes sats,
+     * read from `GET /v1/keysets` by the engine's own rule (an active "sat"
+     * keyset), since many mints list no methods in their info. Null when it
+     * isn't a mint we can reach.
+     */
     suspend fun info(raw: String): MintInfo? {
         val url = normalize(raw) ?: return null
         return withContext(Dispatchers.IO) {
             runCatching {
-                http.newCall(Request.Builder().url("$url/v1/info").build()).execute().use { res ->
-                    if (!res.isSuccessful) return@use null
-                    val body = res.body?.string() ?: return@use null
-                    parseInfo(url, CashuReply.json.parseToJsonElement(body).jsonObject)
-                }
+                val info = getJson("$url/v1/info") ?: return@runCatching null
+                val keysets = getJson("$url/v1/keysets") ?: return@runCatching null
+                parseInfo(url, info, keysets)
             }.getOrNull()
         }
     }
+
+    private fun getJson(url: String): JsonObject? =
+        http.newCall(Request.Builder().url(url).build()).execute().use { res ->
+            if (!res.isSuccessful) return null
+            CashuReply.json.parseToJsonElement(res.body?.string() ?: return null).jsonObject
+        }
 
     companion object {
         const val RECOMMENDATION_KIND = 38000
@@ -210,14 +219,12 @@ class MintRecommendations @Inject constructor(
         fun nameFromUrl(url: String): String =
             runCatching { java.net.URI(url).host }.getOrNull()?.removePrefix("www.") ?: url
 
-        /** Name from NUT-06; sats when any mint (NUT-04) or melt (NUT-05) method uses unit "sat". */
-        fun parseInfo(url: String, info: JsonObject): MintInfo {
+        /** Name from NUT-06; sats when an active keyset uses unit "sat" (the engine's activeKeyset rule). */
+        fun parseInfo(url: String, info: JsonObject, keysets: JsonObject): MintInfo {
             val name = info["name"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: nameFromUrl(url)
-            val nuts = info["nuts"] as? JsonObject
-            val sat = listOf("4", "5").any { nut ->
-                ((nuts?.get(nut) as? JsonObject)?.get("methods") as? JsonArray).orEmpty().any { m ->
-                    (m as? JsonObject)?.get("unit")?.jsonPrimitive?.contentOrNull == "sat"
-                }
+            val sat = (keysets["keysets"] as? JsonArray).orEmpty().any { k ->
+                val o = k as? JsonObject ?: return@any false
+                o["unit"]?.jsonPrimitive?.contentOrNull == "sat" && o["active"]?.jsonPrimitive?.contentOrNull == "true"
             }
             return MintInfo(url, name, sat)
         }

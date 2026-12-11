@@ -70,13 +70,15 @@ class MintRecommendationsTest {
         assertNull(MintRecommendations.normalize("mint.example.com"))
     }
 
-    @Test fun nut06SatSupport() {
-        val sat = ev("""{"name":"Test","nuts":{"4":{"methods":[{"method":"bolt11","unit":"sat"}]}}}""")
-        assertEquals(MintInfo("https://t", "Test", true), MintRecommendations.parseInfo("https://t", sat))
-        val usd = ev("""{"nuts":{"4":{"methods":[{"method":"bolt11","unit":"usd"}]},"5":{"methods":[]}}}""")
-        val info = MintRecommendations.parseInfo("https://t.example.com", usd)
-        assertFalse(info.sat)
-        assertEquals("t.example.com", info.name)
+    @Test fun satSupportComesFromActiveKeysets() {
+        val info = ev("""{"name":"Test","nuts":{"4":{"methods":null}}}""")
+        val sat = ev("""{"keysets":[{"id":"00","unit":"sat","active":true}]}""")
+        assertEquals(MintInfo("https://t", "Test", true), MintRecommendations.parseInfo("https://t", info, sat))
+        // Only an inactive sat keyset, or only usd: no sats.
+        val old = ev("""{"keysets":[{"id":"00","unit":"sat","active":false},{"id":"01","unit":"usd","active":true}]}""")
+        val no = MintRecommendations.parseInfo("https://t.example.com", ev("{}"), old)
+        assertFalse(no.sat)
+        assertEquals("t.example.com", no.name)
     }
 
     /** A fake engine whose wallet has [mints] mints and [total] sats. */
