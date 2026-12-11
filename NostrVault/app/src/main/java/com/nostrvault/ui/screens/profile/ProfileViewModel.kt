@@ -17,6 +17,7 @@ import com.nostrvault.service.hidesDeleted
 import com.nostrvault.service.withoutDeletedNotes
 import com.nostrvault.service.ZapSendService
 import com.nostrvault.service.lookupRelayList
+import com.nostrvault.service.relayloading.*
 import com.nostrvault.service.firstDistinctRelays
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -554,7 +555,8 @@ class ProfileViewModel @Inject constructor(
     }
 
     private fun startStream(pk: String) {
-        val s = nostrService.profileStream(pk)
+        val engine = engineRunning() // lane D-L: the engine fetches their notes; the stream holds the Vault + your read relays
+        val s = if (engine) nostrService.ProfileStream(pk, nostrService.engineProfileRelayUrls()) else nostrService.profileStream(pk)
         s.onNote = { note -> addNote(note) }
         s.onTagged = { note -> addTagged(note) }
         s.onContacts = { following, followsMe ->
@@ -587,7 +589,9 @@ class ProfileViewModel @Inject constructor(
         stream = s
         _streamOpen.value = true
         s.start()
-        askOutboxWhenKnown(pk, s, load)
+        if (!engine) askOutboxWhenKnown(pk, s, load)
+        else firstProfilePageFromEngine(viewModelScope, pk, s, current = { stream === s },
+            fallback = { askOutboxWhenKnown(pk, s, load) }, done = { finishFirstLoad(pk, load) })
     }
 
     /** The first load in progress; null once it is over. */
@@ -761,9 +765,10 @@ class ProfileViewModel @Inject constructor(
         // Each relay from its own cursor; one that sent nothing yet from the oldest on screen.
         val fallback = oldest.createdAt.time / 1000
         val c = cursors.of(tagged)
-        val req = if (tagged) s.loadOlderTagged { c.untilFor(it, fallback) } else s.loadOlder { c.untilFor(it, fallback) }
         val token = pageToken
         viewModelScope.launch {
+            if (!tagged && engineRunning()) loadProfileFromEngine(s.pubkey, fallback) // into /feed, which the page below reads
+            val req = if (tagged) s.loadOlderTagged { c.untilFor(it, fallback) } else s.loadOlder { c.untilFor(it, fallback) }
             val outcome = page.await(req.subId, req.relays, before, size = { list.value.size })
             if (olderPage === page) olderPage = null
             if (token != pageToken) return@launch

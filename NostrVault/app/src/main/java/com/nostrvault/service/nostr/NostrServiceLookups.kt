@@ -14,6 +14,8 @@ import com.nostrvault.data.remote.WebSocketClient
 import com.nostrvault.relay.HavenBridge
 import com.nostrvault.service.NostrService.ReplaceableLookup
 import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
+import com.nostrvault.service.relayloading.EngineLoads
+import com.nostrvault.service.relayloading.EngineRelayLists
 
 /** How long a lookup waits after its socket drops, for an EOSE still on its way to the collector. */
 internal const val GONE_DRAIN_MS = 250L
@@ -106,7 +108,19 @@ internal const val RELAY_LIST_BATCH_MS = 50L
             hasOutbox = _outboxRelays.value.containsKey(pubkey),
         ) { configStore.config.value.allAccountNpubs().any { npubToHex(it).equals(pubkey, ignoreCase = true) } }
         if (!needed) return
+        // Someone else's lists come from the engine's directory (lane D-L);
+        // the relays are asked only when the engine can't answer.
+        if (EngineRelayLists.others(this, listOf(pubkey)).isNotEmpty() && EngineLoads.available) {
+            scope.launch(Dispatchers.Default) {
+                if (!EngineRelayLists.fill(this@fetchRelayList, listOf(pubkey))) fetchRelayListFromRelays(pubkey)
+            }
+            return
+        }
+        fetchRelayListFromRelays(pubkey)
+    }
 
+    /** [fetchRelayList] over the lookup sockets: the read relays and the profile indexers. */
+    internal fun NostrService.fetchRelayListFromRelays(pubkey: String) {
         val subId = "relays-${UUID.randomUUID().toString().take(8)}"
         val filter = buildMap<String, Any> {
             put("kinds", listOf(10002, 10050))
@@ -201,6 +215,21 @@ internal const val RELAY_LIST_BATCH_MS = 50L
     fun NostrService.fetchRelayLists(pubkeys: List<String>) {
         if (pubkeys.isEmpty()) return
         relayListChecks.stamp(pubkeys, System.currentTimeMillis() / 1000)
+        // Everyone else's from the engine's directory, one batched ask (lane D-L).
+        val others = if (EngineLoads.available) EngineRelayLists.others(this, pubkeys) else emptyList()
+        if (others.isNotEmpty()) {
+            val own = pubkeys - others.toSet()
+            scope.launch(Dispatchers.Default) {
+                if (!EngineRelayLists.fill(this@fetchRelayLists, others)) fetchRelayListsFromRelays(others)
+            }
+            if (own.isNotEmpty()) fetchRelayListsFromRelays(own)
+            return
+        }
+        fetchRelayListsFromRelays(pubkeys)
+    }
+
+    /** [fetchRelayLists] over the lookup sockets. */
+    private fun NostrService.fetchRelayListsFromRelays(pubkeys: List<String>) {
         val relays = (configStore.config.value.readRelays.take(1) + PROFILE_RELAYS)
             .distinct()
             .filter { isValidRelayUrl(it) }

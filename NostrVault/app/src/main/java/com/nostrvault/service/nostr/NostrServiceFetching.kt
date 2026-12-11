@@ -9,6 +9,8 @@ import kotlinx.serialization.json.*
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import com.nostrvault.service.NostrService.Companion.TEMP_CLIENT_DISCONNECT_MS
+import com.nostrvault.service.relayloading.engineRunning
+import com.nostrvault.service.relayloading.threadFromEngine
 
     // ══════════════════════════════════════════════════════════════════
     // Profile notes + replies fetching
@@ -204,9 +206,20 @@ import com.nostrvault.service.NostrService.Companion.TEMP_CLIENT_DISCONNECT_MS
         // Replies are notes and comments; the root and parents asked for by
         // id are whatever kind they are.
         val byId = idValues.toSet()
-        queryDetailRelays(filters, onRawEvent, acceptKinds = null, extraRelays = threadAuthorInbox(rootAuthor)) { notes ->
-            onResult(notes.filter { it.kind == 1 || it.kind == NIP10Thread.COMMENT_KIND || it.id in byId })
+        val keep = { notes: List<FeedNote> -> notes.filter { it.kind == 1 || it.kind == NIP10Thread.COMMENT_KIND || it.id in byId } }
+        // The engine asks the author's relays and the hint (relayloading/EngineThread.kt,
+        // lane D-L), so the detail set stays your own relays and the Vault:
+        // no relay-list lookup for the author mid-open.
+        val engine = engineRunning()
+        if (engine) {
+            // The root, the opened note and its nearest parents.
+            val ids = (listOf(rootId, focusedId) + ancestorIds.reversed()).distinct()
+            scope.launch(Dispatchers.Default) {
+                threadFromEngine(ids, rootAuthor, onRawEvent)?.let { onResult(keep(it)) }
+            }
         }
+        val extra = if (engine) emptyList() else threadAuthorInbox(rootAuthor)
+        queryDetailRelays(filters, onRawEvent, acceptKinds = null, extraRelays = extra) { notes -> onResult(keep(notes)) }
     }
 
     /**

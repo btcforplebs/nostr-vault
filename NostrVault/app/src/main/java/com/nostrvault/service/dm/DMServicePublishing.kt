@@ -6,6 +6,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.serialization.json.*
 import com.nostrvault.service.DMService.Companion.TAG
+import com.nostrvault.service.relayloading.EngineRelayLists
 
     // ══════════════════════════════════════════════════════════════════
     // Utilities
@@ -44,14 +45,19 @@ import com.nostrvault.service.DMService.Companion.TAG
         // At most DMSendRelays.MAX of each source (DMSendRelays.pick).
         nostrService.dmRelayLists.value[pubkey]?.let(DMSendRelays::reachable)?.let { if (it.isNotEmpty()) return it }
 
-        // No DM relay list known yet: fetch and wait for it. A general
-        // (kind 10002) list is only the fallback for someone who published no
-        // DM list, so it must not win just because it was already cached.
-        nostrService.fetchRelayList(pubkey)
-        delay(4_000)
-
+        // Not known yet: ask for it and wait, the engine's directory first
+        // (lane D-L), instead of a fixed 4 s.
+        nostrService.lookupRelayList(pubkey)
+        val dm = nostrService.dmRelayLists.value[pubkey]
+        // Someone else gets their DM relays (kind 10050) only, never their
+        // general list or ours: a DM sent where they don't read it is lost
+        // (lean decision 6). Empty means "can't reach them" to the caller.
+        if (EngineRelayLists.others(nostrService, listOf(pubkey)).isNotEmpty()) {
+            return dm?.let(DMSendRelays::reachable).orEmpty()
+        }
+        // This device's own accounts keep the fallbacks for their own copy.
         return DMSendRelays.pick(
-            dmInbox = nostrService.dmRelayLists.value[pubkey],
+            dmInbox = dm,
             inbox = nostrService.relayLists.value[pubkey],
             ownWrite = configStore.config.value.activeBlastrRelays,
         )
