@@ -65,7 +65,9 @@ test("the Zaps card comes last: the switch, 21 / 100 / 500 / 1K and a custom amo
   assert.match(s, /aria-pressed=\{current === n\}/)
   assert.match(s, /none \? "No wallet yet" : `Your wallet \(\$\{host\}\)`/)
   assert.match(s, /if \(wallet\.status === "ready"\) autoOnZapButtons\(\)/, "the first wallet turns zap buttons on")
-  assert.doesNotMatch(s, /from "[^"]*cashu/i, "no Cashu on the web")
+  // The built-in wallet (W3) comes first, in its own file, never inside the NWC or Zaps cards.
+  assert.ok(s.indexOf("<BuiltInWallet />") < s.indexOf("<Connect />") && s.indexOf("<BuiltInWallet />") > 0, "built-in wallet first")
+  assert.match(s, /import \{ BuiltInWallet \} from "\.\/WalletCashu\.jsx"/)
 })
 
 test("Settings keeps one row, Wallet & Zaps, opening the same page as the Profile bolt", () => {

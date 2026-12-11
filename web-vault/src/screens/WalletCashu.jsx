@@ -129,7 +129,8 @@ function SetupView({ ctx, onClose, onDone }) {
       </section>
     )
   }
-  const line = stage.stage === "stopped" ? stage.line
+  const failed = stage.stage === "stopped"
+  const line = failed ? stage.line
     : stage.stage === "reading" ? "Looking for a wallet on your Vault…"
     : stage.stage === "creating" ? "Making your wallet…"
     : !canCreate(chosen) ? SETUP_LINES.pick : ""
@@ -149,7 +150,7 @@ function SetupView({ ctx, onClose, onDone }) {
       </form>
       {pasteLine && <p class="muted small" role="status">{pasteLine}</p>}
       <button type="button" class="primary" disabled={busy || !canCreate(chosen)} aria-busy={busy || undefined} onClick={create}>Create wallet</button>
-      {line && <p class={stage.stage === "stopped" ? "error" : "muted small"} role={stage.stage === "stopped" ? "alert" : "status"}>{line}</p>}
+      {line && <p class={failed ? "error" : "muted small"} role={failed ? "alert" : "status"}>{line}</p>}
     </section>
   )
 }
