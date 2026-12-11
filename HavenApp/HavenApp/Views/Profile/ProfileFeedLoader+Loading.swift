@@ -357,7 +357,7 @@ extension ProfileFeedLoader {
 
     /// The relays have answered: keep the newest posts for the next visit.
     /// Kept posts below the paging floor are already waiting in `heldNotes`
-    /// (`applyFloor`), so none hides a gap.
+    /// (split as they came in, `flushPendingNotes`), so none hides a gap.
     private func settleSnapshot() {
         snapshotNotes = []
         ProfileNotesSnapshot.Store.shared.save(profileNotes, for: pubkey)
