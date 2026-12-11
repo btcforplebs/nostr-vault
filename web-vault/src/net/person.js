@@ -8,6 +8,7 @@ import { normalizeURL } from "nostr-tools/utils"
 import { newestList } from "./follows.js"
 import { nprofileEncode } from "nostr-tools/nip19"
 import { peopleStore } from "./people-store.js"
+import { clip, fillGap, liveRelays, pageRelays } from "./person-pages.js"
 
 export const PERSON_PAGE = 50
 /** The kinds the note tabs are filled from: notes and reposts (ProfileFeedLoader asks for 1, 6, 30023 and polls;
@@ -147,12 +148,19 @@ export async function readPersonNotes(vault, pubkey, { limit = PERSON_PAGE, unti
 }
 
 /** One page of their notes and reposts (at or before `until`, if set) from their write relays and, unless `defaults`
- *  is false, the default relays, kept in memory. -> how many the network had */
-export async function syncPersonNotes(vault, pubkey, writeRelays, { until, limit = PERSON_PAGE, defaults = true, maxWait = 8000, onNotes, query = streamQuery } = {}) {
+ *  is false, the default relays, kept in memory. With `cursors` (net/person-pages.js) each relay is asked on its own,
+ *  at or before its own point (`until` is not used; `since`: no further back), and its point moved on.
+ *  -> how many the network had */
+export async function syncPersonNotes(vault, pubkey, writeRelays, { until, since, cursors, limit = PERSON_PAGE, defaults = true, maxWait = 8000, onNotes, query = streamQuery } = {}) {
   const mine = e => e?.pubkey === pubkey && NOTE_KINDS.includes(e.kind)
   // Each note is kept as it lands, and `onNotes()` told, so the list can draw before the slowest relay has answered.
   const onevent = onNotes && (ev => { if (mine(ev)) { remember(pubkey, [ev]); onNotes() } })
-  const evs = await query(uniq([...writeRelays, ...(defaults ? DEFAULT_RELAYS : [])]), { kinds: NOTE_KINDS, authors: [pubkey], limit, ...(until ? { until } : {}) }, { maxWait, onevent })
+  const relays = uniq([...writeRelays, ...(defaults ? DEFAULT_RELAYS : [])])
+  const filter = { kinds: NOTE_KINDS, authors: [pubkey], limit }
+  // Only their own notes move a relay's point: a relay that answers with someone else's says nothing about theirs.
+  const evs = cursors
+    ? await pageRelays(cursors, relays, filter, async (r, f) => (await query(r, f, { maxWait, onevent })).filter(mine), { since })
+    : await query(relays, { ...filter, ...(until ? { until } : {}) }, { maxWait, onevent })
   const theirs = evs.filter(mine)
   remember(pubkey, theirs)
   return theirs.length
@@ -185,18 +193,32 @@ export function throttled(fn, ms) {
  *  -> their notes, newest first */
 /** How often the opening list is read again from what has landed while relays answer. */
 export const PERSON_DRAW_MS = 150
-export async function openPersonNotes(vault, pubkey, listsP, { show = () => {}, limit = PERSON_PAGE, sync = syncPersonNotes, read = readPersonNotes, drawMs = PERSON_DRAW_MS } = {}) {
+export async function openPersonNotes(vault, pubkey, listsP, { show = () => {}, limit = PERSON_PAGE, cursors, sync = syncPersonNotes, read = readPersonNotes, drawMs = PERSON_DRAW_MS } = {}) {
   const onNotes = throttled(async () => show(await read(vault, pubkey, { limit })), drawMs)
-  const early = sync(vault, pubkey, [], { onNotes }).catch(() => 0).then(async () => show(await read(vault, pubkey, { limit })))
+  const early = sync(vault, pubkey, [], { onNotes, cursors }).catch(() => 0).then(async () => show(await read(vault, pubkey, { limit })))
   const l = await listsP
   const theirs = l.relays.write.filter(u => !DEFAULT_RELAYS.includes(u))
-  await Promise.all([early, theirs.length && sync(vault, pubkey, theirs, { defaults: false, onNotes }).catch(() => 0)])
+  await Promise.all([early, theirs.length && sync(vault, pubkey, theirs, { defaults: false, onNotes, cursors }).catch(() => 0)])
   let got = await read(vault, pubkey, { limit })
   if (!got.length) {
-    await sync(vault, pubkey, l.relays.write, { maxWait: 12000 }).catch(() => 0)
+    cursors?.clear()
+    await sync(vault, pubkey, l.relays.write, { maxWait: 12000, cursors }).catch(() => 0)
     got = await read(vault, pubkey, { limit })
   }
-  return got
+  if (!cursors) return got
+  // Notes kept from before (Haven, an earlier visit) that sit below what the relays sent: the relays are paged down
+  // to them, so the list reaches them with no days missing in between (net/person-pages.js).
+  await fillGap(cursors, async until => (await read(vault, pubkey, { until, limit: 1 }))[0],
+    (relays, since) => sync(vault, pubkey, relays, { defaults: false, since, cursors }).catch(() => 0))
+  return clip(await read(vault, pubkey, { limit }), cursors)
+}
+
+/** A page further back for a profile opened with `cursors`: every relay that still has more is asked from its own
+ *  point (not from the oldest note of the merged list), then what is held at or before `until` (the list's last note)
+ *  is read, down to the new frontier. Haven isn't asked first: what it holds may sit below a gap. -> the page */
+export async function olderPersonNotes(vault, pubkey, cursors, until, { online = true, limit = PERSON_PAGE, sync = syncPersonNotes, read = readPersonNotes } = {}) {
+  if (online) await sync(vault, pubkey, liveRelays(cursors), { defaults: false, cursors }).catch(() => 0)
+  return clip(await read(vault, pubkey, { until, limit }), cursors)
 }
 
 const articles = new Map() // pubkey -> [kind 30023], for the same profiles as `fetched`

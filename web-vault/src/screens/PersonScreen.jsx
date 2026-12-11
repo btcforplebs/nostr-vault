@@ -17,7 +17,8 @@ import { useProfile } from "../components/useProfile.js"
 import { npubEncode } from "nostr-tools/nip19"
 import { fetchProfiles } from "../net/profiles.js"
 import { followsOf, relation, setFollow } from "../net/follows.js"
-import { fetchPersonArticles, fetchPersonLists, fetchTagged, keepPersonNotes, openPersonNotes, readPersonNotes, syncPersonNotes, PERSON_PAGE } from "../net/person.js"
+import { fetchPersonArticles, fetchPersonLists, fetchTagged, keepPersonNotes, olderPersonNotes, openPersonNotes, readPersonNotes, PERSON_PAGE } from "../net/person.js"
+import { relayCursors } from "../net/person-pages.js"
 import { watchProfile } from "../net/profile-live.js"
 import { DEFAULT_RELAYS, PROFILE_RELAYS, uniq } from "../net/pool.js"
 import { fetchShop } from "../net/profile-tabs.js"
@@ -96,26 +97,21 @@ export function PersonScreen({ ctx, pubkey }) {
     return () => { live = false }
   }, [pubkey])
 
+  // Each relay's own point to page back from (net/person-pages.js), made again on every opening load.
+  const cursors = useMemo(() => relayCursors(), [pubkey])
   const notes = useNoteStream(async show => {
+    cursors.clear()
     // Everything kept for them (this page load's pages and the people store's), not only the newest page: someone who
     // mostly replies has their own notes further back, and the Notes tab should show those at once.
     const cached = await readPersonNotes(vault, pubkey, { limit: KEPT_READ })
     show(cached)
     if (!navigator.onLine) { setStatus(cached.length ? "Offline: showing saved notes" : "Offline"); return cached }
     try {
-      const got = await openPersonNotes(vault, pubkey, listsP, { show, limit: Math.max(PERSON_PAGE, cached.length) })
+      const got = await openPersonNotes(vault, pubkey, listsP, { show, cursors, limit: Math.max(PERSON_PAGE, cached.length) })
       setStatus("")
       return got
     } catch (e) { setStatus(`Couldn't load notes: ${e?.message ?? e}`); return cached }
-  }, async until => {
-    // Haven first; their relays only when Haven runs short, as the Following feed does.
-    let more = await readPersonNotes(vault, pubkey, { until })
-    if (more.length < PERSON_PAGE / 2 && navigator.onLine) {
-      await syncPersonNotes(vault, pubkey, (await listsP).relays.write, { until }).catch(() => 0)
-      more = await readPersonNotes(vault, pubkey, { until })
-    }
-    return more
-  }, [pubkey])
+  }, until => olderPersonNotes(vault, pubkey, cursors, until, { online: navigator.onLine }), [pubkey])
   useEffect(() => { if (notes.items.length || !notes.opening) afterNotes.go() }, [notes.items.length, notes.opening])
   // Their read relays (NIP-65 sends mentions there) and the defaults; not your own read relays.
   const tagRelays = async () => theirReadRelays(await listsP)

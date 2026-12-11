@@ -24,7 +24,9 @@ export const DRAW_MS = 150
 
 /**
  * One of a profile's note streams, paged back as the iPhone's ProfileFeedLoader pages: `open(show)` loads the opening
- * list (show() puts up a first, cached one meanwhile); `older(until)` a page at or before `until`. Two quiet pages in a
+ * list (show() puts up a first, cached one meanwhile); `older(until)` a page at or before `until`, the list's last note.
+ * `until` only says where the list ends: someone else's notes ask each relay from its own point (net/person-pages.js),
+ * as the merged list's oldest note made the busy relays skip days (2026-12-10). Two quiet pages in a
  * row end it. `deps` start it again. `prepend(evs)` puts live notes on top.
  * -> { items, opening, paging, hasMore, loadOlder, reload, prepend }
  */
