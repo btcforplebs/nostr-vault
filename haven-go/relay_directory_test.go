@@ -167,6 +167,9 @@ type testDir struct {
 	fs     afero.Fs
 	owners map[string]bool
 	path   string
+	// offline: every relay fails (no EOSE). partial: a relay answers some
+	// but none sends EOSE.
+	offline bool
 }
 
 func newTestDir(t *testing.T, fsys afero.Fs) *testDir {
@@ -186,7 +189,7 @@ func newTestDir(t *testing.T, fsys afero.Fs) *testDir {
 	d.canFetch = func() bool { return true }
 	d.isOwner = func(pk string) bool { td.mu.Lock(); defer td.mu.Unlock(); return td.owners[pk] }
 	d.broadcast = nil
-	d.fetch = func(_ context.Context, relays []string, f nostr.Filter) []*nostr.Event {
+	d.fetch = func(_ context.Context, relays []string, f nostr.Filter) relaysFetch {
 		td.mu.Lock()
 		defer td.mu.Unlock()
 		td.calls = append(td.calls, fetchCall{at: td.clock, authors: f.Authors, kinds: f.Kinds, relays: relays})
@@ -194,7 +197,10 @@ func newTestDir(t *testing.T, fsys afero.Fs) *testDir {
 		for _, a := range f.Authors {
 			out = append(out, td.remote[a]...)
 		}
-		return out
+		if td.offline {
+			return relaysFetch{Events: out}
+		}
+		return relaysFetch{Events: out, Answered: true, Complete: len(out) < relayDefaultCap}
 	}
 	td.relayDirectory = d
 	return td
@@ -470,7 +476,7 @@ func TestRelayDirectoryInFlightShared(t *testing.T) {
 	td := newTestDir(t, nil)
 	release := make(chan struct{})
 	inner := td.fetch
-	td.fetch = func(ctx context.Context, r []string, f nostr.Filter) []*nostr.Event {
+	td.fetch = func(ctx context.Context, r []string, f nostr.Filter) relaysFetch {
 		<-release
 		return inner(ctx, r, f)
 	}
@@ -503,7 +509,7 @@ func TestRelayDirectoryStaleServedThenRefetched(t *testing.T) {
 	newer := dirSignedList(t, sk, 10002, td.now().Unix(), nostr.Tags{{"r", "wss://new.example"}})
 	td.remote[old.PubKey] = []*nostr.Event{newer}
 	inner := td.fetch
-	td.fetch = func(ctx context.Context, rl []string, f nostr.Filter) []*nostr.Event {
+	td.fetch = func(ctx context.Context, rl []string, f nostr.Filter) relaysFetch {
 		<-release
 		return inner(ctx, rl, f)
 	}
@@ -689,7 +695,7 @@ func TestRelayDirectoryCappedAnswerIsNotNoList(t *testing.T) {
 		_ = i
 	}
 	// The relay answers its cap of 500 events and leaves "cutoff" out.
-	td.fetch = func(_ context.Context, _ []string, f nostr.Filter) []*nostr.Event {
+	td.fetch = func(_ context.Context, _ []string, f nostr.Filter) relaysFetch {
 		td.mu.Lock()
 		td.calls = append(td.calls, fetchCall{authors: f.Authors})
 		td.mu.Unlock()
@@ -698,9 +704,9 @@ func TestRelayDirectoryCappedAnswerIsNotNoList(t *testing.T) {
 		}
 		if len(f.Authors) > 1 {
 			// 499 lists plus one copy: 500 events, the relay's cap.
-			return append(slices.Clone(lists), lists[0])
+			return relaysFetch{Events: append(slices.Clone(lists), lists[0]), Answered: true}
 		}
-		return nil
+		return relaysFetch{Answered: true, Complete: true}
 	}
 	td.Get(context.Background(), pks)
 	n := len(td.fetches())
@@ -720,6 +726,9 @@ func TestRelayDirectoryEmptyAnswerIsNotNoList(t *testing.T) {
 	td.store.save(context.Background(), stale)
 
 	// Offline: nothing comes back.
+	td.mu.Lock()
+	td.offline = true
+	td.mu.Unlock()
 	td.Get(context.Background(), []string{ev.PubKey, "other"})
 	if n := len(td.fetches()); n != 1 {
 		t.Fatalf("fetches %d", n)
@@ -730,7 +739,10 @@ func TestRelayDirectoryEmptyAnswerIsNotNoList(t *testing.T) {
 		t.Fatalf("asked again inside the hold: %d fetches", n)
 	}
 	// Back online 30 min later: asked again and filed.
+	td.mu.Lock()
+	td.offline = false
 	td.remote[ev.PubKey] = []*nostr.Event{ev}
+	td.mu.Unlock()
 	td.advance(30 * time.Minute)
 	// The stored 10050 is served at once; the fetch runs behind.
 	td.Get(context.Background(), []string{ev.PubKey})
@@ -753,5 +765,30 @@ func TestRelayDirectoryEmptyAnswerIsNotNoList(t *testing.T) {
 	// make it fresh: it stays as stored.
 	if l := got[ev.PubKey]; !slices.Equal(l.DM, []string{"wss://dm.example"}) {
 		t.Fatalf("dm %v", l.DM)
+	}
+}
+
+// A partial outage: one relay sends a list, none sends EOSE. The pubkeys
+// nothing came for are not "no list" (Tron, PR 3512 residual).
+func TestRelayDirectoryPartialOutageIsNotNoList(t *testing.T) {
+	td := newTestDir(t, nil)
+	sk := nostr.GeneratePrivateKey()
+	ev := dirSignedList(t, sk, 10002, 100, nostr.Tags{{"r", "wss://a.example"}})
+	td.mu.Lock()
+	td.remote[ev.PubKey] = []*nostr.Event{ev}
+	td.offline = true
+	td.mu.Unlock()
+	got := td.Get(context.Background(), []string{ev.PubKey, "quiet"})
+	if !got[ev.PubKey].HasList() {
+		t.Fatal("the list that did come was not filed")
+	}
+	td.mu.Lock()
+	td.offline = false
+	td.mu.Unlock()
+	td.advance(2 * time.Minute)
+	td.Get(context.Background(), []string{ev.PubKey, "quiet"})
+	calls := td.fetches()
+	if len(calls) != 2 || !slices.Equal(calls[1].authors, []string{"quiet"}) {
+		t.Fatalf("calls %+v: the sent list should be fresh, the quiet pubkey asked again", calls)
 	}
 }

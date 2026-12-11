@@ -6,9 +6,9 @@ import (
 	"net/netip"
 	"net/url"
 	"slices"
-	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/nbd-wtf/go-nostr"
@@ -16,200 +16,69 @@ import (
 
 // The feed sync reads each follow where they post (Logen 2026-11-08): the
 // follows' own write relays (NIP-65 outbox), not only the owner's relays.
-// Same rule as the apps' Following plan (iOS FeedOutboxPlan.swift with
-// followingCoverage / followingMaxExtraRelays): each follow is asked on
-// feedOutboxCoverage of their own relays, one of the owner's relays on their
-// list counting as one, picked greedily, at most feedOutboxMaxExtra extra
-// relays, and each extra relay is asked only for the follows it was picked
-// for. One relay was not enough (2026-12-10): a follow counted as reached
-// when any listed relay was one of the owner's, though their notes lived
-// elsewhere. Index-only relays (profiles and relay lists, no notes) never
-// count. A follow with no relay list is read from the owner's relays alone:
-// there is no hidden fallback relay. The follows' relay lists are read from
-// the owner's own relays too.
+// Since lane E3 (relay loading plan) the plan is the Router's posts route
+// (relay_router.go, docs/relay-loading/vectors.json "router.posts"): each
+// follow is asked on 2 of their own usable relays, one of the owner's on
+// their list counting as one, at most 20 extra relays, picked greedily, and
+// each extra relay is asked only for the follows it was picked for. Relays
+// are normalised keys. Index-only and dead relays never count, and neither
+// does a relay the status book holds (refused, rate-limited, in backoff). A
+// follow with no relay list is read from the owner's relays alone: there is
+// no hidden fallback relay. The follows' relay lists come from the relay
+// directory (relay_directory.go), not a cache of this file's own.
 
 // feedOutboxMaxExtra: extra relays a round may ask on top of the owner's,
 // the apps' followingMaxExtraRelays.
-const feedOutboxMaxExtra = 20
+const feedOutboxMaxExtra = routerPostsMaxExtra
 
 // feedOutboxCoverage: how many of a follow's own relays are asked for them,
 // the apps' followingCoverage.
-const feedOutboxCoverage = 2
-
-// feedOutboxIndexOnly: relays that keep profiles and relay lists, not notes
-// (the apps' indexOnlyRelays).
-var feedOutboxIndexOnly = map[string]bool{
-	"wss://purplepag.es": true, "wss://user.kindpag.es": true, "wss://profiles.nostrver.se": true,
-	"wss://indexer.coracle.social": true, "wss://directory.yabu.me": true,
-}
-
-// feedOutboxDead are relays gone for good, the apps' HavenConfig.deadRelayHosts:
-// left out of the plan so they never take one of the extra slots (Tron, #3466).
-var feedOutboxDead = map[string]bool{
-	"wss://nos.lol": true, "wss://nostr.mom": true, "wss://offchain.pub": true,
-}
+const feedOutboxCoverage = routerPostsCoverage
 
 // feedOutboxPullWorkers: extra relays read at once. One after another, a
 // cap of 20 made a round about 2.5x longer than the old 8 (Tron, #3466).
 const feedOutboxPullWorkers = 4
 
-// feedOutboxListsTTL: how long the follows' relay lists are kept before a
-// round asks for them again. They change rarely; a round runs every 15 min+.
-const feedOutboxListsTTL = 6 * time.Hour
+// feedOutboxListsWait bounds how long a round waits for the directory to
+// fetch the lists it doesn't hold yet.
+const feedOutboxListsWait = 30 * time.Second
 
-// feedOutboxListsChunk: authors per relay-list request.
-const feedOutboxListsChunk = 500
+// relayUnavailable: the status book holds key now (refused, rate-limited,
+// unreachable backoff). The Router leaves it out.
+func relayUnavailable(key string) bool { return relayStatuses.blocked(key) != nil }
 
-var feedOutboxLists struct {
-	sync.Mutex
-	at      time.Time
-	follows int
-	write   map[string][]string
-}
-
-// followWriteRelaysFrom picks each author's write relays from their newest
-// kind 10002: "r" tags with no marker or marked "write" (NIP-65).
-func followWriteRelaysFrom(events []*nostr.Event) map[string][]string {
-	newest := map[string]*nostr.Event{}
-	for _, ev := range events {
-		if ev == nil || ev.Kind != nostr.KindRelayListMetadata {
-			continue
-		}
-		if cur := newest[ev.PubKey]; cur == nil || ev.CreatedAt > cur.CreatedAt {
-			newest[ev.PubKey] = ev
+// followWriteRelays is each follow's write relays from the relay directory
+// (a follow with a 10002 is in the map, even when nothing in it is usable;
+// one with none is not). The directory fetches what it lacks, one batched
+// REQ per 500 to the owner's read relays and the indexers.
+func followWriteRelays(ctx context.Context, follows []string, _ []string) map[string][]string {
+	ctx, cancel := context.WithTimeout(ctx, feedOutboxListsWait)
+	defer cancel()
+	lists := relayDir.Get(ctx, follows)
+	out := make(map[string][]string, len(lists))
+	for pk, l := range lists {
+		if l.Write != nil {
+			out[pk] = l.Write
 		}
 	}
-	out := map[string][]string{}
-	for pk, ev := range newest {
-		var relays []string
-		for _, tag := range ev.Tags {
-			if len(tag) < 2 || tag[0] != "r" {
-				continue
-			}
-			if len(tag) >= 3 && tag[2] != "" && tag[2] != "write" {
-				continue
-			}
-			relays = append(relays, strings.TrimSpace(tag[1]))
-		}
-		if len(relays) > 0 {
-			out[pk] = relays
-		}
-	}
+	log.Printf("📚 feed outbox: relay lists for %d of %d follows", len(out), len(follows))
 	return out
 }
 
-// followWriteRelays reads the follows' relay lists from the owner's relays,
-// kept for feedOutboxListsTTL (or until the follow count changes).
-func followWriteRelays(ctx context.Context, follows []string, relays []string) map[string][]string {
-	feedOutboxLists.Lock()
-	defer feedOutboxLists.Unlock()
-	if feedOutboxLists.write != nil && feedOutboxLists.follows == len(follows) && time.Since(feedOutboxLists.at) < feedOutboxListsTTL {
-		return feedOutboxLists.write
-	}
-	var (
-		mu     sync.Mutex
-		events []*nostr.Event
-	)
-	sorted := slices.Sorted(slices.Values(follows))
-	for chunk := range slices.Chunk(sorted, feedOutboxListsChunk) {
-		if ctx.Err() != nil {
-			return nil
-		}
-		lctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-		fetchPaged(lctx, relays, nostr.Filter{Kinds: []int{nostr.KindRelayListMetadata}, Authors: chunk}, 2, func(ev *nostr.Event) {
-			mu.Lock()
-			events = append(events, ev)
-			mu.Unlock()
-		})
-		cancel()
-	}
-	write := followWriteRelaysFrom(events)
-	feedOutboxLists.at, feedOutboxLists.follows, feedOutboxLists.write = time.Now(), len(follows), write
-	log.Printf("📚 feed outbox: relay lists for %d of %d follows", len(write), len(follows))
-	return write
+// feedOutboxPlan is the Router's posts route for the follows: extra relay
+// key → the follows to ask it for (sorted).
+func feedOutboxPlan(follows []string, writeRelays map[string][]string, feedRelays []string, coverage, maxExtra int) map[string][]string {
+	env := feedOutboxEnv(writeRelays, feedRelays)
+	feedOutboxLastEnv.Store(&env)
+	return routePosts(env, follows, postsOptions{Coverage: coverage, MaxExtra: maxExtra}).Extra
 }
 
-// feedOutboxPlan is the apps' FeedOutboxPlan.plan without a fallback relay:
-// extra relay URL → the follows to ask it for (sorted). Each follow is asked
-// on `coverage` of their relays (fewer when they list fewer), the owner's
-// relays on their list counting first. With coverage 1 a follow appears
-// under one relay only, the first pick that reached them.
-func feedOutboxPlan(follows []string, writeRelays map[string][]string, feedRelays []string, coverage, maxExtra int) map[string][]string {
-	asked := map[string]bool{}
-	for _, r := range feedRelays {
-		if k, ok := outboxRelayKey(r); ok && !feedOutboxIndexOnly[k] {
-			asked[k] = true
-		}
+func feedOutboxEnv(writeRelays map[string][]string, feedRelays []string) routeEnv {
+	lists := make(map[string]RelayLists, len(writeRelays))
+	for pk, w := range writeRelays {
+		lists[pk] = RelayLists{Pubkey: pk, Write: w}
 	}
-	candidates := map[string]map[string]bool{} // relay key → follows
-	urlForKey := map[string]string{}
-	need := map[string]int{}
-	for _, author := range follows {
-		var usable []string
-		seen := map[string]bool{}
-		for _, raw := range writeRelays[author] {
-			k, ok := outboxRelayKey(raw)
-			if !ok || feedOutboxIndexOnly[k] || feedOutboxDead[k] || seen[k] || relayHeld(raw) {
-				continue
-			}
-			seen[k] = true
-			if _, known := urlForKey[k]; !known {
-				urlForKey[k] = strings.TrimSpace(raw)
-			}
-			usable = append(usable, k)
-		}
-		n := min(coverage, len(usable))
-		for _, k := range usable {
-			if asked[k] {
-				n--
-			}
-		}
-		if n <= 0 {
-			continue
-		}
-		need[author] = n
-		for _, k := range usable {
-			if asked[k] {
-				continue
-			}
-			if candidates[k] == nil {
-				candidates[k] = map[string]bool{}
-			}
-			candidates[k][author] = true
-		}
-	}
-	plan := map[string][]string{}
-	for len(plan) < maxExtra {
-		best, bestGain := "", 0
-		for k, authors := range candidates {
-			gain := 0
-			for a := range authors {
-				if need[a] > 0 {
-					gain++
-				}
-			}
-			if gain == 0 {
-				continue
-			}
-			if best == "" || gain > bestGain || (gain == bestGain && k < best) {
-				best, bestGain = k, gain
-			}
-		}
-		if best == "" {
-			break
-		}
-		var picked []string
-		for a := range candidates[best] {
-			if need[a] > 0 {
-				need[a]--
-				picked = append(picked, a)
-			}
-		}
-		delete(candidates, best)
-		sort.Strings(picked)
-		plan[urlForKey[best]] = picked
-	}
-	return plan
+	return routeEnv{OwnRead: feedRelays, Lists: lists, Unavailable: relayUnavailable}
 }
 
 // outboxRelayKey: `wss://Host/` and `wss://host` are one relay. Only public
@@ -275,6 +144,48 @@ func publicRelayHost(host string) bool {
 // keep every round incomplete, so each hourly round re-read the whole
 // window from every relay (#1843 regression, health audit B1 2026-11-08).
 func pullFeedOutbox(ctx context.Context, plan map[string][]string, rare *feedRareRound, commonSince nostr.Timestamp, publish func(*nostr.Event), shortRounds map[string]int) bool {
+	asked := map[string]bool{}
+	held, failed := pullFeedOutboxPass(ctx, plan, rare, commonSince, publish, shortRounds, asked)
+	// The Router re-plans the follows a held or silent relay carried
+	// (vectors "planner.replan"), once a round, on relays not asked yet.
+	if env := feedOutboxLastEnv.Load(); env != nil && len(failed) > 0 && ctx.Err() == nil {
+		again := map[string][]string{}
+		for relay, carried := range failed {
+			extra, unreached := routeReplan(*env, carried, relay, postsOptions{Coverage: feedOutboxCoverage, MaxExtra: feedOutboxMaxExtra})
+			for k, as := range extra {
+				if !asked[k] {
+					again[k] = sortedUnique(append(again[k], as...))
+				}
+			}
+			if len(unreached) > 0 {
+				log.Printf("📚 feed outbox: %d follows unreached this round (%s failed, no other relay)", len(unreached), relay)
+			}
+		}
+		if len(again) > 0 {
+			log.Println("📚 feed outbox: re-planned onto", len(again), "relays")
+			if h, _ := pullFeedOutboxPass(ctx, again, rare, commonSince, publish, shortRounds, asked); h {
+				held = true
+			}
+		}
+	}
+	if ctx.Err() != nil {
+		return false
+	}
+	for key := range shortRounds {
+		if !asked[key] {
+			delete(shortRounds, key)
+		}
+	}
+	return !held
+}
+
+// feedOutboxLastEnv: the Router input of the round's plan, for re-planning.
+var feedOutboxLastEnv atomic.Pointer[routeEnv]
+
+// pullFeedOutboxPass pulls one plan. It reports whether a relay stopped
+// partway (held), and the relays that were held by the status book or did
+// not answer, with the follows they carried.
+func pullFeedOutboxPass(ctx context.Context, plan map[string][]string, rare *feedRareRound, commonSince nostr.Timestamp, publish func(*nostr.Event), shortRounds map[string]int, asked map[string]bool) (bool, map[string][]string) {
 	urls := slices.Sorted(func(yield func(string) bool) {
 		for u := range plan {
 			if !yield(u) {
@@ -283,21 +194,23 @@ func pullFeedOutbox(ctx context.Context, plan map[string][]string, rare *feedRar
 		}
 	})
 	var (
-		mu    sync.Mutex
-		held  bool
-		asked = map[string]bool{}
-		wg    sync.WaitGroup
-		slots = make(chan struct{}, feedOutboxPullWorkers)
+		mu     sync.Mutex
+		held   bool
+		failed = map[string][]string{}
+		wg     sync.WaitGroup
+		slots  = make(chan struct{}, feedOutboxPullWorkers)
 	)
 	for _, u := range urls {
 		if ctx.Err() != nil {
 			break
 		}
 		if relayHeld(u) {
+			failed[u] = plan[u]
 			continue
 		}
 		mu.Lock()
 		asked[nostr.NormalizeURL(u)] = true
+		asked[u] = true
 		mu.Unlock()
 		slots <- struct{}{}
 		wg.Add(1)
@@ -317,6 +230,7 @@ func pullFeedOutbox(ctx context.Context, plan map[string][]string, rare *feedRar
 			}
 			if slices.Contains(res.Silent, u) {
 				delete(shortRounds, nostr.NormalizeURL(u))
+				failed[u] = authors
 				log.Println("📚 feed outbox: relay did not answer, skipped this round:", u)
 				return
 			}
@@ -326,13 +240,5 @@ func pullFeedOutbox(ctx context.Context, plan map[string][]string, rare *feedRar
 		}(u, plan[u])
 	}
 	wg.Wait()
-	if ctx.Err() != nil {
-		return false
-	}
-	for key := range shortRounds {
-		if !asked[key] {
-			delete(shortRounds, key)
-		}
-	}
-	return !held
+	return held, failed
 }

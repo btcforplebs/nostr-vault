@@ -1,0 +1,322 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"sync"
+
+	"github.com/fiatjaf/eventstore"
+	"github.com/nbd-wtf/go-nostr"
+)
+
+// The engine's load calls (lane E3): the apps read the Vault and ask the
+// engine for "more"; the engine picks the relays (Router), merges the REQs
+// (Planner), keeps one scroll-back point per relay and filter chunk
+// (CursorBook) and writes what arrives into the Vault, where the apps read it
+// (Loader). C ABI: relay_loads_cshared.go.
+//
+//   - loadOlder("following", until): the follows' notes older than until.
+//   - loadProfile(pk, until): one person's notes older than until.
+//   - loadThread(id, author, hint): a note's replies, reactions and zaps, and
+//     the note itself when it isn't here.
+//   - relayListsFor(pks): the directory's lists, fetched when missing.
+//
+// Every event is checked (id and signature, verifiedRelayEvent) before it is
+// stored or returned. Notes go to /feed (feed kinds), where a live /feed REQ
+// sees them arrive.
+
+// loadResult is a load call's answer.
+type loadResult struct {
+	Stored    int            `json:"stored"`              // new notes written to /feed
+	Done      bool           `json:"done"`                // every relay has nothing older
+	Relays    int            `json:"relays"`              // relays asked
+	Unreached []string       `json:"unreached,omitempty"` // authors no usable relay could be asked for
+	Events    []*nostr.Event `json:"events,omitempty"`    // loadThread only: everything found
+	Error     string         `json:"error,omitempty"`
+}
+
+const loadPageLimit = plannerAuthorsPerFilter // notes per (relay, chunk) page
+
+var errUnknownFeed = errors.New("unknown feed")
+
+// loadBooks: one CursorBook per scroll ("following", "profile:<pk>"), reset
+// when a load starts newer than the scroll's first until (back at the top).
+var loadBooks struct {
+	sync.Mutex
+	m map[string]*loadBook
+}
+
+type loadBook struct {
+	book   *cursorBook
+	anchor nostr.Timestamp
+}
+
+func bookFor(name string, until nostr.Timestamp) *cursorBook {
+	loadBooks.Lock()
+	defer loadBooks.Unlock()
+	if loadBooks.m == nil {
+		loadBooks.m = map[string]*loadBook{}
+	}
+	b := loadBooks.m[name]
+	if b == nil || until > b.anchor {
+		b = &loadBook{book: newCursorBook(), anchor: until}
+		loadBooks.m[name] = b
+	}
+	return b.book
+}
+
+// routeEnvFor is the Router's input now: the owner's relays, the status
+// book's holds, and the directory's lists for pks (fetched when missing,
+// until ctx ends).
+func routeEnvFor(ctx context.Context, pks []string, ownRead []string) routeEnv {
+	return routeEnv{
+		OwnRead:     ownRead,
+		OwnWrite:    blastrRelays(),
+		OwnDM:       dmRelays(),
+		Lists:       relayDir.Get(ctx, pks),
+		Unavailable: relayUnavailable,
+	}
+}
+
+// loadOlder loads the next page older than until of a feed's notes.
+func loadOlder(ctx context.Context, feed string, until nostr.Timestamp) loadResult {
+	if feed != "following" {
+		return loadResult{Error: errUnknownFeed.Error()}
+	}
+	set := ownerFollowSet(ctx)
+	authors := make([]string, 0, len(set))
+	for pk := range set {
+		authors = append(authors, pk)
+	}
+	if len(authors) == 0 {
+		return loadResult{Done: true}
+	}
+	env := routeEnvFor(ctx, authors, feedSyncRelays())
+	return loadPosts(ctx, env, authors, until, bookFor("following", until), func(ev *nostr.Event) bool {
+		_, ok := set[ev.PubKey]
+		return ok
+	})
+}
+
+// loadProfile loads the next page older than until of one person's notes.
+func loadProfile(ctx context.Context, pk string, until nostr.Timestamp) loadResult {
+	if !nostr.IsValidPublicKey(pk) {
+		return loadResult{Error: "bad pubkey"}
+	}
+	env := routeEnvFor(ctx, []string{pk}, importSeedRelays())
+	return loadPosts(ctx, env, []string{pk}, until, bookFor("profile:"+pk, until), func(ev *nostr.Event) bool {
+		return ev.PubKey == pk
+	})
+}
+
+// loadPosts asks the posts route for authors older than until: the owner's
+// read relays for all of them, each extra relay for its own, one filter per
+// 100 authors, each (relay, chunk) from its own cursor. A relay that fails
+// is re-planned once.
+func loadPosts(ctx context.Context, env routeEnv, authors []string, until nostr.Timestamp, book *cursorBook, keep func(*nostr.Event) bool) loadResult {
+	plan := routePosts(env, authors, postsOptions{})
+	byRelay := map[string][]string{}
+	for _, k := range env.appendUsable(nil, env.OwnRead, true) {
+		byRelay[k] = sortedUnique(authors)
+	}
+	for k, as := range plan.Extra {
+		byRelay[k] = sortedUnique(append(byRelay[k], as...))
+	}
+	res := loadResult{Done: true}
+	failed := askPostsPage(ctx, byRelay, until, book, keep, &res)
+	if len(failed) > 0 && ctx.Err() == nil {
+		again := map[string][]string{}
+		for relay, carried := range failed {
+			extra, unreached := routeReplan(env, carried, relay, postsOptions{})
+			for k, as := range extra {
+				if _, asked := byRelay[k]; !asked {
+					again[k] = sortedUnique(append(again[k], as...))
+				}
+			}
+			res.Unreached = append(res.Unreached, unreached...)
+		}
+		if len(again) > 0 {
+			askPostsPage(ctx, again, until, book, keep, &res)
+		}
+	}
+	res.Unreached = sortedUnique(res.Unreached)
+	return res
+}
+
+// askPostsPage sends one page per (relay, chunk) and moves their cursors.
+// Returns the relays that didn't answer, with the authors they carried.
+func askPostsPage(ctx context.Context, byRelay map[string][]string, until nostr.Timestamp, book *cursorBook, keep func(*nostr.Event) bool, res *loadResult) map[string][]string {
+	type asked struct {
+		relay, key string
+		authors    []string
+	}
+	var asks []planAsk
+	var meta []asked
+	for _, relay := range slices.Sorted(mapKeys(byRelay)) {
+		for chunk := range slices.Chunk(byRelay[relay], plannerAuthorsPerFilter) {
+			f := nostr.Filter{Kinds: slices.Clone(feedKinds), Authors: chunk, Limit: loadPageLimit}
+			key := cursorKey(relay, filterChunkID(f))
+			u, done := book.get(key)
+			if done {
+				continue
+			}
+			next := until
+			if u != nil && *u < next {
+				next = *u
+			}
+			f.Until = &next
+			if u == nil {
+				book.set(key, &next)
+			}
+			asks = append(asks, planAsk{Relay: relay, Filter: f})
+			meta = append(meta, asked{relay: relay, key: key, authors: chunk})
+		}
+	}
+	relays := map[string]bool{}
+	failed := map[string][]string{}
+	answers := relayPlan.AskAll(ctx, asks)
+	var evs []*nostr.Event
+	for i, ans := range answers {
+		m := meta[i]
+		relays[m.relay] = true
+		if ans.failed() {
+			failed[m.relay] = append(failed[m.relay], m.authors...)
+			res.Done = false
+			continue
+		}
+		var mine []*nostr.Event
+		for _, ev := range ans.Events {
+			if verifiedRelayEvent(ev) && keep(ev) {
+				mine = append(mine, ev)
+			}
+		}
+		if done, _ := book.apply(m.key, loadPageLimit, pageOf(ans.Events)); !done {
+			res.Done = false
+		}
+		evs = append(evs, mine...)
+	}
+	res.Relays += len(relays)
+	res.Stored += storeLoaded(ctx, evs)
+	return failed
+}
+
+// loadThread loads a note's replies, reactions, reposts and zaps from the
+// replies route, and the note itself, tier by tier, when nothing has it.
+func loadThread(ctx context.Context, id, author, hint string) loadResult {
+	if !nostr.IsValid32ByteHex(id) {
+		return loadResult{Error: "bad id"}
+	}
+	var pks []string
+	if author != "" {
+		pks = []string{author}
+	}
+	env := routeEnvFor(ctx, pks, importSeedRelays())
+	relays := routeReplies(env, author, hint)
+	about := nostr.Filter{Tags: nostr.TagMap{"e": []string{id}}, Kinds: []int{nostr.KindTextNote, nostr.KindComment, nostr.KindRepost, nostr.KindGenericRepost, nostr.KindReaction, nostr.KindZap}, Limit: 500}
+	self := nostr.Filter{IDs: []string{id}}
+	var asks []planAsk
+	for _, r := range relays {
+		asks = append(asks, planAsk{Relay: r, Filter: about}, planAsk{Relay: r, Filter: self})
+	}
+	res := loadResult{Relays: len(relays), Done: true}
+	seen := map[string]bool{}
+	haveNote := storedEventByID(id) != nil
+	add := func(ev *nostr.Event) {
+		if ev == nil || seen[ev.ID] || !verifiedRelayEvent(ev) {
+			return
+		}
+		seen[ev.ID] = true
+		if ev.ID == id {
+			haveNote = true
+		}
+		res.Events = append(res.Events, ev)
+	}
+	for _, ans := range relayPlan.AskAll(ctx, asks) {
+		for _, ev := range ans.Events {
+			add(ev)
+		}
+	}
+	if !haveNote {
+		for _, tier := range routeNote(env, author, hint) {
+			if ctx.Err() != nil || haveNote {
+				break
+			}
+			var ta []planAsk
+			for _, r := range tier {
+				ta = append(ta, planAsk{Relay: r, Filter: self})
+			}
+			res.Relays += len(tier)
+			for _, ans := range relayPlan.AskAll(ctx, ta) {
+				for _, ev := range ans.Events {
+					add(ev)
+				}
+			}
+		}
+	}
+	res.Stored = storeLoaded(ctx, res.Events)
+	return res
+}
+
+// relayListsFor is the directory's lists for pks, fetched when missing.
+type relayListsJSON struct {
+	Write []string `json:"write"`
+	Read  []string `json:"read"`
+	DM    []string `json:"dm"`
+}
+
+func relayListsFor(ctx context.Context, pks []string) map[string]relayListsJSON {
+	out := map[string]relayListsJSON{}
+	for pk, l := range relayDir.Get(ctx, pks) {
+		out[pk] = relayListsJSON{Write: l.Write, Read: l.Read, DM: l.DM}
+	}
+	return out
+}
+
+// storeLoaded is the Loader: feed-kind notes go to /feed (a deleted one is
+// refused), and live /feed readers are told. Returns how many were new.
+func storeLoaded(ctx context.Context, evs []*nostr.Event) int {
+	if feedDB == nil {
+		return 0
+	}
+	wdb := eventstore.RelayWrapper{Store: feedDB}
+	// What /feed holds already: a page from an inclusive cursor repeats
+	// its boundary note.
+	have := map[string]bool{}
+	var ids []string
+	for _, ev := range evs {
+		ids = append(ids, ev.ID)
+	}
+	for chunk := range slices.Chunk(ids, 500) {
+		if got, err := wdb.QuerySync(ctx, nostr.Filter{IDs: chunk, Limit: len(chunk)}); err == nil {
+			for _, ev := range got {
+				have[ev.ID] = true
+			}
+		}
+	}
+	n := 0
+	for _, ev := range evs {
+		if have[ev.ID] || !slices.Contains(feedKinds, ev.Kind) || isDeleted(ctx, feedDB, ev) {
+			continue
+		}
+		have[ev.ID] = true
+		if err := wdb.Publish(ctx, *ev); err != nil {
+			continue
+		}
+		n++
+		if feedRelay != nil {
+			feedRelay.BroadcastEvent(ev)
+		}
+	}
+	return n
+}
+
+func mapKeys[V any](m map[string]V) func(func(string) bool) {
+	return func(yield func(string) bool) {
+		for k := range m {
+			if !yield(k) {
+				return
+			}
+		}
+	}
+}

@@ -191,7 +191,7 @@ type relayDirectory struct {
 	// Seams (tests replace them).
 	now       func() time.Time
 	after     func(time.Duration, func())
-	fetch     func(ctx context.Context, relays []string, f nostr.Filter) []*nostr.Event
+	fetch     func(ctx context.Context, relays []string, f nostr.Filter) relaysFetch
 	readFrom  func() []string
 	store     func() dirStore
 	statePath func() string
@@ -212,7 +212,7 @@ func newRelayDirectory() *relayDirectory {
 	return &relayDirectory{
 		now:       time.Now,
 		after:     func(d time.Duration, f func()) { time.AfterFunc(d, f) },
-		fetch:     dirFetchFromPool,
+		fetch:     fetchFromRelays,
 		readFrom:  importSeedRelays,
 		store:     func() dirStore { return feedDirStore{} },
 		statePath: func() string { p, _ := filepath.Abs(directoryStateFile); return p },
@@ -409,45 +409,50 @@ func (d *relayDirectory) run(b *dirBatch, relays []string) {
 	// What the store holds first, so a fetch that finds nothing doesn't
 	// read as "no list" for a pubkey whose list is stored.
 	d.loadFromStore(ctx, b.pks)
-	var evs []*nostr.Event
+	var got relaysFetch
 	if len(relays) > 0 {
-		evs = d.fetch(ctx, relays, nostr.Filter{Kinds: slices.Clone(directoryKinds), Authors: slices.Clone(b.pks), Limit: len(directoryKinds) * len(b.pks)})
+		got = d.fetch(ctx, relays, nostr.Filter{Kinds: slices.Clone(directoryKinds), Authors: slices.Clone(b.pks), Limit: len(directoryKinds) * len(b.pks)})
 	}
+	evs := got.Events
 	want := map[string]bool{}
 	for _, pk := range b.pks {
 		want[pk] = true
 	}
 	var fresh []*nostr.Event
+	sent := map[string]bool{} // pubkeys a relay sent a list for this time
 	d.mu.Lock()
 	for _, ev := range evs {
-		if ev != nil && want[ev.PubKey] && d.fileLocked(ev) {
+		// The relay layer checks the signature, not that the id is the
+		// event's hash (verifiedRelayEvent, Tron #1830).
+		if ev == nil || !want[ev.PubKey] || !verifiedRelayEvent(ev) {
+			continue
+		}
+		sent[ev.PubKey] = true
+		if d.fileLocked(ev) {
 			fresh = append(fresh, ev)
 		}
 	}
 	now := d.now()
-	// A relay that hit its own cap (often 500 events) may have cut lists off:
-	// a pubkey with nothing then is not taken as "no list", only left for
-	// the next ask.
-	capped := len(evs) >= dirBatchMax
-	// No event at all: offline, every relay failed or timed out, or a CLOSED.
-	// That proves nothing about anyone's list, so nothing is recorded (Tron,
-	// PR 3512); the batch is only held back for dirEmptyRetry so a dead
-	// network isn't asked on every read.
-	empty := len(evs) == 0
+	// "No list" is recorded only when a relay said it sent everything (EOSE)
+	// without hitting its own cap (Tron, PR 3512): offline, every relay
+	// failing, a CLOSED or a partial outage proves nothing about the
+	// pubkeys nothing came for. Those are only held back for dirEmptyRetry
+	// so a dead network isn't asked on every read.
 	for _, pk := range b.pks {
 		if d.inflight[pk] == b {
 			delete(d.inflight, pk)
 		}
-		if r := d.recs[pk]; r != nil {
-			if empty {
-				r.retryAt = now.Add(dirEmptyRetry)
-				continue
-			}
-			has := r.relays != nil || r.dm != nil
-			if !has && capped {
-				continue
-			}
-			r.fetched, r.hasList = now, has
+		r := d.recs[pk]
+		if r == nil {
+			continue
+		}
+		switch {
+		case sent[pk]:
+			r.fetched, r.hasList = now, true
+		case got.Complete:
+			r.fetched, r.hasList = now, r.relays != nil || r.dm != nil
+		case !got.Answered:
+			r.retryAt = now.Add(dirEmptyRetry)
 		}
 	}
 	d.dirty = true
@@ -519,7 +524,7 @@ func (d *relayDirectory) Capture(ev *nostr.Event) {
 
 func (d *relayDirectory) captureLoop() {
 	for ev := range d.captureCh {
-		if ok, _ := ev.CheckSignature(); !ok {
+		if !verifiedRelayEvent(ev) {
 			continue
 		}
 		d.mu.Lock()
@@ -767,20 +772,6 @@ func (feedDirStore) each(ctx context.Context, fn func(*nostr.Event)) {
 		u := oldest
 		until = &u
 	}
-}
-
-func dirFetchFromPool(ctx context.Context, relays []string, f nostr.Filter) []*nostr.Event {
-	p := pool
-	if p == nil {
-		return nil
-	}
-	var out []*nostr.Event
-	for re := range p.FetchMany(ctx, relays, f) {
-		if re.Event != nil {
-			out = append(out, re.Event)
-		}
-	}
-	return out
 }
 
 func dirBroadcastOnFeed(ev *nostr.Event) {
