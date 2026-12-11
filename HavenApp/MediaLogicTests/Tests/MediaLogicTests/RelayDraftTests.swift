@@ -232,10 +232,23 @@ final class RelayDraftTests: XCTestCase {
         XCTAssertTrue(RelayDraft.settled(found: false, answeredBy: ["wss://purplepag.es/", "wss://User.KindPag.es"]))
     }
 
+    /// One indexer list for the app (lane A-X): the settling pair, the
+    /// profile look-ups and the engine's directory (haven-go) are the same.
+    func testOneIndexerListMatchesTheEngine() throws {
+        XCTAssertEqual(RelayIndexers.all, ["wss://purplepag.es", "wss://user.kindpag.es"])
+        XCTAssertEqual(RelayRequestBudget.profileIndexRelays, [RelayRequestBudget.primus] + RelayIndexers.all)
+        let go = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("haven-go/relay_directory.go")
+        let src = try String(contentsOf: go, encoding: .utf8)
+        let quoted = RelayIndexers.all.map { "\"\($0)\"" }.joined(separator: ", ")
+        XCTAssertTrue(src.contains("var directoryIndexers = []string{\(quoted)}"), "the engine's indexers moved: change RelayIndexers.all with them")
+    }
+
     /// index.hzrd149.com keeps only its web of trust: an answer from it
     /// neither settles a list nor is needed to (no longer asked, LAUNCH-2).
     func testTheWotIndexNeverSettlesAList() {
-        XCTAssertEqual(RelayDraft.indexers, RelayDraft.settlingIndexers)
+        XCTAssertEqual(RelayDraft.settlingIndexers, RelayIndexers.all)
         XCTAssertFalse(RelayDraft.settled(found: false, answeredBy: ["wss://index.hzrd149.com", "wss://purplepag.es"]))
         XCTAssertTrue(RelayDraft.settled(found: false, answeredBy: ["wss://purplepag.es", "wss://user.kindpag.es"]))
     }

@@ -121,6 +121,11 @@ extension FeedService {
                 }
             }
         }
+
+        // The follows' newest notes from their own relays, by the engine,
+        // into /feed (RelayLoading/EngineFollowing.swift).
+        refreshFollowingFromEngine()
+        keepFollowingFresh()
     }
 
     func connectFeedRelay(url: URL, totalRelays: Int) {
@@ -211,6 +216,23 @@ extension FeedService {
 
     /// One-shot pagination client — opens, fetches until the given timestamp, then disconnects.
     func connectFeedRelayWithUntil(url: URL, until: Int64, totalRelays: Int) {
+        // /feed's page waits for the engine's page of the same window from
+        // the follows' own relays, so it finds those notes stored there.
+        if url == localFeedURL, engineOwnsFollowing {
+            // A tab or account switch during the wait starts a new feed (and
+            // maybe its own page): this stale page must not replace it.
+            let generation = feedSubGeneration
+            Task { [weak self] in
+                await self?.loadOlderFollowingFromEngine(until: until)
+                guard let self, self.isLoadingFeed, self.feedSubGeneration == generation else { return }
+                self.openFeedPage(url: url, until: until, totalRelays: totalRelays)
+            }
+            return
+        }
+        openFeedPage(url: url, until: until, totalRelays: totalRelays)
+    }
+
+    private func openFeedPage(url: URL, until: Int64, totalRelays: Int) {
         let key = "page-\(url.absoluteString)"
         let c = WebSocketClient()
         c.isTemporary = true

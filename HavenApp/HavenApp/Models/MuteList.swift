@@ -79,7 +79,7 @@ struct MuteList: Equatable, Codable {
             let value = tag[1].lowercased()
             return hashtags.contains(value.hasPrefix("#") ? String(value.dropFirst()) : value)
         }) { return true }
-        if !words.isEmpty, MutedWordMatch.containsAny(content, words: words) { return true }
+        if !words.isEmpty, MutedWordMemo.shared.containsAny(content, words: words, id: id) { return true }
         return false
     }
 

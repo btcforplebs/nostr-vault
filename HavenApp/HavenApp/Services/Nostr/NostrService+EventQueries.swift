@@ -386,7 +386,9 @@ extension NostrService {
                     let countResult = await withCheckedContinuation { (continuation: CheckedContinuation<Int?, Never>) in
                         var hasResumed = false
 
+                        // On main, as the timeout: both touch hasResumed.
                         messageCancellable = client.messageSubject
+                            .receive(on: DispatchQueue.main)
                             .timeout(.seconds(10), scheduler: DispatchQueue.main)
                             .sink { completion in
                                 if !hasResumed {

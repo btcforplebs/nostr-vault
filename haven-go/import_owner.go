@@ -137,7 +137,7 @@ func (s *importNegStore) Publish(ctx context.Context, ev nostr.Event) error {
 // and reports whether it handed over every note it listed: such a relay
 // needs no paging. Unsupported answers are cached as the catch-up caches them.
 func importOwnerNegentropy(ctx context.Context, url string, filter nostr.Filter, store *importNegStore) bool {
-	if relayBanned(url) || !importNegSupported(ctx, url) {
+	if relayHeld(url) || !importNegSupported(ctx, url) {
 		return false
 	}
 	rctx, cancel := context.WithTimeout(ctx, importNegTimeout)
@@ -162,9 +162,9 @@ func importOwnerNegentropy(ctx context.Context, url string, filter nostr.Filter,
 	case errors.Is(err, negsync.ErrRefused):
 		slog.Warn("negentropy import refused, paging instead", "relay", seedHost(url), "err", withoutSeedPath(err.Error(), url))
 		markNegentropyUnsupported(url)
-		noteRelayRefusal(url, err)
+		noteRelayAnswer(url, err)
 	default:
-		noteRelayRefusal(url, err)
+		noteRelayAnswer(url, err)
 		slog.Warn("negentropy import failed, paging instead", "relay", seedHost(url), "err", withoutSeedPath(err.Error(), url))
 	}
 	return false
@@ -284,7 +284,7 @@ func importOwnerNotesRun(ctx context.Context, walk bool) (rep ownerReport) {
 			}
 			// A refusal on the negentropy socket bans the relay for every
 			// dial after it: its one retry comes before the lane, not never.
-			if relayBanned(url) {
+			if relayHeld(url) {
 				importRetryAfterRefusal(ctx, url)
 			}
 			lane := func() (windowResult, bool) {
@@ -301,7 +301,7 @@ func importOwnerNotesRun(ctx context.Context, walk bool) (rep ownerReport) {
 				return res, lctx.Err() != nil && ctx.Err() == nil
 			}
 			res, overran := lane()
-			if len(res.Silent) > 0 && relayBanned(url) && importRetryAfterRefusal(ctx, url) {
+			if len(res.Silent) > 0 && relayHeld(url) && importRetryAfterRefusal(ctx, url) {
 				res, overran = lane() // refused partway in: asked once more after a pause
 			}
 			report("paged")
@@ -629,7 +629,7 @@ func importOwnerWindowsReport(ctx context.Context, relays []walkRelay, start tim
 			retries sync.WaitGroup
 		)
 		for _, st := range asked {
-			if !noAnswer(st) || !relayBanned(st.url) {
+			if !noAnswer(st) || !relayHeld(st.url) {
 				continue
 			}
 			retries.Add(1)

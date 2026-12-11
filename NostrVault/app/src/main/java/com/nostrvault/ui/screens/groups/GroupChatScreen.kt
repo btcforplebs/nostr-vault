@@ -71,7 +71,9 @@ import com.nostrvault.ui.components.MessageMentionQuery
 import com.nostrvault.ui.components.ChatMentionTokens
 import com.nostrvault.ui.components.hideKeyboardOnDragDown
 import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import com.nostrvault.ui.components.MessageReactionChipsWithReactors
 import com.nostrvault.ui.components.MessageReactMenu
 import com.nostrvault.ui.components.reactionDisplayEmoji
@@ -117,8 +119,8 @@ fun GroupChatScreen(
     val listed = entries.any { it.ref == ref }
     val reactions = state?.reactions.orEmpty()
     val chips = remember(reactions) { MessageReactions.chipsByTarget(reactions, viewModel.groups.account, ::reactionDisplayEmoji) }
-    // A TextFieldValue, so the @ picker knows where the caret is.
-    var draft by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue("")) }
+    // A TextFieldState (the only field that takes a pasted photo); its selection tells the @ picker where the caret is.
+    val draft = rememberTextFieldState()
     // "@Name" picked into the box -> whose it is; each still in the text becomes nostr:nprofile at Send (ChatMentionTokens).
     val mentionTokens = remember { androidx.compose.runtime.mutableStateMapOf<String, String>() }
     var sending by remember { mutableStateOf(false) }
@@ -174,9 +176,16 @@ fun GroupChatScreen(
     fun attach(media: List<GroupMediaSender.Item>) {
         if (tray.add(media, nip04 = false) < media.size) sendError = "A message holds at most ${DMMultiAttach.MAX_ITEMS} photos or videos."
     }
+    // A photo pasted into the box (text menu, keyboard clipboard) or from the + menu's Paste: a private copy goes in the tray.
+    fun pastePhoto(uri: android.net.Uri) {
+        scope.launch {
+            DMPastedImage.copy(context, uri)?.let { attach(listOf(GroupMediaSender.Item.Picked(it))) }
+                ?: run { sendError = "Couldn't read that photo." }
+        }
+    }
 
     fun send() {
-        val text = draft.text
+        val text = draft.text.toString()
         val picked = attachments
         if ((text.isBlank() && picked.isEmpty()) || sending || !viewModel.canSign) return
         val tokens = mentionTokens.toMap()
@@ -185,7 +194,7 @@ fun GroupChatScreen(
         replyingTo = null
         // The group's relay goes in each nprofile as its hint, as on web.
         val resolved = ChatMentionTokens.resolve(text, tokens) { com.nostrvault.relay.HavenBridge.encodeNprofile(it, listOf(ref.relayUrl)) }
-        draft = TextFieldValue("")
+        draft.clearText()
         mentionTokens.clear()
         tray.clearFailures()
         sendError = null
@@ -218,7 +227,7 @@ fun GroupChatScreen(
                 outcome.failed.forEach { (id, why) -> tray.markFailed(id, why) }
                 sendError = outcome.sendError
                 if (draft.text.isEmpty()) {
-                    draft = TextFieldValue(text, TextRange(text.length))
+                    draft.setTextAndPlaceCursorAtEnd(text)
                     mentionTokens.putAll(tokens)
                 }
                 if (replyingTo == null) replyingTo = parent
@@ -354,16 +363,16 @@ fun GroupChatScreen(
             }
             // @ names a member of this group (MessageMentionQuery).
             if (viewModel.canSign) ChatMentionStrip(
-                text = draft.text,
+                text = draft.text.toString(),
                 caret = draft.selection.end,
                 members = state?.members.orEmpty().map { it.pubkey } + items.mapNotNull { (it as? GroupChatItem.Message)?.message?.senderPubkey },
                 profiles = profiles,
                 me = viewModel.groups.account,
                 onPick = { active, pubkey ->
                     val token = ChatMentionTokens.token(ChatMentionTokens.nameOf(pubkey, profiles[pubkey]), pubkey, mentionTokens)
-                    val (text, caret) = ChatMentionTokens.insert(draft.text, active, token)
+                    val (text, caret) = ChatMentionTokens.insert(draft.text.toString(), active, token)
                     mentionTokens[token] = pubkey
-                    draft = TextFieldValue(text, TextRange(caret))
+                    draft.edit { replace(0, length, text); selection = TextRange(caret) }
                 },
                 modifier = Modifier.background(WindowBackground),
             )
@@ -377,7 +386,7 @@ fun GroupChatScreen(
             }
             GroupComposer(
                 draft = draft,
-                onDraft = { draft = it },
+                onPasteImage = { uri -> if (!sending) pastePhoto(uri) },
                 canSign = viewModel.canSign,
                 canSend = viewModel.canSign && !sending && (draft.text.isNotBlank() || attachments.isNotEmpty()),
                 error = sendError,
@@ -391,12 +400,7 @@ fun GroupChatScreen(
                         onPicked = { uris -> attach(uris.map { GroupMediaSender.Item.Picked(it) }) },
                         onVault = { items -> attach(items.map { GroupMediaSender.Item.Hosted(it) }) },
                         loadVaultItems = viewModel::loadVaultMedia,
-                        onPaste = { uri ->
-                            scope.launch {
-                                DMPastedImage.copy(context, uri)?.let { attach(listOf(GroupMediaSender.Item.Picked(it))) }
-                                    ?: run { sendError = "Couldn't read that photo." }
-                            }
-                        },
+                        onPaste = ::pastePhoto,
                         onNoClipboardPhoto = { sendError = "There's no photo on the clipboard." },
                     )
                 },

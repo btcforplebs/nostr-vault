@@ -81,36 +81,72 @@ final class CashuVaultCopiesTests: XCTestCase {
 }
 
 /// A new wallet only after every place the wallet could be has answered
-/// (Tron #2667 must-fix): this Vault read empty, and every paired desktop
-/// Vault had copied into it before that read.
+/// (Tron #2667 must-fix, then G1/G2 in RESEARCH/NV_CASHU_A3_NEW_WALLET_GATE_HOLES.md):
+/// the user asked, every paired desktop Vault caught up well from a run
+/// started after the ask, the Vault read after them was empty, and on a Mac
+/// with other devices the user cleared them.
 final class CashuNewWalletGateTests: XCTestCase {
-    func testNoDesktopEmptyReadAllows() {
-        XCTAssertTrue(CashuNewWalletGate.allows(.noWallet, readAt: 100, desktops: [], copiedAt: [:]))
+    typealias C = CashuNewWalletGate.CatchUp
+
+    func testNoDesktopEmptyReadAfterAskAllows() {
+        XCTAssertTrue(CashuNewWalletGate.allows(.noWallet, readAt: 100, askedAt: 100, desktops: [], caughtUp: [:]))
     }
 
-    func testDesktopNeverCopiedFromBlocks() {
-        XCTAssertFalse(CashuNewWalletGate.allows(.noWallet, readAt: 100, desktops: ["a"], copiedAt: [:]))
-        XCTAssertEqual(CashuNewWalletGate.waitingFor(readAt: 100, desktops: ["a"], copiedAt: [:]), ["a"])
+    func testReadBeforeTheAskBlocks() {
+        XCTAssertFalse(CashuNewWalletGate.allows(.noWallet, readAt: 99, askedAt: 100, desktops: [], caughtUp: [:]))
+        XCTAssertFalse(CashuNewWalletGate.allows(.noWallet, readAt: 100, askedAt: nil, desktops: [], caughtUp: [:]))
     }
 
-    func testCopyAfterTheReadBlocksUntilReadAgain() {
-        XCTAssertFalse(CashuNewWalletGate.allows(.noWallet, readAt: 100, desktops: ["a"], copiedAt: ["a": 101]))
-        XCTAssertTrue(CashuNewWalletGate.allows(.noWallet, readAt: 102, desktops: ["a"], copiedAt: ["a": 101]))
+    func testDesktopNeverCaughtUpBlocks() {
+        XCTAssertFalse(CashuNewWalletGate.allows(.noWallet, readAt: 200, askedAt: 100, desktops: ["a"], caughtUp: [:]))
+        XCTAssertEqual(CashuNewWalletGate.waitingFor(readAt: 200, askedAt: 100, desktops: ["a"], caughtUp: [:]), ["a"])
     }
 
-    func testEveryDesktopMustHaveCopied() {
-        let copied = ["a": 50]
-        XCTAssertFalse(CashuNewWalletGate.allows(.noWallet, readAt: 100, desktops: ["a", "b"], copiedAt: copied))
-        XCTAssertEqual(CashuNewWalletGate.waitingFor(readAt: 100, desktops: ["a", "b"], copiedAt: copied), ["b"])
-        XCTAssertTrue(CashuNewWalletGate.allows(.noWallet, readAt: 100, desktops: ["a", "b"], copiedAt: ["a": 50, "b": 60]))
+    /// G1: a good catch-up from BEFORE the ask (a week-old one, while the Mac
+    /// made a wallet yesterday) no longer counts.
+    func testG1CatchUpStartedBeforeTheAskBlocks() {
+        let old = ["a": C(from: 10, at: 20)]
+        XCTAssertFalse(CashuNewWalletGate.allows(.noWallet, readAt: 200, askedAt: 100, desktops: ["a"], caughtUp: old))
+        // A run already going at the ask ends after it but started before: still blocked.
+        let straddle = ["a": C(from: 99, at: 150)]
+        XCTAssertFalse(CashuNewWalletGate.allows(.noWallet, readAt: 200, askedAt: 100, desktops: ["a"], caughtUp: straddle))
+    }
+
+    /// G1: only a done line stamps `caughtUp`; a failed or adopted copy
+    /// (Record.finished / adopt) leaves it empty, so it can't open the gate.
+    func testG1FreshGoodCatchUpThenReadAllows() {
+        let fresh = ["a": C(from: 100, at: 150)]
+        XCTAssertTrue(CashuNewWalletGate.allows(.noWallet, readAt: 160, askedAt: 100, desktops: ["a"], caughtUp: fresh))
+        // The read must come after the catch-up ended.
+        XCTAssertFalse(CashuNewWalletGate.allows(.noWallet, readAt: 140, askedAt: 100, desktops: ["a"], caughtUp: fresh))
+        XCTAssertEqual(CashuNewWalletGate.waitingFor(readAt: nil, askedAt: 100, desktops: ["a"], caughtUp: fresh), [])
+    }
+
+    func testEveryDesktopMustCatchUp() {
+        let one = ["a": C(from: 100, at: 110)]
+        XCTAssertFalse(CashuNewWalletGate.allows(.noWallet, readAt: 200, askedAt: 100, desktops: ["a", "b"], caughtUp: one))
+        XCTAssertEqual(CashuNewWalletGate.waitingFor(readAt: 200, askedAt: 100, desktops: ["a", "b"], caughtUp: one), ["b"])
+        let both = ["a": C(from: 100, at: 110), "b": C(from: 120, at: 130)]
+        XCTAssertTrue(CashuNewWalletGate.allows(.noWallet, readAt: 200, askedAt: 100, desktops: ["a", "b"], caughtUp: both))
+    }
+
+    /// G2: on a Mac with other devices paired, the read alone never allows.
+    func testG2MacWithOtherDevicesNeedsThemCleared() {
+        XCTAssertFalse(CashuNewWalletGate.allows(.noWallet, readAt: 100, askedAt: 100, desktops: [], caughtUp: [:],
+                                                 phones: ["p"], phonesCleared: false))
+        XCTAssertTrue(CashuNewWalletGate.allows(.noWallet, readAt: 100, askedAt: 100, desktops: [], caughtUp: [:],
+                                                phones: ["p"], phonesCleared: true))
+        // Cleared, but the read found something: still no.
+        XCTAssertFalse(CashuNewWalletGate.allows(.cantReachVault, readAt: 100, askedAt: 100, desktops: [], caughtUp: [:],
+                                                 phones: ["p"], phonesCleared: true))
     }
 
     func testOnlyAnEmptyReadAllows() {
         for outcome: CashuRestoreOutcome? in [nil, .cantReachVault, .cantOpen("x"), .keyConflict, .failed("x"),
                                               .restored(CashuRestoreReport(walletFound: true, added: 1, deleted: 0, quotes: 0))] {
-            XCTAssertFalse(CashuNewWalletGate.allows(outcome, readAt: 100, desktops: [], copiedAt: [:]), "\(String(describing: outcome))")
+            XCTAssertFalse(CashuNewWalletGate.allows(outcome, readAt: 100, askedAt: 100, desktops: [], caughtUp: [:]), "\(String(describing: outcome))")
         }
-        XCTAssertFalse(CashuNewWalletGate.allows(.noWallet, readAt: nil, desktops: [], copiedAt: [:]))
+        XCTAssertFalse(CashuNewWalletGate.allows(.noWallet, readAt: nil, askedAt: 100, desktops: [], caughtUp: [:]))
     }
 
     func testReadAgainUnlessFullyRestored() {

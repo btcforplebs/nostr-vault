@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.*
 import kotlinx.serialization.json.*
 import java.util.UUID
 import com.nostrvault.service.FeedService.Companion.NOTE_FETCH_TIMEOUT_MS
+import com.nostrvault.service.relayloading.loadOlderFollowingFromEngine
 
     // ══════════════════════════════════════════════════════════════════
     // Pagination
@@ -46,6 +47,9 @@ import com.nostrvault.service.FeedService.Companion.NOTE_FETCH_TIMEOUT_MS
             val epoch = feedEpoch
             scope.launch(Dispatchers.IO) {
                 try {
+                    // The engine's page from the follows' own relays first,
+                    // into /feed, which the page below then reads.
+                    loadOlderFollowingFromEngine(scrollBack.windowBottom?.takeIf { it.first == epoch }?.second ?: (oldest.time / 1000))
                     loadOlderFollowing(oldest.time / 1000, epoch)
                 } finally {
                     _loadingOlder.value = false

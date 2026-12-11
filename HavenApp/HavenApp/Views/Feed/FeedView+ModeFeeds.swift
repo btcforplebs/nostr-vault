@@ -271,17 +271,16 @@ extension FeedView {
         return EquatableFeedThreadCard(input: input, card: FeedThreadCard(
             thread: thread,
             // One open note across every thread card.
-            openNoteId: $expandedNoteId,
-            isExpanded: Binding(
-                get: { expandedThreadIds.contains(thread.rootId) },
-                set: { isOpen in
-                    if isOpen {
-                        expandedThreadIds.insert(thread.rootId)
-                    } else {
-                        expandedThreadIds.remove(thread.rootId)
-                    }
+            openNoteId: input.openNoteId,
+            setOpenNoteId: { expandedNoteId = $0 },
+            isExpanded: input.isExpanded,
+            setExpanded: { isOpen in
+                if isOpen {
+                    expandedThreadIds.insert(thread.rootId)
+                } else {
+                    expandedThreadIds.remove(thread.rootId)
                 }
-            ),
+            },
             profileFor: { nostrService.profiles[$0] },
             rowDataFor: { note in rowData(for: note) },
             onOpen: { openNoteDetail($0) },

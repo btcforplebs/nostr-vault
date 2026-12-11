@@ -161,6 +161,28 @@ enum CashuVaultSync {
 
     // MARK: Vault copies (§4 risk 4)
 
+    /// The last check before a new wallet's `create_wallet_key` (Tron L1 on
+    /// #3531): a catch-up may have landed a wallet while the mints were
+    /// being added. It asks the Vault itself for a 17375. `restore` can't
+    /// answer this: `addMint` has saved wallet.json by now, and with a local
+    /// file there `restore` never says `.noWallet`.
+    enum KeyStep: Equatable {
+        /// The Vault holds no wallet: make the key.
+        case makeKey
+        /// A wallet is on the Vault: restore it, never make a second one.
+        case walletOnVault
+        /// The Vault didn't answer: stop.
+        case cantReachVault
+    }
+
+    static func beforeWalletKey(accountHex: String, io: CashuVaultIO) async -> KeyStep {
+        switch await vaultHoldsWallet(accountHex: accountHex, io: io) {
+        case false?: return .makeKey
+        case true?: return .walletOnVault
+        case nil: return .cantReachVault
+        }
+    }
+
     /// Whether the Vault holds the account's 17375 now (read back after a
     /// publish). nil when it didn't answer.
     static func vaultHoldsWallet(accountHex: String, io: CashuVaultIO) async -> Bool? {

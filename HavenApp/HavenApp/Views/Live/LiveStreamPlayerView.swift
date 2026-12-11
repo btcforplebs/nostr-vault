@@ -410,6 +410,13 @@ struct LiveStreamPlayerView: View {
             PiPManager.shared.stop()
         }
         #endif
+        // This window's own player goes quiet before the mini player starts:
+        // left playing until the window closes, the two copies overlapped,
+        // out of sync (Logen 2026-12-11).
+        if let url = stream.streamingURL, let own = VideoPlayerCache.shared.storedPlayer(for: url) {
+            own.isMuted = true
+            own.pause()
+        }
         MusicPlayerService.shared.playLive(stream: stream, item: PlayerTrack(
             id: "live:\(stream.address)",
             title: stream.title ?? "Live stream",

@@ -47,21 +47,25 @@ test("targets skip relays the post already went to and group people sharing an i
   ])
 })
 
-test("lists: Haven's /feed first, then one bounded ask for the rest; unknown people are left out", async () => {
+test("lists: one bounded ask to the relay directory for everyone not held; unknown people are left out", async () => {
   forgetInboxLists()
   const asked = []
-  const vault = { feed: { query: async f => (f.authors.includes(pk(alice)) ? [relayList(alice, [["r", "wss://a.example.com"]])] : []) } }
-  const query = async (relays, filter, opts) => { asked.push({ relays, filter, opts }); return [relayList(bob, [["r", "wss://b.example.com", "read"]])] }
-  const got = await inboxListsFor([pk(alice), pk(bob), pk(carol)], { vault, relays: ["wss://mine.example.com", "ws://127.0.0.1:7777"], query, wait: 3000 })
+  const query = async (relays, filter, opts) => {
+    asked.push({ relays, filter, opts })
+    return [relayList(alice, [["r", "wss://a.example.com"]]), relayList(bob, [["r", "wss://b.example.com", "read"]])]
+  }
+  const got = await inboxListsFor([pk(alice), pk(bob), pk(carol)], { relays: ["wss://mine.example.com", "ws://127.0.0.1:7777"], query, wait: 3000 })
   assert.deepEqual(Object.fromEntries(got), { [pk(alice)]: ["wss://a.example.com"], [pk(bob)]: ["wss://b.example.com"] })
   assert.equal(asked.length, 1)
-  assert.deepEqual(asked[0].filter.authors, [pk(bob), pk(carol)])
-  assert.equal(asked[0].opts.maxWait, 3000)
+  assert.deepEqual(asked[0].filter.authors, [pk(alice), pk(bob), pk(carol)].sort())
+  assert.deepEqual(asked[0].filter.kinds, [10002, 10050], "the DM inbox comes along: one ask for both lists")
   assert.ok(asked[0].relays.includes("wss://purplepag.es") && asked[0].relays.includes("wss://mine.example.com"))
   assert.ok(!asked[0].relays.includes("ws://127.0.0.1:7777"), "never a loopback relay")
+  await inboxListsFor([pk(alice), pk(bob), pk(carol)], { query, wait: 3000 })
+  assert.equal(asked.length, 1, "held: nobody asked again (carol: no list, kept the hour)")
 })
 
-test("lists are kept 24 h, a miss 10 min, then asked again; a newer list wins over an older one", async () => {
+test("lists are kept 24 h, then served while asked again behind; a miss 10 min; a newer list wins", async () => {
   forgetInboxLists()
   let asks = 0, version = 1
   const query = async () => { asks++; return [relayList(alice, [["r", `wss://v${version}.example.com`]], now + version)] }
@@ -70,8 +74,10 @@ test("lists are kept 24 h, a miss 10 min, then asked again; a newer list wins ov
   version = 2
   assert.deepEqual((await inboxListsFor([pk(alice)], { query, now: t0 + INBOX_LIST_KEEP_MS - 1 })).get(pk(alice)), ["wss://v1.example.com"])
   assert.equal(asks, 1)
-  assert.deepEqual((await inboxListsFor([pk(alice)], { query, now: t0 + INBOX_LIST_KEEP_MS })).get(pk(alice)), ["wss://v2.example.com"])
-  assert.equal(asks, 2)
+  assert.deepEqual((await inboxListsFor([pk(alice)], { query, now: t0 + INBOX_LIST_KEEP_MS })).get(pk(alice)), ["wss://v1.example.com"], "stale: served at once")
+  await new Promise(r => setTimeout(r, 150))
+  assert.equal(asks, 2, "and asked again behind it")
+  assert.deepEqual((await inboxListsFor([pk(alice)], { query, now: t0 + INBOX_LIST_KEEP_MS + 1 })).get(pk(alice)), ["wss://v2.example.com"])
 
   forgetInboxLists(); asks = 0
   const none = async () => { asks++; return [] }
@@ -159,7 +165,7 @@ test("an Unlike reaches the same inboxes as the like did", async t => {
   forgetInboxLists()
   sent.length = 0
   await unlike(ctxFor(vaultKeeping()), target)
-  await new Promise(r => setTimeout(r, 20))
+  await new Promise(r => setTimeout(r, 250)) // the directory gathers asks for 100 ms
   const del = sent.filter(s => s.ev.kind === 5)
   assert.deepEqual(del.map(s => s.urls), [["wss://mine.example.com"], likeUrls], "own relays, then the like's inboxes")
   assert.deepEqual(del[1].ev.tags.find(t => t[0] === "e")[1], liked.event.id)

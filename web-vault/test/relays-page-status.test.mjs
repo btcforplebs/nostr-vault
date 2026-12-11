@@ -21,7 +21,7 @@ registerHooks({
   },
 })
 const { RelaysSimple } = await import("../src/screens/RelaysSimple.jsx")
-const { RelayStatusPage } = await import("../src/screens/RelayStatusPage.jsx")
+const { RelayStatusPage, PAGE_WORDS: P } = await import("../src/screens/RelayStatusPage.jsx")
 
 const live = patch => ({ ...book.getRelayStatus("wss://x.example"), ...patch })
 
@@ -91,33 +91,39 @@ class Node {
 globalThis.document = { createElement: n => new Node(1, n), createElementNS: (_, n) => new Node(1, n), createTextNode: d => Object.assign(new Node(3, "#text"), { data: String(d) }) }
 const all = (n, out = []) => { out.push(n); n.childNodes.forEach(c => all(c, out)); return out }
 
-test("the simple rows: N of M at the top, each row a dot, a line, a Signed in badge and a link to its page", () => {
+test("the three lists: each row a dot, a line, a Signed in badge and a link to its page; a relay shows in each list it's in", () => {
   book.resetRelayStatus()
   book.relaySignIn("wss://relay.primal.net", "signed-in")
   const el = document.createElement("div")
-  const rows = [{ url: "wss://relay.primal.net", read: true, write: true }, { url: "wss://down.example", read: true, write: true }]
-  render(h(RelaysSimple, { rows, setRows: () => {}, probes: { "wss://relay.primal.net": { ms: 120 }, "wss://down.example": { why: "not answering" } },
-    locked: false, readOnly: true, typed: "", setTyped: () => {}, add: () => {}, messages: 2 }), el)
+  const rows = [{ url: "wss://relay.primal.net", read: true, write: true }, { url: "wss://down.example", read: true, write: false }]
+  const urls = ["wss://relay.primal.net"]
+  render(h(RelaysSimple, { rows, saved: rows, urls, savedUrls: urls, setRows: () => {}, setUrls: () => {},
+    probes: { "wss://relay.primal.net": { ms: 120 }, "wss://down.example": { why: "not answering" } }, locked: false, readOnly: true }), el)
   const text = el.textContent
-  for (const w of ["1 of 2 relays online", "Online · 120 ms", "Not answering", "Signed in"]) assert.ok(text.includes(w), w)
-  const links = all(el).filter(n => n.localName === "a").map(n => n.href ?? n.attributes.href)
-  assert.deepEqual(links, rows.map(r => relayPageHash(r.url)))
+  for (const w of ["Online · 120 ms", "Not answering", "Signed in"]) assert.ok(text.includes(w), w)
+  const links = all(el).filter(n => n.localName === "a" && /relays\//.test(n.href ?? n.attributes.href)).map(n => n.href ?? n.attributes.href)
+  assert.deepEqual(links, [relayPageHash(rows[0].url), relayPageHash(rows[0].url), relayPageHash(rows[1].url), relayPageHash(rows[0].url)], "posts, read (both), messages")
   render(null, el)
 })
 
-test("the relay page: Status, Sign-in, Jobs, Log with Copy log and Check now, in the plan's words", () => {
+test("the relay page: Status, Sign-in, Use it for (three lists), Log with Copy log and Check now, in the plan's words", () => {
   book.resetRelayStatus()
   const url = "wss://paid.example"
   book.relayConnected(url, 90)
   book.relayClosedReq(url, "auth-required: pay first")
   const el = document.createElement("div")
   let checked = 0
-  render(h(RelayStatusPage, { url, row: { url, read: true, write: false }, inMessages: true, probe: { ms: 95 }, onCheck: () => checked++, setJob: () => {}, onRemove: () => {} }), el)
+  const jobs = []
+  render(h(RelayStatusPage, { url, row: { url, read: true, write: false }, inMessages: true, probe: { ms: 95 }, onCheck: () => checked++, setJob: (j, on) => jobs.push([j, on]), onRemove: () => {} }), el)
   const text = el.textContent
-  for (const w of [W.status, W.signIn, W.jobs, W.log, W.copy, W.check, W.speed, W.signInFooter, "Asks to sign in", "95 ms", "My posts", "Mentions", "Messages", "Request closed: auth-required: pay first", "Remove relay"]) assert.ok(text.includes(w), w)
+  for (const w of [W.status, W.signIn, P.useFor, W.log, W.copy, W.check, P.speed, W.signInFooter, "Asks to sign in", "95 ms", P.posts, P.read, P.messages, P.useForFooter, "Request closed: auth-required: pay first", P.remove]) assert.ok(text.includes(w), w)
   const check = all(el).find(n => n.localName === "button" && n.textContent === W.check)
   check.l[Object.keys(check.l)[0]]({ type: "click" })
   assert.equal(checked, 1)
+  const switches = all(el).filter(n => n.localName === "input")
+  assert.deepEqual(switches.map(n => n.checked ?? "checked" in n.attributes), [false, true, true], "posts off, read on, messages on")
+  const flip = switches[2]; flip.l[Object.keys(flip.l)[0]]({ type: "change", currentTarget: { checked: false } })
+  assert.deepEqual(jobs, [["messages", false]])
   render(null, el)
 })
 

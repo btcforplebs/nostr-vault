@@ -82,7 +82,8 @@ func askRelayIdle(ctx context.Context, url string, f nostr.Filter) ([]*nostr.Eve
 			idle.Reset(wait)
 		case <-sub.EndOfStoredEvents:
 			return out, true
-		case <-sub.ClosedReason:
+		case reason := <-sub.ClosedReason:
+			relayStatuses.noteClosed(url, reason)
 			return out, false
 		case <-idle.C:
 			return out, false

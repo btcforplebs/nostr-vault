@@ -258,12 +258,7 @@ func StartRelayC(importMode bool) {
 			return err
 		}
 
-		cycle.pool = nostr.NewSimplePool(cycle.ctx,
-			nostr.WithPenaltyBox(),
-			poolDialGate(),
-			poolDialSucceeded(),
-			enginePoolRelayOptions(),
-		)
+		cycle.pool = newEngineRelayPool(cycle.ctx) // capped, idle-closing, status-book gated (relay_pool.go)
 		pool = cycle.pool // shared code (blast, import.go) reads the global
 
 		log.Println("🚀 HAVEN", config.RelayVersion, "is booting up (C-Shared Mode) [1/3]")

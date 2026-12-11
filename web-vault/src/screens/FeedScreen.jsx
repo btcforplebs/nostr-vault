@@ -20,7 +20,6 @@ import { followingRelays, sharedFollowingPlan } from "../net/feed-outbox-plan.js
 import { watchFollowing, watchLive } from "../net/feed-live.js"
 import { DEFAULT_RELAYS, uniq } from "../net/pool.js"
 import { fetchOlder, olderPoints } from "../net/feed-older.js"
-import { PublicFallbackCard } from "../components/PublicFallbackCard.jsx"
 import { fetchProfiles } from "../net/profiles.js"
 import { backgroundFill } from "../net/vault-ready.js"
 import { markSynced, syncedRecently } from "../net/feed-synced.js"
@@ -607,7 +606,6 @@ export function FeedScreen({ ctx }) {
       {/* Always there, so the list doesn't move when "Syncing…" comes and goes. */}
       <div class="status-line keep">{status}</div>
       {me && <FirstPublishNote me={me} />}
-      {following && follows.length > 0 && <PublicFallbackCard plan={outboxes} onYes={() => sync()} />}
       {hashtagScreened(choice) && <div class="status-line muted small">{SCREENED_LINE}</div>}
       {privateNote && !ctx.signer?.readOnly && <div class="status-line">Your private blocks weren't read ({privateNote}), so those people may still show.</div>}
       {newCount > 0 && <NewPostsPill count={newCount} onShow={following ? showPending : showStrangePending} />}

@@ -308,3 +308,22 @@ button.reload-feed:active { transform: none; }
 .settings-row-note { margin: 0; padding: 0 16px 12px; }
 /* Settings › Feed › Public Relays: the relay names are the point of the label, so it wraps rather than ellipsizes. */
 .public-fallback-row .settings-title { white-space: normal; }
+/* Settings › Relays as one page (RESEARCH/NV_RELAY_SETTINGS_SIMPLE_2026_12_11.md): the health line with its fix, each
+   list's heading with its Nostr word on the right, removed rows struck through until Save, Recommended picks. */
+.relays-health { flex-wrap: wrap; gap: 8px 12px; }
+.relays-health .relay-probe { flex: 1 1 220px; min-width: 0; align-items: flex-start; }
+.relays-health .relay-probe .relay-dot { margin-top: 5px; flex: none; }
+.relays-health .settings-title { white-space: normal; }
+.relays-health-actions { display: flex; gap: 8px; margin-left: auto; }
+.relays-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 0; }
+.relays-nostr { font: var(--t-cap); color: var(--text-3); text-transform: none; letter-spacing: 0; }
+.relays-none { justify-content: space-between; gap: 8px; }
+.relay-removed .relay-name .mono { text-decoration: line-through; color: var(--text-3); }
+.relay-removed .relay-probe { visibility: hidden; }
+.relays-pick .relay-name { flex: 1; min-width: 0; }
+.relays-pick .settings-sub, .relays-advanced-link .settings-sub { display: block; font-weight: 400; white-space: normal; }
+.relays-advanced-link, .relays-vault-row { color: inherit; text-decoration: none; }
+.relays-vault-row .relay-probe { margin-left: auto; }
+.relays-advanced-title { font: var(--t-title2); margin: 0 var(--gutter) 8px; }
+.relays-save { position: sticky; bottom: 0; z-index: 2; background: var(--bg); padding-block: 8px; }
+.relays-warning { color: #c77700; }

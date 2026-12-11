@@ -12,10 +12,12 @@ struct WalletHomeView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 16) {
-                // Only once a built-in wallet exists (§4 Q4): its set-up
-                // screens come with A3.
+                // The built-in wallet once it exists; until then its Set up
+                // card (A3), for an account that can sign here.
                 if wallet.hasCashu {
                     WalletCashuSlot()
+                } else if CashuVaultSyncer.mayUseVault(ZapPayer.activeAccountHex()) {
+                    WalletCashuSetupCard()
                 }
                 WalletNWCCard()
                 WalletZapsCard()

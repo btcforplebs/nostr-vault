@@ -9,8 +9,9 @@ import { askRelay } from "../src/net/relay-ask.js"
 import { relayMarks, relaySince, FEED_OVERLAP_S, FEED_FIRST_WINDOW_S } from "../src/net/feed-marks.js"
 import { AVOID_MS, avoidedRelays, noteRelayFailure, noteRelayOk } from "../src/net/relay-health.js"
 import { fetchOlder, olderPoints, OLDER_PAGE, OLDER_WINDOW_DEPTH } from "../src/net/feed-older.js"
-import { publicFallbackAnswered, publicFallbackAsk, publicFallbackOn, setPublicFallback, onPublicFallback } from "../src/net/public-fallback.js"
+import { publicFallbackOn, setPublicFallback, onPublicFallback } from "../src/net/public-fallback.js"
 import { pool } from "../src/net/pool.js"
+import { outboxPlan } from "../src/net/feed-outbox-plan.js"
 
 const pk = n => String(n).padStart(64, "0")
 const memStorage = () => { const m = new Map(); return { getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), removeItem: k => m.delete(k), m } }
@@ -163,31 +164,34 @@ test("Older: a relay that fails keeps its point and is asked again next time", a
   assert.equal(asks, 2)
 })
 
-test("the public-relays choice: off and unasked by default; the card's answer is kept and heard", () => {
+test("the public-relays choice: on by default; turned off it stays off and is heard", () => {
   const storage = memStorage()
-  assert.equal(publicFallbackOn(storage), false)
-  assert.equal(publicFallbackAnswered(storage), false)
+  assert.equal(publicFallbackOn(storage), true)
   const heard = []
   const off = onPublicFallback(v => heard.push(v))
   setPublicFallback(false, storage)
-  assert.equal(publicFallbackAnswered(storage), true, "Not now is an answer")
   assert.equal(publicFallbackOn(storage), false)
   setPublicFallback(true, storage)
   assert.equal(publicFallbackOn(storage), true)
   off()
   assert.deepEqual(heard, [false, true])
-  assert.equal(publicFallbackAsk(12), "12 people you follow have no relay list. Look for their notes on public relays?")
-  assert.equal(publicFallbackAsk(1), "1 person you follow has no relay list. Look for their notes on public relays?")
 })
 
-test("nos.lol: dialable only once the Following outbox plan picked it; every other ask still skips it", () => {
+test("the public relays turn on once for a device that said Not now to the old card (2026-12-11)", () => {
+  const storage = memStorage()
+  storage.setItem("nv-public-fallback", "0")
+  assert.equal(publicFallbackOn(storage), true)
+  setPublicFallback(false, storage)
+  assert.equal(publicFallbackOn(storage), false, "after the one-time switch, off stays off")
+})
+
+test("nos.lol is dead everywhere: never dialled, never an outbox pick (Logen 2026-11-29)", () => {
   const fresh = new pool.constructor()
   assert.match(fresh.refuse("wss://nos.lol") ?? "", /dead relay skipped/)
-  fresh.allowOutboxRelays(["wss://nos.lol", "wss://nostr.mom"])
-  assert.equal(fresh.refuse("wss://nos.lol"), null)
-  assert.match(fresh.refuse("wss://nostr.mom") ?? "", /dead relay skipped/, "only nos.lol is revived")
-  fresh.allowOutboxRelays(["wss://relay.example.com"])
-  assert.match(fresh.refuse("wss://nos.lol") ?? "", /dead relay skipped/, "a later plan without it takes the allow back")
+  assert.equal(fresh.allowOutboxRelays, undefined, "no way back in through the outbox plan")
+  const plan = outboxPlan(["a", "b"], new Map([["a", ["wss://nos.lol", "wss://x.example.com"]], ["b", ["wss://nos.lol"]]]), [])
+  assert.deepEqual([...plan], [["wss://x.example.com", ["a"]]])
+  assert.deepEqual(plan.noList, ["b"], "a list naming only nos.lol is no usable list")
 })
 
 test("a relay cut at the page cap keeps its point; points never pass the newest note sent (a fast clock) (Tron, #3467)", async () => {

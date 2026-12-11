@@ -7,6 +7,14 @@ final class FipsNodeProbeLogicTests: XCTestCase {
 
     // MARK: status reply (fips-apple docs/BRIDGE_CONTRACT.md)
 
+    func testStatusRequestNamesNostrVault() throws {
+        let o = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(FipsNodeProbeLogic.statusRequest.utf8)) as? [String: Any])
+        XCTAssertEqual(o["v"] as? Int, 1)
+        XCTAssertEqual(o["op"] as? String, "status")
+        XCTAssertEqual(o["app"] as? String, FipsNodeProbeLogic.appName)
+        XCTAssertEqual(FipsNodeProbeLogic.appName, "Nostr Vault")
+    }
+
     func testRunningReplyGivesNpubAndAddress() {
         let reply = #"{"v":1,"op":"status","ok":"status","running":true,"npub":"\#(npub)","address":"\#(addr)","mtu":1280,"uptime_s":93,"peers_total":0,"peers":[]}"#
         XCTAssertEqual(FipsNodeProbeLogic.state(fromStatusReply: Data(reply.utf8)), .running(npub: npub, address: addr))

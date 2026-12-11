@@ -255,8 +255,12 @@ func relayAuthDone(url string, err error) {
 
 // enginePoolRelayOptions: the relay options every engine pool dials with.
 func enginePoolRelayOptions() nostr.PoolOption {
-	return nostr.WithRelayOptions(
-		nostr.WithRequestHeader{"User-Agent": []string{config.UserAgent}},
-		nostr.WithAutoAuth{Sign: signRelayAuth, Done: relayAuthDone},
-	)
+	return poolOptions{
+		nostr.WithRelayOptions(
+			nostr.WithRequestHeader{"User-Agent": []string{config.UserAgent}},
+			nostr.WithAutoAuth{Sign: signRelayAuth, Done: relayAuthDone},
+		),
+		// Every relay list any engine socket receives goes to the directory.
+		relayDirectoryCapture(),
+	}
 }

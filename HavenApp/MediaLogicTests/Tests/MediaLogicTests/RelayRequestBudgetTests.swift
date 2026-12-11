@@ -53,7 +53,7 @@ final class RelayRequestBudgetTests: XCTestCase {
     func testWotIndexOnlyInSearch() {
         let wot = "wss://index.hzrd149.com"
         XCTAssertFalse(RelayRequestBudget.profileIndexRelays.contains(wot))
-        XCTAssertFalse(RelayDraft.indexers.contains(wot))
+        XCTAssertFalse(RelayIndexers.all.contains(wot))
         XCTAssertTrue(SearchRelayDefaults.relays.contains(wot))
     }
 

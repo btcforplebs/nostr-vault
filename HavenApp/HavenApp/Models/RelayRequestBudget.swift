@@ -21,13 +21,10 @@ enum RelayRequestBudget {
     /// fiatjaf; 2026-10-06). offchain.pub dropped: it refuses connections
     /// (2026-10-12). relay.damus.io dropped: one batch every tick was most of
     /// the app's damus traffic (2026-10-31).
-    static let profileIndexRelays = [
-        primus,
-        "wss://user.kindpag.es",
-        "wss://purplepag.es",
-        // index.hzrd149.com (Vertex) left the look-ups 2026-12-05 (LAUNCH-2):
-        // it timed out on this hot path; Global search still asks it.
-    ]
+    /// primus on top of the list indexes (`RelayIndexers`). index.hzrd149.com
+    /// (Vertex) left the look-ups 2026-12-05 (LAUNCH-2): it timed out on this
+    /// hot path; Global search still asks it.
+    static let profileIndexRelays = [primus] + RelayIndexers.all
 
     /// How often queued profile lookups go out as one batch. Was 0.5 s.
     static let profileFlushInterval: TimeInterval = 2

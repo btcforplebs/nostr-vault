@@ -141,14 +141,60 @@ final class CashuVaultSyncer: ObservableObject {
         }
     }
 
-    /// Whether the wallet screens may make a new wallet for `accountHex`: the
-    /// last read found nothing and every paired desktop Vault had copied into
-    /// this one before it (or none is paired).
-    func mayCreateWallet(accountHex: String) -> Bool {
+    /// Whether the wallet screens may make a new wallet for `accountHex`
+    /// (CashuNewWalletGate): the user asked at `askedAt`, every paired
+    /// desktop Vault caught up well from a run started after that, and the
+    /// Vault read after them found nothing. On a Mac with other devices
+    /// paired, the user must also have cleared them (`othersCleared`).
+    func mayCreateWallet(accountHex: String, askedAt: Int, othersCleared: Bool) -> Bool {
         let me = accountHex.lowercased()
-        return CashuNewWalletGate.allows(outcomes[me], readAt: readAt[me],
+        return CashuNewWalletGate.allows(outcomes[me], readAt: readAt[me], askedAt: askedAt,
                                          desktops: Self.copyInDesktops(),
-                                         copiedAt: MeshCopyV2Service.shared.syncState.lastAt)
+                                         caughtUp: Self.catchUps(),
+                                         phones: Self.pushInDevices().map(\.npub),
+                                         phonesCleared: othersCleared)
+    }
+
+    /// Each device's last good catch-up, for the gate.
+    static func catchUps() -> [String: CashuNewWalletGate.CatchUp] {
+        MeshCopyV2Service.shared.syncState.caughtUp.mapValues { .init(from: $0.from, at: $0.at) }
+    }
+
+    /// Reads the Vault again now, whatever the last read said, and keeps the
+    /// outcome for the gate. Waits for a pass in flight first, so the read
+    /// starts after it (and after anything it brought in). A wallet found
+    /// here goes on to publish as usual.
+    func readNow(accountHex: String) async -> CashuRestoreOutcome {
+        let me = accountHex.lowercased()
+        while running.contains(me) { try? await Task.sleep(nanoseconds: 200_000_000) }
+        running.insert(me)
+        let started = Int(Date().timeIntervalSince1970)
+        let outcome = await CashuVaultSync.restore(accountHex: me, io: CashuVaultLink.io(accountHex: me))
+        outcomes[me] = outcome
+        readAt[me] = started
+        if !outcome.readAgain { restored.insert(me) }
+        running.remove(me)
+        if case .restored = outcome { run(me) }
+        return outcome
+    }
+
+    /// The own devices whose wallet this device can't see from its Vault
+    /// read, so the user is asked about them (G2, G3):
+    /// - On a Mac: every other paired device (phones, iPads, other Macs, home
+    ///   Vaults). Their catch-ups push `/private` into this Vault, and the
+    ///   Mac keeps no stamp of them (G2).
+    /// - On an iPhone/iPad: the sibling phones and iPads. A wallet made on
+    ///   one reaches the desktop Vault only on its next catch-up, so this
+    ///   device's fresh catch-up can still read empty (Tron G3).
+    /// Both go once the engine stamps inbound catch-ups (owed before public).
+    static func pushInDevices() -> [MeshDevice] {
+        #if os(macOS)
+        let own = MacFipsMeshService.shared.ownNpub
+        return ConfigService.shared.config.meshDevices.filter { $0.npub != own && $0.role != .browser }
+        #else
+        let own = FipsMeshService.shared.ownMeshNpub ?? FipsMeshService.meshNpubFromKey()
+        return FipsMeshDevices.current(ConfigService.shared.config).filter { $0.npub != own && $0.role == .phone }
+        #endif
     }
 
     /// The desktop Vaults (Macs, home Vaults) this device copies `/private`

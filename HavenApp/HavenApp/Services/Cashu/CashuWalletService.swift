@@ -70,6 +70,22 @@ final class CashuWalletService: @unchecked Sendable {
         return w
     }
 
+    /// Drops a wallet file set-up made but couldn't finish (no mint
+    /// answered, so no wallet key was made): no key and no sats, or nothing
+    /// is touched. Returns whether it was removed.
+    @discardableResult
+    static func discardUnfinished(accountHex: String, base: URL = defaultBase) async -> Bool {
+        guard let w = try? wallet(accountHex: accountHex, base: base),
+              let key = try? await w.call("wallet_pubkey", as: CashuWalletKeyInfo.self), !key.hasKey,
+              let balance = try? await w.balance(), balance.total == 0, balance.reserved == 0, balance.inFlight == 0
+        else { return false }
+        let url = fileURL(accountHex: accountHex, base: base)
+        lock.lock()
+        open[url.path] = nil
+        lock.unlock()
+        return (try? FileManager.default.removeItem(at: url)) != nil
+    }
+
     private static func isAccountHex(_ s: String) -> Bool {
         s.count == 64 && s.allSatisfy(\.isHexDigit)
     }
@@ -288,4 +304,15 @@ struct CashuPendingOp: Decodable, Equatable {
 /// Decodes any JSON value, keeping nothing.
 struct CashuIgnored: Decodable {
     init(from decoder: Decoder) throws {}
+}
+
+/// The engine's `wallet_pubkey` reply.
+struct CashuWalletKeyInfo: Codable, Equatable {
+    var hasKey: Bool
+    var pubkey: String
+
+    enum CodingKeys: String, CodingKey {
+        case pubkey
+        case hasKey = "has_key"
+    }
 }

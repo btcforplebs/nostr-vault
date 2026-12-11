@@ -29,11 +29,18 @@ final class MeshCopyV2Service: ObservableObject {
 
     private static let recordKey = "meshCopyV2.record"
     private var record: MeshCopyV2.Record {
-        didSet { if record != oldValue { save(); syncState.lastAt = record.copied } }
+        didSet {
+            guard record != oldValue else { return }
+            save()
+            syncState.lastAt = record.copied
+            syncState.caughtUp = record.caughtUp ?? [:]
+        }
     }
     /// The peer the running copy (or catch-up) is with.
     private var current: String? {
         didSet {
+            // When this app started the run now under way (G1 stamp).
+            if current != oldValue { currentStartedAt = current == nil ? nil : Self.now }
             syncState.running = current
             #if os(iOS)
             holdBackgroundTime(current != nil)
@@ -44,6 +51,8 @@ final class MeshCopyV2Service: ObservableObject {
     /// Background time while a copy or catch-up runs (MeshCopyV2Service+Background).
     var backgroundTask: UIBackgroundTaskIdentifier = .invalid
     #endif
+    /// When the run with `current` started, as this app saw it.
+    private var currentStartedAt: Int?
     /// Sync now's queue is being worked through (it awaits the dial).
     private var draining = false
     private var watchers: Set<AnyCancellable> = []
@@ -74,6 +83,7 @@ final class MeshCopyV2Service: ObservableObject {
             record = MeshCopyV2.Record()
         }
         syncState.lastAt = record.copied
+        syncState.caughtUp = record.caughtUp ?? [:]
     }
 
     private func save() {
@@ -335,6 +345,20 @@ final class MeshCopyV2Service: ObservableObject {
         Task { await syncQueued() }
     }
 
+    /// A catch-up with each of `peers` now, due or not (the Cashu new-wallet
+    /// gate, G1). Only devices copied from before; one already running is
+    /// left alone (its stamp starts before the ask, so the caller asks again
+    /// once it ends). Returns the peers it could queue.
+    @discardableResult
+    func catchUpNow(_ peers: [String]) -> [String] {
+        guard RelayProcessManager.shared.isRunning else { return [] }
+        let ok = peers.filter { record.copied[$0] != nil && record.pending?.peer != $0 && current != $0 }
+        guard !ok.isEmpty else { return [] }
+        syncState.queued = MeshSyncStatus.queued(syncState.queued, adding: ok, running: current)
+        Task { await syncQueued() }
+        return ok
+    }
+
     /// Starts the next queued catch-up, unless one is running (its end comes
     /// back here through `handle`). A device that can't be dialled or that
     /// the engine refuses is marked and skipped; a busy engine or a stopped
@@ -414,7 +438,11 @@ final class MeshCopyV2Service: ObservableObject {
             try? await Task.sleep(nanoseconds: UInt64(MeshCopyV2.retryEvery) * 1_000_000_000)
         }
         if result.isRunning {
+            let seenBefore = current == peer
             current = peer
+            // `.busy`: the engine run began before this call, so its start
+            // is unknown here and earns no G1 stamp (Tron L2).
+            if result != .started, !seenBefore { currentStartedAt = nil }
             // The engine holds the token now: a cut copy resumes without a new proof.
             if record.pending?.peer == peer { record.pending?.freshStart = false }
         } else if !dialled {
@@ -484,7 +512,8 @@ final class MeshCopyV2Service: ObservableObject {
     /// failure kept until a later one ends well, then Sync now's next device.
     private func finished(_ line: MeshCopyV2.Progress, peer: String?) {
         if let peer {
-            record.finished(line, peer: peer, now: Self.now)
+            record.finished(line, peer: peer, now: Self.now,
+                            startedAt: current == peer ? currentStartedAt : nil)
             syncState.failed[peer] = line.stage == "done" ? nil : (line.error.isEmpty ? "failed" : line.error)
         }
         current = nil

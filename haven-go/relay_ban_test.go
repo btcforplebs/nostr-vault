@@ -24,13 +24,15 @@ func resetRelayBans(t *testing.T) {
 	t.Helper()
 	clear := func() {
 		relayBans.Range(func(k, _ any) bool { relayBans.Delete(k); return true })
+		relayStatuses.resetForTest()
 	}
 	clear()
 	t.Cleanup(clear)
 }
 
 // A relay that answers the websocket upgrade with 429 is dialled once; after
-// that the pool refuses it without touching the network.
+// that the pool skips it without touching the network. It is held on the
+// rate ladder (15 min), not banned for 24 h.
 func TestPoolSkipsRelayThatRefusedUpgrade(t *testing.T) {
 	resetRelayBans(t)
 	var hits atomic.Int64
@@ -45,8 +47,8 @@ func TestPoolSkipsRelayThatRefusedUpgrade(t *testing.T) {
 	if _, err := p.EnsureRelay(url); err == nil {
 		t.Fatal("dial to a 429 relay succeeded")
 	}
-	if !relayBanned(url) {
-		t.Fatal("429 on upgrade was not cached")
+	if !relayHeld(url) || relayBanned(url) {
+		t.Fatalf("429 on upgrade: held=%v banned=%v, want held, not banned", relayHeld(url), relayBanned(url))
 	}
 	for i := 0; i < 3; i++ {
 		if _, err := p.EnsureRelay(url); err == nil {
@@ -83,11 +85,13 @@ func TestIsRelayRefusal(t *testing.T) {
 		err  error
 		want bool
 	}{
-		{&nostr.HandshakeStatusError{StatusCode: 429, Err: errors.New("x")}, true},
+		// "Slow down" is the rate ladder's, not a 24 h ban (Tron, #3507).
+		{&nostr.HandshakeStatusError{StatusCode: 429, Err: errors.New("x")}, false},
 		{fmt.Errorf("wrap: %w", &nostr.HandshakeStatusError{StatusCode: 403, Err: errors.New("x")}), true},
 		{&nostr.HandshakeStatusError{StatusCode: 503, Err: errors.New("x")}, true},
 		{&nostr.HandshakeStatusError{StatusCode: 404, Err: errors.New("x")}, false},
-		{fmt.Errorf("%w: rate-limited: slow down", negsync.ErrRefused), true},
+		{fmt.Errorf("%w: rate-limited: slow down", negsync.ErrRefused), false},
+		{errors.New("CLOSED: too many requests"), false},
 		{errors.New("closed: you are banned"), true},
 		// About the filter, not about us: must not ban the relay.
 		{fmt.Errorf("%w: blocked: too many query results", negsync.ErrRefused), false},
@@ -108,7 +112,7 @@ func TestRelayBanExpires(t *testing.T) {
 	if relayBanned(url) {
 		t.Fatal("ban older than the TTL still applies")
 	}
-	noteRelayRefusal(url, &nostr.HandshakeStatusError{StatusCode: 429, Err: errors.New("x")})
+	noteRelayRefusal(url, &nostr.HandshakeStatusError{StatusCode: 403, Err: errors.New("x")})
 	if !relayBanned("wss://relay.example.com/") {
 		t.Fatal("fresh ban not seen through a differently written URL")
 	}

@@ -194,6 +194,7 @@ extension FeedService {
         // state. Treat one as missing so the caller loads the account instead.
         guard let diskSnap = loadDiskSnapshot(forKey: key), !diskSnap.notes.isEmpty else { return false }
         notes = withoutDeletedNotes(diskSnap.notes)
+        LoadTiming.feedPublished(count: notes.count, via: "snapshot")
         followedPubkeys = diskSnap.followedPubkeys
         accountFollowsRestored = !followedPubkeys.isEmpty
         extendedNetworkPubkeys = diskSnap.extendedNetworkPubkeys
