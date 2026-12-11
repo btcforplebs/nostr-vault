@@ -120,6 +120,18 @@ extension NoteDetailView {
         }
     }
 
+    /// One more note's replies, reactions and zaps from the engine (a focus
+    /// change, an engagement refresh): the author's relays are no longer
+    /// sockets here while it runs (`threadReadURLs`).
+    private func askEngine(about id: String, author: String?) {
+        guard EngineLoads.running else { return }
+        Task {
+            guard let frames = await EngineThread.frames([EngineThread.Ask(id: id, author: author, hint: nil)],
+                                                         subId: "engine-note") else { return }
+            for item in frames where item.id != id { handleReplyMessage(item.frame, client: nil) }
+        }
+    }
+
     /// Highlights (9802) and voice replies (1244) go below the fold.
     static let otherResponseKinds = [9802, 1244]
 
@@ -261,6 +273,8 @@ extension NoteDetailView {
         let relayURLs = threadReadURLs(author: feedService.findNote(id: noteId)?.pubkey)
 
         let subId = "focus-replies-\(UUID().uuidString.prefix(8))"
+        // The engine's ask for this note rides fetchEngagement, which a
+        // focus change calls with it: its answer carries the replies too.
 
         for url in relayURLs {
             let client = WebSocketClient()
@@ -338,6 +352,7 @@ extension NoteDetailView {
         let relayURLs = threadReadURLs(author: eventId == note.id ? note.pubkey : feedService.findNote(id: eventId)?.pubkey)
 
         let subId = "eng-\(eventId.prefix(6))-\(UUID().uuidString.prefix(4))"
+        askEngine(about: eventId, author: eventId == note.id ? note.pubkey : feedService.findNote(id: eventId)?.pubkey)
         
         for url in relayURLs {
             let client = WebSocketClient()
