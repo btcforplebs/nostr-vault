@@ -8,6 +8,8 @@ import SwiftUI
 struct WalletMoveSatsOutView: View {
     /// The balance the card showed, for the "a few sats less" hint.
     let balanceSats: UInt64
+    /// The most one send can move: it melts at one mint (Tron L1).
+    let maxPerSend: UInt64
 
     @Environment(\.dismiss) private var dismiss
     @State private var input = ""
@@ -66,7 +68,13 @@ struct WalletMoveSatsOutView: View {
     private var steps: some View {
         VStack(alignment: .leading, spacing: 10) {
             step(1, "In your own wallet, tap Receive and make a Lightning invoice.")
-            step(2, "Ask for a few sats less than \(balanceSats.formatted()): the mint takes a small fee.")
+            step(2, "Ask for a few sats less than \(maxPerSend.formatted()): the mint takes a small fee.")
+            if maxPerSend < balanceSats {
+                Text("Your sats sit at more than one mint, so one send moves up to \(maxPerSend.formatted()). Send again for the rest.")
+                    .font(.appSystem(size: 12))
+                    .foregroundColor(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             step(3, "Copy the invoice, then paste it here.")
         }
         .walletCardContent()
@@ -181,7 +189,9 @@ struct WalletMoveSatsOutView: View {
             do {
                 let wallet = try CashuWalletService.wallet(accountHex: ZapPayer.activeAccountHex())
                 _ = try await wallet.payInvoice(bolt11: invoice)
-                sent = "Sent. The sats are on their way to your wallet."
+                sent = maxPerSend < balanceSats
+                    ? "Sent. Go back to see what's left and send again for the rest."
+                    : "Sent. The sats are on their way to your wallet."
                 input = ""
             } catch let e as CashuError where e.mayStillSettle {
                 // The mint may still pay: never offer to pay it again.

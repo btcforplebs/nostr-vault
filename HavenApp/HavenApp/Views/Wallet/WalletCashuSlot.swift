@@ -51,13 +51,22 @@ struct WalletCashuSlot: View {
                         .font(.appSystem(size: 12))
                         .foregroundColor(.secondary)
                 }
+                // One send melts at one mint (Tron L1): say so when the
+                // sats sit at more than one.
+                let most = CashuWalletService.largestSend(balance)
+                if most > 0, most < balance.total {
+                    Text("Up to \(Int(most).formatted()) sats per send. Send again for the rest.")
+                        .font(.appSystem(size: 12))
+                        .foregroundColor(.secondary)
+                }
             }
             Text("The built-in wallet is going away. Move these sats to your own wallet so you can keep using them.")
                 .font(.appSystem(size: 13))
                 .foregroundColor(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             NavigationLink {
-                WalletMoveSatsOutView(balanceSats: balance?.total ?? 0)
+                WalletMoveSatsOutView(balanceSats: balance?.total ?? 0,
+                                      maxPerSend: balance.map(CashuWalletService.largestSend) ?? 0)
             } label: {
                 Label("Move your sats out", systemImage: "arrow.up.right.circle.fill")
                     .font(.appSystem(size: 15, weight: .semibold))
@@ -97,7 +106,7 @@ struct WalletCashuSlot: View {
     private func load() async {
         let account = ZapPayer.activeAccountHex()
         do {
-            balance = try await CashuWalletService.wallet(accountHex: account).balance()
+            balance = try await CashuWalletService.wallet(accountHex: account).settledBalance()
             loadError = nil
         } catch {
             loadError = "Couldn't read the built-in wallet: \(error.localizedDescription)"

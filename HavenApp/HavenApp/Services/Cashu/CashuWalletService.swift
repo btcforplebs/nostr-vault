@@ -161,6 +161,32 @@ final class CashuWalletService: @unchecked Sendable {
     func unsettledCount() async throws -> Int { try await pending().filter(\.isUnsettled).count }
     func recover() async throws { try await run("recover") }
 
+    /// The balance for the drain-only built-in wallet card (PR #3560, Tron
+    /// M1): finishes spends the mint hasn't settled first. Without this, a
+    /// move-out the mint left "pending" stays in flight for good (only
+    /// payInvoice ran recover, and Move is off at a zero balance), so sats a
+    /// failed melt gives back would never show again.
+    func settledBalance() async throws -> CashuBalance {
+        try await Self.settledBalance(pending: { try await self.pendingCount() },
+                                      recover: { try await self.recover() },
+                                      balance: { try await self.balance() })
+    }
+
+    /// `settledBalance` with the engine calls passed in, for tests. A failed
+    /// recover still reads the balance (the card must show what is there).
+    static func settledBalance(pending: () async throws -> Int,
+                               recover: () async throws -> Void,
+                               balance: () async throws -> CashuBalance) async throws -> CashuBalance {
+        if ((try? await pending()) ?? 0) > 0 { try? await recover() }
+        return try await balance()
+    }
+
+    /// The most one move-out can send: a payment melts at one mint
+    /// (`payInvoice`), so it's the biggest single-mint balance (Tron L1).
+    static func largestSend(_ balance: CashuBalance) -> UInt64 {
+        payOrder(balance).first?.sats ?? 0
+    }
+
     // MARK: Paying an invoice
 
     /// Pays `bolt11` by melting at one mint (NUT-05). Mints are tried from the

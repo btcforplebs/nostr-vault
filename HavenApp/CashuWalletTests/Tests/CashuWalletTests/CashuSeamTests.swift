@@ -156,4 +156,39 @@ final class CashuNewWalletGateTests: XCTestCase {
         part.unopened = 2
         XCTAssertTrue(CashuRestoreOutcome.restored(part).readAgain)
     }
+
+    // MARK: Drain-only card (PR #3560, Tron M1 / L1)
+
+    func testSettledBalanceRecoversFirstOnlyWhenSomethingIsPending() async throws {
+        let empty = CashuBalance(total: 7, perMint: nil, reserved: 0, inFlight: 0, warn: false)
+        var calls: [String] = []
+        _ = try await CashuWalletService.settledBalance(
+            pending: { calls.append("pending"); return 1 },
+            recover: { calls.append("recover") },
+            balance: { calls.append("balance"); return empty })
+        XCTAssertEqual(calls, ["pending", "recover", "balance"], "an unsettled move-out is finished before the card reads")
+
+        calls = []
+        _ = try await CashuWalletService.settledBalance(
+            pending: { calls.append("pending"); return 0 },
+            recover: { calls.append("recover") },
+            balance: { calls.append("balance"); return empty })
+        XCTAssertEqual(calls, ["pending", "balance"], "nothing pending: no mint call")
+    }
+
+    func testSettledBalanceStillReadsWhenRecoverOrPendingFails() async throws {
+        let b = CashuBalance(total: 0, perMint: nil, reserved: 0, inFlight: 40, warn: false)
+        let got = try await CashuWalletService.settledBalance(
+            pending: { 1 }, recover: { throw CashuError(code: "error", message: "mint offline") }, balance: { b })
+        XCTAssertEqual(got, b, "the card shows what is there even when the mint can't be reached")
+        let got2 = try await CashuWalletService.settledBalance(
+            pending: { throw CashuError(code: "error", message: "x") }, recover: { XCTFail("no recover") }, balance: { b })
+        XCTAssertEqual(got2, b)
+    }
+
+    func testLargestSendIsOneMint() {
+        let b = CashuBalance(total: 3_000, perMint: ["https://a": 1_000, "https://b": 2_000], reserved: 0, inFlight: 0, warn: false)
+        XCTAssertEqual(CashuWalletService.largestSend(b), 2_000, "a move-out melts at one mint")
+        XCTAssertEqual(CashuWalletService.largestSend(CashuBalance(total: 0, perMint: nil, reserved: 0, inFlight: 0, warn: false)), 0)
+    }
 }
