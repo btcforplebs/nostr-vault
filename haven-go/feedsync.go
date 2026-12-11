@@ -75,6 +75,10 @@ func OnlyFeedKinds(ctx context.Context, event *nostr.Event) (bool, string) {
 	if event.Kind == nostr.KindProfileMetadata && ownerStream(ctx) {
 		return false, ""
 	}
+	// Relay lists are the relay directory's (relay_directory.go).
+	if isDirectoryKind(event.Kind) {
+		return false, ""
+	}
 	return true, fmt.Sprintf("restricted: this relay only accepts feed notes (kinds %v)", feedKinds)
 }
 

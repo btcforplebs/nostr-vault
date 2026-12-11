@@ -829,6 +829,9 @@ func initRelays(ctx context.Context) error {
 		renderFallbackPage(w, feedRelay.Info.Name, feedRelay.Info.Description, getWSScheme(config.RelayURL)+config.RelayURL+"/feed")
 	})
 
+	// Everyone's relay lists (10002/10050) on /feed (routes_lists.go).
+	wireRelayDirectory(feedRelay, outboxRelay)
+
 	return nil
 }
 
