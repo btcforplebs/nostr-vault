@@ -81,11 +81,18 @@ final class CashuWalletSetup: ObservableObject {
             let wallet = try CashuWalletService.wallet(accountHex: me, create: true)
             var added: [String] = []
             var lastError: Error?
+            // The engine saves a mint before loading its keysets, so a mint
+            // whose keysets fail stays in the wallet (Tron M1 on #3532): take
+            // out any such mint this set-up brought in, never one that was
+            // there before. RemoveMint refuses a mint holding money.
+            let before = Set(try await wallet.mints())
             for mint in mints {
                 do {
                     added.append(try await wallet.addMint(mint).url)
                 } catch {
                     lastError = error
+                    let url = MintRecommendations.normalize(mint) ?? mint
+                    if !before.contains(url) { try? await wallet.run("remove_mint", ["mint": url]) }
                 }
             }
             guard !added.isEmpty else {
