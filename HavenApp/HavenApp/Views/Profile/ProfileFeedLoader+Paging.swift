@@ -84,11 +84,29 @@ extension ProfileFeedLoader {
 
     // MARK: - Note pages
 
+    /// Each relay is asked for the page below its own oldest post
+    /// (`ProfilePagingCursors`), not below the page's: one sparse relay's
+    /// 50 posts reach back weeks, and paging from there skipped the days
+    /// the other relays held.
     func loadOlderProfileNotes() {
         guard !isLoadingOlderNotes, hasMoreNotes else { return }
         flushPendingNotes()
-        guard let oldest = profileNotes.last else { return }
+        guard let oldest = heldNotes.last ?? profileNotes.last else { return }
         guard !profileLinks.isEmpty else { return }
+        let fallback = Int64(oldest.createdAt.timeIntervalSince1970)
+        var asks: [(link: ProfileRelayLink, key: String, until: Int64)] = []
+        var keys = Set<String>()
+        for link in profileLinks {
+            let key = Self.relayKey(link.url.absoluteString)
+            guard keys.insert(key).inserted,
+                  let until = cursors.until(for: key, fallback: fallback) else { continue }
+            asks.append((link, key, until))
+        }
+        // No relay has anything older: whatever waits comes on now.
+        guard !asks.isEmpty else {
+            applyFloor()
+            return
+        }
         isLoadingOlderNotes = true
 
         olderPageToken &+= 1
@@ -96,21 +114,24 @@ extension ProfileFeedLoader {
         let subId = "older-\(UUID().uuidString.prefix(6))"
         olderPageSubId = subId
         olderPageAnswers = 0
-        olderPageExpected = profileLinks.count
-        olderPageCountBefore = profileNotes.count
+        olderPageExpected = asks.count
+        olderPageRelays = Set(asks.map(\.key))
         olderPageVisibleBefore = currentSectionNotes.count
         olderPageSection = selectedSection
 
-        let filter: [String: Any] = [
-            "kinds": [1, 6, 30023, NIP88Poll.kind],
-            "authors": [pubkey],
-            "until": Int(oldest.createdAt.timeIntervalSince1970),
-            "limit": 50
-        ]
         // One subscription id for the whole page, so every relay's answer counts
-        // toward the same page and the CLOSE below releases all of them.
-        for link in profileLinks {
-            link.request(subId: subId, filters: [filter], keepOpen: false)
+        // toward the same page and the CLOSE below releases all of them. The
+        // `until` is inclusive: posts in the cursor's own second come again
+        // and are deduplicated, rather than lost at a page boundary.
+        for ask in asks {
+            cursors.beginRound(ask.key)
+            let filter: [String: Any] = [
+                "kinds": [1, 6, 30023, NIP88Poll.kind],
+                "authors": [pubkey],
+                "until": Int(ask.until),
+                "limit": Self.openingNotesLimit
+            ]
+            ask.link.request(subId: subId, filters: [filter], keepOpen: false)
         }
 
         // Fallback only. Normally the page finishes when every relay has answered.
@@ -128,19 +149,13 @@ extension ProfileFeedLoader {
             olderPageSubId = nil
         }
 
-        let grew = profileNotes.count > olderPageCountBefore
+        // Relays that never answered get a second chance on the next page;
+        // a second silence in a row ends them (`ProfilePagingCursors`), so
+        // one slow relay neither ends paging nor holds it open for good.
+        cursors.endRounds(olderPageRelays)
+        olderPageRelays.removeAll()
+        applyFloor()
         let visibleGrew = currentSectionNotes.count > olderPageVisibleBefore
-
-        if grew {
-            quietOlderPages = 0
-        } else {
-            // One quiet round is a slow relay far more often than an exhausted
-            // history. Only a second empty round in a row ends paging — the old
-            // code latched this off after a single 5s window and never reset it,
-            // so one slow relay killed paging for the life of the screen.
-            quietOlderPages += 1
-            if quietOlderPages >= 2 { hasMoreNotes = false }
-        }
 
         // The scroll sentinel only fires again when the VISIBLE list grows. A page
         // that was entirely replies adds nothing to the Notes tab, so paging would

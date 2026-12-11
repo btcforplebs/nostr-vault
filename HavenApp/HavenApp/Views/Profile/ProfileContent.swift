@@ -159,6 +159,9 @@ struct ProfileContent<Badge: View, Actions: View, ShopHeader: View>: View {
             // each relay and are sorted in above it, and while rows above it
             // grow as their media loads. The main feed does the same.
             .scrollPosition(id: $scrolledNoteID)
+            .modifier(ProfileTopHold(scrolledNoteID: $scrolledNoteID,
+                                     firstNoteID: loader.currentSectionNotes.first?.id,
+                                     topID: Self.topID, proxy: proxy))
             .foldsTabBar(foldsTabBar, feedService: feedService)
             .onGeometryChange(for: CGSize.self) { $0.size } action: {
                 viewportHeight = $0.height

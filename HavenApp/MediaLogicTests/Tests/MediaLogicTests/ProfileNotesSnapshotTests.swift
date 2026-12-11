@@ -18,29 +18,6 @@ final class ProfileNotesSnapshotTests: XCTestCase {
         XCTAssertEqual(kept.map(\.id), ["r", "n39", "n38", "n37", "n36"])
     }
 
-    /// A relay stopped at its limit: a kept post older than everything it
-    /// sent would make paging skip the posts in between.
-    func testDropsKeptPostsBelowAFullPage() {
-        let snapshot = [note("old1", at: 10), note("old2", at: 20), note("seen", at: 30), note("new", at: 60)]
-        let drop = ProfileNotesSnapshot.idsToDrop(
-            snapshot: snapshot, oldestFetched: Date(timeIntervalSince1970: 50),
-            fetchedIds: ["seen"], relayHitLimit: true)
-        XCTAssertEqual(drop, ["old1", "old2"])
-    }
-
-    /// Every relay sent all it has: nothing is missing in between.
-    func testKeepsEverythingWhenNoRelayHitItsLimit() {
-        let snapshot = [note("old1", at: 10)]
-        XCTAssertEqual(ProfileNotesSnapshot.idsToDrop(
-            snapshot: snapshot, oldestFetched: Date(timeIntervalSince1970: 50), fetchedIds: [], relayHitLimit: false), [])
-    }
-
-    /// Offline: the kept posts are all there is to show.
-    func testKeepsEverythingWithNoAnswer() {
-        XCTAssertEqual(ProfileNotesSnapshot.idsToDrop(
-            snapshot: [note("a", at: 1)], oldestFetched: nil, fetchedIds: [], relayHitLimit: true), [])
-    }
-
     private let me = String(repeating: "c", count: 64)
     private let them = String(repeating: "d", count: 64)
 
