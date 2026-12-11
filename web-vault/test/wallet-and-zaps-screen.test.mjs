@@ -68,6 +68,24 @@ test("the Zaps card comes last: the switch, 21 / 100 / 500 / 1K and a custom amo
   assert.doesNotMatch(s, /from "[^"]*cashu/i, "no Cashu on the web")
 })
 
+// Logen 2026-12-11 (Tod 9d21b53c, aaf5e5c6): NWC only, Minibits first and recommended, other wallets below.
+test("adding a wallet: Minibits first, Recommended, Get Minibits from three stores, Connect Minibits; Other wallet below", async () => {
+  const { MINIBITS_STORES } = await vite.ssrLoadModule("/src/screens/WalletConnect.jsx")
+  assert.deepEqual(MINIBITS_STORES.map(s => [s.label, s.href]), [
+    ["App Store", "https://apps.apple.com/us/app/minibits/id6744454479"],
+    ["Google Play", "https://play.google.com/store/apps/details?id=com.minibits_wallet"],
+    ["Zapstore", "https://zapstore.dev/apps/com.minibits_wallet"],
+  ])
+  const s = src("screens/WalletConnect.jsx")
+  assert.ok(s.indexOf("<Minibits ") > 0 && s.indexOf("<Minibits ") < s.indexOf("Other wallet</h4>"), "Minibits comes before other wallets")
+  assert.match(s, /<span class="wallet-badge">Recommended<\/span>/)
+  assert.match(s, />Get Minibits</)
+  assert.match(s, /onClick=\{onConnect\}>Connect Minibits<\/button>/)
+  assert.match(s, /target="_blank" rel="noopener noreferrer"/, "store links open in a new tab without an opener")
+  assert.match(src("screens/WalletScreen.jsx"), /: <Connect \/>\}/)
+  assert.doesNotMatch(s + src("screens/WalletScreen.jsx"), /[Bb]uilt-in|[Cc]ashu|mint/, "no built-in wallet anywhere on the page")
+})
+
 test("Settings keeps one row, Wallet & Zaps, opening the same page as the Profile bolt", () => {
   const rows = SETTINGS_GROUPS.flatMap(g => g.rows).filter(r => /wallet/i.test(r.id + r.title))
   assert.deepEqual(rows.map(r => [r.title, r.href]), [["Wallet & Zaps", "#/wallet"]])

@@ -1,6 +1,6 @@
 // Wallet & Zaps: the one place for the wallet and zaps (plan W-W1, RESEARCH/NV_WALLET_ZAP_SETUP_PLAN_2026_12_10.md §2).
 // The Profile bolt, the desktop sidebar and Settings › "Wallet & Zaps" all open this page. Blocks in Logen's order:
-// the wallet (Nostr Wallet Connect; the web has no built-in Cashu wallet), then Zaps: the zap-buttons switch, the
+// the wallet (Nostr Wallet Connect, the only kind on the web: Minibits first, WalletConnect.jsx), then Zaps: the zap-buttons switch, the
 // default amount and which wallet pays. The link is a key to the wallet's money: once saved it is never shown again,
 // only which relay it uses and the key the wallet knows this app by (net/wallet.js says how it is kept).
 import { useEffect, useState } from "preact/hooks"
@@ -19,7 +19,7 @@ import { WalletBackup } from "./WalletBackup.jsx"
 import { Connect, testWalletUri } from "./WalletConnect.jsx"
 import { Spinner, Waiting } from "../components/Loading.jsx"
 
-// Linking a wallet lives in WalletConnect.jsx; testWalletUri stays importable from here.
+// Linking a wallet lives in WalletConnect.jsx (Minibits first); testWalletUri stays importable from here.
 export { testWalletUri }
 
 // Vite only: the node tests load this file without a CSS loader, and there import.meta.env is undefined.
