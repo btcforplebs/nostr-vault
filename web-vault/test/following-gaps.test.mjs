@@ -9,7 +9,7 @@ import { askRelay } from "../src/net/relay-ask.js"
 import { relayMarks, relaySince, FEED_OVERLAP_S, FEED_FIRST_WINDOW_S } from "../src/net/feed-marks.js"
 import { AVOID_MS, avoidedRelays, noteRelayFailure, noteRelayOk } from "../src/net/relay-health.js"
 import { fetchOlder, olderPoints, OLDER_PAGE, OLDER_WINDOW_DEPTH } from "../src/net/feed-older.js"
-import { publicFallbackAnswered, publicFallbackAsk, publicFallbackOn, setPublicFallback, onPublicFallback } from "../src/net/public-fallback.js"
+import { publicFallbackOn, setPublicFallback, onPublicFallback } from "../src/net/public-fallback.js"
 import { pool } from "../src/net/pool.js"
 import { outboxPlan } from "../src/net/feed-outbox-plan.js"
 
@@ -164,21 +164,25 @@ test("Older: a relay that fails keeps its point and is asked again next time", a
   assert.equal(asks, 2)
 })
 
-test("the public-relays choice: off and unasked by default; the card's answer is kept and heard", () => {
+test("the public-relays choice: on by default; turned off it stays off and is heard", () => {
   const storage = memStorage()
-  assert.equal(publicFallbackOn(storage), false)
-  assert.equal(publicFallbackAnswered(storage), false)
+  assert.equal(publicFallbackOn(storage), true)
   const heard = []
   const off = onPublicFallback(v => heard.push(v))
   setPublicFallback(false, storage)
-  assert.equal(publicFallbackAnswered(storage), true, "Not now is an answer")
   assert.equal(publicFallbackOn(storage), false)
   setPublicFallback(true, storage)
   assert.equal(publicFallbackOn(storage), true)
   off()
   assert.deepEqual(heard, [false, true])
-  assert.equal(publicFallbackAsk(12), "12 people you follow have no relay list. Look for their notes on public relays?")
-  assert.equal(publicFallbackAsk(1), "1 person you follow has no relay list. Look for their notes on public relays?")
+})
+
+test("the public relays turn on once for a device that said Not now to the old card (2026-12-11)", () => {
+  const storage = memStorage()
+  storage.setItem("nv-public-fallback", "0")
+  assert.equal(publicFallbackOn(storage), true)
+  setPublicFallback(false, storage)
+  assert.equal(publicFallbackOn(storage), false, "after the one-time switch, off stays off")
 })
 
 test("nos.lol is dead everywhere: never dialled, never an outbox pick (Logen 2026-11-29)", () => {

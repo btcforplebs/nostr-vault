@@ -574,8 +574,6 @@ class FeedService @Inject constructor(
     @Volatile internal var outboxPlanInputs: FeedOutboxPlan.Inputs? = null
     /** Each relay's scroll-back points for Following (FeedServiceScrollBack.kt). */
     internal val scrollBack = FeedScrollBackState()
-    /** Follows with no relay list, and the public-relays choice (FeedServicePublicFallback.kt). */
-    internal val publicFallback = FollowingPublicFallback()
 
     /**
      * Feed relays that failed to connect three times running and have not

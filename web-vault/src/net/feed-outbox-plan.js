@@ -5,7 +5,7 @@
 // counts as one; the rest are covered greedily by at most OUTBOX_EXTRA_RELAYS extra relays, each asked only for the
 // follows it was picked for (planner.js postsPlan). A relay that just failed or refused (relay-health.js) is left out
 // and its follows go to their next relay. A follow with no relay list is read from your relays alone, unless the user
-// turned on "Also look on public relays" (public-fallback.js): then from DEFAULT_RELAYS too.
+// left on "Also look on public relays" (public-fallback.js): then from DEFAULT_RELAYS too.
 // The follows' write relays come from the one relay directory (relay-directory.js, lane W-L): no list cache of its own.
 import { isDead, DEFAULT_RELAYS, uniq } from "./pool.js"
 import { avoidedRelays } from "./relay-health.js"

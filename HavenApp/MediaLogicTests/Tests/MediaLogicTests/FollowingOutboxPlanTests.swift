@@ -51,7 +51,7 @@ final class FollowingOutboxPlanTests: XCTestCase {
         XCTAssertEqual(plan, ["wss://good.example": ["a"]])
     }
 
-    /// Off (the default): follows with no relay list get no extra relay.
+    /// Off: follows with no relay list get no extra relay.
     /// On: the public relays not already asked are added for them, and a
     /// listed follow those relays reach counts it toward their two.
     func testPublicRelaysOnlyWhenChosen() {
@@ -70,24 +70,43 @@ final class FollowingOutboxPlanTests: XCTestCase {
                                                unreachableRelays: ["wss://nos.lol"]), ["b", "c", "d"])
     }
 
-    // MARK: The card's count
+    // MARK: The setting
 
-    /// No number while a list was asked for less than 20 s ago: it may still
-    /// be on its way, and the card must not call it missing.
-    func testCardCountWaitsForTheAsksToSettle() {
-        let lists = ["a": ["wss://x.example"]]
-        XCTAssertNil(FollowingPublicRelays.unlistedCount(follows: ["a", "b"], writeRelays: lists,
-                                                         askedAt: ["b": 990], unreachable: [], now: 1_000))
-        XCTAssertNil(FollowingPublicRelays.unlistedCount(follows: ["a", "b"], writeRelays: lists,
-                                                         askedAt: [:], unreachable: [], now: 1_000))
-        XCTAssertEqual(FollowingPublicRelays.unlistedCount(follows: ["a", "b"], writeRelays: lists,
-                                                           askedAt: ["b": 900], unreachable: [], now: 1_000), 1)
-    }
-
-    func testCardText() {
-        XCTAssertEqual(FollowingPublicRelays.cardText(count: 366),
-                       "366 people you follow have no relay list. Look for their notes on public relays?")
+    func testSettingLabel() {
         XCTAssertEqual(FollowingPublicRelays.settingLabel,
                        "Also look on public relays (Primal, Snort, btcforplebs)")
+    }
+
+    private func load(_ edit: (inout [String: Any]) -> Void) throws -> HavenConfig {
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(HavenConfig.default)) as? [String: Any])
+        edit(&json)
+        return try JSONDecoder().decode(HavenConfig.self, from: JSONSerialization.data(withJSONObject: json))
+    }
+
+    /// New installs start with the public relays on.
+    func testOnByDefault() {
+        XCTAssertEqual(HavenConfig.default.followingPublicRelays, true)
+        XCTAssertTrue(HavenConfig.default.followingPublicRelaysOnV1)
+    }
+
+    /// Once (2026-12-11): a config saved before the flag turns the switch on,
+    /// whether the old card was never answered or answered "Not now".
+    func testTurnsOnOnceForExistingConfigs() throws {
+        for old in [nil, false, true] as [Bool?] {
+            let config = try load {
+                $0["followingPublicRelaysOnV1"] = nil
+                $0["followingPublicRelays"] = old
+            }
+            XCTAssertEqual(config.followingPublicRelays, true, "saved \(String(describing: old))")
+            XCTAssertTrue(config.followingPublicRelaysOnV1)
+        }
+    }
+
+    /// After the one-time switch, turning it off in Settings sticks.
+    func testOffAfterTheMigrationStaysOff() throws {
+        var config = try load { $0["followingPublicRelaysOnV1"] = nil; $0["followingPublicRelays"] = false }
+        config.followingPublicRelays = false
+        let again = try JSONDecoder().decode(HavenConfig.self, from: JSONEncoder().encode(config))
+        XCTAssertEqual(again.followingPublicRelays, false)
     }
 }

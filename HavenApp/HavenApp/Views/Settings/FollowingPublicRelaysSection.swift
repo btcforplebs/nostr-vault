@@ -1,14 +1,13 @@
 import SwiftUI
 
-/// Settings > Feed: the switch behind Following's one-time public-relays card
-/// (`FollowingPublicRelaysCard`). Off by default.
+/// Settings > Feed: Following's public-relays switch. On by default.
 struct FollowingPublicRelaysSection: View {
     @EnvironmentObject var configService: ConfigService
 
     var body: some View {
         Section {
             Toggle(FollowingPublicRelays.settingLabel, isOn: Binding(
-                get: { configService.config.followingPublicRelays ?? false },
+                get: { configService.config.followingPublicRelays ?? true },
                 set: { configService.config.followingPublicRelays = $0 }
             ))
         } header: {
