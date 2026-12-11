@@ -75,7 +75,7 @@ class PayReviewViewModel @Inject constructor(
     private val _attemptTick = MutableStateFlow(0)
     val attemptTick: StateFlow<Int> = _attemptTick.asStateFlow()
 
-    /** Pay pays through the NWC link ([NWCService.payInvoice]), so a Cashu-only account can't pay here. */
+    /** Pay pays through the NWC link ([NWCService.payInvoice]). */
     val hasWallet: Boolean get() = walletStatus.current().hasNWC
 
     fun attempt(intent: ShareIntent): PayShareAttempts.State? = attempts.state(intent.id)

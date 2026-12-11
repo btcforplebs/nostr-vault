@@ -153,16 +153,17 @@ class ValueStreamTest {
         assertEquals("above the maximum", ValueStreamPayer.amountProblem(pay, 101_000))
         assertNull(ValueStreamPayer.amountProblem(pay, 50_000))
         assertFalse("unreadable invoice", ValueStreamPayer.invoiceMatches("lnbc1garbage", 50_000))
-        assertEquals(2L, ValueStreamPayer.feeOf(spent = 64, change = 12, amountSat = 50))
-        assertEquals(0L, ValueStreamPayer.feeOf(spent = 50, change = 10, amountSat = 50))
+        val err = ValueStreamPayer.outcome(com.nostrvault.service.NWCNotSentException("x"))
+        assertEquals(ValueStreamPayer.Outcome.NotNow("not paid"), err)
+        assertEquals(ValueStreamPayer.Outcome.MayStillSettle, ValueStreamPayer.outcome(IllegalStateException("socket closed")))
     }
 
-    /** The invoice check runs before the melt (as Apple's source-order test). */
+    /** The invoice check runs before paying (as Apple's source-order test). */
     @Test
-    fun settleChecksTheInvoiceBeforeItMelts() {
+    fun settleChecksTheInvoiceBeforeItPays() {
         val text = java.io.File("src/main/java/com/nostrvault/service/audio/ValueStreamPayer.kt").readText()
         val check = text.indexOf("if (!invoiceMatches(bolt11, msat))")
-        val melt = text.indexOf("w.payInvoice(")
-        assertTrue(check in 0 until melt)
+        val pay = text.indexOf("pay(bolt11)")
+        assertTrue(check in 0 until pay)
     }
 }

@@ -577,8 +577,7 @@ internal fun tutorialRoute(id: com.nostrvault.tutorials.TutorialID): String = wh
     com.nostrvault.tutorials.TutorialID.WOT -> Screen.WOT.route
     com.nostrvault.tutorials.TutorialID.VAULT,
     com.nostrvault.tutorials.TutorialID.POCKET_RELAY -> Screen.Dashboard.route
-    com.nostrvault.tutorials.TutorialID.WALLET_CONNECT,
-    com.nostrvault.tutorials.TutorialID.BUILT_IN_WALLET -> Screen.Wallet.route
+    com.nostrvault.tutorials.TutorialID.WALLET_CONNECT -> Screen.Wallet.route
     // Listed, not `else`: a new tutorial must pick its tab or this fails to
     // compile. WOT once fell through to Feed and drew its cards arrowless.
     com.nostrvault.tutorials.TutorialID.FILL_YOUR_VAULT,

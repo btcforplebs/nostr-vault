@@ -33,9 +33,6 @@ import com.nostrvault.data.model.NwcBackup
 import com.nostrvault.service.ZapHistoryService
 import com.nostrvault.service.WalletState
 import com.nostrvault.service.WalletStatus
-import com.nostrvault.service.cashu.CashuWallets
-import com.nostrvault.service.cashu.PayZapsWith
-import com.nostrvault.service.cashu.ZapWallet
 import com.nostrvault.data.model.FeedNote
 import com.nostrvault.data.model.FeedProfile
 import com.nostrvault.util.ZapDetail
@@ -57,8 +54,8 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 /**
- * The one Wallet screen (wallet plan §2): the built-in Cashu wallet's slot,
- * the NWC wallet with its send / receive / history page, and the Zaps card.
+ * The one Wallet screen (wallet plan §2): the NWC wallet with its send /
+ * receive / history page, and the Zaps card.
  */
 @HiltViewModel
 class WalletViewModel @Inject constructor(
@@ -68,8 +65,6 @@ class WalletViewModel @Inject constructor(
     private val zapHistoryService: ZapHistoryService,
     private val nwcBackupService: NwcBackupService,
     private val walletStatus: WalletStatus,
-    private val payZapsWith: PayZapsWith,
-    private val cashuWallets: CashuWallets,
 ) : ViewModel() {
     val config: StateFlow<HavenConfig> = configStore.config
     val walletState: StateFlow<WalletState> = walletStatus.state
@@ -81,9 +76,6 @@ class WalletViewModel @Inject constructor(
     private val _connectError = MutableStateFlow<String?>(null)
     val connectError = _connectError.asStateFlow()
 
-    /** The built-in wallet's balance in sats, null until read (or unreadable). */
-    private val _cashuBalance = MutableStateFlow<Long?>(null)
-    val cashuBalance = _cashuBalance.asStateFlow()
     /** Whose tutorials the wallet's cards count against. */
     val activeHexPubkey: String get() = nostrService.activeHexPubkey
     private val _lightningBalance = MutableStateFlow<Long?>(null)
@@ -154,12 +146,10 @@ class WalletViewModel @Inject constructor(
     init {
         walletStatus.refresh()
         refreshBalance()
-        refreshCashuBalance()
         // Re-read on every account switch, as iOS keys on the active pubkey.
         viewModelScope.launch {
             configStore.config.map { it.activeOrOwnerNpub() }.distinctUntilChanged().collect {
                 refreshBackupStatus(askSigner = false)
-                refreshCashuBalance()
             }
         }
     }
@@ -268,11 +258,10 @@ class WalletViewModel @Inject constructor(
     /** The field changed: an old "didn't answer" no longer describes it. */
     fun clearConnectError() { _connectError.value = null }
 
-    /** Saves the link; the first wallet turns zap buttons on once, and the newest wallet pays. */
+    /** Saves the link; the first wallet turns zap buttons on once. */
     private fun keepNwcLink(uri: String) {
         val first = !walletStatus.current().hasWallet
         configStore.update { c -> c.copy(nwcURI = uri).let { if (first) it.withWalletConnected() else it } }
-        payZapsWith.walletAdded(ZapWallet.NWC, nostrService.activeHexPubkey)
         walletStatus.refresh()
         refreshBalance()
     }
@@ -292,32 +281,6 @@ class WalletViewModel @Inject constructor(
     // ── Zaps card ─────────────────────────────────────────────────
     fun setZapButtons(on: Boolean) = configStore.update { it.withZapButtons(on) }
     fun setDefaultZap(sats: Int) = configStore.update { it.copy(defaultZapAmount = sats.coerceAtLeast(1)) }
-    fun setPayer(wallet: ZapWallet) {
-        payZapsWith.set(wallet, nostrService.activeHexPubkey)
-        walletStatus.refresh()
-    }
-
-    /** The set-up sheet made the built-in wallet; [note] names any mint left out. */
-    fun cashuSetUp(note: String?) {
-        walletStatus.refresh()
-        refreshCashuBalance()
-        if (note != null) _error.value = note else _message.value = "Built-in wallet ready"
-    }
-
-    /** Reads the built-in wallet's balance, when this account has one here. */
-    fun refreshCashuBalance() {
-        val hex = nostrService.activeHexPubkey
-        if (!cashuWallets.exists(hex)) { _cashuBalance.value = null; return }
-        viewModelScope.launch {
-            _cashuBalance.value = try {
-                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { cashuWallets.wallet(hex).balance().total }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                null
-            }
-        }
-    }
 
     fun refreshBalance() {
         viewModelScope.launch {

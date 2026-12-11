@@ -772,7 +772,7 @@ class FeedViewModel @Inject constructor(
         .map { it.autoplayVideos }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), configStore.config.value.autoplayVideos)
 
-    /** The bolt only shows when a zap can be sent: a wallet (NWC or Cashu), zap buttons on, a signer. */
+    /** The bolt only shows when a zap can be sent: an NWC wallet, zap buttons on, a signer. */
     val canZap: StateFlow<Boolean> = walletStatus.state
         .map { it.canZap }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), walletStatus.current().canZap)

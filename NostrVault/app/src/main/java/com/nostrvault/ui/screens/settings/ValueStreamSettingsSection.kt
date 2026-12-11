@@ -29,8 +29,8 @@ import javax.inject.Inject
 class ValueStreamSettingsViewModel @Inject constructor(val stream: ValueStreamService) : ViewModel()
 
 /**
- * "Stream sats while listening" (F4 design §4c-§4d, calls 2 and 7). Off by default. Pays from the built-in wallet,
- * in batches, never more than the caps (fees included). The day cap counts this device only.
+ * "Stream sats while listening" (F4 design §4c-§4d, calls 2 and 7). Off by default. Pays from the linked NWC
+ * wallet, in batches, never more than the caps. The day cap counts this device only.
  * Apple twin `Views/Settings/ValueStreamSettingsSection.swift`.
  */
 @Composable
@@ -62,8 +62,8 @@ fun ValueStreamSettingsSection(model: ValueStreamSettingsViewModel = hiltViewMod
             }
         }
         WalletCaption(
-            "Pays the podcaster or artist per minute you listen, from your built-in wallet, in batches of 50 sats or " +
-                "more. Fees count toward the limits. The daily limit counts this device only. Recipients that only " +
+            "Pays the podcaster or artist per minute you listen, from your NWC wallet, in batches of 50 sats or " +
+                "more. Your wallet's routing fee isn't counted. The daily limit counts this device only. Recipients that only " +
                 "take keysend are skipped.",
         )
     }

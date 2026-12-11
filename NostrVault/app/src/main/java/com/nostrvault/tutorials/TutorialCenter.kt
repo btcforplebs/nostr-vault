@@ -76,10 +76,6 @@ object TutorialCenter {
      *  Connect's cards point at the empty wallet, which isn't there then. */
     var walletLinked: () -> Boolean = { false }
 
-    /** Whether the active account has a built-in wallet here. Set by the app:
-     *  Built-in Wallet's cards point at the Set up card, gone by then. */
-    var builtInWalletReady: () -> Boolean = { false }
-
     fun init(context: Context) {
         progress = TutorialProgress(
             PrefsTutorialStore(context.getSharedPreferences("tutorials", Context.MODE_PRIVATE)),
@@ -131,11 +127,10 @@ object TutorialCenter {
 
     /** The tutorial the last card of [id] hands over to (iOS
      *  `next(after:)`). Wallet Connect is passed over once a wallet is
-     *  linked, and Built-in Wallet once the account has one. */
+     *  linked. */
     fun nextAfter(id: TutorialID): TutorialID? {
         val next = id.next ?: return null
-        val passOver = (next == TutorialID.WALLET_CONNECT && walletLinked()) ||
-            (next == TutorialID.BUILT_IN_WALLET && builtInWalletReady())
+        val passOver = next == TutorialID.WALLET_CONNECT && walletLinked()
         return if (passOver) nextAfter(next) else next
     }
 

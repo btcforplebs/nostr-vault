@@ -5,7 +5,8 @@ import com.nostrvault.data.podcast.PodcastFeedLoader
 import com.nostrvault.data.podcast.PodcastNostrShowLoader
 import com.nostrvault.data.podcast.PodcastShowRef
 import com.nostrvault.service.NostrService
-import com.nostrvault.service.cashu.CashuWallets
+import com.nostrvault.service.NWCService
+import com.nostrvault.service.WalletStatus
 import com.nostrvault.service.music.PlaybackObserver
 import com.nostrvault.service.music.PlayerTrack
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -24,7 +25,7 @@ import javax.inject.Singleton
 /**
  * Streaming sats while listening (F4 design §4c-§4f). Off by default. The player reports its position on every tick;
  * this counts content time on the media clock, owes each recipient its share ([ValueStreamLedger]) and settles in
- * batches from the built-in Cashu wallet ([ValueStreamPayer]). Settles happen when a recipient is owed enough, when
+ * batches through the linked NWC wallet ([ValueStreamPayer]). Settles happen when a recipient is owed enough, when
  * an episode ends, after 10 minutes paused and when the app leaves the foreground. Ledger and settings stay on this
  * device (the day cap is per device in v1). Runs on the main thread, as the player calls it.
  * Apple twin `Services/Audio/ValueStreamService.swift`.
@@ -35,7 +36,8 @@ class ValueStreamService @Inject constructor(
     private val nostrService: NostrService,
     private val feeds: PodcastFeedLoader,
     private val nostrShows: PodcastNostrShowLoader,
-    private val wallets: CashuWallets,
+    private val nwcService: NWCService,
+    private val walletStatus: WalletStatus,
 ) : PlaybackObserver {
     private val prefs = context.getSharedPreferences("nv_value_stream", Context.MODE_PRIVATE)
     private val json = Json { ignoreUnknownKeys = true }
@@ -146,16 +148,17 @@ class ValueStreamService @Inject constructor(
         val due = _ledger.value.due(flush, emptyMap())
         if (due.isEmpty()) { save(); return }
         settling = true
-        val account = nostrService.activeHexPubkey
+        val pay: (suspend (String) -> Unit)? =
+            if (walletStatus.current().hasWallet) { bolt11 -> nwcService.payInvoice(bolt11) } else null
         val day = ValueStreamLedger.day(now())
-        // In flight before the melt: a settle is never paid twice.
+        // In flight before paying: a settle is never paid twice.
         _ledger.value = due.fold(_ledger.value) { l, d -> l.markInFlight(d.address, d.msat) }
         save()
         scope.launch {
             try {
                 for (d in due) {
                     val outcome = withContext(Dispatchers.IO) {
-                        ValueStreamPayer.settle(d.address, d.msat, p.show, p.title) { wallets.wallet(account) }
+                        ValueStreamPayer.settle(d.address, d.msat, p.show, p.title, pay)
                     }
                     _ledger.value = when (outcome) {
                         is ValueStreamPayer.Outcome.Paid -> _ledger.value.settled(d.address, d.msat, outcome.feeSat, p.id, day)

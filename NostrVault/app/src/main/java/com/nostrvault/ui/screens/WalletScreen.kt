@@ -21,7 +21,7 @@ import com.nostrvault.ui.theme.*
 
 /**
  * The one Wallet screen (wallet plan §2a). The Profile wallet pill and
- * Settings › "Wallet & Zaps" both open it, whole: the built-in wallet, your
+ * Settings › "Wallet & Zaps" both open it, whole: your
  * NWC wallet and the Zaps card ([WalletHome]). The NWC wallet's send,
  * receive and history are one tap deeper ([com.nostrvault.ui.screens.wallet.WalletNwcScreen]).
  * Apple twin: `WalletHomeView` in the Profile sheet.
