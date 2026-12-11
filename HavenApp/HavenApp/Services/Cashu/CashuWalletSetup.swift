@@ -91,8 +91,14 @@ final class CashuWalletSetup: ObservableObject {
                     added.append(try await wallet.addMint(mint).url)
                 } catch {
                     lastError = error
-                    let url = MintRecommendations.normalize(mint) ?? mint
-                    if !before.contains(url) { try? await wallet.run("remove_mint", ["mint": url]) }
+                }
+            }
+            // Compare in the engine's own URL form on both sides (Tron low):
+            // whatever the wallet holds now that it didn't before, and that
+            // didn't add cleanly, is a keyless mint this set-up left behind.
+            if let now = try? await wallet.mints() {
+                for url in Set(now).subtracting(before).subtracting(added) {
+                    try? await wallet.run("remove_mint", ["mint": url])
                 }
             }
             guard !added.isEmpty else {
