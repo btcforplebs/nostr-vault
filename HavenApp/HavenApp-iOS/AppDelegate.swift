@@ -146,8 +146,10 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
             FillYourVaultCoordinator.shared.start()
             // Auto-Mirror runs when the app opens, not only from the Media tab.
             AutoMirrorOnOpen.start()
-            // Is the FIPS Node app here and running? Detection only for now.
+            // Is the FIPS Node app here and running? Then this device's FIPS Node
+            // binding goes out, and the paired devices' come in (P2).
             FipsNodeProbe.shared.start()
+            FipsNodeBindings.shared.start()
             // The built-in wallet's Vault copy: restore at launch, publish
             // after payments. (The Mac starts it from App/HavenApp.swift.)
             CashuVaultSyncer.start()

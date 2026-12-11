@@ -66,6 +66,8 @@ enum MeshKeyAuth {
             var entry = ["npub": device.npub, "role": device.role.rawValue]
             let name = device.name.trimmingCharacters(in: .whitespacesAndNewlines)
             if !name.isEmpty { entry["name"] = name }
+            // The engine checks it again (haven-go mesh_node_binding.go).
+            if let binding = device.binding, !binding.isEmpty { entry["binding"] = binding }
             list.append(entry)
         }
         let body: [String: Any] = ["self": own, "devices": list]
