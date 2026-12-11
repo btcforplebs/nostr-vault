@@ -1,0 +1,127 @@
+import Combine
+import Foundation
+
+/// Moves this device's mesh traffic onto the FIPS Node app when it runs, and
+/// back onto NV's engine when it stops (plan P4,
+/// RESEARCH/NV_NEXT_VERSION_WITH_FIPS_NODE §5). Follows FipsNodeProbe, which
+/// only settles after two matching answers about 5 s apart. The decisions
+/// are FipsNodeSwitchLogic; this applies them to the app.
+///
+/// While FIPS Node runs: reads of other vaults go to their fd address
+/// (`ingressBase`), haven-go listens on this device's fd /128 for paired
+/// devices only (SetMeshFdListenC), Nearby is off (FIPS Node has its own
+/// links), and on iOS NV's engine is stopped unless the owner's kiosk holds
+/// it for strangers. The Mac keeps its engine: it is the strangers' door
+/// (Logen's decision 3).
+@MainActor
+final class FipsNodeSwitch: FipsNodeSwitchEffects {
+    static let shared = FipsNodeSwitch()
+
+    private lazy var switcher = FipsNodeSwitcher(effects: self)
+    private var observers: Set<AnyCancellable> = []
+    private var idleTimer: Timer?
+
+    /// Call once at launch, after FipsNodeProbe.shared.start().
+    func start() {
+        guard observers.isEmpty else { return }
+        FipsNodeProbe.shared.$state
+            .removeDuplicates()
+            .sink { [weak self] state in self?.settled(state) }
+            .store(in: &observers)
+    }
+
+    private func settled(_ state: FipsNodeState) {
+        let step = switcher.settled(state)
+        log(step)
+        followWaiting()
+    }
+
+    /// While a copy holds the switch, ask again every 5 s until it ends.
+    private func followWaiting() {
+        guard switcher.waiting != nil else {
+            idleTimer?.invalidate()
+            idleTimer = nil
+            return
+        }
+        guard idleTimer == nil else { return }
+        idleTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                if let step = self.switcher.retryIfWaiting() { self.log(step) }
+                self.followWaiting()
+            }
+        }
+    }
+
+    private func log(_ step: FipsNodeSwitchLogic.Step) {
+        // print reaches relay.log, the file pulled off a device. No addresses.
+        switch step {
+        case .none: break
+        case .waitForIdle: print("FipsNode: running, switching once the copy in progress ends")
+        case .handOver: print("FipsNode: running, mesh traffic now goes through FIPS Node")
+        case .readdress: print("FipsNode: new address, fd listener moved")
+        case .handBack: print("FipsNode: stopped, back on Nostr Vault's own mesh engine")
+        }
+    }
+
+    // MARK: Ingress
+
+    /// The base that reaches `meshNpub`'s vault through FIPS Node, or nil
+    /// while the engine is the path. Paired devices on FIPS Node are reached
+    /// at their bound node key, anyone else at their mesh key.
+    nonisolated static func ingressBase(meshNpub: String) -> URL? {
+        guard FipsNodePath.isActive else { return nil }
+        let bound = FipsNodeBindings.records.mapValues(\.node)
+        #if os(iOS)
+        return FipsNodeRouteLogic.ingressBase(meshNpub: meshNpub, boundNodes: bound, useDNS: true)
+        #else
+        return FipsNodeRouteLogic.ingressBase(meshNpub: meshNpub, boundNodes: bound, useDNS: false)
+        #endif
+    }
+
+    // MARK: FipsNodeSwitchEffects
+
+    func busy() -> Bool {
+        let copy = MeshCopyV2Service.shared
+        if copy.progress != nil || copy.starting { return true }
+        #if os(iOS)
+        return RelayConfiguration.macSyncNeedsMesh(
+            mesh: RelayConfiguration.macMeshRelay,
+            status: RelayConfiguration.macSyncStatus(under: ConfigService.shared.relayDataDir),
+            now: Date())
+        #else
+        return false
+        #endif
+    }
+
+    func stopEngine() {
+        #if os(iOS)
+        FipsMeshService.shared.fipsNodeTookOver()
+        #endif
+    }
+
+    func resumeEngine() {
+        #if os(iOS)
+        FipsMeshService.shared.fipsNodeLeft()
+        #endif
+    }
+
+    func listenFd(address: String?) {
+        let rc = (address ?? "").withCString {
+            SetMeshFdListenC(UnsafeMutablePointer(mutating: $0), Int32(address == nil ? 0 : FipsNodeRouteLogic.meshPort))
+        }
+        if rc != 0 { print("FipsNode: fd listener refused the address (\(rc))") }
+    }
+
+    func restartRelay() {
+        // Only when the relay dials another vault over the mesh: the fd
+        // listener itself opens and closes without a restart.
+        #if os(iOS)
+        let dials = RelayConfiguration.macMeshRelay != nil || !ConfigService.shared.config.desktopVaultMeshNpubs.isEmpty
+        #else
+        let dials = RelayConfiguration.macMeshRelay != nil
+        #endif
+        guard dials else { return }
+        Task { _ = await RelayProcessManager.shared.gracefulRestart() }
+    }
+}

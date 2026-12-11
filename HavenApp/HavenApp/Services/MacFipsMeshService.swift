@@ -235,6 +235,9 @@ final class MacFipsMeshService: ObservableObject {
             MeshDiagnostics.log("mesh ingress to \(meshNpub.prefix(12))…: Mesh switch is off")
             return .meshOff
         }
+        // FIPS Node runs: its tunnel reaches the vault (own devices and
+        // strangers alike); the engine stays up only as this Mac's door.
+        if let base = FipsNodeSwitch.ingressBase(meshNpub: meshNpub) { return .ready(base) }
         guard runningKey != nil else {
             MeshDiagnostics.log("mesh ingress to \(meshNpub.prefix(12))…: mesh engine not running\(lastError.map { " (\($0))" } ?? "")")
             return .engineOff

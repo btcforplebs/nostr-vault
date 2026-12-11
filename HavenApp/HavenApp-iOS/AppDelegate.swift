@@ -150,6 +150,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
             // binding goes out, and the paired devices' come in (P2).
             FipsNodeProbe.shared.start()
             FipsNodeBindings.shared.start()
+            FipsNodeSwitch.shared.start()
             // The built-in wallet's Vault copy: restore at launch, publish
             // after payments. (The Mac starts it from App/HavenApp.swift.)
             CashuVaultSyncer.start()

@@ -41,6 +41,8 @@ extension FipsMeshService {
     /// (HomeVaultSender's phone lanes; Logen 2026-11-05). Off when the app
     /// leaves the screen; the screen may sleep, and no paused note.
     func shareWhileOpenIfWanted() {
+        // FIPS Node runs: haven-go's fd listener serves the linked phones.
+        guard !FipsNodePath.isActive else { return }
         let own = ownMeshNpub ?? Self.meshNpubFromKey()
         let phones = HomeVaultLogic.phoneTargets(devices: FipsMeshDevices.current(ConfigService.shared.config),
                                                  ownNpub: own, homeVault: nil, mac: nil)

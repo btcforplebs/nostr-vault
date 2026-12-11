@@ -324,7 +324,7 @@ final class FipsMeshService: ObservableObject {
         return (try? JSONDecoder().decode(Status.self, from: Data(String(cString: raw).utf8)))?.running == true
     }
 
-    private func stopEngine() {
+    func stopEngine() {
         let previous = engineOp
         engineOp = Task.detached {
             await previous?.value
@@ -436,6 +436,8 @@ final class FipsMeshService: ObservableObject {
     /// "mesh off" from "mesh not ready yet" from "no route".
     func siteIngress(meshNpub: String) async -> MeshSiteIngress {
         guard FipsMeshSettings.enabled else { return .meshOff }
+        // FIPS Node runs: its tunnel reaches the vault, no engine needed.
+        if let base = FipsNodeSwitch.ingressBase(meshNpub: meshNpub) { return .ready(base) }
         let sharing = kioskActive || starting
         let clientOptions = clientOptionsJSON()
         let previous = engineOp
@@ -532,6 +534,8 @@ final class FipsMeshService: ObservableObject {
             lastError = Self.offMessage
             return nil
         }
+        // FIPS Node runs: the page reaches this phone through it.
+        if FipsNodePath.isActive { return ownMeshNpub ?? Self.meshNpubFromKey() }
         let sharing = kioskActive || starting
         let clientOptions = clientOptionsJSON()
         let previous = engineOp
@@ -557,6 +561,9 @@ final class FipsMeshService: ObservableObject {
     /// `timeoutMs` while the page opens its session to this phone.
     func relayPush(relayNpub: String, eventsJSON: String, timeoutMs: UInt32 = 90_000) async -> Result<String, MeshError> {
         guard FipsMeshSettings.enabled else { return .failure(MeshError(message: Self.offMessage)) }
+        if FipsNodePath.isActive {
+            return await FipsNodeRelayPusher.push(pageNpub: relayNpub, eventsJSON: eventsJSON, timeoutMs: timeoutMs)
+        }
         let sharing = kioskActive || starting
         let clientOptions = clientOptionsJSON()
         let previous = engineOp

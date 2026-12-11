@@ -930,6 +930,7 @@
 		47022670C671E34CF02622FB /* LocalDvmEndOfListFooter.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF60D0A1EBFCF99E26035328 /* LocalDvmEndOfListFooter.swift */; };
 		47112A9ABBFCFE1662A749C8 /* FeedService+WebOfTrust.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6532640E58C10C0D8A136047 /* FeedService+WebOfTrust.swift */; };
 		47210F719CABEB82E1EBB2D4 /* FeedScreenWatch.swift in Sources */ = {isa = PBXBuildFile; fileRef = F549D5CB0BB14D293FEDFA2B /* FeedScreenWatch.swift */; };
+		4737823975E83889AB3A7F5B /* FipsMeshService+FipsNode.swift in Sources */ = {isa = PBXBuildFile; fileRef = FBD40EF2AB14E18E29FA05C1 /* FipsMeshService+FipsNode.swift */; };
 		473C6EBEEEFADFB87D97CB51 /* PendingActionFlush.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A501241428C9A79D3FB81AD /* PendingActionFlush.swift */; };
 		4759C06366F444A2FCD90527 /* ShowSignerPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE5A93F5FF9701F233B3CB3F /* ShowSignerPicker.swift */; };
 		4769C82AA72FA290E9331C98 /* DesktopVaults.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E2AD5ED5E13D3F34DB87256 /* DesktopVaults.swift */; };
@@ -1134,6 +1135,7 @@
 		556519C0990E8ADF9D5F0202 /* NostrService+VaultDirectRead.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BD25DDE253AAF97D88D66D1 /* NostrService+VaultDirectRead.swift */; };
 		55657F564136D2FA6CF59EFD /* MenuBarView+TabBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3CD338E87C0DCC078BB402C1 /* MenuBarView+TabBar.swift */; };
 		5573B8DED0F124FCA2D0C5F5 /* TrustRankCopy.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB67E4D6C356F82B7A1881F1 /* TrustRankCopy.swift */; };
+		55B54706577DD8816AF54EF9 /* FipsNodeRelayPusher.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD40B8F1B678458CE6A5398B /* FipsNodeRelayPusher.swift */; };
 		55B88409F2F78647ADC57A0E /* DMNewChatPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 53C95FE53DB43E5D1D3B8E2A /* DMNewChatPicker.swift */; };
 		55BA886A3A57C86E1AC0DDD7 /* ChromeFold.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2C74DEB1B130E9A13A641C5 /* ChromeFold.swift */; };
 		55EE3B134E33B00475F872D0 /* BlossomFolderIndex.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C632FF7C475A7BEC2DDBCE1 /* BlossomFolderIndex.swift */; };
@@ -1398,6 +1400,7 @@
 		69320BE5D0BFC6871A821EA6 /* PreviewThrottle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7365F550F494F44F0C9A4FF5 /* PreviewThrottle.swift */; };
 		693733A109826EB1A68CB4B2 /* ProfileTopHold.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1085BEDFF90267831D66CF48 /* ProfileTopHold.swift */; };
 		6959B69A4A474EC70C6EBDA4 /* BlossomService+ServerUpload.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EF3573CB587310AF650A307 /* BlossomService+ServerUpload.swift */; };
+		6967AB2E3036ED80163CBDAF /* FipsNodeSwitch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B3C13A3749650C5A957B333 /* FipsNodeSwitch.swift */; };
 		697654B74D84A8A7F53FC004 /* TrustRankCopy.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB67E4D6C356F82B7A1881F1 /* TrustRankCopy.swift */; };
 		69B71EAE17A97D74A6FEAFE1 /* WotRefresh.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE6164DC044E0ED9CC69EFBF /* WotRefresh.swift */; };
 		69C6ED6D414E5F65491A6D59 /* FipsSchemeHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = C6A39E72E392BD27702E7A23 /* FipsSchemeHandler.swift */; };
@@ -1606,6 +1609,7 @@
 		791591238792FAAE1D2F33C9 /* MacShellLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4ECE84EDD7380E2DB9C2FFBE /* MacShellLayout.swift */; };
 		791A8D3230F45096B00B7D51 /* MediaViewerPhoto.swift in Sources */ = {isa = PBXBuildFile; fileRef = 41589AE9C7065360D4094FD1 /* MediaViewerPhoto.swift */; };
 		79308A8A03547273EB5444DE /* OrderedMerge.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB431D810E209891157D10ED /* OrderedMerge.swift */; };
+		79329037E7446ED5F8C9086C /* FipsNodeRouteLogic.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55553D6EF9DCC4EB02145A93 /* FipsNodeRouteLogic.swift */; };
 		79379A78AE60A6E8FE515E16 /* RelayMatrix.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E9E5172FB10D6FD12D46EBA /* RelayMatrix.swift */; };
 		793F50A08C0881B8A24A143B /* CashuNewWalletGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = B71A37FE29FA71D617F9F66F /* CashuNewWalletGate.swift */; };
 		79426B290B20945CBB68F3DF /* CaretFollower.swift in Sources */ = {isa = PBXBuildFile; fileRef = D39BB3DA1D948E689E12C3E3 /* CaretFollower.swift */; };
@@ -1668,6 +1672,7 @@
 		7D29F8AE235F56F724D45EAF /* BlossomService+MediaTabSave.swift in Sources */ = {isa = PBXBuildFile; fileRef = F92C877B0638BFEC8FCE0238 /* BlossomService+MediaTabSave.swift */; };
 		7D35728A350B0FD54107AA71 /* FipsNodeProbeLogic.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9BBAF5CB02DDC4385CF273DA /* FipsNodeProbeLogic.swift */; };
 		7DE2EB368AF69362728670E6 /* ByPersonFeed.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A0EA491C50C270EA55F6BD1 /* ByPersonFeed.swift */; };
+		7DE48BF348D54EA7A59107DD /* FipsMeshService+FipsNode.swift in Sources */ = {isa = PBXBuildFile; fileRef = FBD40EF2AB14E18E29FA05C1 /* FipsMeshService+FipsNode.swift */; };
 		7DFC51AB10F1CEA46EC55D73 /* WalletCashuSlot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2381D2B2EBDBBFF72253D61E /* WalletCashuSlot.swift */; };
 		7DFC7C1EE20FCA4507D531FB /* OwnAudioGrouping.swift in Sources */ = {isa = PBXBuildFile; fileRef = EDCAC0928BAF795C811151EE /* OwnAudioGrouping.swift */; };
 		7E00429039085559B5431F54 /* RelayDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 23244042755642153F1A815A /* RelayDetailView.swift */; };
@@ -1930,6 +1935,7 @@
 		90F6EA86D01434820283305D /* FeedMediaViewer.swift in Sources */ = {isa = PBXBuildFile; fileRef = B38B2E43D8E128440FC8402E /* FeedMediaViewer.swift */; };
 		914A79C57CDF69917C27C92D /* ListWipeAlarmRule.swift in Sources */ = {isa = PBXBuildFile; fileRef = 695189082F11554D2BAC80B1 /* ListWipeAlarmRule.swift */; };
 		9157ACB85192A360E8EFA7E7 /* ListingDraft.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB07D1CAEE1E5FBF436D7371 /* ListingDraft.swift */; };
+		9159AC6A8A2A787A6F3DA387 /* FipsNodeRouteLogic.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55553D6EF9DCC4EB02145A93 /* FipsNodeRouteLogic.swift */; };
 		9168F800ACC6452E701E9459 /* ComposeView+Preview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2ED3CD37EE652596EC7982D0 /* ComposeView+Preview.swift */; };
 		9184E1F83695DECDCF056AD5 /* NIP10Thread.swift in Sources */ = {isa = PBXBuildFile; fileRef = DFA1340FD03E8DB6CA418503 /* NIP10Thread.swift */; };
 		91A19FB1E609A8AE4A47C85D /* PulledInjection.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1AF63C93CE13871F10954F1 /* PulledInjection.swift */; };
@@ -2289,6 +2295,7 @@
 		AC7E886EAA0973AFA8D85BBD /* FipsMeshSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = C83D9254A503D288F4DA7B70 /* FipsMeshSettings.swift */; };
 		AC8AE8FC95831747A43050AF /* ComposeView+Mentions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3864F7754BE936362DD6E14F /* ComposeView+Mentions.swift */; };
 		AC9CA321936FEDA14BAE1810 /* VaultFollowers.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1A58EA5A96FF1042528234F /* VaultFollowers.swift */; };
+		ACA1FB9B519A3758F0F472AB /* FipsNodeRelayPusher.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD40B8F1B678458CE6A5398B /* FipsNodeRelayPusher.swift */; };
 		ACB174CD797CFC256597E73D /* NearbyRadio.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A16B2D8666DA29E268AA190 /* NearbyRadio.swift */; };
 		ACC26F1D0C0082D8CE56EA5F /* WhatsInsideSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 46A74F76189F907327A5125A /* WhatsInsideSheet.swift */; };
 		ACDC529EBD39E03CF54E889A /* SearchFilterMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7EDB2EA15D2E68ACF4B64F0 /* SearchFilterMenu.swift */; };
@@ -3047,6 +3054,7 @@
 		E574E16E2494AEC5BF3BFC71 /* LabelReviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 48195BBEE6772A2281169446 /* LabelReviewView.swift */; };
 		E57940E9526A319B7172ED31 /* RepostedNoteView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A6BE0E091BAC1028A89B70F5 /* RepostedNoteView.swift */; };
 		E583AEE6E1BCCC07B78A1E6F /* MediaCacheService+Download.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51880D00BCBEDFB44A21F4EC /* MediaCacheService+Download.swift */; };
+		E58E9F89C483528F7DCFB9EC /* FipsNodeSwitch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B3C13A3749650C5A957B333 /* FipsNodeSwitch.swift */; };
 		E5B5FA281E503984E73D8E52 /* NVLiveNowStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 45A77B14EF0831DFFDED69C2 /* NVLiveNowStore.swift */; };
 		E5B8DC2CB3A19E2AEAACDCDC /* PickedAudioFile.swift in Sources */ = {isa = PBXBuildFile; fileRef = 741936474C04DD21A91815A9 /* PickedAudioFile.swift */; };
 		E5DDB0C492474458FA777C34 /* ImportStartGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80856F4033F4F17241F65C4D /* ImportStartGate.swift */; };
@@ -3521,6 +3529,7 @@
 		0AD3CB3C64B69F90BC5AC4F7 /* BlossomPresenceDisk.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BlossomPresenceDisk.swift; sourceTree = "<group>"; };
 		0B164C72D0777F09A5D027B5 /* FipsMeshDeviceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FipsMeshDeviceView.swift; sourceTree = "<group>"; };
 		0B3AD149CCC00D7662019EA1 /* RelaySaveSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelaySaveSheet.swift; sourceTree = "<group>"; };
+		0B3C13A3749650C5A957B333 /* FipsNodeSwitch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FipsNodeSwitch.swift; sourceTree = "<group>"; };
 		0B5E98764373253F27F8526F /* VertexReputation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VertexReputation.swift; sourceTree = "<group>"; };
 		0B67F3F4FE41AEE7F267AC59 /* FeedDashboardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedDashboardView.swift; sourceTree = "<group>"; };
 		0B9C789185D79B88E229ACD9 /* QuoteFetchRelays.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuoteFetchRelays.swift; sourceTree = "<group>"; };
@@ -4026,6 +4035,7 @@
 		553707F873D13C982C8456E0 /* ListHistoryScan.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ListHistoryScan.swift; sourceTree = "<group>"; };
 		553B634ECBB30FD0E46B1B44 /* DashboardListBackupsRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashboardListBackupsRow.swift; sourceTree = "<group>"; };
 		5551CB8D9EB065329DD2781D /* BlossomMediaPickerSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BlossomMediaPickerSheet.swift; sourceTree = "<group>"; };
+		55553D6EF9DCC4EB02145A93 /* FipsNodeRouteLogic.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FipsNodeRouteLogic.swift; sourceTree = "<group>"; };
 		556F8A537ED16749390E20E4 /* ServerListAdoption.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServerListAdoption.swift; sourceTree = "<group>"; };
 		55812FB11A77C917BDE1A406 /* ShellLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShellLayout.swift; sourceTree = "<group>"; };
 		558FCD15C2C7144DF3D20135 /* EmojiPickerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmojiPickerView.swift; sourceTree = "<group>"; };
@@ -4969,6 +4979,7 @@
 		DCEAB53CA5726D6328DC2B2B /* ProfileHopLine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileHopLine.swift; sourceTree = "<group>"; };
 		DCF78E313D493BA653F26135 /* ShareCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareCard.swift; sourceTree = "<group>"; };
 		DD1B69769661A394E902EC75 /* AudioTabState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioTabState.swift; sourceTree = "<group>"; };
+		DD40B8F1B678458CE6A5398B /* FipsNodeRelayPusher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FipsNodeRelayPusher.swift; sourceTree = "<group>"; };
 		DD5FA4141163EFF726CBBBD1 /* MacFipsMeshService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacFipsMeshService.swift; sourceTree = "<group>"; };
 		DDB3FEB452DBB79FE900D89B /* ZappersListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ZappersListView.swift; sourceTree = "<group>"; };
 		DDC2FBF6CDE5043844A3DFA3 /* FeedService+SubscriptionReconciliation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "FeedService+SubscriptionReconciliation.swift"; sourceTree = "<group>"; };
@@ -5164,6 +5175,7 @@
 		FB5A5080BEBFB65F83A8E757 /* WebSocketClient+LookupConnection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WebSocketClient+LookupConnection.swift"; sourceTree = "<group>"; };
 		FB947292C26D0CE438FD67F6 /* ListVersionsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ListVersionsView.swift; sourceTree = "<group>"; };
 		FBB8668F5703C081765EC7C1 /* FeedVisibleRows.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedVisibleRows.swift; sourceTree = "<group>"; };
+		FBD40EF2AB14E18E29FA05C1 /* FipsMeshService+FipsNode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "FipsMeshService+FipsNode.swift"; sourceTree = "<group>"; };
 		FC0256D9CC9FF9955E7D6AE9 /* SearchView+Results.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SearchView+Results.swift"; sourceTree = "<group>"; };
 		FC6645CF3D69815E5F908DB9 /* DMRoomAvatar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DMRoomAvatar.swift; sourceTree = "<group>"; };
 		FCCAC7159663216216258B08 /* MuteListStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MuteListStore.swift; sourceTree = "<group>"; };
@@ -5671,6 +5683,9 @@
 				C0094C85BE8072F6F7F7894A /* FipsNodeBindings.swift */,
 				4FEF9726DEBE7CDB49B25589 /* FipsNodeProbe.swift */,
 				9BBAF5CB02DDC4385CF273DA /* FipsNodeProbeLogic.swift */,
+				DD40B8F1B678458CE6A5398B /* FipsNodeRelayPusher.swift */,
+				55553D6EF9DCC4EB02145A93 /* FipsNodeRouteLogic.swift */,
+				0B3C13A3749650C5A957B333 /* FipsNodeSwitch.swift */,
 			);
 			path = FipsNode;
 			sourceTree = "<group>";
@@ -7281,6 +7296,7 @@
 				BAD62347E7E49CB5F2D3C53B /* FIPSDetectionService.swift */,
 				D64F4BC38848968B2A27D261 /* FipsMeshDevices.swift */,
 				2085F506DCBDFB8AA91C52C5 /* FipsMeshService.swift */,
+				FBD40EF2AB14E18E29FA05C1 /* FipsMeshService+FipsNode.swift */,
 				951065EB894C74A3AD6DBBAD /* FipsMeshService+KeepWarm.swift */,
 				A77456EBDD648CE84CF939A8 /* FipsMeshService+Reach.swift */,
 				5FA8107297F2EF3EFCB08AEC /* FipsMeshService+TemporaryShare.swift */,
@@ -8440,6 +8456,7 @@
 				E11BDADDE983745D7327C58C /* FipsMeshDevices.swift in Sources */,
 				1E2828F26763ED13DC2FDC5A /* FipsMeshLinkRow.swift in Sources */,
 				0594DADF5BA8AFEDF2195B48 /* FipsMeshMyDevicesSection.swift in Sources */,
+				7DE48BF348D54EA7A59107DD /* FipsMeshService+FipsNode.swift in Sources */,
 				7BC1712F229E48A650621ECD /* FipsMeshService+KeepWarm.swift in Sources */,
 				D77721011375FD3460C09FBF /* FipsMeshService+Reach.swift in Sources */,
 				3A7D92BF155F02083495ABA6 /* FipsMeshService+TemporaryShare.swift in Sources */,
@@ -8452,7 +8469,10 @@
 				6C17B18BA1EAAC0A26B86147 /* FipsNodeBindings.swift in Sources */,
 				3EE12588F4EC0449172BA06A /* FipsNodeProbe.swift in Sources */,
 				B4B7E44AF6ADCEAA309A8813 /* FipsNodeProbeLogic.swift in Sources */,
+				55B54706577DD8816AF54EF9 /* FipsNodeRelayPusher.swift in Sources */,
+				79329037E7446ED5F8C9086C /* FipsNodeRouteLogic.swift in Sources */,
 				8F9DA77B0D0EEBD1760170B0 /* FipsNodeStatusRow.swift in Sources */,
+				6967AB2E3036ED80163CBDAF /* FipsNodeSwitch.swift in Sources */,
 				F61FBEBB9C754E027CD41363 /* FipsSchemeHandler.swift in Sources */,
 				C2F62C5A05CB19E1C330F21B /* FipsURL.swift in Sources */,
 				60DBDA8C3680E9974E7386D8 /* FirstAnswer.swift in Sources */,
@@ -10154,6 +10174,7 @@
 				FED6BC2A0C5C671DECD33AB1 /* FipsMeshDevices.swift in Sources */,
 				5EDCC67A0CC774D4D80BB99E /* FipsMeshLinkRow.swift in Sources */,
 				01E1A812728F160009FA0B84 /* FipsMeshMyDevicesSection.swift in Sources */,
+				4737823975E83889AB3A7F5B /* FipsMeshService+FipsNode.swift in Sources */,
 				371CF980BF1C119A48AF211B /* FipsMeshService+KeepWarm.swift in Sources */,
 				F7E0B15D6BDD779398A9CBCA /* FipsMeshService+Reach.swift in Sources */,
 				B58BC408B89444FED66FAC83 /* FipsMeshService+TemporaryShare.swift in Sources */,
@@ -10166,7 +10187,10 @@
 				96F6171653F6AE8646B0A582 /* FipsNodeBindings.swift in Sources */,
 				9CF8F0BCEC0F88761B6283A2 /* FipsNodeProbe.swift in Sources */,
 				7D35728A350B0FD54107AA71 /* FipsNodeProbeLogic.swift in Sources */,
+				ACA1FB9B519A3758F0F472AB /* FipsNodeRelayPusher.swift in Sources */,
+				9159AC6A8A2A787A6F3DA387 /* FipsNodeRouteLogic.swift in Sources */,
 				BF12F90D985B05AD153EAE41 /* FipsNodeStatusRow.swift in Sources */,
+				E58E9F89C483528F7DCFB9EC /* FipsNodeSwitch.swift in Sources */,
 				69C6ED6D414E5F65491A6D59 /* FipsSchemeHandler.swift in Sources */,
 				A49FC40BE10691F314548972 /* FipsURL.swift in Sources */,
 				04B3AFF096D2F4B385C11037 /* FirstAnswer.swift in Sources */,

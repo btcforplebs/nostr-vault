@@ -63,9 +63,10 @@ final class NearbyLink: ObservableObject {
 
     private func arm() {
         guard timer == nil else { return }
-        core.tick(enabled: true)
+        // Off while FIPS Node runs: it has its own nearby links (FipsNodeSwitch).
+        core.tick(enabled: !FipsNodePath.isActive)
         timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.core.tick(enabled: self?.enabled == true) }
+            MainActor.assumeIsolated { self?.core.tick(enabled: self?.enabled == true && !FipsNodePath.isActive) }
         }
     }
 

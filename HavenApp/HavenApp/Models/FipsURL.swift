@@ -77,7 +77,8 @@ enum FipsURL {
     static func ingressURL(base: URL, forViewer url: URL) -> URL? {
         guard npub(inViewer: url) != nil,
               let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
-              base.scheme == "http", let baseHost = base.host, baseHost == "127.0.0.1" || baseHost == "::1"
+              base.scheme == "http", let baseHost = base.host,
+              baseHost == "127.0.0.1" || baseHost == "::1" || FipsNodeRouteLogic.isFipsNodeBase(base)
         else { return nil }
         var root = base.absoluteString
         while root.hasSuffix("/") { root.removeLast() }
