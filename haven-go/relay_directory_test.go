@@ -710,9 +710,34 @@ func TestRelayDirectoryCappedAnswerIsNotNoList(t *testing.T) {
 	}
 	td.Get(context.Background(), pks)
 	n := len(td.fetches())
+	// Not complete: held back dirEmptyRetry, then asked again.
+	td.Get(context.Background(), []string{"cutoff"})
+	if len(td.fetches()) != n {
+		t.Fatal("a pubkey from an incomplete answer was asked again at once")
+	}
+	td.advance(dirEmptyRetry + time.Second)
 	td.Get(context.Background(), []string{"cutoff"})
 	if len(td.fetches()) != n+1 {
 		t.Fatal("a pubkey cut off by a capped answer was taken as no list")
+	}
+}
+
+// One directory relay down: listless pubkeys are not fetched on every read
+// (Tron, #3516).
+func TestRelayDirectoryIncompleteAnswerHoldsBack(t *testing.T) {
+	td := newTestDir(t, nil)
+	td.fetch = func(_ context.Context, _ []string, f nostr.Filter) relaysFetch {
+		td.mu.Lock()
+		td.calls = append(td.calls, fetchCall{authors: f.Authors})
+		td.mu.Unlock()
+		return relaysFetch{Answered: true}
+	}
+	pks := []string{"p1", "p2", "p3"}
+	for range 10 {
+		td.Get(context.Background(), pks)
+	}
+	if n := len(td.fetches()); n != 1 {
+		t.Fatalf("%d fetches for 10 reads, want 1", n)
 	}
 }
 

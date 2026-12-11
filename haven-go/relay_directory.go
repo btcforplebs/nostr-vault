@@ -451,7 +451,10 @@ func (d *relayDirectory) run(b *dirBatch, relays []string) {
 			r.fetched, r.hasList = now, true
 		case got.Complete:
 			r.fetched, r.hasList = now, r.relays != nil || r.dm != nil
-		case !got.Answered:
+		default:
+			// Nothing came back, or some relay didn't answer in full:
+			// asked again after dirEmptyRetry, not on every read (Tron,
+			// #3516: one dead directory relay made every Get refetch).
 			r.retryAt = now.Add(dirEmptyRetry)
 		}
 	}
