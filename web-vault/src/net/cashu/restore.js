@@ -49,13 +49,22 @@ export async function readVaultWallet(vault, me) {
 /** Whether `read` holds anything of a wallet. */
 export const holdsWallet = read => !!(read && (read.wallet || read.tokens.length || read.quotes.length))
 
+/** Every wallet event id in `read` (17375s, 7375s, 7374s). */
+export const walletIds = read => new Set(read ? [read.wallet, ...read.tokens, ...read.quotes].filter(Boolean).map(e => e.id) : [])
+
+/** How many of the Vault's wallet events this browser hasn't opened or sent: each asks for a restore (Tron on #3552). */
+export const unopenedOnVault = (read, seen = new Set()) => [...walletIds(read)].filter(id => !seen.has(id)).length
+
+/** Whether to restore: a wallet on the Vault and no key here, or events on the Vault this browser hasn't opened yet. */
+export const needsRestore = ({ read, hasKey, seen }) => holdsWallet(read) && (!hasKey || unopenedOnVault(read, seen) > 0)
+
 /**
- * -> { outcome: "restored", report } | { outcome: "noWallet" } | { outcome: "cantReachVault" }
+ * -> { outcome: "restored", report, opened: [ids], onVault: Set } | { outcome: "noWallet" } | { outcome: "cantReachVault" }
  *  | { outcome: "cantOpen", line } | { outcome: "keyConflict", line } | { outcome: "failed", line, code } | { outcome: "idle" }
  * `held()`: the signed-in account is still `me` (checked before the engine writes).
  */
-export async function restoreWallet({ me, engine, vault, signer, held = () => true }) {
-  const read = await readVaultWallet(vault, me)
+export async function restoreWallet({ me, engine, vault, signer, held = () => true, read: given }) {
+  const read = given ?? await readVaultWallet(vault, me)
   if (!read) return { outcome: "cantReachVault" }
   const key = await engine.call("wallet_pubkey").catch(() => null)
   if (!holdsWallet(read) && !key?.has_key) return { outcome: "noWallet" }
@@ -77,7 +86,9 @@ export async function restoreWallet({ me, engine, vault, signer, held = () => tr
   if (!held()) return { outcome: "idle" }
   try {
     const report = await engine.call("restore", { restore: input })
-    return { outcome: "restored", report: { ...report, unopened } }
+    // The ids merged in, for seen.js: the unopened ones stay out, so they ask again.
+    const opened = [input.wallet, ...input.tokens, ...input.quotes].filter(Boolean).map(o => o.event.id)
+    return { outcome: "restored", report: { ...report, unopened }, opened, onVault: walletIds(read) }
   } catch (e) {
     if (e?.code === "key_conflict") return { outcome: "keyConflict", line: RESTORE_LINES.keyConflict }
     if (e?.code === "bad_event") return { outcome: "cantOpen", line: RESTORE_LINES.badEvent }

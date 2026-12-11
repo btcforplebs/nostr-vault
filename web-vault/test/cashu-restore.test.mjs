@@ -91,3 +91,38 @@ test("readVaultWallet: null when the Vault doesn't answer, never an empty wallet
   assert.equal(await readVaultWallet(fakeVault([], { down: true }), me), null)
   assert.equal(await readVaultWallet({ query: async () => "junk" }, me), null)
 })
+
+import { needsRestore, unopenedOnVault } from "../src/net/cashu/restore.js"
+import { loadSeen, markSeen } from "../src/net/cashu/seen.js"
+
+const memStorage = () => { const m = new Map(); return { getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), m } }
+
+test("a restore that left a 7375 unopened asks again next time, even with the key here (Tron on #3552)", async () => {
+  const storage = memStorage()
+  const vault = fakeVault([ev(17375, "w"), ev(7375, "t1"), ev(7375, "t2")])
+  const engine = fakeEngine()
+  const first = await restoreWallet({ me, engine, vault, signer: signer(["t2"]) }) // one prompt refused
+  assert.equal(first.report.unopened, 1)
+  markSeen(me, first.opened, { onVault: first.onVault, storage })
+  const read = await readVaultWallet(vault, me)
+  assert.equal(unopenedOnVault(read, loadSeen(me, storage)), 1)
+  assert.equal(needsRestore({ read, hasKey: true, seen: loadSeen(me, storage) }), true) // the next refresh restores again
+  const again = await restoreWallet({ me, engine, vault, signer: signer(), read })
+  assert.equal(again.report.unopened, 0)
+  markSeen(me, again.opened, { onVault: again.onVault, storage })
+  assert.equal(needsRestore({ read, hasKey: true, seen: loadSeen(me, storage) }), false) // settled: no more prompts
+  assert.equal(restores(engine).length, 2)
+})
+
+test("a newer backup's 7375s ask for a restore; this browser's own sent events never do; no key always does", async () => {
+  const storage = memStorage()
+  markSeen(me, ["w", "t1", "mine"], { storage })
+  const read = await readVaultWallet(fakeVault([ev(17375, "w"), ev(7375, "t1"), ev(7375, "mine"), ev(7375, "imported")]), me)
+  assert.equal(unopenedOnVault(read, loadSeen(me, storage)), 1)
+  markSeen(me, ["imported"], { storage })
+  assert.equal(needsRestore({ read, hasKey: true, seen: loadSeen(me, storage) }), false)
+  assert.equal(needsRestore({ read, hasKey: false, seen: loadSeen(me, storage) }), true)
+  assert.equal(needsRestore({ read: await readVaultWallet(fakeVault([]), me), hasKey: true, seen: new Set() }), false)
+  markSeen(me, [], { onVault: new Set(["w"]), storage }) // pruned to what the Vault holds
+  assert.deepEqual([...loadSeen(me, storage)], ["w"])
+})

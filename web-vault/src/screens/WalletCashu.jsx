@@ -13,7 +13,8 @@ import { checkMint, NO_SATS, PROBE_LINES } from "../net/cashu/mint-probe.js"
 import { createWallet, SETUP_LINES } from "../net/cashu/setup.js"
 import { privateRoute, walletChanged } from "../net/cashu/vault-route.js"
 import { setCashuPresent } from "../net/wallet.js"
-import { canOpen, holdsWallet, readVaultWallet, restoreWallet, RESTORE_LINES } from "../net/cashu/restore.js"
+import { canOpen, needsRestore, readVaultWallet, restoreWallet, RESTORE_LINES, unopenedOnVault } from "../net/cashu/restore.js"
+import { loadSeen, markSeen } from "../net/cashu/seen.js"
 import { asksOnTap } from "../net/nwc-backup.js"
 import { Spinner } from "../components/Loading.jsx"
 
@@ -34,31 +35,42 @@ export function BuiltInWallet() {
     try {
       const engine = await cashuEngine(me)
       let key = await engine.call("wallet_pubkey")
-      if (!key?.has_key) {
-        // A wallet made on another device, on this browser's Vault (W2): open it, never make a second one.
-        const vault = privateRoute(ctx.vault)
-        if (holdsWallet(await readVaultWallet(vault, me))) {
+      // A wallet made on another device on this browser's Vault (W2), or wallet events here not opened yet (a refused
+      // prompt, a newer backup imported): open them, never make a second wallet. The engine merges by proof secret.
+      const vault = privateRoute(ctx.vault)
+      const read = await readVaultWallet(vault, me)
+      let rest = 0, restLine = ""
+      if (needsRestore({ read, hasKey: !!key?.has_key, seen: loadSeen(me) })) {
+        const ask = canOpen(ctx.signer) && (open || !asksOnTap(ctx.session))
+        if (!key?.has_key) {
           if (!canOpen(ctx.signer)) return setState({ status: "found", line: RESTORE_LINES.signerCant, cant: true })
-          if (asksOnTap(ctx.session) && !open) return setState({ status: "found" })
-          setState({ status: "found", opening: true })
-          const held = () => actionContext()?.session?.pubkey === me
-          const r = await restoreWallet({ me, engine, vault, signer: ctx.signer, held })
-          if (r.outcome === "idle") return
-          // Open stays for what a retry can fix (the Vault, a refused prompt); not for a wallet that can't be read here.
-          if (r.outcome !== "restored") return setState({ status: "found", line: r.line ?? SETUP_LINES.cantReachVault,
-            cant: r.outcome === "keyConflict" || r.line === RESTORE_LINES.badEvent })
-          key = await engine.call("wallet_pubkey")
+          setState({ status: "found", opening: ask })
+          if (!ask) return
         }
+        if (ask) {
+          const held = () => actionContext()?.session?.pubkey === me
+          const r = await restoreWallet({ me, engine, vault, signer: ctx.signer, held, read })
+          if (r.outcome === "idle") return
+          if (r.outcome === "restored") {
+            markSeen(me, r.opened, { onVault: r.onVault })
+            rest = r.report.unopened
+          } else if (!key?.has_key) {
+            // Open stays for what a retry can fix (the Vault, a refused prompt); not for a wallet that can't be read here.
+            return setState({ status: "found", line: r.line ?? SETUP_LINES.cantReachVault,
+              cant: r.outcome === "keyConflict" || r.line === RESTORE_LINES.badEvent })
+          } else restLine = r.line ?? SETUP_LINES.cantReachVault
+          key = await engine.call("wallet_pubkey")
+        } else rest = unopenedOnVault(read, loadSeen(me))
       }
       setCashuPresent(me, !!key?.has_key)
       if (!key?.has_key) return setState({ status: "none" })
-      setState({ status: "ready", balance: await engine.call("balance"), mints: (await engine.call("mints")) ?? [] })
+      setState({ status: "ready", balance: await engine.call("balance"), mints: (await engine.call("mints")) ?? [], rest, restLine })
     } catch (e) { setState({ status: "error", line: String(e?.message ?? e) }) }
   }
   useEffect(() => { if (builtInOffered(ctx)) refresh() }, [me])
   if (!builtInOffered(ctx) || state.status === "loading") return null
   if (state.status === "error") return <section class="card wallet-card"><h3>Built-in wallet</h3><p class="error" role="alert">{state.line}</p></section>
-  if (state.status === "ready") return <BuiltInCard ctx={ctx} state={state} />
+  if (state.status === "ready") return <BuiltInCard ctx={ctx} state={state} onOpenRest={() => refresh({ open: true })} />
   if (state.status === "found") return <FoundCard state={state} onOpen={() => refresh({ open: true })} />
   if (setup) return <SetupView ctx={ctx} onClose={() => setSetup(false)} onDone={() => { setSetup(false); refresh() }} />
   return (
@@ -70,6 +82,9 @@ export function BuiltInWallet() {
     </section>
   )
 }
+
+/** Wallet events on the Vault this browser hasn't opened (their sats aren't in the balance yet). */
+export const restLine = n => `${n === 1 ? "1 part" : `${n} parts`} of your wallet on your Vault ${n === 1 ? "isn't" : "aren't"} open here yet, so the balance may be short.`
 
 /** A wallet on this browser's Vault that isn't open here yet: Open (asks the signer), or why it can't be. */
 function FoundCard({ state, onOpen }) {
@@ -86,7 +101,9 @@ function FoundCard({ state, onOpen }) {
 }
 
 /** The wallet once made: its balance and mints. Sends its Vault copy again, quietly, if that hadn't saved. */
-function BuiltInCard({ ctx, state }) {
+function BuiltInCard({ ctx, state, onOpenRest }) {
+  const [opening, setOpening] = useState(false)
+  const openRest = async () => { setOpening(true); try { await onOpenRest() } finally { setOpening(false) } }
   const me = ctx.session.pubkey
   const [copy, setCopy] = useState("")
   useEffect(() => {
@@ -100,6 +117,10 @@ function BuiltInCard({ ctx, state }) {
       <p class="wallet-balance"><span class="wallet-sats-big">{Number(state.balance?.total ?? 0).toLocaleString()}</span> <span class="muted">sats</span></p>
       <ul class="cashu-mints">{state.mints.map(url => <li key={url}><span>{displayHost(url)}</span>
         <span class="muted">{Number(state.balance?.per_mint?.[url] ?? 0).toLocaleString()} sats</span></li>)}</ul>
+      {state.rest > 0 && <p class="muted small" role="status">{restLine(state.rest)}</p>}
+      {state.rest > 0 && <button type="button" class="small" onClick={openRest} disabled={opening} aria-busy={opening || undefined}>
+        {opening ? <Spinner label="Opening" /> : "Open the rest"}</button>}
+      {state.restLine && <p class="error small" role="alert">{state.restLine}</p>}
       {copy && <p class="muted small" role="status">{copy}</p>}
     </section>
   )

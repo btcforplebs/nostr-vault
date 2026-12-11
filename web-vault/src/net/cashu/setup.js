@@ -9,6 +9,8 @@
 //    Vault copy is sent (engine rollover). A set-up that stops before the key takes its mints back out.
 // Pure over its inputs, so the tests drive it with fakes.
 
+import { markSeen } from "./seen.js"
+
 export const WALLET_KIND = 17375
 
 export const SETUP_LINES = {
@@ -65,6 +67,7 @@ export async function publishWallet({ engine, vault, signer, me, held = () => tr
       if (!r?.ok) { out.failure = "vault"; return out }
       try { await engine.call("commit_published", { template: t, event_id: ev.id }) } catch { out.failure = "commit"; return out }
       out.published.push(ev.id)
+      markSeen(me, [ev.id]) // this browser's own event: never a reason to restore
     }
   }
   return out
