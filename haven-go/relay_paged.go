@@ -22,11 +22,13 @@ import (
 // sent it first, one call at a time. Notes are checked (id and signature) by
 // the Planner.
 
-// pagedAsk is one filter for one relay; Deadline, when set, stops paging it
-// (counted Short) without stopping the relay's other filters.
+// pagedAsk is one filter for one relay; For, when set, stops paging it that
+// long after its relay's paging starts (counted Short) without stopping the
+// relay's other filters. Each relay gets its own For from when its worker
+// starts, not from when the queue was built (Tron, #3522 must-fix 1).
 type pagedAsk struct {
-	Filter   nostr.Filter
-	Deadline time.Time
+	Filter nostr.Filter
+	For    time.Duration
 }
 
 // pagedOutcome is how one (relay, filter) read ended.
@@ -109,17 +111,22 @@ func plannedPaged(ctx context.Context, asks map[string][]pagedAsk, maxPages, wor
 // res is written only here (one goroutine per relay).
 func pageRelay(ctx context.Context, url string, list []pagedAsk, maxPages int, res []pagedOutcome, keep func(*nostr.Event)) {
 	var keys []*pagedKey
+	start := time.Now()
 	for i, a := range list {
+		var deadline time.Time
+		if a.For > 0 {
+			deadline = start.Add(a.For)
+		}
 		f := a.Filter
 		f.Limit = importPageLimit
 		if len(f.Authors) == 0 {
-			keys = append(keys, &pagedKey{filter: i, f: f, deadline: a.Deadline, mine: map[string]bool{}})
+			keys = append(keys, &pagedKey{filter: i, f: f, deadline: deadline, mine: map[string]bool{}})
 			continue
 		}
 		for chunk := range slices.Chunk(sortedUnique(f.Authors), plannerAuthorsPerFilter) {
 			c := f
 			c.Authors = chunk
-			keys = append(keys, &pagedKey{filter: i, f: c, deadline: a.Deadline, mine: map[string]bool{}})
+			keys = append(keys, &pagedKey{filter: i, f: c, deadline: deadline, mine: map[string]bool{}})
 		}
 	}
 	// answered: per filter, some chunk's page ended with EOSE or brought notes.

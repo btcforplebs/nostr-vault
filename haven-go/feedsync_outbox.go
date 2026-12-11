@@ -193,10 +193,9 @@ func pullFeedOutboxPass(ctx context.Context, plan map[string][]string, rare *fee
 		asks   = map[string][]pagedAsk{}
 	)
 	// Each relay's rare and common filters go out together, one REQ per
-	// page through the Planner (plannedPaged); the rare one stops paging at
-	// feedRarePullWait. Paged to the end, or a relay with a page of them
+	// page through the Planner (plannedPaged); the rare one stops paging
+	// feedRarePullWait after that relay's paging starts. Paged to the end, or a relay with a page of them
 	// would never count as read and its mark would never move.
-	rareStop := time.Now().Add(feedRarePullWait)
 	for _, u := range slices.Sorted(mapKeys(plan)) {
 		if relayHeld(u) {
 			failed[u] = plan[u]
@@ -206,7 +205,7 @@ func pullFeedOutboxPass(ctx context.Context, plan map[string][]string, rare *fee
 		asked[u] = true
 		noteAsked(authorsAsked, u, plan[u])
 		asks[u] = []pagedAsk{
-			{Filter: feedRareFilter(plan[u], rare.since(feedRareMarkOutbox, u)), Deadline: rareStop},
+			{Filter: feedRareFilter(plan[u], rare.since(feedRareMarkOutbox, u)), For: feedRarePullWait},
 			{Filter: feedCommonFilter(plan[u], commonSince)},
 		}
 	}

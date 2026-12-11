@@ -2,11 +2,14 @@ package main
 
 import (
 	"context"
+	"net/http/httptest"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/fiatjaf/khatru"
 	"github.com/nbd-wtf/go-nostr"
 	"github.com/nbd-wtf/go-nostr/nip11"
 )
@@ -83,29 +86,110 @@ func TestPlannedPagedSilentAndShort(t *testing.T) {
 	}
 }
 
-// More filters than a relay takes in one REQ go out as several, side by side,
-// and the answer is EOSE only when every one ended with it.
-func TestPlannerSplitsALongREQ(t *testing.T) {
+// More filters than a relay takes in one REQ go out as several, side by
+// side; an ask whose filter rode a REQ that ended with EOSE is answered,
+// even when another REQ of the split was refused (Tron, #3522 must-fix 2).
+func TestPlannerSplitsALongREQAndKeepsEachAnswer(t *testing.T) {
 	p := newRelayPlanner()
 	var mu sync.Mutex
 	var sizes []int
 	p.exec = func(_ context.Context, _ string, fs nostr.Filters) relayAnswer {
 		mu.Lock()
-		defer mu.Unlock()
 		sizes = append(sizes, len(fs))
-		return relayAnswer{EOSE: len(fs) != 4}
+		mu.Unlock()
+		for _, f := range fs {
+			if f.Kinds[0] == 1000 { // this REQ is refused
+				return relayAnswer{Closed: "error: too many subscriptions"}
+			}
+		}
+		return relayAnswer{EOSE: true}
 	}
-	fs := make(nostr.Filters, 2*plannerFiltersPerReq+4)
-	for i := range fs {
-		fs[i] = nostr.Filter{Kinds: []int{i}}
+	n := 2*plannerFiltersPerReq + 4
+	asks := make([]planAsk, n)
+	for i := range asks {
+		asks[i] = planAsk{Relay: "wss://x.example", Filter: nostr.Filter{Kinds: []int{1000 + i}}}
 	}
-	ans := p.execSplit(context.Background(), "wss://x.example", fs)
+	got := p.AskAllNow(context.Background(), asks)
 	slices.Sort(sizes)
 	if !slices.Equal(sizes, []int{4, plannerFiltersPerReq, plannerFiltersPerReq}) {
 		t.Fatalf("REQ sizes %v", sizes)
 	}
-	if ans.EOSE {
-		t.Fatal("one REQ without EOSE: the joined answer must not be EOSE")
+	for i, ans := range got {
+		refused := i < plannerFiltersPerReq // the first REQ carried kind 1000
+		if ans.failed() != refused {
+			t.Fatalf("ask %d: failed=%v, want %v", i, ans.failed(), refused)
+		}
+	}
+}
+
+// A REQ is closed once every ask in it has stopped waiting (Tron, #3522
+// should-fix 4).
+func TestPlannerClosesAREQNobodyWaitsFor(t *testing.T) {
+	p := newRelayPlanner()
+	ended := make(chan error, 1)
+	p.exec = func(ctx context.Context, _ string, _ nostr.Filters) relayAnswer {
+		<-ctx.Done()
+		ended <- ctx.Err()
+		return relayAnswer{Err: ctx.Err()}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		p.AskAllNow(ctx, []planAsk{{Relay: "wss://x.example", Filter: nostr.Filter{Kinds: []int{1}}}})
+		close(done)
+	}()
+	time.Sleep(20 * time.Millisecond)
+	cancel()
+	select {
+	case <-ended:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the REQ stayed open after its only asker gave up")
+	}
+	<-done
+}
+
+// Each relay's rare filter gets its own wait from when its worker starts:
+// one shared deadline left the relays queued behind the workers without a
+// single rare REQ (Tron, #3522 must-fix 1).
+func TestPlannedPagedRareWaitIsPerRelay(t *testing.T) {
+	a := newTestKey(t)
+	now := nostr.Now()
+	held := map[string][]*nostr.Event{}
+	relays := []string{"wss://r1.example", "wss://r2.example", "wss://r3.example", "wss://r4.example"}
+	for _, r := range relays {
+		held[r] = notesOf(t, a, 3, now-10)
+	}
+	var mu sync.Mutex
+	rareREQs := map[string]int{}
+	p := newRelayPlanner()
+	fr := &fakeRelays{held: held}
+	p.exec = func(ctx context.Context, relay string, fs nostr.Filters) relayAnswer {
+		time.Sleep(60 * time.Millisecond)
+		mu.Lock()
+		for _, f := range fs {
+			if slices.Contains(f.Kinds, rareFeedKinds[0]) {
+				rareREQs[relay]++
+			}
+		}
+		mu.Unlock()
+		return fr.exec(ctx, relay, fs)
+	}
+	prev := relayPlan
+	relayPlan = p
+	t.Cleanup(func() { relayPlan = prev })
+	since := now - 3600
+	asks := map[string][]pagedAsk{}
+	for _, r := range relays {
+		asks[r] = []pagedAsk{
+			{Filter: feedRareFilter([]string{a.pk}, since), For: 100 * time.Millisecond},
+			{Filter: feedCommonFilter([]string{a.pk}, since)},
+		}
+	}
+	plannedPaged(context.Background(), asks, importMaxPages, 1, func(*nostr.Event) {})
+	for _, r := range relays {
+		if rareREQs[r] == 0 {
+			t.Fatalf("%s: no rare REQ (rare REQs %v)", r, rareREQs)
+		}
 	}
 }
 
@@ -139,5 +223,57 @@ func TestCatchUpAsksPeopleOnTheirOwnRelays(t *testing.T) {
 	}
 	if !ids[na.ID] || !ids[nb.ID] || len(got) != 2 {
 		t.Fatalf("got %d events (a %v, b %v), want both notes once", len(got), ids[na.ID], ids[nb.ID])
+	}
+}
+
+// Over a real socket: a relay replaying one genuine note and never sending
+// EOSE ends the REQ on the idle wait, with the note once; repeats don't
+// restart the wait (Tron, #3522 should-fix 3).
+func TestSubscribeOnceEndsOnATrickleOfRepeats(t *testing.T) {
+	skipWithoutSockets(t)
+	owner := newTestKey(t)
+	savedPool, savedIdle := pool, plannerReqTimeout
+	t.Cleanup(func() { pool, plannerReqTimeout = savedPool, savedIdle })
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	pool = nostr.NewSimplePool(ctx)
+	plannerReqTimeout = 300 * time.Millisecond
+
+	ev := owner.sign(t, nostr.Event{Kind: 1, CreatedAt: nostr.Now() - 3600, Content: "hi"})
+	rl := khatru.NewRelay()
+	rl.QueryEvents = append(rl.QueryEvents, func(ctx context.Context, _ nostr.Filter) (chan *nostr.Event, error) {
+		ch := make(chan *nostr.Event)
+		go func() {
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(100 * time.Millisecond):
+					e := ev
+					select {
+					case ch <- &e:
+					case <-ctx.Done():
+						return
+					}
+				}
+			}
+		}()
+		return ch, nil
+	})
+	srv := httptest.NewServer(rl)
+	t.Cleanup(srv.Close)
+	url := "ws" + strings.TrimPrefix(srv.URL, "http")
+
+	done := make(chan relayAnswer, 1)
+	go func() {
+		done <- subscribeOnce(ctx, url, nostr.Filters{{Authors: []string{owner.pk}, Kinds: []int{1}, Limit: 10}})
+	}()
+	select {
+	case ans := <-done:
+		if len(ans.Events) != 1 || ans.EOSE {
+			t.Fatalf("%d events, eose %v: want the one note once, no EOSE", len(ans.Events), ans.EOSE)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("a relay replaying one note held the REQ open past 5 s (idle wait 300 ms)")
 	}
 }

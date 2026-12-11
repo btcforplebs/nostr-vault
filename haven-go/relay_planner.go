@@ -6,6 +6,7 @@ import (
 	"errors"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/nbd-wtf/go-nostr"
@@ -29,8 +30,11 @@ import (
 const (
 	plannerMergeWindow      = 50 * time.Millisecond
 	plannerAuthorsPerFilter = 100
-	plannerReqTimeout       = 10 * time.Second // idle wait for one REQ
 )
+
+// plannerReqTimeout is a REQ's idle wait: no new note and no EOSE for this
+// long, the relay isn't answering. A variable for tests.
+var plannerReqTimeout = 10 * time.Second
 
 // relayAnswer is how one REQ to one relay ended.
 type relayAnswer struct {
@@ -114,6 +118,7 @@ func mergeAsks(asks []planAsk) []planReq {
 type pendingAsk struct {
 	ask  planAsk
 	done chan relayAnswer
+	ctx  context.Context // the caller's: when every ask of a REQ has given up, the REQ is closed
 }
 
 type relayPlanner struct {
@@ -139,7 +144,11 @@ var relayPlan = newRelayPlanner()
 // Ask queues f for relay in the open window. The answer carries only the
 // events that match f.
 func (p *relayPlanner) Ask(relay string, f nostr.Filter) <-chan relayAnswer {
-	pa := &pendingAsk{ask: planAsk{Relay: relay, Filter: f}, done: make(chan relayAnswer, 1)}
+	return p.ask(context.Background(), relay, f)
+}
+
+func (p *relayPlanner) ask(ctx context.Context, relay string, f nostr.Filter) <-chan relayAnswer {
+	pa := &pendingAsk{ask: planAsk{Relay: relay, Filter: f}, done: make(chan relayAnswer, 1), ctx: ctx}
 	p.mu.Lock()
 	if p.open == nil {
 		p.after(plannerMergeWindow, p.flush)
@@ -154,7 +163,7 @@ func (p *relayPlanner) Ask(relay string, f nostr.Filter) <-chan relayAnswer {
 func (p *relayPlanner) AskAll(ctx context.Context, asks []planAsk) []relayAnswer {
 	chans := make([]<-chan relayAnswer, len(asks))
 	for i, a := range asks {
-		chans[i] = p.Ask(a.Relay, a.Filter)
+		chans[i] = p.ask(ctx, a.Relay, a.Filter)
 	}
 	out := make([]relayAnswer, len(asks))
 	for i, ch := range chans {
@@ -174,7 +183,7 @@ func (p *relayPlanner) AskAll(ctx context.Context, asks []planAsk) []relayAnswer
 func (p *relayPlanner) AskAllNow(ctx context.Context, asks []planAsk) []relayAnswer {
 	window := make([]*pendingAsk, len(asks))
 	for i, a := range asks {
-		window[i] = &pendingAsk{ask: a, done: make(chan relayAnswer, 1)}
+		window[i] = &pendingAsk{ask: a, done: make(chan relayAnswer, 1), ctx: ctx}
 	}
 	p.dispatch(window)
 	out := make([]relayAnswer, len(asks))
@@ -218,21 +227,41 @@ func (p *relayPlanner) dispatch(window []*pendingAsk) {
 }
 
 // send runs one REQ and hands each ask its share: the checked events (id and
-// signature, verifiedRelayEvent) that match its own filter, and its page.
+// signature, verifiedRelayEvent) that match its own filter, its page, and
+// how the REQ that carried its filter ended.
 func (p *relayPlanner) send(req planReq, mine []*pendingAsk) {
-	// A REQ may run up to importPageMax while notes keep coming; the idle
-	// wait (plannerReqTimeout, subscribeOnce) ends a quiet one.
+	// A REQ may run up to importPageMax while new notes keep coming; the
+	// idle wait (plannerReqTimeout, subscribeOnce) ends a quiet one. It is
+	// closed early once every ask in it has stopped waiting (the caller's
+	// ctx ended: Tron, #3522 should-fix 4).
 	ctx, cancel := context.WithTimeout(context.Background(), importPageMax)
 	defer cancel()
-	ans := p.execSplit(ctx, req.Relay, req.Filters)
-	evs := ans.Events[:0:0]
-	for _, ev := range ans.Events {
-		if verifiedRelayEvent(ev) {
-			evs = append(evs, ev)
+	var waiting atomic.Int64
+	waiting.Store(int64(len(mine)))
+	for _, pa := range mine {
+		if pa.ctx == nil {
+			continue
+		}
+		stop := context.AfterFunc(pa.ctx, func() {
+			if waiting.Add(-1) == 0 {
+				cancel()
+			}
+		})
+		defer stop()
+	}
+	parts := p.execSplit(ctx, req.Relay, req.Filters)
+	var evs []*nostr.Event
+	seen := map[string]bool{}
+	for _, part := range parts {
+		for _, ev := range part.ans.Events {
+			if ev != nil && !seen[ev.ID] && verifiedRelayEvent(ev) {
+				seen[ev.ID] = true
+				evs = append(evs, ev)
+			}
 		}
 	}
 	for _, pa := range mine {
-		one := relayAnswer{EOSE: ans.EOSE, Closed: ans.Closed, Err: ans.Err}
+		one := howEnded(pa.ask.Filter, parts)
 		for _, ev := range evs {
 			if pa.ask.Filter.Matches(ev) {
 				one.Events = append(one.Events, ev)
@@ -242,6 +271,54 @@ func (p *relayPlanner) send(req planReq, mine []*pendingAsk) {
 		one.Page = &page
 		pa.done <- one
 	}
+}
+
+// reqPart is one REQ of a split send and how it ended.
+type reqPart struct {
+	filters nostr.Filters
+	ans     relayAnswer
+}
+
+// howEnded is how the REQs carrying ask's filter ended: EOSE only when each
+// of them sent it. A REQ of the split that carried none of it (refused, say,
+// for too many subscriptions) doesn't fail it (Tron, #3522 must-fix 2).
+func howEnded(ask nostr.Filter, parts []reqPart) relayAnswer {
+	shape := filterShape(ask)
+	out := relayAnswer{EOSE: true}
+	carried := false
+	for _, part := range parts {
+		mine := false
+		for _, f := range part.filters {
+			if filterShape(f) == shape && sharesAuthor(f.Authors, ask.Authors) {
+				mine = true
+				break
+			}
+		}
+		if !mine {
+			continue
+		}
+		carried = true
+		out.EOSE = out.EOSE && part.ans.EOSE
+		if part.ans.Closed != "" {
+			out.Closed = part.ans.Closed
+		}
+		if part.ans.Err != nil {
+			out.Err = part.ans.Err
+		}
+	}
+	if !carried {
+		// Not traceable to one REQ: it ended as the whole send did.
+		for _, part := range parts {
+			out.EOSE = out.EOSE && part.ans.EOSE
+			if part.ans.Closed != "" {
+				out.Closed = part.ans.Closed
+			}
+			if part.ans.Err != nil {
+				out.Err = part.ans.Err
+			}
+		}
+	}
+	return out
 }
 
 // askPage is one ask's page in a merged REQ. Its own events alone can look
@@ -306,43 +383,27 @@ func sharesAuthor(a, b []string) bool {
 const plannerFiltersPerReq = 8
 
 // execSplit runs filters on relay as one REQ, or as several side by side
-// when there are more than the relay takes, and joins the answers: EOSE
-// only when every REQ sent it.
-func (p *relayPlanner) execSplit(ctx context.Context, relay string, filters nostr.Filters) relayAnswer {
+// when there are more than the relay takes. Each REQ's answer is kept apart
+// (howEnded).
+func (p *relayPlanner) execSplit(ctx context.Context, relay string, filters nostr.Filters) []reqPart {
 	per := plannerFiltersPerReq // NIP-11 max_filters isn't parsed by our go-nostr fork
 	if len(filters) <= per {
-		return p.exec(ctx, relay, filters)
+		return []reqPart{{filters: filters, ans: p.exec(ctx, relay, filters)}}
 	}
-	var (
-		mu  sync.Mutex
-		wg  sync.WaitGroup
-		out  = relayAnswer{EOSE: true}
-		seen = map[string]bool{}
-	)
+	var parts []reqPart
 	for batch := range slices.Chunk(filters, per) {
+		parts = append(parts, reqPart{filters: batch})
+	}
+	var wg sync.WaitGroup
+	for i := range parts {
 		wg.Add(1)
-		go func(batch nostr.Filters) {
+		go func(i int) {
 			defer wg.Done()
-			a := p.exec(ctx, relay, batch)
-			mu.Lock()
-			defer mu.Unlock()
-			for _, ev := range a.Events {
-				if ev != nil && !seen[ev.ID] {
-					seen[ev.ID] = true
-					out.Events = append(out.Events, ev)
-				}
-			}
-			out.EOSE = out.EOSE && a.EOSE
-			if a.Closed != "" {
-				out.Closed = a.Closed
-			}
-			if a.Err != nil {
-				out.Err = a.Err
-			}
-		}(batch)
+			parts[i].ans = p.exec(ctx, relay, parts[i].filters)
+		}(i)
 	}
 	wg.Wait()
-	return out
+	return parts
 }
 
 var errNoPool = errors.New("relay pool not running")
@@ -364,11 +425,31 @@ func subscribeOnce(ctx context.Context, url string, filters nostr.Filters) relay
 		return relayAnswer{Err: err}
 	}
 	defer sub.Unsub()
-	// Quiet for plannerReqTimeout with no EOSE: the relay isn't answering
-	// (a big page that keeps coming may take longer).
+	// Quiet for plannerReqTimeout with no new note and no EOSE: the relay
+	// isn't answering. Only a new id resets the wait, and once the filters'
+	// limits are all sent the REQ is done, so a relay replaying one note
+	// can't hold it (or grow it) for importPageMax (Tron, #3522 should-fix
+	// 3; askRelayIdle's rule, PR 1654).
 	idle := time.NewTimer(plannerReqTimeout)
 	defer idle.Stop()
+	limit := 0
+	for _, f := range filters {
+		if f.Limit <= 0 {
+			limit = -1
+			break
+		}
+		limit += f.Limit
+	}
+	got := map[string]bool{}
 	var ans relayAnswer
+	add := func(ev *nostr.Event) bool {
+		if ev == nil || got[ev.ID] || !filters.Match(ev) {
+			return false
+		}
+		got[ev.ID] = true
+		ans.Events = append(ans.Events, ev)
+		return true
+	}
 	for {
 		select {
 		case <-idle.C:
@@ -378,24 +459,28 @@ func subscribeOnce(ctx context.Context, url string, filters nostr.Filters) relay
 			if !ok {
 				return ans
 			}
-			if ev != nil {
-				ans.Events = append(ans.Events, ev)
-				if !idle.Stop() {
-					select {
-					case <-idle.C:
-					default:
-					}
-				}
-				idle.Reset(plannerReqTimeout)
+			if !add(ev) {
+				continue
 			}
+			if limit > 0 && len(ans.Events) >= limit {
+				ans.EOSE = true // every filter's page is in
+				return ans
+			}
+			if !idle.Stop() {
+				select {
+				case <-idle.C:
+				default:
+				}
+			}
+			idle.Reset(plannerReqTimeout)
 		case <-sub.EndOfStoredEvents:
 			ans.EOSE = true
 			// Events already handed over before the EOSE.
 			for {
 				select {
 				case ev, ok := <-sub.Events:
-					if ok && ev != nil {
-						ans.Events = append(ans.Events, ev)
+					if ok {
+						add(ev)
 						continue
 					}
 				default:
