@@ -310,7 +310,9 @@ extension NoteDetailView {
     private func repliesList(_ currentReplies: [FeedNote], pool: [FeedNote], proxy: ScrollViewProxy) -> some View {
         if condensedReplies {
             let tree = FeedThreadGrouping.replyTree(under: repliesParentId, in: pool)
-            VStack(alignment: .leading, spacing: 2) {
+            // Lazy, like the full list below: only the lines on screen are
+            // built when the page opens.
+            LazyVStack(alignment: .leading, spacing: 2) {
                 ForEach(tree) { entry in
                     condensedLine(for: entry.note, depth: entry.depth, pool: pool, proxy: proxy)
                 }
@@ -361,7 +363,10 @@ extension NoteDetailView {
     }
 
     private func fullRepliesList(_ currentReplies: [FeedNote], pool: [FeedNote], proxy: ScrollViewProxy) -> some View {
-        VStack(alignment: .leading, spacing: isCarded ? 12 : 0) {
+        // Lazy: the push used to build and measure every reply before its
+        // first frame (about 17 ms a row on a sim), so a busy thread held
+        // the tap for half a second. Now only the replies on screen are built.
+        LazyVStack(alignment: .leading, spacing: isCarded ? 12 : 0) {
                 ForEach(currentReplies) { reply in
                     ThreadedReplyNode(
                         reply: reply,
