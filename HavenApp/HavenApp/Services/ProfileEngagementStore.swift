@@ -151,7 +151,7 @@ final class ProfileEngagementStore: ObservableObject {
     private static func relays(for author: String) -> [URL] {
         let config = ConfigService.shared.config
         let nostr = NostrService.shared
-        if nostr.relayLists[author] == nil { nostr.fetchRelayList(for: author) }
+        if nostr.relayLists[author] == nil { nostr.relayListsFor([author]) }
 
         var strings: [String] = []
         if author == nostr.activeHexPubkey,

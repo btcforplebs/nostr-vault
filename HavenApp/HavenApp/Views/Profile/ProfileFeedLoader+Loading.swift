@@ -135,11 +135,15 @@ extension ProfileFeedLoader {
     /// this person's: their count is where the write relays start.
     private func profileRelayURLs(includingWriteRelays: Bool) -> [URL] {
         let relayUp = RelayProcessManager.shared.isRunning && !RelayProcessManager.shared.isBooting
-        return ProfilePostsLoadPlan.openingRelays(
+        var relays = ProfilePostsLoadPlan.openingRelays(
             local: relayUp ? config.nostrURL : nil,
             readRelays: config.readRelays,
             writeRelays: includingWriteRelays ? nostrService.outboxRelays[pubkey] : nil
-        ).compactMap { URL(string: $0) }
+        )
+        // The Vault's /feed, where the engine stores their notes (lane A-L),
+        // right after this device's relay: read first, kept open.
+        if relayUp, let feed = EngineProfile.feedRelay { relays.insert(feed, at: 1) }
+        return relays.compactMap { URL(string: $0) }
     }
 
     private func fetchAuthorNotes() {
@@ -207,6 +211,7 @@ extension ProfileFeedLoader {
         openingFilters = filters
         for url in relayURLs { openProfileRelay(url) }
         lookUpOutboxIfMissing()
+        askEngineForNotes()
         if openingPending.isEmpty { finishOpeningLoad() }
     }
 
@@ -263,7 +268,16 @@ extension ProfileFeedLoader {
         }
         let token = notesLoadToken
         openingPending.insert(Self.outboxLookup)
-        nostrService.fetchRelayList(for: pubkey)
+        // The engine's directory (lane A-L): one batched, stored lookup, so
+        // an answer of "no list" goes to the public relays at once instead
+        // of after the lookup's timeout.
+        nostrService.relayListsFor([pubkey]) { [weak self] answered in
+            guard answered, let self, token == self.notesLoadToken,
+                  self.openingPending.contains(Self.outboxLookup),
+                  self.nostrService.outboxRelays[self.pubkey] == nil else { return }
+            self.addFallbackRelays()
+            self.openingRelayAnswered(Self.outboxLookup, finished: true)
+        }
 
         nostrService.$outboxRelays
             .compactMap { [pubkey] in $0[pubkey] }
@@ -287,6 +301,20 @@ extension ProfileFeedLoader {
                   self.openingPending.contains(Self.outboxLookup) else { return }
             self.addFallbackRelays()
             self.openingRelayAnswered(Self.outboxLookup, finished: true)
+        }
+    }
+
+    /// The engine pages their notes from their own relays into /feed, which
+    /// this load reads and keeps open (lane A-L). Someone no relay could be
+    /// asked for gets the public relays, as a missing list does.
+    private func askEngineForNotes() {
+        guard EngineProfile.feedRelay != nil else { return }
+        let token = notesLoadToken, pubkey = pubkey
+        Task { [weak self] in
+            let res = await EngineProfile.load(pubkey, until: Int64(Date().timeIntervalSince1970))
+            guard let self, let res, token == self.notesLoadToken, self.isLoadingNotes,
+                  res.unreached.contains(pubkey) else { return }
+            self.addFallbackRelays()
         }
     }
 

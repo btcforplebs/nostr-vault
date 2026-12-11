@@ -67,9 +67,12 @@ extension DMService {
         let ownRelays = ownDMInboxRelays()
         Task { [weak self] in
             guard let self else { return }
+            // One relay-list call for every member, one 4 s wait in all.
+            let deadline = Date().addingTimeInterval(DMRelayWait.cap)
+            let asked = await self.askRecipientRelayLists(Array(members), deadline: deadline)
             for member in members {
                 guard let event = wraps[member] else { continue }
-                for relayURL in await self.fetchRecipientDMRelays(member) {
+                for relayURL in await self.fetchRecipientDMRelays(member, asked: asked, deadline: deadline) {
                     self.publishAuthenticated(event, url: relayURL, sender: me)
                 }
             }

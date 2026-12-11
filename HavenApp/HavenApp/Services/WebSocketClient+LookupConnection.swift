@@ -3,7 +3,9 @@ import Combine
 
 /// `WebSocketClient` as a `LookupSocketPool` socket.
 extension WebSocketClient: LookupConnection {
-    var frames: AnyPublisher<String, Never> { messageSubject.eraseToAnyPublisher() }
+    /// On main: the pool is main-queue only (`LookupSocketPool`), and
+    /// `messageSubject` delivers off main.
+    var frames: AnyPublisher<String, Never> { messageSubject.receive(on: DispatchQueue.main).eraseToAnyPublisher() }
 
     /// A new client publishes `.disconnected` twice before `.connecting` (its
     /// starting value, then `connect()` tearing down the socket it never had);

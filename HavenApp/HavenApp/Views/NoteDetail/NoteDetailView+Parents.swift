@@ -31,8 +31,23 @@ extension NoteDetailView {
         let subId = "thread-\(UUID().uuidString.prefix(8))"
         askRelays(relayURLs, ids: ancestorIds, subId: subId)
 
-        // Authors whose relay list we don't have yet: fetch it, then ask
-        // their relays once more if the parents still haven't come.
+        // While the engine runs it looks the parents up itself (hint, then
+        // their authors' write relays from its directory, then the
+        // indexers): no relay-list fetch and second try here (lane A-L),
+        // unless it can't answer.
+        if EngineLoads.running {
+            askEngineForParents(ancestorIds) {
+                self.askUnknownAuthorsLater(ancestorIds, asked: relayURLs, subId: subId)
+            }
+            return
+        }
+        askUnknownAuthorsLater(ancestorIds, asked: relayURLs, subId: subId)
+    }
+
+    /// Authors whose relay list we don't have yet: fetch it, then ask their
+    /// relays once more if the parents still haven't come.
+    private func askUnknownAuthorsLater(_ ancestorIds: [String], asked relayURLs: [URL], subId: String) {
+        let outbox = { (pk: String) in NostrService.shared.outboxRelays[pk] }
         let unknown = ParentLookupRelays.authors(tags: note.tags, replyToPubkey: note.replyToPubkey)
             .filter { NostrService.shared.outboxRelays[$0] == nil }
         guard !unknown.isEmpty else { return }
@@ -46,6 +61,31 @@ extension NoteDetailView {
             guard !later.isEmpty else { return }
             self.isLoadingParents = true
             self.askRelays(later, ids: ancestorIds, subId: subId)
+        }
+    }
+
+    /// The nearest parents and the root, asked of the engine; what comes
+    /// back is read like any relay's answer. `failed` runs on main when the
+    /// engine can't answer, so the caller takes its old path.
+    private func askEngineForParents(_ ancestorIds: [String], failed: @escaping () -> Void) {
+        let hints = ParentLookupRelays.hints(note.tags)
+        // Nearest first: the last ancestor tag is the direct parent.
+        var asks = ancestorIds.reversed().map { id in
+            let hint = hints.first { $0.id == id }
+            return EngineThread.Ask(id: id, author: hint?.author, hint: hint?.relay)
+        }
+        if let root = asks.last, asks.count > EngineThread.maxIds {
+            asks = Array(asks.prefix(EngineThread.maxIds - 1)) + [root]
+        }
+        let wanted = Set(ancestorIds)
+        Task {
+            guard let frames = await EngineThread.frames(asks, subId: "engine-parents") else {
+                await MainActor.run { failed() }
+                return
+            }
+            for item in frames where wanted.contains(item.id) {
+                handleParentMessage(item.frame, client: nil)
+            }
         }
     }
 
@@ -91,7 +131,7 @@ extension NoteDetailView {
         }
     }
 
-    private func handleParentMessage(_ msg: String, client: WebSocketClient) {
+    private func handleParentMessage(_ msg: String, client: WebSocketClient?) {
         guard let frame = RelayFrame.parse(msg) else { return }
         let type = frame.type, json = frame.json
 
@@ -129,7 +169,7 @@ extension NoteDetailView {
                 nostrService.fetchMissingProfiles(for: [pubkey])
             }
         } else if type == "EOSE" {
-            client.disconnect()
+            client?.disconnect()
             withAnimation(Motion.fade) {
                 isLoadingParents = false
             }

@@ -8,16 +8,25 @@ extension DMService {
     /// waited on first: a general (kind 10002) list is only a fallback for
     /// someone who has published no DM list, so it must not win just
     /// because it arrived first.
-    func fetchRecipientDMRelays(_ pubkey: String) async -> [String] {
+    ///
+    /// The whole wait is capped at `DMRelayWait.cap` from `deadline`'s start,
+    /// whatever the engine does: a room send asks for every member at once
+    /// (`askRecipientRelayLists`) and hands each lookup its answer and the
+    /// one shared deadline.
+    func fetchRecipientDMRelays(_ pubkey: String, asked: Bool? = nil,
+                                deadline: Date = Date().addingTimeInterval(DMRelayWait.cap)) async -> [String] {
         let nostr = NostrService.shared
         let known = DMSendRelays.theirs(nostr.dmRelayLists[pubkey] ?? [])
         if !known.isEmpty { return known }
 
-        nostr.fetchRelayList(for: pubkey)
-        // Wait up to 4 seconds for the DM relay list to arrive
-        for _ in 0..<8 {
-            try? await Task.sleep(nanoseconds: 500_000_000) // 0.5s
-            if !DMSendRelays.theirs(nostr.dmRelayLists[pubkey] ?? []).isEmpty { break }
+        // The engine's directory answers once, batched and stored (lane
+        // A-L). Unless it filed everything, poll for the DM relay list
+        // until the deadline, as the old lookup did.
+        var answered: Bool
+        if let asked { answered = asked } else { answered = await askRecipientRelayLists([pubkey], deadline: deadline) }
+        while !answered, DMRelayWait.remaining(until: deadline) > 0 {
+            try? await Task.sleep(nanoseconds: UInt64(min(0.5, DMRelayWait.remaining(until: deadline)) * 1_000_000_000))
+            if !DMSendRelays.theirs(nostr.dmRelayLists[pubkey] ?? []).isEmpty { answered = true }
         }
 
         let picked = DMSendRelays.pick(dmInbox: nostr.dmRelayLists[pubkey], inbox: nostr.relayLists[pubkey],
@@ -26,6 +35,24 @@ extension DMService {
         print("📋 DM relays for \(pubkey.prefix(8)): \(picked)")
         #endif
         return picked
+    }
+
+    /// Asks for `pubkeys`' relay lists in one call and waits for the answer,
+    /// at most until `deadline`. true = all filed, nothing else on its way;
+    /// false = still coming (the caller polls) or the deadline won. The
+    /// engine call can't be cancelled, so it and the deadline race through
+    /// EngineOnce; a late answer still files its lists.
+    func askRecipientRelayLists(_ pubkeys: [String], deadline: Date) async -> Bool {
+        let nostr = NostrService.shared
+        return await withCheckedContinuation { (cont: CheckedContinuation<Bool, Never>) in
+            let once = EngineOnce(cont)
+            nostr.relayListsFor(pubkeys) { once.resume($0) }
+            let wait = DMRelayWait.remaining(until: deadline)
+            Task.detached {
+                try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
+                once.resume(false)
+            }
+        }
     }
 
     /// Publishes an event to the local /chat relay.
