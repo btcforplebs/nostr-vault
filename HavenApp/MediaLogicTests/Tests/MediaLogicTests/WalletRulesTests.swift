@@ -117,4 +117,23 @@ final class WalletRulesTests: XCTestCase {
         XCTAssertFalse(WalletRules.looksLikeNWC("nostr+walletconnect://abc?relay=wss://r.example"), "no secret")
         XCTAssertNil(WalletRules.nwcRelayHost("nostr+walletconnect://abc"))
     }
+
+    // MARK: - NWC only: the built-in wallet stays while it holds money
+
+    func testMinibitsLink() {
+        XCTAssertEqual(WalletRules.minibitsAppStoreURL.host, "apps.apple.com")
+        XCTAssertTrue(WalletRules.minibitsAppStoreURL.path.hasSuffix("id6744454479"))
+    }
+
+    func testBuiltInWalletShowsUntilProvablyEmpty() {
+        func shows(_ t: UInt64?, _ r: UInt64?, _ f: UInt64?) -> Bool {
+            WalletRules.showsBuiltInWallet(total: t, reserved: r, inFlight: f)
+        }
+        XCTAssertTrue(shows(1, 0, 0), "sats left")
+        XCTAssertTrue(shows(0, 5, 0), "sats held for a payment")
+        XCTAssertTrue(shows(0, 0, 7), "a payment in flight")
+        XCTAssertTrue(shows(nil, nil, nil), "balance not read yet or unreadable: never hide money")
+        XCTAssertTrue(shows(0, nil, 0), "any unknown part counts as maybe money")
+        XCTAssertFalse(shows(0, 0, 0), "provably empty: gone")
+    }
 }
