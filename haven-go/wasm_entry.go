@@ -23,6 +23,7 @@ import (
 	"github.com/fiatjaf/khatru/policies"
 	"github.com/nbd-wtf/go-nostr"
 
+	"github.com/barrydeen/haven/pkg/runsafe"
 	"github.com/barrydeen/haven/pkg/wot"
 )
 
@@ -195,6 +196,9 @@ func havenStart(cfg js.Value) error {
 		CloseDBs()
 		return err
 	}
+
+	// The feed cache's age prune (feed_prune_web.go): natively syncFeed runs it.
+	runsafe.Go("webFeedPrune", func() { runWebFeedPrune(ctx, webFeedPruneFirst, webFeedPruneEvery) })
 
 	ln := newPipeListener()
 	server := &http.Server{
