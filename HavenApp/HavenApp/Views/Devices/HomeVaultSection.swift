@@ -1,8 +1,8 @@
 import SwiftUI
 
 #if os(iOS)
-/// The home vault's page in My Devices: what waits to go to it, Send now, and
-/// how the last send went. Picking the home vault is Add a device.
+/// A spare phone's page › Waiting to send: what waits to go to it, Send now,
+/// and how the last send went. Adding the spare phone is Add a device.
 struct HomeVaultSection: View {
     @ObservedObject private var sender = HomeVaultSender.shared
 
@@ -31,9 +31,9 @@ struct HomeVaultSection: View {
                     .foregroundColor(.secondary)
             }
         } header: {
-            Text("Sending")
+            Text("Waiting to send")
         } footer: {
-            Text("New notes and media also go to your mobile vault over the mesh, and it sends your notes on to your relays. They stay on this phone too. What can't reach it waits here and goes when Nostr Vault is open and the mobile vault is in reach. To list it in your media servers, add it under Media Servers. The mobile vault must let your account write to its vault.")
+            Text("New posts and photos also go to your spare phone, and it sends your notes on to your relays. They stay on this phone too. What can't reach it waits here and goes when Nostr Vault is open and the spare phone is connected. To show it in your photo storage, add it under Media Servers. The spare phone must let your account add to it.")
         }
     }
 }

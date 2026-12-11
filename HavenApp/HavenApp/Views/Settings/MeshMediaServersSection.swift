@@ -45,11 +45,11 @@ struct MeshMediaServersSection: View {
             Section {
                 ForEach(rows) { row($0) }
             } header: {
-                Text("Your Vaults on the Mesh")
+                Text("Your devices")
             } footer: {
                 Text(hasPublicServer
-                     ? "Listing a vault tells apps that speak the mesh (FIPS) where to load your media. Your media server list is public."
-                     : "Add a media server above first. A list with only mesh vaults isn't published.")
+                     ? "Lets apps that can reach your devices directly load your photos from them. This list is public."
+                     : "Add a media server above first. A list with only your own devices isn't published.")
             }
             .onChange(of: listed) { _, _ in draft.publishedListChanged() }
         }
@@ -63,9 +63,9 @@ struct MeshMediaServersSection: View {
                 .foregroundColor(.teal)
                 .frame(width: 20)
             VStack(alignment: .leading, spacing: 2) {
-                Text(row.name ?? "Mesh vault")
+                Text(row.name ?? "Your device")
                     .font(.appSubheadline)
-                Text("\(row.role?.label ?? "Mesh vault") · \(row.npub.prefix(12))…\(row.npub.suffix(6))")
+                Text(row.role.map { DevicesPageLogic.kind(role: $0, vaultKind: nil).label } ?? "Device")
                     .font(.appCaption)
                     .foregroundColor(.secondary)
             }
@@ -73,9 +73,9 @@ struct MeshMediaServersSection: View {
             if shownListed {
                 Button("Remove", role: .destructive) { set(row, listed: false) }
                     .buttonStyle(.borderless)
-                    .accessibilityLabel("Remove \(row.name ?? "mesh vault") from my media servers")
+                    .accessibilityLabel("Remove \(row.name ?? "this device") from my photo storage")
             } else {
-                Button("Add to my media servers") { set(row, listed: true) }
+                Button("Add to my photo storage") { set(row, listed: true) }
                     .buttonStyle(.borderless)
                     .disabled(!hasPublicServer)
             }

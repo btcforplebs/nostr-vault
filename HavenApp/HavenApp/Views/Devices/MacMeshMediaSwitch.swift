@@ -25,16 +25,8 @@ struct MacMeshMediaSwitch: View {
         VStack(alignment: .leading, spacing: 6) {
             Toggle(isOn: Binding(get: { listed ?? false }, set: set)) {
                 VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
-                        Text("Media over the Mesh").font(.appBody)
-                        Text("Beta")
-                            .font(.appSystem(size: 10, weight: .bold))
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(Color.havenPurple.opacity(0.15), in: Capsule())
-                            .foregroundColor(.accentText)
-                    }
-                    Text("Lists this Mac's mesh address in your media servers, after the web ones. Apps that speak the mesh can load your media from it, and Auto-Mirror copies there over the mesh.")
+                    Text("Let people load your public photos from this computer").font(.appBody)
+                    Text("Listed in your photo storage after the web ones, for apps that can reach it directly. Auto-Mirror copies there too.")
                         .font(.appCaption)
                         .foregroundColor(.secondary)
                 }
@@ -46,8 +38,6 @@ struct MacMeshMediaSwitch: View {
                     .font(.appCaption)
                     .foregroundColor(line == nil ? .secondary : .orange)
             }
-            Link("What is this? (NIP-F1)", destination: DesktopVaultText.nipF1URL)
-                .font(.appCaption)
         }
         .task(id: mesh.ownNpub) { await load() }
     }
@@ -56,9 +46,9 @@ struct MacMeshMediaSwitch: View {
 
     private var caption: String? {
         if let line { return line }
-        if loading { return "Loading your media servers…" }
+        if loading { return "Loading your photo storage list…" }
         if listed == nil { return DesktopVaultListEdit.notLoadedMessage }
-        if listed == false && !canTurnOn { return "Turn on Mesh with a device added first: the mesh must be running to answer." }
+        if listed == false && !canTurnOn { return "Add a device first: the connection must be on to answer." }
         return nil
     }
 

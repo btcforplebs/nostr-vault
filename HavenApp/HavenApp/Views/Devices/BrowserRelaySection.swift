@@ -1,9 +1,9 @@
 import SwiftUI
 
 #if os(iOS)
-/// The browser page's page in My Devices: connect this phone, copy its
-/// address for the page, and send the latest notes. The page keeps no key;
-/// your notes go to it already signed. Adding the page is Add a device.
+/// A browser's page › Waiting to send: connect this phone, copy its ID for
+/// the page, and send the latest notes. The page keeps no key; your notes
+/// go to it already signed. Adding the page is Add a device.
 struct BrowserRelaySection: View {
     @ObservedObject private var sender = BrowserRelaySender.shared
     @ObservedObject private var mesh = FipsMeshService.shared
@@ -17,18 +17,18 @@ struct BrowserRelaySection: View {
             if !isForOwner {
                 // Set up under another account. It still makes the mesh join the
                 // public seeds, so it must stay removable from here.
-                Text("This browser vault is set up for another account on this phone.")
+                Text("This browser is set up for another account on this phone.")
                     .font(.appCaption)
                     .foregroundColor(.secondary)
             } else {
                 if let npub = mesh.status?.relay_link == true ? mesh.ownMeshNpub : nil {
-                    Text("This phone's mesh address. Paste it into the page's mesh address box, put your Nostr account npub in the box below it, tap Save owners, then Start mesh:")
+                    Text("This phone's ID. On the page, paste it as one of your devices, add your account, and turn on the connection:")
                         .font(.appCaption)
                         .foregroundColor(.secondary)
                     Text(npub)
                         .font(.appSystem(size: 12, design: .monospaced))
                         .textSelection(.enabled)
-                    Button("Copy this phone's mesh address") { UIPasteboard.general.string = npub }
+                    Button("Copy this phone's ID") { UIPasteboard.general.string = npub }
                         .font(.appCaption)
                 } else {
                     Button(connecting ? "Connecting…" : "Connect this phone") {
@@ -41,7 +41,7 @@ struct BrowserRelaySection: View {
                     .disabled(connecting)
                 }
                 HStack {
-                    Button("Send my latest notes") { Task { await sender.sendLatest() } }
+                    Button("Send now") { Task { await sender.sendLatest() } }
                         .disabled(sender.sending)
                     Spacer()
                     if sender.sending { ProgressView() }
@@ -58,9 +58,9 @@ struct BrowserRelaySection: View {
                     .foregroundColor(.red)
             }
         } header: {
-            Text("Sending")
+            Text("Waiting to send")
         } footer: {
-            Text("Your new notes also go to your browser vault, a Nostr Vault page in a browser, over the mesh, while this app is open. The page keeps no key: it stores notes you already signed and checks each one. To connect, this phone joins the middle server (Mesh → Advanced), which sees its IP address the way any server does. While a browser vault is set up, it joins whenever the mesh is on, mobile vault mode included. Nothing is listed in public.")
+            Text("Your new notes also go to the Nostr Vault page in your browser while this app is open. The page keeps no key: it stores notes you already signed and checks each one. To connect, this phone uses the helper server (More options), which sees its IP address the way any server does. Nothing is listed in public.")
         }
     }
 }
