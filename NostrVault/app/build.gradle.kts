@@ -128,6 +128,8 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+        // org.fips.IFipsNode, the FIPS app's node service (vendored from upstream).
+        aidl = true
     }
 
     // Translate post's language-ID model is already compressed; stored as is

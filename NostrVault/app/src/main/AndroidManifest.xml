@@ -72,6 +72,10 @@
         android:name="android.hardware.camera.autofocus"
         android:required="false" />
 
+    <!-- The FIPS app (upstream org.fips.node) shares its node with apps the user lets in: a runtime permission
+         it defines (protectionLevel dangerous), asked from the FIPS status row. -->
+    <uses-permission android:name="org.fips.permission.USE_NODE" />
+
     <!-- NIP-55: Query Amber signer app for intent resolution -->
     <queries>
         <package android:name="com.greenart7c3.nostrsigner" />
@@ -80,6 +84,10 @@
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="nostrsigner" />
+        </intent>
+        <!-- The FIPS app's node service (org.fips.client FipsNodeClient.find). -->
+        <intent>
+            <action android:name="org.fips.NODE" />
         </intent>
     </queries>
 
