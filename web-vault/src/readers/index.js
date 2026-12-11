@@ -19,7 +19,7 @@ const ReelsScreen = lazyScreen("ReelsScreen", () => import("./ReelsScreen.jsx"),
 const ByPersonScreen = lazyScreen("ByPersonScreen", () => import("./ByPersonScreen.jsx"), rows)
 
 export const READERS = [
-  // By person (net/by-person.js): followed people with new posts, newest first; read from Haven /feed like Following.
+  // By person (net/by-person.js): followed people who posted this week (read ones stay, no count), newest first; read from Haven /feed like Following.
   { id: "byperson", label: "By person", Screen: ByPersonScreen },
   { id: "reels", label: "diVines", Screen: ReelsScreen },
   { id: "articles", label: "Articles", Screen: ArticlesScreen },

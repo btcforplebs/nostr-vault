@@ -25,8 +25,10 @@ test("the rows: followed people with new notes, counted, newest latest first", (
     note(BOB, NOW - WINDOW - 5)] // older than the window
   const rows = personRows(evs, [ANN, BOB], {}, NOW)
   assert.deepEqual(rows.map(r => [r.pubkey, r.count, r.latest.id]), [[BOB, 1, b1.id], [ANN, 2, a2.id]])
-  // A person seen after their notes drops out; seen between counts only the newer ones.
-  assert.deepEqual(personRows(evs, [ANN, BOB], { [BOB]: NOW - 10 }, NOW).map(r => r.pubkey), [ANN])
+  // A person seen after their notes stays listed with nothing new (user feedback f278dac8); seen between counts only
+  // the newer ones.
+  assert.deepEqual(personRows(evs, [ANN, BOB], { [BOB]: NOW - 10 }, NOW).map(r => [r.pubkey, r.count, r.latest.id]),
+    [[BOB, 0, b1.id], [ANN, 2, a2.id]])
   assert.equal(personRows(evs, [ANN, BOB], { [ANN]: NOW - 200 }, NOW).find(r => r.pubkey === ANN).count, 1)
   assert.equal(newSince({}, ANN, NOW), NOW - WINDOW)
   // An article counts; a reply marked "mention" is a note.

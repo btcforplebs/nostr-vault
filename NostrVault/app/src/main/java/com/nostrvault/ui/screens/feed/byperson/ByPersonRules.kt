@@ -11,7 +11,9 @@ import com.nostrvault.data.model.FeedNote
  *   local feed cache (the relay the Following feed already reads).
  * - New: a note newer than the time you last opened that person here. Never
  *   opened: every note in the window is new.
- * - Rows: only people with at least one new note, newest activity first.
+ * - Rows: every followed person with a note in the window, newest activity
+ *   first. Someone already read stays listed with no new count, so you can go
+ *   back to them (user feedback f278dac8, Logen 2026-12-11), as on Apple.
  * - Opening a person marks them seen up to their newest note's created_at
  *   (the note's time, not the phone clock, so a skewed clock can't hide or
  *   repeat notes).
@@ -47,17 +49,16 @@ object ByPersonRules {
 
     /**
      * The rows for [notes] by [follows], given [lastSeen] (pubkey -> seconds).
-     * Only people with new notes, newest activity first.
+     * Everyone with a counted note, newest activity first; read people stay with [Row.newCount] 0.
      */
     fun rows(notes: List<FeedNote>, follows: Set<String>, lastSeen: Map<String, Long>): List<Row> =
         notes.asSequence()
             .filter { it.pubkey in follows && counts(it) }
             .distinctBy { it.id }
             .groupBy { it.pubkey }
-            .mapNotNull { (pubkey, theirs) ->
+            .map { (pubkey, theirs) ->
                 val seen = lastSeen[pubkey] ?: 0L
-                val fresh = theirs.filter { createdSec(it) > seen }
-                if (fresh.isEmpty()) null else Row(pubkey, fresh.size, newest(theirs))
+                Row(pubkey, theirs.count { createdSec(it) > seen }, newest(theirs))
             }
             .sortedWith(compareByDescending<Row> { createdSec(it.latest) }.thenBy { it.pubkey })
 
