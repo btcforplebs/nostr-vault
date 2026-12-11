@@ -68,13 +68,11 @@ test("followOutboxes reads Haven first and asks the network only for the rest", 
   assert.deepEqual(Object.fromEntries(got), { a: ["wss://h.com"], b: ["wss://n.com"] })
 })
 
-test("the well-known list and the section wording match the iPhone's", () => {
+test("the well-known list matches the iPhone's; Recommended says the one-page plan's words", () => {
   const swift = readFileSync(new URL("../../HavenApp/HavenApp/Models/RelayMatrix.swift", import.meta.url), "utf8")
   for (const url of WELL_KNOWN_RELAYS) assert.ok(swift.includes(`"${url}"`), url)
-  const view = readFileSync(new URL("../../HavenApp/HavenApp/Views/RelayMatrixView.swift", import.meta.url), "utf8")
-  const jsx = readFileSync(new URL("../src/screens/RelaysRecommended.jsx", import.meta.url), "utf8")
-  for (const words of ["Your Follows Write To", "Fastest From This Device", "follows write here", "You already read from the relays your follows use most.",
-    "Well-known public relays, timed from here just now.", "Nothing faster to suggest.", "Measuring…"]) {
-    assert.ok(view.includes(words) && jsx.includes(words), words)
-  }
+  // The apps move to these words next (RESEARCH/NV_RELAY_SETTINGS_SIMPLE_2026_12_11.md §7).
+  const words = readFileSync(new URL("../src/screens/settings/relays-draft.js", import.meta.url), "utf8")
+  for (const w of ["Picked for you: open to everyone, fast from here, or where people you follow post.", "Works for posts, reading and messages",
+    "you follow post here", "Fast from here · "]) assert.ok(words.includes(w), w)
 })

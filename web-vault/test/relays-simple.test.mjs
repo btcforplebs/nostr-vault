@@ -21,7 +21,9 @@ registerHooks({
     return { format: "module", source: code, shortCircuit: true }
   },
 })
-const { RelaysSimple, SIMPLE_WORDS, setBoth } = await import("../src/screens/RelaysSimple.jsx")
+const { RelaysSimple } = await import("../src/screens/RelaysSimple.jsx")
+const { RELAYS_WORDS: W, HEALTH_WORDS: H } = await import("../src/screens/settings/relays-draft.js")
+const { setRowJob } = await import("../src/screens/settings/relays-draft.js")
 
 const row = (url, read = true, write = true) => ({ url, read, write })
 
@@ -46,10 +48,11 @@ test("warnings: the approved words, worst first; nothing said about messages unt
   assert.equal(relayProblem([row("wss://a.example", true, false)]), RELAY_WARNINGS.noPosts)
 })
 
-test("one switch is both jobs; a relay switched off stays in the draft and leaves the published list", () => {
-  const rows = setBoth([row("wss://a.example"), row("wss://b.example")], "wss://b.example", false)
+test("Remove takes a relay out of one list; with neither job left it stays in the draft and leaves the published list", () => {
+  const rows = setRowJob(setRowJob([row("wss://a.example"), row("wss://b.example")], "wss://b.example", "write", false), "wss://b.example", "read", false)
   assert.deepEqual(rows[1], row("wss://b.example", false, false))
   assert.deepEqual(relayTags(rows, { tags: [["alt", "x"]] }), [["alt", "x"], ["r", "wss://a.example"]])
+  assert.deepEqual(setRowJob([row("wss://a.example")], "wss://new.example", "read", true).at(-1), row("wss://new.example", true, false), "Add in Where you read: read only")
 })
 
 test("Use recommended relays: the recommended set on and first, every other relay turned off, not deleted", () => {
@@ -76,20 +79,22 @@ class Node {
 globalThis.document = { createElement: n => new Node(1, n), createElementNS: (_, n) => new Node(1, n), createTextNode: d => Object.assign(new Node(3, "#text"), { data: String(d) }) }
 const all = (n, out = []) => { out.push(n); n.childNodes.forEach(c => all(c, out)); return out }
 
-test("the simple view says the approved words, badges the recommended relays and confirms before a reset", () => {
+test("the three lists say the plan's words, badge the recommended relays, strike a removed row with Undo, and offer the fix when empty", () => {
   const el = document.createElement("div")
-  let rows = [row("wss://relay.primal.net"), row("wss://mine.example")], resets = 0, asked = null
-  const props = () => ({ rows, setRows: r => { rows = r }, probes: {}, RelayName: ({ url }) => h("span", null, url.replace("wss://", "")), locked: false,
-    readOnly: false, typed: "", setTyped: () => {}, add: () => {}, messages: 1, onReset: () => resets++, ask: q => { asked = q; return true } })
-  render(h(RelaysSimple, props()), el)
+  const saved = [row("wss://relay.primal.net"), row("wss://mine.example")]
+  let rows = [row("wss://relay.primal.net"), row("wss://mine.example", true, false)], urls = [], fixed = null
+  render(h(RelaysSimple, { rows, saved, urls, savedUrls: [], setRows: r => { rows = r }, setUrls: u => { urls = u }, probes: {}, locked: false, readOnly: false, onFix: f => { fixed = f } }), el)
   const text = el.textContent
-  for (const w of [SIMPLE_WORDS.intro, SIMPLE_WORDS.yours, SIMPLE_WORDS.yoursFooter, SIMPLE_WORDS.add, SIMPLE_WORDS.reset, RELAY_WARNINGS.oneMessages]) assert.ok(text.includes(w), w)
-  assert.equal((text.match(/Recommended/g) ?? []).length, 1, "one badge: primal")
-  const reset = all(el).find(n => n.localName === "button" && n.textContent === SIMPLE_WORDS.reset)
-  const [key] = Object.keys(reset.l) // preact keeps its handlers on the node (dom.l)
-  reset.l[key]({ type: "click" })
-  assert.equal(asked, SIMPLE_WORDS.resetConfirm)
-  assert.equal(resets, 1)
-  assert.deepEqual(rows.map(r => [r.url, r.read && r.write]), [["wss://relay.primal.net", true], ["wss://relay.btcforplebs.com", true], ["wss://mine.example", false]])
+  for (const w of [W.posts.title, W.posts.nostr, W.posts.footer, W.read.title, W.read.nostr, W.read.footer, W.messages.title, W.messages.nostr, W.messages.footer, W.none, W.feedLink, W.undo])
+    assert.ok(text.includes(w), w)
+  assert.equal((text.match(/Recommended/g) ?? []).length, 2, "primal badged in posts and read")
+  const buttons = all(el).filter(n => n.localName === "button")
+  const undo = buttons.find(n => n.textContent === W.undo) // mine.example left Where your posts go
+  undo.l[Object.keys(undo.l)[0]]({ type: "click" })
+  assert.deepEqual(rows[1], row("wss://mine.example"))
+  const fix = buttons.find(n => n.textContent === H.fix)
+  fix.l[Object.keys(fix.l)[0]]({ type: "click" })
+  assert.equal(fixed, "messages")
+  assert.ok(all(el).some(n => n.localName === "a" && (n.href ?? n.attributes.href) === "#/settings/feed"), "Where you read links to Feed's public relays switch")
   render(null, el)
 })

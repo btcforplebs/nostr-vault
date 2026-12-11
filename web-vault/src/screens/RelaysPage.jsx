@@ -1,50 +1,50 @@
-// Settings › Relays (iPhone RelayMatrixView, Read and Write columns): the account's relay list (NIP-65, kind 10002)
-// with read and write switches per relay, Remove, and Add. Saving signs and publishes the new list. The list draws
-// from Haven's copy or the first relay to answer; editing waits until the newest copy is known (`pending`, list-edit.js
-// latestList: most of your relays answered, not the slowest one). Each
-// relay shows whether it answers from this browser and, if not, why (net/relay-probe.js, the iPhone's RelayProbe).
-// Two tabs, as the phone's: Your Relays, and Recommended (RelaysRecommended.jsx), whose Add puts a relay in the draft.
+// Settings › Relays as one plain page (RESEARCH/NV_RELAY_SETTINGS_SIMPLE_2026_12_11.md, Logen go 2026-12-11): the
+// health line, the intro, three lists (Where your posts go / Where you read: the relay list, NIP-65 kind 10002; Where
+// your messages arrive: the DM inbox, kind 10050), Your Vault, Recommended, and a link to Advanced. One draft holds
+// both lists and one Save bar publishes them, after one confirm. The lists draw from Haven's copy or the first relay
+// to answer; editing waits until the newest copy is known (`pending`, list-edit.js latestList). Every relay on the page
+// is probed once (net/relay-probe.js, kept 5 minutes by relays-open-cache.js). "#/settings/relays/<url>" opens a
+// relay's page and "#/settings/relays/advanced" Advanced, over this page, which stays mounted so the draft survives.
 import { useEffect, useRef, useState } from "preact/hooks"
 import { READ_ONLY } from "../signer/readonly.js"
-import { probeLine } from "../net/relay-probe.js"
+import { BOX } from "../box/BoxLink.jsx"
 import { cachedList, keepList, cachedProbe, forgetProbe } from "../net/relays-open-cache.js"
-import { RelayUrlList } from "./RelayUrlList.jsx"
+import { useUrlList } from "./RelayUrlList.jsx"
 import { RelaysRecommended } from "./RelaysRecommended.jsx"
-import { RelaysSimple, SIMPLE_WORDS } from "./RelaysSimple.jsx"
-import { RelayStatusPage, RelayStatusName, useRelayStatusBook } from "./RelayStatusPage.jsx"
-import { rowStatus, relayFromHash, relayPageHash } from "../net/relay-row-status.js"
-import { RECOMMENDED_RELAYS } from "../net/pool.js"
-import { publishList, ListNotSaved, relayUrl, relayUrlError, relayEntries, addRelay, setJob, removeRelay, relayTags, relayProblem, sameRows, sameRelay, publishedLine } from "../net/list-edit.js"
+import { RelaysSimple } from "./RelaysSimple.jsx"
+import { RelayStatusPage, useRelayStatusBook } from "./RelayStatusPage.jsx"
+import { RelaysHealth, RelaysFixDialog, RelaysPublishDialog } from "./settings/RelaysHealth.jsx"
+import { RelaysAdvanced, ADVANCED_HASH } from "./settings/RelaysAdvanced.jsx"
+import { RELAYS_WORDS as W, relaysHealth, changeCount, addRecommended, setRowJob, setMessage, startOver } from "./settings/relays-draft.js"
+import { rowStatus, relayFromHash } from "../net/relay-row-status.js"
+import { publishList, ListNotSaved, relayEntries, relayTags, relayProblem, sameRows, sameRelay, publishedLine } from "../net/list-edit.js"
 import { SkeletonList } from "../components/Loading.jsx"
 
 export function RelaysPage({ ctx }) {
   const readOnly = !!ctx.signer?.readOnly
   const [loaded, setLoaded] = useState(null) // { event, checked, pending }
   const [rows, setRows] = useState([])
-  const [typed, setTyped] = useState("")
+  const inbox = useUrlList(ctx, 10050, { needsOne: true })
   const [busy, setBusy] = useState(false)
   const [status, setStatus] = useState("")
   const [err, setErr] = useState("")
   const [probes, setProbes] = useState({}) // url -> { ms } | { why }, absent while probing
+  const [asking, setAsking] = useState(null) // null | { publish: true } | { fix, rows, urls, added }
   const asked = useRef(new Set())
-  const [tab, setTab] = useState("relays") // "relays" | "recommended" (RelayMatrixView.Page)
-  // The simple view by default; Advanced (the grid) is remembered in this browser, as the apps remember it.
-  const [advanced, setAdvancedState] = useState(() => globalThis.localStorage?.getItem(ADVANCED_KEY) === "1")
-  const setAdvanced = on => { setAdvancedState(on); try { globalThis.localStorage?.setItem(ADVANCED_KEY, on ? "1" : "0") } catch {} }
-  const [messages, setMessages] = useState(null) // how many message relays the 10050 draft holds (warnings)
-  const [messagesReset, setMessagesReset] = useState(null) // { urls, at }: Use recommended relays, for the 10050 too
-  const [messageUrls, setMessageUrls] = useState([]) // the 10050 draft's relays (their rows open a relay page too)
-  // "#/settings/relays/<url>" opens that relay's page (W-O10) over this one, which stays mounted so a draft survives.
   const [openUrl, setOpenUrl] = useState(() => relayFromHash(globalThis.location?.hash))
   useEffect(() => { const f = () => setOpenUrl(relayFromHash(location.hash)); addEventListener("hashchange", f); return () => removeEventListener("hashchange", f) }, [])
+  const advanced = openUrl === "advanced"
   const live = useRelayStatusBook()
+  const [online, setOnline] = useState(globalThis.navigator?.onLine !== false)
+  useEffect(() => {
+    const on = () => setOnline(true), off = () => setOnline(false)
+    globalThis.addEventListener?.("online", on); globalThis.addEventListener?.("offline", off)
+    return () => { globalThis.removeEventListener?.("online", on); globalThis.removeEventListener?.("offline", off) }
+  }, [])
 
   const early = ({ event }) => { setLoaded({ event, checked: false, pending: true }); setRows(relayEntries(event)) }
-  const load = () => cachedList(ctx, 10002, { on: early }).then(r => { setLoaded(r); setRows(relayEntries(r.event)) }).catch(e => { setLoaded({ event: undefined, checked: false }); setErr(String(e?.message ?? e)) })
-  useEffect(() => { load() }, [])
-  // Each relay on the page probed once (an added one as it's added), all at once. The list and the probes are kept
-  // 5 minutes across opens (relays-open-cache.js, P4): a second open within them asks no relay.
-  const urls = rows.map(r => r.url).join(" ")
+  useEffect(() => { cachedList(ctx, 10002, { on: early }).then(r => { setLoaded(r); setRows(relayEntries(r.event)) }).catch(e => { setLoaded({ event: undefined, checked: false }); setErr(String(e?.message ?? e)) }) }, [])
+
   const mounted = useRef(true)
   useEffect(() => () => { mounted.current = false }, [])
   const probe = list => {
@@ -54,9 +54,9 @@ export function RelaysPage({ ctx }) {
       cachedProbe(url).then(r => { if (mounted.current) setProbes(p => ({ ...p, [url]: r })) })
     }
   }
-  useEffect(() => { probe(rows.map(r => r.url)) }, [urls])
-  useEffect(() => { probe(messageUrls) }, [messageUrls.join(" ")])
-  useEffect(() => { if (openUrl) probe([openUrl]) }, [openUrl])
+  const pageUrls = [...rows.map(r => r.url), ...inbox.urls]
+  useEffect(() => { probe(pageUrls) }, [pageUrls.join(" ")])
+  useEffect(() => { if (openUrl && !advanced) probe([openUrl]) }, [openUrl])
   // Check now: forget the last answer and ask again.
   const [checking, setChecking] = useState(false)
   const checkNow = url => {
@@ -68,154 +68,123 @@ export function RelaysPage({ ctx }) {
   }
 
   const saved = relayEntries(loaded?.event)
-  const dirty = !sameRows(rows, saved)
-  const problem = relayProblem(rows)
-  const locked = readOnly || busy || !!loaded?.pending
+  const rowsDirty = !!loaded && !sameRows(rows, saved)
+  const changes = loaded ? changeCount(rows, saved, inbox.urls, inbox.saved) : 0
+  const problem = (rowsDirty && relayProblem(rows)) || (inbox.dirty && inbox.problem) || ""
+  const locked = readOnly || busy || !!loaded?.pending || !!inbox.loaded?.pending
+  const checked = !!loaded?.checked && (!inbox.dirty || !!inbox.loaded?.checked)
 
-  const add = e => {
-    e.preventDefault()
-    const url = relayUrl(typed)
-    if (!url) { setErr(relayUrlError(typed)); return }
-    setRows(addRelay(rows, url)); setTyped(""); setErr(""); setStatus("")
-  }
-  /** Recommended's Add: follows' relays with Read, the fastest with Read and Write (RelayMatrixView). */
-  const addSuggested = (url, jobs) => {
-    if (rows.some(r => sameRelay(r.url, url))) return
-    setRows([...rows, { url, ...jobs }]); setErr(""); setStatus("")
-  }
-  const save = async () => {
+  // The health line reads the lists as last published, never the draft.
+  const listed = [...saved.filter(r => r.read || r.write).map(r => r.url), ...inbox.saved.filter(u => !saved.some(r => sameRelay(r.url, u)))]
+  const health = relaysHealth({ online, loading: !loaded || !!loaded.pending, saved, savedUrls: inbox.loaded && !inbox.loaded.pending ? inbox.saved : null,
+    statuses: listed.map(u => rowStatus({ probe: probes[u], live: live(u) })) })
+
+  const edit = fn => (...a) => { fn(...a); setErr(""); setStatus("") }
+  const setDraftRows = edit(setRows), setDraftUrls = edit(inbox.setUrls)
+
+  /** Publish the relay list and the DM inbox, each only if it changed. */
+  const publish = async (nextRows = rows, nextUrls = inbox.urls) => {
     setBusy(true); setErr(""); setStatus("")
+    const lines = []
     try {
-      const { event, relays } = await publishList(ctx, 10002, relayTags(rows, loaded.event), { previous: loaded.event, also: rows.filter(r => r.write).map(r => r.url) })
-      setLoaded({ event, checked: true }); setRows(relayEntries(event)); keepList(ctx, 10002, event)
-      setStatus(`${publishedLine(relays)} Reload to use the new list here.`)
-    } catch (e) {
-      if (e instanceof ListNotSaved && e.checked) { setLoaded({ event: e.latest, checked: true }); setRows(relayEntries(e.latest)); keepList(ctx, 10002, e.latest) }
-      setErr(String(e?.message ?? e))
-    } finally { setBusy(false) }
+      if (!sameRows(nextRows, saved)) {
+        try {
+          const { event, relays } = await publishList(ctx, 10002, relayTags(nextRows, loaded.event), { previous: loaded.event, also: nextRows.filter(r => r.write).map(r => r.url) })
+          setLoaded({ event, checked: true }); setRows(relayEntries(event)); keepList(ctx, 10002, event)
+          lines.push(publishedLine(relays))
+        } catch (e) {
+          if (e instanceof ListNotSaved && e.checked) { setLoaded({ event: e.latest, checked: true }); setRows(relayEntries(e.latest)); keepList(ctx, 10002, e.latest) }
+          throw e
+        }
+      }
+      if (!sameRows(nextUrls, inbox.saved)) lines.push(await inbox.save({ urls: nextUrls, also: nextRows.filter(r => r.write).map(r => r.url) }))
+      setStatus(`${lines.join(" ")} Reload to use the new lists here.`)
+    } catch (e) { setErr(String(e?.message ?? e)) } finally { setBusy(false); setAsking(null) }
   }
 
-  const saveRow = !readOnly && dirty && <>
-    <div class="settings-note row">
-      <button class="primary" disabled={busy || !!problem || !loaded.checked} onClick={save} aria-busy={busy || undefined}>{busy ? "Publishing…" : "Save and publish"}</button>
-      <button disabled={busy} onClick={() => { setRows(saved); setErr("") }}>Discard changes</button>
+  const askFix = fix => {
+    const next = addRecommended(rows, inbox.urls, fix)
+    if (!next.added.length) return checkAgain() // the recommended relays are already there: ask them again
+    setAsking({ fix, ...next, others: changes })
+  }
+  const addPick = (url, target) => {
+    if (target === "all") { setDraftRows(setRowJob(setRowJob(rows, url, "write", true), url, "read", true)); setDraftUrls(setMessage(inbox.urls, url, true)) }
+    else if (target === "fast") setDraftRows(setRowJob(setRowJob(rows, url, "write", true), url, "read", true))
+    else setDraftRows(setRowJob(rows, url, "read", true))
+  }
+  const checkAgain = () => listed.forEach(checkNow)
+
+  const saveBar = !readOnly && loaded && changes > 0 && <>
+    <div class="settings-note row relays-save">
+      <button class="primary" disabled={busy || !!problem || !checked} onClick={() => setAsking({ publish: true })} aria-busy={busy || undefined}>{busy ? W.saving : W.save(changes)}</button>
+      <button disabled={busy} onClick={() => { setRows(saved); inbox.discard(); setErr("") }}>{W.discard}</button>
     </div>
     {problem && <p class="settings-note small error">{problem}</p>}
   </>
+  const notes = <>
+    {status && <p class="settings-note muted small" role="status">{status}</p>}
+    {err && <p class="settings-note small error">{err}</p>}
+  </>
 
-  const openRow = openUrl ? rows.find(r => sameRelay(r.url, openUrl)) ?? null : null
-  const page = openUrl && (
-    <RelayStatusPage url={openUrl} row={openRow} inMessages={messageUrls.some(u => sameRelay(u, openUrl))} probe={probes[openUrl]}
-      checking={checking} onCheck={() => checkNow(openUrl)} locked={locked}
-      setJob={readOnly ? undefined : (job, on) => setRows(setJob(rows, openRow.url, job, on))}
-      onRemove={readOnly ? undefined : () => { setRows(removeRelay(rows, openRow.url)); location.hash = "#/settings/relays" }} />
-  )
-  // A Messages row: the host with its dot and line, opening the relay's page.
-  const messageName = u => (
-    <a class="relay-simple-open" href={relayPageHash(u)}>
-      <RelayStatusName url={u} status={rowStatus({ probe: probes[u], live: live(u) })} />
-      <span class="relay-chevron" aria-hidden="true">›</span>
-    </a>
-  )
+  const openRow = openUrl && !advanced ? rows.find(r => sameRelay(r.url, openUrl)) ?? null : null
+  const page = openUrl && (advanced
+    ? <RelaysAdvanced ctx={ctx} locked={locked} readOnly={readOnly} onStartOver={() => {
+        const next = startOver(rows); setDraftRows(next.rows); setDraftUrls(next.urls); location.hash = "#/settings/relays"
+      }} />
+    : <RelayStatusPage url={openUrl} row={openRow} inMessages={inbox.urls.some(u => sameRelay(u, openUrl))} probe={probes[openUrl]}
+        checking={checking} onCheck={() => checkNow(openUrl)} locked={locked}
+        setJob={readOnly ? undefined : (job, on) => job === "messages" ? setDraftUrls(setMessage(inbox.urls, openUrl, on)) : setDraftRows(setRowJob(rows, openRow?.url ?? openUrl, job, on))}
+        onRemove={readOnly ? undefined : () => {
+          setDraftRows(rows.map(r => sameRelay(r.url, openUrl) ? { ...r, read: false, write: false } : r)); setDraftUrls(setMessage(inbox.urls, openUrl, false))
+          location.hash = "#/settings/relays"
+        }} />)
 
   return (
     <>
       {page}
-      {page && loaded && saveRow}
+      {page && !advanced && <>{saveBar}{notes}</>}
       <div class="relays-main" hidden={!!openUrl}>
-      <div class="segmented" role="tablist" aria-label="Relays">
-        <button role="tab" aria-selected={tab === "relays"} class={tab === "relays" ? "on" : ""} onClick={() => setTab("relays")}>Your Relays</button>
-        <button role="tab" aria-selected={tab === "recommended"} class={tab === "recommended" ? "on" : ""} onClick={() => setTab("recommended")}>Recommended</button>
+        <RelaysHealth health={health} onFix={askFix} onCheck={checkAgain} locked={locked || !checked} readOnly={readOnly} />
+        <p class="settings-note muted small">{W.intro}</p>
+        {!loaded ? <SkeletonList count={4} rowClass="settings-row static" avatar={0} lines={1} label="Loading your relays…" /> : <>
+          {!loaded.checked && !loaded.pending && <p class="settings-note small error">Your relays couldn't be checked, so this may not be your newest list. Go online before you change it.</p>}
+          {notes}
+          <RelaysSimple rows={rows} saved={saved} urls={inbox.urls} savedUrls={inbox.saved} setRows={setDraftRows} setUrls={setDraftUrls}
+            probes={probes} locked={locked} readOnly={readOnly} onFix={askFix} />
+          {readOnly && <p class="settings-note muted small">{READ_ONLY}</p>}
+        </>}
+        {!BOX && <VaultSection />}
+        {loaded && <RelaysRecommended ctx={ctx} rows={rows} urls={inbox.urls} probes={probes} probe={probe} add={addPick} locked={locked} readOnly={readOnly} />}
+        <section class="settings-group">
+          <div class="settings-rows">
+            <a class="settings-row relays-advanced-link" href={ADVANCED_HASH}>
+              <span class="settings-title">{W.advanced}<span class="settings-sub muted small">{W.advancedSub}</span></span>
+              <span class="relay-chevron" aria-hidden="true">›</span>
+            </a>
+          </div>
+        </section>
+        {saveBar}
       </div>
-      {tab === "recommended" && <>
-        <RelaysRecommended ctx={ctx} rows={rows} probes={probes} probe={probe} RelayName={RelayName} add={addSuggested}
-          locked={!loaded || locked} readOnly={readOnly} />
-        {loaded && saveRow}
-        {status && <p class="settings-note muted small">{status}</p>}
-        {err && <p class="settings-note small error">{err}</p>}
-      </>}
-      {/* Your Relays stays mounted behind Recommended (hidden, not unmounted), so an unsaved DM or Never Connect edit
-          survives a look at Recommended (W4). */}
-      <div class="relays-yours" hidden={tab !== "relays"}>
-      {!loaded ? <SkeletonList count={4} rowClass="settings-row static" avatar={0} lines={1} label="Loading your relays…" /> : !advanced ? <>
-      {loaded.pending && <p class="settings-note muted small" role="status">Checking your relays for a newer list…</p>}
-      {!loaded.checked && !loaded.pending && <p class="settings-note small error">Your relays couldn't be checked, so this may not be your newest list. Go online before you change it.</p>}
-      <RelaysSimple rows={rows} setRows={rows => { setRows(rows); setErr(""); setStatus("") }} probes={probes} locked={locked} readOnly={readOnly}
-        typed={typed} setTyped={setTyped} add={add} messages={messages}
-        onReset={() => setMessagesReset({ urls: [...RECOMMENDED_RELAYS], at: Date.now() })} />
-      {!readOnly && saveRow}
-      {status && <p class="settings-note muted small">{status}</p>}
-      {err && <p class="settings-note small error">{err}</p>}
-      </> : <>
-      <p class="settings-note muted small">{ADVANCED_WORDS.intro}</p>
-      {loaded.pending && <p class="settings-note muted small" role="status">Checking your relays for a newer list…</p>}
-      {!loaded.checked && !loaded.pending && <p class="settings-note small error">Your relays couldn't be checked, so this may not be your newest list. Go online before you change it.</p>}
-      {!loaded.event && loaded.checked && <p class="settings-note muted small">No relays yet. Add one below.</p>}
-      {rows.map(r => (
-        <div key={r.url} class="settings-row static relay-edit-row">
-          <RelayName url={r.url} result={probes[r.url]} />
-          <span class="settings-tags">
-            <Job on={r.write} label="My posts" hint={ADVANCED_WORDS.posts} disabled={locked} onClick={() => setRows(setJob(rows, r.url, "write", !r.write))} />
-            <Job on={r.read} label="Mentions" hint={ADVANCED_WORDS.mentions} disabled={locked} onClick={() => setRows(setJob(rows, r.url, "read", !r.read))} />
-            {!readOnly && <button type="button" class="small relay-remove" disabled={locked} aria-label={`Remove ${r.url}`} onClick={() => setRows(removeRelay(rows, r.url))}>Remove</button>}
-          </span>
-        </div>
-      ))}
-      <p class="settings-note muted small">{ADVANCED_WORDS.footer}</p>
-      {readOnly ? <p class="settings-note muted small">{READ_ONLY}</p> : (
-        <>
-          <form class="settings-row static relay-add" onSubmit={add}>
-            <input type="text" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck={false} placeholder="relay.example.com" aria-label="Relay address" value={typed} onInput={e => setTyped(e.currentTarget.value)} disabled={locked} />
-            <button type="submit" class="small" disabled={locked || !typed.trim()}>Add</button>
-          </form>
-          {saveRow}
-        </>
-      )}
-      {status && <p class="settings-note muted small">{status}</p>}
-      {err && <p class="settings-note small error">{err}</p>}
-      </>}
-      <RelayUrlList ctx={ctx} kind={10050} title="Messages" needsOne onCount={setMessages} onUrls={setMessageUrls} reset={messagesReset}
-        name={advanced ? undefined : messageName}
-        note={advanced ? "Where private messages arrive. Your DM inbox (kind 10050); Messages here read from these relays too." : "Where private messages arrive. Two is safer than one."}
-        empty="No messages list of yours was found, so people send to your Mentions relays." />
-      {advanced && <RelayUrlList ctx={ctx} kind={10006} title="Never Connect" removeLabel="Unblock"
-        note="The app won't open a connection to these, even when someone you follow uses them (your bunker's own relay excepted). Published as your blocked relay list (10006)."
-        empty="No relays are on your never-connect list." />}
-      <label class="settings-row static notify-switch">
-        <span class="settings-title">{SIMPLE_WORDS.advanced}</span>
-        <input type="checkbox" role="switch" checked={advanced} onChange={e => setAdvanced(e.currentTarget.checked)} />
-      </label>
-      </div>
-      </div>
+      {asking?.publish && <RelaysPublishDialog words={W} busy={busy} onConfirm={() => publish()} onClose={() => !busy && setAsking(null)} />}
+      {asking?.fix && <RelaysFixDialog {...asking} busy={busy} onClose={() => !busy && setAsking(null)}
+        onConfirm={() => { setRows(asking.rows); inbox.setUrls(asking.urls); publish(asking.rows, asking.urls) }} />}
     </>
   )
 }
 
-/** The relay's host, with a dot and a line saying how it answers from this browser (RelayMatrixView: health dot,
- *  "120 ms", "slow", or why it didn't connect). */
-function RelayName({ url, result, detail }) {
-  const line = probeLine(result)
+/** Your Vault (§1.1 section 4): this browser's own relay, never a relay choice. */
+function VaultSection() {
   return (
-    <span class="settings-title relay-name" title={url}>
-      <span class="mono">{host(url)}</span>
-      <span class={`relay-probe ${line.tone}`} role="status"><span class="relay-dot" aria-hidden="true" />{line.text}{detail && ` · ${detail}`}</span>
-    </span>
+    <section class="settings-group relay-list relays-section" aria-labelledby="relays-vault">
+      <h3 class="section-label relays-head" id="relays-vault"><span>{W.vault}</span></h3>
+      <div class="settings-rows">
+        <a class="settings-row relays-vault-row" href="#/settings">
+          <span class="settings-title">{W.vaultHere}</span>
+          <span class="relay-probe ok"><span class="relay-dot" aria-hidden="true" />{W.vaultRunning}</span>
+          <span class="relay-chevron" aria-hidden="true">›</span>
+        </a>
+      </div>
+      <p class="settings-note muted small">{W.vaultFooter}</p>
+    </section>
   )
-}
-
-/** The phone shows a relay by its host (RelayMatrix's label): the address without wss://. */
-const host = url => url.replace(/^wss:\/\//, "")
-
-const Job = ({ on, label, hint, disabled, onClick }) => (
-  <button type="button" class={`tag job ${on ? "on" : ""}`} aria-pressed={on} disabled={disabled} title={hint} onClick={onClick}>{label}</button>
-)
-
-const ADVANCED_KEY = "nv-relays-advanced"
-/** The grid's approved words (outbox model §2). The web saves the relay list and the message inbox with their own
- *  Save buttons, so the apps' "Save publishes both." isn't said here. */
-export const ADVANCED_WORDS = {
-  intro: "Each relay can do a different job. Inbox and Outbox are the Nostr names for Mentions and My posts.",
-  posts: "Where your posts are published. Others read you here.",
-  mentions: "Where people reach you with replies and tags.",
-  footer: "My posts and Mentions are your relay list (NIP-65, kind 10002). Messages is your DM inbox (kind 10050).",
 }

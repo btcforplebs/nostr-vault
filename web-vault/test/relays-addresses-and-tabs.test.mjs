@@ -36,8 +36,8 @@ test("W2: the DM inbox, Never Connect and the new-account starter list compare t
   assert.deepEqual(addUrl(dm, relayUrl("inbox.example.com")), ["wss://Inbox.Example.com"])
   assert.deepEqual(addUrl(dm, "wss://other.example"), ["wss://Inbox.Example.com", "wss://other.example"])
   assert.deepEqual(starterList(["wss://relay.damus.io", "wss://Relay.Damus.io", "wss://relay.damus.io:443/", "wss://nos.lol"]), ["wss://relay.damus.io", "wss://nos.lol"])
-  // RelaysPage's Recommended Add uses the same rule.
-  assert.match(src("screens/RelaysPage.jsx"), /rows\.some\(r => sameRelay\(r\.url, url\)\)/)
+  // The Relays page's Add and Recommended's Add (relays-draft.js setRowJob) use the same rule.
+  assert.match(src("screens/settings/relays-draft.js"), /rows\.some\(r => sameRelay\(r\.url, url\)\)/)
 })
 
 test("W3: a relay on Never Connect, or a gone host, is never dialed by the probe; others still are", async () => {
@@ -56,12 +56,12 @@ test("W3: a relay on Never Connect, or a gone host, is never dialed by the probe
   } finally { pool.setNeverConnect([]) }
 })
 
-test("W4: Your Relays stays mounted (hidden) behind Recommended, so its lists' unsaved edits survive the switch", () => {
+test("W4: the Relays page stays mounted (hidden) behind a relay's page and Advanced, so the unsaved draft survives", () => {
   const page = src("screens/RelaysPage.jsx")
-  assert.match(page, /<div class="relays-yours" hidden=\{tab !== "relays"\}>/)
-  assert.doesNotMatch(page, /tab === "recommended" \? </, "no either/or that unmounts Your Relays")
-  const yours = page.slice(page.indexOf('<div class="relays-yours"'))
-  for (const kind of ["10050", "10006"]) assert.ok(yours.indexOf(`kind={${kind}}`) > 0 && yours.indexOf(`kind={${kind}}`) < yours.indexOf("</div>\n    </>"), `${kind} inside the kept block`)
+  assert.match(page, /<div class="relays-main" hidden=\{!!openUrl\}>/)
+  assert.doesNotMatch(page, /openUrl \? <Relay|if \(openUrl\) return/, "no either/or that unmounts the page")
+  assert.match(page, /useUrlList\(ctx, 10050/, "the DM inbox draft lives in the page, beside the relay list")
+  assert.match(src("screens/settings/RelaysAdvanced.jsx"), /kind=\{10006\}/)
 })
 
 test("W5: Never Connect takes only what the app really blocks, and says why it refuses the rest", () => {

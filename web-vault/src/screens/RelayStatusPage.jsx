@@ -1,6 +1,7 @@
 // One relay's page (RESEARCH/NV_RELAYS_PAGE_PLAN_2026_11_29.md §3, W-O10), opened by tapping a row on Settings ›
-// Relays ("#/settings/relays/<url>"): Status, Sign-in, Jobs and Log, then Remove relay. The words are net/
-// relay-row-status.js's. Jobs edit RelaysPage's draft, as the grid does: nothing is published until Save. `Sign in now`
+// Relays ("#/settings/relays/<url>"): Status, Sign-in, Use it for and Log, then Remove from all lists. The words are
+// net/relay-row-status.js's and the one-page plan's (RESEARCH/NV_RELAY_SETTINGS_SIMPLE_2026_12_11.md §2). Use it for
+// edits RelaysPage's draft (all three lists): nothing is published until Save. `Sign in now`
 // (W-O9, net/relay-auth.js) shows on one of your own relays that asked to sign in when the app won't sign by itself:
 // a bunker account, or a sign-in the signer declined. A tap signs in once and re-sends the reads it refused. Twin of iPhone/Mac RelayStatusPage.swift and Android RelayStatusScreen.kt.
 import { useEffect, useState } from "preact/hooks"
@@ -12,6 +13,16 @@ import { pool } from "../net/pool.js"
 
 /** The Sign-in section's button (plan §4 question 1, Logen 2026-11-29). */
 export const SIGN_IN_NOW = "Sign in now"
+/** §2's words for the parts this page says differently from relay-row-status.js. */
+export const PAGE_WORDS = {
+  speed: "Speed from here",
+  useFor: "Use it for",
+  posts: "My posts go here",
+  read: "I read here",
+  messages: "My messages arrive here",
+  useForFooter: "Changes wait for Save on the Relays page.",
+  remove: "Remove from all lists",
+}
 const ASKED = new Set(["asked", "declined", "refused"])
 
 /** Re-render when any relay's live status changes (relay-status.js batches them per tick). */
@@ -38,8 +49,8 @@ export function RelayStatusName({ url, status }) {
 
 /**
  * `row`: the relay's draft row ({ url, read, write }) when it's in your relay list, else null; `inMessages`: it's in
- * your Messages list; `probe`: its probe result; `onCheck()`: probe it again; `setJob(job, on)`, `onRemove()`: edit
- * the draft (absent when read-only or locked).
+ * your messages list; `probe`: its probe result; `onCheck()`: probe it again; `setJob(job, on)` ("write" | "read" |
+ * "messages"), `onRemove()`: edit the draft (absent when read-only).
  */
 export function RelayStatusPage({ url, row, inMessages, probe, onCheck, setJob, onRemove, locked, checking, net = pool }) {
   const get = useRelayStatusBook()
@@ -71,7 +82,7 @@ export function RelayStatusPage({ url, row, inMessages, probe, onCheck, setJob, 
       <section class="settings-group">
         <div class="section-label">{W.status}</div>
         <div class="settings-row static"><span class="settings-title">{status.online === false ? W.down : status.online ? W.online : W.connecting}</span></div>
-        <div class="settings-row static"><span class="settings-title">{W.speed}</span><span class="settings-value muted">{speed}</span></div>
+        <div class="settings-row static"><span class="settings-title">{PAGE_WORDS.speed}</span><span class="settings-value muted">{speed}</span></div>
         {live.state === "online" && live.since
           ? <div class="settings-row static"><span class="settings-title">{W.since(clock(live.since))}</span></div>
           : live.lastError && <div class="settings-row static"><span class="settings-title">{W.lastError}</span><span class="settings-value muted relay-status-error">{live.lastError}</span></div>}
@@ -85,12 +96,11 @@ export function RelayStatusPage({ url, row, inMessages, probe, onCheck, setJob, 
       </section>
 
       <section class="settings-group">
-        <div class="section-label">{W.jobs}</div>
-        {row ? <>
-          <JobRow label="My posts" hint="Where your posts are published. Others read you here." on={row.write} disabled={locked || !setJob} onChange={on => setJob("write", on)} />
-          <JobRow label="Mentions" hint="Where people reach you with replies and tags." on={row.read} disabled={locked || !setJob} onChange={on => setJob("read", on)} />
-        </> : <p class="settings-note muted small">Not in your relay list.</p>}
-        <div class="settings-row static"><span class="settings-title">Messages</span><span class="settings-value muted">{inMessages ? "On" : "Off"}</span></div>
+        <div class="section-label">{PAGE_WORDS.useFor}</div>
+        <JobRow label={PAGE_WORDS.posts} on={!!row?.write} disabled={locked || !setJob} onChange={on => setJob("write", on)} />
+        <JobRow label={PAGE_WORDS.read} on={!!row?.read} disabled={locked || !setJob} onChange={on => setJob("read", on)} />
+        <JobRow label={PAGE_WORDS.messages} on={!!inMessages} disabled={locked || !setJob} onChange={on => setJob("messages", on)} />
+        <p class="settings-note muted small">{PAGE_WORDS.useForFooter}</p>
       </section>
 
       <section class="settings-group relay-log">
@@ -104,14 +114,14 @@ export function RelayStatusPage({ url, row, inMessages, probe, onCheck, setJob, 
         <p class="settings-note muted small">{W.logFooter}</p>
       </section>
 
-      {row && onRemove && <div class="settings-note row"><button type="button" class="danger" disabled={locked} onClick={onRemove}>{W.remove}</button></div>}
+      {(row?.read || row?.write || inMessages) && onRemove && <div class="settings-note row"><button type="button" class="danger" disabled={locked} onClick={onRemove}>{PAGE_WORDS.remove}</button></div>}
     </div>
   )
 }
 
-const JobRow = ({ label, hint, on, disabled, onChange }) => (
+const JobRow = ({ label, on, disabled, onChange }) => (
   <label class="settings-row static relay-job-row">
-    <span class="settings-title">{label}<span class="settings-sub muted small">{hint}</span></span>
+    <span class="settings-title">{label}</span>
     <input type="checkbox" role="switch" aria-label={label} checked={on} disabled={disabled} onChange={e => onChange(e.currentTarget.checked)} />
   </label>
 )

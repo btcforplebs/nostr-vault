@@ -1,36 +1,47 @@
-// One plain relay list under Settings › Relays (iPhone RelayMatrixView's DMs column and its Never Connect list): the
-// list's relays with Remove, an Add field, and Save and publish. `kind` 10050 is where people send you messages
-// (NIP-17); 10006 is the relays your apps should never connect to (NIP-51). Draws early and locks editing until the
-// newest copy is known, as RelaysPage.
+// One plain relay list (kind 10050 your DM inbox, NIP-17; 10006 your blocked relays, NIP-51): `useUrlList` loads it and
+// keeps its draft; `RelayUrlList` draws it with Remove, an Add field, and Save and publish (Settings › Relays ›
+// Advanced › Blocked relays). The Relays page uses the hook alone for 10050, under its one Save bar. Draws early and
+// locks editing until the newest copy is known, as RelaysPage.
 import { useEffect, useState } from "preact/hooks"
 import { publishList, ListNotSaved, NO_RELAY_LIST, relayUrl, relayUrlError, urlEntries, urlTags, addUrl, removeUrl, sameRows, neverConnectProblem, publishedLine } from "../net/list-edit.js"
 import { SkeletonList } from "../components/Loading.jsx"
 import { cachedList, keepList } from "../net/relays-open-cache.js"
 
-// `onCount(n)`: how many relays the draft holds once the list is loaded (the simple Relays view's warnings). `reset`:
-// { urls, at }, a new `at` puts `urls` in the draft (Use recommended relays), to Save like any edit. `onUrls(urls)`: the
-// draft's relays as they change; `name(url)`: draws a row's relay instead of its plain host (the simple Relays view's
-// dot, status line and link to the relay's page).
-export function RelayUrlList({ ctx, kind, title, note, empty, needsOne = false, removeLabel = "Remove", onCount, onUrls, name, reset }) {
-  const readOnly = !!ctx.signer?.readOnly
-  const [loaded, setLoaded] = useState(null) // { event, checked, pending }
+export const NEEDS_ONE = "Keep at least one relay, or nobody knows where to send your messages."
+
+/** A list's load, draft and Save. `save({ also, urls })` publishes the draft (or `urls`) and returns the status line; it throws as
+ *  publishList does, after putting a newer copy it found in the draft. */
+export function useUrlList(ctx, kind, { needsOne = false } = {}) {
+  const [loaded, setLoaded] = useState(null) // { event, checked, pending, noRelayList }
   const [urls, setUrls] = useState([])
+  useEffect(() => {
+    cachedList(ctx, kind, { on: ({ event }) => { setLoaded({ event, checked: false, pending: true }); setUrls(urlEntries(event)) } }).then(r => { setLoaded(r); setUrls(urlEntries(r.event)) }).catch(() => { setLoaded({ event: undefined, checked: false }) })
+  }, [kind])
+  const saved = urlEntries(loaded?.event)
+  const dirty = !!loaded && !sameRows(urls, saved)
+  const problem = needsOne && loaded && !urls.length ? NEEDS_ONE : ""
+  const save = async ({ also, urls: next = urls } = {}) => {
+    try {
+      const { event, relays } = await publishList(ctx, kind, urlTags(next, loaded.event), { previous: loaded.event, also })
+      setLoaded({ event, checked: true }); setUrls(urlEntries(event)); keepList(ctx, kind, event)
+      return publishedLine(relays)
+    } catch (e) {
+      if (e instanceof ListNotSaved && e.checked) { setLoaded({ event: e.latest, checked: true }); setUrls(urlEntries(e.latest)); keepList(ctx, kind, e.latest) }
+      throw e
+    }
+  }
+  return { loaded, urls, setUrls, saved, dirty, problem, save, discard: () => setUrls(saved) }
+}
+
+export function RelayUrlList({ ctx, kind, title, note, empty, needsOne = false, removeLabel = "Remove" }) {
+  const readOnly = !!ctx.signer?.readOnly
+  const list = useUrlList(ctx, kind, { needsOne })
+  const { loaded, urls, setUrls, dirty, problem } = list
   const [typed, setTyped] = useState("")
   const [busy, setBusy] = useState(false)
   const [status, setStatus] = useState("")
   const [err, setErr] = useState("")
-  useEffect(() => {
-    cachedList(ctx, kind, { on: ({ event }) => { setLoaded({ event, checked: false, pending: true }); setUrls(urlEntries(event)) } }).then(r => { setLoaded(r); setUrls(urlEntries(r.event)) }).catch(e => { setLoaded({ event: undefined, checked: false }); setErr(String(e?.message ?? e)) })
-  }, [kind])
-
-  useEffect(() => { if (loaded) onCount?.(urls.length) }, [urls.length, !!loaded])
-  useEffect(() => { onUrls?.(urls) }, [urls.join(" ")])
-  useEffect(() => { if (reset?.at && loaded && !loaded.pending) { setUrls(reset.urls); setErr(""); setStatus("") } }, [reset?.at])
-
-  const saved = urlEntries(loaded?.event)
-  const dirty = !!loaded && !sameRows(urls, saved)
   const locked = busy || !!loaded?.pending
-  const problem = needsOne && !urls.length ? "Keep at least one relay, or nobody knows where to send your messages." : ""
   const add = e => {
     e.preventDefault()
     const url = relayUrl(typed)
@@ -42,28 +53,23 @@ export function RelayUrlList({ ctx, kind, title, note, empty, needsOne = false, 
   const save = async () => {
     setBusy(true); setErr(""); setStatus("")
     try {
-      const { event, relays } = await publishList(ctx, kind, urlTags(urls, loaded.event), { previous: loaded.event })
-      setLoaded({ event, checked: true }); setUrls(urlEntries(event)); keepList(ctx, kind, event)
-      setStatus(publishedLine(relays))
-      if (kind === 10006) ctx.reloadAccount?.().catch(() => {}) // the pool takes the new Never Connect list now
-    } catch (e) {
-      if (e instanceof ListNotSaved && e.checked) { setLoaded({ event: e.latest, checked: true }); setUrls(urlEntries(e.latest)); keepList(ctx, kind, e.latest) }
-      setErr(String(e?.message ?? e))
-    } finally { setBusy(false) }
+      setStatus(await list.save())
+      if (kind === 10006) ctx.reloadAccount?.().catch(() => {}) // the pool takes the new blocked list now
+    } catch (e) { setErr(String(e?.message ?? e)) } finally { setBusy(false) }
   }
 
   return (
     <section class="settings-group relay-list">
-      <div class="section-label">{title}</div>
+      <h3 class="section-label">{title}</h3>
       <p class="settings-note muted small">{note}</p>
-      {!loaded ? <SkeletonList count={4} rowClass="settings-row static" avatar={0} lines={1} label="Loading your list…" /> : <>
+      {!loaded ? <SkeletonList count={2} rowClass="settings-row static" avatar={0} lines={1} label="Loading your list…" /> : <>
         {loaded.pending && <p class="settings-note muted small" role="status">Checking your relays for a newer list…</p>}
         {!loaded.checked && !loaded.pending && loaded.noRelayList && <p class="settings-note small error">{NO_RELAY_LIST}</p>}
         {!loaded.checked && !loaded.pending && !loaded.noRelayList && <p class="settings-note small error">Your relays couldn't be checked, so this may not be your newest list.</p>}
         {!urls.length && <p class="settings-note muted small">{empty}</p>}
         {urls.map(u => (
           <div key={u} class="settings-row static relay-edit-row">
-            {name ? name(u) : <span class="settings-title mono" title={u}>{u.replace(/^wss:\/\//, "")}</span>}
+            <span class="settings-title mono" title={u}>{u.replace(/^wss:\/\//, "")}</span>
             {!readOnly && <span class="settings-tags"><button type="button" class="small relay-remove" disabled={locked} aria-label={`${removeLabel} ${u}`} onClick={() => setUrls(removeUrl(urls, u))}>{removeLabel}</button></span>}
           </div>
         ))}
@@ -75,7 +81,7 @@ export function RelayUrlList({ ctx, kind, title, note, empty, needsOne = false, 
           {dirty && (
             <div class="settings-note row">
               <button class="primary" disabled={busy || !!problem || !loaded.checked} onClick={save} aria-busy={busy || undefined}>{busy ? "Publishing…" : "Save and publish"}</button>
-              <button disabled={busy} onClick={() => { setUrls(saved); setErr("") }}>Discard changes</button>
+              <button disabled={busy} onClick={() => { list.discard(); setErr("") }}>Discard changes</button>
             </div>
           )}
           {dirty && problem && <p class="settings-note small error">{problem}</p>}
