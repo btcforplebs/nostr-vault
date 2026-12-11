@@ -73,6 +73,8 @@ class NostrService @Inject constructor(
         internal const val TAG = "NostrService"
         /** An older profile page's relay that hasn't answered by now is done (as [ProfileOlderPage.TIMEOUT_MS]). */
         internal const val OLDER_PAGE_TIMEOUT_MS = 10_000L
+        /** Notes asked of each relay per profile page (ProfileRelayCursors.PAGE_LIMIT). */
+        internal const val PROFILE_PAGE_LIMIT = com.nostrvault.ui.screens.profile.ProfileRelayCursors.PAGE_LIMIT
         internal const val MAX_SEEN_IDS = 50_000
         internal const val TRIM_SEEN_IDS = 40_000
         internal const val MAX_EVENTS = 10_000
@@ -564,6 +566,10 @@ class NostrService @Inject constructor(
         var onEose: ((String, String) -> Unit)? = null
         /** A first-page relay's socket was refused or dropped (relay URL); it is retried. */
         var onRelayFailed: ((String) -> Unit)? = null
+        /** Before [onNote]/[onTagged]: (relay URL, created_at, tagged), for per-relay paging cursors. */
+        var onSeen: ((String, Long, Boolean) -> Unit)? = null
+        /** An older page (subId, relay URL) that relay never answered; its stand-in EOSE follows. */
+        var onOlderMissed: ((String, String) -> Unit)? = null
 
         /** Relay keys this stream has asked, so [addRelays] opens only new ones. */
         private val asked = java.util.Collections.synchronizedSet(mutableSetOf<String>())
@@ -587,7 +593,7 @@ class NostrService @Inject constructor(
         }
 
         private fun initialFilters(relayUrl: String): List<String> = listOfNotNull(
-            """{"kinds":[1,6,30023,${NIP88Poll.KIND}],"authors":["$pubkey"],"limit":50}""",
+            """{"kinds":[1,6,30023,${NIP88Poll.KIND}],"authors":["$pubkey"],"limit":$PROFILE_PAGE_LIMIT}""",
             """{"kinds":[0],"authors":["$pubkey"],"limit":1}""",
             """{"kinds":[3],"authors":["$pubkey"],"limit":1}""",
             // A follower sample is 100 whole follow lists, 2-6 MB a relay on
@@ -598,28 +604,35 @@ class NostrService @Inject constructor(
             // ProfileFeedLoader+Loading.swift asks only for your own.
             """{"kinds":[3],"#p":["$pubkey"],"limit":100}"""
                 .takeIf { pubkey in ourHexKeys || isOwnVault(relayUrl) },
-            """{"kinds":[1,6,30023,${NIP88Poll.KIND}],"#p":["$pubkey"],"limit":50}""",
+            """{"kinds":[1,6,30023,${NIP88Poll.KIND}],"#p":["$pubkey"],"limit":$PROFILE_PAGE_LIMIT}""",
         )
 
         private fun isOwnVault(relayUrl: String): Boolean =
             configStore.config.value.nostrURL?.let { LookupSocketPool.relayKey(it) == LookupSocketPool.relayKey(relayUrl) } == true
 
-        /** Pages [pubkey]'s notes older than [until]; see [OlderRequest]. */
-        fun loadOlder(until: Long) = askOlder("older-", """"authors":["$pubkey"]""", until)
-        /** Pages notes that p-tag [pubkey], older than [until]; see [OlderRequest]. */
-        fun loadOlderTagged(until: Long) = askOlder("older-tagged-", """"#p":["$pubkey"]""", until)
+        /**
+         * Pages [pubkey]'s notes, each relay from its own cursor: [untilFor]
+         * gives a relay's `until`, or null to skip a relay with nothing older
+         * (ProfileRelayCursors). See [OlderRequest].
+         */
+        fun loadOlder(untilFor: (String) -> Long?) = askOlder("older-", """"authors":["$pubkey"]""", untilFor)
+        /** Pages notes that p-tag [pubkey], like [loadOlder]. */
+        fun loadOlderTagged(untilFor: (String) -> Long?) = askOlder("older-tagged-", """"#p":["$pubkey"]""", untilFor)
 
-        private fun askOlder(prefix: String, who: String, until: Long): OlderRequest {
+        private fun askOlder(prefix: String, who: String, untilFor: (String) -> Long?): OlderRequest {
             val subId = prefix + UUID.randomUUID().toString().take(6)
-            val filter = """{"kinds":[1,6,30023,${NIP88Poll.KIND}],$who,"until":$until,"limit":50}"""
-            val targets = if (closed) emptyList() else relays.toList()
-            for (relayUrl in targets) {
+            val targets = if (closed) emptyList() else relays.toList().mapNotNull { url -> untilFor(url)?.let { url to it } }
+            for ((relayUrl, until) in targets) {
+                val filter = """{"kinds":[1,6,30023,${NIP88Poll.KIND}],$who,"until":$until,"limit":${PROFILE_PAGE_LIMIT}}"""
                 jobs.add(scope.launch {
                     val outcome = lookupPool.query(relayUrl, subId, listOf(filter), OLDER_PAGE_TIMEOUT_MS) { msg ->
                         handleMessage(msg, relayUrl)
                     }
                     // The relay's own EOSE went through handleMessage already.
-                    if (outcome != LookupSocketPool.Outcome.EOSE) onEose?.invoke(subId, relayUrl)
+                    if (outcome != LookupSocketPool.Outcome.EOSE) {
+                        onOlderMissed?.invoke(subId, relayUrl)
+                        onEose?.invoke(subId, relayUrl)
+                    }
                 })
             }
             return OlderRequest(subId, targets.size)
@@ -666,8 +679,10 @@ class NostrService @Inject constructor(
                         // author as pubkey, repostedBy = the reposter), which powers
                         // the profile Reposts tab + repost attribution.
                         if (evPubkey == pubkey) {
+                            onSeen?.invoke(relayUrl, createdAt, false)
                             onNote?.invoke(FeedNote.fromEvent(id, evPubkey, content, tags, createdAt, kind))
                         } else if (tags.any { it.size >= 2 && it[0] == "p" && it[1] == pubkey }) {
+                            onSeen?.invoke(relayUrl, createdAt, true)
                             onTagged?.invoke(FeedNote.fromEvent(id, evPubkey, content, tags, createdAt, kind))
                         }
                     }
