@@ -87,11 +87,11 @@ func TestLoadPostsPagesEachRelayFromItsOwnCursor(t *testing.T) {
 	keep := func(*nostr.Event) bool { return true }
 	ctx := context.Background()
 
-	r1 := loadPosts(ctx, env, []string{a.pk, b.pk}, 200_000, book, keep)
+	r1 := loadPosts(ctx, time.Now(), env, []string{a.pk, b.pk}, 200_000, book, true, keep)
 	if r1.Stored != 120 || r1.Done || r1.Relays != 2 {
 		t.Fatalf("first page %+v, want 100 of a + 20 of b stored, not done, 2 relays", r1)
 	}
-	r2 := loadPosts(ctx, env, []string{a.pk, b.pk}, 200_000, book, keep)
+	r2 := loadPosts(ctx, time.Now(), env, []string{a.pk, b.pk}, 200_000, book, true, keep)
 	// x's cursor moved to its page's oldest (inclusive): the boundary note
 	// comes again and is not stored twice. own is done and not asked again.
 	if r2.Stored != 50 || !r2.Done {
@@ -116,7 +116,7 @@ func TestLoadPostsReplansAFailedRelay(t *testing.T) {
 	}}
 	// Coverage 2 asks a on y and z, b on y. y is down: the re-plan finds no
 	// relay for b, and a is already on z.
-	res := loadPosts(context.Background(), env, []string{a.pk, b.pk}, 200_000, newCursorBook(), func(*nostr.Event) bool { return true })
+	res := loadPosts(context.Background(), time.Now(), env, []string{a.pk, b.pk}, 200_000, newCursorBook(), true, func(*nostr.Event) bool { return true })
 	if res.Stored != 5 {
 		t.Fatalf("stored %d, want a's 5 from z", res.Stored)
 	}
@@ -137,7 +137,7 @@ func TestLoadPostsRefusesForgedIDs(t *testing.T) {
 	fr := &fakeRelays{held: map[string][]*nostr.Event{"wss://own.example": {&forged, notes[1], notes[2]}}}
 	withFakePlanner(t, fr)
 	env := routeEnv{OwnRead: []string{"wss://own.example"}, Lists: map[string]RelayLists{}}
-	res := loadPosts(context.Background(), env, []string{a.pk}, 200_000, newCursorBook(), func(*nostr.Event) bool { return true })
+	res := loadPosts(context.Background(), time.Now(), env, []string{a.pk}, 200_000, newCursorBook(), true, func(*nostr.Event) bool { return true })
 	if res.Stored != 2 {
 		t.Fatalf("stored %d, want the 2 genuine notes", res.Stored)
 	}

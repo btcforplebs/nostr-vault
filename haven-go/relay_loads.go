@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/fiatjaf/eventstore"
 	"github.com/fiatjaf/khatru/policies"
@@ -38,6 +39,19 @@ type loadResult struct {
 }
 
 const loadPageLimit = plannerAuthorsPerFilter // notes per (relay, chunk) page
+
+// A page load answers within loadPageBudget: the apps wait 8 s for an older
+// page (Android EngineLoads, Tao #3521), and LoadOlderC("following") took
+// 15.4 s when slow relays held the page. Missing relay lists get at most
+// loadListsWait; the first pass's relays end at loadFirstPassBy, the re-plan
+// pass's at loadPageBudget. A relay still sending then ends Short: what it
+// sent is kept, its cursor stays for the next scroll. Variables for tests.
+var (
+	loadPageBudget  = 7 * time.Second
+	loadListsWait   = 2 * time.Second
+	loadFirstPassBy = 4500 * time.Millisecond
+	loadReplanMin   = time.Second // less left than this: no re-plan pass
+)
 
 var errUnknownFeed = errors.New("unknown feed")
 
@@ -111,8 +125,9 @@ func loadOlder(ctx context.Context, feed string, until nostr.Timestamp) loadResu
 	if len(authors) == 0 {
 		return loadResult{Done: true}
 	}
-	env := routeEnvFor(ctx, authors, feedSyncRelays())
-	return loadPosts(ctx, env, authors, until, bookFor("following", until), func(ev *nostr.Event) bool {
+	start := time.Now()
+	env := routeEnvFor(listsCtx(ctx), authors, feedSyncRelays())
+	return loadPosts(ctx, start, env, authors, until, bookFor("following", until), true, func(ev *nostr.Event) bool {
 		_, ok := set[ev.PubKey]
 		return ok
 	})
@@ -123,8 +138,13 @@ func loadProfile(ctx context.Context, pk string, until nostr.Timestamp) loadResu
 	if !nostr.IsValidPublicKey(pk) {
 		return loadResult{Error: "bad pubkey"}
 	}
-	env := routeEnvFor(ctx, []string{pk}, importSeedRelays())
-	return loadPosts(ctx, env, []string{pk}, until, bookFor("profile:"+pk, until), func(ev *nostr.Event) bool {
+	start := time.Now()
+	env := routeEnvFor(listsCtx(ctx), []string{pk}, importSeedRelays())
+	// A stranger's notes stay out of /feed, the follows' cache (Discovery
+	// reads it as "posts from people you follow' web"): they come back in
+	// Events only, like loadThread's (Tron #8 on #3521).
+	store := feedKeeps(ctx)(pk)
+	return loadPosts(ctx, start, env, []string{pk}, until, bookFor("profile:"+pk, until), store, func(ev *nostr.Event) bool {
 		return ev.PubKey == pk
 	})
 }
@@ -133,7 +153,10 @@ func loadProfile(ctx context.Context, pk string, until nostr.Timestamp) loadResu
 // read relays for all of them, each extra relay for its own, one filter per
 // 100 authors, each (relay, chunk) from its own cursor. A relay that fails
 // is re-planned once.
-func loadPosts(ctx context.Context, env routeEnv, authors []string, until nostr.Timestamp, book *cursorBook, keep func(*nostr.Event) bool) loadResult {
+//
+// store: write what comes to /feed; else it comes back in Events. start is
+// when the call began, for its time budget (loadPageBudget).
+func loadPosts(ctx context.Context, start time.Time, env routeEnv, authors []string, until nostr.Timestamp, book *cursorBook, store bool, keep func(*nostr.Event) bool) loadResult {
 	plan := routePosts(env, authors, postsOptions{})
 	byRelay := map[string][]string{}
 	for _, k := range env.appendUsable(nil, env.OwnRead, true) {
@@ -144,24 +167,46 @@ func loadPosts(ctx context.Context, env routeEnv, authors []string, until nostr.
 	}
 	res := loadResult{Done: true}
 	asked := map[string]map[string]bool{}
-	failed := askPostsPage(ctx, byRelay, until, book, keep, &res, asked)
-	if len(failed) > 0 && ctx.Err() == nil {
+	pass := postsPass{until: until, book: book, keep: keep, store: store, by: start.Add(loadFirstPassBy), partly: map[string]bool{}}
+	failed := askPostsPage(ctx, byRelay, pass, &res, asked)
+	pass.by = start.Add(loadPageBudget)
+	if len(failed) > 0 && ctx.Err() == nil && time.Until(pass.by) < loadReplanMin {
+		// No time for a second pass: their authors wait for the next scroll.
+		for _, as := range failed {
+			res.Unreached = append(res.Unreached, as...)
+		}
+	} else if len(failed) > 0 && ctx.Err() == nil {
 		again, unreached := replanFailed(env, failed, asked, postsOptions{})
 		res.Unreached = append(res.Unreached, unreached...)
 		if len(again) > 0 {
 			// No third pass: what fails now is unreached this time.
-			for _, as := range askPostsPage(ctx, again, until, book, keep, &res, asked) {
+			for _, as := range askPostsPage(ctx, again, pass, &res, asked) {
 				res.Unreached = append(res.Unreached, as...)
 			}
 		}
 	}
-	res.Unreached = sortedUnique(res.Unreached)
+	res.Unreached = slices.DeleteFunc(sortedUnique(res.Unreached), func(a string) bool { return pass.partly[a] })
 	return res
 }
 
+// postsPass is one pass of loadPosts.
+type postsPass struct {
+	until nostr.Timestamp
+	book  *cursorBook
+	keep  func(*nostr.Event) bool
+	store bool      // to /feed, else into res.Events
+	by    time.Time // each relay's REQ ends by then
+	// partly: authors some relay sent notes for before it ended Short;
+	// not reported unreached when nothing else can be asked for them.
+	partly map[string]bool
+}
+
 // askPostsPage sends one page per (relay, chunk) and moves their cursors.
-// Returns the relays that didn't answer, with the authors they carried.
-func askPostsPage(ctx context.Context, byRelay map[string][]string, until nostr.Timestamp, book *cursorBook, keep func(*nostr.Event) bool, res *loadResult, asked map[string]map[string]bool) map[string][]string {
+// Returns the relays that sent no EOSE, with the authors they carried. One
+// that sent notes before pass.by ended Short: its notes are kept and its
+// cursor stays.
+func askPostsPage(ctx context.Context, byRelay map[string][]string, pass postsPass, res *loadResult, asked map[string]map[string]bool) map[string][]string {
+	until, book, keep := pass.until, pass.book, pass.keep
 	type askMeta struct {
 		relay, key string
 		authors    []string
@@ -184,7 +229,7 @@ func askPostsPage(ctx context.Context, byRelay map[string][]string, until nostr.
 			if u == nil {
 				book.set(key, &next)
 			}
-			asks = append(asks, planAsk{Relay: relay, Filter: f})
+			asks = append(asks, planAsk{Relay: relay, Filter: f, By: pass.by})
 			meta = append(meta, askMeta{relay: relay, key: key, authors: chunk})
 			noteAsked(asked, relay, chunk)
 		}
@@ -196,11 +241,6 @@ func askPostsPage(ctx context.Context, byRelay map[string][]string, until nostr.
 	for i, ans := range answers {
 		m := meta[i]
 		relays[m.relay] = true
-		if ans.failed() {
-			failed[m.relay] = append(failed[m.relay], m.authors...)
-			res.Done = false
-			continue
-		}
 		// The planner checked ids and signatures and worked out the page
 		// (a merged filter that came back full keeps this key going).
 		var mine []*nostr.Event
@@ -208,6 +248,20 @@ func askPostsPage(ctx context.Context, byRelay map[string][]string, until nostr.
 			if keep(ev) {
 				mine = append(mine, ev)
 			}
+		}
+		if ans.failed() {
+			res.Done = false
+			// Re-planned either way (their other relays may have the rest);
+			// a relay that sent notes ended Short: keep what came, leave the
+			// cursor for the next scroll, and its authors aren't unreached.
+			failed[m.relay] = append(failed[m.relay], m.authors...)
+			if len(ans.Events) > 0 {
+				for _, a := range m.authors {
+					pass.partly[a] = true
+				}
+			}
+			evs = append(evs, mine...)
+			continue
 		}
 		page := pageOf(ans.Events)
 		if ans.Page != nil {
@@ -219,7 +273,11 @@ func askPostsPage(ctx context.Context, byRelay map[string][]string, until nostr.
 		evs = append(evs, mine...)
 	}
 	res.Relays += len(relays)
-	res.Stored += storeLoaded(ctx, evs)
+	if pass.store {
+		res.Stored += storeLoaded(ctx, evs)
+	} else {
+		res.Events = append(res.Events, evs...)
+	}
 	return failed
 }
 
@@ -279,18 +337,35 @@ func loadThread(ctx context.Context, id, author, hint string) loadResult {
 	// Only the owner's and the follows' notes go to /feed, the follows'
 	// cache; strangers' replies come back in Events only (Tron, #3516
 	// must-fix 2).
-	keep := ownerFollowSet(ctx)
-	owners := whitelist()
+	keeps := feedKeeps(ctx)
 	var mine []*nostr.Event
 	for _, ev := range res.Events {
-		_, follow := keep[ev.PubKey]
-		_, owner := owners[ev.PubKey]
-		if follow || owner || ev.PubKey == config.OwnerPubKey {
+		if keeps(ev.PubKey) {
 			mine = append(mine, ev)
 		}
 	}
 	res.Stored = storeLoaded(ctx, mine)
 	return res
+}
+
+// feedKeeps says whose notes /feed (the follows' cache) takes: the owner's,
+// the vault accounts' and the follows'.
+func feedKeeps(ctx context.Context) func(pk string) bool {
+	follows := ownerFollowSet(ctx)
+	owners := whitelist()
+	return func(pk string) bool {
+		_, follow := follows[pk]
+		_, owner := owners[pk]
+		return follow || owner || pk == config.OwnerPubKey
+	}
+}
+
+// listsCtx bounds the wait for missing relay lists (loadListsWait); held
+// lists come at once either way. Its cancel runs when ctx ends.
+func listsCtx(ctx context.Context) context.Context {
+	c, cancel := context.WithTimeout(ctx, loadListsWait)
+	context.AfterFunc(c, cancel)
+	return c
 }
 
 // relayListsFor is the directory's lists for pks, fetched when missing.
