@@ -6,14 +6,14 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Wallet and zaps — Nostr Vault Docs</title>
-    <meta name="description" content="Connect a Lightning wallet to Nostr Vault with a Nostr Wallet Connect (NWC) link, turn on zap buttons, disconnect, and use the on-chain Bitcoin address under Advanced.">
+    <meta name="description" content="Connect a Lightning wallet to Nostr Vault with a Nostr Wallet Connect (NWC) link on the Wallet &amp; Zaps screen, set your zap amount, turn on zap buttons, disconnect, and use the on-chain Bitcoin address under Advanced.">
     <link rel="canonical" href="https://nostrvault.app/docs/wallet/">
     <meta name="theme-color" content="#000000">
     <meta property="og:type" content="article">
     <meta property="og:site_name" content="Nostr Vault">
     <meta property="og:url" content="https://nostrvault.app/docs/wallet/">
     <meta property="og:title" content="Wallet and zaps — Nostr Vault Docs">
-    <meta property="og:description" content="Connect a Lightning wallet to Nostr Vault with a Nostr Wallet Connect (NWC) link, turn on zap buttons, disconnect, and use the on-chain Bitcoin address under Advanced.">
+    <meta property="og:description" content="Connect a Lightning wallet to Nostr Vault with a Nostr Wallet Connect (NWC) link on the Wallet &amp; Zaps screen, set your zap amount, turn on zap buttons, disconnect, and use the on-chain Bitcoin address under Advanced.">
     <meta property="og:image" content="https://nostrvault.app/assets/og-image.jpg">
     <meta name="twitter:card" content="summary_large_image">
     <link rel="icon" type="image/png" href="/assets/haven_icon.png">
@@ -164,35 +164,41 @@
                 <section id="connect">
                 <p class="eyebrow">Step by step</p>
                 <h2 id="connect-a-wallet">Connect a wallet</h2>
+                <p>The bolt on your own profile and <span class="path">Settings &rarr; Account &rarr; Wallet &amp; Zaps</span> open
+                    the same <strong>Wallet</strong> screen. This is new in Android 3.3.4 (157), iPhone, iPad and Mac 3.3.5 and the
+                    web.</p>
                 <ol>
                     <li>In your wallet app, find Nostr Wallet Connect (NWC) and copy the connection link.</li>
-                    <li>In Nostr Vault, open <span class="path">Settings &rarr; Account &rarr; Wallet</span>.</li>
-                    <li>Paste the link into <strong>Wallet Connect</strong> (Android: <strong>Nostr Wallet Connect (NWC)</strong>). On
-                        the web, tap <strong>Connect a wallet</strong>, paste, then tap <strong>Connect wallet</strong>.</li>
+                    <li>In Nostr Vault, open <span class="path">Settings &rarr; Account &rarr; Wallet &amp; Zaps</span>.</li>
+                    <li>Under <strong>Your own wallet</strong> (Android: <strong>Your own wallet (NWC)</strong>), tap <strong>Paste</strong>. On
+                        Android you can tap <strong>Scan QR</strong>, and on iPhone and iPad <strong>Scan</strong>, to scan your
+                        wallet's connection code instead. On the web, tap <strong>Connect a wallet</strong> and paste the link.</li>
+                    <li>Tap <strong>Connect</strong> (web: <strong>Connect wallet</strong>). Nostr Vault asks your wallet for its
+                        balance first. If the wallet doesn't answer, the link isn't saved.</li>
                 </ol>
-                <p>Paste only; there is no QR scanner. Once connected you see the <strong>Balance</strong> and can set your
-                    <strong>Default Zap</strong> (Android: <strong>Default Zap Amount (sats)</strong>), the amount one tap sends. On the
-                    web, Default zap is there before you connect.</p>
-                <p>You can also start from your own profile on any device: tap the bolt (<strong>Lightning</strong> in the apps,
-                    Wallet on the web). With no wallet it shows <strong>No Wallet Connected</strong> and a <strong>Connect a
-                    wallet</strong> button to the same place. On Android the wallet is on that screen's <strong>Settings</strong> tab.
-                    Once connected, this screen shows your balance, receives with an invoice, pays an invoice, lightning address or
-                    LNURL, and shows your history if your wallet shares it.</p>
+                <p>Once connected, the card shows your balance, <strong>Send</strong> and <strong>Receive</strong>. One tap deeper
+                    (<strong>History and connection</strong> on Android, <strong>Connection &amp; backup</strong> on iPhone, iPad and
+                    Mac) has your payment history, if your wallet shares it, and the connection.</p>
+                <p>If this device also has a <strong>Built-in wallet</strong>, its balance shows at the top, with
+                    <strong>Stream sats while listening</strong> (iPhone, iPad, Mac and Android).</p>
                 </section>
 
                 <section id="zaps">
                 <p class="eyebrow">Opt in</p>
-                <h2 id="turning-on-zap-buttons">Turning on zap buttons</h2>
-                <p>Under <span class="path">Settings &rarr; Appearance &rarr; Post buttons</span>, add &#9889;&#65039; in the
-                    <strong>Add &#9889;&#65039;</strong> field to show a zap button on posts; remove it to hide it. Zapping from a
-                    profile always works.</p>
+                <h2 id="zap-buttons-and-the-zap-amount">Zap buttons and the zap amount</h2>
+                <p>The <strong>Zaps</strong> card at the bottom of the Wallet screen holds your zap settings:</p>
                 <ul>
-                    <li><strong>iPhone, iPad and Mac:</strong> off until you add &#9889;&#65039;. Then it shows on posts, live streams
-                        and locked articles.</li>
-                    <li><strong>Android:</strong> &#9889;&#65039; is there by default.</li>
-                    <li><strong>Web:</strong> notes show a zap button. Turn off <strong>Zap button &#9889;&#65039;</strong> under
-                        <span class="path">Settings &rarr; Appearance &rarr; Post buttons</span> to hide it.</li>
+                    <li><strong>Zap buttons on posts</strong> shows or hides the bolt on posts. It turns on by itself when you
+                        connect your first wallet. If you turn it off, it stays off.</li>
+                    <li><strong>Default amount</strong> is what one tap sends: 21, 100, 500, 1K, or your own amount
+                        (<strong>Custom</strong> on Android and the web, <strong>Other</strong> on iPhone, iPad and Mac).</li>
+                    <li><strong>Pay zaps from</strong> picks the wallet when you have both a built-in wallet and your own. Until you
+                        pick, the wallet you added last pays. The web shows which wallet pays under <strong>Pays from</strong>.</li>
+                    <li>With no wallet, the card is greyed out and says <strong>Connect a wallet to zap.</strong> No bolts show on
+                        posts until you connect one.</li>
                 </ul>
+                <p>In iPhone, iPad and Mac 3.3.4 and older, the bolt is turned on under Settings &rarr; Appearance &rarr; Post
+                    buttons instead.</p>
                 <p>Tap the bolt to send your default zap, or hold it to pick another amount, on note rows and in threads (iPhone,
                     iPad, Android and the web). On the Mac, right-click a post or a profile's zap button and pick
                     <strong>Zap…</strong>. A one-tap zap is at least 1 sat.</p>
@@ -217,7 +223,8 @@
                 <section id="account">
                 <p class="eyebrow">Phones, Mac and web</p>
                 <h2 id="saving-the-wallet-to-your-nostr-account">Saving the wallet to your Nostr account</h2>
-                <p>On every platform, the Wallet page has <strong>Save wallet to my Nostr account</strong>. It stores the link
+                <p>On iPhone, iPad, Mac and Android, the page one tap deeper has <strong>Save wallet to my Nostr
+                    account</strong>. It stores the link
                     encrypted to your key on your relays, so Nostr Vault on your other devices (or the Wisp app) can load it with
                     <strong>Use saved wallet</strong>. Anyone with your Nostr key can then read it and spend from the wallet.
                     <strong>Remove from my account</strong> takes it off.</p>
@@ -227,10 +234,14 @@
                 <p class="eyebrow">Stop using it</p>
                 <h2 id="disconnecting">Disconnecting</h2>
                 <ul>
-                    <li><strong>iPhone, iPad, Mac and Android:</strong> delete the link from the Wallet Connect box.</li>
+                    <li><strong>Android:</strong> tap <strong>History and connection</strong>, then <strong>Disconnect</strong>, and
+                        <strong>Disconnect</strong> again to confirm.</li>
+                    <li><strong>iPhone, iPad and Mac:</strong> tap <strong>Connection &amp; backup</strong>, then
+                        <strong>Disconnect</strong>, and confirm.</li>
                     <li><strong>Web:</strong> tap <strong>Disconnect wallet</strong>, then <strong>Disconnect</strong>. The web app
                         keeps the link in that browser and deletes it when you sign out.</li>
                 </ul>
+                <p>Your wallet and its money stay where they are.</p>
                 <p>If you saved it to your account, also tap <strong>Remove from my account</strong>. To be sure, revoke the
                     connection in your wallet app too.</p>
                 <p>On iPhone, iPad and Mac the link is in the Keychain on this device; on Android, in encrypted storage locked to the
