@@ -4,7 +4,8 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
-import { relaysHealth, HEALTH_WORDS as H, addRecommended, startOver, changeCount, sectionRows, fixCarries } from "../src/screens/settings/relays-draft.js"
+import { relaysHealth, HEALTH_WORDS as H, RELAYS_WORDS as W, ADVANCED_WORDS as A, addRecommended, fixProblem, startOver, changeCount, sectionRows, fixCarries } from "../src/screens/settings/relays-draft.js"
+import { relayProblem, relayTags } from "../src/net/list-edit.js"
 import { RECOMMENDED_RELAYS } from "../src/net/pool.js"
 
 const row = (url, read = true, write = true) => ({ url, read, write })
@@ -68,4 +69,31 @@ test("one Save bar after one confirm; nothing else publishes but the fix; Recomm
   assert.match(page, /openUrl === "advanced"/)
   const words = src("screens/settings/relays-draft.js")
   assert.doesNotMatch(words, /"[^"\n]*\b(10002|10050|10006|NIP-\d+)\b[^"\n]*"/, "no kind numbers in the words")
+})
+
+test("Tron #3508 2: a list that couldn't be checked asks to check again, never calls an empty copy broken", () => {
+  assert.deepEqual(relaysHealth({ unchecked: true, saved: [], savedUrls: null }), { id: "unchecked", tone: "slow", text: H.unchecked, check: true })
+  assert.equal(relaysHealth({ unchecked: true, saved: [] }).fix, undefined, "no fix button on an unknown list")
+  const page = src("screens/RelaysPage.jsx")
+  assert.match(page, /savedUrls: inboxKnown && inbox\.loaded\.checked \? inbox\.saved : null/, "an unchecked DM inbox says nothing about messages")
+  assert.match(page, /fixLocked=\{locked \|\| !checked\}/, "the empty list's fix waits for a checked list too")
+})
+
+test("Tron #3508 3: the fix keeps the Save bar's rules for the whole draft", () => {
+  const needsOne = "keep one"
+  const writeOnly = addRecommended([row("wss://a.example", false, true)], ["wss://a.example"], "messages")
+  assert.equal(fixProblem(writeOnly, { relayProblem, needsOne }), relayProblem(writeOnly.rows), "a draft with no read relay can't go out with the fix")
+  assert.equal(fixProblem(addRecommended([row("wss://a.example")], [], "messages"), { relayProblem, needsOne }), "")
+  assert.equal(fixProblem({ rows: [row("wss://a.example")], urls: [] }, { relayProblem, needsOne }), needsOne)
+})
+
+test("Tron #3508 1 and 4: each list's Save is reported on its own; Start over says Save removes the others", () => {
+  const page = src("screens/RelaysPage.jsx")
+  assert.match(page, /failed\.push\(W\.notSaved\(W\.relayList/)
+  assert.match(page, /failed\.push\(W\.notSaved\(W\.dmInbox/)
+  assert.doesNotMatch(page.slice(page.indexOf("const publish = async")), /^\s*throw e$/m, "a failed relay list doesn't hide or stop the DM inbox's result")
+  assert.equal(W.notSaved(W.dmInbox, "x"), "DM inbox not saved: x")
+  const next = startOver([row("wss://mine.example")])
+  assert.deepEqual(relayTags(next.rows).map(t => t[1]), RECOMMENDED_RELAYS, "Save drops the turned-off relay")
+  assert.match(A.startOverConfirm, /Saving removes them from your list\./)
 })

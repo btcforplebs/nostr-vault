@@ -37,6 +37,12 @@ export const RELAYS_WORDS = {
   publishBody: "Other Nostr apps will use these lists too. Nothing else changes.",
   publish: "Publish",
   keepEditing: "Keep editing",
+  // Each list's Save reported on its own, so one that went out is never called unchanged (Tron #3508 1).
+  published: (list, line) => `${list}: ${line}`,
+  notSaved: (list, why) => `${list} not saved: ${why}`,
+  relayList: "Relay list",
+  dmInbox: "DM inbox",
+  reload: "Reload to use the new lists here.",
 }
 
 /** The health line (§3): `tone` is the dot, `fix` what its button adds to. */
@@ -47,6 +53,7 @@ export const HEALTH_WORDS = {
   noPosts: "Your posts aren't going anywhere. Add a relay so people can read you.",
   noInbox: "Nobody can send you private messages yet.",
   noneAnswering: "None of your relays are answering. Your posts and messages can't get through.",
+  unchecked: "Your relays couldn't be checked just now, so this may not be your newest list. Check again before you change it.",
   fix: "Add recommended relays",
   checkAgain: "Check again",
   confirmTitle: hosts => `Add ${listWords(hosts)}?`,
@@ -68,7 +75,7 @@ export const ADVANCED_WORDS = {
   blockedEmpty: "No blocked relays.",
   unblock: "Unblock",
   startOver: "Start over with recommended relays",
-  startOverConfirm: "Replace all three lists with the recommended relays? Relays you added are turned off, not deleted.",
+  startOverConfirm: "Replace all three lists with the recommended relays? Relays you added are turned off. Saving removes them from your list.",
   startOverButton: "Start over",
 }
 
@@ -127,6 +134,11 @@ export function addRecommended(rows, urls, fix) {
 }
 
 /** What the fix carries, for its confirm ("They'll carry your …"). */
+/** Why the fix can't publish what it would make: the same rules as the Save bar (Tron #3508 3). */
+export function fixProblem(next, { relayProblem, needsOne }) {
+  return relayProblem(next.rows) || (!next.urls.length ? needsOne : "")
+}
+
 export const fixCarries = fix => ({ posts: "posts", messages: "messages", all: "posts and messages" })[fix] ?? "posts"
 
 /** Start over (Advanced): every recommended relay on in all three lists, first; every other relay kept but turned off,
@@ -139,12 +151,15 @@ export function startOver(rows) {
 /**
  * The health line (§3): worst first, from the lists as last published (`saved` 10002 rows, `savedUrls` 10050 or null
  * while it loads) and each listed relay's row status (net/relay-row-status.js rowStatus). `loading`: the 10002 isn't
- * known yet. -> { id, tone: "ok" | "probing" | "down", text, fix?: "posts" | "messages" | "all", check?: true }
+ * known yet. `unchecked`: a list came back unchecked (relays silent): an empty one then proves nothing, so the line asks
+ * to check again rather than calling the account broken (Tron #3508 2).
+ * -> { id, tone: "ok" | "probing" | "down", text, fix?: "posts" | "messages" | "all", check?: true }
  */
-export function relaysHealth({ online = true, loading = false, saved = [], savedUrls = null, statuses = [] }) {
+export function relaysHealth({ online = true, loading = false, unchecked = false, saved = [], savedUrls = null, statuses = [] }) {
   const say = (id, tone, extra) => ({ id, tone, text: HEALTH_WORDS[id], ...extra })
   if (!online) return say("offline", "probing")
   if (loading) return say("checking", "probing")
+  if (unchecked) return say("unchecked", "slow", { check: true })
   if (!saved.some(r => r.write)) return say("noPosts", "down", { fix: "posts" })
   if (savedUrls && !savedUrls.length) return say("noInbox", "down", { fix: "messages" })
   const counted = statuses.filter(s => s.tone !== "off" && s.tone !== "skipped")

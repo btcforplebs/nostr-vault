@@ -12,7 +12,7 @@ import { RELAYS_WORDS as W, HEALTH_WORDS, JOB, sectionRows, setRowJob, setMessag
 
 /** `rows`/`saved`: the 10002 draft and its published copy; `urls`/`savedUrls`: the same for 10050. `onFix(fix)`: an
  *  empty list's Add recommended relays (the health line's fix). */
-export function RelaysSimple({ rows, saved, urls, savedUrls, setRows, setUrls, probes, locked, readOnly, onFix }) {
+export function RelaysSimple({ rows, saved, urls, savedUrls, setRows, setUrls, probes, locked, fixLocked = locked, readOnly, onFix }) {
   const live = useRelayStatusBook()
   const status = url => rowStatus({ probe: probes[url], live: live(url) })
   const asRows = list => list.map(url => ({ url }))
@@ -24,10 +24,10 @@ export function RelaysSimple({ rows, saved, urls, savedUrls, setRows, setUrls, p
     { id: "read", words: W.read, entries: sectionRows(rows, saved, JOB.read), set: (url, on) => setRows(setRowJob(rows, url, JOB.read, on)), fix: "all", feedLink: true, warning: note("oneMentions") },
     { id: "messages", words: W.messages, entries: sectionRows(asRows(urls), asRows(savedUrls), null), set: (url, on) => setUrls(setMessage(urls, url, on)), fix: "messages", warning: note("oneMessages") },
   ]
-  return lists.map(l => <RelayListSection key={l.id} {...l} status={status} locked={locked} readOnly={readOnly} onFix={onFix} />)
+  return lists.map(l => <RelayListSection key={l.id} {...l} status={status} locked={locked} fixLocked={fixLocked} readOnly={readOnly} onFix={onFix} />)
 }
 
-function RelayListSection({ id, words, entries, set, fix, feedLink, warning, status, locked, readOnly, onFix }) {
+function RelayListSection({ id, words, entries, set, fix, feedLink, warning, status, locked, fixLocked, readOnly, onFix }) {
   const [typed, setTyped] = useState("")
   const [err, setErr] = useState("")
   const add = e => {
@@ -45,7 +45,7 @@ function RelayListSection({ id, words, entries, set, fix, feedLink, warning, sta
       {!entries.length && (
         <div class="settings-row static relays-none">
           <span class="settings-title muted">{W.none}</span>
-          {!readOnly && <button type="button" class="small" disabled={locked} onClick={() => onFix?.(fix)}>{HEALTH_WORDS.fix}</button>}
+          {!readOnly && <button type="button" class="small" disabled={fixLocked} onClick={() => onFix?.(fix)}>{HEALTH_WORDS.fix}</button>}
         </div>
       )}
       {entries.map(({ url, removed }) => {

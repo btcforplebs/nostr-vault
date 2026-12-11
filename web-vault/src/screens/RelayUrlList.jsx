@@ -14,9 +14,10 @@ export const NEEDS_ONE = "Keep at least one relay, or nobody knows where to send
 export function useUrlList(ctx, kind, { needsOne = false } = {}) {
   const [loaded, setLoaded] = useState(null) // { event, checked, pending, noRelayList }
   const [urls, setUrls] = useState([])
+  const [asks, setAsks] = useState(0) // reload(): read the list again
   useEffect(() => {
     cachedList(ctx, kind, { on: ({ event }) => { setLoaded({ event, checked: false, pending: true }); setUrls(urlEntries(event)) } }).then(r => { setLoaded(r); setUrls(urlEntries(r.event)) }).catch(() => { setLoaded({ event: undefined, checked: false }) })
-  }, [kind])
+  }, [kind, asks])
   const saved = urlEntries(loaded?.event)
   const dirty = !!loaded && !sameRows(urls, saved)
   const problem = needsOne && loaded && !urls.length ? NEEDS_ONE : ""
@@ -30,7 +31,7 @@ export function useUrlList(ctx, kind, { needsOne = false } = {}) {
       throw e
     }
   }
-  return { loaded, urls, setUrls, saved, dirty, problem, save, discard: () => setUrls(saved) }
+  return { loaded, urls, setUrls, saved, dirty, problem, save, discard: () => setUrls(saved), reload: () => setAsks(n => n + 1) }
 }
 
 export function RelayUrlList({ ctx, kind, title, note, empty, needsOne = false, removeLabel = "Remove" }) {

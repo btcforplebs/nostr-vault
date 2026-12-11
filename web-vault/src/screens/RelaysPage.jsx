@@ -9,13 +9,13 @@ import { useEffect, useRef, useState } from "preact/hooks"
 import { READ_ONLY } from "../signer/readonly.js"
 import { BOX } from "../box/BoxLink.jsx"
 import { cachedList, keepList, cachedProbe, forgetProbe } from "../net/relays-open-cache.js"
-import { useUrlList } from "./RelayUrlList.jsx"
+import { useUrlList, NEEDS_ONE } from "./RelayUrlList.jsx"
 import { RelaysRecommended } from "./RelaysRecommended.jsx"
 import { RelaysSimple } from "./RelaysSimple.jsx"
 import { RelayStatusPage, useRelayStatusBook } from "./RelayStatusPage.jsx"
 import { RelaysHealth, RelaysFixDialog, RelaysPublishDialog } from "./settings/RelaysHealth.jsx"
 import { RelaysAdvanced, ADVANCED_HASH } from "./settings/RelaysAdvanced.jsx"
-import { RELAYS_WORDS as W, relaysHealth, changeCount, addRecommended, setRowJob, setMessage, startOver } from "./settings/relays-draft.js"
+import { RELAYS_WORDS as W, relaysHealth, fixProblem, changeCount, addRecommended, setRowJob, setMessage, startOver } from "./settings/relays-draft.js"
 import { rowStatus, relayFromHash } from "../net/relay-row-status.js"
 import { publishList, ListNotSaved, relayEntries, relayTags, relayProblem, sameRows, sameRelay, publishedLine } from "../net/list-edit.js"
 import { SkeletonList } from "../components/Loading.jsx"
@@ -43,7 +43,8 @@ export function RelaysPage({ ctx }) {
   }, [])
 
   const early = ({ event }) => { setLoaded({ event, checked: false, pending: true }); setRows(relayEntries(event)) }
-  useEffect(() => { cachedList(ctx, 10002, { on: early }).then(r => { setLoaded(r); setRows(relayEntries(r.event)) }).catch(e => { setLoaded({ event: undefined, checked: false }); setErr(String(e?.message ?? e)) }) }, [])
+  const load = () => cachedList(ctx, 10002, { on: early }).then(r => { setLoaded(r); setRows(relayEntries(r.event)) }).catch(e => { setLoaded({ event: undefined, checked: false }); setErr(String(e?.message ?? e)) })
+  useEffect(() => { load() }, [])
 
   const mounted = useRef(true)
   useEffect(() => () => { mounted.current = false }, [])
@@ -76,35 +77,45 @@ export function RelaysPage({ ctx }) {
 
   // The health line reads the lists as last published, never the draft.
   const listed = [...saved.filter(r => r.read || r.write).map(r => r.url), ...inbox.saved.filter(u => !saved.some(r => sameRelay(r.url, u)))]
-  const health = relaysHealth({ online, loading: !loaded || !!loaded.pending, saved, savedUrls: inbox.loaded && !inbox.loaded.pending ? inbox.saved : null,
+  const inboxKnown = !!inbox.loaded && !inbox.loaded.pending
+  const unchecked = (!!loaded && !loaded.pending && !loaded.checked) || (inboxKnown && !inbox.loaded.checked)
+  const health = relaysHealth({ online, loading: !loaded || !!loaded.pending, unchecked, saved, savedUrls: inboxKnown && inbox.loaded.checked ? inbox.saved : null,
     statuses: listed.map(u => rowStatus({ probe: probes[u], live: live(u) })) })
 
   const edit = fn => (...a) => { fn(...a); setErr(""); setStatus("") }
   const setDraftRows = edit(setRows), setDraftUrls = edit(inbox.setUrls)
 
-  /** Publish the relay list and the DM inbox, each only if it changed. */
+  /** Publish the relay list and the DM inbox, each only if it changed, each reported on its own: one that went out is
+   *  never called unchanged because the other failed (Tron #3508 1). */
   const publish = async (nextRows = rows, nextUrls = inbox.urls) => {
     setBusy(true); setErr(""); setStatus("")
-    const lines = []
-    try {
-      if (!sameRows(nextRows, saved)) {
-        try {
-          const { event, relays } = await publishList(ctx, 10002, relayTags(nextRows, loaded.event), { previous: loaded.event, also: nextRows.filter(r => r.write).map(r => r.url) })
-          setLoaded({ event, checked: true }); setRows(relayEntries(event)); keepList(ctx, 10002, event)
-          lines.push(publishedLine(relays))
-        } catch (e) {
-          if (e instanceof ListNotSaved && e.checked) { setLoaded({ event: e.latest, checked: true }); setRows(relayEntries(e.latest)); keepList(ctx, 10002, e.latest) }
-          throw e
-        }
+    const done = [], failed = []
+    const also = nextRows.filter(r => r.write).map(r => r.url)
+    if (!sameRows(nextRows, saved)) {
+      try {
+        const { event, relays } = await publishList(ctx, 10002, relayTags(nextRows, loaded.event), { previous: loaded.event, also })
+        setLoaded({ event, checked: true }); setRows(relayEntries(event)); keepList(ctx, 10002, event)
+        done.push(W.published(W.relayList, publishedLine(relays)))
+      } catch (e) {
+        if (e instanceof ListNotSaved && e.checked) { setLoaded({ event: e.latest, checked: true }); setRows(relayEntries(e.latest)); keepList(ctx, 10002, e.latest) }
+        failed.push(W.notSaved(W.relayList, String(e?.message ?? e)))
       }
-      if (!sameRows(nextUrls, inbox.saved)) lines.push(await inbox.save({ urls: nextUrls, also: nextRows.filter(r => r.write).map(r => r.url) }))
-      setStatus(`${lines.join(" ")} Reload to use the new lists here.`)
-    } catch (e) { setErr(String(e?.message ?? e)) } finally { setBusy(false); setAsking(null) }
+    }
+    if (!sameRows(nextUrls, inbox.saved)) {
+      try { done.push(W.published(W.dmInbox, await inbox.save({ urls: nextUrls, also }))) }
+      catch (e) { failed.push(W.notSaved(W.dmInbox, String(e?.message ?? e))) }
+    }
+    if (done.length) setStatus(`${done.join(" ")} ${W.reload}`)
+    if (failed.length) setErr(failed.join(" "))
+    setBusy(false); setAsking(null)
   }
 
   const askFix = fix => {
     const next = addRecommended(rows, inbox.urls, fix)
     if (!next.added.length) return checkAgain() // the recommended relays are already there: ask them again
+    // The fix publishes the whole draft, so it keeps the Save bar's rules (Tron #3508 3).
+    const why = fixProblem(next, { relayProblem, needsOne: inbox.loaded ? NEEDS_ONE : "" })
+    if (why) { setStatus(""); return setErr(why) }
     setAsking({ fix, ...next, others: changes })
   }
   const addPick = (url, target) => {
@@ -112,7 +123,11 @@ export function RelaysPage({ ctx }) {
     else if (target === "fast") setDraftRows(setRowJob(setRowJob(rows, url, "write", true), url, "read", true))
     else setDraftRows(setRowJob(rows, url, "read", true))
   }
-  const checkAgain = () => listed.forEach(checkNow)
+  const checkAgain = () => {
+    listed.forEach(checkNow)
+    if (loaded && !loaded.pending && !loaded.checked) load()
+    if (inboxKnown && !inbox.loaded.checked) inbox.reload()
+  }
 
   const saveBar = !readOnly && loaded && changes > 0 && <>
     <div class="settings-note row relays-save">
@@ -147,10 +162,9 @@ export function RelaysPage({ ctx }) {
         <RelaysHealth health={health} onFix={askFix} onCheck={checkAgain} locked={locked || !checked} readOnly={readOnly} />
         <p class="settings-note muted small">{W.intro}</p>
         {!loaded ? <SkeletonList count={4} rowClass="settings-row static" avatar={0} lines={1} label="Loading your relays…" /> : <>
-          {!loaded.checked && !loaded.pending && <p class="settings-note small error">Your relays couldn't be checked, so this may not be your newest list. Go online before you change it.</p>}
           {notes}
           <RelaysSimple rows={rows} saved={saved} urls={inbox.urls} savedUrls={inbox.saved} setRows={setDraftRows} setUrls={setDraftUrls}
-            probes={probes} locked={locked} readOnly={readOnly} onFix={askFix} />
+            probes={probes} locked={locked} fixLocked={locked || !checked} readOnly={readOnly} onFix={askFix} />
           {readOnly && <p class="settings-note muted small">{READ_ONLY}</p>}
         </>}
         {!BOX && <VaultSection />}
