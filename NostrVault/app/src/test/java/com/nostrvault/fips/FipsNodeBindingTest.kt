@@ -79,4 +79,11 @@ class FipsNodeBindingTest {
         assertNull(FipsNodeBindingSync.record(msg, "s1") { _, _ -> null })
         assertNull(FipsNodeBindingSync.record(msg, "other") { _, _ -> nodeA })
     }
+
+    @Test
+    fun `a foreground fetch is due at most every ten minutes`() {
+        assertTrue(FipsNodeBindingSync.dueForRefresh(0, 5))
+        assertFalse(FipsNodeBindingSync.dueForRefresh(1_000, 1_000 + FipsNodeBindingSync.REFRESH_EVERY_MS - 1))
+        assertTrue(FipsNodeBindingSync.dueForRefresh(1_000, 1_000 + FipsNodeBindingSync.REFRESH_EVERY_MS))
+    }
 }

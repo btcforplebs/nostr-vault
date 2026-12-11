@@ -30,7 +30,18 @@ object FipsNodeBindingSync {
     private const val FETCH_TIMEOUT_MS = 8_000L
     private val json = Json { ignoreUnknownKeys = true }
 
-    /** Fetches again each time My Devices changes. Call once, from [FipsMeshManager]. */
+    /** On coming to the foreground, fetch again at most this often (Apple's FipsNodeBindings.refreshEvery). */
+    internal const val REFRESH_EVERY_MS = 10 * 60 * 1000L
+
+    @Volatile private var lastRefreshMs = 0L
+
+    /** A foreground fetch is due: none yet, or the last one is [REFRESH_EVERY_MS] old. */
+    internal fun dueForRefresh(lastMs: Long, nowMs: Long): Boolean = lastMs == 0L || nowMs - lastMs >= REFRESH_EVERY_MS
+
+    /**
+     * Fetches again each time My Devices changes, and on coming to the foreground at most every 10 min, so a FIPS
+     * Node re-bound while the app runs is picked up (Tron L1, #3498). Call once, from [FipsMeshManager].
+     */
     fun start(scope: CoroutineScope, configStore: ConfigStore) {
         scope.launch(Dispatchers.IO) {
             configStore.config
@@ -38,12 +49,24 @@ object FipsNodeBindingSync {
                 .distinctUntilChanged()
                 .collect { devices -> if (devices.isNotEmpty()) refresh(scope, configStore, devices) }
         }
+        scope.launch(Dispatchers.Main) {
+            androidx.lifecycle.ProcessLifecycleOwner.get().lifecycle.addObserver(object : androidx.lifecycle.DefaultLifecycleObserver {
+                override fun onStart(owner: androidx.lifecycle.LifecycleOwner) {
+                    if (!dueForRefresh(lastRefreshMs, System.currentTimeMillis())) return
+                    scope.launch(Dispatchers.IO) {
+                        val devices = MeshEnginePlan.pairedDevices(configStore.config.value, MeshKeySigner.npub())
+                        if (devices.isNotEmpty()) refresh(scope, configStore, devices)
+                    }
+                }
+            })
+        }
     }
 
     /** The bindings of [devices] on the finder relays, checked; the newest per device kept. */
     suspend fun refresh(scope: CoroutineScope, configStore: ConfigStore, devices: List<String>) {
         val authors = devices.mapNotNull { HavenBridge.decodeNpub(it) }
         if (authors.isEmpty()) return
+        lastRefreshMs = System.currentTimeMillis()
         val relays = configStore.config.value.fipsMesh.engineFinderRelays
         val fetched = fetch(scope, relays, authors)
         configStore.updateAsync { config ->
