@@ -55,6 +55,7 @@ struct MacFipsMeshSettingsView: View {
                     .foregroundColor(.secondary)
             }
             .accessibilityElement(children: .combine)
+            FipsNodeStatusRow()
             if let error = mesh.lastError {
                 Text(error)
                     .font(.appCaption)

@@ -49,6 +49,7 @@ struct FipsMeshSettingsView: View {
                 }
             }
             .tint(Color.havenPurple)
+            FipsNodeStatusRow()
         } footer: {
             Text(enabled
                  ? "Your devices reach each other over the mesh, with no public IP or domain."
