@@ -4,6 +4,7 @@ import { verifyEvent } from "nostr-tools/pure"
 import { pool, uniq } from "./pool.js"
 import { fetchFromParentRelays } from "./parent-hints.js"
 import { lookupInboxes } from "./inbox-targets.js"
+import { relayKey } from "./relay-directory.js"
 import { fetchNoteFromAuthor } from "./note-lookup.js"
 
 const HEX64 = /^[0-9a-f]{64}$/
@@ -291,8 +292,9 @@ export async function syncThread(vault, id, relays, { maxWait = 6000, settle = S
   const authors = threadAuthors(note)
   if (authors.length) {
     steps.push(Promise.resolve(inboxes(authors, { vault, relays: urls })).catch(() => new Map()).then(lists => {
-      const have = new Set(urls.map(u => u.toLowerCase()))
-      const extra = uniq([...lists.values()].flat()).filter(u => !have.has(u.toLowerCase()))
+      // One relay however it is spelled (relay-directory.js relayKey): the directory's lists are normalised already.
+      const have = new Set(urls.map(u => relayKey(u) ?? u.toLowerCase()))
+      const extra = uniq([...lists.values()].flat()).filter(u => !have.has(relayKey(u) ?? u.toLowerCase()))
       if (!extra.length) return
       urls = uniq([...urls, ...extra])
       const ids = uniq([id, rootId])

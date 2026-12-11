@@ -5,13 +5,18 @@ import assert from "node:assert/strict"
 import { syncFeed } from "../src/net/sync.js"
 import { watchFollowing } from "../src/net/feed-live.js"
 import {
-  OUTBOX_EXTRA_RELAYS, OUTBOX_LISTS_KEEP_MS, OUTBOX_NONE_KEEP_MS, followingPlan, keepOutboxes, keptOutboxes, outboxKey, outboxPlan, planFor,
+  OUTBOX_EXTRA_RELAYS, OUTBOX_NONE_KEEP_MS, followingPlan, outboxKey, outboxPlan, planFor,
   sharedFollowingPlan, forgetSharedPlan,
 } from "../src/net/feed-outbox-plan.js"
 import { followOutboxes } from "../src/net/relay-suggestions.js"
+import { RelayDirectory } from "../src/net/relay-directory.js"
 
 const pk = n => String(n).padStart(64, "0")
-const memStorage = () => { const m = new Map(); return { getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), m } }
+const memStorage = () => { const m = new Map(); return { getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), removeItem: k => m.delete(k), m } }
+const list = (author, urls, created_at = 1) => ({ id: `l${author}`, kind: 10002, pubkey: author, created_at, tags: urls.map(u => ["r", u, "write"]) })
+// A directory over a fake relay: `answer(authors)` -> events; time moves with `clock.t`; timers fire at once.
+const directory = (answer, clock = { t: 1_000_000_000_000 }, asked = []) =>
+  new RelayDirectory({ query: async (_r, f) => { asked.push(f.authors); return answer(f.authors) }, storage: null, now: () => clock.t, timer: fn => { queueMicrotask(fn); return 1 } })
 
 test("a relay key: public wss by hostname only, one spelling, dead hosts out (nos.lol is not one here)", () => {
   assert.equal(outboxKey("wss://Relay.Example.com/"), "wss://relay.example.com")
@@ -58,20 +63,20 @@ test("public relays: only when asked, only for follows with no usable list, neve
   assert.deepEqual([...on], [["wss://a.example.com", [pk(2)]], ["wss://relay.primal.net", [pk(1)]], ["wss://relay.snort.social", [pk(1)]]])
 })
 
-test("lists are kept 24 h in this browser; only new follows are asked; a failed ask plans from what is known", async () => {
-  const storage = memStorage(), asked = []
-  const fetch = async ({ follows }) => { asked.push(follows); return new Map(follows.map(f => [f, [`wss://out-${f.slice(-1)}.example.com`]])) }
-  const t0 = 1_000_000_000_000
-  const p1 = await followingPlan({ me: "me", follows: [pk(1), pk(2)], relays: [], storage, now: t0, fetch })
+test("lists come from the one directory: only follows not held are asked; a failed ask plans from what is known", async () => {
+  const clock = { t: 1_000_000_000_000 }, asked = []
+  const dir = directory(authors => authors.map(f => list(f, [`wss://out-${f.slice(-1)}.example.com`])), clock, asked)
+  const p1 = await followingPlan({ me: "me", follows: [pk(1), pk(2)], relays: [], directory: dir, now: clock.t })
   assert.deepEqual([...p1.keys()].sort(), ["wss://out-1.example.com", "wss://out-2.example.com"])
-  await followingPlan({ me: "me", follows: [pk(1), pk(2), pk(3)], relays: [], storage, now: t0 + 1000, fetch })
+  clock.t += 1000
+  await followingPlan({ me: "me", follows: [pk(1), pk(2), pk(3)], relays: [], directory: dir, now: clock.t })
   assert.deepEqual(asked, [[pk(1), pk(2)], [pk(3)]], "only the new follow is asked")
-  assert.equal(keptOutboxes("me", { storage, now: t0 + OUTBOX_LISTS_KEEP_MS - 1 }).size, 3)
-  assert.equal(keptOutboxes("me", { storage, now: t0 + OUTBOX_LISTS_KEEP_MS }), null, "the 24 h run from the first ask")
-  const down = await followingPlan({ me: "other", follows: [pk(1)], relays: [], storage, now: t0, fetch: async () => { throw new Error("down") } })
+  const down = await followingPlan({ me: "other", follows: [pk(1)], relays: [], directory: directory(() => { throw new Error("down") }), now: clock.t })
   assert.equal(down.size, 0)
-  keepOutboxes("x", new Map([[pk(1), ["wss://a.example.com", "ws://192.168.1.2", "wss://b.example.com", "wss://c.example.com", "wss://d.example.com", "wss://e.example.com"]]]), { storage, now: t0 })
-  assert.deepEqual(keptOutboxes("x", { storage, now: t0 }).get(pk(1)), ["wss://a.example.com", "wss://b.example.com", "wss://c.example.com", "wss://d.example.com"])
+  const storage = memStorage()
+  storage.setItem("nv-follow-outboxes:me", "{}")
+  await followingPlan({ me: "me", follows: [], relays: [], directory: dir, storage, now: clock.t })
+  assert.equal(storage.getItem("nv-follow-outboxes:me"), null, "the old per-account copy is dropped")
 })
 
 test("planFor: a group of follows asks each extra relay only for its own picks in that group", () => {
@@ -125,33 +130,24 @@ test("syncFeed stores only the follows asked about and the feed's kinds, from an
 })
 
 test("a failed list ask isn't kept as 'no list': the next load asks again (#2773)", async () => {
-  const storage = memStorage(), asked = []
-  const t0 = 1_000_000_000_000
-  // Offline: every ask comes back empty and nobody is heard.
-  const offline = async ({ follows }) => { asked.push(follows); return new Map() }
-  await followingPlan({ me: "me", follows: [pk(1), pk(2)], relays: [], storage, now: t0, fetch: offline })
-  await followingPlan({ me: "me", follows: [pk(1), pk(2)], relays: [], storage, now: t0 + 1000, fetch: offline })
+  const clock = { t: 1_000_000_000_000 }, asked = []
+  const dir = directory(() => [], clock, asked) // offline: every ask comes back empty
+  await followingPlan({ me: "me", follows: [pk(1), pk(2)], relays: [], directory: dir, now: clock.t })
+  clock.t += 1000
+  await followingPlan({ me: "me", follows: [pk(1), pk(2)], relays: [], directory: dir, now: clock.t })
   assert.deepEqual(asked, [[pk(1), pk(2)], [pk(1), pk(2)]])
-  assert.equal(keptOutboxes("me", { storage, now: t0 + 1000 }), null, "nothing was kept")
 })
 
 test("a follow heard to have no list is kept an hour, not the whole 24 h (#2773)", async () => {
-  const storage = memStorage(), asked = []
-  const t0 = 1_000_000_000_000
-  const fetch = async ({ follows, heard }) => {
-    asked.push(follows); follows.forEach(f => heard.add(f))
-    return new Map(follows.filter(f => f === pk(1)).map(f => [f, ["wss://out-1.example.com"]]))
-  }
-  await followingPlan({ me: "me", follows: [pk(1), pk(2)], relays: [], storage, now: t0, fetch })
-  assert.deepEqual(keptOutboxes("me", { storage, now: t0 + 1000 }).get(pk(2)), [])
-  await followingPlan({ me: "me", follows: [pk(1), pk(2)], relays: [], storage, now: t0 + OUTBOX_NONE_KEEP_MS - 1, fetch })
-  await followingPlan({ me: "me", follows: [pk(1), pk(2)], relays: [], storage, now: t0 + OUTBOX_NONE_KEEP_MS, fetch })
+  const clock = { t: 1_000_000_000_000 }, asked = []
+  const dir = directory(authors => authors.filter(f => f === pk(1)).map(f => list(f, ["wss://out-1.example.com"])), clock, asked)
+  const p = await followingPlan({ me: "me", follows: [pk(1), pk(2)], relays: [], directory: dir, now: clock.t })
+  assert.deepEqual(p.noList, [pk(2)])
+  clock.t += OUTBOX_NONE_KEEP_MS - 1
+  await followingPlan({ me: "me", follows: [pk(1), pk(2)], relays: [], directory: dir, now: clock.t })
+  clock.t += 1
+  await followingPlan({ me: "me", follows: [pk(1), pk(2)], relays: [], directory: dir, now: clock.t })
   assert.deepEqual(asked, [[pk(1), pk(2)], [pk(2)]], "pk(2) asked again once the hour is up; pk(1)'s list kept")
-  assert.deepEqual(keptOutboxes("me", { storage, now: t0 + OUTBOX_NONE_KEEP_MS }).get(pk(1)), ["wss://out-1.example.com"])
-  // A store written before #2773's fix (an empty list in `lists`) reads as none since its date.
-  storage.setItem("nv-follow-outboxes:old", JSON.stringify({ at: t0, lists: { [pk(3)]: [] } }))
-  assert.deepEqual(keptOutboxes("old", { storage, now: t0 + 1 }).get(pk(3)), [])
-  assert.equal(keptOutboxes("old", { storage, now: t0 + OUTBOX_NONE_KEEP_MS }).has(pk(3)), false)
 })
 
 test("followOutboxes hears only the follows in an ask that brought back a list (#2773)", async () => {
@@ -167,9 +163,9 @@ test("followOutboxes hears only the follows in an ask that brought back a list (
 test("the shared plan is worked out again for a different follow set of the same size and ends, and each hour (#2773)", async () => {
   forgetSharedPlan()
   let runs = 0
-  const fetch = async () => { runs++; return new Map() }
-  const t0 = 1_000_000_000_000, storage = memStorage()
-  const base = { me: "me", relays: [], storage, fetch }
+  const dir = { get: async () => { runs++; return new Map() } }
+  const t0 = 1_000_000_000_000
+  const base = { me: "me", relays: [], directory: dir }
   await sharedFollowingPlan({ ...base, follows: [pk(1), pk(2), pk(9)], now: t0 })
   await sharedFollowingPlan({ ...base, follows: [pk(1), pk(2), pk(9)], now: t0 + 1 })
   assert.equal(runs, 1)

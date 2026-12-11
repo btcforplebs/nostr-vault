@@ -15,6 +15,7 @@ import * as nip44 from "nostr-tools/nip44"
 import { normalizeURL } from "nostr-tools/utils"
 import { deviceKey, routeClient } from "../haven/vault.js"
 import { pool, DEFAULT_RELAYS, isLoopback, relayLists, uniq } from "./pool.js"
+import { relayDirectory, setDirectoryReadRelays } from "./relay-directory.js"
 import { extensionCrypto, WRONG_ACCOUNT } from "../signer/nip07.js"
 import { checkSigned } from "./sync.js"
 import { AUTH_WAIT, LIVE_RETRY, authedSubscribe, forgetDeclinedAuth, onReadSignedIn, queryWithAuth } from "./dm-read-auth.js"
@@ -130,8 +131,13 @@ export async function openLegacy(ev, crypto, me) {
 }
 
 /** Relays a person's DMs go to, as the iPhone picks them: their kind 10050, else their kind 10002 read list,
- *  else `fallback`. Loopback addresses are dropped: someone else's 127.0.0.1 is this machine. `query` is for tests. */
-export async function dmRelaysFor(pubkey, lookupRelays, { fallback = DEFAULT_RELAYS, query = (r, f, o) => pool.querySync(r, f, o) } = {}) {
+ *  else `fallback`. Loopback addresses are dropped: someone else's 127.0.0.1 is this machine. Someone else's lists come
+ *  from the one relay directory (relay-directory.js, lane W-L: no DM lookup of its own); your own are asked of
+ *  `lookupRelays` here, as your 10050 may name your own local relays, which the directory never keeps. `query` is
+ *  for tests (asked directly, as for your own). */
+export async function dmRelaysFor(pubkey, lookupRelays, { fallback = DEFAULT_RELAYS, query, own = false, directory = relayDirectory } = {}) {
+  if (!query && !own && pubkey !== state.pubkey) return directoryDmRelays(pubkey, fallback, directory)
+  query ??= (r, f, o) => pool.querySync(r, f, o)
   // Every lookup relay gets its full connect: under the quick cap, a list on a relay that opened late was taken for
   // "no list" and the DM went to the fallback, the sender's own relays (Tron, PR #1995 review).
   const evs = await query(uniq(lookupRelays), { kinds: [10050, 10002], authors: [pubkey] }, { maxWait: 6000, quickConnect: false })
@@ -141,6 +147,16 @@ export async function dmRelaysFor(pubkey, lookupRelays, { fallback = DEFAULT_REL
   Object.defineProperty(list, "theirs", { value: pickDmRelays(evs, pubkey, fallback, u => isPublicRelayUrl(u, { plain: true })) })
   // No list found at all: cachedDmRelays must not keep this fallback, the lists may just not have come in yet.
   if (!evs.some(e => e.pubkey === pubkey && (e.kind === 10050 || e.kind === 10002))) Object.defineProperty(list, "unanswered", { value: true })
+  return list
+}
+
+/** dmRelaysFor for someone else, from the relay directory: its lists are public relays already. */
+async function directoryDmRelays(pubkey, fallback, directory) {
+  const e = (await directory.get([pubkey])).get(pubkey)
+  const known = e?.status === "list" || e?.status === "none"
+  const list = e?.dm?.length ? [...e.dm] : e?.read?.length ? [...e.read] : uniq(fallback)
+  Object.defineProperty(list, "theirs", { value: list })
+  if (!known) Object.defineProperty(list, "unanswered", { value: true })
   return list
 }
 
@@ -584,6 +600,8 @@ export const dropFailed = id => { const m = state.messages.get(id); if (m?.faile
 export const RELAY_CACHE_MS = 10 * 60_000
 const relayCache = new Map() // pubkey|fallback -> { at, list: Promise<string[]> }
 export function cachedDmRelays(pubkey, lookupRelays, opts = {}, clock = Date.now) {
+  // Someone else's: the relay directory keeps them (24 h, a miss 10 min), no second cache here.
+  if (!opts.query && !opts.own && pubkey !== state.pubkey) return dmRelaysFor(pubkey, lookupRelays, opts)
   const key = `${pubkey}|${(opts.fallback ?? DEFAULT_RELAYS).join()}` // the inbox's lookup has no fallback, a send's has
   const hit = relayCache.get(key)
   if (hit && clock() - hit.at < RELAY_CACHE_MS) return hit.list
@@ -594,11 +612,13 @@ export function cachedDmRelays(pubkey, lookupRelays, opts = {}, clock = Date.now
   return list
 }
 export const forgetDmRelays = () => relayCache.clear()
-const lookupFor = ctx => uniq([...ctx.account.relays.read, ...ctx.account.relays.write, ...DEFAULT_RELAYS])
+// Your own lists are asked of your relays (and the defaults, while a new account has none): the directory asks
+// everyone else's of your read relays and the index relays.
+const lookupFor = ctx => { setDirectoryReadRelays(ctx.account.relays.read, { ifNone: true }); return uniq([...ctx.account.relays.read, ...ctx.account.relays.write, ...DEFAULT_RELAYS]) }
 /** A conversation opened: look both people's DM relays up now, so its first Send doesn't wait on them. */
 export function warmDmRelays(ctx, peer) {
   const lookup = lookupFor(ctx), fallback = ctx.account.relays.write
-  for (const pk of uniq([...membersOf(peer), ctx.session.pubkey])) cachedDmRelays(pk, lookup, { fallback }).catch(() => {})
+  for (const pk of uniq([...membersOf(peer), ctx.session.pubkey])) cachedDmRelays(pk, lookup, { fallback, own: pk === ctx.session.pubkey }).catch(() => {})
 }
 
 /** The first of `promises` to fulfil; rejects only once all of them have. */
@@ -659,7 +679,7 @@ export async function sendMessage(ctx, peer, text, { crypto, query, chat, publis
   const env = { signer: ctx.signer, crypto: c, me }
   const lookup = lookupFor(ctx)
   // Tests hand in `query`: those look up afresh; the app uses the kept lookups.
-  const relaysOf = pk => query ? dmRelaysFor(pk, lookup, { query, fallback: ctx.account.relays.write }) : cachedDmRelays(pk, lookup, { fallback: ctx.account.relays.write })
+  const relaysOf = pk => query ? dmRelaysFor(pk, lookup, { query, fallback: ctx.account.relays.write }) : cachedDmRelays(pk, lookup, { fallback: ctx.account.relays.write, own: pk === me })
   const send = (urls, ev, to) => {
     const ms = wait ?? (ctx.session.method === "nip46" ? PUBLISH_WAIT.nip46 : PUBLISH_WAIT.other)
     const asked = new Set() // relays that asked for AUTH on this send
