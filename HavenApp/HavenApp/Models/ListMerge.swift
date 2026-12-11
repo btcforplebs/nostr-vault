@@ -191,7 +191,7 @@ enum ListMerge {
     /// indexers Merge said "Not enough of your relays answered" forever.
     static func editLookupAsk(readRelays: [String]) -> [String] {
         var seen = Set<String>()
-        return (Array(readRelays.prefix(3)) + RelayDraft.indexers).filter { seen.insert(relayKey($0)).inserted }
+        return (Array(readRelays.prefix(3)) + RelayIndexers.all).filter { seen.insert(relayKey($0)).inserted }
     }
 
     /// The created_at for an edit of a list dated `base`: now, or one second
@@ -240,7 +240,7 @@ enum ListMerge {
     }
 
     /// purplepag.es: the second answer a one-relay list needs (`followCounted`).
-    /// `editLookupAsk` already asks it (RelayDraft.indexers).
+    /// `editLookupAsk` already asks it (RelayIndexers.all).
     static let followIndexer = "wss://purplepag.es"
 
     /// The relays that count for the follow list: `own`, plus `followIndexer`

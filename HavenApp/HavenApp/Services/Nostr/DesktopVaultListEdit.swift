@@ -196,8 +196,8 @@ enum DesktopVaultListEdit {
                                nostr: NostrService) async -> (tags: [[String]]?, createdAt: Int64?)? {
         switch list {
         case .relays, .inbox:
-            let ask = list == .relays ? Array(config.readRelays.prefix(3)) + RelayDraft.indexers
-                                      : config.dmInboxRelays + RelayDraft.indexers
+            let ask = list == .relays ? Array(config.readRelays.prefix(3)) + RelayIndexers.all
+                                      : config.dmInboxRelays + RelayIndexers.all
             let lookup = await nostr.lookupNewestReplaceable(kind: list.rawValue, for: owner, alsoAsk: ask)
             // Both indexers must answer: a lagging relay's older copy, re-signed, would roll the list back.
             guard RelayDraft.settled(found: lookup.event != nil, answeredBy: lookup.answeredBy) else { return nil }

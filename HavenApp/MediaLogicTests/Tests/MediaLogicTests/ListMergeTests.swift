@@ -355,7 +355,7 @@ final class ListMergeTests: XCTestCase {
     /// asked and Merge said "Not enough of your relays answered" forever.
     func testOneRelayAccountGetsASecondAnswerFromAnIndexer() {
         let ask = ListMerge.editLookupAsk(readRelays: ["wss://relay.primal.net"])
-        XCTAssertEqual(ask, ["wss://relay.primal.net"] + RelayDraft.indexers)
+        XCTAssertEqual(ask, ["wss://relay.primal.net"] + RelayIndexers.all)
         let own = ["wss://relay.primal.net"]
         let asked = Set(own + ask).count
         let answered = ReplaceableLookup(event: 100 as Int64, asked: asked, answered: 2,

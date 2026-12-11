@@ -15,7 +15,7 @@ extension NostrService {
     func lookupOwnerRelayLists() async -> RelayDraft.Published {
         let config = ConfigService.shared.config
         guard let owner = Bech32.decode(config.ownerNpub)?.hexString else { return RelayDraft.Published(hasAccount: false) }
-        let ask = Array(config.readRelays.prefix(3)) + RelayDraft.indexers
+        let ask = Array(config.readRelays.prefix(3)) + RelayIndexers.all
         async let relayList = lookupNewestReplaceable(kind: 10002, for: owner, alsoAsk: ask)
         async let dmList = lookupNewestReplaceable(kind: 10050, for: owner, alsoAsk: ask + config.dmInboxRelays)
         let rl = await relayList
@@ -145,7 +145,7 @@ extension NostrService {
         let config = ConfigService.shared.config
         guard let owner = Bech32.decode(config.ownerNpub)?.hexString else { return }
         let lookup = await lookupNewestReplaceable(kind: 10002, for: owner,
-                                                   alsoAsk: Array(config.readRelays.prefix(3)) + RelayDraft.indexers)
+                                                   alsoAsk: Array(config.readRelays.prefix(3)) + RelayIndexers.all)
         guard let event = lookup.event else { return }
         applyRelayList(ProfileRepository.parseRelayListTags(event.tags), pubkey: event.pubkey, createdAt: event.created_at)
     }

@@ -151,7 +151,7 @@ struct RelayCheckStep: View {
         // relays (the starter list) are where most people's notes also land.
         // The indexers too: a list made in another app may live only there.
         let list = await NostrService.shared.fetchNewestReplaceable(
-            kind: 10002, for: pubkey, alsoAsk: configService.config.vaultSeedRelays + RelayDraft.indexers
+            kind: 10002, for: pubkey, alsoAsk: configService.config.vaultSeedRelays + RelayIndexers.all
         )
         rows = RelayCheck.rows(relayListTags: list?.tags ?? [], defaults: HavenConfig.starterRelays)
         await withTaskGroup(of: (String, RelayCheck.Result).self) { group in
