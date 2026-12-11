@@ -30,7 +30,8 @@ test("inbox row as the iPhone's: unread dot on the face, accent time, count only
 test("their bubbles carry their face (DMThreadView), and a stranger's picture still waits", () => {
   const conv = readFileSync(new URL("../src/screens/ConversationScreen.jsx", import.meta.url), "utf8")
   // The sender's face (in a room, net/dm-room.js, each bubble's own sender), loaded only for someone you follow.
-  assert.match(conv, /<div key=\{m\.id\} data-id=\{m\.id\} class="dm-line"><span class="dm-face"><Avatar pubkey=\{m\.from\} size=\{28\} load=\{followsPk\(m\.from\)\} \/><\/span>\{bubble\}<\/div>/)
+  // ChatFace.jsx draws it as a link to their profile (test/chat-face.test.mjs).
+  assert.match(conv, /<div key=\{m\.id\} data-id=\{m\.id\} class="dm-line"><ChatFace pubkey=\{m\.from\} load=\{followsPk\(m\.from\)\} \/>\{bubble\}<\/div>/)
   assert.match(conv, /return m\.from === me \? bubble :/, "your own bubbles have no face")
   assert.match(conv, /const followsPk = pk => ctx\.account\.follows\.includes\(pk\)/)
 })

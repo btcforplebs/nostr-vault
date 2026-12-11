@@ -126,15 +126,20 @@ internal fun MessageBubble(
         Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.fillMaxWidth()) {
             if (!isFromMe) {
                 val sender = profiles[message.senderPubkey]
+                // Tapping the face opens the sender's profile, like the feed.
+                val openSender = Modifier.clickable(
+                    onClickLabel = "Open profile",
+                ) { onProfileClick(message.senderPubkey) }
                 if (sender != null) {
                     AvatarImage(
                         url = sender.pictureURL,
                         pubkey = message.senderPubkey,
                         size = 28.dp,
+                        modifier = openSender,
                         displayName = sender.bestName,
                     )
                 } else {
-                    Box(Modifier.size(28.dp).background(SecondaryText.copy(alpha = 0.2f), CircleShape))
+                    Box(openSender.size(28.dp).clip(CircleShape).background(SecondaryText.copy(alpha = 0.2f), CircleShape))
                 }
                 Spacer(Modifier.width(8.dp))
             }

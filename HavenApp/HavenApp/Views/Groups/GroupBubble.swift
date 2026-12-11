@@ -49,7 +49,11 @@ struct GroupBubble: View {
             if fromMe {
                 Spacer(minLength: 60)
             } else if let sender {
-                AvatarView(url: profile?.pictureURL, pubkey: sender, size: 28).clipShape(Circle())
+                Button { onProfile(sender) } label: {
+                    AvatarView(url: profile?.pictureURL, pubkey: sender, size: 28).clipShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Open \(senderName)'s profile")
             }
             VStack(alignment: fromMe ? .trailing : .leading, spacing: 3) {
                 if sender != nil, !fromMe {

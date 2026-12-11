@@ -4,7 +4,6 @@
 // dropped), Vault items and a pasted photo; each goes as its own message after the text (net/dm-multi-send.js): a
 // picked one cleaned, encrypted and uploaded first as a kind 15 (net/dm-file.js), a Vault item as its link.
 import { useCallback, useEffect, useRef, useState } from "preact/hooks"
-import { Avatar } from "../components/Avatar.jsx"
 import { AuthorName } from "../components/NoteCard.jsx"
 import { NoteText } from "../components/NoteText.jsx"
 import { ago } from "../components/time.js"
@@ -33,6 +32,7 @@ import { useChatMentions } from "../components/ChatMentions.jsx"
 import { dmReactionsFor } from "../net/msg-reactions.js"
 import { DmReplyBar, DmReplyQuote } from "../components/DmReply.jsx"
 import { parentIn } from "../net/dm-reply.js"
+import { ChatFace } from "../components/ChatFace.jsx"
 
 /** Return sends, as on the Mac app and every desktop chat; Shift or Option + Return is a new line. On a touch screen
  *  Return is a new line and Send is the button, as on the iPhone. Never mid-composition (an IME's Return picks a word). */
@@ -178,7 +178,7 @@ export function ConversationScreen({ ctx, peer }) {
           // Their messages carry their face at the bubble's foot (DMThreadView's 28 pt avatar). A stranger's picture
           // still waits (`follows`): drawn here it would tell their server you opened the conversation.
           return m.from === me ? bubble : (
-            <div key={m.id} data-id={m.id} class="dm-line"><span class="dm-face"><Avatar pubkey={m.from} size={28} load={followsPk(m.from)} /></span>{bubble}</div>
+            <div key={m.id} data-id={m.id} class="dm-line"><ChatFace pubkey={m.from} load={followsPk(m.from)} />{bubble}</div>
           )
         })}
         <div ref={end} class="dm-end" />

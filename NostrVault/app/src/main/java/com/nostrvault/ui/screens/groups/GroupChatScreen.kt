@@ -456,7 +456,12 @@ private fun GroupBubble(
         modifier = Modifier.fillMaxWidth(),
     ) {
         if (!fromMe && sender != null) {
-            AvatarImage(url = profile?.pictureURL, pubkey = sender, size = 28.dp, displayName = profile?.bestName)
+            AvatarImage(
+                url = profile?.pictureURL, pubkey = sender, size = 28.dp,
+                // Tapping the face opens the sender's profile, like the feed.
+                modifier = Modifier.clickable(onClickLabel = "Open profile") { onProfileClick(sender) },
+                displayName = profile?.bestName,
+            )
             Spacer(Modifier.size(8.dp))
         }
         Column(horizontalAlignment = if (fromMe) Alignment.End else Alignment.Start, modifier = Modifier.widthIn(max = 300.dp)) {
