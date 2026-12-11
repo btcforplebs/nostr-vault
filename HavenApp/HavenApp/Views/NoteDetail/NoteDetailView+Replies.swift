@@ -25,6 +25,7 @@ extension NoteDetailView {
     func fetchReplies() {
         guard !isLoadingReplies else { return }
         isLoadingReplies = true
+        LoadTiming.threadOpened(threadRootId)
         // A refresh replaces the live subscriptions rather than doubling them.
         replyClients.forEach { $0.disconnect() }
         replyClients.removeAll()
@@ -153,6 +154,7 @@ extension NoteDetailView {
                 )
 
                 if !FeedNote.isNoiseOrSpam(content: content, tags: tags) {
+                    LoadTiming.threadReply(threadRootId, id: id)
                     if isLoadingReplies {
                         // Buffer while loading — all revealed at once on EOSE
                         if !pendingReplies.contains(where: { $0.id == id }) {
@@ -215,6 +217,7 @@ extension NoteDetailView {
     }
 
     private func flushPendingReplies() {
+        LoadTiming.threadReplies(threadRootId, replies: pendingReplies.count, via: "flush")
         // Add all buffered replies to feedService at once
         for reply in pendingReplies {
             if feedService.findNote(id: reply.id) == nil {

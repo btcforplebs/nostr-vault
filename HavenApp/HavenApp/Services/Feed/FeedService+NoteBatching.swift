@@ -439,6 +439,7 @@ extension FeedService {
                 updated.removeLast(updated.count - Self.maxNotes)
             }
             notes = updated  // single @Published assignment
+            LoadTiming.feedPublished(count: updated.count)
             recomputeFilteredNotes()
             return
         }
