@@ -9,11 +9,13 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
+import com.nostrvault.ui.screens.settings.ValueStreamSettingsSection
 import com.nostrvault.ui.theme.SecondaryGroupedBg
 
 /**
- * The Wallet screen's body, in Logen's order (wallet plan §2b): the built-in
- * Cashu wallet, your own NWC wallet, then Zaps. Each block is one card; one
+ * The Wallet screen's body: your own NWC wallet (Minibits first, the only way
+ * to add a wallet since the built-in Cashu wallet was removed, Logen
+ * 2026-12-11), streaming sats once one is linked, then Zaps. Each block is one card; one
  * tap goes deeper, nothing nests further.
  */
 @Composable
@@ -26,9 +28,9 @@ fun WalletHome(viewModel: WalletViewModel, onOpenNwc: () -> Unit, modifier: Modi
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        // The built-in wallet, or its Set up card until this account has one (D3).
-        if (state.hasCashu) WalletCashuSlot(viewModel) else WalletCashuSetupCard(viewModel)
         WalletNwcCard(viewModel, onOpenNwc)
+        // Streams from the NWC wallet, so it shows once one is linked.
+        if (state.hasNWC) WalletCard { ValueStreamSettingsSection() }
         WalletZapsCard(viewModel)
         Spacer(Modifier.height(16.dp))
     }

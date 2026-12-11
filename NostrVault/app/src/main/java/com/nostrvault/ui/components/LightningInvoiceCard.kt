@@ -42,8 +42,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nostrvault.service.NostrService
-import com.nostrvault.service.cashu.CashuException
-import com.nostrvault.service.cashu.ZapPayer
+import com.nostrvault.service.NWCService
 import com.nostrvault.ui.theme.ErrorRed
 import com.nostrvault.ui.theme.Ink
 import com.nostrvault.ui.theme.NostrVaultIcons
@@ -64,8 +63,7 @@ import java.text.NumberFormat
 @EntryPoint
 @InstallIn(SingletonComponent::class)
 interface InvoiceCardEntryPoint {
-    fun zapPayer(): ZapPayer
-    fun nostrService(): NostrService
+    fun nwcService(): NWCService
     fun walletStatus(): com.nostrvault.service.WalletStatus
 }
 
@@ -79,7 +77,7 @@ private sealed interface PayState {
 /**
  * A Lightning invoice someone pasted into a note, drawn as something you can
  * read and pay: what it costs, what it is for, and whether it has lapsed.
- * Pays through the account's "Pay zaps with" wallet (ZapPayer), the same path as a zap.
+ * Pays through the account's NWC wallet, the same path as a zap.
  * Port of iOS LightningInvoiceCard (#1241).
  */
 @Composable
@@ -88,9 +86,9 @@ fun LightningInvoiceCard(match: NoteInvoices.Match, modifier: Modifier = Modifie
     val services = remember(context) {
         EntryPointAccessors.fromApplication(context.applicationContext, InvoiceCardEntryPoint::class.java)
     }
-    // Pays from WalletStatus's payer: NWC or the built-in Cashu wallet, never a missing one.
+    // Pays from the linked NWC wallet, never a missing one.
     val wallet by services.walletStatus().state.collectAsState()
-    val hasWallet = wallet.payer != null
+    val hasWallet = wallet.hasWallet
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
 
@@ -227,18 +225,15 @@ fun LightningInvoiceCard(match: NoteInvoices.Match, modifier: Modifier = Modifie
             confirmLabel = "Pay",
             onConfirm = {
                 state = PayState.Paying
-                // The account that tapped Pay: its "Pay zaps with" wallet pays,
-                // even if the account switches before the wallet answers.
-                val account = services.nostrService().activeHexPubkey
-                val payer = services.walletStatus().current().payer
+                val linked = services.walletStatus().current().hasWallet
                 scope.launch {
                     state = try {
-                        if (payer == null) error("Connect a wallet in the Wallet tab to pay invoices here.")
-                        services.zapPayer().pay(match.invoice, account, pinned = payer)
+                        if (!linked) error("Connect a wallet in the Wallet tab to pay invoices here.")
+                        services.nwcService().payInvoice(match.invoice)
                         PayState.Paid
                     } catch (e: Exception) {
                         if (e is kotlinx.coroutines.CancellationException) throw e
-                        PayState.Failed((e as? CashuException)?.userMessage ?: e.message ?: "The payment failed.")
+                        PayState.Failed(e.message ?: "The payment failed.")
                     }
                 }
             },

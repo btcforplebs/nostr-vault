@@ -29,8 +29,9 @@ import com.nostrvault.ui.theme.*
 
 /**
  * Your own wallet over Nostr Wallet Connect (wallet plan §2b block 2). With
- * no link: one field with Paste, Scan QR and Connect, which tests the link
- * before keeping it. With a link: where it talks, the balance, and one tap to
+ * no link: Minibits first (Recommended, Get Minibits, Connect Minibits), one
+ * field with Paste, Scan QR and Connect, which tests the link before keeping
+ * it, then "Other wallet" for any other NWC wallet. With a link: where it talks, the balance, and one tap to
  * send, receive and the history ([WalletNwcScreen]). Apple twin:
  * `WalletNWCCard.swift`.
  */
@@ -38,8 +39,24 @@ import com.nostrvault.ui.theme.*
 internal fun WalletNwcCard(viewModel: WalletViewModel, onOpenNwc: () -> Unit) {
     val state by viewModel.walletState.collectAsState()
     WalletCard(Modifier.tutorialAnchor(TutorialContent.WALLET_EMPTY)) {
-        WalletSectionLabel("Your own wallet (NWC)", SettingsHelp.WALLET_NWC)
-        if (state.hasNWC) LinkedWallet(viewModel, onOpenNwc) else ConnectWallet(viewModel)
+        if (state.hasNWC) {
+            WalletSectionLabel("Your own wallet (NWC)", SettingsHelp.WALLET_NWC)
+            LinkedWallet(viewModel, onOpenNwc)
+        } else {
+            // NWC is the only way to add a wallet: Minibits first, then any other.
+            WalletSectionLabel("Add a wallet", SettingsHelp.WALLET_NWC)
+            WalletMinibitsSection()
+            Spacer(Modifier.height(16.dp))
+            Text("Connect Minibits", color = PrimaryText, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(4.dp))
+            MinibitsConnectSteps()
+            Spacer(Modifier.height(12.dp))
+            ConnectWallet(viewModel)
+            Spacer(Modifier.height(16.dp))
+            HorizontalDivider(color = SecondaryText.copy(alpha = 0.15f))
+            Spacer(Modifier.height(16.dp))
+            OtherWalletSection()
+        }
     }
 }
 
@@ -97,12 +114,6 @@ private fun ConnectWallet(viewModel: WalletViewModel) {
         TutorialCenter.startIfEligible(TutorialID.WALLET_CONNECT, viewModel.activeHexPubkey)
     }
 
-    Text(
-        "Link a wallet you already use to send and receive zaps. In your wallet app, look for Nostr Wallet Connect (NWC) and copy the connection link.",
-        color = SecondaryText,
-        fontSize = 13.sp,
-    )
-    Spacer(Modifier.height(12.dp))
     OutlinedTextField(
         value = link,
         onValueChange = { link = it; viewModel.clearConnectError() },

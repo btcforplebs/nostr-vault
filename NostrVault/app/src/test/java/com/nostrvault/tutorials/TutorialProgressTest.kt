@@ -122,7 +122,6 @@ class TutorialProgressTest {
         assertEquals("tutorial.feeds", TutorialProgress.key(TutorialID.FEEDS, alice))
         assertEquals("tutorial.wallet-connect", TutorialProgress.key(TutorialID.WALLET_CONNECT, alice))
         assertEquals("tutorial.pocket-relay", TutorialProgress.key(TutorialID.POCKET_RELAY, alice))
-        assertEquals("tutorial.built-in-wallet", TutorialProgress.key(TutorialID.BUILT_IN_WALLET, alice))
     }
 
     @Test fun feedsCardsPointAtTheTwoCorners() {
@@ -173,8 +172,7 @@ class TutorialProgressTest {
         assertEquals(TutorialID.VAULT, TutorialID.WOT.next)
         assertEquals(TutorialID.POCKET_RELAY, TutorialID.VAULT.next)
         assertEquals(TutorialID.WALLET_CONNECT, TutorialID.POCKET_RELAY.next)
-        assertEquals(TutorialID.BUILT_IN_WALLET, TutorialID.WALLET_CONNECT.next)
-        assertNull(TutorialID.BUILT_IN_WALLET.next)
+        assertNull(TutorialID.WALLET_CONNECT.next)
         assertNull(TutorialID.IMPORT_TOUR.next)
     }
 

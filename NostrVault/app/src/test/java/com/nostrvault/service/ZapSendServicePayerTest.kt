@@ -3,8 +3,6 @@ package com.nostrvault.service
 import com.nostrvault.data.local.ConfigStore
 import com.nostrvault.data.model.FeedProfile
 import com.nostrvault.relay.HavenConfig
-import com.nostrvault.service.cashu.ZapPayer
-import com.nostrvault.service.cashu.ZapWallet
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -18,15 +16,14 @@ import io.mockk.unmockkStatic
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.After
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
 /**
- * D-W2: a zap pays from WalletStatus's payer, not "is an NWC link saved".
- * A Cashu-only account zaps from Cashu; no wallet refuses before any network call.
+ * D-W2: a zap asks WalletStatus whether a wallet is linked, not "is an NWC
+ * link saved", and pays through NWC; no wallet refuses before any network call.
  */
 class ZapSendServicePayerTest {
     private val author = "a".repeat(64)
@@ -35,9 +32,8 @@ class ZapSendServicePayerTest {
     private val nwc = mockk<NWCService>(relaxed = true)
     private val config = mockk<ConfigStore>()
     private val feed = mockk<FeedService>(relaxed = true)
-    private val payer = mockk<ZapPayer>()
     private val wallet = mockk<WalletStatus>()
-    private val service = ZapSendService(nostr, nwc, config, feed, mockk(relaxed = true), payer, wallet)
+    private val service = ZapSendService(nostr, nwc, config, feed, mockk(relaxed = true), wallet)
 
     @Before fun setUp() {
         every { nostr.activeHexPubkey } returns me
@@ -48,7 +44,7 @@ class ZapSendServicePayerTest {
             metadata = "[]", tag = "payRequest",
         )
         coEvery { LNURLService.fetchInvoice(any(), any(), any(), any()) } returns "lnbc210n1pjunk"
-        coEvery { payer.pay(any(), any(), any(), any()) } returns "preimage"
+        coEvery { nwc.payInvoice(any()) } returns "preimage"
         mockkStatic(FEED_ACTIONS)
         every { feed.zapNote(any(), any()) } just runs
     }
@@ -63,31 +59,25 @@ class ZapSendServicePayerTest {
         every { wallet.current() } returns state
     }
 
-    @Test fun cashuOnlyZapsFromCashuWithNoNwcLink() = runBlocking {
-        given(null, WalletState(hasCashu = true, payer = ZapWallet.CASHU, zapButtonsOn = true, canSign = true))
+    @Test fun aLinkedNwcWalletPays() = runBlocking {
+        given("nostr+walletconnect://x", WalletState(hasNWC = true, zapButtonsOn = true, canSign = true))
         assertTrue(service.zapNote("e".repeat(64), author, 21).isSuccess)
-        coVerify(exactly = 1) { payer.pay("lnbc210n1pjunk", me, ZapWallet.CASHU, any()) }
-    }
-
-    @Test fun nwcPayerIsPinnedEvenIfTheStoredChoiceSaysOtherwise() = runBlocking {
-        given("nostr+walletconnect://x", WalletState(hasNWC = true, payer = ZapWallet.NWC, zapButtonsOn = true, canSign = true))
-        assertTrue(service.zapNote("e".repeat(64), author, 21).isSuccess)
-        coVerify(exactly = 1) { payer.pay("lnbc210n1pjunk", me, ZapWallet.NWC, any()) }
+        coVerify(exactly = 1) { nwc.payInvoice("lnbc210n1pjunk") }
     }
 
     @Test fun noWalletIsRefusedBeforeAnyNetworkCall() = runBlocking {
-        // A stale NWC link in config doesn't count: WalletStatus says there is no payer.
+        // A stale NWC link in config doesn't count: WalletStatus says there is no wallet.
         given("nostr+walletconnect://x", WalletState())
         assertTrue(service.zapNote("e".repeat(64), author, 21).exceptionOrNull() is ZapSendService.ZapError.NoWallet)
         coVerify(exactly = 0) { LNURLService.resolveAddress(any()) }
-        coVerify(exactly = 0) { payer.pay(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { nwc.payInvoice(any()) }
     }
 
-    @Test fun zapPayerForFallsBackToTheNwcLinkOnlyWithoutStatus() {
-        assertEquals(ZapWallet.NWC, zapPayerFor(null, "nostr+walletconnect://x"))
-        assertNull(zapPayerFor(null, " "))
-        assertNull(zapPayerFor(WalletState(hasNWC = false), "nostr+walletconnect://x"))
-        assertEquals(ZapWallet.CASHU, zapPayerFor(WalletState(hasCashu = true, payer = ZapWallet.CASHU), null))
+    @Test fun hasZapWalletFallsBackToTheNwcLinkOnlyWithoutStatus() {
+        assertTrue(hasZapWallet(null, "nostr+walletconnect://x"))
+        assertFalse(hasZapWallet(null, " "))
+        assertFalse(hasZapWallet(WalletState(hasNWC = false), "nostr+walletconnect://x"))
+        assertTrue(hasZapWallet(WalletState(hasNWC = true), null))
     }
 
     private companion object {
