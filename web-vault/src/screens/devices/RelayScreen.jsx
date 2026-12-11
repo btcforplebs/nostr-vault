@@ -3,13 +3,13 @@
 // Dashboard (VaultDashboard.jsx). The panel finds its elements by id, so this screen stays mounted.
 import { useEffect, useState } from "preact/hooks"
 import { npubEncode } from "nostr-tools/nip19"
-import { signedInWith } from "../session.js"
+import { signedInWith } from "../../session.js"
 import { bytesToHex } from "nostr-tools/utils"
-import { mountFipsPanel } from "../../../web-relay/src/fips/panel.js"
-import { loadRelayIdentity } from "../../../web-relay/src/fips/node.js"
-import { fipsStorage } from "../haven/vault.js"
-import { resetBrowser } from "./SettingsScreen.jsx"
-import { ownerBoxStorage } from "../net/pair-devices.js"
+import { mountFipsPanel } from "../../../../web-relay/src/fips/panel.js"
+import { loadRelayIdentity } from "../../../../web-relay/src/fips/node.js"
+import { fipsStorage } from "../../haven/vault.js"
+import { resetBrowser } from "../SettingsScreen.jsx"
+import { ownerBoxStorage } from "../../net/pair-devices.js"
 
 export function RelayScreen({ ctx, log }) {
   const { vault, session } = ctx

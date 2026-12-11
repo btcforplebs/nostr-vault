@@ -116,12 +116,12 @@ test("Database & Reset asks first, naming what goes; Cancel wipes nothing", () =
 // resetBrowser, Accounts with its own Sign out / Cancel row. None calls ctx.signOut straight from a click.
 test("every Sign out button asks before the wipe", () => {
   const src = f => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8")
-  for (const f of ["screens/RelayScreen.jsx", "desktop/Sidebar.jsx"]) {
+  for (const f of ["screens/devices/RelayScreen.jsx", "desktop/Sidebar.jsx"]) {
     assert.match(src(f), /onClick=\{\(\) => resetBrowser\(ctx\)\}>Sign out</, f)
   }
   const accounts = src("screens/AccountsScreen.jsx")
   assert.match(accounts, /onClick=\{\(\) => setConfirm\(true\)\}>Sign out</)
-  for (const f of ["screens/RelayScreen.jsx", "desktop/Sidebar.jsx", "screens/SettingsScreen.jsx", "screens/AccountsScreen.jsx"]) {
+  for (const f of ["screens/devices/RelayScreen.jsx", "desktop/Sidebar.jsx", "screens/SettingsScreen.jsx", "screens/AccountsScreen.jsx"]) {
     const direct = (src(f).match(/onClick=\{ctx\.signOut\}/g) ?? []).length
     assert.equal(direct, f.includes("Accounts") ? 1 : 0, `${f}: the only direct one is Accounts' confirm row`)
   }

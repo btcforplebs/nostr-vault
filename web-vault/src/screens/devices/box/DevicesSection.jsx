@@ -2,9 +2,9 @@
 // `state`: the devices call's { value } | { error }. `api`: a boxApi, for pairing and Remove; without one the list is
 // read-only. `onChanged`: reload the devices after a pairing or a Remove.
 import { useState } from "preact/hooks"
-import { Part, Row } from "./Parts.jsx"
+import { Part, Row } from "../../../box/sections/Parts.jsx"
 import { PairDeviceSection } from "./PairDeviceSection.jsx"
-import { ago, shortNpub } from "../format.js"
+import { ago, shortNpub } from "../../../box/format.js"
 
 const ROLE = { mac: "Desktop vault · full history", phone: "Phone", homeVault: "Mobile vault · new posts", browser: "Browser vault" }
 

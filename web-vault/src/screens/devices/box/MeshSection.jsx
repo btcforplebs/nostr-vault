@@ -1,6 +1,6 @@
 // Box screen, Mesh: whether the box's mesh is up, its peers and mesh address. `state`: the status call's { value } | { error }.
-import { Part, Row } from "./Parts.jsx"
-import { shortNpub } from "../format.js"
+import { Part, Row } from "../../../box/sections/Parts.jsx"
+import { shortNpub } from "../../../box/format.js"
 
 export function MeshSection({ state }) {
   const status = state?.value

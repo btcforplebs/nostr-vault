@@ -5,10 +5,10 @@
 // Sync now for all: the box shows the owner's devices only to the first account (Tron #2385 L2).
 import { useEffect, useMemo, useState } from "preact/hooks"
 import { decode } from "nostr-tools/nip19"
-import { syncApi, syncErrorWords } from "../api-sync.js"
-import { boxAccount } from "../box-vault.js"
-import { lookInFront } from "../../components/auto-look.js"
-import { ago, shortNpub } from "../format.js"
+import { syncApi, syncErrorWords } from "../../../box/api-sync.js"
+import { boxAccount } from "../../../box/box-vault.js"
+import { lookInFront } from "../../../components/auto-look.js"
+import { ago, shortNpub } from "../../../box/format.js"
 
 const hexOf = npub => { try { const d = decode(npub); return d.type === "npub" ? d.data : "" } catch { return "" } }
 

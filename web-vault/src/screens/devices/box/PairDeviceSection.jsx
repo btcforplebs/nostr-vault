@@ -4,8 +4,8 @@
 // (api-devices.js pairStart, pairStatus, pairConfirm, pairCancel). `onPaired`: called once a device is linked, so the
 // device list reloads. The screen's words are pair-device.js; the code is drawn by components/QrCode.jsx.
 import { useEffect, useState } from "preact/hooks"
-import { QrCode } from "../../components/QrCode.jsx"
-import { pairView } from "../pair-device.js"
+import { QrCode } from "../../../components/QrCode.jsx"
+import { pairView } from "../../../box/pair-device.js"
 
 const POLL_MS = 2000
 
