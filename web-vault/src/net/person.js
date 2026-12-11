@@ -9,6 +9,21 @@ import { newestList } from "./follows.js"
 import { nprofileEncode } from "nostr-tools/nip19"
 import { peopleStore } from "./people-store.js"
 import { clip, fillGap, liveRelays, pageRelays } from "./person-pages.js"
+import { relayDirectory, directoryReadRelays, INDEXERS } from "./relay-directory.js"
+import { publicFallbackOn } from "./public-fallback.js"
+
+// Profile reads go where the Router sends them (relay loading plan, lane W-L): your read relays plus their own write
+// relays, never DEFAULT_RELAYS on top. The defaults stand in only while this page doesn't know your read relays yet
+// (the directory learns them from the Following plan at boot), and for a person with no list when the user turned
+// on "Also look on public relays".
+const ownRead = () => { const r = directoryReadRelays(); return r.length ? r : DEFAULT_RELAYS }
+/** Their read and write relays from their 10002 (pool.js relayLists); with no usable list, your read relays. */
+function personRelays(list) {
+  const r = relayLists(list)
+  if (r.listed.length) return r
+  const fill = uniq([...ownRead(), ...(publicFallbackOn() ? DEFAULT_RELAYS : [])])
+  return { read: list && r.read !== DEFAULT_RELAYS ? r.read : fill, write: fill, listed: r.listed }
+}
 
 export const PERSON_PAGE = 50
 /** The kinds the note tabs are filled from: notes and reposts (ProfileFeedLoader asks for 1, 6, 30023 and polls;
@@ -85,11 +100,18 @@ export function askUntil(relays, filter, { maxWait, grace = LIST_GRACE_MS, enoug
  *  answer arrives through `fresh` too.
  *  -> { relays: {read, write}, contacts, found, fresh? } (found: a 10002 came back; fresh: a promise of newer lists) */
 export async function fetchPersonLists(pubkey, hintRelays, { query, kept = true } = {}) {
-  const relays = uniq([...hintRelays, ...DEFAULT_RELAYS, ...PROFILE_RELAYS])
+  // One ask for both lists (kind 3 is no relay list, so the directory doesn't fetch it): the hints and the index
+  // relays, not DEFAULT_RELAYS. Their 10002 is filed in the relay directory for every other screen.
+  const relays = uniq([...hintRelays, ...PROFILE_RELAYS, ...INDEXERS])
   const filter = { kinds: [3, 10002], authors: [pubkey] }
   const theirs = evs => evs.filter(e => e.pubkey === pubkey)
   const has10002 = evs => evs.some(e => e.pubkey === pubkey && e.kind === 10002)
-  const build = mine => { const list = newest(mine.filter(e => e.kind === 10002)); return { relays: relayLists(list), contacts: newestList(mine, pubkey), found: !!list } }
+  const build = mine => {
+    const lists = mine.filter(e => e.kind === 10002)
+    relayDirectory.file(lists)
+    const list = newest(lists)
+    return { relays: personRelays(list), contacts: newestList(mine, pubkey), found: !!list }
+  }
   let restOf, early = false
   const late = new Promise(r => { restOf = r }) // every answer, once an ask that answered early has really ended
   const ask = (maxWait) => query
@@ -148,14 +170,14 @@ export async function readPersonNotes(vault, pubkey, { limit = PERSON_PAGE, unti
 }
 
 /** One page of their notes and reposts (at or before `until`, if set) from their write relays and, unless `defaults`
- *  is false, the default relays, kept in memory. With `cursors` (net/person-pages.js) each relay is asked on its own,
+ *  is false, your read relays, kept in memory. With `cursors` (net/person-pages.js) each relay is asked on its own,
  *  at or before its own point (`until` is not used; `since`: no further back), and its point moved on.
  *  -> how many the network had */
 export async function syncPersonNotes(vault, pubkey, writeRelays, { until, since, cursors, limit = PERSON_PAGE, defaults = true, maxWait = 8000, onNotes, query = streamQuery } = {}) {
   const mine = e => e?.pubkey === pubkey && NOTE_KINDS.includes(e.kind)
   // Each note is kept as it lands, and `onNotes()` told, so the list can draw before the slowest relay has answered.
   const onevent = onNotes && (ev => { if (mine(ev)) { remember(pubkey, [ev]); onNotes() } })
-  const relays = uniq([...writeRelays, ...(defaults ? DEFAULT_RELAYS : [])])
+  const relays = uniq([...writeRelays, ...(defaults ? ownRead() : [])])
   const filter = { kinds: NOTE_KINDS, authors: [pubkey], limit }
   // Only their own notes move a relay's point: a relay that answers with someone else's says nothing about theirs.
   const evs = cursors
@@ -184,8 +206,8 @@ export function throttled(fn, ms) {
   }
 }
 
-/** A profile's opening notes: Haven's first, then the default relays at once (shown as they come), then their own
- *  write relays once their relay list has answered. The load counts as done only when all of those have replied, and
+/** A profile's opening notes: Haven's first, then your read relays and the write relays the relay directory already
+ *  holds for them at once (shown as they come), then the rest of their write relays once their relay list has answered. The load counts as done only when all of those have replied, and
  *  if it still found nothing it asks everything once more with a longer wait (one 8 s try lost a stranger's notes to
  *  a busy relay). Their list may name no write relays (no 10002): then the defaults (primal, snort and the rest) are
  *  their whole set. nos.lol is not added: the pool refuses it (DEAD_RELAY_HOSTS). Notes are shown as each relay's
@@ -195,9 +217,12 @@ export function throttled(fn, ms) {
 export const PERSON_DRAW_MS = 150
 export async function openPersonNotes(vault, pubkey, listsP, { show = () => {}, limit = PERSON_PAGE, cursors, sync = syncPersonNotes, read = readPersonNotes, drawMs = PERSON_DRAW_MS } = {}) {
   const onNotes = throttled(async () => show(await read(vault, pubkey, { limit })), drawMs)
-  const early = sync(vault, pubkey, [], { onNotes, cursors }).catch(() => 0).then(async () => show(await read(vault, pubkey, { limit })))
+  const held = relayDirectory.peek(pubkey)
+  const heldWrite = held?.status === "list" ? held.write ?? [] : []
+  const early = sync(vault, pubkey, heldWrite, { onNotes, cursors }).catch(() => 0).then(async () => show(await read(vault, pubkey, { limit })))
   const l = await listsP
-  const theirs = l.relays.write.filter(u => !DEFAULT_RELAYS.includes(u))
+  const asked = new Set([...ownRead(), ...heldWrite].map(u => String(u).replace(/\/+$/, "").toLowerCase()))
+  const theirs = l.relays.write.filter(u => !asked.has(String(u).replace(/\/+$/, "").toLowerCase()))
   await Promise.all([early, theirs.length && sync(vault, pubkey, theirs, { defaults: false, onNotes, cursors }).catch(() => 0)])
   let got = await read(vault, pubkey, { limit })
   if (!got.length) {
@@ -222,10 +247,10 @@ export async function olderPersonNotes(vault, pubkey, cursors, until, { online =
 }
 
 const articles = new Map() // pubkey -> [kind 30023], for the same profiles as `fetched`
-/** Their articles (kind 30023) from their write relays, kept in memory like their notes. -> [event] */
+/** Their articles (kind 30023) from their write relays and your read relays, kept in memory like their notes. -> [event] */
 export async function fetchPersonArticles(pubkey, writeRelays, { limit = 50, query = (r, f, o) => pool.querySync(r, f, o) } = {}) {
   if (articles.has(pubkey)) return articles.get(pubkey)
-  const evs = await query(uniq([...writeRelays, ...DEFAULT_RELAYS]), { kinds: [30023], authors: [pubkey], limit }, { maxWait: 8000 })
+  const evs = await query(uniq([...writeRelays, ...ownRead()]), { kinds: [30023], authors: [pubkey], limit }, { maxWait: 8000 })
   const theirs = evs.filter(e => e.pubkey === pubkey && e.kind === 30023)
   articles.set(pubkey, theirs)
   while (articles.size > KEEP_PROFILES) articles.delete(articles.keys().next().value)
@@ -253,7 +278,7 @@ export async function fetchTagged(pubkey, relays, { until, newerOnly = false, li
   // `newerOnly` (the opening list, asked again): with an opening ask already made for them, only what came after it.
   const opening = !until, startedAt = Math.floor(Date.now() / 1000)
   const askedAt = newerOnly && opening && tagged.has(pubkey) ? taggedAskedAt.get(pubkey) : undefined
-  const urls = uniq([...relays, ...DEFAULT_RELAYS])
+  const urls = uniq([...relays, ...ownRead()])
   const evs = await query(urls, { kinds: [1], "#p": [pubkey], limit, ...(until ? { until } : {}), ...(askedAt ? { since: askedAt - SINCE_SLACK_S } : {}) }, { maxWait: 8000 })
   if (opening && connected(urls)) taggedAskedAt.set(pubkey, startedAt)
   const page = evs.filter(e => e.kind === 1 && e.pubkey !== pubkey && e.tags.some(t => t[0] === "p" && t[1] === pubkey))

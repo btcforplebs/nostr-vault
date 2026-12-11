@@ -16,6 +16,10 @@ import { pool, uniq } from "./pool.js"
 export const DIRECTORY_FRESH_MS = 24 * 3600_000
 export const DIRECTORY_NONE_FRESH_MS = 3600_000
 export const DIRECTORY_KEEP_AFTER_USE_MS = 24 * 3600_000
+/** An ask that came back with nothing at all (no list for anyone in it): a failed or stalled ask answers the same,
+ *  so it isn't "no list" (Tron, #2773), but it isn't asked again for this long either, so a person tagged in every
+ *  post isn't looked up on every send (inbox-targets.js INBOX_MISS_KEEP_MS before the directory). */
+export const DIRECTORY_MISS_FRESH_MS = 10 * 60_000
 export const DIRECTORY_BATCH_WINDOW_MS = 100
 export const DIRECTORY_MAX_AUTHORS = 500
 export const DIRECTORY_KINDS = [10002, 10050]
@@ -79,11 +83,15 @@ export function parseLists(events) {
   return out
 }
 
-/** How an entry stands at `now` (vectors "directory.freshness"). -> "missing" | "evict" | "fresh" | "stale" */
-export function freshness(entry, now) {
+const FRESH_FOR = { list: DIRECTORY_FRESH_MS, none: DIRECTORY_NONE_FRESH_MS, miss: DIRECTORY_MISS_FRESH_MS }
+/** How an entry stands at `now` (vectors "directory.freshness"; "miss" is the web's own). `retryMisses`: a miss
+ *  counts as missing (the Following plan asks those again on every load, #2773).
+ *  -> "missing" | "evict" | "fresh" | "stale" */
+export function freshness(entry, now, { retryMisses = false } = {}) {
   if (!entry) return "missing"
   if (now - entry.last_used > DIRECTORY_KEEP_AFTER_USE_MS) return "evict"
-  return now - entry.fetched_at < (entry.status === "none" ? DIRECTORY_NONE_FRESH_MS : DIRECTORY_FRESH_MS) ? "fresh" : "stale"
+  if (entry.status === "miss" && retryMisses) return "missing"
+  return now - entry.fetched_at < (FRESH_FOR[entry.status] ?? DIRECTORY_FRESH_MS) ? "fresh" : entry.status === "miss" ? "missing" : "stale"
 }
 
 const STORE_KEY = "nv-relay-directory"
@@ -94,7 +102,7 @@ const SAVE_MS = 1000
  * `ownRead()`: your read relays, asked with the indexers.
  */
 export class RelayDirectory {
-  #entries = new Map() // pubkey -> { status: "list"|"none", write, read, dm, at10002, at10050, fetched_at, last_used }
+  #entries = new Map() // pubkey -> { status: "list"|"none"|"miss", write, read, dm, at10002, at10050, fetched_at, last_used }
   #waiting = null // { at, pubkeys: Set, resolve[] } gathered for the next REQ
   #inFlight = new Map() // pubkey -> Promise
   #saveTimer = null
@@ -112,16 +120,16 @@ export class RelayDirectory {
   }
 
   /** Lists for `pubkeys`: fresh and stale ones at once (stale ones asked again behind), missing ones asked in the
-   *  next batch. -> Promise<Map pubkey -> entry> (only pubkeys with an entry; "none" entries included) */
-  async get(pubkeys) {
+   *  next batch. -> Promise<Map pubkey -> entry> (only pubkeys with an entry; "none" and "miss" entries included) */
+  async get(pubkeys, { retryMisses = false } = {}) {
     const want = uniq(pubkeys ?? []).filter(pk => typeof pk === "string" && pk)
     const now = this.now(), missing = []
     for (const pk of want) {
       const e = this.#entries.get(pk)
-      const s = freshness(e, now)
+      const s = freshness(e, now, { retryMisses })
       if (s === "evict") this.#entries.delete(pk)
       if (s === "missing" || s === "evict") missing.push(pk)
-      else if (s === "stale") this.#ask([pk]).catch(() => {})
+      else if (s === "stale" && !(now - (e.miss_at ?? -Infinity) < DIRECTORY_MISS_FRESH_MS)) this.#ask([pk]).catch(() => {})
       if (e && s !== "evict") e.last_used = now
     }
     if (missing.length) await this.#ask(missing).catch(() => {})
@@ -170,18 +178,20 @@ export class RelayDirectory {
     for (let i = 0; i < sorted.length; i += DIRECTORY_MAX_AUTHORS) {
       const authors = sorted.slice(i, i + DIRECTORY_MAX_AUTHORS)
       this.asks++
-      jobs.push(Promise.resolve(this.query(relays, { kinds: DIRECTORY_KINDS, authors }, { maxWait: this.wait })).catch(() => []).then(evs => {
+      // A thrown ask leaves no entry at all; an empty answer leaves a "miss". Every relay gets its full connect: a list
+      // on a relay that opened late was taken for "no list" (Tron, PR #1995 review).
+      jobs.push(Promise.resolve(this.query(relays, { kinds: DIRECTORY_KINDS, authors }, { maxWait: this.wait, quickConnect: false })).then(evs => {
         const at = this.now()
         const mine = (evs ?? []).filter(e => authors.includes(e?.pubkey))
         this.file(mine, { fetched: at })
-        // "No list" only when the ask brought something back: a failed or stalled ask answers [] too (Tron, #2773).
-        if (mine.length) for (const pk of authors) if (!mine.some(e => e.pubkey === pk)) {
+        // "No list" only when the ask brought something back: a failed or stalled ask answers [] too (Tron, #2773);
+        // those are a "miss", asked again sooner.
+        for (const pk of authors) if (!mine.some(e => e.pubkey === pk)) {
           const had = this.#entries.get(pk)
-          if (had?.status === "list") had.fetched_at = at
-          else this.#entries.set(pk, { status: "none", write: null, read: null, dm: null, at10002: 0, at10050: 0, fetched_at: at, last_used: had?.last_used ?? at })
+          if (had?.status === "list") { if (mine.length) had.fetched_at = at; else had.miss_at = at }
+          else this.#entries.set(pk, { status: mine.length ? "none" : "miss", write: null, read: null, dm: null, at10002: 0, at10050: 0, fetched_at: at, last_used: had?.last_used ?? at })
         }
-        for (const pk of authors) this.#inFlight.delete(pk)
-      }))
+      }, () => {}).finally(() => { for (const pk of authors) this.#inFlight.delete(pk) }))
     }
     await Promise.all(jobs)
     this.#saveSoon()
@@ -208,6 +218,9 @@ export class RelayDirectory {
 
 // The page's own directory. Your read relays are set by whoever knows the account (setDirectoryReadRelays).
 let readRelays = []
-/** Your read relays, asked with the indexers for everyone's lists. */
-export const setDirectoryReadRelays = relays => { readRelays = uniq(relays ?? []) }
+/** Your read relays, asked with the indexers for everyone's lists. `ifNone`: only when none are set yet (a caller that
+ *  knows some relays but not that they are yours). */
+export const setDirectoryReadRelays = (relays, { ifNone = false } = {}) => { if (!ifNone || !readRelays.length) readRelays = uniq(relays ?? []) }
+/** Your read relays as the directory knows them (set by whoever knows the account). */
+export const directoryReadRelays = () => readRelays
 export const relayDirectory = new RelayDirectory({ ownRead: () => readRelays })
