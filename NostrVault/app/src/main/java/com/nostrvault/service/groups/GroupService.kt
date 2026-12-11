@@ -138,7 +138,8 @@ class GroupService internal constructor(
     private val _relayStates = MutableStateFlow<Map<String, WebSocketClient.ConnectionState>>(emptyMap())
     val relayStates: StateFlow<Map<String, WebSocketClient.ConnectionState>> = _relayStates.asStateFlow()
     /** The 10009 read finished (found or not) for this account. */
-    private val _arrivals = MutableSharedFlow<Pair<GroupRef, GroupMessage>>(extraBufferCapacity = 64)
+    // Room for a whole frame batch (GroupSocket.MAX_BATCH): the alerts collector runs only after the batch's hop.
+    private val _arrivals = MutableSharedFlow<Pair<GroupRef, GroupMessage>>(extraBufferCapacity = 512)
     /** Chat messages from others that came in live (past the history's EOSE), once each: what group alerts ring for. */
     val arrivals: SharedFlow<Pair<GroupRef, GroupMessage>> = _arrivals.asSharedFlow()
 
