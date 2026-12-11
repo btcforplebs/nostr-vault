@@ -11,7 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -28,7 +28,7 @@ import com.nostrvault.ui.theme.SecondaryText
 @Composable
 internal fun WalletMinibitsSection() {
     val colors = LocalNostrVaultColors.current
-    val uri = LocalUriHandler.current
+    val context = LocalContext.current
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text("Minibits", color = PrimaryText, fontSize = 18.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.width(8.dp))
@@ -54,12 +54,12 @@ internal fun WalletMinibitsSection() {
     Spacer(Modifier.height(6.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Button(
-            onClick = { uri.openUri(Minibits.GOOGLE_PLAY) },
+            onClick = { openStore(context, Minibits.PLAY_APP, Minibits.GOOGLE_PLAY) },
             colors = ButtonDefaults.buttonColors(containerColor = colors.primary, contentColor = OnAccent),
             modifier = Modifier.weight(1f),
         ) { Text("Google Play") }
         Button(
-            onClick = { uri.openUri(Minibits.ZAPSTORE) },
+            onClick = { openStore(context, null, Minibits.ZAPSTORE) },
             colors = ButtonDefaults.buttonColors(containerColor = colors.primary, contentColor = OnAccent),
             modifier = Modifier.weight(1f),
         ) { Text("Zapstore") }
@@ -96,6 +96,25 @@ internal fun OtherWalletSection() {
 
 /** Minibits, the wallet the Wallet screen recommends (links from minibits.cash). */
 internal object Minibits {
+    const val PLAY_APP = "market://details?id=com.minibits_wallet"
     const val GOOGLE_PLAY = "https://play.google.com/store/apps/details?id=com.minibits_wallet"
     const val ZAPSTORE = "https://zapstore.dev/apps/com.minibits_wallet"
+}
+
+/**
+ * Opens a store page outside the app, so the Play Store or Zapstore app takes
+ * it when installed (the in-app browser can't install anything): [app] first
+ * when given, then [web] in whatever handles it.
+ */
+private fun openStore(context: android.content.Context, app: String?, web: String) {
+    for (link in listOfNotNull(app, web)) {
+        val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(link))
+            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        try {
+            context.startActivity(intent)
+            return
+        } catch (_: android.content.ActivityNotFoundException) {
+            // No app for this link: try the next one.
+        }
+    }
 }
