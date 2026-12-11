@@ -29,7 +29,7 @@ import (
 const (
 	plannerMergeWindow      = 50 * time.Millisecond
 	plannerAuthorsPerFilter = 100
-	plannerReqTimeout       = 10 * time.Second
+	plannerReqTimeout       = 10 * time.Second // idle wait for one REQ
 )
 
 // relayAnswer is how one REQ to one relay ended.
@@ -167,12 +167,38 @@ func (p *relayPlanner) AskAll(ctx context.Context, asks []planAsk) []relayAnswer
 	return out
 }
 
+// AskAllNow is AskAll without the merge window: for a caller whose asks
+// are already all together (one relay's next page, plannedPaged), waiting
+// plannerMergeWindow per page only adds time. They are merged among
+// themselves by the same rule.
+func (p *relayPlanner) AskAllNow(ctx context.Context, asks []planAsk) []relayAnswer {
+	window := make([]*pendingAsk, len(asks))
+	for i, a := range asks {
+		window[i] = &pendingAsk{ask: a, done: make(chan relayAnswer, 1)}
+	}
+	p.dispatch(window)
+	out := make([]relayAnswer, len(asks))
+	for i, pa := range window {
+		select {
+		case out[i] = <-pa.done:
+		case <-ctx.Done():
+			out[i] = relayAnswer{Err: ctx.Err()}
+		}
+	}
+	return out
+}
+
 // flush closes the window and sends its REQs.
 func (p *relayPlanner) flush() {
 	p.mu.Lock()
 	window := p.open
 	p.open = nil
 	p.mu.Unlock()
+	p.dispatch(window)
+}
+
+// dispatch merges window's asks and sends their REQs.
+func (p *relayPlanner) dispatch(window []*pendingAsk) {
 	if len(window) == 0 {
 		return
 	}
@@ -194,9 +220,11 @@ func (p *relayPlanner) flush() {
 // send runs one REQ and hands each ask its share: the checked events (id and
 // signature, verifiedRelayEvent) that match its own filter, and its page.
 func (p *relayPlanner) send(req planReq, mine []*pendingAsk) {
-	ctx, cancel := context.WithTimeout(context.Background(), plannerReqTimeout)
+	// A REQ may run up to importPageMax while notes keep coming; the idle
+	// wait (plannerReqTimeout, subscribeOnce) ends a quiet one.
+	ctx, cancel := context.WithTimeout(context.Background(), importPageMax)
 	defer cancel()
-	ans := p.exec(ctx, req.Relay, req.Filters)
+	ans := p.execSplit(ctx, req.Relay, req.Filters)
 	evs := ans.Events[:0:0]
 	for _, ev := range ans.Events {
 		if verifiedRelayEvent(ev) {
@@ -272,6 +300,51 @@ func sharesAuthor(a, b []string) bool {
 	return false
 }
 
+// plannerFiltersPerReq: filters in one REQ. Many relays refuse a REQ with more (our own vault
+// relays take 8: meshMaxFilters, vaultReadMaxFilters), so a window's merged
+// filters for one relay past that go out as several REQs, side by side.
+const plannerFiltersPerReq = 8
+
+// execSplit runs filters on relay as one REQ, or as several side by side
+// when there are more than the relay takes, and joins the answers: EOSE
+// only when every REQ sent it.
+func (p *relayPlanner) execSplit(ctx context.Context, relay string, filters nostr.Filters) relayAnswer {
+	per := plannerFiltersPerReq // NIP-11 max_filters isn't parsed by our go-nostr fork
+	if len(filters) <= per {
+		return p.exec(ctx, relay, filters)
+	}
+	var (
+		mu  sync.Mutex
+		wg  sync.WaitGroup
+		out  = relayAnswer{EOSE: true}
+		seen = map[string]bool{}
+	)
+	for batch := range slices.Chunk(filters, per) {
+		wg.Add(1)
+		go func(batch nostr.Filters) {
+			defer wg.Done()
+			a := p.exec(ctx, relay, batch)
+			mu.Lock()
+			defer mu.Unlock()
+			for _, ev := range a.Events {
+				if ev != nil && !seen[ev.ID] {
+					seen[ev.ID] = true
+					out.Events = append(out.Events, ev)
+				}
+			}
+			out.EOSE = out.EOSE && a.EOSE
+			if a.Closed != "" {
+				out.Closed = a.Closed
+			}
+			if a.Err != nil {
+				out.Err = a.Err
+			}
+		}(batch)
+	}
+	wg.Wait()
+	return out
+}
+
 var errNoPool = errors.New("relay pool not running")
 
 // subscribeOnce sends one REQ to url through the engine pool and collects
@@ -291,15 +364,29 @@ func subscribeOnce(ctx context.Context, url string, filters nostr.Filters) relay
 		return relayAnswer{Err: err}
 	}
 	defer sub.Unsub()
+	// Quiet for plannerReqTimeout with no EOSE: the relay isn't answering
+	// (a big page that keeps coming may take longer).
+	idle := time.NewTimer(plannerReqTimeout)
+	defer idle.Stop()
 	var ans relayAnswer
 	for {
 		select {
+		case <-idle.C:
+			ans.Err = context.DeadlineExceeded
+			return ans
 		case ev, ok := <-sub.Events:
 			if !ok {
 				return ans
 			}
 			if ev != nil {
 				ans.Events = append(ans.Events, ev)
+				if !idle.Stop() {
+					select {
+					case <-idle.C:
+					default:
+					}
+				}
+				idle.Reset(plannerReqTimeout)
 			}
 		case <-sub.EndOfStoredEvents:
 			ans.EOSE = true
