@@ -24,13 +24,18 @@ object MessagesTabUnread {
     /** Direct has a dot while any inbox thread or room has an unread message (Requests don't count). */
     fun direct(inbox: List<DMConversation>): Boolean = inbox.any { it.unreadCount > 0 }
 
-    /** The newest message someone else sent, or null when there is none. */
+    /**
+     * The newest message someone else sent, or null when there is none.
+     * A group's messages are oldest first (GroupTimeline), so this reads from
+     * the end instead of scanning them all: it runs for every group on every
+     * groups state change.
+     */
     fun newestFromOthers(state: GroupService.GroupState?): Long? =
-        state?.messages?.filter { !it.isFromMe }?.maxOfOrNull { it.createdAt }
+        state?.messages?.lastOrNull { !it.isFromMe }?.createdAt
 
-    /** The newest message of any sender: what opening the group has read up to. */
+    /** The newest message of any sender: what opening the group has read up to. The last one (oldest first). */
     fun newest(state: GroupService.GroupState?): Long =
-        state?.messages?.maxOfOrNull { it.createdAt } ?: 0L
+        state?.messages?.lastOrNull()?.createdAt ?: 0L
 
     /**
      * Groups with a message from someone else newer than what was read here.

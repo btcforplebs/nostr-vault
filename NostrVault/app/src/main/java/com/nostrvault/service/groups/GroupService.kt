@@ -447,6 +447,8 @@ class GroupService internal constructor(
      * Main only, like the rest of the state.
      */
     private val batchTimelines = LinkedHashSet<GroupRef>()
+    /** Reactions the batch brought, per group, folded in one pass ([foldBatchReactions]) instead of one list copy each. */
+    private val batchReactions = LinkedHashMap<GroupRef, MutableList<MessageReaction>>()
     private var inBatch = false
 
     /**
@@ -460,7 +462,18 @@ class GroupService internal constructor(
     /** The group states as they stand, mid-batch included. */
     private fun stateOf(ref: GroupRef): GroupState? = (batchStates ?: _states.value)[ref]
 
+    /** The batch's reactions into its state map, before anything reads or removes reactions. */
+    private fun foldBatchReactions() {
+        if (batchReactions.isEmpty()) return
+        val pending = batchReactions.toList()
+        batchReactions.clear()
+        for ((ref, list) in pending) {
+            update(ref) { s -> MessageReactions.addAll(s.reactions, list).let { if (it === s.reactions) s else s.copy(reactions = it) } }
+        }
+    }
+
     private fun publishBatchStates() {
+        foldBatchReactions()
         val m = batchStates ?: return
         if (batchChanged) _states.value = LinkedHashMap(m)
         batchChanged = false
@@ -542,6 +555,7 @@ class GroupService internal constructor(
             GroupReacting.DELETE_KIND -> {
                 if (sub.role != SubRole.CONTENT || event.firstTagValue("h") != ref.groupId) return
                 val ids = event.tags.filter { it.size >= 2 && it[0] == "e" }.map { it[1].lowercase() }
+                foldBatchReactions() // a take-back applies after the reactions that came before it
                 update(ref) { s -> MessageReactions.remove(s.reactions, event.pubkey, ids).let { if (it === s.reactions) s else s.copy(reactions = it) } }
             }
             GroupAdminFrames.DELETE_EVENT -> {
@@ -558,7 +572,8 @@ class GroupService internal constructor(
             MessageReactions.KIND -> {
                 if (sub.role != SubRole.CONTENT || event.firstTagValue("h") != ref.groupId) return
                 val reaction = MessageReactions.from(event.kind, event.id, event.pubkey, event.content, event.tags, event.createdAt) ?: return
-                update(ref) { s -> MessageReactions.add(s.reactions, reaction).let { if (it === s.reactions) s else s.copy(reactions = it) } }
+                if (batchStates != null) batchReactions.getOrPut(ref) { mutableListOf() } += reaction
+                else update(ref) { s -> MessageReactions.add(s.reactions, reaction).let { if (it === s.reactions) s else s.copy(reactions = it) } }
             }
             GroupKinds.METADATA -> {
                 GroupInfo.from(event, ref)?.let { info -> update(ref) { it.copy(info = info) } }

@@ -80,6 +80,33 @@ class MessageReactionsTest {
         // Someone else's view: no "You" row moves up.
         assertEquals(listOf(bob, carol, alice), MessageReactions.reactorRows(chips, me = "d4".repeat(32))[0].second)
     }
+
+    @Test
+    fun `addAll keeps what add one at a time keeps, in the same order`() {
+        val rnd = java.util.Random(7)
+        val whos = listOf(alice, bob)
+        val texts = listOf("+", "🔥", "-")
+        val targets = listOf(msg, other)
+        repeat(200) { round ->
+            val start = (0 until rnd.nextInt(6)).fold(emptyList<MessageReaction>()) { acc, n ->
+                MessageReactions.add(acc, r("s$round-$n", whos[rnd.nextInt(2)], texts[rnd.nextInt(3)], rnd.nextInt(9).toLong(), targets[rnd.nextInt(2)]))
+            }
+            // Repeats on purpose: the same id twice, and an id already in the list.
+            val incoming = (0 until rnd.nextInt(12)).map { n ->
+                val id = if (rnd.nextInt(5) == 0 && start.isNotEmpty()) start[rnd.nextInt(start.size)].id else "i$round-${rnd.nextInt(8)}"
+                r(id, whos[rnd.nextInt(2)], texts[rnd.nextInt(3)], rnd.nextInt(9).toLong(), targets[rnd.nextInt(2)])
+            }
+            val oneByOne = incoming.fold(start) { acc, x -> MessageReactions.add(acc, x) }
+            assertEquals("round $round", oneByOne, MessageReactions.addAll(start, incoming))
+        }
+    }
+
+    @Test
+    fun `addAll with nothing new returns the list itself`() {
+        val list = listOf(r("r1", alice, "+", 5))
+        assertSame(list, MessageReactions.addAll(list, listOf(r("r1", alice, "+", 5), r("r2", alice, "+", 4))))
+        assertSame(list, MessageReactions.addAll(list, emptyList()))
+    }
 }
 
 class GroupReactionFilterTest {
@@ -112,4 +139,5 @@ class MessageReactionUndoTest {
             MessageReactions.emojiTag(ReactionChip(":soapbox:", "https://e.example/s.png", 1, false)))
         assertNull(MessageReactions.emojiTag(ReactionChip("🔥", null, 1, false)))
     }
+
 }
