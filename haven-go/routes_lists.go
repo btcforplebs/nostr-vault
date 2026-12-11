@@ -19,8 +19,12 @@ import (
 //   - a read for those kinds gets the stored lists, and a read from a client
 //     that passed the /feed read rules queues the missing and stale ones for
 //     the engine to fetch; they reach the open REQ live when they arrive;
-//   - a read that does not name those kinds never sees them, so the feed
-//     screens' kind-less reads get notes only, as before.
+//   - a stored read that does not name those kinds never sees them, so the
+//     feed screens' kind-less reads get notes only, as before. Live delivery
+//     is not filtered: an open REQ with no kinds (authors only) also gets
+//     10002/10050 as they arrive (khatru's listener checks filter.Matches
+//     only, third_party/khatru/listener.go). Clients reading /feed live should
+//     name their kinds (Tron, PR 3512).
 //
 // This also closes the web /feed 10002 gap (web-vault followOutboxes and
 // relayListsFor read 10002 from /feed first, which until now took no lists).

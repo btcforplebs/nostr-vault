@@ -50,6 +50,9 @@ const (
 	dirSweepEvery    = time.Hour
 	dirSaveEvery     = 5 * time.Minute
 	dirCaptureBuffer = 1024
+	// dirEmptyRetry: after a batch got no event at all, its pubkeys wait this
+	// long before they are asked again.
+	dirEmptyRetry = time.Minute
 )
 
 // directoryStateFile keeps fetched-at and last-used per pubkey, beside the
@@ -157,6 +160,7 @@ type dirRecord struct {
 	hasList    bool      // the last answer had a list (kept across restarts)
 	fetched    time.Time // the last network answer
 	used       time.Time
+	retryAt    time.Time // after an empty answer: not asked again before (memory only)
 }
 
 type dirBatch struct {
@@ -344,7 +348,7 @@ func (d *relayDirectory) ask(pks []string, wantWait bool) []*dirBatch {
 		has := r.relays != nil || r.dm != nil || (!r.loaded && r.hasList)
 		state := dirFreshness(now, known && !r.fetched.IsZero(), has, r.fetched, now)
 		r.used, d.dirty = now, true
-		if state == "fresh" || !fetch {
+		if state == "fresh" || !fetch || now.Before(r.retryAt) {
 			continue
 		}
 		b := d.inflight[pk]
@@ -425,11 +429,20 @@ func (d *relayDirectory) run(b *dirBatch, relays []string) {
 	// a pubkey with nothing then is not taken as "no list", only left for
 	// the next ask.
 	capped := len(evs) >= dirBatchMax
+	// No event at all: offline, every relay failed or timed out, or a CLOSED.
+	// That proves nothing about anyone's list, so nothing is recorded (Tron,
+	// PR 3512); the batch is only held back for dirEmptyRetry so a dead
+	// network isn't asked on every read.
+	empty := len(evs) == 0
 	for _, pk := range b.pks {
 		if d.inflight[pk] == b {
 			delete(d.inflight, pk)
 		}
 		if r := d.recs[pk]; r != nil {
+			if empty {
+				r.retryAt = now.Add(dirEmptyRetry)
+				continue
+			}
 			has := r.relays != nil || r.dm != nil
 			if !has && capped {
 				continue

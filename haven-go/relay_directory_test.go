@@ -709,3 +709,49 @@ func TestRelayDirectoryCappedAnswerIsNotNoList(t *testing.T) {
 		t.Fatal("a pubkey cut off by a capped answer was taken as no list")
 	}
 }
+
+// An empty answer (offline, every relay failed) is not "no list" (Tron,
+// PR 3512): once the network is back, the list is fetched.
+func TestRelayDirectoryEmptyAnswerIsNotNoList(t *testing.T) {
+	td := newTestDir(t, nil)
+	sk := nostr.GeneratePrivateKey()
+	ev := dirSignedList(t, sk, 10002, 100, nostr.Tags{{"r", "wss://a.example"}})
+	stale := dirSignedList(t, sk, 10050, 50, nostr.Tags{{"relay", "wss://dm.example"}})
+	td.store.save(context.Background(), stale)
+
+	// Offline: nothing comes back.
+	td.Get(context.Background(), []string{ev.PubKey, "other"})
+	if n := len(td.fetches()); n != 1 {
+		t.Fatalf("fetches %d", n)
+	}
+	// Within the retry hold: not asked again.
+	td.Get(context.Background(), []string{ev.PubKey})
+	if n := len(td.fetches()); n != 1 {
+		t.Fatalf("asked again inside the hold: %d fetches", n)
+	}
+	// Back online 30 min later: asked again and filed.
+	td.remote[ev.PubKey] = []*nostr.Event{ev}
+	td.advance(30 * time.Minute)
+	// The stored 10050 is served at once; the fetch runs behind.
+	td.Get(context.Background(), []string{ev.PubKey})
+	deadline := time.Now().Add(5 * time.Second)
+	var got map[string]RelayLists
+	for {
+		got = td.Known([]string{ev.PubKey})
+		if slices.Equal(got[ev.PubKey].Write, []string{"wss://a.example"}) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("list not filed after the network came back: %+v (%d fetches)", got[ev.PubKey], len(td.fetches()))
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if n := len(td.fetches()); n != 2 {
+		t.Fatalf("fetches %d, want 2", n)
+	}
+	// The stored 10050 was served all along and the empty answer did not
+	// make it fresh: it stays as stored.
+	if l := got[ev.PubKey]; !slices.Equal(l.DM, []string{"wss://dm.example"}) {
+		t.Fatalf("dm %v", l.DM)
+	}
+}
