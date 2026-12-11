@@ -1,5 +1,10 @@
 import Combine
 import Foundation
+#if canImport(UIKit)
+import UIKit
+#else
+import AppKit
+#endif
 
 /// FIPS Node bindings on this device (FipsNodeBindingLogic): signs and sends
 /// this device's own when FIPS Node is seen running, and fetches the paired
