@@ -39,3 +39,48 @@ enum MutedWordMatch {
             .joined(separator: " ")
     }
 }
+
+/// Remembers `MutedWordMatch.containsAny` answers for one word list, so a
+/// feed filtered again and again matches each note's text once. Every pass
+/// ran every word over every held note: about 110 ms a pass on 10,000 notes,
+/// 80% of the filter (RESEARCH/NV_RELAY_CARD_SLOWDOWN_2026_12_11.md).
+///
+/// Kept per note id, with the text the answer is for: a bare repost is asked
+/// about under one id with no text first and its original's text later.
+/// Keyed by the text itself it saved nothing, since hashing a note's text
+/// (a bridged string) cost as much as matching it. A different word list
+/// starts it over. Called from the main thread and from the thread regroup,
+/// hence the lock.
+final class MutedWordMemo: @unchecked Sendable {
+    static let shared = MutedWordMemo()
+    /// Past this many notes it starts over rather than grow without end.
+    static let maxEntries = 30_000
+
+    private let lock = NSLock()
+    private var words: [String] = []
+    private var answers: [String: (text: String, hit: Bool)] = [:]
+
+    /// `id` empty (nothing to keep it under) asks the matcher every time.
+    func containsAny(_ text: String, words: [String], id: String) -> Bool {
+        guard !text.isEmpty, !words.isEmpty else { return false }
+        guard !id.isEmpty else { return MutedWordMatch.containsAny(text, words: words) }
+        lock.lock()
+        if words != self.words {
+            self.words = words
+            answers.removeAll(keepingCapacity: true)
+        }
+        let known = answers[id]
+        lock.unlock()
+        if let known, known.text == text { return known.hit }
+
+        let hit = MutedWordMatch.containsAny(text, words: words)
+        lock.lock()
+        // Only if the list is still the one this answer is for.
+        if words == self.words {
+            if answers.count >= Self.maxEntries { answers.removeAll(keepingCapacity: true) }
+            answers[id] = (text, hit)
+        }
+        lock.unlock()
+        return hit
+    }
+}
