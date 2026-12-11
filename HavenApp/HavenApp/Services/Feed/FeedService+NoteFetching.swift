@@ -461,7 +461,10 @@ extension FeedService {
         noteFetchPasses[id] = nil
         fetchingNoteIds.remove(id)
         fetchingNoteTimestamps.removeValue(forKey: id)
-        parentNotesCache[id] = note
+        // Not straight into parentNotesCache: one write per note copied the
+        // whole cache and redrew the feed each time. findNote reads the batch,
+        // so the note counts as here from this line on.
+        parentNoteBatch.add(note, id: id)
         noteReferencedNoteArrived(id)
         // A reply or bare repost of a blocked author, or a bare repost of a
         // muted post, is only recognisable once the post it points at has
@@ -473,7 +476,17 @@ extension FeedService {
             // on 1,066 follows (RESEARCH/NV_RELAY_CARD_SLOWDOWN_2026_12_11.md).
             refilterAfterNextFlush()
         }
-        if parentNotesCache.count > parentNotesCacheTrimAt {
+        NostrService.shared.fetchMissingProfiles(for: [pubkey])
+    }
+
+    /// Puts every waiting parent into `parentNotesCache` with one write, so a
+    /// burst costs one copy of the cache and one redraw. Runs from the
+    /// referenced-note flush, just before the rows are told to repair.
+    /// Main-thread only.
+    func applyPendingParentNotes() {
+        guard !parentNoteBatch.isEmpty else { return }
+        var cache = parentNoteBatch.merged(into: parentNotesCache) { isDeleted($0) }
+        if cache.count > parentNotesCacheTrimAt {
             // Parent edges alone are not what the timeline asks for: a thread
             // card fetches the *root*, which for anything deeper than a direct
             // reply is no note's parent, and quotes and repost originals are
@@ -481,13 +494,13 @@ extension FeedService {
             // the cache filled, and the card that had just fetched its root
             // went back to "Loading the start of this thread...".
             let referencedIds = ReferencedNoteRepair.referencedIds(in: notes)
-            parentNotesCache = parentNotesCache.filter { referencedIds.contains($0.key) }
+            cache = cache.filter { referencedIds.contains($0.key) }
             // When most of the cache is still referenced, the trim frees almost
             // nothing, and a fixed 500 re-ran this whole-feed scan on every
             // later arrival: the main thread pegged and the phone ran hot.
             // Trim again only after another 250 arrive.
-            parentNotesCacheTrimAt = max(500, parentNotesCache.count + 250)
+            parentNotesCacheTrimAt = max(500, cache.count + 250)
         }
-        NostrService.shared.fetchMissingProfiles(for: [pubkey])
+        parentNotesCache = cache
     }
 }
