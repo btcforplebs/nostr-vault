@@ -31,13 +31,15 @@ struct EngineRelayLists: Equatable {
 /// What `relayListsFor`'s `done` hands back. true means "every list asked
 /// for is filed now, nothing else is still on its way", so a DM send may pick
 /// relays without waiting. Anything still coming by another road makes it
-/// false: a person another screen's lookup already has in flight.
+/// false: an own account's socket lookup (the directory doesn't take those),
+/// or a person another screen's lookup already has in flight.
 enum RelayListsSettled {
-    /// - missing: people whose lists were missing.
+    /// - ownPending: own accounts whose lists were missing and went to the socket lookup.
+    /// - missing: other people whose lists were missing.
     /// - asked: of those, the ones this call asked the engine for (the rest were in flight).
     /// - engineFiled: the engine answered and its lists were filed (ignored when `asked` is 0).
-    static func done(missing: Int, asked: Int, engineFiled: Bool) -> Bool {
-        if asked < missing { return false }
+    static func done(ownPending: Int, missing: Int, asked: Int, engineFiled: Bool) -> Bool {
+        if ownPending > 0 || asked < missing { return false }
         return asked == 0 || engineFiled
     }
 }

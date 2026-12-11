@@ -27,7 +27,7 @@ extension NostrService {
         // Already on its way (another screen asked) stays with that lookup.
         let asked = missing.filter { !relaysInFlight.contains($0) }
         let settled = { (filed: Bool) in
-            RelayListsSettled.done(missing: missing.count, asked: asked.count, engineFiled: filed)
+            RelayListsSettled.done(ownPending: 0, missing: missing.count, asked: asked.count, engineFiled: filed)
         }
         guard !asked.isEmpty else { done?(settled(false)); return }
         guard !EngineFallback.active else {
