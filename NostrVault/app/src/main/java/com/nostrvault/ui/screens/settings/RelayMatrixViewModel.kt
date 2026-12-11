@@ -76,8 +76,12 @@ class RelayMatrixViewModel @Inject constructor(
     /** The published lists are still being looked up; Save waits for them. */
     val checking = _checking.asStateFlow()
 
-    /** Edits made while [checking], replayed onto the looked-up lists. */
-    private var editsWhileChecking: MutableList<(RelayDraft.State) -> RelayDraft.State>? = mutableListOf()
+    /** Edits since the screen opened or last saved, replayed onto the looked-up lists (at open and at Check again). */
+    private val editLog = mutableListOf<(RelayDraft.State) -> RelayDraft.State>()
+
+    private val _saveReport = MutableStateFlow<List<String>>(emptyList())
+    /** The last Save, one line per list it touched: published, held here, or not saved and why (Tron #3508 1). */
+    val saveReport = _saveReport.asStateFlow()
 
     private val _notPublished = MutableStateFlow<List<Pair<String, String>>>(emptyList())
     /** Lists the last Save kept on this device, each with why it wasn't published ([com.nostrvault.service.RelayListPublish]). */
@@ -107,17 +111,32 @@ class RelayMatrixViewModel @Inject constructor(
         }
         _draft.value = opening
         probe(RelayMatrix.needingProbe(opening.layout.map { it.url }, _results.value.keys))
+        lookUp()
+    }
+
+    /** Looks the published lists up and lays the edits made so far over them. */
+    private fun lookUp() {
+        _checking.value = true
         viewModelScope.launch {
             val published = RelayListsUnknownNote.publishedOrCached({ nostrService.lookupOwnerRelayLists() }, nostrService::cachedOwnerRelayLists)
             val cfg = configStore.config.value
             val looked = RelayDraft.start(RelayMatrix.lists(cfg), published, pinned(cfg), RelayDraft.stamps(cfg))
-            val state = RelayDraft.replay(looked, editsWhileChecking.orEmpty())
-            editsWhileChecking = null
+            val state = RelayDraft.replay(looked, editLog.toList())
             _draft.value = state
             _checking.value = false
             probe(RelayMatrix.needingProbe(state.layout.map { it.url }, _results.value.keys))
             refreshSuggestions()
         }
+    }
+
+    /**
+     * The health line's Check again: time [urls] again, and look the lists up again when the last lookup didn't
+     * settle them. Edits made so far are kept.
+     */
+    fun checkAgain(urls: List<String>) {
+        urls.forEach(::recheck)
+        val state = _draft.value
+        if (!_checking.value && state != null && RelaysPageModel.unchecked(state)) lookUp()
     }
 
     /** The lists the screen shows: the draft once loaded, else the config. */
@@ -175,7 +194,7 @@ class RelayMatrixViewModel @Inject constructor(
         val state = _draft.value ?: return
         val next = change(state)
         if (next == state) return
-        editsWhileChecking?.add(change)
+        editLog.add(change)
         _draft.value = next
         // Only relays with no speed yet, so the timed rows keep their dots.
         probe(RelayMatrix.needingProbe(next.layout.map { it.url }, _results.value.keys))
@@ -194,6 +213,18 @@ class RelayMatrixViewModel @Inject constructor(
     fun setOwnJob(url: String, job: Job, on: Boolean) = edit { RelayDraft.setJob(it, url, job, on) }
     /** Simple screen: one relay's My posts + Mentions switch ([com.nostrvault.relay.RelaysSimple]). */
     fun setPublic(key: String, on: Boolean) = edit { com.nostrvault.relay.RelaysSimple.settingPublic(it, key, on) }
+    /** The health fix, after its confirm: the recommended relays added, then Save publishes (Logen Q1). */
+    fun fixAndPublish(next: RelayDraft.State) {
+        if (_draft.value == null) return
+        _draft.value = next // save() clears the edit log, so nothing replays this
+        save()
+    }
+
+    /** The relay page's Remove from all lists. */
+    fun removeFromAll(key: String) = edit { RelaysPageModel.removeFromAll(it, key) }
+    /** Undo on a struck-through row of one list. */
+    fun undo(key: String, list: RelaysPageModel.RelayList) = edit { RelaysPageModel.undo(it, key, list) }
+
     /** Simple screen: "Use recommended relays". */
     fun useRecommended() = edit(com.nostrvault.relay.RelaysSimple::usingRecommended)
 
@@ -230,10 +261,19 @@ class RelayMatrixViewModel @Inject constructor(
             }
         }
         _notPublished.value = emptyList()
+        editLog.clear()
+        _saveReport.value = buildList {
+            if (plan.relayListHeld) add("${RelaysPageModel.Words.RELAY_LIST}: ${RelaysPageModel.Words.HELD}")
+            if (plan.dmListHeld) add("${RelaysPageModel.Words.DM_INBOX}: ${RelaysPageModel.Words.HELD}")
+        }
+        val report = { name: String, why: String? ->
+            _saveReport.update { it + if (why == null) RelaysPageModel.Words.published(name) else RelaysPageModel.Words.notSaved(name, why) }
+        }
         val p = state.published
         // A publish that fails keeps the edit on this device: held again, so reopening doesn't undo it (D5).
         val notPublished = { name: String, hold: (HavenConfig, Long) -> HavenConfig ->
             { why: String? ->
+                report(name, why)
                 if (why != null) {
                     _notPublished.update { it + (name to why) }
                     configStore.update { hold(it, System.currentTimeMillis() / 1000) }
