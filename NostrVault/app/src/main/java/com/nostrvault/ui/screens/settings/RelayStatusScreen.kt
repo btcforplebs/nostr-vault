@@ -34,7 +34,8 @@ import java.util.Locale
 /**
  * One relay's page, opened by tapping a row on Settings → Relays (Relays page
  * plan D-O10, RESEARCH/NV_RELAYS_PAGE_PLAN_2026_11_29.md §3): Status, Sign-in,
- * Jobs and a Log of what this app run saw, then Never connect / Remove relay.
+ * Use it for and a Log of what this app run saw, then Remove from all lists and Block this relay (one-page plan §2,
+ * RESEARCH/NV_RELAY_SETTINGS_SIMPLE_2026_12_11.md).
  * Shares [viewModel] with [RelaysSimpleScreen], so job switches wait for its
  * Save. The log is memory only ([RelayStatusRecorder]) and never sent anywhere.
  * "Sign in now" shows on one of your own relays that asked to sign in when
@@ -104,7 +105,7 @@ fun RelayStatusScreen(
                     RelayProbeResult.Probing -> "Checking…"
                     null -> status?.speedMs?.let { "$it ms" } ?: "–"
                 }
-                ValueRow("Speed from this device", speed)
+                ValueRow(RelaysPageModel.Page.SPEED, speed)
             }
             item {
                 val since = status?.connectedSinceMs
@@ -129,13 +130,22 @@ fun RelayStatusScreen(
             }
             item { Footer("Some relays, often paid ones, ask you to prove who you are before they let you read or post.") }
 
-            if (row != null) {
-                item { PageHeader("Jobs") }
-                items(listOf(Job.WRITE, Job.READ, Job.DMS), key = { "job" + it.name }) { job ->
-                    JobRow(job, row.has(job), accent) { viewModel.set(key, job, it) }
-                }
-                item { Footer("Changes wait for Save on the Relays page.") }
+            // Use it for (plan §2): the three lists for a relay others can reach; Look-ups, Search and Import for one
+            // used only on this device.
+            val deviceOnly = row?.entry?.section == com.nostrvault.relay.RelayDraft.Section.DEFAULTS ||
+                (row == null && !com.nostrvault.relay.RelayDraft.listable(DMInbox.normalizedRelayURL(url)))
+            val switches = if (deviceOnly) {
+                listOf(Job.READ to RelaysPageModel.Advanced.LOOKUPS, Job.SEARCH to RelaysPageModel.Advanced.SEARCH, Job.IMPORT to RelaysPageModel.Advanced.IMPORT)
+            } else {
+                listOf(Job.WRITE to RelaysPageModel.Page.POSTS, Job.READ to RelaysPageModel.Page.READ, Job.DMS to RelaysPageModel.Page.MESSAGES)
             }
+            item { PageHeader(RelaysPageModel.Page.USE_FOR) }
+            items(switches, key = { "job" + it.first.name }) { (job, label) ->
+                JobRow(label, row?.has(job) == true, accent, enabled = state != null) { on ->
+                    if (row != null) viewModel.set(key, job, on) else if (on) viewModel.add(url, setOf(job))
+                }
+            }
+            item { Footer(if (deviceOnly) RelaysPageModel.Page.DEVICE_FOOTER + " " + RelaysPageModel.Page.USE_FOR_FOOTER else RelaysPageModel.Page.USE_FOR_FOOTER) }
 
             item { PageHeader("Log") }
             if (log.isEmpty()) {
@@ -162,19 +172,23 @@ fun RelayStatusScreen(
 
             if (row != null) {
                 item { Spacer(Modifier.height(12.dp)) }
+                if (listOf(Job.WRITE, Job.READ, Job.DMS).any(row::has) || deviceOnly) {
+                    item {
+                        TextButton(
+                            onClick = { if (deviceOnly) viewModel.remove(key) else viewModel.removeFromAll(key); onBack() },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { Text(RelaysPageModel.Page.REMOVE, color = ErrorRed, fontSize = 16.sp) }
+                    }
+                }
                 if (RelayMatrix.isPublicRelay(DMInbox.normalizedRelayURL(url))) {
                     item {
                         Column(Modifier.fillMaxWidth().clickable { viewModel.block(url); onBack() }.padding(horizontal = 16.dp, vertical = 10.dp)) {
-                            Text("Never connect", color = ErrorRed, fontSize = 15.sp)
-                            Text("Remove it and block it everywhere in the app", color = SecondaryText, fontSize = 12.sp)
+                            Text(RelaysPageModel.Page.BLOCK, color = ErrorRed, fontSize = 15.sp)
+                            Text(RelaysPageModel.Page.BLOCK_FOOTER, color = SecondaryText, fontSize = 12.sp)
                         }
                     }
                 }
-                item {
-                    TextButton(onClick = { viewModel.remove(key); onBack() }, modifier = Modifier.fillMaxWidth().padding(bottom = 32.dp)) {
-                        Text("Remove relay", color = ErrorRed, fontSize = 16.sp)
-                    }
-                }
+                item { Spacer(Modifier.height(32.dp)) }
             }
         }
     }
@@ -240,14 +254,11 @@ private fun Footer(text: String) {
 }
 
 @Composable
-private fun JobRow(job: Job, on: Boolean, accent: Color, onSet: (Boolean) -> Unit) {
+private fun JobRow(label: String, on: Boolean, accent: Color, enabled: Boolean, onSet: (Boolean) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
-        Column(Modifier.weight(1f)) {
-            Text(job.title, color = PrimaryText, fontSize = 15.sp)
-            Text(job.detail + (job.tag?.let { " $it." } ?: ""), color = SecondaryText, fontSize = 12.sp)
-        }
+        Text(label, color = PrimaryText, fontSize = 15.sp, modifier = Modifier.weight(1f))
         Switch(
-            checked = on, onCheckedChange = onSet,
+            checked = on, onCheckedChange = onSet, enabled = enabled,
             colors = SwitchDefaults.colors(checkedThumbColor = OnAccent, checkedTrackColor = accent),
         )
     }
