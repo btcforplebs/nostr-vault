@@ -219,9 +219,12 @@ extension FeedService {
         // /feed's page waits for the engine's page of the same window from
         // the follows' own relays, so it finds those notes stored there.
         if url == localFeedURL, engineOwnsFollowing {
+            // A tab or account switch during the wait starts a new feed (and
+            // maybe its own page): this stale page must not replace it.
+            let generation = feedSubGeneration
             Task { [weak self] in
                 await self?.loadOlderFollowingFromEngine(until: until)
-                guard let self, self.isLoadingFeed else { return }
+                guard let self, self.isLoadingFeed, self.feedSubGeneration == generation else { return }
                 self.openFeedPage(url: url, until: until, totalRelays: totalRelays)
             }
             return

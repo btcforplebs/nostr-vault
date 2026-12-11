@@ -33,14 +33,21 @@ extension NoteDetailView {
 
         // While the engine runs it looks the parents up itself (hint, then
         // their authors' write relays from its directory, then the
-        // indexers): no relay-list fetch and second try here (lane A-L).
+        // indexers): no relay-list fetch and second try here (lane A-L),
+        // unless it can't answer.
         if EngineLoads.running {
-            askEngineForParents(ancestorIds)
+            askEngineForParents(ancestorIds) {
+                self.askUnknownAuthorsLater(ancestorIds, asked: relayURLs, subId: subId)
+            }
             return
         }
+        askUnknownAuthorsLater(ancestorIds, asked: relayURLs, subId: subId)
+    }
 
-        // Authors whose relay list we don't have yet: fetch it, then ask
-        // their relays once more if the parents still haven't come.
+    /// Authors whose relay list we don't have yet: fetch it, then ask their
+    /// relays once more if the parents still haven't come.
+    private func askUnknownAuthorsLater(_ ancestorIds: [String], asked relayURLs: [URL], subId: String) {
+        let outbox = { (pk: String) in NostrService.shared.outboxRelays[pk] }
         let unknown = ParentLookupRelays.authors(tags: note.tags, replyToPubkey: note.replyToPubkey)
             .filter { NostrService.shared.outboxRelays[$0] == nil }
         guard !unknown.isEmpty else { return }
@@ -58,8 +65,9 @@ extension NoteDetailView {
     }
 
     /// The nearest parents and the root, asked of the engine; what comes
-    /// back is read like any relay's answer.
-    private func askEngineForParents(_ ancestorIds: [String]) {
+    /// back is read like any relay's answer. `failed` runs on main when the
+    /// engine can't answer, so the caller takes its old path.
+    private func askEngineForParents(_ ancestorIds: [String], failed: @escaping () -> Void) {
         let hints = ParentLookupRelays.hints(note.tags)
         // Nearest first: the last ancestor tag is the direct parent.
         var asks = ancestorIds.reversed().map { id in
@@ -71,7 +79,10 @@ extension NoteDetailView {
         }
         let wanted = Set(ancestorIds)
         Task {
-            guard let frames = await EngineThread.frames(asks, subId: "engine-parents") else { return }
+            guard let frames = await EngineThread.frames(asks, subId: "engine-parents") else {
+                await MainActor.run { failed() }
+                return
+            }
             for item in frames where wanted.contains(item.id) {
                 handleParentMessage(item.frame, client: nil)
             }

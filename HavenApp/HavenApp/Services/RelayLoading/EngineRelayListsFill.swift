@@ -10,20 +10,35 @@ import Foundation
 /// This device's own accounts keep the old lookup: adopting the owner's list
 /// needs the event's created_at, which the directory doesn't hand back.
 extension NostrService {
-    /// Asks the directory for `pubkeys`' lists and files them; `done` runs on
-    /// main once they are filed (true) or the old lookup took over (false).
+    /// Asks the directory for `pubkeys`' lists and files them. `done` runs on
+    /// main: true once every missing list is filed and nothing else is still
+    /// on its way (RelayListsSettled), false when the old lookup has any of
+    /// them (an own account, one already in flight, the engine down or
+    /// failing), so a caller that must have the list polls for it.
     func relayListsFor(_ pubkeys: [String], done: ((Bool) -> Void)? = nil) {
         let own = ConfigService.shared.allAccountHexes
-        let others = Array(Set(pubkeys.map { $0.lowercased() }.filter { $0.count == 64 && !own.contains($0) }))
-        for pk in pubkeys where own.contains(pk.lowercased()) { fetchRelayList(for: pk) }
+        let lowered = Set(pubkeys.map { $0.lowercased() }.filter { $0.count == 64 })
+        let others = Array(lowered.subtracting(own))
+        // Own accounts keep the socket lookup; one that lacked a list makes
+        // the answer false, or a DM to it would leave before its 10050.
+        var ownPending = 0
+        for pk in lowered where own.contains(pk) {
+            if OwnRelayListRefresh.needsFetch(hasInbox: relayLists[pk] != nil, hasDM: dmRelayLists[pk] != nil,
+                                              hasOutbox: outboxRelays[pk] != nil, ownAccount: true) {
+                ownPending += 1
+            }
+            fetchRelayList(for: pk)
+        }
         let missing = others.filter { pk in
             OwnRelayListRefresh.needsFetch(hasInbox: relayLists[pk] != nil, hasDM: dmRelayLists[pk] != nil,
                                            hasOutbox: outboxRelays[pk] != nil, ownAccount: false)
         }
+        // Already on its way (another screen asked) stays with that lookup.
         let asked = missing.filter { !relaysInFlight.contains($0) }
-        // Already on its way (another screen asked): false, so a caller that
-        // must have the list waits for it its old way.
-        guard !asked.isEmpty else { done?(missing.isEmpty); return }
+        let settled = { (filed: Bool) in
+            RelayListsSettled.done(ownPending: ownPending, missing: missing.count, asked: asked.count, engineFiled: filed)
+        }
+        guard !asked.isEmpty else { done?(settled(false)); return }
         guard EngineLoads.running else {
             asked.forEach { fetchRelayList(for: $0) }
             done?(false)
@@ -44,7 +59,7 @@ extension NostrService {
                 }
                 self.fileDirectoryLists(lists)
                 LoadTiming.note("relay lists \(asked.count) asked, \(lists.count) known, in \(Int(Date().timeIntervalSince(started) * 1000)) ms")
-                done?(true)
+                done?(settled(true))
             }
         }
     }
@@ -56,7 +71,10 @@ extension NostrService {
     func fileDirectoryLists(_ lists: [String: EngineRelayLists]) {
         let now = Date().timeIntervalSince1970
         var changed = false
-        for (pk, l) in lists {
+        // Never an own account: its caches have one writer, applyRelayList
+        // (ListSaveRulesTests), which needs the event's created_at.
+        let own = ConfigService.shared.allAccountHexes
+        for (pk, l) in lists where !own.contains(pk) {
             relayListCheckedAt[pk] = now
             if relayListCreatedAt[pk] == nil {
                 if let read = l.read, !read.isEmpty, relayLists[pk] != read { relayLists[pk] = read; changed = true }

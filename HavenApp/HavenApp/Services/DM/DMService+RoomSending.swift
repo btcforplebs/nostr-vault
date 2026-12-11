@@ -84,10 +84,13 @@ extension DMService {
         // ── Step 3: each member's relays; your copy once all took it ──
         Task { [weak self] in
             guard let self else { return }
-            // All at once: each can wait 4 s for a list not cached yet.
+            // One relay-list call for every member, then each member's pick,
+            // all inside one 4 s wait for lists not cached yet.
+            let deadline = Date().addingTimeInterval(DMRelayWait.cap)
+            let asked = await self.askRecipientRelayLists(recipients, deadline: deadline)
             let found = await withTaskGroup(of: (String, [String]).self) { group in
                 for recipient in recipients {
-                    group.addTask { (recipient, await self.fetchRecipientDMRelays(recipient)) }
+                    group.addTask { (recipient, await self.fetchRecipientDMRelays(recipient, asked: asked, deadline: deadline)) }
                 }
                 var out: [String: [String]] = [:]
                 for await (member, relays) in group { out[member] = relays }

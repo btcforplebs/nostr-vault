@@ -50,7 +50,11 @@ enum EngineLoads {
         if unique.isEmpty { return [:] }
         guard let data = try? JSONSerialization.data(withJSONObject: unique),
               let arg = String(data: data, encoding: .utf8) else { return nil }
-        return await call { withCStrings([arg]) { RelayListsForC($0[0]) } }.flatMap(EngineRelayLists.parse)
+        return await call { withCStrings([arg]) { RelayListsForC($0[0]) } }.flatMap { text in
+            let lists = EngineRelayLists.parse(text)
+            if lists == nil { LoadTiming.note("engine relay lists: error answer") }
+            return lists
+        }
     }
 
     /// Runs one blocking engine call on `queue` and hands back its JSON.
@@ -93,28 +97,5 @@ struct LoadResult {
             unreached: o["unreached"] as? [String] ?? [],
             events: o["events"] as? [[String: Any]] ?? []
         )
-    }
-}
-
-/// One person's lists from the engine's directory; nil = they published no
-/// event of that kind, empty = a published empty list.
-struct EngineRelayLists: Equatable {
-    let write: [String]?
-    let read: [String]?
-    let dm: [String]?
-
-    /// RelayListsForC's {pubkey: {write, read, dm}}; nil for an error answer.
-    static func parse(_ text: String) -> [String: EngineRelayLists]? {
-        guard let o = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any] else { return nil }
-        if let error = o["error"] as? String {
-            LoadTiming.note("engine relay lists: \(error)")
-            return nil
-        }
-        var out: [String: EngineRelayLists] = [:]
-        for (pk, v) in o {
-            guard let l = v as? [String: Any] else { continue }
-            out[pk] = EngineRelayLists(write: l["write"] as? [String], read: l["read"] as? [String], dm: l["dm"] as? [String])
-        }
-        return out
     }
 }
