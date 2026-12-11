@@ -24,7 +24,7 @@ test("the cards come Balance, Receive (headed by the lightning address), Send, H
 })
 
 test("with no wallet linked the screen says so first, and the link form opens from Connect a wallet", () => {
-  const s = src("screens/WalletScreen.jsx")
+  const s = src("screens/WalletConnect.jsx")
   assert.match(s, /if \(!open\) return \(/)
   assert.match(s, /<h3>No Wallet Connected<\/h3>/)
   assert.match(s, /Link a wallet you already use to send and receive zaps\./)

@@ -52,7 +52,7 @@ test("Connect tests the link first: a wallet that answers (even with an error) p
   await assert.rejects(testWalletUri(uri, async () => { throw new WalletTimeout("Your wallet didn't answer in time.") }),
     e => /^Couldn't reach that wallet: Your wallet didn't answer in time\./.test(e.message) && !e.message.includes(secret))
   await assert.rejects(testWalletUri("nostr+walletconnect://nope", async () => assert.fail("not asked")), /missing the wallet's key/)
-  const s = src("screens/WalletScreen.jsx")
+  const s = src("screens/WalletConnect.jsx")
   assert.match(s, /try \{ await testWalletUri\(uri\); await connectWallet\(uri\); setUri\(""\) \}/)
 })
 
