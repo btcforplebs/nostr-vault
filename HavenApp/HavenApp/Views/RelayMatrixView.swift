@@ -1,38 +1,34 @@
+import Network
 import SwiftUI
 
-/// Settings > Relays: every relay the owner uses on one screen (Logen
-/// 2026-10-31, option A). "Yours" (the owner's published relay list and DM
-/// inbox, plus relays added here) on top, "App defaults" (this device only)
-/// below. Each row has the five job dots and Remove. Every edit is a draft
-/// (`RelayDraft`): nothing is written or published until Save, and rows never
-/// move while you tap. The owner's own relay is pinned on top. The
-/// Recommended page has the fixes, relays the owner's follows write to and
-/// the fastest relays from this device. Twin of Android `RelayMatrixScreen.kt`.
+/// Settings › Relays: one plain page (RESEARCH/NV_RELAY_SETTINGS_SIMPLE_2026_12_11.md,
+/// Logen go 2026-12-11), drawn by `RelaysSimpleView`, with Advanced
+/// (`RelaysAdvancedView`), a relay's page (`RelayStatusPage`) and the Save
+/// confirm (`RelaySaveSheet`) over it. This view holds the one draft
+/// (`RelayDraft`): every edit waits for Save, which reads the published lists
+/// again and publishes through `RelayDraft.plan` (it keeps the entries the page
+/// can't show: ws:// and home-network relays, Desktop Vault entries and the
+/// Vault's `fipsmesh` tags). The health fix is the one edit that publishes
+/// after its own confirm (Logen Q1), through the same Save. Twin of web
+/// `RelaysPage.jsx` (#3508) and Android `RelayMatrixScreen.kt`.
 struct RelayMatrixView: View {
+    typealias L = RelaysPageLogic
+
     @EnvironmentObject var configService: ConfigService
     @StateObject private var probe = RelayProbe()
+    @StateObject private var network = RelaysNetworkWatch()
     /// Shown as a sheet (setup's Change link): Done closes it when nothing is unsaved.
     var inSheet = false
 
-    enum Page: String, CaseIterable, Identifiable {
-        case relays = "Your Relays", recommended = "Recommended"
-        var id: String { rawValue }
-    }
-
-    @State private var page: Page = .relays
-    /// The grid (today's screen) instead of the simple view. Remembered.
-    @AppStorage("relaysAdvanced") private var advanced = false
     @State private var refusedCertificates: [String] = LocalTLSTrust.refusedHosts
     @State private var followSuggestions: [RelayMatrix.FollowSuggestion] = []
-    @State private var followsWithLists = 0
-    @State private var followCount = 0
     @State private var blockedPublishTask: Task<Void, Never>?
-
     @State private var searchRelays: [String] = SearchRelaySettings.relays
-    @State private var selected: RelayDraft.Row?
-    /// The relay whose page (`RelayStatusPage`) is open, from the simple view.
+    /// The relay whose page (`RelayStatusPage`) is open.
     @State private var relayPage: String?
-    @State private var showingAdd = false
+    @State private var showingAdvanced = false
+    /// The list a typed relay goes into.
+    @State private var addingTo: L.List?
     @State private var newRelay = ""
     /// Nil until the published lists have been looked up.
     @State private var draft: RelayDraft.State?
@@ -41,9 +37,17 @@ struct RelayMatrixView: View {
     @State private var checking = true
     @State private var confirming = false
     @State private var confirmingDiscard = false
+    @State private var fixing: FixAsk?
     @Environment(\.dismiss) private var dismiss
 
-    private static let columnWidth: CGFloat = RelayDraftRowView.dotWidth
+    /// The health fix waiting for its confirm.
+    struct FixAsk: Identifiable {
+        let fix: L.Fix
+        let next: RelayDraft.State
+        let added: [String]
+        let others: Int
+        var id: String { added.joined() }
+    }
 
     // MARK: - Lists
 
@@ -57,7 +61,6 @@ struct RelayMatrixView: View {
             importing: configService.config.importSeedRelays)
     }
 
-    /// The lists the screen shows: the draft once loaded, else the saved ones.
     private var lists: RelayMatrix.Lists { draft?.draft ?? savedLists }
 
     /// Every desktop Vault address is pinned: Vault entries are their
@@ -67,6 +70,20 @@ struct RelayMatrixView: View {
     }
 
     private var changes: Int { draft.map(RelayDraft.changeCount) ?? 0 }
+
+    /// The owner's own relay: the Mac relay on iPhone, this relay's public
+    /// address on a Mac. Empty when there is none others can reach.
+    private var ownRelay: String {
+        configService.config.ownPublicRelays.first { !$0.isEmpty } ?? ""
+    }
+
+    private var ownInboxes: [String] { configService.config.ownHavenDMInboxURLs.filter { !$0.isEmpty } }
+
+    private var rows: [RelayDraft.Row] { draft.map(RelayDraft.rows) ?? [] }
+
+    private var blocked: [String] { configService.config.blockedRelays }
+
+    private var readOnly: Bool { false }
 
     /// Changes the draft; nothing is written until `save`.
     private func edit(_ change: (RelayDraft.State) -> RelayDraft.State) {
@@ -87,9 +104,14 @@ struct RelayMatrixView: View {
         draft = cached
         checking = true
         probe.probe(cached.layout.map(\.url))
+        lookUp()
+    }
+
+    private func lookUp() {
         Task {
             let published = await NostrService.shared.lookupOwnerRelayLists()
-            guard checking else { return }
+            // Edits made meanwhile stay: only an untouched draft starts again.
+            if let current = draft, RelayDraft.changeCount(current) > 0, !checking { return }
             let state = RelayDraft.start(savedLists, published: published, pinned: pinned)
             draft = state
             checking = false
@@ -98,23 +120,40 @@ struct RelayMatrixView: View {
         }
     }
 
-    private var plan: RelayDraft.Plan? {
+    /// The health line's Check again: every listed relay asked again, and a
+    /// list that couldn't be checked read again.
+    private func checkAgain() {
+        probe.probe(([ownRelay] + ownInboxes + rows.map(\.url)).filter { !$0.isEmpty }, force: true)
+        if let p = draft?.published, p.hasAccount, !p.relayListKnown || !p.dmListKnown, changes == 0 {
+            checking = true
+            lookUp()
+        }
+    }
+
+    private var plan: RelayDraft.Plan? { draft.map(plan(for:)) }
+
+    private func plan(for state: RelayDraft.State) -> RelayDraft.Plan {
         // On a phone the Vault entries go out as published (Published
         // .vaultRelays/.vaultInboxes), not from this device's own copy.
         #if os(iOS)
-        draft.map { RelayDraft.plan($0, ownRelays: [], ownInbox: "") }
+        RelayDraft.plan(state, ownRelays: [], ownInbox: "")
         #else
-        draft.map { RelayDraft.plan($0, ownRelays: configService.config.ownPublicRelays,
-                                    ownInbox: configService.config.ownHavenDMInboxURL) }
+        RelayDraft.plan(state, ownRelays: configService.config.ownPublicRelays,
+                        ownInbox: configService.config.ownHavenDMInboxURL)
         #endif
+    }
+
+    private var saveProblem: String? {
+        draft.flatMap { L.saveProblem($0, ownRelay: ownRelay, ownInboxes: ownInboxes) }
     }
 
     /// The one place the relay lists are written and published. A Save that
     /// publishes first reads the published lists again: if another app
-    /// changed them since this page opened, or the relays can't say, nothing
-    /// is saved or published (Logen 2026-10-31).
+    /// changed one since this page opened, or the relays can't say, nothing
+    /// is saved or published, and the words name the list (Tron #3508 1).
     private func save() {
-        guard let state = draft, let plan else { return }
+        guard let state = draft else { return }
+        let plan = plan(for: state)
         guard plan.publishes else { commit(state, plan: plan); return }
         Task {
             let fresh = await NostrService.shared.lookupOwnerRelayLists()
@@ -124,19 +163,11 @@ struct RelayMatrixView: View {
                                                tone: .error, seconds: 6)
                 return
             }
-            switch RelayDraft.saveCheck(opened: state.published, fresh: fresh, plan: plan) {
-            case .ok:
+            let checks = RelaysPageLogic.checks(opened: state.published, fresh: fresh, plan: plan)
+            if let refused = RelaysPageLogic.refusal(relayList: checks.relayList, dmInbox: checks.dmInbox) {
+                ActionToastManager.shared.show(icon: "exclamationmark.triangle.fill", message: refused, tone: .error, seconds: 8)
+            } else {
                 commit(state, plan: plan)
-            case .changed:
-                ActionToastManager.shared.show(
-                    icon: "exclamationmark.triangle.fill",
-                    message: "Not saved: your relay list changed in another app since this page opened. Close Relays and open it again to edit the newest one.",
-                    tone: .error, seconds: 6)
-            case .unknown:
-                ActionToastManager.shared.show(
-                    icon: "exclamationmark.triangle.fill",
-                    message: "Not saved: your relays didn't answer, so your newest relay list isn't known. Try again in a moment.",
-                    tone: .error, seconds: 6)
             }
         }
     }
@@ -159,9 +190,23 @@ struct RelayMatrixView: View {
         draft = RelayDraft.saved(state, plan: plan)
     }
 
-    private var blocked: [String] { configService.config.blockedRelays }
+    // MARK: - Health fix
 
-    /// Never connect: blocked now (kind 10006), out of the lists on Save.
+    /// The fix's draft, or why it can't go out (Save's rules, Tron #3508 3).
+    private func askFix(_ fix: L.Fix) {
+        guard let state = draft, !checking else { return }
+        let next = L.addRecommended(state, fix: fix)
+        guard !next.added.isEmpty else { checkAgain(); return } // already there: ask them again
+        if let why = L.fixProblem(next.state, plan: plan(for: next.state), ownRelay: ownRelay, ownInboxes: ownInboxes) {
+            ActionToastManager.shared.show(icon: "exclamationmark.triangle.fill", message: why, tone: .error, seconds: 6)
+            return
+        }
+        fixing = FixAsk(fix: fix, next: next.state, added: next.added, others: changes)
+    }
+
+    // MARK: - Blocked relays
+
+    /// Blocked now (kind 10006), out of the lists on Save.
     private func block(_ url: String) {
         setBlocked(RelayMatrix.blocking(url, lists: lists, blocked: blocked).1)
         edit { RelayDraft.remove($0, key: RelayMatrix.key(url)) }
@@ -184,89 +229,65 @@ struct RelayMatrixView: View {
         }
     }
 
-    /// The owner's own relay: the Mac relay on iPhone, this relay's public
-    /// address on a Mac. Empty when there is none others can reach.
-    private var ownRelay: String {
-        configService.config.ownPublicRelays.first { !$0.isEmpty } ?? ""
+    // MARK: - Recommended
+
+    private func refreshSuggestions() {
+        followSuggestions = RelayMatrix.followSuggestions(
+            follows: FeedService.shared.followedPubkeys, outbox: NostrService.shared.outboxRelays,
+            lists: lists, blocked: blocked, pinned: [ownRelay, configService.config.ownHavenDMInboxURL])
+        probe.probe(RelayMatrix.wellKnownRelays.filter { !RelayBlocklist.isBlocked($0) } + followSuggestions.map(\.url))
     }
 
-    private var rows: [RelayDraft.Row] { draft.map(RelayDraft.rows) ?? [] }
+    private var picks: [L.Pick] {
+        guard let draft, !checking else { return [] }
+        var milliseconds: [String: Int] = [:]
+        for (key, result) in probe.results {
+            if case .answered(let ms) = result { milliseconds[key] = ms }
+        }
+        let fast = RelayMatrix.fastest(RelayMatrix.wellKnownRelays, milliseconds: milliseconds, lists: lists, blocked: blocked,
+                                       pinned: [ownRelay, configService.config.ownHavenDMInboxURL])
+            .map { (url: $0, ms: milliseconds[RelayMatrix.key($0)] ?? 0) }
+        let follows = followSuggestions.filter {
+            if case .unreachable = probe.result(for: $0.url) { return false }
+            return true
+        }
+        return L.picks(draft, follows: follows, fastest: fast, blocked: blocked)
+    }
 
     private var problems: [RelayMatrix.Problem] {
-        // Only the owner's relays: the probe also times suggestions.
-        let yours = Set(([ownRelay] + rows.map(\.url)).filter { !$0.isEmpty }.map(RelayMatrix.key))
-        return RelayMatrix.problems(lists, ownDMInbox: configService.config.ownHavenDMInboxURL,
-                                    unreachable: probe.unreachable.filter(yours.contains))
-    }
-
-    /// The simple view's warnings: from Yours only (what others see), and
-    /// no Search line (Search is this device's, under Advanced).
-    private var simpleProblems: [RelayMatrix.Problem] {
         guard let draft else { return [] }
-        let yours = Set(([ownRelay] + rows.filter { $0.entry.section == .yours }.map(\.url)).filter { !$0.isEmpty }.map(RelayMatrix.key))
         var published = RelayDraft.yoursLists(draft)
         if !ownRelay.isEmpty {
-            // The Vault's own relay is always on for My posts and Mentions.
             published.read.append(ownRelay)
             published.write.append(ownRelay)
         }
-        return RelayMatrix.problems(published, ownDMInbox: configService.config.ownHavenDMInboxURL,
-                                    unreachable: probe.unreachable.filter(yours.contains))
-            .filter { $0 != .noSearch }
+        return RelayMatrix.problems(published, ownDMInbox: configService.config.ownHavenDMInboxURL, unreachable: [])
     }
 
     // MARK: - Body
 
     var body: some View {
         List {
-            if advanced {
-                advancedIntro
-                summarySection
-            } else {
-                RelaysSimpleView(
-                    rows: rows,
-                    ownInboxes: [ownRelay.isEmpty ? "" : ownRelay] + configService.config.ownHavenDMInboxURLs,
-                    problems: simpleProblems,
-                    result: { probe.result(for: $0) },
-                    setPosts: { url, on in edit { RelayDraft.setJobs($0, url: url, jobs: [.write, .read], on: on) } },
-                    setMessages: { url, on in edit { RelayDraft.setJobs($0, url: url, jobs: [.dms], on: on) } },
-                    add: {
-                        newRelay = ""
-                        showingAdd = true
-                    },
-                    useRecommended: { edit { RelayDraft.useRecommended($0, recommended: RelayMatrix.recommended) } },
-                    open: { relayPage = $0 },
-                    advanced: $advanced,
-                    locked: draft == nil || checking)
-            }
-            if advanced { switch page {
-            case .relays:
-                #if os(iOS)
-                if let draft { DesktopVaultEntryRows(relays: draft.published.vaultRelays, inboxes: draft.published.vaultInboxes) }
-                #endif
-                RelayDraftSections(
-                    draft: draft, rows: rows, ownRow: ownRelay.isEmpty ? nil : AnyView(ownRow),
-                    result: { probe.result(for: $0) },
-                    open: { selected = $0 },
-                    toggle: { key, job in edit { RelayDraft.toggle($0, key: key, job: job) } },
-                    remove: { key in edit { RelayDraft.remove($0, key: key) } },
-                    undo: { key in edit { RelayDraft.undo($0, key: key) } },
-                    checking: checking)
-                if !blocked.isEmpty { neverConnectSection }
-                mediaSection
-            case .recommended:
-                if !problems.isEmpty || !refusedCertificates.isEmpty { fixesSection }
-                followsSection
-                fastestSection
-            } }
+            RelaysSimpleView(
+                draft: draft, checking: checking, online: network.online,
+                ownRelay: ownRelay, ownInboxes: ownInboxes, problems: problems, picks: picks,
+                result: { probe.result(for: $0) },
+                set: { url, list, on in edit { L.set($0, url: url, list: list, on: on) } },
+                add: { list in newRelay = ""; addingTo = list },
+                addPick: { pick in edit { RelayDraft.add($0, url: pick.url, jobs: pick.jobs) } },
+                fix: askFix,
+                checkAgain: checkAgain,
+                open: { relayPage = $0 },
+                openAdvanced: { showingAdvanced = true },
+                readOnly: readOnly)
         }
         #if os(iOS)
         .listStyle(.insetGrouped)
         // Speeds are kept app-wide for a few minutes; pulling asks again.
-        .refreshable { probe.probe(([ownRelay] + rows.map(\.url)).filter { !$0.isEmpty }, force: true) }
+        .refreshable { checkAgain() }
         #endif
         .safeAreaInset(edge: .bottom) {
-            if page == .relays || !advanced, draft != nil, !checking { saveBar }
+            if draft != nil, !checking, changes > 0 { saveBar }
         }
         #if os(iOS)
         // Leaving with unsaved edits asks first: nothing was saved or published.
@@ -289,95 +310,80 @@ struct RelayMatrixView: View {
                 }
             }
             #endif
-            if advanced { ToolbarItem(placement: .primaryAction) {
-                Button {
-                    newRelay = ""
-                    showingAdd = true
-                } label: {
-                    Image(systemName: "plus")
-                }
-                .accessibilityLabel("Add relay")
-                // Until the lists load there is no draft to add to (A6).
-                .disabled(draft == nil || checking)
-            } }
         }
-        .alert(advanced ? "Add Relay" : "Add a relay", isPresented: $showingAdd) {
+        .alert(L.Words.add, isPresented: Binding(get: { addingTo != nil }, set: { if !$0 { addingTo = nil } })) {
             TextField("relay.example.com", text: $newRelay)
                 #if os(iOS)
                 .textInputAutocapitalization(.never)
                 .keyboardType(.URL)
                 #endif
                 .autocorrectionDisabled(true)
-            Button("Add") {
-                if !advanced, let url = RelayMatrix.relayURL(from: newRelay), !RelayDraft.listable(url) {
-                    // The simple view only edits the published list.
-                    ActionToastManager.shared.show(icon: "exclamationmark.triangle.fill",
-                                                   message: "This address can't go on your public list. Add it under Advanced → This device only.",
-                                                   tone: .error, seconds: 6)
-                } else if let url = RelayMatrix.relayURL(from: newRelay) {
-                    edit { RelayDraft.add($0, url: url, jobs: [.read, .write]) }
-                } else {
-                    ActionToastManager.shared.show(icon: "exclamationmark.triangle.fill",
-                                                   message: "Not added: that isn't a relay address. Try relay.example.com or wss://relay.example.com.",
-                                                   tone: .error, seconds: 5)
-                }
-            }
-            Button("Cancel", role: .cancel) {}
+            Button(L.Words.addButton) { addTyped() }
+            Button(L.Health.cancel, role: .cancel) {}
         } message: {
-            if advanced {
-                Text("A public relay goes in Published with My posts and Mentions, and Save publishes it. A home-network or ws:// relay is used on this device only.")
-            }
-        }
-        .sheet(item: $selected) { row in
-            RelayDetailView(
-                url: row.url,
-                jobs: { currentJobs(for: row.url) },
-                result: probe.result(for: row.url),
-                set: { job, on in edit { RelayDraft.setJob($0, url: row.url, job: job, on: on) } },
-                block: {
-                    block(row.url)
-                    selected = nil
-                },
-                remove: {
-                    edit { RelayDraft.remove($0, key: row.id) }
-                    selected = nil
-                })
-            .environmentObject(configService)
+            Text(L.Words.addFooter)
         }
         .sheet(isPresented: Binding(get: { relayPage != nil }, set: { if !$0 { relayPage = nil } })) {
             if let url = relayPage {
                 RelayStatusPage(
                     url: url, probe: probe,
-                    jobs: { rows.first { $0.id == RelayMatrix.key(url) && !$0.removed }?.jobs },
-                    set: { job, on in edit { RelayDraft.setJob($0, url: url, job: job, on: on) } },
+                    jobs: { rows.first { $0.id == RelayMatrix.key(url) && !$0.removed && $0.entry.section == .yours }?.jobs },
+                    set: { job, on in
+                        let list: L.List = job == .write ? .posts : job == .read ? .read : .messages
+                        edit { L.set($0, url: url, list: list, on: on) }
+                    },
                     block: { block(url); relayPage = nil },
                     remove: { edit { RelayDraft.remove($0, key: RelayMatrix.key(url)) }; relayPage = nil })
             }
         }
+        .sheet(isPresented: $showingAdvanced) {
+            RelaysAdvancedView(
+                rows: rows,
+                searchEmpty: !lists.search.contains { !HavenConfig.normalizedRelayURL($0).isEmpty },
+                blocked: blocked,
+                refusedCertificates: refusedCertificates,
+                toggle: { key, job in edit { RelayDraft.toggle($0, key: key, job: job) } },
+                useDefaultSearch: {
+                    edit { RelayDraft.resetSearch($0, defaults: SearchRelayDefaults.effective(stored: nil), pinned: pinned) }
+                },
+                unblock: unblock,
+                trust: { hostPort in
+                    LocalTLSTrust.forget(hostPort)
+                    refusedCertificates = LocalTLSTrust.refusedHosts
+                },
+                startOver: { edit(L.startOver) },
+                locked: draft == nil || checking,
+                readOnly: readOnly)
+        }
         .sheet(isPresented: $confirming) {
             if let plan { RelaySaveSheet(plan: plan, changes: changes, save: save, hasAccount: draft?.published.hasAccount ?? true) }
         }
-        .confirmationDialog("Discard \(RelaySaveSheet.changesLabel(changes))?", isPresented: $confirmingDiscard,
-                            titleVisibility: .visible) {
-            Button("Discard", role: .destructive) { dismiss() }
-            Button("Keep Editing", role: .cancel) {}
+        .confirmationDialog(fixing.map { L.Health.confirmTitle($0.added.map(RelayMatrix.label)) } ?? "",
+                            isPresented: Binding(get: { fixing != nil }, set: { if !$0 { fixing = nil } }),
+                            titleVisibility: .visible, presenting: fixing) { ask in
+            Button(L.Health.confirm) {
+                draft = ask.next
+                fixing = nil
+                save()
+            }
+            Button(L.Health.cancel, role: .cancel) { fixing = nil }
+        } message: { ask in
+            Text(L.Health.confirmBody(ask.fix.carries) + (ask.others > 0 ? " " + L.Health.confirmAlso(ask.others) : ""))
+        }
+        .confirmationDialog(L.Words.discard(changes), isPresented: $confirmingDiscard, titleVisibility: .visible) {
+            Button(L.Words.discardButton, role: .destructive) { dismiss() }
+            Button(L.Words.keepEditing, role: .cancel) {}
         } message: {
-            Text("Nothing has been saved or published.")
+            Text(L.Words.discardBody)
         }
         .onAppear {
             searchRelays = SearchRelaySettings.relays
-            probe.probe(([ownRelay] + rows.map(\.url)).filter { !$0.isEmpty })
+            probe.probe(([ownRelay] + ownInboxes + rows.map(\.url)).filter { !$0.isEmpty })
             loadDraft()
             refreshSuggestions()
         }
         .onReceive(NotificationCenter.default.publisher(for: LocalTLSTrust.certificateChanged)) { _ in
             refusedCertificates = LocalTLSTrust.refusedHosts
-        }
-        .onChange(of: page) { _, new in
-            guard new == .recommended else { return }
-            refreshSuggestions()
-            probe.probe(RelayMatrix.wellKnownRelays.filter { !RelayBlocklist.isBlocked($0) }
-                        + followSuggestions.map(\.url))
         }
         .onDisappear {
             // Leaving mid-debounce must not drop the blocked list publish.
@@ -388,162 +394,21 @@ struct RelayMatrixView: View {
         }
     }
 
-    private func currentJobs(for url: String) -> Set<RelayMatrix.Job> {
-        rows.first { $0.id == RelayMatrix.key(url) }?.jobs ?? []
-    }
-
-    // MARK: - Sections
-
-    private var summarySection: some View {
-        Section {
-            Picker("Page", selection: $page) {
-                ForEach(Page.allCases) { Text($0.rawValue).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            HStack(spacing: 8) {
-                chip("\(rows.count + (ownRelay.isEmpty ? 0 : 1)) relays")
-                if let average = averageMilliseconds { chip("avg \(average) ms") }
-                if !problems.isEmpty || !refusedCertificates.isEmpty {
-                    Button {
-                        page = .recommended
-                    } label: {
-                        chip("⚠︎ \(problems.count + refusedCertificates.count) to fix", tint: .orange)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityHint("Shows the fixes")
-                }
-                Spacer(minLength: 0)
-            }
+    /// The Add alert: into the list it was opened from. An address only this
+    /// network can reach goes under Advanced › Used only on this device.
+    private func addTyped() {
+        guard let list = addingTo else { return }
+        addingTo = nil
+        guard let url = RelayMatrix.relayURL(from: newRelay) else {
+            ActionToastManager.shared.show(icon: "exclamationmark.triangle.fill", message: L.Words.notAnAddress, tone: .error, seconds: 5)
+            return
         }
-        .listRowBackground(Color.clear)
-        .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
-    }
-
-    private var averageMilliseconds: Int? {
-        let yours = Set(([ownRelay] + rows.map(\.url)).filter { !$0.isEmpty }.map(RelayMatrix.key))
-        let times = probe.results.filter { yours.contains($0.key) }.values.compactMap { result -> Int? in
-            if case .answered(let ms) = result { return ms }
-            return nil
+        if !RelayDraft.listable(url) {
+            edit { RelayDraft.add($0, url: url, jobs: [list.job]) }
+            ActionToastManager.shared.show(icon: "info.circle.fill", message: L.Words.privateAddress, tone: .warning, seconds: 6)
+            return
         }
-        return times.isEmpty ? nil : times.reduce(0, +) / times.count
-    }
-
-    private func chip(_ text: String, tint: Color = .secondary) -> some View {
-        Text(text)
-            .font(.appCaption)
-            .foregroundColor(tint)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 5)
-            .background(Capsule().fill(tint.opacity(0.12)))
-    }
-
-    private var fixesSection: some View {
-        Section {
-            ForEach(refusedCertificates, id: \.self) { hostPort in
-                HStack(alignment: .top, spacing: 10) {
-                    Image(systemName: "lock.trianglebadge.exclamationmark.fill")
-                        .foregroundColor(.red)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("\(hostPort) changed its certificate").font(.appBody)
-                        Text("The app won't connect until you trust the new one. Do that only if you reset or reinstalled that relay.")
-                            .font(.appCaption).foregroundColor(.secondary)
-                    }
-                    Spacer(minLength: 8)
-                    Button("Trust New") {
-                        LocalTLSTrust.forget(hostPort)
-                        refusedCertificates = LocalTLSTrust.refusedHosts
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(.havenPurple)
-                    .controlSize(.small)
-                }
-                .padding(.vertical, 2)
-            }
-            ForEach(Array(problems.enumerated()), id: \.offset) { _, problem in
-                HStack(alignment: .top, spacing: 10) {
-                    Image(systemName: problem.isBroken ? "exclamationmark.octagon.fill" : "exclamationmark.triangle.fill")
-                        .foregroundColor(problem.isBroken ? .red : .orange)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(problem.title).font(.appBody)
-                        if !problem.detail.isEmpty {
-                            Text(problem.detail).font(.appCaption).foregroundColor(.secondary)
-                        }
-                    }
-                    Spacer(minLength: 8)
-                    if case .unreachable(let key) = problem, let row = rows.first(where: { $0.id == key && !$0.removed }) {
-                        Button("Remove") { edit { RelayDraft.remove($0, key: row.id) } }
-                            .buttonStyle(.borderedProminent)
-                            .tint(.havenPurple)
-                            .controlSize(.small)
-                    } else if problem == .noSearch {
-                        Button("Defaults") {
-                            edit { RelayDraft.resetSearch($0, defaults: SearchRelayDefaults.effective(stored: nil), pinned: pinned) }
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .tint(.havenPurple)
-                        .controlSize(.small)
-                    }
-                }
-                .padding(.vertical, 2)
-            }
-        } header: {
-            Text("Fixes")
-        }
-    }
-
-    /// Advanced's own intro, and the switch back to the simple view.
-    private var advancedIntro: some View {
-        Section {
-            Text("Each relay can do a different job. Inbox and Outbox are the Nostr names for Mentions and My posts.")
-                .font(.appCaption)
-                .foregroundColor(.secondary)
-            Toggle("Advanced", isOn: $advanced)
-        }
-    }
-
-    private var ownRow: some View {
-        HStack(alignment: .top, spacing: 10) {
-            Image(systemName: "lock.circle.fill")
-                .font(.title3)
-                .foregroundColor(.accentText)
-                .padding(.top, 2)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 0) {
-                Text(RelayMatrix.label(ownRelay))
-                    .font(.appBody)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                HStack(spacing: 6) {
-                    healthDot(probe.result(for: ownRelay))
-                    subtitle(probe.result(for: ownRelay), tags: [])
-                    RelayTag(text: "YOUR RELAY", tint: .havenPurple)
-                    Spacer(minLength: 2)
-                    HStack(spacing: 0) {
-                        RelayJobDot(on: true, locked: true)
-                        RelayJobDot(on: true, locked: true)
-                        RelayJobDot(on: !configService.config.ownHavenDMInboxURL.isEmpty, locked: true)
-                        ownSearchDot
-                        RelayJobDot(on: false).opacity(0.3)
-                    }
-                }
-            }
-            .accessibilityElement(children: .contain)
-            .accessibilityLabel("\(RelayMatrix.label(ownRelay)), your relay. Always used for My posts and Mentions.")
-        }
-        .padding(.vertical, 2)
-    }
-
-    private var ownSearchDot: some View {
-        let on = lists.search.contains { RelayMatrix.key($0) == RelayMatrix.key(ownRelay) }
-        return Button {
-            edit { RelayDraft.setJob($0, url: ownRelay, job: .search, on: !on) }
-        } label: {
-            RelayJobDot(on: on)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Search, \(RelayMatrix.label(ownRelay))")
-        .accessibilityValue(on ? "On" : "Off")
+        edit { L.set($0, url: url, list: list, on: true) }
     }
 
     private var saveBar: some View {
@@ -551,223 +416,37 @@ struct RelayMatrixView: View {
             Button {
                 confirming = true
             } label: {
-                Text(changes == 0 ? "Save" : "Save (\(RelaySaveSheet.changesLabel(changes)))")
+                Text(L.Words.save(changes))
                     .font(.appBody.weight(.semibold))
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 6)
             }
             .buttonStyle(.borderedProminent)
             .tint(.havenPurple)
-            .disabled(changes == 0)
-            Text("Save publishes your relays and message inbox, so your other devices and other Nostr apps use them.")
-                .font(.appCaption)
-                .foregroundColor(.secondary)
-                .multilineTextAlignment(.center)
+            .disabled(saveProblem != nil)
+            if let saveProblem {
+                Text(saveProblem).font(.appCaption).foregroundColor(.red).multilineTextAlignment(.center)
+            }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
         .background(.bar)
     }
+}
 
-    private func healthDot(_ result: RelayProbe.Result?) -> some View {
-        Circle()
-            .fill(RelayMatrixView.healthColor(result))
-            .frame(width: 8, height: 8)
-    }
+/// Whether this device has a network path, for the health line's offline state.
+@MainActor
+final class RelaysNetworkWatch: ObservableObject {
+    @Published private(set) var online = true
+    private let monitor = NWPathMonitor()
 
-    static func healthColor(_ result: RelayProbe.Result?) -> Color {
-        switch result {
-        case .answered(let ms): return ms > RelayProbe.slowMilliseconds ? .orange : .havenOnline
-        case .unreachable: return .red
-        case .probing, .none: return .secondary.opacity(0.4)
+    init() {
+        monitor.pathUpdateHandler = { [weak self] path in
+            let up = path.status == .satisfied
+            Task { @MainActor [weak self] in self?.online = up }
         }
+        monitor.start(queue: DispatchQueue(label: "relays.network.watch"))
     }
 
-    private func subtitle(_ result: RelayProbe.Result?, tags: [String]) -> some View {
-        var parts: [String] = []
-        var tint = Color.secondary
-        switch result {
-        case .answered(let ms):
-            parts.append("\(ms) ms")
-            if ms > RelayProbe.slowMilliseconds {
-                parts.append("slow")
-                tint = .orange
-            }
-        case .unreachable(let why):
-            parts.append(why)
-            tint = .red
-        case .probing, .none:
-            parts.append("…")
-        }
-        parts += tags
-        return Text(parts.joined(separator: " · "))
-            .font(.appCaption)
-            .foregroundColor(tint)
-            .lineLimit(1)
-            .minimumScaleFactor(0.8)
-    }
-
-    private var mediaSection: some View {
-        Section {
-            let mirrors = configService.config.activeBlossomMirrors
-            ForEach(mirrors, id: \.self) { mirror in
-                Label(RelayMatrix.label(mirror.replacingOccurrences(of: "https://", with: "")), systemImage: "server.rack")
-                    .font(.appBody)
-                    .lineLimit(1)
-            }
-            #if os(iOS)
-            NavigationLink {
-                BlossomSettingsView()
-                    .navigationTitle("Media Servers")
-            } label: {
-                mediaServersLinkLabel(empty: mirrors.isEmpty)
-            }
-            #else
-            // The Mac's Settings is a sidebar with no navigation stack, so a
-            // NavigationLink here did nothing; switch it to Media Servers.
-            Button {
-                NotificationCenter.default.post(name: .havenOpenMediaServerSettings, object: nil)
-            } label: {
-                mediaServersLinkLabel(empty: mirrors.isEmpty)
-            }
-            .buttonStyle(.plain)
-            #endif
-        } header: {
-            Text("Media Servers")
-        } footer: {
-            Text("Where your photos and videos are stored. These aren't relays.")
-        }
-    }
-
-    // MARK: - Recommended
-
-    /// Recomputed when the Recommended page opens or a list changes, not on
-    /// every render: it walks every follow's relay list.
-    private func mediaServersLinkLabel(empty: Bool) -> some View {
-        Text(empty ? "Add a media server" : "Edit media servers")
-            .font(.appBody)
-            .foregroundColor(.accentText)
-    }
-
-    private func refreshSuggestions() {
-        let follows = FeedService.shared.followedPubkeys
-        let outbox = NostrService.shared.outboxRelays
-        followCount = follows.count
-        followsWithLists = RelayMatrix.followsWithRelayLists(follows: follows, outbox: outbox)
-        followSuggestions = RelayMatrix.followSuggestions(
-            follows: follows, outbox: outbox, lists: lists, blocked: blocked,
-            pinned: [ownRelay, configService.config.ownHavenDMInboxURL])
-    }
-
-    /// Follow suggestions still worth showing: not added since the page
-    /// opened, and not down.
-    private var visibleFollowSuggestions: [RelayMatrix.FollowSuggestion] {
-        let taken = Set(rows.map(\.id) + blocked.map(RelayMatrix.key))
-        return followSuggestions.filter {
-            if case .unreachable = probe.result(for: $0.url) { return false }
-            return !taken.contains(RelayMatrix.key($0.url))
-        }
-    }
-
-    private var followsSection: some View {
-        Section {
-            if visibleFollowSuggestions.isEmpty {
-                Text(followsWithLists == 0
-                     ? "None of your follows' relay lists have loaded yet. They load as you browse profiles and your feed."
-                     : "You already read from the relays your follows use most.")
-                    .font(.appCaption)
-                    .foregroundColor(.secondary)
-            }
-            ForEach(visibleFollowSuggestions, id: \.url) { suggestion in
-                suggestionRow(suggestion.url,
-                              detail: "\(suggestion.follows) follows write here",
-                              addLabel: "Add") {
-                    edit { RelayDraft.add($0, url: suggestion.url, jobs: [.read]) }
-                }
-            }
-        } header: {
-            Text("Your Follows Write To")
-        } footer: {
-            Text("Add puts it in Published with Mentions; Save publishes it. Based on \(followsWithLists) of your \(followCount) follows' relay lists.")
-        }
-    }
-
-    private var fastestRelays: [String] {
-        var milliseconds: [String: Int] = [:]
-        for (key, result) in probe.results {
-            if case .answered(let ms) = result { milliseconds[key] = ms }
-        }
-        // A relay already suggested above isn't repeated here.
-        return RelayMatrix.fastest(RelayMatrix.wellKnownRelays, milliseconds: milliseconds,
-                                   lists: lists, blocked: blocked,
-                                   pinned: [ownRelay, configService.config.ownHavenDMInboxURL]
-                                       + visibleFollowSuggestions.map(\.url))
-    }
-
-    private var fastestSection: some View {
-        Section {
-            let fastest = fastestRelays
-            if fastest.isEmpty {
-                Text(RelayMatrix.wellKnownRelays.contains { probe.result(for: $0) == .probing }
-                     ? "Measuring…" : "Nothing faster to suggest.")
-                    .font(.appCaption)
-                    .foregroundColor(.secondary)
-            }
-            ForEach(fastest, id: \.self) { url in
-                suggestionRow(url, detail: nil, addLabel: "Add") {
-                    edit { RelayDraft.add($0, url: url, jobs: [.read, .write]) }
-                }
-            }
-        } header: {
-            Text("Fastest From This Device")
-        } footer: {
-            Text("Well-known public relays, timed from here just now. Add puts it in Published with My posts and Mentions; Save publishes it.")
-        }
-    }
-
-    private func suggestionRow(_ url: String, detail: String?, addLabel: String,
-                               add: @escaping () -> Void) -> some View {
-        HStack(spacing: 10) {
-            healthDot(probe.result(for: url))
-            VStack(alignment: .leading, spacing: 2) {
-                Text(RelayMatrix.label(url))
-                    .font(.appBody)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                    .truncationMode(.middle)
-                HStack(spacing: 0) {
-                    subtitle(probe.result(for: url), tags: detail.map { [$0] } ?? [])
-                }
-            }
-            Spacer(minLength: 8)
-            Button(addLabel, action: add)
-                .buttonStyle(.borderedProminent)
-                .tint(.havenPurple)
-                .controlSize(.small)
-                .accessibilityLabel("Add \(RelayMatrix.label(url))")
-        }
-        .padding(.vertical, 2)
-    }
-
-    private var neverConnectSection: some View {
-        Section {
-            ForEach(blocked, id: \.self) { url in
-                HStack {
-                    Image(systemName: "nosign").foregroundColor(.red)
-                    Text(RelayMatrix.label(url))
-                        .font(.appBody)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                    Spacer(minLength: 8)
-                    Button("Unblock") { unblock(url) }
-                        .controlSize(.small)
-                        .accessibilityLabel("Unblock \(RelayMatrix.label(url))")
-                }
-            }
-        } header: {
-            Text("Never Connect")
-        } footer: {
-            Text("The app won't open a connection to these, even when someone you follow uses them. Published as your blocked relay list (10006).")
-        }
-    }
+    deinit { monitor.cancel() }
 }
