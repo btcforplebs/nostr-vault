@@ -4,6 +4,7 @@ import { parseOwners, saveOwners } from "./owners.js"
 import { mountAccountProof } from "./account-panel.js"
 import { RELAY_SERVICE_PORT } from "./tcp-server.js"
 import { startFipsRelay } from "./node.js"
+import { watchNodeBindings } from "./node-bindings.js"
 import { parseBlobRef } from "./blob-get.js"
 import { npubEncode } from "nostr-tools/nip19"
 
@@ -22,8 +23,10 @@ export const MESH_OFF_ITEM = "fips-mesh-off"
  * @param win     where resume/pageshow/visibilitychange arrive (tests pass a stand-in)
  * @param startRelay startFipsRelay, or a stand-in in tests
  */
-export function mountFipsPanel({ haven, owners, log, account, storage, bind, autoStart = false, win = globalThis.window, startRelay = startFipsRelay }) {
+export function mountFipsPanel({ haven, owners, log, account, storage, bind, autoStart = false, win = globalThis.window, startRelay = startFipsRelay, watchBindings = watchNodeBindings }) {
   let running, starting
+  // A vault on FIPS Node reaches the page with its node key: its binding lets that key in as the vault (owners.js).
+  const bindings = watchBindings({ owners, account, onChange: a => log("fips-node-bindings", { allowed: a.size }) })
   $("fipsOwners").value = [...owners].join("\n")
   // The web app's Relay screen mounts this panel without the account box (its account is the signed-in one).
   if ($("fipsAccount")) mountAccountProof({ storage, bind, log })
@@ -66,7 +69,7 @@ export function mountFipsPanel({ haven, owners, log, account, storage, bind, aut
     if (!owners.size || !haven) return render()
     starting = true
     try {
-      running = await startRelay({ haven, getOwners: () => owners, storage, onStatus: render })
+      running = await startRelay({ haven, getOwners: () => bindings.allowed(), storage, onStatus: render })
       $("fipsStart").textContent = "Stop mesh"
       log(auto ? "fips-autostart" : "fips-start", { npub: running.status.npub })
     } catch (e) {

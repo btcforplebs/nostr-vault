@@ -18,7 +18,8 @@ const startRelay = async () => {
   return r
 }
 const owners = new Set(["a".repeat(64)])
-const mount = (opts = {}) => mountFipsPanel({ haven: {}, owners, log: (t, d) => logs.push(t), storage, autoStart: true, win, startRelay, ...opts })
+const watchBindings = ({ owners }) => ({ allowed: () => owners, close() {} })
+const mount = (opts = {}) => mountFipsPanel({ haven: {}, owners, log: (t, d) => logs.push(t), storage, autoStart: true, win, startRelay, watchBindings, ...opts })
 const tick = () => new Promise(r => setTimeout(r, 0))
 
 beforeEach(() => {

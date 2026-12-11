@@ -44,11 +44,20 @@ struct MeshDevice: Codable, Hashable, Identifiable {
     var npub: String
     var name: String
     var role: MeshDeviceRole
+    /// The FIPS Node npub this device's checked binding names, and the
+    /// binding event's JSON (FipsNodeBindingLogic). Attached from the binding
+    /// store when the list is read, never saved with My Devices.
+    var node: String? = nil
+    var binding: String? = nil
     /// A Mac's or box's own web domain (`host`, no scheme), when it has one.
     /// Tells this device which https entry in the owner's lists is one of
     /// theirs, so it can tell which device is public on the web (multi-Mac
     /// rules §3.3). nil for phones and for entries saved before it.
     var domain: String? = nil
+
+    /// Every saved field. `node` and `binding` are left out on purpose; a new
+    /// saved field must be added here too (MeshDevicesTests checks `domain`).
+    private enum CodingKeys: String, CodingKey { case npub, name, role, domain }
 
     var id: String { npub }
 
@@ -336,6 +345,11 @@ enum MeshDevicesLogic {
         var npubs: [String] = []
         for device in devices where device.npub != ownNpub && !npubs.contains(device.npub) {
             npubs.append(device.npub)
+        }
+        // A device on FIPS Node reaches this engine with its node key: its
+        // checked binding lets that key in too (mixed pair, NV FIPS Node P2).
+        for device in devices where device.npub != ownNpub {
+            if let node = device.node, node != ownNpub, !npubs.contains(node) { npubs.append(node) }
         }
         return npubs
     }

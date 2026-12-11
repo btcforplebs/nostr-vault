@@ -72,8 +72,10 @@ class AppDelegate: NSObject, ObservableObject {
         // Auto-Mirror runs when the app opens, not only from the Media tab.
         AutoMirrorOnOpen.start()
 
-        // Is the FIPS Node app here and running? Detection only for now.
+        // Is the FIPS Node app here and running? Then this device's FIPS Node
+        // binding goes out, and the paired devices' come in (P2).
         FipsNodeProbe.shared.start()
+        FipsNodeBindings.shared.start()
 
         // A plaintext owner key in config.json is encrypted and scrubbed from
         // its copies, as on iOS. Less than iOS gets: the login keychain keeps

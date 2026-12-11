@@ -537,6 +537,7 @@
 		2801A580ADD018D57A01F042 /* PublicKeyWarning.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E472ACF72E7DF53DE628041 /* PublicKeyWarning.swift */; };
 		280C92A3B847E6F7AD1507CA /* SecretKeyLeak.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB3DD9B811971486D56CE01E /* SecretKeyLeak.swift */; };
 		2820AEA677FF4830B22B6758 /* WalletSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C3C0AD6C0EED13969130FC5 /* WalletSheet.swift */; };
+		28764E008F9857DED7C0143F /* FipsNodeBindingLogic.swift in Sources */ = {isa = PBXBuildFile; fileRef = 89E9B9595B9661E1BB8962E0 /* FipsNodeBindingLogic.swift */; };
 		28993FA0FE92AAC3FBC75ECA /* Bech32.swift in Sources */ = {isa = PBXBuildFile; fileRef = BDC11A2762E55A9335AA685B /* Bech32.swift */; };
 		28DAF3915B6FA93CC1C82C4D /* PayShareHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6904793B4B9F38D1A474FBBD /* PayShareHandler.swift */; };
 		290070DB5FE8F74CE49EEB08 /* Motion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 70A6C2A292B935922711F19B /* Motion.swift */; };
@@ -587,6 +588,7 @@
 		2BC723E23059013743EEE7E0 /* GlobeHazeField.swift in Sources */ = {isa = PBXBuildFile; fileRef = FDBA3E984F6B15857CAAA399 /* GlobeHazeField.swift */; };
 		2BD964C54FB2083C0C50A998 /* SearchChip.swift in Sources */ = {isa = PBXBuildFile; fileRef = DACFD0E68C8B9DD5BE9E6A9B /* SearchChip.swift */; };
 		2BDDBF0C57B4BB488711F0E5 /* MeshPairingWords.swift in Sources */ = {isa = PBXBuildFile; fileRef = 79B35043B40E4BA32E85A0E1 /* MeshPairingWords.swift */; };
+		2BE19365716F282138989AEE /* FipsNodeBindingLogic.swift in Sources */ = {isa = PBXBuildFile; fileRef = 89E9B9595B9661E1BB8962E0 /* FipsNodeBindingLogic.swift */; };
 		2BE5C5E967488912EC919AED /* FeedService+NoteOperations.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D83DCFAA64AE6EE183AAB63 /* FeedService+NoteOperations.swift */; };
 		2C044A4ED5F3C309B1E8B4E2 /* AudioZapItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7B08C930F81BB543038B37F /* AudioZapItem.swift */; };
 		2C0C8557AD45E9B6A75B60E4 /* SearchView+Instant.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE6A52B65A1360C6BB1AFD4E /* SearchView+Instant.swift */; };
@@ -1429,6 +1431,7 @@
 		6BA0D49C3538395C936441C7 /* Ping.mp3 in Resources */ = {isa = PBXBuildFile; fileRef = C375F066296CAA325CD86CFE /* Ping.mp3 */; };
 		6BC778F38E2FDE92505F7968 /* TutorialCenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F8CCE0B894EB86F20D564F3 /* TutorialCenter.swift */; };
 		6BF25EB287DA24C1DE56166C /* ActionToastBanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 160DAD117DA05D7B6AF3460D /* ActionToastBanner.swift */; };
+		6C17B18BA1EAAC0A26B86147 /* FipsNodeBindings.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0094C85BE8072F6F7F7894A /* FipsNodeBindings.swift */; };
 		6C461CC313EE7DB9271C6362 /* CleanModeDisplay.swift in Sources */ = {isa = PBXBuildFile; fileRef = C81595547A52340F30BD34AF /* CleanModeDisplay.swift */; };
 		6C50538938B920D207DD42B9 /* ChatMentionQuery.swift in Sources */ = {isa = PBXBuildFile; fileRef = 69891464B0CB54EECF4D6A89 /* ChatMentionQuery.swift */; };
 		6C748CB5D424EE4F0D965E74 /* DesktopVaultDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2E4A1A677883AF16D2C982B /* DesktopVaultDetailView.swift */; };
@@ -2000,6 +2003,7 @@
 		968D95D4DDBF040B42DEA5D1 /* SharePortalAccountSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A88BE7DC7382E20346565E4 /* SharePortalAccountSection.swift */; };
 		96D3A6F604F7602D70D0CAD5 /* AudioToolbarButtons.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9BE86AF971585A31DD090E76 /* AudioToolbarButtons.swift */; };
 		96EC108D541470888FE044AA /* ProfileBioLinks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 136058FCB942C2C7E1874129 /* ProfileBioLinks.swift */; };
+		96F6171653F6AE8646B0A582 /* FipsNodeBindings.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0094C85BE8072F6F7F7894A /* FipsNodeBindings.swift */; };
 		96FF4CFD8063A05CCB9247FD /* MediaPostReviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A63F6F2329E7E843153FEFD /* MediaPostReviewView.swift */; };
 		971602015BEA863AC30DE815 /* NewsDot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 78169D4B165DB968EC93FBC8 /* NewsDot.swift */; };
 		972C0AAB661A044FE8322417 /* RelayDraftSections.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10C78CB6980894E9D6055973 /* RelayDraftSections.swift */; };
@@ -4391,6 +4395,7 @@
 		8963F34D8594D4AE64397F0B /* PodcastPeopleRanking.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PodcastPeopleRanking.swift; sourceTree = "<group>"; };
 		8998AD992C68DCAF68A30092 /* TrustCardWebButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrustCardWebButton.swift; sourceTree = "<group>"; };
 		89A56934F313BFA876DC49BA /* BitcoinSweepDisclaimerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BitcoinSweepDisclaimerView.swift; sourceTree = "<group>"; };
+		89E9B9595B9661E1BB8962E0 /* FipsNodeBindingLogic.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FipsNodeBindingLogic.swift; sourceTree = "<group>"; };
 		8A0D442B3835900C7663D934 /* DMThreadView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DMThreadView.swift; sourceTree = "<group>"; };
 		8A0D8620A20A862A9AC2B821 /* GiftWrapDrainKey.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GiftWrapDrainKey.swift; sourceTree = "<group>"; };
 		8A181E7CFCCE3B237A013E71 /* TrustWhySheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrustWhySheet.swift; sourceTree = "<group>"; };
@@ -4784,6 +4789,7 @@
 		BF877C91ACA408A0F738AA31 /* FeedView+FeedStack.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "FeedView+FeedStack.swift"; sourceTree = "<group>"; };
 		BFDC79044AFF7373DB968134 /* VideoNowPlaying.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoNowPlaying.swift; sourceTree = "<group>"; };
 		BFE4FF1BF35D7CF7BEF59AD4 /* FollowingSnapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FollowingSnapshot.swift; sourceTree = "<group>"; };
+		C0094C85BE8072F6F7F7894A /* FipsNodeBindings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FipsNodeBindings.swift; sourceTree = "<group>"; };
 		C01383EE4FC725A74BE2F571 /* MeshKeySigner+DomainProof.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MeshKeySigner+DomainProof.swift"; sourceTree = "<group>"; };
 		C0338A6FA5F31523F34060CC /* MeshMediaRouter+Live.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MeshMediaRouter+Live.swift"; sourceTree = "<group>"; };
 		C09269B6CDEA04F6D772F6BC /* FeedView+TrustScope.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "FeedView+TrustScope.swift"; sourceTree = "<group>"; };
@@ -5661,6 +5667,8 @@
 		4B8544A59156A71535844E9D /* FipsNode */ = {
 			isa = PBXGroup;
 			children = (
+				89E9B9595B9661E1BB8962E0 /* FipsNodeBindingLogic.swift */,
+				C0094C85BE8072F6F7F7894A /* FipsNodeBindings.swift */,
 				4FEF9726DEBE7CDB49B25589 /* FipsNodeProbe.swift */,
 				9BBAF5CB02DDC4385CF273DA /* FipsNodeProbeLogic.swift */,
 			);
@@ -8440,6 +8448,8 @@
 				EE45BE412956C26E6FF74DD0 /* FipsMeshSettingsView.swift in Sources */,
 				3F483E2AC78496CD44C77E3F /* FipsMeshShareSection.swift in Sources */,
 				EF294AA92F15C7DE6C3C7F4F /* FipsMeshThisDeviceSection.swift in Sources */,
+				2BE19365716F282138989AEE /* FipsNodeBindingLogic.swift in Sources */,
+				6C17B18BA1EAAC0A26B86147 /* FipsNodeBindings.swift in Sources */,
 				3EE12588F4EC0449172BA06A /* FipsNodeProbe.swift in Sources */,
 				B4B7E44AF6ADCEAA309A8813 /* FipsNodeProbeLogic.swift in Sources */,
 				8F9DA77B0D0EEBD1760170B0 /* FipsNodeStatusRow.swift in Sources */,
@@ -10152,6 +10162,8 @@
 				8D8D9BAF05CB5768059EEC5C /* FipsMeshSettingsView.swift in Sources */,
 				3B5D2D37414A8B85E01996BD /* FipsMeshShareSection.swift in Sources */,
 				FEB573F9D44FEA7002CDB847 /* FipsMeshThisDeviceSection.swift in Sources */,
+				28764E008F9857DED7C0143F /* FipsNodeBindingLogic.swift in Sources */,
+				96F6171653F6AE8646B0A582 /* FipsNodeBindings.swift in Sources */,
 				9CF8F0BCEC0F88761B6283A2 /* FipsNodeProbe.swift in Sources */,
 				7D35728A350B0FD54107AA71 /* FipsNodeProbeLogic.swift in Sources */,
 				BF12F90D985B05AD153EAE41 /* FipsNodeStatusRow.swift in Sources */,

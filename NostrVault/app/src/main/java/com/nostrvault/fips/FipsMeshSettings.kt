@@ -18,6 +18,10 @@ data class FipsMeshSettings(
     @SerialName("finder_relays") val finderRelays: List<String> = emptyList(),
     /** Middle server: "public" (the fips1/fips2.iris.to seeds) or "none". Public by default, as on iPhone (Logen 2026-11-08). */
     @SerialName("middle_server") val middleServer: String = MIDDLE_PUBLIC,
+    /** My Devices' checked FIPS Node bindings, by mesh npub ([FipsNodeBinding]). */
+    @SerialName("node_bindings") val nodeBindings: Map<String, FipsNodeBinding.Record> = emptyMap(),
+    /** This device's own binding, as last signed ([FipsNodeBindingSync.publishOwn]). */
+    @SerialName("own_node_binding") val ownNodeBinding: FipsNodeBinding.Record? = null,
 ) {
     /** The relays the engine is started with: the user's, or the same three as iPhone and Mac. */
     val engineFinderRelays: List<String> get() = finderRelays.ifEmpty { DEFAULT_FINDER_RELAYS }

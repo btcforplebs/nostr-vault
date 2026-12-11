@@ -88,6 +88,20 @@ object MeshKeySigner {
         else -> false
     }
 
+    /**
+     * This device's FIPS Node binding to [node] ([FipsNodeBinding]): kind 30078 with exactly the d and node tags, as
+     * the JSON the relays take, or null with no mesh key. Kept to that one shape so this stays no general signing
+     * function (Tron T2); the mesh key signs it, never the account key.
+     */
+    fun nodeBinding(node: String): String? {
+        if (!node.startsWith("npub1")) return null
+        return withKey { sec, pub ->
+            if (HavenBridge.encodeNpub(pub) == node) return@withKey null
+            val unsigned = EventPublisher.buildUnsignedEvent(pub, FipsNodeBinding.KIND, "", FipsNodeBinding.tags(node))
+            EventPublisher.signWithGoBackend(unsigned, sec)?.takeIf { signedBy(it, pub, FipsNodeBinding.KIND) }
+        }
+    }
+
     /** This device's mesh npub from its key, read only: null when the engine has not made one yet (never makes one). */
     fun npub(): String? = withKey { _, pub -> HavenBridge.encodeNpub(pub) }
 

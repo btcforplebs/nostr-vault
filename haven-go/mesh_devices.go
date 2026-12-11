@@ -37,6 +37,9 @@ type meshDeviceSet struct {
 	mu      sync.RWMutex
 	self    string
 	devices map[string]string // hex -> role
+	// bindings: paired device (mesh hex) -> its checked FIPS Node binding
+	// (mesh_node_binding.go). Kept across pushes, dropped with the device.
+	bindings map[string]nodeBinding
 	// names: hex -> the name the owner gave it in My Devices ("" for none),
 	// shown only in the desktop Vault status (vault_status.go).
 	names map[string]string
@@ -75,13 +78,18 @@ func meshKeyHex(v string) string {
 
 // meshDevicesInput is what SetMeshDevicesC takes:
 //
-//	{"self": "<this vault's mesh npub>", "devices": [{"npub": "…", "role": "phone"}, …]}
+//	{"self": "<this vault's mesh npub>", "devices": [{"npub": "…", "role": "phone", "binding": {…}}, …]}
+//
+// "binding" is optional: the device's newest FIPS Node binding event
+// (mesh_node_binding.go). A binding that does not check out is left out; it
+// never refuses the set.
 type meshDevicesInput struct {
 	Self    string `json:"self"`
 	Devices []struct {
-		Npub string `json:"npub"`
-		Role string `json:"role"`
-		Name string `json:"name,omitempty"`
+		Npub    string          `json:"npub"`
+		Role    string          `json:"role"`
+		Name    string          `json:"name,omitempty"`
+		Binding json.RawMessage `json:"binding,omitempty"`
 	} `json:"devices"`
 }
 
@@ -97,6 +105,11 @@ func (m *meshDeviceSet) set(raw string) error {
 		return errors.New("mesh devices: self is not a mesh npub")
 	}
 	next, names := map[string]string{}, map[string]string{}
+	offered := map[string]nodeBinding{}
+	now := time.Now
+	if m.now != nil {
+		now = m.now
+	}
 	for _, d := range in.Devices {
 		hex := meshKeyHex(d.Npub)
 		if hex == "" {
@@ -109,6 +122,11 @@ func (m *meshDeviceSet) set(raw string) error {
 		if name := strings.TrimSpace(d.Name); name != "" {
 			names[hex] = name
 		}
+		if ev, err := parseNodeBinding(d.Binding); err == nil && ev != nil {
+			if b, err := verifyNodeBinding(ev, hex, now()); err == nil {
+				offered[hex] = b
+			}
+		}
 	}
 	m.mu.Lock()
 	var gone []string
@@ -117,6 +135,7 @@ func (m *meshDeviceSet) set(raw string) error {
 			gone = append(gone, hex)
 		}
 	}
+	m.bindings = pickBindings(m.bindings, offered, next, self, strings.ToLower(config.OwnerPubKey))
 	m.self, m.devices, m.names = self, next, names
 	m.mu.Unlock()
 	for _, hex := range gone {

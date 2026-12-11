@@ -19,7 +19,16 @@ internal object MeshEnginePlan {
      * A device another account linked belongs to that account (Logen 2026-11-05), so it must not reach the owner's
      * relay port; it gets the door like everyone else (Tron, #1736; the web's ownersForAccount, #1726).
      */
-    fun ownDevices(config: HavenConfig, ownNpub: String?): List<String> =
+    fun ownDevices(config: HavenConfig, ownNpub: String?): List<String> {
+        val devices = pairedDevices(config, ownNpub)
+        // A device on FIPS Node reaches this engine with its node key: its checked binding lets that key in too
+        // (mixed pair, NV FIPS Node P2).
+        val nodes = FipsNodeBinding.boundNodes(devices, config.fipsMesh.nodeBindings).values.filter { it != ownNpub }
+        return (devices + nodes).distinct()
+    }
+
+    /** [ownDevices] without the bound FIPS Node npubs: the owner's paired devices' mesh npubs. */
+    fun pairedDevices(config: HavenConfig, ownNpub: String?): List<String> =
         (config.fipsPeers + listOfNotNull(config.homeVaultNpub))
             .map { it.trim() }
             .filter { MyDevicesRules.isMeshNpub(it) && it != ownNpub && !othersDevice(config, it) }

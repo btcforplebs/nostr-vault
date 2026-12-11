@@ -10,12 +10,13 @@ import Foundation
 enum FipsMeshDevices {
     static func current(_ config: HavenConfig) -> [MeshDevice] {
         let sources = sources(config)
-        return MeshDevicesLogic.merged(
+        // Each with its checked FIPS Node binding, if any (FipsNodeBindings).
+        return FipsNodeBindings.attach(MeshDevicesLogic.merged(
             stored: config.meshDevices,
             macNpub: sources.mac,
             homeVaultNpub: sources.home,
             browserNpub: sources.browser
-        )
+        ))
     }
 
     /// The address each setting names for this account. A home vault or
