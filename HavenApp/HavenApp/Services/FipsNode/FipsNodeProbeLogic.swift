@@ -21,7 +21,10 @@ enum FipsNodeState: Equatable {
 enum FipsNodeProbeLogic {
     /// FIPS Node's bridge: UDP on loopback (fips-apple docs/BRIDGE_CONTRACT.md).
     static let bridgePort: UInt16 = 4240
-    static let statusRequest = #"{"v":1,"op":"status"}"#
+    /// Carries `app`, so FIPS Node's "Apps using this node" names us instead
+    /// of "Unnamed app" (contract: "Naming your app"). It changes no reply.
+    static let appName = "Nostr Vault"
+    static let statusRequest = #"{"v":1,"op":"status","app":"Nostr Vault"}"#
     /// Bundle id of the Mac FIPS Node app (fips-apple app-mac/project.yml).
     static let macBundleID = "com.havenapp.fipsnode.mac"
 
