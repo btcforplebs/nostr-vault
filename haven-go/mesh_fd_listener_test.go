@@ -262,7 +262,7 @@ func TestCopyV2AcceptsOnlyGatedFd(t *testing.T) {
 
 	req = httptest.NewRequest(http.MethodPost, "/copy/v2/start", strings.NewReader("{}"))
 	req.RemoteAddr = src
-	req = req.WithContext(meshFdConnContext(req.Context(), &meshFdConn{Conn: nil, mesh: phone.pk}))
+	req = req.WithContext(meshFdConnContext(req.Context(), &meshFdConn{src: fdOf(t, phone.pk), mesh: phone.pk}))
 	rec = httptest.NewRecorder()
 	copyV2.ServeHTTP(rec, req)
 	if rec.Code == http.StatusNotFound {
@@ -286,5 +286,82 @@ func TestSetMeshFdListenValidates(t *testing.T) {
 	}
 	if err := setMeshFdListen("", 0); err != nil || meshFdWant.IsValid() {
 		t.Fatalf("empty address did not turn it off: %v", err)
+	}
+}
+
+// Pairing is checked per request: a request on a connection admitted before
+// its device was unpaired is refused (Tron, #3495 should-fix 1).
+func TestMeshFdHandlerRechecksPairing(t *testing.T) {
+	vault, phone := newTestKey(t), newTestKey(t)
+	pairMeshDevices(t, vault, phone)
+	served := 0
+	h := meshFdHandler(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { served++ }))
+	conn := &meshFdConn{src: fdOf(t, phone.pk), mesh: phone.pk} // not in meshFdOpen: no sweep
+	do := func() int {
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req = req.WithContext(meshFdConnContext(req.Context(), conn))
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec.Code
+	}
+	if code := do(); code != 200 || served != 1 {
+		t.Fatalf("paired: code %d served %d", code, served)
+	}
+	meshDevices.mu.Lock() // drop the phone without the sweep, as a racing unpair would
+	delete(meshDevices.devices, phone.pk)
+	meshDevices.mu.Unlock()
+	if code := do(); code != http.StatusNotFound || served != 1 {
+		t.Fatalf("after unpair: code %d served %d", code, served)
+	}
+}
+
+// An open connection (a websocket never returns to the handler) is cut when
+// its device is unpaired, and every one is cut when the fd port stops
+// (Tron, #3495 should-fix 1 and low 2).
+func TestMeshFdConnsCutOnUnpairAndStop(t *testing.T) {
+	vault, phone, tablet := newTestKey(t), newTestKey(t), newTestKey(t)
+	pairMeshDevices(t, vault, phone, tablet)
+	pl := newPipeListener()
+	gate := meshFdListener{pl}
+	accept := func(k testKey) net.Conn {
+		t.Helper()
+		var client net.Conn
+		done := make(chan struct{})
+		go func() { client = pl.dial(fdOf(t, k.pk)); close(done) }()
+		if _, err := gate.Accept(); err != nil {
+			t.Fatal(err)
+		}
+		<-done
+		_ = client.SetReadDeadline(time.Now().Add(2 * time.Second))
+		return client
+	}
+	closed := func(c net.Conn) bool {
+		_, err := c.Read(make([]byte, 1))
+		return errors.Is(err, io.EOF) || errors.Is(err, io.ErrClosedPipe)
+	}
+	phoneC, tabletC := accept(phone), accept(tablet)
+
+	if err := meshDevices.set(meshSetJSON(t, vault, tablet)); err != nil {
+		t.Fatal(err)
+	}
+	if !closed(phoneC) {
+		t.Fatal("unpaired phone's open connection was not cut")
+	}
+	_ = tabletC.SetReadDeadline(time.Now().Add(50 * time.Millisecond))
+	if closed(tabletC) {
+		t.Fatal("still-paired tablet's connection was cut")
+	}
+
+	_ = tabletC.SetReadDeadline(time.Now().Add(2 * time.Second))
+	c := &relayCycle{fdServer: &http.Server{}}
+	c.stopFdServer()
+	if !closed(tabletC) {
+		t.Fatal("stopping the fd port left a connection open")
+	}
+	meshFdOpenMu.Lock()
+	n := len(meshFdOpen)
+	meshFdOpenMu.Unlock()
+	if n != 0 {
+		t.Fatalf("%d fd connections still tracked", n)
 	}
 }

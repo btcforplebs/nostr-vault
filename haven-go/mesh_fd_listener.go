@@ -93,10 +93,55 @@ type meshFdListener struct {
 	net.Listener
 }
 
-// meshFdConn is an admitted connection and the device it was admitted as.
+// meshFdConn is an admitted connection, its source, and the device it was
+// admitted as. Every open one is in meshFdOpen until it closes.
 type meshFdConn struct {
 	net.Conn
+	src  netip.Addr
 	mesh string
+	once sync.Once
+}
+
+func (c *meshFdConn) Close() error {
+	c.once.Do(func() {
+		meshFdOpenMu.Lock()
+		delete(meshFdOpen, c)
+		meshFdOpenMu.Unlock()
+	})
+	return c.Conn.Close()
+}
+
+// stillAdmitted: the gate would still let this connection in now.
+func (c *meshFdConn) stillAdmitted() bool {
+	return c.mesh != "" && meshFdAdmit(c.src) == c.mesh
+}
+
+// meshFdOpen: the fd port's open connections, websockets included, so an
+// unpair or a stop can cut them (a hijacked websocket never comes back
+// through the handler, and Server.Close leaves it open).
+var (
+	meshFdOpenMu sync.Mutex
+	meshFdOpen   = map[*meshFdConn]struct{}{}
+)
+
+// meshFdSweep closes every open fd connection the gate would now refuse.
+// Runs after each change to the paired set; P2 calls it when bindings change.
+func meshFdSweep() {
+	meshFdCloseWhere(func(c *meshFdConn) bool { return !c.stillAdmitted() })
+}
+
+func meshFdCloseWhere(drop func(*meshFdConn) bool) {
+	meshFdOpenMu.Lock()
+	var cut []*meshFdConn
+	for c := range meshFdOpen {
+		if drop(c) {
+			cut = append(cut, c)
+		}
+	}
+	meshFdOpenMu.Unlock()
+	for _, c := range cut {
+		c.Close()
+	}
 }
 
 func (l meshFdListener) Accept() (net.Conn, error) {
@@ -110,7 +155,11 @@ func (l meshFdListener) Accept() (net.Conn, error) {
 			src = ta.AddrPort().Addr()
 		}
 		if mesh := meshFdAdmit(src); mesh != "" {
-			return &meshFdConn{Conn: c, mesh: mesh}, nil
+			fc := &meshFdConn{Conn: c, src: src, mesh: mesh}
+			meshFdOpenMu.Lock()
+			meshFdOpen[fc] = struct{}{}
+			meshFdOpenMu.Unlock()
+			return fc, nil
 		}
 		log.Printf("🛡️ fd port: refused %s (not a paired device)", c.RemoteAddr())
 		c.Close()
@@ -125,8 +174,11 @@ func meshFdPeer(r *http.Request) string {
 	if r == nil {
 		return ""
 	}
-	mesh, _ := r.Context().Value(meshFdPeerKey{}).(string)
-	return mesh
+	c, _ := r.Context().Value(meshFdPeerKey{}).(*meshFdConn)
+	if c == nil {
+		return ""
+	}
+	return c.mesh
 }
 
 // meshFdConnContext tags each request with the device its connection was
@@ -136,7 +188,7 @@ func meshFdConnContext(ctx context.Context, c net.Conn) context.Context {
 	for {
 		switch v := c.(type) {
 		case *meshFdConn:
-			return context.WithValue(ctx, meshFdPeerKey{}, v.mesh)
+			return context.WithValue(ctx, meshFdPeerKey{}, v)
 		case *trackedConn: // trackConns and the connection cap wrap the gate's conns
 			c = v.Conn
 			continue
@@ -149,13 +201,16 @@ func meshFdConnContext(ctx context.Context, c net.Conn) context.Context {
 }
 
 // meshFdHandler serves the relay as the own-device port does, refusing
-// anything not admitted by the gate. Forwarding headers are dropped: the
+// anything not admitted by the gate, or no longer admitted: the pairing is
+// checked again per request, so a keep-alive connection from a device that
+// was unpaired since it connected is refused (Tron, #3495). Forwarding headers are dropped: the
 // source address is the identity here, and khatru would otherwise take the
 // client IP (its rate bucket) from X-Forwarded-For.
 func meshFdHandler(inner http.Handler) http.Handler {
 	own := markMeshOwnPort(inner)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if meshFdPeer(r) == "" {
+		c, _ := r.Context().Value(meshFdPeerKey{}).(*meshFdConn)
+		if c == nil || !c.stillAdmitted() {
 			http.NotFound(w, r)
 			return
 		}
@@ -241,6 +296,8 @@ func (c *relayCycle) stopFdServer() {
 	}
 	c.fdServer.Close()
 	c.fdServer = nil
+	// Close leaves hijacked websockets open; the old address is gone.
+	meshFdCloseWhere(func(*meshFdConn) bool { return true })
 	log.Println("🔗 fd port closed")
 }
 
