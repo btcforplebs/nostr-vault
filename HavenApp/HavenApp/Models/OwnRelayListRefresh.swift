@@ -27,11 +27,6 @@ enum OwnRelayListRefresh: Equatable {
         return confirmedNone ? .none : .unknown
     }
 
-    /// Where the lookup asks besides the app's write relays: the profile
-    /// indexes, which keep relay lists (the same two a post asks before it
-    /// is sent, NostrService+Broadcast).
-    static let indexers = ["wss://purplepag.es", "wss://user.kindpag.es"]
-
     /// Whether a relay-list fetch for `pubkey` still has something to fill.
     /// One of the device's own accounts also needs its write relays: with
     /// only the read and DM lists held, the fetch was skipped for good and
