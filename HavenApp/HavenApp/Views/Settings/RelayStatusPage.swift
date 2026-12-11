@@ -2,15 +2,17 @@ import SwiftUI
 
 /// One relay's page, opened by tapping a row on Settings › Relays (Relays
 /// page plan A-O10, RESEARCH/NV_RELAYS_PAGE_PLAN_2026_11_29.md §3): Status,
-/// Sign-in, Jobs and a Log of what this app run saw, then Never connect and
-/// Remove relay. Job switches edit the Relays page's draft, so they wait
-/// for its Save. "Sign in now" answers the relay's waiting challenge
+/// Sign-in, Use it for and a Log of what this app run saw, then Block this
+/// relay and Remove from all lists (one-page plan §2,
+/// RESEARCH/NV_RELAY_SETTINGS_SIMPLE_2026_12_11.md). The three switches edit
+/// the Relays page's draft, so they wait for its Save. "Sign in now" answers the relay's waiting challenge
 /// (`RelayAuthResponder`, A-O9). Twin of Android's
 /// `RelayStatusScreen.kt` (D-O10).
 struct RelayStatusPage: View {
     let url: String
     @ObservedObject var probe: RelayProbe
-    /// The relay's jobs in the draft; nil when it isn't one of your rows.
+    /// The relay's jobs in the draft; nil when it isn't one of your rows
+    /// (the switches then add it).
     let jobs: () -> Set<RelayMatrix.Job>?
     let set: (RelayMatrix.Job, Bool) -> Void
     let block: () -> Void
@@ -47,7 +49,7 @@ struct RelayStatusPage: View {
 
                 Section("Status") {
                     LabeledContent("Status", value: line.online ? "Online" : line.dot == .yellow ? "Connecting" : "Not answering")
-                    LabeledContent("Speed from this device", value: speed(status))
+                    LabeledContent("Speed from here", value: speed(status))
                     if let since = status?.connectedSince {
                         LabeledContent("Connected since", value: Self.clock.string(from: since))
                     } else if let error = status?.lastError {
@@ -72,11 +74,11 @@ struct RelayStatusPage: View {
                     Text("Some relays, often paid ones, ask you to prove who you are before they let you read or post.")
                 }
 
-                if let current {
+                if RelayDraft.listable(url) {
                     Section {
-                        ForEach([RelayMatrix.Job.write, .read, .dms]) { job in toggle(job, on: current.contains(job)) }
+                        ForEach(Self.uses, id: \.job) { use in toggle(use.job, title: use.title, on: current?.contains(use.job) ?? false) }
                     } header: {
-                        Text("Jobs")
+                        Text("Use it for")
                     } footer: {
                         Text("Changes wait for Save on the Relays page.")
                     }
@@ -86,19 +88,18 @@ struct RelayStatusPage: View {
                     probe.probe([url], force: true)
                 }
 
-                if current != nil {
+                if let current, !current.isDisjoint(with: [.read, .write, .dms]) {
                     Section {
-                        if RelayMatrix.isPublicRelay(HavenConfig.normalizedRelayURL(url)) {
-                            Button(action: block) {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text("Never connect").font(.appBody).foregroundColor(.red)
-                                    Text("Remove it and block it everywhere in the app")
-                                        .font(.appCaption).foregroundColor(.secondary)
-                                }
-                            }
-                        }
-                        Button("Remove relay", role: .destructive, action: remove)
+                        Button("Remove from all lists", role: .destructive, action: remove)
                             .frame(maxWidth: .infinity)
+                        if RelayMatrix.isPublicRelay(HavenConfig.normalizedRelayURL(url)) {
+                            Button("Block this relay", role: .destructive, action: block)
+                                .frame(maxWidth: .infinity)
+                        }
+                    } footer: {
+                        if RelayMatrix.isPublicRelay(HavenConfig.normalizedRelayURL(url)) {
+                            Text("Nostr Vault won't connect to it, even when someone you follow uses it.")
+                        }
                     }
                 }
             }
@@ -131,7 +132,12 @@ struct RelayStatusPage: View {
         }
     }
 
-    private func toggle(_ job: RelayMatrix.Job, on: Bool) -> some View {
+    /// §2's three switches, one per list.
+    private static let uses: [(job: RelayMatrix.Job, title: String)] = [
+        (.write, "My posts go here"), (.read, "I read here"), (.dms, "My messages arrive here"),
+    ]
+
+    private func toggle(_ job: RelayMatrix.Job, title: String, on: Bool) -> some View {
         Toggle(isOn: Binding(
             get: { on },
             set: { value in
@@ -139,10 +145,7 @@ struct RelayStatusPage: View {
                 current = jobs()
             }
         )) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(job.title).font(.appBody)
-                Text(job.detail).font(.appCaption).foregroundColor(.secondary)
-            }
+            Text(title).font(.appBody)
         }
         .tint(.havenPurple)
     }

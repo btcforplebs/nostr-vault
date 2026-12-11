@@ -92,7 +92,6 @@ func pullFeedRare(ctx context.Context, relays []string, authors []string, rare *
 	var (
 		mu  sync.Mutex
 		n   int
-		wg  sync.WaitGroup
 		one = map[string]bool{}
 	)
 	keep := func(ev *nostr.Event) {
@@ -106,19 +105,17 @@ func pullFeedRare(ctx context.Context, relays []string, authors []string, rare *
 		publish(ev)
 	}
 	asked := map[string]bool{}
+	asks := map[string][]pagedAsk{}
 	for _, url := range relays {
 		key := nostr.NormalizeURL(url)
-		if asked[key] || relayBanned(url) {
+		if asked[key] || relayHeld(url) {
 			continue
 		}
 		asked[key] = true
-		wg.Add(1)
-		go func(url string) {
-			defer wg.Done()
-			res := fetchPaged(rctx, []string{url}, feedRareFilter(authors, rare.since(feedRareMarkOwn, url)), importMaxPages, keep)
-			rare.read(feedRareMarkOwn, url, res)
-		}(url)
+		asks[url] = []pagedAsk{{Filter: feedRareFilter(authors, rare.since(feedRareMarkOwn, url))}}
 	}
-	wg.Wait()
+	for url, outs := range plannedPaged(rctx, asks, importMaxPages, 0, keep) {
+		rare.read(feedRareMarkOwn, url, outs[0].window(url))
+	}
 	return n
 }

@@ -1,42 +1,49 @@
 package com.nostrvault.ui.screens.settings
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import com.nostrvault.relay.RelayBlocklist
 import com.nostrvault.relay.RelayDraft
+import com.nostrvault.relay.RelayForegroundService
 import com.nostrvault.relay.RelayMatrix
 import com.nostrvault.relay.RelayMatrix.Job
-import com.nostrvault.relay.RelaysSimple
 import com.nostrvault.relay.RelayStatusLine
+import com.nostrvault.relay.RelaysSimple
+import com.nostrvault.relay.desktopVaultsInEffect
 import com.nostrvault.service.RelayStatusRecorder
+import com.nostrvault.ui.screens.settings.RelaysPageModel.RelayList
+import com.nostrvault.ui.screens.settings.RelaysPageModel.Words
+import com.nostrvault.ui.screens.settings.desktopvaults.DesktopVaultEntryRows
+import com.nostrvault.ui.screens.settings.desktopvaults.desktopVaultEntries
 import com.nostrvault.ui.theme.*
 
 /**
- * Settings → Relays, simple view (outbox plan §2, words approved by Logen
- * 2026-11-29): "Your relays" with one switch each (My posts + Mentions),
- * "Messages" (the DM inbox), Add, Use recommended relays, and Advanced for
- * the full grid ([RelayMatrixScreen]), which shares this [viewModel] and its
- * unsaved edits. The Apple twin is `Views/Settings/RelaysSimpleView.swift`.
+ * Settings → Relays as one plain page (RESEARCH/NV_RELAY_SETTINGS_SIMPLE_2026_12_11.md, Logen go 2026-12-11): the
+ * health line, the intro, three lists (Where your posts go / Where you read: the relay list, kind 10002; Where your
+ * messages arrive: the DM inbox, kind 10050), Your Vault, Recommended, and a link to Advanced
+ * ([RelaysAdvancedScreen]). One draft ([viewModel]) holds all three lists, shared with the relay page and Advanced;
+ * one Save bar publishes them after one confirm. Twin of web `RelaysPage.jsx` (#3508) and Apple `RelaysSimpleView.swift`.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RelaysSimpleScreen(
     onBack: () -> Unit,
     onOpenAdvanced: () -> Unit,
-    /** Tapping a row (not its switch): that relay's page, [RelayStatusScreen]. */
+    /** Tapping a row: that relay's page, [RelayStatusScreen]. */
     onOpenRelay: (url: String) -> Unit = {},
+    /** Where you read's footer link: Feed settings' "Also look on public relays". */
+    onOpenFeedSettings: () -> Unit = {},
+    onOpenVault: (String) -> Unit = {},
     /** After Save; true when it published a relay list (kind 10002). */
     onSaved: (publishedRelayList: Boolean) -> Unit = {},
     viewModel: RelayMatrixViewModel = hiltViewModel(),
@@ -44,27 +51,71 @@ fun RelaysSimpleScreen(
     val cfg by viewModel.config.collectAsState()
     val state by viewModel.draft.collectAsState()
     val checking by viewModel.checking.collectAsState()
-    val accent = LocalNostrVaultColors.current.primary
-    val changes = state?.let(RelayDraft::changeCount) ?: 0
-    val rows = remember(state) { state?.let(RelaysSimple::rows).orEmpty() }
     val results by viewModel.results.collectAsState()
+    val follow by viewModel.follow.collectAsState()
+    val report by viewModel.saveReport.collectAsState()
     val statuses by RelayStatusRecorder.statuses.collectAsState()
-    val byKey = remember(statuses) { RelayStatusLine.byMatrixKey(statuses.values) }
-    fun lineFor(row: RelayDraft.Row, on: Boolean) =
-        RelayStatusLine.line(byKey[row.entry.key], results[row.entry.key].asLine(), on)
-    // "N of M relays online": every relay switched on in Your relays or Messages, once each.
-    val summary = rows.filter { RelaysSimple.isPublicOn(it) || it.has(Job.DMS) }
-        .associate { it.entry.key to lineFor(it, true).online }
-        .let(RelayStatusLine::summary)
-    val problems = state?.let { RelayMatrix.problems(RelaysSimple.publishedLists(it), cfg.ownHavenDMInboxURL, emptyList()) }.orEmpty()
+    val relayStatus by RelayForegroundService.relayStatus.collectAsState()
+    val accent = LocalNostrVaultColors.current.primary
+    val online = rememberOnline()
 
-    var adding by remember { mutableStateOf(false) }
-    var resetting by remember { mutableStateOf(false) }
+    val byKey = remember(statuses) { RelayStatusLine.byMatrixKey(statuses.values) }
+    fun lineFor(url: String) = RelayStatusLine.line(byKey[RelayMatrix.key(url)], results[RelayMatrix.key(url)].asLine())
+    val changes = state?.let(RelayDraft::changeCount) ?: 0
+    val problem = state?.let(RelaysPageModel::saveProblem)
+
+    // The health line reads the lists as last published or saved, never the draft.
+    val health = RelaysPageModel.health(
+        online = online,
+        checking = checking,
+        unchecked = state?.let(RelaysPageModel::unchecked) ?: false,
+        saved = state?.let(RelaysPageModel::saved),
+        statuses = state?.let(RelaysPageModel::listed).orEmpty().map { url ->
+            val line = lineFor(url)
+            when {
+                line.online -> true
+                line.dot == RelayStatusLine.Dot.RED -> false
+                else -> null
+            }
+        },
+    )
+    val locked = state == null || checking
+
+    var adding by remember { mutableStateOf<RelayList?>(null) }
+    var addedPrivate by remember { mutableStateOf(false) }
     var confirming by remember { mutableStateOf(false) }
     var leaving by remember { mutableStateOf(false) }
+    var fixing by remember { mutableStateOf<Triple<RelaysPageModel.Fix, RelayDraft.State, List<String>>?>(null) }
+    var fixError by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(checking) {
+        if (checking) return@LaunchedEffect
+        viewModel.refreshSuggestions()
+        viewModel.probe(RelayMatrix.wellKnownRelays.filterNot { RelayBlocklist.isBlocked(it) })
+    }
 
     BackHandler(enabled = changes > 0) { leaving = true }
     val back = { if (changes > 0) leaving = true else onBack() }
+
+    val checkAgain = { state?.let { viewModel.checkAgain(RelaysPageModel.listed(it)) }; Unit }
+    val askFix = { fix: RelaysPageModel.Fix ->
+        val current = state
+        if (current != null) {
+            val (next, added) = RelaysPageModel.addRecommended(current, fix)
+            // Already in the unsaved draft: the health line reads saved lists, so Save is what fixes it (Tron #3515 L2).
+            if (added.isEmpty() && changes > 0) {
+                if (problem == null) confirming = true else fixError = problem
+            }
+            // The recommended relays are already saved: ask them again.
+            else if (added.isEmpty()) checkAgain()
+            else {
+                // The fix publishes the whole draft, so it keeps Save's rules (Tron #3508 3).
+                val why = RelaysPageModel.fixProblem(next, RelayDraft.plan(next, ownRelay = "", ownInbox = ""))
+                fixError = why
+                if (why == null) fixing = Triple(fix, next, added)
+            }
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -78,86 +129,100 @@ fun RelaysSimpleScreen(
                 ),
             )
         },
-        bottomBar = { if (state != null && !checking) RelaySaveBar(changes, accent) { confirming = true } },
+        bottomBar = {
+            if (state != null && !checking && changes > 0) {
+                Column(Modifier.fillMaxWidth().background(Surface1).navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp)) {
+                    Button(
+                        onClick = { confirming = true }, enabled = problem == null,
+                        colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = OnAccent),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text(Words.save(changes), fontWeight = FontWeight.SemiBold) }
+                    if (problem != null) Text(problem, color = ErrorRed, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+                }
+            }
+        },
         containerColor = WindowBackground,
     ) { padding ->
         LazyColumn(Modifier.fillMaxSize().padding(padding)) {
-            summary?.let { (text, dot) ->
-                item {
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
-                        RelayDot(dot, 10.dp)
-                        Text(text, color = PrimaryText, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 10.dp))
-                    }
-                }
-            }
-            item {
-                Note("Relays carry your posts and messages. Nostr Vault picks good ones for you.", PrimaryText, 14.sp)
-            }
-            if (state == null) {
-                item { Note("Loading your relay lists…") }
+            item(key = "health") { RelaysHealthLine(health, accent, fixLocked = locked, onFix = askFix, onCheck = checkAgain) }
+            item(key = "intro") { RelaysNote(Words.INTRO, PrimaryText, 14.sp) }
+            fixError?.let { item(key = "fixError") { RelaysNote(it, ErrorRed) } }
+            if (addedPrivate) item(key = "private") { RelaysNote(Words.ADD_PRIVATE, SlowAmber) }
+            items(report, key = { "r$it" }) { RelaysNote(it, if (" not saved: " in it) ErrorRed else SecondaryText) }
+            val s = state
+            if (s == null) {
+                item { RelaysNote(RelaysPageModel.Health.CHECKING) }
                 return@LazyColumn
             }
-            if (checking) item { Note("Checking your published lists…") }
-            items(problems, key = { "p" + it.title }) { problem ->
-                Row(verticalAlignment = Alignment.Top, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
-                    Text("!", color = if (problem.broken) ErrorRed else SlowAmber, fontWeight = FontWeight.Bold,
-                        fontSize = 16.sp, modifier = Modifier.width(18.dp))
-                    Text("${problem.title} ${problem.detail}", color = PrimaryText, fontSize = 14.sp)
-                }
-            }
-
-            item { Header("Your relays") }
-            items(rows, key = { "y" + it.entry.key }) { row ->
-                val on = RelaysSimple.isPublicOn(row)
-                SwitchRow(row, on, lineFor(row, on), accent, { onOpenRelay(row.entry.url) }) { viewModel.setPublic(row.entry.key, it) }
-            }
-            item { Note("Your posts go here, and people reach you here. Other apps find you through this list.") }
-
-            item { Header("Messages") }
-            items(rows, key = { "m" + it.entry.key }) { row ->
-                val on = row.has(Job.DMS)
-                SwitchRow(row, on, lineFor(row, on), accent, { onOpenRelay(row.entry.url) }) { viewModel.set(row.entry.key, Job.DMS, it) }
-            }
-            item { Note("Where private messages arrive. Two is safer than one.") }
-
-            item {
-                Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { adding = true }, modifier = Modifier.fillMaxWidth()) {
-                        Text("Add a relay", color = accent)
-                    }
-                    OutlinedButton(onClick = { resetting = true }, modifier = Modifier.fillMaxWidth()) {
-                        Text("Use recommended relays", color = accent)
-                    }
-                }
-            }
-            item {
-                Text(
-                    "Advanced", color = accent, fontSize = 15.sp,
-                    modifier = Modifier.fillMaxWidth().clickable(onClick = onOpenAdvanced)
-                        .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
+            // The thin-list warnings stay, under their own list (same words); the empty ones are the health line's.
+            val thin = RelayMatrix.problems(RelaysSimple.publishedLists(s), cfg.ownHavenDMInboxURL, emptyList())
+            fun warn(p: RelayMatrix.Problem) = thin.firstOrNull { it == p }?.let { "${it.title} ${it.detail}" }
+            val warnings = mapOf(
+                RelayList.POSTS to warn(RelayMatrix.Problem.ManyWrite),
+                RelayList.READ to warn(RelayMatrix.Problem.OneRead),
+                RelayList.MESSAGES to warn(RelayMatrix.Problem.OneDM),
+            )
+            RelayList.entries.forEach { list ->
+                relayListSection(
+                    list = list,
+                    entries = RelaysPageModel.entries(s, list),
+                    lineFor = ::lineFor,
+                    accent = accent,
+                    locked = locked,
+                    fixLocked = locked,
+                    warning = warnings[list],
+                    onOpen = onOpenRelay,
+                    onRemove = { key -> viewModel.set(key, list.job, false) },
+                    onUndo = { key -> viewModel.undo(key, list) },
+                    onAdd = { adding = list },
+                    onFix = askFix,
+                    onOpenFeedSettings = onOpenFeedSettings.takeIf { list == RelayList.READ },
                 )
             }
+
+            item(key = "vaultH") { RelaysSectionHeader(Words.VAULT) }
+            item(key = "vault") { RelaysVaultRow(RelayCardStatus.of(relayStatus, cfg.useExternalRelay)) }
+            item(key = "vaultD") {
+                DesktopVaultEntryRows(
+                    desktopVaultEntries(s.published.vaultRelays, s.published.vaultInboxes, vaults = cfg.desktopVaultsInEffect),
+                    onOpenVault, Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                )
+            }
+            item(key = "vaultF") { RelaysNote(Words.VAULT_FOOTER) }
+
+            recommended(s, follow, results, cfg.blockedRelays, accent, locked, viewModel)
+
+            item(key = "adv") { Spacer(Modifier.height(12.dp)); RelaysLinkRow(Words.ADVANCED, Words.ADVANCED_SUB, onOpenAdvanced) }
+            item(key = "end") { Spacer(Modifier.height(32.dp)) }
         }
     }
 
-    if (adding) AddRelayDialog(onAdd = { viewModel.add(it, RelaysSimple.PUBLIC_JOBS) }, onDismiss = { adding = false })
+    adding?.let { list ->
+        AddRelayToListDialog(list, onAdd = { typed ->
+            when (typed) {
+                is RelaysPageModel.Typed.Public -> { viewModel.add(typed.url, setOf(list.job)); addedPrivate = false }
+                // Only this network reaches it: we put it under Advanced for them, and say so.
+                is RelaysPageModel.Typed.DeviceOnly -> { viewModel.add(typed.url, setOf(list.job)); addedPrivate = true }
+                RelaysPageModel.Typed.Invalid -> Unit
+            }
+        }, onDismiss = { adding = null })
+    }
 
-    if (resetting) {
-        AlertDialog(
-            onDismissRequest = { resetting = false },
-            text = { Text("Replace your relays with the recommended set? Relays you added are turned off, not deleted.") },
-            confirmButton = {
-                TextButton(onClick = { viewModel.useRecommended(); resetting = false }) { Text("Use recommended relays", color = accent) }
+    fixing?.let { (fix, next, added) ->
+        RelaysFixDialog(added, fix, others = changes, accent = accent,
+            onConfirm = {
+                val plan = RelayDraft.plan(next, ownRelay = "", ownInbox = "")
+                viewModel.fixAndPublish(next)
+                fixing = null
+                onSaved(plan.relayListTags != null)
             },
-            dismissButton = { TextButton(onClick = { resetting = false }) { Text("Cancel") } },
-        )
+            onDismiss = { fixing = null })
     }
 
     val plan = if (confirming) viewModel.plan() else null
     if (plan != null) {
         RelaySaveSheet(
             plan = plan,
-            changes = changes,
             accent = accent,
             onSave = {
                 viewModel.save()
@@ -171,97 +236,51 @@ fun RelaysSimpleScreen(
     if (leaving) {
         AlertDialog(
             onDismissRequest = { leaving = false },
-            title = { Text("Discard ${changes.changesLabel()}?") },
-            text = { Text("Nothing has been saved or published.") },
-            confirmButton = { TextButton(onClick = { leaving = false; onBack() }) { Text("Discard", color = ErrorRed) } },
-            dismissButton = { TextButton(onClick = { leaving = false }) { Text("Keep editing") } },
+            title = { Text(Words.discardTitle(changes)) },
+            text = { Text(Words.DISCARD_BODY) },
+            confirmButton = { TextButton(onClick = { leaving = false; onBack() }) { Text(Words.DISCARD, color = ErrorRed) } },
+            dismissButton = { TextButton(onClick = { leaving = false }) { Text(Words.KEEP_EDITING) } },
         )
     }
 }
 
-@Composable
-private fun AddRelayDialog(onAdd: (String) -> Unit, onDismiss: () -> Unit) {
-    var typed by remember { mutableStateOf("") }
-    var refused by remember { mutableStateOf(false) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Add a relay") },
-        text = {
-            Column {
-                OutlinedTextField(
-                    value = typed, onValueChange = { typed = it; refused = false },
-                    placeholder = { Text("relay.example.com") }, singleLine = true,
-                )
-                if (refused) {
-                    Text(
-                        "This address can't go on your public list. Add it under Advanced → This device only.",
-                        color = ErrorRed, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp),
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(enabled = RelayMatrix.relayURL(typed) != null, onClick = {
-                when (val added = RelaysSimple.parse(typed)) {
-                    is RelaysSimple.Added.Ok -> { onAdd(added.url); onDismiss() }
-                    RelaysSimple.Added.NotPublic -> refused = true
-                    RelaysSimple.Added.Invalid -> Unit
-                }
-            }) { Text("Add") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
-}
-
-/** A relay row: dot, host, tags and status line; the row opens the relay's page, the switch only switches. */
-@Composable
-private fun SwitchRow(
-    row: RelayDraft.Row,
-    on: Boolean,
-    line: RelayStatusLine.Line,
-    accent: Color,
-    onOpen: () -> Unit,
-    onSet: (Boolean) -> Unit,
+/**
+ * Recommended (plan §1.1 section 5): the starter relays not yet in all three lists (Add = all three), up to 3 relays
+ * your follows post to (Add = Where you read), up to 2 well-known relays fastest from here (Add = Where your posts go
+ * + Where you read). Hidden when there's nothing to add. Twin of web `RelaysRecommended.jsx`.
+ */
+private fun androidx.compose.foundation.lazy.LazyListScope.recommended(
+    s: RelayDraft.State,
+    follow: RelayMatrixViewModel.FollowInfo,
+    results: Map<String, RelayProbeResult>,
+    blocked: List<String>,
+    accent: androidx.compose.ui.graphics.Color,
+    locked: Boolean,
+    viewModel: RelayMatrixViewModel,
 ) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
-    ) {
-        RelayDot(line.dot)
-        // Name, tags and line share the space left of the switch, so every switch lines up.
-        Column(Modifier.weight(1f).padding(start = 10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    RelayMatrix.label(row.entry.url), color = PrimaryText, fontSize = 15.sp, maxLines = 1,
-                    overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
-                )
-                if (RelayMatrix.isRecommended(row.entry.url)) RecommendedTag(accent)
-                if (line.signedIn) SignedInTag()
-            }
-            Text(
-                line.text, color = if (line.dot == RelayStatusLine.Dot.RED) ErrorRed else SecondaryText,
-                fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Spacer(Modifier.width(8.dp))
-        Switch(
-            checked = on, onCheckedChange = onSet,
-            colors = SwitchDefaults.colors(checkedThumbColor = OnAccent, checkedTrackColor = accent),
-        )
-        Icon(NostrVaultIcons.Navigate, contentDescription = "Open ${RelayMatrix.label(row.entry.url)}", tint = SecondaryText,
-            modifier = Modifier.padding(start = 4.dp).size(20.dp))
-    }
-}
-
-@Composable
-private fun Header(title: String) {
-    Text(
-        title.uppercase(), color = SecondaryText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp,
-        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 4.dp),
+    val isBlocked = { url: String -> RelayBlocklist.isBlocked(url, blocked) }
+    val starters = RelaysPageModel.starters(s, isBlocked)
+    val taken = (s.draft.read + s.draft.write + s.draft.dms).map(RelayMatrix::key).toSet() +
+        RelayMatrix.recommendedRelays.map(RelayMatrix::key)
+    val people = follow.suggestions.filter { RelayMatrix.key(it.url) !in taken && results[RelayMatrix.key(it.url)] !is RelayProbeResult.Unreachable }
+        .take(RelaysPageModel.FOLLOWS_SHOWN)
+    val ms = results.mapNotNull { (k, r) -> (r as? RelayProbeResult.Answered)?.let { k to it.milliseconds } }.toMap()
+    val quick = RelayMatrix.fastest(
+        RelayMatrix.wellKnownRelays, ms, s.draft, blocked,
+        RelayMatrix.recommendedRelays + people.map { it.url }, limit = RelaysPageModel.FAST_SHOWN,
     )
-}
-
-@Composable
-private fun Note(text: String, color: Color = SecondaryText, size: androidx.compose.ui.unit.TextUnit = 12.sp) {
-    Text(text, color = color, fontSize = size, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+    if (starters.isEmpty() && people.isEmpty() && quick.isEmpty()) return
+    item(key = "recH") { RelaysSectionHeader(Words.RECOMMENDED) }
+    items(starters, key = { "rs$it" }) { url ->
+        RelaysPickRow(url, Words.STARTER_SUB, badge = true, accent, locked) { viewModel.add(url, setOf(Job.WRITE, Job.READ, Job.DMS)) }
+    }
+    items(people, key = { "rp${it.url}" }) { p ->
+        RelaysPickRow(p.url, Words.followsSub(p.follows), badge = false, accent, locked) { viewModel.add(p.url, setOf(Job.READ)) }
+    }
+    items(quick, key = { "rq$it" }) { url ->
+        RelaysPickRow(url, Words.fastSub(ms.getValue(RelayMatrix.key(url))), badge = false, accent, locked) {
+            viewModel.add(url, setOf(Job.WRITE, Job.READ))
+        }
+    }
+    item(key = "recF") { RelaysNote(Words.RECOMMENDED_FOOTER) }
 }

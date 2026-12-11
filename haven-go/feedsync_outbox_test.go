@@ -5,21 +5,30 @@ import (
 	"fmt"
 	"reflect"
 	"testing"
-	"time"
+
+	"github.com/spf13/afero"
 
 	"github.com/nbd-wtf/go-nostr"
 )
 
-func resetFeedOutboxLists(t *testing.T) {
+// withTestRelayDir swaps in a fresh relay directory that reads lists from
+// readFrom (through importPage, so withPagingRelays answers it) and keeps
+// them in memory.
+func withTestRelayDir(t *testing.T, readFrom []string) *relayDirectory {
 	t.Helper()
-	feedOutboxLists.Lock()
-	feedOutboxLists.write, feedOutboxLists.at, feedOutboxLists.follows = nil, time.Time{}, 0
-	feedOutboxLists.Unlock()
-	t.Cleanup(func() {
-		feedOutboxLists.Lock()
-		feedOutboxLists.write = nil
-		feedOutboxLists.Unlock()
-	})
+	prev := relayDir
+	d := newRelayDirectory()
+	d.readFrom = func() []string { return readFrom }
+	mem := newMemDirStore()
+	d.store = func() dirStore { return mem }
+	d.statePath = func() string { return "/test/relay_directory.json" }
+	d.stateFs = func() afero.Fs { return nil }
+	d.canFetch = func() bool { return true }
+	d.isOwner = func(string) bool { return false }
+	d.broadcast = nil
+	relayDir = d
+	t.Cleanup(func() { relayDir = prev })
+	return d
 }
 
 // With coverage 1 (the old rule, still the music and podcast one in the
@@ -91,26 +100,12 @@ func TestFeedOutboxPlanSkipsDeadRelays(t *testing.T) {
 	}
 }
 
-// NIP-65: unmarked and "write" r tags are where a follow posts; "read" is
-// not. The newest list wins.
-func TestFollowWriteRelaysFromNewestList(t *testing.T) {
-	old := &nostr.Event{PubKey: "f", Kind: nostr.KindRelayListMetadata, CreatedAt: 10, Tags: nostr.Tags{{"r", "wss://old.example"}}}
-	cur := &nostr.Event{PubKey: "f", Kind: nostr.KindRelayListMetadata, CreatedAt: 20, Tags: nostr.Tags{
-		{"r", "wss://both.example"}, {"r", "wss://post.example", "write"}, {"r", "wss://inbox.example", "read"},
-	}}
-	got := followWriteRelaysFrom([]*nostr.Event{cur, old})
-	want := map[string][]string{"f": {"wss://both.example", "wss://post.example"}}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("write relays = %v, want %v", got, want)
-	}
-}
-
 // The bug: the feed sync asked only the owner's relays, so a follow posting
 // only to their own relay never reached the vault's feed. Now their list is
 // read from the owner's relay, their write relay is asked for them alone,
 // and their read relay is never asked.
 func TestFeedSyncReadsAFollowOnTheirOwnWriteRelay(t *testing.T) {
-	resetFeedOutboxLists(t)
+	withTestRelayDir(t, []string{"wss://own.example"})
 	follow, reached := newTestKey(t), newTestKey(t)
 	list := follow.sign(t, nostr.Event{Kind: nostr.KindRelayListMetadata, CreatedAt: 50_000, Tags: nostr.Tags{
 		{"r", "wss://their-post.example", "write"}, {"r", "wss://their-inbox.example", "read"},

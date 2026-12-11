@@ -63,11 +63,7 @@ enum RelayDraft {
     }
 
     /// The relays that index every account's lists; a "none" counts only when both answered.
-    static let settlingIndexers = ["wss://purplepag.es", "wss://user.kindpag.es"]
-
-    /// Asked for lists. index.hzrd149.com left 2026-12-05 (LAUNCH-2): it keeps
-    /// only its web of trust, never settled a "none", and timed out on look-ups.
-    static let indexers = settlingIndexers
+    static let settlingIndexers = RelayIndexers.all
 
     /// Whether a lookup settled the list: every one of the `settlingIndexers`
     /// answered, found or not. Any other relay answering proves little: most

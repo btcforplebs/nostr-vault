@@ -83,3 +83,75 @@ extension MusicPlayerService {
         return start > 0.5
     }
 }
+
+/// A live stream's video copy, buffering on a muted player of its own while
+/// the mini player's sound-only item plays on; handed over once it can play
+/// without a gap, so reopening a minimized stream never stops its sound
+/// (Logen 2026-12-11). One at a time.
+@MainActor
+final class LivePreparedVideo {
+    private var player: AVPlayer?
+    private var item: AVPlayerItem?
+    private var observations: [NSKeyValueObservation] = []
+    private var timeout: Task<Void, Never>?
+    private var onReady: ((AVPlayerItem) -> Void)?
+
+    var isPreparing: Bool { item != nil }
+
+    func prepare(_ item: AVPlayerItem, onReady: @escaping (AVPlayerItem) -> Void) {
+        drop()
+        let side = AVPlayer(playerItem: item)
+        side.isMuted = true
+        player = side
+        self.item = item
+        self.onReady = onReady
+        let check: (AVPlayerItem) -> Void = { [weak self] item in
+            Task { @MainActor in self?.changed(item) }
+        }
+        observations = [
+            item.observe(\.status, options: [.new]) { item, _ in check(item) },
+            item.observe(\.isPlaybackLikelyToKeepUp, options: [.new]) { item, _ in check(item) },
+        ]
+        // A copy that never gets ready goes in anyway: the window wants its
+        // video, and that is the old reload, no worse.
+        timeout = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 10_000_000_000)
+            guard !Task.isCancelled, let self, self.item === item else { return }
+            self.handOver()
+        }
+    }
+
+    /// Lets go of a copy still buffering.
+    func drop() {
+        player?.pause()
+        player?.replaceCurrentItem(with: nil)
+        clear()
+    }
+
+    private func changed(_ item: AVPlayerItem) {
+        guard self.item === item else { return }
+        if item.status == .failed {
+            // The sound plays on; the next Play loads the stream fresh.
+            drop()
+        } else if item.status == .readyToPlay, item.isPlaybackLikelyToKeepUp {
+            handOver()
+        }
+    }
+
+    private func handOver() {
+        guard let item, let onReady else { return }
+        // An item plays on one player at a time: off the side one first.
+        player?.replaceCurrentItem(with: nil)
+        clear()
+        onReady(item)
+    }
+
+    private func clear() {
+        player = nil
+        item = nil
+        onReady = nil
+        observations = []
+        timeout?.cancel()
+        timeout = nil
+    }
+}

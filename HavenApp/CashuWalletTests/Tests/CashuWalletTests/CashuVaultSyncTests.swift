@@ -201,8 +201,61 @@ final class CashuVaultSyncTests: XCTestCase {
         let outcome = await CashuVaultSync.restore(accountHex: account.pk, base: base, io: io(account, FakeVault()))
         XCTAssertEqual(outcome, .noWallet)
         XCTAssertTrue(outcome.readAgain, "an empty Vault may still get the copy: read again")
-        XCTAssertTrue(CashuNewWalletGate.allows(outcome, readAt: 100, desktops: [], copiedAt: [:]))
+        XCTAssertTrue(CashuNewWalletGate.allows(outcome, readAt: 100, askedAt: 100, desktops: [], caughtUp: [:]))
         XCTAssertFalse(CashuWalletService.exists(accountHex: account.pk, base: base))
+    }
+
+    /// Tron L1 on #3531: Create adds the mints (saving wallet.json) before
+    /// the key, then checks the Vault once more. That check must ask the
+    /// Vault, not `restore`, which never says `.noWallet` once a local file
+    /// exists, so Create could never finish.
+    func testCreateReachesTheKeyAfterTheMintsAreAdded() async throws {
+        let account = try await newAccount()
+        let base = newDevice()
+        let vault = FakeVault()
+        let w = try CashuWalletService.wallet(accountHex: account.pk, create: true, base: base)
+        _ = try await w.addMint(harness.mint)
+        XCTAssertTrue(CashuWalletService.exists(accountHex: account.pk, base: base))
+
+        // The trap: with wallet.json there, `restore` never says `.noWallet`.
+        let viaRestore = await CashuVaultSync.restore(accountHex: account.pk, base: base, io: io(account, vault))
+        XCTAssertNotEqual(viaRestore, .noWallet)
+
+        let step = await CashuVaultSync.beforeWalletKey(accountHex: account.pk, io: io(account, vault))
+        XCTAssertEqual(step, .makeKey)
+        try await w.run("create_wallet_key")
+        _ = try await walletKey(w)
+    }
+
+    func testAWalletLandingWhileMintsAreAddedIsRestoredNotReplaced() async throws {
+        let account = try await newAccount()
+        let vault = FakeVault()
+        let other = try await funded(account, 20, base: newDevice())
+        let base = newDevice()
+        let w = try CashuWalletService.wallet(accountHex: account.pk, create: true, base: base)
+        _ = try await w.addMint(harness.mint)
+        // The other device's wallet lands on the Vault in the gap.
+        let pub = await CashuVaultSync.publish(other, io: io(account, vault))
+        XCTAssertTrue(pub.ok, "\(pub)")
+
+        let step = await CashuVaultSync.beforeWalletKey(accountHex: account.pk, io: io(account, vault))
+        XCTAssertEqual(step, .walletOnVault)
+        let discarded = await CashuWalletService.discardUnfinished(accountHex: account.pk, base: base)
+        XCTAssertTrue(discarded)
+        let outcome = await CashuVaultSync.restore(accountHex: account.pk, base: base, io: io(account, vault))
+        guard case .restored = outcome else { return XCTFail("\(outcome)") }
+        let back = try CashuWalletService.wallet(accountHex: account.pk, base: base)
+        let backKey = try await walletKey(back)
+        let otherKey = try await walletKey(other)
+        XCTAssertEqual(backKey, otherKey)
+    }
+
+    func testTheKeyStepStopsWhenTheVaultDoesntAnswer() async throws {
+        let account = try await newAccount()
+        let vault = FakeVault()
+        await vault.setReachable(false)
+        let step = await CashuVaultSync.beforeWalletKey(accountHex: account.pk, io: io(account, vault))
+        XCTAssertEqual(step, .cantReachVault)
     }
 
     /// Tron #2667: a new phone's own Vault answers empty before the desktop's
@@ -222,7 +275,7 @@ final class CashuVaultSyncTests: XCTestCase {
         XCTAssertEqual(early, .noWallet)
         XCTAssertTrue(early.readAgain, "not kept for the launch")
         // A desktop is paired and hasn't copied in before the read: no new wallet.
-        XCTAssertFalse(CashuNewWalletGate.allows(early, readAt: 100, desktops: ["npub1desk"], copiedAt: [:]))
+        XCTAssertFalse(CashuNewWalletGate.allows(early, readAt: 100, askedAt: 90, desktops: ["npub1desk"], caughtUp: [:]))
         XCTAssertFalse(CashuWalletService.exists(accountHex: account.pk, base: phone))
 
         // The mesh copy lands: the desktop's /private events reach the phone's Vault.
@@ -231,7 +284,8 @@ final class CashuVaultSyncTests: XCTestCase {
         guard case .restored(let report) = later else { return XCTFail("\(later)") }
         XCTAssertTrue(report.walletFound)
         XCTAssertFalse(later.readAgain)
-        XCTAssertFalse(CashuNewWalletGate.allows(later, readAt: 200, desktops: ["npub1desk"], copiedAt: ["npub1desk": 150]))
+        XCTAssertFalse(CashuNewWalletGate.allows(later, readAt: 200, askedAt: 90, desktops: ["npub1desk"],
+                                                 caughtUp: ["npub1desk": .init(from: 100, at: 150)]))
         let back = try CashuWalletService.wallet(accountHex: account.pk, base: phone)
         let backKey = try await walletKey(back)
         XCTAssertEqual(backKey, key, "the same wallet key, not a second one")
@@ -278,7 +332,7 @@ final class CashuVaultSyncTests: XCTestCase {
         let outcome = await CashuVaultSync.restore(accountHex: account.pk, base: base, io: io(account, vault))
         XCTAssertEqual(outcome, .cantReachVault)
         XCTAssertTrue(outcome.readAgain)
-        XCTAssertFalse(CashuNewWalletGate.allows(outcome, readAt: 100, desktops: [], copiedAt: [:]))
+        XCTAssertFalse(CashuNewWalletGate.allows(outcome, readAt: 100, askedAt: 100, desktops: [], caughtUp: [:]))
         XCTAssertFalse(CashuWalletService.exists(accountHex: account.pk, base: base))
     }
 
@@ -294,7 +348,7 @@ final class CashuVaultSyncTests: XCTestCase {
         let base = newDevice()
         let outcome = await CashuVaultSync.restore(accountHex: account.pk, base: base, io: broken)
         guard case .cantOpen = outcome else { return XCTFail("\(outcome)") }
-        XCTAssertFalse(CashuNewWalletGate.allows(outcome, readAt: 100, desktops: [], copiedAt: [:]))
+        XCTAssertFalse(CashuNewWalletGate.allows(outcome, readAt: 100, askedAt: 100, desktops: [], caughtUp: [:]))
         XCTAssertFalse(CashuWalletService.exists(accountHex: account.pk, base: base), "nothing written")
     }
 

@@ -1,0 +1,332 @@
+{
+  "version": 1,
+  "about": "Shared test vectors for relay loading (RESEARCH NV_RELAY_LOADING_HOLISTIC_PLAN_2026_12_11 section 5, lane R0). The engine (haven-go) and the web JS twin both test against this file. Pubkeys, event ids and hosts are opaque test strings. See README.md for the rules each section encodes.",
+  "decisions": {
+    "engine_is_the_fetcher": "Logen 2026-12-11: on iPhone, iPad, Mac and Android the engine (haven-go) does all relay fetching; the apps read the Vault and ask the engine for more. Web keeps a JS twin.",
+    "directory_in_vault": "Logen 2026-12-11: everyone's 10002 and 10050 are stored in the Vault (/lists), kept 24 h after last use.",
+    "pool_cap": "Logen 2026-12-11: at most 30 open public sockets."
+  },
+  "constants": {
+    "pool_cap": 30,
+    "pool_idle_close_ms": 60000,
+    "directory_fresh_ms": 86400000,
+    "directory_none_fresh_ms": 3600000,
+    "directory_keep_after_use_ms": 86400000,
+    "directory_batch_window_ms": 100,
+    "directory_max_authors_per_req": 500,
+    "directory_kinds": [10002, 10050],
+    "indexers": ["wss://purplepag.es", "wss://user.kindpag.es"],
+    "index_only": ["wss://purplepag.es", "wss://user.kindpag.es", "wss://profiles.nostrver.se", "wss://indexer.coracle.social", "wss://directory.yabu.me"],
+    "dead": ["wss://nos.lol", "wss://nostr.mom", "wss://offchain.pub"],
+    "posts_coverage": 2,
+    "posts_max_extra": 20,
+    "replies_author_read_relays": 3,
+    "note_author_write_relays": 3,
+    "publish_read_relays_per_tagged": 2,
+    "planner_merge_window_ms": 50,
+    "planner_authors_per_filter": 100,
+    "nip11_cache_ms": 86400000,
+    "ui_batch_ms": 100
+  },
+
+  "normalize": [
+    {"in": "wss://Relay.Example/", "out": "wss://relay.example"},
+    {"in": " wss://relay.example ", "out": "wss://relay.example"},
+    {"in": "wss://relay.example.", "out": "wss://relay.example"},
+    {"in": "wss://relay.example:4443/sub/", "out": "wss://relay.example:4443/sub"},
+    {"in": "ws://relay.example", "out": null},
+    {"in": "https://relay.example", "out": null},
+    {"in": "wss://192.168.1.4", "out": null},
+    {"in": "wss://[::1]", "out": null},
+    {"in": "wss://127.1", "out": null},
+    {"in": "wss://0x7f.1", "out": null},
+    {"in": "wss://localhost", "out": null},
+    {"in": "wss://box.local", "out": null},
+    {"in": "wss://abc.onion", "out": null},
+    {"in": "wss://npub1x.fips", "out": null},
+    {"in": "wss://relay.lan", "out": null},
+    {"in": "not a url", "out": null}
+  ],
+
+  "directory": {
+    "parse": [
+      {
+        "name": "newest 10002 wins; unmarked is read and write; order kept; duplicates dropped",
+        "events": [
+          {"id": "01", "pubkey": "f", "kind": 10002, "created_at": 10, "tags": [["r", "wss://old.example"]]},
+          {"id": "02", "pubkey": "f", "kind": 10002, "created_at": 20, "tags": [["r", "wss://both.example"], ["r", "wss://post.example", "write"], ["r", "wss://inbox.example", "read"], ["r", "wss://Both.example/"]]}
+        ],
+        "want": {"f": {"write": ["wss://both.example", "wss://post.example"], "read": ["wss://both.example", "wss://inbox.example"], "dm": null}}
+      },
+      {
+        "name": "same created_at: the lowest id wins (NIP-01 replaceable rule)",
+        "events": [
+          {"id": "bb", "pubkey": "f", "kind": 10002, "created_at": 20, "tags": [["r", "wss://b.example"]]},
+          {"id": "aa", "pubkey": "f", "kind": 10002, "created_at": 20, "tags": [["r", "wss://a.example"]]}
+        ],
+        "want": {"f": {"write": ["wss://a.example"], "read": ["wss://a.example"], "dm": null}}
+      },
+      {
+        "name": "10050 relay tags are the DM inbox; invalid URLs are dropped, not the list",
+        "events": [
+          {"id": "03", "pubkey": "g", "kind": 10050, "created_at": 5, "tags": [["relay", "wss://dm.example"], ["relay", "ws://plain.example"], ["relay", "wss://box.local"]]}
+        ],
+        "want": {"g": {"write": null, "read": null, "dm": ["wss://dm.example"]}}
+      },
+      {
+        "name": "a 10002 whose tags are all unusable still counts as a list (empty), not as no list",
+        "events": [
+          {"id": "04", "pubkey": "h", "kind": 10002, "created_at": 5, "tags": [["r", "wss://192.168.1.4"]]}
+        ],
+        "want": {"h": {"write": [], "read": [], "dm": null}}
+      }
+    ],
+    "freshness": [
+      {"name": "list fetched 23 h ago is fresh", "now": 100000000, "entry": {"status": "list", "fetched_at": 17200000, "last_used": 99000000}, "want": "fresh"},
+      {"name": "list fetched 25 h ago is stale: serve it and refetch behind", "now": 100000000, "entry": {"status": "list", "fetched_at": 10000000, "last_used": 99000000}, "want": "stale"},
+      {"name": "no list, asked 59 min ago: fresh, do not ask again", "now": 100000000, "entry": {"status": "none", "fetched_at": 96460000, "last_used": 99000000}, "want": "fresh"},
+      {"name": "no list, asked 61 min ago: ask again", "now": 100000000, "entry": {"status": "none", "fetched_at": 96340000, "last_used": 99000000}, "want": "stale"},
+      {"name": "not used for more than 24 h: drop it from the Vault", "now": 100000000, "entry": {"status": "list", "fetched_at": 99000000, "last_used": 13599999}, "want": "evict"},
+      {"name": "unknown pubkey", "now": 100000000, "entry": null, "want": "missing"}
+    ],
+    "batching": [
+      {
+        "name": "asks within 100 ms of the first ask go out as one REQ; fresh and in-flight pubkeys are not asked",
+        "own_read": ["wss://own.example"],
+        "fresh": ["k"],
+        "in_flight": ["m"],
+        "asks": [{"t_ms": 0, "pubkeys": ["c", "a", "k"]}, {"t_ms": 60, "pubkeys": ["b", "a", "m"]}, {"t_ms": 150, "pubkeys": ["d"]}],
+        "want": [
+          {"at_ms": 100, "authors": ["a", "b", "c"], "kinds": [10002, 10050], "relays": ["wss://own.example", "wss://purplepag.es", "wss://user.kindpag.es"]},
+          {"at_ms": 250, "authors": ["d"], "kinds": [10002, 10050], "relays": ["wss://own.example", "wss://purplepag.es", "wss://user.kindpag.es"]}
+        ]
+      },
+      {
+        "name": "more than 500 authors split into REQs of 500, sorted",
+        "own_read": ["wss://own.example"],
+        "fresh": [],
+        "in_flight": [],
+        "asks": [{"t_ms": 0, "generate": {"prefix": "p", "count": 1201, "pad": 4}}],
+        "want_split": [500, 500, 201],
+        "want_first_author": "p0000",
+        "want_last_author": "p1200"
+      }
+    ]
+  },
+
+  "router": {
+    "posts": [
+      {
+        "name": "each follow asked on 2 of their write relays, an own relay counting as one; index-only never counts",
+        "own_read": ["wss://own.example", "wss://other-own.example"],
+        "write": {
+          "a": ["wss://own.example", "wss://x.example", "wss://y.example"],
+          "b": ["wss://x.example", "wss://y.example"],
+          "c": ["wss://own.example", "wss://other-own.example"],
+          "d": ["wss://purplepag.es", "wss://z.example"],
+          "e": ["wss://x.example"]
+        },
+        "authors": ["a", "b", "c", "d", "e"],
+        "want": {"extra": {"wss://x.example": ["a", "b", "e"], "wss://y.example": ["b"], "wss://z.example": ["d"]}, "own_only": ["c"], "no_list": [], "fallback": {}}
+      },
+      {
+        "name": "dead and unavailable relays never take a slot; the follow moves to their next relay",
+        "own_read": [],
+        "unavailable": ["wss://gone.example"],
+        "write": {
+          "a": ["wss://nos.lol/", "wss://x.example"],
+          "b": ["wss://gone.example", "wss://nostr.mom", "wss://y.example"]
+        },
+        "authors": ["a", "b"],
+        "want": {"extra": {"wss://x.example": ["a"], "wss://y.example": ["b"]}, "own_only": [], "no_list": [], "fallback": {}}
+      },
+      {
+        "name": "no list and public fallback off: own relays only, no hidden fallback",
+        "own_read": ["wss://own.example"],
+        "public_fallback": {"enabled": false, "relays": ["wss://public.example"]},
+        "write": {"a": ["wss://x.example"]},
+        "authors": ["a", "f"],
+        "want": {"extra": {"wss://x.example": ["a"]}, "own_only": [], "no_list": ["f"], "fallback": {}}
+      },
+      {
+        "name": "no list and public fallback on: only the no-list follows go to the fallback relays",
+        "own_read": ["wss://own.example"],
+        "public_fallback": {"enabled": true, "relays": ["wss://public.example", "ws://bad.example"]},
+        "write": {"a": ["wss://x.example"], "h": ["wss://192.168.1.4"]},
+        "authors": ["a", "f", "g", "h"],
+        "want": {"extra": {"wss://x.example": ["a"]}, "own_only": ["h"], "no_list": ["f", "g"], "fallback": {"wss://public.example": ["f", "g"]}}
+      },
+      {
+        "name": "at most 20 extra relays; ties broken by the smaller relay key",
+        "own_read": [],
+        "write": {"generate": {"prefix": "p", "count": 30, "pad": 2, "relay": "wss://r{n}.example"}},
+        "authors": {"generate": {"prefix": "p", "count": 30, "pad": 2}},
+        "want_extra_count": 20,
+        "want_extra_first": "wss://r00.example",
+        "want_extra_last": "wss://r19.example"
+      },
+      {
+        "name": "greedy: the relay reaching the most still-needed follows is picked first",
+        "own_read": [],
+        "write": {
+          "a": ["wss://m.example", "wss://n.example"],
+          "b": ["wss://m.example", "wss://n.example"],
+          "c": ["wss://m.example", "wss://o.example"]
+        },
+        "authors": ["a", "b", "c"],
+        "max_extra": 2,
+        "want": {"extra": {"wss://m.example": ["a", "b", "c"], "wss://n.example": ["a", "b"]}, "own_only": [], "no_list": [], "fallback": {}}
+      }
+    ],
+    "replies": [
+      {
+        "name": "own read, then the e hint, then 3 of the author's read relays",
+        "own_read": ["wss://own.example"],
+        "note": {"id": "n1", "author": "a", "hint": "wss://hint.example"},
+        "lists": {"a": {"read": ["wss://own.example/", "wss://r1.example", "wss://purplepag.es", "wss://r2.example", "wss://r3.example", "wss://r4.example"], "write": ["wss://w.example"]}},
+        "want": ["wss://own.example", "wss://hint.example", "wss://r1.example", "wss://r2.example", "wss://r3.example"]
+      },
+      {
+        "name": "author with no list: own read and hint only",
+        "own_read": ["wss://own.example"],
+        "note": {"id": "n1", "author": "a", "hint": "wss://box.local"},
+        "lists": {},
+        "want": ["wss://own.example"]
+      }
+    ],
+    "note": [
+      {
+        "name": "missing note: hint, then 3 of the author's write relays, then indexers, tier by tier",
+        "note": {"id": "n2", "author": "a", "hint": "wss://hint.example"},
+        "lists": {"a": {"write": ["wss://hint.example", "wss://w1.example", "wss://nos.lol", "wss://w2.example", "wss://w3.example", "wss://w4.example"], "read": []}},
+        "want_tiers": [["wss://hint.example"], ["wss://w1.example", "wss://w2.example", "wss://w3.example"], ["wss://purplepag.es", "wss://user.kindpag.es"]]
+      },
+      {
+        "name": "no hint, no author list: indexers only",
+        "note": {"id": "n3", "author": null, "hint": null},
+        "lists": {},
+        "want_tiers": [["wss://purplepag.es", "wss://user.kindpag.es"]]
+      }
+    ],
+    "mentions": [
+      {"name": "your mentions come from your read relays", "own_read": ["wss://own.example", "wss://own2.example"], "own_write": ["wss://w.example"], "want": ["wss://own.example", "wss://own2.example"]}
+    ],
+    "dm_send": [
+      {"name": "recipient's 10050 only", "recipient": "r", "lists": {"r": {"dm": ["wss://dm1.example", "wss://dm2.example"], "read": ["wss://read.example"]}}, "want": {"relays": ["wss://dm1.example", "wss://dm2.example"], "error": null}},
+      {"name": "no 10050: do not send, no fallback to read or public relays", "recipient": "r", "lists": {"r": {"dm": null, "read": ["wss://read.example"]}}, "want": {"relays": [], "error": "no_dm_relays"}}
+    ],
+    "dm_read": [
+      {"name": "your 10050 with NIP-42", "own_dm": ["wss://mydm.example"], "want": {"relays": ["wss://mydm.example"], "auth": true}}
+    ],
+    "publish": [
+      {
+        "name": "own write relays plus 2 read relays of each tagged person",
+        "own_write": ["wss://w.example"],
+        "tagged": ["p", "q", "z"],
+        "lists": {"p": {"read": ["wss://w.example", "wss://pr1.example", "wss://pr2.example", "wss://pr3.example"]}, "q": {"read": ["wss://purplepag.es", "wss://qr1.example"]}},
+        "want": ["wss://w.example", "wss://pr1.example", "wss://qr1.example"]
+      }
+    ]
+  },
+
+  "planner": {
+    "merge": [
+      {
+        "name": "asks in the same 50 ms with the same filter shape merge per relay; authors chunked 100 per filter",
+        "asks": [
+          {"t_ms": 0, "relay": "wss://x.example", "filter": {"kinds": [1, 6], "authors": {"generate": {"prefix": "a", "count": 150, "pad": 3}}, "limit": 100}},
+          {"t_ms": 30, "relay": "wss://x.example", "filter": {"kinds": [1, 6], "authors": {"generate": {"prefix": "b", "count": 10, "pad": 3}}, "limit": 100}},
+          {"t_ms": 30, "relay": "wss://x.example", "filter": {"kinds": [7], "#e": ["n1"], "limit": 500}},
+          {"t_ms": 40, "relay": "wss://y.example", "filter": {"kinds": [1, 6], "authors": ["c"], "limit": 100}},
+          {"t_ms": 80, "relay": "wss://x.example", "filter": {"kinds": [1, 6], "authors": ["d"], "limit": 100}}
+        ],
+        "want": [
+          {"at_ms": 50, "relay": "wss://x.example", "filters": [
+            {"kinds": [1, 6], "authors_count": 100, "authors_first": "a000", "authors_last": "a099", "limit": 100},
+            {"kinds": [1, 6], "authors_count": 60, "authors_first": "a100", "authors_last": "b009", "limit": 100},
+            {"kinds": [7], "#e": ["n1"], "limit": 500}
+          ]},
+          {"at_ms": 50, "relay": "wss://y.example", "filters": [{"kinds": [1, 6], "authors_count": 1, "authors_first": "c", "authors_last": "c", "limit": 100}]},
+          {"at_ms": 130, "relay": "wss://x.example", "filters": [{"kinds": [1, 6], "authors_count": 1, "authors_first": "d", "authors_last": "d", "limit": 100}]}
+        ]
+      }
+    ],
+    "cursor": [
+      {"name": "short page: this relay and chunk is done", "limit": 100, "until": null, "page": {"count": 37, "oldest": 5000, "all_same_second": false}, "want": {"done": true, "until": null}},
+      {"name": "cap hit: next page from this page's own oldest event, inclusive (ids deduped)", "limit": 100, "until": 9000, "page": {"count": 100, "oldest": 7000, "all_same_second": false}, "want": {"done": false, "until": 7000}},
+      {"name": "cap hit with every event in one second: step past it or it loops", "limit": 100, "until": 9000, "page": {"count": 100, "oldest": 7000, "all_same_second": true}, "want": {"done": false, "until": 6999}},
+      {"name": "empty page: done", "limit": 100, "until": 9000, "page": {"count": 0, "oldest": null, "all_same_second": false}, "want": {"done": true, "until": 9000}},
+      {"name": "cursors are per (relay, filter chunk): one relay's page never moves another's", "limit": 100, "book": {"wss://x.example|chunk0": 9000, "wss://y.example|chunk0": 9000}, "apply": {"key": "wss://x.example|chunk0", "page": {"count": 100, "oldest": 4000, "all_same_second": false}}, "want_book": {"wss://x.example|chunk0": 4000, "wss://y.example|chunk0": 9000}}
+    ],
+    "replan": [
+      {
+        "name": "CLOSED / refused / 429 on a relay marks it and the Router re-plans the follows it carried",
+        "own_read": [],
+        "write": {"a": ["wss://x.example", "wss://y.example", "wss://z.example"], "b": ["wss://x.example"]},
+        "authors": ["a", "b"],
+        "coverage": 1,
+        "first_want": {"wss://x.example": ["a", "b"]},
+        "event": {"relay": "wss://x.example", "kind": "closed", "message": "rate-limited: slow down"},
+        "then_want": {"wss://y.example": ["a"]},
+        "then_unreached": ["b"]
+      }
+    ]
+  },
+
+  "pool": [
+    {
+      "name": "under the cap: open",
+      "now": 100000, "open": [{"url": "wss://own.example", "pinned": true, "busy": false, "last_used": 99000}],
+      "dial": "wss://x.example", "status": {}, "want": {"action": "open", "close": []}
+    },
+    {
+      "name": "already open: reuse, no second socket",
+      "now": 100000, "open": [{"url": "wss://x.example", "pinned": false, "busy": true, "last_used": 99000}],
+      "dial": "wss://X.example/", "status": {}, "want": {"action": "reuse", "close": []}
+    },
+    {
+      "name": "at the cap: close the least recently used idle socket that is not pinned",
+      "now": 100000,
+      "open": {"generate": {"count": 30, "url": "wss://s{n}.example", "pad": 2, "pinned_first": 2, "busy_first": 3, "last_used_from": 50000, "last_used_step": 100}},
+      "dial": "wss://new.example", "status": {}, "want": {"action": "open", "close": ["wss://s03.example"]}
+    },
+    {
+      "name": "at the cap and every socket pinned or busy: queue the dial",
+      "now": 100000,
+      "open": {"generate": {"count": 30, "url": "wss://s{n}.example", "pad": 2, "pinned_first": 2, "busy_first": 30, "last_used_from": 50000, "last_used_step": 100}},
+      "dial": "wss://new.example", "status": {}, "want": {"action": "queue", "close": []}
+    },
+    {
+      "name": "at the cap and every socket pinned or busy: a pinned dial (your own relay) opens over the cap",
+      "now": 100000,
+      "open": {"generate": {"count": 30, "url": "wss://s{n}.example", "pad": 2, "pinned_first": 2, "busy_first": 30, "last_used_from": 50000, "last_used_step": 100}},
+      "dial": "wss://own.example", "dial_pinned": true, "status": {}, "want": {"action": "open", "close": []}
+    },
+    {
+      "name": "idle more than 60 s and not pinned: closed on the next sweep",
+      "now": 200000,
+      "open": [
+        {"url": "wss://own.example", "pinned": true, "busy": false, "last_used": 1000},
+        {"url": "wss://a.example", "pinned": false, "busy": false, "last_used": 139999},
+        {"url": "wss://b.example", "pinned": false, "busy": false, "last_used": 140001}
+      ],
+      "sweep": true, "want": {"close": ["wss://a.example"]}
+    },
+    {
+      "name": "the status book is consulted by every dial: banned or in backoff is skipped",
+      "now": 100000, "open": [],
+      "dial": "wss://x.example", "status": {"wss://x.example": {"state": "backoff", "until": 160000}}, "want": {"action": "skip", "close": []}
+    },
+    {
+      "name": "backoff over: dial again",
+      "now": 200000, "open": [],
+      "dial": "wss://x.example", "status": {"wss://x.example": {"state": "backoff", "until": 160000}}, "want": {"action": "open", "close": []}
+    },
+    {
+      "name": "the local Vault socket sits outside the cap",
+      "now": 100000,
+      "open": {"generate": {"count": 30, "url": "wss://s{n}.example", "pad": 2, "pinned_first": 0, "busy_first": 30, "last_used_from": 50000, "last_used_step": 100}},
+      "dial": "ws://127.0.0.1:4869/feed", "local": true, "status": {}, "want": {"action": "open", "close": []}
+    }
+  ]
+}

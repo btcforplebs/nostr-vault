@@ -75,6 +75,10 @@ func OnlyFeedKinds(ctx context.Context, event *nostr.Event) (bool, string) {
 	if event.Kind == nostr.KindProfileMetadata && ownerStream(ctx) {
 		return false, ""
 	}
+	// Relay lists are the relay directory's (relay_directory.go).
+	if isDirectoryKind(event.Kind) {
+		return false, ""
+	}
 	return true, fmt.Sprintf("restricted: this relay only accepts feed notes (kinds %v)", feedKinds)
 }
 
@@ -171,7 +175,7 @@ func (s *feedNegStore) Publish(ctx context.Context, ev nostr.Event) error {
 const feedShortHoldRounds = 2
 
 // feedFallbackPull reads filter from relays, each paged newest first until a
-// page brings nothing older (fetchPaged), handing every note to publish. It
+// page brings nothing older (plannedPaged), handing every note to publish. It
 // used to be one request, so a relay's answer cap (often 500) was counted as
 // the whole round. True when the round read everything: at least one relay
 // answered, and no relay stopped partway, except one that has now stopped
@@ -190,7 +194,9 @@ func feedFallbackPull(ctx context.Context, relays []string, filter nostr.Filter,
 		asked[key] = true
 		return false
 	})
-	res := fetchPaged(ctx, relays, filter, importMaxPages, publish)
+	// Through the Planner: one REQ per relay per page, authors in chunks of
+	// 100 each paged from its own cursor (plannedPaged).
+	res := plannedPagedOne(ctx, relays, filter, importMaxPages, 0, publish)
 	if ctx.Err() != nil {
 		return false
 	}
@@ -455,7 +461,7 @@ func syncFeed(ctx context.Context) {
 					if ctx.Err() != nil {
 						return
 					}
-					if relayBanned(url) {
+					if relayHeld(url) {
 						continue
 					}
 					if !relaySupportsNegentropy(ctx, url) {
@@ -477,10 +483,10 @@ func syncFeed(ctx context.Context) {
 						// unsupported instead of re-probing every round.
 						slog.Warn("negentropy feed sync refused, plain catch-up until retry TTL", "relay", url, "err", err)
 						markNegentropyUnsupported(url)
-						noteRelayRefusal(url, err)
+						noteRelayAnswer(url, err)
 						fallback = append(fallback, url)
 					default:
-						noteRelayRefusal(url, err)
+						noteRelayAnswer(url, err)
 						slog.Warn("negentropy feed sync failed, plain catch-up this round", "relay", url, "err", err)
 						fallback = append(fallback, url)
 					}

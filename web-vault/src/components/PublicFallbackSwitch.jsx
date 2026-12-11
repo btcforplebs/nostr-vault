@@ -1,4 +1,4 @@
-// Settings › Feed › "Also look on public relays (Primal, Snort, btcforplebs)" (net/public-fallback.js), off by default.
+// Settings › Feed › "Also look on public relays (Primal, Snort, btcforplebs)" (net/public-fallback.js), on by default.
 // The Following card's answer shows here, and changing it here answers the card. Its note is the Section's footer.
 import { useEffect, useState } from "preact/hooks"
 import { PUBLIC_FALLBACK_LABEL, onPublicFallback, publicFallbackOn, setPublicFallback } from "../net/public-fallback.js"

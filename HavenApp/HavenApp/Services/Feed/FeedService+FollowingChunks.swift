@@ -136,17 +136,3 @@ extension FeedService {
         reconcileFeedSubscriptions()
     }
 }
-
-extension FeedService {
-    /// For Following's public-relays card: follows with no usable relay
-    /// list, or nil while lists are still on their way.
-    func followsWithoutRelayList() -> Int? {
-        guard !followedPubkeys.isEmpty else { return nil }
-        // Asks the missing lists (once per session) if nothing has yet.
-        requestRelayLists(for: Set(followedPubkeys))
-        return FollowingPublicRelays.unlistedCount(
-            follows: followedPubkeys, writeRelays: NostrService.shared.outboxRelays,
-            askedAt: relayListRequested, unreachable: Array(unservingRelayKeys),
-            now: Date().timeIntervalSince1970)
-    }
-}

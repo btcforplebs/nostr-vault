@@ -1,73 +1,81 @@
-// Settings › Relays, simple view (the default; outbox model W-O6, words §2 approved by Logen 2026-11-29, the same on
-// every platform): your relays with one switch each (My posts and Mentions together) and a Recommended badge, the
-// warnings, Add a relay, and Use recommended relays. The grid is under Advanced (RelaysPage.jsx). It edits RelaysPage's
+// Settings › Relays' three lists (RESEARCH/NV_RELAY_SETTINGS_SIMPLE_2026_12_11.md §1): Where your posts go (Outbox),
+// Where you read (Inbox), Where your messages arrive (DM inbox). A relay in two or three lists shows in each. Each row
+// has its dot and status word and opens the relay's page (RelayStatusPage.jsx); Remove takes it out of that list only,
+// and the row stays struck through with Undo until Save. Each list has its own Add. Everything edits RelaysPage's one
 // draft: nothing is published until Save. Twin of iPhone/Mac RelaysSimpleView.swift and Android RelaysSimpleScreen.kt.
-// Each row has a dot, a status line and a Signed in badge, and opens the relay's page (RelayStatusPage.jsx); "N of M
-// relays online" is at the top (W-O10, RESEARCH/NV_RELAYS_PAGE_PLAN_2026_11_29.md §3).
-import { relayWarnings, isRecommended, recommendedRows } from "../net/relay-warnings.js"
-import { rowStatus, onlineSummary, relayPageHash } from "../net/relay-row-status.js"
+import { useState } from "preact/hooks"
+import { relayUrl, relayUrlError, sameRelay } from "../net/list-edit.js"
+import { isRecommended, relayWarnings } from "../net/relay-warnings.js"
+import { rowStatus, relayPageHash } from "../net/relay-row-status.js"
 import { RelayStatusName, useRelayStatusBook } from "./RelayStatusPage.jsx"
+import { RELAYS_WORDS as W, HEALTH_WORDS, JOB, sectionRows, setRowJob, setMessage, host } from "./settings/relays-draft.js"
 
-export const SIMPLE_WORDS = {
-  intro: "Relays carry your posts and messages. Nostr Vault picks good ones for you.",
-  yours: "Your relays",
-  yoursFooter: "Your posts go here, and people reach you here. Other apps find you through this list.",
-  badge: "Recommended",
-  add: "Add a relay",
-  reset: "Use recommended relays",
-  resetConfirm: "Replace your relays with the recommended set? Relays you added are turned off, not deleted.",
-  advanced: "Advanced",
+/** `rows`/`saved`: the 10002 draft and its published copy; `urls`/`savedUrls`: the same for 10050. `onFix(fix)`: an
+ *  empty list's Add recommended relays (the health line's fix). */
+export function RelaysSimple({ rows, saved, urls, savedUrls, setRows, setUrls, probes, locked, fixLocked = locked, readOnly, onFix }) {
+  const live = useRelayStatusBook()
+  const status = url => rowStatus({ probe: probes[url], live: live(url) })
+  const asRows = list => list.map(url => ({ url }))
+  // The thin-list warnings stay, under their own list (same words); the empty ones are the health line's.
+  const warn = relayWarnings(rows, urls.length)
+  const note = id => warn.find(w => w.id === id)?.text
+  const lists = [
+    { id: "posts", words: W.posts, entries: sectionRows(rows, saved, JOB.posts), set: (url, on) => setRows(setRowJob(rows, url, JOB.posts, on)), fix: "posts", warning: note("manyPosts") },
+    { id: "read", words: W.read, entries: sectionRows(rows, saved, JOB.read), set: (url, on) => setRows(setRowJob(rows, url, JOB.read, on)), fix: "all", feedLink: true, warning: note("oneMentions") },
+    { id: "messages", words: W.messages, entries: sectionRows(asRows(urls), asRows(savedUrls), null), set: (url, on) => setUrls(setMessage(urls, url, on)), fix: "messages", warning: note("oneMessages") },
+  ]
+  return lists.map(l => <RelayListSection key={l.id} {...l} status={status} locked={locked} fixLocked={fixLocked} readOnly={readOnly} onFix={onFix} />)
 }
 
-/** One switch per relay: on = My posts + Mentions (both jobs), off = neither (kept here until Save drops it). */
-export const setBoth = (rows, url, on) => rows.map(r => (r.url === url ? { ...r, read: on, write: on } : r))
-
-export function RelaysSimple({ rows, setRows, probes, locked, readOnly, typed, setTyped, add, messages, onReset,
-  ask = q => globalThis.confirm(q) }) {
-  const warnings = relayWarnings(rows, messages)
-  const live = useRelayStatusBook()
-  const statuses = rows.map(r => rowStatus({ on: r.read || r.write, probe: probes[r.url], live: live(r.url) }))
-  const summary = onlineSummary(statuses)
-  const reset = () => { if (ask(SIMPLE_WORDS.resetConfirm)) { setRows(recommendedRows(rows)); onReset?.() } }
+function RelayListSection({ id, words, entries, set, fix, feedLink, warning, status, locked, fixLocked, readOnly, onFix }) {
+  const [typed, setTyped] = useState("")
+  const [err, setErr] = useState("")
+  const add = e => {
+    e.preventDefault()
+    const url = relayUrl(typed)
+    if (!url) { setErr(relayUrlError(typed)); return }
+    set(entries.find(x => sameRelay(x.url, url))?.url ?? url, true); setTyped(""); setErr("")
+  }
+  const head = `relays-${id}`
   return (
-    <>
-      {summary && (
-        <div class="settings-row static relay-summary" role="status">
-          <span class={`relay-probe ${summary.tone}`}><span class="relay-dot" aria-hidden="true" /><span class="settings-title">{summary.text}</span></span>
+    <section class="settings-group relay-list relays-section" aria-labelledby={head}>
+      <h3 class="section-label relays-head" id={head}>
+        <span>{words.title}</span><span class="sr-only">, </span><span class="relays-nostr">{words.nostr}</span>
+      </h3>
+      {!entries.length && (
+        <div class="settings-row static relays-none">
+          <span class="settings-title muted">{W.none}</span>
+          {!readOnly && <button type="button" class="small" disabled={fixLocked} onClick={() => onFix?.(fix)}>{HEALTH_WORDS.fix}</button>}
         </div>
       )}
-      <p class="settings-note muted small">{SIMPLE_WORDS.intro}</p>
-      {warnings.length > 0 && (
-        <ul class="settings-note small relay-warnings" role="status">
-          {warnings.map(w => <li key={w.id} class="error">{w.text}</li>)}
-        </ul>
-      )}
-      <div class="section-label">{SIMPLE_WORDS.yours}</div>
-      {rows.map((r, i) => (
-        <div key={r.url} class="settings-row static relay-edit-row relay-simple-row">
-          <a class="relay-simple-open" href={relayPageHash(r.url)} aria-label={`${r.url.replace(/^wss:\/\//, "")}: ${statuses[i].text}`}>
-            <span class="relay-simple-name">
-              <RelayStatusName url={r.url} status={statuses[i]} />
-              {isRecommended(r.url) && <span class="tag on relay-recommended">{SIMPLE_WORDS.badge}</span>}
-            </span>
-            <span class="relay-chevron" aria-hidden="true">›</span>
-          </a>
-          <input type="checkbox" role="switch" aria-label={r.url.replace(/^wss:\/\//, "")} checked={r.read || r.write} disabled={locked}
-            onChange={e => setRows(setBoth(rows, r.url, e.currentTarget.checked))} />
-        </div>
-      ))}
-      <p class="settings-note muted small">{SIMPLE_WORDS.yoursFooter}</p>
-      {!readOnly && (
-        <>
-          <form class="settings-row static relay-add" onSubmit={add}>
-            <input type="text" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck={false} placeholder="relay.example.com" aria-label="Relay address" value={typed} onInput={e => setTyped(e.currentTarget.value)} disabled={locked} />
-            <button type="submit" class="small" disabled={locked || !typed.trim()}>{SIMPLE_WORDS.add}</button>
-          </form>
-          <div class="settings-note row">
-            <button type="button" disabled={locked} onClick={reset}>{SIMPLE_WORDS.reset}</button>
+      {entries.map(({ url, removed }) => {
+        const s = status(url)
+        return (
+          <div key={url} class={`settings-row static relay-edit-row relay-simple-row${removed ? " relay-removed" : ""}`}>
+            <a class="relay-simple-open" href={relayPageHash(url)} aria-label={`${host(url)}, ${removed ? "removed" : s.text}, opens relay page`}>
+              <span class="relay-simple-name">
+                <RelayStatusName url={url} status={s} />
+                {isRecommended(url) && <span class="tag on relay-recommended">{W.recommended}</span>}
+              </span>
+              <span class="relay-chevron" aria-hidden="true">›</span>
+            </a>
+            {!readOnly && (removed
+              ? <button type="button" class="small" disabled={locked} aria-label={`${W.undo}: ${host(url)}`} onClick={() => set(url, true)}>{W.undo}</button>
+              : <button type="button" class="small relay-remove" disabled={locked} aria-label={`${W.remove} ${host(url)} from ${words.title.toLowerCase()}`} onClick={() => set(url, false)}>{W.remove}</button>)}
           </div>
-        </>
+        )
+      })}
+      {!readOnly && (
+        <form class="settings-row static relay-add" onSubmit={add}>
+          <input type="text" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck={false} placeholder="relay.example.com"
+            aria-label={`${W.add}: ${words.title}`} value={typed} onInput={e => setTyped(e.currentTarget.value)} disabled={locked} />
+          <button type="submit" class="small" disabled={locked || !typed.trim()}>{W.addButton}</button>
+        </form>
       )}
-    </>
+      {err && <p class="settings-note small error">{err}</p>}
+      {warning && <p class="settings-note small relays-warning">{warning}</p>}
+      <p class="settings-note muted small">{words.footer}</p>
+      {feedLink && <p class="settings-note muted small">{W.missingPosts} <a href="#/settings/feed">{W.feedLink}</a></p>}
+    </section>
   )
 }

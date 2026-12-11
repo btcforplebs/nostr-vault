@@ -171,13 +171,17 @@ final class ListSaveRulesTests: XCTestCase {
         XCTAssertTrue(k10002.contains("guard signed else { return }"), k10002)
         XCTAssertFalse(k10002.contains("outboxRelays["), "the 10002 branch writes the caches only through applyRelayList")
 
-        // applyRelayList is the only writer of the own-relay caches.
+        // applyRelayList is the only writer of the own-relay caches. The
+        // engine directory's filer writes other people's only: it skips
+        // this device's accounts (lane A-L).
         let writers = try FileManager.default.enumerator(at: app, includingPropertiesForKeys: nil).map { walk in
             try walk.compactMap { $0 as? URL }.filter { $0.pathExtension == "swift" }.filter {
                 try String(contentsOf: $0, encoding: .utf8).range(of: "outboxRelays\\[[^\\]]+\\] = ", options: .regularExpression) != nil
             }.map(\.lastPathComponent)
         }
-        XCTAssertEqual(writers, ["NostrService+RelayListSave.swift"])
+        XCTAssertEqual(writers.map { Set($0) }, ["EngineRelayListsFill.swift", "NostrService+RelayListSave.swift"])
+        let filler = try src("Services/RelayLoading/EngineRelayListsFill.swift")
+        XCTAssertTrue(filler.contains("for (pk, l) in lists where !own.contains(pk) {"), "the directory filer skips own accounts")
 
         let save = try src("Services/Nostr/NostrService+RelayListSave.swift")
         XCTAssertTrue(save.contains("noteOwnRelayList(event)\n            postEvent(event)"), "Save in Settings › Relays takes its own 10002")

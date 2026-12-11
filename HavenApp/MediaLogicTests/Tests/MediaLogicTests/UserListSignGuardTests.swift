@@ -139,6 +139,7 @@ final class UserListSignGuardTests: XCTestCase {
         let save = view.components(separatedBy: "private func save()").last?
             .components(separatedBy: "private func commit(").first ?? ""
         XCTAssertTrue(save.contains("await NostrService.shared.lookupOwnerRelayLists()"), "Save reads the lists again")
-        XCTAssertTrue(save.contains("RelayDraft.saveCheck(opened: state.published, fresh: fresh, plan: plan)"))
+        // Each list checked on its own, so a refusal names the list (Tron #3508 1); RelaysPageLogic.checks runs saveCheck per list.
+        XCTAssertTrue(save.contains("RelaysPageLogic.checks(opened: state.published, fresh: fresh, plan: plan)"))
     }
 }

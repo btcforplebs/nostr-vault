@@ -468,7 +468,10 @@ extension FeedService {
         // loaded, so refilter when that post is theirs or muted.
         if ConfigService.shared.activeAccountBlockedHexPubkeys.contains(pubkey)
             || MuteListStore.shared.active.hides(note) {
-            recomputeFilteredNotes()
+            // One pass per note flush. Run here, each such parent filtered
+            // the whole feed again on the main thread: 17 s of a 45 s load
+            // on 1,066 follows (RESEARCH/NV_RELAY_CARD_SLOWDOWN_2026_12_11.md).
+            refilterAfterNextFlush()
         }
         if parentNotesCache.count > parentNotesCacheTrimAt {
             // Parent edges alone are not what the timeline asks for: a thread

@@ -27,7 +27,7 @@ import com.nostrvault.ui.screens.settings.NotificationSettingsScreen
 import com.nostrvault.ui.screens.settings.PowSettingsScreen
 import com.nostrvault.ui.screens.settings.desktopvaults.DesktopVaultDetailScreen
 import com.nostrvault.ui.screens.settings.desktopvaults.DesktopVaultsScreen
-import com.nostrvault.ui.screens.settings.RelayMatrixScreen
+import com.nostrvault.ui.screens.settings.RelaysAdvancedScreen
 import com.nostrvault.ui.screens.settings.fipsmesh.FipsMeshAdvancedScreen
 import com.nostrvault.ui.screens.settings.fipsmesh.FipsMeshDeviceScreen
 import com.nostrvault.ui.screens.settings.fipsmesh.FipsMeshScreen
@@ -141,6 +141,8 @@ internal fun NavGraphBuilder.settingsRoutes(
             onBack = { navController.popBackStack() },
             onOpenAdvanced = { navController.navigate(Screen.RelaysAdvanced.route) },
             onOpenRelay = { url -> navController.navigate(Screen.RelayStatus.createRoute(url)) },
+            onOpenFeedSettings = { navController.navigate(Screen.FeedSettings.route) },
+            onOpenVault = { id -> navController.navigate(Screen.DesktopVaultDetail.createRoute(id)) },
         )
     }
 
@@ -154,14 +156,12 @@ internal fun NavGraphBuilder.settingsRoutes(
         )
     }
 
-    // The grid shares the simple screen's draft, so edits carry across both.
+    // Advanced shares the Relays page's draft, so its edits wait for that page's Save.
     composable(Screen.RelaysAdvanced.route) {
         val simple = remember(it) { navController.getBackStackEntry(Screen.Relays.route) }
-        RelayMatrixScreen(
+        RelaysAdvancedScreen(
             onBack = { navController.popBackStack() },
-            onOpenMediaServers = { navController.navigate(Screen.BlossomSettings.route) },
-            onOpenVault = { id -> navController.navigate(Screen.DesktopVaultDetail.createRoute(id)) },
-            confirmDiscardOnBack = false,
+            onOpenRelay = { url -> navController.navigate(Screen.RelayStatus.createRoute(url)) },
             viewModel = androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel(simple),
         )
     }

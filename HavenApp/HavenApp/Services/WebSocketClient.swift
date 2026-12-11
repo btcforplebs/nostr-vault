@@ -126,7 +126,14 @@ class WebSocketClient: NSObject, ObservableObject, URLSessionWebSocketDelegate, 
     private(set) var lastFailureTimedOut = false
     private var isClosing = false
     var isTemporary = false
+    /// Every frame, in order, on this socket's own serial `deliveryQueue`,
+    /// never the main thread (lane A-L): the feed, thread and lookup sinks
+    /// each `receive(on:)` the queue they parse on, so a hop to main first
+    /// only made the UI wait behind socket traffic. A sink that touches the
+    /// UI must `receive(on: DispatchQueue.main)` itself.
     let messageSubject = PassthroughSubject<String, Never>()
+    /// Serial, so frames reach the subscribers in the order they came.
+    private let deliveryQueue = DispatchQueue(label: "com.havenapp.websocketclient.deliver", qos: .userInitiated)
 
     private var url: URL?
 
@@ -491,16 +498,15 @@ class WebSocketClient: NSObject, ObservableObject, URLSessionWebSocketDelegate, 
                     RelayStatusRecorder.shared.frame(relay, text)
                     // Before the subscribers: a post's sink asks awaitsAuthRetry.
                     auth?.receive(text)
-                    // Dispatch to main thread — PassthroughSubject.send() is not
-                    // thread-safe and subscribers observe on MainActor.
-                    DispatchQueue.main.async { [weak self] in
+                    // One serial queue per socket, off main (messageSubject).
+                    self.deliveryQueue.async { [weak self] in
                         self?.messageSubject.send(text)
                     }
                 case .data(let data):
                     if let text = String(data: data, encoding: .utf8) {
                         RelayStatusRecorder.shared.frame(relay, text)
                         auth?.receive(text)
-                        DispatchQueue.main.async { [weak self] in
+                        self.deliveryQueue.async { [weak self] in
                             self?.messageSubject.send(text)
                         }
                     }

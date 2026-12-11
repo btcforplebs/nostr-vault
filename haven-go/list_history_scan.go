@@ -73,7 +73,8 @@ func askRelayOnce(ctx context.Context, url string, f nostr.Filter) ([]*nostr.Eve
 			out = append(out, ev)
 		case <-sub.EndOfStoredEvents:
 			return out, true
-		case <-sub.ClosedReason:
+		case reason := <-sub.ClosedReason:
+			relayStatuses.noteClosed(url, reason)
 			return out, false
 		case <-ctx.Done():
 			return out, false

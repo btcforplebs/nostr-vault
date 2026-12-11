@@ -12,11 +12,13 @@ extension NoteDetailView {
 
     /// This device's relay, your read relays, and `author`'s first inbox
     /// relays, where replies and reactions to them are sent (NIP-65). An
-    /// unknown list is fetched for the next look.
-    func threadReadURLs(author: String?) -> [URL] {
+    /// unknown list is asked of the directory for the next look. While the
+    /// engine runs it asks the author's relays itself (`askEngineForThread`),
+    /// so the sockets here are this device's and yours only (lane A-L).
+    func threadReadURLs(author: String?, withAuthorInbox: Bool? = nil) -> [URL] {
         var inbox: [String] = []
-        if let author {
-            if let known = nostrService.relayLists[author] { inbox = known } else { nostrService.fetchRelayList(for: author) }
+        if let author, withAuthorInbox ?? !EngineLoads.running {
+            if let known = nostrService.relayLists[author] { inbox = known } else { nostrService.relayListsFor([author]) }
         }
         return ThreadReadRelays.urls(local: configService.config.nostrURL, read: configService.config.readRelays,
                                      authorInbox: inbox).compactMap { URL(string: $0) }
@@ -25,6 +27,7 @@ extension NoteDetailView {
     func fetchReplies() {
         guard !isLoadingReplies else { return }
         isLoadingReplies = true
+        LoadTiming.threadOpened(threadRootId)
         // A refresh replaces the live subscriptions rather than doubling them.
         replyClients.forEach { $0.disconnect() }
         replyClients.removeAll()
@@ -33,59 +36,9 @@ extension NoteDetailView {
         let relayURLs = threadReadURLs(author: threadRootAuthor)
 
         let subId = "replies-\(UUID().uuidString.prefix(8))"
-        var activeClients: [WebSocketClient] = []
-
-        for url in relayURLs {
-            let client = WebSocketClient()
-            client.isTemporary = true // Clean up when done
-            // NIP-42 on your own relays: a refused REQ is signed for and sent again.
-            client.answerRelayAuth()
-            activeClients.append(client)
-
-            client.messageSubject
-                .receive(on: DispatchQueue.main)
-                .sink { msg in
-                    self.handleReplyMessage(msg, client: client)
-                }
-                .store(in: &cancellables)
-
-            client.$connectionState
-                .receive(on: DispatchQueue.main)
-                .sink { state in
-                    if state == .connected {
-                        let targetRootId = self.threadRootId
-                        let activeFocusId = self.focusedNoteId.isEmpty ? self.note.id : self.focusedNoteId
-                        
-                        let repliesFilter: [String: Any] = ["kinds": [1], "#e": [targetRootId], "limit": 150]
-                        // NIP-22 comments name the thread root in uppercase E,
-                        // so one filter reaches them at any depth.
-                        let commentsFilter: [String: Any] = ["kinds": [NIP10Thread.commentKind], "#E": [targetRootId], "limit": 150]
-                        let engagementFilter: [String: Any] = ["kinds": [6, 7, 9735], "#e": [activeFocusId], "limit": 150]
-                        var filters: [[String: Any]] = [repliesFilter, commentsFilter, engagementFilter]
-                        if let coord = self.threadRootCoordinate {
-                            filters.append(["kinds": [NIP10Thread.commentKind], "#A": [coord], "limit": 150])
-                        }
-                        // Other responses: quotes of any kind (#q), and
-                        // highlights / voice replies pointing at the root.
-                        filters.append(["#q": [targetRootId], "limit": 50])
-                        filters.append(["kinds": Self.otherResponseKinds, "#e": [targetRootId], "limit": 50])
-                        // An article's highlights name it by address, not by
-                        // this version's id, so `#e` alone never finds them.
-                        if let coord = self.threadRootCoordinate {
-                            filters.append(["kinds": Self.otherResponseKinds, "#a": [coord], "limit": 50])
-                        }
-                        let req = (["REQ", subId] as [Any]) + filters.map { $0 as Any }
-                        if let data = try? JSONSerialization.data(withJSONObject: req),
-                           let str = String(data: data, encoding: .utf8) {
-                            client.send(text: str)
-                        }
-                    }
-                }
-                .store(in: &cancellables)
-
-            client.connect(url: url)
-        }
+        let activeClients = relayURLs.map { openReplyClient($0, subId: subId) }
         replyClients = activeClients
+        askEngineForThread(subId: subId, opened: activeClients)
 
         // Reveal whatever has arrived after 6 seconds even if no relay has
         // finished. The subscriptions stay open: later replies stream in.
@@ -93,6 +46,103 @@ extension NoteDetailView {
             if self.isLoadingReplies {
                 self.flushPendingReplies()
             }
+        }
+    }
+
+    /// One relay's live replies subscription for this thread.
+    private func openReplyClient(_ url: URL, subId: String) -> WebSocketClient {
+        let client = WebSocketClient()
+        client.isTemporary = true // Clean up when done
+        // NIP-42 on your own relays: a refused REQ is signed for and sent again.
+        client.answerRelayAuth()
+
+        client.messageSubject
+            .receive(on: DispatchQueue.main)
+            .sink { msg in
+                self.handleReplyMessage(msg, client: client)
+            }
+            .store(in: &cancellables)
+
+        client.$connectionState
+            .receive(on: DispatchQueue.main)
+            .sink { state in
+                if state == .connected {
+                    let targetRootId = self.threadRootId
+                    let activeFocusId = self.focusedNoteId.isEmpty ? self.note.id : self.focusedNoteId
+                    
+                    let repliesFilter: [String: Any] = ["kinds": [1], "#e": [targetRootId], "limit": 150]
+                    // NIP-22 comments name the thread root in uppercase E,
+                    // so one filter reaches them at any depth.
+                    let commentsFilter: [String: Any] = ["kinds": [NIP10Thread.commentKind], "#E": [targetRootId], "limit": 150]
+                    let engagementFilter: [String: Any] = ["kinds": [6, 7, 9735], "#e": [activeFocusId], "limit": 150]
+                    var filters: [[String: Any]] = [repliesFilter, commentsFilter, engagementFilter]
+                    if let coord = self.threadRootCoordinate {
+                        filters.append(["kinds": [NIP10Thread.commentKind], "#A": [coord], "limit": 150])
+                    }
+                    // Other responses: quotes of any kind (#q), and
+                    // highlights / voice replies pointing at the root.
+                    filters.append(["#q": [targetRootId], "limit": 50])
+                    filters.append(["kinds": Self.otherResponseKinds, "#e": [targetRootId], "limit": 50])
+                    // An article's highlights name it by address, not by
+                    // this version's id, so `#e` alone never finds them.
+                    if let coord = self.threadRootCoordinate {
+                        filters.append(["kinds": Self.otherResponseKinds, "#a": [coord], "limit": 50])
+                    }
+                    let req = (["REQ", subId] as [Any]) + filters.map { $0 as Any }
+                    if let data = try? JSONSerialization.data(withJSONObject: req),
+                       let str = String(data: data, encoding: .utf8) {
+                        client.send(text: str)
+                    }
+                }
+            }
+            .store(in: &cancellables)
+
+        client.connect(url: url)
+        return client
+    }
+
+    /// The engine's answer for the root and the opened note (lane A-L): their
+    /// replies, reactions and zaps from the authors' own relays, and the
+    /// notes themselves when nothing here has them. Read like any relay's.
+    ///
+    /// When the engine can't answer, the old path: the root author's inbox
+    /// relays as sockets too, on this same subscription, unless a refresh
+    /// has replaced `opened` meanwhile.
+    private func askEngineForThread(subId: String, opened: [WebSocketClient]) {
+        guard EngineLoads.running else { return }
+        let rootId = threadRootId
+        let focusId = focusedNoteId.isEmpty ? note.id : focusedNoteId
+        let hint = ParentLookupRelays.hints(note.tags).first { $0.id == rootId }
+        let asks = [EngineThread.Ask(id: rootId, author: threadRootAuthor, hint: hint?.relay),
+                    EngineThread.Ask(id: focusId, author: focusId == note.id ? note.pubkey : nil, hint: nil)]
+        Task {
+            guard let frames = await EngineThread.frames(asks, subId: "engine-thread") else {
+                await MainActor.run {
+                    guard self.replyClients.elementsEqual(opened, by: ===) else { return }
+                    let author = self.threadRootAuthor
+                    let have = Set(self.threadReadURLs(author: author, withAuthorInbox: false))
+                    let extra = self.threadReadURLs(author: author, withAuthorInbox: true).filter { !have.contains($0) }
+                    self.replyClients += extra.map { self.openReplyClient($0, subId: subId) }
+                }
+                return
+            }
+            // The asked notes come back too; this page already has them.
+            for item in frames where item.id != rootId && item.id != focusId {
+                handleReplyMessage(item.frame, client: nil)
+            }
+            LoadTiming.threadReplies(rootId, replies: frames.count, via: "engine")
+        }
+    }
+
+    /// One more note's replies, reactions and zaps from the engine (a focus
+    /// change, an engagement refresh): the author's relays are no longer
+    /// sockets here while it runs (`threadReadURLs`).
+    private func askEngine(about id: String, author: String?) {
+        guard EngineLoads.running else { return }
+        Task {
+            guard let frames = await EngineThread.frames([EngineThread.Ask(id: id, author: author, hint: nil)],
+                                                         subId: "engine-note") else { return }
+            for item in frames where item.id != id { handleReplyMessage(item.frame, client: nil) }
         }
     }
 
@@ -112,7 +162,7 @@ extension NoteDetailView {
         return true
     }
 
-    private func handleReplyMessage(_ msg: String, client: WebSocketClient) {
+    private func handleReplyMessage(_ msg: String, client: WebSocketClient?) {
         guard let frame = RelayFrame.parse(msg) else { return }
         let type = frame.type, json = frame.json
 
@@ -153,6 +203,7 @@ extension NoteDetailView {
                 )
 
                 if !FeedNote.isNoiseOrSpam(content: content, tags: tags) {
+                    LoadTiming.threadReply(threadRootId, id: id)
                     if isLoadingReplies {
                         // Buffer while loading — all revealed at once on EOSE
                         if !pendingReplies.contains(where: { $0.id == id }) {
@@ -215,6 +266,7 @@ extension NoteDetailView {
     }
 
     private func flushPendingReplies() {
+        LoadTiming.threadReplies(threadRootId, replies: pendingReplies.count, via: "flush")
         // Add all buffered replies to feedService at once
         for reply in pendingReplies {
             if feedService.findNote(id: reply.id) == nil {
@@ -235,6 +287,8 @@ extension NoteDetailView {
         let relayURLs = threadReadURLs(author: feedService.findNote(id: noteId)?.pubkey)
 
         let subId = "focus-replies-\(UUID().uuidString.prefix(8))"
+        // The engine's ask for this note rides fetchEngagement, which a
+        // focus change calls with it: its answer carries the replies too.
 
         for url in relayURLs {
             let client = WebSocketClient()
@@ -312,6 +366,7 @@ extension NoteDetailView {
         let relayURLs = threadReadURLs(author: eventId == note.id ? note.pubkey : feedService.findNote(id: eventId)?.pubkey)
 
         let subId = "eng-\(eventId.prefix(6))-\(UUID().uuidString.prefix(4))"
+        askEngine(about: eventId, author: eventId == note.id ? note.pubkey : feedService.findNote(id: eventId)?.pubkey)
         
         for url in relayURLs {
             let client = WebSocketClient()

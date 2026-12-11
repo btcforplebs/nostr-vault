@@ -179,6 +179,7 @@ func resetImportRetries(t *testing.T) {
 		importRetryStarted = time.Time{}
 		importRetried = map[string]time.Time{}
 		importRetryMu.Unlock()
+		relayStatuses.resetForTest()
 	}
 	clear()
 	t.Cleanup(clear)
@@ -271,7 +272,7 @@ func TestMoveInWalkRetriesRefusedRelaysTogether(t *testing.T) {
 	importPage = func(_ context.Context, url string, f nostr.Filter) ([]*nostr.Event, bool) {
 		mu.Lock()
 		defer mu.Unlock()
-		if relayBanned(url) {
+		if relayHeld(url) {
 			return nil, false
 		}
 		if f.Until == nil {
@@ -279,7 +280,7 @@ func TestMoveInWalkRetriesRefusedRelaysTogether(t *testing.T) {
 		}
 		if !refused[url] {
 			refused[url] = true
-			noteRelayRefusal(url, errors.New("rate-limited: slow down"))
+			noteRelayAnswer(url, errors.New("rate-limited: slow down"))
 			return nil, false
 		}
 		if f.Matches(&note) {
@@ -314,12 +315,12 @@ func TestSecondImportKeepsTheSpentRetries(t *testing.T) {
 	})
 
 	beginImportRefusalRetries()
-	noteRelayRefusal(url, errors.New("rate-limited: slow down"))
+	noteRelayAnswer(url, errors.New("rate-limited: slow down"))
 	if !importRetryAfterRefusal(context.Background(), url) {
 		t.Fatal("positive control: the first refusal got no retry")
 	}
 	beginImportRefusalRetries() // a second import starts on top
-	noteRelayRefusal(url, errors.New("rate-limited: slow down"))
+	noteRelayAnswer(url, errors.New("rate-limited: slow down"))
 	if importRetryAfterRefusal(context.Background(), url) {
 		t.Fatal("a second import gave a relay a second retry: it reset the spent list")
 	}

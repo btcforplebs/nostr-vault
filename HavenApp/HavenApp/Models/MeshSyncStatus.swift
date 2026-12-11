@@ -10,6 +10,9 @@ struct MeshSyncState: Equatable {
     var running: String?
     var queued: [String] = []
     var failed: [String: String] = [:]
+    /// Each device's last catch-up that ended well, with when it started
+    /// (MeshCopyV2.Record.caughtUp). The Cashu new-wallet gate reads it.
+    var caughtUp: [String: MeshCopyV2.Record.CaughtUp] = [:]
 }
 
 /// One row per device this one copies from, with when it last synced and

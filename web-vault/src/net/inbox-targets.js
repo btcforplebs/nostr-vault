@@ -5,8 +5,10 @@
 // Caps are the plan's (RESEARCH/NV_OUTBOX_MODEL_PLAN_2026_11_29.md §3), the same on iPhone/Mac and Android
 // (A-O1/D-O1): 3 inbox relays a person, 12 people a post, wait at most 3 s for a list we don't have yet and then
 // send without it, keep someone's list 24 h before asking again.
-import { pool, isDead, uniq, PROFILE_RELAYS } from "./pool.js"
+import { pool, isDead, uniq } from "./pool.js"
 import { isPublicRelay } from "./never-connect.js"
+import { RelayDirectory, relayDirectory, setDirectoryReadRelays } from "./relay-directory.js"
+import { usable } from "./planner.js"
 
 const HEX64 = /^[0-9a-f]{64}$/
 /** Kinds whose p tags name people who should get a copy: notes (replies, quotes, mentions), reposts (6, 16),
@@ -90,19 +92,21 @@ export function inboxTargets(event, lists, sentTo = [], people = taggedPeople(ev
   return [...byUrl.values()]
 }
 
-// pubkey -> { urls, at, created_at }: lists found this session (urls [] = asked, none found).
-const lists = new Map()
+// Lists come from the one relay directory (relay-directory.js, lane W-L). Tests that hand in their own `query` get a
+// directory of their own over it (kept per query, so their second call is answered from it).
+const testDirs = new Map() // query -> { dir, clock }
 /** Forget every list held (tests). Lists are public data, so an account switch keeps them. */
-export const forgetInboxLists = () => lists.clear()
+export const forgetInboxLists = () => { testDirs.clear(); relayDirectory.clear() }
 
-const newestPer = (events, want) => {
-  const best = new Map()
-  for (const e of events ?? []) {
-    if (e?.kind !== 10002 || !want.has(e.pubkey)) continue
-    const had = best.get(e.pubkey)
-    if (!had || e.created_at > had.created_at) best.set(e.pubkey, e)
+function directoryFor(query, now) {
+  if (!query) return relayDirectory
+  if (!testDirs.has(query)) {
+    const clock = { t: now }
+    testDirs.set(query, { clock, dir: new RelayDirectory({ query, storage: null, now: () => clock.t }) })
   }
-  return best
+  const held = testDirs.get(query)
+  held.clock.t = now
+  return held.dir
 }
 
 /** A kind 10002's outbox relays (r tags without a "read" marker), on the same terms as inboxesOf. */
@@ -118,42 +122,26 @@ export function outboxesOf(ev) {
   return out
 }
 
+const sleep = ms => new Promise(r => setTimeout(r, ms))
+/** The first INBOX_RELAYS_PER_PERSON public, live relays of a directory list. */
+const firstOf = urls => usable(urls, { notes: false }).filter(u => isPublicRelay(u)).slice(0, INBOX_RELAYS_PER_PERSON)
+
 /**
- * Each person's relay list: what this session already holds (under 24 h old; a miss 10 min), then Haven's /feed (feed
- * sync keeps follows' kind 10002 there), then one ask to the index relays and `relays` that waits at most `wait` ms.
- * -> Map pubkey -> { inbox: [url], outbox: [url] } (only people whose list was found)
+ * Each person's relay list from the relay directory: held ones at once, the rest asked in its next batch (your read
+ * relays, `relays` when the directory has none yet, and the index relays), waiting at most `wait` ms; a slower answer
+ * is still filed for next time. -> Map pubkey -> { inbox: [url], outbox: [url] } (only people whose 10002 is known)
  */
-export async function relayListsFor(pubkeys, { vault, relays = [], wait = INBOX_LIST_WAIT_MS, now = Date.now(), query = (r, f, o) => pool.querySync(r, f, o) } = {}) {
+export async function relayListsFor(pubkeys, { relays = [], wait = INBOX_LIST_WAIT_MS, now = Date.now(), query = null } = {}) {
   const want = uniq(pubkeys)
-  const found = pk => (lists.get(pk)?.created_at ?? 0) > 0
-  const fresh = pk => {
-    const held = lists.get(pk)
-    return held && now - held.at < (found(pk) ? INBOX_LIST_KEEP_MS : INBOX_MISS_KEEP_MS)
-  }
-  const keep = (pk, ev) => {
-    const held = lists.get(pk)
-    // A newer list wins; an older copy (a stale /feed one) never replaces one this session saw.
-    if (held?.created_at > ev.created_at) return
-    lists.set(pk, { inbox: inboxesOf(ev), outbox: outboxesOf(ev), at: now, created_at: ev.created_at })
-  }
-  let missing = want.filter(pk => !fresh(pk))
-  if (missing.length && vault?.feed) {
-    const saved = await Promise.resolve(vault.feed.query({ kinds: [10002], authors: missing })).catch(() => [])
-    // Haven's copy stands for this session; it is replaced once the 24 h are up and the network has a newer one.
-    for (const [pk, ev] of newestPer(saved, new Set(missing))) keep(pk, ev)
-    missing = missing.filter(pk => !fresh(pk))
-  }
-  if (missing.length) {
-    const ask = uniq([...PROFILE_RELAYS, ...relays.map(norm)]).filter(u => isPublicRelay(u) && !isDead(u))
-    const got = ask.length ? await Promise.resolve(query(ask, { kinds: [10002], authors: missing }, { maxWait: wait })).catch(() => []) : []
-    const best = newestPer(got, new Set(missing))
-    for (const pk of missing) {
-      if (best.has(pk)) keep(pk, best.get(pk))
-      else if (!found(pk)) lists.set(pk, { inbox: [], outbox: [], at: now, created_at: 0 })
-    }
-  }
+  const dir = directoryFor(query, now)
+  if (dir === relayDirectory && relays.length) setDirectoryReadRelays(relays, { ifNone: true })
+  if (query && relays.length) dir.ownRead = () => relays
+  const got = await Promise.race([dir.get(want), sleep(wait).then(() => null)]).catch(() => null)
   const out = new Map()
-  for (const pk of want) if (found(pk)) { const { inbox, outbox } = lists.get(pk); out.set(pk, { inbox, outbox }) }
+  for (const pk of want) {
+    const e = got?.get(pk) ?? dir.peek(pk)
+    if (e?.status === "list" && e.write) out.set(pk, { inbox: firstOf(e.read), outbox: firstOf(e.write) })
+  }
   return out
 }
 

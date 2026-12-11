@@ -292,20 +292,19 @@ test("plain relay lists (10050, 10006): relay tags in order, each once, other ta
   assert.deepEqual(urlEntries(undefined), [])
 })
 
-// Settings › Relays: the three lists load side by side, draw from the first copy, and can't be edited until every
-// relay has been asked (an edit must start from the newest copy). Never Connect uses the phone's words.
-test("the Relays page draws early, locks editing while it checks, and loads its three lists at once", async () => {
+// Settings › Relays: the lists load side by side, draw from the first copy, and can't be edited until every relay has
+// been asked (an edit must start from the newest copy). Blocked relays (10006) is under Advanced with its own Save.
+test("the Relays page draws early, locks editing while it checks, and loads its lists at once", async () => {
   const { readFileSync } = await import("node:fs")
   const page = readFileSync(new URL("../src/screens/RelaysPage.jsx", import.meta.url), "utf8")
   const list = readFileSync(new URL("../src/screens/RelayUrlList.jsx", import.meta.url), "utf8")
+  const advanced = readFileSync(new URL("../src/screens/settings/RelaysAdvanced.jsx", import.meta.url), "utf8")
   assert.match(page, /cachedList\(ctx, 10002, \{ on: early \}\)/) // latestList, kept 5 minutes (relays-open-cache.js)
   assert.match(list, /cachedList\(ctx, kind, \{ on: /)
-  assert.match(page, /const locked = readOnly \|\| busy \|\| !!loaded\?\.pending/)
-  // The grid's jobs carry the approved words (outbox model §2): My posts (write) and Mentions (read).
-  for (const job of ["My posts", "Mentions"]) assert.match(page, new RegExp(`label="${job}" hint=\\{ADVANCED_WORDS\\.\\w+\\} disabled=\\{locked\\}`))
+  assert.match(page, /const locked = readOnly \|\| busy \|\| !!loaded\?\.pending \|\| !!inbox\.loaded\?\.pending/)
   assert.match(list, /const locked = busy \|\| !!loaded\?\.pending/)
-  // The DMs and Never Connect lists aren't behind the main list's skeleton.
-  assert.ok(page.indexOf("<RelayUrlList") > page.indexOf("</>}"), "RelayUrlList renders outside the loaded gate")
+  // The DM inbox loads beside the relay list, not after it.
+  assert.ok(page.indexOf("useUrlList(ctx, 10050") < page.indexOf("cachedList(ctx, 10002"))
   assert.ok(!/if \(!loaded\) return/.test(page))
-  assert.match(page, /title="Never Connect" removeLabel="Unblock"/)
+  assert.match(advanced, /kind=\{10006\} title=\{A\.blocked\} removeLabel=\{A\.unblock\}/)
 })

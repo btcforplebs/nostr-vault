@@ -132,6 +132,12 @@ final class MusicPlayerService: ObservableObject {
     /// The position tick's interval now; nil while there is none.
     private var tickInterval: Double?
     private var statusObservation: NSKeyValueObservation?
+    /// The live item loaded as sound alone (`HLSSoundOnlyMaster`): it has
+    /// no video to uncap, so showing it needs its video copy swapped in.
+    private weak var soundOnlyItem: AVPlayerItem?
+    /// The video copy of a sound-only stream, buffering until it can take
+    /// over without a gap (`liveVideoShown`).
+    private let preparedVideo = LivePreparedVideo()
     private var bufferingObservation: NSKeyValueObservation?
     private var artwork: MPMediaItemArtwork?
     private var artworkTask: Task<Void, Never>?
@@ -371,17 +377,42 @@ final class MusicPlayerService: ObservableObject {
     }
 
     /// A stream window or PiP started (or stopped) showing this player's
-    /// live video. The item is loaded again for the change, video and sound
-    /// or sound alone, which rejoins the broadcast: a second or two of
-    /// buffering, against ~6 Mbps of video nobody sees (perf review #1).
+    /// live video. The playing item is kept, so the sound never stops
+    /// (Logen 2026-12-11, "slight audio glitch" on minimize and reopen):
+    /// minimized it drops to its lowest video quality, shown again it goes
+    /// back up. An item loaded as sound alone gets its video copy prepared
+    /// beside it and swapped in only once it can play (`LiveVideoSwitch`).
     func liveVideoShown(_ shown: Bool) {
         liveVideoViewers = max(0, liveVideoViewers + (shown ? 1 : -1))
         let on = liveVideoViewers > 0
         guard on != liveShowsVideo else { return }
         liveShowsVideo = on
-        // Paused, the next Play loads the stream fresh anyway.
-        guard current?.isLive == true, isPlaying else { return }
-        loadCurrent(autoplay: true)
+        let item = player.currentItem
+        switch LiveVideoSwitch.plan(shown: on, isLive: current?.isLive == true, hasItem: item != nil,
+                                    itemIsSoundOnly: item != nil && item === soundOnlyItem,
+                                    isPlaying: isPlaying) {
+        case .none:
+            preparedVideo.drop()
+        case .cap:
+            preparedVideo.drop()
+            if let item { SoundOnlyStream.limit(item) }
+        case .uncap:
+            item?.preferredPeakBitRate = 0
+            item?.preferredMaximumResolution = .zero
+        case .swapWhenReady:
+            prepareVideoSwap()
+        }
+    }
+
+    /// Buffers the stream's video copy beside the sound-only item, which
+    /// plays on, then hands it to the mini player.
+    private func prepareVideoSwap() {
+        guard !preparedVideo.isPreparing, let track = current, track.isLive,
+              let url = MediaCacheService.offMeshURL(track.audioURL) else { return }
+        preparedVideo.prepare(makeItem(url: url, isLive: true)) { [weak self] item in
+            guard let self, self.current?.isLive == true, self.liveShowsVideo else { return }
+            self.loadCurrent(autoplay: self.isPlaying, prepared: item)
+        }
     }
 
     /// Stops and clears the queue; the mini player goes away.
@@ -390,6 +421,7 @@ final class MusicPlayerService: ObservableObject {
         if current?.source == .web { WebAudioSession.shared.close() }
         noteResumePosition(flush: true)
         pendingResume = nil
+        preparedVideo.drop()
         player.pause()
         player.replaceCurrentItem(with: nil)
         queue = []
@@ -470,9 +502,12 @@ final class MusicPlayerService: ObservableObject {
 
     // MARK: - Loading
 
-    private func loadCurrent(autoplay: Bool) {
+    /// `prepared`: a live item already buffered (`prepareVideoSwap`).
+    private func loadCurrent(autoplay: Bool, prepared: AVPlayerItem? = nil) {
+        // Whatever loads now replaces a video copy still on its way.
+        if prepared == nil { preparedVideo.drop() }
         guard let track = current, let url = MediaCacheService.offMeshURL(track.audioURL) else { return }
-        let item = handedOverItem(for: track, url: url) ?? makeItem(url: url, isLive: track.isLive)
+        let item = prepared ?? handedOverItem(for: track, url: url) ?? makeItem(url: url, isLive: track.isLive)
         pendingResume = track.isLive || track.isVideo ? nil
             : AudioResumeStore.shared.start(for: track).map { (track.id, $0) }
         // A minimized clip picks up at the viewer's time, then plays; so does
@@ -569,6 +604,8 @@ final class MusicPlayerService: ObservableObject {
             let asset = AVURLAsset(url: wrapped)
             asset.resourceLoader.setDelegate(HLSLowLatencyStripper.shared, queue: HLSLowLatencyStripper.shared.queue)
             item = AVPlayerItem(asset: asset)
+            // Cut down to its audio: nothing to uncap when a window shows it.
+            if soundOnly { soundOnlyItem = item }
         } else {
             item = AVPlayerItem(url: url)
         }

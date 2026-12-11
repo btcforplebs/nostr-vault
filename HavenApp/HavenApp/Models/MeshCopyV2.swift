@@ -274,10 +274,28 @@ enum MeshCopyV2 {
         /// When the pending copy first couldn't reach its device (nil while it
         /// can, or no copy is pending). Older saves decode it as nil.
         var unreachableSince: Int?
+        /// Per peer, the last copy or catch-up that ended `done` and whose
+        /// start this app saw: when it started and when it ended. Unlike
+        /// `copied`, a failed run or `adopt` never stamps it, so the Cashu
+        /// new-wallet gate (G1) can ask "did a catch-up asked for after X end
+        /// well?". Older saves decode it as nil.
+        var caughtUp: [String: CaughtUp]?
+
+        struct CaughtUp: Codable, Equatable {
+            var from: Int
+            var at: Int
+        }
 
         /// A finished `COPY` line from `peer`, applied to the record.
-        mutating func finished(_ p: Progress, peer: String, now: Int) {
+        /// `startedAt`: when this app started that run (nil when it didn't
+        /// see the start, such as a copy resumed from an earlier launch).
+        mutating func finished(_ p: Progress, peer: String, now: Int, startedAt: Int? = nil) {
             guard p.isFinished else { return }
+            if p.stage == "done", let startedAt {
+                var done = caughtUp ?? [:]
+                done[peer] = CaughtUp(from: startedAt, at: now)
+                caughtUp = done
+            }
             // A catch-up's line (the engine prints one since #2480) leaves
             // another device's pending first copy alone. A catch-up that
             // fails for good is stamped too, so it waits `syncEvery` instead
@@ -321,6 +339,7 @@ enum MeshCopyV2 {
                 unreachableSince = nil
             }
             copied[peer] = nil
+            caughtUp?[peer] = nil
         }
 
         /// A try that never reached the engine (no mesh link to the device):

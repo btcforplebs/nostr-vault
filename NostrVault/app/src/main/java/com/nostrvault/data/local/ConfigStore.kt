@@ -244,6 +244,10 @@ class ConfigStore @Inject constructor(
         // Once: replies that loop left off come back on.
         val repliesBackOn = !loaded.repliesBackOnV1
         if (repliesBackOn) loaded = loaded.copy(showReplies = true, repliesBackOnV1 = true)
+        // Once (2026-12-11): Following's public relays turn on for everyone,
+        // whatever the old card's answer was. Turned off later, they stay off.
+        val publicFallbackOn = !loaded.followingPublicFallbackOnV1
+        if (publicFallbackOn) loaded = loaded.copy(followingPublicFallback = true, followingPublicFallbackOnV1 = true)
 
         // Ensure runtime paths are always populated — these are derived from the
         // app's filesystem and intentionally not persisted, but every service that
@@ -313,7 +317,7 @@ class ConfigStore @Inject constructor(
         val vaultsTaken = withVaults != loaded
         loaded = withVaults
         setConfig(loaded)
-        if (vaultsTaken || removedStarterPicks || droppedDamus || condensedLayouts != null || repliesBackOn || keyInFile != null || secretsInFile.isNotEmpty()) CoroutineScope(Dispatchers.IO).launch { save() }
+        if (vaultsTaken || removedStarterPicks || droppedDamus || condensedLayouts != null || repliesBackOn || publicFallbackOn || keyInFile != null || secretsInFile.isNotEmpty()) CoroutineScope(Dispatchers.IO).launch { save() }
 
     }
 
