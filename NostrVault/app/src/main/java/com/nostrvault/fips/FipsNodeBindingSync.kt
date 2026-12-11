@@ -21,8 +21,8 @@ import kotlinx.serialization.json.longOrNull
 /**
  * FIPS Node bindings on this device ([FipsNodeBinding]): fetches My Devices' from the finder relays and keeps the
  * newest checked one each in `fipsMesh.nodeBindings`, which the relay's paired set and the engine's own_devices read
- * (a change restarts the engine, as any My Devices change). [publishOwn] signs and sends this device's own; Android
- * has no FIPS Node detection yet (`org.fips.client`, P5), so nothing calls it until then. Twin of Apple's
+ * (a change restarts the engine, as any My Devices change). [publishOwn] signs and sends this device's own, called by
+ * [FipsNodeOwnBinding] once [FipsNodeProbe] sees the FIPS app running (P5). Twin of Apple's
  * `FipsNodeBindings.swift`.
  */
 object FipsNodeBindingSync {
