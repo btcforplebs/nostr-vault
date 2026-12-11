@@ -393,7 +393,7 @@ class ProfileViewModel @Inject constructor(
         if (pk.isEmpty() || refreshing) return
         refreshing = true
         // A page of older notes in flight dies with the old stream.
-        stream?.close(); stream = null; _streamOpen.value = false
+        stream?.close(); stream = null; _streamOpen.value = false; releaseHeld(all = true)
         pageToken++
         _isLoadingOlder.value = false
         nostrService.fetchMissingProfiles(listOf(pk), force = true)
@@ -416,7 +416,7 @@ class ProfileViewModel @Inject constructor(
      */
     fun pauseStream() {
         val s = stream ?: return
-        s.close(); stream = null; _streamOpen.value = false
+        s.close(); stream = null; _streamOpen.value = false; releaseHeld(all = true)
         // A page of older notes in flight dies with the old stream.
         pageToken++
         _isLoadingOlder.value = false
@@ -565,10 +565,14 @@ class ProfileViewModel @Inject constructor(
             }
         }
         val load = ProfileFirstLoad().also { firstLoad = it }
+        val c = ProfileStreamCursors().also { cursors = it }
+        s.onSeen = { relayUrl, createdAt, tagged -> c.of(tagged).seen(relayUrl, createdAt) }
+        s.onOlderMissed = { subId, relayUrl -> c.onMissed(subId, relayUrl) }
         s.onEose = { subId, relayUrl ->
             // The first page is over once their own relays answered, not on
             // the vault's instant empty EOSE (see ProfileFirstLoad). An
             // older page's EOSE ends that page (see loadOlder).
+            c.onEose(subId, relayUrl); releaseHeld()
             if (subId.startsWith("profile-")) settleFirstLoad(pk, load) { it.onEose(relayUrl) }
             olderPage?.onEose(subId)
         }
@@ -660,8 +664,9 @@ class ProfileViewModel @Inject constructor(
         if (isOwnRepost && nostrService.profiles.value[note.pubkey] == null) {
             nostrService.fetchMissingProfiles(listOf(note.pubkey))
         }
-        _profileNotes.value = ProfileNoteOrder.inserted(_profileNotes.value, note)
+        if (cursors.notes.admit(note)) _profileNotes.value = ProfileNoteOrder.inserted(_profileNotes.value, note)
         feedService.cacheNote(note)
+        releaseHeld()
         olderPage?.onArrival()
     }
 
@@ -678,9 +683,21 @@ class ProfileViewModel @Inject constructor(
         if (nostrService.profiles.value[note.pubkey] == null) {
             nostrService.fetchMissingProfiles(listOf(note.pubkey))
         }
-        _taggedNotes.value = ProfileNoteOrder.inserted(_taggedNotes.value, note)
+        if (cursors.tagged.admit(note)) _taggedNotes.value = ProfileNoteOrder.inserted(_taggedNotes.value, note)
         feedService.cacheNote(note)
+        releaseHeld()
         olderPage?.onArrival()
+    }
+
+    /** Each relay's paging cursor, and notes held back below the slowest (see [ProfileRelayCursors]). */
+    @Volatile private var cursors = ProfileStreamCursors()
+
+    /** Shows held notes no relay can leave a gap above; [all] for a stream that is closing. */
+    @Synchronized
+    private fun releaseHeld(all: Boolean = false) {
+        val c = cursors
+        for (n in if (all) c.notes.flush() else c.notes.release()) _profileNotes.value = ProfileNoteOrder.inserted(_profileNotes.value, n)
+        for (n in if (all) c.tagged.flush() else c.tagged.release()) _taggedNotes.value = ProfileNoteOrder.inserted(_taggedNotes.value, n)
     }
 
     /** Bumped when a stream is replaced so an older page's check can't end paging. */
@@ -736,14 +753,17 @@ class ProfileViewModel @Inject constructor(
         val before = list.value.size
         // Listening before the REQ goes out, so a fast EOSE can't be missed.
         val page = ProfileOlderPage().also { olderPage = it }
-        val until = oldest.createdAt.time / 1000
-        val req = if (tagged) s.loadOlderTagged(until) else s.loadOlder(until)
+        // Each relay from its own cursor; one that sent nothing yet from the oldest on screen.
+        val fallback = oldest.createdAt.time / 1000
+        val c = cursors.of(tagged)
+        val req = if (tagged) s.loadOlderTagged { c.untilFor(it, fallback) } else s.loadOlder { c.untilFor(it, fallback) }
         val token = pageToken
         viewModelScope.launch {
             val outcome = page.await(req.subId, req.relays, before, size = { list.value.size })
             if (olderPage === page) olderPage = null
             if (token != pageToken) return@launch
-            if (outcome == ProfileOlderPage.Outcome.EMPTY) hasMore.value = false
+            // Every relay out of notes (none left to ask, or all answered empty): paging ends.
+            if (outcome == ProfileOlderPage.Outcome.EMPTY || req.relays == 0) { releaseHeld(all = true); hasMore.value = false }
             _isLoadingOlder.value = false
         }
     }
