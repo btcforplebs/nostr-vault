@@ -131,6 +131,12 @@ final class ProfileFeedLoader: ObservableObject {
     var openingFeedsCursors = true
     /// Relays asked by the page of older posts in flight, by `relayKey`.
     var olderPageRelays = Set<String>()
+    /// The engine pages older posts (`loadOlderFromEngine`, lane A-X2): it
+    /// keeps a cursor per relay itself, so `cursors` hold nothing back.
+    /// Off again when the engine is down and the relays page instead.
+    var engineOwnsPaging = false
+    /// The engine said every relay has nothing older.
+    var engineDone = false
     /// The opening load came back empty once and was tried again. Cleared
     /// when the page goes away or is refreshed.
     var retriedEmptyLoad = false
@@ -231,14 +237,14 @@ final class ProfileFeedLoader: ObservableObject {
     /// on the page stay, even when a late relay raises the floor
     /// (`ProfileFloorMove`). Also settles whether there is more to page for.
     func applyFloor() {
-        if let moved = ProfileFloorMove.apply(shown: profileNotes, held: heldNotes, cursors: cursors,
+        if let moved = ProfileFloorMove.apply(shown: profileNotes, held: heldNotes, cursors: floorCursors,
                                               createdAt: { Int64($0.createdAt.timeIntervalSince1970) },
                                               by: Self.newestFirst) {
             profileNotes = moved.shown
             heldNotes = moved.held
             rebucket()
         }
-        let more = cursors.hasMore || !heldNotes.isEmpty
+        let more = engineOwnsPaging ? !engineDone || !heldNotes.isEmpty : cursors.hasMore || !heldNotes.isEmpty
         if hasMoreNotes != more { hasMoreNotes = more }
     }
 
@@ -256,7 +262,7 @@ final class ProfileFeedLoader: ObservableObject {
         guard !pending.notes.isEmpty || !pending.tagged.isEmpty else { return }
         if !pending.notes.isEmpty {
             // Posts under the floor wait for the relays to page down to them.
-            let split = cursors.split(pending.notes) { Int64($0.createdAt.timeIntervalSince1970) }
+            let split = floorCursors.split(pending.notes) { Int64($0.createdAt.timeIntervalSince1970) }
             profileNotes.append(contentsOf: split.shown)
             profileNotes.sort(by: Self.newestFirst)
             if !split.held.isEmpty {
