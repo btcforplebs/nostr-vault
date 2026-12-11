@@ -1,6 +1,6 @@
 // Wallet & Zaps: the one place for the wallet and zaps (plan W-W1, RESEARCH/NV_WALLET_ZAP_SETUP_PLAN_2026_12_10.md §2).
 // The Profile bolt, the desktop sidebar and Settings › "Wallet & Zaps" all open this page. Blocks in Logen's order:
-// the wallet (Nostr Wallet Connect; the web has no built-in Cashu wallet), then Zaps: the zap-buttons switch, the
+// the built-in Cashu wallet where this page runs its own Haven (WalletCashu.jsx), the wallet (Nostr Wallet Connect), then Zaps: the zap-buttons switch, the
 // default amount and which wallet pays. The link is a key to the wallet's money: once saved it is never shown again,
 // only which relay it uses and the key the wallet knows this app by (net/wallet.js says how it is kept).
 import { useEffect, useState } from "preact/hooks"
@@ -16,6 +16,7 @@ import { WalletReceive } from "./WalletReceive.jsx"
 import { WalletHistory } from "./WalletHistory.jsx"
 import { WalletSend } from "./WalletSend.jsx"
 import { WalletBackup } from "./WalletBackup.jsx"
+import { BuiltInWallet } from "./WalletCashu.jsx"
 import { Spinner, Waiting } from "../components/Loading.jsx"
 
 // Vite only: the node tests load this file without a CSS loader, and there import.meta.env is undefined.
@@ -39,6 +40,7 @@ export function WalletScreen() {
   return (
     <main class="screen wallet">
       <header class="screen-head"><h2>Wallet</h2></header>
+      <BuiltInWallet />
       {wallet.status === "loading" ? <Waiting>Opening your wallet…</Waiting>
         // The iPhone's order (WalletLightningTab): the balance first, then the lightning address (it heads Receive), Receive,
         // Send and History; which wallet is linked, and Disconnect, come after.
