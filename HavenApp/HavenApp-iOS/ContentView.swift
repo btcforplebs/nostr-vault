@@ -322,7 +322,7 @@ private struct OpensRelayTab: ViewModifier {
                         NotificationCenter.default.post(name: .openRelayDashboard, object: nil)
                     }
                 }
-                if active == .walletConnect { selectedTab = 2 }
+                if active == .walletConnect || active == .builtInWallet { selectedTab = 2 }
             }
             .onReceive(NotificationCenter.default.publisher(for: .havenOpenRelayLikes)) { _ in showVault(media: false) }
             .onReceive(NotificationCenter.default.publisher(for: .havenOpenRelayNotes)) { _ in showVault(media: false) }

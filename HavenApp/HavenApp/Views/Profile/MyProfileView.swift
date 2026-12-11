@@ -121,12 +121,12 @@ struct MyProfileView: View {
         // cards are on the wallet. On appear too: the Profile tab may only now be
         // showing.
         .onChange(of: tutorialCenter.active) { _, active in
-            if active == .walletConnect && isOwner { showingLightning = true }
+            if (active == .walletConnect || active == .builtInWallet) && isOwner { showingLightning = true }
             // A replay of Vault in Your Pocket: its cards are on the Vault tab.
             if active == .pocketRelay { showingLightning = false }
         }
         .onAppear {
-            if tutorialCenter.active == .walletConnect && isOwner { showingLightning = true }
+            if (tutorialCenter.active == .walletConnect || tutorialCenter.active == .builtInWallet) && isOwner { showingLightning = true }
             takeWalletRequest()
         }
         .onChange(of: requests.openWallet) { _, _ in takeWalletRequest() }
