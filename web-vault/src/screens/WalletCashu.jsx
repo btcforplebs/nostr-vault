@@ -6,19 +6,15 @@
 import { useEffect, useState } from "preact/hooks"
 import { actionContext } from "../net/actions.js"
 import { pairedDevices } from "../net/pair-devices.js"
-import { routeClient, deviceKey } from "../haven/vault.js"
 import { cashuAvailable, cashuEngine } from "../net/cashu/engine.js"
 import { canCreate, displayHost, mintRows, SUGGESTED, trustLine } from "../net/cashu/mints.js"
 import { loadMintCounts } from "../net/cashu/mint-recs.js"
 import { checkMint, NO_SATS, PROBE_LINES } from "../net/cashu/mint-probe.js"
-import { createWallet, publishWallet, SETUP_LINES } from "../net/cashu/setup.js"
+import { createWallet, SETUP_LINES } from "../net/cashu/setup.js"
+import { privateRoute, walletChanged } from "../net/cashu/vault-route.js"
+import { setCashuPresent } from "../net/wallet.js"
 import { Spinner } from "../components/Loading.jsx"
 
-const privateRoutes = new WeakMap() // vault -> its /private client
-function privateRoute(vault) {
-  if (!privateRoutes.has(vault)) privateRoutes.set(vault, routeClient(vault.haven, "/private", deviceKey()))
-  return privateRoutes.get(vault)
-}
 
 /** Whether this signed-in page can have a built-in wallet. */
 export const builtInOffered = ctx => cashuAvailable() && !!ctx?.vault?.haven && !!ctx?.session?.pubkey
@@ -32,6 +28,7 @@ export function BuiltInWallet() {
     try {
       const engine = await cashuEngine(me)
       const key = await engine.call("wallet_pubkey")
+      setCashuPresent(me, !!key?.has_key)
       if (!key?.has_key) return setState({ status: "none" })
       setState({ status: "ready", balance: await engine.call("balance"), mints: (await engine.call("mints")) ?? [] })
     } catch (e) { setState({ status: "error", line: String(e?.message ?? e) }) }
@@ -57,9 +54,7 @@ function BuiltInCard({ ctx, state }) {
   const [copy, setCopy] = useState("")
   useEffect(() => {
     let gone = false
-    cashuEngine(me).then(engine => publishWallet({ engine, vault: privateRoute(ctx.vault), signer: ctx.signer, me,
-      held: () => actionContext()?.session?.pubkey === me }))
-      .then(r => { if (!gone && r.failure && r.failure !== "rollover") setCopy(SETUP_LINES.copyLater) }, () => {})
+    walletChanged(ctx).then(r => { if (!gone && r?.failure && r.failure !== "rollover") setCopy(SETUP_LINES.copyLater) }, () => {})
     return () => { gone = true }
   }, [me])
   return (
@@ -115,6 +110,8 @@ function SetupView({ ctx, onClose, onDone }) {
     const order = rows.map(r => r.url).filter(u => chosen.has(u))
     const done = await createWallet({ me, mints: order, engine, vault: privateRoute(ctx.vault), signer,
       paired: pairedDevices(localStorage, me), held, onStage: s => setStage({ stage: s }) })
+    // The wallet added last pays (WalletState.walletAdded), and zap buttons turn on with the first wallet.
+    if (done.stage === "created") setCashuPresent(me, true, { added: true })
     setStage(done)
   }
 

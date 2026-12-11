@@ -12,6 +12,7 @@ import { finalizeEvent, getPublicKey } from "nostr-tools/pure"
 import { encrypt, decrypt } from "nostr-tools/nip04"
 import { hexToBytes } from "nostr-tools/utils"
 import { invoiceAmountless, invoiceMsat } from "./bolt11.js"
+import { cashuAvailable, cashuEngine } from "./cashu/engine.js"
 
 const HEX64 = /^[0-9a-f]{64}$/
 const SCHEME = "nostr+walletconnect:"
@@ -193,21 +194,78 @@ export function idbStore(pubkey, idb = globalThis.indexedDB) {
   }
 }
 
-// The signed-in account's wallet, for every zap button: { status: "loading" | "none" | "ready", conn?, defaultSats }.
-let current = { status: "loading", defaultSats: DEFAULT_ZAP_SATS }
+// The signed-in account's wallet, for every zap button: { status: "loading" | "none" | "ready", conn?, defaultSats,
+// cashu, payer }. `status` and `conn` are the NWC link; `cashu` is whether this browser holds the account's built-in
+// wallet (net/cashu, W3), and `payer` which of the two pays zaps ("nwc" | "cashu" | null, W1: the iPhone's
+// WalletRules.payer): the only wallet there is, or with both the account's "Pays from" choice, NWC until one is made.
+let current = { status: "loading", defaultSats: DEFAULT_ZAP_SATS, cashu: false, payer: null }
 let store = null
+let cashuPresent = false
 const listeners = new Set()
 export const walletState = () => current
 export function onWallet(f) { listeners.add(f); return () => listeners.delete(f) }
-function set(next) { current = next; for (const f of listeners) f(current) }
+function set(next) {
+  const nwc = next.status === "ready"
+  current = { ...next, cashu: cashuPresent, payer: payerOf({ nwc, cashu: cashuPresent, stored: storedPayer(loadedFor) }) }
+  for (const f of listeners) f(current)
+}
+
+/** Whether there is a wallet a zap can pay from (either one). */
+export const canPay = w => !!payerNow(w)
+/** `w.payer`, or for a state made before W1 (tests, a caller's own copy), the NWC link when it is ready. */
+export const payerNow = w => w?.payer !== undefined ? w.payer : w?.status === "ready" ? "nwc" : null
+
+/** Which wallet pays (WalletRules.payer): null with none, the only one, else the stored choice, NWC by default. */
+export function payerOf({ nwc, cashu, stored }) {
+  if (!nwc && !cashu) return null
+  if (nwc !== cashu) return nwc ? "nwc" : "cashu"
+  return stored === "cashu" ? "cashu" : "nwc"
+}
+
+// "Pays from", per account, in this browser (cleared with the account's other keys: haven/vault.js accountKeys).
+const PAYER_KEY = "nv-pay-zaps-with"
+const payerKey = pubkey => `${PAYER_KEY}:${pubkey}`
+export function storedPayer(pubkey, storage = globalThis.localStorage) {
+  if (!pubkey) return null
+  try { const v = storage?.getItem?.(payerKey(pubkey)); return v === "nwc" || v === "cashu" ? v : null } catch { return null }
+}
+/** Pick the wallet that pays (the Zaps card's "Pays from" with both, or the wallet just added). */
+export function choosePayer(which, pubkey = loadedFor, storage = globalThis.localStorage) {
+  if (!pubkey || (which !== "nwc" && which !== "cashu")) return
+  try { storage?.setItem?.(payerKey(pubkey), which) } catch {}
+  set(current)
+}
+/** The built-in wallet is (or isn't) in this browser for `pubkey`; `added` when the user just made it: it pays. */
+export function setCashuPresent(pubkey, present, { added = false } = {}) {
+  if (pubkey !== loadedFor) return
+  if (added) try { globalThis.localStorage?.setItem?.(payerKey(pubkey), "cashu") } catch {}
+  cashuPresent = !!present
+  set(current)
+}
 
 /** Read the account's saved wallet once per account; every zap button and the Wallet screen call it. */
 let loadedFor = null
 export function ensureWallet(pubkey) {
   if (!pubkey || loadedFor === pubkey) return
   loadedFor = pubkey
+  cashuPresent = false
   set({ status: "loading", defaultSats: DEFAULT_ZAP_SATS })
   loadWallet(pubkey).catch(() => set({ status: "none", defaultSats: DEFAULT_ZAP_SATS }))
+  findCashu(pubkey)
+}
+
+/** Whether this browser holds `pubkey`'s built-in wallet (W1): asked once haven.wasm is up (box mode and guest pages
+ *  never load it, and there it stays false). A wallet without its key is an unfinished set-up, not a wallet. */
+export async function findCashu(pubkey, { g = globalThis, waitMs = 60_000, every = 500, open = cashuEngine } = {}) {
+  for (let t = 0; !cashuAvailable(g); t += every) {
+    if (t >= waitMs || loadedFor !== pubkey) return false
+    await new Promise(r => setTimeout(r, every))
+  }
+  try {
+    const key = await (await open(pubkey, { g })).call("wallet_pubkey")
+    setCashuPresent(pubkey, !!key?.has_key)
+    return !!key?.has_key
+  } catch { return false }
 }
 
 /** Read the account's saved wallet. A record that no longer opens reads as no wallet. */
@@ -227,6 +285,8 @@ export async function connectWallet(uri) {
   const rec = (await store.get().catch(() => null)) ?? {}
   // The amount shown is written with the first link, so it reads back the same (a record without one reads as 1).
   await store.put({ defaultSats: current.defaultSats, ...rec, sealed: await sealUri(uri.trim()) })
+  // The wallet added last pays (WalletState.walletAdded).
+  if (loadedFor) try { globalThis.localStorage?.setItem?.(payerKey(loadedFor), "nwc") } catch {}
   set({ ...current, status: "ready", conn })
 }
 
