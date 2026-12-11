@@ -1007,12 +1007,12 @@ func TestMoveInRateLimitedRelayIsRetriedOnce(t *testing.T) {
 	importPage = func(_ context.Context, url string, f nostr.Filter) ([]*nostr.Event, bool) {
 		mu.Lock()
 		defer mu.Unlock()
-		if relayBanned(url) {
+		if relayHeld(url) {
 			return nil, false // what the pool's dial gate does
 		}
 		if refusals == 0 {
 			refusals++
-			noteRelayRefusal(url, errors.New("rate-limited: slow down"))
+			noteRelayAnswer(url, errors.New("rate-limited: slow down"))
 			return nil, false
 		}
 		return r.answer(f)
@@ -1045,11 +1045,11 @@ func TestMoveInRelayRefusingTwiceIsDropped(t *testing.T) {
 	importPage = func(_ context.Context, url string, f nostr.Filter) ([]*nostr.Event, bool) {
 		mu.Lock()
 		defer mu.Unlock()
-		if relayBanned(url) {
+		if relayHeld(url) {
 			return nil, false
 		}
 		asked++
-		noteRelayRefusal(url, errors.New("rate-limited: slow down"))
+		noteRelayAnswer(url, errors.New("rate-limited: slow down"))
 		return nil, false
 	}
 	t.Cleanup(func() { importPage = prev })
@@ -1082,7 +1082,7 @@ func TestMoveInRefusalBeforeNotesStartIsRetried(t *testing.T) {
 	importPage = func(_ context.Context, url string, f nostr.Filter) ([]*nostr.Event, bool) {
 		mu.Lock()
 		defer mu.Unlock()
-		if relayBanned(url) {
+		if relayHeld(url) {
 			return nil, false // what the pool's dial gate does
 		}
 		return r.answer(f)
@@ -1092,7 +1092,7 @@ func TestMoveInRefusalBeforeNotesStartIsRetried(t *testing.T) {
 	resetImportRetries(t)
 	beginImportRefusalRetries()
 	// A 429 during WoT init, before importOwnerNotes runs.
-	noteRelayRefusal("wss://early.example", errors.New("rate-limited: slow down"))
+	noteRelayAnswer("wss://early.example", errors.New("rate-limited: slow down"))
 	importOwnerNotes(context.Background())
 
 	if got := count(t, db, owner.pk); got != 300 {

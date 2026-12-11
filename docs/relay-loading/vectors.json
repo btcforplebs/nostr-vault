@@ -297,6 +297,12 @@
       "dial": "wss://new.example", "status": {}, "want": {"action": "queue", "close": []}
     },
     {
+      "name": "at the cap and every socket pinned or busy: a pinned dial (your own relay) opens over the cap",
+      "now": 100000,
+      "open": {"generate": {"count": 30, "url": "wss://s{n}.example", "pad": 2, "pinned_first": 2, "busy_first": 30, "last_used_from": 50000, "last_used_step": 100}},
+      "dial": "wss://own.example", "dial_pinned": true, "status": {}, "want": {"action": "open", "close": []}
+    },
+    {
       "name": "idle more than 60 s and not pinned: closed on the next sweep",
       "now": 200000,
       "open": [

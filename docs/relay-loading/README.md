@@ -58,6 +58,7 @@ Every router output is ordered and deduplicated in the order listed above.
 - Up to 30 public sockets. Pinned sockets (your own relays) count toward the 30 but are never closed by the pool.
 - A dial to an open URL reuses that socket (compare normalised URLs).
 - At the cap, the pool closes the least recently used socket that is idle and not pinned. If every socket is pinned or busy, the dial is queued.
+- A pinned dial (`dial_pinned: true`: your own relay or Vault) never queues. At the cap it closes an idle stranger if it can, else it opens over the cap.
 - A sweep closes sockets that aren't pinned and have been idle more than 60 s.
 - Every dial checks the status book first: banned, or in backoff until a later time, means `skip`.
 - Local Vault sockets (`local: true`) are outside the cap.
