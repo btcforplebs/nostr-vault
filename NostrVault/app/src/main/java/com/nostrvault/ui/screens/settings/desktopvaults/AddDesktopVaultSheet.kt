@@ -67,7 +67,7 @@ internal fun AddDesktopVaultSheet(viewModel: DesktopVaultsViewModel, onPair: () 
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 TextButton(onClick = onDismiss) { Text("Cancel") }
-                Text("Add a desktop Vault", color = PrimaryText, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, modifier = Modifier.weight(1f))
+                Text("Add a computer by its web address", color = PrimaryText, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, modifier = Modifier.weight(1f))
                 TextButton(
                     onClick = {
                         refusal = viewModel.add(name, address, meshNpub, kind)
@@ -77,17 +77,17 @@ internal fun AddDesktopVaultSheet(viewModel: DesktopVaultsViewModel, onPair: () 
                 ) { Text("Add") }
             }
 
-            SectionLabel("Over the Mesh")
+            SectionLabel("As one of your devices")
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth().clickable(onClick = onPair).padding(vertical = 10.dp),
             ) {
                 Icon(Icons.Filled.QrCodeScanner, contentDescription = null, tint = accent, modifier = Modifier.size(22.dp))
                 Spacer(Modifier.width(12.dp))
-                Text("Pair a new desktop over the Mesh", color = accent, fontSize = 15.sp)
+                Text("It can scan: use Add a device instead", color = accent, fontSize = 15.sp)
             }
             if (leftOut.isNotEmpty()) {
-                Text("Paired desktop", color = PrimaryText, fontSize = 15.sp, modifier = Modifier.padding(top = 6.dp))
+                Text("The same computer as", color = PrimaryText, fontSize = 15.sp, modifier = Modifier.padding(top = 6.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(selected = meshNpub == null, onClick = { meshNpub = null }, label = { Text("None") })
                     for (device in leftOut) {
@@ -99,7 +99,7 @@ internal fun AddDesktopVaultSheet(viewModel: DesktopVaultsViewModel, onPair: () 
                     }
                 }
             }
-            DesktopVaultNote("A desktop you pair joins your Vaults by itself. Drafts and private files go over the Mesh only.")
+            DesktopVaultNote("A computer you add with Add a device shows up by itself. Drafts and private files only go to one of your devices.")
 
             DesktopVaultGap()
             SectionLabel("Web address")
@@ -110,7 +110,7 @@ internal fun AddDesktopVaultSheet(viewModel: DesktopVaultsViewModel, onPair: () 
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false),
                 modifier = Modifier.fillMaxWidth(),
             )
-            DesktopVaultNote(if (meshNpub == null) DesktopVaultText.WEB_ONLY_NOTE else "With both, the Mesh comes first and the web address is the fallback.")
+            DesktopVaultNote(if (meshNpub == null) DesktopVaultText.WEB_ONLY_NOTE else "It's reached directly first and at this address when it can't be.")
 
             DesktopVaultGap()
             SectionLabel("Name")

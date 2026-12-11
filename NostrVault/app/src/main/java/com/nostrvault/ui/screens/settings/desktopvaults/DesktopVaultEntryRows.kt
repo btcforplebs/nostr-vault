@@ -34,7 +34,7 @@ internal fun desktopVaultEntries(
     DesktopVaultsEditing.listedEntries(relays, DesktopVaultList.RELAYS, vaults).map { DesktopVaultEntry(it, "Relay") } +
         DesktopVaultsEditing.listedEntries(inboxes.map { listOf("relay", it) }, DesktopVaultList.INBOX, vaults).map { DesktopVaultEntry(it, "DM inbox") } +
         DesktopVaultsEditing.listedEntries(servers.map { listOf("server", it) }, DesktopVaultList.MEDIA, vaults)
-            .map { DesktopVaultEntry(it, if (it.mesh) "Media over the Mesh · Beta" else "Media server") }
+            .map { DesktopVaultEntry(it, if (it.mesh) "Photo storage, straight from it · Beta" else "Photo storage") }
 
 /**
  * "From your Vault <name>": the desktop Vault entries of the published lists, read only, on Settings › Relays
@@ -45,7 +45,7 @@ internal fun desktopVaultEntries(
 internal fun DesktopVaultEntryRows(entries: List<DesktopVaultEntry>, onOpen: (String) -> Unit, modifier: Modifier = Modifier) {
     if (entries.isEmpty()) return
     Column(modifier.fillMaxWidth()) {
-        SectionLabel("From your desktop Vaults")
+        SectionLabel("From your computers")
         for (item in entries) {
             val vault = item.entry.vault
             Row(
@@ -55,11 +55,11 @@ internal fun DesktopVaultEntryRows(entries: List<DesktopVaultEntry>, onOpen: (St
                 Icon(DesktopVaultText.icon(vault.kind), contentDescription = null, tint = DesktopVaultTeal, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("From your Vault ${vault.displayName}", color = PrimaryText, fontSize = 14.sp)
+                    Text("From ${vault.displayName}", color = PrimaryText, fontSize = 14.sp)
                     Text("${item.list} · ${item.entry.url}", color = SecondaryText, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
                 }
             }
         }
-        DesktopVaultNote("Set on each Vault's page under Listed publicly. Saving here keeps them as they are.")
+        DesktopVaultNote("Set on each computer's page under Your devices. Saving here keeps them as they are.")
     }
 }

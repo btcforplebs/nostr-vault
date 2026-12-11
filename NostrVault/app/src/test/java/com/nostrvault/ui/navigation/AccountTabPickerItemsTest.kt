@@ -6,7 +6,7 @@ import org.junit.Test
 
 /**
  * The profile picture's hold menu (Logen 2026-11-06, Relays page plan D-O11):
- * App settings, Mesh settings and Relay settings on top, then a divider, then the accounts. The overlay
+ * App settings, Your devices and Relay settings on top, then a divider, then the accounts. The overlay
  * draws its items bottom-up, so the list starts with the bottom row.
  */
 class AccountTabPickerItemsTest {
@@ -26,7 +26,7 @@ class AccountTabPickerItemsTest {
 
     @Test fun settingsIdsAreNamedAndNeverAnNpub() {
         assertEquals("App settings", AccountTabPicker.settingsLabel(AccountTabPicker.APP_SETTINGS))
-        assertEquals("Mesh settings", AccountTabPicker.settingsLabel(AccountTabPicker.MESH_SETTINGS))
+        assertEquals("Your devices", AccountTabPicker.settingsLabel(AccountTabPicker.MESH_SETTINGS))
         assertEquals("Relay settings", AccountTabPicker.settingsLabel(AccountTabPicker.RELAY_SETTINGS))
         assertNull(AccountTabPicker.settingsLabel(a))
         listOf(AccountTabPicker.APP_SETTINGS, AccountTabPicker.MESH_SETTINGS, AccountTabPicker.RELAY_SETTINGS).forEach { assert(!it.startsWith("npub1")) }

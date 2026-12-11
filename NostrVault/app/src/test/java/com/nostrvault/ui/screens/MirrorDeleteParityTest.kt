@@ -6,7 +6,7 @@ import com.nostrvault.service.DELETE_NO_MIRRORS_MESSAGE
 import com.nostrvault.ui.components.FeedMediaMirrorViewModel
 import com.nostrvault.ui.notification.NotificationManager
 import com.nostrvault.ui.screens.profile.profileDeleteItem
-import com.nostrvault.ui.screens.settings.fipsmesh.PHOTOS_ROUTE_LINE
+import com.nostrvault.ui.screens.devices.PHOTOS_ROUTE_LINE
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
@@ -123,11 +123,10 @@ class MirrorDeleteParityTest {
     }
 
     @Test
-    fun `the share section says where new photos go`() {
+    fun `a spare phone's page says where new photos go`() {
         assertEquals(
-            "New photos are saved on this device first. If you have a mobile vault, a copy goes to it over the mesh, " +
-                "and the mobile vault puts it on your public media server for you. If this device has its own media " +
-                "server, it uploads there itself.",
+            "New photos are saved on this phone first. If you have a spare phone, a copy goes to it, and the spare " +
+                "phone puts it in your photo storage for you. If this phone has its own photo storage, it uploads there itself.",
             PHOTOS_ROUTE_LINE,
         )
     }

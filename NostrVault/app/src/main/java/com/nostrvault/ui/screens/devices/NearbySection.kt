@@ -36,9 +36,9 @@ internal fun NearbySection(meshRunning: Boolean, onChanged: () -> Unit = {}) {
         }
     }
 
-    MeshSection("Nearby", footer = NEARBY_FOOTER) {
+    MeshSection(null, footer = NEARBY_FOOTER) {
         MeshSwitchRow(
-            "Find phones nearby", "With no internet, over Wi-Fi Direct, a hotspot or Bluetooth", on,
+            "Find phones nearby", "No internet needed: over Wi-Fi Direct, a hotspot or Bluetooth", on,
             below = {
                 // Logen's line (picked over rotating tags): the advert says this device is here to anyone in range.
                 Text(NEARBY_WARNING, color = SecondaryText, fontSize = 13.sp, lineHeight = 18.sp)
@@ -70,7 +70,7 @@ internal fun NearbySection(meshRunning: Boolean, onChanged: () -> Unit = {}) {
 }
 
 internal fun nearbyLine(meshRunning: Boolean, snap: NearbyLinkService.Snapshot): String = when {
-    !meshRunning || snap.state == NearbyLinkService.State.WAITING_FOR_MESH -> "Waiting for the mesh to turn on"
+    !meshRunning || snap.state == NearbyLinkService.State.WAITING_FOR_MESH -> "Waiting for Connect to my devices"
     snap.state == NearbyLinkService.State.OFF -> "Starting…"
     snap.lanes.isEmpty() -> "This phone has no nearby radio we can use"
     snap.peers.isEmpty() -> "Looking for nearby phones"
@@ -80,5 +80,5 @@ internal fun nearbyLine(meshRunning: Boolean, snap: NearbyLinkService.Snapshot):
 internal const val NEARBY_WARNING = "Nearby devices can see this device is here."
 
 internal const val NEARBY_FOOTER = "Lets your phones reach each other with no internet: over Wi-Fi Direct, Bluetooth, or " +
-    "when one phone joins another's hotspot. Only your mesh address is shared, never your account or your location. Anyone " +
-    "nearby who is not in My Devices gets the same limits as on the mesh."
+    "when one phone joins another's hotspot. Only this device's ID is shared, never your account or your location. Anyone " +
+    "nearby who isn't one of your devices gets the same limits as everyone else."

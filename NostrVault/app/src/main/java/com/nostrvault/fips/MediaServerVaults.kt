@@ -6,7 +6,7 @@ import com.nostrvault.relay.HavenConfig
 data class MediaServerVault(
     val npub: String,
     val title: String,
-    /** "Mobile vault", "Desktop vault", or "On your mesh" for a listed entry this phone has no device for. */
+    /** "Spare phone", "Computer", or "Not one of your devices" for a listed entry this phone has no device for. */
     val kind: String,
     val listed: Boolean,
 )
@@ -18,9 +18,9 @@ data class MediaServerVault(
  * it: linking or removing a vault in My Devices leaves the 10063 alone. Pure for the tests.
  */
 object MediaServerVaults {
-    const val MOBILE = "Mobile vault"
-    const val DESKTOP = "Desktop vault"
-    const val UNKNOWN = "On your mesh"
+    const val MOBILE = "Spare phone"
+    const val DESKTOP = "Computer"
+    const val UNKNOWN = "Not one of your devices"
 
     fun rows(config: HavenConfig, published: List<String>): List<MediaServerVault> {
         val labels = config.fipsMesh.devices.associateBy { it.npub }

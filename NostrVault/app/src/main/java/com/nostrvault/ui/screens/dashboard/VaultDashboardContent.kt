@@ -21,7 +21,6 @@ import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.FolderZip
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.Laptop
 import androidx.compose.material.icons.filled.PanTool
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.PowerSettingsNew
@@ -106,7 +105,6 @@ internal fun VaultDashboardContent(
     val logs by logStore.logs.collectAsState()
     val history by viewModel.history.collectAsState()
     val wot by viewModel.wotPubkeys.collectAsState()
-    val macSync by viewModel.macSync.collectAsState()
     val followSavedAt by viewModel.followListSavedAt.collectAsState()
     val hasLocalKey by viewModel.hasLocalKey.collectAsState()
     val startedAt by viewModel.relayStartedAt.collectAsState()
@@ -132,7 +130,7 @@ internal fun VaultDashboardContent(
             now = System.currentTimeMillis()
         }
     }
-    LaunchedEffect(history, followSavedAt, macSync) { now = System.currentTimeMillis() }
+    LaunchedEffect(history, followSavedAt) { now = System.currentTimeMillis() }
 
     val isExternal = cfg.useExternalRelay
     val running = relayStatus == RelayForegroundService.RelayStatus.RUNNING
@@ -163,7 +161,6 @@ internal fun VaultDashboardContent(
     }
     val usesSigner = viewModel.usesSigner(cfg)
     val keyOk = hasLocalKey || usesSigner
-    val macConfigured = cfg.macRelayURLInEffect.isNotBlank()
     val exportBusy = exportingNotes || exportingMedia
     val actionsEnabled = running || isImporting
 
@@ -223,21 +220,14 @@ internal fun VaultDashboardContent(
         StillToBringInCard()
 
         // ── Your devices ───────────────────────────────────────
-        YourDevicesCard(
-            onAddDevice = { onOpenScreen(Screen.PairDevice) },
-            // The dashboard opens pages by Screen, not by route: a device opens the Mesh list it sits in.
-            onOpenDevice = { onOpenScreen(Screen.MeshSettings) },
-            onOpenMesh = { onOpenScreen(Screen.MeshSettings) },
-        )
-
-        // ── Your desktop Vault (its trust ranking, over the mesh) ──
-        DesktopVaultStatusCard()
+        // A link to Your devices for now; a computer's status is on its own page there (devices flow §3).
+        YourDevicesCard(onOpenDevices = { onOpenScreen(Screen.Devices) })
 
         // ── Is it safe? ────────────────────────────────────────
         val backupAt = history.notesBackup
         DashSection(
             title = "Is it safe?",
-            detail = "${VaultDashboardModel.safetyDoneCount(keyOk, followSavedAt != null, macConfigured, backupAt != null)} of 4",
+            detail = "${VaultDashboardModel.safetyDoneCount(keyOk, followSavedAt != null, backupAt != null)} of 3",
         ) {
             DashRowLink(
                 icon = NostrVaultIcons.Key,
@@ -261,14 +251,6 @@ internal fun VaultDashboardContent(
                 detail = "Your vault keeps old versions of every list and your profile.",
                 state = RowState.INFO,
                 onClick = { onOpenScreen(Screen.ListBackup) },
-            )
-            DashDivider()
-            DashRowLink(
-                icon = Icons.Filled.Laptop,
-                title = "Second copy on your Mac",
-                detail = VaultDashboardModel.macSyncDetail(macConfigured, macSync?.finishedAt, now),
-                state = if (macConfigured) RowState.DONE else RowState.TODO,
-                onClick = { onOpenScreen(Screen.DesktopVaults) },
             )
             DashDivider()
             DashRow(
@@ -421,10 +403,6 @@ internal fun VaultDashboardContent(
             DashDivider()
             SettingLink(Icons.Filled.Dns, "Media Servers", "${cfg.blossomMirrors.size}") {
                 onOpenScreen(Screen.BlossomSettings)
-            }
-            DashDivider()
-            SettingLink(Icons.Filled.Laptop, "Desktop Vaults", "${cfg.desktopVaultsInEffect.size}") {
-                onOpenScreen(Screen.DesktopVaults)
             }
             DashDivider()
             Row(

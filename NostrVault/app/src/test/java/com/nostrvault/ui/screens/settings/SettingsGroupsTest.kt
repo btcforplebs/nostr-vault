@@ -19,9 +19,9 @@ class SettingsGroupsTest {
                 "Feed", "Appearance", "Media & Cache",
                 "Notifications",
                 "Relays", "Media Servers",
-                "Your Devices", "Who Can Reach You", "Import Notes", "Backup & Restore",
+                "Your devices", "Who Can Reach You", "Import Notes", "Backup & Restore",
                 "Tutorials",
-                "Proof of Work", "Database & Reset", "Mesh", "Bitcoin On-Chain", "Logs",
+                "Proof of Work", "Database & Reset", "Bitcoin On-Chain", "Logs",
             ),
             SETTINGS_GROUPS.flatMap { g -> g.rows.map { it.title } },
         )
@@ -45,12 +45,11 @@ class SettingsGroupsTest {
         )
     }
 
-    /** Your Devices replaces Desktop vault sync in Your Vault; Mesh moves to the advanced end of the list. */
+    /** The one Your devices page is in Your Vault; the old Mesh and Desktop Vaults rows are gone (devices flow §3). */
     @Test
-    fun `your devices is in your vault and mesh is in advanced`() {
+    fun `your devices is in your vault and mesh has no row`() {
         fun groupsOf(screen: Screen) = SETTINGS_GROUPS.filter { g -> g.rows.any { it.screen == screen } }.map { it.title }
-        assertEquals(listOf("Your Vault"), groupsOf(Screen.YourDevices))
-        assertEquals(listOf("Advanced"), groupsOf(Screen.MeshSettings))
-        assertEquals(emptyList<String>(), groupsOf(Screen.DesktopVaults))
+        assertEquals(listOf("Your Vault"), groupsOf(Screen.Devices))
+        for (old in listOf(Screen.YourDevices, Screen.MeshSettings, Screen.DesktopVaults)) assertEquals(emptyList<String>(), groupsOf(old))
     }
 }
