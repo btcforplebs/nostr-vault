@@ -6,8 +6,8 @@
   "order": 5,
   "eyebrow": "Keys and accounts",
   "h1": "Zaps from <span>your own wallet</span>.",
-  "lede": "Connect your own Lightning wallet with a Nostr Wallet Connect link and zap from it. Nostr Vault never holds your money.",
-  "description": "Connect a Lightning wallet to Nostr Vault with a Nostr Wallet Connect (NWC) link on the Wallet & Zaps screen, set your zap amount, turn on zap buttons, disconnect, and use the on-chain Bitcoin address under Advanced.",
+  "lede": "Connect your own Lightning wallet with a Nostr Wallet Connect link and zap from it. With your own wallet, Nostr Vault never holds your money.",
+  "description": "Connect a Lightning wallet to Nostr Vault with a Nostr Wallet Connect (NWC) link on the Wallet & Zaps screen, set your zap amount, turn on zap buttons, disconnect, learn how you pick a mint for the built-in Cashu wallet, and use the on-chain Bitcoin address under Advanced.",
   "labels": {
     "ios": ["Account", "Wallet", "Wallet & Zaps", "Your own wallet", "Paste", "Scan", "Connect", "Send", "Receive", "Connection & backup", "Built-in wallet", "Stream sats while listening", "Zaps", "Zap buttons on posts", "Default amount", "Other", "Pay zaps from", "Connect a wallet to zap.", "Disconnect", "Save wallet to my Nostr account", "Use saved wallet", "Remove from my account", "Advanced", "Bitcoin On-Chain", "Bitcoin Address", "Copy Address", "Sweep Wallet", "Help", "Tutorials", "Wallet Connect", "Sent, waiting for your wallet", "Pay in wallet app", "Zap again?", "Zapped"],
     "mac": ["Account", "Wallet", "Wallet & Zaps", "Your own wallet", "Paste", "Connect", "Send", "Receive", "Connection & backup", "Built-in wallet", "Stream sats while listening", "Zaps", "Zap buttons on posts", "Default amount", "Other", "Pay zaps from", "Connect a wallet to zap.", "Disconnect", "Save wallet to my Nostr account", "Use saved wallet", "Remove from my account", "Advanced", "Bitcoin On-Chain", "Bitcoin Address", "Copy Address", "Sweep Wallet", "Sent, waiting for your wallet", "Pay in wallet app", "Zap again?", "Zap…"],
@@ -22,8 +22,8 @@
 <h2>What the wallet is</h2>
 <p>A <strong>zap</strong> is a small bitcoin tip sent over Lightning to the person who posted, in
     <strong>sats</strong> (the smallest unit of bitcoin).</p>
-<p>Nostr Vault never holds that money. Your sats stay in your own Lightning wallet, such as Alby Hub, Coinos, Primal
-    or Zeus. <strong>Nostr Wallet Connect</strong> (NWC) lets Nostr Vault ask that wallet to pay: your wallet gives you
+<p>With your own wallet, Nostr Vault never holds the money. Your sats stay in your own Lightning wallet, such as
+    Alby Hub, Coinos, Primal or Zeus. <strong>Nostr Wallet Connect</strong> (NWC) lets Nostr Vault ask that wallet to pay: your wallet gives you
     a link starting with <code>nostr+walletconnect://</code>, and you paste it into Nostr Vault.</p>
 <div class="note">
     <p><strong>Treat the link like cash.</strong> Anyone who has it can spend from that wallet. If your wallet allows
@@ -51,6 +51,33 @@
     Mac) has your payment history, if your wallet shares it, and the connection.</p>
 <p>If this device also has a <strong>Built-in wallet</strong>, its balance shows at the top, with
     <strong>Stream sats while listening</strong> (iPhone, iPad, Mac and Android).</p>
+</section>
+
+<section id="built-in">
+<p class="eyebrow">Coming next</p>
+<h2>Built-in wallet: picking a mint</h2>
+<p>The <strong>Built-in wallet</strong> is different from your own wallet: small amounts of bitcoin live in Nostr
+    Vault itself as <strong>Cashu</strong> ecash, saved encrypted to your key on your own relays (NIP-60). Ecash is
+    held by a <strong>mint</strong>, a server that issues it and pays it out over Lightning. A mint is like a bank
+    for ecash: it holds the bitcoin behind your sats, so you are trusting it.</p>
+<p><strong>Nostr Vault never picks a mint for you.</strong> When you set up the built-in wallet:</p>
+<ul>
+    <li>You see a list of mints with each one's name and address, and how many people you follow recommend it
+        (Nostr mint recommendations, NIP-87). Mints we have checked carry a "suggested" badge.</li>
+    <li>No mint is ticked. You pick one or two you trust; spreading your sats over more than one mint means one bad
+        mint can't take them all.</li>
+    <li>The wallet can't be made until you have picked at least one mint.</li>
+    <li>You can paste the address of any other mint. The app reads the mint's own info first and shows its name and
+        whether it takes sats.</li>
+    <li>You can add mints or move your sats to another mint later.</li>
+</ul>
+<div class="note">
+    <p><strong>Keep it small.</strong> The built-in wallet is for zaps and tips. If a mint shuts down or cheats, the
+        sats it holds are gone. For more than pocket money, use your own wallet above.</p>
+</div>
+<p>Setting up a new built-in wallet is being built now for iPhone, iPad, Mac, Android and the web. Until it ships,
+    the built-in wallet only shows on iPhone, iPad and Mac when your Nostr account already has one from another
+    Nostr app, using the mints that wallet already had.</p>
 </section>
 
 <section id="zaps">
