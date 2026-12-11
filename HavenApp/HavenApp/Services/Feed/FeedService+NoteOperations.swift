@@ -24,6 +24,7 @@ extension FeedService {
         notes.removeAll { $0.id == id }
         pendingNotes.removeAll { $0.id == id }
         parentNotesCache.removeValue(forKey: id)
+        parentNoteBatch.remove(id)
         recomputeFilteredNotes()
     }
 
@@ -52,7 +53,7 @@ extension FeedService {
         if id.hasPrefix(QuoteReference.coordinatePrefix) {
             return findNoteByNaddrCoordinate(id)
         }
-        if let cached = parentNotesCache[id] {
+        if let cached = parentNotesCache[id] ?? parentNoteBatch[id] {
             return cached
         }
         return noteIndex[id]
@@ -126,7 +127,7 @@ extension FeedService {
         }
 
         // Check parentNotesCache first
-        if let cached = parentNotesCache.values.first(where: match) {
+        if let cached = parentNotesCache.values.first(where: match) ?? parentNoteBatch.first(where: match) {
             return cached
         }
         return notes.first(where: match)

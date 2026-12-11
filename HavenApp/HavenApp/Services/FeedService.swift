@@ -36,7 +36,14 @@ class FeedService: ObservableObject {
     @Published var notes: [FeedNote] = []
     /// O(1) lookup index for notes by ID. Maintained alongside `notes` mutations.
     var noteIndex: [String: FeedNote] = [:]
-    @Published var parentNotesCache: [String: FeedNote] = [:]
+    @Published var parentNotesCache: [String: FeedNote] = [:] {
+        // Emptied means reset (account switch, memory warning): parents still
+        // waiting to go in belong to what was just thrown away.
+        didSet { if parentNotesCache.isEmpty { parentNoteBatch.drop() } }
+    }
+    /// Fetched parents waiting for the next flush, so a burst is one write to
+    /// `parentNotesCache` instead of one per note. See `ParentNoteBatch`.
+    var parentNoteBatch = ParentNoteBatch<FeedNote>()
     /// Fires when referenced notes (thread parents, kind-6 originals, quoted
     /// notes) arrive and are cached. `parentNotesCache` alone is not a usable
     /// signal for the feed's row-data cache: rows are keyed by the *referencing*
@@ -58,6 +65,8 @@ class FeedService: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
             guard let self = self else { return }
             self.referencedNoteFlushScheduled = false
+            // Before the signal: the row repair it starts reads the cache.
+            self.applyPendingParentNotes()
             guard !self.pendingReferencedNoteIds.isEmpty else { return }
             let batch = self.pendingReferencedNoteIds
             self.pendingReferencedNoteIds.removeAll(keepingCapacity: true)
