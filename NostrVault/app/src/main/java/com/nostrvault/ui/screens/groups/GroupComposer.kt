@@ -1,6 +1,12 @@
 package com.nostrvault.ui.screens.groups
 
+import android.net.Uri
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.content.MediaType
+import androidx.compose.foundation.content.consume
+import androidx.compose.foundation.content.contentReceiver
+import androidx.compose.foundation.content.hasMediaType
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -10,6 +16,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -19,7 +27,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -33,11 +40,16 @@ import com.nostrvault.ui.theme.SecondaryGroupedBg
 import com.nostrvault.ui.theme.SecondaryText
 import com.nostrvault.ui.theme.WindowBackground
 
-/** The message box and Send, or why this account can only read. */
+/**
+ * The message box and Send, or why this account can only read. The box is the state-based text field, because only
+ * that one takes a photo: paste from the text menu or the keyboard's clipboard, a keyboard image or a photo dropped
+ * on it goes to [onPasteImage] (the DMMessageField path); text in the same paste still goes in as text.
+ */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun GroupComposer(
-    draft: TextFieldValue,
-    onDraft: (TextFieldValue) -> Unit,
+    draft: TextFieldState,
+    onPasteImage: (Uri) -> Unit,
     canSign: Boolean,
     canSend: Boolean,
     error: String?,
@@ -61,10 +73,9 @@ internal fun GroupComposer(
         Row(verticalAlignment = Alignment.Bottom) {
             attach()
             TextField(
-                value = draft,
-                onValueChange = onDraft,
+                state = draft,
                 placeholder = { Text("Message…", color = SecondaryText) },
-                maxLines = 5,
+                lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 5),
                 shape = RoundedCornerShape(22.dp),
                 colors = TextFieldDefaults.colors(
                     focusedContainerColor = SecondaryGroupedBg, unfocusedContainerColor = SecondaryGroupedBg,
@@ -72,7 +83,18 @@ internal fun GroupComposer(
                     unfocusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
                     focusedTextColor = PrimaryText, unfocusedTextColor = PrimaryText,
                 ),
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).contentReceiver { content ->
+                    if (!content.hasMediaType(MediaType.Image)) return@contentReceiver content
+                    // One photo per paste, as in DMs: the first one wins, the tray's + adds more.
+                    var photo: Uri? = null
+                    val rest = content.consume { item ->
+                        val uri = item.uri ?: return@consume false
+                        if (photo == null) photo = uri
+                        true
+                    }
+                    photo?.let(onPasteImage)
+                    rest
+                },
             )
             Spacer(Modifier.size(10.dp))
             IconButton(
