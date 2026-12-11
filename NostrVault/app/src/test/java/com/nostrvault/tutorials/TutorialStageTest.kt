@@ -83,10 +83,17 @@ class TutorialStageTest {
         TutorialCenter.walletLinked = { false }
         assertEquals(TutorialID.POCKET_RELAY, TutorialCenter.nextAfter(TutorialID.VAULT))
         assertEquals(TutorialID.WALLET_CONNECT, TutorialCenter.nextAfter(TutorialID.POCKET_RELAY))
+        TutorialCenter.builtInWalletReady = { false }
+        assertEquals(TutorialID.BUILT_IN_WALLET, TutorialCenter.nextAfter(TutorialID.WALLET_CONNECT))
         TutorialCenter.walletLinked = { true }
         assertEquals(TutorialID.POCKET_RELAY, TutorialCenter.nextAfter(TutorialID.VAULT))
         assertEquals(TutorialID.FEEDS, TutorialCenter.nextAfter(TutorialID.FILL_YOUR_VAULT))
+        // An NWC wallet only: the built-in wallet can still be set up.
+        assertEquals(TutorialID.BUILT_IN_WALLET, TutorialCenter.nextAfter(TutorialID.POCKET_RELAY))
+        TutorialCenter.builtInWalletReady = { true }
         assertNull(TutorialCenter.nextAfter(TutorialID.POCKET_RELAY))
+        TutorialCenter.walletLinked = { false }
+        TutorialCenter.builtInWalletReady = { false }
     }
 
     @Test fun doneAndSkipDoNotRecheckPagesButQuietFinishDoes() {

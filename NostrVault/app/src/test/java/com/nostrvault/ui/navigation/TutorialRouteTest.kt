@@ -15,6 +15,7 @@ class TutorialRouteTest {
         TutorialID.VAULT to Screen.Dashboard.route,
         TutorialID.POCKET_RELAY to Screen.Dashboard.route,
         TutorialID.WALLET_CONNECT to Screen.Wallet.route,
+        TutorialID.BUILT_IN_WALLET to Screen.Wallet.route,
     )
 
     @Test

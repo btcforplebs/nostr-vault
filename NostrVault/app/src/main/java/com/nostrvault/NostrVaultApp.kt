@@ -92,6 +92,7 @@ class NostrVaultApp : Application(), ImageLoaderFactory {
         com.nostrvault.data.model.FeedMenuSettings.init(this)
         com.nostrvault.tutorials.TutorialCenter.init(this)
         com.nostrvault.tutorials.TutorialCenter.walletLinked = { walletStatus.get().current().hasWallet }
+        com.nostrvault.tutorials.TutorialCenter.builtInWalletReady = { walletStatus.get().current().hasCashu }
         com.nostrvault.vaultguide.FillYourVaultCoordinator.init(this)
         Motion.install(this)
         createNotificationChannels()

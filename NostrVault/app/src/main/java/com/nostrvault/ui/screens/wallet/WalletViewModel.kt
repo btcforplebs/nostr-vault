@@ -297,6 +297,13 @@ class WalletViewModel @Inject constructor(
         walletStatus.refresh()
     }
 
+    /** The set-up sheet made the built-in wallet; [note] names any mint left out. */
+    fun cashuSetUp(note: String?) {
+        walletStatus.refresh()
+        refreshCashuBalance()
+        if (note != null) _error.value = note else _message.value = "Built-in wallet ready"
+    }
+
     /** Reads the built-in wallet's balance, when this account has one here. */
     fun refreshCashuBalance() {
         val hex = nostrService.activeHexPubkey

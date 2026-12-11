@@ -39,7 +39,7 @@ class TutorialWordingParityTest {
         )
         // Same order as the Swift file.
         val android = TutorialContent.feeds + TutorialContent.wot + TutorialContent.vault +
-            TutorialContent.walletConnect + TutorialContent.pocketRelay + TutorialContent.importTour
+            TutorialContent.walletConnect + TutorialContent.builtInWallet + TutorialContent.pocketRelay + TutorialContent.importTour
         assertEquals(android.size, ios.size)
         android.zip(ios).forEach { (a, i) -> assertEquals(i, a) }
     }

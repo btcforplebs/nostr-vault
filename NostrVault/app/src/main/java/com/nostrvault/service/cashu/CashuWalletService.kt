@@ -60,6 +60,22 @@ class CashuWallets(private val base: File, private val engine: CashuEngine = Cas
         return CashuWalletService(hex, engine, handle).also { open[file.path] = it }
     }
 
+    /**
+     * Undoes a set-up that added no mint (D3: no account is ever left with a
+     * wallet that has no mint). Only a wallet with no mints and nothing in it
+     * goes, so this can never drop money. True when it was removed.
+     */
+    @Synchronized
+    fun discardIfEmpty(accountHex: String, wallet: CashuWalletService, mints: List<String>, total: Long): Boolean {
+        if (mints.isNotEmpty() || total != 0L) return false
+        val file = fileFor(accountHex)
+        if (open[file.path] !== wallet) return false
+        wallet.close()
+        open.remove(file.path)
+        file.parentFile?.deleteRecursively()
+        return true
+    }
+
     companion object {
         fun isAccountHex(s: String) = s.length == 64 && s.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }
     }
@@ -78,7 +94,10 @@ class CashuWalletService internal constructor(
     private suspend inline fun <reified T> typed(method: String, args: JsonObject = JsonObject(emptyMap())): T =
         CashuReply.json.decodeFromJsonElement(call(method, args))
 
+    internal fun close() = engine.close(handle)
+
     suspend fun balance(): CashuBalance = typed("balance")
+    suspend fun removeMint(url: String) { call("remove_mint", buildJsonObject { put("mint", url) }) }
     suspend fun mints(): List<String> = typed<List<String>?>("mints").orEmpty()
     suspend fun addMint(url: String): CashuMintSummary = typed("add_mint", buildJsonObject { put("mint", url) })
 
