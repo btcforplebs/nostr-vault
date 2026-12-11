@@ -379,6 +379,12 @@ extension FeedService {
         }
     }
 
+    /// Filters the feed again on the next note flush, however many ask before then.
+    func refilterAfterNextFlush() {
+        refilterOnNextFlush = true
+        scheduleNoteFlush()
+    }
+
     private func scheduleNoteFlush() {
         guard noteFlushTimer == nil else { return }
         // Global still streams, at four flushes a second. At 0.05 s each
@@ -400,7 +406,12 @@ extension FeedService {
     func flushNoteBuffer() {
         noteFlushTimer?.invalidate()
         noteFlushTimer = nil
-        guard !noteBuffer.isEmpty else { return }
+        let refilter = refilterOnNextFlush
+        refilterOnNextFlush = false
+        guard !noteBuffer.isEmpty else {
+            if refilter { recomputeFilteredNotes() }
+            return
+        }
 
         let batch = noteBuffer
         noteBuffer.removeAll(keepingCapacity: true)
@@ -472,7 +483,7 @@ extension FeedService {
             pendingNotes = sorted
         }
 
-        if !toAdd.isEmpty {
+        if !toAdd.isEmpty || refilter {
             recomputeFilteredNotes()
         }
 
