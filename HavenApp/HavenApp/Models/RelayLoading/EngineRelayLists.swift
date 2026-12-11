@@ -7,8 +7,10 @@ struct EngineRelayLists: Equatable {
     let write: [String]?
     let read: [String]?
     let dm: [String]?
-    /// The 10002's and the 10050's created_at (0: none held), so an own
-    /// account's list can go through `applyRelayList`, which keeps the newer.
+    /// The 10002's and the 10050's created_at (0: none held). Not used to
+    /// adopt an own account's list: these lists are the directory's filtered
+    /// copy (no .onion/.fips/IP relays), so own accounts keep the signed
+    /// event from `fetchRelayList` (Tron #3555 M1).
     var createdAt: Int64 = 0
     var dmCreatedAt: Int64 = 0
 

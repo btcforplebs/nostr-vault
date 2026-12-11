@@ -56,15 +56,15 @@ final class EngineFallbackRuleTests: XCTestCase {
         XCTAssertTrue(engine.contains("self.loadOlderProfileNotes(engine: false)"))
     }
 
-    /// Own accounts too: the socket lookup is only for an engine that is
-    /// down or failed.
+    /// Other people's lists: the socket lookup is only for an engine that
+    /// is down or failed. Own accounts keep it (Tron #3555 M1: the
+    /// directory's copy drops .onion/.fips/IP relays, and adopting it would
+    /// cut them out of the owner's config and the next Save).
     func testRelayListSocketsAreTheFallback() throws {
         let fill = try src("Services/RelayLoading/EngineRelayListsFill.swift")
-        let lookup = try body(of: "func relayListsFor(", in: fill, length: 1800)
-        let gate = try XCTUnwrap(lookup.range(of: "guard !EngineFallback.active else {"))
-        let firstSocket = try XCTUnwrap(lookup.range(of: "fetchRelayList(for:"))
-        XCTAssertLessThan(gate.lowerBound, firstSocket.lowerBound, "a socket lookup before the switch")
-        XCTAssertFalse(lookup.contains("subtracting(own)"), "own accounts ask the directory too")
-        XCTAssertTrue(fill.contains("self.fileOwnDirectoryLists(lists)"))
+        let lookup = try body(of: "func relayListsFor(", in: fill, length: 2200)
+        XCTAssertTrue(lookup.contains("guard !EngineFallback.active else {"), lookup)
+        XCTAssertTrue(lookup.contains("lowered.subtracting(own)"), "own accounts stay off the directory")
+        XCTAssertFalse(fill.contains("applyRelayList("), "the directory never writes an own list")
     }
 }
