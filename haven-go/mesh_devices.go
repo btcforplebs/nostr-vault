@@ -135,7 +135,9 @@ func (m *meshDeviceSet) set(raw string) error {
 			gone = append(gone, hex)
 		}
 	}
+	prevBindings := m.bindings
 	m.bindings = pickBindings(m.bindings, offered, next, self, strings.ToLower(config.OwnerPubKey))
+	rebound := !sameNodes(prevBindings, m.bindings)
 	m.self, m.devices, m.names = self, next, names
 	m.mu.Unlock()
 	for _, hex := range gone {
@@ -143,8 +145,10 @@ func (m *meshDeviceSet) set(raw string) error {
 			onMeshDeviceUnpaired(hex)
 		}
 	}
-	if len(gone) > 0 {
-		meshFdSweep() // cut the fd port's connections from devices that left
+	if len(gone) > 0 || rebound {
+		// Cut the fd port's connections from devices that left, and from a
+		// FIPS Node key that is no longer bound (re-bound or dropped).
+		meshFdSweep()
 	}
 	return nil
 }
