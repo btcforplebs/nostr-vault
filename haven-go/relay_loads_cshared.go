@@ -91,6 +91,34 @@ func LoadThreadC(id, author, hint *C.char) *C.char {
 	return loadJSONC(loadThread(ctx, C.GoString(id), C.GoString(author), C.GoString(hint)))
 }
 
+// LoadPostsC loads the next page older than "until" of "authors"' notes of
+// "kinds" (default: the feed kinds), continuing scroll "scroll" (default:
+// one per author set and kinds). req is JSON:
+//
+//	{"authors": [hex...], "kinds": [1, 6], "until": unix, "scroll": "name"}
+//
+// The answer is LoadOlderC's; notes that don't go to /feed (strangers',
+// other kinds) are in "events", and "oldest" is how far the page reached.
+//
+//export LoadPostsC
+func LoadPostsC(req *C.char) *C.char {
+	defer func() {
+		if r := recover(); r != nil {
+			log.Printf("LoadPostsC: recovered from panic: %v", r)
+		}
+	}()
+	ctx, cancel, ok := loadCallCtx()
+	if !ok {
+		return dvmErrorC("relay not running")
+	}
+	defer cancel()
+	var r loadPostsRequest
+	if err := json.Unmarshal([]byte(C.GoString(req)), &r); err != nil {
+		return dvmErrorC("bad request")
+	}
+	return loadJSONC(loadAuthors(ctx, r))
+}
+
 // RelayListsForC answers the relay lists of pubkeys (a JSON array of hex
 // pubkeys), fetching the ones the directory doesn't hold.
 //

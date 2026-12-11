@@ -34,8 +34,11 @@ type loadResult struct {
 	Done      bool           `json:"done"`                // every relay has nothing older
 	Relays    int            `json:"relays"`              // relays asked
 	Unreached []string       `json:"unreached,omitempty"` // authors no usable relay could be asked for
-	Events    []*nostr.Event `json:"events,omitempty"`    // loadThread only: everything found
-	Error     string         `json:"error,omitempty"`
+	Events    []*nostr.Event `json:"events,omitempty"`    // found but not written to /feed (loadThread: everything found)
+	// Oldest: the oldest created_at among the notes this call brought (0:
+	// none), so a caller paging back knows where this page reached.
+	Oldest nostr.Timestamp `json:"oldest,omitempty"`
+	Error  string          `json:"error,omitempty"`
 }
 
 const loadPageLimit = plannerAuthorsPerFilter // notes per (relay, chunk) page
@@ -157,6 +160,13 @@ func loadProfile(ctx context.Context, pk string, until nostr.Timestamp) loadResu
 // store: write what comes to /feed; else it comes back in Events. start is
 // when the call began, for its time budget (loadPageBudget).
 func loadPosts(ctx context.Context, start time.Time, env routeEnv, authors []string, until nostr.Timestamp, book *cursorBook, store bool, keep func(*nostr.Event) bool) loadResult {
+	return loadPostsOf(ctx, start, env, authors, feedKinds, until, book, func(*nostr.Event) bool { return store }, keep)
+}
+
+// loadPostsOf is loadPosts for kinds, store saying per note whether it goes
+// to /feed (else it comes back in Events). A note of a kind /feed doesn't
+// take always comes back in Events.
+func loadPostsOf(ctx context.Context, start time.Time, env routeEnv, authors []string, kinds []int, until nostr.Timestamp, book *cursorBook, store func(*nostr.Event) bool, keep func(*nostr.Event) bool) loadResult {
 	plan := routePosts(env, authors, postsOptions{})
 	byRelay := map[string][]string{}
 	for _, k := range env.appendUsable(nil, env.OwnRead, true) {
@@ -167,7 +177,7 @@ func loadPosts(ctx context.Context, start time.Time, env routeEnv, authors []str
 	}
 	res := loadResult{Done: true}
 	asked := map[string]map[string]bool{}
-	pass := postsPass{until: until, book: book, keep: keep, store: store, by: start.Add(loadFirstPassBy), partly: map[string]bool{}}
+	pass := postsPass{until: until, book: book, keep: keep, store: store, kinds: kinds, by: start.Add(loadFirstPassBy), partly: map[string]bool{}}
 	failed := askPostsPage(ctx, byRelay, pass, &res, asked)
 	pass.by = start.Add(loadPageBudget)
 	if len(failed) > 0 && ctx.Err() == nil && time.Until(pass.by) < loadReplanMin {
@@ -194,7 +204,8 @@ type postsPass struct {
 	until nostr.Timestamp
 	book  *cursorBook
 	keep  func(*nostr.Event) bool
-	store bool      // to /feed, else into res.Events
+	store func(*nostr.Event) bool // to /feed, else into res.Events
+	kinds []int
 	by    time.Time // each relay's REQ ends by then
 	// partly: authors a relay sent notes for before it ended Short;
 	// not reported unreached when nothing else can be asked for them.
@@ -215,7 +226,7 @@ func askPostsPage(ctx context.Context, byRelay map[string][]string, pass postsPa
 	var meta []askMeta
 	for _, relay := range slices.Sorted(mapKeys(byRelay)) {
 		for chunk := range slices.Chunk(byRelay[relay], plannerAuthorsPerFilter) {
-			f := nostr.Filter{Kinds: slices.Clone(feedKinds), Authors: chunk, Limit: loadPageLimit}
+			f := nostr.Filter{Kinds: slices.Clone(pass.kinds), Authors: chunk, Limit: loadPageLimit}
 			key := cursorKey(relay, filterChunkID(f))
 			u, done := book.get(key)
 			if done {
@@ -276,11 +287,18 @@ func askPostsPage(ctx context.Context, byRelay map[string][]string, pass postsPa
 		evs = append(evs, mine...)
 	}
 	res.Relays += len(relays)
-	if pass.store {
-		res.Stored += storeLoaded(ctx, evs)
-	} else {
-		res.Events = append(res.Events, evs...)
+	var toFeed []*nostr.Event
+	for _, ev := range evs {
+		if res.Oldest == 0 || ev.CreatedAt < res.Oldest {
+			res.Oldest = ev.CreatedAt
+		}
+		if pass.store(ev) && slices.Contains(feedKinds, ev.Kind) {
+			toFeed = append(toFeed, ev)
+		} else {
+			res.Events = append(res.Events, ev)
+		}
 	}
+	res.Stored += storeLoaded(ctx, toFeed)
 	return failed
 }
 
@@ -430,12 +448,23 @@ type relayListsJSON struct {
 	Write []string `json:"write"`
 	Read  []string `json:"read"`
 	DM    []string `json:"dm"`
+	// CreatedAt / DMCreatedAt: the 10002's and the 10050's created_at (0:
+	// none held), so an app can tell which of two lists is newer.
+	CreatedAt   nostr.Timestamp `json:"created_at"`
+	DMCreatedAt nostr.Timestamp `json:"dm_created_at"`
 }
 
 func relayListsFor(ctx context.Context, pks []string) map[string]relayListsJSON {
 	out := map[string]relayListsJSON{}
 	for pk, l := range relayDir.Get(ctx, pks) {
-		out[pk] = relayListsJSON{Write: l.Write, Read: l.Read, DM: l.DM}
+		j := relayListsJSON{Write: l.Write, Read: l.Read, DM: l.DM}
+		if l.Relays != nil {
+			j.CreatedAt = l.Relays.CreatedAt
+		}
+		if l.DMEvent != nil {
+			j.DMCreatedAt = l.DMEvent.CreatedAt
+		}
+		out[pk] = j
 	}
 	return out
 }
