@@ -67,4 +67,25 @@ final class EngineFallbackRuleTests: XCTestCase {
         XCTAssertTrue(lookup.contains("lowered.subtracting(own)"), "own accounts stay off the directory")
         XCTAssertFalse(fill.contains("applyRelayList("), "the directory never writes an own list")
     }
+
+    /// Tron #3555 M2: the opening engine call moves every relay's cursor a
+    /// full page down, so its strangers' notes must be shown, or the scroll
+    /// (which carries on below them) never shows them.
+    func testProfileOpeningShowsTheEnginePage() throws {
+        let loading = try src("Views/Profile/ProfileFeedLoader+Loading.swift")
+        let ask = try body(of: "private func askEngineForNotes() {", in: loading, length: 900)
+        XCTAssertTrue(ask.contains("self.showEngineEvents(res.events)"), ask)
+        let show = try XCTUnwrap(ask.range(of: "showEngineEvents"))
+        let loadingGate = try XCTUnwrap(ask.range(of: "self.isLoadingNotes"))
+        XCTAssertLessThan(show.lowerBound, loadingGate.lowerBound, "shown even once the opening load settled")
+    }
+
+    /// Tron #3555 S1: older pages keep their own scroll, so the newest page
+    /// (until=now, every 2 min) can't reset it.
+    func testOlderPagesKeepTheirOwnScroll() throws {
+        let following = try src("Services/RelayLoading/EngineFollowing.swift")
+        XCTAssertTrue(following.contains("enginePage(until: until, older: true)"))
+        XCTAssertTrue(following.contains("let scroll = older ? engineOlderScroll : nil"))
+        XCTAssertTrue(following.contains("until: until, scroll: scroll)"))
+    }
 }

@@ -51,12 +51,24 @@ extension FeedService {
 
     /// One engine page older than `until` of this feed. Read on main, then
     /// the call runs off main.
-    private func enginePage(until: Int64) -> () async -> LoadResult? {
+    ///
+    /// Older pages keep their own scroll: the newest page (open, refresh,
+    /// every `engineFollowingRefresh`) asks from now, which resets the book
+    /// it uses, and would send the next older page back up to the top
+    /// (Tron #3555 S1). The owner's plain Following is the engine's fixed
+    /// "following" book (LoadOlderC), as since A-L.
+    private func enginePage(until: Int64, older: Bool = false) -> () async -> LoadResult? {
         if isEngineFollowingFeed {
             return { await EngineLoads.loadOlder(feed: "following", until: until) }
         }
         let authors = followSetFeedAuthors, kinds = primaryFeedKinds
-        return { await EngineLoads.loadPosts(authors: authors, kinds: kinds, until: until) }
+        let scroll = older ? engineOlderScroll : nil
+        return { await EngineLoads.loadPosts(authors: authors, kinds: kinds, until: until, scroll: scroll) }
+    }
+
+    /// The older pages' scroll name: one per account and feed.
+    var engineOlderScroll: String {
+        "older:\(NostrService.shared.activeHexPubkey.lowercased()):\(feedMode.rawValue):\(mediaFeedMode)"
     }
 
     /// The notes an engine page brought that it didn't keep in /feed, into
@@ -111,7 +123,7 @@ extension FeedService {
     /// `engineOlderWait`, so the /feed page that follows finds it there.
     func loadOlderFollowingFromEngine(until: Int64) async {
         let started = Date()
-        let page = enginePage(until: until)
+        let page = enginePage(until: until, older: true)
         let generation = feedSubGeneration
         // The engine call can't be cancelled: a task group would wait for it
         // past the timeout, so the first of the two resumes and the other

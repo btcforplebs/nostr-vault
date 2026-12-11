@@ -72,14 +72,15 @@ extension ProfileFeedLoader {
         return true
     }
 
-    /// A stranger's posts the engine brought back: shown as a relay's are.
-    private func showEngineEvents(_ events: [[String: Any]]) {
+    /// A stranger's posts the engine brought back (opening page or older):
+    /// shown as a relay's are. A follow's come through /feed instead.
+    func showEngineEvents(_ events: [[String: Any]]) {
         for ev in events {
             guard let kind = ev["kind"] as? Int, Self.enginePostKinds.contains(kind),
                   (ev["pubkey"] as? String) == pubkey,
                   let data = try? JSONSerialization.data(withJSONObject: ev),
                   let event = try? JSONDecoder().decode(NostrEvent.self, from: data) else { continue }
-            handleProfileNoteMessage(.event(event, subId: "engine-older"), relay: -1)
+            handleProfileNoteMessage(.event(event, subId: "engine"), relay: -1)
         }
     }
 
