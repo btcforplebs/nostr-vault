@@ -11,17 +11,23 @@ struct RetryableAsyncImage: View {
     /// False draws a still tile while loading. A grid of many cells skips a
     /// spinner per cell: each one is a UIKit view of its own to build and lay out.
     var showsSpinner: Bool = true
+    /// True (chat photos): a failed load tries once more by itself, then
+    /// says "Try again" and takes a tap (MediaLoadRetry).
+    var retriesOnFailure: Bool = false
+    @State private var failures = 0
     @State private var id = UUID()
     @State private var retryCount = 0
     @State private var cachedImage: PlatformImage?
     @State private var isLoading = false
     @State private var phase: MeshMediaPhase = .loading
 
-    init(url: URL, contentMode: ContentMode, targetSize: CGSize? = nil, showsSpinner: Bool = true) {
+    init(url: URL, contentMode: ContentMode, targetSize: CGSize? = nil, showsSpinner: Bool = true,
+         retriesOnFailure: Bool = false) {
         self.url = url
         self.contentMode = contentMode
         self.targetSize = targetSize
         self.showsSpinner = showsSpinner
+        self.retriesOnFailure = retriesOnFailure
         // Seed from in-memory cache for instant rendering
         _cachedImage = State(initialValue: MediaCacheService.shared.cachedImage(for: url))
         _isLoading = State(initialValue: false)
@@ -43,9 +49,14 @@ struct RetryableAsyncImage: View {
                             if showsSpinner { ProgressView().controlSize(.small) }
                         } else {
                             MeshMediaStatusView(phase: phase)
+                            if retriesOnFailure { MediaRetryHint() }
                         }
                     }
                     .frame(width: geo.size.width, height: geo.size.height)
+                    .contentShape(Rectangle())
+                    // Ahead of the tap of whatever holds it (a chat bubble opens the viewer).
+                    .highPriorityGesture(TapGesture().onEnded { autoCache() },
+                                         including: retriesOnFailure && phase.isFailure ? .all : .subviews)
                 } else if MediaCacheService.isMeshOnly(url) {
                     // AsyncImage would resolve the `.fips` host itself.
                     Rectangle().fill(Color.gray.opacity(0.1))
@@ -166,9 +177,19 @@ struct RetryableAsyncImage: View {
                     MediaCacheService.shared.cacheImage(image, for: cacheKey)
                 }
             } else {
+                let failedPhase = await MainActor.run { () -> MeshMediaPhase in
+                    self.failures += 1
+                    return .failed(after: phase, meshOnly: MediaCacheService.isMeshOnly(url))
+                }
+                // The first failure tries again by itself, the spinner still up.
+                if retriesOnFailure, MediaLoadRetry.retriesItself(afterFailures: failures) {
+                    try? await Task.sleep(nanoseconds: UInt64(MediaLoadRetry.autoRetryDelay * 1_000_000_000))
+                    await MainActor.run { autoCache() }
+                    return
+                }
                 await MainActor.run {
                     self.isLoading = false
-                    self.phase = .failed(after: phase, meshOnly: MediaCacheService.isMeshOnly(url))
+                    self.phase = failedPhase
                 }
             }
         }

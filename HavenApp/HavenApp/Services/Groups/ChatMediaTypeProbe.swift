@@ -6,6 +6,10 @@ import Foundation
 /// Content-Type: some Blossom servers answer HEAD 404 for a blob they serve
 /// (logen.btcforplebs.com, 2026-12-06). Groups only: a NIP-29 group is not
 /// sealed, and the bubble would load the photo anyway. Kept for the session.
+/// A probe that failed (no answer, an error status) is not kept: the link is
+/// asked about once more after a pause, then when its bubble next appears,
+/// up to `MediaLoadRetry.probeAttempts` times. Before, one failed probe left
+/// the link as text until the app restarted.
 @MainActor
 final class ChatMediaTypeProbe: ObservableObject {
     static let shared = ChatMediaTypeProbe()
@@ -13,6 +17,8 @@ final class ChatMediaTypeProbe: ObservableObject {
     /// url → MIME type for links already asked about ("" when the server didn't say).
     @Published private(set) var types: [String: String] = [:]
     private var inFlight = Set<String>()
+    /// url → probes that failed.
+    private var failures: [String: Int] = [:]
     private let session: URLSession = {
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 15
@@ -23,23 +29,34 @@ final class ChatMediaTypeProbe: ObservableObject {
     func probe(_ urls: [URL]) {
         for url in urls {
             let key = url.absoluteString
-            guard types[key] == nil, inFlight.insert(key).inserted else { continue }
+            guard types[key] == nil, MediaLoadRetry.probesAgain(afterFailures: failures[key] ?? 0),
+                  inFlight.insert(key).inserted else { continue }
             Task { [weak self] in
-                let mime = await Self.contentType(of: url, session: self?.session ?? .shared)
+                let result = await Self.ask(url, session: self?.session ?? .shared)
                 guard let self else { return }
                 self.inFlight.remove(key)
-                self.types[key] = mime ?? ""
+                switch result {
+                case .type(let mime): self.types[key] = mime
+                case .noType: self.types[key] = ""
+                case .failed:
+                    let failed = (self.failures[key] ?? 0) + 1
+                    self.failures[key] = failed
+                    // The first failure asks again by itself; later ones wait for the bubble to appear again.
+                    guard MediaLoadRetry.retriesItself(afterFailures: failed) else { return }
+                    try? await Task.sleep(nanoseconds: UInt64(MediaLoadRetry.autoRetryDelay * 1_000_000_000))
+                    self.probe([url])
+                }
             }
         }
     }
 
-    nonisolated private static func contentType(of url: URL, session: URLSession) async -> String? {
+    nonisolated private static func ask(_ url: URL, session: URLSession) async -> MediaLoadRetry.ProbeResult {
         var request = URLRequest(url: url)
         request.setValue("bytes=0-0", forHTTPHeaderField: "Range")
-        guard let (_, response) = try? await session.data(for: request),
-              let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-              let type = http.value(forHTTPHeaderField: "Content-Type") else { return nil }
-        let mime = type.split(separator: ";").first.map { $0.trimmingCharacters(in: .whitespaces).lowercased() } ?? ""
-        return mime.isEmpty ? nil : mime
+        guard let (_, response) = try? await session.data(for: request) else {
+            return MediaLoadRetry.probeResult(status: nil, contentType: nil)
+        }
+        let http = response as? HTTPURLResponse
+        return MediaLoadRetry.probeResult(status: http?.statusCode, contentType: http?.value(forHTTPHeaderField: "Content-Type"))
     }
 }
