@@ -555,8 +555,8 @@ class ProfileViewModel @Inject constructor(
     }
 
     private fun startStream(pk: String) {
-        val engine = engineRunning() // lane D-L: the engine fetches their notes; the stream holds the Vault + your read relays
-        val s = if (engine) nostrService.ProfileStream(pk, nostrService.engineProfileRelayUrls()) else nostrService.profileStream(pk)
+        val engine = engineRunning() // lane D-L: the engine fetches their notes; the stream adds /feed
+        val s = if (engine) nostrService.ProfileStream(pk, nostrService.engineProfileRelayUrls(pk)) else nostrService.profileStream(pk)
         s.onNote = { note -> addNote(note) }
         s.onTagged = { note -> addTagged(note) }
         s.onContacts = { following, followsMe ->

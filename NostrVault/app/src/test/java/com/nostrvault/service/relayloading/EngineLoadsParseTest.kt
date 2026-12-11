@@ -49,17 +49,21 @@ class EngineLoadsParseTest {
     }
 
     @Test
-    fun `filing fills only pubkeys not held yet`() {
+    fun `filing refreshes held lists except a dated socket list`() {
         val other = "c".repeat(64)
-        val held = mapOf(pk to listOf("wss://socket.example"))
+        val dated = "d".repeat(64)
+        val held = mapOf(pk to listOf("wss://old.example"), dated to listOf("wss://socket.example"))
         val lists = mapOf(
             pk to RelayLists(write = listOf("wss://engine.example"), read = null, dm = null),
             other to RelayLists(write = listOf("wss://new.example"), read = emptyList(), dm = null),
+            dated to RelayLists(write = listOf("wss://engine2.example"), read = null, dm = null),
         )
-        val out = EngineRelayLists.fillMissing(held, lists) { it.write }
-        assertEquals(listOf("wss://socket.example"), out[pk]) // a socket's list (with its date) stays
+        val out = EngineRelayLists.merge(held, lists, { it == dated }) { it.write }
+        assertEquals(listOf("wss://engine.example"), out[pk]) // a list saved long ago is refreshed
         assertEquals(listOf("wss://new.example"), out[other])
+        assertEquals(listOf("wss://socket.example"), out[dated]) // a dated socket list stays
         // Nothing new: the same map, so the StateFlow doesn't emit.
-        assertSame(held, EngineRelayLists.fillMissing(held, lists) { it.read })
+        assertSame(held, EngineRelayLists.merge(held, lists, { false }) { it.read })
+        assertSame(out, EngineRelayLists.merge(out, lists, { it == dated }) { it.write })
     }
 }

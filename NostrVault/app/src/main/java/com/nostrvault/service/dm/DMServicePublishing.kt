@@ -35,7 +35,8 @@ import com.nostrvault.service.relayloading.EngineRelayLists
         return nostrService.resolveSecretKey(forceOwner = false)
     }
 
-    internal suspend fun DMService.fetchRecipientDMRelays(pubkey: String): List<String> {
+    /** [nip17] false: a kind 4, read from their general list, keeps that fallback. */
+    internal suspend fun DMService.fetchRecipientDMRelays(pubkey: String, nip17: Boolean = true): List<String> {
         // Someone else's advertised 127.0.0.1 is OUR machine, so publishing
         // there drops their DM into our own relay — the write succeeds and the
         // message is lost. Older builds advertised exactly that, so such entries
@@ -52,10 +53,10 @@ import com.nostrvault.service.relayloading.EngineRelayLists
         // Someone else gets their DM relays (kind 10050) only, never their
         // general list or ours: a DM sent where they don't read it is lost
         // (lean decision 6). Empty means "can't reach them" to the caller.
-        if (EngineRelayLists.others(nostrService, listOf(pubkey)).isNotEmpty()) {
+        if (nip17 && EngineRelayLists.others(nostrService, listOf(pubkey)).isNotEmpty()) {
             return dm?.let(DMSendRelays::reachable).orEmpty()
         }
-        // This device's own accounts keep the fallbacks for their own copy.
+        // Your own accounts (your copy) and kind 4 keep the fallbacks.
         return DMSendRelays.pick(
             dmInbox = dm,
             inbox = nostrService.relayLists.value[pubkey],

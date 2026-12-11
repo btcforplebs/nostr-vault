@@ -30,8 +30,11 @@ import kotlinx.serialization.json.jsonPrimitive
  */
 object EngineLoads {
     private const val TAG = "EngineLoads"
+    private const val ENGINE_CALLS = 6
     private val json = Json { ignoreUnknownKeys = true }
-    private val callScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    // At most 6 at a time: each blocks up to 20 s, and fast thread taps
+    // (4 calls each) must not take every IO thread.
+    private val callScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(ENGINE_CALLS))
 
     private external fun loadOlderNative(feed: String, until: Long): ByteArray?
     private external fun loadProfileNative(pubkey: String, until: Long): ByteArray?

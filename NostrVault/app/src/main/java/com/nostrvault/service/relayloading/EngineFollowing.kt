@@ -5,6 +5,9 @@ import com.nostrvault.data.model.FeedMode
 import com.nostrvault.relay.RelayForegroundService
 import com.nostrvault.service.FeedService
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.atomic.AtomicBoolean
@@ -18,6 +21,10 @@ import java.util.concurrent.atomic.AtomicBoolean
  *
  *  - on open and refresh, the newest page ([refreshFollowingFromEngine]); what
  *    it stores reaches the screen through the live /feed REQ;
+ *  - while the feed's sockets are open, the newest page again every
+ *    [ENGINE_FOLLOWING_REFRESH_MS] ([keepFollowingFresh]): the engine's own
+ *    feed sync runs hourly at most, and a follow who posts only to their own
+ *    relays has no live REQ from the app any more (Tron, #3521 #4);
  *  - on scroll, the page older than the bottom ([loadOlderFollowingFromEngine]),
  *    before the app pages the Vault and its own relays for the same window.
  *
@@ -39,6 +46,28 @@ internal fun FeedService.engineOwnsFollowing(): Boolean =
         configStore.config.value.localRelayURL("feed") != null &&
         nostrService.activeHexPubkey.isNotEmpty() &&
         nostrService.activeHexPubkey.equals(nostrService.ownerHexPubkey, ignoreCase = true)
+
+/** How often an open Following asks the engine for the newest page. */
+internal const val ENGINE_FOLLOWING_REFRESH_MS = 120_000L
+
+@Volatile private var freshLoop: Job? = null
+
+/**
+ * Asks the engine for the newest page every [ENGINE_FOLLOWING_REFRESH_MS]
+ * while the engine owns Following and the feed's sockets are open (they
+ * close after the pause grace in the background). Restarted on each subscribe.
+ */
+internal fun FeedService.keepFollowingFresh() {
+    freshLoop?.cancel()
+    if (!engineOwnsFollowing()) return
+    freshLoop = scope.launch {
+        while (isActive) {
+            delay(ENGINE_FOLLOWING_REFRESH_MS)
+            if (!engineOwnsFollowing() || feedClients.isEmpty()) break
+            refreshFollowingFromEngine()
+        }
+    }
+}
 
 /** One newest-page ask at a time: open, refresh and resume often come together. */
 private val refreshing = AtomicBoolean(false)

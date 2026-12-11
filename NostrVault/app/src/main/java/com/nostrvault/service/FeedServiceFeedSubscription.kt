@@ -11,6 +11,7 @@ import com.nostrvault.service.FeedService.Companion.TAG
 import com.nostrvault.service.FeedService.Companion.FEED_LOAD_TIMEOUT_MS
 import com.nostrvault.service.FeedService.Companion.FEED_RELAY_DOWN_AFTER
 import com.nostrvault.service.FeedService.Companion.STAGGER_RELAY_MS
+import com.nostrvault.service.relayloading.keepFollowingFresh
 import com.nostrvault.service.relayloading.refreshFollowingFromEngine
 
     /**
@@ -114,6 +115,7 @@ import com.nostrvault.service.relayloading.refreshFollowingFromEngine
         // The follows' newest notes from their own relays, by the engine,
         // into /feed (relayloading/EngineFollowing.kt).
         refreshFollowingFromEngine()
+        keepFollowingFresh()
 
         // Arm feed timeout
         scope.launch {

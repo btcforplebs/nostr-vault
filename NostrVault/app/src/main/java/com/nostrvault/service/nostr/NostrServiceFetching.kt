@@ -215,7 +215,11 @@ import com.nostrvault.service.relayloading.threadFromEngine
             // The root, the opened note and its nearest parents.
             val ids = (listOf(rootId, focusedId) + ancestorIds.reversed()).distinct()
             scope.launch(Dispatchers.Default) {
-                threadFromEngine(ids, rootAuthor, onRawEvent)?.let { onResult(keep(it)) }
+                val notes = threadFromEngine(ids, rootAuthor, onRawEvent)
+                if (notes != null) { onResult(keep(notes)); return@launch }
+                // The engine couldn't answer (importing, stopping): the author's inbox the old way.
+                val inbox = threadAuthorInbox(rootAuthor)
+                if (inbox.isNotEmpty()) queryDetailRelays(filters, onRawEvent, acceptKinds = null, extraRelays = inbox) { onResult(keep(it)) }
             }
         }
         val extra = if (engine) emptyList() else threadAuthorInbox(rootAuthor)

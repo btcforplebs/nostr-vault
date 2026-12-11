@@ -2,6 +2,7 @@ package com.nostrvault.service.relayloading
 
 import android.util.Log
 import com.nostrvault.service.NostrService
+import com.nostrvault.service.profileRelayUrls
 import com.nostrvault.ui.screens.profile.ProfileFirstLoad
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
@@ -12,24 +13,23 @@ import kotlinx.coroutines.withTimeoutOrNull
  * A profile's notes through the engine (lane D-L). The engine asks the
  * person's write relays from the directory (fallback relays only when they
  * have no list and you opted in), one cursor per relay, and stores the notes
- * in /feed, where the profile's open /feed REQ shows them. The profile's own
- * sockets are then the Vault and your read relays (tagged, contacts,
- * followers); no 6 s wait for a relay list, no outbox sockets.
+ * in /feed, where the profile's open /feed REQ shows them. The stream keeps
+ * its usual relays for their profile, contacts, tagged and live notes; no
+ * 6 s wait for a relay list.
  */
 private const val TAG = "EngineProfile"
 
 /** How long an older profile page waits for the engine before the Vault is read anyway. */
 internal const val ENGINE_PROFILE_WAIT_MS = 8_000L
 
-/** The relays a profile stream opens when the engine fetches the notes: the Vault and 3 of your read relays. */
-internal fun NostrService.engineProfileRelayUrls(): List<String> {
-    val config = configStore.config.value
-    return buildList {
-        config.nostrURL?.let { add(it) }
-        config.localRelayURL("feed")?.let { add(it) }
-        addAll(config.readRelays.take(3))
-    }.distinct()
-}
+/**
+ * The relays a profile stream opens when the engine pages the notes: the
+ * usual profile set (local, 3 read relays, up to 3 of their write relays,
+ * capped at 6), which also brings their kind 0, contacts and live notes, plus
+ * /feed, where the engine's pages land. Nothing it doesn't already dial.
+ */
+internal fun NostrService.engineProfileRelayUrls(pubkey: String): List<String> =
+    (profileRelayUrls(pubkey) + listOfNotNull(configStore.config.value.localRelayURL("feed"))).distinct()
 
 /**
  * The engine's page of [pubkey]'s notes older than [untilSec], waited for up

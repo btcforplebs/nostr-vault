@@ -22,7 +22,7 @@ suspend fun NostrService.lookupRelayList(pubkey: String, timeoutMs: Long = RELAY
     // stored, and it gives up on a missing list itself.
     if (EngineLoads.available && EngineRelayLists.others(this, listOf(pubkey)).isNotEmpty()) {
         val answered = withTimeoutOrNull(timeoutMs) { EngineRelayLists.fill(this@lookupRelayList, listOf(pubkey)) }
-        if (answered != false) return // false: the engine couldn't answer, ask the relays
+        if (answered == true) return // false or a timeout: ask the relays too
     }
     val subId = "relays-${UUID.randomUUID().toString().take(8)}"
     val filter = buildFilterJson(buildMap<String, Any> {

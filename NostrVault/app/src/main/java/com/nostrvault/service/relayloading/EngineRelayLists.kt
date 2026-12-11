@@ -36,26 +36,33 @@ internal object EngineRelayLists {
     }
 
     /**
-     * Files [lists] into the lookup maps, one copy of each map. Only pubkeys
-     * a map doesn't hold yet: a list that came in on a socket carries its
-     * created_at ([NostrService.relayListCreatedAt]) and is never replaced
-     * by an answer without one.
+     * Files [lists] into the lookup maps, one copy of each map. The
+     * directory keeps the newest list per person (fresh for 24 h), so its
+     * answer replaces what we hold, refreshing lists saved on disk long ago.
+     * Except a 10002 that came in on a socket this session: that one carries
+     * its created_at ([NostrService.relayListCreatedAt]) and stays.
      */
     fun apply(service: NostrService, lists: Map<String, RelayLists>) {
-        service._relayLists.update { fillMissing(it, lists) { l -> l.read } }
-        service._outboxRelays.update { fillMissing(it, lists) { l -> l.write } }
-        service._dmRelayLists.update { fillMissing(it, lists) { l -> l.dm } }
+        val dated = { pk: String -> service.relayListCreatedAt[pk] != null }
+        service._relayLists.update { merge(it, lists, dated) { l -> l.read } }
+        service._outboxRelays.update { merge(it, lists, dated) { l -> l.write } }
+        service._dmRelayLists.update { merge(it, lists, { false }) { l -> l.dm } }
     }
 
-    /** [held] plus [lists]' non-empty [sel] lists for pubkeys [held] lacks; [held] itself when nothing is new. */
-    internal fun fillMissing(
+    /**
+     * [held] with [lists]' non-empty [sel] lists put in, except for pubkeys
+     * [keepHeld] says to leave; [held] itself when nothing changes.
+     */
+    internal fun merge(
         held: Map<String, List<String>>,
         lists: Map<String, RelayLists>,
+        keepHeld: (String) -> Boolean,
         sel: (RelayLists) -> List<String>?,
     ): Map<String, List<String>> {
-        val add = lists.mapNotNull { (pk, l) ->
-            if (pk in held) null else sel(l)?.takeIf { it.isNotEmpty() }?.let { pk to it }
+        val put = lists.mapNotNull { (pk, l) ->
+            val new = sel(l)?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            if (held[pk] == new || (pk in held && keepHeld(pk))) null else pk to new
         }
-        return if (add.isEmpty()) held else held + add
+        return if (put.isEmpty()) held else held + put
     }
 }
