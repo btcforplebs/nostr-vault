@@ -309,6 +309,7 @@ struct DMThreadView: View {
                         }
                         .buttonStyle(.plain)
                         .disabled(!canSend)
+                        .accessibilityLabel("Send")
                     }
                     // @ suggests the people in this chat; a DM mention adds no p tag.
                     .chatMentionSuggestions(text: $messageInput, tokens: $mentions, members: DMRoom.members(counterpartyPubkey),
