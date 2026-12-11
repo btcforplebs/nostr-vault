@@ -104,6 +104,21 @@ class GroupServiceTest {
         watcher.cancel()
     }
 
+    @Test fun reactionsInOneBatchFoldInOrderWithATakeBack() = runTest(scheduler) {
+        // A history's reactions fold in one pass; a kind 5 later in the same batch still takes its own back.
+        startWithGroup()
+        val content = subOf(relay(), "\"kinds\":[9]")
+        val alice = "c".repeat(64)
+        val target = id(400)
+        relay().relay(eventFrame(content, target, alice, 9, """[["h","studygroup1"]]""", "hi"))
+        relay().relay(eventFrame(content, id(401), alice, 7, """[["h","studygroup1"],["e","$target"]]""", "+"))
+        relay().relay(eventFrame(content, id(402), "d".repeat(64), 7, """[["h","studygroup1"],["e","$target"]]""", "+"))
+        relay().relay(eventFrame(content, id(403), alice, 5, """[["h","studygroup1"],["e","${id(401)}"]]"""))
+        relay().relay(eventFrame(content, id(404), alice, 7, """[["h","studygroup1"],["e","$target"]]""", "🔥"))
+        runCurrent()
+        assertEquals(listOf(id(402), id(404)), g.states.value[ref]?.reactions?.map { it.id })
+    }
+
     @Test fun aClosedAfterAMessageInOneBatchKeepsItsProblem() = runTest(scheduler) {
         startWithGroup()
         val content = subOf(relay(), "\"kinds\":[9]")

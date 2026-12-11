@@ -73,6 +73,35 @@ object MessageReactions {
     }
 
     /**
+     * [incoming] folded into [list] as [add] would one at a time, in one pass:
+     * a group's history brings hundreds of reactions, and [add] copies the
+     * list for each. Same reactions kept; past [MAX_PER_CHAT], the newest.
+     */
+    fun addAll(list: List<MessageReaction>, incoming: List<MessageReaction>): List<MessageReaction> {
+        if (incoming.isEmpty()) return list
+        val ids = list.mapTo(HashSet()) { it.id }
+        // One reaction per sender, message and text: the newest.
+        val byKey = HashMap<Triple<String, String, String>, MessageReaction>()
+        list.forEach { byKey.putIfAbsent(Triple(it.target, it.pubkey, it.content), it) }
+        val dropped = HashSet<String>()
+        val added = LinkedHashMap<String, MessageReaction>()
+        // [ids] is what the list holds right now, as [add] sees it at each step.
+        for (r in incoming) {
+            if (r.id in ids) continue
+            val key = Triple(r.target, r.pubkey, r.content)
+            val same = byKey[key]
+            if (same != null && same.createdAt >= r.createdAt) continue
+            if (same != null) { dropped += same.id; added.remove(same.id); ids.remove(same.id) }
+            byKey[key] = r
+            ids += r.id
+            added[r.id] = r
+        }
+        if (added.isEmpty()) return list
+        val next = list.filter { it.id !in dropped } + added.values
+        return if (next.size > MAX_PER_CHAT) next.sortedBy { it.createdAt }.takeLast(MAX_PER_CHAT) else next
+    }
+
+    /**
      * [list] without the reactions [ids] names that [deleter] sent: a kind 5 takes back only its
      * own author's reactions (NIP-09).
      */
