@@ -16,6 +16,8 @@ extension FipsMeshService {
     /// Returns whether it is sharing for the copy.
     @discardableResult
     func shareForCopy() -> Bool {
+        // FIPS Node runs: haven-go's fd listener already serves the device.
+        if FipsNodePath.isActive { return true }
         // Already sharing while the app is open: that covers the copy.
         if sharingWhileOpen, kioskActive || starting { return true }
         guard OtherVaultCopy.sharesAfterLink(wasA: true, meshOn: FipsMeshSettings.enabled,
@@ -41,6 +43,8 @@ extension FipsMeshService {
     /// (HomeVaultSender's phone lanes; Logen 2026-11-05). Off when the app
     /// leaves the screen; the screen may sleep, and no paused note.
     func shareWhileOpenIfWanted() {
+        // FIPS Node runs: haven-go's fd listener serves the linked phones.
+        guard !FipsNodePath.isActive else { return }
         let own = ownMeshNpub ?? Self.meshNpubFromKey()
         let phones = HomeVaultLogic.phoneTargets(devices: FipsMeshDevices.current(ConfigService.shared.config),
                                                  ownNpub: own, homeVault: nil, mac: nil)

@@ -76,6 +76,7 @@ class AppDelegate: NSObject, ObservableObject {
         // binding goes out, and the paired devices' come in (P2).
         FipsNodeProbe.shared.start()
         FipsNodeBindings.shared.start()
+        FipsNodeSwitch.shared.start()
 
         // A plaintext owner key in config.json is encrypted and scrubbed from
         // its copies, as on iOS. Less than iOS gets: the login keychain keeps

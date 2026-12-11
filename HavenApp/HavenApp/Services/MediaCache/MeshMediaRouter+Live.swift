@@ -181,7 +181,9 @@ extension MediaCacheService {
     /// themselves.
     static func isMeshOnly(_ url: URL) -> Bool {
         #if os(iOS)
-        return MeshMediaRouter.meshNpub(inHost: url.host) != nil
+        // With FIPS Node running, its DNS answers `.fips` names and its
+        // tunnel carries them: a plain fetch is the mesh path then.
+        return !FipsNodePath.isActive && MeshMediaRouter.meshNpub(inHost: url.host) != nil
         #else
         return false
         #endif
@@ -200,15 +202,15 @@ extension MediaCacheService {
     /// match the hash the URL names, and wrong ones leave the cache.
     private func fetchFipsURL(_ url: URL, plan: MeshMediaRouter.Plan) async -> Data? {
         #if os(iOS)
-        return nil
-        #else
+        // Only through FIPS Node (its DNS and tunnel), never a resolver.
+        guard FipsNodePath.isActive else { return nil }
+        #endif
         guard plan.hashFromPath, let data = await fetchData(url: url) else { return nil }
         guard MeshMediaRouter.hashMatches(data, sha256: plan.sha256) else {
             try? FileManager.default.removeItem(at: cachePath(for: url))
             return nil
         }
         return data
-        #endif
     }
 
     /// A video the player could not get from its URL, read whole from the

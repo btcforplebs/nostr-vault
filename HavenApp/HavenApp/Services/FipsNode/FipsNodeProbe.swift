@@ -70,7 +70,10 @@ final class FipsNodeProbe: ObservableObject {
     nonisolated static func answer() async -> FipsNodeState {
         await Task.detached(priority: .utility) { () -> FipsNodeState in
             if let reply = bridgeStatus(), let st = FipsNodeProbeLogic.state(fromStatusReply: reply) {
-                return st
+                // The bridge is unauthenticated UDP on loopback: any app could
+                // answer "running". Believe it only when its fd address is on
+                // one of this device's tunnels, which takes a VPN to fake.
+                return FipsNodeProbeLogic.checked(st, interfaces: ipv6Interfaces())
             }
             #if os(macOS)
             let installed = NSWorkspace.shared.urlForApplication(withBundleIdentifier: FipsNodeProbeLogic.macBundleID) != nil
@@ -108,8 +111,7 @@ final class FipsNodeProbe: ObservableObject {
         return Data(buf[0..<n])
     }
 
-    #if os(macOS)
-    /// (interface name, IPv6 address) for every IPv6 address on this Mac.
+    /// (interface name, IPv6 address) for every IPv6 address on this device.
     nonisolated static func ipv6Interfaces() -> [(name: String, address: String)] {
         var head: UnsafeMutablePointer<ifaddrs>?
         guard getifaddrs(&head) == 0, let first = head else { return [] }
@@ -124,5 +126,4 @@ final class FipsNodeProbe: ObservableObject {
         }
         return out
     }
-    #endif
 }

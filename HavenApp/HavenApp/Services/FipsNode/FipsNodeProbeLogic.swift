@@ -58,6 +58,24 @@ enum FipsNodeProbeLogic {
             .map { $0.address.split(separator: "%", maxSplits: 1).first.map(String.init) ?? $0.address }
     }
 
+    /// A bridge answer, believed only as far as this device's interfaces
+    /// back it: `running` needs its address on a utun here (Tron, #3501),
+    /// else it counts as no answer. `interfaces` as in `utunAddress`.
+    static func checked(_ state: FipsNodeState, interfaces: [(name: String, address: String)]) -> FipsNodeState {
+        guard case let .running(_, address) = state else { return state }
+        guard let want = in6Bytes(address) else { return .absent }
+        let onTunnel = interfaces.contains { $0.name.hasPrefix("utun") && in6Bytes($0.address) == want }
+        return onTunnel ? state : .absent
+    }
+
+    /// An IPv6 address's 16 bytes, any spelling, zone dropped.
+    static func in6Bytes(_ text: String) -> [UInt8]? {
+        let bare = text.split(separator: "%", maxSplits: 1).first.map(String.init) ?? text
+        var a = in6_addr()
+        guard inet_pton(AF_INET6, bare, &a) == 1 else { return nil }
+        return withUnsafeBytes(of: a) { Array($0) }
+    }
+
     /// The Mac's answer without a bridge reply. A fd utun only counts while
     /// the FIPS Node app is installed, so another VPN's fd tunnel isn't taken
     /// for it.
