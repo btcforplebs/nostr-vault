@@ -277,3 +277,62 @@ func TestSubscribeOnceEndsOnATrickleOfRepeats(t *testing.T) {
 		t.Fatal("a relay replaying one note held the REQ open past 5 s (idle wait 300 ms)")
 	}
 }
+
+// A relay over-sending one filter doesn't end the REQ as complete while
+// another filter is still coming: the early stop counts per filter (Tron,
+// #3522 recheck).
+func TestSubscribeOnceCountsEachFiltersLimit(t *testing.T) {
+	skipWithoutSockets(t)
+	k := newTestKey(t)
+	savedPool := pool
+	t.Cleanup(func() { pool = savedPool })
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	pool = nostr.NewSimplePool(ctx)
+
+	now := nostr.Now()
+	var notes, reacts []*nostr.Event
+	for i := range 4 {
+		n := k.sign(t, nostr.Event{Kind: 1, CreatedAt: now - nostr.Timestamp(i+1)})
+		notes = append(notes, &n)
+	}
+	r := k.sign(t, nostr.Event{Kind: 7, CreatedAt: now - 1, Content: "+"})
+	reacts = append(reacts, &r)
+	rl := khatru.NewRelay()
+	rl.QueryEvents = append(rl.QueryEvents, func(ctx context.Context, f nostr.Filter) (chan *nostr.Event, error) {
+		ch := make(chan *nostr.Event)
+		go func() {
+			defer close(ch)
+			src := notes // ignores the limit: sends all 4
+			if slices.Contains(f.Kinds, 7) {
+				time.Sleep(200 * time.Millisecond)
+				src = reacts
+			}
+			for _, ev := range src {
+				select {
+				case ch <- ev:
+				case <-ctx.Done():
+					return
+				}
+			}
+		}()
+		return ch, nil
+	})
+	srv := httptest.NewServer(rl)
+	t.Cleanup(srv.Close)
+	url := "ws" + strings.TrimPrefix(srv.URL, "http")
+
+	ans := subscribeOnce(ctx, url, nostr.Filters{{Kinds: []int{1}, Limit: 2}, {Kinds: []int{7}, Limit: 2}})
+	got7 := 0
+	for _, ev := range ans.Events {
+		if ev.Kind == 7 {
+			got7++
+		}
+	}
+	if ans.EOSE && got7 == 0 {
+		t.Fatalf("EOSE with no kind 7 (%d events): the over-sent filter ended the REQ", len(ans.Events))
+	}
+	if got7 != 1 {
+		t.Fatalf("kind 7 events %d, want 1", got7)
+	}
+}

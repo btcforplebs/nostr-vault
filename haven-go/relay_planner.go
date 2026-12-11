@@ -432,18 +432,43 @@ func subscribeOnce(ctx context.Context, url string, filters nostr.Filters) relay
 	// 3; askRelayIdle's rule, PR 1654).
 	idle := time.NewTimer(plannerReqTimeout)
 	defer idle.Stop()
-	limit := 0
+	// Each filter counts its own events (one event counts toward every
+	// filter it matches); the REQ is complete early only when every filter
+	// has its full limit. A summed limit let one filter a relay over-sent
+	// fill the total while another was still short, and claimed EOSE for it
+	// (Tron, #3522 recheck).
+	counts := make([]int, len(filters))
+	capped := len(filters) > 0
 	for _, f := range filters {
 		if f.Limit <= 0 {
-			limit = -1
-			break
+			capped = false
 		}
-		limit += f.Limit
+	}
+	full := func() bool {
+		if !capped {
+			return false
+		}
+		for i, f := range filters {
+			if counts[i] < f.Limit {
+				return false
+			}
+		}
+		return true
 	}
 	got := map[string]bool{}
 	var ans relayAnswer
 	add := func(ev *nostr.Event) bool {
-		if ev == nil || got[ev.ID] || !filters.Match(ev) {
+		if ev == nil || got[ev.ID] {
+			return false
+		}
+		matched := false
+		for i, f := range filters {
+			if f.Matches(ev) {
+				counts[i]++
+				matched = true
+			}
+		}
+		if !matched {
 			return false
 		}
 		got[ev.ID] = true
@@ -462,7 +487,7 @@ func subscribeOnce(ctx context.Context, url string, filters nostr.Filters) relay
 			if !add(ev) {
 				continue
 			}
-			if limit > 0 && len(ans.Events) >= limit {
+			if full() {
 				ans.EOSE = true // every filter's page is in
 				return ans
 			}
