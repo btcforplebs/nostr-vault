@@ -16,6 +16,17 @@ final class EngineRelayListsTests: XCTestCase {
         XCTAssertEqual(lists[b], EngineRelayLists(write: nil, read: nil, dm: nil))
     }
 
+    /// Lane A-X2: the 10002's and 10050's created_at, so an own account's
+    /// list can go through applyRelayList; missing means none held (0).
+    func testParseReadsTheListsDates() throws {
+        let text = #"{"\#(a)":{"write":["wss://w"],"created_at":1797000000,"dm_created_at":1796000000},"\#(b)":{"read":["wss://r"]}}"#
+        let lists = try XCTUnwrap(EngineRelayLists.parse(text))
+        XCTAssertEqual(lists[a]?.createdAt, 1_797_000_000)
+        XCTAssertEqual(lists[a]?.dmCreatedAt, 1_796_000_000)
+        XCTAssertEqual(lists[b]?.createdAt, 0)
+        XCTAssertEqual(lists[b]?.dmCreatedAt, 0)
+    }
+
     func testParseErrorAnswerIsNil() {
         XCTAssertNil(EngineRelayLists.parse(#"{"error":"engine not running"}"#))
         XCTAssertNil(EngineRelayLists.parse("not json"))

@@ -35,7 +35,7 @@ extension NoteDetailView {
         // their authors' write relays from its directory, then the
         // indexers): no relay-list fetch and second try here (lane A-L),
         // unless it can't answer.
-        if EngineLoads.running {
+        if !EngineFallback.active {
             askEngineForParents(ancestorIds) {
                 self.askUnknownAuthorsLater(ancestorIds, asked: relayURLs, subId: subId)
             }

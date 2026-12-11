@@ -10,7 +10,7 @@ enum EngineProfile {
     /// The Vault's /feed route, which the profile reads first while the
     /// engine runs; nil otherwise.
     @MainActor static var feedRelay: String? {
-        EngineLoads.running ? ConfigService.shared.config.nostrURL + "/feed" : nil
+        !EngineFallback.active ? ConfigService.shared.config.nostrURL + "/feed" : nil
     }
 
     /// The engine's page of `pubkey`'s notes older than `until` (unix

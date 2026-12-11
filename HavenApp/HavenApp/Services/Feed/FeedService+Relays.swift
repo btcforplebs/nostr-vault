@@ -52,10 +52,12 @@ extension FeedService {
     /// Recomputes `outboxPlan` from the follow set and the NIP-65 lists known
     /// so far, and asks for the lists still missing — the plan grows as they
     /// arrive, through the next reconcile.
+    ///
+    /// Engine-down fallback only (`EngineFallback`): while the engine runs,
+    /// it fetches every Following-like's follows from their own relays
+    /// (RelayLoading/EngineFollowing.swift), so there are no outbox sockets.
     func refreshOutboxPlan() {
-        // Following's follows are fetched from their own relays by the
-        // engine (RelayLoading/EngineFollowing.swift): no app outbox sockets.
-        guard isFollowSetMode || (feedMode == .media && mediaFeedMode == .following),
+        guard isFollowingLikeFeed,
               !followedPubkeys.isEmpty, !engineOwnsFollowing else {
             outboxPlan = [:]
             outboxPlanInputs = nil
