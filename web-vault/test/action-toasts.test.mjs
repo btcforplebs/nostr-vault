@@ -19,7 +19,7 @@ registerHooks({ load(url, context, next) {
 } })
 const { showToast, hideToast, currentToasts } = await import("../src/components/Toast.jsx")
 const { likeFeedback, likeWithFeedback } = await import("../src/components/ReactionButton.jsx")
-const { zapFeedback, zapWithFeedback } = await import("../src/components/ZapButton.jsx")
+const { zapFeedback, zapWithFeedback, zapMayStillPay } = await import("../src/components/ZapButton.jsx")
 
 const me = generateSecretKey(), author = generateSecretKey()
 let n0 = 0
@@ -149,4 +149,14 @@ test("two zaps in a row each keep their own pill", async t => {
   zapWithFeedback(ctxFor(), { recipient, sats: 100, name: "B" }, () => new Promise(() => {}))
   assert.deepEqual(currentToasts().map(x => x.message), ["Zapping A · 21 sats", "Zapping B · 100 sats"])
   clear()
+})
+
+// Tron S1 on #3550, kept for NWC when the built-in wallet went.
+test("a zap the wallet didn't answer in time reads as may still pay, never failed", async () => {
+  const { WalletTimeout } = await import("../src/net/wallet.js")
+  assert.equal(zapMayStillPay(new WalletTimeout("late")), true)
+  assert.equal(zapMayStillPay(new Error("x")), false)
+  const p = zapFeedback("pending", "Alice", 21)
+  assert.equal(p.message, "Sent to Alice, may still pay · 21 sats")
+  assert.equal(p.tone, "accent")
 })
