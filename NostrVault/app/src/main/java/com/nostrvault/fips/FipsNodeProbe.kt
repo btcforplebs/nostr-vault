@@ -85,6 +85,8 @@ object FipsNodeProbe {
                 }
             } finally {
                 checking.set(false)
+                // A trigger that landed after the loop's last test but before the line above would be lost: retry it.
+                if (again.get()) check()
             }
         }
     }
