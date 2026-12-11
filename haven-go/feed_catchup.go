@@ -7,8 +7,8 @@ package main
 // The follow list comes from the app (the active account's, which the relay
 // does not know when several accounts share it). Notes come from the local
 // stores first: feedsync keeps the follows' recent notes in feedDB. Only the
-// people with nothing local are asked of the seed relays, in one bounded
-// pass, like Popular's note bodies (resolveNoteBodies).
+// people with nothing local are asked of the network, through the Router
+// (their own relays) and the Planner, in one bounded pass.
 
 import (
 	"context"
@@ -28,9 +28,11 @@ const (
 	catchUpPerAuthor = 8
 	// Most people one Catch Up lists.
 	catchUpMaxNotes = 500
-	// Authors per network request; seed relays answer oversized author
-	// filters with little (see wot listBatchSize).
-	catchUpFetchBatch = 250
+	// Pages per (relay, 100 people) on the network: their newest posts are
+	// on the first; a second catches a busy hundred.
+	catchUpPages = 2
+	// How long Catch Up waits on missing relay lists.
+	catchUpListsWait = 4 * time.Second
 )
 
 // catchUpKinds are the posts Catch Up shows: notes and articles.
@@ -114,36 +116,66 @@ func isHex(s string) bool {
 	return true
 }
 
-// fetchCatchUpFromNetwork asks the seed relays for the posts of the people
-// nothing local had. A variable so a test can see whether it was reached.
+// fetchCatchUpFromNetwork asks for the posts of the people nothing local
+// had, through the Router and the Planner (lane E3): each person on their
+// own write relays (posts route, the directory's lists) plus the owner's read
+// relays, one REQ per relay, 100 people per filter. A relay that doesn't
+// answer is re-planned once onto the people's other relays. A variable so a
+// test can see whether it was reached.
 var fetchCatchUpFromNetwork = func(ctx context.Context, authors []string, since nostr.Timestamp) []*nostr.Event {
 	if pool == nil || len(authors) == 0 {
 		return nil
 	}
-	relays := importSeedRelays()
-	if len(relays) == 0 {
-		return nil
-	}
 	fetchCtx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
+	// The lists: held ones at once, missing ones fetched for a few seconds
+	// at most, so the notes keep most of the budget.
+	dirCtx, dirCancel := context.WithTimeout(fetchCtx, catchUpListsWait)
+	env := routeEnvFor(dirCtx, authors, importSeedRelays())
+	dirCancel()
+	byRelay := map[string][]string{}
+	for _, k := range env.appendUsable(nil, env.OwnRead, true) {
+		byRelay[k] = authors
+	}
+	for k, as := range routePosts(env, authors, postsOptions{}).Extra {
+		byRelay[k] = sortedUnique(append(byRelay[k], as...))
+	}
+	if len(byRelay) == 0 {
+		return nil
+	}
 	var out []*nostr.Event
-	seen := make(map[string]struct{})
-	for start := 0; start < len(authors); start += catchUpFetchBatch {
-		end := min(start+catchUpFetchBatch, len(authors))
-		filter := nostr.Filter{Kinds: catchUpKinds, Authors: authors[start:end], Since: &since, Limit: 500}
-		for ev := range pool.FetchMany(fetchCtx, relays, filter) {
-			if _, dup := seen[ev.ID]; dup || ev.Event == nil {
-				continue
-			}
-			// Relays are not trusted to have checked the id or signature.
-			if !verifiedRelayEvent(ev.Event) {
-				continue
-			}
-			seen[ev.ID] = struct{}{}
-			out = append(out, ev.Event)
+	keep := func(ev *nostr.Event) { out = append(out, ev) } // plannedPaged: one at a time, once per id
+	asked := map[string]map[string]bool{}
+	read := func(byRelay map[string][]string) map[string][]string {
+		asks := map[string][]pagedAsk{}
+		for r, as := range byRelay {
+			noteAsked(asked, r, as)
+			asks[r] = []pagedAsk{{Filter: nostr.Filter{Kinds: catchUpKinds, Authors: as, Since: &since}}}
 		}
-		if fetchCtx.Err() != nil {
-			break
+		failed := map[string][]string{}
+		for r, o := range plannedPaged(fetchCtx, asks, catchUpPages, 0, keep) {
+			if o[0].Silent {
+				failed[r] = byRelay[r]
+			}
+		}
+		return failed
+	}
+	if failed := read(byRelay); len(failed) > 0 && fetchCtx.Err() == nil {
+		if again, _ := replanFailed(env, failed, asked, postsOptions{}); len(again) > 0 {
+			read(again)
+		}
+	}
+	return dedupeEvents(out)
+}
+
+// dedupeEvents keeps the first of each id (two passes may both send one).
+func dedupeEvents(evs []*nostr.Event) []*nostr.Event {
+	seen := make(map[string]bool, len(evs))
+	out := evs[:0]
+	for _, ev := range evs {
+		if !seen[ev.ID] {
+			seen[ev.ID] = true
+			out = append(out, ev)
 		}
 	}
 	return out

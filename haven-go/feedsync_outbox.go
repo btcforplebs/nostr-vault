@@ -7,7 +7,6 @@ import (
 	"net/url"
 	"slices"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -188,62 +187,49 @@ var feedOutboxLastEnv atomic.Pointer[routeEnv]
 // partway (held), and the relays that were held by the status book or did
 // not answer, with the follows they carried.
 func pullFeedOutboxPass(ctx context.Context, plan map[string][]string, rare *feedRareRound, moveRare bool, commonSince nostr.Timestamp, publish func(*nostr.Event), shortRounds map[string]int, asked map[string]bool, authorsAsked map[string]map[string]bool) (bool, map[string][]string) {
-	urls := slices.Sorted(func(yield func(string) bool) {
-		for u := range plan {
-			if !yield(u) {
-				return
-			}
-		}
-	})
 	var (
-		mu     sync.Mutex
 		held   bool
 		failed = map[string][]string{}
-		wg     sync.WaitGroup
-		slots  = make(chan struct{}, feedOutboxPullWorkers)
+		asks   = map[string][]pagedAsk{}
 	)
-	for _, u := range urls {
-		if ctx.Err() != nil {
-			break
-		}
+	// Each relay's rare and common filters go out together, one REQ per
+	// page through the Planner (plannedPaged); the rare one stops paging
+	// feedRarePullWait after that relay's paging starts. Paged to the end, or a relay with a page of them
+	// would never count as read and its mark would never move.
+	for _, u := range slices.Sorted(mapKeys(plan)) {
 		if relayHeld(u) {
 			failed[u] = plan[u]
 			continue
 		}
-		mu.Lock()
 		asked[nostr.NormalizeURL(u)] = true
 		asked[u] = true
 		noteAsked(authorsAsked, u, plan[u])
-		mu.Unlock()
-		slots <- struct{}{}
-		wg.Add(1)
-		go func(u string, authors []string) {
-			defer func() { <-slots; wg.Done() }()
-			// Paged to the end, or a relay with a page of them would never
-			// count as read and its mark would never move.
-			rctx, cancel := context.WithTimeout(ctx, feedRarePullWait)
-			rareRes := fetchPaged(rctx, []string{u}, feedRareFilter(authors, rare.since(feedRareMarkOutbox, u)), importMaxPages, publish)
-			cancel()
-			res := fetchPaged(ctx, []string{u}, feedCommonFilter(authors, commonSince), importMaxPages, publish)
-			mu.Lock()
-			defer mu.Unlock()
-			if moveRare {
-				rare.read(feedRareMarkOutbox, u, rareRes)
-			}
-			if ctx.Err() != nil {
-				return
-			}
-			if slices.Contains(res.Silent, u) {
-				delete(shortRounds, nostr.NormalizeURL(u))
-				failed[u] = authors
-				log.Println("📚 feed outbox: relay did not answer, skipped this round:", u)
-				return
-			}
-			if stepShortStreaks([]string{u}, res.Short, shortRounds) {
-				held = true
-			}
-		}(u, plan[u])
+		asks[u] = []pagedAsk{
+			{Filter: feedRareFilter(plan[u], rare.since(feedRareMarkOutbox, u)), For: feedRarePullWait},
+			{Filter: feedCommonFilter(plan[u], commonSince)},
+		}
 	}
-	wg.Wait()
+	if ctx.Err() != nil || len(asks) == 0 {
+		return held, failed
+	}
+	outs := plannedPaged(ctx, asks, importMaxPages, feedOutboxPullWorkers, publish)
+	for _, u := range slices.Sorted(mapKeys(outs)) {
+		rareRes, res := outs[u][0].window(u), outs[u][1].window(u)
+		if moveRare {
+			rare.read(feedRareMarkOutbox, u, rareRes)
+		}
+		if ctx.Err() != nil {
+			continue
+		}
+		if len(res.Silent) > 0 {
+			delete(shortRounds, nostr.NormalizeURL(u))
+			failed[u] = plan[u]
+			log.Println("📚 feed outbox: relay did not answer, skipped this round:", u)
+			continue
+		}
+		if stepShortStreaks([]string{u}, res.Short, shortRounds) {
+			held = true
+		}
+	}
 	return held, failed
 }

@@ -175,7 +175,7 @@ func (s *feedNegStore) Publish(ctx context.Context, ev nostr.Event) error {
 const feedShortHoldRounds = 2
 
 // feedFallbackPull reads filter from relays, each paged newest first until a
-// page brings nothing older (fetchPaged), handing every note to publish. It
+// page brings nothing older (plannedPaged), handing every note to publish. It
 // used to be one request, so a relay's answer cap (often 500) was counted as
 // the whole round. True when the round read everything: at least one relay
 // answered, and no relay stopped partway, except one that has now stopped
@@ -194,7 +194,9 @@ func feedFallbackPull(ctx context.Context, relays []string, filter nostr.Filter,
 		asked[key] = true
 		return false
 	})
-	res := fetchPaged(ctx, relays, filter, importMaxPages, publish)
+	// Through the Planner: one REQ per relay per page, authors in chunks of
+	// 100 each paged from its own cursor (plannedPaged).
+	res := plannedPagedOne(ctx, relays, filter, importMaxPages, 0, publish)
 	if ctx.Err() != nil {
 		return false
 	}
