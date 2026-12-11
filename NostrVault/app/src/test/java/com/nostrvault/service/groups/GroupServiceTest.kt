@@ -88,6 +88,32 @@ class GroupServiceTest {
         assertTrue("another account's keys never count", GroupRelayKeys.current("c".repeat(64)).isEmpty())
     }
 
+    @Test fun aHistoryBurstReachesTheChatInOneListNotOnePerMessage() = runTest(scheduler) {
+        // A cold open brings hundreds of history frames at once: they reach Main
+        // in one hop and the chat's list is published once, not copied per message.
+        startWithGroup()
+        val content = subOf(relay(), "\"kinds\":[9]")
+        val sizes = mutableListOf<Int>()
+        val watcher = launch(kotlinx.coroutines.test.UnconfinedTestDispatcher(scheduler)) {
+            g.states.collect { sizes += it[ref]?.messages?.size ?: -1 }
+        }
+        for (n in 1..100) relay().relay(eventFrame(content, id(100 + n), "c".repeat(64), 9, """[["h","studygroup1"]]""", "m$n"))
+        runCurrent()
+        assertEquals(100, g.states.value[ref]?.messages?.size)
+        assertEquals("one list for the burst", listOf(100), sizes.filter { it > 0 })
+        watcher.cancel()
+    }
+
+    @Test fun aClosedAfterAMessageInOneBatchKeepsItsProblem() = runTest(scheduler) {
+        startWithGroup()
+        val content = subOf(relay(), "\"kinds\":[9]")
+        relay().relay(eventFrame(content, id(300), "c".repeat(64), 9, """[["h","studygroup1"]]""", "hi"))
+        relay().relay("""["CLOSED","$content","restricted: members only"]""")
+        runCurrent()
+        assertEquals(1, g.states.value[ref]?.messages?.size)
+        assertTrue("the CLOSED came after the message", g.states.value[ref]?.problem != null)
+    }
+
     @Test fun failedReadKeepsSavedRows() = runTest(scheduler) {
         startWithGroup()
         list = null

@@ -77,6 +77,8 @@ class GroupService internal constructor(
     internal val nostrService: NostrService?,
     internal val main: CoroutineDispatcher,
     private val io: CoroutineDispatcher,
+    /** How long a group frame waits for others to share its Main hop (see [GroupSocket]); 0 in tests. */
+    private val frameBatchMs: Long = 0,
     private val testRelayFlag: () -> Boolean,
 ) {
     @Inject constructor(
@@ -85,7 +87,7 @@ class GroupService internal constructor(
         nostrService: NostrService,
     ) : this(
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE), configStore, nostrService,
-        Dispatchers.Main.immediate, Dispatchers.IO,
+        Dispatchers.Main.immediate, Dispatchers.IO, FRAME_BATCH_MS,
         { BuildConfig.DEBUG && File(context.filesDir, TEST_RELAY_FLAG).exists() },
     )
 
@@ -125,6 +127,8 @@ class GroupService internal constructor(
 
     internal val scope = CoroutineScope(SupervisorJob() + main)
 
+    init { com.nostrvault.service.MainStallWatch.start() } // debug builds: the main-thread stall bench (LoadTiming)
+
     private val _entries = MutableStateFlow<List<GroupList10009.Entry>>(emptyList())
     val entries: StateFlow<List<GroupList10009.Entry>> = _entries.asStateFlow()
     internal val _states = MutableStateFlow<Map<GroupRef, GroupState>>(emptyMap())
@@ -134,7 +138,8 @@ class GroupService internal constructor(
     private val _relayStates = MutableStateFlow<Map<String, WebSocketClient.ConnectionState>>(emptyMap())
     val relayStates: StateFlow<Map<String, WebSocketClient.ConnectionState>> = _relayStates.asStateFlow()
     /** The 10009 read finished (found or not) for this account. */
-    private val _arrivals = MutableSharedFlow<Pair<GroupRef, GroupMessage>>(extraBufferCapacity = 64)
+    // Room for a whole frame batch (GroupSocket.MAX_BATCH): the alerts collector runs only after the batch's hop.
+    private val _arrivals = MutableSharedFlow<Pair<GroupRef, GroupMessage>>(extraBufferCapacity = 512)
     /** Chat messages from others that came in live (past the history's EOSE), once each: what group alerts ring for. */
     val arrivals: SharedFlow<Pair<GroupRef, GroupMessage>> = _arrivals.asSharedFlow()
 
@@ -383,8 +388,8 @@ class GroupService internal constructor(
     internal fun socket(url: String): GroupSocket = sockets.getOrPut(url) {
         val gen = generation
         learnRelayKey(url)
-        GroupSocket(url, scope, main, io, connect, verify).also { s ->
-            s.onFrame = { frame -> if (gen == generation) handle(frame, s) }
+        GroupSocket(url, scope, main, io, connect, verify, frameBatchMs).also { s ->
+            s.onFrames = { frames -> if (gen == generation) handleBatch(frames, s) }
             s.onState = { state ->
                 if (gen == generation) {
                     _relayStates.value = _relayStates.value + (url to state)
@@ -415,6 +420,12 @@ class GroupService internal constructor(
     }
 
     internal fun update(ref: GroupRef, change: (GroupState) -> GroupState) {
+        batchStates?.let { m ->
+            val now = m[ref] ?: return
+            m[ref] = change(now)
+            batchChanged = true
+            return
+        }
         val now = _states.value[ref] ?: return
         _states.value = _states.value + (ref to change(now))
     }
@@ -429,6 +440,60 @@ class GroupService internal constructor(
     private fun subFor(id: String, socket: GroupSocket): Sub? =
         subscriptions[id]?.takeIf { it.ref.relayUrl == socket.url }
 
+    /**
+     * The groups whose timeline took messages in the batch being handled:
+     * their `messages` list is copied into [_states] once, when the batch
+     * ends, not once per message (a history of n messages copied n times).
+     * Main only, like the rest of the state.
+     */
+    private val batchTimelines = LinkedHashSet<GroupRef>()
+    private var inBatch = false
+
+    /**
+     * The state map a batch changes, published to [_states] once when the
+     * batch ends: each write ran every `states` collector on Main (unread
+     * marks, the inbox) once per frame. Null outside a batch.
+     */
+    private var batchStates: LinkedHashMap<GroupRef, GroupState>? = null
+    private var batchChanged = false
+
+    /** The group states as they stand, mid-batch included. */
+    private fun stateOf(ref: GroupRef): GroupState? = (batchStates ?: _states.value)[ref]
+
+    private fun publishBatchStates() {
+        val m = batchStates ?: return
+        if (batchChanged) _states.value = LinkedHashMap(m)
+        batchChanged = false
+    }
+
+    /**
+     * Runs [block], which reads or writes [_states] itself (the list, joins,
+     * sends), on the published map: the batch so far goes out first, and the
+     * batch carries on from what [block] left.
+     */
+    private fun outsideBatch(block: () -> Unit) {
+        if (batchStates == null) return block()
+        publishBatchStates()
+        batchStates = null
+        try { block() } finally { batchStates = LinkedHashMap(_states.value) }
+    }
+
+    private fun handleBatch(frames: List<GroupSocket.Frame>, socket: GroupSocket) {
+        inBatch = true
+        batchStates = LinkedHashMap(_states.value)
+        batchChanged = false
+        try {
+            frames.forEach { handle(it, socket) }
+        } finally {
+            inBatch = false
+            val touched = batchTimelines.toList()
+            batchTimelines.clear()
+            for (ref in touched) timelines[ref]?.let { t -> update(ref) { it.copy(messages = t.messages) } }
+            publishBatchStates()
+            batchStates = null
+        }
+    }
+
     private fun handle(frame: GroupSocket.Frame, socket: GroupSocket) {
         when (frame) {
             is GroupSocket.Frame.Event -> subFor(frame.subscription, socket)?.let { receive(frame.event, it, live = frame.subscription in liveSubs) }
@@ -439,7 +504,7 @@ class GroupService internal constructor(
                 if (sub.role == SubRole.METADATA) {
                     update(sub.ref) { it.copy(metadataLoaded = true) }
                     // A private or closed group still in the public list moves to its encrypted half.
-                    if (_listLoaded.value) list.write()
+                    if (_listLoaded.value) outsideBatch { list.write() }
                 }
             }
             is GroupSocket.Frame.Answer -> when (val a = frame.answer) {
@@ -450,7 +515,7 @@ class GroupService internal constructor(
                     if (auth && socket.awaitsAuthRetry(a.subscription)) return
                     update(sub.ref) { it.copy(problem = if (auth) asksToSignIn(sub.ref) else GroupFrames.reason(a.message)) }
                 }
-                is GroupFrames.Answer.Ok -> sending.answered(a, socket)
+                is GroupFrames.Answer.Ok -> outsideBatch { sending.answered(a, socket) }
             }
         }
     }
@@ -484,7 +549,7 @@ class GroupService internal constructor(
                 // Only the relay or an admin it listed (relay-signed 39001) deletes for everyone.
                 val key = relayKeys[ref.relayUrl]
                 val byAdmin = (!key.isNullOrEmpty() && event.pubkey == key) ||
-                    GroupAdminFrames.isAdmin(_states.value[ref]?.admins, event.pubkey)
+                    GroupAdminFrames.isAdmin(stateOf(ref)?.admins, event.pubkey)
                 if (!byAdmin) return
                 val timeline = timelines[ref] ?: return
                 val gone = event.tags.filter { it.size >= 2 && it[0] == "e" }.count { timeline.remove(it[1].lowercase()) }
@@ -504,10 +569,12 @@ class GroupService internal constructor(
             GroupKinds.ADMINS -> GroupMember.list(event, ref)?.let { list -> update(ref) { it.copy(admins = list) } }
             GroupKinds.MEMBERS -> {
                 GroupMember.list(event, ref)?.let { list -> update(ref) { it.copy(members = list) } }
-                sending.confirmJoins(event, ref)
-                requests.confirm(event, ref)
+                outsideBatch {
+                    sending.confirmJoins(event, ref)
+                    requests.confirm(event, ref)
+                }
             }
-            GroupKinds.PUT_USER -> {
+            GroupKinds.PUT_USER -> outsideBatch {
                 sending.confirmJoins(event, ref)
                 requests.confirm(event, ref)
             }
@@ -531,7 +598,7 @@ class GroupService internal constructor(
     private fun signedByRelay(event: GroupWireEvent, ref: GroupRef, key: String): Boolean {
         if (key.isNotEmpty() && event.pubkey == key) return true
         if (event.kind != GroupKinds.PUT_USER) return false
-        return _states.value[ref]?.admins.orEmpty().any { it.pubkey == event.pubkey }
+        return stateOf(ref)?.admins.orEmpty().any { it.pubkey == event.pubkey }
     }
 
     /**
@@ -595,7 +662,13 @@ class GroupService internal constructor(
     internal fun insert(ref: GroupRef, message: GroupMessage): Boolean {
         val timeline = timelines.getOrPut(ref) { GroupTimeline() }
         if (!timeline.insert(message)) return false
-        update(ref) { it.copy(messages = timeline.messages, problem = null) }
+        if (inBatch) {
+            // The list goes out when the batch ends; a cleared problem goes now, in order with the batch's others.
+            batchTimelines += ref
+            update(ref) { if (it.problem == null) it else it.copy(problem = null) }
+        } else {
+            update(ref) { it.copy(messages = timeline.messages, problem = null) }
+        }
         return true
     }
 
@@ -606,6 +679,8 @@ class GroupService internal constructor(
         const val ACCOUNT_CHANGED = "You switched accounts."
         private const val LIST_TIMEOUT_MS = 6_000L
         private const val MAX_HELD = 500
+        /** A history burst takes one Main hop per 50 ms, not one per frame; a live message waits at most this. */
+        private const val FRAME_BATCH_MS = 50L
         private const val KEY_RETRY_MS = 30_000L
         private val REPLACEABLE = setOf(GroupKinds.METADATA, GroupKinds.ADMINS, GroupKinds.MEMBERS)
         private val RELAY_SIGNED = setOf(
