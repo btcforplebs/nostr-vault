@@ -12,6 +12,8 @@ import Observation
 final class FeedNavPath {
     var path = NavigationPath() {
         didSet {
+            // A page pushed: the feed holds its next flush until it has slid in.
+            if path.count > oldValue.count, BelowTheSlide.waits { FeedPublishHold.hold() }
             let atRoot = path.isEmpty
             if atRoot != isAtRoot { isAtRoot = atRoot }
         }
