@@ -5,7 +5,9 @@ import com.nostrvault.relay.HavenBridge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
@@ -68,7 +70,11 @@ object EngineLoads {
         // On its own scope and awaited: the native call can't be cancelled,
         // so a caller that stops waiting (a timeout, a closed screen) leaves
         // it to finish here instead of blocking on it.
+        val caller = currentCoroutineContext()[Job]
         val raw = callScope.async {
+            // Queued behind other calls while its caller gave up: skip it, so
+            // stale asks from fast taps don't delay newer ones (Tron, #3521).
+            if (caller?.isActive == false) return@async null
             try {
                 native()
             } catch (e: UnsatisfiedLinkError) {
