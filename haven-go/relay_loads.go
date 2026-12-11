@@ -294,14 +294,16 @@ func loadThread(ctx context.Context, id, author, hint string) loadResult {
 	if author != "" {
 		pks = []string{author}
 	}
-	env := routeEnvFor(ctx, pks, importSeedRelays())
+	// The same budget as loadPosts (loadPageBudget): lists get loadListsWait,
+	// the replies route's REQs end by loadFirstPassBy, and what's left goes
+	// to re-asking for a relay that didn't answer and to the note's tiers.
+	// A relay still sending when its REQ ends keeps what it sent.
+	start := time.Now()
+	end := start.Add(loadPageBudget)
+	env := routeEnvFor(listsCtx(ctx), pks, importSeedRelays())
 	relays := routeReplies(env, author, hint)
 	about := nostr.Filter{Tags: nostr.TagMap{"e": []string{id}}, Kinds: []int{nostr.KindTextNote, nostr.KindComment, nostr.KindRepost, nostr.KindGenericRepost, nostr.KindReaction, nostr.KindZap}, Limit: 500}
 	self := nostr.Filter{IDs: []string{id}}
-	var asks []planAsk
-	for _, r := range relays {
-		asks = append(asks, planAsk{Relay: r, Filter: about}, planAsk{Relay: r, Filter: self})
-	}
 	res := loadResult{Relays: len(relays), Done: true}
 	seen := map[string]bool{}
 	haveNote := storedEventByID(id) != nil
@@ -315,25 +317,77 @@ func loadThread(ctx context.Context, id, author, hint string) loadResult {
 		}
 		res.Events = append(res.Events, ev)
 	}
-	for _, ans := range relayPlan.AskAll(ctx, asks) {
-		for _, ev := range ans.Events {
-			add(ev)
+	asked := map[string]bool{}
+	// ask sends filters to relays, each REQ ending by by; returns the relays
+	// that sent no EOSE.
+	ask := func(relays []string, by time.Time, filters ...nostr.Filter) []string {
+		var asks []planAsk
+		for _, r := range relays {
+			asked[askKey(r)] = true
+			for _, f := range filters {
+				asks = append(asks, planAsk{Relay: r, Filter: f, By: by})
+			}
+		}
+		var failed []string
+		for i, ans := range relayPlan.AskAll(ctx, asks) {
+			for _, ev := range ans.Events {
+				add(ev)
+			}
+			if ans.failed() && !slices.Contains(failed, asks[i].Relay) {
+				failed = append(failed, asks[i].Relay)
+			}
+		}
+		return failed
+	}
+	timeLeft := func() bool { return ctx.Err() == nil && time.Until(end) >= loadReplanMin }
+
+	failed := ask(relays, start.Add(loadFirstPassBy), about, self)
+	if len(failed) > 0 {
+		res.Done = false
+		// Re-planned once: the replies route with the failed relays left
+		// out, asking only relays not asked yet.
+		if timeLeft() {
+			dead := map[string]bool{}
+			for _, r := range failed {
+				dead[askKey(r)] = true
+			}
+			again := env
+			prev := env.Unavailable
+			again.Unavailable = func(k string) bool { return dead[k] || (prev != nil && prev(k)) }
+			var fresh []string
+			for _, r := range routeReplies(again, author, hint) {
+				if !asked[askKey(r)] {
+					fresh = append(fresh, r)
+				}
+			}
+			if len(fresh) > 0 {
+				res.Relays += len(fresh)
+				ask(fresh, end, about, self)
+			}
 		}
 	}
 	if !haveNote {
 		for _, tier := range routeNote(env, author, hint) {
-			if ctx.Err() != nil || haveNote {
+			if haveNote || !timeLeft() {
 				break
 			}
-			var ta []planAsk
+			var fresh []string
 			for _, r := range tier {
-				ta = append(ta, planAsk{Relay: r, Filter: self})
-			}
-			res.Relays += len(tier)
-			for _, ans := range relayPlan.AskAll(ctx, ta) {
-				for _, ev := range ans.Events {
-					add(ev)
+				if !asked[askKey(r)] {
+					fresh = append(fresh, r)
 				}
+			}
+			if len(fresh) == 0 {
+				continue
+			}
+			res.Relays += len(fresh)
+			// Each tier gets what a re-plan pass would, never past end.
+			by := time.Now().Add(loadPageBudget - loadFirstPassBy)
+			if by.After(end) {
+				by = end
+			}
+			if len(ask(fresh, by, self)) > 0 {
+				res.Done = false
 			}
 		}
 	}
