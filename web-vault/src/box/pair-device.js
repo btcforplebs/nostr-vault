@@ -5,7 +5,7 @@
 import { refusalText, shortAddress } from "../net/mesh-pairing.js"
 import { WORDS } from "../net/mesh-pairing-words.js"
 
-const ROLE = { mac: "Mac", phone: "phone", homeVault: "mobile vault", browser: "browser vault" }
+const ROLE = { mac: "computer", phone: "phone or tablet", homeVault: "spare phone", browser: "browser" }
 
 /** The 4 check words for the box's word indexes, or null when they are not 4 indexes into the list. */
 export function wordsOf(indexes) {
@@ -34,11 +34,11 @@ export function pairView(status, nowMs = Date.now()) {
   switch (s.state) {
     case "waiting":
       return { ...base, step: "waiting", title: "Scan this code with your phone",
-        text: "On your phone: Profile › Mesh › My Devices › Add a device, then scan. Only show it to your own device.",
+        text: "On your phone: Your devices › Add a device, then scan. Only show it to your own device.",
         code: s.code, secondsLeft: secondsLeft(s.expiresAt, nowMs), canCancel: true, refusal }
     case "hello": {
       const d = s.device ?? {}
-      return { ...base, step: "hello", title: `${d.name?.trim() || "A device"} wants to pair`,
+      return { ...base, step: "hello", title: `${d.name?.trim() || "A device"} wants to be added`,
         text: `Check that your phone shows the same four words and ${shortAddress(s.box?.npub ?? "")}. Then tap They match on both.`,
         words: wordsOf(s.words), device: d, role: d.role, roleWord: ROLE[d.role] ?? "device",
         // No confirm without the words: there is nothing to check them against (Tron #2505).
@@ -48,7 +48,7 @@ export function pairView(status, nowMs = Date.now()) {
     case "linked": {
       const d = s.device ?? {}
       if (s.error || !(s.acked > 0)) return { ...base, step: "failed", title: "The phone did not get the answer",
-        text: s.error || "No relay took the answer, so the phone will not link. Remove the device below and pair again.", device: d, canStart: true }
+        text: s.error || "No relay took the answer, so the phone will not link. Remove the device above and add it again.", device: d, canStart: true }
       return { ...base, step: "linked", title: `Linked ${d.name?.trim() || "the device"}`,
         text: "Tap They match on the phone too, then Add. The box keeps a copy of your vault from it.", device: d, canStart: true }
     }
@@ -59,6 +59,6 @@ export function pairView(status, nowMs = Date.now()) {
     case "busy":
       return { ...base, step: "busy", title: "Another account is pairing a device", text: "Try again when it is done." }
     default:
-      return { ...base, step: "idle", title: "Add a device", text: "Pair a phone, Mac or browser with this box. It then copies your vault from it over the mesh.", canStart: true }
+      return { ...base, step: "idle", title: "A phone, computer or browser", text: "The box shows a code, and the other device scans it. The box then keeps a copy of your posts from it.", canStart: true }
   }
 }

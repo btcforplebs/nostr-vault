@@ -1,8 +1,8 @@
-// Your devices, on a box (One Vault W3): how the box is keeping up with each of your other vaults. The box pulls with
+// Your devices, on a box (One Vault W3): how the box is keeping up with each of your other devices. The box pulls with
 // its own mesh key (E3): it catches up every 15 minutes with each vault it has copied from, and the first copy from a
-// vault is asked for here. The first account sees each device with its last copy, Sync now, and Copy from this vault
-// (that vault builds its whole copy once). Any other signed-in account sees only that the box catches up, and one
-// Sync now for all: the box shows the owner's devices only to the first account (Tron #2385 L2).
+// vault is asked for here. The first account sees each device with its last copy, Copy now, and Copy everything from it
+// (that device builds its whole copy once). Any other signed-in account sees only that the box catches up, and one
+// Copy now for all: the box shows the owner's devices only to the first account (Tron #2385 L2).
 import { useEffect, useMemo, useState } from "preact/hooks"
 import { decode } from "nostr-tools/nip19"
 import { syncApi, syncErrorWords } from "../../../box/api-sync.js"
@@ -14,12 +14,12 @@ const hexOf = npub => { try { const d = decode(npub); return d.type === "npub" ?
 
 /** What one device's row says under its name, from GET sync's device. */
 export function syncLine(d, { running, now = Date.now() / 1000 } = {}) {
-  if (running === d.peer) return d.last?.kind === "first" ? "Copying from it now…" : "Catching up now…"
+  if (running === d.peer) return d.last?.kind === "first" ? "Copying everything from it now…" : "Copying now…"
   if (d.reach) return `Can't reach it right now. ${d.token ? "The box tries again on its next round." : ""}`.trim()
   if (d.last?.error) return syncErrorWords(d.last.error)
   if (!d.token) return "Not copied to this box yet."
   const files = d.last?.files ? ` · ${d.last.files} new file${d.last.files === 1 ? "" : "s"}` : ""
-  return d.syncedAt ? `Caught up ${ago(d.syncedAt, now)}${files}` : `Copied ${ago(d.last?.finished, now)}`
+  return d.syncedAt ? `Copied ${ago(d.syncedAt, now)}${files}` : `Copied ${ago(d.last?.finished, now)}`
 }
 
 /** `api`: a syncApi (built from ctx.signer when not given; none: nothing shown). `names`: hex -> the device's name, where known.
@@ -49,7 +49,7 @@ export function SyncRows({ ctx, api: given, names = new Map(), account: givenAcc
     setAsking(peer + how)
     try {
       await (how === "first" ? api.first(peer) : api.now(peer))
-      note(peer, { text: how === "first" ? "Asked. That vault builds its copy first." : "Asked. It starts in a moment." }, 6000)
+      note(peer, { text: how === "first" ? "Asked. That device gets its copy ready first." : "Asked. It starts in a moment." }, 6000)
       setTimeout(load, 1500)
     } catch (e) {
       note(peer, { text: String(e?.message ?? e), error: true }, 15_000)
@@ -59,13 +59,13 @@ export function SyncRows({ ctx, api: given, names = new Map(), account: givenAcc
   const v = state?.value
   const first = who === "first"
   const devices = v?.devices ?? []
-  const round = v?.busy || v?.round ? "Catching up now…" : v?.lastRound ? `Last checked ${ago(v.lastRound)}` : "Catches up every 15 minutes"
+  const round = v?.busy || v?.round ? "Copying now…" : v?.lastRound ? `Last checked ${ago(v.lastRound)}` : "Copies every 15 minutes"
   return (
     <section class="settings-group box-sync" aria-label="Copies on this box">
-      <div class="section-label">Copies on this box</div>
+      <div class="section-label">Copying</div>
       <div class="settings-row box-row">
         <span class="settings-title">This box keeps a copy<span class="muted small box-sub">{state?.error ? state.error : !v ? "Asking the box…" : round}</span></span>
-        {!first && v && <button type="button" class="small" disabled={asking === "now"} onClick={() => ask("", "now")}>Sync now</button>}
+        {!first && v && <button type="button" class="small" disabled={asking === "now"} onClick={() => ask("", "now")}>Copy now</button>}
       </div>
       {!first && said[""] && <p class={`small box-pad ${said[""].error ? "error" : "muted"}`} role={said[""].error ? "alert" : undefined}>{said[""].text}</p>}
       {first && devices.map(d => {
@@ -76,12 +76,12 @@ export function SyncRows({ ctx, api: given, names = new Map(), account: givenAcc
           <div key={d.peer} class="settings-row box-row box-sync-row">
             <span class="settings-title">{title}<span class={`small box-sub ${told?.error ? "error" : "muted"}`} role={told?.error ? "alert" : undefined}>{told ? told.text : syncLine(d, { running: v.running })}</span></span>
             {d.token && d.last?.error !== "auth_refused"
-              ? <button type="button" class="small" disabled={running || !!asking} onClick={() => ask(d.peer, "now")}>Sync now</button>
-              : <button type="button" class="small" disabled={running || v.busy || !!asking} onClick={() => ask(d.peer, "first")}>Copy from this vault</button>}
+              ? <button type="button" class="small" disabled={running || !!asking} onClick={() => ask(d.peer, "now")}>Copy now</button>
+              : <button type="button" class="small" disabled={running || v.busy || !!asking} onClick={() => ask(d.peer, "first")}>Copy everything from it</button>}
           </div>
         )
       })}
-      {first && v && !devices.length && <p class="muted small box-pad">No other vaults paired with this box yet.</p>}
+      {first && v && !devices.length && <p class="muted small box-pad">No devices to copy from yet.</p>}
     </section>
   )
 }

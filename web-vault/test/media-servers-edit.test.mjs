@@ -43,15 +43,15 @@ test("each saved server is tested as the page opens, and its line says when (the
   assert.equal(checkedAgo(0, 2 * 3600_000, "en-US"), "2 hours ago")
 })
 
-test("mesh vaults get their own rows: named by pairing, else by role or Mesh vault; never tested; never the only entry", async () => {
+test("your devices get their own rows: named by pairing, else by kind or Device; never tested; never the only entry", async () => {
   const [a, b, c] = [1, 2, 3].map(() => getPublicKey(generateSecretKey()))
   const mesh = hex => `fipsmesh://${npubEncode(hex)}/`
   const ev = list([["server", "https://a.example"], ["server", mesh(a)], ["server", mesh(b)], ["server", mesh(c)], ["server", "fipsmesh://nonsense/"]])
   const urls = serverEntries(ev)
   assert.deepEqual(urls.filter(u => !isMeshServer(u)), ["https://a.example"])
-  const tail = hex => `${npubEncode(hex).slice(0, 9)}…${npubEncode(hex).slice(-4)}`
+  const tail = hex => npubEncode(hex).slice(-4)
   const rows = meshVaultRows(urls, [{ hex: a, name: "Logen's Mac", role: "mac" }, { hex: b, name: "", role: "homeVault" }])
-  assert.deepEqual(rows.map(r => [r.url, r.title]), [[mesh(a), "Logen's Mac"], [mesh(b), `Mobile vault ${tail(b)}`], [mesh(c), `Mesh vault ${tail(c)}`]])
+  assert.deepEqual(rows.map(r => [r.url, r.title]), [[mesh(a), "Logen's Mac"], [mesh(b), `Spare phone ${tail(b)}`], [mesh(c), `Device ${tail(c)}`]])
   // Remove takes a mesh entry off the list that is saved, the other tags kept.
   assert.deepEqual(serverTags(removeServer(urls, mesh(b)), ev).map(t => t[1]), ["https://a.example", mesh(a), mesh(c), "fipsmesh://nonsense/"])
   // A list of only mesh vaults isn't published (NIP-F1).
@@ -61,7 +61,8 @@ test("mesh vaults get their own rows: named by pairing, else by role or Mesh vau
   const page = readFileSync(new URL("../src/screens/MediaServersPage.jsx", import.meta.url), "utf8")
   assert.match(page, /servers\.map\(\(url, i\)/) // the health-checked rows are the non-mesh ones
   const section = readFileSync(new URL("../src/screens/MeshVaultRows.jsx", import.meta.url), "utf8")
-  assert.match(section, /Your Vaults on the Mesh/)
-  assert.match(section, /<span class="tag">mesh<\/span>/)
+  assert.match(section, /Your devices/)
+  assert.match(section, /deviceHash\(r\.hex\)/, "each row opens the device's page")
+  assert.doesNotMatch(section.replace(/^import .*$/gm, ""), /\bmesh\b/i, "no mesh words")
   assert.doesNotMatch(section, /Health|testServer|offline/)
 })

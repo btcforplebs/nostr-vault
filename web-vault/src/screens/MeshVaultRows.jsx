@@ -1,9 +1,10 @@
-// Settings › Media Servers › Your Vaults on the Mesh (iPhone/Mac MeshMediaServersSection): the `fipsmesh://<npub>/`
-// entries already on the account's media server list (kind 10063, NIP-F1), each with its device name, a mesh tag
-// and Remove. This browser can't reach the mesh to test them, so there's no health line. Adding a vault happens on
-// the phone or Mac that links it; Remove here goes out with the rest of the list on Save.
+// Settings › Media Servers › Your devices (iPhone/Mac MeshMediaServersSection): the devices of yours already on the
+// account's media server list (kind 10063 `fipsmesh://` entries, NIP-F1), each named as on Your devices and opening that
+// device's page. This browser can't load photos from them to test them, so there's no health line. Adding one happens on
+// the phone or computer it is; Remove here goes out with the rest of the list on Save.
 import { pairedDevices } from "../net/pair-devices.js"
 import { meshVaultRows } from "../net/mesh-vault-rows.js"
+import { deviceHash } from "./devices/device-words.js"
 
 export function MeshVaultRows({ urls, readOnly, busy, onRemove, storage = globalThis.localStorage }) {
   let paired = []
@@ -12,17 +13,16 @@ export function MeshVaultRows({ urls, readOnly, busy, onRemove, storage = global
   if (!rows.length) return null
   return (
     <section class="settings-group relay-list">
-      <div class="section-label">Your Vaults on the Mesh</div>
+      <div class="section-label">Your devices</div>
       {rows.map(r => (
         <div key={r.url} class="settings-row static relay-edit-row">
-          <span class="settings-title" title={r.url}>{r.title}</span>
+          <a class="settings-title" href={deviceHash(r.hex)} title={r.npub}>{r.title}</a>
           <span class="settings-tags">
-            <span class="tag">mesh</span>
-            {!readOnly && <button type="button" class="small relay-remove" disabled={busy} aria-label={`Remove ${r.title} from my media servers`} onClick={() => onRemove(r.url)}>Remove</button>}
+            {!readOnly && <button type="button" class="small relay-remove" disabled={busy} aria-label={`Take ${r.title} out of my media servers`} onClick={() => onRemove(r.url)}>Remove</button>}
           </span>
         </div>
       ))}
-      <p class="settings-note muted small">Listing a vault tells apps that speak the mesh (FIPS) where to load your media. Your media server list is public.</p>
+      <p class="settings-note muted small">Apps that can reach your devices load your photos from them. Your media server list is public.</p>
     </section>
   )
 }

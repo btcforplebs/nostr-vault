@@ -63,12 +63,13 @@ test("keep it full: import progress and Skip; buttons wait while one job runs; t
   assert.match(idle.import.detail, /^Since Jan 2024\. Never ran\.$/); assert.equal(idle.import.progress, null); assert.equal(idle.history.on, true)
 })
 
-test("activity: health and the newest lines, capped; devices counted on the mesh; nothing that looks like a key", () => {
+test("activity: health and the newest lines, capped; devices counted as connected; nothing that looks like a key", () => {
   const items = Array.from({ length: ACTIVITY_CAP + 20 }, (_, i) => ({ level: i === ACTIVITY_CAP + 19 ? "problem" : "good", text: `line ${i}`, at: NOW - i }))
-  const { data } = dashboardAnswer(base({ dash: dash({ items }), devices: [{ id: "x", title: "Phone", state: "online", line: "On the mesh" }, { id: "y", title: "Mac", state: "offline", line: "Last seen 2d ago" }] }), H)
+  const { data } = dashboardAnswer(base({ dash: dash({ items }), devices: [{ state: "online" }, { state: "offline" }] }), H)
   assert.equal(data.activity.items.length, ACTIVITY_CAP); assert.equal(data.activity.health, "problem"); assert.equal(data.activity.pill, "Problem")
-  assert.equal(data.devices.detail, "1 of 2 on the mesh"); assert.equal(data.devices.rows[0].id, undefined)
-  assert.equal(dashboardAnswer(base(), H).data.devices.rows, null, "still checking")
+  assert.deepEqual(data.devices, { value: "1 of 2 connected" }, "one link to Your devices: only the count goes over")
+  assert.equal(dashboardAnswer(base(), H).data.devices.value, null, "still checking")
+  assert.equal(dashboardAnswer(base({ devices: [] }), H).data.devices.value, "Add a device")
   assert.doesNotMatch(JSON.stringify(data), /[0-9a-f]{64}|#\//)
 })
 

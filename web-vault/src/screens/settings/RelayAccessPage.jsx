@@ -1,6 +1,6 @@
 // Settings › Who Can Reach You (iPhone RelayAccessSettingsView): the Web of Trust section's Minimum Followers and
-// Refresh Trust List (net/trust-settings.js). The mesh (which vaults may reach this browser's relay) is the Vault
-// Dashboard's Mesh settings (#/relay), not this page. Follow Distance is how far out Messages trusts (dm-trust.js).
+// Refresh Trust List (net/trust-settings.js). Which of your devices may reach this browser is Your devices
+// (#/devices), not this page. Follow Distance is how far out Messages trusts (dm-trust.js).
 import { useEffect, useState } from "preact/hooks"
 import { MIN_FOLLOWERS_RANGE, REFRESH_CHOICES, minFollowers, setMinFollowers, refreshChoice, setRefreshChoice, onTrustSettings,
   FOLLOW_DISTANCE_RANGE, followDistance, setFollowDistance } from "../../net/trust-settings.js"

@@ -13,7 +13,9 @@ import { usePeek } from "./MessagesPeek.jsx"
 import { useMyDevices } from "./MyDevices.jsx"
 import { useWotMini } from "./WotMini.jsx"
 import { rowText, facesText } from "./live-vault.js"
-import { deviceStatus, statusLine, deviceName, MESH_HEADER } from "./my-devices.js"
+import { deviceStatus, deviceName } from "./my-devices.js"
+import { pairedDevices } from "../../net/pair-devices.js"
+import { pageRows, statusWords } from "../../screens/devices/device-words.js"
 import { vouchText } from "./wot-mini.js"
 import { vaultData, devicesData, messagesData, wotData } from "./widget-answers.js"
 
@@ -57,8 +59,13 @@ function MessagesSource({ ctx, put }) {
 function DevicesSource({ ctx, put }) {
   const loaded = useMyDevices(ctx)
   useEffect(() => {
-    const { data, onMesh, total } = devicesData(loaded, Math.floor(Date.now() / 1000), { deviceStatus, statusLine, deviceName, header: MESH_HEADER })
-    put({ data, routes: new Map(), badge: total ? { text: `${onMesh}/${total}`, label: `${onMesh} of ${total} on the mesh`, cls: "md-count" } : null })
+    // The same names and words as the Your devices page (screens/devices/device-words.js).
+    let paired = []
+    try { paired = pairedDevices() } catch {}
+    const names = new Map(pageRows(loaded?.devices, paired).map(r => [r.hex, r.title]))
+    const { data, onMesh, total } = devicesData(loaded, Math.floor(Date.now() / 1000),
+      { deviceStatus, statusLine: (s, now) => statusWords(s, now).text, deviceName: d => names.get(d.hex) ?? deviceName(d), header: "" })
+    put({ data, routes: new Map(), badge: total ? { text: `${onMesh}/${total}`, label: `${onMesh} of ${total} connected`, cls: "md-count" } : null })
   }, [loaded])
   return null
 }

@@ -1,0 +1,26 @@
+/* Your devices (screens/devices/): one list of your devices, each opening its own page, with More options folded. */
+.devices-page .screen-head .devices-count { flex: none; padding: 0 12px; }
+.devices-page .device-row { text-decoration: none; }
+.devices-page .device-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: #8e8e93; }
+.devices-page .device-dot.on { background: #34c759; }
+.devices-page .device-text { display: grid; gap: 2px; white-space: normal; }
+.devices-page .device-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.devices-page .device-sub { color: var(--text-2); }
+.devices-page .devices-add { display: grid; justify-items: start; gap: 8px; margin: 16px var(--gutter); }
+.devices-page .devices-add .settings-note { margin: 0; }
+.devices-page .devices-pair { margin: 0 var(--gutter); }
+.devices-page .devices-pair .settings-note { margin: 12px 0; }
+.devices-page .devices-link { min-height: 0; padding: 0; border: 0; background: none; color: var(--accent-text); font: inherit; text-decoration: underline; cursor: pointer; }
+.devices-page .device-remove { width: 100%; justify-content: center; border: 0; background: none; color: var(--danger, #ff3b30); font: var(--t-body); cursor: pointer; }
+.devices-page .device-rename input { width: 100%; margin-top: 4px; }
+.devices-page .device-rename .settings-title { display: grid; white-space: normal; }
+.devices-page .devices-more { margin-top: 8px; }
+.devices-page .devices-more > summary { cursor: pointer; list-style: none; }
+.devices-page .devices-more > summary::after { content: " ›"; }
+.devices-page .devices-more[open] > summary::after { content: " ⌄"; }
+.devices-page .devices-details { margin: 0 var(--gutter) 16px; }
+.devices-page .devices-details summary { cursor: pointer; }
+.devices-page .devices-status { white-space: pre-wrap; font: 12px var(--mono); color: var(--text-2); }
+.devices-page .settings-row input.mono { font: 13px var(--mono); }
+/* On the desktop the page is one column, not the Dashboard's card grid. */
+.desk-app .screen.settings.devices-page { display: block; max-width: 720px; }
