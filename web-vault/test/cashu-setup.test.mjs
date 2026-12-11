@@ -103,7 +103,6 @@ test("set-up stops, making nothing, when it can't be sure there is no wallet", a
     [{ mints: [] }, SETUP_LINES.pick],
     [{ signer: { readOnly: true, crypto: {} } }, SETUP_LINES.readOnly],
     [{ vault: fakeVault([null]) }, SETUP_LINES.cantReachVault],
-    [{ vault: fakeVault([true]) }, SETUP_LINES.onVault],
   ]
   for (const [over, line] of cases) {
     const engine = fakeEngine()
@@ -119,10 +118,20 @@ test("set-up stops, making nothing, when it can't be sure there is no wallet", a
   assert.equal(r.stage, "stopped")
 })
 
+test("a wallet already on the Vault is opened, never a second made, in a paired browser too (W2)", async () => {
+  for (const paired of [[], [{ name: "Logen's Mac", role: "mac" }]]) {
+    const engine = fakeEngine()
+    const r = await createWallet({ me, mints: ["https://m.com"], engine, vault: fakeVault([true]), signer, paired })
+    assert.deepEqual(r, { stage: "found" })
+    assert.equal(engine.st.key, false)
+    assert.deepEqual(engine.st.mints, [])
+  }
+})
+
 test("a wallet that lands on the Vault while mints are added: the mints go back out, no key", async () => {
   const engine = fakeEngine()
   const r = await createWallet({ me, mints: ["https://m.com"], engine, vault: fakeVault([false, true]), signer })
-  assert.deepEqual(r, { stage: "stopped", line: SETUP_LINES.onVault })
+  assert.deepEqual(r, { stage: "found" })
   assert.equal(engine.st.key, false)
   assert.deepEqual(engine.st.mints, [])
 })
