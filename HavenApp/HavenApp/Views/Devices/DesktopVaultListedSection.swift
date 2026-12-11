@@ -20,8 +20,8 @@ struct DesktopVaultListedSection: View {
         Section {
             if vault.httpsURL != nil {
                 webSwitch(.relays, title: "Your relays", detail: "Others read your posts here")
-                webSwitch(.inbox, title: "DM inbox", detail: "Others send you messages here")
-                webSwitch(.media, title: "Media servers", detail: "Others load and upload your media here")
+                webSwitch(.inbox, title: "Message inbox", detail: "Others send you messages here")
+                webSwitch(.media, title: "Photo storage", detail: "Others load your photos here")
             }
             if vault.meshNpub != nil {
                 meshMediaSwitch
@@ -33,7 +33,7 @@ struct DesktopVaultListedSection: View {
                 }
             }
         } header: {
-            Text("Listed publicly")
+            Text("Show it in your public lists")
         } footer: {
             footer
         }
@@ -52,7 +52,7 @@ struct DesktopVaultListedSection: View {
         }) {
             Text(DesktopVaultsLists.overGuidanceNote)
         } else {
-            Text("These lists are public. Turning a switch on puts this Vault after your other Vaults and before your own entries.")
+            Text("These lists are public. Turning a switch on puts this computer after your other computers and before your own entries.")
         }
     }
 
@@ -73,23 +73,13 @@ struct DesktopVaultListedSection: View {
         VStack(alignment: .leading, spacing: 6) {
             Toggle(isOn: binding(.mesh, .media)) {
                 VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
-                        Text("Media over the Mesh")
-                        Text("Beta")
-                            .font(.appSystem(size: 10, weight: .bold))
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(Color.havenPurple.opacity(0.15), in: Capsule())
-                            .foregroundColor(.accentText)
-                    }
-                    Text("Lists its mesh address on your media servers, after the web ones. Apps that speak the mesh can load your media from it, and Auto-Mirror copies there over the mesh.")
+                    Text("Let people load your public photos from it")
+                    Text("Listed in your photo storage after the web ones, for apps that can reach it directly. Auto-Mirror copies there too.")
                         .font(.appCaption)
                         .foregroundColor(.secondary)
                 }
             }
             .disabled(lists[.media] == nil || busy.contains(key(.mesh, .media)))
-            Link("What is this? (NIP-F1)", destination: DesktopVaultText.nipF1URL)
-                .font(.appCaption)
         }
     }
 

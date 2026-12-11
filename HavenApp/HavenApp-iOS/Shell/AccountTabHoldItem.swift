@@ -98,7 +98,7 @@ enum ProfileMenuSettings: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .app: "App settings"
-        case .mesh: "Mesh settings"
+        case .mesh: "Your devices"
         case .relays: "Relay settings"
         }
     }
@@ -106,7 +106,7 @@ enum ProfileMenuSettings: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .app: "gearshape"
-        case .mesh: "point.3.filled.connected.trianglepath.dotted"
+        case .mesh: "laptopcomputer.and.iphone"
         case .relays: "antenna.radiowaves.left.and.right"
         }
     }
@@ -152,7 +152,7 @@ private struct ProfileMenuSheetsHost: ViewModifier {
                         }
                 }
             case .mesh:
-                MeshSettingsSheet(onClose: { sheets.open = nil })
+                DevicesSheet(onClose: { sheets.open = nil })
                     .environmentObject(ConfigService.shared)
             case .relays:
                 RelaysSheet()

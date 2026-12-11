@@ -1,0 +1,174 @@
+import SwiftUI
+
+/// One device's page, the same layout for every kind (RESEARCH
+/// NV_V35_DEVICES_DASHBOARD_FLOW §2.3): name, kind and status; its copy;
+/// what waits to go to it; what a computer is doing; its web address and
+/// public lists; one Remove; its ID last. Parts show only when they apply.
+/// Replaces the mesh device page and the desktop Vault page, so a computer
+/// is removed once. Android twin: `ui/screens/devices/DeviceScreen.kt`.
+struct DevicePage: View {
+    /// `DevicesPageLogic.Entry.id`: the mesh address, or "vault:<id>".
+    let entryID: String
+    @EnvironmentObject var configService: ConfigService
+    @Environment(\.dismiss) private var dismiss
+    @State private var name = ""
+    /// The newest published lists, read when the page opens. A list missing
+    /// here didn't load: its switches stay off limits.
+    @State private var lists: [DesktopVaultList: [[String]]] = [:]
+    @State private var loading = true
+    @ObservedObject private var copy = MeshCopyV2Service.shared
+    #if os(iOS)
+    @ObservedObject private var mesh = FipsMeshService.shared
+    #else
+    @ObservedObject private var mesh = MacFipsMeshService.shared
+    #endif
+
+    private var entry: DevicesPageLogic.Entry? {
+        #if os(iOS)
+        DevicesPageLogic.entries(devices: FipsMeshDevices.current(configService.config),
+                                 vaults: configService.config.desktopVaultsInEffect).first { $0.id == entryID }
+        #else
+        DevicesPageLogic.entries(devices: configService.config.meshDevices, vaults: []).first { $0.id == entryID }
+        #endif
+    }
+
+    var body: some View {
+        page
+            .onAppear { name = entry?.device?.name ?? entry?.vault?.name ?? "" }
+            .onDisappear { rename() }
+            .task(id: entry?.vault?.id) { await loadLists() }
+    }
+
+    @ViewBuilder
+    private var sections: some View {
+        if let entry {
+            Section {
+                LabeledContent("Name") {
+                    TextField(entry.kind.label, text: $name)
+                        .multilineTextAlignment(.trailing)
+                        .onSubmit(rename)
+                }
+                LabeledContent("Kind", value: entry.kind.label)
+                LabeledContent("Status") {
+                    DeviceStatusLabel(status: DeviceLive.status(entry.meshNpub, connected: DeviceLive.connected(entry.meshNpub),
+                                                                adverts: [], checked: false))
+                }
+            } footer: {
+                Text(entry.kind.blurb)
+            }
+            if entry.kind.copies, let device = entry.device, entry.kind != .sparePhone {
+                DeviceCopyingSection(device: device)
+            }
+            #if os(iOS)
+            switch entry.kind {
+            case .sparePhone: HomeVaultSection()
+            case .browser: BrowserRelaySection()
+            default: EmptyView()
+            }
+            if let vault = entry.vault {
+                DeviceWebSyncSection(vault: vault)
+            }
+            if entry.kind == .computer || entry.kind == .homeBox, let device = entry.device {
+                Section {
+                    DesktopVaultStatusCard(peer: device)
+                } header: {
+                    Text("What it's doing")
+                }
+            }
+            if let vault = entry.vault {
+                DeviceWebAddressSection(vault: vault, lists: lists, loading: loading)
+                DesktopVaultListedSection(vault: vault, lists: $lists, loading: loading)
+            }
+            #endif
+            DeviceRemoveSection(entry: entry, onRemoved: { dismiss() })
+            if let npub = entry.meshNpub {
+                DeviceIDSection(npub: npub, title: "This device's ID")
+            }
+        } else {
+            Text("This device was removed.")
+                .foregroundColor(.secondary)
+        }
+    }
+
+    #if os(iOS)
+    private var page: some View {
+        List { sections }
+            .warmFormBackground()
+            .listStyle(.insetGrouped)
+            .tint(Color.havenPurple)
+    }
+    #else
+    private var page: some View {
+        Form { sections }
+            .warmFormBackground()
+            .groupedFormStyleCompat()
+    }
+    #endif
+
+    /// Blank goes back to the kind; a computer's Vault takes the name too.
+    private func rename() {
+        guard let entry else { return }
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let device = entry.device, trimmed != device.name {
+            #if os(iOS)
+            FipsMeshDevices.rename(device, to: trimmed, config: configService)
+            #else
+            var renamed = device
+            renamed.name = trimmed
+            configService.config.meshDevices = MeshDevicesLogic.adding(renamed, to: configService.config.meshDevices)
+            configService.save()
+            #endif
+        }
+        if let vault = entry.vault, trimmed != vault.name {
+            let renamed = DesktopVaultsEditing.renaming(vault.id, to: trimmed, in: configService.config.desktopVaultsInEffect)
+            configService.editDesktopVaults { $0.setDesktopVaults(renamed) }
+        }
+    }
+
+    private func loadLists() async {
+        guard entry?.vault != nil else {
+            loading = false
+            return
+        }
+        loading = true
+        for list in DesktopVaultList.allCases {
+            if let tags = await DesktopVaultListEdit.current(list) { lists[list] = tags }
+        }
+        loading = false
+    }
+}
+
+/// A device's ID with Copy, small, at the bottom of its page and in More
+/// options ("This device's ID").
+struct DeviceIDSection: View {
+    let npub: String
+    let title: String
+    var footer: String?
+    @State private var copied = false
+
+    var body: some View {
+        Section {
+            Text(npub)
+                .font(.appSystem(size: 12, design: .monospaced))
+                .foregroundColor(.secondary)
+                .textSelection(.enabled)
+            Button {
+                #if os(iOS)
+                UIPasteboard.general.string = npub
+                #else
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(npub, forType: .string)
+                #endif
+                copied = true
+            } label: {
+                Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
+                    .font(.appBody)
+            }
+            .buttonStyle(.borderless)
+        } header: {
+            Text(title)
+        } footer: {
+            if let footer { Text(footer) }
+        }
+    }
+}

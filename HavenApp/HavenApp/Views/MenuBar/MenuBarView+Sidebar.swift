@@ -99,8 +99,8 @@ extension MenuBarView {
                                 // Settings first, then the accounts (Logen
                                 // 2026-11-06), as the iPhone, iPad and Android menus.
                                 Button("App settings") { selectedTab = .settings }
-                                Button("Mesh settings") {
-                                    settingsPaneRequest = .fipsMesh
+                                Button("Your devices") {
+                                    settingsPaneRequest = .devices
                                     selectedTab = .settings
                                 }
                                 Divider()

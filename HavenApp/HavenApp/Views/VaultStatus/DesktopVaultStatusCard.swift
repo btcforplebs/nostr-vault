@@ -12,9 +12,12 @@ struct DesktopVaultStatusCard: View {
     @ObservedObject private var copies = MeshCopyV2Service.shared
     /// Its own card (the Vault dashboard); off inside a panel that has one.
     var framed = false
+    /// One computer's page (DevicePage › What it's doing): that computer,
+    /// under the page's own heading. nil: the one the dashboard picks.
+    var peer: MeshDevice?
 
     private var devices: [MeshDevice] { FipsMeshDevices.current(configService.config) }
-    private var desktop: MeshDevice? { DesktopVaultPick.desktop(devices, lastSync: copies.syncState.lastAt) }
+    private var desktop: MeshDevice? { peer ?? DesktopVaultPick.desktop(devices, lastSync: copies.syncState.lastAt) }
 
     var body: some View {
         if let desktop {
@@ -34,16 +37,10 @@ struct DesktopVaultStatusCard: View {
 
     private func content(_ desktop: MeshDevice, now: Date) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
-                Image(systemName: "desktopcomputer")
-                    .font(.appSystem(size: 13, weight: .semibold))
-                    .foregroundColor(.accentText)
-                Text("Your desktop Vault")
-                    .font(.appSystem(size: 14, weight: .bold))
-                Spacer(minLength: 0)
-                if store.checking { ProgressView().controlSize(.small) }
+            if peer == nil {
+                header
             }
-            line(desktop.displayName + " · " + age(now: now))
+            line(peer == nil ? desktop.displayName + " · " + age(now: now) : age(now: now))
             if let status = store.status {
                 Text(VaultStatusText.headline(status))
                     .font(.appSystem(size: 13, weight: .semibold))
@@ -77,6 +74,18 @@ struct DesktopVaultStatusCard: View {
             }
         }
         .accessibilityElement(children: .combine)
+    }
+
+    private var header: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "desktopcomputer")
+                .font(.appSystem(size: 13, weight: .semibold))
+                .foregroundColor(.accentText)
+            Text("Your desktop Vault")
+                .font(.appSystem(size: 14, weight: .bold))
+            Spacer(minLength: 0)
+            if store.checking { ProgressView().controlSize(.small) }
+        }
     }
 
     /// "Updated 3 min ago", or why there is nothing newer.

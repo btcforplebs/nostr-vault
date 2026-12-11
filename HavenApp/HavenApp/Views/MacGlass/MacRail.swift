@@ -29,8 +29,8 @@ struct MacRail: View {
                 extraItems: [
                     ("View Profile", { selectedTab = .profile }),
                     ("App settings", { selectedTab = .settings }),
-                    ("Mesh settings", {
-                        settingsPaneRequest = .fipsMesh
+                    ("Your devices", {
+                        settingsPaneRequest = .devices
                         selectedTab = .settings
                     }),
                     ("Relay settings", {

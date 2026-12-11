@@ -34,10 +34,10 @@ struct AddDesktopVaultSheet: View {
                     Button {
                         showPair = true
                     } label: {
-                        Label("Pair a new desktop over the Mesh", systemImage: "qrcode.viewfinder")
+                        Label("Add it with two scans instead", systemImage: "qrcode.viewfinder")
                     }
                     if !pairedLeftOut.isEmpty {
-                        Picker("Paired desktop", selection: $meshNpub) {
+                        Picker("Added computer", selection: $meshNpub) {
                             Text("None").tag(String?.none)
                             ForEach(pairedLeftOut) { device in
                                 Text(device.displayName).tag(Optional(device.npub))
@@ -45,9 +45,9 @@ struct AddDesktopVaultSheet: View {
                         }
                     }
                 } header: {
-                    Text("Over the Mesh")
+                    Text("Directly")
                 } footer: {
-                    Text("A desktop you pair joins your Vaults by itself. Drafts and private files go over the Mesh only.")
+                    Text("A computer you add with two scans shows up in Your devices by itself. Drafts and private files only go directly.")
                 }
                 Section {
                     TextField("https://vault.example.com", text: $address)
@@ -59,7 +59,7 @@ struct AddDesktopVaultSheet: View {
                     Text("Web address")
                 } footer: {
                     Text(meshNpub == nil ? DesktopVaultText.webOnlyNote
-                                         : "With both, the Mesh comes first and the web address is the fallback.")
+                                         : "With both, your devices try the direct link first and the web address after.")
                 }
                 Section {
                     TextField("Name", text: $name)
@@ -78,7 +78,7 @@ struct AddDesktopVaultSheet: View {
             }
             .warmFormBackground()
             .groupedFormStyleCompat()
-            .navigationTitle("Add a desktop Vault")
+            .navigationTitle("Add a computer")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
