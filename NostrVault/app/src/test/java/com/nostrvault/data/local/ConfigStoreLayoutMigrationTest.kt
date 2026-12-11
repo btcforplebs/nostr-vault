@@ -72,4 +72,25 @@ class ConfigStoreLayoutMigrationTest {
         configFile.writeText("""{"feedLayoutModes":{"FOLLOWING":"expanded","GLOBAL":"threaded"},"showReplies":true}""")
         assertTrue(store().config.value.showReplies)
     }
+
+    @Test
+    fun `public relays turn on once for an existing config, whatever it said`() {
+        configFile.writeText("""{"followingPublicFallback":false,"followingPublicFallbackAsked":true}""")
+        assertTrue(store().config.value.followingPublicFallback)
+
+        val deadline = System.currentTimeMillis() + 5_000
+        while (!configFile.readText().contains("followingPublicFallbackOnV1") && System.currentTimeMillis() < deadline) Thread.sleep(20)
+        assertTrue(Regex(""""followingPublicFallbackOnV1"\s*:\s*true""").containsMatchIn(configFile.readText()))
+    }
+
+    @Test
+    fun `after the one time switch, public relays turned off stay off`() {
+        configFile.writeText("""{"followingPublicFallback":false,"followingPublicFallbackOnV1":true}""")
+        assertFalse(store().config.value.followingPublicFallback)
+    }
+
+    @Test
+    fun `public relays are on by default`() {
+        assertTrue(com.nostrvault.relay.HavenConfig().followingPublicFallback)
+    }
 }

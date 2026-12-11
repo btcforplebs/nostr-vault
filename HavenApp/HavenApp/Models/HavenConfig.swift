@@ -42,9 +42,12 @@ struct HavenConfig: Codable, Equatable {
     var autoLoadNewPosts: Bool = false
     var showReposts: Bool = true
     /// Following also asks Primal, Snort and btcforplebs for the follows with
-    /// no relay list. The user's choice, off by default (Logen 2026-12-10).
-    /// Nil = not asked yet: Following shows its one-time card.
-    var followingPublicRelays: Bool? = nil
+    /// no relay list. On by default (Logen 2026-12-11); Settings > Feed turns
+    /// it off. Nil reads as off where it is used, so it is never left nil.
+    var followingPublicRelays: Bool? = true
+    /// Set once the public-relays switch was turned on for everyone
+    /// (2026-12-11). New installs start with it set.
+    var followingPublicRelaysOnV1: Bool = true
     /// OLED black is the only appearance now — the Appearance toggle that drove
     /// this is gone. Kept as a stored property so existing configs still decode;
     /// the decoder forces it true regardless of what was saved.
@@ -360,7 +363,7 @@ struct HavenConfig: Codable, Equatable {
 
     enum CodingKeys: String, CodingKey {
         case ownerNpub, relayURL, relayPort, dbEngine, blossomPath, logLevel
-        case launchAtLogin, autoStartRelay, hasCompletedSetup, hasSeenWelcome, hasAcceptedToS, setupMode, hasCompletedInitialImport, autoplayVideos, vertexLookups, fanfaresAutoCheck, ownerNcryptsec, ownerNsec, showReplies, repliesBackOnV1, nwcURI, defaultZapAmount, themeColor, autoLoadNewPosts, showReposts, showBitcoinWallet, followingPublicRelays
+        case launchAtLogin, autoStartRelay, hasCompletedSetup, hasSeenWelcome, hasAcceptedToS, setupMode, hasCompletedInitialImport, autoplayVideos, vertexLookups, fanfaresAutoCheck, ownerNcryptsec, ownerNsec, showReplies, repliesBackOnV1, nwcURI, defaultZapAmount, themeColor, autoLoadNewPosts, showReposts, showBitcoinWallet, followingPublicRelays, followingPublicRelaysOnV1
         case useOLED, textSizeScale, appearanceMode, feedLayoutModes, defaultReactionEmoji, appIcon, zapsOnlyMode, disableTabBarAnimation, showNewPostsPill, threadedLineLimit, globalFeedLanguages, globalShowsEveryone, showTranslateButton, translateTargetLanguage, hideNostrVaultBadge, feedReach, showsOutsideUnderPosts, discoveryBar, uploadQuality
         case signingMode, nip46BunkerURI, nip46SignerPubkey, nip46RelayURL, nip46Secret, nip46ClientSecretKey, nip46ClientPubkey
         case enableRemotePushServer, enablePushNotifications, notificationPrefsPerAccount, notificationSoundName, enableFeedNotifications, notifyOwnAccountTags, showDMTextInNotifications
@@ -415,7 +418,14 @@ struct HavenConfig: Codable, Equatable {
         ownerNcryptsec = try container.decodeIfPresent(String.self, forKey: .ownerNcryptsec) ?? defaults.ownerNcryptsec
         ownerNsec = try container.decodeIfPresent(String.self, forKey: .ownerNsec) ?? defaults.ownerNsec
         showReplies = try container.decodeIfPresent(Bool.self, forKey: .showReplies) ?? defaults.showReplies
-        followingPublicRelays = try container.decodeIfPresent(Bool.self, forKey: .followingPublicRelays)
+        // Once: the switch turns on for everyone, whatever the old card's
+        // answer was (2026-12-11). Turned off after that, it stays off.
+        if try container.decodeIfPresent(Bool.self, forKey: .followingPublicRelaysOnV1) == true {
+            followingPublicRelays = try container.decodeIfPresent(Bool.self, forKey: .followingPublicRelays) ?? true
+        } else {
+            followingPublicRelays = true
+        }
+        followingPublicRelaysOnV1 = true
         nwcURI = try container.decodeIfPresent(String.self, forKey: .nwcURI) ?? defaults.nwcURI
         macRelayURL = try container.decodeIfPresent(String.self, forKey: .macRelayURL) ?? defaults.macRelayURL
         // One Vault a newer app wrote that this one can't read is skipped on its own.

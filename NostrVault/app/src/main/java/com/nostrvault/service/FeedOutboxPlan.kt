@@ -39,10 +39,10 @@ object FeedOutboxPlan {
     const val RELAYS_PER_FOLLOW = 2
 
     /**
-     * Asked for follows with no usable relay list, only when the user turns
-     * it on (Settings › Feed, or the one-time Following card). Off by default:
-     * Logen took the hidden fallback out on 2026-11-08 and made it a choice
-     * on 2026-12-10. Same three as iOS and web.
+     * Asked for follows with no usable relay list while the Settings › Feed
+     * switch is on. Logen took the hidden fallback out on 2026-11-08, made it
+     * a choice on 2026-12-10 and turned it on by default on 2026-12-11. Same
+     * three as iOS and web.
      */
     val PUBLIC_FALLBACK_RELAYS = listOf(
         "wss://relay.primal.net",

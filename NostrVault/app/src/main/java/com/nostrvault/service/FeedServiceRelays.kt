@@ -53,8 +53,6 @@ import com.nostrvault.service.relayloading.engineOwnsFollowing
         outboxPlanInputs = inputs
         requestRelayListsForAuthors(follows)
         outboxPlan = FeedOutboxPlan.plan(inputs)
-        // The plan changes as relay lists arrive; the count waits for the last.
-        scheduleUnlistedCount(follows)
     }
 
     /** Every relay the feed subscribes to: [baseFeedRelayUrls], then the follows' own relays. */

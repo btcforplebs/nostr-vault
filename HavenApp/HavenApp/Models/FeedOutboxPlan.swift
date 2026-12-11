@@ -34,8 +34,8 @@ enum FeedOutboxPlan {
     /// How many of a follow's own relays Following asks for them.
     static let followingCoverage = 2
 
-    /// Where Following looks for the follows with no relay list when the user
-    /// turns it on (`HavenConfig.followingPublicRelays`). The order and the
+    /// Where Following looks for the follows with no relay list while
+    /// `HavenConfig.followingPublicRelays` is on (the default). The order and the
     /// names match the setting's label: Primal, Snort, btcforplebs.
     static let publicFallbackRelays = ["wss://relay.primal.net", "wss://relay.snort.social", "wss://relay.btcforplebs.com"]
 
