@@ -8,7 +8,7 @@ import { BookmarkMenuItem } from "../components/BookmarkMenuItem.jsx"
 import { AmountPicker, useWallet, useZapButtonOn, zapWithFeedback } from "../components/ZapButton.jsx"
 import { canZap } from "../net/post-buttons.js"
 import { useProfile } from "../components/useProfile.js"
-import { canPay, zapDefault } from "../net/wallet.js"
+import { zapDefault } from "../net/wallet.js"
 import { useBlocks } from "../components/useBlocks.js"
 import { isDeleted, shareLink } from "../net/actions.js"
 import { fetchProfiles, getProfile } from "../net/profiles.js"
@@ -41,14 +41,14 @@ export function ZapSheet({ ctx, note, onClose, quick = false }) {
     zapWithFeedback(ctx, { recipient: note.pubkey, note, sats: zapDefault(wallet.defaultSats), name }).catch(() => {})
   }, [quick, ready])
   const why = ctx.signer?.readOnly ? "This sign-in can't sign a zap request."
-    : !canPay(wallet) ? "Connect a wallet in Wallet & Zaps to zap."
+    : wallet.status !== "ready" ? "Connect a wallet in Wallet & Zaps to zap."
     : !on ? "Zap buttons are off. Turn them on in Wallet & Zaps."
     : p && !p.lud16 && !p.lud06 ? `${name} has no lightning address, so they can't receive zaps.` : ""
   if (why) return (
     <Dialog label={`Zap ${name}`} onClose={onClose}>
       <h3>Zap {name}</h3>
       <p class="muted">{why}</p>
-      <div class="mod-row">{(!canPay(wallet) || !on) && !ctx.signer?.readOnly && <a class="button" href="#/wallet" onClick={onClose}>Wallet & Zaps</a>}<button type="button" onClick={onClose}>Close</button></div>
+      <div class="mod-row">{(wallet.status !== "ready" || !on) && !ctx.signer?.readOnly && <a class="button" href="#/wallet" onClick={onClose}>Wallet & Zaps</a>}<button type="button" onClick={onClose}>Close</button></div>
     </Dialog>
   )
   if (quick) return ( // the lightning address is still on its way; the zap goes once it lands

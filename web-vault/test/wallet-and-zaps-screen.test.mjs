@@ -26,7 +26,7 @@ test("a new user starts at 21 sats, kept with the first link; an old record with
   assert.equal(OLD_DEFAULT_ZAP_SATS, 1)
   const fresh = memStore(undefined)
   await loadWallet("a".repeat(64), fresh)
-  assert.deepEqual(walletState(), { status: "none", defaultSats: 21, cashu: false, payer: null })
+  assert.deepEqual(walletState(), { status: "none", defaultSats: 21 })
   await connectWallet(uri)
   assert.equal(fresh.peek().defaultSats, 21, "written with the link, so a reload reads 21 too")
   await loadWallet("a".repeat(64), fresh)
@@ -63,12 +63,9 @@ test("the Zaps card comes last: the switch, 21 / 100 / 500 / 1K and a custom amo
   assert.ok(s.indexOf("<WalletBackup ") < s.indexOf("<ZapsCard "), "after the wallet's own cards")
   assert.match(s, /\{none && <p class="small">Connect a wallet to zap\.<\/p>\}/)
   assert.match(s, /aria-pressed=\{current === n\}/)
-  assert.match(s, /<span class="muted">No wallet yet<\/span>/)
-  assert.match(s, /wallet\.payer === "cashu" \? "Built-in wallet" : yours/, "Pays from names the payer (W1)")
-  assert.match(s, /if \(canPay\(wallet\)\) autoOnZapButtons\(\)/, "the first wallet turns zap buttons on")
-  // The built-in wallet (W3) comes first, in its own file, never inside the NWC or Zaps cards.
-  assert.ok(s.indexOf("<BuiltInWallet />") < s.indexOf("<Connect />") && s.indexOf("<BuiltInWallet />") > 0, "built-in wallet first")
-  assert.match(s, /import \{ BuiltInWallet \} from "\.\/WalletCashu\.jsx"/)
+  assert.match(s, /none \? "No wallet yet" : `Your wallet \(\$\{host\}\)`/)
+  assert.match(s, /if \(wallet\.status === "ready"\) autoOnZapButtons\(\)/, "the first wallet turns zap buttons on")
+  assert.doesNotMatch(s, /from "[^"]*cashu/i, "no Cashu on the web")
 })
 
 test("Settings keeps one row, Wallet & Zaps, opening the same page as the Profile bolt", () => {

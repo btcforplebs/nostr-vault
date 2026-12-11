@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "preact/hooks"
 import { actionContext, addressOf } from "../net/actions.js"
 import { formatSats } from "../net/notifications.js"
-import { WalletTimeout, ensureWallet, onWallet, walletState, zapDefault } from "../net/wallet.js"
+import { ensureWallet, onWallet, walletState, zapDefault } from "../net/wallet.js"
 import { canZap, onZapButton, zapButtonOn } from "../net/post-buttons.js"
 import { MAX_ZAP_SATS, PRESET_SATS, ZAP_COMMENT_MAX, onZapTotals, wantTotals, zap, zapComment, zapTotal } from "../net/zaps.js"
 import { ZappersList } from "./ZappersList.jsx"
@@ -16,20 +16,14 @@ const HOLD_MS = 500
 
 /** A zap's pill (ZapNotificationBanner ZapPill): "Zapping Name" with the sats while it goes, "Zapped Name" for 3 s once
  *  paid, "Zap failed" for 5 s. `name` is the profile's name, else the first 8 of the pubkey (ZapService). */
-export function zapFeedback(status, name, sats, detail = "") {
+export function zapFeedback(status, name, sats) {
   const amount = `${Number(sats).toLocaleString("en-US")} sats`
-  const label = status === "sending" ? `Zapping ${name}` : status === "sent" ? `Zapped ${name}` : status === "pending" ? `Sent to ${name}, may still pay` : "Zap failed"
-  const more = detail ? ` ${detail}` : ""
+  const label = status === "sending" ? `Zapping ${name}` : status === "sent" ? `Zapped ${name}` : "Zap failed"
   return {
-    message: `${label} · ${amount}${more}`, label: `${label}, ${amount}${more}`, icon: status === "failed" ? "warn" : "bolt",
-    tone: status === "sending" || status === "pending" ? "accent" : status === "sent" ? "success" : "error",
-    seconds: status === "sending" ? 0 : status === "sent" ? 3 : detail ? 8 : 5,
+    message: `${label} · ${amount}`, label: `${label}, ${amount}`, icon: status === "failed" ? "warn" : "bolt",
+    tone: status === "sending" ? "accent" : status === "sent" ? "success" : "error", seconds: status === "sending" ? 0 : status === "sent" ? 3 : 5,
   }
 }
-
-/** A zap that went out and may still be paid (the built-in wallet's pending, an NWC wallet that didn't answer in
- *  time): never "failed", which invites a second zap of the same amount. */
-export const zapMayStillPay = e => !!e?.mayStillSettle || e instanceof WalletTimeout
 let zapsShown = 0
 
 /** zap(), with its pill from "Zapping" to "Zapped" or "Zap failed". Each zap keeps its own pill, as two zaps in a row
@@ -43,9 +37,7 @@ export async function zapWithFeedback(ctx, { recipient, note, sats, name, commen
     await pay(ctx, { recipient, note, sats, ...(comment ? { comment } : {}), ...(address ? { address } : {}), ...(item ? { item } : {}) })
     showToast({ key, ...zapFeedback("sent", who, sats) })
   } catch (e) {
-    // The built-in wallet's refusals carry a code and say what happened in the iPhone's words (net/cashu/payer.js).
-    if (zapMayStillPay(e)) showToast({ key, ...zapFeedback("pending", who, sats) })
-    else showToast({ key, ...zapFeedback("failed", who, sats, e?.code ? String(e.message ?? "") : "") })
+    showToast({ key, ...zapFeedback("failed", who, sats) })
     throw e
   }
 }
@@ -121,8 +113,7 @@ export function ZapButton({ note, pubkey, pickFirst = false, item = null }) {
       await zapWithFeedback(ctx, { recipient, note, sats: amount, name: profile?.name, comment, ...(item ? { item } : {}) })
       setState("sent")
     } catch (e) {
-      // May still pay: the pill says so, and the bolt doesn't invite a second zap as "didn't go through".
-      setState(zapMayStillPay(e) ? null : { error: String(e?.message ?? e) })
+      setState({ error: String(e?.message ?? e) })
     }
   }
   const busy = state === "busy", zapped = state === "sent" || total?.mine, error = state?.error

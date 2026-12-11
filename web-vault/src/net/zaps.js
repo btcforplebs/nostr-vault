@@ -11,10 +11,7 @@ import { pool, DEFAULT_RELAYS, PROFILE_RELAYS, uniq } from "./pool.js"
 import { checkSigned } from "./sync.js"
 import { getProfile } from "./profiles.js"
 import { bolt11Sats, zapRequest } from "./notifications.js"
-import { canPay, payInvoice, walletState } from "./wallet.js"
-import { payZap } from "./cashu/payer.js"
-import { cashuEngine } from "./cashu/engine.js"
-import { walletChanged } from "./cashu/vault-route.js"
+import { payInvoice, walletState } from "./wallet.js"
 import { invoiceMsat } from "./bolt11.js"
 
 export { invoiceMsat }
@@ -185,11 +182,11 @@ export const zapRequestTemplate = ({ recipient, noteId, address, amountMsat, rel
 })
 
 /**
- * Zap `recipient` (and `note`, when it is a note zap) `sats` from the wallet that pays (`wallet.payer`). Nothing is paid unless the
+ * Zap `recipient` (and `note`, when it is a note zap) `sats` from the connected wallet. Nothing is paid unless the
  * invoice asks for exactly the amount the user chose. -> { preimage }
  */
-export async function zap(ctx, { recipient, note, sats, address, comment, item }, { fetchImpl = globalThis.fetch, pay = payInvoice, cashu = () => cashuEngine(ctx.session.pubkey), changed = () => walletChanged(ctx), wallet = walletState(), lnOf = pk => lightningAddressOf(ctx, pk) } = {}) {
-  if (!canPay(wallet)) throw new Error("Connect a wallet first.")
+export async function zap(ctx, { recipient, note, sats, address, comment, item }, { fetchImpl = globalThis.fetch, pay = payInvoice, wallet = walletState(), lnOf = pk => lightningAddressOf(ctx, pk) } = {}) {
+  if (wallet.status !== "ready") throw new Error("Connect a wallet first.")
   if (!(Number.isInteger(sats) && sats >= 1 && sats <= MAX_ZAP_SATS)) throw new Error("A zap is 1 to 10,000,000 sats.")
   const ln = await lnOf(recipient)
   if (!ln) throw new Error("They haven't set up a lightning address.")
@@ -208,8 +205,7 @@ export async function zap(ctx, { recipient, note, sats, address, comment, item }
   cb.searchParams.set("lnurl", lnurl.lnurl)
   const { pr } = await getJson(cb.href, fetchImpl)
   if (invoiceMsat(pr) !== amountMsat) throw new Error("Their zap service sent an invoice for a different amount, so nothing was paid.")
-  // The payer seam (W1, net/cashu/payer.js): `pay` is the NWC link's payer, `cashu` the built-in wallet's engine.
-  const preimage = await payZap(wallet, pr, { nwc: pay, cashu, changed })
+  const preimage = await pay(wallet.conn, pr)
   if (note?.id) markZapped(note.id, sats)
   return { preimage }
 }
