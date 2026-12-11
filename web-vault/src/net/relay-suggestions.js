@@ -1,7 +1,7 @@
 // Settings › Relays › Recommended (iPhone RelayMatrixView's Recommended page, RelayMatrix.followSuggestions and
 // RelayMatrix.fastest): relays the user's follows write to, ranked by how many follows use each, and the well-known
 // public relays that answer fastest from this browser (net/relay-probe.js timing). Nothing here signs or publishes.
-import { pool, PROFILE_RELAYS, uniq } from "./pool.js"
+import { pool, isDead, PROFILE_RELAYS, uniq } from "./pool.js"
 import { isPublicRelay } from "./never-connect.js"
 
 /** RelayMatrix.wellKnownRelays, in the phone's order. */
@@ -37,7 +37,7 @@ export function followSuggestions({ follows, outbox, taken = [], blocked = () =>
     const seen = new Set()
     for (const raw of outbox.get(pubkey) ?? []) {
       const url = normalized(raw), k = relayKey(url)
-      if (!isPublicRelay(url) || skip.has(k) || seen.has(k) || blocked(url)) continue
+      if (!isPublicRelay(url) || isDead(url) || skip.has(k) || seen.has(k) || blocked(url)) continue
       seen.add(k)
       counts.set(k, (counts.get(k) ?? 0) + 1)
       if (!spelling.has(k)) spelling.set(k, url)

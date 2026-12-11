@@ -18,7 +18,7 @@ test("follows' write relays rank by how many follows use each, ties by address",
     }),
   })
   assert.deepEqual(got, [
-    { url: "wss://nos.lol", follows: 4 },
+    // nos.lol is dead (pool.js DEAD_RELAY_HOSTS): never suggested, however many follows list it.
     { url: "wss://relay.alpha.com", follows: 3 },
     { url: "wss://relay.zeta.com", follows: 2 },
   ])

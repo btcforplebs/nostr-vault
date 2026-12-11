@@ -18,9 +18,9 @@ const list = (author, urls, created_at = 1) => ({ id: `l${author}`, kind: 10002,
 const directory = (answer, clock = { t: 1_000_000_000_000 }, asked = []) =>
   new RelayDirectory({ query: async (_r, f) => { asked.push(f.authors); return answer(f.authors) }, storage: null, now: () => clock.t, timer: fn => { queueMicrotask(fn); return 1 } })
 
-test("a relay key: public wss by hostname only, one spelling, dead hosts out (nos.lol is not one here)", () => {
+test("a relay key: public wss by hostname only, one spelling, dead hosts out (nos.lol included)", () => {
   assert.equal(outboxKey("wss://Relay.Example.com/"), "wss://relay.example.com")
-  assert.equal(outboxKey("wss://nos.lol/"), "wss://nos.lol")
+  assert.equal(outboxKey("wss://nos.lol/"), null)
   assert.equal(outboxKey("wss://relay.example.com:444/inbox/"), "wss://relay.example.com:444/inbox")
   for (const bad of ["ws://relay.example.com", "wss://127.0.0.1", "wss://127.1", "wss://0x7f.1", "wss://[::1]", "wss://10.0.0.2:4848",
     "wss://localhost", "wss://box.local", "wss://abc.onion", "wss://dotless", "wss://nostr.mom", "nonsense", null])
