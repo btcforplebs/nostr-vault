@@ -283,6 +283,7 @@ class FeedService @Inject constructor(
     // Main.immediate, so collect() starts inside the constructor, and in the
     // init block above the field it was still null (crash on every launch).
     init {
+        MainStallWatch.start() // debug builds: the main-thread stall bench (LoadTiming)
         scope.launch {
             // You too: your own vault on another device serves your photos.
             // (Not feedAuthorSet: followSet below is still null here.)
