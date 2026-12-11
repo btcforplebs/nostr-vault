@@ -318,6 +318,7 @@ import com.nostrvault.service.FeedService.Companion.MAX_SEEN_IDS
                         }
                         if (_notes.value === base) {
                             _notes.value = merged
+                            com.nostrvault.service.relayloading.LoadTiming.feedPublished(merged.size, feedClients.size)
                             break
                         }
                     }

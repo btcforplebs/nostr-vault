@@ -5,6 +5,7 @@ import com.nostrvault.data.remote.WebSocketClient
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.serialization.json.*
+import com.nostrvault.service.relayloading.engineOwnsFollowing
 
     /** The relays every feed subscription asks, before the follows' own (outbox) relays. */
     private fun FeedService.baseFeedRelayUrls(): List<String> {
@@ -32,7 +33,9 @@ import kotlinx.serialization.json.*
      */
     private fun FeedService.refreshOutboxPlan(feedRelays: List<String>) {
         val follows = _followedPubkeys.value
-        if (!isFollowSetMode() || follows.isEmpty()) {
+        // Following's follows are fetched from their own relays by the
+        // engine (relayloading/EngineFollowing.kt): no app outbox sockets.
+        if (!isFollowSetMode() || follows.isEmpty() || engineOwnsFollowing()) {
             outboxPlan = emptyMap()
             outboxPlanInputs = null
             return

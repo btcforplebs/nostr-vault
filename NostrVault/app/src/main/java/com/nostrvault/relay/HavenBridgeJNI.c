@@ -873,3 +873,61 @@ JNIEXPORT void JNICALL
 Java_com_nostrvault_service_cashu_CashuNative_closeNative(JNIEnv *env, jclass clazz, jint handle) {
     CashuWalletCloseC((int)handle);
 }
+
+// ---- Engine load calls (lane D-L; haven-go relay_loads_cshared.go) ----
+// Each blocks up to 20 s and answers JSON, handed back as bytes: event
+// content is UTF-8 with emoji, which NewStringUTF (modified UTF-8) rejects.
+
+extern char* LoadOlderC(char* feed, long long until);
+extern char* LoadProfileC(char* pubkey, long long until);
+extern char* LoadThreadC(char* id, char* author, char* hint);
+extern char* RelayListsForC(char* pubkeys);
+
+static jbyteArray goStringToBytes(JNIEnv *env, char *goStr) {
+    if (goStr == NULL) return NULL;
+    size_t len = strlen(goStr);
+    jbyteArray out = (*env)->NewByteArray(env, (jsize)len);
+    if (out != NULL) (*env)->SetByteArrayRegion(env, out, 0, (jsize)len, (const jbyte*)goStr);
+    free(goStr);
+    return out;
+}
+
+JNIEXPORT jbyteArray JNICALL
+Java_com_nostrvault_service_relayloading_EngineLoads_loadOlderNative(JNIEnv *env, jobject thiz, jstring feed, jlong until) {
+    const char *cFeed = GET_CSTR(env, feed);
+    if (cFeed == NULL) return NULL;
+    char *answer = LoadOlderC((char*)cFeed, (long long)until);
+    REL_CSTR(env, feed, cFeed);
+    return goStringToBytes(env, answer);
+}
+
+JNIEXPORT jbyteArray JNICALL
+Java_com_nostrvault_service_relayloading_EngineLoads_loadProfileNative(JNIEnv *env, jobject thiz, jstring pubkey, jlong until) {
+    const char *cPk = GET_CSTR(env, pubkey);
+    if (cPk == NULL) return NULL;
+    char *answer = LoadProfileC((char*)cPk, (long long)until);
+    REL_CSTR(env, pubkey, cPk);
+    return goStringToBytes(env, answer);
+}
+
+JNIEXPORT jbyteArray JNICALL
+Java_com_nostrvault_service_relayloading_EngineLoads_loadThreadNative(JNIEnv *env, jobject thiz, jstring id, jstring author, jstring hint) {
+    const char *cId = GET_CSTR(env, id);
+    const char *cAuthor = GET_CSTR(env, author);
+    const char *cHint = GET_CSTR(env, hint);
+    char *answer = NULL;
+    if (cId != NULL) answer = LoadThreadC((char*)cId, (char*)(cAuthor ? cAuthor : ""), (char*)(cHint ? cHint : ""));
+    REL_CSTR(env, hint, cHint);
+    REL_CSTR(env, author, cAuthor);
+    REL_CSTR(env, id, cId);
+    return goStringToBytes(env, answer);
+}
+
+JNIEXPORT jbyteArray JNICALL
+Java_com_nostrvault_service_relayloading_EngineLoads_relayListsForNative(JNIEnv *env, jobject thiz, jstring pubkeys) {
+    const char *cPks = GET_CSTR(env, pubkeys);
+    if (cPks == NULL) return NULL;
+    char *answer = RelayListsForC((char*)cPks);
+    REL_CSTR(env, pubkeys, cPks);
+    return goStringToBytes(env, answer);
+}
