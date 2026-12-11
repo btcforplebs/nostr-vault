@@ -71,9 +71,10 @@ func (req loadPostsRequest) normal() (authors []string, kinds []int, scroll stri
 		return nil, nil, "", errLoadPostsRequest
 	}
 	for _, k := range kinds {
-		// Regular and addressable notes only: no ephemeral kinds, nothing
-		// a relay won't keep.
-		if k < 0 || (k >= 20000 && k < 30000) || k > 39999 {
+		// Regular and addressable notes only: no profiles (0), follow
+		// lists (3), other replaceable lists (10000-19999) or ephemeral
+		// kinds (Tron, #3530 low).
+		if k < 0 || k == 0 || k == 3 || (k >= 10000 && k < 30000) || k > 39999 {
 			return nil, nil, "", errors.New("bad kind")
 		}
 	}

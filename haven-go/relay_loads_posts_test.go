@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -76,7 +77,10 @@ func TestLoadAuthorsChecksTheRequest(t *testing.T) {
 		"no until":       {Authors: []string{k.pk}},
 		"ephemeral kind": {Authors: []string{k.pk}, Kinds: []int{20001}, Until: 1},
 		"negative kind":  {Authors: []string{k.pk}, Kinds: []int{-1}, Until: 1},
-		"too many kinds": {Authors: []string{k.pk}, Kinds: make([]int, loadPostsMaxKinds+1), Until: 1},
+		"profile kind":   {Authors: []string{k.pk}, Kinds: []int{0}, Until: 1},
+		"follow list":    {Authors: []string{k.pk}, Kinds: []int{3}, Until: 1},
+		"relay list":     {Authors: []string{k.pk}, Kinds: []int{10002}, Until: 1},
+		"too many kinds": {Authors: []string{k.pk}, Kinds: slices.Repeat([]int{1}, loadPostsMaxKinds+1), Until: 1},
 	} {
 		if res := loadAuthors(context.Background(), req); res.Error == "" {
 			t.Errorf("%s: no error", name)
@@ -147,5 +151,21 @@ func TestRelayListsForSaysCreatedAt(t *testing.T) {
 			t.Fatalf("got %+v", got)
 		}
 		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// A note two relays send comes back once (Tron, #3530 should-fix).
+func TestLoadAuthorsEventsHaveNoRepeats(t *testing.T) {
+	withTestFeedDB(t)
+	withTestRelayDir(t, nil).canFetch = func() bool { return false }
+	owner, stranger := newTestKey(t), newTestKey(t)
+	withOwnerFollowing(t, owner)
+	config.FeedSyncRelays = []string{"wss://a.example", "wss://b.example"}
+	arts := articlesOf(t, stranger, 3, 100_000)
+	withFakePlanner(t, &fakeRelays{held: map[string][]*nostr.Event{"wss://a.example": arts, "wss://b.example": arts}})
+
+	res := loadAuthors(context.Background(), loadPostsRequest{Authors: []string{stranger.pk}, Kinds: []int{nostr.KindArticle}, Until: 200_000})
+	if len(res.Events) != 3 {
+		t.Fatalf("%d events, want 3", len(res.Events))
 	}
 }

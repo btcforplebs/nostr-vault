@@ -39,6 +39,9 @@ type loadResult struct {
 	// none), so a caller paging back knows where this page reached.
 	Oldest nostr.Timestamp `json:"oldest,omitempty"`
 	Error  string          `json:"error,omitempty"`
+	// seen: the notes this call already brought; several relays and the
+	// re-plan send the same one (Tron, #3530 should-fix).
+	seen map[string]bool
 }
 
 const loadPageLimit = plannerAuthorsPerFilter // notes per (relay, chunk) page
@@ -288,7 +291,14 @@ func askPostsPage(ctx context.Context, byRelay map[string][]string, pass postsPa
 	}
 	res.Relays += len(relays)
 	var toFeed []*nostr.Event
+	if res.seen == nil {
+		res.seen = map[string]bool{}
+	}
 	for _, ev := range evs {
+		if res.seen[ev.ID] {
+			continue
+		}
+		res.seen[ev.ID] = true
 		if res.Oldest == 0 || ev.CreatedAt < res.Oldest {
 			res.Oldest = ev.CreatedAt
 		}
