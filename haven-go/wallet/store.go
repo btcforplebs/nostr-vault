@@ -125,3 +125,30 @@ func decodeState(b []byte) (*State, error) {
 	}
 	return s, nil
 }
+
+// BytesStore keeps the State as JSON the host stores: LoadBytes returns
+// nil (no error) when there is none yet, and SaveBytes must return only once
+// the bytes are durable (the browser's IndexedDB transaction committed).
+type BytesStore struct {
+	LoadBytes func() ([]byte, error)
+	SaveBytes func([]byte) error
+}
+
+func (b BytesStore) Load() (*State, error) {
+	data, err := b.LoadBytes()
+	if err != nil {
+		return nil, err
+	}
+	if len(data) == 0 {
+		return newState(), nil
+	}
+	return decodeState(data)
+}
+
+func (b BytesStore) Save(s *State) error {
+	data, err := json.Marshal(s)
+	if err != nil {
+		return err
+	}
+	return b.SaveBytes(data)
+}
