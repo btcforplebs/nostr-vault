@@ -2,6 +2,7 @@
 // npub of its own per-install FIPS key, as the native apps show it). A mesh address is never a Nostr account.
 // Stored as x-only pubkey hex. FIPS reports peers as 33-byte compressed keys, so compare with xOnly().
 import { decode, npubEncode } from "nostr-tools/nip19"
+import { verifyEvent } from "nostr-tools/pure"
 
 const HEX64 = /^[0-9a-f]{64}$/
 const HEX66 = /^0[23][0-9a-f]{64}$/
@@ -109,4 +110,56 @@ export function havenAuthors({ owners, account, extra = [] }) {
   const [owner, ...rest] = [...owners]
   const whitelist = [...new Set([...rest, ...(account ? [account] : []), ...extra])].filter(k => k !== owner)
   return { ownerNpub: npubEncode(owner), whitelist: whitelist.map(k => npubEncode(k)) }
+}
+
+// FIPS Node bindings (haven-go mesh_node_binding.go, the same rules). A vault whose device moved to FIPS Node reaches
+// this page with FIPS Node's key, not its mesh key. The device signs, with its mesh key (never the account key), one
+// kind-30078 event naming that node npub; the page then counts the node key as that owner.
+export const NODE_BINDING_KIND = 30078
+export const NODE_BINDING_D = "nostrvault/fips-node-binding"
+const MAX_FUTURE_S = 600
+
+/** The node key (x-only hex) a binding by `owner` binds, or undefined when it isn't a good binding. */
+export function nodeOfBinding(ev, owner, { now = Date.now(), verify = verifyEvent } = {}) {
+  if (!ev || ev.kind !== NODE_BINDING_KIND || !owner || String(ev.pubkey).toLowerCase() !== owner) return undefined
+  const tag = name => (ev.tags ?? []).filter(t => Array.isArray(t) && t[0] === name && t.length >= 2).map(t => t[1])
+  const d = tag("d"), nodes = tag("node")
+  if (d.length !== 1 || d[0] !== NODE_BINDING_D || nodes.length !== 1 || !String(nodes[0]).startsWith("npub1")) return undefined
+  const node = xOnly(nodes[0])
+  if (!node || node === owner) return undefined
+  if (typeof ev.created_at !== "number" || ev.created_at > now / 1000 + MAX_FUTURE_S) return undefined
+  // A plain copy: nostr-tools marks an event it verified, and that mark survives a spread of a changed event.
+  const { id, pubkey, created_at, kind, tags, content, sig } = ev
+  if (!verify({ id, pubkey, created_at, kind, tags, content, sig })) return undefined
+  return node
+}
+
+/**
+ * Map<node hex, owner hex> from binding events: the newest good binding of each owner wins (a re-bound FIPS Node
+ * replaces the old node at once). A node claimed by two owners, or that is itself an owner or `account`, counts for
+ * none.
+ */
+export function boundNodes(owners, events, { account, now, verify } = {}) {
+  const newest = new Map()
+  for (const ev of events ?? []) {
+    const owner = String(ev?.pubkey ?? "").toLowerCase()
+    if (!owners.has(owner)) continue
+    const node = nodeOfBinding(ev, owner, { now, verify })
+    if (!node) continue
+    const had = newest.get(owner)
+    if (!had || ev.created_at > had.at) newest.set(owner, { node, at: ev.created_at })
+  }
+  const claims = new Map()
+  for (const { node } of newest.values()) claims.set(node, (claims.get(node) ?? 0) + 1)
+  const out = new Map()
+  for (const [owner, { node }] of newest) {
+    if (claims.get(node) > 1 || owners.has(node) || node === account) continue
+    out.set(node, owner)
+  }
+  return out
+}
+
+/** The keys allowed in: the owners plus their bound FIPS Node keys. Use it where `isOwner` takes the owner set. */
+export function ownersWithBoundNodes(owners, events, opts) {
+  return new Set([...owners, ...boundNodes(owners, events, opts).keys()])
 }
