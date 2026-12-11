@@ -125,6 +125,8 @@ class GroupService internal constructor(
 
     internal val scope = CoroutineScope(SupervisorJob() + main)
 
+    init { com.nostrvault.service.MainStallWatch.start() } // debug builds: the main-thread stall bench (LoadTiming)
+
     private val _entries = MutableStateFlow<List<GroupList10009.Entry>>(emptyList())
     val entries: StateFlow<List<GroupList10009.Entry>> = _entries.asStateFlow()
     internal val _states = MutableStateFlow<Map<GroupRef, GroupState>>(emptyMap())
