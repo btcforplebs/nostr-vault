@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"sync"
 	"testing"
 	"time"
 
@@ -137,5 +138,92 @@ func TestLoadProfileKeepsStrangersOutOfFeed(t *testing.T) {
 	res = loadProfile(context.Background(), friend.pk, 200_000)
 	if res.Stored != 2 || len(res.Events) != 0 {
 		t.Fatalf("follow: stored %d, events %d; want 2 and 0", res.Stored, len(res.Events))
+	}
+}
+
+// A By ask and a no-By ask in the same window go out as separate REQs, so
+// the no-By one (a loadThread ask) can't hold the page past its By (Tron,
+// #3525 should-fix 1).
+func TestPlannerKeepsByAndNoByApart(t *testing.T) {
+	p := newRelayPlanner()
+	p.after = func(_ time.Duration, fn func()) { time.AfterFunc(20*time.Millisecond, fn) }
+	var mu sync.Mutex
+	reqs := 0
+	p.exec = func(ctx context.Context, _ string, _ nostr.Filters) relayAnswer {
+		mu.Lock()
+		reqs++
+		mu.Unlock()
+		select { // hangs until its REQ ends
+		case <-ctx.Done():
+		case <-time.After(3 * time.Second):
+		}
+		return relayAnswer{Err: context.DeadlineExceeded}
+	}
+	plain := p.Ask("wss://x.example", nostr.Filter{Kinds: []int{1}})
+	start := time.Now()
+	p.AskAll(context.Background(), []planAsk{{Relay: "wss://x.example", Filter: nostr.Filter{Kinds: []int{1}}, By: start.Add(150 * time.Millisecond)}})
+	if took := time.Since(start); took > time.Second {
+		t.Fatalf("the By ask took %s: a no-By ask in its REQ held it", took)
+	}
+	<-plain
+	if reqs != 2 {
+		t.Fatalf("%d REQs, want 2 (By and no-By apart)", reqs)
+	}
+}
+
+// A key that isn't done goes on from its own cursor even when the caller's
+// until is older (Tron, #3525 should-fix 2): the span between is asked.
+func TestLoadPostsAsksFromTheCursorNotPastIt(t *testing.T) {
+	withTestFeedDB(t)
+	a := newTestKey(t)
+	var mu sync.Mutex
+	var untils []nostr.Timestamp
+	prev := relayPlan
+	p := newRelayPlanner()
+	p.after = func(_ time.Duration, fn func()) { time.AfterFunc(5*time.Millisecond, fn) }
+	p.exec = func(_ context.Context, _ string, fs nostr.Filters) relayAnswer {
+		mu.Lock()
+		defer mu.Unlock()
+		for _, f := range fs {
+			untils = append(untils, *f.Until)
+		}
+		return relayAnswer{EOSE: true}
+	}
+	relayPlan = p
+	t.Cleanup(func() { relayPlan = prev })
+	env := routeEnv{OwnRead: []string{"wss://own.example"}, Lists: map[string]RelayLists{}}
+	book := newCursorBook()
+	f := nostr.Filter{Kinds: feedKinds, Authors: []string{a.pk}, Limit: loadPageLimit}
+	cur := nostr.Timestamp(150_000)
+	book.set(cursorKey("wss://own.example", filterChunkID(f)), &cur)
+	loadPosts(context.Background(), time.Now(), env, []string{a.pk}, 100_000, book, true, func(*nostr.Event) bool { return true })
+	if len(untils) != 1 || untils[0] != 150_000 {
+		t.Fatalf("asked until %v, want [150000] (the cursor)", untils)
+	}
+}
+
+// Only the authors a Short relay sent notes for are kept out of Unreached
+// (Tron, #3525 low).
+func TestLoadPostsPartlyMeansSentNotes(t *testing.T) {
+	withTestFeedDB(t)
+	withLoadBudget(t, 150*time.Millisecond, 300*time.Millisecond)
+	a, b := newTestKey(t), newTestKey(t)
+	sr := &slowRelays{
+		fakeRelays: &fakeRelays{held: map[string][]*nostr.Event{"wss://quiet.example": notesOf(t, a, 2, 100_000)}},
+		slow:       map[string]bool{"wss://quiet.example": true},
+	}
+	prev := relayPlan
+	p := newRelayPlanner()
+	p.exec = sr.exec
+	p.after = func(_ time.Duration, fn func()) { time.AfterFunc(5*time.Millisecond, fn) }
+	relayPlan = p
+	t.Cleanup(func() { relayPlan = prev })
+	env := routeEnv{Lists: map[string]RelayLists{
+		a.pk: {Pubkey: a.pk, Write: []string{"wss://quiet.example"}},
+		b.pk: {Pubkey: b.pk, Write: []string{"wss://quiet.example"}},
+	}}
+	res := loadPosts(context.Background(), time.Now(), env, []string{a.pk, b.pk}, 200_000, newCursorBook(), true, func(*nostr.Event) bool { return true })
+	if len(res.Unreached) != 1 || res.Unreached[0] != b.pk {
+		t.Fatalf("unreached %v, want [b]: a's notes came, b's didn't", res.Unreached)
 	}
 }

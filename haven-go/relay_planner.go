@@ -216,18 +216,31 @@ func (p *relayPlanner) dispatch(window []*pendingAsk) {
 	if len(window) == 0 {
 		return
 	}
-	asks := make([]planAsk, len(window))
-	for i, pa := range window {
-		asks[i] = pa.ask
-	}
-	for _, req := range mergeAsks(asks) {
-		var mine []*pendingAsk
-		for _, pa := range window {
-			if pa.ask.Relay == req.Relay {
-				mine = append(mine, pa)
-			}
+	// Asks with a By and asks without one never share a REQ: a merged REQ
+	// with a no-By ask would run past every By in it (Tron, #3525: a
+	// loadThread ask in the same window held a page load to the idle wait).
+	var withBy, noBy []*pendingAsk
+	for _, pa := range window {
+		if pa.ask.By.IsZero() {
+			noBy = append(noBy, pa)
+		} else {
+			withBy = append(withBy, pa)
 		}
-		p.spawn(func() { p.send(req, mine) })
+	}
+	for _, group := range [][]*pendingAsk{withBy, noBy} {
+		asks := make([]planAsk, len(group))
+		for i, pa := range group {
+			asks[i] = pa.ask
+		}
+		for _, req := range mergeAsks(asks) {
+			var mine []*pendingAsk
+			for _, pa := range group {
+				if pa.ask.Relay == req.Relay {
+					mine = append(mine, pa)
+				}
+			}
+			p.spawn(func() { p.send(req, mine) })
+		}
 	}
 }
 

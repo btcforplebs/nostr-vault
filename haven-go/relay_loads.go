@@ -196,7 +196,7 @@ type postsPass struct {
 	keep  func(*nostr.Event) bool
 	store bool      // to /feed, else into res.Events
 	by    time.Time // each relay's REQ ends by then
-	// partly: authors some relay sent notes for before it ended Short;
+	// partly: authors a relay sent notes for before it ended Short;
 	// not reported unreached when nothing else can be asked for them.
 	partly map[string]bool
 }
@@ -221,8 +221,13 @@ func askPostsPage(ctx context.Context, byRelay map[string][]string, pass postsPa
 			if done {
 				continue
 			}
+			// A key that isn't done goes on from its own cursor, even when
+			// the caller's until is older (the app sends the bottom of what
+			// it shows): a relay cut Short, or a full page that stopped
+			// above the bottom, would otherwise never be asked for the span
+			// between (Tron, #3525 should-fix 2).
 			next := until
-			if u != nil && *u < next {
+			if u != nil {
 				next = *u
 			}
 			f.Until = &next
@@ -255,10 +260,8 @@ func askPostsPage(ctx context.Context, byRelay map[string][]string, pass postsPa
 			// a relay that sent notes ended Short: keep what came, leave the
 			// cursor for the next scroll, and its authors aren't unreached.
 			failed[m.relay] = append(failed[m.relay], m.authors...)
-			if len(ans.Events) > 0 {
-				for _, a := range m.authors {
-					pass.partly[a] = true
-				}
+			for _, ev := range ans.Events { // only authors it sent notes for (Tron, #3525 low)
+				pass.partly[ev.PubKey] = true
 			}
 			evs = append(evs, mine...)
 			continue
