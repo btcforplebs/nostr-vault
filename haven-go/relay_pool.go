@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -22,7 +21,9 @@ import (
 //
 //   - at most relayPoolCap public sockets open or being dialled at once.
 //     Pinned sockets (the owner's own relays and desktop vaults) count toward
-//     the cap but the pool never closes them;
+//     the cap but the pool never closes them, and a pinned dial never
+//     queues: at the cap it closes an idle stranger if it can, else it goes
+//     over the cap;
 //   - local Vault sockets (loopback, LAN, .local) sit outside the cap;
 //   - a dial to an open URL reuses that socket;
 //   - at the cap, the least recently used socket that is idle (no
@@ -48,7 +49,7 @@ const (
 	relayPoolSweepEvery   = 10 * time.Second
 	relayPoolEvictMinIdle = 15 * time.Second // never close a socket used this recently: a publish may still wait for its OK
 	relayPoolDialReserve  = 20 * time.Second // a dial holds its slot this long at most (EnsureRelay gives up at 15 s)
-	relayPoolQueueWait    = 15 * time.Second // a queued dial waits this long for a slot
+	relayPoolQueueWait    = 5 * time.Second  // a queued dial waits this long for a slot: short, since serial loops (blast retries, fetch_answered) pay it per relay before EnsureRelay's own 15 s
 	relayPoolQueuePoll    = time.Second      // a queued dial re-checks this often (subscriptions end without telling us)
 	relayPoolPinnedEvery  = 30 * time.Second // how often the owner's relay lists are re-read for pinning
 )
@@ -79,12 +80,14 @@ type relayPool struct {
 	lastUsed map[string]time.Time // normalized URL → last dial-gate pass or busy sweep
 	dialing  map[string]time.Time // normalized URL → when its dial took a slot
 	pinned   map[string]bool      // relaySignInPublicKey keys of the owner's own relays
+	pinnedAt map[string]bool      // normalized desktop vault URLs (a .fips one has no list key)
 
 	changed chan struct{} // closed and replaced whenever a slot may have freed
 
 	local     func(url string) bool              // a local Vault socket (isPoolLocal)
 	blocked   func(url string) error             // the status book's answer
 	ownRelays func(ctx context.Context) []string // the owner's relays, as list keys
+	vaultURLs func() []string                    // the owner's desktop vaults
 	ctx       context.Context                    // queued dials give up when it ends
 	connected func(r *nostr.Relay) bool
 	busy      func(r *nostr.Relay) bool
@@ -100,11 +103,13 @@ func newRelayPoolGate(relays poolRelays) *relayPool {
 		lastUsed:  map[string]time.Time{},
 		dialing:   map[string]time.Time{},
 		pinned:    map[string]bool{},
+		pinnedAt:  map[string]bool{},
 		changed:   make(chan struct{}),
 		ctx:       context.Background(),
 		local:     isPoolLocal,
 		blocked:   relayStatuses.blocked,
 		ownRelays: pinnedOwnRelays,
+		vaultURLs: func() []string { return config.DesktopVaultURLs },
 		connected: func(r *nostr.Relay) bool { return r != nil && r.IsConnected() },
 		busy:      func(r *nostr.Relay) bool { return r != nil && r.Subscriptions.Size() > 0 },
 		closeOne:  func(r *nostr.Relay) { _ = r.Close() },
@@ -145,7 +150,7 @@ func isPoolLocal(url string) bool { return isLocalRelayURL(url) }
 // isPinnedLocked: counts toward the cap, never closed by the pool. Caller
 // holds mu.
 func (rp *relayPool) isPinnedLocked(url string) bool {
-	if strings.Contains(url, "?") { // ?token: another of the owner's devices
+	if rp.pinnedAt[url] {
 		return true
 	}
 	k, ok := relaySignInPublicKey(url)
@@ -153,7 +158,8 @@ func (rp *relayPool) isPinnedLocked(url string) bool {
 }
 
 // gate runs before every EnsureRelay, for a reuse as well as a new dial. A
-// dial with no room waits (queues) up to relayPoolQueueWait.
+// dial with no room waits (queues) up to relayPoolQueueWait. A pinned dial
+// never queues (admit).
 func (rp *relayPool) gate(rawURL string) error {
 	deadline := time.NewTimer(relayPoolQueueWait)
 	defer deadline.Stop()
@@ -202,7 +208,10 @@ func (rp *relayPool) admit(rawURL string) (action string, wake <-chan struct{}) 
 		rp.lastUsed[url] = now
 		return poolActionOpen, nil // EnsureRelay serializes dials per URL; this one reuses the slot
 	}
-	if rp.openLocked(now) >= rp.cap && !rp.evictLocked(now) {
+	// The owner's own relays and vaults never wait behind strangers: at the
+	// cap a pinned dial still closes an idle socket if it can, and goes over
+	// the cap if it can't (there are a handful of them at most).
+	if rp.openLocked(now) >= rp.cap && !rp.evictLocked(now) && !rp.isPinnedLocked(url) {
 		return poolActionQueue, rp.changed
 	}
 	rp.lastUsed[url] = now
@@ -324,6 +333,7 @@ func (rp *relayPool) sweep() {
 }
 
 // pinnedOwnRelays: the owner's relay lists and desktop vaults, as list keys.
+// A .fips vault has no list key; refreshPinned pins it by its URL.
 func pinnedOwnRelays(ctx context.Context) []string {
 	keys := ownSignInRelays(ctx)
 	for _, v := range config.DesktopVaultURLs {
@@ -341,8 +351,14 @@ func (rp *relayPool) refreshPinned(ctx context.Context) {
 	for _, k := range keys {
 		set[k] = true
 	}
+	vaults := rp.vaultURLs()
+	at := make(map[string]bool, len(vaults))
+	for _, v := range vaults {
+		at[nostr.NormalizeURL(v)] = true
+	}
 	rp.mu.Lock()
 	rp.pinned = set
+	rp.pinnedAt = at
 	rp.mu.Unlock()
 }
 

@@ -36,13 +36,14 @@ type poolVectorGenerate struct {
 }
 
 type poolVector struct {
-	Name   string          `json:"name"`
-	Now    int64           `json:"now"`
-	Open   json.RawMessage `json:"open"`
-	Dial   string          `json:"dial"`
-	Local  bool            `json:"local"`
-	Sweep  bool            `json:"sweep"`
-	Status map[string]struct {
+	Name       string          `json:"name"`
+	Now        int64           `json:"now"`
+	Open       json.RawMessage `json:"open"`
+	Dial       string          `json:"dial"`
+	DialPinned bool            `json:"dial_pinned"`
+	Local      bool            `json:"local"`
+	Sweep      bool            `json:"sweep"`
+	Status     map[string]struct {
 		State string `json:"state"`
 		Until int64  `json:"until"`
 	} `json:"status"`
@@ -134,6 +135,7 @@ func newFakePool(now *time.Time) (*relayPool, *fakePoolRelays) {
 	rp.now = func() time.Time { return *now }
 	rp.blocked = func(string) error { return nil }
 	rp.ownRelays = func(context.Context) []string { return nil }
+	rp.vaultURLs = func() []string { return nil }
 	rp.connected = func(r *nostr.Relay) bool { return r != nil }
 	rp.busy = func(r *nostr.Relay) bool { return f.busy[r] }
 	rp.closeOne = func(r *nostr.Relay) { f.closed = append(f.closed, r.URL) }
@@ -158,6 +160,13 @@ func TestRelayPoolVectors(t *testing.T) {
 					}
 					rp.pinned[k] = true
 				}
+			}
+			if v.DialPinned {
+				k, ok := relaySignInPublicKey(nostr.NormalizeURL(v.Dial))
+				if !ok {
+					t.Fatalf("pinned dial %s has no list key", v.Dial)
+				}
+				rp.pinned[k] = true
 			}
 			rp.blocked = func(u string) error {
 				st, ok := v.Status[nostr.NormalizeURL(u)]
@@ -263,6 +272,33 @@ func TestRelayPoolNeverEvictsARecentlyUsedSocket(t *testing.T) {
 	}
 }
 
+// Pinning is by the owner's lists and desktop vault URLs only: a query string
+// pins nothing, and a .fips vault (no list key) is pinned by its URL
+// (Tron, #3507 low 5).
+func TestRelayPoolPinsVaultsByURLNotByQuery(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	rp, f := newFakePool(&now)
+	const vault = "wss://abc123.fips/feed?token=x"
+	rp.vaultURLs = func() []string { return []string{vault} }
+	rp.refreshPinned(context.Background())
+	rp.cap = 2
+	for _, u := range []string{"wss://stranger.example/?token=y", nostr.NormalizeURL(vault)} {
+		r := &nostr.Relay{URL: nostr.NormalizeURL(u)}
+		f.m[r.URL] = r
+		rp.lastUsed[r.URL] = now.Add(-time.Hour)
+	}
+	rp.mu.Lock()
+	strangerPinned := rp.isPinnedLocked(nostr.NormalizeURL("wss://stranger.example/?token=y"))
+	vaultPinned := rp.isPinnedLocked(nostr.NormalizeURL(vault))
+	rp.mu.Unlock()
+	if strangerPinned || !vaultPinned {
+		t.Fatalf("pinned: stranger?query=%v vault=%v, want false/true", strangerPinned, vaultPinned)
+	}
+	if got, _ := rp.admit("wss://new.example"); got != poolActionOpen || !slices.Equal(f.closed, []string{nostr.NormalizeURL("wss://stranger.example/?token=y")}) {
+		t.Fatalf("admit = %q closed %v, want the ?query stranger evicted", got, f.closed)
+	}
+}
+
 func TestRelayPoolSweepStartsIdleWhenTheLastSubscriptionEnds(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
 	rp, f := newFakePool(&now)
@@ -309,6 +345,7 @@ func TestEngineRelayPoolRealSockets(t *testing.T) {
 	rp.ctx = ctx
 	rp.cap = 2
 	rp.ownRelays = func(context.Context) []string { return nil }
+	rp.vaultURLs = func() []string { return nil }
 	// The test relays live on 127.0.0.1; treat them as public here.
 	rp.local = func(string) bool { return false }
 
