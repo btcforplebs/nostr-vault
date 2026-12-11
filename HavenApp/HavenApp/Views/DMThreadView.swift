@@ -288,17 +288,7 @@ struct DMThreadView: View {
                                        onVault: attachFromVault,
                                        onPaste: pasteClipboardImage)
 
-                        TextField("Message...", text: $messageInput, axis: .vertical)
-                            .textFieldStyle(.plain)
-                            .lineLimit(1...5)
-                            .font(.appSystem(size: 15))
-                            #if os(macOS)
-                            // Return sends, the way every desktop chat client does.
-                            // Nothing is lost by taking the key: a vertical-axis
-                            // TextField on macOS ignores plain Return anyway — Option
-                            // + Return is what inserts a newline, and still does.
-                            .onSubmit { sendMessage() }
-                            #endif
+                        messageField
                             .padding(.horizontal, 16)
                             .padding(.vertical, 10)
                             .background(Color.platformSecondaryGroupedBackground)
@@ -552,6 +542,22 @@ struct DMThreadView: View {
         }
     }
 
+    /// iOS: the box whose keyboard Paste also takes a copied photo.
+    @ViewBuilder private var messageField: some View {
+        #if os(iOS)
+        ChatPasteTextView(text: $messageInput, placeholder: "Message...", onPasteMedia: pasteClipboardImage)
+        #else
+        TextField("Message...", text: $messageInput, axis: .vertical)
+            .textFieldStyle(.plain)
+            .lineLimit(1...5)
+            .font(.appSystem(size: 15))
+            // Return sends, the way every desktop chat client does. Nothing is
+            // lost by taking the key: a vertical-axis TextField on macOS ignores
+            // plain Return anyway; Option + Return still inserts a newline.
+            .onSubmit { sendMessage() }
+        #endif
+    }
+
     private func sendMessage() {
         let trimmed = messageInput.trimmingCharacters(in: .whitespacesAndNewlines)
         let items = tray.items
@@ -575,18 +581,8 @@ struct DMThreadView: View {
         messageInput = ""
         replyingTo = nil
         tray.clearFailures()
-        #if os(iOS)
-        // Tapping send while the keyboard holds an uncommitted word (an inline
-        // prediction or autocorrect suggestion) makes UIKit commit it after the
-        // clear above, which writes the sent text back into the field. Clear
-        // again once that commit has landed, unless it's new typing.
-        DispatchQueue.main.async {
-            let leftover = messageInput.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !leftover.isEmpty && trimmed.contains(leftover) {
-                messageInput = ""
-            }
-        }
-        #endif
+        // The keyboard's late commit of a predicted word puts the sent text back.
+        ChatComposerClear.afterSend(sent: trimmed, read: { messageInput }, clear: { messageInput = "" })
 
         let sender = DMMediaSender(dmService: dmService, configService: configService,
                                    nostrService: nostrService, to: counterpartyPubkey)

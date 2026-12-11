@@ -306,13 +306,7 @@ struct GroupChatView: View {
                     ChatAttachMenu(room: tray.room(nip04: false), disabled: sending,
                                    onPicked: { items in attachTask = Task { await attach(items) } },
                                    onVault: attachFromVault, onPaste: pasteClipboardImage)
-                    TextField("Message…", text: $draft, axis: .vertical)
-                        .textFieldStyle(.plain)
-                        .lineLimit(1...5)
-                        .font(.appSystem(size: 15))
-                        #if os(macOS)
-                        .onSubmit(send)
-                        #endif
+                    messageField
                         .padding(.horizontal, 16)
                         .padding(.vertical, 10)
                         .background(Color.platformSecondaryGroupedBackground)
@@ -338,6 +332,19 @@ struct GroupChatView: View {
         .padding(.top, 6)
         .padding(.bottom, 14)
         .background(Color.platformWindowBackground)
+    }
+
+    /// iOS: the box whose keyboard Paste also takes a copied photo.
+    @ViewBuilder private var messageField: some View {
+        #if os(iOS)
+        ChatPasteTextView(text: $draft, placeholder: "Message…", onPasteMedia: pasteClipboardImage)
+        #else
+        TextField("Message…", text: $draft, axis: .vertical)
+            .textFieldStyle(.plain)
+            .lineLimit(1...5)
+            .font(.appSystem(size: 15))
+            .onSubmit(send)
+        #endif
     }
 
     private func attach(_ picked: [PhotosPickerItem]) async {
@@ -402,6 +409,7 @@ struct GroupChatView: View {
         } ?? []
         let media = tray.items
         draft = ""
+        ChatComposerClear.afterSend(sent: typed, read: { draft }, clear: { draft = ""; mentions.clear() })
         replyingTo = nil
         sendError = nil
         sending = true
