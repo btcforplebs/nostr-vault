@@ -13,7 +13,7 @@ import { fakeDom, tick, all, fire, button } from "./box-accounts-fake.mjs"
 fakeDom()
 const root = fileURLToPath(new URL("..", import.meta.url))
 const vite = await createServer({ root, configFile: false, logLevel: "silent", appType: "custom", server: { middlewareMode: true, hmr: false, ws: false }, oxc: { jsx: { runtime: "automatic", importSource: "preact" } } })
-const { SyncRows, syncLine } = await vite.ssrLoadModule("/src/box/sections/SyncRows.jsx")
+const { SyncRows, syncLine } = await vite.ssrLoadModule("/src/screens/devices/box/SyncRows.jsx")
 const { syncApi } = await vite.ssrLoadModule("/src/box/api-sync.js")
 test.after(() => vite.close())
 

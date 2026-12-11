@@ -3,11 +3,11 @@
 // Vault settings, Update in Advanced. `box`: useBoxDashboard's answer. Each section still loads on its own.
 import { StatusSection } from "./sections/StatusSection.jsx"
 import { StorageSection } from "./sections/StorageSection.jsx"
-import { MeshSection } from "./sections/MeshSection.jsx"
-import { DevicesSection } from "./sections/DevicesSection.jsx"
+import { MeshSection } from "../screens/devices/box/MeshSection.jsx"
+import { DevicesSection } from "../screens/devices/box/DevicesSection.jsx"
 import { PublicSection } from "./sections/PublicSection.jsx"
 import { UpdateSection } from "./sections/UpdateSection.jsx"
-import { SyncRows } from "./sections/SyncRows.jsx"
+import { SyncRows } from "../screens/devices/box/SyncRows.jsx"
 import { TrustRankingSection } from "./sections/TrustRankingSection.jsx"
 if (import.meta.env) import("./box.css")
 
