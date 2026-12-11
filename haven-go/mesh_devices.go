@@ -143,6 +143,9 @@ func (m *meshDeviceSet) set(raw string) error {
 			onMeshDeviceUnpaired(hex)
 		}
 	}
+	if len(gone) > 0 {
+		meshFdSweep() // cut the fd port's connections from devices that left
+	}
 	return nil
 }
 
