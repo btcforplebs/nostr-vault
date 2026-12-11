@@ -9,12 +9,6 @@ extension FeedService {
         return key
     }
 
-    /// The socket state of one configured relay, or nil when the feed is not
-    /// using it right now (paused, or a feed served by another service).
-    func relayState(for url: String) -> WebSocketClient.ConnectionState? {
-        relayStates[Self.relayStateKey(url)]
-    }
-
     func watchRelayState(_ client: WebSocketClient, key: String) {
         let stateKey = Self.relayStateKey(key)
         relayStateSinks[key] = client.$connectionState
