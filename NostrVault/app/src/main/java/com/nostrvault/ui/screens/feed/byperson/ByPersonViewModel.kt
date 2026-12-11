@@ -171,7 +171,7 @@ class ByPersonViewModel @Inject constructor(
             _notes.value = notes
             _person.value?.let { _personNotes.value = ByPersonRules.notesOf(it, allNotes, withReplies = true) }
             _isLoading.value = false
-            Log.i(TAG, "read ${raw.size} events, ${notes.size} notes, ${_rows.value.size} people with new notes")
+            Log.i(TAG, "read ${raw.size} events, ${notes.size} notes, ${_rows.value.size} people")
             nostrService.fetchMissingProfiles(notes.map { it.pubkey }.distinct())
         }
     }

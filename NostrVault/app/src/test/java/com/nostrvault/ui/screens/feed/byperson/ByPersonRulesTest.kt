@@ -26,11 +26,21 @@ class ByPersonRulesTest {
         assertEquals(300L, ByPersonRules.createdSec(rows[0].latest))
     }
 
-    @Test fun countsOnlyNotesAfterLastSeenAndDropsCaughtUp() {
+    @Test fun countsOnlyNotesAfterLastSeenAndKeepsCaughtUp() {
         val notes = listOf(note(alice, 100), note(alice, 300), note(bob, 200))
         val rows = ByPersonRules.rows(notes, setOf(alice, bob), lastSeen = mapOf(alice to 100L, bob to 200L))
+        // Bob is read: he stays in the list, just with nothing new (user feedback f278dac8).
+        assertEquals(listOf(alice, bob), rows.map { it.pubkey })
+        assertEquals(listOf(1, 0), rows.map { it.newCount })
+    }
+
+    @Test fun openingSomeoneKeepsTheirRowAsRead() {
+        val notes = listOf(note(alice, 100), note(alice, 300))
+        val seen = mapOf(alice to ByPersonRules.seenAfterOpening(alice, notes, previous = null)!!)
+        val rows = ByPersonRules.rows(notes, setOf(alice), seen)
         assertEquals(listOf(alice), rows.map { it.pubkey })
-        assertEquals(1, rows[0].newCount)
+        assertEquals(0, rows[0].newCount)
+        assertEquals(300L, ByPersonRules.createdSec(rows[0].latest))
     }
 
     @Test fun repliesAndRepostsDoNotCount() {
