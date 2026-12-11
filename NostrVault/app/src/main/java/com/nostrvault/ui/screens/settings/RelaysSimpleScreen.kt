@@ -102,8 +102,12 @@ fun RelaysSimpleScreen(
         val current = state
         if (current != null) {
             val (next, added) = RelaysPageModel.addRecommended(current, fix)
-            // The recommended relays are already there: ask them again.
-            if (added.isEmpty()) checkAgain()
+            // Already in the unsaved draft: the health line reads saved lists, so Save is what fixes it (Tron #3515 L2).
+            if (added.isEmpty() && changes > 0) {
+                if (problem == null) confirming = true else fixError = problem
+            }
+            // The recommended relays are already saved: ask them again.
+            else if (added.isEmpty()) checkAgain()
             else {
                 // The fix publishes the whole draft, so it keeps Save's rules (Tron #3508 3).
                 val why = RelaysPageModel.fixProblem(next, RelayDraft.plan(next, ownRelay = "", ownInbox = ""))
