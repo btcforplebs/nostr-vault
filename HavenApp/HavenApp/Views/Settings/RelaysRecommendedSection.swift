@@ -15,7 +15,8 @@ struct RelaysRecommendedSection: View {
     var body: some View {
         if !picks.isEmpty {
             Section {
-                ForEach(picks) { pick in
+                // Ids apart from the list rows above, which can hold the same relay.
+                ForEach(picks.map { ("pick|\($0.id)", $0) }, id: \.0) { _, pick in
                     HStack(spacing: 10) {
                         VStack(alignment: .leading, spacing: 2) {
                             HStack(spacing: 6) {

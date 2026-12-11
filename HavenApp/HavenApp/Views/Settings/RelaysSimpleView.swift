@@ -99,8 +99,10 @@ struct RelaysSimpleView: View {
         // The Vault's own relay and inboxes are always in their lists.
         let own = (list == .messages ? ownInboxes : [ownRelay]).filter { !$0.isEmpty }
         Section {
-            ForEach(own, id: \.self) { url in vaultRow(url) }
-            ForEach(entries) { entry in row(entry, list: list) }
+            // Row ids carry the list: a relay in two lists is two rows, and
+            // the Mac's List mixed up rows that shared an id across sections.
+            ForEach(own.map { ("\(list.id)|vault|\($0)", $0) }, id: \.0) { _, url in vaultRow(url) }
+            ForEach(entries.map { ("\(list.id)|\($0.id)", $0) }, id: \.0) { _, entry in row(entry, list: list) }
             if entries.isEmpty && own.isEmpty {
                 HStack {
                     Text(L.Words.none).font(.appBody).foregroundColor(.secondary)
