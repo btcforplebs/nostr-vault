@@ -124,6 +124,7 @@ extern int CopySyncNotesOnlyC(char* peer, char* base);
 extern char* CopyHeldPeersC(void);
 extern char* CopyRefusedPeersC(void);
 extern int SetMeshDevicesC(char* devices);
+extern char* NodeBindingNodeC(char* eventJSON, char* meshNpub);
 extern int SetRelaySignInKeyC(char* sk);
 extern int CancelImportJobC(char* name);
 extern char* GetNotifyLogC(void);
