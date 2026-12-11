@@ -67,6 +67,12 @@ struct NoteDetailView: View {
 
     @State var focusedNoteId: String = ""
 
+    /// Replies, likes and other responses wait for the push to finish on an
+    /// iPhone: built before it, they held the slide back by 200-570 ms and
+    /// then dropped its frames (RESEARCH NV_THREADED_TAP_ANIMATION). The
+    /// opened note and the thread above it are there from the first frame.
+    @State var revealsBelow = !BelowTheSlide.waits
+
     /// Replies and the conversation above drawn as condensed lines, the same
     /// lines the threaded feed uses. The note you are reading always stays
     /// full size with its action bar, so replying is still one tap: that is
@@ -295,10 +301,13 @@ struct NoteDetailView: View {
                                 $0.frame(in: .named(Self.contentSpace)).minY
                             } action: { openedNoteTop = $0 }
 
-                        // Replies Section
-                        repliesSection(proxy: proxy)
+                        if revealsBelow {
+                            repliesSection(proxy: proxy)
+                                .transition(.opacity)
 
-                        otherResponsesSection
+                            otherResponsesSection
+                                .transition(.opacity)
+                        }
                     }
 
                     // Room under a short thread, so the opened note can scroll
@@ -350,6 +359,11 @@ struct NoteDetailView: View {
             .onChange(of: isLoadingParents) { _, loading in
                 guard !loading else { return }
                 landOnFocusedNote(proxy: proxy)
+            }
+            .task {
+                guard !revealsBelow else { return }
+                try? await Task.sleep(nanoseconds: BelowTheSlide.wait)
+                withAnimation(Motion.fade) { revealsBelow = true }
             }
             .task {
                 // Parents already cached: they are on screen from the first frame.

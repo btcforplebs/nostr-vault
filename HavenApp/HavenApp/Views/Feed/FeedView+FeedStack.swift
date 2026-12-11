@@ -46,25 +46,14 @@ extension FeedView {
                     ArticleReaderView(note: route.note)
                 }
         } else {
-            NavigationStack(path: $navigationPath) {
-                rootContent
+            FeedNavStack(
+                nav: nav,
+                root: rootContent
                     .navigationTitle("")
                     .navigationBarTitleDisplayMode(.inline)
-                    .toolbarBackground(.hidden, for: .navigationBar)
-                    .navigationDestination(for: FeedNote.self) { note in
-                        NoteDetailView(note: note)
-                    }
-                    .navigationDestination(for: ArticleRoute.self) { route in
-                        ArticleReaderView(note: route.note)
-                    }
-                    .navigationDestination(for: NotificationNoteRoute.self) { route in
-                        NoteDetailViewWrapper(noteId: route.id, pushed: true)
-                    }
-            }
-            .environment(\.pushNoteID, PushNoteAction(stack: "feed") { navigationPath.pushNote(id: $0) })
-            // Over the stack, not in the feed: the navigation bar would
-            // take its taps.
-            .overlay(alignment: .top) { foldedNewPostsPill }
+                    .toolbarBackground(.hidden, for: .navigationBar),
+                pill: foldedNewPostsPill
+            )
         }
     }
     #endif

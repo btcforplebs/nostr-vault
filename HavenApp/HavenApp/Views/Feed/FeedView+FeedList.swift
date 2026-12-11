@@ -107,8 +107,8 @@ extension FeedView {
     }
 
     /// Glides a tapped row's top onto the tap landing line, 20 pt under the
-    /// toolbar buttons, the same line note detail lands on. Runs a moment
-    /// after the tap, once the hold above has landed, so the row first stays
+    /// toolbar buttons, the same line note detail lands on. Runs on the
+    /// frame after the open, once the hold above has landed, so the row first stays
     /// where it was tapped and then moves once, up or down, to the line.
     /// Folded bars come back with it: the post lands under the buttons.
     /// Moves only the list, not `scrolledNoteID`, so a layout switch still
@@ -116,7 +116,9 @@ extension FeedView {
     /// another tap has closed or replaced the row in the meantime.
     func glideToLandingLine(_ noteId: String, proxy: ScrollViewProxy, stillOpen: @escaping () -> Bool) {
         ChromeCollapse.shared.reset()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [threadLineTops] in
+        // On the frame after the open lands, so the hold above has put the
+        // row back first; a fixed 0.05 s wait added to a slow build.
+        NextFrame.run { [threadLineTops] in
             let height = threadLineTops.viewportHeight
             guard height > 0, stillOpen() else { return }
             // The hold kept the row still through the close above; left on,

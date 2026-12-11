@@ -33,7 +33,7 @@ extension FeedView {
     /// beside it (Mac).
     var byPersonOnScreen: Bool {
         #if os(iOS)
-        navigationPath.isEmpty
+        nav.isAtRoot
         #else
         showingNoteId == nil
         #endif
