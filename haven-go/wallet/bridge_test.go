@@ -1,6 +1,7 @@
 package wallet
 
 import (
+	"context"
 	"encoding/json"
 	"path/filepath"
 	"testing"
@@ -196,5 +197,51 @@ func TestBridgeRefusals(t *testing.T) {
 	}
 	if r := bcall(t, h, "wallet_pubkey", nil, nil); !r.OK {
 		t.Fatalf("wallet_pubkey %+v", r)
+	}
+}
+
+func TestBridgeOpenStoreSameIDSameEngine(t *testing.T) {
+	var saved []byte
+	s := BytesStore{
+		LoadBytes: func() ([]byte, error) { return saved, nil },
+		SaveBytes: func(b []byte) error { saved = append([]byte(nil), b...); return nil },
+	}
+	var a, b struct {
+		OK     bool           `json:"ok"`
+		Result map[string]int `json:"result"`
+	}
+	if err := json.Unmarshal(BridgeOpenStore("tory-store-test", s), &a); err != nil || !a.OK {
+		t.Fatalf("open: %v %+v", err, a)
+	}
+	if err := json.Unmarshal(BridgeOpenStore("tory-store-test", s), &b); err != nil || !b.OK {
+		t.Fatalf("reopen: %v %+v", err, b)
+	}
+	if a.Result["handle"] != b.Result["handle"] {
+		t.Fatalf("same id gave handles %d and %d", a.Result["handle"], b.Result["handle"])
+	}
+	var key struct {
+		OK bool `json:"ok"`
+	}
+	json.Unmarshal(BridgeCall(context.Background(), a.Result["handle"], "create_wallet_key", nil), &key)
+	if !key.OK || len(saved) == 0 {
+		t.Fatalf("create_wallet_key: ok=%v saved=%d bytes", key.OK, len(saved))
+	}
+	BridgeClose(a.Result["handle"])
+	BridgeClose(b.Result["handle"])
+	// A path wallet never shares an engine with a store id.
+	var bad struct {
+		OK   bool   `json:"ok"`
+		Code string `json:"code"`
+	}
+	json.Unmarshal(BridgeOpenStore("", s), &bad)
+	if bad.OK || bad.Code != "bad_args" {
+		t.Fatalf("empty id: %+v", bad)
+	}
+}
+
+func TestBytesStoreEmptyIsNewState(t *testing.T) {
+	st, err := BytesStore{LoadBytes: func() ([]byte, error) { return nil, nil }}.Load()
+	if err != nil || st == nil || st.WalletKey != "" {
+		t.Fatalf("empty load: %+v %v", st, err)
 	}
 }
