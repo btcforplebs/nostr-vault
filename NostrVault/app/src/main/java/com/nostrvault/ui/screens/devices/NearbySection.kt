@@ -1,4 +1,4 @@
-package com.nostrvault.ui.screens.settings.fipsmesh
+package com.nostrvault.ui.screens.devices
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts

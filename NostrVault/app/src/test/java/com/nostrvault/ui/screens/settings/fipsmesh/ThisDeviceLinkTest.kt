@@ -15,6 +15,8 @@ class ThisDeviceLinkTest {
         val candidates = listOf(
             "src/main/java/com/nostrvault/ui/screens/settings/fipsmesh/$name",
             "app/src/main/java/com/nostrvault/ui/screens/settings/fipsmesh/$name",
+            "src/main/java/com/nostrvault/ui/screens/devices/$name",
+            "app/src/main/java/com/nostrvault/ui/screens/devices/$name",
         )
         return candidates.map(::File).first { it.exists() }.readText()
     }

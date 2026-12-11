@@ -1,4 +1,4 @@
-package com.nostrvault.ui.screens.settings
+package com.nostrvault.ui.screens.devices
 
 import com.nostrvault.fips.DeviceRole
 import com.nostrvault.fips.HomeVaultSender

@@ -25,14 +25,14 @@ import com.nostrvault.ui.screens.settings.RelayStatusScreen
 import androidx.compose.runtime.remember
 import com.nostrvault.ui.screens.settings.NotificationSettingsScreen
 import com.nostrvault.ui.screens.settings.PowSettingsScreen
-import com.nostrvault.ui.screens.settings.desktopvaults.DesktopVaultDetailScreen
+import com.nostrvault.ui.screens.devices.DesktopVaultDetailScreen
 import com.nostrvault.ui.screens.settings.desktopvaults.DesktopVaultsScreen
 import com.nostrvault.ui.screens.settings.RelaysAdvancedScreen
-import com.nostrvault.ui.screens.settings.fipsmesh.FipsMeshAdvancedScreen
-import com.nostrvault.ui.screens.settings.fipsmesh.FipsMeshDeviceScreen
+import com.nostrvault.ui.screens.devices.FipsMeshAdvancedScreen
+import com.nostrvault.ui.screens.devices.FipsMeshDeviceScreen
 import com.nostrvault.ui.screens.settings.fipsmesh.FipsMeshScreen
 import com.nostrvault.ui.screens.settings.SettingsScreen
-import com.nostrvault.ui.screens.settings.YourDevicesScreen
+import com.nostrvault.ui.screens.devices.YourDevicesScreen
 
 /** Settings and its pages, lifted from [NostrVaultNavHost]. */
 internal fun NavGraphBuilder.settingsRoutes(

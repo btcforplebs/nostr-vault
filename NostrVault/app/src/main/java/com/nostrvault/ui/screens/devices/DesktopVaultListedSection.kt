@@ -1,5 +1,8 @@
-package com.nostrvault.ui.screens.settings.desktopvaults
+package com.nostrvault.ui.screens.devices
 
+import com.nostrvault.ui.screens.settings.desktopvaults.DesktopVaultNote
+import com.nostrvault.ui.screens.settings.desktopvaults.DesktopVaultText
+import com.nostrvault.ui.screens.settings.desktopvaults.DesktopVaultsViewModel
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row

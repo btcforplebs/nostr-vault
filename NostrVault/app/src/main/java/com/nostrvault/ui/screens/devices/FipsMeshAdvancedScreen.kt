@@ -1,4 +1,4 @@
-package com.nostrvault.ui.screens.settings.fipsmesh
+package com.nostrvault.ui.screens.devices
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
