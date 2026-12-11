@@ -135,17 +135,24 @@ class WalletCashuSetupViewModel @Inject constructor(
                 val existed = cashuWallets.exists(hex)
                 val wallet = cashuWallets.wallet(hex, create = true)
                 val failed = mutableListOf<String>()
+                // The engine saves a mint before loading its keysets, so a mint
+                // whose keysets fail stays in the wallet (Tron M1 on #3532):
+                // take out any such mint this set-up brought in, never one that
+                // was there before. remove_mint refuses a mint holding money.
+                val before = wallet.mints().toSet()
                 for (url in urls) {
                     val name = _choices.value.firstOrNull { it.url == url }?.name ?: url
                     try {
                         val summary = wallet.addMint(url)
                         if (!summary.sat) {
-                            runCatching { wallet.removeMint(summary.url) }
+                            if (summary.url !in before) runCatching { wallet.removeMint(summary.url) }
                             failed += name
                         }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (_: Exception) {
+                        val added = MintRecommendations.normalize(url) ?: url
+                        if (added !in before) runCatching { wallet.removeMint(added) }
                         failed += name
                     }
                 }
