@@ -12,6 +12,7 @@ import { useEffect, useRef, useState } from "preact/hooks"
 import { fipsRef } from "../net/fips-ref.js"
 import { fipsMedia, meshAllowed, noVault, onMeshGate } from "../net/fips-media.js"
 import { Spinner } from "./Loading.jsx"
+import { onRetry, retry } from "../net/media-engine.js"
 
 // Vite only (the node tests have no CSS loader): the spinner and "not reachable" box, wherever a photo is drawn.
 if (import.meta.env) import("../styles/media.css")
@@ -34,6 +35,11 @@ export function MediaImage({ item, author, media = fipsMedia(), allowed = meshAl
   const tried = useRef(false) // this web photo's one mesh try found no vault to ask
   const [ver, setVer] = useState(0)
   useEffect(() => gate(() => setVer(v => v + 1)), [gate])
+  // "Try again" (media engine): a web photo that didn't load, with no mesh try left, shows a box with the button
+  // instead of the broken-image icon; the browser coming back online tries it again by itself.
+  const [tries, setTries] = useState(0)
+  const again = () => { retry(item.url); setTries(n => n + 1); setSrc(item.url); setState("web") }
+  useEffect(() => (state === "retry" ? onRetry(u => { if (u == null || u === item.url) again() }) : undefined), [state, item.url])
 
   useEffect(() => {
     const s = first()
@@ -98,11 +104,13 @@ export function MediaImage({ item, author, media = fipsMedia(), allowed = meshAl
   const onError = e => {
     if (state === "web" && item.x && !tried.current && allowed(author)) return setState("lookup")
     if (state === "web" && item.x && !tried.current) gated.current = true // a later follow or the switch can still start a mesh try
-    broken?.(e)
+    if (broken) return broken(e)
+    if (state === "web" && /^https?:/i.test(src ?? "")) setState("retry")
   }
 
+  if (state === "retry") return <RetryBox item={item} onRetry={again} />
   if (state !== "web" && state !== "mesh") return <MeshBox state={state} item={item} why={why} box={box} />
-  return <img src={src} alt="" referrerpolicy="no-referrer" onError={onError} {...img} />
+  return <img key={tries} src={src} alt="" referrerpolicy="no-referrer" onError={onError} {...img} />
 }
 
 /** Where a photo goes when its mesh read fails. An https photo goes back to its own image, shown broken: it is not
@@ -117,6 +125,16 @@ export const afterLookup = (src, item) => (src ? "wait" : fipsRef(item.url) ? "f
 export const LOADING_TEXT = "Loading image over the mesh…"
 export const MISSING_TEXT = "Photo not found"
 export const UNREACHED_TEXT = "Couldn't reach the owner's vault"
+
+export const RETRY_TEXT = "Photo didn't load"
+
+/** A web photo that didn't load: its place, the words and Try again (the tap stays here, not on the note). */
+export function RetryBox({ item, onRetry }) {
+  return <span class="media-mesh failed" style={ratio(item)} role="status">
+    <span class="media-mesh-text">{RETRY_TEXT}</span>
+    <button type="button" class="media-retry" onClick={e => { e.stopPropagation(); e.preventDefault(); onRetry() }}>Try again</button>
+  </span>
+}
 
 /** What stands in the photo's place while it isn't one: loading over the mesh, not read, or the read gave up. */
 export function MeshBox({ state, item, why = "", box }) {

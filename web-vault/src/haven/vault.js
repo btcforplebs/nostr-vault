@@ -13,6 +13,7 @@ import { loadOwners } from "../../../web-relay/src/fips/owners.js"
 import { ownersForAccount, pairedDevices } from "../net/pair-devices.js"
 import { ownMeshHex } from "../net/pair-hello.js"
 import { meshDevicesConfig } from "../net/file-notes-live.js"
+import { clearMediaCache } from "../net/media-engine.js"
 import { VAULT_NS, RELAY_NS, pageStorage } from "../../../web-relay/src/page-storage.js"
 import { clearSession } from "../session.js"
 import { forgetSynced } from "../net/feed-synced.js"
@@ -146,7 +147,7 @@ export function forgetAccountKeys(pubkey, { storage = localStorage, session = gl
 }
 
 /** Sign-out: stop Haven, delete its stores, and drop the session, the device and FIPS keys, the log, the account's own
- *  keys and the notifications it has showing. -> { failed } */
+ *  keys, the notifications it has showing and the kept media. -> { failed } */
 export async function forgetThisBrowser({ vault, pubkey, storage = localStorage, idb = indexedDB, waitMs = 5000, session = globalThis.sessionStorage, sw = globalThis.navigator?.serviceWorker }) {
   await vault?.haven.stop().catch(() => {})
   // Removing the session is also what tells this page's other tabs to stop (see onSignedOutElsewhere).
@@ -154,6 +155,7 @@ export async function forgetThisBrowser({ vault, pubkey, storage = localStorage,
   for (const k of LOCAL_KEYS) storage.removeItem(k)
   forgetAccountKeys(pubkey, { storage, session })
   await closeShownNotices(sw)
+  await clearMediaCache() // the photos this browser kept on disk (net/media-engine.js, Logen Q4)
   const failed = []
   await Promise.all((await storeNames(pubkey, idb)).map(name => new Promise(resolve => {
     // "blocked" means a connection is still open (another tab still stopping); the delete finishes when it closes.

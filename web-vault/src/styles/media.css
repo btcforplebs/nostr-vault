@@ -63,6 +63,10 @@
 .media-mesh-text:is(.media-tile *, .condensed-thumb *, .vault-thumb *, .vault-thumbs *) { position: absolute;
   width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } /* spinner alone; text for readers */
 .parent-preview .media-mesh { min-height: 80px; max-height: 150px; margin-top: 4px; }
+/* A web photo that didn't load: its words and Try again (MediaImage RetryBox); in a small square the button only. */
+.media-mesh .media-retry { padding: 4px 12px; border-radius: 999px; border: 1px solid var(--line, currentColor); background: none;
+  color: var(--accent, inherit); font: var(--t-foot); cursor: pointer; }
+.media-retry:is(.media-tile *, .condensed-thumb *, .vault-thumb *, .vault-thumbs *) { padding: 2px 8px; font-size: 11px; }
 
 /* The viewer's notes that use the item on screen (MediaNotesSheet.jsx): a sheet from the bottom, and its button. */
 .lightbox-notes-btn { position: absolute; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 16px); transform: translateX(-50%);
