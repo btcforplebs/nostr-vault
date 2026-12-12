@@ -6,14 +6,14 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Photos and media servers — Nostr Vault Docs</title>
-    <meta name="description" content="How Nostr Vault stores photos on Blossom media servers: add or remove servers, set Upload Quality, keep your own copies with Auto-Mirror and Import media, and upload from the share sheet.">
+    <meta name="description" content="How Nostr Vault stores photos on Blossom media servers: add or remove servers, set Upload Quality, keep your own copies with Auto-Mirror and Import media, upload from the share sheet, and use Low Data on the web app.">
     <link rel="canonical" href="https://nostrvault.app/docs/media/">
     <meta name="theme-color" content="#000000">
     <meta property="og:type" content="article">
     <meta property="og:site_name" content="Nostr Vault">
     <meta property="og:url" content="https://nostrvault.app/docs/media/">
     <meta property="og:title" content="Photos and media servers — Nostr Vault Docs">
-    <meta property="og:description" content="How Nostr Vault stores photos on Blossom media servers: add or remove servers, set Upload Quality, keep your own copies with Auto-Mirror and Import media, and upload from the share sheet.">
+    <meta property="og:description" content="How Nostr Vault stores photos on Blossom media servers: add or remove servers, set Upload Quality, keep your own copies with Auto-Mirror and Import media, upload from the share sheet, and use Low Data on the web app.">
     <meta property="og:image" content="https://nostrvault.app/assets/og-image.jpg">
     <meta name="twitter:card" content="summary_large_image">
     <link rel="icon" type="image/png" href="/assets/haven_icon.png">
@@ -284,8 +284,10 @@
                 <p><strong>iPhone, iPad and Mac:</strong> copies are kept 7 days, and profile pictures are fetched ahead once a
                     day on Wi-Fi. <span class="ui">Autoplay Videos</span> is in <span class="path">Settings &rarr; Feed</span>, and
                     <span class="ui">Clear cache</span> is on the Vault dashboard. There's no Media &amp; Cache page.</p>
-                <p><strong>Web app:</strong> its Media &amp; Cache page has Autoplay Videos and
-                    <a class="inline" href="#upload-quality">Upload Quality</a>. Your browser does the caching.</p>
+                <p><strong>Web app:</strong> its Media &amp; Cache page has <a class="inline" href="#low-data">Low Data</a> and
+                    <a class="inline" href="#upload-quality">Upload Quality</a>. It keeps up to 150 MB of photos in your browser so
+                    they don't download again, and deletes them when you sign out. Videos never play by themselves: one up to 10 MB
+                    loads ahead and plays when you tap it, and a bigger one shows a still until you tap it.</p>
                 <p><strong>Android:</strong> <span class="path">Settings &rarr; Media &amp; Cache</span>, in the Feed &amp; Display
                     group:</p>
                 <ul>
@@ -298,6 +300,24 @@
                     <li><strong>Use Local Blossom Cache</strong>: loads media through a Blossom cache app on the same phone, when one
                         is running. Uploads never go through it.</li>
                 </ul>
+                </section>
+
+                <section id="low-data">
+                <p class="eyebrow">Web app</p>
+                <h2 id="low-data">Low Data</h2>
+                <p>Low Data uses less of your data plan. Find it in <span class="path">Settings &rarr; Media &amp; Cache</span> on the
+                    web app. Pick one:</p>
+                <ul>
+                    <li><strong>Auto</strong> (the default): on when your browser says the connection is slow, metered or cellular.
+                        Safari doesn't say, so on an iPhone or iPad pick <span class="ui">On</span>.</li>
+                    <li><strong>On</strong>: profile pictures and photos use small copies when the server has them, a photo over 5 MB
+                        waits for a tap and shows its size, videos show a still until you tap them, and profile banners and link
+                        pictures aren't loaded. New posts are checked for less often.</li>
+                    <li><strong>Off</strong>: photos load in full and videos up to 10 MB load ahead, whatever the connection.</li>
+                </ul>
+                <p>A photo that doesn't load shows <span class="ui">Photo didn't load</span> with <span class="ui">Try again</span>.
+                    It tries again by itself when you're back online.</p>
+                <p>This switch is in the web app only.</p>
                 </section>
 
                 <section id="htree">
