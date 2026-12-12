@@ -38,6 +38,7 @@ extension MediaCacheService {
     func handleMemoryPressure() {
         imageCache.removeAllObjects()
         thumbnailMemoryCache.removeAllObjects()
+        MediaPixelStore.shared.handleMemoryPressure()
         VideoPlayerCache.shared.evictAll()
         #if DEBUG
         print("MediaCacheService: Purged in-memory caches due to memory pressure")

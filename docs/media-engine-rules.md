@@ -24,6 +24,13 @@ constrained network), Android's metered/Data Saver state, the browser's Save-Dat
 
 Never a resize service (wsrv.nl or any other) for photos, in any mode. Avatars keep what they do today.
 
+A tap always reads the whole original, with no 5 MB cap. Any download stops at 50 MB.
+
+Any note can name any link in its imeta. So a link's `thumb`, `image`, `x` and `size` count only while
+one author's notes name that link (in imeta or as a bare link in the text) and agree on them. When a second
+author names it, or two notes disagree, all four are dropped for that link for good, and the original loads
+by its link. A copy is kept under its `x` only when the bytes hash to it.
+
 ## Vectors
 
 `photo(purpose, bytes, hasSmall, lowData) -> source`
@@ -41,6 +48,7 @@ Never a resize service (wsrv.nl or any other) for photos, in any mode. Avatars k
 | grid | 6 MB | no | yes | tap |
 | chat | ? | no | yes | original (cap 5 MB) |
 | full | 9 MB | yes | yes | original |
+| feed, tapped | 9 MB | no | yes | original (no cap) |
 
 `video(bytes, lowData) -> plan`
 
