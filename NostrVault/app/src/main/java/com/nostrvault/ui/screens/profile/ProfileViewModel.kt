@@ -920,7 +920,7 @@ class ProfileViewModel @Inject constructor(
         feedService.blockUser(pubkey)
     }
 
-    /** A zap can be sent: a wallet (NWC or Cashu), zap buttons on and a signer. */
+    /** A zap can be sent: an NWC wallet, zap buttons on and a signer. */
     val canZapFromWallet: Boolean get() = walletStatus.current().canZap
 
     /** Resolved lightning address (LUD-16 or LUD-06), or null. Mirrors iOS. */

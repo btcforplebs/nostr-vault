@@ -49,11 +49,18 @@ test("Connect tests the link first: a wallet that answers (even with an error) p
   await testWalletUri(uri, async conn => { asked = conn; return 1000 })
   assert.equal(asked.secret, secret)
   await testWalletUri(uri, async () => { throw new WalletError("NOT_IMPLEMENTED", "no balance here") })
-  await assert.rejects(testWalletUri(uri, async () => { throw new WalletTimeout("Your wallet didn't answer in time.") }),
-    e => /^Couldn't reach that wallet: Your wallet didn't answer in time\./.test(e.message) && !e.message.includes(secret))
+  // No answer in 45 s: still not kept (Logen e1101edd), and the way out is said (fit doc M1).
+  let waited = null
+  await assert.rejects(testWalletUri(uri, async (c, o) => { waited = o?.timeoutMs; throw new WalletTimeout("Your wallet didn't answer in time.") }),
+    e => e.message === "Your wallet didn't answer, so the link wasn't saved. Open your wallet and try again." && !e.message.includes(secret))
+  assert.equal(waited, 45_000)
+  const mb = `nostr+walletconnect://${getPublicKey(generateSecretKey())}?relay=wss://relay.minibits.cash&secret=${secret}`
+  await assert.rejects(testWalletUri(mb, async () => { throw new WalletTimeout("late") }),
+    e => e.message === "Minibits didn't answer, so the link wasn't saved. Open Minibits and try again.")
+  await assert.rejects(testWalletUri(uri, async () => { throw new Error("Your wallet's relay didn't answer.") }), /Couldn't reach that wallet: /)
   await assert.rejects(testWalletUri("nostr+walletconnect://nope", async () => assert.fail("not asked")), /missing the wallet's key/)
-  const s = src("screens/WalletScreen.jsx")
-  assert.match(s, /try \{ await testWalletUri\(uri\); await connectWallet\(uri\); setUri\(""\) \}/)
+  const s = src("screens/WalletConnect.jsx")
+  assert.match(s, /try \{ await testWalletUri\(link\); await connectWallet\(link\); setUri\(""\) \}/)
 })
 
 test("the Zaps card comes last: the switch, 21 / 100 / 500 / 1K and a custom amount, and who pays; greyed with no wallet", () => {
@@ -66,6 +73,26 @@ test("the Zaps card comes last: the switch, 21 / 100 / 500 / 1K and a custom amo
   assert.match(s, /none \? "No wallet yet" : `Your wallet \(\$\{host\}\)`/)
   assert.match(s, /if \(wallet\.status === "ready"\) autoOnZapButtons\(\)/, "the first wallet turns zap buttons on")
   assert.doesNotMatch(s, /from "[^"]*cashu/i, "no Cashu on the web")
+})
+
+// Logen 2026-12-11 (Tod 9d21b53c, aaf5e5c6): NWC only, Minibits first and recommended, other wallets below.
+test("adding a wallet: Minibits first, Recommended, Get Minibits from three stores, Connect Minibits; Other wallet below", async () => {
+  const { MINIBITS_STORES } = await vite.ssrLoadModule("/src/screens/WalletConnect.jsx")
+  assert.deepEqual(MINIBITS_STORES.map(s => [s.label, s.href]), [
+    ["App Store", "https://apps.apple.com/us/app/minibits/id6744454479"],
+    ["Google Play", "https://play.google.com/store/apps/details?id=com.minibits_wallet"],
+    ["Zapstore", "https://zapstore.dev/apps/com.minibits_wallet"],
+  ])
+  const s = src("screens/WalletConnect.jsx")
+  assert.ok(s.indexOf("<Minibits ") > 0 && s.indexOf("<Minibits ") < s.indexOf("Other wallet</h4>"), "Minibits comes before other wallets")
+  assert.match(s, /<span class="wallet-badge">Recommended<\/span>/)
+  assert.match(s, />Get Minibits</)
+  assert.match(s, /onClick=\{onConnect\}>Connect Minibits<\/button>/)
+  assert.match(s, /target="_blank" rel="noopener noreferrer"/, "store links open in a new tab without an opener")
+  assert.match(src("screens/WalletScreen.jsx"), /: <Connect \/>\}/)
+  // The one mint word allowed: why Minibits' Spendable can be below its own total (fit doc M6).
+  const page = s + src("screens/WalletScreen.jsx").replace("Minibits shares what one mint can pay.", "")
+  assert.doesNotMatch(page, /[Bb]uilt-in|[Cc]ashu|mint/, "no built-in wallet anywhere on the page")
 })
 
 test("Settings keeps one row, Wallet & Zaps, opening the same page as the Profile bolt", () => {

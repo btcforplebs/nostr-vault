@@ -6,7 +6,8 @@ import { useAutoLook } from "../components/auto-look.js"
 import { Avatar } from "../components/Avatar.jsx"
 import { AuthorName } from "../components/NoteCard.jsx"
 import { actionContext } from "../net/actions.js"
-import { onPaid } from "../net/wallet.js"
+import { WalletTimeout, onPaid } from "../net/wallet.js"
+import { readTimeoutText } from "./wallet-read-text.js"
 import { DEFAULT_RELAYS, pool, uniq } from "../net/pool.js"
 import { lightningAddressOf, resolvePay } from "../net/zaps.js"
 import { lookupZaps } from "../net/wallet-zaps.js"
@@ -73,7 +74,8 @@ export function WalletHistory({ wallet, list = listTransactions, me = actionCont
       setUnsupported(false)
     } catch (e) {
       if (isUnsupported(e)) setUnsupported(true)
-      else setErr(`Couldn't load history: ${e?.message ?? e}`)
+      // No answer: Minibits asleep, most likely (fit doc M2); the rows already shown stay.
+      else setErr(e instanceof WalletTimeout ? readTimeoutText(wallet.conn, e) : `Couldn't load history: ${e?.message ?? e}`)
     } finally {
       running.current = false; setBusy(false)
       if (pending.current) { pending.current = false; load(true) }

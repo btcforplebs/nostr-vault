@@ -18,7 +18,7 @@ extension NWCService {
     /// Same wire shape as `payInvoice`: sign a kind-23194 with the connection
     /// secret, subscribe for the kind-23195 that tags it, give up after
     /// `timeout` seconds.
-    static func call(method: String, params: [String: Any]?, timeout: TimeInterval = 15) async throws -> [String: Any] {
+    static func call(method: String, params: [String: Any]?, timeout: TimeInterval = MinibitsRules.readWait) async throws -> [String: Any] {
         let nwcURI = ConfigService.shared.config.nwcURI
         guard !nwcURI.isEmpty else { throw NWCError.invalidURI }
         let connData = try parseURI(nwcURI)
@@ -161,7 +161,7 @@ extension NWCService {
                 if !isCompleted {
                     RelayProcessManager.shared.addLog("NWC: \(method) timed out after \(Int(timeout))s", level: "ERROR")
                 }
-                finish(.failure(NWCError.notConnected))
+                finish(.failure(NWCError.timedOut))
             }
         }
     }

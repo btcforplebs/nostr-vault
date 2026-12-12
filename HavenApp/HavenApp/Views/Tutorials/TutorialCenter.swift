@@ -113,12 +113,10 @@ final class TutorialCenter: ObservableObject {
 
     /// The tutorial the last card of `id` hands over to. Wallet Connect is
     /// passed over once a wallet is linked: its cards point at the empty
-    /// wallet, which isn't there then. Built-in Wallet likewise once a
-    /// built-in wallet exists: its Set up card is gone.
+    /// wallet, which isn't there then.
     func next(after id: TutorialID) -> TutorialID? {
         guard let next = id.next else { return nil }
-        if (next == .walletConnect && WalletState.shared.hasNWC)
-            || (next == .builtInWallet && WalletState.shared.hasCashu) {
+        if next == .walletConnect && WalletState.shared.hasNWC {
             return self.next(after: next)
         }
         return next

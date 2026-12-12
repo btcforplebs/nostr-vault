@@ -29,8 +29,9 @@ import com.nostrvault.ui.theme.*
 
 /**
  * Your own wallet over Nostr Wallet Connect (wallet plan §2b block 2). With
- * no link: one field with Paste, Scan QR and Connect, which tests the link
- * before keeping it. With a link: where it talks, the balance, and one tap to
+ * no link: Minibits first (Recommended, Get Minibits, Connect Minibits), one
+ * field with Paste, Scan QR and Connect, which tests the link before keeping
+ * it, then "Other wallet" for any other NWC wallet. With a link: where it talks, the balance, and one tap to
  * send, receive and the history ([WalletNwcScreen]). Apple twin:
  * `WalletNWCCard.swift`.
  */
@@ -38,8 +39,24 @@ import com.nostrvault.ui.theme.*
 internal fun WalletNwcCard(viewModel: WalletViewModel, onOpenNwc: () -> Unit) {
     val state by viewModel.walletState.collectAsState()
     WalletCard(Modifier.tutorialAnchor(TutorialContent.WALLET_EMPTY)) {
-        WalletSectionLabel("Your own wallet (NWC)", SettingsHelp.WALLET_NWC)
-        if (state.hasNWC) LinkedWallet(viewModel, onOpenNwc) else ConnectWallet(viewModel)
+        if (state.hasNWC) {
+            WalletSectionLabel("Your own wallet (NWC)", SettingsHelp.WALLET_NWC)
+            LinkedWallet(viewModel, onOpenNwc)
+        } else {
+            // NWC is the only way to add a wallet: Minibits first, then any other.
+            WalletSectionLabel("Add a wallet", SettingsHelp.WALLET_NWC)
+            WalletMinibitsSection()
+            Spacer(Modifier.height(16.dp))
+            Text("Connect Minibits", color = PrimaryText, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(4.dp))
+            MinibitsConnectSteps()
+            Spacer(Modifier.height(12.dp))
+            ConnectWallet(viewModel)
+            Spacer(Modifier.height(16.dp))
+            HorizontalDivider(color = SecondaryText.copy(alpha = 0.15f))
+            Spacer(Modifier.height(16.dp))
+            OtherWalletSection()
+        }
     }
 }
 
@@ -51,6 +68,7 @@ private fun LinkedWallet(viewModel: WalletViewModel, onOpenNwc: () -> Unit) {
     val host = remember(config.nwcURI) { viewModel.nwcRelayHost() }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
+            Text("Spendable", color = SecondaryText, fontSize = 12.sp)
             Text(
                 text = balance?.let { "%,d sats".format(it) } ?: "—",
                 color = PrimaryText,
@@ -62,6 +80,7 @@ private fun LinkedWallet(viewModel: WalletViewModel, onOpenNwc: () -> Unit) {
         }
         TextButton(onClick = viewModel::refreshBalance) { Text("Refresh", color = colors.primaryText) }
     }
+    WalletBalanceNote(viewModel)
     Spacer(Modifier.height(12.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Button(
@@ -97,12 +116,33 @@ private fun ConnectWallet(viewModel: WalletViewModel) {
         TutorialCenter.startIfEligible(TutorialID.WALLET_CONNECT, viewModel.activeHexPubkey)
     }
 
-    Text(
-        "Link a wallet you already use to send and receive zaps. In your wallet app, look for Nostr Wallet Connect (NWC) and copy the connection link.",
-        color = SecondaryText,
-        fontSize = 13.sp,
-    )
+    val isMinibitsLink by viewModel.connectingMinibits.collectAsState()
+    Button(
+        onClick = {
+            // One tap: paste what Minibits' copy icon put on the clipboard and test it.
+            val clip = clipboard.getText()?.text?.trim()
+            viewModel.pasteAndConnect(clip) { link = "" }
+        },
+        enabled = !connecting,
+        colors = ButtonDefaults.buttonColors(containerColor = colors.primary, contentColor = OnAccent),
+        modifier = Modifier.fillMaxWidth().tutorialAnchor(TutorialContent.WALLET_CONNECT_BUTTON),
+    ) { Text("Paste link from Minibits") }
+    if (connecting) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
+            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = colors.primary)
+            Spacer(Modifier.width(8.dp))
+            Text(
+                if (isMinibitsLink) "Waking up Minibits… This can take up to 45 seconds."
+                else "Asking your wallet… This can take up to 45 seconds.",
+                color = SecondaryText,
+                fontSize = 13.sp,
+            )
+        }
+    }
+    error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp)) }
     Spacer(Modifier.height(12.dp))
+    Text("Or paste or scan a link", color = SecondaryText, fontSize = 12.sp)
+    Spacer(Modifier.height(4.dp))
     OutlinedTextField(
         value = link,
         onValueChange = { link = it; viewModel.clearConnectError() },
@@ -123,7 +163,6 @@ private fun ConnectWallet(viewModel: WalletViewModel) {
         OutlinedButton(
             onClick = { clipboard.getText()?.text?.trim()?.let { link = it; viewModel.clearConnectError() } },
             enabled = !connecting,
-            modifier = Modifier.tutorialAnchor(TutorialContent.WALLET_CONNECT_BUTTON),
         ) { Text("Paste") }
         OutlinedButton(
             onClick = {
@@ -145,8 +184,7 @@ private fun ConnectWallet(viewModel: WalletViewModel) {
             colors = ButtonDefaults.buttonColors(containerColor = colors.primary, contentColor = OnAccent),
         ) { Text(if (connecting) "Connecting…" else "Connect") }
     }
-    error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp)) }
-    WalletCaption("Nostr Vault never holds this money. It asks your wallet to pay, and your wallet does.")
+    WalletCaption("With your own wallet, Nostr Vault never holds the money. It asks your wallet to pay, and your wallet does.")
 
     // A wallet saved on this Nostr account (from another device or Wisp).
     if (backup is NwcBackup.Status.Saved) {

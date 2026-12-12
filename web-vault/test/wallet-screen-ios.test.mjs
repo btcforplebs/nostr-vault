@@ -5,12 +5,15 @@ import { readFileSync } from "node:fs"
 
 const src = f => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8")
 
-test("the balance is the hero: LIGHTNING BALANCE, large sats, a spinner while it reads and -- when it can't", () => {
+test("the balance is the hero: SPENDABLE, large sats, a spinner while it reads and -- when it can't", () => {
   const s = src("screens/WalletScreen.jsx")
-  assert.match(s, />LIGHTNING BALANCE</)
+  // Minibits shares what one mint can pay, not its total (fit doc M6): the number is called what it is.
+  assert.match(s, />SPENDABLE</)
+  assert.doesNotMatch(s, /LIGHTNING BALANCE/)
+  assert.match(s, /\{minibits && !err && <p class="muted small">Minibits shares what one mint can pay\.<\/p>\}/)
   assert.match(s, /busy && <Spinner label="Reading the balance" \/>/)
   assert.doesNotMatch(s, /Refresh balance/, "no Refresh button: the balance is read again on its own")
-  assert.match(s, /useAutoLook\(async \(\) => \{ if \(!busy\) setBalance\(await balanceOf\(wallet\.conn\)\) \}/)
+  assert.match(s, /useAutoLook\(async \(\) => \{ if \(!busy\) got\(await balanceOf\(wallet\.conn\)\) \}/)
   assert.match(s, /class="wallet-sats-big">\{Math\.floor\(balance \/ 1000\)\.toLocaleString\(\)\}/)
   assert.match(s, /!busy && <p class="wallet-balance"><span class="wallet-sats-big muted">--<\/span>/)
   assert.match(src("styles/wallet.css"), /\.wallet-sats-big \{ font: 700 28px/)
@@ -23,12 +26,13 @@ test("the cards come Balance, Receive (headed by the lightning address), Send, H
   assert.deepEqual([...order].sort((a, b) => a - b), order)
 })
 
-test("with no wallet linked the screen says so first, and the link form opens from Connect a wallet", () => {
-  const s = src("screens/WalletScreen.jsx")
+test("with no wallet linked the screen says so first, and the link form opens from Minibits or another wallet", () => {
+  const s = src("screens/WalletConnect.jsx")
   assert.match(s, /if \(!open\) return \(/)
-  assert.match(s, /<h3>No Wallet Connected<\/h3>/)
-  assert.match(s, /Link a wallet you already use to send and receive zaps\./)
-  assert.match(s, /onClick=\{\(\) => setOpen\(true\)\}>Connect a wallet<\/button>/)
+  assert.match(s, /<h3 id="wallet-connect-head">No Wallet Connected<\/h3>/)
+  assert.match(s, /Link a wallet to send and receive zaps\./)
+  assert.match(s, /onConnect=\{\(\) => setOpen\("minibits"\)\}/)
+  assert.match(s, /onClick=\{\(\) => setOpen\("other"\)\}>Connect another wallet<\/button>/)
 })
 
 test("Send uses the iPhone's words: who it went to, and the range hints", () => {

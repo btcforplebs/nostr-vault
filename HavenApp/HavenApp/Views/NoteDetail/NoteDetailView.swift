@@ -52,6 +52,8 @@ struct NoteDetailView: View {
     /// "Outside your web" opened: replies and quotes from people outside
     /// your Web of Trust show under it (`TrustGate`).
     @State var showsOutsideReplies = false
+    /// Replies and context for the replies section (`ThreadReplyPool`).
+    @State var replyPool = ThreadReplyPool()
     @State var detailedReposts: [NostrEvent] = []
     @State var detailedZaps: [NostrEvent] = []
     
@@ -66,6 +68,12 @@ struct NoteDetailView: View {
     @State var isLoadingExpandedEngagement = false
 
     @State var focusedNoteId: String = ""
+
+    /// Replies, likes and other responses wait for the push to finish on an
+    /// iPhone: built before it, they held the slide back by 200-570 ms and
+    /// then dropped its frames (RESEARCH NV_THREADED_TAP_ANIMATION). The
+    /// opened note and the thread above it are there from the first frame.
+    @State var revealsBelow = !BelowTheSlide.waits
 
     /// Replies and the conversation above drawn as condensed lines, the same
     /// lines the threaded feed uses. The note you are reading always stays
@@ -295,10 +303,13 @@ struct NoteDetailView: View {
                                 $0.frame(in: .named(Self.contentSpace)).minY
                             } action: { openedNoteTop = $0 }
 
-                        // Replies Section
-                        repliesSection(proxy: proxy)
+                        if revealsBelow {
+                            repliesSection(proxy: proxy)
+                                .transition(.opacity)
 
-                        otherResponsesSection
+                            otherResponsesSection
+                                .transition(.opacity)
+                        }
                     }
 
                     // Room under a short thread, so the opened note can scroll
@@ -350,6 +361,11 @@ struct NoteDetailView: View {
             .onChange(of: isLoadingParents) { _, loading in
                 guard !loading else { return }
                 landOnFocusedNote(proxy: proxy)
+            }
+            .task {
+                guard !revealsBelow else { return }
+                try? await Task.sleep(nanoseconds: BelowTheSlide.wait)
+                withAnimation(Motion.fade) { revealsBelow = true }
             }
             .task {
                 // Parents already cached: they are on screen from the first frame.
@@ -441,6 +457,8 @@ struct NoteDetailView: View {
             .environmentObject(configService)
         }
         .onAppear {
+            rebuildReplyPool()
+            watchReplyPoolNotes()
             fetchAllThreadEngagement()
             // Coming back to the page keeps what it already showed; the
             // fetch below adds to it (each list skips ids it already has).
@@ -458,6 +476,7 @@ struct NoteDetailView: View {
                 nostrService.fetchMissingProfiles(for: [note.pubkey])
             }
         }
+        .onChange(of: replyPoolInputs) { _, _ in rebuildReplyPool() }
         .onChange(of: configService.config.activeAccountNpub) { _, active in
             openedAs = PostingAccount.resolve(active: active, owner: configService.config.ownerNpub)
         }

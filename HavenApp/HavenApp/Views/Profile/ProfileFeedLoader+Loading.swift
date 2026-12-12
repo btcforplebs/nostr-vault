@@ -312,8 +312,12 @@ extension ProfileFeedLoader {
         let token = notesLoadToken, pubkey = pubkey
         Task { [weak self] in
             let res = await EngineProfile.load(pubkey, until: Int64(Date().timeIntervalSince1970))
-            guard let self, let res, token == self.notesLoadToken, self.isLoadingNotes,
-                  res.unreached.contains(pubkey) else { return }
+            guard let self, let res, token == self.notesLoadToken else { return }
+            // This call moved every relay's cursor down a full page, and the
+            // scroll carries on below it: a stranger's notes in it (not in
+            // /feed) are shown now or never (Tron #3555 M2).
+            self.showEngineEvents(res.events)
+            guard self.isLoadingNotes, res.unreached.contains(pubkey) else { return }
             self.addFallbackRelays()
         }
     }

@@ -1,7 +1,7 @@
 package com.nostrvault.ui.navigation
 
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Hub
+import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.SettingsInputAntenna
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
@@ -29,7 +29,7 @@ object AccountTabPicker {
 
     /**
      * The rows in menu order. The overlay draws them bottom-up, so this reads
-     * top to bottom as: App settings, Mesh settings, Relay settings, a divider,
+     * top to bottom as: App settings, Your devices, Relay settings, a divider,
      * the accounts.
      */
     fun items(npubs: List<String>): List<String> = npubs + listOf(RELAY_SETTINGS, MESH_SETTINGS, APP_SETTINGS)
@@ -37,7 +37,7 @@ object AccountTabPicker {
     /** A settings row's name; null for an account. */
     fun settingsLabel(id: String): String? = when (id) {
         APP_SETTINGS -> "App settings"
-        MESH_SETTINGS -> "Mesh settings"
+        MESH_SETTINGS -> "Your devices"
         RELAY_SETTINGS -> "Relay settings"
         else -> null
     }
@@ -58,7 +58,7 @@ fun AccountTabPickerOverlay(
             when (id) {
                 AccountTabPicker.APP_SETTINGS ->
                     DockHoldRow(NostrVaultIcons.Settings, "App settings", current = false)
-                AccountTabPicker.MESH_SETTINGS -> DockHoldRow(Icons.Filled.Hub, "Mesh settings", current = false)
+                AccountTabPicker.MESH_SETTINGS -> DockHoldRow(Icons.Filled.Devices, "Your devices", current = false)
                 AccountTabPicker.RELAY_SETTINGS ->
                     DockHoldRow(Icons.Filled.SettingsInputAntenna, "Relay settings", current = false, dividerBelow = true)
                 else -> {

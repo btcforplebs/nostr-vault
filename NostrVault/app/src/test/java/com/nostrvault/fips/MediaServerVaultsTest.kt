@@ -22,8 +22,8 @@ class MediaServerVaultsTest {
     @Test fun `mobile and desktop vaults are offered, never a phone`() {
         assertEquals(
             listOf(
-                MediaServerVault(kiosk, "Mobile vault", "Mobile vault", listed = false),
-                MediaServerVault(mac, "Studio Mac", "Desktop vault", listed = false),
+                MediaServerVault(kiosk, "Spare phone", "Spare phone", listed = false),
+                MediaServerVault(mac, "Studio Mac", "Computer", listed = false),
             ),
             MediaServerVaults.rows(linked, published = listOf("https://a.example")),
         )

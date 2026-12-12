@@ -6,6 +6,9 @@ struct NWCService {
     enum NWCError: Error, LocalizedError {
         case invalidURI
         case notConnected
+        /// Connected and asked, but no answer in time. A sleeping phone wallet
+        /// (Minibits) does this; `MinibitsRules` has the words for it.
+        case timedOut
         case invalidResponse
         case encryptionError
         case responseDecodeError
@@ -30,6 +33,7 @@ struct NWCService {
             switch self {
             case .invalidURI: return "Invalid NWC URI"
             case .notConnected: return "Failed to connect to NWC relay"
+            case .timedOut: return "Your wallet didn't answer in time."
             case .invalidResponse: return "Invalid response from NWC relay"
             case .encryptionError: return "Failed to encrypt/decrypt NWC payload"
             case .responseDecodeError: return "Wallet returned an unexpected response format"
@@ -52,9 +56,11 @@ struct NWCService {
             var amount: Int?
             var description: String?
             var expiry: Int?
+            /// `pay_invoice` metadata, e.g. `{"nostr": <zap request>}` (MinibitsRules.payMetadata).
+            var metadata: [String: String]?
 
             enum CodingKeys: String, CodingKey {
-                case invoice, amount, description, expiry
+                case invoice, amount, description, expiry, metadata
             }
 
             func encode(to encoder: Encoder) throws {
@@ -63,6 +69,7 @@ struct NWCService {
                 if let amount { try container.encode(amount, forKey: .amount) }
                 if let description { try container.encode(description, forKey: .description) }
                 if let expiry { try container.encode(expiry, forKey: .expiry) }
+                if let metadata { try container.encode(metadata, forKey: .metadata) }
             }
         }
     }

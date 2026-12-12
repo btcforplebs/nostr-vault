@@ -7,8 +7,7 @@ import { usePaneNapplet } from "./usePaneNapplet.js"
 import { DASHBOARD_DTAG } from "./first-party.js"
 import { dashboardAnswer, dashboardHandlers, DASHBOARD_TOPIC } from "./dashboard-answer.js"
 import { useYourDevices } from "../components/dashboard/YourDevicesSection.jsx"
-import { deviceStatus, statusLine } from "../desktop/space/my-devices.js"
-import { deviceRows, pairedDevices } from "../net/pair-devices.js"
+import { deviceStatus } from "../desktop/space/my-devices.js"
 import { useWipeAlarms } from "../components/dashboard/ListWipeBanner.jsx"
 import { useImportJobs } from "../components/dashboard/StillToBringIn.jsx"
 import { useCache, CLEAR_TITLE, CLEAR_TEXT } from "../components/dashboard/CacheRow.jsx"
@@ -29,10 +28,8 @@ export function DashboardPane({ ctx, d, onPair, version = "" }) {
   const cache = useCache(me)
   const [asking, setAsking] = useState(false)
   const now = Math.floor(Date.now() / 1000)
-  const devices = loaded ? deviceRows(loaded.devices, pairedDevices()).map(x => {
-    const s = deviceStatus(loaded.adverts.get(x.hex), now, { checked: loaded.checked })
-    return { title: x.title, state: s.state, line: statusLine(s, now) }
-  }) : null
+  // The devices part is one link to Your devices (#/devices): only how many are connected goes to the napplet.
+  const devices = loaded ? loaded.devices.map(x => ({ state: deviceStatus(loaded.adverts.get(x.hex), now, { checked: loaded.checked }).state })) : null
   const x = { dash: d, method: ctx.session.method, devices, alarms, still: ctx.vault.box ? null : still, cache }
   const latest = useRef(x)
   latest.current = x

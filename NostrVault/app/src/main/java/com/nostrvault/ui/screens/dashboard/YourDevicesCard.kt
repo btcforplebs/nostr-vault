@@ -1,5 +1,6 @@
 package com.nostrvault.ui.screens.dashboard
 
+import com.nostrvault.ui.screens.devices.DevicesRules
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -12,7 +13,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Devices
-import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -46,15 +46,13 @@ import kotlinx.coroutines.flow.stateIn
 import javax.inject.Inject
 
 /**
- * Vault Dashboard › Your devices (plan §6): your linked devices with the green dot for the ones in reach, and Add a
- * device, which opens the two-scan link. A device and the Mesh settings row open the Mesh settings screen (Logen
- * 2026-11-06); Advanced keeps its link too. Twin of iOS `YourDevicesSection.swift`.
+ * Vault Dashboard › Your devices: your linked devices with the green dot for the connected ones. For now the card is
+ * a link to the one Your devices page (devices flow §2.1; the Devices tile waits on the dashboard redesign): every row
+ * and the "Your devices" row open it, and Add a device lives there. Twin of iOS `YourDevicesSection.swift`.
  */
 @Composable
 internal fun YourDevicesCard(
-    onAddDevice: () -> Unit,
-    onOpenDevice: () -> Unit,
-    onOpenMesh: () -> Unit,
+    onOpenDevices: () -> Unit,
     viewModel: YourDevicesViewModel = hiltViewModel(),
 ) {
     val devices by viewModel.devices.collectAsState()
@@ -72,32 +70,24 @@ internal fun YourDevicesCard(
         val titles = DashboardDeviceWords.titles(devices)
         devices.forEachIndexed { i, device ->
             if (i > 0) DashDivider()
-            DeviceRow(device, titles[device.npub] ?: device.title, onClick = onOpenDevice)
+            DeviceRow(device, titles[device.npub] ?: device.title, onClick = onOpenDevices)
         }
         if (devices.isNotEmpty()) DashDivider()
-        SettingLink(Icons.Filled.Hub, "Mesh settings", null, onClick = onOpenMesh)
-        DashDivider()
-        DashRow(
-            icon = Icons.Filled.Devices,
-            title = if (devices.isEmpty()) "Link your other devices" else "Add a device",
-            detail = "Two scans: one on each device.",
-            state = RowState.INFO,
-        ) {
-            RowButton(title = "Add", onClick = onAddDevice)
-        }
+        SettingLink(Icons.Filled.Devices, if (devices.isEmpty()) "Add your other devices" else "Your devices", null, onClick = onOpenDevices)
     }
 }
 
 @Composable
 private fun DeviceRow(device: MyDevice, title: String, onClick: () -> Unit) {
-    val reach = MeshReach.cardLine(device)
+    val reach = if (device.reached) DevicesRules.CONNECTED else DevicesRules.NOT_CONNECTED
+    val kind = DevicesRules.kind(device.role, null).label
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier
             .fillMaxWidth()
             .clickable(role = Role.Button, onClick = onClick)
-            .semantics(mergeDescendants = true) { contentDescription = "$title, ${device.role.label}, $reach" }
+            .semantics(mergeDescendants = true) { contentDescription = "$title, $kind, $reach" }
             .padding(horizontal = 14.dp, vertical = 11.dp),
     ) {
         Box(Modifier.size(26.dp), contentAlignment = Alignment.Center) {
@@ -105,7 +95,7 @@ private fun DeviceRow(device: MyDevice, title: String, onClick: () -> Unit) {
         }
         Column(Modifier.weight(1f)) {
             Text(title, color = PrimaryText, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(device.role.label, color = SecondaryText, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(kind, color = SecondaryText, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

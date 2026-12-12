@@ -7,15 +7,24 @@ struct EngineRelayLists: Equatable {
     let write: [String]?
     let read: [String]?
     let dm: [String]?
+    /// The 10002's and the 10050's created_at (0: none held). Not used to
+    /// adopt an own account's list: these lists are the directory's filtered
+    /// copy (no .onion/.fips/IP relays), so own accounts keep the signed
+    /// event from `fetchRelayList` (Tron #3555 M1).
+    var createdAt: Int64 = 0
+    var dmCreatedAt: Int64 = 0
 
-    /// RelayListsForC's {pubkey: {write, read, dm}}; nil for an error answer.
+    /// RelayListsForC's {pubkey: {write, read, dm, created_at, dm_created_at}};
+    /// nil for an error answer.
     static func parse(_ text: String) -> [String: EngineRelayLists]? {
         guard let o = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any] else { return nil }
         if o["error"] is String { return nil }
         var out: [String: EngineRelayLists] = [:]
         for (pk, v) in o {
             guard let l = v as? [String: Any] else { continue }
-            out[pk] = EngineRelayLists(write: l["write"] as? [String], read: l["read"] as? [String], dm: l["dm"] as? [String])
+            out[pk] = EngineRelayLists(write: l["write"] as? [String], read: l["read"] as? [String], dm: l["dm"] as? [String],
+                                       createdAt: (l["created_at"] as? NSNumber)?.int64Value ?? 0,
+                                       dmCreatedAt: (l["dm_created_at"] as? NSNumber)?.int64Value ?? 0)
         }
         return out
     }

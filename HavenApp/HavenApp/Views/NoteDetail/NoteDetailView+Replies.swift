@@ -17,7 +17,7 @@ extension NoteDetailView {
     /// so the sockets here are this device's and yours only (lane A-L).
     func threadReadURLs(author: String?, withAuthorInbox: Bool? = nil) -> [URL] {
         var inbox: [String] = []
-        if let author, withAuthorInbox ?? !EngineLoads.running {
+        if let author, withAuthorInbox ?? EngineFallback.active {
             if let known = nostrService.relayLists[author] { inbox = known } else { nostrService.relayListsFor([author]) }
         }
         return ThreadReadRelays.urls(local: configService.config.nostrURL, read: configService.config.readRelays,
@@ -109,7 +109,7 @@ extension NoteDetailView {
     /// relays as sockets too, on this same subscription, unless a refresh
     /// has replaced `opened` meanwhile.
     private func askEngineForThread(subId: String, opened: [WebSocketClient]) {
-        guard EngineLoads.running else { return }
+        guard !EngineFallback.active else { return }
         let rootId = threadRootId
         let focusId = focusedNoteId.isEmpty ? note.id : focusedNoteId
         let hint = ParentLookupRelays.hints(note.tags).first { $0.id == rootId }
@@ -138,7 +138,7 @@ extension NoteDetailView {
     /// change, an engagement refresh): the author's relays are no longer
     /// sockets here while it runs (`threadReadURLs`).
     private func askEngine(about id: String, author: String?) {
-        guard EngineLoads.running else { return }
+        guard !EngineFallback.active else { return }
         Task {
             guard let frames = await EngineThread.frames([EngineThread.Ask(id: id, author: author, hint: nil)],
                                                          subId: "engine-note") else { return }
@@ -211,8 +211,8 @@ extension NoteDetailView {
                         }
                     } else {
                         // Already revealed — late arrivals added directly
-                        if feedService.findNote(id: id) == nil {
-                            feedService.addNote(reply)
+                        if !feedService.hasNoteOrPending(id: id) {
+                            feedService.addNoteSoon(reply)
                         }
                     }
 
@@ -267,12 +267,8 @@ extension NoteDetailView {
 
     private func flushPendingReplies() {
         LoadTiming.threadReplies(threadRootId, replies: pendingReplies.count, via: "flush")
-        // Add all buffered replies to feedService at once
-        for reply in pendingReplies {
-            if feedService.findNote(id: reply.id) == nil {
-                feedService.addNote(reply)
-            }
-        }
+        // Add all buffered replies to feedService at once: one publish
+        feedService.addNotes(pendingReplies.filter { feedService.findNote(id: $0.id) == nil })
         pendingReplies.removeAll()
 
         withAnimation(Motion.fade) {
@@ -322,8 +318,8 @@ extension NoteDetailView {
                         )
 
                         if !FeedNote.isNoiseOrSpam(content: content, tags: tags),
-                           self.feedService.findNote(id: id) == nil {
-                            self.feedService.addNote(reply)
+                           !self.feedService.hasNoteOrPending(id: id) {
+                            self.feedService.addNoteSoon(reply)
                         }
 
                         if self.nostrService.profiles[pubkey] == nil {

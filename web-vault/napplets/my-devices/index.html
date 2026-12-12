@@ -61,14 +61,14 @@
   // Fit: tell the shell this card's height; S/M/L: the shell fixes it and this scrolls.
   ask("napplet:shell/surface").then(s => { if (s && s.size) document.documentElement.classList.add("sized") })
   new ResizeObserver(() => ask("napplet:card/height", { height: $("card").scrollHeight })).observe($("card"))
-  // My devices as a card (plan step 4). The shell looks for each of your devices' mesh adverts with the panel's rules
+  // Your devices as a card (plan step 4). The shell looks for each of your devices' adverts with the panel's rules
   // (useMyDevices, my-devices.js) and answers napplet:space/devices with each device's name and status line. Reads only.
   function draw(d) {
     const ul = $("rows")
     ul.replaceChildren()
-    if (!d) { ul.append(el("li", "empty", "Checking the mesh…")); return }
-    if (!d.rows.length) { ul.append(el("li", "empty", "No devices yet. Pair a vault in Who Can Reach You, or set up a mobile or desktop vault in Nostr Vault.")); return }
-    ul.append(el("li", "head", d.header))
+    if (!d) { ul.append(el("li", "empty", "Checking…")); return }
+    if (!d.rows.length) { ul.append(el("li", "empty", "No devices yet. Add one under Your devices.")); return }
+    if (d.header) ul.append(el("li", "head", d.header))
     for (const r of d.rows) {
       const row = el("div", "row")
       const st = el("span", "st " + r.state); st.setAttribute("role", "img"); st.setAttribute("aria-label", r.state)

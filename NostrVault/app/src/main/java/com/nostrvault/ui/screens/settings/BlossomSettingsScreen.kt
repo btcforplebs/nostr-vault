@@ -146,6 +146,8 @@ fun BlossomSettingsScreen(
     onBack: () -> Unit,
     onOpenFipsMesh: () -> Unit = {},
     onOpenVault: (String) -> Unit = {},
+    /** Your own device's row under Your devices: opens its page. */
+    onOpenDevice: (String) -> Unit = {},
     viewModel: BlossomSettingsViewModel = hiltViewModel(),
     health: com.nostrvault.ui.screens.dashboard.MediaCopyViewModel = hiltViewModel(),
 ) {
@@ -349,7 +351,7 @@ fun BlossomSettingsScreen(
                         )
                     }
                 }
-                if (vaults.isNotEmpty()) item { YourVaultsSection(vaults, viewModel::setVaultListed) }
+                if (vaults.isNotEmpty()) item { YourVaultsSection(vaults, onOpenDevice, viewModel::setVaultListed) }
                 item { SuggestedMediaServersSection(mirrors, viewModel::addSuggested) }
                 item { YourMediaSection(health) }
                 item { OfflineCopiesSection(autoMirror, viewModel::setAutoMirror) }
@@ -396,14 +398,14 @@ private fun MediaServersSaveBar(changes: Int, accent: androidx.compose.ui.graphi
  * Your own mesh lives in Settings → FIPS Mesh: one link to it here.
  */
 internal const val FIPS_SERVERS_TEXT =
-    "To load media from a .fips server, turn on Mesh, then add the server's .fips address under Additional Blossom Servers above."
+    "To load photos from a .fips server, turn on Connect to my devices under Your devices › More options, then add the server's .fips address under Additional Blossom Servers above."
 
 @Composable
 private fun FipsSection(onOpenFipsMesh: () -> Unit) {
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp, bottom = 8.dp)) {
             Text(
-                text = "Mesh",
+                text = "DIRECT PHOTO SERVERS",
                 color = SecondaryText,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -419,7 +421,7 @@ private fun FipsSection(onOpenFipsMesh: () -> Unit) {
                     fontSize = 13.sp,
                 )
                 Text(
-                    "Your own devices and sharing: Mesh",
+                    "Your own devices: Your devices",
                     color = LocalNostrVaultColors.current.primaryText,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -476,20 +478,20 @@ private fun OfflineCopiesSection(
 
 internal const val OFFLINE_COPIES_FOOTER = "To import now, use Import media on the dashboard."
 
-/** Under Your Vaults: how a vault gets on the list, and that nothing else puts it there. */
-internal const val YOUR_VAULTS_FOOTER = "Readers can fetch your photos from a vault you add here, over the mesh. " +
-    "Linking or removing a vault in Mesh does not change this list; only your choice here does."
+/** Under Your devices: how a device gets on the list, and that nothing else puts it there. */
+internal const val YOUR_VAULTS_FOOTER = "Readers can load your photos straight from a device you add here. Adding or " +
+    "removing a device under Your devices does not change this list; only your choice here, and Save, does."
 
 /**
  * "Your Vaults": the owner's mobile and desktop vaults, each with "Add to my media servers" or "Take off"
  * (Logen 2026-11-08). Phones and the browser vault are never listed here.
  */
 @Composable
-private fun YourVaultsSection(vaults: List<com.nostrvault.fips.MediaServerVault>, onChoose: (String, Boolean) -> Unit) {
+private fun YourVaultsSection(vaults: List<com.nostrvault.fips.MediaServerVault>, onOpen: (String) -> Unit, onChoose: (String, Boolean) -> Unit) {
     val colors = LocalNostrVaultColors.current
     Column(modifier = Modifier.fillMaxWidth()) {
         Text(
-            text = "YOUR VAULTS",
+            text = "YOUR DEVICES",
             color = SecondaryText,
             fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold,
@@ -497,18 +499,21 @@ private fun YourVaultsSection(vaults: List<com.nostrvault.fips.MediaServerVault>
             modifier = Modifier.padding(start = 16.dp, top = 24.dp, bottom = 8.dp),
         )
         vaults.forEach { v ->
+            // Add / Take off stay here: the media server list changes only with this page's Save (Logen 10-31, 11-08).
+            // Your own device's name opens its page under Your devices.
+            val own = v.kind != com.nostrvault.fips.MediaServerVaults.UNKNOWN
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             ) {
-                Column(Modifier.weight(1f)) {
+                Column(Modifier.weight(1f).let { if (own) it.clickable { onOpen(v.npub) } else it }) {
                     Text(v.title, color = PrimaryText, fontSize = 15.sp, maxLines = 1)
-                    Text(if (v.listed) "${v.kind} · in your media servers" else v.kind, color = SecondaryText, fontSize = 12.sp)
+                    Text(if (v.listed) "${v.kind} · in your photo storage" else v.kind, color = SecondaryText, fontSize = 12.sp)
                 }
                 if (v.listed) {
                     TextButton(onClick = { onChoose(v.npub, false) }) { Text("Take off", color = ErrorRed, fontSize = 13.sp) }
                 } else {
-                    TextButton(onClick = { onChoose(v.npub, true) }) { Text("Add to my media servers", color = colors.primaryText, fontSize = 13.sp) }
+                    TextButton(onClick = { onChoose(v.npub, true) }) { Text("Add to my photo storage", color = colors.primaryText, fontSize = 13.sp) }
                 }
             }
             HorizontalDivider(color = SeparatorColor, thickness = 0.5.dp, modifier = Modifier.padding(start = 16.dp))

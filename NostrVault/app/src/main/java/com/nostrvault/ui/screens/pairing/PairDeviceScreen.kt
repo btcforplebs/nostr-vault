@@ -20,7 +20,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import com.nostrvault.fips.DeviceRole
-import com.nostrvault.ui.screens.settings.fipsmesh.icon
+import com.nostrvault.ui.screens.devices.icon
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement

@@ -40,10 +40,10 @@ test("the words: New to Nostr Vault?, its two answers, Logen's copy wording, and
   for (const word of [/\bmesh\b/i, /\bfips\b/i, /\baddress\b/i, /\brole\b/i]) assert.ok(!word.test(shown), String(word))
 })
 
-test("a refusal that names Mesh settings is said without it; others pass as they are", async () => {
+test("a refusal that sends you to Your devices is said without it; others pass as they are", async () => {
   const { refusalText } = await import("../src/net/mesh-pairing.js")
   const other = refusalText("refuseOtherRole", { role: "phone" })
-  assert.match(other, /Mesh settings/)
+  assert.match(other, /under Your devices first/)
   assert.equal(setupNotice(other), OTHER_KIND)
   assert.ok(!/mesh|fips|address|role/i.test(OTHER_KIND))
   assert.equal(setupNotice(refusalText("otherOwner")), refusalText("otherOwner"))

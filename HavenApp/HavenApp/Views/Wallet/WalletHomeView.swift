@@ -1,8 +1,9 @@
 import SwiftUI
 
 /// The one Wallet screen (plan §2): the Profile wallet button opens it, and
-/// Settings › Wallet & Zaps opens the same screen. Three cards in Logen's
-/// order: the built-in Cashu wallet, your own wallet (NWC), then Zaps.
+/// Settings › Wallet & Zaps opens the same screen. NWC only (Logen
+/// 2026-12-11): your own wallet, Minibits first, then Zaps. A built-in Cashu
+/// wallet already on this device shows on top, drain-only, while it holds sats.
 /// Android twin: `ui/screens/wallet/WalletHome.kt` (lane D-W1).
 struct WalletHomeView: View {
     @EnvironmentObject var configService: ConfigService
@@ -12,12 +13,11 @@ struct WalletHomeView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 16) {
-                // The built-in wallet once it exists; until then its Set up
-                // card (A3), for an account that can sign here.
+                // TEMPORARY: a built-in wallet made before NWC-only (3.5.0
+                // (110), or restored from the Vault) keeps "Move your sats
+                // out" until it's empty. Nothing makes a new one.
                 if wallet.hasCashu {
                     WalletCashuSlot()
-                } else if CashuVaultSyncer.mayUseVault(ZapPayer.activeAccountHex()) {
-                    WalletCashuSetupCard()
                 }
                 WalletNWCCard()
                 WalletZapsCard()
@@ -26,6 +26,10 @@ struct WalletHomeView: View {
             .padding(.top, 12)
         }
         .onAppear { wallet.refresh() }
+        // "Open Minibits, then pull to refresh" (MinibitsRules.readTimedOut).
+        .refreshable {
+            if wallet.hasNWC { await NWCBalanceStore.shared.refresh() }
+        }
     }
 }
 

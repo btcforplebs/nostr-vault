@@ -22,16 +22,16 @@ class AddADeviceScreenTest {
         screen.substringAfter("is PairDeviceViewModel.Ui.$name ->").substringBefore("is PairDeviceViewModel.Ui.")
 
     @Test
-    fun `my devices add opens the two scans, not the by-address sheet`() {
-        val screen = source("ui/screens/settings/fipsmesh/FipsMeshScreen.kt")
-        assertTrue(screen.contains("MyDevicesSection(devices, status.running, onOpenDevice, onLinkDevice)"))
-        assertTrue(screen.substringAfter("private fun MyDevicesSection").contains("Text(ADD_A_DEVICE"))
-        assertEquals("Add a device", com.nostrvault.ui.screens.settings.fipsmesh.ADD_A_DEVICE)
+    fun `your devices add opens the two scans, not the by-address sheet`() {
+        val screen = source("ui/screens/devices/DevicesScreen.kt")
+        assertTrue(screen.contains("onAddDevice()"))
+        assertTrue(screen.contains("Text(DevicesRules.ADD)"))
+        assertEquals("Add a device", com.nostrvault.ui.screens.devices.DevicesRules.ADD)
         assertFalse(screen.contains("AddDeviceSheet"))
-        assertFalse("the by-address sheet is back", main("ui/screens/settings/fipsmesh/FipsMeshAddSheet.kt").exists())
-        val all = main("ui/screens/settings/fipsmesh/FipsMeshScreen.kt").parentFile.listFiles()!!.joinToString("\n") { it.readText() }
+        assertFalse("the by-address sheet is back", main("ui/screens/devices/FipsMeshAddSheet.kt").exists())
+        val all = main("ui/screens/devices/DevicesScreen.kt").parentFile.listFiles()!!.joinToString("\n") { it.readText() }
         assertFalse(all.contains("\"Add a device by address\""))
-        val vm = source("ui/screens/settings/fipsmesh/FipsMeshViewModel.kt")
+        val vm = source("ui/screens/devices/FipsMeshViewModel.kt")
         assertFalse(vm.contains("val suggestions") || vm.contains("fun addDevice("))
     }
 

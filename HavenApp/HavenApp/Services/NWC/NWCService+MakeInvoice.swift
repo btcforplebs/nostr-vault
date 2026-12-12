@@ -183,14 +183,14 @@ extension NWCService {
             RelayProcessManager.shared.addLog("NWC: Connecting for make_invoice to \(connData.relayURL.host ?? "relay")...", level: "INFO")
             wsClient.connect(url: connData.relayURL)
 
-            DispatchQueue.main.asyncAfter(deadline: .now() + 15) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + MinibitsRules.readWait) {
                 if !isCompleted {
                     isCompleted = true
                     wsClient.disconnect()
                     _ = cancellable
                     _ = stateCancellable
-                    RelayProcessManager.shared.addLog("NWC: make_invoice timeout after 15s", level: "ERROR")
-                    continuation.resume(throwing: NWCError.notConnected)
+                    RelayProcessManager.shared.addLog("NWC: make_invoice timeout after \(Int(MinibitsRules.readWait))s", level: "ERROR")
+                    continuation.resume(throwing: NWCError.timedOut)
                 }
             }
         }

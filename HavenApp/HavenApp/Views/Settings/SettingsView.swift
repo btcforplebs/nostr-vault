@@ -80,11 +80,12 @@ struct SettingsView: View {
         var title: String {
             switch self {
             case .wallet: return "Wallet & Zaps"
+            case .devices, .fipsMesh: return "Your devices"
             case .desktopVaults:
                 #if os(macOS)
                 return "Public on the web"
                 #else
-                return rawValue
+                return "Your devices"
                 #endif
             default:
                 return rawValue
@@ -146,9 +147,9 @@ struct SettingsView: View {
             ("Relays", [.relays, .blossom]),
             ("Your Vault", relayTabs),
             ("Help", [.tutorials]),
-            // Mesh and the desktop vault's web address: also under Your
-            // Devices › Advanced; kept here so their deep links still land.
-            ("Advanced", [.fipsMesh, .desktopVaults, .proofOfWork, .advanced, .bitcoin, .logs]),
+            // Mesh and Desktop Vaults are Your devices now: their cases stay
+            // so old deep links land there (destinationFor, `redirected`).
+            ("Advanced", [.proofOfWork, .advanced, .bitcoin, .logs]),
         ]
     }
 
@@ -192,7 +193,7 @@ struct SettingsView: View {
             select(.relays)
         }
         .onReceive(NotificationCenter.default.publisher(for: .havenOpenFipsMeshSettings)) { _ in
-            select(.fipsMesh)
+            select(.devices)
         }
         .onReceive(NotificationCenter.default.publisher(for: .havenOpenMediaServerSettings)) { _ in
             select(.blossom)
@@ -228,7 +229,7 @@ struct SettingsView: View {
         var tabs: [SettingsTab] {
             switch self {
             case .account: return [.accounts, .wallet, .bitcoin, .privacy, .blocked]
-            case .vault: return [.startup, .devices, .relayAccess, .desktopVaults, .fipsMesh, .advanced]
+            case .vault: return [.startup, .devices, .relayAccess, .desktopVaults, .advanced]
             case .relaysMedia: return [.relays, .blossom]
             case .backups: return [.backup, .followingBackup, .listBackups, .recentlyDeleted, .importNotes]
             case .reading: return [.feed, .appearance, .pushNotifications, .proofOfWork]
@@ -859,7 +860,9 @@ struct SettingsView: View {
     /// Switches the page beside the sidebar. On the Mac that opens the page
     /// holding the pane and scrolls to it. Leaving Media Servers with
     /// unsaved changes asks Save / Discard first.
-    private func select(_ tab: SettingsTab, animated: Bool = false) {
+    private func select(_ asked: SettingsTab, animated: Bool = false) {
+        // Mesh (and on a phone Desktop Vaults) are Your devices now.
+        let tab: SettingsTab = asked == .fipsMesh ? .devices : asked
         #if os(macOS)
         selectGroup(MacGroup.containing(tab), scrollTo: tab)
         #else
@@ -889,21 +892,15 @@ struct SettingsView: View {
             case .pushNotifications: PushNotificationSettingsView()
             case .importNotes: ImportSettingsView()
             case .relayAccess: RelayAccessSettingsView()
-            case .fipsMesh:
-                #if os(iOS)
-                FipsMeshSettingsView()
-                #else
-                MacFipsMeshSettingsView()
-                #endif
+            case .fipsMesh, .devices: DevicesPage()
             case .startup: StartupSettingsView()
             case .backup: BackupSettingsView()
             case .followingBackup: FollowingBackupSettingsView()
             case .listBackups: ListBackupView()
             case .blossom: BlossomSettingsView(pushed: pushed)
-            case .devices: YourDevicesSettingsView()
             case .desktopVaults:
                 #if os(iOS)
-                DesktopVaultsSettingsView()
+                DevicesPage()
                 #else
                 PublicOnWebSettingsView()
                 #endif

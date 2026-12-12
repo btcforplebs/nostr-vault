@@ -11,7 +11,7 @@ import { pool, DEFAULT_RELAYS, PROFILE_RELAYS, uniq } from "./pool.js"
 import { checkSigned } from "./sync.js"
 import { getProfile } from "./profiles.js"
 import { bolt11Sats, zapRequest } from "./notifications.js"
-import { payInvoice, walletState } from "./wallet.js"
+import { WalletTimeout, isMinibits, payInvoice, walletState } from "./wallet.js"
 import { invoiceMsat } from "./bolt11.js"
 
 export { invoiceMsat }
@@ -200,12 +200,23 @@ export async function zap(ctx, { recipient, note, sats, address, comment, item }
   const template = zapRequestTemplate({ recipient, noteId, address, amountMsat, relays: receiptRelays(ctx.account), lnurl: lnurl.lnurl, content: zapComment(comment), itemTags: item?.tags ?? [] })
   const request = checkSigned(await ctx.signer.signEvent(template), template, ctx.session.pubkey)
   const cb = new URL(lnurl.callback)
+  // The one JSON string of the request: the zap service hashes it into the invoice, and the wallet gets the same bytes
+  // (payInvoice zapRequest), or its hash check drops the note.
+  const requestJson = JSON.stringify(request)
   cb.searchParams.set("amount", String(amountMsat))
-  cb.searchParams.set("nostr", JSON.stringify(request))
+  cb.searchParams.set("nostr", requestJson)
   cb.searchParams.set("lnurl", lnurl.lnurl)
   const { pr } = await getJson(cb.href, fetchImpl)
   if (invoiceMsat(pr) !== amountMsat) throw new Error("Their zap service sent an invoice for a different amount, so nothing was paid.")
-  const preimage = await pay(wallet.conn, pr)
+  let preimage
+  try { preimage = await pay(wallet.conn, pr, { zapRequest: requestJson }) } catch (e) {
+    // No answer in time: what the receipt watch needs (net/zap-receipt-watch.js), and what to do when it turns up.
+    if (e instanceof WalletTimeout) e.zap = {
+      request, invoice: pr, recipient, noteId, address, publisher: lnurl.nostrPubkey || null, relays: template.tags.find(t => t[0] === "relays").slice(1),
+      minibits: isMinibits(wallet.conn), found: () => { if (note?.id) markZapped(note.id, sats) },
+    }
+    throw e
+  }
   if (note?.id) markZapped(note.id, sats)
   return { preimage }
 }

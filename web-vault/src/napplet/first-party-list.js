@@ -45,8 +45,8 @@ export const FIRST_PARTY_LIST = [
     summary: "A small globe of your web, how many people are in it, and who is new in it." },
   { dTag: MESSAGES_PEEK_DTAG, title: "Messages peek", file: "messages-peek", pane: true, widget: ["S", "M", "L"], card: "messages", domains: ["resource", "intent", "inc", "theme"], intents: [],
     summary: "Your chats, unread first, each with its last line. The shell reads them; this card sees names and last lines only." },
-  { dTag: MY_DEVICES_DTAG, title: "My devices", file: "my-devices", pane: true, widget: ["S", "M", "L"], card: "my-devices", domains: ["intent", "inc", "theme"], intents: [],
-    summary: "Which of your own devices are on the mesh, and when each one last was." },
+  { dTag: MY_DEVICES_DTAG, title: "Your devices", file: "my-devices", pane: true, widget: ["S", "M", "L"], card: "my-devices", domains: ["intent", "inc", "theme"], intents: [],
+    summary: "Which of your devices are connected, and when each one last was." },
   // One plan step 9: the Vault Dashboard (DashboardPane.jsx), drawn from what the shell reads with the sheet's own hooks
   // (dashboard-answer.js); pairing, the Clear cache ask, files and the clipboard stay the shell's.
   { dTag: DASHBOARD_DTAG, title: "Vault Dashboard", file: "dashboard", pane: true, domains: ["intent", "inc", "theme"], intents: [],

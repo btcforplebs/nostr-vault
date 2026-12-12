@@ -1,6 +1,7 @@
 // The By person feed (Logen 2026-12-09 "add it", user feedback: "sort posts by author, like Jumble, Fevela and
-// Hallway"): the people you follow who have new posts, newest activity first, each with how many notes they posted
-// since you last opened them here and a line of the latest. Tapping one shows only their notes and marks them seen.
+// Hallway"): the people you follow who posted this week, newest activity first, each with how many notes they posted
+// since you last opened them here and a line of the latest. Someone already read stays listed with a count of 0, so you
+// can go back to them (user feedback f278dac8, Logen 2026-12-11), as on Apple and Android. Tapping one shows only their notes and marks them seen.
 // Read from Haven /feed only, the Following feed's store (net/sync.js): the same reads and relays fill it (Following's
 // sync and live watch), so this feed adds no relay and no fetch of its own. Last seen is kept on this browser, per
 // account, per person, and never synced. The Apple and Android twins use the same rules (the constants below).
@@ -43,18 +44,20 @@ export function markSeen(me, pk, at, storage = globalThis.localStorage, now = Ma
 export const newSince = (seen, pk, now) => Math.max(seen[pk] ?? 0, now - WINDOW)
 
 /**
- * The list: one row per followed person with at least one new note, { pubkey, count, latest }, newest latest first
- * (ties on pubkey so the order is total). Notes dated more than 10 minutes ahead are skipped, as Catch Up does.
+ * The list: one row per followed person with a counted note in the window, { pubkey, count, latest }, newest latest
+ * first (ties on pubkey so the order is total). `count` is the notes after their last seen: 0 once read, and the row
+ * stays. Notes dated more than 10 minutes ahead are skipped, as Catch Up does.
  */
 export function personRows(events, follows, seen = {}, now = Math.floor(Date.now() / 1000)) {
   const wanted = new Set(follows), rows = new Map(), ids = new Set()
   for (const ev of events ?? []) {
     if (!ev || !wanted.has(ev.pubkey) || !counts(ev) || ids.has(ev.id) || ev.created_at > now + 600) continue
-    if (ev.created_at <= newSince(seen, ev.pubkey, now)) continue
+    if (ev.created_at <= now - WINDOW) continue
     ids.add(ev.id)
+    const fresh = ev.created_at > newSince(seen, ev.pubkey, now) ? 1 : 0
     const r = rows.get(ev.pubkey)
-    if (!r) rows.set(ev.pubkey, { pubkey: ev.pubkey, count: 1, latest: ev })
-    else { r.count++; if (ev.created_at > r.latest.created_at) r.latest = ev }
+    if (!r) rows.set(ev.pubkey, { pubkey: ev.pubkey, count: fresh, latest: ev })
+    else { r.count += fresh; if (ev.created_at > r.latest.created_at) r.latest = ev }
   }
   return [...rows.values()].sort((a, b) => b.latest.created_at - a.latest.created_at || (a.pubkey < b.pubkey ? -1 : 1))
 }

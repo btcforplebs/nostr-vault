@@ -118,12 +118,14 @@ test("Who can reach you and Vault settings: the phone's words, no Mac or relay-l
   assert.deepEqual(set.map(x => [x.title, x.value]), [["Relays", "6"], ["Who Can Reach You", "2 hops"], ["Media Servers", "2"]])
 })
 
-test("one home each: Mesh settings in Your devices, Media Servers in Vault settings, Advanced is Relay details only", () => {
+test("one home each: Your devices is one link to its page, Media Servers in Vault settings, Advanced is Relay details only", () => {
   assert.deepEqual(rows(AdvancedSection({ startedInMs: 12 })).map(x => x.title), ["Relay details"])
-  for (const data of [null, { devices: [], adverts: new Map(), checked: true }]) {
-    const mesh = rows(YourDevicesView({ data, rows: [], now: 0, onPair: () => {} })).filter(x => x.title === "Mesh settings")
-    assert.deepEqual(mesh.map(x => x.href), ["#/relay"], "one Mesh row, loading or not")
+  for (const [statuses, value] of [[null, null], [[], "Add a device"], [[{ state: "online" }, { state: "offline" }], "1 of 2 connected"]]) {
+    const link = rows(YourDevicesView({ statuses }))
+    assert.deepEqual(link.map(x => [x.title, x.href, x.value]), [["Your devices", "#/devices", value]], "one row, loading or not")
   }
+  // Who Can Reach You is the inbox's trust rule, not the devices page (plan §2.4).
+  assert.equal(rows(SettingsSection({})).find(x => x.title === "Who Can Reach You").href, "#/settings/relay-access")
   const media = rows(SettingsSection({})).filter(x => /media servers/i.test(x.title))
   assert.deepEqual(media.map(x => x.href), ["#/settings/media-servers"])
 })

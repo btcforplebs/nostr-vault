@@ -13,7 +13,7 @@ export const BY_PERSON_TOPIC = "nv.byperson.changed"
 const HEX = /^[0-9a-f]{64}$/
 const nowS = () => Math.floor(Date.now() / 1000)
 
-/** The list for `me`: followed people with new notes, blocked people left out. */
+/** The list for `me`: followed people who posted this week (count 0 once read), blocked people left out. */
 export async function byPersonRows({ vault, me, follows, blocked, storage = globalThis.localStorage, now = nowS() }) {
   const evs = await readByPerson(vault, follows, now).catch(() => [])
   const out = blocked()

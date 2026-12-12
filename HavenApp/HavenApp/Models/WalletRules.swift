@@ -93,4 +93,19 @@ enum WalletRules {
         let t = uri.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         return t.hasPrefix("nostr+walletconnect:") && nwcRelayHost(t) != nil && t.contains("secret=")
     }
+
+    // MARK: - NWC only (Logen 2026-12-11)
+
+    /// Minibits on the App Store, as linked from minibits.cash.
+    static let minibitsAppStoreURL = URL(string: "https://apps.apple.com/us/app/minibits/id6744454479")!
+
+    /// Whether a built-in Cashu wallet already on this device still shows,
+    /// drain-only ("Move your sats out"). New ones can't be made any more.
+    /// TEMPORARY: remove with the card once no one holds sats in one.
+    /// Anything not provably empty shows: sats, sats held for a payment, a
+    /// payment in flight, or a balance that couldn't be read. Never strand money.
+    static func showsBuiltInWallet(total: UInt64?, reserved: UInt64?, inFlight: UInt64?) -> Bool {
+        guard let total, let reserved, let inFlight else { return true }
+        return total > 0 || reserved > 0 || inFlight > 0
+    }
 }

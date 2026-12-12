@@ -81,7 +81,7 @@ final class MeshCopyV2ForgetTests: XCTestCase {
         func source(_ path: String) throws -> String {
             try String(contentsOf: app.appendingPathComponent(path), encoding: .utf8)
         }
-        for path in ["Services/FipsMeshDevices.swift", "Views/Settings/FipsMesh/MacFipsMeshSettingsView.swift"] {
+        for path in ["Services/FipsMeshDevices.swift", "Views/Devices/DeviceRemoveSection.swift"] {
             let text = try source(path)
             XCTAssertTrue(text.contains("MeshDevicesLogic.removing(npub: device.npub"), path)
             XCTAssertTrue(text.contains("MeshCopyV2Service.shared.forget(peer: device.npub)"), path)

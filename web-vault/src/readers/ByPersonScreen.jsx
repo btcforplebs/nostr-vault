@@ -1,4 +1,5 @@
-// The By person feed (net/by-person.js): the people you follow who have new posts, newest activity first; a tap shows
+// The By person feed (net/by-person.js): the people you follow who posted this week, newest activity first, read ones
+// kept without a count; a tap shows
 // only that person's notes and marks them seen. Everything is read from Haven /feed, the Following feed's store, kept
 // fresh the way Following keeps it: the same sync when it hasn't run lately, and the same live watch while shown.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks"
@@ -62,10 +63,10 @@ export function ByPersonScreen({ ctx }) {
   return (
     <div class="reader-feed by-person">
       {line && <div class="status-line">{line}</div>}
-      {!follows.length ? <p class="empty">{account.loaded ? "By person shows the people you follow who have new posts. Follow someone first." : "Loading your follows…"}</p>
+      {!follows.length ? <p class="empty">{account.loaded ? "By person shows the people you follow who posted this week. Follow someone first." : "Loading your follows…"}</p>
         : rows === null ? <SkeletonRows count={4} label="Reading your feed…" />
-        : !shown.length ? <EmptyState title="You're all caught up" detail="People you follow show up here when they post something new." />
-        : <ul class="bp-list" aria-label="People with new posts">
+        : !shown.length ? <EmptyState title="No posts this week" detail="People you follow show up here when they post something." />
+        : <ul class="bp-list" aria-label="People you follow">
           {shown.map(r => <PersonRow key={r.pubkey} row={r} onOpen={() => open(r.pubkey)} />)}
         </ul>}
     </div>
@@ -78,13 +79,14 @@ function PersonRow({ row, onOpen }) {
   const text = preview(row.latest)
   return (
     <li>
-      <button type="button" class="bp-row" onClick={onOpen} aria-label={`${name}, ${row.count} new`}>
+      <button type="button" class={row.count > 0 ? "bp-row bp-new" : "bp-row"} onClick={onOpen}
+        aria-label={row.count > 0 ? `${name}, ${row.count} new` : name}>
         <Avatar pubkey={row.pubkey} size={44} liveTap={false} />
         <span class="bp-main">
           <span class="bp-top"><span class="bp-name">{name}</span><span class="bp-when">{ago(row.latest.created_at)}</span></span>
           <span class="bp-preview">{text || "…"}</span>
         </span>
-        <span class="bp-count" aria-hidden="true">{row.count > 99 ? "99+" : row.count}</span>
+        {row.count > 0 && <span class="bp-count" aria-hidden="true">{row.count > 99 ? "99+" : row.count}</span>}
       </button>
     </li>
   )

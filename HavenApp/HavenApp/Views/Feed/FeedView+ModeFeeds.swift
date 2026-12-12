@@ -263,14 +263,17 @@ extension FeedView {
     func feedThreadCard(_ thread: FeedThread<FeedNote>, proxy: ScrollViewProxy?) -> some View {
         // Skipped when nothing it draws changed (Feed perf review 11-27 #3).
         let rootUnavailable = feedService.unavailableNoteIds.contains(thread.rootId)
+        // Only the card holding the open note gets its id: given to all of
+        // them, opening or closing one line redrew every built card.
+        let openHere = expandedNoteId.flatMap { id in thread.entries.contains { $0.note.id == id } ? id : nil }
         let input = FeedThreadCardInput(
-            thread: thread, openNoteId: expandedNoteId, isExpanded: expandedThreadIds.contains(thread.rootId),
+            thread: thread, openNoteId: openHere, isExpanded: expandedThreadIds.contains(thread.rootId),
             rootUnavailable: rootUnavailable, profileFor: { nostrService.profiles[$0] },
             rowDataFor: { rowData(for: $0) }, find: { feedService.findNote(id: $0) },
             unavailable: feedService.unavailableNoteIds, isOLED: configService.config.useOLED)
         return EquatableFeedThreadCard(input: input, card: FeedThreadCard(
             thread: thread,
-            // One open note across every thread card.
+            // One open note across every thread card; nil unless it's here.
             openNoteId: input.openNoteId,
             setOpenNoteId: { expandedNoteId = $0 },
             isExpanded: input.isExpanded,

@@ -27,15 +27,16 @@ import com.nostrvault.service.LNURLWithdrawResponse
 import com.nostrvault.service.NWCService
 import com.nostrvault.service.NWCException
 import com.nostrvault.service.NWCWalletException
+import com.nostrvault.service.NWCTimeoutException
+import com.nostrvault.service.MinibitsNwc
+import com.nostrvault.service.NwcBalanceCache
+import kotlinx.coroutines.Job
 import com.nostrvault.service.NostrService
 import com.nostrvault.service.NwcBackupService
 import com.nostrvault.data.model.NwcBackup
 import com.nostrvault.service.ZapHistoryService
 import com.nostrvault.service.WalletState
 import com.nostrvault.service.WalletStatus
-import com.nostrvault.service.cashu.CashuWallets
-import com.nostrvault.service.cashu.PayZapsWith
-import com.nostrvault.service.cashu.ZapWallet
 import com.nostrvault.data.model.FeedNote
 import com.nostrvault.data.model.FeedProfile
 import com.nostrvault.util.ZapDetail
@@ -57,8 +58,8 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 /**
- * The one Wallet screen (wallet plan §2): the built-in Cashu wallet's slot,
- * the NWC wallet with its send / receive / history page, and the Zaps card.
+ * The one Wallet screen (wallet plan §2): the NWC wallet with its send /
+ * receive / history page, and the Zaps card.
  */
 @HiltViewModel
 class WalletViewModel @Inject constructor(
@@ -68,8 +69,6 @@ class WalletViewModel @Inject constructor(
     private val zapHistoryService: ZapHistoryService,
     private val nwcBackupService: NwcBackupService,
     private val walletStatus: WalletStatus,
-    private val payZapsWith: PayZapsWith,
-    private val cashuWallets: CashuWallets,
 ) : ViewModel() {
     val config: StateFlow<HavenConfig> = configStore.config
     val walletState: StateFlow<WalletState> = walletStatus.state
@@ -78,16 +77,35 @@ class WalletViewModel @Inject constructor(
     private val _connecting = MutableStateFlow(false)
     val connecting = _connecting.asStateFlow()
 
+    /** True while the link being tested talks through Minibits' relay ("Waking up Minibits…"). */
+    private val _connectingMinibits = MutableStateFlow(false)
+    val connectingMinibits = _connectingMinibits.asStateFlow()
+
     private val _connectError = MutableStateFlow<String?>(null)
     val connectError = _connectError.asStateFlow()
 
-    /** The built-in wallet's balance in sats, null until read (or unreadable). */
-    private val _cashuBalance = MutableStateFlow<Long?>(null)
-    val cashuBalance = _cashuBalance.asStateFlow()
     /** Whose tutorials the wallet's cards count against. */
     val activeHexPubkey: String get() = nostrService.activeHexPubkey
-    private val _lightningBalance = MutableStateFlow<Long?>(null)
+    private val _lightningBalance = MutableStateFlow(NwcBalanceCache.forLink(configStore.config.value.nwcURI)?.sats)
     val lightningBalance = _lightningBalance.asStateFlow()
+
+    /** When the balance on screen was read; it stays when a sleeping wallet doesn't answer. */
+    private val _balanceAt = MutableStateFlow(NwcBalanceCache.forLink(configStore.config.value.nwcURI)?.atMillis)
+    val balanceAt = _balanceAt.asStateFlow()
+
+    /** Why the last balance read failed ("Open Minibits, then pull to refresh"); null once one lands. */
+    private val _balanceError = MutableStateFlow<String?>(null)
+    val balanceError = _balanceError.asStateFlow()
+
+    /** A pull to refresh is running (balance, then history). */
+    private val _refreshing = MutableStateFlow(false)
+    val refreshing = _refreshing.asStateFlow()
+
+    /** The balance read in flight; history waits for it, so a sleeping wallet is woken once. */
+    private var balanceJob: Job? = null
+
+    /** The last balance read got no answer: history then doesn't wait another 35 s for the same sleeping wallet. */
+    private var balanceTimedOut = false
 
     // Shared operation state
     private val _busy = MutableStateFlow(false)
@@ -154,12 +172,10 @@ class WalletViewModel @Inject constructor(
     init {
         walletStatus.refresh()
         refreshBalance()
-        refreshCashuBalance()
         // Re-read on every account switch, as iOS keys on the active pubkey.
         viewModelScope.launch {
             configStore.config.map { it.activeOrOwnerNpub() }.distinctUntilChanged().collect {
                 refreshBackupStatus(askSigner = false)
-                refreshCashuBalance()
             }
         }
     }
@@ -229,7 +245,9 @@ class WalletViewModel @Inject constructor(
      * Connect: the link is kept only once the wallet answered get_balance
      * (with a balance, or with an error such as RESTRICTED from a pay-only
      * link), so a typo or a dead relay never gets saved (the old field saved every
-     * keystroke). [onConnected] clears the field.
+     * keystroke). The test waits [MinibitsNwc.CONNECT_TEST_MS] for a phone
+     * wallet's push wake; a link that still doesn't answer is not kept (Logen
+     * 2026-12-11). [onConnected] clears the field.
      */
     fun connectNwc(input: String, onConnected: () -> Unit = {}) {
         val uri = input.trim()
@@ -239,13 +257,17 @@ class WalletViewModel @Inject constructor(
             _connectError.value = "That isn't a Nostr Wallet Connect link. It starts with nostr+walletconnect://"
             return
         }
+        // A shared link replacing a linked wallet: the connect box isn't on
+        // screen, so progress and errors go to the lane instead.
+        val replacing = walletStatus.current().hasNWC
+        if (replacing) _message.value = "Testing the shared wallet link… This can take up to 45 seconds."
+        _connectingMinibits.value = MinibitsNwc.isMinibits(uri)
         viewModelScope.launch {
             _connecting.value = true
             try {
-                val msat = nwcService.getBalance(uri)
-                keepNwcLink(uri)
-                _lightningBalance.value = msat / 1000
-                _message.value = "Wallet connected"
+                val msat = nwcService.getBalance(uri, MinibitsNwc.CONNECT_TEST_MS)
+                keepNwcLink(uri, testedSats = msat / 1000)
+                _message.value = "Connected · Spendable ${"%,d".format(msat / 1000)} sats"
                 onConnected()
             } catch (e: CancellationException) {
                 throw e
@@ -254,13 +276,16 @@ class WalletViewModel @Inject constructor(
                 // the balance (a pay-only link from a budget app). Keep it.
                 keepNwcLink(uri)
                 _lightningBalance.value = null
-                _message.value = "Wallet connected"
+                _message.value = "Connected"
                 onConnected()
+            } catch (e: NWCTimeoutException) {
+                _connectError.value = MinibitsNwc.connectTimeoutText(uri)
             } catch (e: Exception) {
                 _connectError.value = "Your wallet didn't answer, so the link wasn't saved. " +
                     "Check it's switched on and try again. (${e.message ?: "no reply"})"
             } finally {
                 _connecting.value = false
+                if (replacing) _connectError.value?.let { _error.value = it; _connectError.value = null }
             }
         }
     }
@@ -268,13 +293,34 @@ class WalletViewModel @Inject constructor(
     /** The field changed: an old "didn't answer" no longer describes it. */
     fun clearConnectError() { _connectError.value = null }
 
-    /** Saves the link; the first wallet turns zap buttons on once, and the newest wallet pays. */
-    private fun keepNwcLink(uri: String) {
+    /** "Paste link from Minibits": paste what was copied and test it at once. */
+    fun pasteAndConnect(clip: String?, onConnected: () -> Unit = {}) {
+        if (!MinibitsNwc.isNwcLink(clip)) {
+            _connectError.value = MinibitsNwc.NOTHING_TO_PASTE
+            return
+        }
+        connectNwc(clip!!, onConnected)
+    }
+
+    /**
+     * Saves the link; the first wallet turns zap buttons on once. [testedSats]
+     * is the balance the connect test just read, so it isn't asked twice
+     * (a sleeping wallet would be woken again).
+     */
+    private fun keepNwcLink(uri: String, testedSats: Long? = null) {
         val first = !walletStatus.current().hasWallet
         configStore.update { c -> c.copy(nwcURI = uri).let { if (first) it.withWalletConnected() else it } }
-        payZapsWith.walletAdded(ZapWallet.NWC, nostrService.activeHexPubkey)
         walletStatus.refresh()
-        refreshBalance()
+        _balanceError.value = null
+        if (testedSats != null) {
+            NwcBalanceCache.put(uri, testedSats)
+            _lightningBalance.value = testedSats
+            _balanceAt.value = NwcBalanceCache.forLink(uri)?.atMillis
+        } else {
+            _lightningBalance.value = null
+            _balanceAt.value = null
+            refreshBalance()
+        }
     }
 
     /** Where the linked wallet talks: its relay's host, for the card's title line. */
@@ -284,7 +330,10 @@ class WalletViewModel @Inject constructor(
     /** Disconnect: forgets the link on this device. A copy saved on the account stays. */
     fun disconnectNwc() {
         configStore.update { it.copy(nwcURI = null) }
+        NwcBalanceCache.clear()
         _lightningBalance.value = null
+        _balanceAt.value = null
+        _balanceError.value = null
         _transactions.value = emptyList()
         walletStatus.refresh()
     }
@@ -292,31 +341,49 @@ class WalletViewModel @Inject constructor(
     // ── Zaps card ─────────────────────────────────────────────────
     fun setZapButtons(on: Boolean) = configStore.update { it.withZapButtons(on) }
     fun setDefaultZap(sats: Int) = configStore.update { it.copy(defaultZapAmount = sats.coerceAtLeast(1)) }
-    fun setPayer(wallet: ZapWallet) {
-        payZapsWith.set(wallet, nostrService.activeHexPubkey)
-        walletStatus.refresh()
-    }
 
-    /** Reads the built-in wallet's balance, when this account has one here. */
-    fun refreshCashuBalance() {
-        val hex = nostrService.activeHexPubkey
-        if (!cashuWallets.exists(hex)) { _cashuBalance.value = null; return }
-        viewModelScope.launch {
-            _cashuBalance.value = try {
-                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { cashuWallets.wallet(hex).balance().total }
+    /**
+     * Reads the balance. A wallet that doesn't answer (Minibits asleep) keeps
+     * the last balance on screen with its age, and says what to do.
+     */
+    fun refreshBalance() {
+        if (balanceJob?.isActive == true) return
+        balanceJob = viewModelScope.launch {
+            // NWC get_balance returns millisats (NIP-47); display as sats like iOS.
+            val uri = config.value.nwcURI
+            if (uri.isNullOrBlank()) { _lightningBalance.value = null; return@launch }
+            try {
+                val sats = nwcService.getBalance() / 1000
+                if (config.value.nwcURI != uri) return@launch
+                NwcBalanceCache.put(uri, sats)
+                _lightningBalance.value = sats
+                _balanceAt.value = NwcBalanceCache.forLink(uri)?.atMillis
+                _balanceError.value = null
+                balanceTimedOut = false
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
-                null
+            } catch (e: NWCWalletException) {
+                // Answered, but won't share the balance (a pay-only link).
+                _balanceError.value = null
+            } catch (e: NWCTimeoutException) {
+                balanceTimedOut = true
+                _balanceError.value = MinibitsNwc.readTimeoutText(uri)
+            } catch (e: Exception) {
+                _balanceError.value = "Couldn't read the balance: ${e.message ?: "no reply"}"
             }
         }
     }
 
-    fun refreshBalance() {
+    /** Pull to refresh: the balance first, then history (one wake answers both). */
+    fun pullToRefresh() {
+        if (config.value.nwcURI.isNullOrBlank() || _refreshing.value) return
+        _refreshing.value = true
+        refreshBalance()
+        loadHistory(reset = true)
         viewModelScope.launch {
-            // NWC get_balance returns millisats (NIP-47); display as sats like iOS.
-            if (config.value.nwcURI.isNullOrBlank()) { _lightningBalance.value = null; return@launch }
-            _lightningBalance.value = try { nwcService.getBalance() / 1000 } catch (_: Exception) { null }
+            balanceJob?.join()
+            while (_historyLoading.value) delay(200)
+            _refreshing.value = false
         }
     }
 
@@ -456,6 +523,19 @@ class WalletViewModel @Inject constructor(
         _historyError.value = null
         val offset = if (reset) 0 else _transactions.value.size
         viewModelScope.launch {
+            // One after the other: the balance read wakes a sleeping wallet,
+            // and its listener then answers history within the same window.
+            val job = balanceJob
+            val waited = job?.isActive == true
+            job?.join()
+            if (waited && balanceTimedOut) {
+                // The wallet just slept through the balance read; asking again
+                // now would only add another wait. Pull to refresh tries both.
+                _historyError.value = MinibitsNwc.readTimeoutText(config.value.nwcURI)
+                _historyLoading.value = false
+                historyRefreshPending = false
+                return@launch
+            }
             try {
                 val page = nwcService.listTransactions(limit = HISTORY_PAGE_SIZE, offset = offset)
                 _transactions.value = if (reset) page else WalletTransaction.merge(_transactions.value, page)
@@ -465,6 +545,10 @@ class WalletViewModel @Inject constructor(
             } catch (e: NWCWalletException) {
                 if (e.isUnsupported) _historyUnsupported.value = true
                 else _historyError.value = "Couldn't load history: ${e.message}"
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: NWCTimeoutException) {
+                _historyError.value = MinibitsNwc.readTimeoutText(config.value.nwcURI)
             } catch (e: Exception) {
                 _historyError.value = "Couldn't load history: ${e.message}"
             } finally { _historyLoading.value = false }

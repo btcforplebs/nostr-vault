@@ -105,7 +105,7 @@ struct BlossomSettingsView: View {
                 }
                 #if os(iOS)
                 if configService.config.desktopVaultHttpsURLs.isEmpty {
-                    Text("No desktop Vault with a web address. Add one under Settings › Desktop Vaults and uploads copy there too.")
+                    Text("No desktop Vault with a web address. Add one under Settings › Your devices and uploads copy there too.")
                         .font(.appCaption)
                         .foregroundColor(.secondary)
                 }
@@ -225,24 +225,13 @@ struct BlossomSettingsView: View {
                 Text("To import now, use Import media on the dashboard.")
             }
 
-            // Section 4: FIPS. Your own mesh (address, devices, sharing)
-            // lives on the FIPS Mesh page; this is about other people's servers.
-            #if os(macOS)
+            // Your own devices' photo settings are on each device's page
+            // (Your devices); this page is about photo servers.
+            #if os(iOS)
             Section {
-                FipsMeshLinkRow()
-            } header: {
-                Text("Mesh")
-            } footer: {
-                Text("Your mesh address and what you share on the mesh are under Mesh.")
-            }
-            #else
-            Section {
-                Text("To load media from a .fips server, turn on the mesh under Mesh, then add the server's .fips address under Other Servers above.")
+                Text("To load photos from a .fips address, add it under Other Servers above. It needs Connect to my devices on (Your devices › More options).")
                     .font(.appCaption)
                     .foregroundColor(.secondary)
-                FipsMeshLinkRow()
-            } header: {
-                Text("Mesh")
             }
             #endif
         }

@@ -26,13 +26,14 @@ import { LONG_JOBS } from "../net/import-jobs.js"
 import { JOB_ABOUT, JOB_TITLE, jobButton, jobLine, unreadLines } from "../net/import-jobs-words.js"
 import { alarmLine } from "../net/list-wipe-alarm.js"
 import { mergeKind } from "../net/list-version-merge.js"
+import { devicesLinkValue } from "../screens/devices/device-words.js"
 import { KEEP_IT } from "../components/StorageNote.jsx"
 
 export const DASHBOARD_TOPIC = "nv.dashboard.changed"
 /** The pages a row may open, by name. */
 export const GO = {
   accounts: "#/accounts", "following-backup": "#/settings/following-backup", wot: "#/wot", blocked: "#/settings/blocked",
-  relays: "#/settings/relays", mesh: "#/relay", "media-servers": "#/settings/media-servers", restore: "#/settings/backup", logs: "#/settings/logs",
+  relays: "#/settings/relays", devices: "#/devices", "relay-access": "#/settings/relay-access", "media-servers": "#/settings/media-servers", restore: "#/settings/backup", logs: "#/settings/logs",
 }
 export const JOBS = ["import", "skip", "media", "export", "retry", "restart"]
 /** Activity lines handed over at most (View All draws them; the card the last three). */
@@ -43,7 +44,7 @@ const str = (v, n = 400) => String(v ?? "").slice(0, n)
 const num = v => (Number.isFinite(v) ? v : 0)
 
 /**
- * `x`: { dash: useVaultDashboard, method, devices: null | [{ id, title, state, line }], alarms, still: null | useImportJobs,
+ * `x`: { dash: useVaultDashboard, method, devices: null | [{ state }] (my-devices.js deviceStatus), alarms, still: null | useImportJobs,
  *        cache: useCache }. `h`: { nowMs, start, safari }.
  * -> { data, alarms: Map id -> alarm handed out, still: Set of job names handed out }
  */
@@ -117,13 +118,11 @@ export function dashboardAnswer(x, h) {
   })
 
   const items = d.items ?? [], hl = health(items)
-  const rows = x.devices
-  const onMesh = rows ? rows.filter(r => r.state === "online" || r.state === "connected").length : 0
   return {
     alarms, still,
     data: {
       status: { title: "Your vault is running", line: d.syncing ? "Updating who can reach you…" : uptimeLine(h.start, nowMs), note: NO_START_STOP },
-      devices: { rows: rows ? rows.map(r => ({ title: str(r.title, 120), state: str(r.state, 20), line: str(r.line, 200) })) : null, detail: rows?.length ? `${onMesh} of ${rows.length} on the mesh` : "" },
+      devices: { value: devicesLinkValue(x.devices) }, // one link to Your devices (#/devices), as the sheet's own
       wipes, safety,
       reach: [
         { icon: "crowd", go: "wot", title: d.trusted ? `${d.trusted.toLocaleString()} people can reach your inbox` : "Trust list not built yet", detail: `People within ${WEB_HOPS} hops of you. Everyone else is kept out.` },

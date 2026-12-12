@@ -15,8 +15,22 @@ import { invoiceAmountless, invoiceMsat } from "./bolt11.js"
 
 const HEX64 = /^[0-9a-f]{64}$/
 const SCHEME = "nostr+walletconnect:"
-/** The iPhone's NWC timeout (NWCService.call). */
-export const WALLET_TIMEOUT_MS = 15_000
+/** How long a read (balance, history, an invoice) waits for the wallet. Minibits sleeps when it is closed and a push
+ *  wakes it for at most 30 s (RESEARCH/NV_MINIBITS_NWC_FIT_2026_12_11.md M2), so 15 s gave up on wallets about to
+ *  answer. */
+export const WALLET_TIMEOUT_MS = 35_000
+/** How long pay_invoice waits for the wallet: the iPhone's ZapWait.reply (paid zaps took up to 96 s on 2026-11-19). */
+export const WALLET_PAY_TIMEOUT_MS = 90_000
+/** How long the test before a link is kept waits: long enough for Minibits to wake from a push (fit doc M1). */
+export const WALLET_TEST_TIMEOUT_MS = 45_000
+
+/** Minibits answers only on its own relay: a link that names it is a Minibits link, and the copy can say so. */
+export const MINIBITS_RELAY_HOST = "relay.minibits.cash"
+export function isMinibits(conn) {
+  try { return new URL(conn?.relay).hostname === MINIBITS_RELAY_HOST } catch { return false }
+}
+/** "Minibits" for a Minibits link, else "Your wallet" (the start of a sentence). */
+export const walletName = conn => isMinibits(conn) ? "Minibits" : "Your wallet"
 /** A new user's default zap: 21 sats on every platform (plan W-W1, §4 Q5). */
 export const DEFAULT_ZAP_SATS = 21
 /** The default before that (the iPhone's 1,000 msat). Anyone who already has a wallet record and never set an amount
@@ -51,7 +65,8 @@ export class WalletError extends Error {
   constructor(code, message) { super(message || code); this.code = code }
 }
 
-/** No answer in time. For a payment that is not a failure: the wallet may still pay it. */
+/** No answer in time once the request was out. For a payment that is not a failure: the wallet may still pay it. A
+ *  request that never got out (the relay never got far enough to take it) is a plain Error: nothing was asked. */
 export class WalletTimeout extends Error {}
 
 /**
@@ -59,7 +74,7 @@ export class WalletTimeout extends Error {}
  * and closes. Only a kind 23195 from the wallet's key that tags this request counts, and the relay checks its
  * signature (nostr-tools Relay verifyEvent).
  */
-export async function walletRequest(conn, method, params = {}, { timeoutMs = WALLET_TIMEOUT_MS, connect = url => Relay.connect(url) } = {}) {
+export async function walletRequest(conn, method, params = {}, { timeoutMs = method === "pay_invoice" ? WALLET_PAY_TIMEOUT_MS : WALLET_TIMEOUT_MS, connect = url => Relay.connect(url) } = {}) {
   const sk = hexToBytes(conn.secret)
   const request = finalizeEvent({
     kind: 23194, created_at: Math.floor(Date.now() / 1000), tags: [["p", conn.walletPubkey]],
@@ -68,10 +83,14 @@ export async function walletRequest(conn, method, params = {}, { timeoutMs = WAL
   let relay
   try { relay = await connect(conn.relay) } catch { throw new Error("Couldn't reach your wallet's relay.") }
   try {
+    let sent = false
     return await new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new WalletTimeout(method === "pay_invoice"
-        ? "Your wallet didn't answer in time. The payment may still go through: check your wallet before you zap again."
-        : "Your wallet didn't answer in time.")), timeoutMs)
+      const timer = setTimeout(() => reject(!sent
+        // The request never went out (Android M8's twin): nothing to wait for, and nothing can still be paid.
+        ? new Error(method === "pay_invoice" ? "Your wallet's relay didn't answer, so nothing was paid." : "Your wallet's relay didn't answer.")
+        : new WalletTimeout(method === "pay_invoice"
+          ? "Your wallet didn't answer in time. The payment may still go through: check your wallet before you zap again."
+          : "Your wallet didn't answer in time.")), timeoutMs)
       const done = f => v => { clearTimeout(timer); f(v) }
       relay.subscribe([{ kinds: [23195], authors: [conn.walletPubkey], "#e": [request.id] }], {
         onevent(ev) {
@@ -83,7 +102,7 @@ export async function walletRequest(conn, method, params = {}, { timeoutMs = WAL
           if (answer?.error) done(reject)(new WalletError(answer.error.code ?? "OTHER", answer.error.message))
           else done(resolve)(answer?.result ?? {})
         },
-        oneose() { relay.publish(request).catch(() => done(reject)(new Error("Your wallet's relay didn't take the request."))) },
+        oneose() { sent = true; relay.publish(request).catch(() => done(reject)(new Error("Your wallet's relay didn't take the request."))) },
       })
     })
   } finally {
@@ -107,6 +126,8 @@ const paidListeners = new Set()
 /** Call `f` after each payment settles or times out. -> unsubscribe */
 export function onPaid(f) { paidListeners.add(f); return () => paidListeners.delete(f) }
 function paid() { for (const f of [...paidListeners]) try { f() } catch {} }
+/** Read the balance and History again now (a pull down on the Wallet screen): the same listeners as after a payment. */
+export const rereadWallet = () => paid()
 
 /** The most one payment from this app may send, in sats: the iPhone's zap limit (ZapService.zapNote), held for every
  *  payment, zaps and Send alike. payInvoice is where it is enforced, since every payment goes through it. */
@@ -124,13 +145,15 @@ export function sendCapRefusal(invoice) {
 }
 
 /** Pay a bolt11 invoice (NIP-47 pay_invoice) -> the preimage, or "" when the wallet didn't send one. Nothing is asked
- *  of the wallet when sendCapRefusal refuses the invoice. */
-export async function payInvoice(conn, invoice, { recheckMs = PAID_RECHECK_MS, ...opts } = {}) {
+ *  of the wallet when sendCapRefusal refuses the invoice. `zapRequest`: a zap's signed 9734, the exact JSON string
+ *  sent to the LNURL callback, sent along as `metadata.nostr` so the wallet's history shows the zap's note (fit doc
+ *  M5: Minibits keeps it only when its hash matches the invoice's description_hash, so it must be byte-identical). */
+export async function payInvoice(conn, invoice, { recheckMs = PAID_RECHECK_MS, zapRequest, ...opts } = {}) {
   const refusal = sendCapRefusal(invoice)
   if (refusal) throw new Error(refusal)
   let preimage
   try {
-    ({ preimage } = await walletRequest(conn, "pay_invoice", { invoice }, opts))
+    ({ preimage } = await walletRequest(conn, "pay_invoice", { invoice, ...(zapRequest ? { metadata: { nostr: zapRequest } } : {}) }, opts))
   } catch (e) {
     if (e instanceof WalletTimeout) { paid(); setTimeout(paid, recheckMs).unref?.() }
     throw e

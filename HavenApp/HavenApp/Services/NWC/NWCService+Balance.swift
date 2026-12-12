@@ -3,8 +3,9 @@ import Combine
 
 extension NWCService {
     /// The wallet's balance in msats. `uri` asks a link that isn't saved yet
-    /// (the Wallet screen tests a pasted link before keeping it).
-    static func getBalance(uri: String? = nil) async throws -> Int {
+    /// (the Wallet screen tests a pasted link before keeping it). `timeout`
+    /// gives a sleeping wallet time to wake (MinibitsRules).
+    static func getBalance(uri: String? = nil, timeout: TimeInterval = MinibitsRules.readWait) async throws -> Int {
         let nwcURI = uri ?? ConfigService.shared.config.nwcURI
         guard !nwcURI.isEmpty else { throw NWCError.invalidURI }
         
@@ -196,14 +197,14 @@ extension NWCService {
             RelayProcessManager.shared.addLog("NWC: Connecting for balance to \(connData.relayURL.host ?? "relay")...", level: "INFO")
             wsClient.connect(url: connData.relayURL)
             
-            DispatchQueue.main.asyncAfter(deadline: .now() + 15) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + timeout) {
                 if !isCompleted {
                     isCompleted = true
                     wsClient.disconnect()
                     _ = cancellable
                     _ = stateCancellable
-                    RelayProcessManager.shared.addLog("NWC: Connection or response timeout after 15s", level: "ERROR")
-                    continuation.resume(throwing: NWCError.notConnected)
+                    RelayProcessManager.shared.addLog("NWC: Connection or response timeout after \(Int(timeout))s", level: "ERROR")
+                    continuation.resume(throwing: NWCError.timedOut)
                 }
             }
         }

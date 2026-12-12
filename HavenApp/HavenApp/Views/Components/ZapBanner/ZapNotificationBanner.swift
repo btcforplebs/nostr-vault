@@ -17,6 +17,8 @@ struct ZapNotification: Identifiable {
         case success
         /// No answer and no receipt in time. Not "failed": it may still have paid.
         case unconfirmed
+        /// Minibits never replied and no receipt came: its request was lost, nothing will pay it.
+        case neverReceived
         case failed(String)
     }
 }
@@ -59,6 +61,17 @@ class ZapNotificationManager: ObservableObject {
         guard let idx = notifications.firstIndex(where: { $0.id == id }) else { return }
         notifications[idx].invoice = invoice
         withAnimation(Motion.fade) { notifications[idx].status = .pending }
+    }
+
+    /// Replaces the pending pill with "Minibits never got this zap" (MinibitsRules).
+    func markNeverReceived(id: UUID) {
+        guard let idx = notifications.firstIndex(where: { $0.id == id }) else { return }
+        withAnimation(Motion.fade) { notifications[idx].status = .neverReceived }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8.0) { [weak self] in
+            withAnimation(Motion.bannerOut) {
+                self?.notifications.removeAll { $0.id == id }
+            }
+        }
     }
 
     func markUnconfirmed(id: UUID) {
@@ -112,6 +125,7 @@ struct ZapNotificationBanner: View {
 extension ZapNotification {
     var pillLevel: PillLevel {
         if case .failed = status { return .error }
+        if status == .neverReceived { return .error }
         return .result
     }
 }
@@ -142,7 +156,9 @@ struct ZapPill: View {
         // With the button, its 44 pt sets the height (as UnlikePill).
         .pillCapsule(tone, vertical: payURL == nil ? nil : 0)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(pillLabel), \(notification.amountSats) sats")
+        .accessibilityLabel(notification.status == .neverReceived
+                            ? "\(MinibitsRules.neverReceivedMessage) \(notification.amountSats) sats"
+                            : "\(pillLabel), \(notification.amountSats) sats")
         .modifier(PayInWalletAction(url: payURL, open: openURL))
     }
 
@@ -173,6 +189,9 @@ struct ZapPill: View {
         case .unconfirmed:
             Image(systemName: "clock")
                 .font(PillSize.regular.iconFont)
+        case .neverReceived:
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(PillSize.regular.iconFont)
         case .failed:
             Image(systemName: "xmark")
                 .font(PillSize.regular.iconFont)
@@ -185,6 +204,7 @@ struct ZapPill: View {
         case .pending: return "Sent, waiting for your wallet"
         case .success: return "Zapped \(notification.recipientName)"
         case .unconfirmed: return "Zap not confirmed yet"
+        case .neverReceived: return "Minibits never got this zap"
         case .failed:  return "Zap failed"
         }
     }
@@ -195,6 +215,7 @@ struct ZapPill: View {
         case .pending: return .accent
         case .success: return .success
         case .unconfirmed: return .neutral
+        case .neverReceived: return .error
         case .failed:  return .error
         }
     }

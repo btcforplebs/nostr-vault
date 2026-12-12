@@ -1,39 +1,40 @@
 import SwiftUI
 
-/// Your space › My devices: which of your own devices (Profile › Mesh ›
-/// My Devices) are on the mesh now, and when each one last was. "Connected
-/// now" comes from this iPad's running mesh engine; the rest from each
-/// device's FIPS overlay advert on the finder relays (MyDevicesStatus).
-/// Twin of the web's desktop/space/MyDevices.jsx. Reads only.
+/// Your space › My devices: the same rows and words as the Your devices
+/// page (DeviceListRow): "Connected", "Last seen …" from each device's
+/// advert on the meeting points (MyDevicesStatus), "Copying… 40%". A row
+/// opens that device's page. Twin of the web's desktop/space/MyDevices.jsx.
 struct MyDevicesPanel: View {
     @EnvironmentObject var configService: ConfigService
     @ObservedObject private var mesh = FipsMeshService.shared
+    @ObservedObject private var copy = MeshCopyV2Service.shared
     @StateObject private var model = MyDevicesPanelModel()
     @State private var showPairing = false
+    @State private var opened: DevicesPageLogic.Entry?
 
-    private var devices: [MeshDevice] { model.devices(configService.config) }
-    private var peers: Set<String> { mesh.status?.running == true ? Set(mesh.status?.peers ?? []) : [] }
+    private var entries: [DevicesPageLogic.Entry] {
+        DevicesPageLogic.entries(devices: model.devices(configService.config),
+                                 vaults: configService.config.desktopVaultsInEffect)
+    }
 
     var body: some View {
-        let devices = devices
+        let entries = entries
         VStack(alignment: .leading, spacing: 10) {
-            if devices.isEmpty {
-                Text("No devices yet. Add your Mac, phones or mobile vault with two scans.")
+            if entries.isEmpty {
+                Text("No devices yet. Add your computer, your other phones or a spare phone with two scans.")
                     .font(.appSystem(size: 13))
                     .foregroundColor(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
-                Text(MyDevicesStatus.header)
-                    .font(.appSystem(size: 12))
-                    .foregroundColor(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                ForEach(devices) { device in row(device) }
+                ForEach(entries) { entry in
+                    Button { opened = entry } label: { row(entry) }
+                        .buttonStyle(.plain)
+                }
                 if model.checking && !model.checked {
-                    Text("Checking the mesh…").font(.appSystem(size: 12)).foregroundColor(.secondary)
+                    Text("Checking…").font(.appSystem(size: 12)).foregroundColor(.secondary)
                 }
             }
-            DesktopVaultStatusCard().padding(.top, 4)
-            // The same two-scan pairing as the Vault dashboard and Mesh.
+            // The same two-scan pairing as the Your devices page.
             Button { showPairing = true } label: {
                 Label("Add a device", systemImage: "plus.circle.fill")
                     .font(.appSystem(size: 13, weight: .semibold))
@@ -44,56 +45,36 @@ struct MyDevicesPanel: View {
         .sheet(isPresented: $showPairing) {
             PairDeviceView().environmentObject(configService)
         }
+        .sheet(item: $opened) { entry in
+            NavigationStack {
+                DevicePage(entryID: entry.id)
+                    .settingsPage(entry.name)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Close") { opened = nil }.foregroundColor(.accentText)
+                        }
+                    }
+            }
+            .environmentObject(configService)
+        }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
-        .task(id: devices.map(\.npub).joined(separator: ",")) {
+        .task(id: entries.compactMap(\.meshNpub).joined(separator: ",")) {
             // On screen: look now, then every few minutes.
             while !Task.isCancelled {
-                await model.refresh(self.devices)
+                await model.refresh(model.devices(configService.config))
                 try? await Task.sleep(for: .seconds(MyDevicesPanelModel.refreshEvery))
             }
         }
     }
 
-    private func status(_ device: MeshDevice) -> MyDevicesStatus.Status {
-        MyDevicesStatus.status(adverts: model.adverts[device.npub] ?? [], now: Int(Date().timeIntervalSince1970),
-                               connected: peers.contains(device.npub), checked: model.checked)
-    }
-
-    private func row(_ device: MeshDevice) -> some View {
-        let s = status(device)
-        return HStack(spacing: 10) {
-            ZStack(alignment: .bottomTrailing) {
-                Image(systemName: device.role.icon)
-                    .font(.appSystem(size: 15, weight: .semibold))
-                    .foregroundColor(.ink)
-                    .frame(width: 32, height: 32)
-                    .background(RoundedRectangle(cornerRadius: 8).fill(Color.ink.opacity(0.08)))
-                Circle()
-                    .fill(Self.dot(s.state))
-                    .frame(width: 10, height: 10)
-                    .overlay(Circle().stroke(Color.surface0, lineWidth: 2))
-                    .offset(x: 3, y: 3)
-            }
-            VStack(alignment: .leading, spacing: 2) {
-                Text(device.displayName)
-                    .font(.appSystem(size: 14, weight: .semibold))
-                    .lineLimit(1)
-                Text(MyDevicesStatus.line(s))
-                    .font(.appSystem(size: 12))
-                    .foregroundColor(.secondary)
-                    .lineLimit(2)
-            }
-            Spacer(minLength: 0)
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    static func dot(_ state: MyDevicesStatus.State) -> Color {
-        switch state {
-        case .connected, .online: return .green
-        case .offline: return .gray
-        case .unknown, .unchecked: return Color.ink.opacity(0.25)
-        }
+    private func row(_ entry: DevicesPageLogic.Entry) -> some View {
+        DeviceListRow(kind: entry.kind, name: entry.name,
+                      status: DeviceLive.status(entry.meshNpub, connected: DeviceLive.connected(entry.meshNpub),
+                                                adverts: entry.meshNpub.flatMap { model.adverts[$0] } ?? [],
+                                                checked: model.checked),
+                      detail: DevicesPageLogic.detail(entry.kind, copiedAt: DeviceLive.copiedAt(entry.meshNpub),
+                                                      waiting: nil, now: Int(Date().timeIntervalSince1970)))
+            .contentShape(Rectangle())
     }
 }

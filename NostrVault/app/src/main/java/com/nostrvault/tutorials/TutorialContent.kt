@@ -142,18 +142,28 @@ object TutorialContent {
     const val WALLET_EMPTY = "wallet.empty"
     const val WALLET_CONNECT_BUTTON = "wallet.connect"
 
+    /** Minibits' own button names (RESEARCH/NV_MINIBITS_NWC_FIT_2026_12_11.md §5), the
+     *  same text as Apple's. No forced test zap: it ends at Connected (Logen). */
     val walletConnect = listOf(
         TutorialStep(
-            WALLET_EMPTY, "Zaps are bitcoin tips",
-            "A zap sends bitcoin straight to the person who posted. Nobody in the middle takes a cut.",
+            WALLET_EMPTY, "Zaps need a wallet",
+            "Nostr Vault sends zaps from a wallet app you choose. We suggest Minibits: it's free and takes a minute to set up.",
         ),
         TutorialStep(
-            WALLET_EMPTY, "Your money stays in your wallet",
-            "Nostr Vault never holds your bitcoin. It connects to a wallet app you already use.",
+            WALLET_EMPTY, "Open Minibits",
+            "Tick the Terms box and tap Got it, take me to the wallet. When it asks to send notifications, tap Allow. Minibits needs them to answer Nostr Vault while it's closed.",
         ),
         TutorialStep(
-            WALLET_CONNECT_BUTTON, "Link your wallet",
-            "In your wallet app, look for Nostr Wallet Connect (NWC) and copy the connection link. Then tap here and paste it.",
+            WALLET_EMPTY, "Add some sats",
+            "In Minibits, tap Receive › Bitcoin › Topup and add 100 sats or more.",
+        ),
+        TutorialStep(
+            WALLET_EMPTY, "Make the connection",
+            "In Minibits, open Settings › Nostr Wallet Connect › Add. Name it Nostr Vault, set a daily limit of 1000 and tap Save. On the new row, tap the QR icon, then the copy icon.",
+        ),
+        TutorialStep(
+            WALLET_CONNECT_BUTTON, "Paste it here",
+            "Tap Paste link from Minibits. Minibits can take up to 45 seconds to wake up, then Nostr Vault says Connected.",
         ),
     )
 

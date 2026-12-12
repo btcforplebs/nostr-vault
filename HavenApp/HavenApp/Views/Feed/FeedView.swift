@@ -84,7 +84,14 @@ struct FeedView: View {
     @State var layoutFadedOut = false
     @State private var lastScrollOffset: CGFloat = 0
     @State private var isScrollingDown: Bool = false
-    @State var navigationPath = NavigationPath()
+    /// The Feed stack's path, observed only by `FeedNavStack`; see FeedNavPath.
+    @State var nav = FeedNavPath()
+    /// Read and set from actions only: a read in `body` would redraw the
+    /// whole feed on every push. `body` reads `nav.isAtRoot`.
+    var navigationPath: NavigationPath {
+        get { nav.path }
+        nonmutating set { nav.path = newValue }
+    }
     /// Non-nil when an iPad split pane owns the note detail column.
     @Environment(\.noteDetailSelection) var noteDetailSelection
     #if os(iOS)

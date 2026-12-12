@@ -1,5 +1,6 @@
 package com.nostrvault.ui.screens.settings
 
+import com.nostrvault.ui.screens.devices.YourDevicesRules
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -23,9 +24,9 @@ import com.nostrvault.fips.MeshCopyV2
 import com.nostrvault.fips.MeshSyncState
 import com.nostrvault.fips.MyDevice
 import com.nostrvault.fips.MyDevicesRules
-import com.nostrvault.ui.screens.settings.fipsmesh.MeshDivider
-import com.nostrvault.ui.screens.settings.fipsmesh.MeshSection
-import com.nostrvault.ui.screens.settings.fipsmesh.StatusDot
+import com.nostrvault.ui.screens.devices.MeshDivider
+import com.nostrvault.ui.screens.devices.MeshSection
+import com.nostrvault.ui.screens.devices.StatusDot
 import com.nostrvault.ui.theme.LocalNostrVaultColors
 import com.nostrvault.ui.theme.PrimaryText
 import com.nostrvault.ui.theme.SecondaryText
@@ -89,44 +90,4 @@ class MeshSyncViewModel @Inject constructor(
     val progress: StateFlow<MeshCopyV2.Line?> = starter.progress
     val setupDone: Boolean get() = configStore.config.value.hasCompletedSetup
     fun syncNow() = starter.syncNow()
-}
-
-/** The section: hidden until this phone has copied from a device. [now] is re-read with the screen's own refresh. */
-@Composable
-internal fun MeshSyncStatusSection(devices: List<MyDevice>, now: Long, viewModel: MeshSyncViewModel = hiltViewModel()) {
-    val sync by viewModel.sync.collectAsState()
-    val progress by viewModel.progress.collectAsState()
-    val rows = MeshSyncStatus.rows(devices, sync, progress, now)
-    if (rows.isEmpty()) return
-    MeshSection(MeshSyncStatus.HEADER, footer = MeshSyncStatus.FOOTER) {
-        rows.forEachIndexed { i, r ->
-            if (i > 0) MeshDivider()
-            MeshSyncStatusRow(r)
-        }
-        MeshDivider()
-        val colors = LocalNostrVaultColors.current
-        Button(
-            onClick = viewModel::syncNow,
-            enabled = MeshSyncStatus.syncEnabled(viewModel.setupDone, rows, sync),
-            shape = RoundedCornerShape(10.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = colors.primary),
-            modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
-        ) { Text(YourDevicesRules.SYNC_NOW) }
-    }
-}
-
-/** One device: its name, when it last synced, and a dot with what its catch-up is doing. */
-@Composable
-internal fun MeshSyncStatusRow(row: MeshSyncStatus.Row) {
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
-        Column(Modifier.weight(1f)) {
-            Text(row.name, color = PrimaryText, fontSize = 16.sp, maxLines = 1)
-            Text(row.lastLine, color = SecondaryText, fontSize = 13.sp)
-            StatusDot(
-                row.stateLine,
-                on = true,
-                warning = row.state == MeshSyncStatus.State.FAILED || row.state == MeshSyncStatus.State.WAITING,
-            )
-        }
-    }
 }

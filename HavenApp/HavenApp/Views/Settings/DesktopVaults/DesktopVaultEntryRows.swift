@@ -16,9 +16,9 @@ struct DesktopVaultEntryRows: View {
         let vaults = configService.config.desktopVaultsInEffect
         let r = DesktopVaultsEditing.listedEntries(relays, in: .relays, vaults: vaults).map { ($0, "Relay") }
         let i = DesktopVaultsEditing.listedEntries(inboxes.map { ["relay", $0] }, in: .inbox, vaults: vaults)
-            .map { ($0, "DM inbox") }
+            .map { ($0, "Message inbox") }
         let m = DesktopVaultsEditing.listedEntries(servers.map { ["server", $0] }, in: .media, vaults: vaults)
-            .map { ($0, $0.mesh ? "Media over the Mesh · Beta" : "Media server") }
+            .map { ($0, $0.mesh ? "Photos straight from the computer" : "Photo storage") }
         return r + i + m
     }
 
@@ -28,7 +28,7 @@ struct DesktopVaultEntryRows: View {
             Section {
                 ForEach(entries, id: \.entry.id) { item in
                     NavigationLink {
-                        DesktopVaultDetailView(vaultID: item.entry.vault.id)
+                        DevicePage(entryID: DevicesPageLogic.Entry(device: nil, vault: item.entry.vault).id)
                             .settingsPage(item.entry.vault.displayName)
                     } label: {
                         HStack(spacing: 12) {
@@ -36,7 +36,7 @@ struct DesktopVaultEntryRows: View {
                                 .foregroundColor(.teal)
                                 .frame(width: 20)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("From your Vault \(item.entry.vault.displayName)")
+                                Text("From your computer \(item.entry.vault.displayName)")
                                     .font(.appSubheadline)
                                 Text("\(item.list) · \(item.entry.url)")
                                     .font(.appCaption)
@@ -48,9 +48,9 @@ struct DesktopVaultEntryRows: View {
                     }
                 }
             } header: {
-                Text("From your desktop Vaults")
+                Text("From your computers")
             } footer: {
-                Text("Set on each Vault's page under Listed publicly. Saving here keeps them as they are.")
+                Text("Set on each computer's page under Your devices. Saving here keeps them as they are.")
             }
         }
     }

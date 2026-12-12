@@ -148,4 +148,15 @@ class GroupEventsTest {
         assertEquals(listOf(b, c), GroupList10009.entries(tags))
     }
 
+
+    @Test
+    fun timelineKeepsOrderForAnyArrivalOrder() {
+        // A history arrives newest first, live ones after, some twice: oldest first either way.
+        val rnd = java.util.Random(3)
+        val all = (1..300).map { n -> GroupMessage("%064x".format(n), "p", "m$n", (n / 3).toLong(), 9, false) }
+        val timeline = GroupTimeline()
+        (all.reversed() + all.shuffled(rnd).take(50)).forEach { timeline.insert(it) }
+        val want = all.sortedWith(compareBy<GroupMessage> { it.createdAt }.thenBy { it.id })
+        assertEquals(want.map { it.id }, timeline.messages.map { it.id })
+    }
 }

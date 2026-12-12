@@ -1,4 +1,4 @@
-// Box › My Devices › Add a device (src/box/pair-device.js): what the screen shows for each state the box reports, and
+// Your devices › On your box › Add a device (src/box/pair-device.js): what the screen shows for each state the box reports, and
 // that the words and lines are the shared pairing ones. Nothing is sent anywhere.
 import test from "node:test"
 import assert from "node:assert/strict"
@@ -34,10 +34,10 @@ test("idle, waiting, hello, linked, failed and busy", () => {
 
   const h = pairView({ state: "hello", device, words: [172, 696, 1627, 1557], confirmText: "Add Logen's iPhone as another of your phones.", expiresAt: 1_793_800_030, box, refusal: "otherOwner" }, now)
   assert.equal(h.step, "hello")
-  assert.equal(h.title, "Logen's iPhone wants to pair")
+  assert.equal(h.title, "Logen's iPhone wants to be added")
   assert.deepEqual(h.words, [WORDS[172], WORDS[696], WORDS[1627], WORDS[1557]])
   assert.equal(h.role, "phone")
-  assert.equal(h.roleWord, "phone")
+  assert.equal(h.roleWord, "phone or tablet")
   assert.equal(h.confirmText, "Add Logen's iPhone as another of your phones.")
   assert.match(h.text, /npub1zzz…zzz9/)
   assert.equal(h.secondsLeft, 30)
