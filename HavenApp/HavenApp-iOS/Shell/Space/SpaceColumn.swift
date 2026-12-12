@@ -269,7 +269,7 @@ struct SpaceColumn: View {
         case "live-vault": return ("Live Vault", VaultMode.activity.symbol)
         case "wot-mini": return ("Web of Trust", TrustMap.Layer.everyone.symbolName)
         case "messages": return ("Messages", "bubble.left.and.bubble.right")
-        case "my-devices": return ("My devices", "laptopcomputer.and.iphone")
+        case "my-devices": return ("Vault Mesh", "laptopcomputer.and.iphone")
         case "on-this-day": return ("On this day", "clock.arrow.circlepath")
         default: return (id, "square")
         }
