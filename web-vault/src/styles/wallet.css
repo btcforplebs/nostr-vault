@@ -100,3 +100,10 @@ textarea.wallet-uri { width: 100%; resize: vertical; font: 13px var(--mono); }
 .wallet-form-top { display: flex; align-items: center; gap: 10px; }
 .wallet-form-top h3 { flex: 1; }
 @media (min-width: 700px) { .minibits-steps .primary { align-self: flex-start; padding: 0 28px; } }
+/* A balance kept from an earlier read while the wallet doesn't answer (fit doc M2). */
+.wallet-balance.stale .wallet-sats-big { color: var(--text-2); }
+.wallet-hero .wallet-retry { align-self: flex-start; }
+.note-actions .note-action.zap-button.pending, .person-actions .zap-button.pending { color: #ff9f0a; }
+.zap-button.pending svg { animation: zap-wait 1.6s ease-in-out infinite; }
+@keyframes zap-wait { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .zap-button.pending svg { animation: none; } }

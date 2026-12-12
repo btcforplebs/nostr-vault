@@ -7,7 +7,10 @@ import { useEffect, useState } from "preact/hooks"
 import { useAutoLook } from "../components/auto-look.js"
 import { npubEncode } from "nostr-tools/nip19"
 import { useWallet } from "../components/ZapButton.jsx"
-import { appKeyOf, disconnectWallet, getBalance, onPaid, setDefaultZap, zapDefault } from "../net/wallet.js"
+import { appKeyOf, disconnectWallet, getBalance, isMinibits, onPaid, rereadWallet, setDefaultZap, zapDefault } from "../net/wallet.js"
+import { PullIndicator, usePullToRefresh } from "../components/FeedExtras.jsx"
+import { whenText } from "./WalletHistory.jsx"
+import { readTimeoutText } from "./wallet-read-text.js"
 import { MAX_ZAP_SATS } from "../net/zaps.js"
 import { autoOnZapButtons } from "../net/post-buttons.js"
 import { PostButtonsSwitch } from "../components/PostButtonsSwitch.jsx"
@@ -27,10 +30,14 @@ if (import.meta.env) import("../styles/wallet.css")
 
 export function WalletScreen() {
   const wallet = useWallet()
+  // A pull down from the top on a touch screen reads the balance and History again (the iPhone's .refreshable): what
+  // "Open Minibits, then pull to refresh" asks for once Minibits is awake.
+  const pull = usePullToRefresh(rereadWallet, { enabled: wallet.status === "ready" })
   // The first wallet turns zap buttons on, once (plan §2b); after that the switch below is the user's.
   useEffect(() => { if (wallet.status === "ready") autoOnZapButtons() }, [wallet.status])
   return (
     <main class="screen wallet">
+      <PullIndicator pull={pull} busy={false} />
       <header class="screen-head"><h2>Wallet</h2></header>
       {wallet.status === "loading" ? <Waiting>Opening your wallet…</Waiting>
         // The iPhone's order (WalletLightningTab): the balance first, then the lightning address (it heads Receive), Receive,
@@ -43,30 +50,38 @@ export function WalletScreen() {
   )
 }
 
-/** The balance as the hero (WalletLightningTab balanceCard): "LIGHTNING BALANCE", the sats large, a spinner while it
- *  reads and "--" when it can't. Exported for the test that it re-reads the balance after a payment (`balanceOf`: a fake
- *  there). */
+/** The balance as the hero (WalletLightningTab balanceCard): "SPENDABLE", the sats large, a spinner while it reads and
+ *  "--" when it can't. A read that fails keeps the last balance on screen, with how old it is (fit doc M2). Minibits
+ *  gives what it can spend in one go, not its total, so the number is called what it is (M6). Exported for the
+ *  test that it re-reads the balance after a payment (`balanceOf`: a fake there). */
 export function Connected({ wallet, balanceOf = getBalance }) {
   const [balance, setBalance] = useState(null) // msat
+  const [readAt, setReadAt] = useState(0) // when `balance` was read, unix seconds
   const [err, setErr] = useState("")
   const [busy, setBusy] = useState(false)
+  const got = b => { setBalance(b); setReadAt(Math.floor(Date.now() / 1000)); setErr("") }
   const refresh = async () => {
     setBusy(true); setErr("")
-    try { setBalance(await balanceOf(wallet.conn)) } catch (e) { setErr(String(e?.message ?? e)) } finally { setBusy(false) }
+    try { got(await balanceOf(wallet.conn)) } catch (e) { setErr(readTimeoutText(wallet.conn, e)) } finally { setBusy(false) }
   }
   useEffect(() => { setBalance(null); refresh() }, [wallet.conn])
   useEffect(() => onPaid(refresh), [wallet.conn])
-  // No Refresh button (Logen 2026-11-04): the balance is read again on its own, quietly (no spinner over the number).
-  useAutoLook(async () => { if (!busy) setBalance(await balanceOf(wallet.conn)) }, { every: 60_000 }, [wallet.conn])
+  // No Refresh button (Logen 2026-11-04): the balance is read again on its own, quietly (no spinner over the number),
+  // and when the page comes back to the front, as it does after the user opens Minibits.
+  useAutoLook(async () => { if (!busy) got(await balanceOf(wallet.conn)) }, { every: 60_000 }, [wallet.conn])
+  const minibits = isMinibits(wallet.conn)
   return (
-    <section class="card wallet-card wallet-hero" aria-label="Lightning balance">
+    <section class="card wallet-card wallet-hero" aria-label="Spendable balance">
       <div class="wallet-hero-head">
-        <span class="wallet-bolt" aria-hidden="true">⚡</span><span class="wallet-hero-label">LIGHTNING BALANCE</span>
+        <span class="wallet-bolt" aria-hidden="true">⚡</span><span class="wallet-hero-label">SPENDABLE</span>
         {busy && <Spinner label="Reading the balance" />}
       </div>
-      {err ? <p class="error" role="alert">{err}</p>
-        : balance !== null ? <p class="wallet-balance"><span class="wallet-sats-big">{Math.floor(balance / 1000).toLocaleString()}</span> <span class="muted">sats</span></p>
+      {balance !== null ? <p class={`wallet-balance${err ? " stale" : ""}`}><span class="wallet-sats-big">{Math.floor(balance / 1000).toLocaleString()}</span> <span class="muted">sats</span></p>
         : !busy && <p class="wallet-balance"><span class="wallet-sats-big muted">--</span></p>}
+      {err && balance !== null && readAt > 0 && <p class="muted small">Last read {Date.now() / 1000 - readAt < 60 ? "just now" : whenText(readAt)}</p>}
+      {err && <p class="error" role="alert">{err}</p>}
+      {err && <button type="button" class="small wallet-retry" onClick={rereadWallet} disabled={busy}>Try again</button>}
+      {minibits && !err && <p class="muted small">Minibits shares what one mint can pay.</p>}
     </section>
   )
 }
