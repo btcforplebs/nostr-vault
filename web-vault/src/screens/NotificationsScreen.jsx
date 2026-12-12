@@ -16,6 +16,8 @@ import "../styles/notifications.css"
 import { ReactionText } from "../components/CustomEmoji.jsx"
 import { useWebTrust } from "../components/useWebTrust.js"
 import { zapWords } from "../net/outside-switch.js"
+import { liteMedia } from "../net/lite-media.js"
+import { hostSmall } from "../components/grid-thumb.js"
 
 export { Faces, Who, MAX_FACES } from "../components/ActivityFaces.jsx"
 
@@ -165,7 +167,7 @@ function About({ note, me }) {
   if (!note || (me && note.pubkey !== me)) return null
   const { parts, images } = aboutPreview(note)
   if (!parts.length && !images.length) return null
-  const thumbs = images.slice(0, MAX_THUMBS), rest = images.length - thumbs.length
+  const thumbs = images.slice(0, MAX_THUMBS), rest = images.length - thumbs.length, lowNow = liteMedia()
   return (
     <>
       {parts.length > 0 && <div class="notif-about">{parts.map((p, i) => typeof p === "string" ? p : <Mention key={i} pubkey={p.pubkey} />)}</div>}
@@ -173,7 +175,8 @@ function About({ note, me }) {
         <div class="notif-thumbs" role="img" aria-label={images.length === 1 ? "1 picture" : `${images.length} pictures`}>
           {thumbs.map((src, i) => (
             <span key={src} class="notif-thumb">
-              <img src={src} alt="" loading="lazy" referrerpolicy="no-referrer" />
+              {/* Low data: the host's small copy, else the photo's place only (media-policy.js). */}
+              {(!lowNow || hostSmall(src)) && <img src={lowNow ? hostSmall(src) : src} alt="" loading="lazy" referrerpolicy="no-referrer" />}
               {rest > 0 && i === thumbs.length - 1 && <span class="notif-thumb-more">+{rest}</span>}
             </span>
           ))}

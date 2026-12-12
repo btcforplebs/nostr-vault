@@ -9,6 +9,7 @@ import { splitTrailingMedia } from "../net/group-photo.js"
 import { meshHost } from "../net/fips-ref.js"
 import { useGroupAttachStyles } from "./group-attach-styles.js"
 import { EngineVideo } from "./EngineVideo.jsx"
+import { EnginePhoto } from "./EnginePhoto.jsx"
 
 /** The message's trailing media to draw, or null to leave it all to NoteText. */
 export function groupMessageMedia(text, open) {
@@ -27,7 +28,7 @@ export function GroupMessageMedia({ text, open }) {
     <div class={`group-media${split.media.length > 1 ? " many" : ""}`}>
       {split.media.map((u, i) => mediaType(u) === "video"
         ? <EngineVideo key={u + i} url={u} />
-        : <a key={u + i} href={u} target="_blank" rel="noopener noreferrer"><img src={u} alt={`Photo ${i + 1}`} loading="lazy" referrerpolicy="no-referrer" /></a>)}
+        : <a key={u + i} href={u} target="_blank" rel="noopener noreferrer"><EnginePhoto url={u} alt={`Photo ${i + 1}`} /></a>)}
     </div>
   </>
 }
