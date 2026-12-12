@@ -196,6 +196,8 @@ object NostrVaultIcons {
     val SettingsFeed: ImageVector = Icons.Filled.Newspaper                   // newspaper
     val SettingsMedia: ImageVector = Icons.Filled.PhotoLibrary               // photo.on.rectangle
     val SettingsRelays: ImageVector = Icons.Filled.Hub                       // point.3.connected.trianglepath.dotted
+    /** Vault Mesh: the Profile tab button and the hold menu entry. */
+    val Mesh: ImageVector = Icons.Filled.Hub                                 // point.3.filled.connected.trianglepath.dotted
     val SettingsMediaServers: ImageVector = Icons.Filled.Dns                 // server.rack
     val SettingsMacRelay: ImageVector = Icons.Filled.DesktopMac              // desktopcomputer
     val SettingsRelayAccess: ImageVector = Icons.Filled.ManageAccounts       // person.2.badge.gearshape

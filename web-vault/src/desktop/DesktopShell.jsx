@@ -37,7 +37,7 @@ import "../styles/desktop.css"
 import "../styles/vault-light.css"
 
 const HEX = /^[0-9a-f]{64}$/
-const LABEL = { feed: "Feed", profile: "Profile", vault: "Vault", messages: "Messages", notifications: "Notifications", settings: "Settings", wot: "WoT", relay: "Your devices", devices: "Your devices" }
+const LABEL = { feed: "Feed", profile: "Profile", vault: "Vault", messages: "Messages", notifications: "Notifications", settings: "Settings", wot: "WoT", relay: "Vault Mesh", devices: "Vault Mesh" }
 const ROW = ".note, .dm-row, .person-row, .settings-row, .media-tile, .vault-thumb"
 const OVERLAY = "dialog[open], .dash-sheet, .ctx-menu, .side-pop, .vault-menu-list, .more-menu, .zap-picker, #mention-picker"
 

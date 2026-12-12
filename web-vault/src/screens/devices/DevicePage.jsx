@@ -11,7 +11,7 @@ export function DevicePage({ ctx, row, now, onRenamed, onRemove }) {
   const st = statusWords(row.s, now)
   return (
     <>
-      <header class="screen-head"><a class="button small" href="#/devices">‹ Your devices</a><h2>{row.title}</h2><span /></header>
+      <header class="screen-head"><a class="button small" href="#/devices">‹ Vault Mesh</a><h2>{row.title}</h2><span /></header>
       <section class="settings-group">
         <div class="settings-rows">
           <div class="settings-row">

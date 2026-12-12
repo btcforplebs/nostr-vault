@@ -43,7 +43,7 @@ export function PairDevice({ ctx, mode, onMode, onClose }) {
 
       {view.step === "showing" && <>
         <h3>Show this code to your other device</h3>
-        <p class="muted">On your other device, open Your devices, choose to scan a code, and point it at this.</p>
+        <p class="muted">On your other device, open Vault Mesh, choose to scan a code, and point it at this.</p>
         <div class="pair-code"><QrCode text={view.qr} label="This browser's pairing code" size={240} /></div>
         <p class="muted small">Works once. Expires in {left(view.expiresAt, now)}.</p>
       </>}
@@ -59,7 +59,7 @@ export function PairDevice({ ctx, mode, onMode, onClose }) {
 
       {view.step === "scanning" && <>
         <h3>Scan the code on your other device</h3>
-        <p class="muted">On it, open Your devices and show its code.</p>
+        <p class="muted">On it, open Vault Mesh and show its code.</p>
         {!view.cameraOff && <QrReader onCode={t => flow.scanned(t)} onUnavailable={() => flow.noCamera()} />}
         {view.cameraOff && <button type="button" class="primary" onClick={() => onMode("show")}>Show this browser's code instead</button>}
       </>}
@@ -86,7 +86,7 @@ export function PairDevice({ ctx, mode, onMode, onClose }) {
 
       {view.step === "linked" && <>
         <h3 class="pair-ok">Linked ✓ {displayName(view.device.name)}</h3>
-        <p class="muted">It shows a green dot under Your devices once both are online.</p>
+        <p class="muted">It shows a green dot under Vault Mesh once both are online.</p>
         <button type="button" class="primary" onClick={onClose}>Done</button>
       </>}
 

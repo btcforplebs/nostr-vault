@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>My devices</title>
+<title>Vault Mesh</title>
 <style>
   /* A card's body only (plan step 4): the shell draws the header (icon, name, count, edit tools) and the footer link. */
   :root { color-scheme: dark; --bg: #1c1c1e; --s2: #2c2c2e; --text: #fff; --text-2: rgb(255 255 255 / .60); --text-3: rgb(255 255 255 / .38); --accent: #e67326;
@@ -61,13 +61,13 @@
   // Fit: tell the shell this card's height; S/M/L: the shell fixes it and this scrolls.
   ask("napplet:shell/surface").then(s => { if (s && s.size) document.documentElement.classList.add("sized") })
   new ResizeObserver(() => ask("napplet:card/height", { height: $("card").scrollHeight })).observe($("card"))
-  // Your devices as a card (plan step 4). The shell looks for each of your devices' adverts with the panel's rules
+  // Vault Mesh as a card (plan step 4). The shell looks for each of your devices' adverts with the panel's rules
   // (useMyDevices, my-devices.js) and answers napplet:space/devices with each device's name and status line. Reads only.
   function draw(d) {
     const ul = $("rows")
     ul.replaceChildren()
     if (!d) { ul.append(el("li", "empty", "Checking…")); return }
-    if (!d.rows.length) { ul.append(el("li", "empty", "No devices yet. Add one under Your devices.")); return }
+    if (!d.rows.length) { ul.append(el("li", "empty", "No devices yet. Add one under Vault Mesh.")); return }
     if (d.header) ul.append(el("li", "head", d.header))
     for (const r of d.rows) {
       const row = el("div", "row")
