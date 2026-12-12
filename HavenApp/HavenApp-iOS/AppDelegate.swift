@@ -97,6 +97,8 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     ) -> Bool {
         // Before anything can fetch: URLSession.shared refuses .fips hosts on iOS.
         FipsHostBlocker.install()
+        // Low data is known before the relay starts (NV 3.5 media engine E7).
+        _ = LightMediaMode.shared
         secureKeysAtRest(application)
         RelayProcessManager.shared.startupMark("app launch")
         // Leftovers in tmp/ older than a day that no job holds (TempFileSweep).
@@ -290,7 +292,8 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
 
     static func scheduleAppRefresh() {
         let request = BGAppRefreshTaskRequest(identifier: kBGRefreshTaskID)
-        request.earliestBeginDate = Date(timeIntervalSinceNow: 15 * 60) // 15 minutes
+        // 15 minutes; an hour in Low data (NV 3.5 media engine E7).
+        request.earliestBeginDate = Date(timeIntervalSinceNow: MediaPolicy.backgroundRefreshSeconds(lowData: LowDataNow.isOn))
         try? BGTaskScheduler.shared.submit(request)
     }
 
@@ -343,7 +346,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         // On power only, and no sooner than 15 minutes out: on battery, a
         // 45 s relay window every minute or so kept the phone warm in a pocket.
         request.requiresExternalPower = true
-        request.earliestBeginDate = Date(timeIntervalSinceNow: 900)
+        request.earliestBeginDate = Date(timeIntervalSinceNow: MediaPolicy.backgroundRefreshSeconds(lowData: LowDataNow.isOn))
         try? BGTaskScheduler.shared.submit(request)
     }
 }

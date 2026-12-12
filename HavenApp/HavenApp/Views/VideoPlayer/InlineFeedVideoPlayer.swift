@@ -122,7 +122,8 @@ struct InlineFeedVideoPlayer: View {
                             }
                         }
 
-                        if playsOnTap && !isPlaying {
+                        // Paused (nothing autoplays): a play mark, also on a DM tile whose tap opens it full screen.
+                        if !isPlaying {
                             playGlyph(size: 44).allowsHitTesting(false)
                         }
                     }

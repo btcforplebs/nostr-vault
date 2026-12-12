@@ -123,7 +123,7 @@ struct LinkPreviewCard: View {
     // MARK: - OG Image
 
     private func ogImageView(_ imageURL: URL) -> some View {
-        CachedAsyncImage(url: imageURL) { image in
+        CachedAsyncImage(url: imageURL, decor: true) { image in
             image
                 .resizable()
                 .aspectRatio(contentMode: .fill)
