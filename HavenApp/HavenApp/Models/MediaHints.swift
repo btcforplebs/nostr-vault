@@ -69,6 +69,7 @@ final class MediaHints: @unchecked Sendable {
     /// evicting cache so a dispute isn't forgotten and a later single note
     /// can't win again (Tron #3598 recheck).
     private let lock = NSLock()
+    private let registerLock = NSLock()
     private var disputedLinks = Set<String>()
     private static let maxDisputed = 20_000
 
@@ -100,6 +101,9 @@ final class MediaHints: @unchecked Sendable {
             hints[url] = hint
         }
         for url in mediaURLs where hints[url] == nil { hints[url] = MediaHint() }
+        // Read, merge and write as one step, so two notes built at once
+        // can't both read nothing and skip the dispute (Tron #3598).
+        registerLock.lock(); defer { registerLock.unlock() }
         for (url, var hint) in hints {
             hint.author = author
             let merged = Self.merge(cache.object(forKey: url as NSURL)?.hint, hint)
