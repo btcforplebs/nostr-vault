@@ -29,6 +29,9 @@ struct NoteDetailView: View {
     @AppStorage(PostStyle.storageKey) var postStyleSetting = PostStyle.carded.rawValue
     @State var isLoadingReplies = false
     @State var pendingReplies: [FeedNote] = []
+    /// Every reply this page fetched, kept here as well as in the shared feed:
+    /// an account switch swaps the feed under an open thread (`ThreadReplyKeep`).
+    @State var threadReplyNotes: [FeedNote] = []
     @State var parentNotes: [FeedNote] = []
     @State var isLoadingParents = false
     @State private var threadClient: WebSocketClient?
@@ -164,6 +167,7 @@ struct NoteDetailView: View {
         for n in feedService.notes where seen.insert(n.id).inserted { pool.append(n) }
         if seen.insert(note.id).inserted { pool.append(note) }
         for n in parentNotes where seen.insert(n.id).inserted { pool.append(n) }
+        for n in threadReplyNotes where seen.insert(n.id).inserted { pool.append(n) }
         for n in feedService.parentNotesCache.values where seen.insert(n.id).inserted { pool.append(n) }
         return pool
     }
