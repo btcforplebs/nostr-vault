@@ -154,7 +154,7 @@ fun WalletLightningTab(
         // Balance
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f)) {
-                Text("Balance", color = SecondaryText, fontSize = 12.sp)
+                Text("Spendable", color = SecondaryText, fontSize = 12.sp)
                 Text(
                     text = balance?.let { "$it sats" } ?: "—",
                     color = PrimaryText, fontSize = 24.sp, fontWeight = FontWeight.Bold,
@@ -163,6 +163,7 @@ fun WalletLightningTab(
             }
             TextButton(onClick = viewModel::refreshBalance) { Text("Refresh", color = colors.primaryText) }
         }
+        WalletBalanceNote(viewModel)
 
         // Your lightning address from your profile (lud16), as on iOS.
         val profiles by viewModel.profiles.collectAsState()
