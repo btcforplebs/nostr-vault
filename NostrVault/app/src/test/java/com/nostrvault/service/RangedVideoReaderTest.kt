@@ -72,4 +72,22 @@ class RangedVideoReaderTest {
         } catch (_: IOException) {
         }
     }
+
+    @Test
+    fun aServerThatCapsRepliesStillReadsTheWholeFile() {
+        val r = RangedVideoReader({ start, end ->
+            val last = minOf(end, start + 99_999, file.size - 1L)
+            RangedVideoReader.RangeAnswer(file.copyOfRange(start.toInt(), last.toInt() + 1), file.size.toLong())
+        }, budget = 10_000_000)
+        val buf = ByteArray(400_000)
+        var at = 0L
+        while (at < buf.size) {
+            val n = r.readAt(at, buf, at.toInt(), (buf.size - at).toInt())
+            assertTrue("short read at $at", n > 0)
+            at += n
+        }
+        assertArrayEquals(file.copyOfRange(0, 400_000), buf)
+        val tail = ByteArray(10)
+        assertEquals(10, r.readAt(file.size - 10L, tail, 0, 10))
+    }
 }

@@ -20,6 +20,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.job
+import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
@@ -60,7 +62,10 @@ class RemoteVideoFrameFetcher(
         LowData.ensureStarted(options.context)
         if (LowData.isOn) throw IOException("Low data: no frame read for $url")
         // A clip that just failed (no Range, over budget, dead host) isn't read again on every scroll.
-        failedAt[url]?.let { if (System.currentTimeMillis() - it < FAILED_RETRY_MS) throw IOException("No frame for $url (failed recently)") }
+        failedAt[url]?.let {
+            if (System.currentTimeMillis() - it < FAILED_RETRY_MS) throw IOException("No frame for $url (failed recently)")
+            failedAt.remove(url, it)
+        }
 
         permits.acquire()
         val frame = try {
@@ -69,8 +74,11 @@ class RemoteVideoFrameFetcher(
             // Reads left running past the timeout keep a [nativeReads] slot until
             // they end, so dead hosts cannot pile up unbounded native reads.
             if (!nativeReads.tryAcquire()) throw IOException("Too many stalled frame reads")
+            // Coil cancels this fetch when the row leaves the screen; the range
+            // reads stop then too, not only at the timeout.
+            val caller = coroutineContext.job
             val grab = retrievalScope.async {
-                try { grabFrame(url) { isActive } } finally { nativeReads.release() }
+                try { grabFrame(url) { isActive && caller.isActive } } finally { nativeReads.release() }
             }
             withTimeoutOrNull(TIMEOUT_MS) { grab.await() } ?: run {
                 grab.cancel()

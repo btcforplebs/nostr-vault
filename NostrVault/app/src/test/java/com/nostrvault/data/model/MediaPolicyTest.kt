@@ -49,8 +49,10 @@ class MediaPolicyTest {
         assertTrue("expected the photo vectors", rows.size >= 11)
         for ((purpose, size, small, low, want) in rows) {
             val lowData = yes(low)
-            val use = PhotoPurpose.valueOf(purpose.uppercase())
-            val source = MediaPolicy.photoSource(use, bytes(size), yes(small), lowData)
+            // "feed, tapped": the photo after a tap.
+            val tapped = purpose.endsWith(", tapped")
+            val use = PhotoPurpose.valueOf(purpose.removeSuffix(", tapped").uppercase())
+            val source = MediaPolicy.photoSource(use, bytes(size), yes(small), lowData, tapped)
             val expected = when {
                 want.startsWith("original") -> PhotoSource.ORIGINAL
                 want == "small" -> PhotoSource.SMALL
@@ -60,7 +62,7 @@ class MediaPolicyTest {
             val row = "$purpose $size small=$small low=$low"
             assertEquals(row, expected, source)
             val cap = if (want.contains("(cap 5 MB)")) MediaPolicy.LOW_DATA_PHOTO_CAP else 0L
-            if (source == PhotoSource.ORIGINAL) assertEquals("$row cap", cap, MediaPolicy.photoReadCap(use, source, lowData))
+            if (source == PhotoSource.ORIGINAL) assertEquals("$row cap", cap, MediaPolicy.photoReadCap(use, source, lowData, tapped))
         }
     }
 

@@ -298,12 +298,16 @@ private fun ReelPage(
     var progress by remember { mutableFloatStateOf(0f) }
     var isSeeking by remember { mutableStateOf(false) }
     val seekState = remember { VideoSwipeSeekState() }
+    // Low data: a reel reads nothing until it is tapped (docs/media-engine-rules.md).
+    val lowData = com.nostrvault.service.rememberLowData()
+    var tappedInLowData by remember { mutableStateOf(false) }
+    val mayLoad = !lowData || tappedInLowData
 
     // The player exists only inside the warm window. Leaving it — or leaving
     // composition, when the pager drops the page or the feed leaves Reels —
     // releases it, so nothing off screen can hold a decoder or make a sound.
-    DisposableEffect(shouldPrepare, reel.videoUrl) {
-        if (!shouldPrepare) return@DisposableEffect onDispose {}
+    DisposableEffect(shouldPrepare && mayLoad, reel.videoUrl) {
+        if (!shouldPrepare || !mayLoad) return@DisposableEffect onDispose {}
         // Built paused and silent; the effect below decides otherwise.
         val built = buildLoopingExoPlayer(context, reel.videoUrl, playWhenReady = false, mimeType = reel.mimeType)
         built.volume = 0f
@@ -335,12 +339,15 @@ private fun ReelPage(
     // Coming back to a reel starts it over, the way a swipe feed reads — and a
     // tap-pause does not follow it off screen.
     LaunchedEffect(isCurrent) {
-        if (!isCurrent) userPaused = false
+        if (!isCurrent) {
+            userPaused = false
+            tappedInLowData = false
+        }
     }
 
     // Re-applied on every change, from the values as they are now. Only the
     // current, uncovered, foreground page plays, and only it has sound.
-    val shouldPlay = isCurrent && canPlay && !userPaused
+    val shouldPlay = isCurrent && canPlay && !userPaused && mayLoad
     LaunchedEffect(player, isCurrent, shouldPlay, isMuted) {
         val p = player ?: return@LaunchedEffect
         // Only the current reel with sound on takes the sound from the mini player.
@@ -424,7 +431,10 @@ private fun ReelPage(
                     onSeekStart = { isSeeking = true }, onSeekEnd = { isSeeking = false })
                 .pointerInput(Unit) {
                     detectTapGestures(
-                        onTap = { if (player != null) userPaused = !userPaused },
+                        onTap = {
+                            if (!mayLoad) tappedInLowData = true
+                            else if (player != null) userPaused = !userPaused
+                        },
                         onDoubleTap = {
                             if (!currentIsLiked) currentOnLike()
                             heartBursts++
@@ -436,7 +446,7 @@ private fun ReelPage(
         VideoSwipeSeekPill(seekState, Modifier.align(Alignment.Center))
 
         AnimatedVisibility(
-            visible = userPaused,
+            visible = userPaused || !mayLoad,
             enter = fadeIn(Motion.control()),
             exit = fadeOut(Motion.control()),
             modifier = Modifier.align(Alignment.Center),

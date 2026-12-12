@@ -296,6 +296,9 @@ private fun buildInlinePlayer(context: Context, url: String): ExoPlayer =
         .setLoadControl(
             DefaultLoadControl.Builder()
                 .setBufferDurationsMs(2_000, 8_000, 1_000, 1_000)
+                // Never more than a preloadable clip, whatever its bitrate.
+                .setTargetBufferBytes(com.nostrvault.data.model.MediaPolicy.VIDEO_PRELOAD_CAP.toInt())
+                .setPrioritizeTimeOverSizeThresholds(false)
                 .build(),
         )
         .build()

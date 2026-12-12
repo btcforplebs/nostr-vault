@@ -45,7 +45,11 @@ class RangedVideoSource(val reader: RangedVideoReader) : MediaDataSource() {
             val request = Request.Builder().url(url).header("Range", "bytes=$start-$endInclusive").build()
             client.newCall(request).execute().use { response ->
                 if (response.code != 206) throw IOException("HTTP ${response.code} for a range")
-                val total = response.header("Content-Range")?.substringAfterLast('/')?.trim()?.toLongOrNull() ?: -1
+                val range = response.header("Content-Range").orEmpty()
+                // "bytes <first>-<last>/<total>": it must start where we asked.
+                val first = range.substringAfter("bytes ", "").substringBefore('-').trim().toLongOrNull()
+                if (first != start) throw IOException("range starts at $first, asked $start")
+                val total = range.substringAfterLast('/').trim().toLongOrNull() ?: -1
                 val body = response.body ?: throw IOException("no body")
                 // Never more than asked, even from a server that sends more.
                 val want = endInclusive - start + 1
@@ -129,15 +133,19 @@ class RangedVideoReader(
         bytesRead += answer.bytes.size
         if (answer.total <= 0) throw IOException("no Content-Range")
         total = answer.total
+        // Only whole blocks, or the file's last one, are kept: a short reply
+        // (a server that caps its answers) must not read as the end of the file.
         var i = 0
         var at = 0
         while (at < answer.bytes.size) {
             val n = minOf(BLOCK.toInt(), answer.bytes.size - at)
+            val blockEnd = start + at + n
+            if (n < BLOCK && blockEnd < total) break
             blocks[index + i] = answer.bytes.copyOfRange(at, at + n)
             at += n
             i++
         }
-        return blocks[index] ?: throw IOException("empty range at $start")
+        return blocks[index] ?: throw IOException("short range at $start")
     }
 
     companion object {

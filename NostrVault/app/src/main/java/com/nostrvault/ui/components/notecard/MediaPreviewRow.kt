@@ -244,12 +244,14 @@ private fun SingleMediaPreview(
 /**
  * Whether a feed video may load ahead before a tap: up to 10 MB by its imeta
  * size, not in Low data and not while media is light (MediaPolicy.videoPlan).
+ * A blossom: link never loads ahead: its loader fetches the whole file, and
+ * the size it would trust is the one the poster wrote.
  */
 @Composable
 internal fun rememberVideoPreload(tags: List<List<String>>, url: String, lite: Boolean): Boolean {
     val lowData = rememberLowData()
     return remember(url, tags, lowData, lite) {
-        !lite && MediaPolicy.videoPlan(MediaHint.of(tags, url)?.bytes, lowData) == MediaPolicy.VideoPlan.PRELOAD
+        !lite && !com.nostrvault.data.model.BlossomUri.isUri(url) && MediaPolicy.videoPlan(MediaHint.of(tags, url)?.bytes, lowData) == MediaPolicy.VideoPlan.PRELOAD
     }
 }
 
