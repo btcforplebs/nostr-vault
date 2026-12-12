@@ -59,6 +59,15 @@ class NotificationManager @Inject constructor() {
         scope.launch { markZapSuccess(addZap(recipientName, amountSats)) }
     }
 
+    /**
+     * A zap whose wallet never answered and whose receipt never came: the
+     * wallet never got it (ZapSendService.watchLate). An error pill, so it
+     * stays until tapped. Safe off the main thread.
+     */
+    fun zapNeverArrived(recipientName: String, amountSats: Int, message: String) {
+        scope.launch { markZapFailed(addZap(recipientName, amountSats), message) }
+    }
+
     /** Sent but unconfirmed, or "zap again?": a plain pill that times out, never an error (ZapConfirm). */
     fun markZapPending(id: String, message: String) {
         dismissJobs.remove(id)?.cancel()

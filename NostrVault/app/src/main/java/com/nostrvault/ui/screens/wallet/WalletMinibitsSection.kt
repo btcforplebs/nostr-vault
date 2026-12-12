@@ -70,9 +70,10 @@ internal fun WalletMinibitsSection() {
 @Composable
 internal fun MinibitsConnectSteps() {
     listOf(
-        "Open Minibits and finish its setup.",
-        "In its settings, open Nostr Wallet Connect and add a connection.",
-        "Copy the connection link, then Paste it or Scan its QR here.",
+        "Open Minibits and tap Got it, take me to the wallet. When it asks to send notifications, tap Allow.",
+        "In Minibits, open Settings › Nostr Wallet Connect › Add. Name it Nostr Vault, set a daily limit of 1000 and tap Save.",
+        "On the new row, tap the QR icon, then the copy icon (or the share icon › Nostr Vault).",
+        "Come back and tap Paste link from Minibits.",
     ).forEachIndexed { i, step ->
         Row(Modifier.padding(vertical = 2.dp)) {
             Text("${i + 1}.", color = SecondaryText, fontSize = 13.sp, modifier = Modifier.width(18.dp))

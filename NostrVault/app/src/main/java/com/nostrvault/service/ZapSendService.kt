@@ -64,7 +64,8 @@ class ZapSendService @Inject constructor(
     /** The outcome of asking the wallet, or of seeing the receipt first. */
     private sealed interface Payment {
         data object Paid : Payment
-        data object Unconfirmed : Payment
+        /** [walletSilent]: the wallet never answered at all (no reply in the whole wait). */
+        data class Unconfirmed(val walletSilent: Boolean) : Payment
         data class Failed(val error: Exception) : Payment
     }
 
@@ -203,7 +204,7 @@ class ZapSendService @Inject constructor(
         val receipt = receiptRelays.takeIf { zapRequestJson != null && it.isNotEmpty() }
             ?.let { relays -> ReceiptWatch(invoice, ZapConfirm.receiptFilter(notePubkey, noteId, requestedAt), relays) }
         val payment = try {
-            pay(invoice, receipt)
+            pay(invoice, receipt, zapRequestJson)
         } finally {
             pendingZaps.answered(pendingKey)
         }
@@ -216,9 +217,11 @@ class ZapSendService @Inject constructor(
                 feedService.zapNote(noteId, amountSats.toLong())
                 Result.success(Unit)
             }
-            Payment.Unconfirmed -> {
+            is Payment.Unconfirmed -> {
                 Log.i(TAG, "Zap sent, wallet unconfirmed; watching for its receipt")
-                if (receipt != null) watchLate(receipt, pendingKey, noteId, notePubkey, amountSats)
+                if (receipt != null) {
+                    watchLate(receipt, pendingKey, noteId, notePubkey, amountSats, payment.walletSilent, config.nwcURI)
+                }
                 Result.failure(ZapError.MayStillArrive())
             }
             is Payment.Failed -> {
@@ -239,15 +242,16 @@ class ZapSendService @Inject constructor(
      * The wallet's answer, or the receipt if it comes first. No answer within
      * the wallet wait, or one without a preimage, is [Payment.Unconfirmed].
      */
-    private suspend fun pay(invoice: String, receipt: ReceiptWatch?): Payment = coroutineScope {
+    private suspend fun pay(invoice: String, receipt: ReceiptWatch?, zapRequest: String?): Payment = coroutineScope {
         val wallet = async {
             try {
-                nwcService.payInvoice(invoice)
+                // The zap's note goes along with the payment (NIP-47 metadata.nostr).
+                nwcService.payInvoice(invoice, zapRequest)
                 Payment.Paid
             } catch (e: NWCTimeoutException) {
-                Payment.Unconfirmed
+                Payment.Unconfirmed(walletSilent = true)
             } catch (e: NWCNoPreimageException) {
-                Payment.Unconfirmed
+                Payment.Unconfirmed(walletSilent = false)
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 Payment.Failed(e)
@@ -278,20 +282,37 @@ class ZapSendService @Inject constructor(
 
     /**
      * The wallet never confirmed: keep looking for the receipt a while longer.
-     * Seen, the bolt lights and a "Zapped" pill says so; not seen, the zap stays
-     * "may still arrive" (it was never called failed).
+     * Seen, the bolt lights and a "Zapped" pill says so. Not seen, and the
+     * wallet never answered at all: the request was lost (a phone wallet like
+     * Minibits that the push never woke), so a pill says so plainly instead of
+     * "may still arrive" for good. A wallet that answered without proof keeps
+     * the old quiet ending.
      */
-    private fun watchLate(watch: ReceiptWatch, pendingKey: String, noteId: String, notePubkey: String, amountSats: Int) {
+    private fun watchLate(
+        watch: ReceiptWatch,
+        pendingKey: String,
+        noteId: String,
+        notePubkey: String,
+        amountSats: Int,
+        walletSilent: Boolean,
+        nwcURI: String?,
+    ) {
         scope.launch {
             val seen = withTimeoutOrNull(ZapConfirm.RECEIPT_WATCH_MS) {
                 while (!receiptSeen(watch)) delay(ZapConfirm.RECEIPT_POLL_MS)
                 true
             } == true
             pendingZaps.end(pendingKey)
-            if (!seen) return@launch
+            val name = nostrService.profiles.value[notePubkey]?.bestName ?: notePubkey.take(8)
+            if (!seen) {
+                if (walletSilent) {
+                    Log.i(TAG, "Zap never answered and no receipt: the wallet never got it")
+                    notificationManager.zapNeverArrived(name, amountSats, MinibitsNwc.zapNeverArrivedText(nwcURI))
+                }
+                return@launch
+            }
             Log.i(TAG, "Zap confirmed by its receipt")
             feedService.zapNote(noteId, amountSats.toLong())
-            val name = nostrService.profiles.value[notePubkey]?.bestName ?: notePubkey.take(8)
             notificationManager.zapConfirmedLater(name, amountSats)
         }
     }

@@ -44,7 +44,7 @@ class ZapSendServicePayerTest {
             metadata = "[]", tag = "payRequest",
         )
         coEvery { LNURLService.fetchInvoice(any(), any(), any(), any()) } returns "lnbc210n1pjunk"
-        coEvery { nwc.payInvoice(any()) } returns "preimage"
+        coEvery { nwc.payInvoice(any(), any()) } returns "preimage"
         mockkStatic(FEED_ACTIONS)
         every { feed.zapNote(any(), any()) } just runs
     }
@@ -62,7 +62,7 @@ class ZapSendServicePayerTest {
     @Test fun aLinkedNwcWalletPays() = runBlocking {
         given("nostr+walletconnect://x", WalletState(hasNWC = true, zapButtonsOn = true, canSign = true))
         assertTrue(service.zapNote("e".repeat(64), author, 21).isSuccess)
-        coVerify(exactly = 1) { nwc.payInvoice("lnbc210n1pjunk") }
+        coVerify(exactly = 1) { nwc.payInvoice("lnbc210n1pjunk", any()) }
     }
 
     @Test fun noWalletIsRefusedBeforeAnyNetworkCall() = runBlocking {
@@ -70,7 +70,7 @@ class ZapSendServicePayerTest {
         given("nostr+walletconnect://x", WalletState())
         assertTrue(service.zapNote("e".repeat(64), author, 21).exceptionOrNull() is ZapSendService.ZapError.NoWallet)
         coVerify(exactly = 0) { LNURLService.resolveAddress(any()) }
-        coVerify(exactly = 0) { nwc.payInvoice(any()) }
+        coVerify(exactly = 0) { nwc.payInvoice(any(), any()) }
     }
 
     @Test fun hasZapWalletFallsBackToTheNwcLinkOnlyWithoutStatus() {

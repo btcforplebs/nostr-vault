@@ -93,7 +93,8 @@ class NWCService @Inject constructor(
         private const val TAG = "NWCService"
         private const val REQUEST_KIND = 23194
         private const val RESPONSE_KIND = 23195
-        private const val TIMEOUT_MS = 15_000L
+        /** Reads wait for a phone wallet's push wake (Minibits, [MinibitsNwc.READ_MS]); was 15 s. */
+        private const val TIMEOUT_MS = MinibitsNwc.READ_MS
     }
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -138,12 +139,19 @@ class NWCService @Inject constructor(
 
     /**
      * Pay a Lightning invoice via NWC.
+     * @param zapRequest a zap's signed kind-9734 JSON, exactly as sent to the
+     *   LNURL callback. It goes along as NIP-47 `metadata.nostr`, so the wallet
+     *   keeps the zap's note on the payment (Minibits checks its hash against
+     *   the invoice, so it must be byte for byte the same string).
      * @return the preimage; throws when the wallet did not prove the payment ([paidPreimage])
      */
-    suspend fun payInvoice(bolt11: String): String = withContext(Dispatchers.IO) {
+    suspend fun payInvoice(bolt11: String, zapRequest: String? = null): String = withContext(Dispatchers.IO) {
         val request = NWCRequest(
             method = "pay_invoice",
-            params = NWCParams(invoice = bolt11),
+            params = NWCParams(
+                invoice = bolt11,
+                metadata = zapRequest?.let { z -> buildJsonObject { put("nostr", z) } },
+            ),
         )
         // A phone wallet or a slow route can take well over 15 s; the zap's
         // receipt still confirms it after this (ZapConfirm).
@@ -154,9 +162,9 @@ class NWCService @Inject constructor(
      * Get wallet balance in millisatoshis. [uri] asks a link that isn't saved
      * yet (the Wallet screen tests a pasted link before keeping it).
      */
-    suspend fun getBalance(uri: String? = null): Long = withContext(Dispatchers.IO) {
+    suspend fun getBalance(uri: String? = null, timeoutMs: Long = TIMEOUT_MS): Long = withContext(Dispatchers.IO) {
         val request = NWCRequest(method = "get_balance")
-        val response = sendNWCRequest(json.encodeToString(NWCRequest.serializer(), request), TIMEOUT_MS, uri)
+        val response = sendNWCRequest(json.encodeToString(NWCRequest.serializer(), request), timeoutMs, uri)
 
         val balance = response.result?.get("balance")
         if (balance != null) {
@@ -357,6 +365,8 @@ data class NWCParams(
     val amount: Long? = null,
     val description: String? = null,
     val expiry: Int? = null,
+    /** NIP-47 pay_invoice metadata; `nostr` carries a zap's 9734 (Minibits keeps it on the payment). */
+    val metadata: JsonObject? = null,
 )
 
 @Serializable

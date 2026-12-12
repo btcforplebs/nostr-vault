@@ -41,7 +41,7 @@ class ZapSendServiceInvoiceAmountTest {
             callback = "https://example.com/cb", maxSendable = 100_000_000_000, minSendable = 1_000,
             metadata = "[]", tag = "payRequest",
         )
-        coEvery { nwc.payInvoice(any()) } returns "preimage"
+        coEvery { nwc.payInvoice(any(), any()) } returns "preimage"
         // The optimistic total bump after paying is an extension on FeedService.
         mockkStatic(FEED_ACTIONS)
         every { feed.zapNote(any(), any()) } just runs
@@ -64,25 +64,25 @@ class ZapSendServiceInvoiceAmountTest {
         invoiceIs("lnbc10m1pjunk") // 1,000,000 sats for a 21-sat zap
         val result = service.zapNote("e".repeat(64), author, 21)
         assertTrue(result.exceptionOrNull() is ZapSendService.ZapError.WrongInvoiceAmount)
-        coVerify(exactly = 0) { nwc.payInvoice(any()) }
+        coVerify(exactly = 0) { nwc.payInvoice(any(), any()) }
     }
 
     @Test fun anAmountlessInvoiceIsNeverPaid() = runBlocking {
         // The wallet would pick the amount, which is what a hostile provider wants.
         invoiceIs("lnbc1pjunk")
         assertTrue(service.zapNote("e".repeat(64), author, 21).exceptionOrNull() is ZapSendService.ZapError.WrongInvoiceAmount)
-        coVerify(exactly = 0) { nwc.payInvoice(any()) }
+        coVerify(exactly = 0) { nwc.payInvoice(any(), any()) }
     }
 
     @Test fun aFewExtraMsatIsStillWrong() = runBlocking {
         invoiceIs("lnbc210010p1pjunk") // 21,001 msat for 21,000
         assertTrue(service.zapNote("e".repeat(64), author, 21).exceptionOrNull() is ZapSendService.ZapError.WrongInvoiceAmount)
-        coVerify(exactly = 0) { nwc.payInvoice(any()) }
+        coVerify(exactly = 0) { nwc.payInvoice(any(), any()) }
     }
 
     @Test fun theExactAmountIsPaid() = runBlocking {
         invoiceIs("lnbc210n1pjunk") // 21 sats
         assertTrue(service.zapNote("e".repeat(64), author, 21).isSuccess)
-        coVerify(exactly = 1) { nwc.payInvoice("lnbc210n1pjunk") }
+        coVerify(exactly = 1) { nwc.payInvoice("lnbc210n1pjunk", any()) }
     }
 }

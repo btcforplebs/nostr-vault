@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -18,21 +20,28 @@ import com.nostrvault.ui.theme.SecondaryGroupedBg
  * 2026-12-11), streaming sats once one is linked, then Zaps. Each block is one card; one
  * tap goes deeper, nothing nests further.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WalletHome(viewModel: WalletViewModel, onOpenNwc: () -> Unit, modifier: Modifier = Modifier) {
     val state by viewModel.walletState.collectAsState()
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        WalletNwcCard(viewModel, onOpenNwc)
-        // Streams from the NWC wallet, so it shows once one is linked.
-        if (state.hasNWC) WalletCard { ValueStreamSettingsSection() }
-        WalletZapsCard(viewModel)
-        Spacer(Modifier.height(16.dp))
+    val refreshing by viewModel.refreshing.collectAsState()
+    // A wallet link shared in from Minibits' share icon.
+    WalletSharedLinkPrompt(viewModel)
+    // Pull to refresh asks a sleeping wallet again ("Open Minibits, then pull to refresh").
+    PullToRefreshBox(isRefreshing = refreshing, onRefresh = viewModel::pullToRefresh, modifier = modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            WalletNwcCard(viewModel, onOpenNwc)
+            // Streams from the NWC wallet, so it shows once one is linked.
+            if (state.hasNWC) WalletCard { ValueStreamSettingsSection() }
+            WalletZapsCard(viewModel)
+            Spacer(Modifier.height(16.dp))
+        }
     }
 }
 
