@@ -14,12 +14,17 @@ struct InlinePlayerLayer: NSViewRepresentable {
     var onLayerReady: ((AVPlayerLayer) -> Void)? = nil
     /// iOS only: macOS keeps a layer's player playing in the background.
     var keepsPlayingInBackground = false
+    /// Called with `isReadyForDisplay`: true once a frame is on the layer.
+    var onReadyForDisplay: ((Bool) -> Void)? = nil
+
+    func makeCoordinator() -> ReadyForDisplayWatch { ReadyForDisplayWatch() }
 
     func makeNSView(context: Context) -> PlayerNSView {
         let view = PlayerNSView()
         view.playerLayer.player = player
         view.playerLayer.videoGravity = videoGravity
         view.playerLayer.backgroundColor = CGColor(gray: 0, alpha: 1)
+        context.coordinator.watch(view.playerLayer, onReadyForDisplay)
         onLayerReady?(view.playerLayer)
         return view
     }
@@ -33,7 +38,8 @@ struct InlinePlayerLayer: NSViewRepresentable {
         }
     }
     
-    static func dismantleNSView(_ nsView: PlayerNSView, coordinator: Coordinator) {
+    static func dismantleNSView(_ nsView: PlayerNSView, coordinator: ReadyForDisplayWatch) {
+        coordinator.stop()
         nsView.playerLayer.player = nil
     }
 }
@@ -79,6 +85,11 @@ struct InlinePlayerLayer: UIViewRepresentable {
     /// you left the app (Logen, 2026-10-06). The layer lets go of the player
     /// while the app is away and takes it back on return.
     var keepsPlayingInBackground = false
+    /// Called with `isReadyForDisplay`: true once a frame is on the layer.
+    /// Until then the layer is plain black, so a cover stays over it.
+    var onReadyForDisplay: ((Bool) -> Void)? = nil
+
+    func makeCoordinator() -> ReadyForDisplayWatch { ReadyForDisplayWatch() }
 
     func makeUIView(context: Context) -> PlayerUIView {
         let view = PlayerUIView()
@@ -86,6 +97,7 @@ struct InlinePlayerLayer: UIViewRepresentable {
         view.attach(player)
         view.playerLayer.videoGravity = videoGravity
         view.playerLayer.backgroundColor = CGColor(gray: 0, alpha: 1)
+        context.coordinator.watch(view.playerLayer, onReadyForDisplay)
         onLayerReady?(view.playerLayer)
         return view
     }
@@ -98,7 +110,8 @@ struct InlinePlayerLayer: UIViewRepresentable {
         }
     }
     
-    static func dismantleUIView(_ uiView: PlayerUIView, coordinator: Coordinator) {
+    static func dismantleUIView(_ uiView: PlayerUIView, coordinator: ReadyForDisplayWatch) {
+        coordinator.stop()
         // PiP keeps rendering from this layer after the view leaves the hierarchy —
         // unhooking the player here would blank the PiP window.
         if PiPManager.shared.ownsLayer(uiView.playerLayer) { return }
@@ -154,3 +167,23 @@ struct InlinePlayerLayer: UIViewRepresentable {
     }
 }
 #endif
+
+// MARK: - ReadyForDisplayWatch
+
+/// Watches `AVPlayerLayer.isReadyForDisplay`, the one reliable "a frame is
+/// on screen" signal, so a feed video's cover leaves only once there is a
+/// picture under it (black start, Ted RESEARCH/NV_APPLE_VIDEO_BLACK_START_2026_12_12.md).
+final class ReadyForDisplayWatch {
+    private var observation: NSKeyValueObservation?
+
+    func watch(_ layer: AVPlayerLayer, _ report: ((Bool) -> Void)?) {
+        observation = nil
+        guard let report else { return }
+        observation = layer.observe(\.isReadyForDisplay, options: [.initial, .new]) { layer, _ in
+            let ready = layer.isReadyForDisplay
+            DispatchQueue.main.async { report(ready) }
+        }
+    }
+
+    func stop() { observation = nil }
+}
