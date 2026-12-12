@@ -19,10 +19,10 @@ test("the list: groups in the phone's order, icons and colours only, the key row
   assert.ok(d.groups.flatMap(g => g.rows).every(r => /^(#[0-9a-f]{6}|var\(--accent\))$/i.test(r.color)))
 })
 
-test("pages: feed's send delay, media's autoplay, privacy off, notifications' alerts only when on", () => {
+test("pages: feed's send delay, media has no autoplay, privacy off, notifications' alerts only when on", () => {
   const f = settingsAnswer("feed", X({ sendDelay: 10 }), W)
   assert.deepEqual(f.sendDelay.choices.map(c => c.label), ["Off", "5s", "10s"]); assert.equal(f.sendDelay.seconds, 10)
-  assert.equal(settingsAnswer("media", X({ autoplay: false }), W).autoplay.note, "waits")
+  assert.equal(settingsAnswer("media", X(), W).autoplay, undefined, "videos never autoplay (NV 3.5): no switch")
   assert.equal(settingsAnswer("privacy", X(), W).sections[0].title, "Follower Counts from Vertex")
   assert.deepEqual(settingsAnswer("notifications", X(), W).types, [])
   const on = settingsAnswer("notifications", X({ notify: { on: true, why: "" } }), W)

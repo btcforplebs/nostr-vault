@@ -74,14 +74,15 @@ test("a photo goes to the first server that takes it, signed by the account, the
     if (url.startsWith("https://liar.example")) return ok({ url: "https://liar.example/x.png", sha256: "00".repeat(32) })
     return ok({ url: `https://good.example/${sha}.png`, sha256: sha, type: "image/png" })
   }
-  const up = await uploadPhoto(file, { ctx: ctxFor(), servers: ["https://down.example", "https://liar.example", "https://good.example"], fetch })
+  const up = await uploadPhoto(file, { ctx: ctxFor(), servers: ["https://down.example", "https://liar.example", "https://good.example"], fetch, wait: async () => {} })
   assert.deepEqual(up, { url: `https://good.example/${sha}.png`, sha256: sha, mime: "image/png", size: 4, server: "https://good.example" })
   // Each server is asked first (BUD-06 HEAD, which these answer as they would a PUT: none refuses), then sent the file.
   const puts = calls.filter(c => c.init.method === "PUT")
-  assert.deepEqual(puts.map(c => c.url), ["https://down.example/upload", "https://liar.example/upload", "https://good.example/upload"])
+  // down.example's 503 gets one more try (upload.js again); the liar's answer is a 200, not retried.
+  assert.deepEqual(puts.map(c => c.url), ["https://down.example/upload", "https://down.example/upload", "https://liar.example/upload", "https://good.example/upload"])
   assert.equal(calls.filter(c => c.init.method === "HEAD").length, 3)
-  const auth = decodeAuth(puts[2].init.headers.Authorization)
-  assert.equal(puts[2].init.method, "PUT")
+  const auth = decodeAuth(puts[3].init.headers.Authorization)
+  assert.equal(puts[3].init.method, "PUT")
   assert.equal(auth.kind, 24242)
   assert.equal(auth.pubkey, pk(me))
   assert.ok(verifyEvent(auth))

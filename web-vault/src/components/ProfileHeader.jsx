@@ -10,6 +10,8 @@ import { FollowListPopup } from "./FollowListPopup.jsx"
 import { followersLabel } from "./outside-web.js"
 import { MediaLightbox } from "./MediaLightbox.jsx"
 import { imageItem } from "../net/note-media.js"
+import { liteMedia } from "../net/lite-media.js"
+import { decorPlan } from "../net/media-policy.js" // Low data: no banner / link-card image
 import { NoteText } from "./NoteText.jsx"
 import { emojiNodes } from "./CustomEmoji.jsx"
 import { PublicKeyLabel } from "./PublicKeyLabel.jsx"
@@ -51,7 +53,7 @@ export function ProfileHeader({ ctx = null, pubkey, follows, followsList = null,
   const copy = (what, text) => navigator.clipboard?.writeText(text).then(() => { setCopied(what); setTimeout(() => setCopied(c => (c === what ? "" : c)), 2000) }).catch(() => {})
   return (
     <header class="profile-header">
-      <div class="banner">{p?.banner && badBanner !== p.banner && (
+      <div class="banner">{p?.banner && badBanner !== p.banner && decorPlan({ lowData: liteMedia() }) !== "none" && (
         <button type="button" class="banner-open" aria-label="Open the banner full size" onClick={() => setFull(p.banner)}><img src={p.banner} alt="" onError={() => setBadBanner(p.banner)} /></button>
       )}</div>
       <div class="profile-id">

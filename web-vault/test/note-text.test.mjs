@@ -35,8 +35,8 @@ test("in a DM, video links stay links, nostr:npub stays short text, and images w
   const els = [NoteText({ content: `${url} nostr:${npub} https://x.example/p.png`, dm: true }).props.children].flat(Infinity).filter(c => c && typeof c !== "string")
   assert.deepEqual(els.map(e => e.type), ["a", KnownMention, TapImage], "a stranger's image waits for a tap: no tracking pixel")
   const trusted = [NoteText({ content: "https://x.example/p.png", dm: true, images: true }).props.children].flat(Infinity).filter(c => c && typeof c !== "string")
-  assert.equal(trusted[0].type, "img", "a follow's image shows")
-  assert.equal(trusted[0].props.referrerpolicy, "no-referrer")
+  assert.equal(trusted[0].type.name, "EnginePhoto", "a follow's image shows (through the media engine's rules)")
+  assert.equal(trusted[0].props.url, "https://x.example/p.png") // MediaImage draws it with referrerpolicy no-referrer
   assert.equal(els[0].props.href, url, "a link, no <video> preload")
   assert.equal(els[1].type, KnownMention, "no Mention component, so no profile fetch"); assert.equal(els[1].props.pubkey, "ab".repeat(32))
   // Outside a DM the same text gets a video player and a Mention.

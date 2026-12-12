@@ -63,6 +63,10 @@
 .media-mesh-text:is(.media-tile *, .condensed-thumb *, .vault-thumb *, .vault-thumbs *) { position: absolute;
   width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } /* spinner alone; text for readers */
 .parent-preview .media-mesh { min-height: 80px; max-height: 150px; margin-top: 4px; }
+/* A web photo that didn't load: its words and Try again (MediaImage RetryBox); in a small square the button only. */
+.media-mesh .media-retry { padding: 4px 12px; border-radius: 999px; border: 1px solid var(--line, currentColor); background: none;
+  color: var(--accent, inherit); font: var(--t-foot); cursor: pointer; }
+.media-retry:is(.media-tile *, .condensed-thumb *, .vault-thumb *, .vault-thumbs *) { padding: 2px 8px; font-size: 11px; }
 
 /* The viewer's notes that use the item on screen (MediaNotesSheet.jsx): a sheet from the bottom, and its button. */
 .lightbox-notes-btn { position: absolute; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 16px); transform: translateX(-50%);
@@ -105,3 +109,14 @@
   display: flex; align-items: center; justify-content: center; border-radius: 8px; background: var(--s2);
   color: var(--text-2); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums;
 }
+
+/* A video's still until it is tapped (EngineVideo.jsx VideoStill): poster or a plain 16:9 tile, the play mark, the size. */
+.video-still { position: relative; display: block; cursor: pointer; }
+.video-still img { display: block; width: 100%; max-height: 400px; object-fit: cover; }
+.video-still-blank { display: block; width: 100%; aspect-ratio: 16 / 9; max-height: 400px; background: var(--s2, rgb(0 0 0 / .2)); }
+.video-still-play { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #fff;
+  filter: drop-shadow(0 1px 3px rgb(0 0 0 / .6)); pointer-events: none; }
+.video-still-size { position: absolute; right: 8px; bottom: 8px; padding: 2px 8px; border-radius: 999px; background: rgb(0 0 0 / .6);
+  color: #fff; font: var(--t-foot); pointer-events: none; }
+.group-media .video-still img, .group-media .video-still-blank { max-height: 360px; }
+.group-media.many .video-still, .group-media.many .video-still img, .group-media.many .video-still-blank { aspect-ratio: 1; height: 100%; }
